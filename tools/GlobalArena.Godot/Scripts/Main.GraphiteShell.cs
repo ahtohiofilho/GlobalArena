@@ -8,7 +8,8 @@ namespace GlobalArena.Godot;
 public partial class Main
 {
     private PanelContainer? _graphiteTopBar;
-    private Label? _graphiteTreasury, _graphitePopulation, _graphiteIdentity;
+    private Label? _graphiteTreasury, _graphitePopulation;
+    private Button? _graphiteIdentity, _graphiteLegacyCityAction;
     private Button? _graphiteEndTurn;
 
     private void ComposeGraphiteTopBar(VBoxContainer root, HBoxContainer row, Button status)
@@ -31,36 +32,50 @@ public partial class Main
         _graphiteTopBar = panel;
         row.AddThemeConstantOverride("separation", 6);
 
-        // Reuse named controls, their original callbacks and keyboard paths.
-        // The old decorative identity strip becomes a real civ-color marker.
-        if (row.GetChild(0) is ColorRect strip)
-        {
-            strip.Color = GaCivilizationVisualIdentity.ColorFor(_humanCivilization.Value);
-            strip.CustomMinimumSize = new Vector2(4, 30);
-        }
-        _graphiteIdentity = NewTopMetric("GANextGraphiteCivilization");
+        // The original Civilization action is the identity control itself.
+        // The solid swatch reserves the future procedural flag's dimensions;
+        // it does not introduce new heraldry or simulation identity.
+        if (row.GetChild(0) is ColorRect strip) strip.Hide();
+        if (row.GetChild(1) is Label wordmark) wordmark.Hide();
+        _graphiteIdentity = row.GetNode<Button>("GANextCivilizationButton");
+        _graphiteIdentity.CustomMinimumSize = new Vector2(112, 30);
+        var color = GaCivilizationVisualIdentity.ColorFor(_humanCivilization.Value);
+        const int flagWidth = 42, flagHeight = 26;
+        var pixels = new byte[flagWidth * flagHeight * 4];
+        var image = Image.CreateFromData(flagWidth, flagHeight, false, Image.Format.Rgba8, pixels);
+        image.Fill(color);
+        _graphiteIdentity.Icon = ImageTexture.CreateFromImage(image);
+        _graphiteIdentity.AddThemeConstantOverride("h_separation", 8);
+        _graphiteIdentity.AddThemeStyleboxOverride("normal", GaVisualFoundation.HudFlat(
+            GaGraphiteTokens.Recess, GaGraphiteTokens.Border, 3, 2, 1));
+        _graphiteIdentity.AddThemeStyleboxOverride("hover", GaVisualFoundation.HudFlat(
+            GaGraphiteTokens.Panel, GaGraphiteTokens.Focus, 3, 2, 1));
+        _graphiteIdentity.AddThemeStyleboxOverride("pressed", GaVisualFoundation.HudFlat(
+            GaGraphiteTokens.Pressed, GaGraphiteTokens.Border, 3, 2, 1));
+
+        // City remains accessible from the existing map, dock and Y shortcut.
+        _graphiteLegacyCityAction = row.GetNode<Button>("GANextCityButton");
+        _graphiteLegacyCityAction.Hide();
         _graphiteTreasury = NewTopMetric("GANextGraphiteTreasury");
         _graphitePopulation = NewTopMetric("GANextGraphitePopulation");
-        foreach (var label in new[] { _graphiteIdentity, _graphiteTreasury, _graphitePopulation })
+        foreach (var label in new[] { _graphiteTreasury, _graphitePopulation })
             row.AddChild(label);
-        row.MoveChild(_graphiteIdentity, 2);
-        row.MoveChild(_graphiteTreasury, 3);
-        row.MoveChild(_graphitePopulation, 4);
+        row.MoveChild(_graphiteIdentity, 0);
+        row.MoveChild(_graphiteTreasury, 1);
+        row.MoveChild(_graphitePopulation, 2);
         if (_compactTurnPulse is null)
             throw new InvalidOperationException("Existing turn indicator missing.");
-        row.MoveChild(_compactTurnPulse, 5);
+        row.MoveChild(_compactTurnPulse, 3);
         var spacer = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill,
             MouseFilter = MouseFilterEnum.Ignore };
         row.AddChild(spacer);
-        row.MoveChild(spacer, 6);
+        row.MoveChild(spacer, 4);
 
         status.Text = "Status";
         status.TooltipText = "System status / diagnostics";
         foreach (var (name, text, tooltip) in new[]
         {
             ("GANextPlanetButton", "Map", "Planetary atlas (M)"),
-            ("GANextCityButton", "City", "Open selected city (Y)"),
-            ("GANextCivilizationButton", "Civ", "Civilization (C)"),
             ("GANextPanelsButton", "Panels", "Toggle operational panel (Tab)")
         })
         {
@@ -96,7 +111,7 @@ public partial class Main
         if (_graphiteTopBar is null) return;
         var snapshot = host.Snapshot;
         _graphiteIdentity!.Text = GaCivilizationVisualIdentity.EnglishNameFor(_humanCivilization.Value);
-        _graphiteIdentity.TooltipText = $"Civilization {_humanCivilization.Value} (existing visual identity)";
+        _graphiteIdentity.TooltipText = $"Open Civilization (C) · {_graphiteIdentity.Text}";
         _graphiteTreasury!.Text = snapshot.Treasury.IsInitialized
             ? "Treasury " + FormatTemporalMoney(snapshot.Treasury.Get(_humanCivilization).CashScaled)
             : "Treasury —";
@@ -122,6 +137,7 @@ public partial class Main
             _compactTurnPulse?.Text != $"Turn {host.NextTurn.Value}" ||
             host.StateHash != hash)
             throw new InvalidOperationException("Graphite top bar authoritative readout or visibility failed.");
+        AssertGraphiteIdentity(host);
         foreach (var child in new Control[] { _graphiteIdentity!, _graphiteTreasury!,
             _graphitePopulation!, _compactTurnPulse!, _graphiteEndTurn! })
         {
@@ -132,6 +148,41 @@ public partial class Main
                 throw new InvalidOperationException($"Graphite top bar clipped: {child.Name} {rect} in {bounds}");
         }
         GD.Print("GA_NEXT_R2371B_TOP_BAR_PASS own_metrics=true existing_commands=true hash_unchanged=true");
+    }
+
+    private void AssertGraphiteIdentity(FoundationTacticalHumanAiTurnHost host)
+    {
+        var identity = _graphiteIdentity ?? throw new InvalidOperationException("Missing civilization identity.");
+        var hash = host.StateHash;
+        var row = identity.GetParent();
+        var icon = identity.Icon ?? throw new InvalidOperationException("Missing flag color placeholder.");
+        var pixel = icon.GetImage().GetPixel(0, 0);
+        var expected = GaCivilizationVisualIdentity.ColorFor(_humanCivilization.Value);
+        if (icon.GetWidth() != 42 || icon.GetHeight() != 26 ||
+            Math.Abs(pixel.R - expected.R) > 0.004f ||
+            Math.Abs(pixel.G - expected.G) > 0.004f ||
+            Math.Abs(pixel.B - expected.B) > 0.004f ||
+            identity.GetIndex() != 0 || !identity.IsVisibleInTree() ||
+            _graphiteLegacyCityAction?.IsVisibleInTree() != false ||
+            row.GetChildren().OfType<Button>().Any(b => b.IsVisibleInTree() &&
+                b != identity && b != _graphiteEndTurn))
+            throw new InvalidOperationException("Graphite flag placeholder or simplified header regressed.");
+        var civ = _civilizationWindowLayer ?? throw new InvalidOperationException("Missing Civilization window.");
+        bool civVisible = civ.Visible;
+        bool cityVisible = _cityWindowLayer?.Visible == true;
+        try
+        {
+            civ.Hide();
+            identity.EmitSignal(Button.SignalName.Pressed);
+            if (!civ.Visible || host.StateHash != hash)
+                throw new InvalidOperationException("Civilization identity did not open the canonical window read-only.");
+        }
+        finally
+        {
+            civ.Visible = civVisible;
+            if (_cityWindowLayer is not null) _cityWindowLayer.Visible = cityVisible;
+        }
+        GD.Print("GA_NEXT_R2371D_IDENTITY_PASS flag_color=true canonical_window=true clean_header=true hash_unchanged=true");
     }
 
     // R237.1C: keep the existing single map/dock layout and command handlers.
