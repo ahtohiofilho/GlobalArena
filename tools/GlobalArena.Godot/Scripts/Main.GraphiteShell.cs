@@ -11,26 +11,27 @@ public partial class Main
     private Label? _graphiteTreasury, _graphitePopulation;
     private Button? _graphiteIdentity, _graphiteLegacyCityAction;
     private Button? _graphiteEndTurn;
+    private readonly List<(HBoxContainer Slot, ColorRect Divider, Label Caption, Label Value)> _graphiteMetricSlots = new();
 
     private void ComposeGraphiteTopBar(VBoxContainer root, HBoxContainer row, Button status)
     {
-        // Retain the current logical viewport and margins. 36 logical pixels
-        // correspond to 54 display pixels at the 1920x1080 reference scale.
+        // R237.1E: spend part of the reclaimed QA-banner height on genuine
+        // two-line metrics; keep the existing viewport and outer margins.
         var panel = new PanelContainer
         {
             Name = "GANextGraphiteTopBar",
-            CustomMinimumSize = new Vector2(0, 36),
+            CustomMinimumSize = new Vector2(0, 44),
             MouseFilter = MouseFilterEnum.Stop
         };
         panel.AddThemeStyleboxOverride("panel", GaVisualFoundation.HudFlat(
-            GaGraphiteTokens.Panel, GaGraphiteTokens.Border, 3, 0, 1));
+            GaGraphiteTokens.Panel, GaGraphiteTokens.Border, 3, 4, 1));
         GaHudEffects.AttachSurface(panel, GaHudPlane.Object);
         int index = row.GetIndex();
         root.AddChild(panel);
         root.MoveChild(panel, index);
         row.Reparent(panel);
         _graphiteTopBar = panel;
-        row.AddThemeConstantOverride("separation", 6);
+        row.AddThemeConstantOverride("separation", 14);
 
         // The original Civilization action is the identity control itself.
         // The solid swatch reserves the future procedural flag's dimensions;
@@ -38,7 +39,7 @@ public partial class Main
         if (row.GetChild(0) is ColorRect strip) strip.Hide();
         if (row.GetChild(1) is Label wordmark) wordmark.Hide();
         _graphiteIdentity = row.GetNode<Button>("GANextCivilizationButton");
-        _graphiteIdentity.CustomMinimumSize = new Vector2(112, 30);
+        _graphiteIdentity.CustomMinimumSize = new Vector2(116, 34);
         var color = GaCivilizationVisualIdentity.ColorFor(_humanCivilization.Value);
         const int flagWidth = 42, flagHeight = 26;
         var pixels = new byte[flagWidth * flagHeight * 4];
@@ -58,14 +59,15 @@ public partial class Main
         _graphiteLegacyCityAction.Hide();
         _graphiteTreasury = NewTopMetric("GANextGraphiteTreasury");
         _graphitePopulation = NewTopMetric("GANextGraphitePopulation");
-        foreach (var label in new[] { _graphiteTreasury, _graphitePopulation })
-            row.AddChild(label);
         row.MoveChild(_graphiteIdentity, 0);
-        row.MoveChild(_graphiteTreasury, 1);
-        row.MoveChild(_graphitePopulation, 2);
         if (_compactTurnPulse is null)
             throw new InvalidOperationException("Existing turn indicator missing.");
-        row.MoveChild(_compactTurnPulse, 3);
+        AddGraphiteMetric(row, "Treasury", _graphiteTreasury, 136, 1);
+        AddGraphiteMetric(row, "Population", _graphitePopulation, 112, 2);
+        AddGraphiteMetric(row, "Turn", _compactTurnPulse, 88, 3);
+        // The original QA label remains the read-only diagnostic source,
+        // but it no longer participates in the production shell layout.
+        _interactiveEconomicPreviewBanner?.Hide();
         var spacer = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill,
             MouseFilter = MouseFilterEnum.Ignore };
         row.AddChild(spacer);
@@ -87,7 +89,7 @@ public partial class Main
         _graphiteEndTurn = row.GetNode<Button>("GANextEndTurnButton");
         _graphiteEndTurn.Text = "End Turn";
         _graphiteEndTurn.TooltipText = "Close the collective turn (E)";
-        _graphiteEndTurn.CustomMinimumSize = new Vector2(76, 28);
+        _graphiteEndTurn.CustomMinimumSize = new Vector2(100, 34);
         _graphiteEndTurn.AddThemeStyleboxOverride("normal", GaVisualFoundation.HudFlat(
             GaGraphiteTokens.SelectedSurface, GaGraphiteTokens.Attention, 3, 4, 1));
         _graphiteEndTurn.AddThemeStyleboxOverride("hover", GaVisualFoundation.HudFlat(
@@ -106,6 +108,46 @@ public partial class Main
         MouseFilter = MouseFilterEnum.Ignore
     };
 
+    private void AddGraphiteMetric(HBoxContainer row, string title, Label value, int width, int index)
+    {
+        var slot = new HBoxContainer
+        {
+            Name = "GANextMetric" + title,
+            CustomMinimumSize = new Vector2(width, 0),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+        slot.AddThemeConstantOverride("separation", 12);
+        var divider = new ColorRect
+        {
+            Color = GaGraphiteTokens.Border,
+            CustomMinimumSize = new Vector2(1, 28),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+        var column = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+        column.AddThemeConstantOverride("separation", 0);
+        var caption = NewTopMetric("Caption" + title);
+        caption.Text = title;
+        caption.AddThemeFontSizeOverride("font_size", 11);
+        caption.AddThemeColorOverride("font_color", GaGraphiteTokens.SecondaryText);
+        value.AddThemeFontSizeOverride("font_size", 18);
+        value.AddThemeColorOverride("font_color", GaGraphiteTokens.PrimaryText);
+        slot.AddChild(divider);
+        slot.AddChild(column);
+        column.AddChild(caption);
+        if (value.GetParent() is null) column.AddChild(value);
+        else value.Reparent(column);
+        row.AddChild(slot);
+        row.MoveChild(slot, index);
+        _graphiteMetricSlots.Add((slot, divider, caption, value));
+    }
+
     private void RefreshGraphiteTopBar(FoundationTacticalHumanAiTurnHost host)
     {
         if (_graphiteTopBar is null) return;
@@ -113,11 +155,10 @@ public partial class Main
         _graphiteIdentity!.Text = GaCivilizationVisualIdentity.EnglishNameFor(_humanCivilization.Value);
         _graphiteIdentity.TooltipText = $"Open Civilization (C) · {_graphiteIdentity.Text}";
         _graphiteTreasury!.Text = snapshot.Treasury.IsInitialized
-            ? "Treasury " + FormatTemporalMoney(snapshot.Treasury.Get(_humanCivilization).CashScaled)
-            : "Treasury —";
-        _graphitePopulation!.Text = "Population " +
-            snapshot.Workers.Workers.Count(worker => worker.Owner == _humanCivilization);
-        _compactTurnPulse!.Text = $"Turn {host.NextTurn.Value}";
+            ? FormatTemporalMoney(snapshot.Treasury.Get(_humanCivilization).CashScaled)
+            : "—";
+        _graphitePopulation!.Text = snapshot.Workers.Workers.Count(worker => worker.Owner == _humanCivilization).ToString();
+        _compactTurnPulse!.Text = host.NextTurn.Value.ToString();
         _compactTurnPulse.TooltipText = $"Committed revision {snapshot.Revision}";
         _graphiteEndTurn!.Disabled = _localEndTurnButton?.Disabled == true;
     }
@@ -131,13 +172,14 @@ public partial class Main
         if (!panel.IsVisibleInTree() || bounds.Size.Y < 36 ||
             _graphiteEndTurn?.IsVisibleInTree() != true ||
             _graphiteIdentity?.Text != GaCivilizationVisualIdentity.EnglishNameFor(_humanCivilization.Value) ||
-            _graphitePopulation?.Text != "Population " + snapshot.Workers.Workers.Count(worker => worker.Owner == _humanCivilization) ||
+            _graphitePopulation?.Text != snapshot.Workers.Workers.Count(worker => worker.Owner == _humanCivilization).ToString() ||
             _graphiteTreasury?.Text != (snapshot.Treasury.IsInitialized
-                ? "Treasury " + FormatTemporalMoney(snapshot.Treasury.Get(_humanCivilization).CashScaled) : "Treasury —") ||
-            _compactTurnPulse?.Text != $"Turn {host.NextTurn.Value}" ||
+                ? FormatTemporalMoney(snapshot.Treasury.Get(_humanCivilization).CashScaled) : "—") ||
+            _compactTurnPulse?.Text != host.NextTurn.Value.ToString() ||
             host.StateHash != hash)
             throw new InvalidOperationException("Graphite top bar authoritative readout or visibility failed.");
         AssertGraphiteIdentity(host);
+        AssertGraphiteMetricLayout(host, bounds);
         foreach (var child in new Control[] { _graphiteIdentity!, _graphiteTreasury!,
             _graphitePopulation!, _compactTurnPulse!, _graphiteEndTurn! })
         {
@@ -148,6 +190,41 @@ public partial class Main
                 throw new InvalidOperationException($"Graphite top bar clipped: {child.Name} {rect} in {bounds}");
         }
         GD.Print("GA_NEXT_R2371B_TOP_BAR_PASS own_metrics=true existing_commands=true hash_unchanged=true");
+    }
+
+    private void AssertGraphiteMetricLayout(FoundationTacticalHumanAiTurnHost host, Rect2 bounds)
+    {
+        var hash = host.StateHash;
+        if (_graphiteMetricSlots.Count != 3 ||
+            _interactiveEconomicPreviewBanner?.IsVisibleInTree() != false ||
+            bounds.Size.Y > 50f ||
+            _graphiteMetricSlots.Select(m => m.Caption.Text).SequenceEqual(
+                new[] { "Treasury", "Population", "Turn" }) != true)
+            throw new InvalidOperationException($"Graphite metric/header budget failed: height={bounds.Size.Y}");
+        float previousRight = _graphiteIdentity!.GetGlobalRect().End.X;
+        foreach (var metric in _graphiteMetricSlots)
+        {
+            var slot = metric.Slot.GetGlobalRect();
+            var caption = metric.Caption.GetGlobalRect();
+            var value = metric.Value.GetGlobalRect();
+            var divider = metric.Divider.GetGlobalRect();
+            if (slot.Position.X < previousRight + 4f ||
+                caption.End.Y > value.Position.Y + 1f ||
+                Math.Abs(caption.Position.X - value.Position.X) > 1f ||
+                divider.End.X >= caption.Position.X ||
+                caption.Position.Y < bounds.Position.Y - 1f ||
+                value.End.Y > bounds.End.Y + 1f ||
+                slot.End.X > _graphiteEndTurn!.GetGlobalRect().Position.X ||
+                metric.Caption.GetThemeFontSize("font_size") != 11 ||
+                metric.Value.GetThemeFontSize("font_size") != 18 ||
+                metric.Caption.GetThemeColor("font_color") != GaGraphiteTokens.SecondaryText ||
+                metric.Value.GetThemeColor("font_color") != GaGraphiteTokens.PrimaryText)
+                throw new InvalidOperationException($"Graphite two-line metric clipped or misaligned: {metric.Caption.Text} slot={slot} caption={caption} value={value}");
+            previousRight = slot.End.X;
+        }
+        if (host.StateHash != hash)
+            throw new InvalidOperationException("Graphite metric layout mutated simulation.");
+        GD.Print("GA_NEXT_R2371E_HEADER_PASS two_line_metrics=true dividers=true banner_hidden=true height_budget=true hash_unchanged=true");
     }
 
     private void AssertGraphiteIdentity(FoundationTacticalHumanAiTurnHost host)
@@ -216,7 +293,7 @@ public partial class Main
         _graphiteNotice = NewFooterReadout("GANextFooterNotice");
         _graphiteNotice.AddThemeColorOverride("font_color", GaGraphiteTokens.SecondaryText);
         _graphiteQaNotice = new Label { Name = "GANextFooterQaNotice", Text = "QA • Not final balance",
-            MouseFilter = MouseFilterEnum.Ignore, VerticalAlignment = VerticalAlignment.Center };
+            MouseFilter = MouseFilterEnum.Pass, VerticalAlignment = VerticalAlignment.Center };
         _graphiteQaNotice.AddThemeColorOverride("font_color", GaGraphiteTokens.Attention);
         _graphiteQaNotice.AddThemeFontSizeOverride("font_size", 11);
         row.AddChild(_graphiteContext);
@@ -267,16 +344,30 @@ public partial class Main
         bool rejected = message.Contains("rejected", StringComparison.OrdinalIgnoreCase);
         bool closed = message.StartsWith("Turn ", StringComparison.Ordinal);
         _graphiteNotice!.Text = rejected ? "Order rejected" :
-            closed ? message : "M · Map   /   Tab · Panels";
+            closed ? message : "";
         _graphiteNotice.TooltipText = rejected || closed ? message : _graphiteNotice.Text;
         _graphiteNotice.AddThemeColorOverride("font_color", rejected
             ? GaGraphiteTokens.Negative : GaGraphiteTokens.SecondaryText);
         _graphiteNotice.Visible = !_graphiteDiagnosticsVisible;
         _status!.Visible = _graphiteDiagnosticsVisible;
-        _status.TooltipText = _status.Text;
+        RefreshGraphiteQaDiagnostics();
         _graphiteQaNotice!.Visible = _interactiveEconomicPreviewActive;
         _graphitePanelsAction!.TooltipText = _workspaceWindow?.Visible == true
             ? "Hide operational panel (Tab)" : "Show operational panel (Tab)";
+    }
+
+    // Keep the complete original diagnostic evidence available on hover
+    // and in the Status readout. No extra market computation or polling.
+    private void RefreshGraphiteQaDiagnostics()
+    {
+        if (_graphiteFooter is null || _status is null || _graphiteQaNotice is null) return;
+        var details = _interactiveEconomicPreviewActive
+            ? _interactiveEconomicPreviewBanner?.Text ?? "" : "";
+        _graphiteQaNotice.TooltipText = details;
+        if (_graphiteDiagnosticsVisible && details.Length > 0)
+            _status.Text = details;
+        var engine = $"Godot {Engine.GetVersionInfo()["string"]} | .NET production shell";
+        _status.TooltipText = details.Length > 0 ? engine + "\n" + details : _status.Text;
     }
 
     private void AssertGraphiteFooter(FoundationTacticalHumanAiTurnHost host)
@@ -305,6 +396,28 @@ public partial class Main
                 bounds.End.X > rect.End.X + 1f || bounds.End.X > GetViewportRect().End.X + 1f)
                 throw new InvalidOperationException($"Footer action clipped: {action.Name} {bounds}");
         }
+        if (_interactiveEconomicPreviewActive)
+        {
+            var source = _interactiveEconomicPreviewBanner?.Text ?? "";
+            if (source.Length == 0 || _graphiteQaNotice!.TooltipText != source)
+                throw new InvalidOperationException("QA diagnostics no longer accessible from the footer.");
+            var previousText = _status!.Text;
+            try
+            {
+                ShowStatus();
+                if (!_status.Visible || _status.Text != source ||
+                    !_status.TooltipText.Contains(source, StringComparison.Ordinal) ||
+                    host.StateHash != hash)
+                    throw new InvalidOperationException("Status did not retain full QA diagnostics.");
+            }
+            finally
+            {
+                if (_graphiteDiagnosticsVisible) ShowStatus();
+                _status.Text = previousText;
+                RefreshGraphiteFooter();
+            }
+        }
+        GD.Print("GA_NEXT_R2371E_DIAGNOSTICS_PASS footer_notice=true full_status=true hash_unchanged=true");
         GD.Print("GA_NEXT_R2371C_SHELL_PASS footer=true existing_actions=true dock_width=true map_separate=true hash_unchanged=true");
     }
 }
