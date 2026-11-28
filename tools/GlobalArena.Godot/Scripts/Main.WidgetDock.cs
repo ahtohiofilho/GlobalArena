@@ -1,10 +1,12 @@
 using Godot;
 using GlobalArena.Simulation.Foundation;
+using GlobalArena.Runtime;
+using GlobalArena.World;
 
 namespace GlobalArena.Godot;
 
-/// <summary>First widget-first pass. All local cards remain reachable,
-/// and collapsed content is the original control tree, not a duplicate UI.</summary>
+/// <summary>Contextual presentation over the existing local widget controls.
+/// Only the active entity is visible; its detailed controls remain reusable.</summary>
 public partial class Main
 {
     private readonly Dictionary<string, (Button Header, VBoxContainer Content)> _widgetSections = new();
