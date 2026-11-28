@@ -378,12 +378,15 @@ public partial class Main
         {
             SetHudMoveArmed(false);
             _hudMapEdge = id;
+            _contextConnectionPicker = false;
             var context = ReadWorldContextNode();
             _hudMapEdgeSource = context.HasValue && edge.IncidentCellIds.Any(x => x.Value == context.Value)
                 ? context : source.FineStrategicCellId.Value;
             source = new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters,
                 new StrategicCellId(_hudMapEdgeSource.Value));
             RefreshWorldInfrastructure();
+            RefreshContextualDock();
+            RefreshGraphiteFooter();
         }
         var link = FoundationLocalConnectionsProjector.Read(host.Snapshot, host.Incidence, source)
             .Single(r => r.Edge == id);

@@ -49,6 +49,8 @@ public partial class Main
             _hudMapEdge = _worldInfrastructureLinks[(int)index].Edge;
             _hudMapEdgeSource = _worldInfrastructureNode;
             RefreshWorldInfrastructureDetail();
+            RefreshContextualDock();
+            RefreshGraphiteFooter();
         };
         _worldInfrastructureDetail = WorldLayerPlaceholder("");
         body.AddChild(_worldInfrastructureDetail);
@@ -238,10 +240,10 @@ public partial class Main
     private void ExerciseWorldInfrastructure(FoundationTacticalHumanAiTurnHost host, PhysicalTacticalTileId node, bool fund)
     {
         var hash = host.StateHash;
-        SetWidgetSectionExpanded("Infrastructure", true);
         var source = node.FineStrategicCellId.Value;
         _hudMapEdge = null;
-        RefreshWorldInfrastructure();
+        OpenContextConnections();
+        AssertContextualSelection(ContextualEntity.Connection);
         var expected = FoundationLocalConnectionsProjector.Read(host.Snapshot, host.Incidence, node);
         if (_worldInfrastructureNode != source || !_worldInfrastructureLinks.SequenceEqual(expected) ||
             _worldInfrastructureSelector?.ItemCount != expected.Count ||

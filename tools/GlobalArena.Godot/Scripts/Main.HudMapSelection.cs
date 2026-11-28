@@ -75,6 +75,8 @@ public partial class Main
             !q.Orders.Any(o => o.Kind == FoundationWorkerOrderKind.Move && o.Destination == target) ||
             host.StateHash != hash || _tacticalPreview.TacticalCameraState != camera)
             throw new InvalidOperationException("Armed right-click did not queue exactly one move without recentering.");
+        AssertContextualSelection(ContextualEntity.Worker);
+        GD.Print("GA_NEXT_R2372C_MOVE_CONTEXT_PASS worker_retained=true destination_not_selection=true");
         GD.Print("GA_NEXT_R23063_MAP_SELECTION_PASS neutral_start=true map_edge=true armed_right_click=true one_order=true hash_unchanged=true");
     }
 }

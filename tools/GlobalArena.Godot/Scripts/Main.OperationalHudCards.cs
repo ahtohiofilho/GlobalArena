@@ -60,14 +60,14 @@ public partial class Main
             if (portrait.GetThemeStylebox("panel") is not StyleBoxFlat style ||
                 !Matches(style.BgColor, GaGraphiteTokens.Recess) ||
                 !Matches(style.BorderColor, GaGraphiteTokens.SubtleBorder) ||
-                portrait.GetGlobalRect().Size.X < 79f || !portrait.IsVisibleInTree())
+                (portrait.IsVisibleInTree() && portrait.GetGlobalRect().Size.X < 79f))
                 throw new InvalidOperationException($"Graphite portrait material or geometry regressed: {portrait.Name} {portrait.GetGlobalRect()}");
         }
         foreach (var action in new[] { _localMoveButton!, _localCancelQueuedButton!, _worldUnitDetails!, _worldInfrastructureManage! })
             if (action.GetThemeStylebox("normal") is not StyleBoxFlat style ||
                 !Matches(style.BgColor, GaGraphiteTokens.Raised) ||
                 !Matches(style.BorderColor, GaGraphiteTokens.Border) ||
-                action.GetGlobalRect().Size.X > 52f || action.Text.Length != 0)
+                (action.IsVisibleInTree() && action.GetGlobalRect().Size.X > 52f) || action.Text.Length != 0)
                 throw new InvalidOperationException($"Graphite action material or compact geometry regressed: {action.Name} {action.GetGlobalRect()}");
     }
 
@@ -153,12 +153,20 @@ public partial class Main
         var terrainFacts = HudObjectFacts(terrainRow);
         _terrainSurface.Reparent(terrainFacts);
         GaVisualFoundation.StyleHudIdentity(_terrainSurface);
+        _contextCityIdentity = new Label { Visible = false };
+        GaVisualFoundation.StyleHudIdentity(_contextCityIdentity);
+        terrainFacts.AddChild(_contextCityIdentity);
         oldSurface.Visible = false;
         var access = (HBoxContainer)_terrainFootState!.GetParent().GetParent();
         access.Reparent(terrainFacts);
         city.Reparent(access);
         _hudTerrainCity = city;
         city.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+        _contextConnectionsAction = new Button { Name = "GANextContextConnections",
+            Text = "Connections", TooltipText = "Inspect incident connections",
+            SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+        _contextConnectionsAction.Pressed += OpenContextConnections;
+        terrainFacts.AddChild(_contextConnectionsAction);
         _operationalContext!.Visible = false;
         RefreshWorldTerrain();
     }
@@ -186,45 +194,29 @@ public partial class Main
 
     private void AssertOperationalCardLayout(Rect2 bounds)
     {
-        var objects = new[] { _hudUnitObject, _hudInfrastructureObject, _hudTerrainObject };
-        // Record full geometry before asserting so any remaining overflow
-        // can be diagnosed in one run. Require the complete local cards,
-        // not just their headings or the upper edge of the last object.
-        GD.Print($"GA_NEXT_R23062A_LAYOUT viewport={bounds} unit={_worldUnitCard!.GetGlobalRect()} infrastructure={_worldInfrastructureCard!.GetGlobalRect()} terrain={_worldTerrainCard!.GetGlobalRect()} planet={_worldPlanetCard!.GetGlobalRect()}");
-        foreach (var panel in objects)
-        {
-            if (panel?.IsVisibleInTree() != true)
-                throw new InvalidOperationException("Operational object summary missing at startup.");
-            var rect = panel.GetGlobalRect();
-            if (rect.Position.Y < bounds.Position.Y - 1f || rect.End.Y > bounds.End.Y + 1f)
-                throw new InvalidOperationException($"Operational object clipped: {panel.Name} {rect} in {bounds}");
-        }
-        foreach (var card in new[] { _worldUnitCard!, _worldInfrastructureCard!, _worldTerrainCard! })
+        var active = ReadContextualEntity();
+        AssertContextualSelection(active);
+        var card = ActiveContextualCard(active);
+        if (card is not null)
         {
             var rect = card.GetGlobalRect();
             if (rect.Position.Y < bounds.Position.Y - 1f || rect.End.Y > bounds.End.Y + 1f)
-                throw new InvalidOperationException($"Complete operational card clipped: {card.Name} {rect} in {bounds}");
+                throw new InvalidOperationException($"Active operational card clipped: {card.Name} {rect} in {bounds}");
         }
-        if (_hudUnitActions?.IsVisibleInTree() != true ||
-            !_hudUnitObject!.IsAncestorOf(_hudUnitActions) ||
-            _hudInfrastructureObject?.IsAncestorOf(_worldInfrastructureManage!) != true ||
+        if (!_hudUnitObject!.IsAncestorOf(_hudUnitActions!) ||
+            !_hudInfrastructureObject!.IsAncestorOf(_worldInfrastructureManage!) ||
             !_hudUnitObject.IsAncestorOf(_localWorkerSelector!) ||
             _hudInfrastructureSummary?.IsAncestorOf(_worldInfrastructureManage!) != true ||
-            _worldInfrastructureDiagram?.IsVisibleInTree() == true ||
-            _terrainWidgets?.IsVisibleInTree() == true ||
             _localOrderStatus?.IsVisibleInTree() != false ||
             _hudFeedback?.IsVisibleInTree() != false)
-            throw new InvalidOperationException("Operational card hierarchy or instruction suppression failed.");
-        var actions = _hudUnitActions.GetGlobalRect();
-        if (actions.End.Y > bounds.End.Y + 1f ||
-            _worldInfrastructureManage!.GetGlobalRect().End.Y > bounds.End.Y + 1f)
-            throw new InvalidOperationException("Default operational actions clipped.");
-        AssertIntegratedActionStrip(_hudUnitObject!, _hudUnitActions);
-        AssertIntegratedActionStrip(_hudInfrastructureObject!, _hudInfrastructureActions!);
-        if (_worldUnitCard!.GetGlobalRect().End.Y + GraphiteSectionGap > _worldInfrastructureCard!.GetGlobalRect().Position.Y + 1f ||
-            _worldInfrastructureCard.GetGlobalRect().End.Y + GraphiteSectionGap > _worldTerrainCard!.GetGlobalRect().Position.Y + 1f)
-            throw new InvalidOperationException("Compact entity sections overlap.");
-        GD.Print("GA_NEXT_R2372A_DOCK_PASS integrated_actions=true compact_gap=true cards_visible=true fixed_planet=true");
+            throw new InvalidOperationException("Operational hierarchy or instruction suppression failed.");
+        if (active == ContextualEntity.Worker)
+            AssertIntegratedActionStrip(_hudUnitObject, _hudUnitActions!);
+        if (active == ContextualEntity.Connection)
+            AssertIntegratedActionStrip(_hudInfrastructureObject, _hudInfrastructureActions!);
+        if (active != ContextualEntity.Connection && _worldInfrastructureDiagram?.IsVisibleInTree() == true ||
+            active is not (ContextualEntity.City or ContextualEntity.Terrain) && _terrainWidgets?.IsVisibleInTree() == true)
+            throw new InvalidOperationException("Inactive details consume the contextual slot.");
     }
 
     private static void AssertIntegratedActionStrip(PanelContainer panel, HBoxContainer strip)

@@ -1,10 +1,12 @@
 using Godot;
 using GlobalArena.Simulation.Foundation;
+using GlobalArena.Runtime;
+using GlobalArena.World;
 
 namespace GlobalArena.Godot;
 
-/// <summary>First widget-first pass. All local cards remain reachable,
-/// and collapsed content is the original control tree, not a duplicate UI.</summary>
+/// <summary>Contextual presentation over the existing local widget controls.
+/// Only the active entity is visible; its detailed controls remain reusable.</summary>
 public partial class Main
 {
     private readonly Dictionary<string, (Button Header, VBoxContainer Content)> _widgetSections = new();
@@ -42,7 +44,8 @@ public partial class Main
         bool changed = section.Content.Visible != expanded;
         section.Content.Visible = expanded;
         if (changed) GaHudMotion.SetDisclosure(section.Content, expanded);
-        section.Header.Text = name.ToUpperInvariant();
+        section.Header.Text = name == "Terrain" && ReadContextualEntity() == ContextualEntity.City
+            ? "CITY" : name.ToUpperInvariant();
         section.Header.Icon = GaHudWidgets.Icon(expanded ? "down" : "right");
         section.Header.TooltipText = expanded ? $"Collapse {name}" : $"Expand {name}";
     }
@@ -118,6 +121,7 @@ public partial class Main
         // the optional detail widgets, not the primary object and action.
         PinOperationalSummary("Infrastructure", _hudInfrastructureSummary!);
         PinOperationalSummary("Terrain", _hudTerrainSummary!);
+        ComposeContextualDock();
         RefreshOperationalFeedback();
     }
 
@@ -141,14 +145,8 @@ public partial class Main
         if (_widgetSections.Count != 3 || !_widgetSections["Unit"].Content.Visible ||
             _widgetSections["Infrastructure"].Content.Visible || _widgetSections["Terrain"].Content.Visible)
             throw new InvalidOperationException("Widget defaults invalid.");
+        AssertContextualSelection(ContextualEntity.None);
         var bounds = scroll.GetGlobalRect();
-        // At minimum the three local headers must fit in the default smoke viewport.
-        foreach (var section in _widgetSections.Values)
-        {
-            var rect = section.Header.GetGlobalRect();
-            if (rect.Position.Y < bounds.Position.Y - 1f || rect.End.Y > bounds.End.Y + 1f)
-                throw new InvalidOperationException($"Widget header clipped at startup: {section.Header.Text}; bounds={bounds}; rect={rect}");
-        }
         AssertOperationalCardLayout(bounds);
         AssertGraphiteHud();
         GaHudEffects.ExerciseContract(_hudPortraitFrames, new[] { _hudUnitObject!, _hudInfrastructureObject!, _hudTerrainObject! },
@@ -156,9 +154,51 @@ public partial class Main
         var footer = _worldPlanetCard!.GetGlobalRect();
         AssertPlanetFirst();
         var planetTitle = (Label)_planetLegacyHeader!.GetChild(0);
-        GD.Print($"GA_NEXT_R23061A1_LAYOUT local={bounds} planet={footer} terrain={_widgetSections["Terrain"].Header.GetGlobalRect()}");
-        foreach (var name in new[] { "Unit", "Infrastructure", "Terrain" })
+
+        var worker = host.Snapshot.Workers.Workers.First(w => w.Owner == _humanCivilization && w.TacticalTileId.HasValue);
+        var retained = worker.Id.Value;
+        OnCanonicalWorkerBadgeClicked(retained);
+        AssertContextualSelection(ContextualEntity.Worker);
+        for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertOperationalCardLayout(bounds);
+        AssertGraphiteHud();
+
+        var water = host.Incidence.FineTopology.Cells.First(c =>
+            _r123FineGeography!.SurfaceAtIndex((int)c.Id.Value - 1) == FoundationFineSurfaceKind.OpenWater &&
+            !_tacticalPreview.LocalSiteMarkerTileIds.Contains(c.Id.Value));
+        OnTacticalPhysicalTileClicked(new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, water.Id));
+        AssertContextualSelection(ContextualEntity.Terrain);
+        for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertOperationalCardLayout(bounds);
+        var site = _tacticalPreview.LocalSiteMarkerTileIds.First();
+        OnCartographicLocalSiteSelected(site);
+        AssertContextualSelection(ContextualEntity.City);
+        if (_cityWindowLayer?.Visible != true || _contextCityIdentity?.Text != $"City · Node {site}")
+            throw new InvalidOperationException("City selection did not expose the canonical city.");
+        _cityWindowLayer.Hide();
+        for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertOperationalCardLayout(bounds);
+        _contextConnectionsAction!.EmitSignal(Button.SignalName.Pressed);
+        AssertContextualSelection(ContextualEntity.Connection);
+        if (_worldInfrastructureSelector?.IsVisibleInTree() != true || _worldInfrastructureLinks.Count == 0)
+            throw new InvalidOperationException("Contextual connection picker is unavailable.");
+        var link = _worldInfrastructureLinks.First();
+        OnR227MapConnectionRequested(link.Edge);
+        AssertContextualSelection(ContextualEntity.Connection);
+        if (_cityLinkDetail?.IsVisibleInTree() != true || _selectedLocalWorkerId != retained)
+            throw new InvalidOperationException("Connection selection lost its retained worker or canonical dialog.");
+        _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
+        SetWidgetSectionExpanded("Infrastructure", false);
+        for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertOperationalCardLayout(bounds);
+        AssertGraphiteHud();
+
+        // Exercise real disclosure controls only while their entity is active.
+        foreach (var name in new[] { "Infrastructure", "Terrain", "Unit" })
         {
+            if (name == "Terrain")
+                OnTacticalPhysicalTileClicked(new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, water.Id));
+            if (name == "Unit") OnOperationalWorkerSelected(retained);
             var section = _widgetSections[name];
             bool was = section.Content.Visible;
             section.Header.EmitSignal(Button.SignalName.Pressed);
@@ -166,6 +206,19 @@ public partial class Main
             section.Header.EmitSignal(Button.SignalName.Pressed);
             if (section.Content.Visible != was) throw new InvalidOperationException("Widget restore failed.");
         }
+        if (_selectedLocalWorkerId != retained)
+            throw new InvalidOperationException("Entity navigation erased retained worker.");
+        _selectedLocalWorkerId = null;
+        _selectedCartographicSite = null;
+        _operationalSelectedTile = null;
+        _operationalCitySelected = false;
+        _hudMapEdge = null;
+        _hudMapEdgeSource = null;
+        _contextConnectionPicker = false;
+        RefreshFineTacticalWorkerControls();
+        AssertContextualSelection(ContextualEntity.None);
+        GD.Print("GA_NEXT_R2372C_CONTEXT_PASS empty=true worker=true terrain=true city=true connection=true retained_worker=true one_slot=true");
+
         foreach (var button in new[] { _localMoveButton, _localCancelQueuedButton, _worldUnitDetails, _worldInfrastructureManage })
             if (button?.Icon is null || !string.IsNullOrEmpty(button.Text) || string.IsNullOrEmpty(button.TooltipText))
                 throw new InvalidOperationException("Icon action contract failed.");
@@ -201,8 +254,9 @@ public partial class Main
         finally { metricRow.Free(); }
         GD.Print("GA_NEXT_VISUAL02D_TYPE_PASS identities=3 sections=3 planet=true metric=true feedback=true");
         GD.Print("GA_NEXT_VISUAL01_MATERIAL_PASS neutral_planes=true cached_light=true independent_action_states=true motion_attached=true");
-        GD.Print("GA_NEXT_R2371A_GRAPHITE_HUD_PASS palette_roles=true framed_portraits=true compact_actions=true separate_slots=true");
+        GD.Print("GA_NEXT_R2371A_GRAPHITE_HUD_PASS palette_roles=true framed_portraits=true compact_actions=true contextual_slot=true");
+        GD.Print("GA_NEXT_R2372A_DOCK_PASS integrated_actions=true compact_gap=true active_card_visible=true fixed_planet=true");
         GD.Print("GA_NEXT_R23062_OPERATIONAL_CARD_PASS visual_summaries=true action_strips=true instruction_hidden=true feedback_preserved=true");
-        GD.Print("GA_NEXT_R23061A_WIDGET_SHELL_PASS icon_actions=true collapsible=true headers_visible=true fixed_planet=true read_only=true");
+        GD.Print("GA_NEXT_R23061A_WIDGET_SHELL_PASS icon_actions=true collapsible=true active_header=true fixed_planet=true read_only=true");
     }
 }

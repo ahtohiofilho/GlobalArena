@@ -1,0 +1,99 @@
+using Godot;
+
+namespace GlobalArena.Godot;
+
+/// <summary>R237.2C: one visible contextual slot, backed by the original
+/// control trees. Active presentation never destroys retained command context.</summary>
+public partial class Main
+{
+    private enum ContextualEntity { None, Worker, Connection, City, Terrain }
+    private bool _contextConnectionPicker;
+    private ContextualEntity _lastContextualEntity;
+    private Label? _contextEmpty, _contextCityIdentity;
+    private Button? _contextConnectionsAction;
+
+    private ContextualEntity ReadContextualEntity()
+    {
+        if (_hudMapEdge.HasValue || (_contextConnectionPicker && ReadWorldContextNode().HasValue))
+            return ContextualEntity.Connection;
+        if (_operationalCitySelected && _selectedCartographicSite.HasValue) return ContextualEntity.City;
+        if (_operationalSelectedTile.HasValue) return ContextualEntity.Terrain;
+        if (_selectedLocalWorkerId.HasValue) return ContextualEntity.Worker;
+        return ContextualEntity.None;
+    }
+
+    private PanelContainer? ActiveContextualCard(ContextualEntity entity) => entity switch
+    {
+        ContextualEntity.Worker => _worldUnitCard,
+        ContextualEntity.Connection => _worldInfrastructureCard,
+        ContextualEntity.City or ContextualEntity.Terrain => _worldTerrainCard,
+        _ => null
+    };
+
+    private void ComposeContextualDock()
+    {
+        _contextEmpty = new Label
+        {
+            Name = "GANextContextEmpty", Text = "Select a worker, city, connection or tile.",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+        _contextEmpty.AddThemeColorOverride("font_color", GaGraphiteTokens.SecondaryText);
+        _worldLayerStack!.AddChild(_contextEmpty);
+        RefreshContextualDock();
+    }
+
+    private void OpenContextConnections()
+    {
+        if (_contextEmpty is null || !ReadWorldContextNode().HasValue) return;
+        SetHudMoveArmed(false);
+        _contextConnectionPicker = true;
+        RefreshWorldInfrastructure();
+        RefreshContextualDock();
+        SetWidgetSectionExpanded("Infrastructure", true);
+        RefreshGraphiteFooter();
+    }
+
+    private void RefreshContextualDock()
+    {
+        if (_contextEmpty is null) return;
+        var active = ReadContextualEntity();
+        var card = ActiveContextualCard(active);
+        _worldUnitCard!.Visible = card == _worldUnitCard;
+        _worldInfrastructureCard!.Visible = card == _worldInfrastructureCard;
+        _worldTerrainCard!.Visible = card == _worldTerrainCard;
+        _contextEmpty.Visible = active == ContextualEntity.None;
+        bool isCity = active == ContextualEntity.City;
+        _contextCityIdentity!.Visible = isCity;
+        _contextCityIdentity.Text = isCity ? $"City · Node {_selectedCartographicSite}" : "";
+        _terrainSurface!.Visible = !isCity;
+        if (isCity)
+        {
+            _terrainSurfaceIcon!.Texture = GaHudWidgets.Picture("city");
+            _terrainSurfaceIcon.Modulate = Colors.White;
+        }
+        _hudTerrainCity!.Visible = isCity;
+        _contextConnectionsAction!.Visible = active is ContextualEntity.City or ContextualEntity.Terrain;
+        _widgetSections["Terrain"].Header.Text = isCity ? "CITY" : "TERRAIN";
+        if (_lastContextualEntity != active)
+        {
+            _lastContextualEntity = active;
+            if (_worldLayerScroll is not null) _worldLayerScroll.ScrollVertical = 0;
+        }
+    }
+
+    private void AssertContextualSelection(ContextualEntity expected)
+    {
+        if (_contextEmpty is null || ReadContextualEntity() != expected)
+            throw new InvalidOperationException($"Expected contextual {expected}; actual={ReadContextualEntity()}.");
+        var active = ActiveContextualCard(expected);
+        foreach (var card in new[] { _worldUnitCard!, _worldInfrastructureCard!, _worldTerrainCard! })
+            if (card.Visible != (card == active))
+                throw new InvalidOperationException($"Contextual view leaked: {card.Name} expected={expected}");
+        if (_contextEmpty.Visible != (expected == ContextualEntity.None) ||
+            _contextCityIdentity?.Visible != (expected == ContextualEntity.City) ||
+            _worldPlanetCard?.Visible != true)
+            throw new InvalidOperationException($"Contextual empty/city/planet state invalid for {expected}.");
+    }
+}

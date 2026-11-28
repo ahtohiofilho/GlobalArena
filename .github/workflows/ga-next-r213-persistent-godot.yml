@@ -104,9 +104,11 @@ jobs:
           grep -q 'GA_NEXT_R23061E_PLANET_WIDGET_PASS' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372_PLANET_FIRST_PASS actual_mesh=true enlarged=true no_permanent_stats=true globe_action=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R23062_OPERATIONAL_CARD_PASS' "$RUNNER_TEMP/local-economy.log"
-          grep -q 'GA_NEXT_R2372A_DOCK_PASS integrated_actions=true compact_gap=true cards_visible=true fixed_planet=true' "$RUNNER_TEMP/local-economy.log"
+          grep -q 'GA_NEXT_R2372A_DOCK_PASS integrated_actions=true compact_gap=true active_card_visible=true fixed_planet=true' "$RUNNER_TEMP/local-economy.log"
+          grep -q 'GA_NEXT_R2372C_CONTEXT_PASS empty=true worker=true terrain=true city=true connection=true retained_worker=true one_slot=true' "$RUNNER_TEMP/local-economy.log"
+          grep -q 'GA_NEXT_R2372C_MOVE_CONTEXT_PASS worker_retained=true destination_not_selection=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R23063_MAP_SELECTION_PASS' "$RUNNER_TEMP/local-economy.log"
-          grep -q 'GA_NEXT_R2371A_GRAPHITE_HUD_PASS palette_roles=true framed_portraits=true compact_actions=true separate_slots=true' "$RUNNER_TEMP/local-economy.log"
+          grep -q 'GA_NEXT_R2371A_GRAPHITE_HUD_PASS palette_roles=true framed_portraits=true compact_actions=true contextual_slot=true' "$RUNNER_TEMP/local-economy.log"
           test "$(grep -c 'GA_NEXT_R2371B_TOP_BAR_PASS own_metrics=true existing_commands=true hash_unchanged=true' "$RUNNER_TEMP/local-economy.log")" -ge 2
           test "$(grep -c 'GA_NEXT_R2371C_SHELL_PASS footer=true existing_actions=true dock_width=true map_separate=true hash_unchanged=true' "$RUNNER_TEMP/local-economy.log")" -ge 2
           test "$(grep -c 'GA_NEXT_R2371D_IDENTITY_PASS flag_color=true canonical_window=true clean_header=true hash_unchanged=true' "$RUNNER_TEMP/local-economy.log")" -ge 2

@@ -123,6 +123,7 @@ public partial class Main : Control
         RefreshSelectedUnitSlot();
         RefreshWorldInfrastructure();
         RefreshWorldTerrain();
+        RefreshContextualDock();
         RefreshGraphiteFooter();
     }
     private void RefreshSelectedUnitSlot()
@@ -900,6 +901,7 @@ public partial class Main : Control
                 return;
             SetHudMoveArmed(false);
             _hudMapEdge = null;
+            _contextConnectionPicker = false;
             _selectedLocalWorkerId = id;
             _operationalCitySelected = false;
             _operationalSelectedTile = null;
@@ -1181,6 +1183,7 @@ public partial class Main : Control
             return;
         SetHudMoveArmed(false);
         _hudMapEdge = null;
+        _contextConnectionPicker = false;
         _selectedLocalWorkerId = id;
         _operationalCitySelected = false;
         _operationalSelectedTile = null;
@@ -1226,6 +1229,7 @@ public partial class Main : Control
         {
             SetHudMoveArmed(false);
             _hudMapEdge = null;
+            _contextConnectionPicker = false;
             _operationalSelectedTile = tile.FineStrategicCellId.Value;
             _operationalCitySelected = false;
             if (_tacticalPreview.LocalSiteMarkerTileIds.Contains(tile.FineStrategicCellId.Value))
@@ -2304,6 +2308,7 @@ public partial class Main : Control
                     _operationalSelectedTile = null;
                     _operationalCitySelected = false;
                     _hudMapEdge = null;
+                    _contextConnectionPicker = false;
                     _hudMapEdgeSource = null;
                     SetHudMoveArmed(false);
                 }

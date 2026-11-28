@@ -330,6 +330,15 @@ public partial class Main
         var location = _operationalCitySelected && _selectedCartographicSite.HasValue
             ? $"City · Node {_selectedCartographicSite.Value}"
             : _operationalSelectedTile.HasValue ? $"Node {_operationalSelectedTile.Value}" : "";
+        if (_contextEmpty is not null)
+            return ReadContextualEntity() switch
+            {
+                ContextualEntity.Connection => _hudMapEdge is { } edge
+                    ? $"Connection #{edge.FineStrategicEdgeId.Value}" : $"Connections · Node {ReadWorldContextNode()}",
+                ContextualEntity.City or ContextualEntity.Terrain => location,
+                ContextualEntity.Worker when worker is not null => $"Worker #{worker.Id.Value}",
+                _ => "Select a worker or tile"
+            };
         return worker is not null
             ? $"Worker #{worker.Id.Value}" + (location.Length == 0 ? "" : " · " + location)
             : location.Length == 0 ? "Select a worker or tile" : location;

@@ -81,6 +81,7 @@ public partial class Main
             return;
         SetHudMoveArmed(false);
         _hudMapEdge = null;
+        _contextConnectionPicker = false;
         _selectedCartographicSite = physicalTileId;
         RefreshLocalSiteSelectionQa();
         // Map -> administration is a single action: no additional TAB
