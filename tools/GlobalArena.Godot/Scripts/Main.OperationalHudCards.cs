@@ -8,7 +8,8 @@ namespace GlobalArena.Godot;
 public partial class Main
 {
     private VBoxContainer? _hudInfrastructureSummary, _hudTerrainSummary;
-    private TextureRect? _hudInfrastructurePicture;
+    private TextureRect? _hudInfrastructurePicture, _hudWorkerArt;
+    private const string WorkerPortraitPath = "res://Assets/Art/worker-portrait.jpg";
     private Label? _hudInfrastructureKind, _hudFeedback;
     private PanelContainer? _hudUnitObject, _hudInfrastructureObject, _hudTerrainObject;
     private HBoxContainer? _hudUnitActions, _hudInfrastructureActions;
@@ -94,15 +95,27 @@ public partial class Main
 
     private void ComposeOperationalCards(VBoxContainer unit, VBoxContainer infrastructure, VBoxContainer terrain, Button city)
     {
-        // Unit: existing silhouette + identity/selector/status inside one
-        // object; the three real actions sit inside the facts compartment.
+        // R237.2D.1: original Worker type art, not a generated individual.
+        // The existing identity, authoritative facts and actions remain unchanged.
         var oldUnitRow = (HBoxContainer)_selectedUnitIdentity!.GetParent();
         _hudUnitActions = (HBoxContainer)_localMoveButton!.GetParent();
         var orderPanel = _hudUnitActions.GetParent();
         while (orderPanel.GetParent() != unit) orderPanel = orderPanel.GetParent();
         _hudUnitObject = HudObject(unit, "GANextHudUnitObject", out var unitRow);
-        var portrait = (Control)oldUnitRow.GetChild(0);
-        FrameHudPortrait(unitRow, portrait, "Selected unit");
+        var art = GD.Load<Texture2D>(WorkerPortraitPath) ??
+            throw new InvalidOperationException("Missing original Worker portrait.");
+        _hudWorkerArt = new TextureRect
+        {
+            Name = "GANextWorkerArt",
+            Texture = art,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+        FrameHudPortrait(unitRow, _hudWorkerArt, "Worker · unit type illustration");
+        _hudWorkerArt.CustomMinimumSize = new Vector2(72, 72);
+        // Keep the old silhouette only inside the hidden legacy row;
+        // it is not the visible portrait in the Graphite contextual dock.
         var unitFacts = HudObjectFacts(unitRow);
         _localWorkerSelector!.Reparent(unitFacts);
         _localWorkerSelector.CustomMinimumSize = new Vector2(0, 26);
@@ -217,6 +230,22 @@ public partial class Main
         if (active != ContextualEntity.Connection && _worldInfrastructureDiagram?.IsVisibleInTree() == true ||
             active is not (ContextualEntity.City or ContextualEntity.Terrain) && _terrainWidgets?.IsVisibleInTree() == true)
             throw new InvalidOperationException("Inactive details consume the contextual slot.");
+    }
+
+    private void AssertWorkerArt()
+    {
+        var art = _hudWorkerArt ?? throw new InvalidOperationException("Worker art control missing.");
+        var texture = art.Texture ?? throw new InvalidOperationException("Worker art texture missing.");
+        if (!art.IsVisibleInTree() || _hudUnitObject?.IsAncestorOf(art) != true ||
+            art.MouseFilter != MouseFilterEnum.Ignore ||
+            texture.ResourcePath != WorkerPortraitPath ||
+            texture.GetWidth() != 144 || texture.GetHeight() != 144 ||
+            art.GetGlobalRect().Size.X < 71f || art.GetGlobalRect().Size.Y < 71f ||
+            _hudUnitObject.GetGlobalRect().Size.X > _worldLayerScroll!.GetGlobalRect().Size.X + 1f ||
+            _hudUnitObject.FindChildren("*", "R218WorkerSilhouette", true, false)
+                .OfType<Control>().Any(c => c.IsVisibleInTree()))
+            throw new InvalidOperationException("Original Worker art did not fit its contextual slot.");
+        GD.Print("GA_NEXT_R2372D1_WORKER_ART_PASS imported_texture=true original_portrait=true passive_art=true fits_slot=true");
     }
 
     private static void AssertIntegratedActionStrip(PanelContainer panel, HBoxContainer strip)
