@@ -160,6 +160,7 @@ public partial class Main
         OnCanonicalWorkerBadgeClicked(retained);
         AssertContextualSelection(ContextualEntity.Worker);
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertWorkerArt();
         AssertOperationalCardLayout(bounds);
         AssertGraphiteHud();
 
