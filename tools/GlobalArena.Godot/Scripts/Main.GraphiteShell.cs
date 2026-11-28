@@ -133,4 +133,127 @@ public partial class Main
         }
         GD.Print("GA_NEXT_R2371B_TOP_BAR_PASS own_metrics=true existing_commands=true hash_unchanged=true");
     }
+
+    // R237.1C: keep the existing single map/dock layout and command handlers.
+    // The footer owns context and navigation, never a new simulation read model.
+    private PanelContainer? _graphiteFooter;
+    private Label? _graphiteContext, _graphiteNotice, _graphiteQaNotice;
+    private Button? _graphiteMapAction, _graphitePanelsAction;
+    private bool _graphiteDiagnosticsVisible;
+
+    private void ComposeGraphiteFooter(VBoxContainer root, HBoxContainer header, Button status)
+    {
+        var diagnostic = _status ?? throw new InvalidOperationException("Existing status label missing.");
+        int index = diagnostic.GetIndex();
+        var panel = new PanelContainer
+        {
+            Name = "GANextGraphiteFooter",
+            CustomMinimumSize = new Vector2(0, 24),
+            MouseFilter = MouseFilterEnum.Stop
+        };
+        panel.AddThemeStyleboxOverride("panel", GaVisualFoundation.HudFlat(
+            GaGraphiteTokens.Panel, GaGraphiteTokens.Border, 3, 0, 1));
+        GaHudEffects.AttachSurface(panel, GaHudPlane.Footer);
+        root.AddChild(panel);
+        root.MoveChild(panel, index);
+        var row = new HBoxContainer { Name = "GANextFooterContent" };
+        row.AddThemeConstantOverride("separation", 8);
+        panel.AddChild(row);
+        _graphiteFooter = panel;
+
+        _graphiteContext = NewFooterReadout("GANextFooterContext");
+        _graphiteNotice = NewFooterReadout("GANextFooterNotice");
+        _graphiteNotice.AddThemeColorOverride("font_color", GaGraphiteTokens.SecondaryText);
+        _graphiteQaNotice = new Label { Name = "GANextFooterQaNotice", Text = "QA • Not final balance",
+            MouseFilter = MouseFilterEnum.Ignore, VerticalAlignment = VerticalAlignment.Center };
+        _graphiteQaNotice.AddThemeColorOverride("font_color", GaGraphiteTokens.Attention);
+        _graphiteQaNotice.AddThemeFontSizeOverride("font_size", 11);
+        row.AddChild(_graphiteContext);
+        row.AddChild(_graphiteNotice);
+        diagnostic.Reparent(row);
+        diagnostic.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        diagnostic.ClipText = true;
+        diagnostic.MouseFilter = MouseFilterEnum.Pass;
+        row.AddChild(_graphiteQaNotice);
+
+        // Move actual buttons, retaining names, signals and shortcuts.
+        _graphiteMapAction = header.GetNode<Button>("GANextPlanetButton");
+        _graphitePanelsAction = header.GetNode<Button>("GANextPanelsButton");
+        foreach (var action in new[] { _graphiteMapAction, _graphitePanelsAction, status })
+        {
+            action.Reparent(row);
+            action.CustomMinimumSize = new Vector2(0, 22);
+        }
+        status.TooltipText = "Toggle system diagnostics";
+        RefreshGraphiteFooter();
+    }
+
+    private static Label NewFooterReadout(string name) => new()
+    {
+        Name = name, SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        VerticalAlignment = VerticalAlignment.Center,
+        ClipText = true, MouseFilter = MouseFilterEnum.Pass
+    };
+
+    private string ReadGraphiteContext()
+    {
+        var worker = _tacticalHost?.Snapshot.Workers.Workers.FirstOrDefault(w =>
+            w.Owner == _humanCivilization && w.Id.Value == _selectedLocalWorkerId);
+        var location = _operationalCitySelected && _selectedCartographicSite.HasValue
+            ? $"City · Node {_selectedCartographicSite.Value}"
+            : _operationalSelectedTile.HasValue ? $"Node {_operationalSelectedTile.Value}" : "";
+        return worker is not null
+            ? $"Worker #{worker.Id.Value}" + (location.Length == 0 ? "" : " · " + location)
+            : location.Length == 0 ? "Select a worker or tile" : location;
+    }
+
+    private void RefreshGraphiteFooter()
+    {
+        if (_graphiteFooter is null) return;
+        _graphiteContext!.Text = ReadGraphiteContext();
+        _graphiteContext.TooltipText = _graphiteContext.Text;
+        var message = _localOrderStatus?.Text ?? "";
+        bool rejected = message.Contains("rejected", StringComparison.OrdinalIgnoreCase);
+        bool closed = message.StartsWith("Turn ", StringComparison.Ordinal);
+        _graphiteNotice!.Text = rejected ? "Order rejected" :
+            closed ? message : "M · Map   /   Tab · Panels";
+        _graphiteNotice.TooltipText = rejected || closed ? message : _graphiteNotice.Text;
+        _graphiteNotice.AddThemeColorOverride("font_color", rejected
+            ? GaGraphiteTokens.Negative : GaGraphiteTokens.SecondaryText);
+        _graphiteNotice.Visible = !_graphiteDiagnosticsVisible;
+        _status!.Visible = _graphiteDiagnosticsVisible;
+        _status.TooltipText = _status.Text;
+        _graphiteQaNotice!.Visible = _interactiveEconomicPreviewActive;
+        _graphitePanelsAction!.TooltipText = _workspaceWindow?.Visible == true
+            ? "Hide operational panel (Tab)" : "Show operational panel (Tab)";
+    }
+
+    private void AssertGraphiteFooter(FoundationTacticalHumanAiTurnHost host)
+    {
+        var hash = host.StateHash;
+        var camera = _tacticalPreview!.TacticalCameraState;
+        var panel = _graphiteFooter ?? throw new InvalidOperationException("Missing Graphite footer.");
+        var dock = _workspaceWindow ?? throw new InvalidOperationException("Missing operational dock.");
+        var rect = panel.GetGlobalRect();
+        var map = _tacticalPreview.GetGlobalRect();
+        if (!panel.IsVisibleInTree() || rect.Size.Y < 24 ||
+            _graphiteContext?.Text != ReadGraphiteContext() ||
+            _graphiteQaNotice?.Visible != _interactiveEconomicPreviewActive ||
+            _graphiteNotice?.IsVisibleInTree() != true || _status?.IsVisibleInTree() != false ||
+            _graphiteMapAction?.IsVisibleInTree() != true || _graphitePanelsAction?.IsVisibleInTree() != true ||
+            dock.CustomMinimumSize.X != R2212DockWidth || rect.Position.Y < map.End.Y - 1f ||
+            rect.End.Y > GetViewportRect().End.Y + 1f ||
+            (dock.Visible && (dock.GetGlobalRect().End.Y > rect.Position.Y + 1f ||
+                dock.GetGlobalRect().Position.X < map.End.X - 1f)) ||
+            host.StateHash != hash || _tacticalPreview.TacticalCameraState != camera)
+            throw new InvalidOperationException($"Graphite footer/dock contract failed: footer={rect} map={map} dock={dock.GetGlobalRect()}");
+        foreach (var action in new[] { _graphiteMapAction!, _graphitePanelsAction! })
+        {
+            var bounds = action.GetGlobalRect();
+            if (!panel.IsAncestorOf(action) || bounds.Position.X < rect.Position.X - 1f ||
+                bounds.End.X > rect.End.X + 1f || bounds.End.X > GetViewportRect().End.X + 1f)
+                throw new InvalidOperationException($"Footer action clipped: {action.Name} {bounds}");
+        }
+        GD.Print("GA_NEXT_R2371C_SHELL_PASS footer=true existing_actions=true dock_width=true map_separate=true hash_unchanged=true");
+    }
 }

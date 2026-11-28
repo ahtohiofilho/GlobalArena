@@ -123,6 +123,7 @@ public partial class Main : Control
         RefreshSelectedUnitSlot();
         RefreshWorldInfrastructure();
         RefreshWorldTerrain();
+        RefreshGraphiteFooter();
     }
     private void RefreshSelectedUnitSlot()
     {
@@ -1398,7 +1399,8 @@ public partial class Main : Control
         };
         operations.AddChild(operationsPanel);
         operationsPanel.AddThemeStyleboxOverride("panel", LayeredWorldDock
-            ? GaVisualFoundation.HudDockSurface() : GaVisualFoundation.WindowSurface());
+            ? GaVisualFoundation.HudFlat(GaGraphiteTokens.Base, GaGraphiteTokens.Border, 3, 8, 1)
+            : GaVisualFoundation.WindowSurface());
         if (LayeredWorldDock) GaHudEffects.AttachSurface(operationsPanel, GaHudPlane.Atmosphere);
         var operationsColumn = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         operationsPanel.AddChild(operationsColumn);
@@ -1407,7 +1409,7 @@ public partial class Main : Control
         {
             var compactHeader = new HBoxContainer();
             operationsColumn.AddChild(compactHeader);
-            compactHeader.AddChild(new Label { Text = LayeredWorldDock ? "WORLD CONTEXT" : "COMMANDS", SizeFlagsHorizontal = SizeFlags.ExpandFill });
+            compactHeader.AddChild(new Label { Text = LayeredWorldDock ? "OPERATIONS" : "COMMANDS", SizeFlagsHorizontal = SizeFlags.ExpandFill });
             var hide = new Button { Text = "X" };
             if (LayeredWorldDock)
             {
@@ -1697,6 +1699,7 @@ public partial class Main : Control
     {
         if (_workspaceWindow is null) return;
         _workspaceWindow.Visible = visible;
+        RefreshGraphiteFooter();
         // Godot's HBoxContainer will reclaim/release width without modifying
         // the tactical camera target, yaw or orthographic zoom.
         GD.Print($"GA_NEXT_OPERATIONS_DOCK visible={visible.ToString().ToLowerInvariant()} " +
@@ -2352,7 +2355,10 @@ public partial class Main : Control
             // secondary information, not beside all keyboard-first controls.
             subtitle.Visible = false;
             if (LayeredWorldDock && _tacticalHost is not null)
+            {
                 ComposeGraphiteTopBar(root, header, button);
+                ComposeGraphiteFooter(root, header, button);
+            }
             _returnStrategicContext!.Text = "M | OPEN PLANETARY MAP";
             if (_tacticalHost is null)
             {
@@ -2543,5 +2549,10 @@ public partial class Main : Control
     {
         if (_status is null) return;
         _status.Text = $"Godot {Engine.GetVersionInfo()["string"]} | .NET production shell | World assembly referenced";
+        if (_graphiteFooter is not null)
+        {
+            _graphiteDiagnosticsVisible = !_graphiteDiagnosticsVisible;
+            RefreshGraphiteFooter();
+        }
     }
 }
