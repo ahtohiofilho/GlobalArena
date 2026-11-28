@@ -2419,11 +2419,7 @@ public partial class Main : Control
                 void AddPolarButton(string label, ulong focusId)
                 {
                     var polarButton = new Button { Text = label };
-                    if (_graphiteTopBar is not null)
-                    {
-                        polarButton.TooltipText = label;
-                        polarButton.Text = label == "NORTH POLE" ? "N Pole" : "S Pole";
-                    }
+
                     polarButton.Pressed += () =>
                     {
                         _bridgeSelection = focusId;
@@ -2432,15 +2428,18 @@ public partial class Main : Control
                             $"focus={focusId} economic_hash_unchanged=true");
                     };
                     header.AddChild(polarButton);
-                    // Keep End Turn the final, stable action in the production bar.
-                    if (_graphiteEndTurn is not null)
-                        header.MoveChild(_graphiteEndTurn, header.GetChildCount() - 1);
+
                 }
-                AddPolarButton("NORTH POLE", northId);
-                AddPolarButton("SOUTH POLE", southId);
+                // Legacy geography QA retains its controls; production Graphite
+                // navigation uses the map and atlas, not diagnostic pole buttons.
+                if (_graphiteTopBar is null)
+                {
+                    AddPolarButton("NORTH POLE", northId);
+                    AddPolarButton("SOUTH POLE", southId);
+                }
                 GD.Print("GA_NEXT_R95_MANUAL_POLAR_CONTROLS_READY " +
                     $"north={northId} south={southId} " +
-                    "manual_navigation_only=true no_autoplay=true");
+                    $"manual_navigation_only=true no_autoplay=true visible={(_graphiteTopBar is null).ToString().ToLowerInvariant()}");
                 GD.Print("GA_NEXT_R87_FINE_FIRST_INTERACTIVE_READY " +
                     "source=signed_g18 physical_freight_same_field=true " +
                     "mode=manual_e_turns auto_quit=false qa_only=true");
