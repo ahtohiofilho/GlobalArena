@@ -191,6 +191,8 @@ public partial class Main
     private void ExerciseWorldTerrain(FoundationTacticalHumanAiTurnHost host, PhysicalWorkerId worker, PhysicalTacticalTileId land)
     {
         var hash = host.StateHash;
+        OnTacticalPhysicalTileClicked(land);
+        if (_cityWindowLayer is not null) _cityWindowLayer.Hide();
         SetWidgetSectionExpanded("Terrain", true);
         var queues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
         var fine = _r123FineGeography ?? throw new InvalidOperationException("Missing fine geography.");
@@ -229,6 +231,7 @@ public partial class Main
             new StrategicCellId((ulong)waterIndex + 1UL));
         // Dispatch the same physical-tile selection callback; no move order.
         OnTacticalPhysicalTileClicked(water);
+        AssertContextualSelection(ContextualEntity.Terrain);
         if (!facts.Text.StartsWith($"Open water | Node {water.FineStrategicCellId.Value}", StringComparison.Ordinal) ||
             !facts.Text.Contains("On foot: No | Ship: Yes") ||
             CropCatalog.All.Any(c => !potential.Text.Split('\n').Contains($"{c.Id}: 0")) ||
@@ -239,6 +242,7 @@ public partial class Main
             _terrainYieldWidgets.Values.Any(w => w.Value.Text != "0" || w.Bar.Value != 0d))
             throw new InvalidOperationException("Water terrain widget retained land output or access.");
         OnOperationalWorkerSelected(worker.Value);
+        AssertContextualSelection(ContextualEntity.Worker);
         if (!facts.Text.StartsWith($"Land | Node {land.FineStrategicCellId.Value}", StringComparison.Ordinal) ||
             host.StateHash != hash || !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues))
             throw new InvalidOperationException("Terrain selection changed plans or failed to restore worker context.");

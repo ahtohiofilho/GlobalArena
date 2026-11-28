@@ -79,7 +79,7 @@ public partial class Main
         var terrain = _worldTerrainCard ?? throw new InvalidOperationException("Missing Terrain slot.");
         var planet = _worldPlanetCard ?? throw new InvalidOperationException("Missing Planet slot.");
         var inset = _auxiliaryPlanet ?? throw new InvalidOperationException("Missing signed planet preview.");
-        if (!stack.GetChildren().SequenceEqual(new Node[] { unit, infra, terrain }) ||
+        if (!stack.GetChildren().SequenceEqual(new Node[] { unit, infra, terrain, _contextEmpty! }) ||
             !scroll.IsAncestorOf(stack) || scroll.IsAncestorOf(planet) ||
             planet.GetParent() != scroll.GetParent() || planet.GetIndex() <= scroll.GetIndex() ||
             !planet.IsAncestorOf(inset) || !unit.IsAncestorOf(_localWorkerSelector!) ||
@@ -87,7 +87,8 @@ public partial class Main
             !terrain.IsAncestorOf(_operationalContext!) ||
             _workspaceWindow?.CustomMinimumSize.X != R2212DockWidth)
             throw new InvalidOperationException("Layered dock order, controls or fixed footer contract failed.");
-        if (!unit.IsVisibleInTree() || !infra.IsVisibleInTree() || !terrain.IsVisibleInTree() ||
+        AssertContextualSelection(ContextualEntity.None);
+        if (unit.IsVisibleInTree() || infra.IsVisibleInTree() || terrain.IsVisibleInTree() ||
             !planet.IsVisibleInTree() || !inset.IsVisibleInTree() ||
             _r224Open?.IsVisibleInTree() == true || _persistentQueuePanel?.IsVisibleInTree() == true)
             throw new InvalidOperationException("Layer visibility or private detail parking regressed.");
@@ -107,6 +108,6 @@ public partial class Main
         scroll.ScrollVertical = 0;
         if (host.StateHash != hash || _tacticalPreview.TacticalCameraState != camera)
             throw new InvalidOperationException("Layered dock layout mutated canonical state or camera.");
-        GD.Print("GA_NEXT_R2302_LAYERED_WORLD_DOCK_PASS four_slots=true reused_controls=true fixed_planet=true hash_unchanged=true");
+        GD.Print("GA_NEXT_R2302_LAYERED_WORLD_DOCK_PASS one_context_slot=true reused_controls=true fixed_planet=true hash_unchanged=true");
     }
 }

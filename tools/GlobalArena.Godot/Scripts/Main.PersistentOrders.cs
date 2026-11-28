@@ -468,6 +468,7 @@ public partial class Main
         if (host.StateHash != committed || ReadPersistentQueue(worker.Id).BaseActivity?.Occupation != PhysicalWorkerOccupation.Forestry)
             throw new InvalidOperationException("Manual wood override was not staged privately.");
         CloseR224WorkerWindow();
+        OnOperationalWorkerSelected(worker.Id.Value);
         AssertWorldUnitReadout(host, worker.Id);
         if (_worldUnitBase?.Text != "Wood" || _worldUnitBaseState?.Texture != GaHudWidgets.Icon("pending"))
             throw new InvalidOperationException("Unit did not distinguish staged base preference.");
@@ -480,6 +481,7 @@ public partial class Main
         ExerciseCityProductionReadout(host, location.Value, 2UL);
         ExerciseCityConnectionTradeReadout(host, location.Value, 2UL);
         AssertCartographicPublication(host, 2UL);
+        OnOperationalWorkerSelected(worker.Id.Value);
         AssertWorldUnitReadout(host, worker.Id);
         if (_worldUnitBase?.Text != "Wood" || _worldUnitBaseState?.Texture != GaHudWidgets.Icon("check"))
             throw new InvalidOperationException("Unit did not show committed base preference.");
@@ -501,6 +503,7 @@ public partial class Main
         ExerciseCityConnectionTradeReadout(host, location.Value, 3UL);
         AssertCartographicPublication(host, 3UL);
         ExerciseCityWorkersPrivacy(host, location.Value);
+        OnOperationalWorkerSelected(worker.Id.Value);
         AssertWorldUnitReadout(host, worker.Id);
         if (_worldUnitBase?.Text != "Auto" || _worldUnitBaseState?.Texture != GaHudWidgets.Icon("check"))
             throw new InvalidOperationException("Unit did not restore automatic base.");
