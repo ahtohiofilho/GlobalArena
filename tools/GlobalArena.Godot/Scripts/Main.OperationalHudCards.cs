@@ -31,20 +31,42 @@ public partial class Main
         _hudPortraitFrames.Add(frame);
     }
 
-    private void AssertMonochromeHud()
+    // R237.1A.2: the approved Graphite palette supersedes exact RGB neutrality.
+    // Keep every R230.6.4 geometry, visibility and compact-action invariant.
+    private void AssertGraphiteHud()
     {
-        static bool Neutral(Color color) => Math.Abs(color.R - color.G) < 0.001f && Math.Abs(color.G - color.B) < 0.001f;
-        if (new[] { GaVisualFoundation.Background, GaVisualFoundation.Surface, GaVisualFoundation.Raised,
-                GaVisualFoundation.Border, GaVisualFoundation.Text, GaVisualFoundation.Accent }.Any(c => !Neutral(c)) ||
-            _hudPortraitFrames.Count != 3 || _hudPortraitFrames.Any(p =>
-                p.GetThemeStylebox("panel") is not StyleBoxFlat style || !Neutral(style.BgColor) ||
-                p.GetGlobalRect().Size.X < 79f || !p.IsVisibleInTree()) ||
+        static bool Matches(Color a, Color b) =>
+            Math.Abs(a.R - b.R) < 0.0001f && Math.Abs(a.G - b.G) < 0.0001f &&
+            Math.Abs(a.B - b.B) < 0.0001f && Math.Abs(a.A - b.A) < 0.0001f;
+        var roles = new (string Name, Color Actual, Color Expected)[]
+        {
+            ("background", GaVisualFoundation.Background, GaGraphiteTokens.Base),
+            ("surface", GaVisualFoundation.Surface, GaGraphiteTokens.Panel),
+            ("raised", GaVisualFoundation.Raised, GaGraphiteTokens.Raised),
+            ("border", GaVisualFoundation.Border, GaGraphiteTokens.Border),
+            ("text", GaVisualFoundation.Text, GaGraphiteTokens.PrimaryText),
+            ("accent", GaVisualFoundation.Accent, GaGraphiteTokens.Focus)
+        };
+        foreach (var role in roles)
+            if (!Matches(role.Actual, role.Expected))
+                throw new InvalidOperationException($"Graphite HUD {role.Name}: actual={role.Actual} expected={role.Expected}");
+        if (_hudPortraitFrames.Count != 3 ||
             _worldLayerStack!.GetThemeConstant("separation") < 14)
-            throw new InvalidOperationException("Monochrome operational card structure regressed.");
+            throw new InvalidOperationException("Operational card count or separation regressed.");
+        foreach (var portrait in _hudPortraitFrames)
+        {
+            if (portrait.GetThemeStylebox("panel") is not StyleBoxFlat style ||
+                !Matches(style.BgColor, GaGraphiteTokens.Recess) ||
+                !Matches(style.BorderColor, GaGraphiteTokens.SubtleBorder) ||
+                portrait.GetGlobalRect().Size.X < 79f || !portrait.IsVisibleInTree())
+                throw new InvalidOperationException($"Graphite portrait material or geometry regressed: {portrait.Name} {portrait.GetGlobalRect()}");
+        }
         foreach (var action in new[] { _localMoveButton!, _localCancelQueuedButton!, _worldUnitDetails!, _worldInfrastructureManage! })
-            if (action.GetThemeStylebox("normal") is not StyleBoxFlat style || !Neutral(style.BgColor) ||
+            if (action.GetThemeStylebox("normal") is not StyleBoxFlat style ||
+                !Matches(style.BgColor, GaGraphiteTokens.Raised) ||
+                !Matches(style.BorderColor, GaGraphiteTokens.Border) ||
                 action.GetGlobalRect().Size.X > 52f || action.Text.Length != 0)
-                throw new InvalidOperationException("HUD action must be a compact independent neutral icon button.");
+                throw new InvalidOperationException($"Graphite action material or compact geometry regressed: {action.Name} {action.GetGlobalRect()}");
     }
 
     private static PanelContainer HudObject(VBoxContainer parent, string name, out HBoxContainer row)

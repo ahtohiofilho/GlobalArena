@@ -149,7 +149,7 @@ public partial class Main
                 throw new InvalidOperationException($"Widget header clipped at startup: {section.Header.Text}; bounds={bounds}; rect={rect}");
         }
         AssertOperationalCardLayout(bounds);
-        AssertMonochromeHud();
+        AssertGraphiteHud();
         GaHudEffects.ExerciseContract(_hudPortraitFrames, new[] { _hudUnitObject!, _hudInfrastructureObject!, _hudTerrainObject! },
             _worldPlanetCard!, new[] { _localMoveButton!, _localCancelQueuedButton!, _worldUnitDetails!, _worldInfrastructureManage! });
         var footer = _worldPlanetCard!.GetGlobalRect();
@@ -205,7 +205,7 @@ public partial class Main
         finally { metricRow.Free(); }
         GD.Print("GA_NEXT_VISUAL02D_TYPE_PASS identities=3 sections=3 planet=true metric=true feedback=true");
         GD.Print("GA_NEXT_VISUAL01_MATERIAL_PASS neutral_planes=true cached_light=true independent_action_states=true motion_attached=true");
-        GD.Print("GA_NEXT_R23064_MONO_HUD_PASS neutral_palette=true framed_portraits=true compact_actions=true separate_slots=true");
+        GD.Print("GA_NEXT_R2371A_GRAPHITE_HUD_PASS palette_roles=true framed_portraits=true compact_actions=true separate_slots=true");
         GD.Print("GA_NEXT_R23062_OPERATIONAL_CARD_PASS visual_summaries=true action_strips=true instruction_hidden=true feedback_preserved=true");
         GD.Print("GA_NEXT_R23061A_WIDGET_SHELL_PASS icon_actions=true collapsible=true headers_visible=true fixed_planet=true read_only=true");
     }
