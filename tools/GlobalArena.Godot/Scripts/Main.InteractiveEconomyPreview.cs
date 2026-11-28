@@ -60,5 +60,6 @@ public partial class Main
             state.Treasury.LastSettledEconomicCycleOrdinal +
             "  •  USED TRADE EDGES " + read.UsedEdges.Count +
             "  •  E = CLOSE NEXT REAL ECONOMIC TURN";
+        RefreshGraphiteQaDiagnostics();
     }
 }
