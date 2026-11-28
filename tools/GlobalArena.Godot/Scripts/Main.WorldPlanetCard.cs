@@ -11,6 +11,9 @@ public partial class Main
     private VBoxContainer? _worldPlanetMetrics;
     private readonly Dictionary<string, Label> _planetMetricValues = new();
     private Button? _worldPlanetAtlas;
+    private Control? _planetVisualSlot;
+    private HBoxContainer? _planetLegacyHeader;
+    private const int PlanetVisualHeight = 220;
 
     private static string PlanetTileShare(int count, int total) =>
         FormattableString.Invariant($"{100m * count / total:0.#}%");
@@ -73,6 +76,67 @@ public partial class Main
         civilization.Reparent(planet);
     }
 
+    // R237.2: the actual shared-mesh planet is the navigation target.
+    // Park the legacy title and statistics without losing their signed data.
+    private void ComposePlanetFirst(HBoxContainer header)
+    {
+        if (_auxiliaryPlanet is not { } inset || _worldPlanetAtlas is not { } atlas ||
+            _worldPlanetMetrics is not { } metrics) return;
+        _planetLegacyHeader = header;
+        var overview = (HBoxContainer)inset.GetParent();
+        metrics.Hide();
+        var slot = new Control
+        {
+            Name = "GANextPlanetVisualSlot",
+            CustomMinimumSize = new Vector2(0, PlanetVisualHeight),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+        overview.AddChild(slot);
+        inset.Reparent(slot, false);
+        inset.CustomMinimumSize = Vector2.Zero;
+        inset.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        atlas.Reparent(slot, false);
+        atlas.CustomMinimumSize = Vector2.Zero;
+        atlas.Text = "";
+        atlas.Icon = null;
+        atlas.Flat = true;
+        atlas.SizeFlagsHorizontal = SizeFlags.Fill;
+        atlas.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        foreach (var state in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" })
+            atlas.AddThemeStyleboxOverride(state, new StyleBoxEmpty());
+        atlas.AddThemeStyleboxOverride("focus", GaVisualFoundation.HudFlat(
+            Colors.Transparent, GaGraphiteTokens.Focus, 4, 0, 1));
+        atlas.TooltipText = ReadPlanetVisualTooltip();
+        // Header contains the redundant Civilization access, which remains
+        // available through the top-bar flag and its existing shortcut.
+        header.Hide();
+        _planetVisualSlot = slot;
+    }
+
+    private string ReadPlanetVisualTooltip() =>
+        $"Open planet map (M)\nTiles: {_planetMetricValues["tiles"].Text}\n" +
+        $"Land: {_planetMetricValues["land"].Text} · Water: {_planetMetricValues["water"].Text} · Ice: {_planetMetricValues["ice"].Text}\n" +
+        "Shares of signed fine tiles, not physical area.";
+
+    private void AssertPlanetFirst()
+    {
+        var slot = _planetVisualSlot ?? throw new InvalidOperationException("Missing planet visual slot.");
+        var inset = _auxiliaryPlanet!;
+        var atlas = _worldPlanetAtlas!;
+        var bounds = slot.GetGlobalRect();
+        if (_planetLegacyHeader?.IsVisibleInTree() != false || _worldPlanetMetrics?.IsVisibleInTree() != false ||
+            !slot.IsVisibleInTree() || !inset.IsVisibleInTree() || !atlas.IsVisibleInTree() ||
+            atlas.GetParent() != slot || inset.GetParent() != slot ||
+            bounds.Size.Y < PlanetVisualHeight - 1f || bounds.Size.X < 200f ||
+            inset.GetGlobalRect().Size.DistanceTo(bounds.Size) > 1f ||
+            atlas.GetGlobalRect().Size.DistanceTo(bounds.Size) > 1f ||
+            atlas.GetGlobalRect().Position.DistanceTo(bounds.Position) > 1f ||
+            atlas.Icon is not null || atlas.Text.Length != 0 || atlas.TooltipText != ReadPlanetVisualTooltip())
+            throw new InvalidOperationException($"Planet visual-first layout failed: slot={bounds} inset={inset.GetGlobalRect()} action={atlas.GetGlobalRect()}");
+        GD.Print("GA_NEXT_R2372_PLANET_FIRST_PASS actual_mesh=true enlarged=true no_permanent_stats=true globe_action=true");
+    }
+
     private void ExerciseWorldPlanet(FoundationTacticalHumanAiTurnHost host)
     {
         var fine = _r123FineGeography ?? throw new InvalidOperationException("Missing signed geography.");
@@ -97,19 +161,20 @@ public partial class Main
             ["ice"] = (PlanetTileShare(ice, total), "ice")
         };
         if (land + water + ice != total || _planetMetricValues.Count != expected.Count ||
-            !metrics.IsVisibleInTree() || _worldPlanetCard?.IsAncestorOf(metrics) != true ||
+            metrics.IsVisibleInTree() || _worldPlanetCard?.IsAncestorOf(metrics) != true ||
             _worldLayerScroll?.IsAncestorOf(metrics) != false ||
             _worldPlanetCard?.IsAncestorOf(atlas) != true || _worldLayerScroll?.IsAncestorOf(inset) != false)
             throw new InvalidOperationException("Planet footer does not match signed surface or fixed layout.");
         foreach (var (key, entry) in expected)
         {
             var value = _planetMetricValues[key];
-            if (!value.IsVisibleInTree() || value.Text != entry.Value ||
+            if (value.IsVisibleInTree() || value.Text != entry.Value ||
                 value.GetParent() is not HBoxContainer row ||
                 row.GetChild(0) is not TextureRect icon || icon.Texture != GaHudWidgets.Icon(entry.Icon) ||
                 string.IsNullOrEmpty(row.TooltipText))
                 throw new InvalidOperationException($"Planet widget differs from signed facts: {key}");
         }
+        AssertPlanetFirst();
         if (window.Visible) throw new InvalidOperationException("Atlas unexpectedly open at startup.");
         atlas.EmitSignal(Button.SignalName.Pressed);
         if (!window.Visible || camera.Dot(globe.CenterGeography) < 0.99999f)
@@ -118,7 +183,7 @@ public partial class Main
         if (window.Visible || camera.Dot(tactical.CenterGeography) < 0.99999f ||
             host.StateHash != hash || !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues))
             throw new InvalidOperationException("Planet card navigation changed state or failed geographic handoff.");
-        GD.Print("GA_NEXT_R23061E_PLANET_WIDGET_PASS four_existing_metrics=true icon_values=true fixed_footer=true atlas_handoff=true");
+        GD.Print("GA_NEXT_R23061E_PLANET_WIDGET_PASS four_existing_metrics=true hidden_values=true fixed_footer=true atlas_handoff=true");
         GD.Print("GA_NEXT_R2306_PLANET_PASS signed_tile_shares=true fixed_footer=true atlas_handoff=true read_only=true");
     }
 }
