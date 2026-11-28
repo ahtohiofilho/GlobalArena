@@ -18,12 +18,13 @@ internal static class GaHudVisualTokens
     internal static readonly Color Pressed = GaGraphiteTokens.Pressed;
     internal static readonly Color Disabled = GaGraphiteTokens.DisabledSurface;
     internal static readonly Color Focus = GaGraphiteTokens.Focus;
-    internal static readonly Color Shadow = new(0f, 0f, 0f, 0.50f);
+    internal static readonly Color Shadow = new(0f, 0f, 0f, 0.32f);
     internal const int RadiusSmall = 3, RadiusMedium = 5, RimWidth = 1, ActionPadding = 3;
-    internal const int ContactShadow = 2, ObjectShadow = 4, FooterShadow = 6;
+    internal const int ContactShadow = 1, ObjectShadow = 2, FooterShadow = 3;
     internal const int LightTextureWidth = 128, LightTextureHeight = 128;
     internal const float LightInset = 2f;
+    internal const int GrainSize = 64, GrainMaxAlphaByte = 6, MatteMaxLightAlphaByte = 26;
     internal const double HoverSeconds = 0.13, PressSeconds = 0.065, ReleaseSeconds = 0.15,
         ExitSeconds = 0.10, RevealSeconds = 0.18;
-    internal const float HoverTint = 1.08f, PressTint = 0.86f, RevealAlpha = 0.82f;
+    internal const float HoverTint = 1.035f, PressTint = 0.94f, RevealAlpha = 0.82f;
 }
