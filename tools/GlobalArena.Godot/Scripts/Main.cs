@@ -473,6 +473,7 @@ public partial class Main : Control
         if (_compactTurnPulse is not null)
             _compactTurnPulse.Text =
                 $"TURN {host.NextTurn.Value} | REV {host.Snapshot.Revision} | Human + AI v{host.StateHash.FormatVersion}";
+        RefreshGraphiteTopBar(host);
         if (_metricTurn is not null)
             _metricTurn.Text = host.NextTurn.Value.ToString();
         if (_metricHumanWorkers is not null)
@@ -1768,7 +1769,7 @@ public partial class Main : Control
         root.AddThemeConstantOverride("separation", 7);
         frame.AddChild(root);
 
-        var header = new HBoxContainer();
+        var header = new HBoxContainer { Name = "GANextTopBarContent" };
         header.AddThemeConstantOverride("separation", 10);
         header.AddChild(new ColorRect
         {
@@ -2350,6 +2351,8 @@ public partial class Main : Control
             // Keep the 1280x720 header usable: the long subtitle belongs in
             // secondary information, not beside all keyboard-first controls.
             subtitle.Visible = false;
+            if (LayeredWorldDock && _tacticalHost is not null)
+                ComposeGraphiteTopBar(root, header, button);
             _returnStrategicContext!.Text = "M | OPEN PLANETARY MAP";
             if (_tacticalHost is null)
             {
@@ -2410,6 +2413,11 @@ public partial class Main : Control
                 void AddPolarButton(string label, ulong focusId)
                 {
                     var polarButton = new Button { Text = label };
+                    if (_graphiteTopBar is not null)
+                    {
+                        polarButton.TooltipText = label;
+                        polarButton.Text = label == "NORTH POLE" ? "N Pole" : "S Pole";
+                    }
                     polarButton.Pressed += () =>
                     {
                         _bridgeSelection = focusId;
@@ -2418,6 +2426,9 @@ public partial class Main : Control
                             $"focus={focusId} economic_hash_unchanged=true");
                     };
                     header.AddChild(polarButton);
+                    // Keep End Turn the final, stable action in the production bar.
+                    if (_graphiteEndTurn is not null)
+                        header.MoveChild(_graphiteEndTurn, header.GetChildCount() - 1);
                 }
                 AddPolarButton("NORTH POLE", northId);
                 AddPolarButton("SOUTH POLE", southId);
