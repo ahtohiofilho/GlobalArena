@@ -8,6 +8,8 @@ namespace GlobalArena.Godot;
 internal static class GaHudEffects
 {
     private const string SurfaceMeta = "ga_hud_light_plane";
+    private const string GrainMeta = "ga_hud_matte_grain";
+    private static ImageTexture? _grainCache;
     private static readonly Dictionary<GaHudPlane, ImageTexture> LightCache = new();
     private static readonly Dictionary<string, StyleBoxFlat> ActionStyles = new();
 
@@ -40,11 +42,11 @@ internal static class GaHudEffects
         // Footer is heavier and calmer than the primary objects.
         var (keyStrength, bounceStrength, vertical, occlusion, edgeStrength) = plane switch
         {
-            GaHudPlane.Portrait => (0.025, 0.025, 0.005, 0.055, -0.12),
-            GaHudPlane.Footer => (0.052, 0.025, 0.012, 0.085, 0.048),
-            GaHudPlane.Atmosphere => (0.035, 0.012, 0.008, 0.045, 0.015),
-            GaHudPlane.Structure => (0.020, 0.010, 0.005, 0.030, 0.010),
-            _ => (0.090, 0.026, 0.020, 0.115, 0.075)
+            GaHudPlane.Portrait => (0.012, 0.016, 0.003, 0.028, -0.065),
+            GaHudPlane.Footer => (0.024, 0.016, 0.007, 0.040, 0.012),
+            GaHudPlane.Atmosphere => (0.018, 0.009, 0.005, 0.025, 0.004),
+            GaHudPlane.Structure => (0.010, 0.006, 0.003, 0.018, 0.003),
+            _ => (0.043, 0.014, 0.010, 0.055, 0.020)
         };
         for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++)
@@ -54,7 +56,7 @@ internal static class GaHudEffects
             double bounce = bounceStrength * Math.Exp(-((u - 0.90)*(u - 0.90)*8 + (v - 0.86)*(v - 0.86)*10));
             double directional = vertical * (1 - v);
             double edge = edgeStrength * Math.Exp(-v * 22);
-            double lowerLip = plane == GaHudPlane.Portrait ? 0.075 * Math.Exp(-(1-v)*22) : 0;
+            double lowerLip = plane == GaHudPlane.Portrait ? 0.045 * Math.Exp(-(1-v)*22) : 0;
             double signed = key + bounce + directional + edge + lowerLip - occlusion * v * v;
             int i = (y * w + x) * 4;
             data[i] = data[i+1] = data[i+2] = signed >= 0 ? (byte)255 : (byte)0;
@@ -65,17 +67,50 @@ internal static class GaHudEffects
         return texture;
     }
 
+    // R237.2D.2: a tiny, neutral, repeatable surface grain. It is tiled
+    // at logical pixel scale rather than stretched across different panels.
+    // Do not use Godot/global simulation RNG or allocate textures per control.
+    private static ImageTexture Grain()
+    {
+        if (_grainCache is not null) return _grainCache;
+        const int side = GaHudVisualTokens.GrainSize;
+        var rgba = new byte[side * side * 4];
+        for (int y = 0; y < side; y++)
+        for (int x = 0; x < side; x++)
+        {
+            uint h = unchecked((uint)(x + y * side + 1) * 0x9E3779B9u);
+            h ^= h >> 16;
+            h = unchecked(h * 0x85EBCA6Bu);
+            h ^= h >> 13;
+            h = unchecked(h * 0xC2B2AE35u);
+            h ^= h >> 16;
+            int i = (y * side + x) * 4;
+            byte tone = (h & 1u) == 0u ? (byte)0 : (byte)255;
+            rgba[i] = rgba[i + 1] = rgba[i + 2] = tone;
+            rgba[i + 3] = (byte)((h >> 1) % (GaHudVisualTokens.GrainMaxAlphaByte + 1u));
+        }
+        _grainCache = ImageTexture.CreateFromImage(
+            Image.CreateFromData(side, side, false, Image.Format.Rgba8, rgba));
+        return _grainCache;
+    }
+
     internal static void AttachSurface(PanelContainer panel, GaHudPlane plane)
     {
         if (panel.HasMeta(SurfaceMeta)) return;
         var texture = Light(plane);
+        var grain = Grain();
         panel.SetMeta(SurfaceMeta, (int)plane);
+        panel.SetMeta(GrainMeta, true);
         panel.Draw += () =>
         {
             float inset = GaHudVisualTokens.LightInset;
             var size = panel.Size - new Vector2(inset * 2, inset * 2);
             if (size.X > 0 && size.Y > 0)
-                panel.DrawTextureRect(texture, new Rect2(new Vector2(inset, inset), size), false);
+            {
+                var bounds = new Rect2(new Vector2(inset, inset), size);
+                panel.DrawTextureRect(texture, bounds, false);
+                panel.DrawTextureRect(grain, bounds, true);
+            }
         };
         panel.Resized += panel.QueueRedraw;
         panel.QueueRedraw();
@@ -132,6 +167,7 @@ internal static class GaHudEffects
             footerStyle.ShadowSize <= GaHudVisualTokens.ObjectShadow)
             throw new InvalidOperationException("Raised and recessed material depth contract failed.");
         GD.Print("GA_NEXT_VISUAL02C_DEPTH_PASS raised_key=true recessed_lip=true footer_depth=true cached=true");
+        AssertMatteMaterial(portraits, objects, footer);
         foreach (var action in actions)
         {
             if (!GaHudMotion.IsAttached(action) ||
@@ -143,5 +179,45 @@ internal static class GaHudEffects
                 pressed.BgColor == disabled.BgColor)
                 throw new InvalidOperationException("Action material/motion states missing.");
         }
+    }
+
+    private static void AssertMatteMaterial(IReadOnlyList<PanelContainer> portraits,
+        IReadOnlyList<PanelContainer> objects, PanelContainer footer)
+    {
+        var grain = Grain();
+        using var pixels = grain.GetImage();
+        const int side = GaHudVisualTokens.GrainSize;
+        if (!ReferenceEquals(grain, Grain()) || pixels.GetWidth() != side ||
+            pixels.GetHeight() != side ||
+            portraits.Concat(objects).Append(footer).Any(p => !p.HasMeta(GrainMeta)))
+            throw new InvalidOperationException("Shared matte grain is missing from native panels.");
+        int light = 0, dark = 0;
+        for (int y = 0; y < side; y++)
+        for (int x = 0; x < side; x++)
+        {
+            var pixel = pixels.GetPixel(x, y);
+            if (pixel.R != pixel.G || pixel.G != pixel.B ||
+                pixel.A > (GaHudVisualTokens.GrainMaxAlphaByte + 0.1f) / 255f)
+                throw new InvalidOperationException("Matte grain exceeds neutral contrast budget.");
+            if (pixel.A > 0 && pixel.R == 1) light++;
+            if (pixel.A > 0 && pixel.R == 0) dark++;
+        }
+        if (light < side * side / 4 || dark < side * side / 4)
+            throw new InvalidOperationException("Matte grain lacks balanced luminance variation.");
+        foreach (GaHudPlane plane in Enum.GetValues<GaHudPlane>())
+        {
+            using var img = Light(plane).GetImage();
+            for (int y = 0; y < img.GetHeight(); y++)
+            for (int x = 0; x < img.GetWidth(); x++)
+                if (img.GetPixel(x, y).A > (GaHudVisualTokens.MatteMaxLightAlphaByte + 0.1f) / 255f)
+                    throw new InvalidOperationException($"Excessive gloss contrast on {plane}.");
+        }
+        if (GaHudVisualTokens.Shadow.A > 0.35f ||
+            GaHudVisualTokens.ObjectShadow > 2 ||
+            GaHudVisualTokens.FooterShadow > 3 ||
+            GaHudVisualTokens.HoverTint > 1.04f ||
+            GaHudVisualTokens.PressTint < 0.93f)
+            throw new InvalidOperationException("Matte shadow or motion budget exceeded.");
+        GD.Print("GA_NEXT_R2372D2_MATTE_PASS shared_grain=true neutral=true light_budget=true soft_shadows=true");
     }
 }

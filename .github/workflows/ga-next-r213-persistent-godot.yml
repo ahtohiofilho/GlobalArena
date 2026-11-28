@@ -117,6 +117,7 @@ jobs:
           test "$(grep -c 'GA_NEXT_R2371E_DIAGNOSTICS_PASS footer_notice=true full_status=true hash_unchanged=true' "$RUNNER_TEMP/local-economy.log")" -ge 2
           grep -q 'GA_NEXT_VISUAL01_MATERIAL_PASS' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_VISUAL02C_DEPTH_PASS raised_key=true recessed_lip=true footer_depth=true cached=true' "$RUNNER_TEMP/local-economy.log"
+          grep -q 'GA_NEXT_R2372D2_MATTE_PASS shared_grain=true neutral=true light_budget=true soft_shadows=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_VISUAL02D_TYPE_PASS identities=3 sections=3 planet=true metric=true feedback=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2311_CARTOGRAPHIC_PASS' "$RUNNER_TEMP/local-economy.log"
           for cycle in 1 2 3; do
