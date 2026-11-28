@@ -101,7 +101,7 @@ public partial class Main
             card!.AddThemeStyleboxOverride("panel", GaVisualFoundation.HudOperationalCardSurface());
         _worldPlanetCard!.AddThemeStyleboxOverride("panel", GaVisualFoundation.HudCardSurface());
         GaHudEffects.AttachSurface(_worldPlanetCard, GaHudPlane.Footer);
-        _worldLayerStack!.AddThemeConstantOverride("separation", 14);
+        _worldLayerStack!.AddThemeConstantOverride("separation", GraphiteSectionGap);
         if (_worldUnitActivity is not null) _worldUnitActivity.Visible = false; // same activity in identity
         if (_localPendingLabel is not null) _localPendingLabel.Visible = false; // same queue in Unit
         if (_fineMovementDecision is not null) _fineMovementDecision.Visible = false; // move tooltip

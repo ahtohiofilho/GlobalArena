@@ -2,7 +2,7 @@ using Godot;
 
 namespace GlobalArena.Godot;
 
-/// <summary>R230.6.2: nested object cards and distinct action strips.
+/// <summary>R237.2A: compact entity cards with integrated action strips.
 /// Keep the existing authoritative controls and optional detailed widgets.
 /// The map/City/planner remain the other entry surfaces for commands.</summary>
 public partial class Main
@@ -11,7 +11,8 @@ public partial class Main
     private TextureRect? _hudInfrastructurePicture;
     private Label? _hudInfrastructureKind, _hudFeedback;
     private PanelContainer? _hudUnitObject, _hudInfrastructureObject, _hudTerrainObject;
-    private HBoxContainer? _hudUnitActions;
+    private HBoxContainer? _hudUnitActions, _hudInfrastructureActions;
+    private const int GraphiteSectionGap = 8;
     private readonly List<PanelContainer> _hudPortraitFrames = new();
 
     // Distinct left visual compartment; stable geometry even without selection.
@@ -32,7 +33,8 @@ public partial class Main
     }
 
     // R237.1A.2: the approved Graphite palette supersedes exact RGB neutrality.
-    // Keep every R230.6.4 geometry, visibility and compact-action invariant.
+    // Keep R230.6.4 palette, visibility and compact-action invariants;
+    // R237.2A deliberately reduces the gap between entity compartments.
     private void AssertGraphiteHud()
     {
         static bool Matches(Color a, Color b) =>
@@ -51,7 +53,7 @@ public partial class Main
             if (!Matches(role.Actual, role.Expected))
                 throw new InvalidOperationException($"Graphite HUD {role.Name}: actual={role.Actual} expected={role.Expected}");
         if (_hudPortraitFrames.Count != 3 ||
-            _worldLayerStack!.GetThemeConstant("separation") < 14)
+            _worldLayerStack!.GetThemeConstant("separation") != GraphiteSectionGap)
             throw new InvalidOperationException("Operational card count or separation regressed.");
         foreach (var portrait in _hudPortraitFrames)
         {
@@ -93,7 +95,7 @@ public partial class Main
     private void ComposeOperationalCards(VBoxContainer unit, VBoxContainer infrastructure, VBoxContainer terrain, Button city)
     {
         // Unit: existing silhouette + identity/selector/status inside one
-        // object; the three real actions sit together underneath.
+        // object; the three real actions sit inside the facts compartment.
         var oldUnitRow = (HBoxContainer)_selectedUnitIdentity!.GetParent();
         _hudUnitActions = (HBoxContainer)_localMoveButton!.GetParent();
         var orderPanel = _hudUnitActions.GetParent();
@@ -109,7 +111,9 @@ public partial class Main
         GaVisualFoundation.StyleHudIdentity(_selectedUnitIdentity);
         _worldUnitReadout!.Reparent(unitFacts);
         oldUnitRow.Visible = false;
-        _hudUnitActions.Reparent(unit);
+        _hudUnitActions.Reparent(unitFacts);
+        _hudUnitActions.Alignment = BoxContainer.AlignmentMode.Begin;
+        _hudUnitActions.AddThemeConstantOverride("separation", 4);
         if (orderPanel is Control legacyOrders) legacyOrders.Visible = false;
         // The existing full status string remains available to the original
         // logic. Never show the QA tutorial or per-turn journal prose here.
@@ -133,10 +137,10 @@ public partial class Main
         infraFacts.AddChild(_hudInfrastructureKind);
         _worldInfrastructureMetrics!.Reparent(infraFacts);
         _worldInfrastructureMetrics.AddThemeConstantOverride("separation", 1);
-        var infraActions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center,
+        _hudInfrastructureActions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Begin,
             SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _hudInfrastructureSummary.AddChild(infraActions);
-        _worldInfrastructureManage!.Reparent(infraActions);
+        infraFacts.AddChild(_hudInfrastructureActions);
+        _worldInfrastructureManage!.Reparent(_hudInfrastructureActions);
         RefreshWorldInfrastructureDetail();
 
         // Terrain: surface and traversal are immediate context. The index
@@ -202,7 +206,8 @@ public partial class Main
                 throw new InvalidOperationException($"Complete operational card clipped: {card.Name} {rect} in {bounds}");
         }
         if (_hudUnitActions?.IsVisibleInTree() != true ||
-            _hudUnitObject!.IsAncestorOf(_hudUnitActions) ||
+            !_hudUnitObject!.IsAncestorOf(_hudUnitActions) ||
+            _hudInfrastructureObject?.IsAncestorOf(_worldInfrastructureManage!) != true ||
             !_hudUnitObject.IsAncestorOf(_localWorkerSelector!) ||
             _hudInfrastructureSummary?.IsAncestorOf(_worldInfrastructureManage!) != true ||
             _worldInfrastructureDiagram?.IsVisibleInTree() == true ||
@@ -214,6 +219,32 @@ public partial class Main
         if (actions.End.Y > bounds.End.Y + 1f ||
             _worldInfrastructureManage!.GetGlobalRect().End.Y > bounds.End.Y + 1f)
             throw new InvalidOperationException("Default operational actions clipped.");
+        AssertIntegratedActionStrip(_hudUnitObject!, _hudUnitActions);
+        AssertIntegratedActionStrip(_hudInfrastructureObject!, _hudInfrastructureActions!);
+        if (_worldUnitCard!.GetGlobalRect().End.Y + GraphiteSectionGap > _worldInfrastructureCard!.GetGlobalRect().Position.Y + 1f ||
+            _worldInfrastructureCard.GetGlobalRect().End.Y + GraphiteSectionGap > _worldTerrainCard!.GetGlobalRect().Position.Y + 1f)
+            throw new InvalidOperationException("Compact entity sections overlap.");
+        GD.Print("GA_NEXT_R2372A_DOCK_PASS integrated_actions=true compact_gap=true cards_visible=true fixed_planet=true");
+    }
+
+    private static void AssertIntegratedActionStrip(PanelContainer panel, HBoxContainer strip)
+    {
+        var bounds = panel.GetGlobalRect();
+        if (!panel.IsAncestorOf(strip) || !strip.IsVisibleInTree())
+            throw new InvalidOperationException($"Entity action strip is missing: {panel.Name}");
+        var portrait = panel.GetChildren().OfType<HBoxContainer>().Single()
+            .GetChildren().OfType<PanelContainer>().Single();
+        var portraitBounds = portrait.GetGlobalRect();
+        foreach (var action in strip.GetChildren().OfType<Button>())
+        {
+            var rect = action.GetGlobalRect();
+            if (rect.Position.X < portraitBounds.End.X - 1f ||
+                rect.Position.X < bounds.Position.X - 1f ||
+                rect.Position.Y < bounds.Position.Y - 1f ||
+                rect.End.X > bounds.End.X + 1f ||
+                rect.End.Y > bounds.End.Y + 1f)
+                throw new InvalidOperationException($"Integrated action escapes its entity: {action.Name} {rect} in {bounds}");
+        }
     }
 
     private void AssertOperationalFeedback()
