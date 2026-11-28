@@ -95,6 +95,7 @@ public partial class Main
         _worldPlanetAtlas.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         civilization.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         planetBody.MoveChild(planetActions, 0);
+        ComposePlanetFirst(planetActions);
 
         // Compact only the widget-mode cards, not the shared windows/theme.
         foreach (var card in new[] { _worldUnitCard, _worldInfrastructureCard, _worldTerrainCard })
@@ -153,13 +154,8 @@ public partial class Main
         GaHudEffects.ExerciseContract(_hudPortraitFrames, new[] { _hudUnitObject!, _hudInfrastructureObject!, _hudTerrainObject! },
             _worldPlanetCard!, new[] { _localMoveButton!, _localCancelQueuedButton!, _worldUnitDetails!, _worldInfrastructureManage! });
         var footer = _worldPlanetCard!.GetGlobalRect();
-        var atlas = _worldPlanetAtlas ?? throw new InvalidOperationException("Planet action missing.");
-        var planetHeader = atlas.GetParent() as HBoxContainer
-            ?? throw new InvalidOperationException("Planet action is not in its header row.");
-        if (planetHeader.GetParent()?.GetChild(0) != planetHeader ||
-            planetHeader.GetChild(0) is not Label planetTitle || planetTitle.Text != "PLANET" ||
-            !atlas.IsVisibleInTree() || !planetHeader.IsVisibleInTree())
-            throw new InvalidOperationException("Compact Planet header or atlas action missing.");
+        AssertPlanetFirst();
+        var planetTitle = (Label)_planetLegacyHeader!.GetChild(0);
         GD.Print($"GA_NEXT_R23061A1_LAYOUT local={bounds} planet={footer} terrain={_widgetSections["Terrain"].Header.GetGlobalRect()}");
         foreach (var name in new[] { "Unit", "Infrastructure", "Terrain" })
         {
@@ -170,7 +166,7 @@ public partial class Main
             section.Header.EmitSignal(Button.SignalName.Pressed);
             if (section.Content.Visible != was) throw new InvalidOperationException("Widget restore failed.");
         }
-        foreach (var button in new[] { _localMoveButton, _localCancelQueuedButton, _worldUnitDetails, _worldInfrastructureManage, _worldPlanetAtlas })
+        foreach (var button in new[] { _localMoveButton, _localCancelQueuedButton, _worldUnitDetails, _worldInfrastructureManage })
             if (button?.Icon is null || !string.IsNullOrEmpty(button.Text) || string.IsNullOrEmpty(button.TooltipText))
                 throw new InvalidOperationException("Icon action contract failed.");
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
