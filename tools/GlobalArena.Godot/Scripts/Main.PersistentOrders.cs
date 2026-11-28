@@ -527,6 +527,7 @@ public partial class Main
             {
                 AssertNeutralHudStart(host);
                 AssertGraphiteTopBar(host);
+                AssertGraphiteFooter(host);
                 if (GaExplicitEconomicQaConfiguration.ProductivePreviewEnabled)
                 {
                     ExerciseProductiveInvestmentSmoke(host);
@@ -551,6 +552,7 @@ public partial class Main
                 ExerciseLocalEconomyPreview(host);
                 for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 AssertGraphiteTopBar(host);
+                AssertGraphiteFooter(host);
                 ExerciseHudArmedMove(host);
                 GetTree().Quit(0);
                 return;
