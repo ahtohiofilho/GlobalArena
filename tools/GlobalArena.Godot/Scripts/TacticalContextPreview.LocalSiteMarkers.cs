@@ -340,6 +340,8 @@ public partial class TacticalContextPreview
             dot.Visible = inMap;
             if (!inMap) label.Visible = false;
         }
+        // Units follow the live camera even when label layout is unchanged.
+        PositionCartographicWorkers();
         if (!dirty) return;
         _siteLabelLayoutDirty = false;
         _siteLabelViewportSize = Size;
@@ -357,7 +359,6 @@ public partial class TacticalContextPreview
             }
             else site.Visual.Visible = false;
         }
-        PositionCartographicWorkers();
     }
 
     internal void AssertSiteLabelLayout()

@@ -163,6 +163,8 @@ public partial class Main
         _tacticalPreview.AssertCartographicWorkerPresentation();
         if (!_tacticalPreview.ExerciseCartographicWorkerClick(retained) || _selectedLocalWorkerId != retained)
             throw new InvalidOperationException("Actual tactical Worker click did not select the canonical actor.");
+        _tacticalPreview.AssertCartographicWorkerPresentation();
+        GD.Print("GA_NEXT_R2372H1_ANCHOR_PASS physical=true label_independent=true layer=true");
         GD.Print("GA_NEXT_R2372G1B_WORKER_MAP_PASS grouped=true own_only=true site_preserved=true actual_click=true read_only=true");
         AssertContextualSelection(ContextualEntity.Worker);
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);

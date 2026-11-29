@@ -521,6 +521,7 @@ public partial class Main : Control
             // The production dock depends on the already initialized host.
             // Set presentation ownership before rebuilding the authoritative census.
             _tacticalPreview.CartographicWorkerOwner = LayeredWorldDock ? _humanCivilization.Value : (ulong?)null;
+            _tacticalPreview.SetCartographicWorkerSelection(_workerSelection);
             _tacticalPreview.PresentAuthoritativeWorkers(host.Snapshot.Workers, _selectedLocalWorkerId);
         }
         // Strictly participant-filtered last CLOSED market. The default
