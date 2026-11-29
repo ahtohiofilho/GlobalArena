@@ -413,6 +413,7 @@ public partial class Main
         if (active.ActivatedCapitalMoneyMicro != money || active.PendingCapitalMoneyMicro != 0UL ||
             host.Snapshot.Treasury.LastSettledEconomicCycleOrdinal != 3UL || _productiveProgress?.Visible != false)
             throw new InvalidOperationException("Productive activation did not refresh the open City tab.");
+        ExerciseProductiveGeographicWork(host, worker.Id, node);
         var foreign = host.Snapshot.Workers.Workers.First(w => w.Owner != _humanCivilization &&
             w.TacticalTileId is { } tile && !host.Snapshot.Workers.Workers.Any(own => own.Owner == _humanCivilization && own.TacticalTileId == tile));
         before = host.StateHash;

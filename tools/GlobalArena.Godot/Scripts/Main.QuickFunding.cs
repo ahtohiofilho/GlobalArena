@@ -83,8 +83,8 @@ public partial class Main
         if (HudMoveArmed || _quickFundingEdge.HasValue) return;
         if (WorkArmed)
         {
-            // G.2 only selects the target. G.4 resolves operational eligibility
-            // and stages a real work order; never fund or assign a build here.
+            // Selection alone remains read-only. Confirm Work explicitly in
+            // its dedicated activity row; never open funding or assign a build.
             SelectGeographicCorridor(edge);
             return;
         }

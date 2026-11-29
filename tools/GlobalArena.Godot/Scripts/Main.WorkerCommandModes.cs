@@ -55,14 +55,15 @@ public partial class Main
         _workArm.Disabled = !eligible;
         _workArm.SetPressedNoSignal(WorkArmed);
         _workArm.TooltipText = WorkArmed
-            ? "Work: select infrastructure. Esc cancels. Order execution follows in G.4."
-            : "Work: target existing infrastructure (not construction)";
+            ? "Work: select local tile or corridor, then confirm activity. Esc cancels."
+            : "Work: operate local infrastructure (not construction)";
         _geographicMap?.SetTileTargeting(HudMoveArmed);
         if (_geographicProject is not null)
             _geographicProject.Visible = _hudMapEdge.HasValue && !WorkArmed && !HudMoveArmed &&
                 _tacticalHost?.PersistentOrdersEnabled == true;
         RefreshGeographicAssignment();
         RefreshGeographicProductiveBuild();
+        RefreshGeographicWork();
     }
 
     private void ClearGeographicCorridor()

@@ -32,6 +32,7 @@ public partial class Main
         _geographicTarget.AddChild(_geographicProject);
         ComposeGeographicAssignment();
         ComposeGeographicProductiveBuild();
+        ComposeGeographicWork();
         _hudTerrainSummary!.GetParent().AddChild(_geographicTarget);
     }
 
@@ -48,6 +49,7 @@ public partial class Main
             if (_geographicAssign is not null) _geographicAssign.Hide();
             _geographicSource = null;
             RefreshGeographicProductiveBuild();
+            RefreshGeographicWork();
             return;
         }
         var summary = card == _worldInfrastructureCard ? _hudInfrastructureSummary! : _hudTerrainSummary!;
@@ -86,6 +88,7 @@ public partial class Main
         RefreshGeographicAssignment();
         _geographicTarget.Show();
         RefreshGeographicProductiveBuild();
+        RefreshGeographicWork();
     }
 
     private void SelectGeographicCorridor(ulong id)
