@@ -160,6 +160,7 @@ public partial class Main
         OnCanonicalWorkerBadgeClicked(retained);
         AssertContextualSelection(ContextualEntity.Worker);
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        GaEntityArt.AssertCatalog();
         AssertWorkerArt();
         AssertOperationalCardLayout(bounds);
         AssertGraphiteHud();
@@ -170,6 +171,7 @@ public partial class Main
         OnTacticalPhysicalTileClicked(new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, water.Id));
         AssertContextualSelection(ContextualEntity.Terrain);
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertEntityArt(_terrainSurfaceIcon!, GaEntityArt.Read("water"));
         AssertOperationalCardLayout(bounds);
         var site = _tacticalPreview.LocalSiteMarkerTileIds.First();
         OnCartographicLocalSiteSelected(site);
@@ -178,6 +180,7 @@ public partial class Main
             throw new InvalidOperationException("City selection did not expose the canonical city.");
         _cityWindowLayer.Hide();
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertEntityArt(_terrainSurfaceIcon!, GaEntityArt.Read("city"));
         AssertOperationalCardLayout(bounds);
         _contextConnectionsAction!.EmitSignal(Button.SignalName.Pressed);
         AssertContextualSelection(ContextualEntity.Connection);
@@ -193,6 +196,8 @@ public partial class Main
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         AssertOperationalCardLayout(bounds);
         AssertGraphiteHud();
+        var kind = _worldInfrastructureDetail!.Text.Split('|')[0].Trim();
+        AssertEntityArt(_hudInfrastructurePicture!, GaEntityArt.Connection(kind));
 
         // Exercise real disclosure controls only while their entity is active.
         foreach (var name in new[] { "Infrastructure", "Terrain", "Unit" })
@@ -218,6 +223,7 @@ public partial class Main
         _contextConnectionPicker = false;
         RefreshFineTacticalWorkerControls();
         AssertContextualSelection(ContextualEntity.None);
+        GD.Print("GA_NEXT_R2372D3_ENTITY_ART_PASS terrain=true city=true connection=true passive=true");
         GD.Print("GA_NEXT_R2372C_CONTEXT_PASS empty=true worker=true terrain=true city=true connection=true retained_worker=true one_slot=true");
 
         foreach (var button in new[] { _localMoveButton, _localCancelQueuedButton, _worldUnitDetails, _worldInfrastructureManage })
@@ -259,5 +265,12 @@ public partial class Main
         GD.Print("GA_NEXT_R2372A_DOCK_PASS integrated_actions=true compact_gap=true active_card_visible=true fixed_planet=true");
         GD.Print("GA_NEXT_R23062_OPERATIONAL_CARD_PASS visual_summaries=true action_strips=true instruction_hidden=true feedback_preserved=true");
         GD.Print("GA_NEXT_R23061A_WIDGET_SHELL_PASS icon_actions=true collapsible=true active_header=true fixed_planet=true read_only=true");
+    }
+    private static void AssertEntityArt(TextureRect picture, Texture2D expected)
+    {
+        if (picture.Texture != expected || !picture.IsVisibleInTree() ||
+            picture.MouseFilter != MouseFilterEnum.Ignore ||
+            picture.GetGlobalRect().Size.X < 71f || picture.GetGlobalRect().Size.Y < 71f)
+            throw new InvalidOperationException($"Contextual entity illustration mismatch: {picture.Name}");
     }
 }

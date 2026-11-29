@@ -160,12 +160,13 @@ public partial class Main
         }
         _terrainSurface!.Text = surfaceName;
         _terrainSurfaceIcon!.Modulate = Colors.White;
-        _terrainSurfaceIcon.Texture = GaHudWidgets.Picture(surface switch
+        _terrainSurfaceIcon.Texture = surface switch
         {
-            FoundationFineSurfaceKind.OpenWater => "water",
-            FoundationFineSurfaceKind.FirmSeaIce => "ice",
-            _ => "terrain"
-        });
+            FoundationFineSurfaceKind.Land => GaEntityArt.Read("land"),
+            FoundationFineSurfaceKind.OpenWater => GaEntityArt.Read("water"),
+            FoundationFineSurfaceKind.FirmSeaIce => GaEntityArt.Read("ice"),
+            _ => GaHudWidgets.Picture("terrain")
+        };
         _terrainMetricValues["temperature"].Text = GaDisplayNumbers.PhysicalMicro(fine.FineTemperatureRaw[index]);
         _terrainMetricValues["moisture"].Text = GaDisplayNumbers.PhysicalMicro(fine.FineMoistureRaw[index]);
         _terrainMetricValues["elevation"].Text = GaDisplayNumbers.PhysicalMicro(fine.FineElevationRaw[index] - fine.SeaLevelRaw);
@@ -237,7 +238,7 @@ public partial class Main
             CropCatalog.All.Any(c => !potential.Text.Split('\n').Contains($"{c.Id}: 0")) ||
             !potential.Text.Split('\n').Contains("Wood: 0") || !potential.Text.Split('\n').Contains("Stone: 0"))
             throw new InvalidOperationException("Water selection retained land potential or traversal.");
-        if (_terrainSurface?.Text != "Open water" || _terrainSurfaceIcon?.Texture != GaHudWidgets.Picture("water") ||
+        if (_terrainSurface?.Text != "Open water" || _terrainSurfaceIcon?.Texture != GaEntityArt.Read("water") ||
             _terrainFootState?.Texture != GaHudWidgets.Icon("cancel") || _terrainShipState?.Texture != GaHudWidgets.Icon("check") ||
             _terrainYieldWidgets.Values.Any(w => w.Value.Text != "0" || w.Bar.Value != 0d))
             throw new InvalidOperationException("Water terrain widget retained land output or access.");
