@@ -26,7 +26,7 @@ internal static class GaEntityArt
     // Work on the imported RGBA8 bytes explicitly. Keep the mask and alpha
     // comparisons in the same integer color space as the actual PNG.
     private static bool IsWorkerCloth(int x, int y, byte[] rgba, int i) =>
-        x >= 40 && x <= 95 && y >= 27 && y <= 100 && rgba[i + 3] > 0 &&
+        x >= 40 && x <= 95 && y >= 26 && y <= 100 && rgba[i + 3] > 0 &&
         rgba[i + 2] - rgba[i] > 12 && rgba[i + 2] - rgba[i + 1] > 12;
 
     private static byte[] ReadWorkerRgba()
@@ -51,7 +51,7 @@ internal static class GaEntityArt
         var rgba = ReadWorkerRgba();
         var highlight = identity.Lerp(Colors.White, .16f);
         int maskCount = 0;
-        for (int y = 27; y <= 100; y++)
+        for (int y = 26; y <= 100; y++)
         for (int x = 40; x <= 95; x++)
         {
             int i = (y * WorkerSize + x) * 4;
@@ -109,8 +109,9 @@ internal static class GaEntityArt
             }
             if (changed < 100)
                 throw new InvalidOperationException($"Worker texture readback failed: owner={owner} eligible={eligible} changed={changed}.");
-            int vest = (74 * WorkerSize + 72) * 4;
-            if (!IsWorkerCloth(72, 74, original, vest) ||
+            // Opaque blue cloth on the revised grip artwork, not skin or the handle.
+            int vest = (55 * WorkerSize + 65) * 4;
+            if (!IsWorkerCloth(65, 55, original, vest) ||
                 (owner == 1 && actual[vest] <= actual[vest + 2]) ||
                 (owner == 2 && actual[vest + 2] <= actual[vest]) ||
                 (owner == 3 && actual[vest + 1] <= actual[vest]))
