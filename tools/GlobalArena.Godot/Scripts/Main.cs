@@ -1898,6 +1898,11 @@ public partial class Main : Control
         _tacticalPreview.MapConnectionRequested += OnR227MapConnectionRequested;
         _tacticalPreview.CartographicLocalSiteSelected += OnCartographicLocalSiteSelected;
         _tacticalPreview.CanonicalWorkerBadgeClicked += OnCanonicalWorkerBadgeClicked;
+        if (LayeredWorldDock)
+        {
+            _tacticalPreview.CartographicWorkerOwner = _humanCivilization.Value;
+            _tacticalPreview.CartographicWorkerPicked += SelectWorkerForOperations;
+        }
         _tacticalPreview.WorkerBoardOccupationRequested += OnWorkerBoardOccupationRequested;
         _tacticalPreview.WorkerBoardCancelSelectedOrderRequested +=
             OnWorkerBoardCancelSelectedOrderRequested;

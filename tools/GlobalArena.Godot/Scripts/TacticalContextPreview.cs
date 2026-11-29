@@ -2410,7 +2410,8 @@ public partial class TacticalContextPreview : SubViewportContainer
                 {
                     _pressed = true;
                     _r226MovePress = ExplicitMapMoveEnabled && button.ShiftPressed;
-                    _r227ConnectionPress = MapConnectionEnabled && button.CtrlPressed && !button.ShiftPressed;
+                    _r227ConnectionPress = MapConnectionEnabled && button.CtrlPressed && !button.ShiftPressed &&
+                        FindCartographicWorker(button.Position) is null;
                     SetR227Hover(null);
                     _moved = false;
                     _previousHandoffFocus = 0UL;
@@ -2442,7 +2443,8 @@ public partial class TacticalContextPreview : SubViewportContainer
                                 PickR227Edge(button.Position) is { } edge)
                                 MapConnectionRequested?.Invoke(edge);
                         }
-                        else if (!PickVisibleCartographicLocalSite(button.Position))
+                        else if (!PickCartographicWorker(button.Position, button.CtrlPressed) &&
+                            !PickVisibleCartographicLocalSite(button.Position))
                             PickPhysicalTile(button.Position);
                     }
                     _r226MovePress = false;

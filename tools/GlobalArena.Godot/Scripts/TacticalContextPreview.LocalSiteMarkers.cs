@@ -157,6 +157,7 @@ public partial class TacticalContextPreview
             prior.Visual.QueueFree();
         }
         _localSiteMarkers.Clear();
+        ClearCartographicWorkers();
         _siteLabelLayoutDirty = true;
 
         if (_displayWorkers.Count == 0) return;
@@ -228,6 +229,7 @@ public partial class TacticalContextPreview
             _localSiteMarkers.Add(new LocalSiteMarker(
                 place.Key, population, centroid, dot, label));
         }
+        RebuildCartographicWorkers();
         PositionLocalSiteMarkers();
         GD.Print($"GA_NEXT_R134_SITE_CENSUS sites={occupied.Length} " +
             $"projected={_localSiteMarkers.Count} workers={_displayWorkers.Count} " +
@@ -355,6 +357,7 @@ public partial class TacticalContextPreview
             }
             else site.Visual.Visible = false;
         }
+        PositionCartographicWorkers();
     }
 
     internal void AssertSiteLabelLayout()
