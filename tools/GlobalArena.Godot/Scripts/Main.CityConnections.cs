@@ -24,6 +24,7 @@ public partial class Main
     private Label? _cityLinkDetailText, _connectionHeading;
     private Button? _connectionInvest;
     private LineEdit? _connectionAmount;
+    private HBoxContainer? _connectionMoneySteps;
     private Label? _connectionProjection;
     private Button? _connectionCancel;
     private Label? _connectionFeedback;
@@ -188,9 +189,11 @@ public partial class Main
         body.AddChild(_connectionFunding);
         _connectionFunding.AddChild(new Label { Text = "BUILD / IMPROVE TRANSPORT" });
         _connectionFunding.AddChild(new Label { Text = "Investment amount ($)" });
-        _connectionAmount = new LineEdit { Text = "0.10", MaxLength = 32 };
+        _connectionAmount = new LineEdit { Text = "0.10" };
         _connectionAmount.TextChanged += _ => RefreshConnectionInvestmentControls();
         _connectionFunding.AddChild(_connectionAmount);
+        _connectionMoneySteps = GaMoneyInput.CreateSteps(_connectionAmount, RefreshConnectionInvestmentControls);
+        _connectionFunding.AddChild(_connectionMoneySteps);
         ComposeQuickFundingControls(_connectionFunding);
         _connectionProjection = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         body.AddChild(_connectionProjection);
@@ -448,20 +451,8 @@ public partial class Main
         return new PhysicalTacticalEdgeId(host.Incidence.Refinement.FineParameters, edge.Id);
     }
 
-    private bool TryReadConnectionAmount(out ulong micro)
-    {
-        micro = 0UL;
-        if (_connectionAmount is null ||
-            !decimal.TryParse(_connectionAmount.Text,
-                System.Globalization.NumberStyles.AllowDecimalPoint,
-                System.Globalization.CultureInfo.InvariantCulture, out var amount) ||
-            amount <= 0m || amount > ulong.MaxValue / 1000000m)
-            return false;
-        var scaled = amount * 1000000m;
-        if (scaled != decimal.Truncate(scaled)) return false;
-        micro = (ulong)scaled;
-        return micro > 0UL;
-    }
+    private bool TryReadConnectionAmount(out ulong micro) =>
+        GaMoneyInput.TryRead(_connectionAmount?.Text, out micro) && micro > 0UL;
 
     private void RefreshConnectionInvestmentControls()
     {
@@ -510,6 +501,7 @@ public partial class Main
             _connectionAmount.Text = GaDisplayNumbers.ExactMoneyInput(pendingPlan.MoneyMicro);
         }
         if (_connectionAmount is not null) _connectionAmount.Editable = !ready && !pending && project is null;
+        GaMoneyInput.RefreshSteps(_connectionMoneySteps, _connectionAmount);
         if (_connectionProjection is not null && financeable && (project is not null || pending || valid) && withinRange)
         {
             var before = FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(physical);

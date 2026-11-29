@@ -18,6 +18,7 @@ public partial class Main
     private GridContainer? _productiveCapital;
     private OptionButton? _productiveActivity;
     private LineEdit? _productiveAmount;
+    private HBoxContainer? _productiveMoneySteps;
     private Button? _productiveQueue, _productiveCancel;
     private CheckBox? _productiveNoWorkers;
     private bool _productiveCanFund;
@@ -141,10 +142,12 @@ public partial class Main
         _productiveActivity.Select(0);
         _productiveActivity.ItemSelected += _ => RefreshProductiveInvestmentControls();
         _productivePanel.AddChild(_productiveActivity);
-        _productiveAmount = new LineEdit { Name = "GANextProductiveAmount", Text = "0.10", MaxLength = 32 };
+        _productiveAmount = new LineEdit { Name = "GANextProductiveAmount", Text = "0.10" };
         _productivePanel.AddChild(new Label { Text = "Investment amount ($)" });
         _productivePanel.AddChild(_productiveAmount);
         _productiveAmount.TextChanged += _ => RefreshProductiveInvestmentControls();
+        _productiveMoneySteps = GaMoneyInput.CreateSteps(_productiveAmount, RefreshProductiveInvestmentControls);
+        _productivePanel.AddChild(_productiveMoneySteps);
         var actions = new HBoxContainer();
         _productivePanel.AddChild(actions);
         _productiveNoWorkers = new CheckBox { Name = "GANextProductiveNoWorkers", Text = "Confirm funding without workers" };
@@ -167,18 +170,8 @@ public partial class Main
         _productivePanel.AddChild(new HSeparator());
     }
 
-    private bool TryReadProductiveAmount(out ulong micro)
-    {
-        micro = 0UL;
-        if (_productiveAmount is null || !decimal.TryParse(_productiveAmount.Text,
-            System.Globalization.NumberStyles.AllowDecimalPoint,
-            System.Globalization.CultureInfo.InvariantCulture, out var amount) ||
-            amount <= 0m || amount > ulong.MaxValue / 1_000_000m) return false;
-        var scaled = amount * 1_000_000m;
-        if (scaled != decimal.Truncate(scaled)) return false;
-        micro = (ulong)scaled;
-        return micro > 0UL;
-    }
+    private bool TryReadProductiveAmount(out ulong micro) =>
+        GaMoneyInput.TryRead(_productiveAmount?.Text, out micro) && micro > 0UL;
 
     private void RefreshProductiveInvestmentControls()
     {
@@ -237,6 +230,7 @@ public partial class Main
         bool affordable = valid && available >= GlobalArenaMoneyScale.FromMoneyMicro(amount);
         _productiveAmount.Editable = !ready && pending is null && project is null;
         _productiveAmount.Visible = project is null;
+        GaMoneyInput.RefreshSteps(_productiveMoneySteps, _productiveAmount);
         _productiveQueue.Visible = pending is null && project is null;
         _productiveCancel.Visible = pending is not null;
         _productiveCanFund = !ready && pending is null && project is null && valid && range && affordable;
@@ -368,6 +362,10 @@ public partial class Main
             _productiveSelection != target || !_productiveSelectedWorkers.SetEquals(new[] { worker.Id }) ||
             host.StateHash != before || host.GetHumanPendingProductiveFunding(_humanCivilization).Count != 0)
             throw new InvalidOperationException("Productive Build did not open the canonical planner with captured workforce read-only.");
+        GaMoneyInput.ExerciseSteps(_productiveMoneySteps!, _productiveAmount!, RefreshProductiveInvestmentControls);
+        if (host.StateHash != before || host.GetHumanPendingProductiveFunding(_humanCivilization).Count != 0)
+            throw new InvalidOperationException("Productive money steps changed funding or authoritative state.");
+        GD.Print("GA_NEXT_R2372H2_PRODUCTIVE_MONEY_PASS native=true invalid_zero=true bounded=true read_only=true");
         const ulong money = 10_000UL;
         _productiveAmount!.Text = "1000000000";
         RefreshProductiveInvestmentControls();
