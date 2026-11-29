@@ -10,14 +10,32 @@ public partial class TacticalContextPreview
 {
     // Cartographic production overlay. Legacy occupation badges and their
     // canonical membership remain unchanged. A single own workforce sprite
-    // per site consolidates those groups for map readability, never for orders.
+    // per physical tile consolidates those groups for map readability, never for orders.
     internal ulong? CartographicWorkerOwner { get; set; }
     internal event Action<ulong, bool>? CartographicWorkerPicked;
-    private sealed record CartographicWorkerMark(ulong Tile, ulong[] Members,
+    private sealed record CartographicWorkerMark(ulong Tile, ulong[] Members, Vector3 Anchor,
         Panel Frame, TextureRect Art, Label Count);
     private readonly List<CartographicWorkerMark> _cartographicWorkers = new();
     private readonly Dictionary<ulong, ulong> _lastCartographicWorker = new();
     private const float WorkerMapArtSize = 36f;
+    private const int WorkerMapLayer = 20;
+    private readonly HashSet<ulong> _cartographicSelectedWorkers = new();
+
+    internal void SetCartographicWorkerSelection(IEnumerable<ulong> ids)
+    {
+        _cartographicSelectedWorkers.Clear();
+        _cartographicSelectedWorkers.UnionWith(ids);
+        foreach (var mark in _cartographicWorkers) RefreshCartographicWorkerSelection(mark);
+    }
+
+    private void RefreshCartographicWorkerSelection(CartographicWorkerMark mark)
+    {
+        bool selected = mark.Members.Any(_cartographicSelectedWorkers.Contains);
+        var style = (StyleBoxFlat)mark.Frame.GetThemeStylebox("panel");
+        int width = selected ? 1 : 0;
+        style.BorderWidthLeft = style.BorderWidthTop = style.BorderWidthRight = style.BorderWidthBottom = width;
+        mark.Frame.ZIndex = WorkerMapLayer + (selected ? 1 : 0);
+    }
 
     private void ClearCartographicWorkers()
     {
@@ -38,15 +56,15 @@ public partial class TacticalContextPreview
             .ToDictionary(g => g.Key, g => g.Select(w => w.Id.Value).OrderBy(id => id).ToArray());
         foreach (var tile in _lastCartographicWorker.Keys.Where(k => !own.ContainsKey(k)).ToArray())
             _lastCartographicWorker.Remove(tile);
-        foreach (var site in _localSiteMarkers)
+        foreach (var group in own.OrderBy(p => p.Key))
         {
-            if (!own.TryGetValue(site.TileId, out var members)) continue;
-            bool selected = _selectedWorkerGlyphId.HasValue && members.Contains(_selectedWorkerGlyphId.Value);
-            var frame = new Panel { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+            if (!TryGetSitePolygonCentroid(group.Key, out var anchor)) continue;
+            var members = group.Value;
+            var frame = new Panel { MouseFilter = MouseFilterEnum.Ignore, Visible = false, ZIndex = WorkerMapLayer };
             var style = new StyleBoxFlat { BgColor = Colors.Transparent,
                 BorderColor = new Color("#f5f5f5"),
-                BorderWidthLeft = selected ? 1 : 0, BorderWidthTop = selected ? 1 : 0,
-                BorderWidthRight = selected ? 1 : 0, BorderWidthBottom = selected ? 1 : 0 };
+                BorderWidthLeft = 0, BorderWidthTop = 0,
+                BorderWidthRight = 0, BorderWidthBottom = 0 };
             frame.AddThemeStyleboxOverride("panel", style);
             var art = new TextureRect { MouseFilter = MouseFilterEnum.Ignore,
                 Texture = GaEntityArt.WorkerFor(owner), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
@@ -63,61 +81,51 @@ public partial class TacticalContextPreview
             frame.AddChild(count);
             AddChild(frame);
             float width = Math.Max(WorkerMapArtSize, count.GetCombinedMinimumSize().X + 4f);
-            frame.Size = new Vector2(width, WorkerMapArtSize + (members.Length > 1 ? 17f : 0f));
+            // Count is an overlay, not an additional vertical footprint.
+            frame.Size = new Vector2(width, WorkerMapArtSize);
             art.Position = new Vector2((width - WorkerMapArtSize) * .5f, 0);
-            count.Position = new Vector2(0, WorkerMapArtSize - 1f);
+            count.Position = new Vector2(0, WorkerMapArtSize - 18f);
             count.Size = new Vector2(width, 18f);
-            _cartographicWorkers.Add(new CartographicWorkerMark(site.TileId, members, frame, art, count));
+            count.HorizontalAlignment = HorizontalAlignment.Right;
+            var mark = new CartographicWorkerMark(group.Key, members, anchor, frame, art, count);
+            _cartographicWorkers.Add(mark);
+            RefreshCartographicWorkerSelection(mark);
         }
+    }
+
+    // Project the physical polygon independently of city dots and text.
+    // The bottom center of the fixed artwork box is the foot reference.
+    private bool TryProjectCartographicWorker(Vector3 anchor, out Vector2 screen)
+    {
+        screen = Vector2.Zero;
+        if (_camera is null || _innerViewport is null || Size.X <= 0f || Size.Y <= 0f ||
+            _innerViewport.Size.X <= 0 || _innerViewport.Size.Y <= 0 ||
+            _camera.IsPositionBehind(anchor)) return false;
+        var pixel = _camera.UnprojectPosition(anchor);
+        screen = new Vector2(pixel.X * Size.X / _innerViewport.Size.X,
+            pixel.Y * Size.Y / _innerViewport.Size.Y);
+        return screen.IsFinite() && new Rect2(Vector2.Zero, Size).HasPoint(screen);
     }
 
     private void PositionCartographicWorkers()
     {
-        if (_cartographicWorkers.Count == 0) return;
-        var sites = _localSiteMarkers.Where(s => s.Dot.Visible).ToDictionary(s => s.TileId);
-        // Never cover a city dot, its ten-pixel fallback hit area, a visible
-        // city name, or another sprite. At low zoom the city remains usable.
-        var occupied = new List<Rect2>();
-        foreach (var site in sites.Values)
+        foreach (var mark in _cartographicWorkers)
         {
-            var dot = new Rect2(site.Dot.Position, site.Dot.Size);
-            float grow = Math.Max(2f, 12f - site.Dot.Size.X * .5f);
-            occupied.Add(dot.Grow(grow));
-            if (site.Visual.Visible) occupied.Add(new Rect2(site.Visual.Position, site.Visual.Size).Grow(2f));
-        }
-        var bounds = new Rect2(Vector2.Zero, Size);
-        foreach (var mark in _cartographicWorkers.OrderByDescending(m =>
-            _selectedWorkerGlyphId.HasValue && m.Members.Contains(_selectedWorkerGlyphId.Value))
-            .ThenBy(m => m.Tile))
-        {
-            mark.Frame.Visible = false;
-            if (!sites.TryGetValue(mark.Tile, out var site)) continue;
-            var size = mark.Frame.Size;
-            var center = site.Dot.Position + site.Dot.Size * .5f;
-            float distance = Math.Max(14f, site.Dot.Size.X * .5f + 4f);
-            var candidates = new[] {
-                center + new Vector2(-size.X * .5f, -distance - size.Y),
-                center + new Vector2(distance, -size.Y * .5f),
-                center + new Vector2(-size.X * .5f, distance),
-                center + new Vector2(-distance - size.X, -size.Y * .5f)
-            };
-            foreach (var position in candidates)
-            {
-                var rect = new Rect2(position, size);
-                if (!bounds.Encloses(rect) || occupied.Any(r => r.Intersects(rect))) continue;
-                mark.Frame.Position = position;
-                mark.Frame.Visible = true;
-                occupied.Add(rect.Grow(2f));
-                break;
-            }
+            bool visible = TryProjectCartographicWorker(mark.Anchor, out var screen);
+            mark.Frame.Visible = visible;
+            if (!visible) continue;
+            mark.Frame.Position = screen - new Vector2(mark.Frame.Size.X * .5f, WorkerMapArtSize);
         }
     }
 
     private CartographicWorkerMark? FindCartographicWorker(Vector2 pixel)
     {
         if (!_localSitesEnabled || !CartographicWorkerOwner.HasValue) return null;
-        return _cartographicWorkers.FirstOrDefault(m => m.Frame.IsVisibleInTree() &&
-            new Rect2(m.Frame.Position, m.Frame.Size).HasPoint(pixel));
+        // Match draw priority: selected groups are above other groups, and
+        // later siblings are above earlier siblings within the same layer.
+        return _cartographicWorkers.Where(m => m.Frame.IsVisibleInTree() &&
+            new Rect2(m.Frame.Position, m.Frame.Size).HasPoint(pixel))
+            .OrderByDescending(m => m.Frame.ZIndex).ThenByDescending(m => m.Frame.GetIndex()).FirstOrDefault();
     }
 
     private bool PickCartographicWorker(Vector2 pixel, bool extend)
@@ -140,7 +148,7 @@ public partial class TacticalContextPreview
         var own = _displayWorkers.Where(w => w.Owner.Value == CartographicWorkerOwner.Value && w.TacticalTileId.HasValue)
             .GroupBy(w => w.TacticalTileId!.Value.FineStrategicCellId.Value)
             .ToDictionary(g => g.Key, g => g.Select(w => w.Id.Value).OrderBy(id => id).ToArray());
-        var expected = _localSiteMarkers.Where(s => own.ContainsKey(s.TileId)).Select(s => s.TileId).OrderBy(id => id);
+        var expected = own.Keys.Where(id => TryGetSitePolygonCentroid(id, out _)).OrderBy(id => id);
         if (!_cartographicWorkers.Select(m => m.Tile).OrderBy(id => id).SequenceEqual(expected))
             throw new InvalidOperationException("Worker map group census differs from own projected sites.");
         foreach (var mark in _cartographicWorkers)
@@ -153,15 +161,31 @@ public partial class TacticalContextPreview
         }
         AssertSitePopulationPresentation();
         AssertSiteLabelLayout();
-        var visible = _cartographicWorkers.Where(m => m.Frame.Visible).ToArray();
-        for (int i = 0; i < visible.Length; i++)
+        foreach (var mark in _cartographicWorkers)
         {
-            var r = new Rect2(visible[i].Frame.Position, visible[i].Frame.Size);
-            if (!new Rect2(Vector2.Zero, Size).Encloses(r) ||
-                visible.Skip(i+1).Any(m => r.Intersects(new Rect2(m.Frame.Position, m.Frame.Size))) ||
-                _localSiteMarkers.Any(s => s.Dot.Visible && (r.Intersects(new Rect2(s.Dot.Position, s.Dot.Size)) ||
-                    (s.Visual.Visible && r.Intersects(new Rect2(s.Visual.Position, s.Visual.Size))))))
-                throw new InvalidOperationException("Worker map obstructed cartographic objects.");
+            bool visible = TryProjectCartographicWorker(mark.Anchor, out var screen);
+            var foot = mark.Frame.Position + new Vector2(mark.Frame.Size.X * .5f, WorkerMapArtSize);
+            if (!TryGetSitePolygonCentroid(mark.Tile, out var canonical) || canonical.DistanceTo(mark.Anchor) > 0.00001f ||
+                mark.Frame.Visible != visible || (visible && foot.DistanceTo(screen) > 0.01f) ||
+                _localSiteMarkers.Any(site => site.Visual.ZIndex >= mark.Frame.ZIndex || site.Dot.ZIndex >= mark.Frame.ZIndex))
+                throw new InvalidOperationException($"Worker physical anchor, visibility or layer invalid: tile={mark.Tile} visible={visible} foot={foot} expected={screen}");
+        }
+        AssertCartographicWorkerSelection(_cartographicSelectedWorkers.ToArray());
+    }
+
+    internal void AssertCartographicWorkerSelection(IEnumerable<ulong> selected)
+    {
+        var ids = selected.ToHashSet();
+        if (!_cartographicSelectedWorkers.SetEquals(ids))
+            throw new InvalidOperationException("Map selection differs from the canonical hand.");
+        foreach (var mark in _cartographicWorkers)
+        {
+            int expected = mark.Members.Any(ids.Contains) ? 1 : 0;
+            if (mark.Frame.GetThemeStylebox("panel") is not StyleBoxFlat style ||
+                style.BorderWidthLeft != expected || style.BorderWidthRight != expected ||
+                style.BorderWidthTop != expected || style.BorderWidthBottom != expected ||
+                mark.Frame.ZIndex != WorkerMapLayer + expected)
+                throw new InvalidOperationException("Map Worker selection highlight differs from the canonical hand.");
         }
     }
 

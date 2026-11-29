@@ -99,6 +99,7 @@ public partial class Main
 
     private void RefreshWorkerHand()
     {
+        _tacticalPreview?.SetCartographicWorkerSelection(_workerSelection);
         if (_workerHandPanel is null || _workerHand is null) return;
         bool group = HasMultipleWorkerSelection;
         _workerHandPanel.Visible = group;
@@ -151,7 +152,9 @@ public partial class Main
             _cityWindowLayer?.Visible != true || _r224Window?.Visible == true ||
             _selectedLocalWorkerId != second.Id.Value || _operationalSelectedTile != source)
             throw new InvalidOperationException("Ctrl city selection did not retain both actual workers.");
+        _tacticalPreview!.AssertCartographicWorkerSelection(new[] { first.Id.Value, second.Id.Value });
         OpenCityWorker(source, second.Id, true);
+        _tacticalPreview.AssertCartographicWorkerSelection(new[] { first.Id.Value });
         if (!_workerSelection.SequenceEqual(new[] { first.Id.Value }))
             throw new InvalidOperationException("Ctrl repeat did not remove exactly one actor.");
         OpenCityWorker(source, second.Id, true);
@@ -194,6 +197,8 @@ public partial class Main
         if (host.StateHash != hash || !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues) ||
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Worker selection changed authoritative or private plans.");
+        _tacticalPreview!.AssertCartographicWorkerSelection(new[] { first.Id.Value });
+        GD.Print("GA_NEXT_R2372H1_SELECTION_PASS full_hand=true toggle=true isolation=true");
         GD.Print("GA_NEXT_R2372E5A_HAND_PASS own_only=true city_ctrl=true toggle=true card_hit=true target_retained=true single_commands_blocked=true read_only=true");
     }
 }
