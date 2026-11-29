@@ -4565,6 +4565,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         var input = FoundationTemporalEconomicTurnProjector.ProjectPersistent(beginning, timeline.Slices, demand, agriculture);
         var output = Assert.Single(input.Production, p => p.Worker == worker.Id);
         var expected = agriculture.Resolve(tile, GlobalArena.Foundation.Agriculture.CropId.Rice);
+        Assert.True(expected.WholeTurnOutput > 0UL);
+        Assert.True(output.ProducedMicro > 0UL);
         Assert.Equal(expected.Commodity, output.Commodity);
         Assert.Equal(400_000U, output.EffortMicro);
         Assert.Equal(expected.WholeTurnOutput * 400_000UL / 1_000_000UL, output.ProducedMicro);
@@ -4578,6 +4580,9 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         var baseSlices = secondTimeline.Slices.Where(s => s.Worker == worker.Id).ToArray();
         Assert.All(baseSlices, s => { Assert.Equal((byte)4, s.Crop); Assert.Equal(PhysicalWorkerActivity.Producing, s.Activity); });
         Assert.Equal(1_000_000L, baseSlices.Sum(s => (long)s.DurationMicro));
+        var secondInput = FoundationTemporalEconomicTurnProjector.ProjectPersistent(next, secondTimeline.Slices, demand, agriculture);
+        var secondOutput = Assert.Single(secondInput.Production, p => p.Worker == worker.Id);
+        Assert.Equal(expected.WholeTurnOutput, secondOutput.ProducedMicro);
         Assert.Equal(hash.Compute(second.ResultingWorldState), hash.Compute(phase.ReplayPersistentJournal(next, second.EventLog, secondContext)));
     }
 

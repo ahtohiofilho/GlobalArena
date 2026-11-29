@@ -78,7 +78,7 @@ public partial class Main
                 case FoundationProductiveActivity.Agriculture:
                     if (host.AgriculturalProduction is not null)
                         foreach (var crop in CropCatalog.All)
-                            _geographicWorkChoices.Add(((int)crop.Id, $"Grow {crop.Id}", PhysicalWorkerOccupation.Agriculture, (byte)crop.Id));
+                            _geographicWorkChoices.Add(((int)crop.Id, CropWorkLabel(host, node, crop.Id), PhysicalWorkerOccupation.Agriculture, (byte)crop.Id));
                     else _geographicWorkChoices.Add((100, "Agriculture", PhysicalWorkerOccupation.Agriculture, null));
                     break;
                 case FoundationProductiveActivity.Forestry:
@@ -91,7 +91,9 @@ public partial class Main
         }
         return _geographicWorkChoices.Count == 0
             ? "No active productive infrastructure. Use Build or Worker details."
-            : "Select activity in active infrastructure.";
+            : _geographicWorkChoices.Any(c => c.Crop.HasValue)
+                ? "Natural output / worker-turn. Before infrastructure."
+                : "Select activity in active infrastructure.";
     }
 
     private void RefreshGeographicWork()
@@ -149,6 +151,12 @@ public partial class Main
         if (!WorkArmed || _geographicWork?.IsVisibleInTree() != true || _geographicWorkApply?.Disabled != false ||
             _geographicWorkChoices.Count != CropCatalog.All.Count() || host.StateHash != hash)
             throw new InvalidOperationException("Active agriculture Work choices missing.");
+        foreach (var crop in CropCatalog.All)
+        {
+            int item = _geographicWorkChoices.FindIndex(c => c.Crop == (byte)crop.Id);
+            if (item < 0 || _geographicWorkRole!.GetItemText(item) != CropWorkLabel(host, node, crop.Id))
+                throw new InvalidOperationException("Work selector lost canonical crop potential.");
+        }
         int index = _geographicWorkChoices.FindIndex(c => c.Crop == (byte)CropId.Rice);
         _geographicWorkRole!.Select(index);
         _geographicWorkApply.EmitSignal(Button.SignalName.Pressed);
@@ -158,6 +166,22 @@ public partial class Main
             host.StateHash != hash || !host.GetHumanPendingProductiveFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Work failed to stage the canonical crop preference privately.");
         GD.Print("GA_NEXT_R2372G4B_PRODUCTIVE_WORK_PASS active_capital=true crop=true private=true");
+        ExerciseCropExecutionEvidence(host, worker, node, CropId.Rice);
+        var positive = CropCatalog.All.Where(c => host.AgriculturalProduction!.Resolve(node, c.Id).WholeTurnOutput > 0UL)
+            .OrderByDescending(c => host.AgriculturalProduction!.Resolve(node, c.Id).WholeTurnOutput).ToArray();
+        if (positive.Length > 0 && positive[0].Id != CropId.Rice)
+        {
+            OnOperationalWorkerSelected(worker.Value);
+            _workArm!.EmitSignal(Button.SignalName.Pressed);
+            OnTacticalPhysicalTileClicked(node);
+            int best = _geographicWorkChoices.FindIndex(c => c.Crop == (byte)positive[0].Id);
+            if (best < 0 || _geographicWorkApply?.Disabled != false)
+                throw new InvalidOperationException("Positive crop Work selection unavailable.");
+            _geographicWorkRole!.Select(best);
+            _geographicWorkApply.EmitSignal(Button.SignalName.Pressed);
+            ExerciseCropExecutionEvidence(host, worker, node, positive[0].Id);
+        }
+        GD.Print($"GA_NEXT_R2372H3_CROP_UI_PASS canonical=true closed=true positive_fixture={positive.Length > 0}");
     }
 
     private void ExerciseLogisticsGeographicWork(FoundationTacticalHumanAiTurnHost host)
