@@ -20,6 +20,16 @@ public partial class TacticalContextPreview
         ulong TileId, int WorkerCount, Vector3 PolygonCentroid, Panel Dot, Label Visual);
 
     private readonly List<LocalSiteMarker> _localSiteMarkers = new();
+    private HashSet<ulong>? _ownUrbanSites;
+
+    internal void PresentOwnUrbanSites(HashSet<ulong>? cities)
+    {
+        if (cities is null && _ownUrbanSites is null || cities is not null && _ownUrbanSites is not null && cities.SetEquals(_ownUrbanSites)) return;
+        _ownUrbanSites = cities;
+        UpdateLocalSiteCensus();
+    }
+
+    internal string? PresentedLocalityName(ulong tile) => _localSiteMarkers.SingleOrDefault(m => m.TileId == tile)?.Visual.Text;
     private bool _localSitesEnabled;
     private bool _siteLabelLayoutDirty = true;
     private Vector2 _siteLabelViewportSize;
@@ -70,6 +80,13 @@ public partial class TacticalContextPreview
             // single precision when the camera rebuilds distant projections.
             // Keep census and nominal diameter exact; tolerate only a tiny
             // subpixel error in each actual rendered dimension.
+            if (count == 0 && _ownUrbanSites?.Contains(marker.TileId) == true)
+            {
+                if (marker.WorkerCount != 0 || marker.Dot.Size != new Vector2(8, 8) ||
+                    marker.Dot.GetThemeStylebox("panel") is not StyleBoxFlat square || square.CornerRadiusTopLeft != 0)
+                    throw new InvalidOperationException("Unoccupied city must use a non-population square.");
+                continue;
+            }
             float diameter = GaCartographicStyle.SiteDiameter(count);
             const float renderedSizeTolerance = 0.001f;
             if (count <= 0 || marker.WorkerCount != count ||
@@ -160,29 +177,30 @@ public partial class TacticalContextPreview
         ClearCartographicWorkers();
         _siteLabelLayoutDirty = true;
 
-        if (_displayWorkers.Count == 0) return;
         var occupied = _displayWorkers
             .Where(w => w.TacticalTileId.HasValue)
             .GroupBy(w => w.TacticalTileId!.Value.FineStrategicCellId.Value)
-            .OrderBy(x => x.Key)
-            .ToArray();
-        foreach (var place in occupied)
+            .ToDictionary(x => x.Key, x => x.ToArray());
+        var tiles = occupied.Keys.Concat(_ownUrbanSites is null ? Enumerable.Empty<ulong>() : _ownUrbanSites).Distinct().OrderBy(x => x);
+        foreach (var tile in tiles)
         {
             // The displayed chart loads only a few strategic rings.
             // A genuine inhabited tile MUST NOT disappear merely because
             // its physical polygon is outside that small resident cache.
             // Reuse the canonical fine topology's visual geometry instead.
-            if (!TryGetSitePolygonCentroid(place.Key, out var centroid))
+            if (!TryGetSitePolygonCentroid(tile, out var centroid))
                 continue;
-            int population = place.Count();
-            int diameter = GaCartographicStyle.SiteDiameter(population);
-            int radius = diameter / 2;
+            var place = occupied.TryGetValue(tile, out var occupants) ? occupants : Array.Empty<PhysicalWorkerRuntimeRecord>();
+            int population = place.Length;
+            bool city = _ownUrbanSites?.Contains(tile) == true;
+            int diameter = population == 0 ? 8 : GaCartographicStyle.SiteDiameter(population);
+            int radius = population == 0 ? 0 : diameter / 2;
             var label = new Label
             {
-                Name = "GANextR127Site" + place.Key.ToString(
+                Name = "GANextR127Site" + tile.ToString(
                     CultureInfo.InvariantCulture),
-                Text = "Site " + place.Key.ToString("D4",
-                    CultureInfo.InvariantCulture),
+                Text = _ownUrbanSites is null ? "Site " + tile.ToString("D4", CultureInfo.InvariantCulture) :
+                    city ? "City" : place.Any(w => w.Owner.Value == CartographicWorkerOwner) ? "Settlement" : "Site",
                 MouseFilter = MouseFilterEnum.Ignore,
                 Visible = false
             };
@@ -200,7 +218,7 @@ public partial class TacticalContextPreview
             // above the polygon even with an ostensibly centered Label.
             var dot = new Panel
             {
-                Name = "GANextR134SiteDot" + place.Key.ToString(
+                Name = "GANextR134SiteDot" + tile.ToString(
                     CultureInfo.InvariantCulture),
                 CustomMinimumSize = new Vector2(diameter, diameter),
                 Size = new Vector2(diameter, diameter),
@@ -209,7 +227,8 @@ public partial class TacticalContextPreview
             };
             var disc = new StyleBoxFlat
             {
-                BgColor = GaCivilizationVisualIdentity.SiteColor(place.Select(w => w.Owner.Value)),
+                BgColor = population == 0 ? GaCivilizationVisualIdentity.SiteColor(new[] { CartographicWorkerOwner!.Value }) :
+                    GaCivilizationVisualIdentity.SiteColor(place.Select(w => w.Owner.Value)),
                 BorderColor = new Color("#f5f5f5"),
                 BorderWidthLeft = 1,
                 BorderWidthRight = 1,
@@ -227,11 +246,11 @@ public partial class TacticalContextPreview
             dot.Size = new Vector2(diameter, diameter);
             AddChild(label);
             _localSiteMarkers.Add(new LocalSiteMarker(
-                place.Key, population, centroid, dot, label));
+                tile, population, centroid, dot, label));
         }
         RebuildCartographicWorkers();
         PositionLocalSiteMarkers();
-        GD.Print($"GA_NEXT_R134_SITE_CENSUS sites={occupied.Length} " +
+        GD.Print($"GA_NEXT_R134_SITE_CENSUS sites={occupied.Count} " +
             $"projected={_localSiteMarkers.Count} workers={_displayWorkers.Count} " +
             "source=all_occupied_fine_tiles centroid=polygon_area " +
             "resident_cache_not_required=true no_fake_city=true");

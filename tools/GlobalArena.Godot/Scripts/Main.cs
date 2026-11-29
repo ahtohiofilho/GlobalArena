@@ -117,7 +117,7 @@ public partial class Main : Control
     {
         if (_operationalContext is null) return;
         _operationalContext.Text = _operationalCitySelected && _selectedCartographicSite.HasValue
-            ? (LayeredWorldDock ? "City" : $"City | Node {_selectedCartographicSite.Value}")
+            ? (LayeredWorldDock ? LocalityName(_selectedCartographicSite.Value) : $"City | Node {_selectedCartographicSite.Value}")
             : _operationalSelectedTile.HasValue ? (LayeredWorldDock ? "Selected tile" : $"Node {_operationalSelectedTile.Value}")
             : "Select a destination on the map";
         RefreshSelectedUnitSlot();
@@ -521,6 +521,7 @@ public partial class Main : Control
             // The production dock depends on the already initialized host.
             // Set presentation ownership before rebuilding the authoritative census.
             _tacticalPreview.CartographicWorkerOwner = LayeredWorldDock ? _humanCivilization.Value : (ulong?)null;
+            RefreshUrbanizationProjection();
             _tacticalPreview.SetCartographicWorkerSelection(_workerSelection);
             _tacticalPreview.PresentAuthoritativeWorkers(host.Snapshot.Workers, _selectedLocalWorkerId);
         }
@@ -2453,6 +2454,7 @@ public partial class Main : Control
             else
             {
                 _tacticalPreview!.CartographicWorkerOwner = LayeredWorldDock ? _humanCivilization.Value : (ulong?)null;
+                RefreshUrbanizationProjection();
                 _tacticalPreview.PresentAuthoritativeWorkers(
                     _tacticalHost.Snapshot.Workers, LayeredWorldDock ? null : first.Id.Value);
                 if (!legacyV10Smoke && !legacyV11Smoke && !concentratedSmoke)
