@@ -13,7 +13,7 @@ public partial class Main
         // usable column; the geographic diagram has a larger minimum.
         float h = Math.Max(0f, height);
         return (Math.Clamp(Mathf.Round(h * .26f - 10f), 112f, 220f),
-            Math.Clamp(Mathf.Round(h * .36f), 196f, 260f));
+            Math.Clamp(Mathf.Round(h * .25f), 120f, 184f));
     }
 
     private void RefreshDockVerticalBudget(VBoxContainer dock)
@@ -51,16 +51,19 @@ public partial class Main
         var mr = map.GetGlobalRect();
         var fr = footer.GetGlobalRect();
         var wr = worker.GetGlobalRect();
-        if (DockVerticalBudget(480) != (115f, 196f) ||
-            DockVerticalBudget(640) != (156f, 230f) ||
-            DockVerticalBudget(960) != (220f, 260f))
+        if (DockVerticalBudget(480) != (115f, 120f) ||
+            DockVerticalBudget(640) != (156f, 160f) ||
+            DockVerticalBudget(960) != (220f, 184f))
             throw new InvalidOperationException("Responsive vertical budget calculation changed.");
         if (Math.Abs(slot.Size.Y - expected.Planet) > 1f ||
             Math.Abs(map.Size.Y - expected.Geography) > 1f ||
-            map.Size.Y <= slot.Size.Y || fr.Position.Y < sr.End.Y - 1f ||
+            fr.Position.Y < sr.End.Y - 1f ||
             mr.Position.Y < wr.End.Y - 1f || !scroll.IsAncestorOf(map) ||
             scroll.IsAncestorOf(footer))
             throw new InvalidOperationException($"Dock budget or geographic priority failed: expected={expected} planet={slot.Size} map={map.Size}");
+        if (_hudUnitObject!.CustomMinimumSize.Y != CompactEntityHeight || _hudTerrainObject!.CustomMinimumSize.Y != CompactEntityHeight ||
+            _widgetSections["Terrain"].Header.IsVisibleInTree())
+            throw new InvalidOperationException("Entity card baseline or detail header regressed.");
         var buttons = _hudUnitActions!.GetChildren().OfType<Button>().ToArray();
         var ordered = new[] { _localMoveButton!, _infrastructureArm!, _workArm!, _localCancelQueuedButton!, _worldUnitDetails! };
         GD.Print("GA_NEXT_R2372G3_ACTION_GEOMETRY " + string.Join("; ", buttons.Select(b =>

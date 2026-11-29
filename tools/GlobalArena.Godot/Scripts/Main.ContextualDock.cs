@@ -70,7 +70,8 @@ public partial class Main
         bool isCity = active == ContextualEntity.City;
         _contextCityIdentity!.Visible = isCity;
         _contextCityIdentity.Text = isCity ? "City" : "";
-        _terrainSurface!.Visible = !isCity;
+        _terrainSurface!.Visible = false;
+        _contextTerrainTitle!.Visible = !isCity;
         if (isCity)
         {
             _terrainSurfaceIcon!.Texture = GaEntityArt.Read("city");
@@ -79,8 +80,8 @@ public partial class Main
         }
         _hudTerrainCity!.Visible = isCity;
         _contextConnectionsAction!.Visible = active is ContextualEntity.City or ContextualEntity.Terrain;
-        _widgetSections["Terrain"].Header.TooltipText = isCity
-            ? "Toggle terrain details for this city" : "Toggle terrain details";
+        _widgetSections["Terrain"].Header.Hide();
+        _widgetSections["Infrastructure"].Header.Hide();
         RefreshGeographicTarget(card);
         if (_lastContextualEntity != active || _lastActorVisible != HasContextActor)
         {

@@ -100,6 +100,7 @@ public partial class Main
     private void RefreshWorkerHand()
     {
         _tacticalPreview?.SetCartographicWorkerSelection(_workerSelection);
+        RefreshWorkerCommandStamps();
         if (_workerHandPanel is null || _workerHand is null) return;
         bool group = HasMultipleWorkerSelection;
         _workerHandPanel.Visible = group;
@@ -124,7 +125,7 @@ public partial class Main
         _workerPage = Math.Clamp(_workerPage, 0, last);
         var ids = _workerSelection.Skip(_workerPage * GaWorkerSelectionHand.PageSize)
             .Take(GaWorkerSelectionHand.PageSize).ToArray();
-        _workerHand.Configure(ids, GaEntityArt.WorkerFor(_humanCivilization.Value));
+        _workerHand.Configure(ids, GaEntityArt.WorkerFor(_humanCivilization.Value), _ownCommandStamps);
         _workerHandTitle!.Text = $"{_workerSelection.Count} workers selected";
         _workerHandPage!.Text = last == 0 ? "Click a card to isolate" : $"{_workerPage + 1} / {last + 1}";
         _workerHandPrevious!.Visible = last > 0;
@@ -171,7 +172,7 @@ public partial class Main
         if (!HasMultipleWorkerSelection || _workerHandPanel?.IsVisibleInTree() != true ||
             _hudUnitObject?.IsVisibleInTree() != false ||
             !_workerHand!.VisibleIds.SequenceEqual(new[] { first.Id.Value, second.Id.Value }) ||
-            !_workerHand.Card(0).Intersects(_workerHand.Card(1)) ||
+            _workerHand.Card(0).Intersects(_workerHand.Card(1)) ||
             _operationalSelectedTile != water.Id.Value || _worldTerrainCard?.IsVisibleInTree() != true ||
             _workerHandPanel.GetGlobalRect().End.Y > _worldTerrainCard.GetGlobalRect().Position.Y ||
             _localMoveButton?.Disabled != true || _infrastructureArm?.Disabled != true ||

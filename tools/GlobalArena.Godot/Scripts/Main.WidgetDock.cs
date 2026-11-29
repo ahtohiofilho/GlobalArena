@@ -119,6 +119,8 @@ public partial class Main
         // Worker already has a canonical planning action; do not add a
         // redundant disclosure row. Keep its controls permanently available.
         _widgetSections["Unit"].Header.Hide();
+        _widgetSections["Terrain"].Header.Hide();
+        _widgetSections["Infrastructure"].Header.Hide();
         // Other summaries lead their optional details.
         PinOperationalSummary("Infrastructure", _hudInfrastructureSummary!);
         PinOperationalSummary("Terrain", _hudTerrainSummary!);
@@ -324,6 +326,7 @@ public partial class Main
         }
         finally { metricRow.Free(); }
         GD.Print("GA_NEXT_R2372D4_COMPOSITION_PASS identity_first=true worker_roles=true details_below=true no_redundant_unit_header=true");
+        GD.Print("GA_NEXT_R2372H4_DOCK_PASS details_headers_hidden=true fixed_planet=true compact_geography=true");
         GD.Print("GA_NEXT_VISUAL02D_TYPE_PASS identities=4 sections=3 planet=true metric=true feedback=true");
         GD.Print("GA_NEXT_VISUAL01_MATERIAL_PASS neutral_planes=true cached_light=true independent_action_states=true motion_attached=true");
         GD.Print("GA_NEXT_R2371A_GRAPHITE_HUD_PASS palette_roles=true framed_portraits=true compact_actions=true contextual_slot=true");
@@ -360,9 +363,8 @@ public partial class Main
         string key = entity == ContextualEntity.Connection ? "Infrastructure" : "Terrain";
         var section = _widgetSections[key];
         var summary = entity == ContextualEntity.Connection ? _hudInfrastructureSummary! : _hudTerrainSummary!;
-        if (!summary.IsVisibleInTree() || !section.Header.IsVisibleInTree() ||
+        if (!summary.IsVisibleInTree() || section.Header.IsVisibleInTree() ||
             summary.GetIndex() >= section.Header.GetIndex() ||
-            summary.GetGlobalRect().End.Y > section.Header.GetGlobalRect().Position.Y + 1f ||
             section.Header.Text != (section.Content.Visible ? "Hide details" : "Details"))
             throw new InvalidOperationException($"Entity summary/disclosure hierarchy regressed: {entity}.");
     }

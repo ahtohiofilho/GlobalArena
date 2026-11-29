@@ -121,6 +121,7 @@ public partial class Main
     {
         if (_worldTerrainFacts is null || _worldTerrainPotential is null) return;
         _worldTerrainPotential.Text = "";
+        if (_terrainBestCrop is not null) _terrainBestCrop.Text = "Crop: —";
         if (_terrainWidgets is null) return;
         _terrainWidgets.Visible = false;
         if (_hudTerrainSummary is not null)
@@ -198,6 +199,14 @@ public partial class Main
             values.Add("Stone", surface == FoundationFineSurfaceKind.Land ? basic.StoneWholeTurnOutput : 0UL);
         }
         SetTerrainYields(values);
+        if (_terrainBestCrop is not null)
+        {
+            var best = CropCatalog.All.Select(c => (c.Id, Output: agriculture.Resolve(node, c.Id).WholeTurnOutput))
+                .OrderByDescending(c => c.Output).ThenBy(c => c.Id).First();
+            _terrainBestCrop.Text = best.Output == 0UL ? "No suitable crop" :
+                $"{best.Id} · {GaDisplayNumbers.PhysicalMicro(best.Output)}";
+            _terrainBestCrop.TooltipText = "Highest natural output / full worker-turn; before infrastructure.";
+        }
         _worldTerrainPotential.Text = "Potential output / full worker-turn (not actual production)\n" +
             string.Join("\n", values.Select(kv => $"{kv.Key}: {GaDisplayNumbers.PhysicalMicro(kv.Value)}"));
     }
@@ -265,6 +274,18 @@ public partial class Main
         OnTacticalPhysicalTileClicked(land);
         if (_cityWindowLayer is not null) _cityWindowLayer.Hide();
         SetWidgetSectionExpanded("Terrain", false);
+        var bestCrop = CropCatalog.All.Select(c => (c.Id, Output: agriculture.Resolve(land, c.Id).WholeTurnOutput))
+            .OrderByDescending(c => c.Output).ThenBy(c => c.Id).First();
+        string expectedBest = bestCrop.Output == 0UL ? "No suitable crop" : $"{bestCrop.Id} · {GaDisplayNumbers.PhysicalMicro(bestCrop.Output)}";
+        if (_terrainBestCrop?.Text != expectedBest || _terrainMinerals?.Text != "Minerals: —" ||
+            _widgetSections["Terrain"].Header.Visible || _terrainSurface!.Visible ||
+            _terrainDetailsAction?.IsVisibleInTree() != true)
+            throw new InvalidOperationException("Strategic terrain card did not preserve canonical potential and unknown minerals.");
+        _terrainDetailsAction.EmitSignal(Button.SignalName.Pressed);
+        if (_terrainDetailDialog?.Visible != true || !_terrainDetailDialog.DialogText.Contains(potential.Text, StringComparison.Ordinal))
+            throw new InvalidOperationException("Terrain detail action lost the existing geography readings.");
+        _terrainDetailDialog.Hide();
+        GD.Print("GA_NEXT_R2372H4_TERRAIN_PASS best_crop=true minerals_unknown=true details_action=true read_only=true");
         GD.Print("GA_NEXT_R23061D_TERRAIN_WIDGET_PASS signed_values=true shared_local_scale=true land_water=true read_only=true");
         GD.Print("GA_NEXT_R2305_TERRAIN_PASS signed_fields=true crop_policy=true land_water=true read_only=true");
     }
