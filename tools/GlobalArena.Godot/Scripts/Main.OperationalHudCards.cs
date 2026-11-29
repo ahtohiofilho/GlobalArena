@@ -143,7 +143,8 @@ public partial class Main
         infrastructure.AddChild(_hudInfrastructureSummary);
         _hudInfrastructureObject = HudObject(_hudInfrastructureSummary, "GANextHudInfrastructureObject", out var infraRow);
         _hudInfrastructurePicture = GaHudWidgets.MetricIcon("connection");
-        FrameHudPortrait(infraRow, _hudInfrastructurePicture, "Selected physical connection");
+        FrameHudPortrait(infraRow, _hudInfrastructurePicture, "Connection type illustration · not installed infrastructure");
+        _hudInfrastructurePicture.CustomMinimumSize = new Vector2(72, 72);
         var infraFacts = HudObjectFacts(infraRow);
         _hudInfrastructureKind = new Label { Text = "Connection" };
         GaVisualFoundation.StyleHudIdentity(_hudInfrastructureKind);
@@ -162,7 +163,8 @@ public partial class Main
         terrain.AddChild(_hudTerrainSummary);
         _hudTerrainObject = HudObject(_hudTerrainSummary, "GANextHudTerrainObject", out var terrainRow);
         var oldSurface = (Control)_terrainSurface!.GetParent();
-        FrameHudPortrait(terrainRow, _terrainSurfaceIcon!, "Selected signed terrain");
+        FrameHudPortrait(terrainRow, _terrainSurfaceIcon!, "Selected entity type illustration · not a geographic rendering");
+        _terrainSurfaceIcon!.CustomMinimumSize = new Vector2(72, 72);
         var terrainFacts = HudObjectFacts(terrainRow);
         _terrainSurface.Reparent(terrainFacts);
         GaVisualFoundation.StyleHudIdentity(_terrainSurface);

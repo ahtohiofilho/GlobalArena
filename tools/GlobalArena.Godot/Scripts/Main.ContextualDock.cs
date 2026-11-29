@@ -70,7 +70,7 @@ public partial class Main
         _terrainSurface!.Visible = !isCity;
         if (isCity)
         {
-            _terrainSurfaceIcon!.Texture = GaHudWidgets.Picture("city");
+            _terrainSurfaceIcon!.Texture = GaEntityArt.Read("city");
             _terrainSurfaceIcon.Modulate = Colors.White;
         }
         _hudTerrainCity!.Visible = isCity;

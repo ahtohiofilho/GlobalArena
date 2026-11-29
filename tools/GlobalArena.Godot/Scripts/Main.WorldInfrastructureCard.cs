@@ -206,14 +206,7 @@ public partial class Main
             _ => "Connection"
         };
         if (_hudInfrastructurePicture is not null)
-            _hudInfrastructurePicture.Texture = GaHudWidgets.Picture(kind switch
-            {
-                "Land connection" => "connection",
-                "Coastal connection" => "ship",
-                "Sea connection" => "water",
-                "Blocked ice–sea boundary" => "ice",
-                _ => "connection"
-            });
+            _hudInfrastructurePicture.Texture = GaEntityArt.Connection(kind);
         if (_hudInfrastructurePicture is not null) _hudInfrastructurePicture.Modulate = Colors.White;
         if (_hudInfrastructureSummary is not null) _hudInfrastructureSummary.TooltipText = detail;
         _worldInfrastructureManage.TooltipText = $"Manage connection to node {link.Neighbor.FineStrategicCellId.Value}\n{detail}";
