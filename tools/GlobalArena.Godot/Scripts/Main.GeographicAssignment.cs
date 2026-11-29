@@ -88,6 +88,17 @@ public partial class Main
             _geographicAssign.TooltipText = message + "\n" + _geographicAssign.TooltipText;
     }
 
+    // ProjectPersistentPlan rebuilds edited queues on every read. The queue
+    // is an immutable class, not a value record; compare every canonical field.
+    private static bool SameAssignmentQueue(FoundationWorkerOrderQueue a, FoundationWorkerOrderQueue b) =>
+        a.Worker == b.Worker && a.Owner == b.Owner && a.NextId == b.NextId &&
+        a.ActiveOrderId == b.ActiveOrderId && Equals(a.BaseActivity, b.BaseActivity) &&
+        a.Orders.SequenceEqual(b.Orders);
+
+    private static bool SameAssignmentQueues(IReadOnlyList<FoundationWorkerOrderQueue> a,
+        IReadOnlyList<FoundationWorkerOrderQueue> b) =>
+        a.Count == b.Count && a.Zip(b).All(pair => SameAssignmentQueue(pair.First, pair.Second));
+
     private async Task ExerciseGeographicAssignment(FoundationTacticalHumanAiTurnHost host)
     {
         // Fund a real project without workers, then close once so the new
@@ -117,11 +128,12 @@ public partial class Main
         var hash = host.StateHash;
         var funding = host.GetHumanPersistentFunding(_humanCivilization).ToArray();
         var queues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
+        int initialPending = host.PendingOrderCount;
         bool rejected = false;
         try { host.QueueHumanConstructionAssignments(_humanCivilization, link.Edge, new[] { own[0], foreign }); }
         catch (InvalidOperationException) { rejected = true; }
-        if (!rejected || host.StateHash != hash ||
-            !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues) ||
+        if (!rejected || host.StateHash != hash || host.PendingOrderCount != initialPending ||
+            !SameAssignmentQueues(host.GetHumanPersistentQueues(_humanCivilization), queues) ||
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Invalid mixed assignment was not rejected atomically.");
 
@@ -135,8 +147,8 @@ public partial class Main
             Position = map.TargetPoint(link.Edge.FineStrategicEdgeId.Value) };
         map._GuiInput(left);
         if (_hudMapEdge != link.Edge || _geographicAssign?.Disabled != false ||
-            !HasMultipleWorkerSelection || host.StateHash != hash ||
-            !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues))
+            !HasMultipleWorkerSelection || host.StateHash != hash || host.PendingOrderCount != initialPending ||
+            !SameAssignmentQueues(host.GetHumanPersistentQueues(_humanCivilization), queues))
             throw new InvalidOperationException("Left corridor selection did not expose exact assignment read-only.");
         for (int frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         using var right = new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true,
@@ -149,21 +161,35 @@ public partial class Main
             var next = after.Single(q => q.Worker == prior.Worker);
             if (own.Contains(prior.Worker))
             {
-                if (next.Orders.Count != prior.Orders.Count + 1 ||
+                if (next.Owner != prior.Owner || next.ActiveOrderId != prior.ActiveOrderId ||
+                    !Equals(next.BaseActivity, prior.BaseActivity) || next.NextId != prior.NextId + 1 ||
+                    next.Orders.LastOrDefault()?.Id != prior.NextId ||
+                    next.Orders.Count != prior.Orders.Count + 1 ||
                     !next.Orders.Take(prior.Orders.Count).SequenceEqual(prior.Orders) ||
                     next.Orders.Last().Kind != FoundationWorkerOrderKind.Build ||
                     next.Orders.Last().ProjectId != project.Id)
                     throw new InvalidOperationException("Assignment did not append exact ordinary Build edit.");
             }
-            else if (!Equals(prior, next))
+            else if (!SameAssignmentQueue(prior, next))
                 throw new InvalidOperationException("Unselected worker queue changed.");
         }
+        if (host.PendingOrderCount != initialPending + own.Length)
+            throw new InvalidOperationException("Assignment did not stage exactly one command per selected worker.");
         map._GuiInput(right);
-        if (_geographicAssign.Disabled != true || _hudMapEdge != link.Edge ||
-            !HasMultipleWorkerSelection || _tacticalPreview.TacticalCameraState != camera ||
-            host.StateHash != hash || !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding) ||
-            !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(after))
-            throw new InvalidOperationException("Repeat assignment duplicated orders or changed state/funding.");
+        bool scheduled = _geographicAssign.Disabled;
+        bool edgeRetained = _hudMapEdge == link.Edge;
+        bool actorsRetained = HasMultipleWorkerSelection && ReadAssignmentSelection().SequenceEqual(own);
+        bool cameraRetained = _tacticalPreview.TacticalCameraState == camera;
+        bool hashRetained = host.StateHash == hash;
+        bool fundingRetained = host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding);
+        bool queuesRetained = SameAssignmentQueues(host.GetHumanPersistentQueues(_humanCivilization), after);
+        bool countRetained = host.PendingOrderCount == initialPending + own.Length;
+        if (!scheduled || !edgeRetained || !actorsRetained || !cameraRetained ||
+            !hashRetained || !fundingRetained || !queuesRetained || !countRetained)
+            throw new InvalidOperationException(
+                $"Repeat assignment invariant failed: scheduled={scheduled}, edge={edgeRetained}, " +
+                $"actors={actorsRetained}, camera={cameraRetained}, hash={hashRetained}, " +
+                $"funding={fundingRetained}, queues={queuesRetained}, command_count={countRetained}.");
 
         // Final smoke close verifies the same ordinary edit events and replay.
         host.SetHumanReady(_humanCivilization);
