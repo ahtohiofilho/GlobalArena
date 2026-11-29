@@ -17,6 +17,7 @@ public partial class GaGeographicTarget : Control
     private ulong _source;
     private ulong? _selected, _hover;
     internal event Action<ulong>? CorridorSelected;
+    internal event Action<ulong>? CorridorRightClicked;
     internal event Action<string>? ReadoutChanged;
     internal ulong Source => _source;
     internal ulong? Hovered => _hover;
@@ -124,13 +125,17 @@ public partial class GaGeographicTarget : Control
     public override void _GuiInput(InputEvent input)
     {
         if (input is InputEventMouseMotion motion) SetHover(Hit(motion.Position));
-        else if (input is InputEventMouseButton button && button.ButtonIndex == MouseButton.Left && button.Pressed)
+        else if (input is InputEventMouseButton button &&
+            button.ButtonIndex is (MouseButton.Left or MouseButton.Right) && button.Pressed)
         {
             var edge = Hit(button.Position);
-            if (edge.HasValue) CorridorSelected?.Invoke(edge.Value);
+            if (edge.HasValue)
+            {
+                if (button.ButtonIndex == MouseButton.Left) CorridorSelected?.Invoke(edge.Value);
+                else CorridorRightClicked?.Invoke(edge.Value);
+            }
             AcceptEvent();
         }
-        // Right-click funding is deliberately reserved for E.4.
     }
 
     public override void _Draw()

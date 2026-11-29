@@ -14,6 +14,7 @@ public partial class Main
     private void SetHudMoveArmed(bool armed)
     {
         if (!LayeredWorldDock || _tacticalPreview is null) return;
+        if (armed) SetInfrastructureArmed(false);
         _tacticalPreview.ArmedRightClickMove = armed;
         RefreshHudMoveVisual();
     }

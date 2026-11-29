@@ -435,6 +435,7 @@ public partial class Main : Control
                 .AdjacentCellIds.Contains(destination.Value.FineStrategicCellId);
         _localMoveButton.Disabled = ready || (LayeredWorldDock ? chosen is null : !adjacent);
         if (LayeredWorldDock && (chosen is null || ready)) SetHudMoveArmed(false);
+        RefreshInfrastructureArming();
         RefreshFineMovementDecision(selectedTile, adjacent, ready);
         _localProduceButton.Disabled = ready || chosen is null ||
             chosen.Activity == PhysicalWorkerActivity.Producing ||
@@ -762,6 +763,8 @@ public partial class Main : Control
 
     private void EndFineCollectiveTurn()
     {
+        if (_quickFundingEdge.HasValue) return;
+        SetInfrastructureArmed(false);
         SetHudMoveArmed(false);
         if (_tacticalHost is null || _localOrderStatus is null) return;
         bool profiling = _tacticalHost.PersistentOrdersEnabled &&
@@ -1058,18 +1061,33 @@ public partial class Main : Control
     // only; only E delegates to the existing authoritative turn host.
     public override void _Input(InputEvent @event)
     {
+        if (_quickFundingEdge.HasValue && @event is InputEventKey fundingKey)
+        {
+            if (fundingKey.Pressed && fundingKey.Keycode == Key.Escape)
+            {
+                CloseConnectionDetail();
+                GetViewport().SetInputAsHandled();
+            }
+            // Other keys belong to the amount editor, not global shortcuts.
+            return;
+        }
         if (@event is not InputEventKey key || !key.Pressed || key.Echo ||
             key.AltPressed || key.CtrlPressed || key.MetaPressed ||
             key.ShiftPressed || _workspaceWindow is null ||
             _planetWindow is null)
             return;
 
-        if (key.Keycode == Key.Escape && HudMoveArmed)
+        if (key.Keycode == Key.Escape && InfrastructureArmed)
+        {
+            SetInfrastructureArmed(false);
+        }
+        else if (key.Keycode == Key.Escape && HudMoveArmed)
         {
             SetHudMoveArmed(false);
         }
         else if (key.Keycode == Key.M)
         {
+            SetInfrastructureArmed(false);
             SetHudMoveArmed(false);
             TogglePlanetWindow();
         }

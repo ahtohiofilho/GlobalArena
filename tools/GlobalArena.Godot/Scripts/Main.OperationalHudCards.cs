@@ -142,6 +142,7 @@ public partial class Main
         _hudUnitActions.Reparent(unitFacts);
         _hudUnitActions.Alignment = BoxContainer.AlignmentMode.Begin;
         _hudUnitActions.AddThemeConstantOverride("separation", 4);
+        ComposeBuildAction(_hudUnitActions);
         if (orderPanel is Control legacyOrders) legacyOrders.Visible = false;
         // The existing full status string remains available to the original
         // logic. Never show the QA tutorial or per-turn journal prose here.

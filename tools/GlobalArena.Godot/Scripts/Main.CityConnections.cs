@@ -191,6 +191,7 @@ public partial class Main
         _connectionAmount = new LineEdit { Text = "0.10", MaxLength = 32 };
         _connectionAmount.TextChanged += _ => RefreshConnectionInvestmentControls();
         _connectionFunding.AddChild(_connectionAmount);
+        ComposeQuickFundingControls(_connectionFunding);
         _connectionProjection = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         body.AddChild(_connectionProjection);
         _connectionInvest = new Button
@@ -354,6 +355,7 @@ public partial class Main
 
     private void CloseConnectionDetail()
     {
+        ResetQuickFunding();
         if (_r227DirectConnection && _cityWindowLayer is not null) _cityWindowLayer.Visible = false;
         _r227DirectConnection = false;
         if (_r227CloseConnection is not null) _r227CloseConnection.Text = "BACK TO CITY";
@@ -526,6 +528,7 @@ public partial class Main
         if (host.PersistentOrdersEnabled && project is not null && project.Investor == _humanCivilization)
             _connectionFeedback.Text = "Assign or remove persistent construction orders.";
         RefreshConstructionSection(id, ready);
+        RefreshQuickFundingPresentation(id, pending, project is not null);
     }
 
     private void RefreshConstructionSection(PhysicalTacticalEdgeId id, bool ready)
@@ -582,6 +585,12 @@ public partial class Main
         var source = _cityConnectionSource.Value;
         var destination = _connectionDestination.Value;
         var id = ResolveConnectionEdge(source, destination);
+        bool quick = _quickFundingEdge.HasValue;
+        if (quick && !cancel && (_quickFundingEdge != id ||
+            (_quickFundingWorker.HasValue
+                ? !_fundingSelections.GetValueOrDefault(id, new HashSet<PhysicalWorkerId>()).SetEquals(new[] { _quickFundingWorker.Value })
+                : _quickNoWorkers?.ButtonPressed != true)))
+            return;
         try
         {
             if (cancel)
@@ -612,6 +621,7 @@ public partial class Main
             RefreshPortInvestmentQaControls();
             RefreshOpenConnectionInvestment();
             RefreshWorldInfrastructure();
+            if (quick && !cancel) CloseConnectionDetail();
         }
         catch (Exception ex)
         {

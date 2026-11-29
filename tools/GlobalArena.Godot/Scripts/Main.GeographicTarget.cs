@@ -24,6 +24,10 @@ public partial class Main
         _geographicTarget.AddChild(_geographicReadout);
         _geographicMap.ReadoutChanged += value => _geographicReadout.Text = value;
         _geographicMap.CorridorSelected += SelectGeographicCorridor;
+        _geographicMap.CorridorRightClicked += OnGeographicBuildTarget;
+        _geographicProject = new Button { Name = "GANextGeographicProject", Text = "Project", Visible = false };
+        _geographicProject.Pressed += OpenGeographicProject;
+        _geographicTarget.AddChild(_geographicProject);
         _hudTerrainSummary!.GetParent().AddChild(_geographicTarget);
     }
 
@@ -70,6 +74,8 @@ public partial class Main
             _geographicSource = source;
         }
         _geographicMap.SelectEdge(_hudMapEdge?.FineStrategicEdgeId.Value);
+        _geographicProject!.Visible = _hudMapEdge.HasValue && host.PersistentOrdersEnabled;
+        _geographicProject.Disabled = host.ReadyCivilizations.Contains(_humanCivilization);
         _geographicTarget.Show();
     }
 
