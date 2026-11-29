@@ -22,7 +22,7 @@ public partial class Main
     private Button? _productiveQueue, _productiveCancel;
     private CheckBox? _productiveNoWorkers;
     private bool _productiveCanFund;
-    private Label? _productiveStatus, _productiveFeedback;
+    private Label? _productiveStatus, _productiveFeedback, _productiveCropPotential;
     private ProgressBar? _productiveProgress;
     private FoundationProductiveTarget? _productiveSelection;
     private readonly HashSet<PhysicalWorkerId> _productiveSelectedWorkers = new();
@@ -142,6 +142,8 @@ public partial class Main
         _productiveActivity.Select(0);
         _productiveActivity.ItemSelected += _ => RefreshProductiveInvestmentControls();
         _productivePanel.AddChild(_productiveActivity);
+        _productiveCropPotential = new Label { Name = "GANextNaturalCropPotential", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
+        _productivePanel.AddChild(_productiveCropPotential);
         _productiveAmount = new LineEdit { Name = "GANextProductiveAmount", Text = "0.10" };
         _productivePanel.AddChild(new Label { Text = "Investment amount ($)" });
         _productivePanel.AddChild(_productiveAmount);
@@ -200,6 +202,11 @@ public partial class Main
         catch (InvalidOperationException) { _productiveSelection = null; _productiveSelectedWorkers.Clear(); return; }
         _productivePanel.Visible = true;
         var target = new FoundationProductiveTarget(node, (FoundationProductiveActivity)_productiveActivity.GetSelectedId());
+        if (_productiveCropPotential is not null)
+        {
+            _productiveCropPotential.Visible = target.Activity == FoundationProductiveActivity.Agriculture && host.AgriculturalProduction is not null;
+            _productiveCropPotential.Text = _productiveCropPotential.Visible ? CropPotentialSummary(host, node) : "";
+        }
         if (_productiveSelection != target)
         {
             _productiveSelection = target;
@@ -362,6 +369,12 @@ public partial class Main
             _productiveSelection != target || !_productiveSelectedWorkers.SetEquals(new[] { worker.Id }) ||
             host.StateHash != before || host.GetHumanPendingProductiveFunding(_humanCivilization).Count != 0)
             throw new InvalidOperationException("Productive Build did not open the canonical planner with captured workforce read-only.");
+        if (_productiveCropPotential?.IsVisibleInTree() != true ||
+            _productiveCropPotential.Text != CropPotentialSummary(host, node))
+            throw new InvalidOperationException("Productive planner lost the canonical natural crop potential.");
+        LogCropDiagnosticWitness(host, node);
+        if (host.Incidence.FineTopology.Cells.Count >= 251)
+            LogCropDiagnosticWitness(host, new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, new StrategicCellId(251UL)));
         GaMoneyInput.ExerciseSteps(_productiveMoneySteps!, _productiveAmount!, RefreshProductiveInvestmentControls);
         if (host.StateHash != before || host.GetHumanPendingProductiveFunding(_humanCivilization).Count != 0)
             throw new InvalidOperationException("Productive money steps changed funding or authoritative state.");

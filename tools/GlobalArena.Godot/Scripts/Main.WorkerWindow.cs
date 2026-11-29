@@ -155,7 +155,7 @@ public partial class Main
             if (host.ExperimentalLocalEconomyEnabled) _r224Activity.AddItem("Automatic (local)", 105);
             if (host.AgriculturalProduction is not null)
                 foreach (var item in CropCatalog.All)
-                    _r224Activity.AddItem($"Grow {item.Id}", (int)item.Id);
+                    _r224Activity.AddItem(worker.TacticalTileId is { } tile ? CropWorkLabel(host, tile, item.Id) : $"Grow {item.Id}", (int)item.Id);
             _r224Activity.AddItem(host.ExperimentalLocalEconomyEnabled ? "Wood" : "Forestry", 101);
             _r224Activity.AddItem(host.ExperimentalLocalEconomyEnabled ? "Stone" : "Mining", 102);
             _r224Activity.AddItem("Land transport", 103);
@@ -173,6 +173,13 @@ public partial class Main
                 if (_r224Activity.GetItemId(i) == selected) _r224Activity.Select(i);
             _r224Status!.Text = "";
         }
+        if (host.AgriculturalProduction is not null && worker.TacticalTileId is { } location)
+            for (int i = 0; i < _r224Activity!.ItemCount; i++)
+            {
+                int id = _r224Activity.GetItemId(i);
+                if (CropCatalog.All.Any(c => (int)c.Id == id))
+                    _r224Activity.SetItemText(i, CropWorkLabel(host, location, (CropId)id));
+            }
         bool ready = host.ReadyCivilizations.Contains(_humanCivilization);
         _r224Activity!.Disabled = _r224Apply!.Disabled = ready;
     }

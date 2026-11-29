@@ -71,7 +71,8 @@ public partial class Main
             if (active?.Kind == FoundationWorkerOrderKind.BuildProductive) return $"Productive build order #{active.ProjectId}";
             if (active?.Kind == FoundationWorkerOrderKind.Build) return $"Connection build order #{active.ProjectId}";
         }
-        return worker.Activity == PhysicalWorkerActivity.Other ? "Idle" : worker.Activity.ToString();
+        return CommittedCropIdleReason(host, worker) ??
+            (worker.Activity == PhysicalWorkerActivity.Other ? "Idle" : worker.Activity.ToString());
     }
 
     private void CreateCityWorkersTab(TabContainer tabs)

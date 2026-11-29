@@ -181,6 +181,7 @@ jobs:
           grep -q 'GA_NEXT_R2372G4A_PRODUCTIVE_BUILD_PASS canonical_planner=true captured_actor=true explicit_empty_confirmation=true private=true' "$RUNNER_TEMP/r235f2.log"
           grep -q 'GA_NEXT_R2372H2_PRODUCTIVE_MONEY_PASS native=true invalid_zero=true bounded=true read_only=true' "$RUNNER_TEMP/r235f2.log"
           grep -q 'GA_NEXT_R2372G4B_PRODUCTIVE_WORK_PASS active_capital=true crop=true private=true' "$RUNNER_TEMP/r235f2.log"
+          grep -q 'GA_NEXT_R2372H3_CROP_UI_PASS canonical=true closed=true' "$RUNNER_TEMP/r235f2.log"
           if grep -E 'GA_NEXT_R213_PERSISTENT_UI_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/r235f2.log"; then exit 1; fi
       - name: Exercise integrated productive and autonomous economy twice
         env:
