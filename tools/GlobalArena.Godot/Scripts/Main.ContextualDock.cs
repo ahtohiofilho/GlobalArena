@@ -43,6 +43,7 @@ public partial class Main
         };
         _contextEmpty.AddThemeColorOverride("font_color", GaGraphiteTokens.SecondaryText);
         _worldLayerStack!.AddChild(_contextEmpty);
+        ComposeGeographicTarget();
         RefreshContextualDock();
     }
 
@@ -79,6 +80,7 @@ public partial class Main
         _contextConnectionsAction!.Visible = active is ContextualEntity.City or ContextualEntity.Terrain;
         _widgetSections["Terrain"].Header.TooltipText = isCity
             ? "Toggle terrain details for this city" : "Toggle terrain details";
+        RefreshGeographicTarget(card);
         if (_lastContextualEntity != active || _lastActorVisible != HasContextActor)
         {
             _lastContextualEntity = active;

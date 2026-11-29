@@ -255,8 +255,14 @@ public partial class Main
         if (card is not null)
         {
             var rect = card.GetGlobalRect();
-            if (rect.Position.Y < bounds.Position.Y - 1f || rect.End.Y > bounds.End.Y + 1f)
-                throw new InvalidOperationException($"Active operational card clipped: {card.Name} {rect} in {bounds}");
+            // The geographic card can be taller than the remaining viewport.
+            // It must remain in the existing scroll, never overlap the fixed globe.
+            if (rect.Position.Y < bounds.Position.Y - 1f ||
+                (rect.End.Y > bounds.End.Y + 1f && card == _worldUnitCard) ||
+                (rect.End.Y > bounds.End.Y + 1f &&
+                    (!_worldLayerScroll!.IsAncestorOf(card) ||
+                     _worldLayerScroll.GetVScrollBar().MaxValue <= _worldLayerScroll.GetVScrollBar().Page)))
+                throw new InvalidOperationException($"Active operational card inaccessible: {card.Name} {rect} in {bounds}");
         }
         if (!_hudUnitObject!.IsAncestorOf(_hudUnitActions!) ||
             !_hudInfrastructureObject!.IsAncestorOf(_worldInfrastructureManage!) ||
