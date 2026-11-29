@@ -175,7 +175,6 @@ public partial class Main
                 fine.CrossingAtIndices((int)node.FineStrategicCellId.Value - 1,
                 (int)l.Neighbor.FineStrategicCellId.Value - 1) == FoundationFineTransportCrossingKind.Ground);
         var hash = host.StateHash;
-        var queues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
         var funding = host.GetHumanPersistentFunding(_humanCivilization).ToArray();
         if (host.PendingOrderCount != 0) throw new InvalidOperationException("Work smoke needs an empty private plan.");
         OnOperationalWorkerSelected(worker.Id.Value);
@@ -194,10 +193,12 @@ public partial class Main
             q.Orders.Count != 0 || host.StateHash != hash ||
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Work did not stage a private node logistics role.");
-        host.ClearHumanPersistentPlan(_humanCivilization);
-        RefreshFineTacticalWorkerControls();
-        if (!host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues) || host.StateHash != hash)
-            throw new InvalidOperationException("Work smoke cleanup changed authoritative state.");
+        // Close through the ordinary collective path, not a test-only executor.
+        EndFineCollectiveTurn();
+        var committed = host.Snapshot.Workers.Workers.Single(w => w.Id == worker.Id);
+        if (committed.TacticalTileId != node || committed.Occupation != PhysicalWorkerOccupation.LandTransport ||
+            host.StateHash == hash || host.Snapshot.WorkerOrders.Queues.Single(q => q.Worker == worker.Id).BaseActivity?.Occupation != PhysicalWorkerOccupation.LandTransport)
+            throw new InvalidOperationException("Local Work did not close as canonical logistics activity.");
         GD.Print("GA_NEXT_R2372G4B_LOGISTICS_WORK_PASS node_role=true local_only=true private=true");
     }
 }

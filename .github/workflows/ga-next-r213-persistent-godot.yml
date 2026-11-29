@@ -73,6 +73,23 @@ jobs:
           grep -q 'GA_NEXT_R219A3_FOOD_READOUT_PASS' "$RUNNER_TEMP/crops.log"
           grep -q 'GA_NEXT_R219B_OPERATIONAL_UI_PASS' "$RUNNER_TEMP/crops.log"
           grep -q 'GA_NEXT_R224_WORKER_WINDOW_PASS' "$RUNNER_TEMP/crops.log"
+      - name: Exercise geographic logistics Work (explicit operations fixture)
+        env:
+          GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
+          GA_NEXT_INTERACTIVE_ECONOMY_PREVIEW: '1'
+          GA_NEXT_QA_LOCAL_SITE_MARKERS: '1'
+          GA_NEXT_CONSTRUCTION_PREVIEW: '1'
+          GA_NEXT_PERSISTENT_ORDERS: '1'
+          GA_NEXT_CROP_PREVIEW: '1'
+          GA_NEXT_LOCAL_ECONOMY_PREVIEW: '1'
+          GA_NEXT_OPERATIONAL_PREVIEW: '1'
+          GA_NEXT_R213_UI_SMOKE: '1'
+          GA_NEXT_R2372G4B_WORK_SMOKE: '1'
+        run: |
+          set -o pipefail
+          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/r2372g4b-work.log"
+          grep -q 'GA_NEXT_R2372G4B_LOGISTICS_WORK_PASS node_role=true local_only=true private=true' "$RUNNER_TEMP/r2372g4b-work.log"
+          if grep -E 'GA_NEXT_R213_PERSISTENT_UI_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/r2372g4b-work.log"; then exit 1; fi
       - name: Exercise experimental local economy
         env:
           GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
@@ -131,7 +148,6 @@ jobs:
           grep -q 'GA_NEXT_R2372G1A_SPRITE_PASS png=true alpha=true cloth_only=true cached=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372G1B_WORKER_MAP_PASS grouped=true own_only=true site_preserved=true actual_click=true read_only=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372G2_COMMAND_MODES_PASS exclusive=true move_tiles=true clear_corridor=true work_read_only=true' "$RUNNER_TEMP/local-economy.log"
-          grep -q 'GA_NEXT_R2372G4B_LOGISTICS_WORK_PASS node_role=true local_only=true private=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372G3_DOCK_BUDGET_PASS responsive=true compact_actions=true geography_priority=true fixed_planet=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372F1_TERRAIN_CONTRACT_PASS nine_land_keys=true surface_priority=true signed_fields=true neutral_middle=true boundaries=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372F2_ART_PASS nine_variants=true cached=true water_ice_preserved=true distinct_pixels=true' "$RUNNER_TEMP/local-economy.log"
