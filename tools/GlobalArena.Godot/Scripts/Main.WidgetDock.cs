@@ -161,7 +161,10 @@ public partial class Main
 
         var worker = host.Snapshot.Workers.Workers.First(w => w.Owner == _humanCivilization && w.TacticalTileId.HasValue);
         var retained = worker.Id.Value;
-        OnCanonicalWorkerBadgeClicked(retained);
+        _tacticalPreview.AssertCartographicWorkerPresentation();
+        if (!_tacticalPreview.ExerciseCartographicWorkerClick(retained) || _selectedLocalWorkerId != retained)
+            throw new InvalidOperationException("Actual tactical Worker click did not select the canonical actor.");
+        GD.Print("GA_NEXT_R2372G1B_WORKER_MAP_PASS grouped=true own_only=true site_preserved=true actual_click=true read_only=true");
         AssertContextualSelection(ContextualEntity.Worker);
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         GaEntityArt.AssertCatalog();

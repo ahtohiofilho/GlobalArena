@@ -516,8 +516,13 @@ public partial class Main : Control
                         "Invalid productive worker occupation")
                 })).ToArray(),
             _selectedLocalWorkerId, host.Snapshot.Revision);
-        _tacticalPreview?.PresentAuthoritativeWorkers(
-            host.Snapshot.Workers, _selectedLocalWorkerId);
+        if (_tacticalPreview is not null)
+        {
+            // The production dock depends on the already initialized host.
+            // Set presentation ownership before rebuilding the authoritative census.
+            _tacticalPreview.CartographicWorkerOwner = LayeredWorldDock ? _humanCivilization.Value : (ulong?)null;
+            _tacticalPreview.PresentAuthoritativeWorkers(host.Snapshot.Workers, _selectedLocalWorkerId);
+        }
         // Strictly participant-filtered last CLOSED market. The default
         // worker-only preview has no settled sale and draws nothing.
         var authorizedSettledTrade =
@@ -1898,6 +1903,9 @@ public partial class Main : Control
         _tacticalPreview.MapConnectionRequested += OnR227MapConnectionRequested;
         _tacticalPreview.CartographicLocalSiteSelected += OnCartographicLocalSiteSelected;
         _tacticalPreview.CanonicalWorkerBadgeClicked += OnCanonicalWorkerBadgeClicked;
+        // Wire once, before the host exists. The existing selection handler
+        // checks LayeredWorldDock and authoritative ownership when invoked.
+        _tacticalPreview.CartographicWorkerPicked += SelectWorkerForOperations;
         _tacticalPreview.WorkerBoardOccupationRequested += OnWorkerBoardOccupationRequested;
         _tacticalPreview.WorkerBoardCancelSelectedOrderRequested +=
             OnWorkerBoardCancelSelectedOrderRequested;
@@ -2437,7 +2445,8 @@ public partial class Main : Control
             }
             else
             {
-                _tacticalPreview!.PresentAuthoritativeWorkers(
+                _tacticalPreview!.CartographicWorkerOwner = LayeredWorldDock ? _humanCivilization.Value : (ulong?)null;
+                _tacticalPreview.PresentAuthoritativeWorkers(
                     _tacticalHost.Snapshot.Workers, LayeredWorldDock ? null : first.Id.Value);
                 if (!legacyV10Smoke && !legacyV11Smoke && !concentratedSmoke)
                     _tacticalPreview.EnableTileClickMenuHypothesis(_humanCivilization);
