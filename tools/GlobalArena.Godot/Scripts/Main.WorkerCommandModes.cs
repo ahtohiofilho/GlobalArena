@@ -8,7 +8,6 @@ namespace GlobalArena.Godot;
 public partial class Main
 {
     private Button? _workArm;
-    private HBoxContainer? _workerSecondaryActions;
     private ulong? _workActor;
     private bool WorkArmed => _workActor.HasValue && _workActor == _selectedLocalWorkerId && !HasMultipleWorkerSelection;
 
@@ -26,12 +25,11 @@ public partial class Main
         primary.AddChild(_workArm);
         primary.MoveChild(_workArm, 2);
         _workArm.Pressed += () => SetWorkArmed(!WorkArmed);
-        _workerSecondaryActions = new HBoxContainer { Name = "GANextWorkerSecondaryActions" };
-        _workerSecondaryActions.AddThemeConstantOverride("separation", 2);
+        // Five direct siblings share one native layout pass. Keep secondary
+        // commands at the end, rather than nesting a second HBox.
         primary.AddThemeConstantOverride("separation", 2);
-        primary.AddChild(_workerSecondaryActions);
-        _localCancelQueuedButton!.Reparent(_workerSecondaryActions);
-        _worldUnitDetails!.Reparent(_workerSecondaryActions);
+        primary.MoveChild(_localCancelQueuedButton!, 3);
+        primary.MoveChild(_worldUnitDetails!, 4);
         ApplyCompactWorkerActionSizes();
     }
 

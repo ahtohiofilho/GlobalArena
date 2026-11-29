@@ -286,7 +286,6 @@ public partial class Main
             else
             {
                 AssertIntegratedActionStrip(_hudUnitObject, _hudUnitActions!);
-                AssertIntegratedActionStrip(_hudUnitObject, _workerSecondaryActions!);
             }
             var actor = _worldUnitCard!.GetGlobalRect();
             if (card is not null && card != _worldUnitCard &&

@@ -30,10 +30,12 @@ public partial class Main
 
     private void ApplyCompactWorkerActionSizes()
     {
-        if (_hudUnitActions is null || _workerSecondaryActions is null) return;
-        foreach (var button in _hudUnitActions.GetChildren().OfType<Button>()
-            .Concat(_workerSecondaryActions.GetChildren().OfType<Button>()))
+        if (_hudUnitActions is null || _workArm is null) return;
+        foreach (var button in _hudUnitActions.GetChildren().OfType<Button>())
+        {
             button.CustomMinimumSize = new Vector2(30, 30);
+            button.SizeFlagsVertical = Control.SizeFlags.Fill;
+        }
     }
 
     private void AssertDockVerticalBudget()
@@ -59,16 +61,17 @@ public partial class Main
             mr.Position.Y < wr.End.Y - 1f || !scroll.IsAncestorOf(map) ||
             scroll.IsAncestorOf(footer))
             throw new InvalidOperationException($"Dock budget or geographic priority failed: expected={expected} planet={slot.Size} map={map.Size}");
-        var buttons = _hudUnitActions!.GetChildren().OfType<Button>()
-            .Concat(_workerSecondaryActions!.GetChildren().OfType<Button>()).ToArray();
-        if (buttons.Length != 5 || buttons.Any(b => !b.IsVisibleInTree() ||
+        var buttons = _hudUnitActions!.GetChildren().OfType<Button>().ToArray();
+        var ordered = new[] { _localMoveButton!, _infrastructureArm!, _workArm!, _localCancelQueuedButton!, _worldUnitDetails! };
+        GD.Print("GA_NEXT_R2372G3_ACTION_GEOMETRY " + string.Join("; ", buttons.Select(b =>
+            $"{b.Name} rect={b.GetGlobalRect()} min={b.GetCombinedMinimumSize()} visible={b.IsVisibleInTree()}")));
+        if (!buttons.SequenceEqual(ordered) || buttons.Any(b => !b.IsVisibleInTree() ||
             b.GetGlobalRect().Size.X < 29f || b.GetGlobalRect().Size.Y < 29f ||
             Math.Abs(b.GetGlobalRect().GetCenter().Y - buttons[0].GetGlobalRect().GetCenter().Y) > 1f) ||
             buttons.SelectMany((b, i) => buttons.Skip(i + 1).Select(c => (b, c)))
                 .Any(pair => pair.b.GetGlobalRect().Intersects(pair.c.GetGlobalRect())))
             throw new InvalidOperationException("Worker commands do not share one readable row.");
         AssertIntegratedActionStrip(_hudUnitObject!, _hudUnitActions);
-        AssertIntegratedActionStrip(_hudUnitObject!, _workerSecondaryActions);
         GD.Print($"GA_NEXT_R2372G3_DOCK_BUDGET_DETAIL column={dock.Size.Y:F0} worker={wr.Size.Y:F0} geography={map.Size.Y:F0} planet={slot.Size.Y:F0} scroll={sr.Size.Y:F0}");
         GD.Print("GA_NEXT_R2372G3_DOCK_BUDGET_PASS responsive=true compact_actions=true geography_priority=true fixed_planet=true");
     }
