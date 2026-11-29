@@ -298,7 +298,7 @@ public partial class TacticalContextPreview : SubViewportContainer
     // R220: local tangent-plane presentation of actual spherical vertices.
     // This never changes the navigation frame, camera or resident tile buffer.
     internal (Vector2[] Boundary, Dictionary<ulong, (Vector2 A, Vector2 B, Vector2 Neighbor)> Links)
-        ReadLocalConnectionGeometry(StrategicCellId node)
+        ReadLocalConnectionGeometry(StrategicCellId node, Dictionary<ulong, Vector2[]>? neighborPolygons = null)
     {
         var world = _cachedFineWorld ?? throw new InvalidOperationException("Fine geometry unavailable.");
         var geometry = world.StrategicSphericalGeometry;
@@ -324,6 +324,18 @@ public partial class TacticalContextPreview : SubViewportContainer
                 A: Project(geometry.GetVertex(e.IncidentVertexIds[0]).Position),
                 B: Project(geometry.GetVertex(e.IncidentVertexIds[1]).Position),
                 Neighbor: Project(geometry.GetCell(e.IncidentCellIds.Single(c => c != node)).Center)));
+        if (neighborPolygons is not null)
+        {
+            neighborPolygons.Clear();
+            foreach (var neighbor in world.StrategicTopology.Cells[checked((int)node.Value - 1)].AdjacentCellIds)
+            {
+                var polygon = geometry.GetCell(neighbor).BoundaryVertexIds
+                    .Select(v => Project(geometry.GetVertex(v).Position)).ToArray();
+                if (polygon.Length is not (5 or 6) || polygon.Any(v => !v.IsFinite()))
+                    throw new InvalidOperationException("Invalid canonical neighbor polygon.");
+                neighborPolygons.Add(neighbor.Value, polygon);
+            }
+        }
         if (boundary.Length is not (5 or 6) || links.Count != boundary.Length ||
             boundary.Any(p => !p.IsFinite()) || links.Values.Any(p => !p.A.IsFinite() || !p.B.IsFinite() || !p.Neighbor.IsFinite()))
             throw new InvalidOperationException("Invalid canonical connection geometry.");

@@ -175,6 +175,7 @@ public partial class Main
         AssertRetainedActor(retained);
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         AssertEntityArt(_terrainSurfaceIcon!, GaEntityArt.Read("water"));
+        AssertGeographicTarget(host, water.Id.Value, retained);
         AssertContextComposition(ContextualEntity.Terrain);
         AssertOperationalCardLayout(bounds);
         var site = _tacticalPreview.LocalSiteMarkerTileIds.First();
@@ -186,6 +187,7 @@ public partial class Main
         _cityWindowLayer.Hide();
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         AssertEntityArt(_terrainSurfaceIcon!, GaEntityArt.Read("city"));
+        AssertGeographicTarget(host, site, retained);
         AssertContextComposition(ContextualEntity.City);
         AssertOperationalCardLayout(bounds);
         _contextConnectionsAction!.EmitSignal(Button.SignalName.Pressed);
@@ -205,7 +207,9 @@ public partial class Main
         AssertGraphiteHud();
         var kind = _worldInfrastructureDetail!.Text.Split('|')[0].Trim();
         AssertEntityArt(_hudInfrastructurePicture!, GaEntityArt.Connection(kind));
+        AssertGeographicTarget(host, _hudMapEdgeSource!.Value, retained);
         AssertContextComposition(ContextualEntity.Connection);
+        await ExerciseGeographicCorridors(host, retained, water.Id.Value, link.Edge);
 
         // Exercise real disclosure controls only while their entity is active.
         foreach (var name in new[] { "Infrastructure", "Terrain" })
