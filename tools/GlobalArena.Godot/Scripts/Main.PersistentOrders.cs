@@ -569,6 +569,7 @@ public partial class Main
                 AssertGraphiteTopBar(host);
                 AssertGraphiteFooter(host);
                 ExerciseHudArmedMove(host);
+                await ExerciseGeographicAssignment(host);
                 GetTree().Quit(0);
                 return;
             }

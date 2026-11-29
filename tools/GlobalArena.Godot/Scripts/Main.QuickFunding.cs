@@ -65,6 +65,10 @@ public partial class Main
 
     private void OnGeographicBuildTarget(ulong edge)
     {
+        if (HudMoveArmed) return;
+        // Existing own projects accept a direct assignment from the hand.
+        // New funding still follows the previously approved explicit Build path.
+        if (_selectedLocalWorkerId.HasValue && TryAssignGeographicCorridor(edge)) return;
         if (!InfrastructureArmed || !_armedInfrastructureWorker.HasValue) return;
         ulong actor = _armedInfrastructureWorker.Value;
         SelectGeographicCorridor(edge);

@@ -1696,6 +1696,42 @@ public sealed class FoundationTacticalHumanAiTurnHost
         list.Add(command);
     }
 
+    /// <summary>Atomically append ordinary Build edits to the participant's
+    /// private plan. No new journal event, funding or simulation rule.</summary>
+    public int QueueHumanConstructionAssignments(CivilizationId human,
+        PhysicalTacticalEdgeId edge, IEnumerable<PhysicalWorkerId> workers)
+    {
+        RequireHuman(human); CheckWritable(human);
+        if (!PersistentOrdersEnabled) throw new InvalidOperationException("Persistent orders not configured.");
+        ArgumentNullException.ThrowIfNull(workers);
+        var ids = workers.Distinct().OrderBy(id => id.Value).ToArray();
+        if (ids.Length == 0) throw new InvalidOperationException("Select at least one worker.");
+        var project = Snapshot.Constructions.Projects.SingleOrDefault(p =>
+            p.Edge == edge && !p.IsActivated && !p.IsComplete && p.Investor == human);
+        if (project is null) throw new InvalidOperationException("No unfinished own committed project on this connection.");
+        var list = _persistentPlans[human];
+        var projection = ProjectPersistentPlan(human, list, validatePurchase: false);
+        var queues = projection.WorkerOrders.Queues.Where(q => q.Owner == human).ToDictionary(q => q.Worker);
+        if (ids.Any(id => !queues.ContainsKey(id)))
+            throw new InvalidOperationException("Selection contains an unavailable or foreign worker.");
+        var additions = new List<ISimulationCommand>();
+        foreach (var id in ids)
+        {
+            var queue = queues[id];
+            if (queue.Orders.Any(o => o.Kind == FoundationWorkerOrderKind.Build && o.ProjectId == project.Id))
+                continue;
+            additions.Add(CreatePersistentEdit(human, new FoundationPersistentOrderEdit(
+                human, id, FoundationPersistentOrderEditKind.Insert, Index: queue.Orders.Count,
+                OrderKind: FoundationWorkerOrderKind.Build, ProjectId: project.Id), list.Count + additions.Count));
+        }
+        if (additions.Count == 0) return 0;
+        // Validate the entire proposed plan before publishing even one edit,
+        // including the existing demographic-purchase admissibility check.
+        _ = ProjectPersistentPlan(human, list.Concat(additions));
+        list.AddRange(additions);
+        return additions.Count;
+    }
+
     private FoundationPersistentOrderEditCommand CreatePersistentEdit(
         CivilizationId owner, FoundationPersistentOrderEdit edit, int priorCount)
     {
