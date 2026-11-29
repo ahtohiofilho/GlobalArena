@@ -12,6 +12,14 @@ public partial class GaGeographicTarget : Control
 
     private Vector2[] _central = Array.Empty<Vector2>();
     private Corridor[] _corridors = Array.Empty<Corridor>();
+    internal readonly record struct InfrastructureState(bool Installed, bool Pending, bool Building);
+    private IReadOnlyDictionary<ulong, InfrastructureState> _infrastructure = new Dictionary<ulong, InfrastructureState>();
+    internal InfrastructureState ReadInfrastructure(ulong id) => _infrastructure.TryGetValue(id, out var state) ? state : default;
+    internal void PresentInfrastructure(IReadOnlyDictionary<ulong, InfrastructureState> states)
+    {
+        _infrastructure = states;
+        QueueRedraw();
+    }
     private Vector2 _min, _max;
     private Color _surface;
     private ulong _source;
@@ -202,21 +210,40 @@ public partial class GaGeographicTarget : Control
         }
         var active = _hover ?? _selected;
         foreach (var c in _corridors) Tile(c.Polygon, c.Surface.Darkened(.12f), false,
-            TileTargeting ? _tileHover == c.Link.Neighbor.FineStrategicCellId.Value : Id(c) == active);
+            TileTargeting ? _tileHover == c.Link.Neighbor.FineStrategicCellId.Value : Id(c) == _selected);
         Tile(_central, _surface, true, TileTargeting && _tileHover == _source);
         if (!TileTargeting)
         foreach (var c in _corridors)
         {
             var path = Path(c);
-            DrawPolyline(path, new Color(0.78f, .82f, .75f, .31f), 1.4f, true);
-        }
-        foreach (var c in _corridors.Where(c => Id(c) == _selected || Id(c) == _hover))
-        {
-            var path = Path(c);
-            var gold = Id(c) == _hover ? new Color("#f0ce88") : new Color("#d7b777");
-            DrawPolyline(path, new Color(gold.R, gold.G, gold.B, .42f), 13f, true);
-            DrawPolyline(path, new Color("#302c25"), 4.5f, true);
-            DrawPolyline(path, gold, 1.8f, true);
+            var state = ReadInfrastructure(Id(c));
+            if (Id(c) == _selected)
+                DrawPolyline(path, new Color("#c6b178"), 8f, true);
+            else if (Id(c) == _hover)
+                DrawPolyline(path, new Color(0.9f, .93f, .88f, .55f), 4f, true);
+            if (state.Installed)
+            {
+                // Schematic installed corridor, not a road/rail technology claim.
+                DrawPolyline(path, new Color("#302f2b"), 5f, true);
+                DrawPolyline(path, new Color("#e0d4b3"), 2f, true);
+            }
+            else DrawPolyline(path, new Color(0.78f, .82f, .75f, .48f), 1.4f, true);
+            if (state.Pending || state.Building)
+            {
+                var color = state.Pending ? new Color("#f2c36b") : new Color("#f3e1ac");
+                // Keep the installed base visible during upgrades. Dashed
+                // construction overlay plus a passive hammer at the midpoint.
+                for (int i = 0; i < path.Length - 1; i++)
+                {
+                    var a = path[i]; var b = path[i + 1];
+                    var offset = (b - a).Normalized().Orthogonal() * (state.Installed ? 3f : 0f);
+                    DrawDashedLine(a + offset, b + offset, color, 2.5f, 4f);
+                }
+                var rect = new Rect2(path[1] - new Vector2(7, 7), new Vector2(14, 14));
+                DrawRect(rect, new Color("#282a29"));
+                DrawRect(rect, color, false, 1f);
+                DrawTextureRect(GaHudWidgets.Icon("build"), rect.Grow(-2f), false, color);
+            }
         }
         foreach (var c in _corridors)
         {

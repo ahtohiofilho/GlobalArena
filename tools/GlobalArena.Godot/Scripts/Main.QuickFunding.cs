@@ -244,6 +244,13 @@ public partial class Main
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Worker-first funding did not capture exact edge/actor read-only.");
         GaMoneyInput.ExerciseSteps(_connectionMoneySteps!, _connectionAmount!, RefreshConnectionInvestmentControls);
+        _connectionAmount!.Text = "4";
+        RefreshConnectionInvestmentControls();
+        var capital = host.Snapshot.Transport.Edges.Single(e => e.Edge == edge).CommittedInvestmentMoneyMicro.GetValueOrDefault();
+        if (_connectionCapitalComparison?.IsVisibleInTree() != true || _connectionCapitalComparison.Existing != capital ||
+            _connectionCapitalComparison.Addition != 4_000_000UL)
+            throw new InvalidOperationException("Capital comparison diverged from canonical investment.");
+        GD.Print("GA_NEXT_R2372H5A_CAPITAL_PASS actual=true projected=true read_only=true");
         if (host.StateHash != hash || !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding) ||
             !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues))
             throw new InvalidOperationException("Money input changed private or authoritative state.");
@@ -263,9 +270,16 @@ public partial class Main
         if (plan.MoneyMicro != 100_000UL || plan.Assignments.Count != 1 ||
             plan.Assignments[0].Worker != worker || host.StateHash != hash || _quickFundingEdge.HasValue)
             throw new InvalidOperationException("Worker funding was not staged atomically.");
+        RefreshFineTacticalWorkerControls();
+        if (!map.ReadInfrastructure(edge.FineStrategicEdgeId.Value).Pending ||
+            map.ReadInfrastructure(edge.FineStrategicEdgeId.Value).Installed != (capital > 0UL))
+            throw new InvalidOperationException("Pending corridor presentation lost committed/private distinction.");
         if (!host.CancelHumanPersistentFunding(_humanCivilization, edge))
             throw new InvalidOperationException("Funding fixture cleanup failed.");
         RefreshFineTacticalWorkerControls();
+        if (map.ReadInfrastructure(edge.FineStrategicEdgeId.Value).Pending)
+            throw new InvalidOperationException("Cancelled funding remained on corridor.");
+        GD.Print("GA_NEXT_R2372H5A_CORRIDOR_PASS pending=true cancelled=true installed_independent=true");
         _geographicProject!.EmitSignal(Button.SignalName.Pressed);
         _connectionAmount.Text = "0.10";
         RefreshConnectionInvestmentControls();
