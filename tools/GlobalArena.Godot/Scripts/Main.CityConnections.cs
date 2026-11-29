@@ -656,7 +656,7 @@ public partial class Main
             var check = new CheckBox
             {
                 Text = $"Worker #{q.Worker.Value}" + (LayeredWorldDock ? "" : $" | Node {worker.TacticalTileId!.Value.FineStrategicCellId.Value}") +
-                    (endpoints.Contains(worker.TacticalTileId.Value.FineStrategicCellId) ? " | At endpoint" : " | Travel required"),
+                    (worker.TacticalTileId is { } location && endpoints.Contains(location.FineStrategicCellId) ? " | At endpoint" : " | Travel required"),
                 ButtonPressed = pending ? committedPlan!.Assignments.Any(a => a.Worker == q.Worker) : selected.Contains(q.Worker),
                 Disabled = ready || pending
             };
