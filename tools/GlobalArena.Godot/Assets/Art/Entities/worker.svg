@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
+  <title>Worker — Global Arena original civilian miniature</title>
+  <defs>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#29373b"/><stop offset="1" stop-color="#10191e"/></linearGradient>
+    <linearGradient id="linen" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f1dfb1"/><stop offset=".46" stop-color="#c6b487"/><stop offset="1" stop-color="#857659"/></linearGradient>
+    <linearGradient id="skin" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e4ba8b"/><stop offset=".5" stop-color="#bd8c61"/><stop offset="1" stop-color="#8b5f45"/></linearGradient>
+    <linearGradient id="trousers" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#9b9d82"/><stop offset=".5" stop-color="#737c6c"/><stop offset="1" stop-color="#465650"/></linearGradient>
+    <linearGradient id="leather" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ac8961"/><stop offset=".45" stop-color="#795c40"/><stop offset="1" stop-color="#403e34"/></linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d0d7ce"/><stop offset=".48" stop-color="#899e9c"/><stop offset="1" stop-color="#526568"/></linearGradient>
+  </defs>
+  <rect width="144" height="144" fill="url(#back)"/>
+  <ellipse cx="74" cy="124" rx="49" ry="12" fill="#080e12" opacity=".68"/>
+  <ellipse cx="76" cy="121" rx="32" ry="7" fill="#080e12" opacity=".45"/>
+  <g stroke="#303c36" stroke-width="1.3" stroke-linejoin="round">
+    <!-- Receding leg and work boot -->
+    <path d="M63 72 77 77 71 97 59 111 49 108 55 92Z" fill="url(#trousers)"/>
+    <path d="M63 78 66 92 56 106 59 111 71 97 77 77Z" fill="#414f48" opacity=".65" stroke="none"/>
+    <path d="M52 103 62 108 59 116 50 120 39 117 40 112 48 109Z" fill="url(#leather)"/>
+    <path d="M39 117 50 120 59 116 59 119 50 123 38 120Z" fill="#323b34" stroke-width=".8"/>
+    <path d="M46 112 54 112 57 110" fill="none" stroke="#c0a37d" stroke-width="1.3"/>
+    <!-- Near leg; asymmetric stance -->
+    <path d="M73 72 89 72 92 94 93 109 82 113 77 96 70 86Z" fill="url(#trousers)"/>
+    <path d="M82 80 87 91 89 105 93 109 92 94 89 72Z" fill="#465650" opacity=".75" stroke="none"/>
+    <path d="M75 85 81 97 83 105" fill="none" stroke="#b4b69a" stroke-width="1.3" opacity=".65"/>
+    <path d="M81 107 93 106 94 115 102 119 101 124 89 127 81 122 80 115Z" fill="url(#leather)"/>
+    <path d="M81 122 89 127 101 124 101 127 89 130 80 125Z" fill="#303a33" stroke-width=".8"/>
+    <path d="M84 111 91 111 M85 114 92 114" stroke="#c4a27a" stroke-width="1.3"/>
+    <!-- Civilian work shirt, folded sleeves and a plain belt -->
+    <path d="M63 40 76 36 89 42 95 54 87 65 91 74 76 81 60 76 58 64 50 54 54 46Z" fill="url(#linen)"/>
+    <path d="M76 38 89 42 95 54 87 65 91 74 81 79 79 59Z" fill="#9c8965" opacity=".67" stroke="none"/>
+    <path d="M56 47 64 43 67 55 62 64 58 61Z" fill="#e5d1a5" stroke="none"/>
+    <path d="M66 44 72 50 80 41 77 54 70 56Z" fill="#8a795d" stroke="none"/>
+    <path d="M64 58 68 62 67 72 M83 57 80 66 84 72" fill="none" stroke="#8c795c" stroke-width="1.5"/>
+    <path d="M60 73 76 76 90 71 91 77 76 83 60 79Z" fill="url(#leather)"/>
+    <path d="M73 76 81 76 81 81 74 82Z" fill="#c6ad78" stroke="#544a39" stroke-width=".9"/>
+    <path d="M76 77 79 77 79 80 76 80Z" fill="#504939" stroke="none"/>
+    <!-- Neck and three-quarter head, broad readable forms -->
+    <path d="M67 33 78 32 81 40 72 46 65 41Z" fill="url(#skin)"/>
+    <path d="M63 22 69 17 80 18 85 24 84 30 88 34 83 37 80 42 71 41 65 36 61 30Z" fill="url(#skin)"/>
+    <path d="M76 21 83 24 84 30 88 34 83 37 80 42 75 40 78 33Z" fill="#a67552" stroke="none"/>
+    <path d="M65 30 68 33 68 37 65 36 63 32Z" fill="#d3a47a" stroke="none"/>
+    <path d="M78 28 82 29" stroke="#59483a" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M81 36 84 36" stroke="#80563f" stroke-width="1.2"/>
+    <!-- Simple cloth headwrap, not an identity or technology marker -->
+    <path d="M60 26 61 19 67 14 77 13 85 18 88 24 79 26 70 23Z" fill="url(#linen)"/>
+    <path d="M61 20 70 17 80 18 86 22 79 23 70 20 62 24Z" fill="#e5d4a8" stroke="none"/>
+    <path d="M60 25 68 23 70 28 63 31 60 35 57 32Z" fill="#9e8d6d"/>
+    <!-- Arms, then tool in front, then grasping fingers -->
+    <path d="M54 47 61 52 60 60 54 65 59 71 56 77 47 73 44 64 47 53Z" fill="url(#skin)"/>
+    <path d="M53 45 60 46 64 53 59 60 48 57 47 52Z" fill="url(#linen)"/>
+    <path d="M48 58 45 64 49 72 54 73" fill="none" stroke="#e1b789" stroke-width="1.8"/>
+    <path d="M88 44 96 50 98 56 103 52 108 56 103 65 95 68 87 60Z" fill="url(#skin)"/>
+    <path d="M87 43 94 45 99 52 96 59 87 56 83 50Z" fill="url(#linen)"/>
+    <path d="M95 61 99 63 104 57" fill="none" stroke="#e0b486" stroke-width="1.6"/>
+  </g>
+  <!-- Broad shovel silhouette, angled across the body. -->
+  <g stroke-linejoin="round">
+    <path d="M37 102 108 35" stroke="#222e2b" stroke-width="6" stroke-linecap="round"/>
+    <path d="M37 102 108 35" stroke="#9e8052" stroke-width="3.7" stroke-linecap="round"/>
+    <path d="M37 101 107 35" stroke="#ddbe83" stroke-width="1.1" stroke-linecap="round"/>
+    <path d="M39 97 32 95 24 102 19 116 32 113 43 104Z" fill="url(#steel)" stroke="#34474a" stroke-width="1.5"/>
+    <path d="M32 95 37 100 19 116 24 102Z" fill="#c4d1c8" opacity=".75"/>
+    <path d="M39 97 43 104 32 113 19 116 37 100Z" fill="#61787c" opacity=".65"/>
+    <path d="M30 102 36 100" stroke="#e1e4d9" stroke-width="1.3"/>
+    <path d="M36 97 41 102 45 98 40 93Z" fill="#70858a" stroke="#3e5255" stroke-width="1"/>
+    <path d="M105 36 109 30 114 35 109 41Z" fill="#967344" stroke="#36423a" stroke-width="1.2"/>
+    <path d="M106 35 109 32 112 35" fill="none" stroke="#dfbc7a" stroke-width="1.3"/>
+    <path d="M53 79 52 74 56 70 61 71 64 75 61 79 57 81Z" fill="url(#skin)" stroke="#614e3e" stroke-width="1.1"/>
+    <path d="M97 47 100 44 105 45 108 49 105 54 101 55 97 52Z" fill="url(#skin)" stroke="#614e3e" stroke-width="1.1"/>
+    <path d="M57 73 61 75 M101 47 105 49" stroke="#efc496" stroke-width="1.25" fill="none"/>
+  </g>
+</svg>
