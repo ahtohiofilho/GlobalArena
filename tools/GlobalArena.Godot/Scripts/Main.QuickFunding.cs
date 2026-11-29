@@ -16,7 +16,6 @@ public partial class Main
     private VBoxContainer? _quickFundingControls;
     private Label? _quickFundingActor;
     private CheckBox? _quickNoWorkers;
-    private readonly List<Button> _quickIncrements = new();
     private bool InfrastructureArmed => _armedInfrastructureWorkers.Length != 0 &&
         _armedInfrastructureWorkers.SequenceEqual(ReadAssignmentSelection());
 
@@ -110,32 +109,11 @@ public partial class Main
     {
         _quickFundingControls = new VBoxContainer { Name = "GANextQuickFunding", Visible = false };
         funding.AddChild(_quickFundingControls);
-        var increments = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _quickFundingControls.AddChild(increments);
-        foreach (int increment in new[] { 1, 10, 100 })
-        {
-            var button = new Button { Text = $"+{increment}", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            button.Pressed += () => IncrementQuickFunding(increment);
-            increments.AddChild(button);
-            _quickIncrements.Add(button);
-        }
         _quickFundingActor = WorldLayerPlaceholder("");
         _quickFundingControls.AddChild(_quickFundingActor);
         _quickNoWorkers = new CheckBox { Text = "Confirm funding without workers" };
         _quickNoWorkers.Toggled += _ => RefreshConnectionInvestmentControls();
         _quickFundingControls.AddChild(_quickNoWorkers);
-    }
-
-    private void IncrementQuickFunding(int increment)
-    {
-        if (!_quickFundingEdge.HasValue || _connectionAmount?.Editable != true) return;
-        if (!decimal.TryParse(_connectionAmount.Text, NumberStyles.AllowDecimalPoint,
-                CultureInfo.InvariantCulture, out var amount) ||
-            amount < 0m || amount > ulong.MaxValue / 1000000m - increment ||
-            decimal.Truncate(amount * 1000000m) != amount * 1000000m)
-            return;
-        _connectionAmount.Text = (amount + increment).ToString("0.######", CultureInfo.InvariantCulture);
-        RefreshConnectionInvestmentControls();
     }
 
     private void OpenQuickFunding(PhysicalTacticalEdgeId edge, IReadOnlyList<PhysicalWorkerId> workers)
@@ -188,7 +166,6 @@ public partial class Main
         _quickFundingActor.TooltipText = string.Join(", ", _quickFundingWorkers.Select(id => $"#{id.Value}"));
         _quickNoWorkers!.Visible = _quickFundingWorkers.Length == 0;
         bool capturedValid = QuickFundingWorkforceValid(edge);
-        foreach (var button in _quickIncrements) button.Disabled = _connectionAmount?.Editable != true;
         if (pending || existing || !capturedValid)
             _connectionInvest.Disabled = true;
         if (!capturedValid && !pending && !existing)
@@ -266,9 +243,11 @@ public partial class Main
             _cityLinkDetail?.IsVisibleInTree() != true || host.StateHash != hash ||
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Worker-first funding did not capture exact edge/actor read-only.");
-        foreach (var button in _quickIncrements) button.EmitSignal(Button.SignalName.Pressed);
-        if (!TryReadConnectionAmount(out var total) || total != 111_000_000UL)
-            throw new InvalidOperationException("Funding increments lost exact decimal amount.");
+        GaMoneyInput.ExerciseSteps(_connectionMoneySteps!, _connectionAmount!, RefreshConnectionInvestmentControls);
+        if (host.StateHash != hash || !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding) ||
+            !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues))
+            throw new InvalidOperationException("Money input changed private or authoritative state.");
+        GD.Print("GA_NEXT_R2372H2_LOGISTICS_MONEY_PASS native=true invalid_zero=true bounded=true read_only=true");
         _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
         if (_quickFundingEdge.HasValue || host.StateHash != hash ||
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding) ||
