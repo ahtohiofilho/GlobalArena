@@ -73,6 +73,23 @@ jobs:
           grep -q 'GA_NEXT_R219A3_FOOD_READOUT_PASS' "$RUNNER_TEMP/crops.log"
           grep -q 'GA_NEXT_R219B_OPERATIONAL_UI_PASS' "$RUNNER_TEMP/crops.log"
           grep -q 'GA_NEXT_R224_WORKER_WINDOW_PASS' "$RUNNER_TEMP/crops.log"
+      - name: Exercise geographic logistics Work (explicit operations fixture)
+        env:
+          GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
+          GA_NEXT_INTERACTIVE_ECONOMY_PREVIEW: '1'
+          GA_NEXT_QA_LOCAL_SITE_MARKERS: '1'
+          GA_NEXT_CONSTRUCTION_PREVIEW: '1'
+          GA_NEXT_PERSISTENT_ORDERS: '1'
+          GA_NEXT_CROP_PREVIEW: '1'
+          GA_NEXT_LOCAL_ECONOMY_PREVIEW: '1'
+          GA_NEXT_OPERATIONAL_PREVIEW: '1'
+          GA_NEXT_R213_UI_SMOKE: '1'
+          GA_NEXT_R2372G4B_WORK_SMOKE: '1'
+        run: |
+          set -o pipefail
+          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/r2372g4b-work.log"
+          grep -q 'GA_NEXT_R2372G4B_LOGISTICS_WORK_PASS node_role=true local_only=true private=true' "$RUNNER_TEMP/r2372g4b-work.log"
+          if grep -E 'GA_NEXT_R213_PERSISTENT_UI_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/r2372g4b-work.log"; then exit 1; fi
       - name: Exercise experimental local economy
         env:
           GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
@@ -159,6 +176,7 @@ jobs:
           timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/r235f2.log"
           grep -q 'GA_NEXT_R235F2_PRODUCTIVE_UI_PASS real_controls=true private_funding=true cancellation=true assignment=true activation=true foreign_hidden=true' "$RUNNER_TEMP/r235f2.log"
           grep -q 'GA_NEXT_R2372G4A_PRODUCTIVE_BUILD_PASS canonical_planner=true captured_actor=true explicit_empty_confirmation=true private=true' "$RUNNER_TEMP/r235f2.log"
+          grep -q 'GA_NEXT_R2372G4B_PRODUCTIVE_WORK_PASS active_capital=true crop=true private=true' "$RUNNER_TEMP/r235f2.log"
           if grep -E 'GA_NEXT_R213_PERSISTENT_UI_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/r235f2.log"; then exit 1; fi
       - name: Exercise integrated productive and autonomous economy twice
         env:

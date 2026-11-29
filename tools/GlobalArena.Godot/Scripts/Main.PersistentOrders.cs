@@ -531,6 +531,14 @@ public partial class Main
                 AssertNeutralHudStart(host);
                 AssertGraphiteTopBar(host);
                 AssertGraphiteFooter(host);
+                if (System.Environment.GetEnvironmentVariable("GA_NEXT_R2372G4B_WORK_SMOKE") == "1")
+                {
+                    if (host.OperationalFreight is null) throw new InvalidOperationException("Missing explicit operational fixture.");
+                    EndFineCollectiveTurn();
+                    ExerciseLogisticsGeographicWork(host);
+                    GetTree().Quit(0);
+                    return;
+                }
                 if (GaExplicitEconomicQaConfiguration.ProductivePreviewEnabled)
                 {
                     ExerciseProductiveInvestmentSmoke(host);
