@@ -41,7 +41,7 @@ public partial class Main
         foreach (var link in links)
         {
             if (!_cityTradeButtons.TryGetValue(link.Edge, out var button)) continue;
-            button.Text = $"Node {link.Neighbor.FineStrategicCellId.Value} | freight {FormatMoneyMicroForDisplay(link.UnitPhysicalFreightMicro)}/cargo\n" +
+            button.Text = (LayeredWorldDock ? $"Connection {Array.IndexOf(links.ToArray(), link) + 1}" : $"Node {link.Neighbor.FineStrategicCellId.Value}") + $" | freight {FormatMoneyMicroForDisplay(link.UnitPhysicalFreightMicro)}/cargo\n" +
                 ConnectionCargoText(view, loads.GetValueOrDefault(link.Edge));
         }
     }

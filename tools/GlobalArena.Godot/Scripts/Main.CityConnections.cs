@@ -305,7 +305,7 @@ public partial class Main
             });
             _cityConnectionDiagram.Visible = true;
         }
-        _cityWindowTitle.Text = $"CITY | NODE {selected.Value}";
+        _cityWindowTitle.Text = LayeredWorldDock ? "CITY" : $"CITY | NODE {selected.Value}";
         RefreshCityOverview();
         foreach (var link in rows)
         {
@@ -347,7 +347,7 @@ public partial class Main
             host.Snapshot.EdgeTravels.NavalVoyages?.Any(v => v.Worker == w.Id) != true)
             .OrderBy(w => w.Id.Value).ToArray();
         var links = FoundationLocalConnectionsProjector.Read(host.Snapshot, host.Incidence, node);
-        _cityOverview.Text = $"Node {source} | Terrain: {terrain}\n{links.Count} direct connections\n\nOwn workers at site: {own.Length}";
+        _cityOverview.Text = (LayeredWorldDock ? "" : $"Node {source} | ") + $"Terrain: {terrain}\n{links.Count} direct connections\n\nOwn workers at site: {own.Length}";
         if (own.Length > 0)
             _cityOverview.Text += "\n" + string.Join("\n", own.Take(6).Select(w =>
                 $"Worker #{w.Id.Value} | {DescribeCommittedCityWorkerActivity(host, w)}"));
@@ -420,12 +420,11 @@ public partial class Main
             _cityWindowPanel is null || !_cityConnectionSource.HasValue)
             return;
         _connectionDestination = link.Neighbor.FineStrategicCellId.Value;
-        if (_connectionHeading is not null) _connectionHeading.Text = $"CONNECTION | {_cityConnectionSource.Value} - {_connectionDestination.Value}";
+        if (_connectionHeading is not null) _connectionHeading.Text = LayeredWorldDock ? "CONNECTION" : $"CONNECTION | {_cityConnectionSource.Value} - {_connectionDestination.Value}";
         _cityWindowPanel.Visible = false;
         _cityLinkDetail.Visible = true;
         _cityLinkDetailText.Text =
-            $"From node: {_cityConnectionSource.Value}\n" +
-            $"To node: {link.Neighbor.FineStrategicCellId.Value}\n" +
+            (LayeredWorldDock ? "" : $"From node: {_cityConnectionSource.Value}\nTo node: {link.Neighbor.FineStrategicCellId.Value}\n") +
             $"Current freight: {FormatMoneyMicroForDisplay(link.UnitPhysicalFreightMicro)}/cargo\n" +
             $"External tariff: {FormatMoneyMicroForDisplay(link.ExternalTariffMicro)}/cargo\n" +
             $"Owner: {(link.InfrastructureOwner.HasValue
@@ -474,7 +473,7 @@ public partial class Main
         if (!_interactiveEconomicPreviewActive || host is null ||
             !_cityConnectionSource.HasValue || !_connectionDestination.HasValue)
         {
-            _connectionFeedback.Text = "Investment commands unavailable in this preview.";
+            SetFundingFeedback(_connectionFeedback, "Investment commands unavailable in this preview.");
             return;
         }
         var id = ResolveConnectionEdge(_cityConnectionSource.Value, _connectionDestination.Value);
@@ -523,17 +522,17 @@ public partial class Main
         _connectionCancel.Disabled = ready || !pending;
         _connectionCancel.Visible = project is null && (!construction || pending);
         _connectionInvest.Visible = project is null && (!construction || !pending);
-        _connectionFeedback.Text = ready ? "Turn already submitted." :
+        SetFundingFeedback(_connectionFeedback, ready ? "Turn already submitted." :
             project is not null ? (project.Investor == _humanCivilization ? "Assign workers for this turn." : "Project funded by another civilization.") :
             pending ? "Funding pending. Press E to commit the turn." :
             !financeable ? "This connection cannot be financed by your civilization." :
             !valid ? "Enter a positive amount with at most six decimal places." :
             !withinRange ? "Capital exceeds the canonical money range." :
             !affordable ? "Insufficient unreserved treasury cash." :
-            "Select workforce and queue construction. Cash is debited on turn settlement.";
+            "Select workforce and queue construction. Cash is debited on turn settlement.");
         RefreshPersistentFundingWorkers(id, ready, pending, project is null && financeable);
         if (host.PersistentOrdersEnabled && project is not null && project.Investor == _humanCivilization)
-            _connectionFeedback.Text = "Assign or remove persistent construction orders.";
+            SetFundingFeedback(_connectionFeedback, "Assign or remove persistent construction orders.");
         RefreshConstructionSection(id, ready);
         RefreshQuickFundingPresentation(id, pending, project is not null);
     }
@@ -575,7 +574,7 @@ public partial class Main
                 (kind == FoundationFineTransportCrossingKind.Ground || (kind == FoundationFineTransportCrossingKind.Port && fine.FineElevationRaw[(int)worker.TacticalTileId!.Value.FineStrategicCellId.Value - 1] > fine.SeaLevelRaw));
             var button = new Button { Text = $"Worker #{worker.Id.Value} | {(assigned ? "Cancel assignment" : eligible && plan is null ? "Assign" : "Unavailable")}", Disabled = ready || (!assigned && (!eligible || plan is not null)) };
             var workerId = worker.Id;
-            button.Pressed += () => { try { if (assigned) host.CancelHumanConstructionWork(_humanCivilization, workerId); else host.QueueHumanConstructionWork(_humanCivilization, workerId, project.Id); RefreshOpenConnectionInvestment(); } catch (Exception ex) { if (_connectionFeedback is not null) _connectionFeedback.Text = "Command rejected: " + ex.Message; } };
+            button.Pressed += () => { try { if (assigned) host.CancelHumanConstructionWork(_humanCivilization, workerId); else host.QueueHumanConstructionWork(_humanCivilization, workerId, project.Id); RefreshOpenConnectionInvestment(); } catch (Exception ex) { if (_connectionFeedback is not null) SetFundingFeedback(_connectionFeedback, "Command rejected: " + ex.Message); } };
             _constructionWorkers.AddChild(button);
         }
         if (_constructionWorkers.GetChildCount() == 0) _constructionWorkers.AddChild(new Label { Text = "No local workers." });
@@ -634,7 +633,7 @@ public partial class Main
         {
             RefreshConnectionInvestmentControls();
             if (_connectionFeedback is not null)
-                _connectionFeedback.Text = "Command rejected: " + ex.Message;
+                SetFundingFeedback(_connectionFeedback, "Command rejected: " + ex.Message);
         }
     }
 
@@ -656,7 +655,7 @@ public partial class Main
             var worker = host.Snapshot.Workers.Workers.Single(w => w.Id == q.Worker);
             var check = new CheckBox
             {
-                Text = $"Worker #{q.Worker.Value} | Node {worker.TacticalTileId!.Value.FineStrategicCellId.Value}" +
+                Text = $"Worker #{q.Worker.Value}" + (LayeredWorldDock ? "" : $" | Node {worker.TacticalTileId!.Value.FineStrategicCellId.Value}") +
                     (endpoints.Contains(worker.TacticalTileId.Value.FineStrategicCellId) ? " | At endpoint" : " | Travel required"),
                 ButtonPressed = pending ? committedPlan!.Assignments.Any(a => a.Worker == q.Worker) : selected.Contains(q.Worker),
                 Disabled = ready || pending
@@ -677,7 +676,7 @@ public partial class Main
             var label = order is null ? "Assign" : q.ActiveOrderId == order.Id ? "Interrupt" : "Remove";
             var button = new Button
             {
-                Text = $"#{q.Worker.Value} | Node {worker.TacticalTileId!.Value.FineStrategicCellId.Value} | {label}",
+                Text = $"#{q.Worker.Value}" + (LayeredWorldDock ? "" : $" | Node {worker.TacticalTileId!.Value.FineStrategicCellId.Value}") + $" | {label}",
                 Disabled = ready
             };
             button.Pressed += () =>
@@ -690,7 +689,7 @@ public partial class Main
                     else RemovePersistentOrder(q, order.Id);
                     RefreshFineTacticalWorkerControls();
                 }
-                catch (Exception ex) { if (_connectionFeedback is not null) _connectionFeedback.Text = "Command rejected: " + ex.Message; }
+                catch (Exception ex) { if (_connectionFeedback is not null) SetFundingFeedback(_connectionFeedback, "Command rejected: " + ex.Message); }
             };
             _constructionWorkers!.AddChild(button);
         }
@@ -746,7 +745,7 @@ public partial class Main
         var plan = host.PersistentOrdersEnabled
             ? host.GetHumanPersistentFunding(_humanCivilization).Select(p => new FoundationMonetaryInfrastructureCommand(p.Id, p.Issuer, p.Edge, p.MoneyMicro)).SingleOrDefault(p => p.Edge == id)
             : host.GetHumanMonetaryInvestments(_humanCivilization).SingleOrDefault(p => p.Edge == id);
-        return $"Physical connection ID: {edge.Id.Value}\n" +
+        return (LayeredWorldDock ? "" : $"Physical connection ID: {edge.Id.Value}\n") +
             (plan is null ? "Your pending investment: None" :
                 $"Your pending investment: {FormatMoneyMicroForDisplay(plan.MoneyMicro)} (not yet spent)");
     }
@@ -826,7 +825,8 @@ public partial class Main
             tabs.GetTabTitle(2) != "Production" ||
             tabs.GetTabTitle(3) != "Workers" ||
             _cityLinksList?.GetChildCount() != rows.Count ||
-            _cityWindowTitle?.Text != $"CITY | NODE {site}" ||
+            _cityWindowTitle?.Text != (LayeredWorldDock ? "CITY" : $"CITY | NODE {site}") ||
+            _cityConnectionSource != site ||
             _tacticalHost.StateHash != beforeHash)
             throw new InvalidOperationException(
                 "R181 window tabs and incident-edges data do not match the physical world.");
@@ -843,14 +843,14 @@ public partial class Main
         ShowCityConnectionDetail(rows[0]);
         await Frames();
         if (_cityLinkDetail?.IsVisibleInTree() != true ||
-            _cityLinkDetailText?.Text.Contains(
-                $"To node: {rows[0].Neighbor.FineStrategicCellId.Value}",
-                StringComparison.Ordinal) != true)
+            _connectionDestination != rows[0].Neighbor.FineStrategicCellId.Value ||
+            (!LayeredWorldDock && _cityLinkDetailText?.Text.Contains(
+                $"To node: {rows[0].Neighbor.FineStrategicCellId.Value}", StringComparison.Ordinal) != true))
             throw new InvalidOperationException(
                 "R181 connection detail did not display the real neighboring node.");
         if (_cityWindowPanel?.IsVisibleInTree() != false ||
-            _cityLinkDetailText?.Text.Contains($"From node: {site}",
-                StringComparison.Ordinal) != true)
+            _cityConnectionSource != site ||
+            (!LayeredWorldDock && _cityLinkDetailText?.Text.Contains($"From node: {site}", StringComparison.Ordinal) != true))
             throw new InvalidOperationException("R183 connection endpoints or window exclusivity invalid.");
         var workforce = _tacticalHost.Snapshot.Workers.Workers
             .Where(w => w.Owner == _humanCivilization).ToArray();
@@ -878,8 +878,8 @@ public partial class Main
             .SingleOrDefault(p => p.Edge == realId);
         var expectedPending = pending is null ? "Your pending investment: None" :
             $"Your pending investment: {FormatMoneyMicroForDisplay(pending.MoneyMicro)} (not yet spent)";
-        if (_cityLinkDetailText?.Text.Contains(
-                $"Physical connection ID: {realEdge.Id.Value}\n", StringComparison.Ordinal) != true ||
+        if ((LayeredWorldDock ? _cityLinkDetailText?.Text.Contains("Physical connection ID:", StringComparison.Ordinal) != false :
+                _cityLinkDetailText?.Text.Contains($"Physical connection ID: {realEdge.Id.Value}\n", StringComparison.Ordinal) != true) ||
             !_cityLinkDetailText.Text.EndsWith(expectedPending, StringComparison.Ordinal) ||
             ReadConnectionInvestment(site, destination) != ReadConnectionInvestment(destination, site))
             throw new InvalidOperationException("R187 connection plan or undirected identity mismatch.");
@@ -965,7 +965,8 @@ public partial class Main
             _tacticalHost.Snapshot, _tacticalHost.Incidence, tile);
         if (_cityWindowLayer?.Visible != true ||
             _cityLinksList?.GetChildCount() != expected.Count ||
-            _cityWindowTitle?.Text != $"CITY | NODE {site}" ||
+            _cityWindowTitle?.Text != (LayeredWorldDock ? "CITY" : $"CITY | NODE {site}") ||
+            _cityConnectionSource != site ||
             _tacticalHost.StateHash != before)
             throw new InvalidOperationException(
                 "R180 city tabs did not show exactly real adjacent links.");

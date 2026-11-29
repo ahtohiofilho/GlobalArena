@@ -65,7 +65,7 @@ public partial class GaLocalConnectionDiagram : Control
                 IconAlignment = HorizontalAlignment.Center,
                 ExpandIcon = _compact,
                 ToggleMode = _compact,
-                TooltipText = $"Connection to node {link.Neighbor.FineStrategicCellId.Value}",
+                TooltipText = "Connection",
                 MouseDefaultCursorShape = CursorShape.PointingHand,
                 CustomMinimumSize = _compact ? new Vector2(24,24) : new Vector2(30,30)
             };

@@ -60,9 +60,11 @@ public partial class Main
         _connectionInvest.EmitSignal(Button.SignalName.Pressed);
         if (host.PendingOrderCount != count) throw new InvalidOperationException("Invalid group draft staged funding.");
         _fundingSelections[edge].Add(own[1]);
-        _connectionAmount.Text = "18446744073709.551615";
+        _connectionAmount.Text = "1000000000";
         RefreshConnectionInvestmentControls();
-        if (!_connectionInvest.Disabled) throw new InvalidOperationException("Unaffordable group funding enabled.");
+        if (!_connectionInvest.Disabled || _connectionFeedback?.Text.Contains("Insufficient unreserved treasury cash.") != true ||
+            _connectionFeedback.GetThemeColor("font_color") != FundingInsufficientColor)
+            throw new InvalidOperationException("Unaffordable group funding or existing warning contrast invalid.");
         _connectionInvest.EmitSignal(Button.SignalName.Pressed);
         _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
         if (_quickFundingEdge.HasValue || !HasMultipleWorkerSelection || host.PendingOrderCount != count ||
@@ -74,7 +76,8 @@ public partial class Main
         map._GuiInput(right);
         _connectionAmount.Text = "0.10";
         RefreshConnectionInvestmentControls();
-        if (_connectionInvest.Disabled || !_quickFundingWorkers.SequenceEqual(own))
+        if (_connectionInvest.Disabled || !_quickFundingWorkers.SequenceEqual(own) ||
+            _connectionFeedback!.HasThemeColorOverride("font_color"))
             throw new InvalidOperationException("Valid group funding unavailable.");
         _connectionInvest.EmitSignal(Button.SignalName.Pressed);
         var plan = host.GetHumanPersistentFunding(_humanCivilization).Single(f => f.Edge == edge);

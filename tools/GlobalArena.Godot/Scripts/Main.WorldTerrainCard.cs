@@ -157,7 +157,7 @@ public partial class Main
         var adjacent = host.Incidence.FineTopology.Cells[index].AdjacentCellIds
             .Select(id => checked((int)fine.FineElevationRaw[checked((int)id.Value - 1)])).ToArray();
         int slope = AgriculturalLogicalSlope.Estimate(checked((int)fine.FineElevationRaw[index]), adjacent);
-        _worldTerrainFacts.Text = $"{surfaceName} | Node {source.Value}\n" +
+        _worldTerrainFacts.Text = (LayeredWorldDock ? surfaceName : $"{surfaceName} | Node {source.Value}") + "\n" +
             $"Temperature index: {GaDisplayNumbers.PhysicalMicro(fine.FineTemperatureRaw[index])}\n" +
             $"Moisture index: {GaDisplayNumbers.PhysicalMicro(fine.FineMoistureRaw[index])}\n" +
             $"Elevation index: {GaDisplayNumbers.PhysicalMicro(fine.FineElevationRaw[index] - fine.SeaLevelRaw)} (sea level = 0)\n" +
@@ -215,7 +215,7 @@ public partial class Main
         var facts = _worldTerrainFacts ?? throw new InvalidOperationException("Missing terrain facts.");
         var potential = _worldTerrainPotential ?? throw new InvalidOperationException("Missing terrain potential.");
         int index = checked((int)land.FineStrategicCellId.Value - 1);
-        if (!facts.Text.StartsWith($"Land | Node {land.FineStrategicCellId.Value}", StringComparison.Ordinal) ||
+        if (!facts.Text.StartsWith(LayeredWorldDock ? "Land\n" : $"Land | Node {land.FineStrategicCellId.Value}", StringComparison.Ordinal) ||
             !facts.Text.Contains($"Temperature index: {GaDisplayNumbers.PhysicalMicro(fine.FineTemperatureRaw[index])}") ||
             !facts.Text.Contains($"Moisture index: {GaDisplayNumbers.PhysicalMicro(fine.FineMoistureRaw[index])}") ||
             !facts.Text.Contains($"Elevation index: {GaDisplayNumbers.PhysicalMicro(fine.FineElevationRaw[index] - fine.SeaLevelRaw)}") ||
@@ -247,7 +247,7 @@ public partial class Main
         // Dispatch the same physical-tile selection callback; no move order.
         OnTacticalPhysicalTileClicked(water);
         AssertContextualSelection(ContextualEntity.Terrain);
-        if (!facts.Text.StartsWith($"Open water | Node {water.FineStrategicCellId.Value}", StringComparison.Ordinal) ||
+        if (!facts.Text.StartsWith(LayeredWorldDock ? "Open water\n" : $"Open water | Node {water.FineStrategicCellId.Value}", StringComparison.Ordinal) ||
             !facts.Text.Contains("On foot: No | Ship: Yes") ||
             CropCatalog.All.Any(c => !potential.Text.Split('\n').Contains($"{c.Id}: 0")) ||
             !potential.Text.Split('\n').Contains("Wood: 0") || !potential.Text.Split('\n').Contains("Stone: 0"))
@@ -259,7 +259,7 @@ public partial class Main
         OnOperationalWorkerSelected(worker.Value);
         AssertContextualSelection(ContextualEntity.Terrain);
         AssertRetainedActor(worker.Value);
-        if (!facts.Text.StartsWith($"Open water | Node {water.FineStrategicCellId.Value}", StringComparison.Ordinal) ||
+        if (!facts.Text.StartsWith(LayeredWorldDock ? "Open water\n" : $"Open water | Node {water.FineStrategicCellId.Value}", StringComparison.Ordinal) ||
             host.StateHash != hash || !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues))
             throw new InvalidOperationException("Actor selection changed plans or replaced the chosen tile.");
         OnTacticalPhysicalTileClicked(land);

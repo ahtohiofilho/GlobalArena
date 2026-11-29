@@ -104,7 +104,7 @@ public partial class Main
         for (int i = 0; i < _worldInfrastructureLinks.Count; i++)
         {
             var link = _worldInfrastructureLinks[i];
-            selector.AddItem($"To node {link.Neighbor.FineStrategicCellId.Value}");
+            selector.AddItem(LayeredWorldDock ? $"Connection {i + 1}" : $"To node {link.Neighbor.FineStrategicCellId.Value}");
             if (oldEdge.HasValue && link.Edge == oldEdge.Value) selected = i;
         }
         selector.Disabled = _worldInfrastructureLinks.Count == 0;
@@ -112,7 +112,7 @@ public partial class Main
         selector.Select(selected);
         int improved = _worldInfrastructureLinks.Count(l => l.InvestedMoneyMicro > 0UL);
         _worldInfrastructureContext.Text = source.HasValue
-            ? $"Node {source.Value} | {_worldInfrastructureLinks.Count} connections\nImproved: {improved}"
+            ? (LayeredWorldDock ? "" : $"Node {source.Value} | ") + $"{_worldInfrastructureLinks.Count} connections\nImproved: {improved}"
             : "Select a tile or worker.";
         RefreshWorldInfrastructureDiagram(source);
         RefreshWorldInfrastructureDetail();
@@ -209,7 +209,7 @@ public partial class Main
             _hudInfrastructurePicture.Texture = GaEntityArt.Connection(kind);
         if (_hudInfrastructurePicture is not null) _hudInfrastructurePicture.Modulate = Colors.White;
         if (_hudInfrastructureSummary is not null) _hudInfrastructureSummary.TooltipText = detail;
-        _worldInfrastructureManage.TooltipText = $"Manage connection to node {link.Neighbor.FineStrategicCellId.Value}\n{detail}";
+        _worldInfrastructureManage.TooltipText = (LayeredWorldDock ? "Manage connection" : $"Manage connection to node {link.Neighbor.FineStrategicCellId.Value}") + $"\n{detail}";
         _worldCapitalValue!.Text = GaDisplayNumbers.MoneyMicro(link.InvestedMoneyMicro);
         _worldFreightValue!.Text = GaDisplayNumbers.MoneyMicro(link.UnitPhysicalFreightMicro);
         _worldFundingMetric!.Visible = pending is not null;
@@ -242,7 +242,7 @@ public partial class Main
         var expected = FoundationLocalConnectionsProjector.Read(host.Snapshot, host.Incidence, node);
         if (_worldInfrastructureNode != source || !_worldInfrastructureLinks.SequenceEqual(expected) ||
             _worldInfrastructureSelector?.ItemCount != expected.Count ||
-            _worldInfrastructureContext?.Text.Contains($"Node {source} | {expected.Count} connections") != true)
+            _worldInfrastructureContext?.Text.Contains(LayeredWorldDock ? $"{expected.Count} connections" : $"Node {source} | {expected.Count} connections") != true)
             throw new InvalidOperationException("Infrastructure does not reflect selected physical node.");
         var selector = _worldInfrastructureSelector!;
         var manage = _worldInfrastructureManage ?? throw new InvalidOperationException("Infrastructure manage missing.");
