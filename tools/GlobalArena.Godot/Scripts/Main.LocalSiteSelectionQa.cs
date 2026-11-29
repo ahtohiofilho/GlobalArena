@@ -79,8 +79,9 @@ public partial class Main
             _tacticalHost is null ||
             !_tacticalPreview.LocalSiteMarkerTileIds.Contains(physicalTileId))
             return;
-        SetHudMoveArmed(false);
+        if (!LayeredWorldDock) SetHudMoveArmed(false);
         _hudMapEdge = null;
+        _hudMapEdgeSource = null;
         _contextConnectionPicker = false;
         _selectedCartographicSite = physicalTileId;
         RefreshLocalSiteSelectionQa();
@@ -93,8 +94,9 @@ public partial class Main
             _operationalSelectedTile = physicalTileId;
             // Polygon and marker callbacks may both arrive for the same click.
             // Do not rebuild the window twice or disturb an open connection.
-            if (_cityWindowLayer?.Visible != true || _cityConnectionSource != physicalTileId)
+            if (!HudMoveArmed && (_cityWindowLayer?.Visible != true || _cityConnectionSource != physicalTileId))
                 OpenSelectedCityWindow();
+            if (LayeredWorldDock) RefreshFineTacticalWorkerControls();
             return;
         }
         SetOperationalDockVisible(true);

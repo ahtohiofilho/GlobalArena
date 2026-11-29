@@ -2,13 +2,15 @@ using Godot;
 
 namespace GlobalArena.Godot;
 
-/// <summary>R237.2C: one visible contextual slot, backed by the original
-/// control trees. Active presentation never destroys retained command context.</summary>
+/// <summary>R237.2E.2: independent actor and geographic context slots,
+/// backed by the original canonical selection references and controls.</summary>
 public partial class Main
 {
     private enum ContextualEntity { None, Worker, Connection, City, Terrain }
     private bool _contextConnectionPicker;
     private ContextualEntity _lastContextualEntity;
+    private bool _lastActorVisible;
+    private bool HasContextActor => _selectedLocalWorkerId.HasValue;
     private Label? _contextEmpty, _contextCityIdentity;
     private Button? _contextConnectionsAction;
 
@@ -60,7 +62,7 @@ public partial class Main
         if (_contextEmpty is null) return;
         var active = ReadContextualEntity();
         var card = ActiveContextualCard(active);
-        _worldUnitCard!.Visible = card == _worldUnitCard;
+        _worldUnitCard!.Visible = HasContextActor;
         _worldInfrastructureCard!.Visible = card == _worldInfrastructureCard;
         _worldTerrainCard!.Visible = card == _worldTerrainCard;
         _contextEmpty.Visible = active == ContextualEntity.None;
@@ -77,11 +79,20 @@ public partial class Main
         _contextConnectionsAction!.Visible = active is ContextualEntity.City or ContextualEntity.Terrain;
         _widgetSections["Terrain"].Header.TooltipText = isCity
             ? "Toggle terrain details for this city" : "Toggle terrain details";
-        if (_lastContextualEntity != active)
+        if (_lastContextualEntity != active || _lastActorVisible != HasContextActor)
         {
             _lastContextualEntity = active;
+            _lastActorVisible = HasContextActor;
             if (_worldLayerScroll is not null) _worldLayerScroll.ScrollVertical = 0;
         }
+    }
+
+    private void AssertRetainedActor(ulong worker)
+    {
+        if (_selectedLocalWorkerId != worker || _worldUnitCard?.IsVisibleInTree() != true ||
+            _contextWorkerTitle?.Text != $"Worker #{worker}" ||
+            _worldUnitReadout?.IsVisibleInTree() != true)
+            throw new InvalidOperationException($"Independent actor was lost: {worker}.");
     }
 
     private void AssertContextualSelection(ContextualEntity expected)
@@ -89,9 +100,11 @@ public partial class Main
         if (_contextEmpty is null || ReadContextualEntity() != expected)
             throw new InvalidOperationException($"Expected contextual {expected}; actual={ReadContextualEntity()}.");
         var active = ActiveContextualCard(expected);
-        foreach (var card in new[] { _worldUnitCard!, _worldInfrastructureCard!, _worldTerrainCard! })
+        if (_worldUnitCard!.Visible != HasContextActor)
+            throw new InvalidOperationException("Actor slot failed independent visibility.");
+        foreach (var card in new[] { _worldInfrastructureCard!, _worldTerrainCard! })
             if (card.Visible != (card == active))
-                throw new InvalidOperationException($"Contextual view leaked: {card.Name} expected={expected}");
+                throw new InvalidOperationException($"Geographic view leaked: {card.Name} expected={expected}");
         if (_contextEmpty.Visible != (expected == ContextualEntity.None) ||
             _contextCityIdentity?.Visible != (expected == ContextualEntity.City) ||
             _worldPlanetCard?.Visible != true)

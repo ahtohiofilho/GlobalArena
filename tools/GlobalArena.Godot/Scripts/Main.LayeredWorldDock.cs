@@ -108,6 +108,6 @@ public partial class Main
         scroll.ScrollVertical = 0;
         if (host.StateHash != hash || _tacticalPreview.TacticalCameraState != camera)
             throw new InvalidOperationException("Layered dock layout mutated canonical state or camera.");
-        GD.Print("GA_NEXT_R2302_LAYERED_WORLD_DOCK_PASS one_context_slot=true reused_controls=true fixed_planet=true hash_unchanged=true");
+        GD.Print("GA_NEXT_R2302_LAYERED_WORLD_DOCK_PASS independent_actor_target=true reused_controls=true fixed_planet=true hash_unchanged=true");
     }
 }

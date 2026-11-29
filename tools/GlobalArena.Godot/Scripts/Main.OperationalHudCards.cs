@@ -265,8 +265,14 @@ public partial class Main
             _localOrderStatus?.IsVisibleInTree() != false ||
             _hudFeedback?.IsVisibleInTree() != false)
             throw new InvalidOperationException("Operational hierarchy or instruction suppression failed.");
-        if (active == ContextualEntity.Worker)
+        if (HasContextActor)
+        {
             AssertIntegratedActionStrip(_hudUnitObject, _hudUnitActions!);
+            var actor = _worldUnitCard!.GetGlobalRect();
+            if (card is not null && card != _worldUnitCard &&
+                actor.End.Y + GraphiteSectionGap > card.GetGlobalRect().Position.Y + 1f)
+                throw new InvalidOperationException("Actor and geographic target overlap.");
+        }
         if (active == ContextualEntity.Connection)
             AssertIntegratedActionStrip(_hudInfrastructureObject, _hudInfrastructureActions!);
         if (active != ContextualEntity.Connection && _worldInfrastructureDiagram?.IsVisibleInTree() == true ||

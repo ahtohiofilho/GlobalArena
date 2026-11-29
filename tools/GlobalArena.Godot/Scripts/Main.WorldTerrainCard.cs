@@ -243,10 +243,13 @@ public partial class Main
             _terrainYieldWidgets.Values.Any(w => w.Value.Text != "0" || w.Bar.Value != 0d))
             throw new InvalidOperationException("Water terrain widget retained land output or access.");
         OnOperationalWorkerSelected(worker.Value);
-        AssertContextualSelection(ContextualEntity.Worker);
-        if (!facts.Text.StartsWith($"Land | Node {land.FineStrategicCellId.Value}", StringComparison.Ordinal) ||
+        AssertContextualSelection(ContextualEntity.Terrain);
+        AssertRetainedActor(worker.Value);
+        if (!facts.Text.StartsWith($"Open water | Node {water.FineStrategicCellId.Value}", StringComparison.Ordinal) ||
             host.StateHash != hash || !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues))
-            throw new InvalidOperationException("Terrain selection changed plans or failed to restore worker context.");
+            throw new InvalidOperationException("Actor selection changed plans or replaced the chosen tile.");
+        OnTacticalPhysicalTileClicked(land);
+        if (_cityWindowLayer is not null) _cityWindowLayer.Hide();
         SetWidgetSectionExpanded("Terrain", false);
         GD.Print("GA_NEXT_R23061D_TERRAIN_WIDGET_PASS signed_values=true shared_local_scale=true land_water=true read_only=true");
         GD.Print("GA_NEXT_R2305_TERRAIN_PASS signed_fields=true crop_policy=true land_water=true read_only=true");
