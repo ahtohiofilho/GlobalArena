@@ -124,6 +124,7 @@ jobs:
           grep -q 'GA_NEXT_VISUAL02C_DEPTH_PASS raised_key=true recessed_lip=true footer_depth=true cached=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372D2_MATTE_PASS shared_grain=true neutral=true light_budget=true soft_shadows=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372D3_CATALOG_PASS original_svg=true cached=true crossing_roles=true' "$RUNNER_TEMP/local-economy.log"
+          grep -q 'GA_NEXT_R2372F1_TERRAIN_CONTRACT_PASS nine_land_keys=true surface_priority=true signed_fields=true neutral_middle=true boundaries=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372D3_ENTITY_ART_PASS terrain=true city=true connection=true passive=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372D4_COMPOSITION_PASS identity_first=true worker_roles=true details_below=true no_redundant_unit_header=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_VISUAL02D_TYPE_PASS identities=4 sections=3 planet=true metric=true feedback=true' "$RUNNER_TEMP/local-economy.log"

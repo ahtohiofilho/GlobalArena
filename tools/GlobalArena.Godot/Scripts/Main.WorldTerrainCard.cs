@@ -197,6 +197,7 @@ public partial class Main
         SetWidgetSectionExpanded("Terrain", true);
         var queues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
         var fine = _r123FineGeography ?? throw new InvalidOperationException("Missing fine geography.");
+        GaTerrainVisualContract.AssertContract(fine);
         var agriculture = host.AgriculturalProduction ?? throw new InvalidOperationException("Missing crop policy.");
         var facts = _worldTerrainFacts ?? throw new InvalidOperationException("Missing terrain facts.");
         var potential = _worldTerrainPotential ?? throw new InvalidOperationException("Missing terrain potential.");
