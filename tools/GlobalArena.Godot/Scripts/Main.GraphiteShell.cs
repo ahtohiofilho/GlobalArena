@@ -9,7 +9,8 @@ public partial class Main
 {
     private PanelContainer? _graphiteTopBar;
     private Label? _graphiteTreasury, _graphitePopulation;
-    private Button? _graphiteIdentity, _graphiteLegacyCityAction;
+    private Button? _graphiteIdentity, _graphiteCivilizationName, _graphiteLegacyCityAction;
+    private const int GraphiteFlagWidth = 60, GraphiteFlagHeight = 36;
     private Button? _graphiteEndTurn;
     private readonly List<(HBoxContainer Slot, ColorRect Divider, Label Caption, Label Value)> _graphiteMetricSlots = new();
 
@@ -33,26 +34,48 @@ public partial class Main
         _graphiteTopBar = panel;
         row.AddThemeConstantOverride("separation", 14);
 
-        // The original Civilization action is the identity control itself.
-        // The solid swatch reserves the future procedural flag's dimensions;
-        // it does not introduce new heraldry or simulation identity.
+        // R237.2E.1: the flag is the primary slot itself, not an icon
+        // inset in a framed identity button. Its normal surface IS the flag.
+        // The separate civilization name is a proper name, not a color legend.
         if (row.GetChild(0) is ColorRect strip) strip.Hide();
         if (row.GetChild(1) is Label wordmark) wordmark.Hide();
         _graphiteIdentity = row.GetNode<Button>("GANextCivilizationButton");
-        _graphiteIdentity.CustomMinimumSize = new Vector2(116, 34);
+        _graphiteIdentity.Text = "";
+        _graphiteIdentity.Icon = null;
+        _graphiteIdentity.CustomMinimumSize = new Vector2(GraphiteFlagWidth, GraphiteFlagHeight);
+        _graphiteIdentity.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         var color = GaCivilizationVisualIdentity.ColorFor(_humanCivilization.Value);
-        const int flagWidth = 42, flagHeight = 26;
-        var pixels = new byte[flagWidth * flagHeight * 4];
-        var image = Image.CreateFromData(flagWidth, flagHeight, false, Image.Format.Rgba8, pixels);
-        image.Fill(color);
-        _graphiteIdentity.Icon = ImageTexture.CreateFromImage(image);
-        _graphiteIdentity.AddThemeConstantOverride("h_separation", 8);
         _graphiteIdentity.AddThemeStyleboxOverride("normal", GaVisualFoundation.HudFlat(
-            GaGraphiteTokens.Recess, GaGraphiteTokens.Border, 3, 2, 1));
+            color, color, 0, 0));
         _graphiteIdentity.AddThemeStyleboxOverride("hover", GaVisualFoundation.HudFlat(
-            GaGraphiteTokens.Panel, GaGraphiteTokens.Focus, 3, 2, 1));
+            color, GaGraphiteTokens.Focus, 0, 0, 1));
         _graphiteIdentity.AddThemeStyleboxOverride("pressed", GaVisualFoundation.HudFlat(
-            GaGraphiteTokens.Pressed, GaGraphiteTokens.Border, 3, 2, 1));
+            color, GaGraphiteTokens.PrimaryText, 0, 0, 1));
+        _graphiteIdentity.AddThemeStyleboxOverride("hover_pressed", GaVisualFoundation.HudFlat(
+            color, GaGraphiteTokens.PrimaryText, 0, 0, 1));
+        _graphiteIdentity.AddThemeStyleboxOverride("disabled", GaVisualFoundation.HudFlat(
+            color, color, 0, 0));
+        _graphiteIdentity.AddThemeStyleboxOverride("focus", GaVisualFoundation.HudFlat(
+            Colors.Transparent, GaGraphiteTokens.Focus, 0, 0, 1));
+
+        _graphiteCivilizationName = new Button
+        {
+            Name = "GANextGraphiteCivilizationName",
+            CustomMinimumSize = new Vector2(66, GraphiteFlagHeight),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            Alignment = HorizontalAlignment.Center
+        };
+        _graphiteCivilizationName.AddThemeStyleboxOverride("normal", new StyleBoxEmpty());
+        _graphiteCivilizationName.AddThemeStyleboxOverride("hover", GaVisualFoundation.HudFlat(
+            GaGraphiteTokens.Hover, GaGraphiteTokens.Hover, 2, 2));
+        _graphiteCivilizationName.AddThemeStyleboxOverride("pressed", GaVisualFoundation.HudFlat(
+            GaGraphiteTokens.Pressed, GaGraphiteTokens.Pressed, 2, 2));
+        _graphiteCivilizationName.AddThemeStyleboxOverride("focus", GaVisualFoundation.HudFlat(
+            Colors.Transparent, GaGraphiteTokens.Focus, 2, 0, 1));
+        _graphiteCivilizationName.AddThemeColorOverride("font_color", GaGraphiteTokens.PrimaryText);
+        _graphiteCivilizationName.AddThemeFontSizeOverride("font_size", 15);
+        _graphiteCivilizationName.Pressed += OpenCivilizationWindow;
+        row.AddChild(_graphiteCivilizationName);
 
         // City remains accessible from the existing map, dock and Y shortcut.
         _graphiteLegacyCityAction = row.GetNode<Button>("GANextCityButton");
@@ -60,18 +83,19 @@ public partial class Main
         _graphiteTreasury = NewTopMetric("GANextGraphiteTreasury");
         _graphitePopulation = NewTopMetric("GANextGraphitePopulation");
         row.MoveChild(_graphiteIdentity, 0);
+        row.MoveChild(_graphiteCivilizationName, 1);
         if (_compactTurnPulse is null)
             throw new InvalidOperationException("Existing turn indicator missing.");
-        AddGraphiteMetric(row, "Treasury", _graphiteTreasury, 136, 1);
-        AddGraphiteMetric(row, "Population", _graphitePopulation, 112, 2);
-        AddGraphiteMetric(row, "Turn", _compactTurnPulse, 88, 3);
+        AddGraphiteMetric(row, "Treasury", _graphiteTreasury, 136, 2);
+        AddGraphiteMetric(row, "Population", _graphitePopulation, 112, 3);
+        AddGraphiteMetric(row, "Turn", _compactTurnPulse, 88, 4);
         // The original QA label remains the read-only diagnostic source,
         // but it no longer participates in the production shell layout.
         _interactiveEconomicPreviewBanner?.Hide();
         var spacer = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill,
             MouseFilter = MouseFilterEnum.Ignore };
         row.AddChild(spacer);
-        row.MoveChild(spacer, 4);
+        row.MoveChild(spacer, 5);
 
         status.Text = "Status";
         status.TooltipText = "System status / diagnostics";
@@ -152,8 +176,9 @@ public partial class Main
     {
         if (_graphiteTopBar is null) return;
         var snapshot = host.Snapshot;
-        _graphiteIdentity!.Text = GaCivilizationVisualIdentity.EnglishNameFor(_humanCivilization.Value);
-        _graphiteIdentity.TooltipText = $"Open Civilization (C) · {_graphiteIdentity.Text}";
+        _graphiteCivilizationName!.Text = GaCivilizationVisualIdentity.EnglishNameFor(_humanCivilization.Value);
+        _graphiteIdentity!.TooltipText = $"Open Civilization (C) · {_graphiteCivilizationName.Text}";
+        _graphiteCivilizationName.TooltipText = _graphiteIdentity.TooltipText;
         _graphiteTreasury!.Text = snapshot.Treasury.IsInitialized
             ? FormatTemporalMoney(snapshot.Treasury.Get(_humanCivilization).CashScaled)
             : "—";
@@ -171,7 +196,7 @@ public partial class Main
         var snapshot = host.Snapshot;
         if (!panel.IsVisibleInTree() || bounds.Size.Y < 36 ||
             _graphiteEndTurn?.IsVisibleInTree() != true ||
-            _graphiteIdentity?.Text != GaCivilizationVisualIdentity.EnglishNameFor(_humanCivilization.Value) ||
+            _graphiteCivilizationName?.Text != GaCivilizationVisualIdentity.EnglishNameFor(_humanCivilization.Value) ||
             _graphitePopulation?.Text != snapshot.Workers.Workers.Count(worker => worker.Owner == _humanCivilization).ToString() ||
             _graphiteTreasury?.Text != (snapshot.Treasury.IsInitialized
                 ? FormatTemporalMoney(snapshot.Treasury.Get(_humanCivilization).CashScaled) : "—") ||
@@ -180,7 +205,7 @@ public partial class Main
             throw new InvalidOperationException("Graphite top bar authoritative readout or visibility failed.");
         AssertGraphiteIdentity(host);
         AssertGraphiteMetricLayout(host, bounds);
-        foreach (var child in new Control[] { _graphiteIdentity!, _graphiteTreasury!,
+        foreach (var child in new Control[] { _graphiteIdentity!, _graphiteCivilizationName!, _graphiteTreasury!,
             _graphitePopulation!, _compactTurnPulse!, _graphiteEndTurn! })
         {
             var rect = child.GetGlobalRect();
@@ -201,7 +226,7 @@ public partial class Main
             _graphiteMetricSlots.Select(m => m.Caption.Text).SequenceEqual(
                 new[] { "Treasury", "Population", "Turn" }) != true)
             throw new InvalidOperationException($"Graphite metric/header budget failed: height={bounds.Size.Y}");
-        float previousRight = _graphiteIdentity!.GetGlobalRect().End.X;
+        float previousRight = _graphiteCivilizationName!.GetGlobalRect().End.X;
         foreach (var metric in _graphiteMetricSlots)
         {
             var slot = metric.Slot.GetGlobalRect();
@@ -232,27 +257,41 @@ public partial class Main
         var identity = _graphiteIdentity ?? throw new InvalidOperationException("Missing civilization identity.");
         var hash = host.StateHash;
         var row = identity.GetParent();
-        var icon = identity.Icon ?? throw new InvalidOperationException("Missing flag color placeholder.");
-        var pixel = icon.GetImage().GetPixel(0, 0);
+        var name = _graphiteCivilizationName ?? throw new InvalidOperationException("Missing civilization name slot.");
         var expected = GaCivilizationVisualIdentity.ColorFor(_humanCivilization.Value);
-        if (icon.GetWidth() != 42 || icon.GetHeight() != 26 ||
-            Math.Abs(pixel.R - expected.R) > 0.004f ||
-            Math.Abs(pixel.G - expected.G) > 0.004f ||
-            Math.Abs(pixel.B - expected.B) > 0.004f ||
-            identity.GetIndex() != 0 || !identity.IsVisibleInTree() ||
+        var flagRect = identity.GetGlobalRect();
+        var nameRect = name.GetGlobalRect();
+        if (identity.GetThemeStylebox("normal") is not StyleBoxFlat flag ||
+            flag.BgColor != expected ||
+            flag.BorderWidthLeft != 0 || flag.BorderWidthRight != 0 ||
+            flag.BorderWidthTop != 0 || flag.BorderWidthBottom != 0 ||
+            flag.ContentMarginLeft != 0 || flag.ContentMarginRight != 0 ||
+            flag.ContentMarginTop != 0 || flag.ContentMarginBottom != 0 ||
+            identity.Icon is not null || identity.Text.Length != 0 ||
+            Math.Abs(flagRect.Size.X - GraphiteFlagWidth) > 1f ||
+            Math.Abs(flagRect.Size.Y - GraphiteFlagHeight) > 1f ||
+            name.GetParent() != row || name.GetIndex() != 1 ||
+            nameRect.Position.X < flagRect.End.X + 4f ||
+            Math.Abs(nameRect.GetCenter().Y - flagRect.GetCenter().Y) > 1f ||
+            name.Text != GaCivilizationVisualIdentity.EnglishNameFor(_humanCivilization.Value) ||
+            name.GetThemeStylebox("normal") is not StyleBoxEmpty ||
+            identity.GetIndex() != 0 || !identity.IsVisibleInTree() || !name.IsVisibleInTree() ||
             _graphiteLegacyCityAction?.IsVisibleInTree() != false ||
             row.GetChildren().OfType<Button>().Any(b => b.IsVisibleInTree() &&
-                b != identity && b != _graphiteEndTurn))
-            throw new InvalidOperationException("Graphite flag placeholder or simplified header regressed.");
+                b != identity && b != name && b != _graphiteEndTurn))
+            throw new InvalidOperationException($"Graphite direct flag or separate civilization name regressed: flag={flagRect} name={nameRect}.");
         var civ = _civilizationWindowLayer ?? throw new InvalidOperationException("Missing Civilization window.");
         bool civVisible = civ.Visible;
         bool cityVisible = _cityWindowLayer?.Visible == true;
         try
         {
-            civ.Hide();
-            identity.EmitSignal(Button.SignalName.Pressed);
-            if (!civ.Visible || host.StateHash != hash)
-                throw new InvalidOperationException("Civilization identity did not open the canonical window read-only.");
+            foreach (var action in new[] { identity, name })
+            {
+                civ.Hide();
+                action.EmitSignal(Button.SignalName.Pressed);
+                if (!civ.Visible || host.StateHash != hash)
+                    throw new InvalidOperationException("Civilization identity did not open the canonical window read-only.");
+            }
         }
         finally
         {
@@ -260,6 +299,7 @@ public partial class Main
             if (_cityWindowLayer is not null) _cityWindowLayer.Visible = cityVisible;
         }
         GD.Print("GA_NEXT_R2371D_IDENTITY_PASS flag_color=true canonical_window=true clean_header=true hash_unchanged=true");
+        GD.Print("GA_NEXT_R2372E1_IDENTITY_PASS direct_flag=true separate_name=true both_actions=true height_budget=true");
     }
 
     // R237.1C: keep the existing single map/dock layout and command handlers.

@@ -113,6 +113,7 @@ jobs:
           test "$(grep -c 'GA_NEXT_R2371B_TOP_BAR_PASS own_metrics=true existing_commands=true hash_unchanged=true' "$RUNNER_TEMP/local-economy.log")" -ge 2
           test "$(grep -c 'GA_NEXT_R2371C_SHELL_PASS footer=true existing_actions=true dock_width=true map_separate=true hash_unchanged=true' "$RUNNER_TEMP/local-economy.log")" -ge 2
           test "$(grep -c 'GA_NEXT_R2371D_IDENTITY_PASS flag_color=true canonical_window=true clean_header=true hash_unchanged=true' "$RUNNER_TEMP/local-economy.log")" -ge 2
+          test "$(grep -c 'GA_NEXT_R2372E1_IDENTITY_PASS direct_flag=true separate_name=true both_actions=true height_budget=true' "$RUNNER_TEMP/local-economy.log")" -ge 2
           test "$(grep -c 'GA_NEXT_R2371E_HEADER_PASS two_line_metrics=true dividers=true banner_hidden=true height_budget=true hash_unchanged=true' "$RUNNER_TEMP/local-economy.log")" -ge 2
           test "$(grep -c 'GA_NEXT_R2371E_DIAGNOSTICS_PASS footer_notice=true full_status=true hash_unchanged=true' "$RUNNER_TEMP/local-economy.log")" -ge 2
           grep -q 'GA_NEXT_VISUAL01_MATERIAL_PASS' "$RUNNER_TEMP/local-economy.log"
