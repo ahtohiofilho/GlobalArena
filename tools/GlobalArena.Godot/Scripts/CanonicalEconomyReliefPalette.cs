@@ -30,9 +30,17 @@ internal static class CanonicalEconomyReliefPalette
             return physical.SurfaceAtIndex(index) ==
                 FoundationFineSurfaceKind.FirmSeaIce
                 ? new Color("#d9edf3") : relief;
-        if (humidityExperiment)
-            relief = WithHumidity(relief, physical.FineMoistureRaw[index]);
         float snow = ContinuousLandSnowWeight(physical.FineTemperatureRaw[index]);
+        return ComposeLand(relief, physical.FineMoistureRaw[index], snow, humidityExperiment);
+    }
+
+    // A fully snow-covered tile takes the exact original arithmetic path.
+    // Lerp(..., 1) can retain a floating-point residual dependent on its
+    // starting color. Do not feed a moisture-adjusted start into that path.
+    internal static Color ComposeLand(Color relief, long moistureRaw, float snow, bool humidityExperiment)
+    {
+        if (humidityExperiment && snow < 1f)
+            relief = WithHumidity(relief, moistureRaw);
         return relief.Lerp(new Color("#edf3ee"), snow);
     }
 

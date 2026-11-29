@@ -67,6 +67,24 @@ public partial class TacticalContextPreview
         if (dry == baseColor || wet == baseColor || dry.R <= baseColor.R ||
             wet.R >= baseColor.R || dry == wet)
             throw new InvalidOperationException("Humidity extreme accent direction failed.");
+        // Explicit synthetic endpoints in addition to every signed real tile.
+        // Preserve the exact pre-experiment result, rather than allowing an
+        // epsilon for protected colors or changing the baseline snow palette.
+        foreach (var relief in new[] { baseColor, new Color("#5fa079"), new Color("#aa8159"), new Color("#e4e6e3") })
+        {
+            var originalSnow = relief.Lerp(new Color("#edf3ee"), 1f);
+            foreach (long raw in new[] { 0L, 250_000L, 500_000L, 750_000L, GaTerrainVisualContract.MoistureScale })
+            {
+                if (CanonicalEconomyReliefPalette.ComposeLand(relief, raw, 1f, true) != originalSnow ||
+                    CanonicalEconomyReliefPalette.ComposeLand(relief, raw, 1f, false) != originalSnow)
+                    throw new InvalidOperationException($"Full snow failed exact legacy color: moisture={raw}, relief={relief}.");
+                if (raw >= 250_000L && raw <= 750_000L)
+                    foreach (float snowWeight in new[] { 0f, .25f, .5f, .75f, 1f })
+                        if (CanonicalEconomyReliefPalette.ComposeLand(relief, raw, snowWeight, true) !=
+                            relief.Lerp(new Color("#edf3ee"), snowWeight))
+                            throw new InvalidOperationException($"Neutral moisture changed legacy color: moisture={raw}, snow={snowWeight}.");
+            }
+        }
         static float Delta(Color a, Color b) => Math.Max(Math.Max(Math.Abs(a.R-b.R), Math.Abs(a.G-b.G)), Math.Abs(a.B-b.B));
         for (int i = 0; i < fine.FineElevationRaw.Count; i++)
         {
@@ -77,7 +95,9 @@ public partial class TacticalContextPreview
                 GaTerrainVisualContract.ExtremeWeight(fine.FineMoistureRaw[i]) == 0 || snow == 1)
             {
                 if (baseline != experiment)
-                    throw new InvalidOperationException("Humidity changed neutral land, water, ice or full snow.");
+                    throw new InvalidOperationException(
+                        $"Humidity changed protected color: tile={i + 1}, surface={fine.SurfaceAtIndex(i)}, " +
+                        $"moisture={fine.FineMoistureRaw[i]}, snow={snow:R}, baseline={baseline}, experiment={experiment}, delta={Delta(baseline, experiment):R}.");
             }
             else if (Delta(baseline, experiment) > CanonicalEconomyReliefPalette.HumidityBlendCap * (1-snow) + .00001f)
                 throw new InvalidOperationException("Humidity exceeded the bounded accent budget.");
