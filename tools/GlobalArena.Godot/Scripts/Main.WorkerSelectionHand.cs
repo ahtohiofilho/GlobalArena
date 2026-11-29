@@ -103,7 +103,7 @@ public partial class Main
         _hudUnitObject!.Visible = !group;
         if (!group)
         {
-            _workerHand.Configure(Array.Empty<ulong>(), GaEntityArt.Read("worker"));
+            _workerHand.Configure(Array.Empty<ulong>(), GaEntityArt.WorkerFor(_humanCivilization.Value));
             return;
         }
         // Only the explicit group Build command is enabled. Old individual
@@ -120,7 +120,7 @@ public partial class Main
         _workerPage = Math.Clamp(_workerPage, 0, last);
         var ids = _workerSelection.Skip(_workerPage * GaWorkerSelectionHand.PageSize)
             .Take(GaWorkerSelectionHand.PageSize).ToArray();
-        _workerHand.Configure(ids, GaEntityArt.Read("worker"));
+        _workerHand.Configure(ids, GaEntityArt.WorkerFor(_humanCivilization.Value));
         _workerHandTitle!.Text = $"{_workerSelection.Count} workers selected";
         _workerHandPage!.Text = last == 0 ? "Click a card to isolate" : $"{_workerPage + 1} / {last + 1}";
         _workerHandPrevious!.Visible = last > 0;

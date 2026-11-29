@@ -9,7 +9,6 @@ public partial class Main
 {
     private VBoxContainer? _hudInfrastructureSummary, _hudTerrainSummary;
     private TextureRect? _hudInfrastructurePicture, _hudWorkerArt;
-    private const string WorkerMiniaturePath = "res://Assets/Art/Entities/worker.svg";
     private Label? _hudInfrastructureKind, _hudFeedback;
     private Label? _contextWorkerTitle, _contextWorkerActivity;
     private const int ContextTitleSize = 15;
@@ -104,7 +103,7 @@ public partial class Main
         var orderPanel = _hudUnitActions.GetParent();
         while (orderPanel.GetParent() != unit) orderPanel = orderPanel.GetParent();
         _hudUnitObject = HudObject(unit, "GANextHudUnitObject", out var unitRow);
-        var art = GaEntityArt.Read("worker");
+        var art = GaEntityArt.WorkerFor(_humanCivilization.Value);
         _hudWorkerArt = new TextureRect
         {
             Name = "GANextWorkerArt",
@@ -221,6 +220,8 @@ public partial class Main
     {
         if (_contextWorkerTitle is null || _contextWorkerActivity is null || _selectedUnitIdentity is null) return;
         var lines = _selectedUnitIdentity.Text.Split('\n', 2);
+        if (_hudWorkerArt is not null)
+            _hudWorkerArt.Texture = GaEntityArt.WorkerFor(_humanCivilization.Value);
         _contextWorkerTitle.Text = lines[0];
         _contextWorkerActivity.Text = lines.Length > 1 ? lines[1] : "";
         _contextWorkerActivity.Visible = _contextWorkerActivity.Text.Length > 0;
@@ -298,8 +299,7 @@ public partial class Main
         var texture = art.Texture ?? throw new InvalidOperationException("Worker art texture missing.");
         if (!art.IsVisibleInTree() || _hudUnitObject?.IsAncestorOf(art) != true ||
             art.MouseFilter != MouseFilterEnum.Ignore ||
-            texture.ResourcePath != WorkerMiniaturePath ||
-            !ReferenceEquals(texture, GaEntityArt.Read("worker")) ||
+            !ReferenceEquals(texture, GaEntityArt.WorkerFor(_humanCivilization.Value)) ||
             texture.GetWidth() != 144 || texture.GetHeight() != 144 ||
             art.GetGlobalRect().Size.X < 71f || art.GetGlobalRect().Size.Y < 71f ||
             _hudUnitObject.GetGlobalRect().Size.X > _worldLayerScroll!.GetGlobalRect().Size.X + 1f ||
@@ -309,19 +309,17 @@ public partial class Main
         using var pixels = texture.GetImage();
         if (pixels.IsEmpty() || pixels.GetWidth() != 144 || pixels.GetHeight() != 144)
             throw new InvalidOperationException("Worker miniature did not import at canonical resolution.");
-        // The three samples are inside the head, torso and near boot of
-        // the authored full-body SVG. Check the reduced portrait as well.
+        // Inspect the actual reduced sprite's hat, vest and boot coverage.
+        // Transparency, rather than a painted backdrop, defines the silhouette.
         pixels.Resize(72, 72, Image.Interpolation.Lanczos);
-        foreach (var point in new[] { new Vector2I(36, 15), new Vector2I(36, 29), new Vector2I(44, 56) })
+        foreach (var point in new[] { new Vector2I(36, 15), new Vector2I(36, 29), new Vector2I(19, 62) })
         {
             var foreground = pixels.GetPixel(point.X, point.Y);
-            var background = pixels.GetPixel(3, point.Y);
-            if (Math.Abs(foreground.R - background.R) + Math.Abs(foreground.G - background.G) +
-                Math.Abs(foreground.B - background.B) < .20f)
-                throw new InvalidOperationException($"Worker miniature silhouette lost at dock scale: {point}");
+            if (foreground.A < .70f || pixels.GetPixel(3, point.Y).A > .01f)
+                throw new InvalidOperationException($"Worker sprite silhouette lost at dock scale: {point}");
         }
         GD.Print("GA_NEXT_R2372D1_WORKER_ART_PASS imported_texture=true original_miniature=true passive_art=true fits_slot=true");
-        GD.Print("GA_NEXT_R2372F4_WORKER_PASS shared_catalog=true svg=true cached=true reduced_scale=true");
+        GD.Print("GA_NEXT_R2372F4_WORKER_PASS shared_catalog=true sprite=true cached=true reduced_scale=true");
     }
 
     private static void AssertIntegratedActionStrip(PanelContainer panel, HBoxContainer strip)
