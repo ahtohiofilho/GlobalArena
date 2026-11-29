@@ -120,7 +120,8 @@ jobs:
           grep -q 'GA_NEXT_R2372D2_MATTE_PASS shared_grain=true neutral=true light_budget=true soft_shadows=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372D3_CATALOG_PASS original_svg=true cached=true crossing_roles=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372D3_ENTITY_ART_PASS terrain=true city=true connection=true passive=true' "$RUNNER_TEMP/local-economy.log"
-          grep -q 'GA_NEXT_VISUAL02D_TYPE_PASS identities=3 sections=3 planet=true metric=true feedback=true' "$RUNNER_TEMP/local-economy.log"
+          grep -q 'GA_NEXT_R2372D4_COMPOSITION_PASS identity_first=true worker_roles=true details_below=true no_redundant_unit_header=true' "$RUNNER_TEMP/local-economy.log"
+          grep -q 'GA_NEXT_VISUAL02D_TYPE_PASS identities=4 sections=3 planet=true metric=true feedback=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2311_CARTOGRAPHIC_PASS' "$RUNNER_TEMP/local-economy.log"
           for cycle in 1 2 3; do
             grep -E "GA_NEXT_R22921_CITY_PRIVACY_PASS own=[0-9]+ foreign=[0-9]+ cycle=$cycle$" "$RUNNER_TEMP/local-economy.log"

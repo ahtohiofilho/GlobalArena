@@ -135,6 +135,7 @@ public partial class Main : Control
             (LayeredWorldDock ? $"Worker #{worker.Id.Value}\n" :
                 $"Worker #{worker.Id.Value} | Node {worker.TacticalTileId?.FineStrategicCellId.Value}\n") +
             (_tacticalHost!.Snapshot.EdgeTravels.NavalVoyages?.Any(v => v.Worker == worker.Id) == true ? "At sea" : worker.Activity == PhysicalWorkerActivity.Traveling ? "Traveling" : worker.Occupation == PhysicalWorkerOccupation.Unassigned ? "Idle / assigned" : worker.Occupation?.ToString() ?? worker.Activity.ToString());
+        RefreshWorkerIdentityPresentation();
     }
     private Label? _compactTurnPulse;
     private GaFloatingWindow? _atlasFloatingWindow;
@@ -1413,7 +1414,15 @@ public partial class Main : Control
         {
             var compactHeader = new HBoxContainer();
             operationsColumn.AddChild(compactHeader);
-            compactHeader.AddChild(new Label { Text = LayeredWorldDock ? "OPERATIONS" : "COMMANDS", SizeFlagsHorizontal = SizeFlags.ExpandFill });
+            var dockTitle = new Label { Text = LayeredWorldDock ? "OPERATIONS" : "COMMANDS",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center };
+            if (LayeredWorldDock)
+            {
+                dockTitle.AddThemeFontSizeOverride("font_size", 14);
+                dockTitle.AddThemeColorOverride("font_color", GaGraphiteTokens.PrimaryText);
+                compactHeader.AddThemeConstantOverride("separation", 6);
+            }
+            compactHeader.AddChild(dockTitle);
             var hide = new Button { Text = "X" };
             if (LayeredWorldDock)
             {

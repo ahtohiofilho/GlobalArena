@@ -11,6 +11,8 @@ public partial class Main
     private TextureRect? _hudInfrastructurePicture, _hudWorkerArt;
     private const string WorkerPortraitPath = "res://Assets/Art/worker-portrait.jpg";
     private Label? _hudInfrastructureKind, _hudFeedback;
+    private Label? _contextWorkerTitle, _contextWorkerActivity;
+    private const int ContextTitleSize = 15;
     private PanelContainer? _hudUnitObject, _hudInfrastructureObject, _hudTerrainObject;
     private HBoxContainer? _hudUnitActions, _hudInfrastructureActions;
     private const int GraphiteSectionGap = 8;
@@ -79,7 +81,7 @@ public partial class Main
         GaHudEffects.AttachSurface(panel, GaHudPlane.Object);
         parent.AddChild(panel);
         row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        row.AddThemeConstantOverride("separation", 6);
+        row.AddThemeConstantOverride("separation", 10);
         panel.AddChild(row);
         return panel;
     }
@@ -88,7 +90,7 @@ public partial class Main
     {
         var facts = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ShrinkCenter };
-        facts.AddThemeConstantOverride("separation", 2);
+        facts.AddThemeConstantOverride("separation", 3);
         row.AddChild(facts);
         return facts;
     }
@@ -122,6 +124,19 @@ public partial class Main
         _localWorkerSelector.Visible = false; // no selection control in the dock
         _selectedUnitIdentity.Reparent(unitFacts);
         GaVisualFoundation.StyleHudIdentity(_selectedUnitIdentity);
+        // Retain the original identity string as the legacy readout/test
+        // contract; render its two roles independently in the production dock.
+        _selectedUnitIdentity.Hide();
+        _contextWorkerTitle = NewContextTitle("GANextWorkerTitle");
+        _contextWorkerActivity = new Label
+        {
+            Name = "GANextWorkerActivity", AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore
+        };
+        GaVisualFoundation.StyleHudMetric(_contextWorkerActivity);
+        unitFacts.AddChild(_contextWorkerTitle);
+        unitFacts.AddChild(_contextWorkerActivity);
+        RefreshWorkerIdentityPresentation();
         _worldUnitReadout!.Reparent(unitFacts);
         oldUnitRow.Visible = false;
         _hudUnitActions.Reparent(unitFacts);
@@ -146,8 +161,8 @@ public partial class Main
         FrameHudPortrait(infraRow, _hudInfrastructurePicture, "Connection type illustration · not installed infrastructure");
         _hudInfrastructurePicture.CustomMinimumSize = new Vector2(72, 72);
         var infraFacts = HudObjectFacts(infraRow);
-        _hudInfrastructureKind = new Label { Text = "Connection" };
-        GaVisualFoundation.StyleHudIdentity(_hudInfrastructureKind);
+        _hudInfrastructureKind = NewContextTitle("GANextConnectionTitle");
+        _hudInfrastructureKind.Text = "Connection";
         infraFacts.AddChild(_hudInfrastructureKind);
         _worldInfrastructureMetrics!.Reparent(infraFacts);
         _worldInfrastructureMetrics.AddThemeConstantOverride("separation", 1);
@@ -167,9 +182,9 @@ public partial class Main
         _terrainSurfaceIcon!.CustomMinimumSize = new Vector2(72, 72);
         var terrainFacts = HudObjectFacts(terrainRow);
         _terrainSurface.Reparent(terrainFacts);
-        GaVisualFoundation.StyleHudIdentity(_terrainSurface);
-        _contextCityIdentity = new Label { Visible = false };
-        GaVisualFoundation.StyleHudIdentity(_contextCityIdentity);
+        StyleContextTitle(_terrainSurface);
+        _contextCityIdentity = NewContextTitle("GANextCityTitle");
+        _contextCityIdentity.Visible = false;
         terrainFacts.AddChild(_contextCityIdentity);
         oldSurface.Visible = false;
         var access = (HBoxContainer)_terrainFootState!.GetParent().GetParent();
@@ -186,12 +201,37 @@ public partial class Main
         RefreshWorldTerrain();
     }
 
+    private static void StyleContextTitle(Label label)
+    {
+        GaVisualFoundation.StyleHudIdentity(label);
+        label.AddThemeFontSizeOverride("font_size", ContextTitleSize);
+        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+    }
+
+    private static Label NewContextTitle(string name)
+    {
+        var label = new Label { Name = name, MouseFilter = MouseFilterEnum.Ignore };
+        StyleContextTitle(label);
+        return label;
+    }
+
+    private void RefreshWorkerIdentityPresentation()
+    {
+        if (_contextWorkerTitle is null || _contextWorkerActivity is null || _selectedUnitIdentity is null) return;
+        var lines = _selectedUnitIdentity.Text.Split('\n', 2);
+        _contextWorkerTitle.Text = lines[0];
+        _contextWorkerActivity.Text = lines.Length > 1 ? lines[1] : "";
+        _contextWorkerActivity.Visible = _contextWorkerActivity.Text.Length > 0;
+    }
+
     private void PinOperationalSummary(string name, VBoxContainer summary)
     {
         var section = _widgetSections[name];
         var parent = section.Header.GetParent();
         summary.Reparent(parent);
-        parent.MoveChild(summary, section.Header.GetIndex() + 1);
+        // The artwork and identity lead; disclosure follows the entity.
+        parent.MoveChild(summary, section.Header.GetIndex());
     }
 
     private void RefreshOperationalFeedback()

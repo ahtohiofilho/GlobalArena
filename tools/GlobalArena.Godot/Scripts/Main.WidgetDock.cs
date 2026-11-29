@@ -44,10 +44,9 @@ public partial class Main
         bool changed = section.Content.Visible != expanded;
         section.Content.Visible = expanded;
         if (changed) GaHudMotion.SetDisclosure(section.Content, expanded);
-        section.Header.Text = name == "Terrain" && ReadContextualEntity() == ContextualEntity.City
-            ? "CITY" : name.ToUpperInvariant();
+        section.Header.Text = expanded ? "Hide details" : "Details";
         section.Header.Icon = GaHudWidgets.Icon(expanded ? "down" : "right");
-        section.Header.TooltipText = expanded ? $"Collapse {name}" : $"Expand {name}";
+        section.Header.TooltipText = expanded ? $"Collapse {name} details" : $"Expand {name} details";
     }
 
     private static void WidgetActionRow(Button first, Button second)
@@ -117,8 +116,10 @@ public partial class Main
         AddWidgetSection(unit, "Unit", "unit", true);
         AddWidgetSection(infrastructure, "Infrastructure", "connection", false);
         AddWidgetSection(terrain, "Terrain", "terrain", false);
-        // Local summaries stay visible. The latter two headings expand only
-        // the optional detail widgets, not the primary object and action.
+        // Worker already has a canonical planning action; do not add a
+        // redundant disclosure row. Keep its controls permanently available.
+        _widgetSections["Unit"].Header.Hide();
+        // Other summaries lead their optional details.
         PinOperationalSummary("Infrastructure", _hudInfrastructureSummary!);
         PinOperationalSummary("Terrain", _hudTerrainSummary!);
         ComposeContextualDock();
@@ -162,6 +163,7 @@ public partial class Main
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         GaEntityArt.AssertCatalog();
         AssertWorkerArt();
+        AssertContextComposition(ContextualEntity.Worker);
         AssertOperationalCardLayout(bounds);
         AssertGraphiteHud();
 
@@ -172,6 +174,7 @@ public partial class Main
         AssertContextualSelection(ContextualEntity.Terrain);
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         AssertEntityArt(_terrainSurfaceIcon!, GaEntityArt.Read("water"));
+        AssertContextComposition(ContextualEntity.Terrain);
         AssertOperationalCardLayout(bounds);
         var site = _tacticalPreview.LocalSiteMarkerTileIds.First();
         OnCartographicLocalSiteSelected(site);
@@ -181,6 +184,7 @@ public partial class Main
         _cityWindowLayer.Hide();
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         AssertEntityArt(_terrainSurfaceIcon!, GaEntityArt.Read("city"));
+        AssertContextComposition(ContextualEntity.City);
         AssertOperationalCardLayout(bounds);
         _contextConnectionsAction!.EmitSignal(Button.SignalName.Pressed);
         AssertContextualSelection(ContextualEntity.Connection);
@@ -198,13 +202,13 @@ public partial class Main
         AssertGraphiteHud();
         var kind = _worldInfrastructureDetail!.Text.Split('|')[0].Trim();
         AssertEntityArt(_hudInfrastructurePicture!, GaEntityArt.Connection(kind));
+        AssertContextComposition(ContextualEntity.Connection);
 
         // Exercise real disclosure controls only while their entity is active.
-        foreach (var name in new[] { "Infrastructure", "Terrain", "Unit" })
+        foreach (var name in new[] { "Infrastructure", "Terrain" })
         {
             if (name == "Terrain")
                 OnTacticalPhysicalTileClicked(new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, water.Id));
-            if (name == "Unit") OnOperationalWorkerSelected(retained);
             var section = _widgetSections[name];
             bool was = section.Content.Visible;
             section.Header.EmitSignal(Button.SignalName.Pressed);
@@ -212,6 +216,9 @@ public partial class Main
             section.Header.EmitSignal(Button.SignalName.Pressed);
             if (section.Content.Visible != was) throw new InvalidOperationException("Widget restore failed.");
         }
+        OnOperationalWorkerSelected(retained);
+        for (int frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertContextComposition(ContextualEntity.Worker);
         if (_selectedLocalWorkerId != retained)
             throw new InvalidOperationException("Entity navigation erased retained worker.");
         _selectedLocalWorkerId = null;
@@ -236,8 +243,8 @@ public partial class Main
             throw new InvalidOperationException("Widget layout mutated world or displaced Planet.");
         AssertOperationalFeedback();
         // Verify actual live controls, not only constants in the palette.
-        foreach (Control identity in new Control[] { _selectedUnitIdentity!, _hudInfrastructureKind!, _terrainSurface! })
-            if (identity.GetThemeFontSize("font_size") != GaVisualFoundation.HudIdentityFontSize ||
+        foreach (Control identity in new Control[] { _contextWorkerTitle!, _hudInfrastructureKind!, _terrainSurface!, _contextCityIdentity! })
+            if (identity.GetThemeFontSize("font_size") != ContextTitleSize ||
                 identity.GetThemeColor("font_color") != GaVisualFoundation.HudIdentityText)
                 throw new InvalidOperationException("HUD identity hierarchy missing.");
         foreach (var section in _widgetSections.Values)
@@ -259,7 +266,8 @@ public partial class Main
                 throw new InvalidOperationException("HUD metric hierarchy missing.");
         }
         finally { metricRow.Free(); }
-        GD.Print("GA_NEXT_VISUAL02D_TYPE_PASS identities=3 sections=3 planet=true metric=true feedback=true");
+        GD.Print("GA_NEXT_R2372D4_COMPOSITION_PASS identity_first=true worker_roles=true details_below=true no_redundant_unit_header=true");
+        GD.Print("GA_NEXT_VISUAL02D_TYPE_PASS identities=4 sections=3 planet=true metric=true feedback=true");
         GD.Print("GA_NEXT_VISUAL01_MATERIAL_PASS neutral_planes=true cached_light=true independent_action_states=true motion_attached=true");
         GD.Print("GA_NEXT_R2371A_GRAPHITE_HUD_PASS palette_roles=true framed_portraits=true compact_actions=true contextual_slot=true");
         GD.Print("GA_NEXT_R2372A_DOCK_PASS integrated_actions=true compact_gap=true active_card_visible=true fixed_planet=true");
@@ -272,5 +280,33 @@ public partial class Main
             picture.MouseFilter != MouseFilterEnum.Ignore ||
             picture.GetGlobalRect().Size.X < 71f || picture.GetGlobalRect().Size.Y < 71f)
             throw new InvalidOperationException($"Contextual entity illustration mismatch: {picture.Name}");
+    }
+
+    private void AssertContextComposition(ContextualEntity entity)
+    {
+        if (_widgetSections["Unit"].Header.Visible || !_widgetSections["Unit"].Content.Visible)
+            throw new InvalidOperationException("Worker controls must remain available without redundant heading.");
+        if (entity == ContextualEntity.Worker)
+        {
+            var title = _contextWorkerTitle!;
+            var activity = _contextWorkerActivity!;
+            var source = _selectedUnitIdentity!.Text.Split('\n', 2);
+            if (!title.IsVisibleInTree() || !activity.IsVisibleInTree() || _selectedUnitIdentity.IsVisibleInTree() ||
+                title.Text != source[0] || source.Length != 2 || activity.Text != source[1] ||
+                title.GetThemeFontSize("font_size") <= activity.GetThemeFontSize("font_size") ||
+                title.GetGlobalRect().End.Y > activity.GetGlobalRect().Position.Y + 1f ||
+                activity.GetGlobalRect().End.Y > _hudUnitActions!.GetGlobalRect().Position.Y + 1f ||
+                !_worldUnitDetails!.IsVisibleInTree())
+                throw new InvalidOperationException("Worker title/activity/action hierarchy regressed.");
+            return;
+        }
+        string key = entity == ContextualEntity.Connection ? "Infrastructure" : "Terrain";
+        var section = _widgetSections[key];
+        var summary = entity == ContextualEntity.Connection ? _hudInfrastructureSummary! : _hudTerrainSummary!;
+        if (!summary.IsVisibleInTree() || !section.Header.IsVisibleInTree() ||
+            summary.GetIndex() >= section.Header.GetIndex() ||
+            summary.GetGlobalRect().End.Y > section.Header.GetGlobalRect().Position.Y + 1f ||
+            section.Header.Text != (section.Content.Visible ? "Hide details" : "Details"))
+            throw new InvalidOperationException($"Entity summary/disclosure hierarchy regressed: {entity}.");
     }
 }
