@@ -395,6 +395,7 @@ public partial class Main : Control
             .OrderBy(worker => worker.Id.Value).ToArray();
         if (!workers.Any(worker => worker.Id.Value == _selectedLocalWorkerId))
             _selectedLocalWorkerId = LayeredWorldDock ? null : workers.FirstOrDefault()?.Id.Value;
+        SynchronizeWorkerSelection(workers.Select(worker => worker.Id.Value));
         _localWorkerSelector.Clear();
         for (var i = 0; i < workers.Length; i++)
         {
@@ -538,6 +539,7 @@ public partial class Main : Control
         RefreshCityWorkers();
         RefreshCityConnectionTrade();
         RefreshPersistentWorkerControls();
+        RefreshWorkerHand();
     }
 
     // R140: read directly from the same authoritative worker and pending-order
@@ -582,6 +584,7 @@ public partial class Main : Control
 
     private void QueueFineWorkerMove()
     {
+        if (HasMultipleWorkerSelection) return;
         if (_tacticalHost is null || !_selectedLocalWorkerId.HasValue ||
             !_tacticalPreview!.SelectedCanonicalPhysicalTileId.HasValue ||
             _localOrderStatus is null) return;
@@ -613,6 +616,7 @@ public partial class Main : Control
 
     private void QueueFineWorkerProduction()
     {
+        if (HasMultipleWorkerSelection) return;
         if (_tacticalHost is null || !_selectedLocalWorkerId.HasValue ||
             _localOrderStatus is null) return;
         try
@@ -684,6 +688,7 @@ public partial class Main : Control
 
     private void QueueFineWorkerOccupation(PhysicalWorkerOccupation occupation)
     {
+        if (HasMultipleWorkerSelection) return;
         if (_tacticalHost is null || !_selectedLocalWorkerId.HasValue ||
             _localOrderStatus is null) return;
         try
@@ -717,6 +722,7 @@ public partial class Main : Control
     private void QueueFineWorkerOperationalRole(
         FoundationOperationalWorkKind kind)
     {
+        if (HasMultipleWorkerSelection) return;
         if (_tacticalHost is null || !_selectedLocalWorkerId.HasValue ||
             _localOrderStatus is null) return;
         try
@@ -744,6 +750,7 @@ public partial class Main : Control
 
     private void CancelFineWorkerOrder()
     {
+        if (HasMultipleWorkerSelection) return;
         if (_tacticalHost is null || !_selectedLocalWorkerId.HasValue ||
             _localOrderStatus is null) return;
         try
@@ -914,7 +921,8 @@ public partial class Main : Control
                 _operationalCitySelected = false;
                 _operationalSelectedTile = null;
             }
-            _selectedLocalWorkerId = id;
+            if (LayeredWorldDock) ReplaceWorkerSelection(id);
+            else _selectedLocalWorkerId = id;
             RefreshOperationalContext();
             RefreshFineTacticalWorkerControls();
             GD.Print($"GA_NEXT_FINE_WORKER_SELECTED worker={id} source=canonical_v10 mutation=false");
@@ -1213,14 +1221,16 @@ public partial class Main : Control
             !_tacticalHost.Snapshot.Workers.Workers.Any(w =>
                 w.Id.Value == id && w.Owner == _humanCivilization))
             return;
-        SetHudMoveArmed(false);
-        if (!LayeredWorldDock)
+        if (LayeredWorldDock)
         {
-            _hudMapEdge = null;
-            _contextConnectionPicker = false;
-            _operationalCitySelected = false;
-            _operationalSelectedTile = null;
+            SelectWorkerForOperations(id, Input.IsKeyPressed(Key.Ctrl));
+            return;
         }
+        SetHudMoveArmed(false);
+        _hudMapEdge = null;
+        _contextConnectionPicker = false;
+        _operationalCitySelected = false;
+        _operationalSelectedTile = null;
         _selectedLocalWorkerId = id;
         RefreshOperationalContext();
         RefreshFineTacticalWorkerControls();
@@ -1230,6 +1240,7 @@ public partial class Main : Control
 
     private void OnR226MapMoveRequested(PhysicalTacticalTileId tile)
     {
+        if (HasMultipleWorkerSelection) return;
         var host = _tacticalHost;
         if (host?.PersistentOrdersEnabled != true || !CompactOperationalDock ||
             _selectedLocalWorkerId is not { } id || host.ReadyCivilizations.Contains(_humanCivilization)) return;

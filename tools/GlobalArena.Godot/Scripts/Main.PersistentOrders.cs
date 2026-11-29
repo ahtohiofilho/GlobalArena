@@ -564,6 +564,7 @@ public partial class Main
                 ExerciseWorldPlanet(host);
                 ExerciseLocalEconomyPreview(host);
                 await ExerciseProductionQuickFunding(host);
+                await ExerciseWorkerHand(host);
                 for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 AssertGraphiteTopBar(host);
                 AssertGraphiteFooter(host);

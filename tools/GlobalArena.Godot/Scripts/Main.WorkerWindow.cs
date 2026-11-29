@@ -49,7 +49,7 @@ public partial class Main
 
     private void OpenR224WorkerWindow()
     {
-        if (_tacticalHost?.PersistentOrdersEnabled != true || _selectedLocalWorkerId is null ||
+        if (HasMultipleWorkerSelection || _tacticalHost?.PersistentOrdersEnabled != true || _selectedLocalWorkerId is null ||
             _persistentQueuePanel is null) return;
         if (_r224Window is null)
         {

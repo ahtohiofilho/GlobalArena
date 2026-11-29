@@ -374,7 +374,8 @@ public partial class Main
             location = _hudMapEdge is { } edge
                 ? $"Connection #{edge.FineStrategicEdgeId.Value}" : $"Connections · Node {ReadWorldContextNode()}";
         return worker is not null
-            ? $"Worker #{worker.Id.Value}" + (location.Length == 0 ? "" : " · " + location)
+            ? (HasMultipleWorkerSelection ? $"{_workerSelection.Count} workers selected" : $"Worker #{worker.Id.Value}") +
+                (location.Length == 0 ? "" : " · " + location)
             : location.Length == 0 ? "Select a worker or tile" : location;
     }
 

@@ -106,7 +106,8 @@ public partial class Main
         var workers = host.Snapshot.Workers.Workers.Where(w => w.Owner == _humanCivilization &&
             w.TacticalTileId == node).OrderBy(w => w.Id.Value).ToArray();
         _cityWorkersStatus.Text = workers.Length == 0 ? "No own workers at this node." :
-            $"WORKERS | NODE {source} | {workers.Length} own workers\nSelect a worker for detailed management.";
+            $"WORKERS | NODE {source} | {workers.Length} own workers\n" +
+            (LayeredWorldDock ? "Click for details · Ctrl+click to add/remove selection" : "Select a worker for detailed management.");
         var queues = host.PersistentOrdersEnabled
             ? host.GetHumanPersistentQueues(_humanCivilization).ToDictionary(q => q.Worker) : null;
         foreach (var worker in workers)
@@ -119,12 +120,18 @@ public partial class Main
                 Text = $"Worker #{worker.Id.Value} | {activity}\n{orders}",
                 Alignment = HorizontalAlignment.Left, Disabled = !host.PersistentOrdersEnabled };
             var id = worker.Id;
-            button.Pressed += () => OpenCityWorker(source, id);
+            if (LayeredWorldDock)
+            {
+                bool selected = _workerSelection.Contains(id.Value);
+                button.TooltipText = selected ? "Selected · Ctrl+click to remove" : "Ctrl+click to add to selection";
+                if (selected) button.AddThemeColorOverride("font_color", GaGraphiteTokens.Focus);
+            }
+            button.Pressed += () => OpenCityWorker(source, id, LayeredWorldDock && Input.IsKeyPressed(Key.Ctrl));
             _cityWorkersList.AddChild(button);
         }
     }
 
-    private void OpenCityWorker(ulong source, PhysicalWorkerId worker)
+    private void OpenCityWorker(ulong source, PhysicalWorkerId worker, bool extendSelection = false)
     {
         var host = _tacticalHost;
         if (host is null || !host.PersistentOrdersEnabled ||
@@ -132,6 +139,11 @@ public partial class Main
             _cityConnectionSource != source ||
             !host.Snapshot.Workers.Workers.Any(w => w.Id == worker && w.Owner == _humanCivilization &&
                 w.TacticalTileId?.FineStrategicCellId.Value == source)) return;
+        if (extendSelection && LayeredWorldDock)
+        {
+            SelectWorkerForOperations(worker.Value, true);
+            return;
+        }
         if (_r224Window?.Visible == true) CloseR224WorkerWindow();
         _cityWorkerOrigin = source;
         _cityWindowLayer.Visible = false;

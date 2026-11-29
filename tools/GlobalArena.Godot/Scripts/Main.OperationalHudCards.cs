@@ -142,6 +142,7 @@ public partial class Main
         _hudUnitActions.Alignment = BoxContainer.AlignmentMode.Begin;
         _hudUnitActions.AddThemeConstantOverride("separation", 4);
         ComposeBuildAction(_hudUnitActions);
+        ComposeWorkerHand(unit);
         if (orderPanel is Control legacyOrders) legacyOrders.Visible = false;
         // The existing full status string remains available to the original
         // logic. Never show the QA tutorial or per-turn journal prose here.
@@ -273,7 +274,12 @@ public partial class Main
             throw new InvalidOperationException("Operational hierarchy or instruction suppression failed.");
         if (HasContextActor)
         {
-            AssertIntegratedActionStrip(_hudUnitObject, _hudUnitActions!);
+            if (HasMultipleWorkerSelection)
+            {
+                if (_workerHandPanel?.IsVisibleInTree() != true || _hudUnitObject.IsVisibleInTree())
+                    throw new InvalidOperationException("Group actor presentation is not exclusive.");
+            }
+            else AssertIntegratedActionStrip(_hudUnitObject, _hudUnitActions!);
             var actor = _worldUnitCard!.GetGlobalRect();
             if (card is not null && card != _worldUnitCard &&
                 actor.End.Y + GraphiteSectionGap > card.GetGlobalRect().Position.Y + 1f)
