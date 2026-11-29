@@ -158,6 +158,7 @@ jobs:
           set -o pipefail
           timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/r235f2.log"
           grep -q 'GA_NEXT_R235F2_PRODUCTIVE_UI_PASS real_controls=true private_funding=true cancellation=true assignment=true activation=true foreign_hidden=true' "$RUNNER_TEMP/r235f2.log"
+          grep -q 'GA_NEXT_R2372G4A_PRODUCTIVE_BUILD_PASS canonical_planner=true captured_actor=true explicit_empty_confirmation=true private=true' "$RUNNER_TEMP/r235f2.log"
           if grep -E 'GA_NEXT_R213_PERSISTENT_UI_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/r235f2.log"; then exit 1; fi
       - name: Exercise integrated productive and autonomous economy twice
         env:

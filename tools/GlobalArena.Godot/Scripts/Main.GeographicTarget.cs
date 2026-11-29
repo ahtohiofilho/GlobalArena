@@ -31,6 +31,7 @@ public partial class Main
         _geographicProject.Pressed += OpenGeographicProject;
         _geographicTarget.AddChild(_geographicProject);
         ComposeGeographicAssignment();
+        ComposeGeographicProductiveBuild();
         _hudTerrainSummary!.GetParent().AddChild(_geographicTarget);
     }
 
@@ -46,6 +47,7 @@ public partial class Main
             _geographicTarget.Hide();
             if (_geographicAssign is not null) _geographicAssign.Hide();
             _geographicSource = null;
+            RefreshGeographicProductiveBuild();
             return;
         }
         var summary = card == _worldInfrastructureCard ? _hudInfrastructureSummary! : _hudTerrainSummary!;
@@ -83,6 +85,7 @@ public partial class Main
         _geographicProject.Disabled = host.ReadyCivilizations.Contains(_humanCivilization);
         RefreshGeographicAssignment();
         _geographicTarget.Show();
+        RefreshGeographicProductiveBuild();
     }
 
     private void SelectGeographicCorridor(ulong id)
