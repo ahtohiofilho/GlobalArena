@@ -27,7 +27,7 @@ internal static class GaEntityArt
 
     internal static void AssertCatalog()
     {
-        var keys = new[] { "land", "water", "ice", "city", "connection-land",
+        var keys = new[] { "land", "water", "ice", "city", "worker", "connection-land",
             "connection-coastal", "connection-sea", "connection-blocked" };
         var textures = keys.Select(Read).ToArray();
         if (textures.Distinct().Count() != keys.Length ||
