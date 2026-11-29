@@ -19,6 +19,8 @@ public partial class Main
     private OptionButton? _productiveActivity;
     private LineEdit? _productiveAmount;
     private Button? _productiveQueue, _productiveCancel;
+    private CheckBox? _productiveNoWorkers;
+    private bool _productiveCanFund;
     private Label? _productiveStatus, _productiveFeedback;
     private ProgressBar? _productiveProgress;
     private FoundationProductiveTarget? _productiveSelection;
@@ -135,7 +137,7 @@ public partial class Main
         _productivePanel.AddChild(_productiveCapital);
         _productiveActivity = new OptionButton { Name = "GANextProductiveActivity" };
         foreach (var activity in Enum.GetValues<FoundationProductiveActivity>())
-            _productiveActivity.AddItem(activity.ToString(), (int)activity);
+            _productiveActivity.AddItem(activity == FoundationProductiveActivity.Mining ? "Mining (general)" : activity.ToString(), (int)activity);
         _productiveActivity.Select(0);
         _productiveActivity.ItemSelected += _ => RefreshProductiveInvestmentControls();
         _productivePanel.AddChild(_productiveActivity);
@@ -145,6 +147,9 @@ public partial class Main
         _productiveAmount.TextChanged += _ => RefreshProductiveInvestmentControls();
         var actions = new HBoxContainer();
         _productivePanel.AddChild(actions);
+        _productiveNoWorkers = new CheckBox { Name = "GANextProductiveNoWorkers", Text = "Confirm funding without workers" };
+        _productiveNoWorkers.Toggled += _ => RefreshProductiveFundingConfirmation();
+        _productivePanel.AddChild(_productiveNoWorkers);
         _productiveQueue = new Button { Name = "GANextProductiveQueue", Text = "QUEUE PRODUCTIVE INVESTMENT", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _productiveCancel = new Button { Name = "GANextProductiveCancel", Text = "CANCEL PENDING", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         actions.AddChild(_productiveQueue);
@@ -182,7 +187,9 @@ public partial class Main
             _productiveCancel is null || _productiveStatus is null || _productiveFeedback is null ||
             _productiveProgress is null) return;
         _productivePanel.Visible = false;
+        _productiveCanFund = false;
         _productiveQueue.Disabled = _productiveCancel.Disabled = true;
+        if (_productiveNoWorkers is not null) _productiveNoWorkers.Hide();
         ClearCityProductionGrid(_productiveCapital);
         foreach (Node child in _productiveWorkers.GetChildren())
         { _productiveWorkers.RemoveChild(child); child.QueueFree(); }
@@ -204,6 +211,7 @@ public partial class Main
         {
             _productiveSelection = target;
             _productiveSelectedWorkers.Clear();
+            _productiveNoWorkers!.SetPressedNoSignal(false);
         }
         AddCityProductionRow(_productiveCapital, new[] { "Activity", "Active ($)", "Pending ($)", "Multiplier" }, true);
         foreach (var row in capital)
@@ -231,7 +239,8 @@ public partial class Main
         _productiveAmount.Visible = project is null;
         _productiveQueue.Visible = pending is null && project is null;
         _productiveCancel.Visible = pending is not null;
-        _productiveQueue.Disabled = ready || pending is not null || project is not null || !valid || !range || !affordable;
+        _productiveCanFund = !ready && pending is null && project is null && valid && range && affordable;
+        RefreshProductiveFundingConfirmation();
         _productiveCancel.Disabled = ready || pending is null;
         _productiveProgress.Visible = project is not null;
         _productiveProgress.Value = project is null ? 0 : 100.0 * project.CompletedWorkMicro / project.RequiredWorkMicro;
@@ -273,10 +282,24 @@ public partial class Main
             {
                 var check = new CheckBox { Text = label, Disabled = ready || pending is not null,
                     ButtonPressed = pending is not null ? pending.Assignments.Any(a => a.Worker == q.Worker) : _productiveSelectedWorkers.Contains(q.Worker) };
-                check.Toggled += value => { if (value) _productiveSelectedWorkers.Add(q.Worker); else _productiveSelectedWorkers.Remove(q.Worker); };
+                check.Toggled += value =>
+                {
+                    if (value) _productiveSelectedWorkers.Add(q.Worker); else _productiveSelectedWorkers.Remove(q.Worker);
+                    RefreshProductiveFundingConfirmation();
+                };
                 _productiveWorkers.AddChild(check);
             }
         }
+    }
+
+    private void RefreshProductiveFundingConfirmation()
+    {
+        if (_productiveNoWorkers is null || _productiveQueue is null) return;
+        bool empty = _productiveSelectedWorkers.Count == 0;
+        _productiveNoWorkers.Visible = _productiveQueue.Visible && empty;
+        _productiveNoWorkers.Disabled = !_productiveCanFund;
+        if (!empty) _productiveNoWorkers.SetPressedNoSignal(false);
+        _productiveQueue.Disabled = !_productiveCanFund || (empty && !_productiveNoWorkers.ButtonPressed);
     }
 
     private void ChangeProductiveInvestment(bool cancel)
@@ -295,10 +318,12 @@ public partial class Main
             {
                 if (!TryReadProductiveAmount(out var amount)) return;
                 var queues = host.GetHumanPersistentQueues(_humanCivilization);
-                host.QueueHumanProductiveFunding(_humanCivilization, target, amount,
-                    queues.Where(q => _productiveSelectedWorkers.Contains(q.Worker))
-                        .Select(q => new FoundationFundedWorkerInsertion(q.Worker, q.Orders.Count)));
+                var assignments = queues.Where(q => _productiveSelectedWorkers.Contains(q.Worker))
+                    .Select(q => new FoundationFundedWorkerInsertion(q.Worker, q.Orders.Count)).ToArray();
+                if (assignments.Length == 0 && _productiveNoWorkers?.ButtonPressed != true) return;
+                host.QueueHumanProductiveFunding(_humanCivilization, target, amount, assignments);
                 _productiveSelectedWorkers.Clear();
+                _productiveNoWorkers?.SetPressedNoSignal(false);
             }
             RefreshFineTacticalWorkerControls();
         }
@@ -331,6 +356,18 @@ public partial class Main
         tabs.CurrentTab = 2;
         var target = new FoundationProductiveTarget(node, FoundationProductiveActivity.Agriculture);
         var before = host.StateHash;
+        // Exercise the actual dock entry, not a second productive command path.
+        _cityWindowLayer!.Hide();
+        OnOperationalWorkerSelected(worker.Id.Value);
+        _infrastructureArm!.EmitSignal(Button.SignalName.Pressed);
+        OnTacticalPhysicalTileClicked(node);
+        if (_geographicProductiveBuild?.IsVisibleInTree() != true || _geographicProductiveBuild.Disabled)
+            throw new InvalidOperationException("Own productive tile has no armed Build entry.");
+        _geographicProductiveBuild.EmitSignal(Button.SignalName.Pressed);
+        if (_cityProductionTab?.IsVisibleInTree() != true || InfrastructureArmed ||
+            _productiveSelection != target || !_productiveSelectedWorkers.SetEquals(new[] { worker.Id }) ||
+            host.StateHash != before || host.GetHumanPendingProductiveFunding(_humanCivilization).Count != 0)
+            throw new InvalidOperationException("Productive Build did not open the canonical planner with captured workforce read-only.");
         const ulong money = 10_000UL;
         _productiveAmount!.Text = GaDisplayNumbers.ExactMoneyInput(money);
         RefreshProductiveInvestmentControls();
@@ -350,6 +387,13 @@ public partial class Main
         _productiveCancel!.EmitSignal(Button.SignalName.Pressed);
         if (host.GetHumanPendingProductiveFunding(_humanCivilization).Count != 0 || host.StateHash != before)
             throw new InvalidOperationException("Productive funding cancellation mutated authority.");
+        if (_productiveQueue.Disabled != true || _productiveNoWorkers?.Visible != true)
+            throw new InvalidOperationException("Empty productive funding lacks explicit confirmation guard.");
+        _productiveQueue.EmitSignal(Button.SignalName.Pressed);
+        if (host.GetHumanPendingProductiveFunding(_humanCivilization).Count != 0 || host.StateHash != before)
+            throw new InvalidOperationException("Unconfirmed productive funding changed plan.");
+        _productiveNoWorkers!.ButtonPressed = true;
+        if (_productiveQueue.Disabled) throw new InvalidOperationException("Confirmed productive funding unavailable.");
         _productiveQueue.EmitSignal(Button.SignalName.Pressed);
         if (host.GetHumanPendingProductiveFunding(_humanCivilization).Single().Assignments.Count != 0)
             throw new InvalidOperationException("Canceled workforce selection was not cleared.");
@@ -377,6 +421,7 @@ public partial class Main
             _cityOverview?.Text.Contains("Own workers at site: 0", StringComparison.Ordinal) != true ||
             _cityOverview.Text.Contains($"Worker #{foreign.Id.Value} | ", StringComparison.Ordinal))
             throw new InvalidOperationException("Foreign city exposed private workforce or productive controls, or mutated authority.");
+        GD.Print("GA_NEXT_R2372G4A_PRODUCTIVE_BUILD_PASS canonical_planner=true captured_actor=true explicit_empty_confirmation=true private=true");
         GD.Print("GA_NEXT_R235F2_PRODUCTIVE_UI_PASS real_controls=true private_funding=true cancellation=true assignment=true activation=true foreign_hidden=true");
     }
 

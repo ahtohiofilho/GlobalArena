@@ -62,6 +62,7 @@ public partial class Main
             _geographicProject.Visible = _hudMapEdge.HasValue && !WorkArmed && !HudMoveArmed &&
                 _tacticalHost?.PersistentOrdersEnabled == true;
         RefreshGeographicAssignment();
+        RefreshGeographicProductiveBuild();
     }
 
     private void ClearGeographicCorridor()

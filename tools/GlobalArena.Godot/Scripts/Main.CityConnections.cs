@@ -235,6 +235,7 @@ public partial class Main
 
     private void OpenSelectedCityWindow()
     {
+        _productiveNoWorkers?.SetPressedNoSignal(false);
         if (_cityWindowLayer is null || _cityOverview is null ||
             _cityLinksList is null || _cityWindowTitle is null ||
             _cityLinkDetail is null) return;

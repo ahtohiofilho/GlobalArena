@@ -67,8 +67,8 @@ public partial class Main
         bool armed = InfrastructureArmed;
         _infrastructureArm.Disabled = !eligible || workers.Length != 1;
         _infrastructureArm.SetPressedNoSignal(armed && workers.Length == 1);
-        string hint = armed ? "Select a tile, then right-click a corridor. Esc cancels."
-            : "Build logistics: right-click a corridor";
+        string hint = armed ? "Select a tile for productive construction, or right-click a corridor for logistics. Esc cancels."
+            : "Build infrastructure: productive tile or logistics corridor";
         _infrastructureArm.TooltipText = hint;
         if (_groupInfrastructureArm is not null)
         {
