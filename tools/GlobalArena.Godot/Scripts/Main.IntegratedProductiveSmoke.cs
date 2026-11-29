@@ -72,9 +72,15 @@ public partial class Main
             _productiveAmount!.Text = GaDisplayNumbers.ExactMoneyInput(money);
             RefreshProductiveInvestmentControls();
             var check = _productiveWorkers!.GetChildren().OfType<CheckBox>()
-                .Single(b => b.Text.StartsWith($"Worker #{builder.Id.Value} |", StringComparison.Ordinal));
-            check.ButtonPressed = true;
+                .Single(b => WorkforceSlotDetail(b).StartsWith($"Worker #{builder.Id.Value} |", StringComparison.Ordinal));
+            if (!check.IsVisibleInTree() || check.Disabled ||
+                (LayeredWorldDock && (check.Icon is null || !check.Text.StartsWith($"#{builder.Id.Value}\n", StringComparison.Ordinal))))
+                throw new InvalidOperationException("Integrated productive workforce slot unavailable or incorrectly identified.");
             var opening = host.StateHash;
+            check.ButtonPressed = true;
+            if (!check.ButtonPressed || host.StateHash != opening ||
+                (LayeredWorldDock && !check.Text.EndsWith("Remove", StringComparison.Ordinal)))
+                throw new InvalidOperationException("Integrated productive workforce selection changed authority or lost slot feedback.");
             if (_productiveQueue?.Disabled != false) throw new InvalidOperationException("Integrated productive funding unavailable.");
             _productiveQueue.EmitSignal(Button.SignalName.Pressed);
             var staged = host.GetHumanPendingProductiveFunding(_humanCivilization).Single();
