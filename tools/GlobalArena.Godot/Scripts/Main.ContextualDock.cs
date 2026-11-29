@@ -34,7 +34,7 @@ public partial class Main
     {
         _contextEmpty = new Label
         {
-            Name = "GANextContextEmpty", Text = "Select a worker, city, connection or tile.",
+            Name = "GANextContextEmpty", Text = "No selection",
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             MouseFilter = MouseFilterEnum.Ignore
@@ -75,7 +75,8 @@ public partial class Main
         }
         _hudTerrainCity!.Visible = isCity;
         _contextConnectionsAction!.Visible = active is ContextualEntity.City or ContextualEntity.Terrain;
-        _widgetSections["Terrain"].Header.Text = isCity ? "CITY" : "TERRAIN";
+        _widgetSections["Terrain"].Header.TooltipText = isCity
+            ? "Toggle terrain details for this city" : "Toggle terrain details";
         if (_lastContextualEntity != active)
         {
             _lastContextualEntity = active;

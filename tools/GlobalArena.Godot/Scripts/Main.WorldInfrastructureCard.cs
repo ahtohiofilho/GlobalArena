@@ -199,10 +199,10 @@ public partial class Main
         _worldInfrastructureDetail.Text = detail;
         if (_hudInfrastructureKind is not null) _hudInfrastructureKind.Text = kind switch
         {
-            "Land connection" => "Land",
-            "Coastal connection" => "Coastal",
-            "Sea connection" => "Sea",
-            "Blocked ice–sea boundary" => "Blocked",
+            "Land connection" => "Land connection",
+            "Coastal connection" => "Coastal connection",
+            "Sea connection" => "Sea connection",
+            "Blocked ice–sea boundary" => "Blocked connection",
             _ => "Connection"
         };
         if (_hudInfrastructurePicture is not null)
