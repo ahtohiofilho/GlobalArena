@@ -14,10 +14,27 @@ public partial class TacticalContextPreview
     internal ulong? CartographicWorkerOwner { get; set; }
     internal event Action<ulong, bool>? CartographicWorkerPicked;
     private sealed record CartographicWorkerMark(ulong Tile, ulong[] Members, Vector3 Anchor,
-        Panel Frame, TextureRect Art, Label Count);
+        Panel Frame, TextureRect Art, Label Count, GaWorkerCommandStamp Stamp);
     private readonly List<CartographicWorkerMark> _cartographicWorkers = new();
     private readonly Dictionary<ulong, ulong> _lastCartographicWorker = new();
     private const float WorkerMapArtSize = 36f;
+    private IReadOnlyDictionary<ulong, GaWorkerStampState> _workerStamps = new Dictionary<ulong, GaWorkerStampState>();
+
+    internal void SetCartographicWorkerStamps(IReadOnlyDictionary<ulong, GaWorkerStampState> stamps)
+    {
+        _workerStamps = stamps;
+        foreach (var mark in _cartographicWorkers) RefreshCartographicStamp(mark);
+    }
+
+    private void RefreshCartographicStamp(CartographicWorkerMark mark)
+    {
+        var states = mark.Members.Where(_workerStamps.ContainsKey).Select(id => _workerStamps[id]).ToArray();
+        GaWorkerStampState? state = states.Length == 0 ? null :
+            states.Length == mark.Members.Length && states.All(s => s.Key == states[0].Key)
+                ? new GaWorkerStampState(states[0].Key, states.Any(s => s.Pending))
+                : new GaWorkerStampState("queue", states.Any(s => s.Pending));
+        mark.Stamp.Present(state);
+    }
     private const int WorkerMapLayer = 20;
     private readonly HashSet<ulong> _cartographicSelectedWorkers = new();
 
@@ -87,7 +104,10 @@ public partial class TacticalContextPreview
             count.Position = new Vector2(0, WorkerMapArtSize - 18f);
             count.Size = new Vector2(width, 18f);
             count.HorizontalAlignment = HorizontalAlignment.Right;
-            var mark = new CartographicWorkerMark(group.Key, members, anchor, frame, art, count);
+            var stamp = new GaWorkerCommandStamp(15f) { Position = new Vector2(width - 15f, 0) };
+            frame.AddChild(stamp);
+            var mark = new CartographicWorkerMark(group.Key, members, anchor, frame, art, count, stamp);
+            RefreshCartographicStamp(mark);
             _cartographicWorkers.Add(mark);
             RefreshCartographicWorkerSelection(mark);
         }

@@ -14,7 +14,12 @@ public partial class Main
     private const int ContextTitleSize = 15;
     private PanelContainer? _hudUnitObject, _hudInfrastructureObject, _hudTerrainObject;
     private HBoxContainer? _hudUnitActions, _hudInfrastructureActions;
-    private const int GraphiteSectionGap = 8;
+    private const int GraphiteSectionGap = 6;
+    private const float CompactEntityHeight = 96f;
+    private Label? _contextTerrainTitle, _terrainBestCrop, _terrainMinerals;
+    private Button? _terrainDetailsAction;
+    private AcceptDialog? _terrainDetailDialog;
+    private GaWorkerCommandStamp? _dockCommandStamp;
     private readonly List<PanelContainer> _hudPortraitFrames = new();
 
     // Distinct left visual compartment; stable geometry even without selection.
@@ -114,6 +119,11 @@ public partial class Main
         };
         FrameHudPortrait(unitRow, _hudWorkerArt, "Worker · unit type illustration");
         _hudWorkerArt.CustomMinimumSize = new Vector2(72, 72);
+        _hudUnitObject.CustomMinimumSize = new Vector2(0, CompactEntityHeight);
+        _dockCommandStamp = new GaWorkerCommandStamp(22f);
+        _hudWorkerArt.AddChild(_dockCommandStamp);
+        _dockCommandStamp.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight);
+        _dockCommandStamp.Position = new Vector2(49, 1);
         // Keep the old silhouette only inside the hidden legacy row;
         // it is not the visible portrait in the Graphite contextual dock.
         var unitFacts = HudObjectFacts(unitRow);
@@ -190,16 +200,36 @@ public partial class Main
         _contextCityIdentity.Visible = false;
         terrainFacts.AddChild(_contextCityIdentity);
         oldSurface.Visible = false;
-        var access = (HBoxContainer)_terrainFootState!.GetParent().GetParent();
-        access.Reparent(terrainFacts);
-        city.Reparent(access);
+        // Keep access and all detailed signed facts outside the strategic card.
+        _hudTerrainObject.CustomMinimumSize = new Vector2(0, CompactEntityHeight);
+        _terrainSurface.Hide();
+        _contextTerrainTitle = NewContextTitle("GANextTerrainTitle");
+        _contextTerrainTitle.Text = "Terrain";
+        terrainFacts.AddChild(_contextTerrainTitle);
+        _terrainBestCrop = new Label { Name = "GANextTerrainBestCrop", Text = "—" };
+        _terrainMinerals = new Label { Name = "GANextTerrainMinerals", Text = "Minerals: —" };
+        foreach (var metric in new[] { _terrainBestCrop, _terrainMinerals })
+        {
+            GaVisualFoundation.StyleHudMetric(metric);
+            terrainFacts.AddChild(metric);
+        }
+        _terrainMinerals.TooltipText = "Mineral geography is not deployed yet.";
+        var actions = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        actions.AddThemeConstantOverride("separation", 3);
+        terrainFacts.AddChild(actions);
+        city.Reparent(actions);
         _hudTerrainCity = city;
-        city.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
-        _contextConnectionsAction = new Button { Name = "GANextContextConnections",
-            Text = "Connections", TooltipText = "Inspect incident connections",
-            SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+        city.CustomMinimumSize = new Vector2(30, 26);
+        _terrainDetailsAction = new Button { Name = "GANextTerrainDetails" };
+        GaHudWidgets.IconButton(_terrainDetailsAction, "details", "Terrain: detailed geography and productivity");
+        _terrainDetailsAction.CustomMinimumSize = new Vector2(30, 26);
+        _terrainDetailsAction.Pressed += OpenTerrainDetailDialog;
+        actions.AddChild(_terrainDetailsAction);
+        _contextConnectionsAction = new Button { Name = "GANextContextConnections" };
+        GaHudWidgets.IconButton(_contextConnectionsAction, "connection", "Inspect incident connections");
+        _contextConnectionsAction.CustomMinimumSize = new Vector2(30, 26);
         _contextConnectionsAction.Pressed += OpenContextConnections;
-        terrainFacts.AddChild(_contextConnectionsAction);
+        actions.AddChild(_contextConnectionsAction);
         _operationalContext!.Visible = false;
         RefreshWorldTerrain();
     }

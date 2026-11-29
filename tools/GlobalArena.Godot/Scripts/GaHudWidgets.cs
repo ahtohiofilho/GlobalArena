@@ -69,13 +69,14 @@ internal static class GaHudWidgets
         return texture;
     }
 
-    internal static void IconButton(Button button, string icon, string tooltip)
+    internal static void IconButton(Button button, string icon, string tooltip, float width = 40f)
     {
         button.Text = "";
         button.Icon = Icon(icon);
         button.IconAlignment = HorizontalAlignment.Center;
         button.TooltipText = tooltip;
-        button.CustomMinimumSize = new Vector2(40, 30);
+        var minimum = new Vector2(width, 30);
+        if (button.CustomMinimumSize != minimum) button.CustomMinimumSize = minimum;
         button.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
         GaVisualFoundation.StyleHudAction(button);
         GaHudMotion.AttachAction(button);

@@ -368,11 +368,10 @@ public partial class Main
         var worker = _tacticalHost?.Snapshot.Workers.Workers.FirstOrDefault(w =>
             w.Owner == _humanCivilization && w.Id.Value == _selectedLocalWorkerId);
         var location = _operationalCitySelected && _selectedCartographicSite.HasValue
-            ? $"City · Node {_selectedCartographicSite.Value}"
-            : _operationalSelectedTile.HasValue ? $"Node {_operationalSelectedTile.Value}" : "";
+            ? "City"
+            : _operationalSelectedTile.HasValue ? "Terrain" : "";
         if (_contextEmpty is not null && ReadContextualEntity() == ContextualEntity.Connection)
-            location = _hudMapEdge is { } edge
-                ? $"Connection #{edge.FineStrategicEdgeId.Value}" : $"Connections · Node {ReadWorldContextNode()}";
+            location = _hudMapEdge.HasValue ? "Connection" : "Connections";
         return worker is not null
             ? (HasMultipleWorkerSelection ? $"{_workerSelection.Count} workers selected" : $"Worker #{worker.Id.Value}") +
                 (location.Length == 0 ? "" : " · " + location)
