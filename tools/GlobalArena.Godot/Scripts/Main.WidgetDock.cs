@@ -68,11 +68,11 @@ public partial class Main
         var unit = _selectedUnitSlot!;
         // Actual buttons retain their original signal handlers, shortcuts
         // and disabled state. Refresh routines must not restore long captions.
-        GaHudWidgets.IconButton(_localMoveButton!, "move", "Move (G): arm, then right-click destination on map; Esc cancels");
-        GaHudWidgets.IconButton(_localCancelQueuedButton!, "cancel", "Remove or interrupt first order (X)");
+        GaHudWidgets.IconButton(_localMoveButton!, "move", "Move (G): arm, then right-click destination on map; Esc cancels", CompactWorkerActionWidth);
+        GaHudWidgets.IconButton(_localCancelQueuedButton!, "cancel", "Remove or interrupt first order (X)", CompactWorkerActionWidth);
         WidgetActionRow(_localMoveButton!, _localCancelQueuedButton!);
         _worldUnitDetails = new Button { Name = "GANextUnitDetails", Disabled = true };
-        GaHudWidgets.IconButton(_worldUnitDetails, "details", "Selected worker: detailed planning");
+        GaHudWidgets.IconButton(_worldUnitDetails, "details", "Selected worker: detailed planning", CompactWorkerActionWidth);
         _worldUnitDetails.Pressed += () =>
         {
             if (_tacticalHost?.Snapshot.Workers.Workers.Any(w =>
@@ -131,8 +131,8 @@ public partial class Main
     private void RefreshWidgetUnitActions()
     {
         if (!_widgetSections.ContainsKey("Unit")) return;
-        GaHudWidgets.IconButton(_localMoveButton!, "move", "Move (G): arm, then right-click destination on map; Esc cancels");
-        GaHudWidgets.IconButton(_localCancelQueuedButton!, "cancel", "Remove or interrupt first order (X)");
+        GaHudWidgets.IconButton(_localMoveButton!, "move", "Move (G): arm, then right-click destination on map; Esc cancels", CompactWorkerActionWidth);
+        GaHudWidgets.IconButton(_localCancelQueuedButton!, "cancel", "Remove or interrupt first order (X)", CompactWorkerActionWidth);
         ApplyCompactWorkerActionSizes();
         RefreshOperationalFeedback();
         RefreshHudMoveVisual();

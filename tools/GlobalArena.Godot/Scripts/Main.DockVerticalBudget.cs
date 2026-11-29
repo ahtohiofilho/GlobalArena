@@ -28,13 +28,21 @@ public partial class Main
             _geographicMap.CustomMinimumSize = geography;
     }
 
+    private const float CompactWorkerActionWidth = 30f;
+
     private void ApplyCompactWorkerActionSizes()
     {
         if (_hudUnitActions is null || _workArm is null) return;
         foreach (var button in _hudUnitActions.GetChildren().OfType<Button>())
         {
-            button.CustomMinimumSize = new Vector2(30, 30);
+            var minimum = new Vector2(CompactWorkerActionWidth, 30f);
+            if (button.CustomMinimumSize != minimum) button.CustomMinimumSize = minimum;
+            button.SizeFlagsHorizontal = Control.SizeFlags.Fill;
             button.SizeFlagsVertical = Control.SizeFlags.Fill;
+            // A lowered minimum does not immediately shrink an existing native
+            // rect. Normalize stale widths even before the next container pass.
+            float width = Math.Max(minimum.X, button.GetCombinedMinimumSize().X);
+            if (button.Size.X > width) button.Size = new Vector2(width, button.Size.Y);
         }
     }
 
@@ -75,6 +83,15 @@ public partial class Main
                 .Any(pair => pair.b.GetGlobalRect().Intersects(pair.c.GetGlobalRect())))
             throw new InvalidOperationException("Worker commands do not share one readable row.");
         AssertIntegratedActionStrip(_hudUnitObject!, _hudUnitActions);
+        // A second refresh used to grow Move and Cancel to 40px again while
+        // their siblings retained a 30px layout. Assert the immediate native
+        // rectangles too, not only a deferred container sort.
+        RefreshWidgetUnitActions();
+        if (buttons.Any(b => Math.Abs(b.GetGlobalRect().Size.X - CompactWorkerActionWidth) > 1f) ||
+            buttons.SelectMany((b, i) => buttons.Skip(i + 1).Select(c => (b, c)))
+                .Any(pair => pair.b.GetGlobalRect().Intersects(pair.c.GetGlobalRect())))
+            throw new InvalidOperationException("Worker action refresh invalidated native compact geometry.");
+        GD.Print("GA_NEXT_R2372H4_ACTION_REFRESH_PASS native=true no_overlap=true");
         GD.Print($"GA_NEXT_R2372G3_DOCK_BUDGET_DETAIL column={dock.Size.Y:F0} worker={wr.Size.Y:F0} geography={map.Size.Y:F0} planet={slot.Size.Y:F0} scroll={sr.Size.Y:F0}");
         GD.Print("GA_NEXT_R2372G3_DOCK_BUDGET_PASS responsive=true compact_actions=true geography_priority=true fixed_planet=true");
     }
