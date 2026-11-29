@@ -35,7 +35,9 @@ public partial class Main
                 .OrderBy(e => e.Id.Value).First();
             var edge = new PhysicalTacticalEdgeId(host.Incidence.Refinement.FineParameters, crossing.Id);
             var target = new FoundationProductiveTarget(site, FoundationProductiveActivity.Agriculture);
-            const ulong money = 10_000UL;
+            const ulong money = 1_000_000UL;
+            const ulong roadMoney = 10_000UL;
+            ExerciseUrbanizationPolicy(host, site);
             int aiProductive = 0, aiLogistics = 0, aiEdits = 0;
             AssertCartographicPublication(host, 0UL);
 
@@ -89,10 +91,12 @@ public partial class Main
                 throw new InvalidOperationException("Integrated productive command did not reach host.");
             // Ordinary logistics command; its existing actual-button smoke
             // remains independently mandatory in the same CI workflow.
-            host.QueueHumanFundedConstruction(_humanCivilization, edge, money,
+            host.QueueHumanFundedConstruction(_humanCivilization, edge, roadMoney,
                 new[] { new FoundationFundedWorkerInsertion(roadBuilder.Id, 0) });
             if (host.StateHash != opening || host.GetHumanPersistentFunding(_humanCivilization).Count != 1)
                 throw new InvalidOperationException("Integrated private funding changed committed authority.");
+            if (UrbanizationEnabled && (LocalityName(site.FineStrategicCellId.Value) != "Settlement" || _cityWindowTitle?.Text != "SETTLEMENT"))
+                throw new InvalidOperationException("Private funding must not promote an occupied locality.");
             var second = Close(2UL);
             var ownProductive = second.ProductiveFunding.Single(e => e.Investor == _humanCivilization);
             var ownLogistics = second.PersistentFunding.Single(e => e.Investor == _humanCivilization);
@@ -103,6 +107,10 @@ public partial class Main
                 logistics.CompletedWorkMicro != logistics.RequiredWorkMicro ||
                 host.GetHumanProductiveCapital(_humanCivilization, site).Single(c => c.Target == target).ActivatedCapitalMoneyMicro != money)
                 throw new InvalidOperationException("Integrated productive/logistics construction did not activate.");
+            if (UrbanizationEnabled && (LocalityName(site.FineStrategicCellId.Value) != "City" || _cityWindowTitle?.Text != "CITY" ||
+                _tacticalPreview?.PresentedLocalityName(site.FineStrategicCellId.Value) != "City"))
+                throw new InvalidOperationException("Commissioned threshold did not update the locality title and map.");
+            GD.Print("GA_NEXT_R2372H6_URBANIZATION_PASS threshold=true pending_excluded=true owner_scope=true replay=true");
             if (_productiveProgress?.Visible != false)
                 throw new InvalidOperationException("Integrated City construction progress failed to refresh.");
             for (ulong cycle = 3UL; cycle <= 6UL; cycle++) Close(cycle);

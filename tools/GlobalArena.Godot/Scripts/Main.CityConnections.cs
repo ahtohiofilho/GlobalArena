@@ -316,7 +316,7 @@ public partial class Main
             });
             _cityConnectionDiagram.Visible = true;
         }
-        _cityWindowTitle.Text = LayeredWorldDock ? "CITY" : $"CITY | NODE {selected.Value}";
+        _cityWindowTitle.Text = LocalityWindowTitle(selected.Value);
         RefreshCityOverview();
         foreach (var link in rows)
         {
@@ -344,6 +344,7 @@ public partial class Main
             return;
         }
         var node = new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, new StrategicCellId(source));
+        if (_cityWindowTitle is not null) _cityWindowTitle.Text = LocalityWindowTitle(source);
         string terrain = "Unavailable";
         if (_r123FineGeography is { } fine && source > 0UL && source <= (ulong)fine.FineElevationRaw.Count)
             terrain = fine.SurfaceAtIndex(checked((int)source - 1)) switch
@@ -851,7 +852,7 @@ public partial class Main
             tabs.GetTabTitle(2) != "Production" ||
             tabs.GetTabTitle(3) != "Workers" ||
             _cityLinksList?.GetChildCount() != rows.Count ||
-            _cityWindowTitle?.Text != (LayeredWorldDock ? "CITY" : $"CITY | NODE {site}") ||
+            _cityWindowTitle?.Text != LocalityWindowTitle(site) ||
             _cityConnectionSource != site ||
             _tacticalHost.StateHash != beforeHash)
             throw new InvalidOperationException(
@@ -991,7 +992,7 @@ public partial class Main
             _tacticalHost.Snapshot, _tacticalHost.Incidence, tile);
         if (_cityWindowLayer?.Visible != true ||
             _cityLinksList?.GetChildCount() != expected.Count ||
-            _cityWindowTitle?.Text != (LayeredWorldDock ? "CITY" : $"CITY | NODE {site}") ||
+            _cityWindowTitle?.Text != LocalityWindowTitle(site) ||
             _cityConnectionSource != site ||
             _tacticalHost.StateHash != before)
             throw new InvalidOperationException(

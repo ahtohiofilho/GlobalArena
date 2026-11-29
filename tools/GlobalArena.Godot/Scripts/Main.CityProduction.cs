@@ -461,6 +461,8 @@ public partial class Main
         if (active.ActivatedCapitalMoneyMicro != money || active.PendingCapitalMoneyMicro != 0UL ||
             host.Snapshot.Treasury.LastSettledEconomicCycleOrdinal != 3UL || _productiveProgress?.Visible != false)
             throw new InvalidOperationException("Productive activation did not refresh the open City tab.");
+        if (UrbanizationEnabled && LocalityName(node.FineStrategicCellId.Value) != "Settlement")
+            throw new InvalidOperationException("Subthreshold active capital promoted a settlement.");
         ExerciseProductiveGeographicWork(host, worker.Id, node);
         var foreign = host.Snapshot.Workers.Workers.First(w => w.Owner != _humanCivilization &&
             w.TacticalTileId is { } tile && !host.Snapshot.Workers.Workers.Any(own => own.Owner == _humanCivilization && own.TacticalTileId == tile));
@@ -549,7 +551,7 @@ public partial class Main
             var foreignNode = foreign.TacticalTileId!.Value;
             FocusCityProductionSmokeSite(host, foreignNode);
             if (_cityConnectionSource != foreignNode.FineStrategicCellId.Value ||
-                _cityWindowTitle?.Text != (LayeredWorldDock ? "CITY" : $"CITY | NODE {foreignNode.FineStrategicCellId.Value}") ||
+                _cityWindowTitle?.Text != LocalityWindowTitle(foreignNode.FineStrategicCellId.Value) ||
                 _cityProductionStatus.Text != "Local production unavailable: no own workers at this node." ||
                 _cityProductionGoods.GetChildCount() != 0 || _cityProductionTrade.GetChildCount() != 0)
                 throw new InvalidOperationException("Foreign city identity or production privacy failed.");
@@ -559,7 +561,7 @@ public partial class Main
             if (!denied) throw new InvalidOperationException("Foreign node read boundary did not reject access.");
             FocusCityProductionSmokeSite(host, node);
             if (_cityConnectionSource != node.FineStrategicCellId.Value ||
-                _cityWindowTitle?.Text != (LayeredWorldDock ? "CITY" : $"CITY | NODE {node.FineStrategicCellId.Value}") ||
+                _cityWindowTitle?.Text != LocalityWindowTitle(node.FineStrategicCellId.Value) ||
                 !_cityProductionStatus.Text.Contains($"CYCLE {cycle}") ||
                 _cityProductionGoods.GetChildCount() != 45 || _cityProductionTrade.GetChildCount() != 54)
                 throw new InvalidOperationException("Returning to own city did not restore authorized production.");

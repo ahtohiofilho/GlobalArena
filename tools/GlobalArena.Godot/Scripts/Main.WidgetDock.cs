@@ -216,11 +216,12 @@ public partial class Main
         OnCartographicLocalSiteSelected(site);
         AssertContextualSelection(ContextualEntity.City);
         AssertRetainedActor(retained);
-        if (_cityWindowLayer?.Visible != true || _contextCityIdentity?.Text != "City" || _selectedCartographicSite != site)
+        if (_cityWindowLayer?.Visible != true || _contextCityIdentity?.Text != LocalityName(site) || _selectedCartographicSite != site)
             throw new InvalidOperationException("City selection did not expose the canonical city.");
         _cityWindowLayer.Hide();
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        AssertEntityArt(_terrainSurfaceIcon!, GaEntityArt.Read("city"));
+        if (LocalityName(site) == "City") AssertEntityArt(_terrainSurfaceIcon!, GaEntityArt.Read("city"));
+        else AssertEntityArt(_terrainSurfaceIcon!, GaTerrainArt.Read(ReadTerrainArtKey(_r123FineGeography!, checked((int)site - 1))));
         AssertGeographicTarget(host, site, retained);
         AssertContextComposition(ContextualEntity.City);
         AssertOperationalCardLayout(bounds);

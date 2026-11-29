@@ -368,7 +368,7 @@ public partial class Main
         var worker = _tacticalHost?.Snapshot.Workers.Workers.FirstOrDefault(w =>
             w.Owner == _humanCivilization && w.Id.Value == _selectedLocalWorkerId);
         var location = _operationalCitySelected && _selectedCartographicSite.HasValue
-            ? "City"
+            ? LocalityName(_selectedCartographicSite.Value)
             : _operationalSelectedTile.HasValue ? "Terrain" : "";
         if (_contextEmpty is not null && ReadContextualEntity() == ContextualEntity.Connection)
             location = _hudMapEdge.HasValue ? "Connection" : "Connections";

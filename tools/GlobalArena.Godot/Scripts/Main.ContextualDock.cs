@@ -69,10 +69,10 @@ public partial class Main
         _contextEmpty.Visible = active == ContextualEntity.None;
         bool isCity = active == ContextualEntity.City;
         _contextCityIdentity!.Visible = isCity;
-        _contextCityIdentity.Text = isCity ? "City" : "";
+        _contextCityIdentity.Text = isCity ? LocalityName(_selectedCartographicSite!.Value) : "";
         _terrainSurface!.Visible = false;
         _contextTerrainTitle!.Visible = !isCity;
-        if (isCity)
+        if (isCity && _contextCityIdentity.Text == "City")
         {
             _terrainSurfaceIcon!.Texture = GaEntityArt.Read("city");
             _terrainSurfaceIcon.TooltipText = "City type illustration";
