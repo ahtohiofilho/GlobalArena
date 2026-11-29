@@ -89,6 +89,10 @@ public partial class Main
         row.AddChild(_workerHandNext);
         _workerHandPrevious.Pressed += () => { _workerPage--; RefreshWorkerHand(); };
         _workerHandNext.Pressed += () => { _workerPage++; RefreshWorkerHand(); };
+        _groupInfrastructureArm = new Button { Name = "GANextGroupBuild", Text = "Build logistics",
+            ToggleMode = true, Disabled = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _groupInfrastructureArm.Pressed += () => SetInfrastructureArmed(!InfrastructureArmed, allowGroup: true);
+        body.AddChild(_groupInfrastructureArm);
     }
 
     private void RefreshWorkerHand()
@@ -102,10 +106,10 @@ public partial class Main
             _workerHand.Configure(Array.Empty<ulong>(), GaEntityArt.Read("worker"));
             return;
         }
-        // The multi-selection slice does not silently issue single-worker
-        // commands through old shortcuts, buttons or armed map actions.
+        // Only the explicit group Build command is enabled. Old individual
+        // movement, production and cancellation paths remain guarded.
         SetHudMoveArmed(false);
-        SetInfrastructureArmed(false);
+        RefreshInfrastructureArming();
         foreach (var button in new[] { _localMoveButton, _localProduceButton, _localCancelQueuedButton,
             _localAgricultureButton, _localForestryButton, _localMiningButton, _r149LandWorkButton, _r149PortWorkButton,
             _worldUnitDetails, _infrastructureArm })

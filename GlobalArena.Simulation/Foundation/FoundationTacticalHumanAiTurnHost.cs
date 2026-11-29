@@ -1696,6 +1696,21 @@ public sealed class FoundationTacticalHumanAiTurnHost
         list.Add(command);
     }
 
+    /// <summary>Own assignable project identity. Pending IDs are local to
+    /// the participant's projected plan and translated at collective close.</summary>
+    public ulong? GetHumanConstructionAssignmentProject(CivilizationId human, PhysicalTacticalEdgeId edge)
+    {
+        RequireHuman(human); CheckSnapshot();
+        if (!PersistentOrdersEnabled) return null;
+        var committed = Snapshot.Constructions.Projects.SingleOrDefault(p =>
+            p.Edge == edge && !p.IsActivated && !p.IsComplete && p.Investor == human);
+        if (committed is not null) return committed.Id;
+        var list = _persistentPlans[human];
+        if (!list.OfType<FoundationFundedWorkerIntentCommand>().Any(f => f.Edge == edge)) return null;
+        return ProjectPersistentPlan(human, list, validatePurchase: false).Constructions.Projects
+            .SingleOrDefault(p => p.Edge == edge && !p.IsActivated && !p.IsComplete && p.Investor == human)?.Id;
+    }
+
     /// <summary>Atomically append ordinary Build edits to the participant's
     /// private plan. No new journal event, funding or simulation rule.</summary>
     public int QueueHumanConstructionAssignments(CivilizationId human,
@@ -1706,11 +1721,11 @@ public sealed class FoundationTacticalHumanAiTurnHost
         ArgumentNullException.ThrowIfNull(workers);
         var ids = workers.Distinct().OrderBy(id => id.Value).ToArray();
         if (ids.Length == 0) throw new InvalidOperationException("Select at least one worker.");
-        var project = Snapshot.Constructions.Projects.SingleOrDefault(p =>
-            p.Edge == edge && !p.IsActivated && !p.IsComplete && p.Investor == human);
-        if (project is null) throw new InvalidOperationException("No unfinished own committed project on this connection.");
         var list = _persistentPlans[human];
         var projection = ProjectPersistentPlan(human, list, validatePurchase: false);
+        var project = projection.Constructions.Projects.SingleOrDefault(p =>
+            p.Edge == edge && !p.IsActivated && !p.IsComplete && p.Investor == human);
+        if (project is null) throw new InvalidOperationException("No unfinished own project on this connection.");
         var queues = projection.WorkerOrders.Queues.Where(q => q.Owner == human).ToDictionary(q => q.Worker);
         if (ids.Any(id => !queues.ContainsKey(id)))
             throw new InvalidOperationException("Selection contains an unavailable or foreign worker.");

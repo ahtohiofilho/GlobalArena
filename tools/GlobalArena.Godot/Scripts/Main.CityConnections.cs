@@ -355,6 +355,7 @@ public partial class Main
 
     private void CloseConnectionDetail()
     {
+        bool wasQuick = _quickFundingEdge.HasValue;
         ResetQuickFunding();
         if (_r227DirectConnection && _cityWindowLayer is not null) _cityWindowLayer.Visible = false;
         _r227DirectConnection = false;
@@ -365,6 +366,11 @@ public partial class Main
         RefreshCityProduction();
         RefreshCityWorkers();
         RefreshCityConnectionTrade();
+        if (wasQuick)
+        {
+            RefreshInfrastructureArming();
+            RefreshGeographicAssignment();
+        }
     }
 
     private void OnR227MapConnectionRequested(PhysicalTacticalEdgeId id)
@@ -586,11 +592,7 @@ public partial class Main
         var destination = _connectionDestination.Value;
         var id = ResolveConnectionEdge(source, destination);
         bool quick = _quickFundingEdge.HasValue;
-        if (quick && !cancel && (_quickFundingEdge != id ||
-            (_quickFundingWorker.HasValue
-                ? !_fundingSelections.GetValueOrDefault(id, new HashSet<PhysicalWorkerId>()).SetEquals(new[] { _quickFundingWorker.Value })
-                : _quickNoWorkers?.ButtonPressed != true)))
-            return;
+        if (quick && !cancel && !QuickFundingWorkforceValid(id)) return;
         try
         {
             if (cancel)
@@ -610,8 +612,12 @@ public partial class Main
                 {
                     var queues = host.GetHumanPersistentQueues(_humanCivilization);
                     var selected = _fundingSelections.GetValueOrDefault(id) ?? new HashSet<PhysicalWorkerId>();
-                    host.QueueHumanFundedConstruction(_humanCivilization, id, amount,
-                        queues.Where(q => selected.Contains(q.Worker)).Select(q => new FoundationFundedWorkerInsertion(q.Worker, q.Orders.Count)));
+                    var insertions = queues.Where(q => selected.Contains(q.Worker))
+                        .OrderBy(q => q.Worker.Value)
+                        .Select(q => new FoundationFundedWorkerInsertion(q.Worker, q.Orders.Count)).ToArray();
+                    if (quick && !insertions.Select(i => i.Worker).SequenceEqual(_quickFundingWorkers))
+                        throw new InvalidOperationException("Captured workforce changed; no funding staged.");
+                    host.QueueHumanFundedConstruction(_humanCivilization, id, amount, insertions);
                     _fundingSelections.Remove(id);
                 }
                 else host.QueueHumanMonetaryInvestment(_humanCivilization, id, amount);

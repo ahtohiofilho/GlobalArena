@@ -570,6 +570,8 @@ public partial class Main
                 AssertGraphiteFooter(host);
                 ExerciseHudArmedMove(host);
                 await ExerciseGeographicAssignment(host);
+                AttachRuntimeState(host.Snapshot);
+                await ExerciseCollectiveFunding(host);
                 GetTree().Quit(0);
                 return;
             }

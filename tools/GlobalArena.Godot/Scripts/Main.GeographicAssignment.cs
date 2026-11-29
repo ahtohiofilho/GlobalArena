@@ -34,8 +34,7 @@ public partial class Main
         var host = _tacticalHost;
         var edge = _hudMapEdge;
         var project = host?.PersistentOrdersEnabled == true && edge.HasValue
-            ? host.Snapshot.Constructions.Projects.SingleOrDefault(p => p.Edge == edge.Value &&
-                !p.IsActivated && !p.IsComplete && p.Investor == _humanCivilization)
+            ? host.GetHumanConstructionAssignmentProject(_humanCivilization, edge.Value)
             : null;
         var workers = ReadAssignmentSelection();
         _geographicAssign.Visible = project is not null && workers.Length != 0;
@@ -43,9 +42,9 @@ public partial class Main
         if (!_geographicAssign.Visible || project is null || host is null) return;
         var queues = host.GetHumanPersistentQueues(_humanCivilization).ToDictionary(q => q.Worker);
         int unassigned = workers.Count(worker => queues.TryGetValue(worker, out var q) &&
-            !q.Orders.Any(o => o.Kind == FoundationWorkerOrderKind.Build && o.ProjectId == project.Id));
+            !q.Orders.Any(o => o.Kind == FoundationWorkerOrderKind.Build && o.ProjectId == project.Value));
         _geographicAssign.Text = unassigned == 0 ? "Workforce scheduled" : $"Assign {unassigned} {(unassigned == 1 ? "worker" : "workers")}";
-        _geographicAssign.TooltipText = $"Project #{project.Id} · {workers.Length - unassigned}/{workers.Length} selected already scheduled. Right-click corridor or press Assign. No additional funding.";
+        _geographicAssign.TooltipText = $"Logistics project · {workers.Length - unassigned}/{workers.Length} selected already scheduled. Right-click corridor or press Assign. No additional funding.";
         _geographicAssign.Disabled = host.ReadyCivilizations.Contains(_humanCivilization) ||
             workers.Any(worker => !queues.ContainsKey(worker)) || unassigned == 0;
     }
@@ -58,8 +57,8 @@ public partial class Main
             new StrategicCellId(_geographicSource.Value));
         var link = FoundationLocalConnectionsProjector.Read(host.Snapshot, host.Incidence, tile)
             .SingleOrDefault(l => l.Edge.FineStrategicEdgeId.Value == id);
-        if (link is null || !host.Snapshot.Constructions.Projects.Any(p => p.Edge == link.Edge &&
-            !p.IsActivated && !p.IsComplete && p.Investor == _humanCivilization)) return false;
+        if (link is null || !host.GetHumanConstructionAssignmentProject(_humanCivilization, link.Edge).HasValue)
+            return false;
         SelectGeographicCorridor(id);
         if (_hudMapEdge == link.Edge) AssignSelectedWorkers(link.Edge);
         return true;
