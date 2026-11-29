@@ -117,8 +117,8 @@ public partial class Main : Control
     {
         if (_operationalContext is null) return;
         _operationalContext.Text = _operationalCitySelected && _selectedCartographicSite.HasValue
-            ? $"City | Node {_selectedCartographicSite.Value}"
-            : _operationalSelectedTile.HasValue ? $"Node {_operationalSelectedTile.Value}"
+            ? (LayeredWorldDock ? "City" : $"City | Node {_selectedCartographicSite.Value}")
+            : _operationalSelectedTile.HasValue ? (LayeredWorldDock ? "Selected tile" : $"Node {_operationalSelectedTile.Value}")
             : "Select a destination on the map";
         RefreshSelectedUnitSlot();
         RefreshWorldInfrastructure();
@@ -1261,7 +1261,7 @@ public partial class Main : Control
         try
         {
             AppendPersistentOrder(worker.Id, FoundationWorkerOrderKind.Move, destination: tile);
-            if (_localOrderStatus is not null) _localOrderStatus.Text = $"Worker #{id}: move to node {tile.FineStrategicCellId.Value} queued. E to commit.";
+            if (_localOrderStatus is not null) _localOrderStatus.Text = LayeredWorldDock ? "Move queued. E to commit." : $"Worker #{id}: move to node {tile.FineStrategicCellId.Value} queued. E to commit.";
         }
         catch (Exception ex)
         {

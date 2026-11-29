@@ -112,7 +112,7 @@ public partial class Main
             _cityProductionStatus.Text = "No closed local economic data available.";
             return;
         }
-        _cityProductionStatus.Text = $"PRODUCTION | CYCLE {read.EconomicCycleOrdinal} | NODE {source}\nOwn civilization | Actual closed results";
+        _cityProductionStatus.Text = $"PRODUCTION | CYCLE {read.EconomicCycleOrdinal}" + (LayeredWorldDock ? "" : $" | NODE {source}") + "\nOwn civilization | Actual closed results";
         var names = CityCommodityNames(host, node);
         AddCityProductionRow(_cityProductionGoods, new[] { "Commodity", "Output", "Demand", "Received", "Local price" }, true);
         AddCityProductionRow(_cityProductionTrade, new[] { "Commodity", "Sold", "Exports", "Imports", "Gross", "Net" }, true);
@@ -249,15 +249,15 @@ public partial class Main
             : pending is not null ? $"Private funding queued: {FormatMoneyMicroForDisplay(pending.MoneyMicro)} | E to submit"
             : active.ActivatedCapitalMoneyMicro > 0UL ? "Active capital | Benefits from the next opening cycle after completion."
             : "No active capital for this activity.";
-        _productiveFeedback.Text = ready ? "Turn already submitted." : project is not null ? "Assign or remove construction workers." :
+        SetFundingFeedback(_productiveFeedback, ready ? "Turn already submitted." : project is not null ? "Assign or remove construction workers." :
             pending is not null ? "Funding is private until the turn closes." : !valid ? "Enter a positive amount (up to six decimals)." :
             !range ? "Capital exceeds the supported range." : !affordable ? "Insufficient unreserved treasury cash." :
-            "Select workers and queue funding. Remote workers must travel to the site.";
+            "Select workers and queue funding. Remote workers must travel to the site.");
         _productiveWorkers.AddChild(new Label { Text = "WORKFORCE" });
         foreach (var q in host.GetHumanPersistentQueues(_humanCivilization))
         {
             var worker = host.Snapshot.Workers.Workers.Single(w => w.Id == q.Worker);
-            string label = $"Worker #{q.Worker.Value} | Node {worker.TacticalTileId!.Value.FineStrategicCellId.Value}" +
+            string label = $"Worker #{q.Worker.Value}" + (LayeredWorldDock ? "" : $" | Node {worker.TacticalTileId!.Value.FineStrategicCellId.Value}") +
                 $" | {DescribeCommittedCityWorkerActivity(host, worker)}" +
                 (worker.TacticalTileId == node ? "" : " | Travel required");
             if (project is not null)
@@ -274,7 +274,7 @@ public partial class Main
                         else RemovePersistentOrder(q, order.Id);
                         RefreshFineTacticalWorkerControls();
                     }
-                    catch (Exception ex) { _productiveFeedback!.Text = "Command rejected: " + ex.Message; }
+                    catch (Exception ex) { SetFundingFeedback(_productiveFeedback!, "Command rejected: " + ex.Message); }
                 };
                 _productiveWorkers.AddChild(button);
             }
@@ -327,7 +327,7 @@ public partial class Main
             }
             RefreshFineTacticalWorkerControls();
         }
-        catch (Exception ex) { if (_productiveFeedback is not null) _productiveFeedback.Text = "Command rejected: " + ex.Message; }
+        catch (Exception ex) { if (_productiveFeedback is not null) SetFundingFeedback(_productiveFeedback, "Command rejected: " + ex.Message); }
     }
 
     private void ExerciseProductiveInvestmentSmoke(FoundationTacticalHumanAiTurnHost host)
@@ -369,7 +369,12 @@ public partial class Main
             host.StateHash != before || host.GetHumanPendingProductiveFunding(_humanCivilization).Count != 0)
             throw new InvalidOperationException("Productive Build did not open the canonical planner with captured workforce read-only.");
         const ulong money = 10_000UL;
-        _productiveAmount!.Text = GaDisplayNumbers.ExactMoneyInput(money);
+        _productiveAmount!.Text = "1000000000";
+        RefreshProductiveInvestmentControls();
+        if (!_productiveQueue!.Disabled || _productiveFeedback?.Text != "Insufficient unreserved treasury cash." ||
+            _productiveFeedback.GetThemeColor("font_color") != FundingInsufficientColor || host.StateHash != before)
+            throw new InvalidOperationException("Existing productive cash warning not readable or mutated authority.");
+        _productiveAmount.Text = GaDisplayNumbers.ExactMoneyInput(money);
         RefreshProductiveInvestmentControls();
         var check = _productiveWorkers!.GetChildren().OfType<CheckBox>()
             .Single(b => b.Text.StartsWith($"Worker #{worker.Id.Value} |", StringComparison.Ordinal));
@@ -378,7 +383,8 @@ public partial class Main
             check.Text.Contains("At site", StringComparison.Ordinal) || committedWorker.Activity != PhysicalWorkerActivity.Producing)
             throw new InvalidOperationException("Productive workforce does not show committed occupation.");
         check.ButtonPressed = true;
-        if (_productiveQueue?.Disabled != false) throw new InvalidOperationException("Affordable funding action unavailable.");
+        if (_productiveQueue?.Disabled != false || _productiveFeedback!.HasThemeColorOverride("font_color"))
+            throw new InvalidOperationException("Affordable funding action unavailable or warning color retained.");
         _productiveQueue.EmitSignal(Button.SignalName.Pressed);
         var plan = host.GetHumanPendingProductiveFunding(_humanCivilization).Single();
         if (plan.Target != target || plan.MoneyMicro != money || plan.Assignments.Single().Worker != worker.Id ||
@@ -500,7 +506,7 @@ public partial class Main
             var foreignNode = foreign.TacticalTileId!.Value;
             FocusCityProductionSmokeSite(host, foreignNode);
             if (_cityConnectionSource != foreignNode.FineStrategicCellId.Value ||
-                _cityWindowTitle?.Text != $"CITY | NODE {foreignNode.FineStrategicCellId.Value}" ||
+                _cityWindowTitle?.Text != (LayeredWorldDock ? "CITY" : $"CITY | NODE {foreignNode.FineStrategicCellId.Value}") ||
                 _cityProductionStatus.Text != "Local production unavailable: no own workers at this node." ||
                 _cityProductionGoods.GetChildCount() != 0 || _cityProductionTrade.GetChildCount() != 0)
                 throw new InvalidOperationException("Foreign city identity or production privacy failed.");
@@ -510,7 +516,7 @@ public partial class Main
             if (!denied) throw new InvalidOperationException("Foreign node read boundary did not reject access.");
             FocusCityProductionSmokeSite(host, node);
             if (_cityConnectionSource != node.FineStrategicCellId.Value ||
-                _cityWindowTitle?.Text != $"CITY | NODE {node.FineStrategicCellId.Value}" ||
+                _cityWindowTitle?.Text != (LayeredWorldDock ? "CITY" : $"CITY | NODE {node.FineStrategicCellId.Value}") ||
                 !_cityProductionStatus.Text.Contains($"CYCLE {cycle}") ||
                 _cityProductionGoods.GetChildCount() != 45 || _cityProductionTrade.GetChildCount() != 54)
                 throw new InvalidOperationException("Returning to own city did not restore authorized production.");

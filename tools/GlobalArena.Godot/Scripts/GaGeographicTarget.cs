@@ -154,8 +154,7 @@ public partial class GaGeographicTarget : Control
         }
         var id = _hover ?? _selected;
         var c = _corridors.FirstOrDefault(c => Id(c) == id);
-        ReadoutChanged?.Invoke(c is null ? $"Tile {_source} · Select connection" :
-            $"{_source} — {c.Link.Neighbor.FineStrategicCellId.Value} · Edge {Id(c)}");
+        ReadoutChanged?.Invoke(c is null ? "Select connection" : "Connection selected");
     }
 
     public override void _GuiInput(InputEvent input)

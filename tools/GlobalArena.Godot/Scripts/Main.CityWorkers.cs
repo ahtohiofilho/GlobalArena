@@ -106,7 +106,7 @@ public partial class Main
         var workers = host.Snapshot.Workers.Workers.Where(w => w.Owner == _humanCivilization &&
             w.TacticalTileId == node).OrderBy(w => w.Id.Value).ToArray();
         _cityWorkersStatus.Text = workers.Length == 0 ? "No own workers at this node." :
-            $"WORKERS | NODE {source} | {workers.Length} own workers\n" +
+            (LayeredWorldDock ? "WORKERS" : $"WORKERS | NODE {source}") + $" | {workers.Length} own workers\n" +
             (LayeredWorldDock ? "Click for details · Ctrl+click to add/remove selection" : "Select a worker for detailed management.");
         var queues = host.PersistentOrdersEnabled
             ? host.GetHumanPersistentQueues(_humanCivilization).ToDictionary(q => q.Worker) : null;

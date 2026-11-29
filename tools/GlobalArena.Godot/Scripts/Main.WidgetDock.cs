@@ -212,7 +212,7 @@ public partial class Main
         OnCartographicLocalSiteSelected(site);
         AssertContextualSelection(ContextualEntity.City);
         AssertRetainedActor(retained);
-        if (_cityWindowLayer?.Visible != true || _contextCityIdentity?.Text != $"City · Node {site}")
+        if (_cityWindowLayer?.Visible != true || _contextCityIdentity?.Text != "City" || _selectedCartographicSite != site)
             throw new InvalidOperationException("City selection did not expose the canonical city.");
         _cityWindowLayer.Hide();
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);

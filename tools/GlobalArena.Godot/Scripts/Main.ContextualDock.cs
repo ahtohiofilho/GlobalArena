@@ -69,7 +69,7 @@ public partial class Main
         _contextEmpty.Visible = active == ContextualEntity.None;
         bool isCity = active == ContextualEntity.City;
         _contextCityIdentity!.Visible = isCity;
-        _contextCityIdentity.Text = isCity ? $"City · Node {_selectedCartographicSite}" : "";
+        _contextCityIdentity.Text = isCity ? "City" : "";
         _terrainSurface!.Visible = !isCity;
         if (isCity)
         {
