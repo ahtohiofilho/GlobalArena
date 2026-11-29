@@ -145,10 +145,13 @@ public partial class Main
         using var left = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true,
             Position = map.TargetPoint(link.Edge.FineStrategicEdgeId.Value) };
         map._GuiInput(left);
-        if (_hudMapEdge != link.Edge || _geographicAssign?.Disabled != false ||
+        if (_cityLinkDetail?.IsVisibleInTree() != true || !map.ReadInfrastructure(link.Edge.FineStrategicEdgeId.Value).Building ||
+            _connectionCapitalComparison?.Addition != project.FundedMoneyMicro ||
+            _hudMapEdge != link.Edge || _geographicAssign?.Disabled != false ||
             !HasMultipleWorkerSelection || host.StateHash != hash || host.PendingOrderCount != initialPending ||
             !SameAssignmentQueues(host.GetHumanPersistentQueues(_humanCivilization), queues))
             throw new InvalidOperationException("Left corridor selection did not expose exact assignment read-only.");
+        _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
         for (int frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         using var right = new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true,
             Position = map.TargetPoint(link.Edge.FineStrategicEdgeId.Value) };

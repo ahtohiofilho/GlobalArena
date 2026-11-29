@@ -26,6 +26,7 @@ public partial class Main
     private LineEdit? _connectionAmount;
     private HBoxContainer? _connectionMoneySteps;
     private Label? _connectionProjection;
+    private GaConnectionCapitalComparison? _connectionCapitalComparison;
     private Button? _connectionCancel;
     private Label? _connectionFeedback;
     private VBoxContainer? _connectionFunding;
@@ -186,6 +187,8 @@ public partial class Main
         _connectionTradeDetail = new Label { Name = "GANextConnectionTradeDetail", AutowrapMode = TextServer.AutowrapMode.WordSmart };
 
         _connectionFunding = new VBoxContainer();
+        _connectionCapitalComparison = new GaConnectionCapitalComparison();
+        body.AddChild(_connectionCapitalComparison);
         body.AddChild(_connectionFunding);
         _connectionFunding.AddChild(new Label { Text = "BUILD / IMPROVE TRANSPORT" });
         _connectionFunding.AddChild(new Label { Text = "Investment amount ($)" });
@@ -460,6 +463,7 @@ public partial class Main
             return;
         _connectionInvest.Disabled = _connectionCancel.Disabled = true;
         if (_connectionProjection is not null) _connectionProjection.Text = "Projection unavailable.";
+        _connectionCapitalComparison?.Hide();
         var host = _tacticalHost;
         if (!_interactiveEconomicPreviewActive || host is null ||
             !_cityConnectionSource.HasValue || !_connectionDestination.HasValue)
@@ -494,6 +498,14 @@ public partial class Main
         var projectedAmount = project?.FundedMoneyMicro ?? pendingPlan?.MoneyMicro ?? amount;
         bool withinRange = projectedAmount <= ulong.MaxValue - physical.CommittedInvestmentMoneyMicro.GetValueOrDefault();
         bool affordable = valid && available >= GlobalArenaMoneyScale.FromMoneyMicro(amount);
+        if (LayeredWorldDock && _connectionCapitalComparison is not null)
+        {
+            ulong existing = physical.CommittedInvestmentMoneyMicro.GetValueOrDefault();
+            ulong addition = financeable && withinRange && (project is not null || pending || valid) &&
+                (project is null || project.Investor == _humanCivilization) ? projectedAmount : 0UL;
+            _connectionCapitalComparison.Present(existing, addition, project is not null ? "Funded" : pending ? "Scheduled" : "Planned");
+            _connectionCapitalComparison.Show();
+        }
         if (_connectionFunding is not null) _connectionFunding.Visible = project is null;
         if (_connectionAmount is not null && pendingPlan is not null && construction)
         {

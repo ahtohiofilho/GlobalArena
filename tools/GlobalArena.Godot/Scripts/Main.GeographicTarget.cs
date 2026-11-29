@@ -23,7 +23,7 @@ public partial class Main
         _geographicTarget.AddChild(_geographicMap);
         _geographicTarget.AddChild(_geographicReadout);
         _geographicMap.ReadoutChanged += value => _geographicReadout.Text = value;
-        _geographicMap.CorridorSelected += SelectGeographicCorridor;
+        _geographicMap.CorridorSelected += OnGeographicCorridorLeftClicked;
         _geographicMap.EmptySelected += ClearGeographicCorridor;
         _geographicMap.TileSelected += SelectGeographicModeTile;
         _geographicMap.CorridorRightClicked += OnGeographicBuildTarget;
@@ -81,6 +81,7 @@ public partial class Main
             _geographicMap.Configure(source.Value, geometry.Boundary, Surface(source.Value), corridors);
             _geographicSource = source;
         }
+        RefreshGeographicInfrastructureStates(host);
         _geographicMap.SetTileTargeting(HudMoveArmed);
         _geographicMap.SelectEdge(_hudMapEdge?.FineStrategicEdgeId.Value);
         _geographicProject!.Visible = _hudMapEdge.HasValue && host.PersistentOrdersEnabled && !WorkArmed && !HudMoveArmed;
@@ -89,6 +90,29 @@ public partial class Main
         _geographicTarget.Show();
         RefreshGeographicProductiveBuild();
         RefreshGeographicWork();
+    }
+
+    private void OnGeographicCorridorLeftClicked(ulong id)
+    {
+        SelectGeographicCorridor(id);
+        // Preserve targeting modes and the existing right-click Build/Work path.
+        if (!HudMoveArmed && !WorkArmed && !InfrastructureArmed && !_quickFundingEdge.HasValue &&
+            _hudMapEdge is { } edge && edge.FineStrategicEdgeId.Value == id)
+            OnR227MapConnectionRequested(edge);
+    }
+
+    private void RefreshGeographicInfrastructureStates(FoundationTacticalHumanAiTurnHost host)
+    {
+        if (_geographicMap is null) return;
+        var pending = host.PersistentOrdersEnabled
+            ? host.GetHumanPersistentFunding(_humanCivilization).Select(p => p.Edge).ToHashSet()
+            : new HashSet<PhysicalTacticalEdgeId>();
+        var building = host.Snapshot.Constructions.Projects.Where(p => !p.IsActivated && p.Investor == _humanCivilization)
+            .Select(p => p.Edge).ToHashSet();
+        var active = _worldInfrastructureLinks.ToDictionary(l => l.Edge, l => l.InvestedMoneyMicro > 0UL);
+        _geographicMap.PresentInfrastructure(_geographicMap.Corridors.ToDictionary(c => c.Link.Edge.FineStrategicEdgeId.Value,
+            c => new GaGeographicTarget.InfrastructureState(active.TryGetValue(c.Link.Edge, out bool installed) && installed,
+                pending.Contains(c.Link.Edge), building.Contains(c.Link.Edge))));
     }
 
     private void SelectGeographicCorridor(ulong id)
@@ -160,6 +184,9 @@ public partial class Main
             map._GuiInput(click);
             for (int frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             AssertContextualSelection(ContextualEntity.Connection);
+            if (_cityLinkDetail?.IsVisibleInTree() != true || _quickFundingEdge.HasValue)
+                throw new InvalidOperationException("Left corridor click did not open canonical Connection.");
+            _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
             AssertGeographicTarget(host, cell.Id.Value, worker);
             if (_hudMapEdge != chosen.Link.Edge || SelectedWorldInfrastructure?.Edge != chosen.Link.Edge ||
                 _hudMapEdgeSource != cell.Id.Value || host.StateHash != hash ||
@@ -173,6 +200,7 @@ public partial class Main
         SetWidgetSectionExpanded("Infrastructure", false);
         if (host.StateHash != hash || _tacticalPreview.TacticalCameraState != camera)
             throw new InvalidOperationException("Geographic targeting moved camera or mutated world.");
+        GD.Print("GA_NEXT_R2372H5A_CONNECTION_CLICK_PASS canonical=true read_only=true");
         GD.Print("GA_NEXT_R2372E3_CORRIDOR_PASS real_polygons=true hexagon=true pentagon=true hover_read_only=true exact_edge=true retained_actor=true");
     }
 }
