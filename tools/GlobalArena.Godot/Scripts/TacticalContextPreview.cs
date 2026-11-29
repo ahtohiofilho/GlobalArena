@@ -67,7 +67,7 @@ public partial class TacticalContextPreview : SubViewportContainer
         PhysicalTacticalIncidenceMap incidence,
         FoundationFineFirstPhysicalGeography physical,
         FoundationFineFirstWorldgenIdentity signature,
-        WorldState snapshot)
+        WorldState snapshot, bool humidityExperiment = false)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (snapshot.WorldBinding != RuntimeWorldBinding.FromFineFirst(
@@ -85,6 +85,7 @@ public partial class TacticalContextPreview : SubViewportContainer
         _cachedCoarseGeometry = null;
         _authoritativeEconomyTerrainWorld = world;
         _authoritativeFineEconomy = physical;
+        _humidityExperiment = humidityExperiment;
         _economyFineDetail = null;
         _economyReliefMinimum = physical.FineElevationRaw.Min();
         _economyReliefMaximum = physical.FineElevationRaw.Max();
@@ -121,6 +122,7 @@ public partial class TacticalContextPreview : SubViewportContainer
         }
         _authoritativeEconomyTerrainWorld = world;
         _authoritativeFineEconomy = null;
+        _humidityExperiment = false;
         _economyFineDetail = null;
         if (_terrainModeButton is not null)
             _terrainModeButton.Text = !_showExperimentalTerrain
@@ -172,7 +174,7 @@ public partial class TacticalContextPreview : SubViewportContainer
         {
             return CanonicalEconomyReliefPalette.FromSignedFineSurface(
                 physicalWorld, checked((int)tileId - 1),
-                _economyReliefMinimum, _economyReliefMaximum);
+                _economyReliefMinimum, _economyReliefMaximum, _humidityExperiment);
         }
         // Legacy V1-only path retained for old experimental tests.
         _economyFineDetail ??= CanonicalEconomyFineVisualDetail.Create(

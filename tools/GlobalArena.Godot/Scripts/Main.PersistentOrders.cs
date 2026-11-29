@@ -551,6 +551,16 @@ public partial class Main
                 }
                 await ExerciseLayeredWorldDock(host);
                 await ExerciseWidgetDock(host);
+                var humidityHash = host.StateHash;
+                var humidityQueues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
+                var humidityFunding = host.GetHumanPersistentFunding(_humanCivilization).ToArray();
+                _tacticalPreview!.AssertHumidityExperiment();
+                RefreshGraphiteFooter();
+                if (host.StateHash != humidityHash ||
+                    !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(humidityQueues) ||
+                    !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(humidityFunding))
+                    throw new InvalidOperationException("Humidity experiment changed authoritative or private state.");
+                GD.Print("GA_NEXT_R2372F3_HUMIDITY_PASS neutral_middle=true water_ice=true snow=true reversible_mesh=true camera=true read_only=true");
                 ExerciseWorldPlanet(host);
                 ExerciseLocalEconomyPreview(host);
                 await ExerciseProductionQuickFunding(host);

@@ -18,7 +18,7 @@ internal static class CanonicalEconomyReliefPalette
     /// </summary>
     public static Color FromSignedFineSurface(
         FoundationFineFirstPhysicalGeography physical,
-        int index, long minimum, long maximum)
+        int index, long minimum, long maximum, bool humidityExperiment = false)
     {
         ArgumentNullException.ThrowIfNull(physical);
         if ((uint)index >= (uint)physical.FineElevationRaw.Count)
@@ -31,7 +31,29 @@ internal static class CanonicalEconomyReliefPalette
                 FoundationFineSurfaceKind.FirmSeaIce
                 ? new Color("#d9edf3") : relief;
         float snow = ContinuousLandSnowWeight(physical.FineTemperatureRaw[index]);
+        return ComposeLand(relief, physical.FineMoistureRaw[index], snow, humidityExperiment);
+    }
+
+    // A fully snow-covered tile takes the exact original arithmetic path.
+    // Lerp(..., 1) can retain a floating-point residual dependent on its
+    // starting color. Do not feed a moisture-adjusted start into that path.
+    internal static Color ComposeLand(Color relief, long moistureRaw, float snow, bool humidityExperiment)
+    {
+        if (humidityExperiment && snow < 1f)
+            relief = WithHumidity(relief, moistureRaw);
         return relief.Lerp(new Color("#edf3ee"), snow);
+    }
+
+    internal const float HumidityBlendCap = .15f;
+    private static readonly Color DryAccent = new("#b7904d");
+    private static readonly Color WetAccent = new("#23714d");
+
+    internal static Color WithHumidity(Color relief, long raw)
+    {
+        double weight = GaTerrainVisualContract.ExtremeWeight(raw);
+        if (weight == 0) return relief;
+        return relief.Lerp(weight < 0 ? DryAccent : WetAccent,
+            (float)Math.Abs(weight) * HumidityBlendCap);
     }
 
     public static float ContinuousLandSnowWeight(long temperatureRaw)
