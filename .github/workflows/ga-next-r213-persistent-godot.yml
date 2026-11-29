@@ -114,6 +114,7 @@ jobs:
           grep -q 'GA_NEXT_R2372F4_WORKER_PASS shared_catalog=true svg=true cached=true reduced_scale=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372E5A_HAND_PASS own_only=true city_ctrl=true toggle=true card_hit=true target_retained=true single_commands_blocked=true read_only=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372E5B_ASSIGN_PASS existing_project=true exact_edge=true atomic_reject=true idempotent=true no_refunding=true replay=true' "$RUNNER_TEMP/local-economy.log"
+          grep -q 'GA_NEXT_R2372E5C_FUNDING_PASS group=true frozen_workforce=true cancel=true affordability=true one_fund=true pending_assign=true replay=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372C_MOVE_CONTEXT_PASS worker_retained=true destination_not_selection=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R23063_MAP_SELECTION_PASS' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2371A_GRAPHITE_HUD_PASS palette_roles=true framed_portraits=true compact_actions=true contextual_slot=true' "$RUNNER_TEMP/local-economy.log"

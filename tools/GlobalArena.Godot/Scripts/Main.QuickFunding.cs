@@ -9,15 +9,25 @@ namespace GlobalArena.Godot;
 public partial class Main
 {
     private Button? _infrastructureArm, _geographicProject;
-    private ulong? _armedInfrastructureWorker;
+    private Button? _groupInfrastructureArm;
+    private PhysicalWorkerId[] _armedInfrastructureWorkers = Array.Empty<PhysicalWorkerId>();
     private PhysicalTacticalEdgeId? _quickFundingEdge;
-    private PhysicalWorkerId? _quickFundingWorker;
+    private PhysicalWorkerId[] _quickFundingWorkers = Array.Empty<PhysicalWorkerId>();
     private VBoxContainer? _quickFundingControls;
     private Label? _quickFundingActor;
     private CheckBox? _quickNoWorkers;
     private readonly List<Button> _quickIncrements = new();
-    private bool InfrastructureArmed => _armedInfrastructureWorker.HasValue &&
-        _armedInfrastructureWorker == _selectedLocalWorkerId;
+    private bool InfrastructureArmed => _armedInfrastructureWorkers.Length != 0 &&
+        _armedInfrastructureWorkers.SequenceEqual(ReadAssignmentSelection());
+
+    private bool CanArmInfrastructure(PhysicalWorkerId[] workers)
+    {
+        var host = _tacticalHost;
+        if (host?.PersistentOrdersEnabled != true || workers.Length == 0 ||
+            host.ReadyCivilizations.Contains(_humanCivilization) || _quickFundingEdge.HasValue) return false;
+        var own = host.GetHumanPersistentQueues(_humanCivilization).Select(q => q.Worker).ToHashSet();
+        return workers.All(own.Contains);
+    }
 
     private void ComposeBuildAction(HBoxContainer row)
     {
@@ -32,13 +42,11 @@ public partial class Main
         _infrastructureArm.Pressed += () => SetInfrastructureArmed(!InfrastructureArmed);
     }
 
-    private void SetInfrastructureArmed(bool armed)
+    private void SetInfrastructureArmed(bool armed, bool allowGroup = false)
     {
-        var host = _tacticalHost;
-        _armedInfrastructureWorker = armed && !HasMultipleWorkerSelection && host?.PersistentOrdersEnabled == true &&
-            !host.ReadyCivilizations.Contains(_humanCivilization) &&
-            host.GetHumanPersistentQueues(_humanCivilization).Any(q => q.Worker.Value == _selectedLocalWorkerId)
-            ? _selectedLocalWorkerId : null;
+        var workers = ReadAssignmentSelection();
+        _armedInfrastructureWorkers = armed && (allowGroup || workers.Length == 1) &&
+            CanArmInfrastructure(workers) ? workers : Array.Empty<PhysicalWorkerId>();
         if (InfrastructureArmed)
         {
             SetHudMoveArmed(false);
@@ -51,40 +59,42 @@ public partial class Main
     private void RefreshInfrastructureArming()
     {
         if (_infrastructureArm is null) return;
-        var host = _tacticalHost;
-        bool eligible = !HasMultipleWorkerSelection && host?.PersistentOrdersEnabled == true && _selectedLocalWorkerId.HasValue &&
-            !host.ReadyCivilizations.Contains(_humanCivilization) &&
-            host.GetHumanPersistentQueues(_humanCivilization).Any(q => q.Worker.Value == _selectedLocalWorkerId);
-        if (!eligible || !InfrastructureArmed) _armedInfrastructureWorker = null;
-        _infrastructureArm.Disabled = !eligible;
-        _infrastructureArm.SetPressedNoSignal(InfrastructureArmed);
-        _infrastructureArm.TooltipText = InfrastructureArmed
-            ? "Select a tile, then right-click a corridor. Esc cancels."
+        var workers = ReadAssignmentSelection();
+        bool eligible = CanArmInfrastructure(workers);
+        if (!eligible || !InfrastructureArmed) _armedInfrastructureWorkers = Array.Empty<PhysicalWorkerId>();
+        bool armed = InfrastructureArmed;
+        _infrastructureArm.Disabled = !eligible || workers.Length != 1;
+        _infrastructureArm.SetPressedNoSignal(armed && workers.Length == 1);
+        string hint = armed ? "Select a tile, then right-click a corridor. Esc cancels."
             : "Build logistics: right-click a corridor";
+        _infrastructureArm.TooltipText = hint;
+        if (_groupInfrastructureArm is not null)
+        {
+            _groupInfrastructureArm.Disabled = !eligible || workers.Length < 2;
+            _groupInfrastructureArm.SetPressedNoSignal(armed && workers.Length > 1);
+            _groupInfrastructureArm.TooltipText = hint;
+        }
     }
 
     private void OnGeographicBuildTarget(ulong edge)
     {
-        if (HudMoveArmed) return;
-        // Existing own projects accept a direct assignment from the hand.
-        // New funding still follows the previously approved explicit Build path.
+        if (HudMoveArmed || _quickFundingEdge.HasValue) return;
+        // A funded project (including own pending funding) is assigned, not
+        // funded again. Otherwise require an explicitly armed actor set.
         if (_selectedLocalWorkerId.HasValue && TryAssignGeographicCorridor(edge)) return;
-        if (!InfrastructureArmed || !_armedInfrastructureWorker.HasValue) return;
-        ulong actor = _armedInfrastructureWorker.Value;
+        if (!InfrastructureArmed) return;
+        var workers = _armedInfrastructureWorkers.ToArray();
         SelectGeographicCorridor(edge);
         if (_hudMapEdge?.FineStrategicEdgeId.Value != edge) return;
-        var host = _tacticalHost!;
-        var worker = host.GetHumanPersistentQueues(_humanCivilization).SingleOrDefault(q => q.Worker.Value == actor);
-        if (worker is null) return;
         SetInfrastructureArmed(false);
-        OpenQuickFunding(_hudMapEdge.Value, worker.Worker);
+        OpenQuickFunding(_hudMapEdge.Value, workers);
     }
 
     private void OpenGeographicProject()
     {
-        if (_hudMapEdge is not { } edge) return;
+        if (_hudMapEdge is not { } edge || _quickFundingEdge.HasValue) return;
         SetInfrastructureArmed(false);
-        OpenQuickFunding(edge, null);
+        OpenQuickFunding(edge, Array.Empty<PhysicalWorkerId>());
     }
 
     private void ComposeQuickFundingControls(VBoxContainer funding)
@@ -119,12 +129,14 @@ public partial class Main
         RefreshConnectionInvestmentControls();
     }
 
-    private void OpenQuickFunding(PhysicalTacticalEdgeId edge, PhysicalWorkerId? worker)
+    private void OpenQuickFunding(PhysicalTacticalEdgeId edge, IReadOnlyList<PhysicalWorkerId> workers)
     {
         var host = _tacticalHost;
-        if (host?.PersistentOrdersEnabled != true || host.ReadyCivilizations.Contains(_humanCivilization) ||
-            (worker.HasValue && !host.GetHumanPersistentQueues(_humanCivilization).Any(q => q.Worker == worker.Value)))
-            return;
+        if (_quickFundingEdge.HasValue || host?.PersistentOrdersEnabled != true ||
+            host.ReadyCivilizations.Contains(_humanCivilization)) return;
+        var captured = workers.Distinct().OrderBy(w => w.Value).ToArray();
+        var own = host.GetHumanPersistentQueues(_humanCivilization).Select(q => q.Worker).ToHashSet();
+        if (captured.Length != workers.Count || !captured.All(own.Contains)) return;
         OnR227MapConnectionRequested(edge);
         if (_cityLinkDetail?.IsVisibleInTree() != true || !_cityConnectionSource.HasValue ||
             !_connectionDestination.HasValue || ResolveConnectionEdge(_cityConnectionSource.Value, _connectionDestination.Value) != edge)
@@ -135,9 +147,8 @@ public partial class Main
             host.Snapshot.Constructions.Projects.Any(p => p.Edge == edge && !p.IsActivated))
             return;
         _quickFundingEdge = edge;
-        _quickFundingWorker = worker;
-        _fundingSelections[edge] = worker.HasValue
-            ? new HashSet<PhysicalWorkerId> { worker.Value } : new HashSet<PhysicalWorkerId>();
+        _quickFundingWorkers = captured;
+        _fundingSelections[edge] = captured.ToHashSet();
         _quickNoWorkers!.SetPressedNoSignal(false);
         _connectionAmount!.Text = "0";
         _cityWindowLayer!.MouseFilter = MouseFilterEnum.Stop;
@@ -159,15 +170,32 @@ public partial class Main
         _connectionInvest!.Text = "Confirm";
         if (_connectionHeading is not null)
             _connectionHeading.Text = $"Logistics investment | {_cityConnectionSource} — {_connectionDestination}";
-        _quickFundingActor!.Text = _quickFundingWorker.HasValue
-            ? $"Assigned worker: #{_quickFundingWorker.Value.Value}"
-            : "Assigned workers: 0 · Assign later";
-        _quickNoWorkers!.Visible = !_quickFundingWorker.HasValue;
+        _quickFundingActor!.Text = _quickFundingWorkers.Length switch
+        {
+            0 => "Assigned workers: 0 · Assign later",
+            1 => $"Assigned worker: #{_quickFundingWorkers[0].Value}",
+            _ => $"Assigned workers: {_quickFundingWorkers.Length}"
+        };
+        _quickFundingActor.TooltipText = string.Join(", ", _quickFundingWorkers.Select(id => $"#{id.Value}"));
+        _quickNoWorkers!.Visible = _quickFundingWorkers.Length == 0;
+        bool capturedValid = QuickFundingWorkforceValid(edge);
         foreach (var button in _quickIncrements) button.Disabled = _connectionAmount?.Editable != true;
-        if (pending || existing || (!_quickFundingWorker.HasValue && !_quickNoWorkers.ButtonPressed))
+        if (pending || existing || !capturedValid)
             _connectionInvest.Disabled = true;
-        if (!_quickFundingWorker.HasValue && !_quickNoWorkers.ButtonPressed && !pending && !existing)
-            _connectionFeedback!.Text += " Confirm funding without workers to continue.";
+        if (!capturedValid && !pending && !existing)
+            _connectionFeedback!.Text += _quickFundingWorkers.Length == 0
+                ? " Confirm funding without workers to continue." : " Captured workforce unavailable; cancel and reselect.";
+    }
+
+    private bool QuickFundingWorkforceValid(PhysicalTacticalEdgeId edge)
+    {
+        var host = _tacticalHost;
+        if (_quickFundingEdge != edge || host?.PersistentOrdersEnabled != true ||
+            !_fundingSelections.TryGetValue(edge, out var selected) ||
+            !selected.SetEquals(_quickFundingWorkers)) return false;
+        if (_quickFundingWorkers.Length == 0) return _quickNoWorkers?.ButtonPressed == true;
+        var available = host.GetHumanPersistentQueues(_humanCivilization).Select(q => q.Worker).ToHashSet();
+        return _quickFundingWorkers.All(available.Contains);
     }
 
     private void ResetQuickFunding()
@@ -175,7 +203,7 @@ public partial class Main
         if (!_quickFundingEdge.HasValue) return;
         _fundingSelections.Remove(_quickFundingEdge.Value);
         _quickFundingEdge = null;
-        _quickFundingWorker = null;
+        _quickFundingWorkers = Array.Empty<PhysicalWorkerId>();
         _quickFundingControls?.Hide();
         _cityLinkDetailText?.Show();
         _connectionTradeDetail?.Show();
@@ -225,7 +253,7 @@ public partial class Main
         using var right = new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true,
             Position = map.TargetPoint(edge.FineStrategicEdgeId.Value) };
         map._GuiInput(right);
-        if (_quickFundingEdge != edge || _quickFundingWorker != worker || InfrastructureArmed ||
+        if (_quickFundingEdge != edge || !_quickFundingWorkers.SequenceEqual(new[] { worker }) || InfrastructureArmed ||
             _cityLinkDetail?.IsVisibleInTree() != true || host.StateHash != hash ||
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Worker-first funding did not capture exact edge/actor read-only.");
@@ -253,7 +281,7 @@ public partial class Main
         _geographicProject!.EmitSignal(Button.SignalName.Pressed);
         _connectionAmount.Text = "0.10";
         RefreshConnectionInvestmentControls();
-        if (_quickFundingEdge != edge || _quickFundingWorker.HasValue || !_connectionInvest.Disabled)
+        if (_quickFundingEdge != edge || _quickFundingWorkers.Length != 0 || !_connectionInvest.Disabled)
             throw new InvalidOperationException("Edge-first funding requires explicit empty workforce confirmation.");
         _connectionInvest.EmitSignal(Button.SignalName.Pressed);
         if (!host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
