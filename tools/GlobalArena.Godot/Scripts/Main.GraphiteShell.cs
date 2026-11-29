@@ -382,7 +382,10 @@ public partial class Main
     {
         if (_graphiteFooter is null) return;
         _graphiteContext!.Text = ReadGraphiteContext();
-        _graphiteContext.TooltipText = _graphiteContext.Text;
+        _graphiteContext.TooltipText = _graphiteContext.Text +
+            (_tacticalPreview?.CanToggleHumidity == true
+                ? $"\nHumidity colors: {(_tacticalPreview.HumidityExperimentEnabled ? "On" : "Off")} (H)"
+                : "");
         var message = _localOrderStatus?.Text ?? "";
         bool rejected = message.Contains("rejected", StringComparison.OrdinalIgnoreCase);
         bool closed = message.StartsWith("Turn ", StringComparison.Ordinal);

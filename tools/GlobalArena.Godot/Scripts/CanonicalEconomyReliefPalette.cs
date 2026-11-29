@@ -18,7 +18,7 @@ internal static class CanonicalEconomyReliefPalette
     /// </summary>
     public static Color FromSignedFineSurface(
         FoundationFineFirstPhysicalGeography physical,
-        int index, long minimum, long maximum)
+        int index, long minimum, long maximum, bool humidityExperiment = false)
     {
         ArgumentNullException.ThrowIfNull(physical);
         if ((uint)index >= (uint)physical.FineElevationRaw.Count)
@@ -30,8 +30,22 @@ internal static class CanonicalEconomyReliefPalette
             return physical.SurfaceAtIndex(index) ==
                 FoundationFineSurfaceKind.FirmSeaIce
                 ? new Color("#d9edf3") : relief;
+        if (humidityExperiment)
+            relief = WithHumidity(relief, physical.FineMoistureRaw[index]);
         float snow = ContinuousLandSnowWeight(physical.FineTemperatureRaw[index]);
         return relief.Lerp(new Color("#edf3ee"), snow);
+    }
+
+    internal const float HumidityBlendCap = .15f;
+    private static readonly Color DryAccent = new("#b7904d");
+    private static readonly Color WetAccent = new("#23714d");
+
+    internal static Color WithHumidity(Color relief, long raw)
+    {
+        double weight = GaTerrainVisualContract.ExtremeWeight(raw);
+        if (weight == 0) return relief;
+        return relief.Lerp(weight < 0 ? DryAccent : WetAccent,
+            (float)Math.Abs(weight) * HumidityBlendCap);
     }
 
     public static float ContinuousLandSnowWeight(long temperatureRaw)

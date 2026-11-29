@@ -1091,6 +1091,13 @@ public partial class Main : Control
             SetHudMoveArmed(false);
             TogglePlanetWindow();
         }
+        else if (key.Keycode == Key.H && LayeredWorldDock && !_planetWindow.Visible &&
+                 _cityWindowLayer?.Visible != true && _civilizationWindowLayer?.Visible != true &&
+                 _r224Window?.Visible != true && _tacticalPreview?.CanToggleHumidity == true)
+        {
+            _tacticalPreview.ToggleHumidityExperiment();
+            RefreshGraphiteFooter();
+        }
         else if (key.Keycode == Key.Tab)
         {
             ToggleWorkspaceWindow();
@@ -2307,7 +2314,7 @@ public partial class Main : Control
                     _tacticalPreview!.ConfigureFineFirstEconomicTerrain(
                         _tacticalHost.Session.GeneratedWorld,
                         _tacticalHost.Incidence, g18.Geography, g18.Identity,
-                        _tacticalHost.Snapshot);
+                        _tacticalHost.Snapshot, humidityExperiment: LayeredWorldDock);
                     if (globe.PresentedCanonicalWorld?.Request.Seed !=
                             _goldbergStartup.WorldRequest.Seed ||
                         globe.PresentedCanonicalWorld?.Request.StrategicParameters !=
