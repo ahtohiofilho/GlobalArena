@@ -37,7 +37,7 @@ public partial class Main
             ? host.GetHumanConstructionAssignmentProject(_humanCivilization, edge.Value)
             : null;
         var workers = ReadAssignmentSelection();
-        _geographicAssign.Visible = project is not null && workers.Length != 0;
+        _geographicAssign.Visible = project is not null && workers.Length != 0 && !WorkArmed && !HudMoveArmed;
         _geographicAssign.Disabled = true;
         if (!_geographicAssign.Visible || project is null || host is null) return;
         var queues = host.GetHumanPersistentQueues(_humanCivilization).ToDictionary(q => q.Worker);

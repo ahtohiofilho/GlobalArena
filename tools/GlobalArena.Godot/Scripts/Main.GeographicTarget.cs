@@ -79,7 +79,7 @@ public partial class Main
         }
         _geographicMap.SetTileTargeting(HudMoveArmed);
         _geographicMap.SelectEdge(_hudMapEdge?.FineStrategicEdgeId.Value);
-        _geographicProject!.Visible = _hudMapEdge.HasValue && host.PersistentOrdersEnabled;
+        _geographicProject!.Visible = _hudMapEdge.HasValue && host.PersistentOrdersEnabled && !WorkArmed && !HudMoveArmed;
         _geographicProject.Disabled = host.ReadyCivilizations.Contains(_humanCivilization);
         RefreshGeographicAssignment();
         _geographicTarget.Show();

@@ -2443,7 +2443,7 @@ public partial class TacticalContextPreview : SubViewportContainer
                                 PickR227Edge(button.Position) is { } edge)
                                 MapConnectionRequested?.Invoke(edge);
                         }
-                        else if (!PickCartographicWorker(button.Position, button.CtrlPressed) &&
+                        else if ((ArmedRightClickMove || !PickCartographicWorker(button.Position, button.CtrlPressed)) &&
                             !PickVisibleCartographicLocalSite(button.Position))
                             PickPhysicalTile(button.Position);
                     }

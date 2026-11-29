@@ -58,6 +58,10 @@ public partial class Main
             ? "Work: select infrastructure. Esc cancels. Order execution follows in G.4."
             : "Work: target existing infrastructure (not construction)";
         _geographicMap?.SetTileTargeting(HudMoveArmed);
+        if (_geographicProject is not null)
+            _geographicProject.Visible = _hudMapEdge.HasValue && !WorkArmed && !HudMoveArmed &&
+                _tacticalHost?.PersistentOrdersEnabled == true;
+        RefreshGeographicAssignment();
     }
 
     private void ClearGeographicCorridor()
@@ -86,6 +90,7 @@ public partial class Main
         var queues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
         var funding = host.GetHumanPersistentFunding(_humanCivilization).ToArray();
         var map = _geographicMap!;
+        var previousEdge = _hudMapEdge;
         var edge = map.Corridors.First().Link.Edge.FineStrategicEdgeId.Value;
         _localMoveButton!.EmitSignal(Button.SignalName.Pressed);
         if (!HudMoveArmed || InfrastructureArmed || WorkArmed || !map.TileTargeting ||
@@ -117,6 +122,7 @@ public partial class Main
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Command modes changed authoritative state.");
         AssertRetainedActor(worker);
+        if (previousEdge.HasValue) SelectGeographicCorridor(previousEdge.Value.FineStrategicEdgeId.Value);
         GD.Print("GA_NEXT_R2372G2_COMMAND_MODES_PASS exclusive=true move_tiles=true clear_corridor=true work_read_only=true");
     }
 }
