@@ -26,9 +26,9 @@ internal partial class GaWorkerCommandStamp : Control
     }
     public override void _Draw()
     {
-        if (_state is { } state) Draw(this, new Rect2(Vector2.Zero, Size), state);
+        if (_state is { } state) DrawStamp(this, new Rect2(Vector2.Zero, Size), state);
     }
-    internal static void Draw(CanvasItem target, Rect2 rect, GaWorkerStampState state)
+    internal static void DrawStamp(CanvasItem target, Rect2 rect, GaWorkerStampState state)
     {
         target.DrawRect(rect, new Color("#202426"));
         target.DrawRect(rect, state.Pending ? GaGraphiteTokens.Focus : new Color("#acb2b4"), false, 1f);

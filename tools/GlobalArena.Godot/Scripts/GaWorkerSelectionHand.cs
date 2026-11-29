@@ -48,7 +48,7 @@ public partial class GaWorkerSelectionHand : Control
             float artSize = Math.Min(54f, rect.Size.X - 6f);
             DrawTextureRect(_art, new Rect2(rect.Position + new Vector2((rect.Size.X - artSize) / 2f, 3 + (54 - artSize) / 2f), new Vector2(artSize, artSize)), false);
             if (_stamps.TryGetValue(_visible[i], out var stamp))
-                GaWorkerCommandStamp.Draw(this, new Rect2(rect.End.X - 18, rect.Position.Y + 2, 16, 16), stamp);
+                GaWorkerCommandStamp.DrawStamp(this, new Rect2(rect.End.X - 18, rect.Position.Y + 2, 16, 16), stamp);
             DrawRect(new Rect2(rect.Position + new Vector2(2, 58), new Vector2(rect.Size.X - 4, 14)), new Color("#171d20"));
             DrawString(ThemeDB.FallbackFont, rect.Position + new Vector2(4, 69),
                 $"#{_visible[i]}", fontSize: 10, modulate: new Color("#e1e4e6"));
