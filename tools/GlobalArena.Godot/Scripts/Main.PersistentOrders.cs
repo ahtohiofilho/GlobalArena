@@ -553,6 +553,7 @@ public partial class Main
                 await ExerciseWidgetDock(host);
                 ExerciseWorldPlanet(host);
                 ExerciseLocalEconomyPreview(host);
+                await ExerciseProductionQuickFunding(host);
                 for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 AssertGraphiteTopBar(host);
                 AssertGraphiteFooter(host);
@@ -800,7 +801,6 @@ public partial class Main
                 throw new InvalidOperationException("Remote funding cancellation failed.");
             _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
             GD.Print("GA_NEXT_R235A_REMOTE_CONSTRUCTION_PASS real_controls=true remote_worker=true private_hash=true");
-            await ExerciseQuickFunding(host, worker.Id, source, mapEdge);
             var mapEdgeHash = host.StateHash;
             var mapEdgeOrders = host.GetHumanPersistentQueues(_humanCivilization).Select(q => (q.Worker, Count: q.Orders.Count)).ToArray();
             var mapEdgeFunding = host.GetHumanPersistentFunding(_humanCivilization).Count;

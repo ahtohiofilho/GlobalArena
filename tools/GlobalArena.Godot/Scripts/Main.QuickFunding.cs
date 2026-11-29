@@ -179,6 +179,28 @@ public partial class Main
         if (_connectionAmount is not null) _connectionAmount.Text = "0.10";
     }
 
+    // Only the production local-economy fixture constructs the Graphite
+    // actor and geographic slots. Run after its three real economic closes.
+    private async Task ExerciseProductionQuickFunding(FoundationTacticalHumanAiTurnHost host)
+    {
+        if (!LayeredWorldDock || _infrastructureArm is null || _geographicMap is null ||
+            _geographicProject is null || host.Snapshot.Treasury.LastSettledEconomicCycleOrdinal < 1UL)
+            throw new InvalidOperationException("Production funding smoke requires live Graphite controls and earned treasury.");
+        var worker = host.Snapshot.Workers.Workers.First(w => w.Owner == _humanCivilization &&
+            w.TacticalTileId.HasValue && _r123FineGeography!.SurfaceAtIndex(
+                (int)w.TacticalTileId.Value.FineStrategicCellId.Value - 1) == FoundationFineSurfaceKind.Land);
+        var source = worker.TacticalTileId!.Value;
+        var link = FoundationLocalConnectionsProjector.Read(host.Snapshot, host.Incidence, source)
+            .First(l => host.Snapshot.Transport.Edges.Any(p =>
+                p.Edge == l.Edge && p.NaturalConstructionCostMoneyMicro is > 0UL &&
+                p.CargoMicroAtReferenceLoad != ulong.MaxValue &&
+                p.OwnershipKind != PhysicalTransportOwnershipKind.UnownedInfrastructure &&
+                (p.OwnershipKind != PhysicalTransportOwnershipKind.Owned || p.InfrastructureOwner == _humanCivilization)) &&
+                !host.GetHumanPersistentFunding(_humanCivilization).Any(p => p.Edge == l.Edge) &&
+                !host.Snapshot.Constructions.Projects.Any(p => p.Edge == l.Edge && !p.IsActivated));
+        await ExerciseQuickFunding(host, worker.Id, source, link.Edge);
+    }
+
     private async Task ExerciseQuickFunding(FoundationTacticalHumanAiTurnHost host, PhysicalWorkerId worker,
         PhysicalTacticalTileId source, PhysicalTacticalEdgeId edge)
     {
@@ -186,7 +208,10 @@ public partial class Main
         var queues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
         var funding = host.GetHumanPersistentFunding(_humanCivilization).ToArray();
         OnOperationalWorkerSelected(worker.Value);
-        _infrastructureArm!.EmitSignal(Button.SignalName.Pressed);
+        var build = _infrastructureArm ?? throw new InvalidOperationException("Missing production Build action.");
+        if (build.Disabled || !build.IsVisibleInTree())
+            throw new InvalidOperationException("Production Build action unavailable for own worker.");
+        build.EmitSignal(Button.SignalName.Pressed);
         if (!InfrastructureArmed || HudMoveArmed) throw new InvalidOperationException("Build mode failed to arm.");
         OnTacticalPhysicalTileClicked(source);
         if (!InfrastructureArmed || _cityWindowLayer?.Visible == true)
