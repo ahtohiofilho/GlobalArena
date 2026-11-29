@@ -234,6 +234,8 @@ public partial class Main
     {
         var hash = host.StateHash;
         var source = node.FineStrategicCellId.Value;
+        OnTacticalPhysicalTileClicked(node);
+        if (_cityWindowLayer is not null) _cityWindowLayer.Hide();
         _hudMapEdge = null;
         OpenContextConnections();
         AssertContextualSelection(ContextualEntity.Connection);

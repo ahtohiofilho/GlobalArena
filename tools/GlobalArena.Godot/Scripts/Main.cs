@@ -878,8 +878,11 @@ public partial class Main : Control
             if (chosenIndex >= 0 && chosenIndex < fineWorkers.Length)
             {
                 _selectedLocalWorkerId = fineWorkers[chosenIndex].Id.Value;
-                _operationalCitySelected = false;
-                _operationalSelectedTile = null;
+                if (!LayeredWorldDock)
+                {
+                    _operationalCitySelected = false;
+                    _operationalSelectedTile = null;
+                }
                 RefreshFineTacticalWorkerControls();
             }
             return;
@@ -901,11 +904,14 @@ public partial class Main : Control
                 w.Id.Value == id && w.Owner == _humanCivilization))
                 return;
             SetHudMoveArmed(false);
-            _hudMapEdge = null;
-            _contextConnectionPicker = false;
+            if (!LayeredWorldDock)
+            {
+                _hudMapEdge = null;
+                _contextConnectionPicker = false;
+                _operationalCitySelected = false;
+                _operationalSelectedTile = null;
+            }
             _selectedLocalWorkerId = id;
-            _operationalCitySelected = false;
-            _operationalSelectedTile = null;
             RefreshOperationalContext();
             RefreshFineTacticalWorkerControls();
             GD.Print($"GA_NEXT_FINE_WORKER_SELECTED worker={id} source=canonical_v10 mutation=false");
@@ -1183,11 +1189,14 @@ public partial class Main : Control
                 w.Id.Value == id && w.Owner == _humanCivilization))
             return;
         SetHudMoveArmed(false);
-        _hudMapEdge = null;
-        _contextConnectionPicker = false;
+        if (!LayeredWorldDock)
+        {
+            _hudMapEdge = null;
+            _contextConnectionPicker = false;
+            _operationalCitySelected = false;
+            _operationalSelectedTile = null;
+        }
         _selectedLocalWorkerId = id;
-        _operationalCitySelected = false;
-        _operationalSelectedTile = null;
         RefreshOperationalContext();
         RefreshFineTacticalWorkerControls();
         GD.Print($"GA_NEXT_WORKER_BADGE_SELECTED worker={id} " +
@@ -1228,8 +1237,10 @@ public partial class Main : Control
         // Workforce assignment is retained for the future local admin UI.
         if (CompactOperationalDock && _tacticalPreview?.IsCartographicSiteMode == true)
         {
-            SetHudMoveArmed(false);
+            // A left-click chooses geography, never completes/disarms a right-click command.
+            if (!LayeredWorldDock) SetHudMoveArmed(false);
             _hudMapEdge = null;
+            _hudMapEdgeSource = null;
             _contextConnectionPicker = false;
             _operationalSelectedTile = tile.FineStrategicCellId.Value;
             _operationalCitySelected = false;

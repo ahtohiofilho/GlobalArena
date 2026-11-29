@@ -384,7 +384,13 @@ public partial class Main
                 ? context : source.FineStrategicCellId.Value;
             source = new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters,
                 new StrategicCellId(_hudMapEdgeSource.Value));
+            // The edge's canonical incident endpoint becomes the target tile,
+            // without replacing the selected actor.
+            _operationalSelectedTile = _hudMapEdgeSource;
+            _operationalCitySelected = _tacticalPreview.LocalSiteMarkerTileIds.Contains(_hudMapEdgeSource.Value);
+            _selectedCartographicSite = _operationalCitySelected ? _hudMapEdgeSource : null;
             RefreshWorldInfrastructure();
+            RefreshWorldTerrain();
             RefreshContextualDock();
             RefreshGraphiteFooter();
         }

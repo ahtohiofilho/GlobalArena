@@ -172,6 +172,7 @@ public partial class Main
             !_tacticalPreview.LocalSiteMarkerTileIds.Contains(c.Id.Value));
         OnTacticalPhysicalTileClicked(new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, water.Id));
         AssertContextualSelection(ContextualEntity.Terrain);
+        AssertRetainedActor(retained);
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         AssertEntityArt(_terrainSurfaceIcon!, GaEntityArt.Read("water"));
         AssertContextComposition(ContextualEntity.Terrain);
@@ -179,6 +180,7 @@ public partial class Main
         var site = _tacticalPreview.LocalSiteMarkerTileIds.First();
         OnCartographicLocalSiteSelected(site);
         AssertContextualSelection(ContextualEntity.City);
+        AssertRetainedActor(retained);
         if (_cityWindowLayer?.Visible != true || _contextCityIdentity?.Text != $"City · Node {site}")
             throw new InvalidOperationException("City selection did not expose the canonical city.");
         _cityWindowLayer.Hide();
@@ -193,6 +195,7 @@ public partial class Main
         var link = _worldInfrastructureLinks.First();
         OnR227MapConnectionRequested(link.Edge);
         AssertContextualSelection(ContextualEntity.Connection);
+        AssertRetainedActor(retained);
         if (_cityLinkDetail?.IsVisibleInTree() != true || _selectedLocalWorkerId != retained)
             throw new InvalidOperationException("Connection selection lost its retained worker or canonical dialog.");
         _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
@@ -219,8 +222,24 @@ public partial class Main
         if (_selectedLocalWorkerId != retained)
             throw new InvalidOperationException("Entity navigation erased retained worker.");
         OnOperationalWorkerSelected(retained);
+        AssertContextualSelection(ContextualEntity.Terrain);
+        AssertRetainedActor(retained);
+        if (_operationalSelectedTile != water.Id.Value)
+            throw new InvalidOperationException("Actor re-selection erased geographic target.");
         for (int frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         AssertContextComposition(ContextualEntity.Worker);
+        AssertOperationalCardLayout(bounds);
+        // Tile-first and actor-first use the same target identity.
+        _selectedLocalWorkerId = null;
+        RefreshFineTacticalWorkerControls();
+        AssertContextualSelection(ContextualEntity.Terrain);
+        if (_worldUnitCard!.Visible || _operationalSelectedTile != water.Id.Value)
+            throw new InvalidOperationException("Geographic selection depends on actor.");
+        OnCanonicalWorkerBadgeClicked(retained);
+        AssertContextualSelection(ContextualEntity.Terrain);
+        AssertRetainedActor(retained);
+        if (_operationalSelectedTile != water.Id.Value)
+            throw new InvalidOperationException("Tile-first selection lost its target.");
         _selectedLocalWorkerId = null;
         _selectedCartographicSite = null;
         _operationalSelectedTile = null;
@@ -231,7 +250,8 @@ public partial class Main
         RefreshFineTacticalWorkerControls();
         AssertContextualSelection(ContextualEntity.None);
         GD.Print("GA_NEXT_R2372D3_ENTITY_ART_PASS terrain=true city=true connection=true passive=true");
-        GD.Print("GA_NEXT_R2372C_CONTEXT_PASS empty=true worker=true terrain=true city=true connection=true retained_worker=true one_slot=true");
+        GD.Print("GA_NEXT_R2372E2_DUAL_CONTEXT_PASS actor_first=true tile_first=true retained_actor=true retained_target=true one_geographic_slot=true");
+        GD.Print("GA_NEXT_R2372C_CONTEXT_PASS empty=true worker=true terrain=true city=true connection=true retained_worker=true one_geographic_slot=true");
 
         foreach (var button in new[] { _localMoveButton, _localCancelQueuedButton, _worldUnitDetails, _worldInfrastructureManage })
             if (button?.Icon is null || !string.IsNullOrEmpty(button.Text) || string.IsNullOrEmpty(button.TooltipText))

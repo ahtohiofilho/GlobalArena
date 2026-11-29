@@ -69,13 +69,21 @@ public partial class Main
             throw new InvalidOperationException("Disarming movement created an order.");
         button.EmitSignal(Button.SignalName.Pressed);
         var camera = _tacticalPreview!.TacticalCameraState;
+        OnTacticalPhysicalTileClicked(source);
+        AssertRetainedActor(worker.Id.Value);
+        if (!HudMoveArmed || _operationalSelectedTile != source.FineStrategicCellId.Value ||
+            ReadPersistentQueue(worker.Id).Orders.Count != count || host.StateHash != hash)
+            throw new InvalidOperationException("Left-click geography completed or disarmed an armed command.");
         _tacticalPreview.ExerciseHudRightClickMove(target);
         var q = ReadPersistentQueue(worker.Id);
         if (HudMoveArmed || button.ButtonPressed || q.Orders.Count != count + 1 ||
             !q.Orders.Any(o => o.Kind == FoundationWorkerOrderKind.Move && o.Destination == target) ||
             host.StateHash != hash || _tacticalPreview.TacticalCameraState != camera)
             throw new InvalidOperationException("Armed right-click did not queue exactly one move without recentering.");
-        AssertContextualSelection(ContextualEntity.Worker);
+        AssertRetainedActor(worker.Id.Value);
+        if (_operationalSelectedTile != source.FineStrategicCellId.Value)
+            throw new InvalidOperationException("Right-click destination replaced independent target.");
+        GD.Print("GA_NEXT_R2372E2_ARMED_CONTEXT_PASS left_click_read_only=true right_click_retains_target=true");
         GD.Print("GA_NEXT_R2372C_MOVE_CONTEXT_PASS worker_retained=true destination_not_selection=true");
         GD.Print("GA_NEXT_R23063_MAP_SELECTION_PASS neutral_start=true map_edge=true armed_right_click=true one_order=true hash_unchanged=true");
     }
