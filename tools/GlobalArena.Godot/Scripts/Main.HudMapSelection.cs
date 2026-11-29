@@ -15,9 +15,15 @@ public partial class Main
     {
         if (!LayeredWorldDock || _tacticalPreview is null) return;
         if (armed && HasMultipleWorkerSelection) return;
-        if (armed) SetInfrastructureArmed(false);
+        if (armed)
+        {
+            SetInfrastructureArmed(false);
+            SetWorkArmed(false);
+        }
         _tacticalPreview.ArmedRightClickMove = armed;
+        if (armed) ClearGeographicCorridor();
         RefreshHudMoveVisual();
+        RefreshWorkerCommandModes();
     }
 
     private void RefreshHudMoveVisual()

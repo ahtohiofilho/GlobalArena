@@ -24,6 +24,8 @@ public partial class Main
         _geographicTarget.AddChild(_geographicReadout);
         _geographicMap.ReadoutChanged += value => _geographicReadout.Text = value;
         _geographicMap.CorridorSelected += SelectGeographicCorridor;
+        _geographicMap.EmptySelected += ClearGeographicCorridor;
+        _geographicMap.TileSelected += SelectGeographicModeTile;
         _geographicMap.CorridorRightClicked += OnGeographicBuildTarget;
         _geographicProject = new Button { Name = "GANextGeographicProject", Text = "Project", Visible = false };
         _geographicProject.Pressed += OpenGeographicProject;
@@ -75,6 +77,7 @@ public partial class Main
             _geographicMap.Configure(source.Value, geometry.Boundary, Surface(source.Value), corridors);
             _geographicSource = source;
         }
+        _geographicMap.SetTileTargeting(HudMoveArmed);
         _geographicMap.SelectEdge(_hudMapEdge?.FineStrategicEdgeId.Value);
         _geographicProject!.Visible = _hudMapEdge.HasValue && host.PersistentOrdersEnabled;
         _geographicProject.Disabled = host.ReadyCivilizations.Contains(_humanCivilization);
@@ -85,7 +88,7 @@ public partial class Main
     private void SelectGeographicCorridor(ulong id)
     {
         var host = _tacticalHost;
-        if (host is null || !_geographicSource.HasValue) return;
+        if (host is null || !_geographicSource.HasValue || HudMoveArmed) return;
         var source = _geographicSource.Value;
         var node = new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, new StrategicCellId(source));
         var link = FoundationLocalConnectionsProjector.Read(host.Snapshot, host.Incidence, node)

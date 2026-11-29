@@ -35,6 +35,7 @@ public partial class Main
 
     private void ReplaceWorkerSelection(ulong id)
     {
+        SetWorkArmed(false);
         SetHudMoveArmed(false);
         SetInfrastructureArmed(false);
         _workerSelection.Clear();
@@ -50,6 +51,7 @@ public partial class Main
             w.Owner == _humanCivilization && w.Id.Value == id))
             return;
         SynchronizeWorkerSelection(host.Snapshot.Workers.Workers.Where(w => w.Owner == _humanCivilization).Select(w => w.Id.Value));
+        SetWorkArmed(false);
         SetHudMoveArmed(false);
         SetInfrastructureArmed(false);
         if (!extend) ReplaceWorkerSelection(id);
@@ -108,6 +110,7 @@ public partial class Main
         }
         // Only the explicit group Build command is enabled. Old individual
         // movement, production and cancellation paths remain guarded.
+        SetWorkArmed(false);
         SetHudMoveArmed(false);
         RefreshInfrastructureArming();
         foreach (var button in new[] { _localMoveButton, _localProduceButton, _localCancelQueuedButton,

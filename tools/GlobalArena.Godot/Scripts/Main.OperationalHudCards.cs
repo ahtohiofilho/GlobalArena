@@ -65,7 +65,7 @@ public partial class Main
                 (portrait.IsVisibleInTree() && portrait.GetGlobalRect().Size.X < 79f))
                 throw new InvalidOperationException($"Graphite portrait material or geometry regressed: {portrait.Name} {portrait.GetGlobalRect()}");
         }
-        foreach (var action in new[] { _localMoveButton!, _localCancelQueuedButton!, _worldUnitDetails!, _worldInfrastructureManage! })
+        foreach (var action in new[] { _localMoveButton!, _localCancelQueuedButton!, _worldUnitDetails!, _worldInfrastructureManage!, _workArm! })
             if (action.GetThemeStylebox("normal") is not StyleBoxFlat style ||
                 !Matches(style.BgColor, GaGraphiteTokens.Raised) ||
                 !Matches(style.BorderColor, GaGraphiteTokens.Border) ||
@@ -141,6 +141,7 @@ public partial class Main
         _hudUnitActions.Alignment = BoxContainer.AlignmentMode.Begin;
         _hudUnitActions.AddThemeConstantOverride("separation", 4);
         ComposeBuildAction(_hudUnitActions);
+        ComposeWorkerCommandModes(unitFacts, _hudUnitActions);
         ComposeWorkerHand(unit);
         if (orderPanel is Control legacyOrders) legacyOrders.Visible = false;
         // The existing full status string remains available to the original
@@ -280,7 +281,11 @@ public partial class Main
                 if (_workerHandPanel?.IsVisibleInTree() != true || _hudUnitObject.IsVisibleInTree())
                     throw new InvalidOperationException("Group actor presentation is not exclusive.");
             }
-            else AssertIntegratedActionStrip(_hudUnitObject, _hudUnitActions!);
+            else
+            {
+                AssertIntegratedActionStrip(_hudUnitObject, _hudUnitActions!);
+                AssertIntegratedActionStrip(_hudUnitObject, _workerSecondaryActions!);
+            }
             var actor = _worldUnitCard!.GetGlobalRect();
             if (card is not null && card != _worldUnitCard &&
                 actor.End.Y + GraphiteSectionGap > card.GetGlobalRect().Position.Y + 1f)

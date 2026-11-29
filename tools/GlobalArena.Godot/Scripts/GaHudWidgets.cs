@@ -40,6 +40,7 @@ internal static class GaHudWidgets
             "capital" => "M12 2v20 M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H7",
             "freight" => "M3 5h18v14H3Z M3 10h18 M10 5v14",
             "build" => "M3 21l9-9 M10 4l4-2 8 8-4 4-3-3-2 2-5-5Z",
+            "work" => "M3 21l12-12 M3 21l2 1 12-12 M4 7c5-6 12-6 17 0l-3 5-4-5-6-1Z",
             "temperature" => "M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z M12 8v9 M12 19h.1",
             "moisture" => "M12 2C9 7 5 11 5 15a7 7 0 0 0 14 0c0-4-4-8-7-13Z M8 16q1 3 4 3",
             "elevation" => "M3 20h18 M12 2v14 M8 6l4-4 4 4 M8 12l4 4 4-4",

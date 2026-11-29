@@ -2410,7 +2410,7 @@ public partial class TacticalContextPreview : SubViewportContainer
                 {
                     _pressed = true;
                     _r226MovePress = ExplicitMapMoveEnabled && button.ShiftPressed;
-                    _r227ConnectionPress = MapConnectionEnabled && button.CtrlPressed && !button.ShiftPressed &&
+                    _r227ConnectionPress = MapConnectionEnabled && !ArmedRightClickMove && button.CtrlPressed && !button.ShiftPressed &&
                         FindCartographicWorker(button.Position) is null;
                     SetR227Hover(null);
                     _moved = false;
@@ -2460,7 +2460,7 @@ public partial class TacticalContextPreview : SubViewportContainer
         }
         if (@event is InputEventMouseMotion hoverMotion && !_pressed)
         {
-            SetR227Hover(MapConnectionEnabled && hoverMotion.CtrlPressed && !hoverMotion.ShiftPressed
+            SetR227Hover(MapConnectionEnabled && !ArmedRightClickMove && hoverMotion.CtrlPressed && !hoverMotion.ShiftPressed
                 ? PickR227Edge(hoverMotion.Position) : null);
             R218HoverMotion?.Invoke(hoverMotion.Position);
             // Click-only prototype: no tooltip/menus or role expansion by
