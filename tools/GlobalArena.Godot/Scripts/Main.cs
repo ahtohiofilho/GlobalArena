@@ -117,7 +117,7 @@ public partial class Main : Control
     {
         if (_operationalContext is null) return;
         _operationalContext.Text = _operationalCitySelected && _selectedCartographicSite.HasValue
-            ? (LayeredWorldDock ? "City" : $"City | Node {_selectedCartographicSite.Value}")
+            ? (LayeredWorldDock ? LocalityName(_selectedCartographicSite.Value) : $"City | Node {_selectedCartographicSite.Value}")
             : _operationalSelectedTile.HasValue ? (LayeredWorldDock ? "Selected tile" : $"Node {_operationalSelectedTile.Value}")
             : "Select a destination on the map";
         RefreshSelectedUnitSlot();

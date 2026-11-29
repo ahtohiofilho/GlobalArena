@@ -37,6 +37,7 @@ public partial class Main
             var target = new FoundationProductiveTarget(site, FoundationProductiveActivity.Agriculture);
             const ulong money = 1_000_000UL;
             const ulong roadMoney = 10_000UL;
+            if (!UrbanizationEnabled) throw new InvalidOperationException("Integrated urbanization UI is not enabled.");
             ExerciseUrbanizationPolicy(host, site);
             int aiProductive = 0, aiLogistics = 0, aiEdits = 0;
             AssertCartographicPublication(host, 0UL);
