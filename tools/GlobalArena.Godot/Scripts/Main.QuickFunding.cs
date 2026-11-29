@@ -35,7 +35,7 @@ public partial class Main
     private void SetInfrastructureArmed(bool armed)
     {
         var host = _tacticalHost;
-        _armedInfrastructureWorker = armed && host?.PersistentOrdersEnabled == true &&
+        _armedInfrastructureWorker = armed && !HasMultipleWorkerSelection && host?.PersistentOrdersEnabled == true &&
             !host.ReadyCivilizations.Contains(_humanCivilization) &&
             host.GetHumanPersistentQueues(_humanCivilization).Any(q => q.Worker.Value == _selectedLocalWorkerId)
             ? _selectedLocalWorkerId : null;
@@ -52,7 +52,7 @@ public partial class Main
     {
         if (_infrastructureArm is null) return;
         var host = _tacticalHost;
-        bool eligible = host?.PersistentOrdersEnabled == true && _selectedLocalWorkerId.HasValue &&
+        bool eligible = !HasMultipleWorkerSelection && host?.PersistentOrdersEnabled == true && _selectedLocalWorkerId.HasValue &&
             !host.ReadyCivilizations.Contains(_humanCivilization) &&
             host.GetHumanPersistentQueues(_humanCivilization).Any(q => q.Worker.Value == _selectedLocalWorkerId);
         if (!eligible || !InfrastructureArmed) _armedInfrastructureWorker = null;
