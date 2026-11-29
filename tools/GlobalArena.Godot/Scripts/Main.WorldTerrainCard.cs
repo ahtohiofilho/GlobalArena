@@ -15,6 +15,18 @@ public partial class Main
     private VBoxContainer? _terrainWidgets;
     private Label? _terrainSurface;
     private TextureRect? _terrainSurfaceIcon, _terrainFootState, _terrainShipState;
+    private FoundationFineFirstPhysicalGeography? _terrainArtWorld;
+    private long _terrainArtMaximum;
+
+    private GaTerrainVisualContract.Key ReadTerrainArtKey(FoundationFineFirstPhysicalGeography fine, int index)
+    {
+        if (!ReferenceEquals(_terrainArtWorld, fine))
+        {
+            _terrainArtMaximum = fine.FineElevationRaw.Max();
+            _terrainArtWorld = fine;
+        }
+        return GaTerrainVisualContract.Read(fine, index, _terrainArtMaximum);
+    }
     private readonly Dictionary<string, Label> _terrainMetricValues = new();
     private readonly Dictionary<string, (HBoxContainer Row, Label Value, ProgressBar Bar)> _terrainYieldWidgets = new();
 
@@ -117,6 +129,7 @@ public partial class Main
             _hudTerrainSummary.TooltipText = "Select terrain on the map";
             _terrainSurface!.Text = "—";
             _terrainSurfaceIcon!.Texture = GaHudWidgets.Picture("terrain");
+            _terrainSurfaceIcon.TooltipText = "Select terrain on the map";
             _terrainSurfaceIcon.Modulate = GaVisualFoundation.Muted;
             if (_terrainFootState!.GetParent() is Control foot) foot.Visible = false;
             if (_terrainShipState!.GetParent() is Control ship) ship.Visible = false;
@@ -160,13 +173,13 @@ public partial class Main
         }
         _terrainSurface!.Text = surfaceName;
         _terrainSurfaceIcon!.Modulate = Colors.White;
-        _terrainSurfaceIcon.Texture = surface switch
-        {
-            FoundationFineSurfaceKind.Land => GaEntityArt.Read("land"),
-            FoundationFineSurfaceKind.OpenWater => GaEntityArt.Read("water"),
-            FoundationFineSurfaceKind.FirmSeaIce => GaEntityArt.Read("ice"),
-            _ => GaHudWidgets.Picture("terrain")
-        };
+        var artKey = ReadTerrainArtKey(fine, index);
+        _terrainSurfaceIcon.Texture = GaTerrainArt.Read(artKey);
+        _terrainSurfaceIcon.TooltipText = artKey.Relief.HasValue
+            ? $"{artKey.Relief} · {artKey.Moisture} (visual categories, not slope or crop yield)"
+            : surfaceName;
+        if (_hudTerrainSummary is not null && artKey.Relief.HasValue)
+            _hudTerrainSummary.TooltipText = $"{_worldTerrainFacts.Text}\nVisual terrain: {artKey.Relief} · {artKey.Moisture}";
         _terrainMetricValues["temperature"].Text = GaDisplayNumbers.PhysicalMicro(fine.FineTemperatureRaw[index]);
         _terrainMetricValues["moisture"].Text = GaDisplayNumbers.PhysicalMicro(fine.FineMoistureRaw[index]);
         _terrainMetricValues["elevation"].Text = GaDisplayNumbers.PhysicalMicro(fine.FineElevationRaw[index] - fine.SeaLevelRaw);

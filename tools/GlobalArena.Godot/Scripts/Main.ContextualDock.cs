@@ -74,6 +74,7 @@ public partial class Main
         if (isCity)
         {
             _terrainSurfaceIcon!.Texture = GaEntityArt.Read("city");
+            _terrainSurfaceIcon.TooltipText = "City type illustration";
             _terrainSurfaceIcon.Modulate = Colors.White;
         }
         _hudTerrainCity!.Visible = isCity;

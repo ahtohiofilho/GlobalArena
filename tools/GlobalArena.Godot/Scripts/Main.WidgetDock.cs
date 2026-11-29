@@ -165,11 +165,35 @@ public partial class Main
         AssertContextualSelection(ContextualEntity.Worker);
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         GaEntityArt.AssertCatalog();
+        GaTerrainArt.AssertCatalog();
         AssertWorkerArt();
         AssertContextComposition(ContextualEntity.Worker);
         AssertOperationalCardLayout(bounds);
         AssertGraphiteHud();
 
+        // Exercise real land categories through the same tile callback as the map.
+        // A fixture need not contain all nine categories; synthetic catalog tests
+        // above exercise every combination independently of world distribution.
+        var geography = _r123FineGeography!;
+        var representatives = host.Incidence.FineTopology.Cells
+            .Where(c => geography.SurfaceAtIndex((int)c.Id.Value - 1) == FoundationFineSurfaceKind.Land &&
+                !_tacticalPreview.LocalSiteMarkerTileIds.Contains(c.Id.Value))
+            .GroupBy(c => ReadTerrainArtKey(geography, (int)c.Id.Value - 1))
+            .Select(group => group.First()).ToArray();
+        if (representatives.Length == 0)
+            throw new InvalidOperationException("Terrain art smoke requires a non-city land tile.");
+        foreach (var tile in representatives)
+        {
+            OnTacticalPhysicalTileClicked(new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, tile.Id));
+            AssertContextualSelection(ContextualEntity.Terrain);
+            AssertRetainedActor(retained);
+            var key = ReadTerrainArtKey(geography, (int)tile.Id.Value - 1);
+            if (_terrainSurfaceIcon?.Texture != GaTerrainArt.Read(key) ||
+                !_terrainSurfaceIcon.TooltipText.StartsWith($"{key.Relief} · {key.Moisture}", StringComparison.Ordinal) ||
+                host.StateHash != hash || !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues))
+                throw new InvalidOperationException("Signed terrain selection chose incorrect artwork or changed plans.");
+        }
+        GD.Print("GA_NEXT_R2372F2_SELECTION_PASS signed_key=true retained_actor=true read_only=true");
         var water = host.Incidence.FineTopology.Cells.First(c =>
             _r123FineGeography!.SurfaceAtIndex((int)c.Id.Value - 1) == FoundationFineSurfaceKind.OpenWater &&
             !_tacticalPreview.LocalSiteMarkerTileIds.Contains(c.Id.Value));
