@@ -50,10 +50,12 @@ public partial class Main
         if (InfrastructureArmed)
         {
             SetHudMoveArmed(false);
+            SetWorkArmed(false);
             if (_cityWindowLayer?.Visible == true) CloseConnectionDetail();
             if (_cityWindowLayer is not null) _cityWindowLayer.Hide();
         }
         RefreshInfrastructureArming();
+        RefreshWorkerCommandModes();
     }
 
     private void RefreshInfrastructureArming()
@@ -79,6 +81,13 @@ public partial class Main
     private void OnGeographicBuildTarget(ulong edge)
     {
         if (HudMoveArmed || _quickFundingEdge.HasValue) return;
+        if (WorkArmed)
+        {
+            // G.2 only selects the target. G.4 resolves operational eligibility
+            // and stages a real work order; never fund or assign a build here.
+            SelectGeographicCorridor(edge);
+            return;
+        }
         // A funded project (including own pending funding) is assigned, not
         // funded again. Otherwise require an explicitly armed actor set.
         if (_selectedLocalWorkerId.HasValue && TryAssignGeographicCorridor(edge)) return;

@@ -776,6 +776,7 @@ public partial class Main : Control
     private void EndFineCollectiveTurn()
     {
         if (_quickFundingEdge.HasValue) return;
+        SetWorkArmed(false);
         SetInfrastructureArmed(false);
         SetHudMoveArmed(false);
         if (_tacticalHost is null || _localOrderStatus is null) return;
@@ -1090,7 +1091,11 @@ public partial class Main : Control
             _planetWindow is null)
             return;
 
-        if (key.Keycode == Key.Escape && InfrastructureArmed)
+        if (key.Keycode == Key.Escape && WorkArmed)
+        {
+            SetWorkArmed(false);
+        }
+        else if (key.Keycode == Key.Escape && InfrastructureArmed)
         {
             SetInfrastructureArmed(false);
         }
@@ -1100,6 +1105,7 @@ public partial class Main : Control
         }
         else if (key.Keycode == Key.M)
         {
+            SetWorkArmed(false);
             SetInfrastructureArmed(false);
             SetHudMoveArmed(false);
             TogglePlanetWindow();

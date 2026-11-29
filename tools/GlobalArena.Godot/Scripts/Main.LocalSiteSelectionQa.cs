@@ -94,7 +94,7 @@ public partial class Main
             _operationalSelectedTile = physicalTileId;
             // Polygon and marker callbacks may both arrive for the same click.
             // Do not rebuild the window twice or disturb an open connection.
-            if (!HudMoveArmed && !InfrastructureArmed && (_cityWindowLayer?.Visible != true || _cityConnectionSource != physicalTileId))
+            if (!HudMoveArmed && !InfrastructureArmed && !WorkArmed && (_cityWindowLayer?.Visible != true || _cityConnectionSource != physicalTileId))
                 OpenSelectedCityWindow();
             if (LayeredWorldDock) RefreshFineTacticalWorkerControls();
             return;

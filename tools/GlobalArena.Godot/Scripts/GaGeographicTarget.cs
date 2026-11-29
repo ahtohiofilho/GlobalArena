@@ -15,7 +15,11 @@ public partial class GaGeographicTarget : Control
     private Vector2 _min, _max;
     private Color _surface;
     private ulong _source;
-    private ulong? _selected, _hover;
+    private ulong? _selected, _hover, _tileHover;
+    internal bool TileTargeting { get; private set; }
+    internal ulong? HoveredTile => _tileHover;
+    internal event Action? EmptySelected;
+    internal event Action<ulong>? TileSelected;
     internal event Action<ulong>? CorridorSelected;
     internal event Action<ulong>? CorridorRightClicked;
     internal event Action<string>? ReadoutChanged;
@@ -31,7 +35,7 @@ public partial class GaGeographicTarget : Control
         CustomMinimumSize = new Vector2(0, 172);
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
         MouseFilter = MouseFilterEnum.Stop;
-        MouseExited += () => SetHover(null);
+        MouseExited += () => { SetHover(null); SetTileHover(null); };
         Resized += QueueRedraw;
     }
 
@@ -53,14 +57,14 @@ public partial class GaGeographicTarget : Control
         var points = central.Concat(corridors.SelectMany(c => c.Polygon)).ToArray();
         _min = new Vector2(points.Min(v => v.X), points.Min(v => v.Y));
         _max = new Vector2(points.Max(v => v.X), points.Max(v => v.Y));
-        _hover = _selected = null;
+        _hover = _selected = _tileHover = null;
         UpdateReadout();
         QueueRedraw();
     }
 
     internal void SelectEdge(ulong? edge)
     {
-        _selected = _corridors.Any(c => Id(c) == edge) ? edge : null;
+        _selected = !TileTargeting && _corridors.Any(c => Id(c) == edge) ? edge : null;
         UpdateReadout();
         QueueRedraw();
     }
@@ -85,7 +89,7 @@ public partial class GaGeographicTarget : Control
     // neither edge; away from the center use the unique nearest corridor.
     internal ulong? Hit(Vector2 p)
     {
-        if (_central.Length == 0) return null;
+        if (TileTargeting || _central.Length == 0) return null;
         var candidates = new List<(ulong Id, float Distance)>();
         foreach (var c in _corridors)
         {
@@ -106,6 +110,33 @@ public partial class GaGeographicTarget : Control
             : Path(_corridors.Single(c => Id(c) == edge))[0].Lerp(Path(_corridors.Single(c => Id(c) == edge))[1], .75f);
     internal Vector2 CenterPoint => Map(Vector2.Zero);
 
+    internal void SetTileTargeting(bool active)
+    {
+        if (TileTargeting == active) return;
+        TileTargeting = active;
+        _hover = _selected = _tileHover = null;
+        UpdateReadout();
+        QueueRedraw();
+    }
+
+    internal ulong? HitTile(Vector2 pixel)
+    {
+        if (_central.Length == 0) return null;
+        if (Geometry2D.IsPointInPolygon(pixel, _central.Select(Map).ToArray())) return _source;
+        foreach (var c in _corridors)
+            if (Geometry2D.IsPointInPolygon(pixel, c.Polygon.Select(Map).ToArray()))
+                return c.Link.Neighbor.FineStrategicCellId.Value;
+        return null;
+    }
+
+    private void SetTileHover(ulong? tile)
+    {
+        if (_tileHover == tile) return;
+        _tileHover = tile;
+        UpdateReadout();
+        QueueRedraw();
+    }
+
     private void SetHover(ulong? id)
     {
         if (_hover == id) return;
@@ -116,6 +147,11 @@ public partial class GaGeographicTarget : Control
 
     private void UpdateReadout()
     {
+        if (TileTargeting)
+        {
+            ReadoutChanged?.Invoke(_tileHover.HasValue ? "Move · Tile target" : "Move · Select tile");
+            return;
+        }
         var id = _hover ?? _selected;
         var c = _corridors.FirstOrDefault(c => Id(c) == id);
         ReadoutChanged?.Invoke(c is null ? $"Tile {_source} · Select connection" :
@@ -124,16 +160,31 @@ public partial class GaGeographicTarget : Control
 
     public override void _GuiInput(InputEvent input)
     {
-        if (input is InputEventMouseMotion motion) SetHover(Hit(motion.Position));
+        if (input is InputEventMouseMotion motion)
+        {
+            if (TileTargeting) SetTileHover(HitTile(motion.Position));
+            else SetHover(Hit(motion.Position));
+        }
         else if (input is InputEventMouseButton button &&
             button.ButtonIndex is (MouseButton.Left or MouseButton.Right) && button.Pressed)
         {
+            if (TileTargeting)
+            {
+                if (button.ButtonIndex == MouseButton.Left)
+                {
+                    if (HitTile(button.Position) is { } tile) TileSelected?.Invoke(tile);
+                    else EmptySelected?.Invoke();
+                }
+                AcceptEvent();
+                return;
+            }
             var edge = Hit(button.Position);
             if (edge.HasValue)
             {
                 if (button.ButtonIndex == MouseButton.Left) CorridorSelected?.Invoke(edge.Value);
                 else CorridorRightClicked?.Invoke(edge.Value);
             }
+            else if (button.ButtonIndex == MouseButton.Left) EmptySelected?.Invoke();
             AcceptEvent();
         }
     }
@@ -151,8 +202,10 @@ public partial class GaGeographicTarget : Control
                 highlighted || central ? 1.8f : 1f, true);
         }
         var active = _hover ?? _selected;
-        foreach (var c in _corridors) Tile(c.Polygon, c.Surface.Darkened(.12f), false, Id(c) == active);
-        Tile(_central, _surface, true, false);
+        foreach (var c in _corridors) Tile(c.Polygon, c.Surface.Darkened(.12f), false,
+            TileTargeting ? _tileHover == c.Link.Neighbor.FineStrategicCellId.Value : Id(c) == active);
+        Tile(_central, _surface, true, TileTargeting && _tileHover == _source);
+        if (!TileTargeting)
         foreach (var c in _corridors)
         {
             var path = Path(c);

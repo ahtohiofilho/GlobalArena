@@ -136,6 +136,7 @@ public partial class Main
                 button.CustomMinimumSize = new Vector2(34, 30);
         RefreshOperationalFeedback();
         RefreshHudMoveVisual();
+        RefreshWorkerCommandModes();
     }
 
     private async Task ExerciseWidgetDock(FoundationTacticalHumanAiTurnHost host)
@@ -240,6 +241,7 @@ public partial class Main
         AssertGeographicTarget(host, _hudMapEdgeSource!.Value, retained);
         AssertContextComposition(ContextualEntity.Connection);
         await ExerciseGeographicCorridors(host, retained, water.Id.Value, link.Edge);
+        ExerciseWorkerCommandModes(host, retained);
 
         // Exercise real disclosure controls only while their entity is active.
         foreach (var name in new[] { "Infrastructure", "Terrain" })
