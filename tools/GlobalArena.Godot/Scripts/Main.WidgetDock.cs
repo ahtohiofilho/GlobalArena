@@ -216,11 +216,11 @@ public partial class Main
             section.Header.EmitSignal(Button.SignalName.Pressed);
             if (section.Content.Visible != was) throw new InvalidOperationException("Widget restore failed.");
         }
+        if (_selectedLocalWorkerId != retained)
+            throw new InvalidOperationException("Entity navigation erased retained worker.");
         OnOperationalWorkerSelected(retained);
         for (int frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         AssertContextComposition(ContextualEntity.Worker);
-        if (_selectedLocalWorkerId != retained)
-            throw new InvalidOperationException("Entity navigation erased retained worker.");
         _selectedLocalWorkerId = null;
         _selectedCartographicSite = null;
         _operationalSelectedTile = null;
