@@ -131,6 +131,7 @@ jobs:
           grep -q 'GA_NEXT_R2372G1A_SPRITE_PASS png=true alpha=true cloth_only=true cached=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372G1B_WORKER_MAP_PASS grouped=true own_only=true site_preserved=true actual_click=true read_only=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372G2_COMMAND_MODES_PASS exclusive=true move_tiles=true clear_corridor=true work_read_only=true' "$RUNNER_TEMP/local-economy.log"
+          grep -q 'GA_NEXT_R2372G3_DOCK_BUDGET_PASS responsive=true compact_actions=true geography_priority=true fixed_planet=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372F1_TERRAIN_CONTRACT_PASS nine_land_keys=true surface_priority=true signed_fields=true neutral_middle=true boundaries=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372F2_ART_PASS nine_variants=true cached=true water_ice_preserved=true distinct_pixels=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372F2_SELECTION_PASS signed_key=true retained_actor=true read_only=true' "$RUNNER_TEMP/local-economy.log"

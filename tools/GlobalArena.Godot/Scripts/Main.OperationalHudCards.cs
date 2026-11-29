@@ -117,6 +117,8 @@ public partial class Main
         // Keep the old silhouette only inside the hidden legacy row;
         // it is not the visible portrait in the Graphite contextual dock.
         var unitFacts = HudObjectFacts(unitRow);
+        unitRow.AddThemeConstantOverride("separation", 6);
+        unitFacts.AddThemeConstantOverride("separation", 2);
         _localWorkerSelector!.Reparent(unitFacts);
         _localWorkerSelector.CustomMinimumSize = new Vector2(0, 26);
         _localWorkerSelector.Visible = false; // no selection control in the dock

@@ -131,9 +131,7 @@ public partial class Main
         if (!_widgetSections.ContainsKey("Unit")) return;
         GaHudWidgets.IconButton(_localMoveButton!, "move", "Move (G): arm, then right-click destination on map; Esc cancels");
         GaHudWidgets.IconButton(_localCancelQueuedButton!, "cancel", "Remove or interrupt first order (X)");
-        if (_infrastructureArm is not null && _hudUnitActions is not null)
-            foreach (var button in _hudUnitActions.GetChildren().OfType<Button>())
-                button.CustomMinimumSize = new Vector2(34, 30);
+        ApplyCompactWorkerActionSizes();
         RefreshOperationalFeedback();
         RefreshHudMoveVisual();
         RefreshWorkerCommandModes();
@@ -207,6 +205,7 @@ public partial class Main
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         AssertEntityArt(_terrainSurfaceIcon!, GaEntityArt.Read("water"));
         AssertGeographicTarget(host, water.Id.Value, retained);
+        AssertDockVerticalBudget();
         AssertContextComposition(ContextualEntity.Terrain);
         AssertOperationalCardLayout(bounds);
         var site = _tacticalPreview.LocalSiteMarkerTileIds.First();

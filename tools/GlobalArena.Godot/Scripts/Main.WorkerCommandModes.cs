@@ -27,10 +27,12 @@ public partial class Main
         primary.MoveChild(_workArm, 2);
         _workArm.Pressed += () => SetWorkArmed(!WorkArmed);
         _workerSecondaryActions = new HBoxContainer { Name = "GANextWorkerSecondaryActions" };
-        _workerSecondaryActions.AddThemeConstantOverride("separation", 4);
-        facts.AddChild(_workerSecondaryActions);
+        _workerSecondaryActions.AddThemeConstantOverride("separation", 2);
+        primary.AddThemeConstantOverride("separation", 2);
+        primary.AddChild(_workerSecondaryActions);
         _localCancelQueuedButton!.Reparent(_workerSecondaryActions);
         _worldUnitDetails!.Reparent(_workerSecondaryActions);
+        ApplyCompactWorkerActionSizes();
     }
 
     private void SetWorkArmed(bool armed)

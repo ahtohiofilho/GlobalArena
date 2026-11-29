@@ -32,7 +32,7 @@ public partial class GaGeographicTarget : Control
     public GaGeographicTarget()
     {
         Name = "GANextGeographicTargetMap";
-        CustomMinimumSize = new Vector2(0, 172);
+        CustomMinimumSize = new Vector2(0, 216);
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
         MouseFilter = MouseFilterEnum.Stop;
         MouseExited += () => { SetHover(null); SetTileHover(null); };
