@@ -14,7 +14,10 @@ public partial class Main
     private ScrollContainer? _cityProductionTab;
     private Label? _cityProductionStatus;
     private GridContainer? _cityProductionGoods, _cityProductionTrade;
-    private VBoxContainer? _productivePanel, _productiveWorkers;
+    private VBoxContainer? _productivePanel;
+    private Container? _productiveWorkers;
+    private Label? _productiveWorkforceHeading;
+    private GaConnectionCapitalComparison? _productiveCapitalComparison;
     private GridContainer? _productiveCapital;
     private OptionButton? _productiveActivity;
     private LineEdit? _productiveAmount;
@@ -145,7 +148,9 @@ public partial class Main
         _productiveCropPotential = new Label { Name = "GANextNaturalCropPotential", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
         _productivePanel.AddChild(_productiveCropPotential);
         _productiveAmount = new LineEdit { Name = "GANextProductiveAmount", Text = "0.10" };
-        _productivePanel.AddChild(new Label { Text = "Investment amount ($)" });
+        _productiveCapitalComparison = new GaConnectionCapitalComparison { Name = "GANextProductiveCapitalComparison" };
+        _productivePanel.AddChild(_productiveCapitalComparison);
+        _productivePanel.AddChild(GaHudWidgets.MetricRow("capital", "Investment amount ($)", "Incremental investment", out _));
         _productivePanel.AddChild(_productiveAmount);
         _productiveAmount.TextChanged += _ => RefreshProductiveInvestmentControls();
         _productiveMoneySteps = GaMoneyInput.CreateSteps(_productiveAmount, RefreshProductiveInvestmentControls);
@@ -167,7 +172,9 @@ public partial class Main
         _productivePanel.AddChild(_productiveProgress);
         _productiveFeedback = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _productivePanel.AddChild(_productiveFeedback);
-        _productiveWorkers = new VBoxContainer { Name = "GANextProductiveWorkers" };
+        _productiveWorkforceHeading = new Label { Text = "WORKFORCE" };
+        _productivePanel.AddChild(_productiveWorkforceHeading);
+        _productiveWorkers = CreateWorkforceSlots("GANextProductiveWorkers");
         _productivePanel.AddChild(_productiveWorkers);
         _productivePanel.AddChild(new HSeparator());
     }
@@ -235,6 +242,14 @@ public partial class Main
         var active = capital.Single(r => r.Target == target);
         bool range = amount <= ulong.MaxValue - active.ActivatedCapitalMoneyMicro;
         bool affordable = valid && available >= GlobalArenaMoneyScale.FromMoneyMicro(amount);
+        if (LayeredWorldDock && _productiveCapitalComparison is not null)
+        {
+            ulong additional = project is not null ? active.PendingCapitalMoneyMicro : pending?.MoneyMicro ?? (valid && range ? amount : 0UL);
+            if (additional > ulong.MaxValue - active.ActivatedCapitalMoneyMicro) additional = 0UL;
+            _productiveCapitalComparison.Present(active.ActivatedCapitalMoneyMicro, additional,
+                project is not null ? "Funded" : pending is not null ? "Scheduled" : "Planned");
+            _productiveCapitalComparison.Show();
+        }
         _productiveAmount.Editable = !ready && pending is null && project is null;
         _productiveAmount.Visible = project is null;
         GaMoneyInput.RefreshSteps(_productiveMoneySteps, _productiveAmount);
@@ -254,7 +269,7 @@ public partial class Main
             pending is not null ? "Funding is private until the turn closes." : !valid ? "Enter a positive amount (up to six decimals)." :
             !range ? "Capital exceeds the supported range." : !affordable ? "Insufficient unreserved treasury cash." :
             "Select workers and queue funding. Remote workers must travel to the site.");
-        _productiveWorkers.AddChild(new Label { Text = "WORKFORCE" });
+        int assigned = 0;
         foreach (var q in host.GetHumanPersistentQueues(_humanCivilization))
         {
             var worker = host.Snapshot.Workers.Workers.Single(w => w.Id == q.Worker);
@@ -277,20 +292,28 @@ public partial class Main
                     }
                     catch (Exception ex) { SetFundingFeedback(_productiveFeedback!, "Command rejected: " + ex.Message); }
                 };
+                if (order is not null) assigned++;
+                PresentWorkforceSlot(button, q.Worker.Value, order is null ? "Assign" : q.ActiveOrderId == order.Id ? "Interrupt" : "Remove", order is not null);
                 _productiveWorkers.AddChild(button);
             }
             else
             {
                 var check = new CheckBox { Text = label, Disabled = ready || pending is not null,
                     ButtonPressed = pending is not null ? pending.Assignments.Any(a => a.Worker == q.Worker) : _productiveSelectedWorkers.Contains(q.Worker) };
+                if (check.ButtonPressed) assigned++;
+                PresentWorkforceSlot(check, q.Worker.Value, check.ButtonPressed ? "Remove" : "Add", check.ButtonPressed);
                 check.Toggled += value =>
                 {
+                    if (check.Disabled) return;
                     if (value) _productiveSelectedWorkers.Add(q.Worker); else _productiveSelectedWorkers.Remove(q.Worker);
+                    UpdateWorkforceSlotSelection(check, q.Worker.Value, value);
+                    RefreshWorkforceHeading(_productiveWorkforceHeading, _productiveSelectedWorkers.Count);
                     RefreshProductiveFundingConfirmation();
                 };
                 _productiveWorkers.AddChild(check);
             }
         }
+        RefreshWorkforceHeading(_productiveWorkforceHeading, assigned);
     }
 
     private void RefreshProductiveFundingConfirmation()
@@ -388,11 +411,19 @@ public partial class Main
         _productiveAmount.Text = GaDisplayNumbers.ExactMoneyInput(money);
         RefreshProductiveInvestmentControls();
         var check = _productiveWorkers!.GetChildren().OfType<CheckBox>()
-            .Single(b => b.Text.StartsWith($"Worker #{worker.Id.Value} |", StringComparison.Ordinal));
+            .Single(b => WorkforceSlotDetail(b).StartsWith($"Worker #{worker.Id.Value} |", StringComparison.Ordinal));
         var committedWorker = host.Snapshot.Workers.Workers.Single(w => w.Id == worker.Id);
-        if (!check.Text.Contains(DescribeCommittedCityWorkerActivity(host, committedWorker), StringComparison.Ordinal) ||
-            check.Text.Contains("At site", StringComparison.Ordinal) || committedWorker.Activity != PhysicalWorkerActivity.Producing)
+        if (!WorkforceSlotDetail(check).Contains(DescribeCommittedCityWorkerActivity(host, committedWorker), StringComparison.Ordinal) ||
+            WorkforceSlotDetail(check).Contains("At site", StringComparison.Ordinal) || committedWorker.Activity != PhysicalWorkerActivity.Producing)
             throw new InvalidOperationException("Productive workforce does not show committed occupation.");
+        if (LayeredWorldDock && (check.Icon is null || _productiveCapitalComparison?.IsVisibleInTree() != true || _productiveCapitalComparison.Addition != money))
+            throw new InvalidOperationException("Productive slots or capital comparison missing.");
+        check.ButtonPressed = true;
+        if (LayeredWorldDock && !check.Text.EndsWith("Remove", StringComparison.Ordinal))
+            throw new InvalidOperationException("Productive slot failed to reflect selection.");
+        check.ButtonPressed = false;
+        if (_productiveQueue?.Disabled != true || host.StateHash != before)
+            throw new InvalidOperationException("Removing productive worker did not restore private guard.");
         check.ButtonPressed = true;
         if (_productiveQueue?.Disabled != false || _productiveFeedback!.HasThemeColorOverride("font_color"))
             throw new InvalidOperationException("Affordable funding action unavailable or warning color retained.");
@@ -419,7 +450,7 @@ public partial class Main
         if (pending.IsActivated || pending.CompletedWorkMicro != 0UL || _productiveProgress?.IsVisibleInTree() != true)
             throw new InvalidOperationException("Funded project did not display actual pending progress.");
         var assign = _productiveWorkers.GetChildren().OfType<Button>()
-            .Single(b => b.Text.StartsWith($"Worker #{worker.Id.Value} |", StringComparison.Ordinal) && b.Text.EndsWith(" | Assign", StringComparison.Ordinal));
+            .Single(b => WorkforceSlotDetail(b).StartsWith($"Worker #{worker.Id.Value} |", StringComparison.Ordinal) && WorkforceSlotDetail(b).EndsWith(" | Assign", StringComparison.Ordinal));
         before = host.StateHash;
         assign.EmitSignal(Button.SignalName.Pressed);
         if (host.StateHash != before || !host.GetHumanPersistentQueues(_humanCivilization).Single(q => q.Worker == worker.Id)
@@ -439,6 +470,7 @@ public partial class Main
             _cityOverview?.Text.Contains("Own workers at site: 0", StringComparison.Ordinal) != true ||
             _cityOverview.Text.Contains($"Worker #{foreign.Id.Value} | ", StringComparison.Ordinal))
             throw new InvalidOperationException("Foreign city exposed private workforce or productive controls, or mutated authority.");
+        GD.Print("GA_NEXT_R2372H5B_PRODUCTIVE_SLOTS_PASS selection=true removal=true canonical=true");
         GD.Print("GA_NEXT_R2372G4A_PRODUCTIVE_BUILD_PASS canonical_planner=true captured_actor=true explicit_empty_confirmation=true private=true");
         GD.Print("GA_NEXT_R235F2_PRODUCTIVE_UI_PASS real_controls=true private_funding=true cancellation=true assignment=true activation=true foreign_hidden=true");
     }

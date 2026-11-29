@@ -30,7 +30,8 @@ public partial class Main
     private Button? _connectionCancel;
     private Label? _connectionFeedback;
     private VBoxContainer? _connectionFunding;
-    private VBoxContainer? _persistentFundingWorkers;
+    private Container? _persistentFundingWorkers;
+    private Label? _fundingWorkforceHeading;
     private readonly Dictionary<PhysicalTacticalEdgeId, HashSet<PhysicalWorkerId>> _fundingSelections = new();
     private Label? _constructionWorkforceTitle;
     private ulong? _connectionDestination;
@@ -39,7 +40,7 @@ public partial class Main
     private VBoxContainer? _constructionSection;
     private Label? _constructionStatus;
     private ProgressBar? _constructionProgress;
-    private VBoxContainer? _constructionWorkers;
+    private Container? _constructionWorkers;
 
     private void CreateCityWindow()
     {
@@ -191,7 +192,7 @@ public partial class Main
         body.AddChild(_connectionCapitalComparison);
         body.AddChild(_connectionFunding);
         _connectionFunding.AddChild(new Label { Text = "BUILD / IMPROVE TRANSPORT" });
-        _connectionFunding.AddChild(new Label { Text = "Investment amount ($)" });
+        _connectionFunding.AddChild(GaHudWidgets.MetricRow("capital", "Investment amount ($)", "Incremental investment", out _));
         _connectionAmount = new LineEdit { Text = "0.10" };
         _connectionAmount.TextChanged += _ => RefreshConnectionInvestmentControls();
         _connectionFunding.AddChild(_connectionAmount);
@@ -206,7 +207,10 @@ public partial class Main
             Disabled = true
         };
         _connectionInvest.Pressed += () => ChangeConnectionInvestment(false);
-        _persistentFundingWorkers = new VBoxContainer { Visible = false, Name = "GANextFundingWorkers" };
+        _fundingWorkforceHeading = new Label { Text = "WORKFORCE", Visible = false };
+        _connectionFunding.AddChild(_fundingWorkforceHeading);
+        _persistentFundingWorkers = CreateWorkforceSlots("GANextFundingWorkers");
+        _persistentFundingWorkers.Hide();
         _connectionFunding.AddChild(_persistentFundingWorkers);
 
         _connectionCancel = new Button { Text = "CANCEL PENDING INVESTMENT", Disabled = true };
@@ -220,10 +224,11 @@ public partial class Main
         _constructionStatus = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _constructionSection.AddChild(_constructionStatus);
         _constructionProgress = new ProgressBar { MinValue = 0, MaxValue = 100, ShowPercentage = true };
+        if (LayeredWorldDock) _constructionProgress.CustomMinimumSize = new Vector2(0, 18);
         _constructionSection.AddChild(_constructionProgress);
         _constructionWorkforceTitle = new Label { Text = "WORKFORCE" };
         _constructionSection.AddChild(_constructionWorkforceTitle);
-        _constructionWorkers = new VBoxContainer();
+        _constructionWorkers = CreateWorkforceSlots("GANextConstructionWorkers");
         _constructionSection.AddChild(_constructionWorkers);
         body.AddChild(new HSeparator());
         body.AddChild(_cityLinkDetailText);
@@ -647,9 +652,10 @@ public partial class Main
         _persistentFundingWorkers.Visible = host.PersistentOrdersEnabled && available;
         foreach (Node child in _persistentFundingWorkers.GetChildren())
         { _persistentFundingWorkers.RemoveChild(child); child.QueueFree(); }
+        if (_fundingWorkforceHeading is not null) _fundingWorkforceHeading.Visible = _persistentFundingWorkers.Visible;
         if (!_persistentFundingWorkers.Visible) return;
-        _persistentFundingWorkers.AddChild(new Label { Text = "WORKFORCE | Select workers" });
-        _persistentFundingWorkers.AddChild(new Label { Text = "Workers may be assigned from other nodes. They travel to the site when their build order becomes active.", AutowrapMode = TextServer.AutowrapMode.WordSmart });
+        if (!LayeredWorldDock)
+            _persistentFundingWorkers.AddChild(new Label { Text = "Workers may travel to the site when their build order becomes active.", AutowrapMode = TextServer.AutowrapMode.WordSmart });
         var endpoints = host.Incidence.FineTopology.Edges.Single(e => e.Id == edge.FineStrategicEdgeId).IncidentCellIds;
         if (!_fundingSelections.TryGetValue(edge, out var selected))
             _fundingSelections[edge] = selected = new HashSet<PhysicalWorkerId>();
@@ -664,9 +670,23 @@ public partial class Main
                 ButtonPressed = pending ? committedPlan!.Assignments.Any(a => a.Worker == q.Worker) : selected.Contains(q.Worker),
                 Disabled = ready || pending
             };
-            check.Toggled += value => { if (value) selected.Add(q.Worker); else selected.Remove(q.Worker); };
+            PresentWorkforceSlot(check, q.Worker.Value, check.ButtonPressed ? "Remove" : "Add", check.ButtonPressed);
+            check.Toggled += value =>
+            {
+                if (check.Disabled) return;
+                if (value) selected.Add(q.Worker); else selected.Remove(q.Worker);
+                UpdateWorkforceSlotSelection(check, q.Worker.Value, value);
+                if (_quickFundingEdge == edge)
+                {
+                    _quickFundingWorkers = selected.OrderBy(w => w.Value).ToArray();
+                    _quickNoWorkers!.SetPressedNoSignal(false);
+                    RefreshConnectionInvestmentControls();
+                }
+                else RefreshWorkforceHeading(_fundingWorkforceHeading, selected.Count);
+            };
             _persistentFundingWorkers.AddChild(check);
         }
+        RefreshWorkforceHeading(_fundingWorkforceHeading, pending ? committedPlan!.Assignments.Count : selected.Count);
     }
 
     private void RefreshPersistentConstructionWorkers(FoundationConstructionProject project, bool ready)
@@ -695,8 +715,10 @@ public partial class Main
                 }
                 catch (Exception ex) { if (_connectionFeedback is not null) SetFundingFeedback(_connectionFeedback, "Command rejected: " + ex.Message); }
             };
+            PresentWorkforceSlot(button, q.Worker.Value, label, order is not null);
             _constructionWorkers!.AddChild(button);
         }
+        RefreshWorkforceHeading(_constructionWorkforceTitle, queues.Count(q => q.Orders.Any(o => o.Kind == FoundationWorkerOrderKind.Build && o.ProjectId == project.Id)));
         // Status is derived from committed authority, not projected edits.
         var active = host.Snapshot.WorkerOrders.Queues.Where(q =>
             q.Orders.Any(o => o.Id == q.ActiveOrderId && o.Kind == FoundationWorkerOrderKind.Build && o.ProjectId == project.Id)).ToArray();
