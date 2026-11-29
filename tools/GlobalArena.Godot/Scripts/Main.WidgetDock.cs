@@ -131,6 +131,9 @@ public partial class Main
         if (!_widgetSections.ContainsKey("Unit")) return;
         GaHudWidgets.IconButton(_localMoveButton!, "move", "Move (G): arm, then right-click destination on map; Esc cancels");
         GaHudWidgets.IconButton(_localCancelQueuedButton!, "cancel", "Remove or interrupt first order (X)");
+        if (_infrastructureArm is not null && _hudUnitActions is not null)
+            foreach (var button in _hudUnitActions.GetChildren().OfType<Button>())
+                button.CustomMinimumSize = new Vector2(34, 30);
         RefreshOperationalFeedback();
         RefreshHudMoveVisual();
     }
