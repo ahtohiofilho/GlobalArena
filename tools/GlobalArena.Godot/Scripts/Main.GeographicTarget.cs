@@ -28,6 +28,7 @@ public partial class Main
         _geographicProject = new Button { Name = "GANextGeographicProject", Text = "Project", Visible = false };
         _geographicProject.Pressed += OpenGeographicProject;
         _geographicTarget.AddChild(_geographicProject);
+        ComposeGeographicAssignment();
         _hudTerrainSummary!.GetParent().AddChild(_geographicTarget);
     }
 
@@ -41,6 +42,7 @@ public partial class Main
         if (!explicitTarget || host is null || fine is null || !source.HasValue || _tacticalPreview is null)
         {
             _geographicTarget.Hide();
+            if (_geographicAssign is not null) _geographicAssign.Hide();
             _geographicSource = null;
             return;
         }
@@ -76,6 +78,7 @@ public partial class Main
         _geographicMap.SelectEdge(_hudMapEdge?.FineStrategicEdgeId.Value);
         _geographicProject!.Visible = _hudMapEdge.HasValue && host.PersistentOrdersEnabled;
         _geographicProject.Disabled = host.ReadyCivilizations.Contains(_humanCivilization);
+        RefreshGeographicAssignment();
         _geographicTarget.Show();
     }
 
