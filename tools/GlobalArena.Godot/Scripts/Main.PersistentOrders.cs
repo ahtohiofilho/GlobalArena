@@ -807,8 +807,8 @@ public partial class Main
             _connectionAmount!.Text = "0.10";
             RefreshConnectionInvestmentControls();
             var remoteCheck = _persistentFundingWorkers!.GetChildren().OfType<CheckBox>()
-                .Single(b => b.Text.StartsWith($"Worker #{worker.Id.Value} |", StringComparison.Ordinal));
-            if (!remoteCheck.IsVisibleInTree() || !remoteCheck.Text.Contains("Travel required") ||
+                .Single(b => WorkforceSlotDetail(b).StartsWith($"Worker #{worker.Id.Value} |", StringComparison.Ordinal));
+            if (!remoteCheck.IsVisibleInTree() || !WorkforceSlotDetail(remoteCheck).Contains("Travel required") ||
                 _connectionInvest!.Disabled || !_connectionInvest.IsVisibleInTree() ||
                 _connectionFunding!.IsAncestorOf(_connectionInvest))
                 throw new InvalidOperationException("Remote workforce or pinned construction action unavailable.");

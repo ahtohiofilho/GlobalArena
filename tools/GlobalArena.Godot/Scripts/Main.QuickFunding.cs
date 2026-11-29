@@ -150,14 +150,15 @@ public partial class Main
         bool quick = _quickFundingEdge == edge;
         _quickFundingControls.Visible = quick;
         if (!quick) return;
-        _persistentFundingWorkers!.Hide();
+        // The same editable illustrated slots serve both entry paths.
         _cityLinkDetailText!.Hide();
         _connectionTradeDetail!.Hide();
         _r227CloseConnection!.Text = "Cancel";
         _connectionInvest!.Text = "Confirm";
         if (_connectionHeading is not null)
-            _connectionHeading.Text = $"Logistics investment | {_cityConnectionSource} — {_connectionDestination}";
-        _quickFundingActor!.Text = _quickFundingWorkers.Length switch
+            _connectionHeading.Text = LayeredWorldDock ? "LOGISTICS INVESTMENT" : $"Logistics investment | {_cityConnectionSource} — {_connectionDestination}";
+        _quickFundingActor!.Visible = !LayeredWorldDock;
+        _quickFundingActor.Text = _quickFundingWorkers.Length switch
         {
             0 => "Assigned workers: 0 · Assign later",
             1 => $"Assigned worker: #{_quickFundingWorkers[0].Value}",
@@ -243,6 +244,22 @@ public partial class Main
             _cityLinkDetail?.IsVisibleInTree() != true || host.StateHash != hash ||
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Worker-first funding did not capture exact edge/actor read-only.");
+        // Exercise real native slot signals; changing the captured selection is
+        // an explicit UI action and does not stage a funding/worker edit.
+        var slot = _persistentFundingWorkers!.GetChildren().OfType<CheckBox>()
+            .Single(b => WorkforceSlotDetail(b).StartsWith($"Worker #{worker.Value} |", StringComparison.Ordinal));
+        if (slot.Icon is null || !slot.ButtonPressed || !slot.IsVisibleInTree())
+            throw new InvalidOperationException("Quick funding worker slot missing.");
+        slot.ButtonPressed = false;
+        if (_quickFundingWorkers.Length != 0 || _quickNoWorkers?.Visible != true || _connectionInvest?.Disabled != true || host.StateHash != hash)
+            throw new InvalidOperationException("Removing last worker must require explicit workerless confirmation.");
+        slot = _persistentFundingWorkers.GetChildren().OfType<CheckBox>()
+            .Single(b => WorkforceSlotDetail(b).StartsWith($"Worker #{worker.Value} |", StringComparison.Ordinal));
+        slot.ButtonPressed = true;
+        if (!_quickFundingWorkers.SequenceEqual(new[] { worker }) || _quickNoWorkers?.Visible != false || host.StateHash != hash ||
+            !SameAssignmentQueues(host.GetHumanPersistentQueues(_humanCivilization), queues) || !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
+            throw new InvalidOperationException("Quick funding slot selection changed authority or lost worker identity.");
+        GD.Print("GA_NEXT_R2372H5B_LOGISTICS_SLOTS_PASS add_remove=true empty_guard=true read_only=true");
         GaMoneyInput.ExerciseSteps(_connectionMoneySteps!, _connectionAmount!, RefreshConnectionInvestmentControls);
         _connectionAmount!.Text = "4";
         RefreshConnectionInvestmentControls();
