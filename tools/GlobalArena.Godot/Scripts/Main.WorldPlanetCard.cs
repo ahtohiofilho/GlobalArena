@@ -13,7 +13,7 @@ public partial class Main
     private Button? _worldPlanetAtlas;
     private Control? _planetVisualSlot;
     private HBoxContainer? _planetLegacyHeader;
-    private const int PlanetVisualHeight = 220;
+    private const int PlanetVisualHeight = 156; // initial budget before first dock layout
 
     private static string PlanetTileShare(int count, int total) =>
         FormattableString.Invariant($"{100m * count / total:0.#}%");
@@ -128,7 +128,7 @@ public partial class Main
         if (_planetLegacyHeader?.IsVisibleInTree() != false || _worldPlanetMetrics?.IsVisibleInTree() != false ||
             !slot.IsVisibleInTree() || !inset.IsVisibleInTree() || !atlas.IsVisibleInTree() ||
             atlas.GetParent() != slot || inset.GetParent() != slot ||
-            bounds.Size.Y < PlanetVisualHeight - 1f || bounds.Size.X < 200f ||
+            Math.Abs(bounds.Size.Y - slot.CustomMinimumSize.Y) > 1f || bounds.Size.X < 200f ||
             inset.GetGlobalRect().Size.DistanceTo(bounds.Size) > 1f ||
             atlas.GetGlobalRect().Size.DistanceTo(bounds.Size) > 1f ||
             atlas.GetGlobalRect().Position.DistanceTo(bounds.Position) > 1f ||
