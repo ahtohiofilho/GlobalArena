@@ -1122,6 +1122,15 @@ public partial class Main : Control
                 GetViewport().SetInputAsHandled();
             return; // valid keys continue into native GUI, never game commands
         }
+        if (UnifiedWorkOpen && @event is InputEventKey workKey)
+        {
+            if (workKey.Pressed && workKey.Keycode == Key.Escape)
+            {
+                CloseUnifiedWork();
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
         if (UnifiedBuildOpen && @event is InputEventKey buildKey)
         {
             if (buildKey.Pressed && buildKey.Keycode == Key.Escape)

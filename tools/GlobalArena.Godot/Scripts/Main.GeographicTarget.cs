@@ -104,7 +104,7 @@ public partial class Main
         _geographicProject!.Visible = _hudMapEdge.HasValue && host.PersistentOrdersEnabled && !WorkArmed && !HudMoveArmed;
         _geographicProject.Disabled = host.ReadyCivilizations.Contains(_humanCivilization);
         RefreshGeographicAssignment();
-        _geographicTarget.Visible = !UnifiedBuildOpen;
+        _geographicTarget.Visible = !UnifiedBuildOpen && !UnifiedWorkOpen;
         RefreshGeographicProductiveBuild();
         RefreshGeographicWork();
     }
@@ -112,6 +112,7 @@ public partial class Main
     private void OnGeographicCorridorLeftClicked(ulong id)
     {
         if (UnifiedBuildOpen) { ChooseUnifiedBuildCorridor(id); return; }
+        if (UnifiedWorkOpen) { ChooseUnifiedWorkCorridor(id); return; }
         SelectGeographicCorridor(id);
         // Preserve targeting modes and the existing right-click Build/Work path.
         if (!HudMoveArmed && !WorkArmed && !InfrastructureArmed && !_quickFundingEdge.HasValue &&

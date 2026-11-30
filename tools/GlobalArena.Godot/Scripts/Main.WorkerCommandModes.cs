@@ -24,7 +24,7 @@ public partial class Main
         _workArm.CustomMinimumSize = new Vector2(34, 30);
         primary.AddChild(_workArm);
         primary.MoveChild(_workArm, 2);
-        _workArm.Pressed += () => SetWorkArmed(!WorkArmed);
+        _workArm.Pressed += OpenUnifiedWork;
         // Five direct siblings share one native layout pass. Keep secondary
         // commands at the end, rather than nesting a second HBox.
         primary.AddThemeConstantOverride("separation", 2);
@@ -56,7 +56,7 @@ public partial class Main
         _workArm.SetPressedNoSignal(WorkArmed);
         _workArm.TooltipText = WorkArmed
             ? "Work: select local tile or corridor, then confirm activity. Esc cancels."
-            : SilentProduction ? "Work: choose local production or operate a connection" : "Work: operate local infrastructure (not construction)";
+            : "Work: open activity planner";
         _geographicMap?.SetTileTargeting(HudMoveArmed);
         if (_geographicProject is not null)
             _geographicProject.Visible = _hudMapEdge.HasValue && !WorkArmed && !HudMoveArmed &&
@@ -106,8 +106,8 @@ public partial class Main
         SetInfrastructureArmed(true);
         if (!InfrastructureArmed || HudMoveArmed || WorkArmed || map.TileTargeting)
             throw new InvalidOperationException("Build mode is not exclusive.");
-        _workArm!.EmitSignal(Button.SignalName.Pressed);
-        if (!WorkArmed || InfrastructureArmed || HudMoveArmed || !_workArm.ButtonPressed)
+        SetWorkArmed(true);
+        if (!WorkArmed || InfrastructureArmed || HudMoveArmed || _workArm?.ButtonPressed != true)
             throw new InvalidOperationException("Work mode is not exclusive.");
         using var right = new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true,
             Position = map.TargetPoint(edge) };
@@ -120,7 +120,7 @@ public partial class Main
         if (_hudMapEdge.HasValue || map.Selected.HasValue || !WorkArmed)
             throw new InvalidOperationException("Empty geography must clear corridor only.");
         SetWorkArmed(false);
-        if (_workArm.ButtonPressed || host.StateHash != hash ||
+        if (_workArm?.ButtonPressed == true || host.StateHash != hash ||
             !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues) ||
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Command modes changed authoritative state.");
