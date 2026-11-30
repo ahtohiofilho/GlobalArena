@@ -64,15 +64,17 @@ public partial class Main
         bool eligible = CanArmInfrastructure(workers);
         if (!eligible || !InfrastructureArmed) _armedInfrastructureWorkers = Array.Empty<PhysicalWorkerId>();
         bool armed = InfrastructureArmed;
-        _infrastructureArm.Disabled = !eligible || workers.Length != 1;
-        _infrastructureArm.SetPressedNoSignal(armed && workers.Length == 1);
-        string hint = armed ? "Select a tile for productive construction, or right-click a corridor for logistics. Esc cancels."
+        bool planner = UnifiedBuildOpen;
+        int actorCount = planner ? _buildWorkers.Length : workers.Length;
+        _infrastructureArm.Disabled = planner || !eligible || workers.Length != 1;
+        _infrastructureArm.SetPressedNoSignal((armed || planner) && actorCount == 1);
+        string hint = planner ? "Build planner open. Esc closes." : armed ? "Select a tile for productive construction, or right-click a corridor for logistics. Esc cancels."
             : "Build: open construction planner";
         _infrastructureArm.TooltipText = hint;
         if (_groupInfrastructureArm is not null)
         {
-            _groupInfrastructureArm.Disabled = !eligible || workers.Length < 2;
-            _groupInfrastructureArm.SetPressedNoSignal(armed && workers.Length > 1);
+            _groupInfrastructureArm.Disabled = planner || !eligible || workers.Length < 2;
+            _groupInfrastructureArm.SetPressedNoSignal((armed || planner) && actorCount > 1);
             _groupInfrastructureArm.TooltipText = hint;
         }
     }
