@@ -291,6 +291,19 @@ public partial class Main
             throw new InvalidOperationException("Infrastructure did not open the canonical connection dialog.");
         if (fund)
         {
+            var inputQueues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
+            var inputFunding = host.GetHumanPersistentFunding(_humanCivilization).ToArray();
+            var camera = _tacticalPreview!.TacticalCameraState;
+            int pendingBeforeInput = host.PendingOrderCount;
+            GaMoneyInput.ExerciseEditor(_connectionAmount!, RefreshConnectionInvestmentControls);
+            if (_cityLinkDetail?.IsVisibleInTree() != true ||
+                _civilizationWindowLayer?.Visible == true || _planetWindow?.Visible == true ||
+                host.StateHash != hash || host.PendingOrderCount != pendingBeforeInput ||
+                _tacticalPreview.TacticalCameraState != camera ||
+                !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(inputQueues) ||
+                !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(inputFunding))
+                throw new InvalidOperationException("Ordinary Connection editor leaked a game shortcut.");
+            GD.Print("GA_NEXT_R2372I5_CONNECTION_INPUT_PASS native_keys=true exact_decimal=true shortcuts_isolated=true malformed_bulk_zero=true");
             _connectionAmount!.Text = "0.10";
             RefreshConnectionInvestmentControls();
             if (_connectionInvest?.Disabled != false) throw new InvalidOperationException("Smoke funding unavailable after close.");

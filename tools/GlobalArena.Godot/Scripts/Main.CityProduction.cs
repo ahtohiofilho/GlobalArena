@@ -152,7 +152,7 @@ public partial class Main
         _productivePanel.AddChild(_productiveCapitalComparison);
         _productivePanel.AddChild(GaHudWidgets.MetricRow("capital", "Investment amount ($)", "Incremental investment", out _));
         _productivePanel.AddChild(_productiveAmount);
-        _productiveAmount.TextChanged += _ => RefreshProductiveInvestmentControls();
+        GaMoneyInput.BindEditor(_productiveAmount, RefreshProductiveInvestmentControls);
         _productiveMoneySteps = GaMoneyInput.CreateSteps(_productiveAmount, RefreshProductiveInvestmentControls);
         _productivePanel.AddChild(_productiveMoneySteps);
         var actions = new HBoxContainer();
@@ -398,6 +398,15 @@ public partial class Main
         LogCropDiagnosticWitness(host, node);
         if (host.Incidence.FineTopology.Cells.Count >= 251)
             LogCropDiagnosticWitness(host, new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, new StrategicCellId(251UL)));
+        var inputQueues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
+        int pendingBeforeInput = host.PendingOrderCount;
+        GaMoneyInput.ExerciseEditor(_productiveAmount!, RefreshProductiveInvestmentControls);
+        if (_cityProductionTab?.IsVisibleInTree() != true ||
+            _civilizationWindowLayer?.Visible == true || host.StateHash != before ||
+            host.PendingOrderCount != pendingBeforeInput ||
+            !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(inputQueues))
+            throw new InvalidOperationException("Productive editor leaked a game shortcut.");
+        GD.Print("GA_NEXT_R2372I5_PRODUCTIVE_INPUT_PASS native_keys=true exact_decimal=true shortcuts_isolated=true malformed_bulk_zero=true");
         GaMoneyInput.ExerciseSteps(_productiveMoneySteps!, _productiveAmount!, RefreshProductiveInvestmentControls);
         if (host.StateHash != before || host.GetHumanPendingProductiveFunding(_humanCivilization).Count != 0)
             throw new InvalidOperationException("Productive money steps changed funding or authoritative state.");

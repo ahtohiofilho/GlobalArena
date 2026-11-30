@@ -1107,8 +1107,21 @@ public partial class Main : Control
         RefreshFineTacticalWorkerControls();
     }
 
+    // _Input precedes Godot GUI delivery, so global game shortcuts must
+    // yield to an actual focused editor, not just to one funding window.
+    private LineEdit? FocusedTextEditor() =>
+        GetViewport().GuiGetFocusOwner() is LineEdit { Editable: true } field &&
+        field.IsVisibleInTree() ? field : null;
+
     public override void _Input(InputEvent @event)
     {
+        if (@event is InputEventKey editingKey && editingKey.Keycode != Key.Escape &&
+            FocusedTextEditor() is { } editor)
+        {
+            if (GaMoneyInput.RejectPrintableKey(editor, editingKey))
+                GetViewport().SetInputAsHandled();
+            return; // valid keys continue into native GUI, never game commands
+        }
         if (_quickFundingEdge.HasValue && @event is InputEventKey fundingKey)
         {
             if (fundingKey.Pressed && fundingKey.Keycode == Key.Escape)
@@ -1235,7 +1248,7 @@ public partial class Main : Control
         if (@event is not InputEventKey key || !key.Pressed || key.Echo)
             return;
         // Normal tactical play routes these through _Input, never twice.
-        if (_workspaceWindow is not null) return;
+        if (_workspaceWindow is not null || FocusedTextEditor() is not null) return;
         // The old G/P/X bridge remains exclusively in the historical
         // Godot smoke until authoritative G(18,0) worker locations ship.
         if (_strategicHudPanel?.Visible != true) return;
