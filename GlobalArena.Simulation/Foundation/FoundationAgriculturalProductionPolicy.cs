@@ -79,10 +79,6 @@ public sealed class FoundationAgriculturalProductionPolicy
                 ? (basic.Wood, LimitForestryByClimate(node, basic.WoodWholeTurnOutput))
                 : (basic.Stone, LimitStoneByRelief(node, basic.StoneWholeTurnOutput));
         }
-        if (occupation == PhysicalWorkerOccupation.Mining)
-            return (worker.Commodity, LimitStoneByRelief(node, worker.OutputMicroPerTurn));
-        if (occupation == PhysicalWorkerOccupation.Forestry)
-            return (worker.Commodity, LimitForestryByClimate(node, worker.OutputMicroPerTurn));
         if (occupation == PhysicalWorkerOccupation.Agriculture)
             return (worker.Commodity, LimitByClimate(node, worker.OutputMicroPerTurn));
         return (worker.Commodity, worker.OutputMicroPerTurn);
