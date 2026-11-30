@@ -88,6 +88,12 @@ public partial class Main
         _worldUnitQueue!.Text = q.Orders.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         _worldUnitQueueMetric!.TooltipText = $"Orders: {q.Orders.Count}" +
             (changed ? " | Pending submission (E)" : q.ActiveOrderId.HasValue ? " | Active" : " | Committed");
+        foreach (var order in q.Orders.Where(o => o.Kind is FoundationWorkerOrderKind.Build or FoundationWorkerOrderKind.BuildProductive))
+        {
+            bool published = committed.Orders.Any(o => o == order);
+            _worldUnitQueueMetric.TooltipText += $"\n{(order.Kind == FoundationWorkerOrderKind.Build ? "Connection" : "Productive")} build #{order.ProjectId}: " +
+                (!published ? "Scheduled (E)" : committed.ActiveOrderId == order.Id ? "Active order" : "Queued");
+        }
         _worldUnitQueueState!.Texture = GaHudWidgets.Icon(changed ? "pending" : q.ActiveOrderId.HasValue ? "active" : "check");
         _worldUnitQueueState.Modulate = changed ? GaVisualFoundation.Warm : GaVisualFoundation.Muted;
         if (_worldUnitDetails is not null) _worldUnitDetails.Disabled = false;

@@ -24,9 +24,16 @@ public partial class Main
     private void RecordCityWorkerCropEvidence(FoundationTacticalHumanAiTurnHost host, FoundationTacticalCollectiveReceipt receipt)
     {
         _cityWorkerCropEvidence.Clear();
+        _closedConstructionWork.Clear();
         _cityWorkerCropHost = null;
         if (!receipt.ReplayMatched || receipt.Hash != host.StateHash || receipt.PersistentTimeline is not { } timeline) return;
         var own = host.Snapshot.Workers.Workers.Where(w => w.Owner == _humanCivilization).Select(w => w.Id).ToHashSet();
+        foreach (var slice in timeline.Slices.Where(s => own.Contains(s.Worker) && s.DurationMicro > 0 &&
+            (s.ProjectId.HasValue || s.ProductiveProjectId.HasValue)))
+        {
+            var key = (slice.ProductiveProjectId.HasValue, (slice.ProductiveProjectId ?? slice.ProjectId)!.Value, slice.Worker);
+            _closedConstructionWork[key] = checked(_closedConstructionWork.GetValueOrDefault(key) + slice.DurationMicro);
+        }
         foreach (var group in timeline.Slices.Where(s => own.Contains(s.Worker) && s.DurationMicro > 0).GroupBy(s => s.Worker))
         {
             var last = group.OrderBy(s => s.StartMicro).Last();

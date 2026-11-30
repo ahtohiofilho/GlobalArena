@@ -12,12 +12,20 @@ public partial class GaGeographicTarget : Control
 
     private Vector2[] _central = Array.Empty<Vector2>();
     private Corridor[] _corridors = Array.Empty<Corridor>();
-    internal readonly record struct InfrastructureState(bool Installed, bool Pending, bool Building);
+    internal readonly record struct InfrastructureState(bool Installed, bool Pending, bool Building,
+        ulong CompletedWork = 0, ulong RequiredWork = 0)
+    {
+        internal float Progress => RequiredWork == 0 ? 0f : (float)((double)CompletedWork / RequiredWork);
+        internal string Description => Pending ? "Scheduled funding · E to submit" :
+            Building ? FormattableString.Invariant($"Funded · {Math.Min(CompletedWork == RequiredWork ? 100d : 99.9d, 100d * Progress):0.0}% physical work") :
+            Installed ? "Active infrastructure" : "Natural connection";
+    }
     private IReadOnlyDictionary<ulong, InfrastructureState> _infrastructure = new Dictionary<ulong, InfrastructureState>();
     internal InfrastructureState ReadInfrastructure(ulong id) => _infrastructure.TryGetValue(id, out var state) ? state : default;
     internal void PresentInfrastructure(IReadOnlyDictionary<ulong, InfrastructureState> states)
     {
         _infrastructure = states;
+        UpdateReadout();
         QueueRedraw();
     }
     private Vector2 _min, _max;
@@ -162,7 +170,7 @@ public partial class GaGeographicTarget : Control
         }
         var id = _hover ?? _selected;
         var c = _corridors.FirstOrDefault(c => Id(c) == id);
-        ReadoutChanged?.Invoke(c is null ? "" : "Connection selected");
+        ReadoutChanged?.Invoke(c is null ? "" : ReadInfrastructure(Id(c)).Description);
     }
 
     public override void _GuiInput(InputEvent input)
@@ -242,7 +250,14 @@ public partial class GaGeographicTarget : Control
                 var rect = new Rect2(path[1] - new Vector2(7, 7), new Vector2(14, 14));
                 DrawRect(rect, new Color("#282a29"));
                 DrawRect(rect, color, false, 1f);
-                DrawTextureRect(GaHudWidgets.Icon("build"), rect.Grow(-2f), false, color);
+                DrawTextureRect(GaHudWidgets.Icon(state.Pending ? "pending" : "build"), rect.Grow(-2f), false, color);
+                if (state.Building && state.RequiredWork > 0)
+                {
+                    var track = new Rect2(rect.Position + new Vector2(0, rect.Size.Y + 1), new Vector2(rect.Size.X, 3));
+                    DrawRect(track, new Color("#202426"));
+                    if (state.CompletedWork > 0)
+                        DrawRect(new Rect2(track.Position, new Vector2(track.Size.X * state.Progress, track.Size.Y)), color);
+                }
             }
         }
         foreach (var c in _corridors)
