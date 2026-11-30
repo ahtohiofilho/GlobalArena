@@ -13,7 +13,8 @@ public partial class Main
     private Button? _r224Open, _r224Apply;
     private Control? _r224Window;
     private GaFloatingWindow? _r224Floating;
-    private VBoxContainer? _r224Body;
+    private VBoxContainer? _r224Body, _r224LegacyBase;
+    private bool SilentProduction => LayeredWorldDock && _tacticalHost?.DefaultAutomaticBaseEnabled == true;
     private Node? _r224QueueHome;
     private int _r224QueueIndex;
     private Label? _r224Identity, _r224BaseReadout, _r224Status;
@@ -74,25 +75,28 @@ public partial class Main
             scroll.AddChild(_r224Body);
             _r224Identity = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
             _r224Body.AddChild(_r224Identity);
-            _r224Body.AddChild(new Label { Text = "BASE ACTIVITY" });
+            _r224LegacyBase = new VBoxContainer { Visible = !SilentProduction };
+            _r224Body.AddChild(_r224LegacyBase);
+            _r224LegacyBase.AddChild(new Label { Text = "BASE ACTIVITY" });
             _r224BaseReadout = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
-            _r224Body.AddChild(_r224BaseReadout);
+            _r224LegacyBase.AddChild(_r224BaseReadout);
             _r224Activity = new OptionButton { Name = "GANextBaseActivity", FitToLongestItem = false };
-            _r224Body.AddChild(_r224Activity);
+            _r224LegacyBase.AddChild(_r224Activity);
             _r224Apply = new Button { Name = "GANextApplyBaseActivity", Text = _tacticalHost.ExperimentalLocalEconomyEnabled ? "Set base activity" : "Set manual base activity" };
             _r224Apply.Pressed += StageR224BaseActivity;
-            _r224Body.AddChild(_r224Apply);
-            _r224Body.AddChild(new Label { Text = _tacticalHost.ExperimentalLocalEconomyEnabled
+            _r224LegacyBase.AddChild(_r224Apply);
+            _r224LegacyBase.AddChild(new Label { Text = _tacticalHost.ExperimentalLocalEconomyEnabled
                 ? "Automatic allocation: local tile only (experimental)" : "Automatic allocation: not available" });
             _r224Status = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
-            _r224Body.AddChild(_r224Status);
+            _r224LegacyBase.AddChild(_r224Status);
             _r224Body.AddChild(new HSeparator());
             _r224Body.AddChild(new Label { Text = "TASK QUEUE | Add tasks using map and dock controls" });
         }
         if (_r225DetailParking is not null)
         {
             foreach (var control in _r225DetailControls)
-                if (control.GetParent() != _r224Body) control.Reparent(_r224Body!);
+                if ((!SilentProduction || control == _persistentQueuePanel) && control.GetParent() != _r224Body)
+                    control.Reparent(_r224Body!);
         }
         else if (_persistentQueuePanel.GetParent() != _r224Body)
         {
@@ -143,6 +147,7 @@ public partial class Main
             CloseR224WorkerWindow();
             return;
         }
+        if (_r224LegacyBase is not null) _r224LegacyBase.Visible = !SilentProduction;
         var q = ReadPersistentQueue(worker.Id);
         var committed = host.Snapshot.WorkerOrders.Queues.Single(x => x.Worker == worker.Id);
         _r224Identity!.Text = $"Worker #{worker.Id.Value} | Node {worker.TacticalTileId?.FineStrategicCellId.Value}";
@@ -188,6 +193,7 @@ public partial class Main
     {
         try
         {
+            if (SilentProduction) return;
             var host = _tacticalHost ?? throw new InvalidOperationException("No active host.");
             if (_r224Worker is not { } id || id != _selectedLocalWorkerId || _r224Activity!.Selected < 0) return;
             int selection = _r224Activity.GetSelectedId();

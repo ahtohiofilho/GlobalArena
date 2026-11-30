@@ -44,7 +44,8 @@ public partial class Main
         if (worker?.TacticalTileId != node)
             return "Move the worker to this tile first.";
         var queue = ReadPersistentQueue(new PhysicalWorkerId(actor));
-        if (queue.Orders.Count != 0 || host.Snapshot.EdgeTravels.Pending.Any(p => p.Worker == worker.Id) ||
+        if ((!SilentProduction && queue.Orders.Count != 0) || host.Snapshot.EdgeTravels.Pending.Any(p => p.Worker == worker.Id) ||
+            host.Snapshot.EdgeTravels.NavalVoyages?.Any(v => v.Worker == worker.Id) == true ||
             worker.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other))
             return "Finish or cancel the current orders first.";
         int index = checked((int)source - 1);
@@ -66,6 +67,19 @@ public partial class Main
             return link.InvestedMoneyMicro > 0UL
                 ? "Operate eligible local connections."
                 : "Natural corridor: local service, not construction.";
+        }
+        if (SilentProduction)
+        {
+            if (fine.SurfaceAtIndex(index) != FoundationFineSurfaceKind.Land || !fine.CanTraverseOnFoot(index))
+                return "No local land production.";
+            if (host.AgriculturalProduction is not null)
+                foreach (var crop in CropCatalog.All)
+                    _geographicWorkChoices.Add(((int)crop.Id, CropWorkLabel(host, node, crop.Id), PhysicalWorkerOccupation.Agriculture, (byte)crop.Id));
+            _geographicWorkChoices.Add((101, "Wood", PhysicalWorkerOccupation.Forestry, null));
+            _geographicWorkChoices.Add((102, "Stone", PhysicalWorkerOccupation.Mining, null));
+            if (queue.BaseActivity?.Mode == FoundationWorkerBaseMode.Manual || queue.Orders.Any(o => o.Kind == FoundationWorkerOrderKind.Occupation))
+                _geographicWorkChoices.Add((105, "Clear work assignment", PhysicalWorkerOccupation.Unassigned, null));
+            return "Select local activity.";
         }
         if (!host.ProductiveInfrastructureEnabled) return "Productive infrastructure unavailable.";
         IReadOnlyList<FoundationProductiveCapitalReading> capital;
@@ -128,7 +142,8 @@ public partial class Main
         try
         {
             host.QueueHumanBaseActivity(_humanCivilization, new PhysicalWorkerId(actor),
-                new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual, choice.Occupation, choice.Crop));
+                choice.Id == 105 ? new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Automatic) :
+                    new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual, choice.Occupation, choice.Crop));
             SetWorkArmed(false);
             _localOrderStatus!.Text = "Work activity queued. E to submit.";
             RefreshFineTacticalWorkerControls();
@@ -140,6 +155,20 @@ public partial class Main
         }
     }
 
+    private void ExerciseSilentWorkChoice(PhysicalWorkerId worker, PhysicalTacticalTileId node, int id)
+    {
+        _cityWindowLayer?.Hide();
+        OnOperationalWorkerSelected(worker.Value);
+        _workArm!.EmitSignal(Button.SignalName.Pressed);
+        OnTacticalPhysicalTileClicked(node);
+        int choice = _geographicWorkChoices.FindIndex(c => c.Id == id);
+        if (!WorkArmed || choice < 0 || _geographicWorkApply?.Disabled != false)
+            throw new InvalidOperationException("Contextual Work choice unavailable.");
+        _geographicWorkRole!.Select(choice);
+        _geographicWorkApply.EmitSignal(Button.SignalName.Pressed);
+        if (WorkArmed) throw new InvalidOperationException("Work confirmation did not close targeting.");
+    }
+
     private void ExerciseProductiveGeographicWork(FoundationTacticalHumanAiTurnHost host, PhysicalWorkerId worker, PhysicalTacticalTileId node)
     {
         var hash = host.StateHash;
@@ -149,7 +178,7 @@ public partial class Main
         _workArm!.EmitSignal(Button.SignalName.Pressed);
         OnTacticalPhysicalTileClicked(node);
         if (!WorkArmed || _geographicWork?.IsVisibleInTree() != true || _geographicWorkApply?.Disabled != false ||
-            _geographicWorkChoices.Count != CropCatalog.All.Count() || host.StateHash != hash)
+            _geographicWorkChoices.Count(c => c.Crop.HasValue) != CropCatalog.All.Count() || host.StateHash != hash)
             throw new InvalidOperationException("Active agriculture Work choices missing.");
         foreach (var crop in CropCatalog.All)
         {

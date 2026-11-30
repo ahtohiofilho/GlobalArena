@@ -56,7 +56,7 @@ public partial class Main
         _workArm.SetPressedNoSignal(WorkArmed);
         _workArm.TooltipText = WorkArmed
             ? "Work: select local tile or corridor, then confirm activity. Esc cancels."
-            : "Work: operate local infrastructure (not construction)";
+            : SilentProduction ? "Work: choose local production or operate a connection" : "Work: operate local infrastructure (not construction)";
         _geographicMap?.SetTileTargeting(HudMoveArmed);
         if (_geographicProject is not null)
             _geographicProject.Visible = _hudMapEdge.HasValue && !WorkArmed && !HudMoveArmed &&
