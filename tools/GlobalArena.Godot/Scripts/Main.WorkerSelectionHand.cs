@@ -174,7 +174,9 @@ public partial class Main
             !_workerHand!.VisibleIds.SequenceEqual(new[] { first.Id.Value, second.Id.Value }) ||
             _workerHand.Card(0).Intersects(_workerHand.Card(1)) ||
             _operationalSelectedTile != water.Id.Value || _worldTerrainCard?.IsVisibleInTree() != true ||
-            _workerHandPanel.GetGlobalRect().End.Y > _worldTerrainCard.GetGlobalRect().Position.Y ||
+            _stableColumn is not { } layout || !layout.Unit.ClipContents ||
+            !layout.Unit.IsAncestorOf(_workerHandPanel) ||
+            layout.Unit.GetGlobalRect().End.Y > layout.Context.GetGlobalRect().Position.Y ||
             _localMoveButton?.Disabled != true || _infrastructureArm?.Disabled != true ||
             _worldUnitDetails?.Disabled != true)
             throw new InvalidOperationException("Worker hand layout, independent target or command guard failed.");

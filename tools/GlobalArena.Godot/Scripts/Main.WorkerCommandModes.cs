@@ -96,28 +96,27 @@ public partial class Main
             new StrategicCellId(tile)));
     }
 
-    private void ExerciseWorkerCommandModes(FoundationTacticalHumanAiTurnHost host, ulong worker)
+    private async Task ExerciseWorkerCommandModes(FoundationTacticalHumanAiTurnHost host, ulong worker)
     {
         var hash = host.StateHash;
         var queues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
         var funding = host.GetHumanPersistentFunding(_humanCivilization).ToArray();
         var map = _geographicMap!;
         var previousEdge = _hudMapEdge;
-        var edge = map.Corridors.First().Link.Edge.FineStrategicEdgeId.Value;
+        var previousSource = _hudMapEdgeSource;
         _localMoveButton!.EmitSignal(Button.SignalName.Pressed);
-        if (!HudMoveArmed || InfrastructureArmed || WorkArmed || !map.TileTargeting ||
-            _hudMapEdge.HasValue || map.Hit(map.TargetPoint(edge)).HasValue)
-            throw new InvalidOperationException("Move mode must target tiles, not corridors.");
-        using var motion = new InputEventMouseMotion { Position = map.CenterPoint };
-        map._GuiInput(motion);
-        if (map.HoveredTile != map.Source || map.Hovered.HasValue)
-            throw new InvalidOperationException("Move tile hover failed.");
-        SetInfrastructureArmed(true);
-        if (!InfrastructureArmed || HudMoveArmed || WorkArmed || map.TileTargeting)
-            throw new InvalidOperationException("Build mode is not exclusive.");
-        SetWorkArmed(true);
-        if (!WorkArmed || InfrastructureArmed || HudMoveArmed || _workArm?.ButtonPressed != true)
-            throw new InvalidOperationException("Work mode is not exclusive.");
+        if (!HudMoveArmed || InfrastructureArmed || WorkArmed || _hudMapEdge.HasValue ||
+            !map.TileTargeting || map.IsVisibleInTree())
+            throw new InvalidOperationException("Move must arm the tactical map, not a dock corridor.");
+        _infrastructureArm!.EmitSignal(Button.SignalName.Pressed);
+        if (!UnifiedBuildOpen || InfrastructureArmed || HudMoveArmed || WorkArmed || map.TileTargeting)
+            throw new InvalidOperationException("Build planner is not exclusive.");
+        CloseUnifiedBuild();
+        _workArm!.EmitSignal(Button.SignalName.Pressed);
+        for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!UnifiedWorkOpen || !WorkArmed || InfrastructureArmed || HudMoveArmed || _workArm.ButtonPressed != true)
+            throw new InvalidOperationException("Work planner is not exclusive.");
+        var edge = map.Corridors.First().Link.Edge.FineStrategicEdgeId.Value;
         using var right = new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true,
             Position = map.TargetPoint(edge) };
         map._GuiInput(right);
@@ -126,15 +125,20 @@ public partial class Main
         using var empty = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true,
             Position = map.CenterPoint };
         map._GuiInput(empty);
-        if (_hudMapEdge.HasValue || map.Selected.HasValue || !WorkArmed)
+        if (_hudMapEdge.HasValue || map.Selected.HasValue || !WorkArmed || _unifiedWorkChoice.HasValue)
             throw new InvalidOperationException("Empty geography must clear corridor only.");
-        SetWorkArmed(false);
+        CloseUnifiedWork();
         if (_workArm?.ButtonPressed == true || host.StateHash != hash ||
             !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues) ||
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Command modes changed authoritative state.");
         AssertRetainedActor(worker);
-        if (previousEdge.HasValue) SelectGeographicCorridor(previousEdge.Value.FineStrategicEdgeId.Value);
+        if (previousEdge.HasValue && previousSource.HasValue)
+        {
+            OnTacticalPhysicalTileClicked(new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, new StrategicCellId(previousSource.Value)));
+            _cityWindowLayer?.Hide();
+            SelectGeographicCorridor(previousEdge.Value.FineStrategicEdgeId.Value);
+        }
         GD.Print("GA_NEXT_R2372G2_COMMAND_MODES_PASS exclusive=true move_tiles=true clear_corridor=true work_read_only=true");
     }
 }

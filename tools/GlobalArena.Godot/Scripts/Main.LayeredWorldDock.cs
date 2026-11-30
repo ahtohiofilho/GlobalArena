@@ -65,7 +65,7 @@ public partial class Main
         _worldPlanetCard = AddWorldLayer(dock, "GANextPlanetSlot", "PLANET", out var planet);
         CreateWorldPlanetReadout(planet, globe, civilization);
         ConfigureWidgetDock(infrastructure, terrain, city, civilization);
-        if (!HistoricalOperationalColumnQa) ActivateStableOperationalColumn(dock);
+        ActivateStableOperationalColumn(dock);
         dock.Resized += () => RefreshDockVerticalBudget(dock);
         RefreshDockVerticalBudget(dock);
         GD.Print("GA_NEXT_R2302_LAYERED_WORLD_DOCK_READY unit=true infrastructure=true terrain=true planet_fixed=true");
@@ -82,33 +82,30 @@ public partial class Main
         var terrain = _worldTerrainCard ?? throw new InvalidOperationException("Missing Terrain slot.");
         var planet = _worldPlanetCard ?? throw new InvalidOperationException("Missing Planet slot.");
         var inset = _auxiliaryPlanet ?? throw new InvalidOperationException("Missing signed planet preview.");
-        if (!stack.GetChildren().SequenceEqual(new Node[] { unit, infra, terrain, _contextEmpty! }) ||
-            !scroll.IsAncestorOf(stack) || scroll.IsAncestorOf(planet) ||
-            planet.GetParent() != scroll.GetParent() || planet.GetIndex() <= scroll.GetIndex() ||
+        var layout = _stableColumn ?? throw new InvalidOperationException("Missing production layout.");
+        if (!scroll.IsAncestorOf(stack) || scroll.IsVisibleInTree() ||
+            !layout.Unit.IsAncestorOf(unit) || !layout.Context.IsAncestorOf(infra) ||
+            !layout.Context.IsAncestorOf(terrain) || planet.GetParent() != layout.Planet ||
             !planet.IsAncestorOf(inset) || !unit.IsAncestorOf(_localWorkerSelector!) ||
             !unit.IsAncestorOf(_localMoveButton!) || !unit.IsAncestorOf(_localCancelQueuedButton!) ||
-            !terrain.IsAncestorOf(_operationalContext!) ||
-            _workspaceWindow?.CustomMinimumSize.X != R2212DockWidth)
-            throw new InvalidOperationException("Layered dock order, controls or fixed footer contract failed.");
+            !terrain.IsAncestorOf(_operationalContext!) || _workspaceWindow?.CustomMinimumSize.X != R2212DockWidth)
+            throw new InvalidOperationException("Production dock order, ownership or native controls regressed.");
         AssertContextualSelection(ContextualEntity.None);
         if (unit.IsVisibleInTree() || infra.IsVisibleInTree() || terrain.IsVisibleInTree() ||
             !planet.IsVisibleInTree() || !inset.IsVisibleInTree() ||
             _r224Open?.IsVisibleInTree() == true || _persistentQueuePanel?.IsVisibleInTree() == true)
-            throw new InvalidOperationException("Layer visibility or private detail parking regressed.");
+            throw new InvalidOperationException("Neutral production visibility or private detail parking regressed.");
         var footer = planet.GetGlobalRect();
-        var scrollBounds = scroll.GetGlobalRect();
-        if (footer.Position.Y < scrollBounds.End.Y - 1f ||
-            footer.End.Y > _workspaceWindow!.GetGlobalRect().End.Y + 1f)
-            throw new InvalidOperationException("Planet footer overlaps scroll or escapes dock.");
-        var bar = scroll.GetVScrollBar();
-        var maxScroll = Math.Max(0, (int)Math.Floor(bar.MaxValue - bar.Page));
-        scroll.ScrollVertical = maxScroll;
+        var u = layout.Unit.GetGlobalRect();
+        var c = layout.Context.GetGlobalRect();
+        if (footer.Position.Y < c.End.Y - 1f || footer.End.Y > _workspaceWindow!.GetGlobalRect().End.Y + 1f ||
+            Math.Abs(u.Size.Y - GaOperationalColumnLayout.SelectionHeight) > 1f ||
+            Math.Abs(c.Size.Y - GaOperationalColumnLayout.SelectionHeight) > 1f ||
+            Math.Abs(footer.End.Y - layout.GetGlobalRect().End.Y) > 1f)
+            throw new InvalidOperationException("Production slots overlap or fail to fill column.");
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if ((maxScroll > 0 && scroll.ScrollVertical <= 0) ||
-            planet.GetGlobalRect().Position.DistanceTo(footer.Position) > 1f ||
-            planet.GetGlobalRect().Size.DistanceTo(footer.Size) > 1f)
-            throw new InvalidOperationException("Local layer scrolling displaced Planet footer.");
-        scroll.ScrollVertical = 0;
+        if (planet.GetGlobalRect() != footer || layout.Unit.GetGlobalRect() != u || layout.Context.GetGlobalRect() != c)
+            throw new InvalidOperationException("Neutral production layout moved on refresh.");
         if (host.StateHash != hash || _tacticalPreview.TacticalCameraState != camera)
             throw new InvalidOperationException("Layered dock layout mutated canonical state or camera.");
         GD.Print("GA_NEXT_R2302_LAYERED_WORLD_DOCK_PASS independent_actor_target=true reused_controls=true fixed_planet=true hash_unchanged=true");

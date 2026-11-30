@@ -79,8 +79,7 @@ public partial class Main
             _terrainSurfaceIcon.Modulate = Colors.White;
         }
         _hudTerrainCity!.Visible = isCity;
-        _contextConnectionsAction!.Visible = _stableColumn is null &&
-            active is (ContextualEntity.City or ContextualEntity.Terrain);
+        _contextConnectionsAction!.Hide();
         _widgetSections["Terrain"].Header.Hide();
         _widgetSections["Infrastructure"].Header.Hide();
         RefreshGeographicTarget(card);
@@ -111,6 +110,12 @@ public partial class Main
         foreach (var card in new[] { _worldInfrastructureCard!, _worldTerrainCard! })
             if (card.Visible != (card == active))
                 throw new InvalidOperationException($"Geographic view leaked: {card.Name} expected={expected}");
+        var layout = _stableColumn ?? throw new InvalidOperationException("Missing production column.");
+        if (layout.Unit.IsNeutral == HasContextActor ||
+            layout.Context.IsNeutral != (expected is ContextualEntity.None or ContextualEntity.Worker) ||
+            !layout.Unit.IsVisibleInTree() || !layout.Context.IsVisibleInTree() ||
+            _contextConnectionsAction?.IsVisibleInTree() != false)
+            throw new InvalidOperationException("Permanent slots do not match independent selections.");
         if (_contextEmpty.Visible != (expected == ContextualEntity.None) ||
             _contextCityIdentity?.Visible != (expected == ContextualEntity.City) ||
             _worldPlanetCard?.Visible != true)

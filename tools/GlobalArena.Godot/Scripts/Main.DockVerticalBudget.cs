@@ -49,27 +49,21 @@ public partial class Main
 
     private void AssertDockVerticalBudget()
     {
-        var scroll = _worldLayerScroll!;
-        var dock = (VBoxContainer)scroll.GetParent();
-        var expected = DockVerticalBudget(dock.Size.Y);
+        var layout = _stableColumn ?? throw new InvalidOperationException("Missing production column.");
         var slot = _planetVisualSlot!;
         var map = _geographicMap!;
         var footer = _worldPlanetCard!;
-        var worker = _worldUnitCard!;
-        var sr = scroll.GetGlobalRect();
-        var mr = map.GetGlobalRect();
-        var fr = footer.GetGlobalRect();
-        var wr = worker.GetGlobalRect();
-        if (DockVerticalBudget(480) != (112f, 120f) ||
-            DockVerticalBudget(640) != (144f, 160f) ||
-            DockVerticalBudget(960) != (200f, 184f))
-            throw new InvalidOperationException("Responsive vertical budget calculation changed.");
-        if (Math.Abs(slot.Size.Y - expected.Planet) > 1f ||
-            Math.Abs(map.Size.Y - expected.Geography) > 1f ||
-            fr.Position.Y < sr.End.Y - 1f ||
-            mr.Position.Y < wr.End.Y - 1f || !scroll.IsAncestorOf(map) ||
-            scroll.IsAncestorOf(footer))
-            throw new InvalidOperationException($"Dock budget or geographic priority failed: expected={expected} planet={slot.Size} map={map.Size}");
+        var u = layout.Unit.GetGlobalRect();
+        var c = layout.Context.GetGlobalRect();
+        var p = layout.Planet.GetGlobalRect();
+        if (Math.Abs(u.Size.Y - GaOperationalColumnLayout.SelectionHeight) > 1f ||
+            Math.Abs(c.Size.Y - GaOperationalColumnLayout.SelectionHeight) > 1f ||
+            Math.Abs(c.Position.Y - u.End.Y - GaOperationalColumnLayout.SlotGap) > 1f ||
+            Math.Abs(p.Position.Y - c.End.Y - GaOperationalColumnLayout.SlotGap) > 1f ||
+            Math.Abs(p.End.Y - layout.GetGlobalRect().End.Y) > 1f ||
+            slot.Size.Y < p.Size.Y - 24f || map.IsVisibleInTree() ||
+            footer.GetParent() != layout.Planet || _worldLayerScroll?.IsVisibleInTree() != false)
+            throw new InvalidOperationException("Fixed slot or elastic globe budget failed.");
         if (_hudUnitObject!.CustomMinimumSize.Y != CompactEntityHeight || _hudTerrainObject!.CustomMinimumSize.Y != CompactEntityHeight ||
             _widgetSections["Terrain"].Header.IsVisibleInTree())
             throw new InvalidOperationException("Entity card baseline or detail header regressed.");
@@ -93,7 +87,7 @@ public partial class Main
                 .Any(pair => pair.b.GetGlobalRect().Intersects(pair.c.GetGlobalRect())))
             throw new InvalidOperationException("Worker action refresh invalidated native compact geometry.");
         GD.Print("GA_NEXT_R2372H4_ACTION_REFRESH_PASS native=true no_overlap=true");
-        GD.Print($"GA_NEXT_R2372G3_DOCK_BUDGET_DETAIL column={dock.Size.Y:F0} worker={wr.Size.Y:F0} geography={map.Size.Y:F0} planet={slot.Size.Y:F0} scroll={sr.Size.Y:F0}");
-        GD.Print("GA_NEXT_R2372G3_DOCK_BUDGET_PASS responsive=true compact_actions=true geography_priority=true fixed_planet=true");
+        GD.Print($"GA_NEXT_R2372G3_DOCK_BUDGET_DETAIL column={layout.Size.Y:F0} unit={u.Size.Y:F0} context={c.Size.Y:F0} planet={p.Size.Y:F0}");
+        GD.Print("GA_NEXT_R2372G3_DOCK_BUDGET_PASS responsive=true compact_actions=true fixed_slots=true elastic_planet=true");
     }
 }

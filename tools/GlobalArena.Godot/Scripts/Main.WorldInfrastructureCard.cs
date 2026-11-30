@@ -238,14 +238,13 @@ public partial class Main
         OnTacticalPhysicalTileClicked(node);
         if (_cityWindowLayer is not null) _cityWindowLayer.Hide();
         _hudMapEdge = null;
-        OpenContextConnections();
-        AssertContextualSelection(ContextualEntity.Connection);
+        RefreshWorldInfrastructure();
+        RefreshContextualDock();
         var expected = FoundationLocalConnectionsProjector.Read(host.Snapshot, host.Incidence, node);
         if (_worldInfrastructureNode != source || !_worldInfrastructureLinks.SequenceEqual(expected) ||
             _worldInfrastructureSelector?.ItemCount != expected.Count ||
             _worldInfrastructureContext?.Text.Contains(LayeredWorldDock ? $"{expected.Count} connections" : $"Node {source} | {expected.Count} connections") != true)
             throw new InvalidOperationException("Infrastructure does not reflect selected physical node.");
-        var selector = _worldInfrastructureSelector!;
         var manage = _worldInfrastructureManage ?? throw new InvalidOperationException("Infrastructure manage missing.");
         int index = expected.ToList().FindIndex(l => host.Snapshot.Transport.Edges.Any(p =>
             p.Edge == l.Edge && p.NaturalConstructionCostMoneyMicro is > 0UL &&
@@ -255,28 +254,15 @@ public partial class Main
         if (index < 0) throw new InvalidOperationException("Smoke requires a financeable incident connection.");
         var link = expected[index];
         var diagram = _worldInfrastructureDiagram ?? throw new InvalidOperationException("Missing HUD edge diagram.");
-        if (!diagram.IsVisibleInTree() || !diagram.EdgeIds.OrderBy(x => x).SequenceEqual(expected.Select(x => x.Edge.FineStrategicEdgeId.Value).OrderBy(x => x)) ||
-            !selector.IsVisibleInTree() || _worldInfrastructureDetail?.IsVisibleInTree() == true)
-            throw new InvalidOperationException("Infrastructure widget did not replace text selector with canonical diagram.");
-        var edgeButton = diagram.EdgeButton(link.Edge.FineStrategicEdgeId.Value);
-        if (!edgeButton.Disabled) throw new InvalidOperationException("Dock edge must not be a primary selector.");
-        // The visible selector is navigation only; no funding or movement.
-        if (manage.Disabled || selector.Selected != -1)
-            throw new InvalidOperationException("Unselected node must allow opening the connection picker.");
-        SetWidgetSectionExpanded("Infrastructure", false);
-        manage.EmitSignal(Button.SignalName.Pressed);
-        if (!selector.IsVisibleInTree() || _cityLinkDetail?.IsVisibleInTree() == true)
-            throw new InvalidOperationException("Infrastructure action did not reveal connection picker.");
-        selector.Select(index);
-        selector.EmitSignal(OptionButton.SignalName.ItemSelected, (long)index);
-        if (SelectedWorldInfrastructure?.Edge != link.Edge || host.StateHash != hash)
-            throw new InvalidOperationException("Picker selected wrong connection or mutated world.");
-        manage.EmitSignal(Button.SignalName.Pressed);
-        if (_cityLinkDetail?.IsVisibleInTree() != true)
-            throw new InvalidOperationException("Picker did not open Connection.");
-        // Keep the direct map callback path covered as well.
-        _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
+        if (diagram.IsVisibleInTree() || _contextConnectionsAction?.IsVisibleInTree() != false ||
+            !diagram.EdgeIds.OrderBy(x => x).SequenceEqual(expected.Select(x => x.Edge.FineStrategicEdgeId.Value).OrderBy(x => x)) ||
+            _worldInfrastructureSelector?.IsVisibleInTree() != false ||
+            diagram.EdgeIds.Any(id => !diagram.EdgeButton(id).Disabled))
+            throw new InvalidOperationException("Removed picker is visible or canonical incident model diverged.");
         OnR227MapConnectionRequested(link.Edge);
+        AssertContextualSelection(ContextualEntity.Connection);
+        if (_cityLinkDetail?.IsVisibleInTree() != true || host.StateHash != hash)
+            throw new InvalidOperationException("Direct edge selection did not open read-only Connection.");
         _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
         if (SelectedWorldInfrastructure?.Edge != link.Edge ||
             _worldCapitalValue?.Text != GaDisplayNumbers.MoneyMicro(link.InvestedMoneyMicro) ||

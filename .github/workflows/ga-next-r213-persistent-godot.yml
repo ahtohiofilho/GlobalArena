@@ -17,8 +17,6 @@ jobs:
   persistent-ui:
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    env:
-      GA_NEXT_R2372J1B_LEGACY_QA: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -171,8 +169,8 @@ jobs:
           grep -q 'GA_NEXT_R2372I5_CONNECTION_INPUT_PASS native_keys=true exact_decimal=true shortcuts_isolated=true malformed_bulk_zero=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372I5_QUICK_INPUT_PASS native_keys=true exact_decimal=true shortcuts_isolated=true malformed_bulk_zero=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372G2_COMMAND_MODES_PASS exclusive=true move_tiles=true clear_corridor=true work_read_only=true' "$RUNNER_TEMP/local-economy.log"
-          grep -q 'GA_NEXT_R2372G3_DOCK_BUDGET_PASS responsive=true compact_actions=true geography_priority=true fixed_planet=true' "$RUNNER_TEMP/local-economy.log"
-          grep -q 'GA_NEXT_R2372H4_DOCK_PASS details_headers_hidden=true fixed_planet=true compact_geography=true' "$RUNNER_TEMP/local-economy.log"
+          grep -q 'GA_NEXT_R2372G3_DOCK_BUDGET_PASS responsive=true compact_actions=true fixed_slots=true elastic_planet=true' "$RUNNER_TEMP/local-economy.log"
+          grep -q 'GA_NEXT_R2372H4_DOCK_PASS details_headers_hidden=true elastic_planet=true modal_geography=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372F1_TERRAIN_CONTRACT_PASS nine_land_keys=true surface_priority=true signed_fields=true neutral_middle=true boundaries=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372F2_ART_PASS nine_variants=true cached=true water_ice_preserved=true distinct_pixels=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372F2_SELECTION_PASS signed_key=true retained_actor=true read_only=true' "$RUNNER_TEMP/local-economy.log"
@@ -186,7 +184,6 @@ jobs:
           done
       - name: Exercise production fixed column with native commands
         env:
-          GA_NEXT_R2372J1B_LEGACY_QA: '0'
           GA_NEXT_R2372J1B_COLUMN_SMOKE: '1'
           GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
           GA_NEXT_INTERACTIVE_ECONOMY_PREVIEW: '1'
