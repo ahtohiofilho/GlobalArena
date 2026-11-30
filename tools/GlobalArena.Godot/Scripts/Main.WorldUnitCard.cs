@@ -99,6 +99,7 @@ public partial class Main
         _worldUnitProgress!.Visible = crossing;
         _worldUnitProgress.Value = crossing ? _persistentCrossingProgress!.Value : 0;
         _worldUnitProgress.TooltipText = _worldUnitTravel.Text;
+        RefreshWorkerProductionPresentation();
     }
 
     private static string ShortUnitBase(string description) => description switch
@@ -120,6 +121,7 @@ public partial class Main
     private void AssertWorldUnitReadout(FoundationTacticalHumanAiTurnHost host, PhysicalWorkerId id)
     {
         var hash = host.StateHash;
+        AssertWorkerProductPresentation(host, id);
         var q = ReadPersistentQueue(id);
         var committed = host.Snapshot.WorkerOrders.Queues.Single(x => x.Worker == id);
         var staged = !Equals(q.BaseActivity, committed.BaseActivity);

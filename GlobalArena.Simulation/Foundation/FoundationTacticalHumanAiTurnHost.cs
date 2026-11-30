@@ -266,6 +266,27 @@ public sealed class FoundationTacticalHumanAiTurnHost
             requester, origin, water, eligible => ReadLastClosedNodeWork(origin, requester, eligible));
     }
 
+    /// <summary>Last actual production interval for an owned worker, from the
+    /// replay-matched closed timeline only. No forecast, allocation or staged preference.
+    /// A worker finishing the interval in another activity has no current production icon.
+    /// </summary>
+    public FoundationPersistentWorkerSlice? ReadLastClosedWorkerProduction(CivilizationId viewer, PhysicalWorkerId worker)
+    {
+        CheckSnapshot();
+        RequireHuman(viewer);
+        _ = RequireOwnedWorker(viewer, worker);
+        var receipt = _lastTemporalClose;
+        if (receipt is null || receipt.PersistentTimeline is not { } timeline ||
+            receipt.TemporalEconomicSettlement is not { } sale ||
+            !receipt.ReplayMatched || receipt.Revision != Snapshot.Revision ||
+            sale.EconomicCycleOrdinal != Snapshot.Treasury.LastSettledEconomicCycleOrdinal ||
+            receipt.Turn.Value != NextTurn.Value - 1UL)
+            return null;
+        var last = timeline.Slices.Where(s => s.Worker == worker && s.DurationMicro > 0)
+            .OrderBy(s => s.StartMicro).LastOrDefault();
+        return last?.Activity == PhysicalWorkerActivity.Producing ? last : null;
+    }
+
     // Only the human owner's last independently verified cycle; no pending-plan data.
     public IReadOnlyList<FoundationWorkerFoodIntake>? ReadWorkerFoodIntake(
         CivilizationId viewer, PhysicalWorkerId worker)

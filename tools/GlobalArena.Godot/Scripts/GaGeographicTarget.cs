@@ -162,7 +162,7 @@ public partial class GaGeographicTarget : Control
         }
         var id = _hover ?? _selected;
         var c = _corridors.FirstOrDefault(c => Id(c) == id);
-        ReadoutChanged?.Invoke(c is null ? "Select connection" : "Connection selected");
+        ReadoutChanged?.Invoke(c is null ? "" : "Connection selected");
     }
 
     public override void _GuiInput(InputEvent input)

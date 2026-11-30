@@ -465,6 +465,12 @@ public partial class Main
             host.GetLastClosedTemporalEconomics(_humanCivilization) is null || ReadPersistentQueue(worker.Id).BaseActivity is not null)
             throw new InvalidOperationException("Uncommanded local worker failed to produce in a real closed cycle.");
         var committed = host.StateHash;
+        OnOperationalWorkerSelected(worker.Id.Value);
+        AssertWorldUnitReadout(host, worker.Id);
+        var actualProduct = host.ReadLastClosedWorkerProduction(_humanCivilization, worker.Id);
+        if (actualProduct is null || WorkerProductKey(actualProduct) is null)
+            throw new InvalidOperationException("Closed automatic production has no canonical product evidence.");
+        var actualTexture = _contextWorkerProduct?.Texture;
         if (SilentProduction)
         {
             ExerciseSilentWorkChoice(worker.Id, location!.Value, 101);
@@ -484,8 +490,13 @@ public partial class Main
         CloseR224WorkerWindow();
         OnOperationalWorkerSelected(worker.Id.Value);
         AssertWorldUnitReadout(host, worker.Id);
-        if (_worldUnitBase?.Text != "Wood" || _worldUnitBaseState?.Texture != GaHudWidgets.Icon("pending"))
-            throw new InvalidOperationException("Unit did not distinguish staged base preference.");
+        if (_worldUnitBase?.Text != "Wood" || _worldUnitBaseState?.Texture != GaHudWidgets.Icon("pending") ||
+            host.ReadLastClosedWorkerProduction(_humanCivilization, worker.Id) != actualProduct ||
+            _contextWorkerProduct?.Texture != actualTexture)
+            throw new InvalidOperationException("Staged preference replaced closed product evidence.");
+        if (SilentProduction && (!_ownCommandStamps.TryGetValue(worker.Id.Value, out var pendingStamp) ||
+            pendingStamp.Key != "work" || !pendingStamp.Pending || _dockCommandStamp?.Visible != true))
+            throw new InvalidOperationException("Pending Work command stamp missing.");
         ExerciseCityProductionReadout(host, location.Value, 1UL);
         // Keep the city open across E to verify live refresh of committed evidence.
         OpenSelectedCityWindow();
@@ -497,8 +508,14 @@ public partial class Main
         AssertCartographicPublication(host, 2UL);
         OnOperationalWorkerSelected(worker.Id.Value);
         AssertWorldUnitReadout(host, worker.Id);
-        if (_worldUnitBase?.Text != "Wood" || _worldUnitBaseState?.Texture != GaHudWidgets.Icon("check"))
-            throw new InvalidOperationException("Unit did not show committed base preference.");
+        if (_worldUnitBase?.Text != "Wood" || _worldUnitBaseState?.Texture != GaHudWidgets.Icon("check") ||
+            WorkerProductKey(host.ReadLastClosedWorkerProduction(_humanCivilization, worker.Id)) != "wood" ||
+            _contextWorkerProduct?.Texture != GaHudWidgets.Icon("wood"))
+            throw new InvalidOperationException("Unit did not show actual committed wood production.");
+        if (SilentProduction && (!_ownCommandStamps.TryGetValue(worker.Id.Value, out var committedStamp) ||
+            committedStamp.Key != "work" || committedStamp.Pending || _dockCommandStamp?.Visible != true))
+            throw new InvalidOperationException("Committed Work command stamp missing.");
+        GD.Print("GA_NEXT_R2372I4_DOCK_PASS actual_product=true pending_separate=true command_stamps=true");
         if (host.Snapshot.Treasury.LastSettledEconomicCycleOrdinal != 2UL ||
             host.Snapshot.Workers.Workers.Single(w => w.Id == worker.Id).Occupation != PhysicalWorkerOccupation.Forestry)
             throw new InvalidOperationException("Manual wood override did not close.");
