@@ -157,6 +157,8 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
         bool eligible = _router.Geography.SurfaceAtIndex(index) == FoundationFineSurfaceKind.Land;
         if (eligible && preference.Crop is { } selected)
             eligible = _agriculture!.Resolve(node, (CropId)selected).WholeTurnOutput > 0;
+        else if (eligible && occupation == PhysicalWorkerOccupation.Agriculture && _agriculture is not null)
+            eligible = _agriculture.LimitByClimate(node, worker.OutputMicroPerTurn) > 0UL;
         if (!eligible)
             return new(worker.Id, node, PhysicalWorkerActivity.Other, PhysicalWorkerOccupation.Unassigned, null, null);
         return new(worker.Id, node, Produces(occupation) ? PhysicalWorkerActivity.Producing :

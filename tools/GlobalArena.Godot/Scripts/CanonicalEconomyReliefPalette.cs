@@ -58,12 +58,8 @@ internal static class CanonicalEconomyReliefPalette
 
     public static float ContinuousLandSnowWeight(long temperatureRaw)
     {
-        const double cold = -0.70;
-        const double warm = -0.55;
-        double temperature = temperatureRaw /
-            (double)ExperimentalIceTemperatureComposer.Scale;
-        double t = Math.Clamp((warm - temperature) / (warm - cold), 0.0, 1.0);
-        return (float)(t * t * (3.0 - 2.0 * t));
+        return FoundationLandClimateResponse.SnowCoverageMicro(temperatureRaw) /
+            (float)FoundationLandClimateResponse.Scale;
     }
 
     public static Color FromElevation(

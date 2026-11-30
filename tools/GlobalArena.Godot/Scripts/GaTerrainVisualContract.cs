@@ -95,16 +95,29 @@ internal static class GaTerrainVisualContract
 
         // Read the production fixture's actual signed fields, not new samples.
         long maximum = physical.FineElevationRaw.Max();
+        long minimum = physical.FineElevationRaw.Min();
         for (int i = 0; i < physical.FineElevationRaw.Count; i++)
         {
             var key = Read(physical, i, maximum);
             var surface = physical.SurfaceAtIndex(i);
+            if (surface == FoundationFineSurfaceKind.Land)
+            {
+                long thermal = physical.FineTemperatureRaw[i];
+                float snow = CanonicalEconomyReliefPalette.ContinuousLandSnowWeight(thermal);
+                int factor = FoundationLandClimateResponse.AgricultureFactorMicro(thermal);
+                if (Math.Abs(snow + factor / (float)FoundationLandClimateResponse.Scale - 1f) > 0.000001f)
+                    throw new InvalidOperationException($"Rendered land snow diverges from agricultural climate factor at {i}.");
+                if (factor == 0 &&
+                    !CanonicalEconomyReliefPalette.FromSignedFineSurface(physical, i, minimum, maximum).IsEqualApprox(new global::Godot.Color("#edf3ee")))
+                    throw new InvalidOperationException($"Frozen land did not render as full snow at {i}.");
+            }
             if (key.Surface != surface ||
                 (surface == FoundationFineSurfaceKind.Land
                     ? !keys.Contains(key)
                     : key.Relief.HasValue || key.Moisture.HasValue))
                 throw new InvalidOperationException($"Terrain visual surface mismatch at {i}.");
         }
+        global::Godot.GD.Print("GA_NEXT_R238C_CLIMATE_VISUAL_PASS signed_thermal=true snow_agriculture_complement=true");
         global::Godot.GD.Print("GA_NEXT_R2372F1_TERRAIN_CONTRACT_PASS nine_land_keys=true surface_priority=true signed_fields=true neutral_middle=true boundaries=true");
     }
 }
