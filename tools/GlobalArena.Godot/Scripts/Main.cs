@@ -1122,6 +1122,15 @@ public partial class Main : Control
                 GetViewport().SetInputAsHandled();
             return; // valid keys continue into native GUI, never game commands
         }
+        if (UnifiedBuildOpen && @event is InputEventKey buildKey)
+        {
+            if (buildKey.Pressed && buildKey.Keycode == Key.Escape)
+            {
+                CloseUnifiedBuild();
+                GetViewport().SetInputAsHandled();
+            }
+            return; // modal command window owns keyboard; never advance E
+        }
         if (_quickFundingEdge.HasValue && @event is InputEventKey fundingKey)
         {
             if (fundingKey.Pressed && fundingKey.Keycode == Key.Escape)

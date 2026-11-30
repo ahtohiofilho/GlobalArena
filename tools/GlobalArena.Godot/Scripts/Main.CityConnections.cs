@@ -369,6 +369,11 @@ public partial class Main
 
     private void CloseConnectionDetail()
     {
+        if (UnifiedBuildOpen && !_buildSwitching)
+        {
+            CloseUnifiedBuild();
+            return;
+        }
         bool wasQuick = _quickFundingEdge.HasValue;
         ResetQuickFunding();
         if (_r227DirectConnection && _cityWindowLayer is not null) _cityWindowLayer.Visible = false;
