@@ -26,6 +26,27 @@ public static class FoundationLandClimateResponse
     public static int AgricultureFactorMicro(long temperatureRaw) =>
         Scale - SnowCoverageMicro(temperatureRaw);
 
+    // Candidate forestry moisture calibration on the signed [0,1e6] field.
+    public const long ForestDryLimitRaw = 100_000;
+    public const long ForestFullMoistureRaw = 750_000;
+
+    public static int ForestryMoistureFactorMicro(long moistureRaw)
+    {
+        if (moistureRaw < 0 || moistureRaw > Scale)
+            throw new ArgumentOutOfRangeException(nameof(moistureRaw));
+        if (moistureRaw <= ForestDryLimitRaw) return 0;
+        if (moistureRaw >= ForestFullMoistureRaw) return Scale;
+        return checked((int)((moistureRaw - ForestDryLimitRaw) * Scale /
+            (ForestFullMoistureRaw - ForestDryLimitRaw)));
+    }
+
+    public static int ForestryFactorMicro(long temperatureRaw, long moistureRaw) =>
+        checked((int)((long)AgricultureFactorMicro(temperatureRaw) *
+            ForestryMoistureFactorMicro(moistureRaw) / Scale));
+
+    public static ulong LimitForestryOutput(ulong unconstrainedOutput, long temperatureRaw, long moistureRaw) =>
+        checked((ulong)((UInt128)unconstrainedOutput * (uint)ForestryFactorMicro(temperatureRaw, moistureRaw) / Scale));
+
     public static ulong LimitAgriculturalOutput(ulong unconstrainedOutput, long temperatureRaw) =>
         checked((ulong)((UInt128)unconstrainedOutput * (uint)AgricultureFactorMicro(temperatureRaw) / Scale));
 }

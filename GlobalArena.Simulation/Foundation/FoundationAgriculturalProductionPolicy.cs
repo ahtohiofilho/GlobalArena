@@ -75,13 +75,25 @@ public sealed class FoundationAgriculturalProductionPolicy
             if (!node.IsValid || node.FineGoldbergParameters != _fine) throw new ArgumentException("Foreign resource node.");
             bool land = Geography.SurfaceAtIndex(checked((int)node.FineStrategicCellId.Value - 1)) == FoundationFineSurfaceKind.Land;
             return occupation == PhysicalWorkerOccupation.Forestry
-                ? (basic.Wood, land ? basic.WoodWholeTurnOutput : 0UL)
+                ? (basic.Wood, LimitForestryByClimate(node, basic.WoodWholeTurnOutput))
                 : (basic.Stone, land ? basic.StoneWholeTurnOutput : 0UL);
         }
+        if (occupation == PhysicalWorkerOccupation.Forestry)
+            return (worker.Commodity, LimitForestryByClimate(node, worker.OutputMicroPerTurn));
         if (occupation == PhysicalWorkerOccupation.Agriculture)
             return (worker.Commodity, LimitByClimate(node, worker.OutputMicroPerTurn));
         return (worker.Commodity, worker.OutputMicroPerTurn);
     }
+    public ulong LimitForestryByClimate(PhysicalTacticalTileId node, ulong unconstrainedOutput)
+    {
+        if (!node.IsValid || node.FineGoldbergParameters != _fine)
+            throw new ArgumentException("Foreign forestry node.", nameof(node));
+        int index = checked((int)node.FineStrategicCellId.Value - 1);
+        return Geography.SurfaceAtIndex(index) != FoundationFineSurfaceKind.Land ? 0UL :
+            FoundationLandClimateResponse.LimitForestryOutput(unconstrainedOutput,
+                Geography.FineTemperatureRaw[index], Geography.FineMoistureRaw[index]);
+    }
+
     public ulong LimitByClimate(PhysicalTacticalTileId node, ulong unconstrainedOutput)
     {
         if (!node.IsValid || node.FineGoldbergParameters != _fine)

@@ -195,7 +195,7 @@ public partial class Main
         var values = CropCatalog.All.ToDictionary(c => c.Id.ToString(), c => agriculture.Resolve(node, c.Id).WholeTurnOutput);
         if (agriculture.BasicResources is { } basic)
         {
-            values.Add("Wood", surface == FoundationFineSurfaceKind.Land ? basic.WoodWholeTurnOutput : 0UL);
+            values.Add("Wood", agriculture.LimitForestryByClimate(node, basic.WoodWholeTurnOutput));
             values.Add("Stone", surface == FoundationFineSurfaceKind.Land ? basic.StoneWholeTurnOutput : 0UL);
         }
         SetTerrainYields(values);
@@ -247,6 +247,15 @@ public partial class Main
                 widget.Bar.Value != (double)amount || widget.Bar.IsVisibleInTree() ||
                 widget.Bar.MaxValue != _terrainYieldWidgets["Maize"].Bar.MaxValue)
                 throw new InvalidOperationException("Terrain crop widget diverged from configured yield.");
+        }
+        if (agriculture.BasicResources is { } forest)
+        {
+            ulong wood = agriculture.LimitForestryByClimate(land, forest.WoodWholeTurnOutput);
+            var widget = _terrainYieldWidgets["Wood"];
+            if (widget.Value.Text != GaDisplayNumbers.PhysicalMicro(wood) ||
+                widget.Bar.Value != (double)wood ||
+                !potential.Text.Split('\n').Contains($"Wood: {GaDisplayNumbers.PhysicalMicro(wood)}"))
+                throw new InvalidOperationException("Terrain wood widget diverged from configured climate potential.");
         }
         var waterIndex = Enumerable.Range(0, fine.FineElevationRaw.Count)
             .First(i => fine.SurfaceAtIndex(i) == FoundationFineSurfaceKind.OpenWater);
