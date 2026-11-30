@@ -248,6 +248,15 @@ public partial class Main
                 widget.Bar.MaxValue != _terrainYieldWidgets["Maize"].Bar.MaxValue)
                 throw new InvalidOperationException("Terrain crop widget diverged from configured yield.");
         }
+        if (agriculture.BasicResources is { } forest)
+        {
+            ulong wood = agriculture.LimitForestryByClimate(land, forest.WoodWholeTurnOutput);
+            var widget = _terrainYieldWidgets["Wood"];
+            if (widget.Value.Text != GaDisplayNumbers.PhysicalMicro(wood) ||
+                widget.Bar.Value != (double)wood ||
+                !potential.Text.Split('\n').Contains($"Wood: {GaDisplayNumbers.PhysicalMicro(wood)}"))
+                throw new InvalidOperationException("Terrain wood widget diverged from configured climate potential.");
+        }
         var waterIndex = Enumerable.Range(0, fine.FineElevationRaw.Count)
             .First(i => fine.SurfaceAtIndex(i) == FoundationFineSurfaceKind.OpenWater);
         var water = new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters,
