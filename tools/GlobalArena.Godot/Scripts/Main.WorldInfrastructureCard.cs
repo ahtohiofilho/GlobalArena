@@ -191,7 +191,7 @@ public partial class Main
             detail += $"\nPending funding: {GaDisplayNumbers.MoneyMicro(pending.MoneyMicro)} | E to submit";
         if (project is not null)
         {
-            detail += $"\n{(project.IsComplete ? "Awaiting activation" : "Construction project")} | Funded: {GaDisplayNumbers.MoneyMicro(project.FundedMoneyMicro)}\n" +
+            detail += $"\n{(project.IsComplete ? "Awaiting activation" : host.PersistentOrdersEnabled ? DescribeOwnConstruction(host, project.Id, false) : "Construction project")} | Funded: {GaDisplayNumbers.MoneyMicro(project.FundedMoneyMicro)}\n" +
                 $"Work: {GaDisplayNumbers.PhysicalMicro(project.CompletedWorkMicro)} / {GaDisplayNumbers.PhysicalMicro(project.RequiredWorkMicro)}";
             _worldInfrastructureProgress.Visible = true;
             _worldInfrastructureProgress.Value = 100.0 * project.CompletedWorkMicro / project.RequiredWorkMicro;
@@ -214,6 +214,7 @@ public partial class Main
         _worldFreightValue!.Text = GaDisplayNumbers.MoneyMicro(link.UnitPhysicalFreightMicro);
         _worldFundingMetric!.Visible = pending is not null;
         _worldFundingValue!.Text = pending is null ? "" : GaDisplayNumbers.MoneyMicro(pending.MoneyMicro);
+        _worldFundingMetric.TooltipText = pending is null ? "Scheduled funding" : detail;
         _worldBuildMetric!.Visible = project is not null;
         _worldBuildValue!.Text = project is null ? "" : FormattableString.Invariant($"{_worldInfrastructureProgress.Value:0.#}%");
         _worldInfrastructureProgress.TooltipText = detail;

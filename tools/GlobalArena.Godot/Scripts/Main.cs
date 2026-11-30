@@ -134,7 +134,7 @@ public partial class Main : Control
         _selectedUnitIdentity.Text = worker is null ? "No unit selected" :
             (LayeredWorldDock ? $"Worker #{worker.Id.Value}\n" :
                 $"Worker #{worker.Id.Value} | Node {worker.TacticalTileId?.FineStrategicCellId.Value}\n") +
-            (_tacticalHost!.Snapshot.EdgeTravels.NavalVoyages?.Any(v => v.Worker == worker.Id) == true ? "At sea" : worker.Activity == PhysicalWorkerActivity.Traveling ? "Traveling" : worker.Occupation == PhysicalWorkerOccupation.Unassigned ? (LayeredWorldDock ? CommittedCropIdleReason(_tacticalHost!, worker) ?? "Idle / assigned" : "Idle / assigned") : worker.Occupation?.ToString() ?? worker.Activity.ToString());
+            (_tacticalHost!.Snapshot.EdgeTravels.NavalVoyages?.Any(v => v.Worker == worker.Id) == true ? "At sea" : worker.Activity == PhysicalWorkerActivity.Traveling ? "Traveling" : worker.Occupation == PhysicalWorkerOccupation.Unassigned ? (LayeredWorldDock ? ReadCommittedWorkerBuildActivity(_tacticalHost!, worker) ?? CommittedCropIdleReason(_tacticalHost!, worker) ?? "Idle / assigned" : "Idle / assigned") : worker.Occupation?.ToString() ?? worker.Activity.ToString());
         RefreshWorkerIdentityPresentation();
     }
     private Label? _compactTurnPulse;

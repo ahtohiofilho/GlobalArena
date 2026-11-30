@@ -144,5 +144,46 @@ public partial class Main
             groupEvent.ProjectId == emptyEvent.ProjectId)
             throw new InvalidOperationException("Collective funding and pending assignment replay failed.");
         GD.Print("GA_NEXT_R2372E5C_FUNDING_PASS group=true frozen_workforce=true cancel=true affordability=true one_fund=true pending_assign=true replay=true");
+
+        // The two real funded projects start with zero work. Compare their
+        // committed work against the calendar, then exercise live E refresh
+        // until activation if either project needs more than this close.
+        var ids = new[] { groupEvent.ProjectId, emptyEvent.ProjectId };
+        var progress = ids.ToDictionary(id => id, _ => 0UL);
+        void VerifyClose(FoundationTacticalCollectiveReceipt closed)
+        {
+            if (!closed.ReplayMatched || closed.Hash != host.StateHash || closed.PersistentTimeline is not { } timeline)
+                throw new InvalidOperationException("Construction progress requires a replay-matched calendar.");
+            foreach (var id in ids)
+            {
+                var project = host.Snapshot.Constructions.Projects.Single(p => p.Id == id);
+                var work = timeline.Slices.Where(s => s.ProjectId == id)
+                    .Aggregate(0UL, (sum, s) => checked(sum + s.DurationMicro));
+                if (project.CompletedWorkMicro != checked(progress[id] + work) ||
+                    project.IsActivated != project.IsComplete)
+                    throw new InvalidOperationException("Construction delta or activation differs from calendar.");
+                progress[id] = project.CompletedWorkMicro;
+            }
+        }
+        VerifyClose(receipt);
+        RecordCityWorkerCropEvidence(host, receipt);
+        AttachRuntimeState(host.Snapshot);
+        RefreshFineTacticalWorkerControls();
+        foreach (var id in ids)
+        {
+            var project = host.Snapshot.Constructions.Projects.Single(p => p.Id == id);
+            OnTacticalPhysicalTileClicked(source);
+            _cityWindowLayer?.Hide();
+            SelectGeographicCorridor(project.Edge.FineStrategicEdgeId.Value);
+            var visual = map.ReadInfrastructure(project.Edge.FineStrategicEdgeId.Value);
+            if (visual.Pending || visual.Building != !project.IsActivated ||
+                (project.IsActivated && !visual.Installed) ||
+                (!project.IsActivated && (visual.CompletedWork != project.CompletedWorkMicro ||
+                    visual.RequiredWork != project.RequiredWorkMicro ||
+                    _worldInfrastructureProgress?.Visible != true ||
+                    Math.Abs(_worldInfrastructureProgress.Value - 100d * project.CompletedWorkMicro / project.RequiredWorkMicro) > 0.001d)))
+                throw new InvalidOperationException("Corridor and card progress differ from committed project.");
+        }
+        GD.Print("GA_NEXT_R2372I6_LOGISTICS_PASS calendar_delta=true activated_only_complete=true map_and_card=true");
     }
 }

@@ -271,9 +271,10 @@ public partial class Main
         RefreshProductiveFundingConfirmation();
         _productiveCancel.Disabled = ready || pending is null;
         _productiveProgress.Visible = project is not null;
+        _productiveProgress.Step = 0;
         _productiveProgress.Value = project is null ? 0 : 100.0 * project.CompletedWorkMicro / project.RequiredWorkMicro;
         _productiveStatus.Text = project is not null
-            ? $"Project #{project.Id} | Construction pending / in progress | {FormatPhysicalMicroForDisplay(project.CompletedWorkMicro)} / {FormatPhysicalMicroForDisplay(project.RequiredWorkMicro)} work"
+            ? $"Project #{project.Id} | {(project.IsComplete ? "Awaiting activation" : DescribeOwnConstruction(host, project.Id, true))} | {FormatPhysicalMicroForDisplay(project.CompletedWorkMicro)} / {FormatPhysicalMicroForDisplay(project.RequiredWorkMicro)} work"
             : pending is not null ? $"Private funding queued: {FormatMoneyMicroForDisplay(pending.MoneyMicro)} | E to submit"
             : active.ActivatedCapitalMoneyMicro > 0UL ? "Active capital | Benefits from the next opening cycle after completion."
             : "No active capital for this activity.";
@@ -468,14 +469,17 @@ public partial class Main
             throw new InvalidOperationException("Canceled workforce selection was not cleared.");
         EndFineCollectiveTurn();
         var pending = host.GetHumanProductiveProjects(_humanCivilization, node).Single();
-        if (pending.IsActivated || pending.CompletedWorkMicro != 0UL || _productiveProgress?.IsVisibleInTree() != true)
+        if (pending.IsActivated || pending.CompletedWorkMicro != 0UL || _productiveProgress?.IsVisibleInTree() != true ||
+            _productiveProgress.Value != 0 || _productiveStatus?.Text.Contains("Awaiting workforce", StringComparison.Ordinal) != true)
             throw new InvalidOperationException("Funded project did not display actual pending progress.");
         var assign = _productiveWorkers.GetChildren().OfType<Button>()
             .Single(b => WorkforceSlotDetail(b).StartsWith($"Worker #{worker.Id.Value} |", StringComparison.Ordinal) && WorkforceSlotDetail(b).EndsWith(" | Assign", StringComparison.Ordinal));
         before = host.StateHash;
         assign.EmitSignal(Button.SignalName.Pressed);
         if (host.StateHash != before || !host.GetHumanPersistentQueues(_humanCivilization).Single(q => q.Worker == worker.Id)
-            .Orders.Any(o => o.Kind == FoundationWorkerOrderKind.BuildProductive && o.ProjectId == pending.Id))
+            .Orders.Any(o => o.Kind == FoundationWorkerOrderKind.BuildProductive && o.ProjectId == pending.Id) ||
+            _productiveStatus?.Text.Contains("Assignment scheduled", StringComparison.Ordinal) != true ||
+            _productiveProgress?.Value != 0)
             throw new InvalidOperationException("Productive assignment did not reach the canonical typed queue.");
         EndFineCollectiveTurn();
         var active = host.GetHumanProductiveCapital(_humanCivilization, node).Single(c => c.Target == target);
@@ -493,6 +497,7 @@ public partial class Main
             _cityOverview?.Text.Contains("Own workers at site: 0", StringComparison.Ordinal) != true ||
             _cityOverview.Text.Contains($"Worker #{foreign.Id.Value} | ", StringComparison.Ordinal))
             throw new InvalidOperationException("Foreign city exposed private workforce or productive controls, or mutated authority.");
+        GD.Print("GA_NEXT_R2372I6_PRODUCTIVE_PASS funded_waiting=true staged_assignment=true real_activation=true");
         GD.Print("GA_NEXT_R2372H5B_PRODUCTIVE_SLOTS_PASS selection=true removal=true canonical=true");
         GD.Print("GA_NEXT_R2372G4A_PRODUCTIVE_BUILD_PASS canonical_planner=true captured_actor=true explicit_empty_confirmation=true private=true");
         GD.Print("GA_NEXT_R235F2_PRODUCTIVE_UI_PASS real_controls=true private_funding=true cancellation=true assignment=true activation=true foreign_hidden=true");

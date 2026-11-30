@@ -115,11 +115,16 @@ public partial class Main
             ? host.GetHumanPersistentFunding(_humanCivilization).Select(p => p.Edge).ToHashSet()
             : new HashSet<PhysicalTacticalEdgeId>();
         var building = host.Snapshot.Constructions.Projects.Where(p => !p.IsActivated && p.Investor == _humanCivilization)
-            .Select(p => p.Edge).ToHashSet();
+            .ToDictionary(p => p.Edge);
         var active = _worldInfrastructureLinks.ToDictionary(l => l.Edge, l => l.InvestedMoneyMicro > 0UL);
         _geographicMap.PresentInfrastructure(_geographicMap.Corridors.ToDictionary(c => c.Link.Edge.FineStrategicEdgeId.Value,
-            c => new GaGeographicTarget.InfrastructureState(active.TryGetValue(c.Link.Edge, out bool installed) && installed,
-                pending.Contains(c.Link.Edge), building.Contains(c.Link.Edge))));
+            c =>
+            {
+                building.TryGetValue(c.Link.Edge, out var project);
+                return new GaGeographicTarget.InfrastructureState(active.TryGetValue(c.Link.Edge, out bool installed) && installed,
+                    pending.Contains(c.Link.Edge), project is not null, project?.CompletedWorkMicro ?? 0UL,
+                    project?.RequiredWorkMicro ?? 0UL);
+            }));
     }
 
     private void SelectGeographicCorridor(ulong id)

@@ -293,15 +293,23 @@ public partial class Main
         if (plan.MoneyMicro != 100_000UL || plan.Assignments.Count != 1 ||
             plan.Assignments[0].Worker != worker || host.StateHash != hash || _quickFundingEdge.HasValue)
             throw new InvalidOperationException("Worker funding was not staged atomically.");
-        RefreshFineTacticalWorkerControls();
+        // Do not manually refresh here: the production funding signal itself
+        // must publish the pending corridor and the private worker stamp.
         if (!map.ReadInfrastructure(edge.FineStrategicEdgeId.Value).Pending ||
-            map.ReadInfrastructure(edge.FineStrategicEdgeId.Value).Installed != (capital > 0UL))
+            map.ReadInfrastructure(edge.FineStrategicEdgeId.Value).Installed != (capital > 0UL) ||
+            !_ownCommandStamps.TryGetValue(worker.Value, out var stamp) || stamp.Key != "build" || !stamp.Pending ||
+            _dockCommandStamp?.Visible != true)
             throw new InvalidOperationException("Pending corridor presentation lost committed/private distinction.");
-        if (!host.CancelHumanPersistentFunding(_humanCivilization, edge))
-            throw new InvalidOperationException("Funding fixture cleanup failed.");
-        RefreshFineTacticalWorkerControls();
-        if (map.ReadInfrastructure(edge.FineStrategicEdgeId.Value).Pending)
-            throw new InvalidOperationException("Cancelled funding remained on corridor.");
+        OnR227MapConnectionRequested(edge);
+        if (_connectionCancel?.Disabled != false)
+            throw new InvalidOperationException("Pending funding cancellation unavailable.");
+        _connectionCancel.EmitSignal(Button.SignalName.Pressed);
+        if (map.ReadInfrastructure(edge.FineStrategicEdgeId.Value).Pending ||
+            host.GetHumanPersistentFunding(_humanCivilization).Any(f => f.Edge == edge) ||
+            (_ownCommandStamps.TryGetValue(worker.Value, out var cancelledStamp) && cancelledStamp.Key == "build" && cancelledStamp.Pending))
+            throw new InvalidOperationException("Cancelled funding remained on corridor or worker.");
+        _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
+        GD.Print("GA_NEXT_R2372I6_SCHEDULE_PASS immediate=true worker_stamp=true corridor=true native_cancel=true");
         GD.Print("GA_NEXT_R2372H5A_CORRIDOR_PASS pending=true cancelled=true installed_independent=true");
         _geographicProject!.EmitSignal(Button.SignalName.Pressed);
         _connectionAmount.Text = "0.10";
