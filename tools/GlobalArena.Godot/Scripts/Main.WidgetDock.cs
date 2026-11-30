@@ -163,6 +163,7 @@ public partial class Main
         var worker = host.Snapshot.Workers.Workers.First(w => w.Owner == _humanCivilization && w.TacticalTileId.HasValue);
         var retained = worker.Id.Value;
         _tacticalPreview.AssertCartographicWorkerPresentation();
+        _tacticalPreview.ExerciseCartographicUnitLod(retained);
         if (!_tacticalPreview.ExerciseCartographicWorkerClick(retained) || _selectedLocalWorkerId != retained)
             throw new InvalidOperationException("Actual tactical Worker click did not select the canonical actor.");
         _tacticalPreview.AssertCartographicWorkerPresentation();

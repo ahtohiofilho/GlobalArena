@@ -14,7 +14,7 @@ public partial class TacticalContextPreview
     internal ulong? CartographicWorkerOwner { get; set; }
     internal event Action<ulong, bool>? CartographicWorkerPicked;
     private sealed record CartographicWorkerMark(ulong Tile, ulong[] Members, Vector3 Anchor,
-        Panel Frame, TextureRect Art, Label Count, GaWorkerCommandStamp Stamp);
+        Vector2[] Contour, Panel Frame, TextureRect Art, Label Count, GaWorkerCommandStamp Stamp);
     private readonly List<CartographicWorkerMark> _cartographicWorkers = new();
     private readonly Dictionary<ulong, ulong> _lastCartographicWorker = new();
     private const float WorkerMapArtSize = 36f;
@@ -106,7 +106,9 @@ public partial class TacticalContextPreview
             _lastCartographicWorker.Remove(tile);
         foreach (var group in own.OrderBy(p => p.Key))
         {
-            if (!TryGetSitePolygonCentroid(group.Key, out var anchor)) continue;
+            if (!TryGetSitePolygonContour(group.Key, out var contour)) continue;
+            var centroid = SitePolygonAreaCentroid(contour);
+            var anchor = new Vector3(centroid.X, 0f, centroid.Y);
             var members = group.Value;
             var frame = new Panel { MouseFilter = MouseFilterEnum.Ignore, Visible = false, ZIndex = WorkerMapLayer };
             var style = new StyleBoxFlat { BgColor = Colors.Transparent,
@@ -137,7 +139,7 @@ public partial class TacticalContextPreview
             count.HorizontalAlignment = HorizontalAlignment.Right;
             var stamp = new GaWorkerCommandStamp(15f) { Position = new Vector2(width - 15f, 0) };
             frame.AddChild(stamp);
-            var mark = new CartographicWorkerMark(group.Key, members, anchor, frame, art, count, stamp);
+            var mark = new CartographicWorkerMark(group.Key, members, anchor, contour, frame, art, count, stamp);
             RefreshCartographicStamp(mark);
             _cartographicWorkers.Add(mark);
             RefreshCartographicWorkerSelection(mark);
@@ -145,7 +147,7 @@ public partial class TacticalContextPreview
     }
 
     // Project the physical polygon independently of city dots and text.
-    // The bottom center of the fixed artwork box is the foot reference.
+    // The bottom center of the scaled artwork box is the foot reference.
     private bool TryProjectCartographicWorker(Vector3 anchor, out Vector2 screen)
     {
         screen = Vector2.Zero;
@@ -158,24 +160,47 @@ public partial class TacticalContextPreview
         return screen.IsFinite() && new Rect2(Vector2.Zero, Size).HasPoint(screen);
     }
 
+    private float ProjectedUnitScale(CartographicWorkerMark mark)
+    {
+        if (_camera is null || _innerViewport is null || _innerViewport.Size.X <= 0) return 0f;
+        float far = _coverViewport ? _coverSize : _originalSize * 2f;
+        if (far <= 0f) return 0f;
+        float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
+        foreach (var vertex in mark.Contour)
+        {
+            float x = _camera.UnprojectPosition(new Vector3(vertex.X, 0f, vertex.Y)).X;
+            minX = Math.Min(minX, x);
+            maxX = Math.Max(maxX, x);
+        }
+        float tileWidth = (maxX - minX) * Size.X / _innerViewport.Size.X;
+        return GaCartographicStyle.UnitArtScale(tileWidth, _camera.Size / far, WorkerMapArtSize);
+    }
+
     private void PositionCartographicWorkers()
     {
         foreach (var mark in _cartographicWorkers)
         {
-            bool visible = TryProjectCartographicWorker(mark.Anchor, out var screen);
-            mark.Frame.Visible = visible;
-            if (!visible) continue;
-            mark.Frame.Position = screen - new Vector2(mark.Frame.Size.X * .5f, WorkerMapArtSize);
+            bool projected = TryProjectCartographicWorker(mark.Anchor, out var screen);
+            float scale = projected ? ProjectedUnitScale(mark) : 0f;
+            mark.Frame.Visible = scale > 0f;
+            if (scale <= 0f) continue;
+            // Apply a single transform to art, count, frame and stamp.
+            mark.Frame.Scale = new Vector2(scale, scale);
+            mark.Frame.Position = screen - new Vector2(mark.Frame.Size.X * .5f, WorkerMapArtSize) * scale;
         }
     }
+
+    private static Rect2 CartographicWorkerBounds(CartographicWorkerMark mark) =>
+        new(mark.Frame.Position, mark.Frame.Size * mark.Frame.Scale);
 
     private CartographicWorkerMark? FindCartographicWorker(Vector2 pixel)
     {
         if (!_localSitesEnabled || !CartographicWorkerOwner.HasValue) return null;
+        PositionCartographicWorkers(); // a wheel event may precede the next process frame
         // Match draw priority: selected groups are above other groups, and
         // later siblings are above earlier siblings within the same layer.
         return _cartographicWorkers.Where(m => m.Frame.IsVisibleInTree() &&
-            new Rect2(m.Frame.Position, m.Frame.Size).HasPoint(pixel))
+            CartographicWorkerBounds(m).HasPoint(pixel))
             .OrderByDescending(m => m.Frame.ZIndex).ThenByDescending(m => m.Frame.GetIndex()).FirstOrDefault();
     }
 
@@ -214,10 +239,13 @@ public partial class TacticalContextPreview
         AssertSiteLabelLayout();
         foreach (var mark in _cartographicWorkers)
         {
-            bool visible = TryProjectCartographicWorker(mark.Anchor, out var screen);
-            var foot = mark.Frame.Position + new Vector2(mark.Frame.Size.X * .5f, WorkerMapArtSize);
+            bool projected = TryProjectCartographicWorker(mark.Anchor, out var screen);
+            float scale = projected ? ProjectedUnitScale(mark) : 0f;
+            bool visible = scale > 0f;
+            var foot = mark.Frame.Position + new Vector2(mark.Frame.Size.X * .5f, WorkerMapArtSize) * mark.Frame.Scale;
             if (!TryGetSitePolygonCentroid(mark.Tile, out var canonical) || canonical.DistanceTo(mark.Anchor) > 0.00001f ||
-                mark.Frame.Visible != visible || (visible && foot.DistanceTo(screen) > 0.01f) ||
+                mark.Frame.Visible != visible || (visible && (foot.DistanceTo(screen) > 0.01f ||
+                    Math.Abs(mark.Frame.Scale.X - scale) > 0.0001f || mark.Frame.Scale.X != mark.Frame.Scale.Y)) ||
                 _localSiteMarkers.Any(site => site.Visual.ZIndex >= mark.Frame.ZIndex || site.Dot.ZIndex >= mark.Frame.ZIndex))
                 throw new InvalidOperationException($"Worker physical anchor, visibility or layer invalid: tile={mark.Tile} visible={visible} foot={foot} expected={screen}");
         }
@@ -240,6 +268,53 @@ public partial class TacticalContextPreview
         }
     }
 
+    // Real camera projection and actual controls, with camera state restored.
+    internal void ExerciseCartographicUnitLod(ulong workerId)
+    {
+        if (_camera is null) throw new InvalidOperationException("Missing tactical camera.");
+        var mark = _cartographicWorkers.Single(m => m.Members.Contains(workerId));
+        var selected = _cartographicSelectedWorkers.ToArray();
+        float original = _camera.Size;
+        float far = _coverViewport ? _coverSize : _originalSize * 2f;
+        try
+        {
+            _camera.Size = original * 0.70f;
+            PositionLocalSiteMarkers();
+            if (!mark.Frame.Visible) throw new InvalidOperationException("Near unit is missing.");
+            float near = mark.Frame.Scale.X;
+            var nearBounds = CartographicWorkerBounds(mark);
+            if (FindCartographicWorker(nearBounds.GetCenter()) is null)
+                throw new InvalidOperationException("Scaled visible unit lacks a hit target.");
+            _camera.Size = original * 0.90f;
+            PositionLocalSiteMarkers();
+            if (!mark.Frame.Visible || mark.Frame.Scale.X >= near ||
+                Math.Abs(mark.Frame.Scale.X / near - 0.70f / 0.90f) > 0.005f)
+                throw new InvalidOperationException("Unit size is not proportional to the orthographic zoom.");
+            AssertCartographicWorkerPresentation();
+
+            _camera.Size = far;
+            PositionLocalSiteMarkers();
+            if (_cartographicWorkers.Any(m => m.Frame.Visible) ||
+                !_localSiteMarkers.Any(m => m.TileId == mark.Tile && m.Dot.Visible) ||
+                FindCartographicWorker(CartographicWorkerBounds(mark).GetCenter()) is not null)
+                throw new InvalidOperationException("LOD must suppress unit drawing and picking, not locality markers.");
+            AssertCartographicWorkerSelection(selected);
+
+            _camera.Size = original * 0.70f;
+            PositionLocalSiteMarkers();
+            if (!mark.Frame.Visible || Math.Abs(mark.Frame.Scale.X - near) > 0.0001f ||
+                !mark.Members.Contains(workerId))
+                throw new InvalidOperationException("LOD did not restore the same physical unit.");
+            AssertCartographicWorkerPresentation();
+        }
+        finally
+        {
+            _camera.Size = original;
+            PositionLocalSiteMarkers();
+        }
+        GD.Print("GA_NEXT_R2372I3_UNIT_LOD_PASS proportional=true anchor=true hidden_hit=false sites_retained=true restored=true");
+    }
+
     internal bool ExerciseCartographicWorkerClick(ulong workerId)
     {
         PositionLocalSiteMarkers();
@@ -247,7 +322,7 @@ public partial class TacticalContextPreview
         if (mark is null) return false;
         int index = Array.IndexOf(mark.Members, workerId);
         _lastCartographicWorker[mark.Tile] = mark.Members[(index + mark.Members.Length - 1) % mark.Members.Length];
-        Vector2 pixel = mark.Frame.Position + mark.Frame.Size * .5f;
+        Vector2 pixel = CartographicWorkerBounds(mark).GetCenter();
         using var press = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = pixel };
         using var release = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = pixel };
         _GuiInput(press);

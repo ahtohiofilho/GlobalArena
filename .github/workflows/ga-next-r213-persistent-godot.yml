@@ -158,6 +158,7 @@ jobs:
           grep -q 'GA_NEXT_R2372H1_ANCHOR_PASS physical=true label_independent=true layer=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372I2_DESELECTION_PASS escape=true actor=true geography=true neutral_refresh=true read_only=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372I2_WINDOW_LAYER_PASS real_controls=true map_below_windows=true clipped=true' "$RUNNER_TEMP/local-economy.log"
+          grep -q 'GA_NEXT_R2372I3_UNIT_LOD_PASS proportional=true anchor=true hidden_hit=false sites_retained=true restored=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372G2_COMMAND_MODES_PASS exclusive=true move_tiles=true clear_corridor=true work_read_only=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372G3_DOCK_BUDGET_PASS responsive=true compact_actions=true geography_priority=true fixed_planet=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372H4_DOCK_PASS details_headers_hidden=true fixed_planet=true compact_geography=true' "$RUNNER_TEMP/local-economy.log"
