@@ -283,6 +283,10 @@ public partial class Main
             : pending is not null ? $"Private funding queued: {FormatMoneyMicroForDisplay(pending.MoneyMicro)} | E to submit"
             : active.ActivatedCapitalMoneyMicro > 0UL ? "Active capital | Benefits from the next opening cycle after completion."
             : "No active capital for this activity.";
+        if (_stableColumn is not null && UnifiedBuildOpen && _buildProductiveMounted)
+            PresentStableProductiveContext(target.Activity, active.ActivatedCapitalMoneyMicro,
+                pending?.MoneyMicro ?? active.PendingCapitalMoneyMicro,
+                project is null ? null : _productiveProgress.Value, _productiveStatus.Text);
         SetFundingFeedback(_productiveFeedback, ready ? "Turn already submitted." : project is not null ? "Assign or remove construction workers." :
             pending is not null ? "Funding is private until the turn closes." : !valid ? "Enter a positive amount (up to six decimals)." :
             !range ? "Capital exceeds the supported range." : !affordable ? "Insufficient unreserved treasury cash." :

@@ -65,6 +65,7 @@ public partial class Main
         _worldPlanetCard = AddWorldLayer(dock, "GANextPlanetSlot", "PLANET", out var planet);
         CreateWorldPlanetReadout(planet, globe, civilization);
         ConfigureWidgetDock(infrastructure, terrain, city, civilization);
+        if (!HistoricalOperationalColumnQa) ActivateStableOperationalColumn(dock);
         dock.Resized += () => RefreshDockVerticalBudget(dock);
         RefreshDockVerticalBudget(dock);
         GD.Print("GA_NEXT_R2302_LAYERED_WORLD_DOCK_READY unit=true infrastructure=true terrain=true planet_fixed=true");

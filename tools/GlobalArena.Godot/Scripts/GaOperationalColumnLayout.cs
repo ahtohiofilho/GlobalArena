@@ -8,6 +8,8 @@ namespace GlobalArena.Godot;
 internal partial class GaOperationalSlot : Control
 {
     private readonly Label _empty;
+    private readonly PanelContainer _emptyFrame;
+    private readonly VBoxContainer _emptyBody;
     internal Control? ActiveContent { get; private set; }
 
     internal GaOperationalSlot(string name, string emptyText, float minimumHeight, bool expand)
@@ -25,8 +27,14 @@ internal partial class GaOperationalSlot : Control
             MouseFilter = MouseFilterEnum.Ignore
         };
         _empty.AddThemeColorOverride("font_color", GaGraphiteTokens.SecondaryText);
-        AddChild(_empty);
-        _empty.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _emptyFrame = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _emptyFrame.AddThemeStyleboxOverride("panel", GaVisualFoundation.HudOperationalCardSurface());
+        AddChild(_emptyFrame);
+        _emptyFrame.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _emptyBody = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _emptyFrame.AddChild(_emptyBody);
+        _empty.SizeFlagsVertical = SizeFlags.ExpandFill;
+        _emptyBody.AddChild(_empty);
     }
 
     internal void Present(Control? content)
@@ -35,14 +43,26 @@ internal partial class GaOperationalSlot : Control
             throw new InvalidOperationException("Mount an operational view explicitly before presenting it.");
         if (ActiveContent is not null && ActiveContent != content) ActiveContent.Hide();
         ActiveContent = content;
-        _empty.Visible = content is null;
+        _emptyFrame.Visible = content is null;
         if (content is null) return;
         if (content.GetParent() is null) AddChild(content);
         content.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         content.Show();
     }
 
-    internal bool IsNeutral => ActiveContent is null && _empty.Visible;
+    internal void AddNeutralActions(params string[] icons)
+    {
+        var row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        _emptyBody.AddChild(row);
+        foreach (string icon in icons)
+        {
+            var button = new Button { Disabled = true, FocusMode = FocusModeEnum.None };
+            GaHudWidgets.IconButton(button, icon, "No unit selected", 30f);
+            row.AddChild(button);
+        }
+    }
+
+    internal bool IsNeutral => ActiveContent is null && _emptyFrame.Visible;
 }
 
 /// <summary>Two stable selection slots and an elastic planet. Fixed heights

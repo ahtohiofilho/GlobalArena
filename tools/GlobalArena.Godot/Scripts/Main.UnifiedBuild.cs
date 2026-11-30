@@ -135,6 +135,7 @@ public partial class Main
             _buildProductiveHome = null;
         }
         _buildProductiveScroll?.Hide();
+        RefreshStableOperationalColumn();
     }
 
     private void ResetUnifiedBuildChoice()
@@ -287,6 +288,9 @@ public partial class Main
         if (!UnifiedBuildOpen || _buildActivities[FoundationProductiveActivity.Agriculture].Disabled)
             throw new InvalidOperationException("Unified productive Build unavailable.");
         _buildActivities[FoundationProductiveActivity.Agriculture].EmitSignal(Button.SignalName.Pressed);
+        if (_stableColumn is not null && (_stableColumn.Context.ActiveContent != _stableProductiveView ||
+            _stableProductiveTitle?.Text != "Agriculture"))
+            throw new InvalidOperationException("Productive choice did not publish the fixed geographic context.");
         var target = new FoundationProductiveTarget(node, FoundationProductiveActivity.Agriculture);
         if (!_buildProductiveMounted || _productivePanel is not { } productive ||
             productive.GetParent() != _buildProductiveScroll || !productive.IsVisibleInTree() ||

@@ -35,7 +35,12 @@ public partial class GaAuxiliaryPlanet : SubViewportContainer
             Size = 2.22f, Position = new Vector3(0,0,3), Current = true };
         _view.AddChild(_camera);
         VisibilityChanged += RefreshRendering;
-        Resized += () => { if (IsVisibleInTree()) RequestFrame(); };
+        Resized += () =>
+        {
+            _camera.KeepAspect = Size.X < Size.Y
+                ? Camera3D.KeepAspectEnum.KeepWidth : Camera3D.KeepAspectEnum.KeepHeight;
+            if (IsVisibleInTree()) RequestFrame();
+        };
     }
 
     private void RefreshRendering()
