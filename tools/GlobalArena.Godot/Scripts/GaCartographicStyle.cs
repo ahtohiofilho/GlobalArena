@@ -4,6 +4,23 @@ namespace GlobalArena.Godot;
 /// or population state are modified. Cargo is the audited common unit.</summary>
 internal static class GaCartographicStyle
 {
+    // Common unit presentation policy, independent of occupation and ownership.
+    // The artwork height is a fixed fraction of the projected physical tile width.
+    // At the outer tactical zoom band or below the readable pixel budget, only
+    // locality markers remain. These are initial visual calibration parameters.
+    internal const float UnitTileWidthFraction = 0.46f;
+    internal const float UnitMinimumReadablePixels = 20f;
+    internal const float UnitFarZoomRatio = 0.995f;
+
+    internal static float UnitArtScale(float projectedTileWidth, float zoomRatio, float referenceArtPixels)
+    {
+        if (!float.IsFinite(projectedTileWidth) || !float.IsFinite(zoomRatio) ||
+            !float.IsFinite(referenceArtPixels) || referenceArtPixels <= 0f ||
+            zoomRatio >= UnitFarZoomRatio) return 0f;
+        float artPixels = projectedTileWidth * UnitTileWidthFraction;
+        return artPixels < UnitMinimumReadablePixels ? 0f : artPixels / referenceArtPixels;
+    }
+
     internal const float TradeOutlinePixels = 1f;
     internal const double CargoReferenceMicro = 1_000_000d;
     internal const float TradeLogGain = 2f;
@@ -40,6 +57,11 @@ internal static class GaCartographicStyle
 
     internal static void ExerciseContract()
     {
+        if (UnitArtScale(200f, 0.5f, 36f) != 2f * UnitArtScale(100f, 0.8f, 36f) ||
+            UnitArtScale(30f, 0.8f, 36f) != 0f ||
+            UnitArtScale(200f, 1f, 36f) != 0f ||
+            UnitArtScale(float.NaN, 0.5f, 36f) != 0f)
+            throw new InvalidOperationException("Unit scale and LOD calibration failed.");
         int[] population = { 0, 1, 2, 3, 4, 5, 8, 9, 16, 17 };
         int[] expected = { 0, 1, 2, 3, 3, 4, 4, 5, 5, 6 };
         int[] expectedDiameters = { 0, 4, 6, 8, 8, 10, 10, 12, 12, 14 };

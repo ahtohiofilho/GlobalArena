@@ -264,6 +264,15 @@ public partial class TacticalContextPreview
     private bool TryGetSitePolygonCentroid(ulong tileId, out Vector3 center)
     {
         center = Vector3.Zero;
+        if (!TryGetSitePolygonContour(tileId, out var contour)) return false;
+        var centroid = SitePolygonAreaCentroid(contour);
+        center = new Vector3(centroid.X, 0f, centroid.Y);
+        return true;
+    }
+
+    private bool TryGetSitePolygonContour(ulong tileId, out Vector2[] contour)
+    {
+        contour = Array.Empty<Vector2>();
         if (_cachedFineWorld is null || _cachedPhysicalMap is null)
             return false;
         var geometry = _cachedFineWorld.StrategicSphericalGeometry;
@@ -273,13 +282,11 @@ public partial class TacticalContextPreview
         // Avoid projecting the antipode of the current local chart.
         if (ConvertPoint(cell.Center).Dot(_surfaceNormal) <= 0.00001f)
             return false;
-        var contour = cell.BoundaryVertexIds.Select(v =>
+        contour = cell.BoundaryVertexIds.Select(v =>
         {
             var point = Flatten(geometry.GetVertex(v).Position);
             return new Vector2(point.X, point.Z);
         }).ToArray();
-        var centroid = SitePolygonAreaCentroid(contour);
-        center = new Vector3(centroid.X, 0f, centroid.Y);
         return true;
     }
 
