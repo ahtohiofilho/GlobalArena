@@ -71,8 +71,8 @@ public partial class Main
                 ulong? observed = prices.TryGetValue((actual.Node, commodity), out var p) ? p : null;
                 candidates.Add((name, new FoundationLocalBaseCandidate(role, crop, goods, observed, 1_000_000UL)));
             }
-            Add("Wood", PhysicalWorkerOccupation.Forestry, null, basic.Wood, basic.WoodWholeTurnOutput);
-            Add("Stone", PhysicalWorkerOccupation.Mining, null, basic.Stone, basic.StoneWholeTurnOutput);
+            Add("Wood", PhysicalWorkerOccupation.Forestry, null, basic.Wood, agriculture.LimitForestryByClimate(actual.Node, basic.WoodWholeTurnOutput));
+            Add("Stone", PhysicalWorkerOccupation.Mining, null, basic.Stone, agriculture.LimitStoneByRelief(actual.Node, basic.StoneWholeTurnOutput));
             foreach (var crop in CropCatalog.All)
             {
                 var output = agriculture.Resolve(actual.Node, crop.Id);
