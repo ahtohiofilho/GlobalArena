@@ -204,16 +204,38 @@ public partial class Main
         _cityWindowLayer!.Hide();
         OnOperationalWorkerSelected(worker.Value);
         _workArm!.EmitSignal(Button.SignalName.Pressed);
+        // Crop completeness is not total catalogue size: natural production
+        // and other activated activities may be available at the same node.
+        // Derive the expected IDs independently from canonical eligibility.
+        var expected = CropCatalog.All.Select(c => (int)c.Id).ToHashSet();
+        var capital = host.GetHumanProductiveCapital(_humanCivilization, node);
+        if (!capital.Any(c => c.Target.Activity == FoundationProductiveActivity.Agriculture &&
+            c.ActivatedCapitalMoneyMicro > 0UL))
+            throw new InvalidOperationException("Productive Work fixture lost activated agriculture.");
+        if (SilentProduction || capital.Any(c => c.Target.Activity == FoundationProductiveActivity.Forestry &&
+            c.ActivatedCapitalMoneyMicro > 0UL)) expected.Add(101);
+        if (SilentProduction || capital.Any(c => c.Target.Activity == FoundationProductiveActivity.Mining &&
+            c.ActivatedCapitalMoneyMicro > 0UL)) expected.Add(102);
+        var queueBefore = ReadPersistentQueue(worker);
+        if (SilentProduction && (queueBefore.BaseActivity?.Mode == FoundationWorkerBaseMode.Manual ||
+            queueBefore.Orders.Any(o => o.Kind == FoundationWorkerOrderKind.Occupation))) expected.Add(105);
         if (!WorkArmed || !UnifiedWorkOpen || _unifiedWorkApply?.Disabled != true ||
-            _unifiedLocalButtons.Count != CropCatalog.All.Count() || host.StateHash != hash)
-            throw new InvalidOperationException("Active agriculture Work choices missing.");
+            _hudMapEdge.HasValue || !expected.SetEquals(_unifiedLocalButtons.Keys) ||
+            _unifiedLocalButtons.Values.Any(b => b.Disabled || !b.IsVisibleInTree()) ||
+            host.StateHash != hash)
+            throw new InvalidOperationException($"Active agriculture Work catalogue mismatch: open={UnifiedWorkOpen} armed={WorkArmed} confirm_disabled={_unifiedWorkApply?.Disabled} silent={SilentProduction} expected=[{string.Join(",", expected.OrderBy(x => x))}] actual=[{string.Join(",", _unifiedLocalButtons.Keys.OrderBy(x => x))}] edge={_hudMapEdge} status={_unifiedWorkStatus?.Text}");
         foreach (var crop in CropCatalog.All)
         {
             if (!_unifiedLocalButtons.TryGetValue((int)crop.Id, out var button) ||
                 button.Text != CropWorkLabel(host, node, crop.Id))
                 throw new InvalidOperationException("Work selector lost canonical crop potential.");
         }
+        int pendingBeforeChoice = host.PendingOrderCount;
         _unifiedLocalButtons[(int)CropId.Rice].EmitSignal(Button.SignalName.Pressed);
+        if (_unifiedWorkApply?.Disabled != false || host.PendingOrderCount != pendingBeforeChoice ||
+            ReadPersistentQueue(worker).BaseActivity != queueBefore.BaseActivity ||
+            host.StateHash != hash || !host.GetHumanPendingProductiveFunding(_humanCivilization).SequenceEqual(funding))
+            throw new InvalidOperationException("Selecting Rice changed private plans before explicit confirmation.");
         _unifiedWorkApply!.EmitSignal(Button.SignalName.Pressed);
         var q = ReadPersistentQueue(worker);
         if (WorkArmed || q.BaseActivity?.Occupation != PhysicalWorkerOccupation.Agriculture ||
