@@ -50,8 +50,7 @@ public sealed class FoundationAgriculturalProductionPolicy
         var nodes = Enumerable.Range(0, count).Select(i => new AgriculturalGeographicNode(
             i + 1L, checked((int)geography.FineElevationRaw[i]), checked((int)geography.FineTemperatureRaw[i]),
             checked((int)geography.FineMoistureRaw[i]),
-            geography.SurfaceAtIndex(i) == FoundationFineSurfaceKind.Land &&
-            geography.FineTemperatureRaw[i] > FoundationFineFirstPhysicalGeography.FirmSeaIceTemperatureRaw)).ToArray();
+            geography.SurfaceAtIndex(i) == FoundationFineSurfaceKind.Land)).ToArray();
         var offsets = new int[count + 1];
         var flat = new List<int>();
         for (int i = 0; i < count; i++)
@@ -79,13 +78,25 @@ public sealed class FoundationAgriculturalProductionPolicy
                 ? (basic.Wood, land ? basic.WoodWholeTurnOutput : 0UL)
                 : (basic.Stone, land ? basic.StoneWholeTurnOutput : 0UL);
         }
+        if (occupation == PhysicalWorkerOccupation.Agriculture)
+            return (worker.Commodity, LimitByClimate(node, worker.OutputMicroPerTurn));
         return (worker.Commodity, worker.OutputMicroPerTurn);
     }
+    public ulong LimitByClimate(PhysicalTacticalTileId node, ulong unconstrainedOutput)
+    {
+        if (!node.IsValid || node.FineGoldbergParameters != _fine)
+            throw new ArgumentException("Foreign agricultural node.", nameof(node));
+        int index = checked((int)node.FineStrategicCellId.Value - 1);
+        return Geography.SurfaceAtIndex(index) != FoundationFineSurfaceKind.Land ? 0UL :
+            FoundationLandClimateResponse.LimitAgriculturalOutput(unconstrainedOutput, Geography.FineTemperatureRaw[index]);
+    }
+
     public (CommodityId Commodity, ulong WholeTurnOutput) Resolve(PhysicalTacticalTileId node, CropId crop)
     {
         if (!node.IsValid || node.FineGoldbergParameters != _fine) throw new ArgumentException("Foreign crop node.");
         int index = checked((int)node.FineStrategicCellId.Value - 1);
         int score = _projection.GetSuitability(index, crop);
-        return (_items[crop], checked((ulong)((UInt128)_baseYield * (uint)score / AgriculturalSuitability.Scale)));
+        ulong unconstrained = checked((ulong)((UInt128)_baseYield * (uint)score / AgriculturalSuitability.Scale));
+        return (_items[crop], LimitByClimate(node, unconstrained));
     }
 }
