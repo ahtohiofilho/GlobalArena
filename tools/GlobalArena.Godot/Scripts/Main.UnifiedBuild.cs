@@ -247,8 +247,9 @@ public partial class Main
         using var click = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true,
             Position = _geographicMap.TargetPoint(link.Edge.FineStrategicEdgeId.Value) };
         _geographicMap._GuiInput(click);
-        if (!UnifiedBuildOpen || _cityLinkDetail?.GetParent() != _buildForm ||
-            _cityLinkDetail.IsVisibleInTree() != true || _quickFundingEdge != link.Edge ||
+        if (!UnifiedBuildOpen || _cityLinkDetail is not { } detail ||
+            detail.GetParent() != _buildForm || !detail.IsVisibleInTree() ||
+            _quickFundingEdge != link.Edge ||
             !_quickFundingWorkers.SequenceEqual(new[] { worker.Id }) || host.StateHash != hash ||
             !SameAssignmentQueues(host.GetHumanPersistentQueues(_humanCivilization), queues) ||
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
@@ -287,8 +288,9 @@ public partial class Main
             throw new InvalidOperationException("Unified productive Build unavailable.");
         _buildActivities[FoundationProductiveActivity.Agriculture].EmitSignal(Button.SignalName.Pressed);
         var target = new FoundationProductiveTarget(node, FoundationProductiveActivity.Agriculture);
-        if (!_buildProductiveMounted || _productivePanel?.GetParent() != _buildProductiveScroll ||
-            _productivePanel.IsVisibleInTree() != true || _productiveSelection != target ||
+        if (!_buildProductiveMounted || _productivePanel is not { } productive ||
+            productive.GetParent() != _buildProductiveScroll || !productive.IsVisibleInTree() ||
+            _productiveSelection != target ||
             !_productiveSelectedWorkers.SetEquals(new[] { worker }) || host.StateHash != hash)
             throw new InvalidOperationException("Unified productive form failed to capture target/workforce.");
         _productiveAmount!.Text = "0.01";
