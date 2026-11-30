@@ -224,6 +224,42 @@ public partial class Main
         await ExerciseQuickFunding(host, worker.Id, source, link.Edge);
     }
 
+    // Native planner entry for the original funding/assignment regressions.
+    // All hit coordinates are read after the shared diagram is reparented.
+    private async Task OpenBuildCorridorForQa(PhysicalTacticalTileId source, PhysicalTacticalEdgeId edge, MouseButton mouse)
+    {
+        OnTacticalPhysicalTileClicked(source);
+        _cityWindowLayer?.Hide();
+        var button = HasMultipleWorkerSelection ? _groupInfrastructureArm : _infrastructureArm;
+        if (button is null || button.Disabled || !button.IsVisibleInTree())
+            throw new InvalidOperationException("Live Build command is unavailable.");
+        button.EmitSignal(Button.SignalName.Pressed);
+        for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var map = _geographicMap ?? throw new InvalidOperationException("Missing Build diagram.");
+        ulong id = edge.FineStrategicEdgeId.Value;
+        var point = map.TargetPoint(id);
+        if (!UnifiedBuildOpen || !map.IsVisibleInTree() || map.GetParent() != _buildMapHost || map.Hit(point) != id)
+            throw new InvalidOperationException("Native Build corridor geometry unavailable.");
+        using var click = new InputEventMouseButton { ButtonIndex = mouse, Pressed = true, Position = point };
+        map._GuiInput(click);
+        if (!UnifiedBuildOpen || _hudMapEdge != edge || _cityLinkDetail?.IsVisibleInTree() != true)
+            throw new InvalidOperationException("Build corridor did not mount canonical form.");
+    }
+
+    private void ClearBuildWorkforceForQa()
+    {
+        // The canonical form rebuilds its slots after every toggle.
+        // Re-read each live checked slot, never reuse a freed control.
+        while (_quickFundingWorkers.Length != 0)
+        {
+            int before = _quickFundingWorkers.Length;
+            var slot = _persistentFundingWorkers!.GetChildren().OfType<CheckBox>().First(b => b.ButtonPressed);
+            slot.ButtonPressed = false;
+            if (_quickFundingWorkers.Length != before - 1)
+                throw new InvalidOperationException("Explicit workforce removal failed.");
+        }
+    }
+
     private async Task ExerciseQuickFunding(FoundationTacticalHumanAiTurnHost host, PhysicalWorkerId worker,
         PhysicalTacticalTileId source, PhysicalTacticalEdgeId edge)
     {
@@ -234,17 +270,8 @@ public partial class Main
         var build = _infrastructureArm ?? throw new InvalidOperationException("Missing production Build action.");
         if (build.Disabled || !build.IsVisibleInTree())
             throw new InvalidOperationException("Production Build action unavailable for own worker.");
-        // Retain coverage of the underlying transitional targeting path.
-        SetInfrastructureArmed(true);
-        if (!InfrastructureArmed || HudMoveArmed) throw new InvalidOperationException("Build mode failed to arm.");
-        OnTacticalPhysicalTileClicked(source);
-        if (!InfrastructureArmed || _cityWindowLayer?.Visible == true)
-            throw new InvalidOperationException("Tile targeting interrupted build mode.");
-        for (int frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await OpenBuildCorridorForQa(source, edge, MouseButton.Right);
         var map = _geographicMap!;
-        using var right = new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true,
-            Position = map.TargetPoint(edge.FineStrategicEdgeId.Value) };
-        map._GuiInput(right);
         if (_quickFundingEdge != edge || !_quickFundingWorkers.SequenceEqual(new[] { worker }) || InfrastructureArmed ||
             _cityLinkDetail?.IsVisibleInTree() != true || host.StateHash != hash ||
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
@@ -288,8 +315,7 @@ public partial class Main
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding) ||
             !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues))
             throw new InvalidOperationException("Cancel changed private plan or committed world.");
-        SetInfrastructureArmed(true);
-        map._GuiInput(right);
+        await OpenBuildCorridorForQa(source, edge, MouseButton.Left);
         _connectionAmount!.Text = "0.10";
         RefreshConnectionInvestmentControls();
         if (_connectionInvest!.Disabled) throw new InvalidOperationException("Worker funding unexpectedly disabled.");
@@ -316,7 +342,8 @@ public partial class Main
         _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
         GD.Print("GA_NEXT_R2372I6_SCHEDULE_PASS immediate=true worker_stamp=true corridor=true native_cancel=true");
         GD.Print("GA_NEXT_R2372H5A_CORRIDOR_PASS pending=true cancelled=true installed_independent=true");
-        _geographicProject!.EmitSignal(Button.SignalName.Pressed);
+        await OpenBuildCorridorForQa(source, edge, MouseButton.Left);
+        ClearBuildWorkforceForQa();
         _connectionAmount.Text = "0.10";
         RefreshConnectionInvestmentControls();
         if (_quickFundingEdge != edge || _quickFundingWorkers.Length != 0 || !_connectionInvest.Disabled)
@@ -335,6 +362,6 @@ public partial class Main
         if (!host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding) ||
             !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues))
             throw new InvalidOperationException("Funding fixture changed existing plans.");
-        GD.Print("GA_NEXT_R2372E4_FUNDING_PASS worker_first=true edge_first=true increments=true explicit_empty=true cancel_read_only=true canonical_staging=true");
+        GD.Print("GA_NEXT_R2372E4_FUNDING_PASS worker_first=true workerless_modal=true increments=true explicit_empty=true cancel_read_only=true canonical_staging=true");
     }
 }

@@ -40,21 +40,9 @@ public partial class Main
         var build = _groupInfrastructureArm!;
         if (!build.IsVisibleInTree() || build.Disabled || _infrastructureArm?.Disabled != true)
             throw new InvalidOperationException("Explicit group build control missing or single command leaked.");
-        // First verify the real new group entry, then retain the existing
-        // collective funding and replay regression on the transitional path.
-        build.EmitSignal(Button.SignalName.Pressed);
-        if (!UnifiedBuildOpen || !_buildWorkers.SequenceEqual(own))
+        await OpenBuildCorridorForQa(source, edge, MouseButton.Right);
+        if (!_buildWorkers.SequenceEqual(own))
             throw new InvalidOperationException("Unified group Build lost captured workforce.");
-        CloseUnifiedBuild();
-        SetInfrastructureArmed(true, allowGroup: true);
-        if (!InfrastructureArmed || HudMoveArmed) throw new InvalidOperationException("Group build did not arm.");
-        OnTacticalPhysicalTileClicked(source);
-        if (!InfrastructureArmed || _cityWindowLayer?.Visible == true)
-            throw new InvalidOperationException("Geographic selection interrupted group build.");
-        for (int frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        using var right = new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true,
-            Position = map.TargetPoint(edge.FineStrategicEdgeId.Value) };
-        map._GuiInput(right);
         if (_quickFundingEdge != edge || !_quickFundingWorkers.SequenceEqual(own) ||
             InfrastructureArmed || host.PendingOrderCount != count || host.StateHash != hash)
             throw new InvalidOperationException("Group draft did not capture exact workforce read-only.");
@@ -78,8 +66,7 @@ public partial class Main
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Collective draft cancel altered plans or actors.");
 
-        SetInfrastructureArmed(true, allowGroup: true);
-        map._GuiInput(right);
+        await OpenBuildCorridorForQa(source, edge, MouseButton.Left);
         _connectionAmount.Text = "0.10";
         RefreshConnectionInvestmentControls();
         if (_connectionInvest.Disabled || !_quickFundingWorkers.SequenceEqual(own) ||
@@ -104,10 +91,10 @@ public partial class Main
                 throw new InvalidOperationException("Group funding did not preserve queue prefix and append exact build.");
         }
 
-        // A separate edge-first project is deliberately funded without workers.
+        // A separate project is deliberately funded without workers in Build.
         // Add the same hand in the same turn via ordinary edits to its local ID.
-        SelectGeographicCorridor(second.FineStrategicEdgeId.Value);
-        _geographicProject!.EmitSignal(Button.SignalName.Pressed);
+        await OpenBuildCorridorForQa(source, second, MouseButton.Left);
+        ClearBuildWorkforceForQa();
         _connectionAmount.Text = "0.10";
         RefreshConnectionInvestmentControls();
         if (!_connectionInvest.Disabled || _quickFundingWorkers.Length != 0)
@@ -120,24 +107,22 @@ public partial class Main
         var empty = host.GetHumanPersistentFunding(_humanCivilization).Single(f => f.Edge == second);
         if (empty.Assignments.Count != 0 || empty.MoneyMicro != 100_000UL || host.PendingOrderCount != count + 2)
             throw new InvalidOperationException("Workerless project was not staged independently.");
-        for (int frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        SelectGeographicCorridor(second.FineStrategicEdgeId.Value);
-        if (_geographicAssign?.Disabled != false)
+        await OpenBuildCorridorForQa(source, second, MouseButton.Left);
+        if (_geographicAssign?.Disabled != false || !_geographicAssign.IsVisibleInTree())
             throw new InvalidOperationException("Pending project assignment action unavailable.");
         _geographicAssign.EmitSignal(Button.SignalName.Pressed);
         var afterAssignment = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
         if (host.PendingOrderCount != count + 2 + own.Length ||
             own.Any(id => afterAssignment.Single(q => q.Worker == id).Orders.Last().ProjectId != pendingId))
             throw new InvalidOperationException("Pending project did not receive exact ordinary edits.");
-        using var repeat = new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true,
-            Position = map.TargetPoint(second.FineStrategicEdgeId.Value) };
-        map._GuiInput(repeat);
+        _geographicAssign.EmitSignal(Button.SignalName.Pressed);
         if (host.PendingOrderCount != count + 2 + own.Length || host.StateHash != hash ||
             !SameAssignmentQueues(host.GetHumanPersistentQueues(_humanCivilization), afterAssignment) ||
             host.GetHumanPersistentFunding(_humanCivilization).Count != funding.Length + 2 ||
             _geographicAssign.Disabled != true)
             throw new InvalidOperationException("Repeat pending assignment created duplicate edits or funding.");
 
+        CloseUnifiedBuild();
         host.SetHumanReady(_humanCivilization);
         var receipt = host.TryCloseTurn() ?? throw new InvalidOperationException("Collective funding turn did not close.");
         var groupEvent = receipt.PersistentFunding.Single(f => f.Investor == _humanCivilization && f.Edge == edge);
