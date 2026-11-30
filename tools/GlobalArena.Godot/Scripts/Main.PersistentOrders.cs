@@ -31,13 +31,15 @@ public partial class Main
         PhysicalTacticalTileId? destination = null, ulong? project = null, PhysicalWorkerOccupation? occupation = null)
     {
         var q = ReadPersistentQueue(worker);
-        if (kind == FoundationWorkerOrderKind.Occupation && q.BaseActivity is not null)
+        if (kind == FoundationWorkerOrderKind.Occupation &&
+            (_tacticalHost!.DefaultAutomaticBaseEnabled || q.BaseActivity is not null))
         {
             var role = occupation ?? throw new InvalidOperationException("Select an occupation.");
             _tacticalHost!.QueueHumanBaseActivity(_humanCivilization, worker,
                 new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual, role,
                     role == PhysicalWorkerOccupation.Agriculture && _tacticalHost.AgriculturalProduction is not null
                         ? (byte?)(SelectedCrop ?? throw new InvalidOperationException("Select a crop first.")) : null));
+            _persistentInsertionIndex = -1;
             return;
         }
         var index = _persistentInsertionIndex < 0 ? q.Orders.Count : Math.Clamp(_persistentInsertionIndex, q.ActiveOrderId.HasValue ? 1 : 0, q.Orders.Count);
@@ -443,8 +445,9 @@ public partial class Main
         ExerciseWorldTerrain(host, worker.Id, worker.TacticalTileId!.Value);
         ExerciseWorldInfrastructure(host, worker.TacticalTileId!.Value, false);
         ExerciseOpenCityWorker(host, worker.Id, worker.TacticalTileId!.Value);
-        if (_r224BaseReadout?.Text.Contains("Automatic (local)") != true || ReadPersistentQueue(worker.Id).BaseActivity is not null)
-            throw new InvalidOperationException("Implicit automatic base must be visible without a synthetic command.");
+        if (_r224BaseReadout?.Text.Contains("Automatic (local)") != true || ReadPersistentQueue(worker.Id).BaseActivity is not null ||
+            (SilentProduction && (_r224BaseReadout.IsVisibleInTree() || _r224Activity!.IsVisibleInTree() || _r224Apply!.IsVisibleInTree())))
+            throw new InvalidOperationException("Implicit automatic base must not need a visible control or synthetic command.");
         var before = host.StateHash;
         var location = worker.TacticalTileId;
         CloseR224WorkerWindow();
@@ -461,10 +464,21 @@ public partial class Main
             host.GetLastClosedEconomicTradeView(_humanCivilization).EconomicCycleOrdinal != 1UL ||
             host.GetLastClosedTemporalEconomics(_humanCivilization) is null || ReadPersistentQueue(worker.Id).BaseActivity is not null)
             throw new InvalidOperationException("Uncommanded local worker failed to produce in a real closed cycle.");
-        ExerciseOpenCityWorker(host, worker.Id, location!.Value);
-        for (int i = 0; i < _r224Activity!.ItemCount; i++) if (_r224Activity.GetItemId(i) == 101) _r224Activity.Select(i);
         var committed = host.StateHash;
-        _r224Apply!.EmitSignal(Button.SignalName.Pressed);
+        if (SilentProduction)
+        {
+            ExerciseSilentWorkChoice(worker.Id, location!.Value, 101);
+            var count = host.PendingOrderCount;
+            ExerciseSilentWorkChoice(worker.Id, location.Value, 101);
+            if (host.PendingOrderCount != count || ReadPersistentQueue(worker.Id).Orders.Count != 0)
+                throw new InvalidOperationException("Repeated Work accumulated orders or duplicate edits.");
+        }
+        else
+        {
+            ExerciseOpenCityWorker(host, worker.Id, location!.Value);
+            for (int i = 0; i < _r224Activity!.ItemCount; i++) if (_r224Activity.GetItemId(i) == 101) _r224Activity.Select(i);
+            _r224Apply!.EmitSignal(Button.SignalName.Pressed);
+        }
         if (host.StateHash != committed || ReadPersistentQueue(worker.Id).BaseActivity?.Occupation != PhysicalWorkerOccupation.Forestry)
             throw new InvalidOperationException("Manual wood override was not staged privately.");
         CloseR224WorkerWindow();
@@ -488,9 +502,13 @@ public partial class Main
         if (host.Snapshot.Treasury.LastSettledEconomicCycleOrdinal != 2UL ||
             host.Snapshot.Workers.Workers.Single(w => w.Id == worker.Id).Occupation != PhysicalWorkerOccupation.Forestry)
             throw new InvalidOperationException("Manual wood override did not close.");
-        ExerciseOpenCityWorker(host, worker.Id, location!.Value);
-        for (int i = 0; i < _r224Activity.ItemCount; i++) if (_r224Activity.GetItemId(i) == 105) _r224Activity.Select(i);
-        _r224Apply.EmitSignal(Button.SignalName.Pressed);
+        if (SilentProduction) ExerciseSilentWorkChoice(worker.Id, location!.Value, 105);
+        else
+        {
+            ExerciseOpenCityWorker(host, worker.Id, location!.Value);
+            for (int i = 0; i < _r224Activity!.ItemCount; i++) if (_r224Activity.GetItemId(i) == 105) _r224Activity.Select(i);
+            _r224Apply!.EmitSignal(Button.SignalName.Pressed);
+        }
         if (ReadPersistentQueue(worker.Id).BaseActivity?.Mode != FoundationWorkerBaseMode.Automatic)
             throw new InvalidOperationException("Automatic base selector did not restore automatic preference.");
         CloseR224WorkerWindow();
@@ -507,6 +525,11 @@ public partial class Main
         AssertWorldUnitReadout(host, worker.Id);
         if (_worldUnitBase?.Text != "Auto" || _worldUnitBaseState?.Texture != GaHudWidgets.Icon("check"))
             throw new InvalidOperationException("Unit did not restore automatic base.");
+        if (SilentProduction)
+        {
+            if (_worldUnitBaseMetric?.IsVisibleInTree() == true) throw new InvalidOperationException("Automatic base metric remained visible.");
+            GD.Print("GA_NEXT_R2372I1_SILENT_WORK_PASS native=true repeat_noop=true automatic=true");
+        }
         GD.Print("GA_NEXT_R23061C_INFRA_WIDGET_PASS canonical_edges=true real_edge_buttons=true private_pending=true active_capital_separate=true");
         GD.Print("GA_NEXT_R2304_INFRASTRUCTURE_PASS real_edges=true private_funding=true canonical_dialog=true hash_unchanged=true");
         GD.Print("GA_NEXT_R23061B_UNIT_WIDGET_PASS icon_metrics=true pending_state=true details_action=true real_closes=true");

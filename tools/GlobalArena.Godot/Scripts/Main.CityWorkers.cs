@@ -116,7 +116,7 @@ public partial class Main
             var q = queues?.GetValueOrDefault(worker.Id);
             string activity = DescribeCommittedCityWorkerActivity(host, worker);
             string preference = q is null ? "Not configured" : DescribeWorkerBase(host, q);
-            string orders = q is null ? "Detailed planning unavailable" : $"Orders: {q.Orders.Count} | Base: {preference}";
+            string orders = q is null ? "Detailed planning unavailable" : SilentProduction ? $"Orders: {q.Orders.Count}" : $"Orders: {q.Orders.Count} | Base: {preference}";
             var button = new Button { Name = $"GANextCityWorker{worker.Id.Value}",
                 Text = $"Worker #{worker.Id.Value} | {activity}\n{orders}",
                 Alignment = HorizontalAlignment.Left, Disabled = !host.PersistentOrdersEnabled };

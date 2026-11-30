@@ -79,7 +79,8 @@ public partial class Main
         var description = DescribeWorkerBase(host, q);
         bool staged = !Equals(q.BaseActivity, committed.BaseActivity);
         _worldUnitBase!.Text = ShortUnitBase(description);
-        _worldUnitBaseMetric!.TooltipText = "Base: " + description + (staged ? " | Pending submission (E)" : " | Committed");
+        _worldUnitBaseMetric!.Visible = !SilentProduction;
+        _worldUnitBaseMetric.TooltipText = "Base: " + description + (staged ? " | Pending submission (E)" : " | Committed");
         _worldUnitBaseIcon!.Texture = GaHudWidgets.Icon(UnitBaseIcon(q, description));
         _worldUnitBaseState!.Texture = GaHudWidgets.Icon(staged ? "pending" : "check");
         _worldUnitBaseState.Modulate = staged ? GaVisualFoundation.Warm : GaVisualFoundation.Muted;
@@ -131,7 +132,7 @@ public partial class Main
             _worldUnitQueueState?.Texture != GaHudWidgets.Icon(
                 !q.Orders.SequenceEqual(committed.Orders) || q.ActiveOrderId != committed.ActiveOrderId
                     ? "pending" : q.ActiveOrderId.HasValue ? "active" : "check") ||
-            _worldUnitBase?.IsVisibleInTree() != true || _worldUnitQueue?.IsVisibleInTree() != true ||
+            (_worldUnitBase?.IsVisibleInTree() == true) == SilentProduction || _worldUnitQueue?.IsVisibleInTree() != true ||
             _worldUnitActivity?.IsVisibleInTree() == true || _worldUnitDetails?.Disabled != false ||
             _worldUnitProgress?.Visible != host.Snapshot.EdgeTravels.Pending.Any(p => p.Worker == id) ||
             _worldUnitCard?.IsAncestorOf(_localMoveButton!) != true ||

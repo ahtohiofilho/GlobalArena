@@ -1765,8 +1765,29 @@ public sealed class FoundationTacticalHumanAiTurnHost
         FoundationWorkerBaseActivity activity)
     {
         ArgumentNullException.ThrowIfNull(activity);
-        QueueHumanPersistentEdit(human, new FoundationPersistentOrderEdit(human, worker,
-            FoundationPersistentOrderEditKind.SetBaseActivity, BaseActivity: activity));
+        if (!DefaultAutomaticBaseEnabled)
+        {
+            QueueHumanPersistentEdit(human, new FoundationPersistentOrderEdit(human, worker,
+                FoundationPersistentOrderEditKind.SetBaseActivity, BaseActivity: activity));
+            return;
+        }
+        RequireHuman(human); CheckWritable(human);
+        var list = _persistentPlans[human];
+        var q = ProjectPersistentPlan(human, list, validatePurchase: false).WorkerOrders.Queues
+            .SingleOrDefault(x => x.Owner == human && x.Worker == worker)
+            ?? throw new InvalidOperationException("Worker is not available to this participant.");
+        // Explicit Work supersedes old occupation tasks, never Move/Build.
+        var additions = new List<ISimulationCommand>();
+        foreach (var old in q.Orders.Where(o => o.Kind == FoundationWorkerOrderKind.Occupation))
+            additions.Add(CreatePersistentEdit(human, new FoundationPersistentOrderEdit(human, worker,
+                q.ActiveOrderId == old.Id ? FoundationPersistentOrderEditKind.Interrupt : FoundationPersistentOrderEditKind.Remove,
+                OrderId: old.Id), list.Count + additions.Count));
+        if (!Equals(q.BaseActivity, activity))
+            additions.Add(CreatePersistentEdit(human, new FoundationPersistentOrderEdit(human, worker,
+                FoundationPersistentOrderEditKind.SetBaseActivity, BaseActivity: activity), list.Count + additions.Count));
+        if (additions.Count == 0) return;
+        _ = ProjectPersistentPlan(human, list.Concat(additions));
+        list.AddRange(additions);
     }
 
     // City operations expose only the requesting participant's committed capital.

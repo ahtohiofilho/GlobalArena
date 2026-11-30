@@ -66,6 +66,13 @@ public partial class Main
             }
 
             Close(1UL);
+            var beforeWork = host.StateHash;
+            AppendPersistentOrder(roadBuilder.Id, FoundationWorkerOrderKind.Occupation, occupation: PhysicalWorkerOccupation.Forestry);
+            int privateCount = host.PendingOrderCount;
+            AppendPersistentOrder(roadBuilder.Id, FoundationWorkerOrderKind.Occupation, occupation: PhysicalWorkerOccupation.Forestry);
+            if (ReadPersistentQueue(roadBuilder.Id).Orders.Count != 0 || host.PendingOrderCount != privateCount ||
+                ReadPersistentQueue(roadBuilder.Id).BaseActivity?.Occupation != PhysicalWorkerOccupation.Forestry || host.StateHash != beforeWork)
+                throw new InvalidOperationException("Legacy production action accumulated an occupation order.");
             FocusCityProductionSmokeSite(host, site);
             var tabs = FindChild("GANextCityTabs", true, false) as TabContainer
                 ?? throw new InvalidOperationException("Missing City tabs.");
@@ -114,7 +121,14 @@ public partial class Main
             GD.Print("GA_NEXT_R2372H6_URBANIZATION_PASS threshold=true pending_excluded=true owner_scope=true replay=true");
             if (_productiveProgress?.Visible != false)
                 throw new InvalidOperationException("Integrated City construction progress failed to refresh.");
-            for (ulong cycle = 3UL; cycle <= 6UL; cycle++) Close(cycle);
+            Close(3UL);
+            var resumed = host.Snapshot.Workers.Workers.Single(w => w.Id == roadBuilder.Id);
+            var resumedQueue = host.Snapshot.WorkerOrders.Queues.Single(q => q.Worker == roadBuilder.Id);
+            if (resumedQueue.Orders.Count != 0 || resumedQueue.BaseActivity?.Occupation != PhysicalWorkerOccupation.Forestry ||
+                resumed.Activity != PhysicalWorkerActivity.Producing || resumed.Occupation != PhysicalWorkerOccupation.Forestry)
+                throw new InvalidOperationException("Finite Build did not release worker to persistent production.");
+            GD.Print("GA_NEXT_R2372I1_BUILD_PRECEDENCE_PASS repeated_work=true build_complete=true resumed=true replay=true");
+            for (ulong cycle = 4UL; cycle <= 6UL; cycle++) Close(cycle);
             if (host.GetHumanProductiveCapital(_humanCivilization, site).Single(c => c.Target == target).ActivatedCapitalMoneyMicro != money ||
                 !host.Snapshot.Constructions.Projects.Single(p => p.Id == ownLogistics.ProjectId).IsActivated)
                 throw new InvalidOperationException("Integrated committed human capital did not persist.");
