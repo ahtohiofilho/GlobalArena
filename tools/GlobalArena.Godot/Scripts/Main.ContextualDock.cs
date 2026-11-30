@@ -79,10 +79,12 @@ public partial class Main
             _terrainSurfaceIcon.Modulate = Colors.White;
         }
         _hudTerrainCity!.Visible = isCity;
-        _contextConnectionsAction!.Visible = active is ContextualEntity.City or ContextualEntity.Terrain;
+        _contextConnectionsAction!.Visible = _stableColumn is null &&
+            active is (ContextualEntity.City or ContextualEntity.Terrain);
         _widgetSections["Terrain"].Header.Hide();
         _widgetSections["Infrastructure"].Header.Hide();
         RefreshGeographicTarget(card);
+        RefreshStableOperationalColumn();
         if (_lastContextualEntity != active || _lastActorVisible != HasContextActor)
         {
             _lastContextualEntity = active;

@@ -569,6 +569,12 @@ public partial class Main
             if (host.ExperimentalLocalEconomyEnabled)
             {
                 AssertNeutralHudStart(host);
+                if (System.Environment.GetEnvironmentVariable("GA_NEXT_R2372J1B_COLUMN_SMOKE") == "1")
+                {
+                    await ExerciseProductionOperationalColumn(host);
+                    GetTree().Quit(0);
+                    return;
+                }
                 AssertGraphiteTopBar(host);
                 AssertGraphiteFooter(host);
                 if (System.Environment.GetEnvironmentVariable("GA_NEXT_R2372G4B_WORK_SMOKE") == "1")

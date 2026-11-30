@@ -19,6 +19,7 @@ public partial class Main
     private void RefreshDockVerticalBudget(VBoxContainer dock)
     {
         if (_planetVisualSlot is null || _geographicMap is null || dock.Size.Y <= 0f) return;
+        if (_stableColumn is not null) return;
         var budget = DockVerticalBudget(dock.Size.Y);
         var planet = new Vector2(0, budget.Planet);
         var geography = new Vector2(0, budget.Geography);

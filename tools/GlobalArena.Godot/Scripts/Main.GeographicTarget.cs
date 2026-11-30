@@ -69,12 +69,15 @@ public partial class Main
             RefreshGeographicWork();
             return;
         }
-        var summary = card == _worldInfrastructureCard ? _hudInfrastructureSummary! : _hudTerrainSummary!;
-        var parent = summary.GetParent();
-        if (_geographicTarget.GetParent() != parent) _geographicTarget.Reparent(parent, false);
-        // Place geographic view first. Reuse the same control across contexts.
-        if (_geographicTarget.GetIndex() > summary.GetIndex())
-            parent.MoveChild(_geographicTarget, summary.GetIndex());
+        if (_stableColumn is null)
+        {
+            var summary = card == _worldInfrastructureCard ? _hudInfrastructureSummary! : _hudTerrainSummary!;
+            var parent = summary.GetParent();
+            if (_geographicTarget.GetParent() != parent) _geographicTarget.Reparent(parent, false);
+            if (_geographicTarget.GetIndex() > summary.GetIndex())
+                parent.MoveChild(_geographicTarget, summary.GetIndex());
+        }
+        // Production: keep canonical geometry current in invisible parking.
         if (_geographicSource != source)
         {
             var polygons = new Dictionary<ulong, Vector2[]>();
@@ -104,7 +107,7 @@ public partial class Main
         _geographicProject!.Visible = _hudMapEdge.HasValue && host.PersistentOrdersEnabled && !WorkArmed && !HudMoveArmed;
         _geographicProject.Disabled = host.ReadyCivilizations.Contains(_humanCivilization);
         RefreshGeographicAssignment();
-        _geographicTarget.Visible = !UnifiedBuildOpen && !UnifiedWorkOpen;
+        _geographicTarget.Visible = _stableColumn is null && !UnifiedBuildOpen && !UnifiedWorkOpen;
         RefreshGeographicProductiveBuild();
         RefreshGeographicWork();
     }

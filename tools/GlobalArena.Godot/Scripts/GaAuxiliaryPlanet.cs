@@ -35,7 +35,16 @@ public partial class GaAuxiliaryPlanet : SubViewportContainer
             Size = 2.22f, Position = new Vector3(0,0,3), Current = true };
         _view.AddChild(_camera);
         VisibilityChanged += RefreshRendering;
-        Resized += () => { if (IsVisibleInTree()) RequestFrame(); };
+        Resized += () =>
+        {
+            // Camera3D's documented native KeepAspect enum values:
+            // KEEP_WIDTH = 0, KEEP_HEIGHT = 1. Use typed constants rather
+            // than assuming the generated C# member spelling.
+            const Camera3D.KeepAspectEnum keepWidth = (Camera3D.KeepAspectEnum)0;
+            const Camera3D.KeepAspectEnum keepHeight = (Camera3D.KeepAspectEnum)1;
+            _camera.KeepAspect = Size.X < Size.Y ? keepWidth : keepHeight;
+            if (IsVisibleInTree()) RequestFrame();
+        };
     }
 
     private void RefreshRendering()
