@@ -196,7 +196,7 @@ public partial class Main
         if (agriculture.BasicResources is { } basic)
         {
             values.Add("Wood", agriculture.LimitForestryByClimate(node, basic.WoodWholeTurnOutput));
-            values.Add("Stone", surface == FoundationFineSurfaceKind.Land ? basic.StoneWholeTurnOutput : 0UL);
+            values.Add("Stone", agriculture.LimitStoneByRelief(node, basic.StoneWholeTurnOutput));
         }
         SetTerrainYields(values);
         if (_terrainBestCrop is not null)
