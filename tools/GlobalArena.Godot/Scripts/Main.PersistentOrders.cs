@@ -598,6 +598,7 @@ public partial class Main
                     return;
                 }
                 await ExerciseLayeredWorldDock(host);
+                await ExerciseStableOperationalColumn(host);
                 await ExerciseWidgetDock(host);
                 var humidityHash = host.StateHash;
                 var humidityQueues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();

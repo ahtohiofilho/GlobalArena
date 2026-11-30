@@ -14,6 +14,16 @@ public partial class Main
 
     private void ComposeGeographicTarget()
     {
+        _hudTerrainSummary!.GetParent().AddChild(CreateGeographicCommandSurface());
+    }
+
+    // One native diagram and one set of canonical command handlers.
+    // The next delivery can mount this surface in a command window without
+    // cloning corridor hit geometry, project state or order logic.
+    private VBoxContainer CreateGeographicCommandSurface()
+    {
+        if (_geographicTarget is not null)
+            throw new InvalidOperationException("Geographic command surface already exists.");
         _geographicTarget = new VBoxContainer { Name = "GANextGeographicTarget",
             SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
         _geographicTarget.AddThemeConstantOverride("separation", 3);
@@ -40,7 +50,7 @@ public partial class Main
         ComposeGeographicAssignment();
         ComposeGeographicProductiveBuild();
         ComposeGeographicWork();
-        _hudTerrainSummary!.GetParent().AddChild(_geographicTarget);
+        return _geographicTarget;
     }
 
     private void RefreshGeographicTarget(PanelContainer? card)
