@@ -47,6 +47,7 @@ public partial class Main
         var overlay = new Control
         {
             Name = "GANextCityWindowLayer",
+            ZIndex = FloatingUiLayer,
             Visible = false,
             MouseFilter = MouseFilterEnum.Ignore
         };
