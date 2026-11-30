@@ -152,6 +152,8 @@ internal static class GaMoneyInput
 
         field.Text = "12";
         refresh();
+        if (!field.HasFocus())
+            throw new InvalidOperationException("Refreshing a valid money editor discarded keyboard focus.");
         field.CaretColumn = field.Text.Length;
         foreach (char c in "abcegmpxvnyh,-+")
         {
@@ -160,15 +162,19 @@ internal static class GaMoneyInput
                 throw new InvalidOperationException($"Invalid money key '{c}' edited the field or stole focus.");
         }
         Type('.');
+        if (field.Text != "12." || !field.HasFocus())
+            throw new InvalidOperationException("Decimal input discarded keyboard focus.");
         Type('5');
+        if (field.Text != "12.5" || !field.HasFocus())
+            throw new InvalidOperationException("Digit input discarded keyboard focus.");
         Type('.');
         Type('0');
-        if (field.Text != "12.50" || !TryRead(field.Text, out var value) || value != 12_500_000UL)
+        if (field.Text != "12.50" || !field.HasFocus() || !TryRead(field.Text, out var value) || value != 12_500_000UL)
             throw new InvalidOperationException("Native digit/decimal editing lost exact amount.");
         field.SelectAll();
         Type('.');
         Type('7');
-        if (field.Text != ".7" || !TryRead(field.Text, out value) || value != 700_000UL)
+        if (field.Text != ".7" || !field.HasFocus() || !TryRead(field.Text, out value) || value != 700_000UL)
             throw new InvalidOperationException("Replacing a selection containing a decimal failed.");
         field.Text = "1e2";
         field.EmitSignal(LineEdit.SignalName.TextChanged, field.Text);

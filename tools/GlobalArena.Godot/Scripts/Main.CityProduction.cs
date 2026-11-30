@@ -188,7 +188,8 @@ public partial class Main
             _productiveActivity is null || _productiveAmount is null || _productiveQueue is null ||
             _productiveCancel is null || _productiveStatus is null || _productiveFeedback is null ||
             _productiveProgress is null) return;
-        _productivePanel.Visible = false;
+        // Do not hide a valid panel during refresh: Godot drops the
+        // descendant LineEdit's keyboard focus immediately on Hide().
         _productiveCanFund = false;
         _productiveQueue.Disabled = _productiveCancel.Disabled = true;
         if (_productiveNoWorkers is not null) _productiveNoWorkers.Hide();
@@ -197,7 +198,11 @@ public partial class Main
         { _productiveWorkers.RemoveChild(child); child.QueueFree(); }
         var host = _tacticalHost;
         if (host?.ProductiveInfrastructureEnabled != true || !_interactiveEconomicPreviewActive ||
-            _cityConnectionSource is not { } source || _productiveActivity.Selected < 0) return;
+            _cityConnectionSource is not { } source || _productiveActivity.Selected < 0)
+        {
+            _productivePanel.Hide();
+            return;
+        }
         var node = new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, new StrategicCellId(source));
         IReadOnlyList<FoundationProductiveCapitalReading> capital;
         IReadOnlyList<FoundationProductiveConstructionProject> projects;
@@ -206,8 +211,15 @@ public partial class Main
             capital = host.GetHumanProductiveCapital(_humanCivilization, node);
             projects = host.GetHumanProductiveProjects(_humanCivilization, node);
         }
-        catch (InvalidOperationException) { _productiveSelection = null; _productiveSelectedWorkers.Clear(); return; }
-        _productivePanel.Visible = true;
+        catch (InvalidOperationException)
+        {
+            _productivePanel.Hide();
+            _productiveSelection = null;
+            _productiveSelectedWorkers.Clear();
+            return;
+        }
+        // A no-op when already visible; invalid/foreign contexts still hide.
+        _productivePanel.Show();
         var target = new FoundationProductiveTarget(node, (FoundationProductiveActivity)_productiveActivity.GetSelectedId());
         if (_productiveCropPotential is not null)
         {
