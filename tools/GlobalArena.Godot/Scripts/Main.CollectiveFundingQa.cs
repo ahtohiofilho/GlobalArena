@@ -40,7 +40,13 @@ public partial class Main
         var build = _groupInfrastructureArm!;
         if (!build.IsVisibleInTree() || build.Disabled || _infrastructureArm?.Disabled != true)
             throw new InvalidOperationException("Explicit group build control missing or single command leaked.");
+        // First verify the real new group entry, then retain the existing
+        // collective funding and replay regression on the transitional path.
         build.EmitSignal(Button.SignalName.Pressed);
+        if (!UnifiedBuildOpen || !_buildWorkers.SequenceEqual(own))
+            throw new InvalidOperationException("Unified group Build lost captured workforce.");
+        CloseUnifiedBuild();
+        SetInfrastructureArmed(true, allowGroup: true);
         if (!InfrastructureArmed || HudMoveArmed) throw new InvalidOperationException("Group build did not arm.");
         OnTacticalPhysicalTileClicked(source);
         if (!InfrastructureArmed || _cityWindowLayer?.Visible == true)
@@ -72,7 +78,7 @@ public partial class Main
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Collective draft cancel altered plans or actors.");
 
-        build.EmitSignal(Button.SignalName.Pressed);
+        SetInfrastructureArmed(true, allowGroup: true);
         map._GuiInput(right);
         _connectionAmount.Text = "0.10";
         RefreshConnectionInvestmentControls();

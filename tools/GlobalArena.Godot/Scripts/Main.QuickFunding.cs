@@ -38,7 +38,7 @@ public partial class Main
             button.CustomMinimumSize = new Vector2(34, 30);
         row.AddChild(_infrastructureArm);
         row.MoveChild(_infrastructureArm, 1);
-        _infrastructureArm.Pressed += () => SetInfrastructureArmed(!InfrastructureArmed);
+        _infrastructureArm.Pressed += OpenUnifiedBuild;
     }
 
     private void SetInfrastructureArmed(bool armed, bool allowGroup = false)
@@ -67,7 +67,7 @@ public partial class Main
         _infrastructureArm.Disabled = !eligible || workers.Length != 1;
         _infrastructureArm.SetPressedNoSignal(armed && workers.Length == 1);
         string hint = armed ? "Select a tile for productive construction, or right-click a corridor for logistics. Esc cancels."
-            : "Build infrastructure: productive tile or logistics corridor";
+            : "Build: open construction planner";
         _infrastructureArm.TooltipText = hint;
         if (_groupInfrastructureArm is not null)
         {
@@ -79,6 +79,7 @@ public partial class Main
 
     private void OnGeographicBuildTarget(ulong edge)
     {
+        if (UnifiedBuildOpen) { ChooseUnifiedBuildCorridor(edge); return; }
         if (HudMoveArmed || _quickFundingEdge.HasValue) return;
         if (WorkArmed)
         {
@@ -230,7 +231,8 @@ public partial class Main
         var build = _infrastructureArm ?? throw new InvalidOperationException("Missing production Build action.");
         if (build.Disabled || !build.IsVisibleInTree())
             throw new InvalidOperationException("Production Build action unavailable for own worker.");
-        build.EmitSignal(Button.SignalName.Pressed);
+        // Retain coverage of the underlying transitional targeting path.
+        SetInfrastructureArmed(true);
         if (!InfrastructureArmed || HudMoveArmed) throw new InvalidOperationException("Build mode failed to arm.");
         OnTacticalPhysicalTileClicked(source);
         if (!InfrastructureArmed || _cityWindowLayer?.Visible == true)
@@ -283,7 +285,7 @@ public partial class Main
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding) ||
             !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues))
             throw new InvalidOperationException("Cancel changed private plan or committed world.");
-        _infrastructureArm.EmitSignal(Button.SignalName.Pressed);
+        SetInfrastructureArmed(true);
         map._GuiInput(right);
         _connectionAmount!.Text = "0.10";
         RefreshConnectionInvestmentControls();

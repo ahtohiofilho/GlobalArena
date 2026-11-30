@@ -111,6 +111,7 @@ jobs:
           grep -q 'GA_NEXT_R2301_NUMERIC_FORMAT_PASS' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2302_LAYERED_WORLD_DOCK_PASS' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2372J1A_FIXED_SLOTS_PASS native=true neutral=true switch_stable=true planet_fill=true read_only=true' "$RUNNER_TEMP/local-economy.log"
+          grep -q 'GA_NEXT_R2372J2_LOGISTICS_PASS native_entry=true canonical_form=true explicit_funding=true escape=true' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2303_UNIT_CARD_PASS' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2304_INFRASTRUCTURE_PASS' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2305_TERRAIN_PASS' "$RUNNER_TEMP/local-economy.log"
@@ -199,6 +200,7 @@ jobs:
           grep -q 'GA_NEXT_R2372H2_PRODUCTIVE_MONEY_PASS native=true invalid_zero=true bounded=true read_only=true' "$RUNNER_TEMP/r235f2.log"
           grep -q 'GA_NEXT_R2372I5_PRODUCTIVE_INPUT_PASS native_keys=true exact_decimal=true shortcuts_isolated=true malformed_bulk_zero=true' "$RUNNER_TEMP/r235f2.log"
           grep -q 'GA_NEXT_R2372I6_PRODUCTIVE_PASS funded_waiting=true staged_assignment=true real_activation=true' "$RUNNER_TEMP/r235f2.log"
+          grep -q 'GA_NEXT_R2372J2_PRODUCTIVE_PASS native_entry=true canonical_form=true explicit_funding=true cancel=true' "$RUNNER_TEMP/r235f2.log"
           grep -q 'GA_NEXT_R2372G4B_PRODUCTIVE_WORK_PASS active_capital=true crop=true private=true' "$RUNNER_TEMP/r235f2.log"
           grep -q 'GA_NEXT_R2372H3_CROP_UI_PASS canonical=true closed=true' "$RUNNER_TEMP/r235f2.log"
           if grep -E 'GA_NEXT_R213_PERSISTENT_UI_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/r235f2.log"; then exit 1; fi

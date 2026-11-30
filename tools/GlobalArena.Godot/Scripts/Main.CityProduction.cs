@@ -93,6 +93,11 @@ public partial class Main
 
     private void RefreshCityProduction()
     {
+        if (UnifiedBuildOpen && _buildProductiveMounted)
+        {
+            RefreshProductiveInvestmentControls();
+            return;
+        }
         if (_cityProductionStatus is null || _cityProductionGoods is null || _cityProductionTrade is null ||
             _cityWindowLayer?.Visible != true || _cityWindowPanel?.Visible != true) return;
         RefreshProductiveInvestmentControls();
@@ -396,7 +401,8 @@ public partial class Main
         // Exercise the actual dock entry, not a second productive command path.
         _cityWindowLayer!.Hide();
         OnOperationalWorkerSelected(worker.Id.Value);
-        _infrastructureArm!.EmitSignal(Button.SignalName.Pressed);
+        ExerciseUnifiedProductiveBuild(host, worker.Id, node);
+        SetInfrastructureArmed(true);
         OnTacticalPhysicalTileClicked(node);
         if (_geographicProductiveBuild?.IsVisibleInTree() != true || _geographicProductiveBuild.Disabled)
             throw new InvalidOperationException("Own productive tile has no armed Build entry.");

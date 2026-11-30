@@ -68,6 +68,7 @@ public partial class Main
 
     private void ClearGeographicCorridor()
     {
+        if (UnifiedBuildOpen && !_buildSwitching) ResetUnifiedBuildChoice();
         if (!_hudMapEdge.HasValue && !_contextConnectionPicker) return;
         _hudMapEdge = null;
         _hudMapEdgeSource = null;
@@ -102,7 +103,7 @@ public partial class Main
         map._GuiInput(motion);
         if (map.HoveredTile != map.Source || map.Hovered.HasValue)
             throw new InvalidOperationException("Move tile hover failed.");
-        _infrastructureArm!.EmitSignal(Button.SignalName.Pressed);
+        SetInfrastructureArmed(true);
         if (!InfrastructureArmed || HudMoveArmed || WorkArmed || map.TileTargeting)
             throw new InvalidOperationException("Build mode is not exclusive.");
         _workArm!.EmitSignal(Button.SignalName.Pressed);

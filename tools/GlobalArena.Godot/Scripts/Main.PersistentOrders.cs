@@ -612,6 +612,7 @@ public partial class Main
                 GD.Print("GA_NEXT_R2372F3_HUMIDITY_PASS neutral_middle=true water_ice=true snow=true reversible_mesh=true camera=true read_only=true");
                 ExerciseWorldPlanet(host);
                 ExerciseLocalEconomyPreview(host);
+                await ExerciseUnifiedLogisticsBuild(host);
                 await ExerciseProductionQuickFunding(host);
                 await ExerciseWorkerHand(host);
                 for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
