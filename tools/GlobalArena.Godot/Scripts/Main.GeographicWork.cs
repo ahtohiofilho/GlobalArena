@@ -239,7 +239,7 @@ public partial class Main
         GD.Print($"GA_NEXT_R2372H3_CROP_UI_PASS canonical=true closed=true positive_fixture={positive.Length > 0}");
     }
 
-    private void ExerciseLogisticsGeographicWork(FoundationTacticalHumanAiTurnHost host)
+    private async Task ExerciseLogisticsGeographicWork(FoundationTacticalHumanAiTurnHost host)
     {
         var fine = _r123FineGeography!;
         var worker = host.Snapshot.Workers.Workers.First(w => w.Owner == _humanCivilization && w.TacticalTileId.HasValue &&
@@ -264,18 +264,40 @@ public partial class Main
         SetWorkArmed(false);
         _workArm!.EmitSignal(Button.SignalName.Pressed);
         var map = _geographicMap ?? throw new InvalidOperationException("Missing Work diagram.");
-        using var click = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true,
-            Position = map.TargetPoint(link.Edge.FineStrategicEdgeId.Value) };
-        map._GuiInput(click);
-        if (!WorkArmed || !UnifiedWorkOpen || _unifiedWorkApply?.Disabled != false ||
-            _unifiedWorkChoice != 103 || host.PendingOrderCount != 0 || _cityLinkDetail?.IsVisibleInTree() == true)
-            throw new InvalidOperationException("Unified logistics target did not remain read-only.");
+        var queues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
+        ulong edge = link.Edge.FineStrategicEdgeId.Value;
+
+        async Task SelectNativeCorridor(MouseButton mouse)
+        {
+            // Reparenting a Control and changing its minimum size schedules a
+            // native Container sort. A real player sees the settled geometry.
+            // Exercise each opening using its own current hit coordinates.
+            for (int frame = 0; frame < 3; frame++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!UnifiedWorkOpen || !WorkArmed || !map.IsVisibleInTree() ||
+                map.GetParent() != _unifiedWorkMapHost || map.Source != node.FineStrategicCellId.Value ||
+                map.Size.X < 200f || map.Size.Y < 200f || map.TileTargeting)
+                throw new InvalidOperationException($"Work diagram layout invalid: open={UnifiedWorkOpen} armed={WorkArmed} visible={map.IsVisibleInTree()} size={map.Size} source={map.Source} expected={node.FineStrategicCellId.Value} tile_mode={map.TileTargeting}");
+            var point = map.TargetPoint(edge);
+            if (map.Hit(point) != edge)
+                throw new InvalidOperationException($"Work corridor hit mismatch: expected={edge} actual={map.Hit(point)} point={point} size={map.Size}");
+            using var click = new InputEventMouseButton { ButtonIndex = mouse, Pressed = true, Position = point };
+            map._GuiInput(click);
+            if (!WorkArmed || !UnifiedWorkOpen || _unifiedWorkApply?.Disabled != false ||
+                _unifiedWorkChoice != 103 || _hudMapEdge != link.Edge || map.Selected != edge ||
+                host.PendingOrderCount != 0 || _cityLinkDetail?.IsVisibleInTree() == true ||
+                host.StateHash != hash || !SameAssignmentQueues(host.GetHumanPersistentQueues(_humanCivilization), queues) ||
+                !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
+                throw new InvalidOperationException($"Unified logistics target did not remain read-only: mouse={mouse} open={UnifiedWorkOpen} armed={WorkArmed} disabled={_unifiedWorkApply?.Disabled} choice={_unifiedWorkChoice} edge={_hudMapEdge} selected={map.Selected} pending={host.PendingOrderCount} detail={_cityLinkDetail?.IsVisibleInTree()} status={_unifiedWorkStatus?.Text}");
+        }
+
+        await SelectNativeCorridor(MouseButton.Left);
         using var esc = new InputEventKey { Keycode = Key.Escape, Pressed = true };
         _Input(esc);
         if (UnifiedWorkOpen || WorkArmed || host.PendingOrderCount != 0 || host.StateHash != hash)
             throw new InvalidOperationException("Closing Work staged an order.");
         _workArm.EmitSignal(Button.SignalName.Pressed);
-        map._GuiInput(click);
+        await SelectNativeCorridor(MouseButton.Right);
         _unifiedWorkApply!.EmitSignal(Button.SignalName.Pressed);
         GD.Print("GA_NEXT_R2372J3_LOGISTICS_PASS native_corridor=true no_funding=true escape=true explicit_confirm=true");
         var q = ReadPersistentQueue(worker.Id);

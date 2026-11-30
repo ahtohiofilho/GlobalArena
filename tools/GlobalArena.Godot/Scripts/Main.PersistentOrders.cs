@@ -575,7 +575,7 @@ public partial class Main
                 {
                     if (host.OperationalFreight is null) throw new InvalidOperationException("Missing explicit operational fixture.");
                     EndFineCollectiveTurn();
-                    ExerciseLogisticsGeographicWork(host);
+                    await ExerciseLogisticsGeographicWork(host);
                     GetTree().Quit(0);
                     return;
                 }

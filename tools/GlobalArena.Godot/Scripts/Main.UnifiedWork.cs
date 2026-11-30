@@ -91,6 +91,9 @@ public partial class Main
         _geographicMap.SetTileTargeting(false);
         _unifiedWorkLayer!.Show();
         _geographicTarget!.Hide();
+        // Publish a neutral corridor state even when the preceding tile
+        // selection did not trigger a new geometry configuration.
+        _geographicMap.SelectEdge(null);
         RefreshGeographicWork();
     }
 

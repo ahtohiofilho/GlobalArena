@@ -80,6 +80,7 @@ public partial class Main
     private void OnGeographicBuildTarget(ulong edge)
     {
         if (UnifiedBuildOpen) { ChooseUnifiedBuildCorridor(edge); return; }
+        if (UnifiedWorkOpen) { ChooseUnifiedWorkCorridor(edge); return; }
         if (HudMoveArmed || _quickFundingEdge.HasValue) return;
         if (WorkArmed)
         {
