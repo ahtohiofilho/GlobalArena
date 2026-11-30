@@ -24,7 +24,7 @@ public partial class Main
         var geography = new Vector2(0, budget.Geography);
         if (_planetVisualSlot.CustomMinimumSize != planet)
             _planetVisualSlot.CustomMinimumSize = planet;
-        if (_geographicMap.CustomMinimumSize != geography)
+        if (!UnifiedBuildOpen && !UnifiedWorkOpen && _geographicMap.CustomMinimumSize != geography)
             _geographicMap.CustomMinimumSize = geography;
     }
 

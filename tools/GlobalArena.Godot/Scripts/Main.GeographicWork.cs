@@ -31,7 +31,7 @@ public partial class Main
 
     // This is an admission hint, not a new economy. The host still validates
     // the canonical private base-activity edit. No edge-specific occupation exists.
-    private string ReadGeographicWorkChoices()
+    private string ReadGeographicWorkChoices(bool localOnly = false)
     {
         _geographicWorkChoices.Clear();
         var host = _tacticalHost;
@@ -49,7 +49,7 @@ public partial class Main
             worker.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other))
             return "Finish or cancel the current orders first.";
         int index = checked((int)source - 1);
-        if (_hudMapEdge is { } edge)
+        if (!localOnly && _hudMapEdge is { } edge)
         {
             if (host.OperationalFreight is null) return "Logistics operations unavailable.";
             var link = FoundationLocalConnectionsProjector.Read(host.Snapshot, host.Incidence, node)
@@ -113,6 +113,12 @@ public partial class Main
     private void RefreshGeographicWork()
     {
         if (_geographicWork is null || _geographicWorkRole is null || _geographicWorkApply is null) return;
+        if (UnifiedWorkOpen)
+        {
+            _geographicWork.Hide();
+            RefreshUnifiedWorkChoices();
+            return;
+        }
         bool visible = WorkArmed && _geographicSource.HasValue;
         _geographicWork.Visible = visible;
         if (!visible) { _geographicWorkChoices.Clear(); return; }
@@ -134,8 +140,12 @@ public partial class Main
     {
         if (_geographicWorkApply?.Disabled != false || _geographicWork?.IsVisibleInTree() != true ||
             _geographicWorkRole?.Selected < 0 || _workActor is not { } actor || _tacticalHost is not { } host) return;
-        int id = _geographicWorkRole!.GetSelectedId();
-        ReadGeographicWorkChoices();
+        StageGeographicWork(host, actor, _geographicWorkRole!.GetSelectedId(), false);
+    }
+
+    private void StageGeographicWork(FoundationTacticalHumanAiTurnHost host, ulong actor, int id, bool localOnly)
+    {
+        ReadGeographicWorkChoices(localOnly);
         var index = _geographicWorkChoices.FindIndex(c => c.Id == id);
         if (index < 0) { RefreshGeographicWork(); return; }
         var choice = _geographicWorkChoices[index];
@@ -144,13 +154,19 @@ public partial class Main
             host.QueueHumanBaseActivity(_humanCivilization, new PhysicalWorkerId(actor),
                 choice.Id == 105 ? new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Automatic) :
                     new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual, choice.Occupation, choice.Crop));
-            SetWorkArmed(false);
             _localOrderStatus!.Text = "Work activity queued. E to submit.";
-            RefreshFineTacticalWorkerControls();
+            if (UnifiedWorkOpen) CloseUnifiedWork();
+            else
+            {
+                SetWorkArmed(false);
+                RefreshFineTacticalWorkerControls();
+            }
         }
         catch (Exception ex)
         {
             _localOrderStatus!.Text = "Work rejected: " + ex.Message;
+            if (UnifiedWorkOpen && _unifiedWorkStatus is not null)
+                _unifiedWorkStatus.Text = _localOrderStatus.Text;
             RefreshOperationalFeedback();
         }
     }
@@ -159,14 +175,26 @@ public partial class Main
     {
         _cityWindowLayer?.Hide();
         OnOperationalWorkerSelected(worker.Value);
-        _workArm!.EmitSignal(Button.SignalName.Pressed);
+        var host = _tacticalHost ?? throw new InvalidOperationException("Missing Work host.");
+        // Enter with a stale corridor, as in the Windows usability report.
         OnTacticalPhysicalTileClicked(node);
-        int choice = _geographicWorkChoices.FindIndex(c => c.Id == id);
-        if (!WorkArmed || choice < 0 || _geographicWorkApply?.Disabled != false)
-            throw new InvalidOperationException("Contextual Work choice unavailable.");
-        _geographicWorkRole!.Select(choice);
-        _geographicWorkApply.EmitSignal(Button.SignalName.Pressed);
-        if (WorkArmed) throw new InvalidOperationException("Work confirmation did not close targeting.");
+        SelectGeographicCorridor(_geographicMap!.Corridors.First().Link.Edge.FineStrategicEdgeId.Value);
+        var hash = host.StateHash;
+        var queues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
+        int count = host.PendingOrderCount;
+        _workArm!.EmitSignal(Button.SignalName.Pressed);
+        if (!UnifiedWorkOpen || _hudMapEdge.HasValue || _unifiedWorkApply?.Disabled != true ||
+            !_unifiedLocalButtons.TryGetValue(id, out var button) || button.Disabled ||
+            _unifiedLocalButtons.Count < 8 || host.StateHash != hash)
+            throw new InvalidOperationException("Unified Work did not expose local products independently of stale corridor.");
+        button.EmitSignal(Button.SignalName.Pressed);
+        if (_unifiedWorkApply?.Disabled != false || host.PendingOrderCount != count ||
+            !SameAssignmentQueues(host.GetHumanPersistentQueues(_humanCivilization), queues))
+            throw new InvalidOperationException("Selecting Work staged an edit before confirmation.");
+        _unifiedWorkApply!.EmitSignal(Button.SignalName.Pressed);
+        if (WorkArmed || UnifiedWorkOpen || host.StateHash != hash)
+            throw new InvalidOperationException("Unified Work confirmation did not close targeting privately.");
+        GD.Print("GA_NEXT_R2372J3_LOCAL_PASS direct_products=true stale_edge_cleared=true explicit_confirm=true private=true");
     }
 
     private void ExerciseProductiveGeographicWork(FoundationTacticalHumanAiTurnHost host, PhysicalWorkerId worker, PhysicalTacticalTileId node)
@@ -176,19 +204,17 @@ public partial class Main
         _cityWindowLayer!.Hide();
         OnOperationalWorkerSelected(worker.Value);
         _workArm!.EmitSignal(Button.SignalName.Pressed);
-        OnTacticalPhysicalTileClicked(node);
-        if (!WorkArmed || _geographicWork?.IsVisibleInTree() != true || _geographicWorkApply?.Disabled != false ||
-            _geographicWorkChoices.Count(c => c.Crop.HasValue) != CropCatalog.All.Count() || host.StateHash != hash)
+        if (!WorkArmed || !UnifiedWorkOpen || _unifiedWorkApply?.Disabled != true ||
+            _unifiedLocalButtons.Count != CropCatalog.All.Count() || host.StateHash != hash)
             throw new InvalidOperationException("Active agriculture Work choices missing.");
         foreach (var crop in CropCatalog.All)
         {
-            int item = _geographicWorkChoices.FindIndex(c => c.Crop == (byte)crop.Id);
-            if (item < 0 || _geographicWorkRole!.GetItemText(item) != CropWorkLabel(host, node, crop.Id))
+            if (!_unifiedLocalButtons.TryGetValue((int)crop.Id, out var button) ||
+                button.Text != CropWorkLabel(host, node, crop.Id))
                 throw new InvalidOperationException("Work selector lost canonical crop potential.");
         }
-        int index = _geographicWorkChoices.FindIndex(c => c.Crop == (byte)CropId.Rice);
-        _geographicWorkRole!.Select(index);
-        _geographicWorkApply.EmitSignal(Button.SignalName.Pressed);
+        _unifiedLocalButtons[(int)CropId.Rice].EmitSignal(Button.SignalName.Pressed);
+        _unifiedWorkApply!.EmitSignal(Button.SignalName.Pressed);
         var q = ReadPersistentQueue(worker);
         if (WorkArmed || q.BaseActivity?.Occupation != PhysicalWorkerOccupation.Agriculture ||
             q.BaseActivity.Crop != (byte)CropId.Rice || q.Orders.Count != 0 ||
@@ -202,12 +228,12 @@ public partial class Main
         {
             OnOperationalWorkerSelected(worker.Value);
             _workArm!.EmitSignal(Button.SignalName.Pressed);
-            OnTacticalPhysicalTileClicked(node);
-            int best = _geographicWorkChoices.FindIndex(c => c.Crop == (byte)positive[0].Id);
-            if (best < 0 || _geographicWorkApply?.Disabled != false)
+            if (!_unifiedLocalButtons.TryGetValue((int)positive[0].Id, out var best))
                 throw new InvalidOperationException("Positive crop Work selection unavailable.");
-            _geographicWorkRole!.Select(best);
-            _geographicWorkApply.EmitSignal(Button.SignalName.Pressed);
+            best.EmitSignal(Button.SignalName.Pressed);
+            if (_unifiedWorkApply?.Disabled != false)
+                throw new InvalidOperationException("Positive crop Work confirmation unavailable.");
+            _unifiedWorkApply!.EmitSignal(Button.SignalName.Pressed);
             ExerciseCropExecutionEvidence(host, worker, node, positive[0].Id);
         }
         GD.Print($"GA_NEXT_R2372H3_CROP_UI_PASS canonical=true closed=true positive_fixture={positive.Length > 0}");
@@ -231,16 +257,27 @@ public partial class Main
         var funding = host.GetHumanPersistentFunding(_humanCivilization).ToArray();
         if (host.PendingOrderCount != 0) throw new InvalidOperationException("Work smoke needs an empty private plan.");
         OnOperationalWorkerSelected(worker.Id.Value);
-        _workArm!.EmitSignal(Button.SignalName.Pressed);
+        SetWorkArmed(true);
         OnTacticalPhysicalTileClicked(link.Neighbor);
         if (_geographicWorkApply?.Disabled != true || host.StateHash != hash)
             throw new InvalidOperationException("Remote Work was not blocked.");
-        OnTacticalPhysicalTileClicked(node);
-        SelectGeographicCorridor(link.Edge.FineStrategicEdgeId.Value);
-        if (!WorkArmed || _geographicWorkApply?.Disabled != false ||
-            _geographicWorkChoices.Count != 1 || host.PendingOrderCount != 0)
-            throw new InvalidOperationException("Local logistics Work target did not remain read-only.");
-        _geographicWorkApply.EmitSignal(Button.SignalName.Pressed);
+        SetWorkArmed(false);
+        _workArm!.EmitSignal(Button.SignalName.Pressed);
+        var map = _geographicMap ?? throw new InvalidOperationException("Missing Work diagram.");
+        using var click = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true,
+            Position = map.TargetPoint(link.Edge.FineStrategicEdgeId.Value) };
+        map._GuiInput(click);
+        if (!WorkArmed || !UnifiedWorkOpen || _unifiedWorkApply?.Disabled != false ||
+            _unifiedWorkChoice != 103 || host.PendingOrderCount != 0 || _cityLinkDetail?.IsVisibleInTree() == true)
+            throw new InvalidOperationException("Unified logistics target did not remain read-only.");
+        using var esc = new InputEventKey { Keycode = Key.Escape, Pressed = true };
+        _Input(esc);
+        if (UnifiedWorkOpen || WorkArmed || host.PendingOrderCount != 0 || host.StateHash != hash)
+            throw new InvalidOperationException("Closing Work staged an order.");
+        _workArm.EmitSignal(Button.SignalName.Pressed);
+        map._GuiInput(click);
+        _unifiedWorkApply!.EmitSignal(Button.SignalName.Pressed);
+        GD.Print("GA_NEXT_R2372J3_LOGISTICS_PASS native_corridor=true no_funding=true escape=true explicit_confirm=true");
         var q = ReadPersistentQueue(worker.Id);
         if (WorkArmed || q.BaseActivity?.Occupation != PhysicalWorkerOccupation.LandTransport ||
             q.Orders.Count != 0 || host.StateHash != hash ||
