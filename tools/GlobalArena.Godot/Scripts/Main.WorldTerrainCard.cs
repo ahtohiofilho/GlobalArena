@@ -195,7 +195,7 @@ public partial class Main
         var values = CropCatalog.All.ToDictionary(c => c.Id.ToString(), c => agriculture.Resolve(node, c.Id).WholeTurnOutput);
         if (agriculture.BasicResources is { } basic)
         {
-            values.Add("Wood", surface == FoundationFineSurfaceKind.Land ? basic.WoodWholeTurnOutput : 0UL);
+            values.Add("Wood", agriculture.LimitForestryByClimate(node, basic.WoodWholeTurnOutput));
             values.Add("Stone", surface == FoundationFineSurfaceKind.Land ? basic.StoneWholeTurnOutput : 0UL);
         }
         SetTerrainYields(values);
