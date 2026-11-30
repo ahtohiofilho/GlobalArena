@@ -1249,7 +1249,7 @@ public sealed class FoundationTacticalHumanAiTurnHost
                     FoundationSettledLocalPriceSnapshot.InitialReferencePriceMicro);
             BigInteger Potential(PhysicalTacticalTileId node)
             {
-                var best = BigInteger.Max(Value(basic.Wood, basic.WoodWholeTurnOutput),
+                var best = BigInteger.Max(Value(basic.Wood, agriculture.LimitForestryByClimate(node, basic.WoodWholeTurnOutput)),
                     Value(basic.Stone, basic.StoneWholeTurnOutput));
                 foreach (var crop in CropCatalog.All)
                 {
@@ -1364,7 +1364,8 @@ public sealed class FoundationTacticalHumanAiTurnHost
             var prices = evidence.Commodities.Where(c => c.LocalPriceMicro > 0UL)
                 .ToDictionary(c => c.Commodity, c => c);
             var choices = new List<(FoundationProductiveActivity Activity, CommodityId Commodity, ulong Natural)>();
-            choices.Add((FoundationProductiveActivity.Forestry, basic.Wood, basic.WoodWholeTurnOutput));
+            choices.Add((FoundationProductiveActivity.Forestry, basic.Wood,
+                agriculture.LimitForestryByClimate(group.Key, basic.WoodWholeTurnOutput)));
             choices.Add((FoundationProductiveActivity.Mining, basic.Stone, basic.StoneWholeTurnOutput));
             foreach (var crop in CropCatalog.All)
             {
