@@ -777,7 +777,7 @@ public partial class Main : Control
 
     private void EndFineCollectiveTurn()
     {
-        if (_quickFundingEdge.HasValue) return;
+        if (_quickFundingEdge.HasValue || UnifiedBuildOpen || UnifiedWorkOpen) return;
         SetWorkArmed(false);
         SetInfrastructureArmed(false);
         SetHudMoveArmed(false);
@@ -1217,6 +1217,12 @@ public partial class Main : Control
         {
             // Deliberate neutral state; selection never cancels private orders.
             ClearOperationalSelection();
+        }
+        else if (key.Keycode == Key.Escape && _stableColumn is not null &&
+            !_planetWindow.Visible && _workspaceWindow.Visible)
+        {
+            // Neutral is a permanent visible state. Only the explicit dock
+            // close action/Tab may hide the production column.
         }
         else if (key.Keycode == Key.Escape &&
             (_planetWindow.Visible || _workspaceWindow.Visible))

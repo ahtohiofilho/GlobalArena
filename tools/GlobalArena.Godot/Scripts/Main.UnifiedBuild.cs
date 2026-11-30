@@ -74,7 +74,7 @@ public partial class Main
         if (UnifiedBuildOpen) { CloseUnifiedBuild(); return; }
         var host = _tacticalHost;
         var workers = ReadAssignmentSelection();
-        if (!LayeredWorldDock || host is null || !CanArmInfrastructure(workers) || _geographicMap is null) return;
+        if (UnifiedWorkOpen || !LayeredWorldDock || host is null || !CanArmInfrastructure(workers) || _geographicMap is null) return;
         var source = ReadWorldContextNode();
         if (!source.HasValue) return;
         SetHudMoveArmed(false);
@@ -98,6 +98,7 @@ public partial class Main
         _geographicTarget!.Hide();
         bool productive = CanUseUnifiedProductive();
         foreach (var button in _buildActivities.Values) button.Disabled = !productive;
+        RefreshInfrastructureArming();
     }
 
     private bool BuildSelectionValid() => UnifiedBuildOpen && _buildSource.HasValue &&

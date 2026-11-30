@@ -166,8 +166,16 @@ public partial class Main
             _groupInfrastructureArm!.EmitSignal(Button.SignalName.Pressed);
             await Settle();
             CheckBounds();
-            if (!UnifiedBuildOpen || !map.IsVisibleInTree()) throw new InvalidOperationException("Group Build window inaccessible.");
-            CloseUnifiedBuild();
+            if (!UnifiedBuildOpen || !map.IsVisibleInTree() ||
+                _groupInfrastructureArm?.ButtonPressed != true || _infrastructureArm?.ButtonPressed == true)
+                throw new InvalidOperationException("Group Build window or active command glyph inaccessible.");
+            using (var key = new InputEventKey { Keycode = Key.E, Pressed = true }) _Input(key);
+            EndFineCollectiveTurn(); // the direct callback must be guarded too
+            if (host.StateHash != hash || !UnifiedBuildOpen)
+                throw new InvalidOperationException("Open Build allowed turn submission.");
+            using (var key = new InputEventKey { Keycode = Key.Escape, Pressed = true }) _Input(key);
+            if (UnifiedBuildOpen || _groupInfrastructureArm?.ButtonPressed == true || !HasMultipleWorkerSelection)
+                throw new InvalidOperationException("Build Escape lost the group or left the glyph armed.");
         }
         OnOperationalWorkerSelected(worker.Id.Value);
         OnTacticalPhysicalTileClicked(node);
@@ -178,15 +186,45 @@ public partial class Main
         if (!UnifiedWorkOpen || !map.IsVisibleInTree() ||
             (SilentProduction && !_unifiedLocalButtons.ContainsKey(101)))
             throw new InvalidOperationException("Work window lost local product or map.");
-        CloseUnifiedWork();
+        if (_workArm.ButtonPressed != true) throw new InvalidOperationException("Work glyph not active in planner.");
+        // Real diagram corridor, then real empty/center click. Local list
+        // must remain and no stale logistics choice may be confirmable.
+        ulong corridor = map.Corridors.First().Link.Edge.FineStrategicEdgeId.Value;
+        using (var click = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true,
+            Position = map.TargetPoint(corridor) }) map._GuiInput(click);
+        if (_hudMapEdge?.FineStrategicEdgeId.Value != corridor || _unifiedWorkLocal ||
+            layout.Context.ActiveContent != _stableConnectionView)
+            throw new InvalidOperationException("Work corridor did not synchronize the context slot.");
+        using (var click = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true,
+            Position = map.CenterPoint }) map._GuiInput(click);
+        if (_hudMapEdge.HasValue || map.Selected.HasValue || !_unifiedWorkLocal ||
+            _unifiedWorkChoice.HasValue || _unifiedWorkApply?.Disabled != true ||
+            layout.Context.ActiveContent != _stableTerrainView)
+            throw new InvalidOperationException("Clearing Work corridor left a stale choice or context.");
+        using (var key = new InputEventKey { Keycode = Key.E, Pressed = true }) _Input(key);
+        EndFineCollectiveTurn();
+        if (!UnifiedWorkOpen || host.StateHash != hash)
+            throw new InvalidOperationException("Open Work allowed turn submission.");
+        using (var esc = new InputEventKey { Keycode = Key.Escape, Pressed = true }) _Input(esc);
+        if (UnifiedWorkOpen || WorkArmed || _workArm.ButtonPressed || !HasOperationalSelection)
+            throw new InvalidOperationException("First Escape did not close only Work.");
+        _localMoveButton!.EmitSignal(Button.SignalName.Pressed);
+        if (!HudMoveArmed || !_localMoveButton.ButtonPressed)
+            throw new InvalidOperationException("Move did not arm in permanent Unit slot.");
+        using (var esc = new InputEventKey { Keycode = Key.Escape, Pressed = true }) _Input(esc);
+        if (HudMoveArmed || _localMoveButton.ButtonPressed || !HasOperationalSelection)
+            throw new InvalidOperationException("Move Escape changed selection or left command armed.");
+        using (var esc = new InputEventKey { Keycode = Key.Escape, Pressed = true }) _Input(esc);
+        // A second Escape in neutral must never hide the new column.
         using (var esc = new InputEventKey { Keycode = Key.Escape, Pressed = true }) _Input(esc);
         await Settle();
         CheckBounds();
         if (!layout.Unit.IsNeutral || !layout.Context.IsNeutral || HasOperationalSelection ||
-            host.StateHash != hash || _tacticalPreview.TacticalCameraState != camera ||
+            _workspaceWindow?.Visible != true || host.StateHash != hash || _tacticalPreview.TacticalCameraState != camera ||
             !SameAssignmentQueues(host.GetHumanPersistentQueues(_humanCivilization), queues) ||
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Escape or selection changed committed state or private plans.");
+        GD.Print("GA_NEXT_R2372J4A_INTEGRATION_PASS modal_turn_guard=true work_context=true move_escape=true neutral_escape=true group_capture=true");
         EndFineCollectiveTurn();
         if (host.ProductiveInfrastructureEnabled)
         {
@@ -197,10 +235,21 @@ public partial class Main
         {
             await ExerciseUnifiedLogisticsBuild(host);
             ExerciseSilentWorkChoice(worker.Id, node, 101);
+            if (!_ownCommandStamps.TryGetValue(worker.Id.Value, out var stagedStamp) ||
+                stagedStamp.Key != "work" || !stagedStamp.Pending || _dockCommandStamp?.IsVisibleInTree() != true)
+                throw new InvalidOperationException("Scheduled Work stamp missing in production Unit.");
+            using (var esc = new InputEventKey { Keycode = Key.Escape, Pressed = true }) _Input(esc);
+            if (!_ownCommandStamps.TryGetValue(worker.Id.Value, out var deselectedStamp) || deselectedStamp != stagedStamp ||
+                _dockCommandStamp?.IsVisibleInTree() == true)
+                throw new InvalidOperationException("Deselection removed map stamp or leaked dock stamp.");
+            OnOperationalWorkerSelected(worker.Id.Value);
+            if (_dockCommandStamp?.IsVisibleInTree() != true)
+                throw new InvalidOperationException("Reselection did not restore Work stamp.");
             EndFineCollectiveTurn();
             if (WorkerProductKey(host.ReadLastClosedWorkerProduction(_humanCivilization, worker.Id)) != "wood")
                 throw new InvalidOperationException("Production column Work failed to close Wood activity.");
             ExerciseSilentWorkChoice(worker.Id, node, 105);
+            GD.Print("GA_NEXT_R2372J4A_STAMPS_PASS staged=true deselect_preserves=true reselect_restores=true");
         }
         await Settle();
         CheckBounds();

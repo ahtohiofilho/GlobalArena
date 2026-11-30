@@ -69,7 +69,16 @@ public partial class Main
     private void ClearGeographicCorridor()
     {
         if (UnifiedBuildOpen && !_buildSwitching) ResetUnifiedBuildChoice();
-        if (!_hudMapEdge.HasValue && !_contextConnectionPicker) return;
+        if (UnifiedWorkOpen && !_unifiedWorkLocal)
+        {
+            _unifiedWorkChoice = null;
+            _unifiedWorkLocal = true;
+        }
+        if (!_hudMapEdge.HasValue && !_contextConnectionPicker)
+        {
+            if (UnifiedWorkOpen) RefreshUnifiedWorkChoices();
+            return;
+        }
         _hudMapEdge = null;
         _hudMapEdgeSource = null;
         _contextConnectionPicker = false;

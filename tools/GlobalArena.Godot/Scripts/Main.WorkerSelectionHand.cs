@@ -91,7 +91,7 @@ public partial class Main
         row.AddChild(_workerHandNext);
         _workerHandPrevious.Pressed += () => { _workerPage--; RefreshWorkerHand(); };
         _workerHandNext.Pressed += () => { _workerPage++; RefreshWorkerHand(); };
-        _groupInfrastructureArm = new Button { Name = "GANextGroupBuild", Text = "Build logistics",
+        _groupInfrastructureArm = new Button { Name = "GANextGroupBuild", Text = "Build",
             ToggleMode = true, Disabled = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _groupInfrastructureArm.Pressed += OpenUnifiedBuild;
         body.AddChild(_groupInfrastructureArm);
