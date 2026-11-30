@@ -1,0 +1,32 @@
+name: GA-Next R238B Mineral Calibration
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationMineralCalibrationTests.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationMineralGeographyProjection.cs'
+      - '.github/workflows/ga-next-r238b-mineral-calibration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mineral-calibration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Measure eight canonical worlds
+        run: |
+          set -o pipefail
+          mkdir -p mineral-audit
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter FullyQualifiedName~FoundationMineralCalibrationTests --logger "console;verbosity=detailed" --logger "trx;LogFileName=calibration.trx" --results-directory mineral-audit | tee mineral-audit/calibration.log
+          test "$(grep -c 'R238B_WORLD seed=' mineral-audit/calibration.log)" -eq 8
+          test "$(grep -c 'R238B_MINERAL ' mineral-audit/calibration.log)" -eq 96
+          test "$(grep -c 'R238B_SUMMARY seed=' mineral-audit/calibration.log)" -eq 8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r238b-mineral-calibration
+          path: mineral-audit/
