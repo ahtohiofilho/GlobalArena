@@ -162,6 +162,9 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
         else if (eligible && occupation == PhysicalWorkerOccupation.Forestry && _agriculture is not null)
             eligible = _agriculture.LimitForestryByClimate(node,
                 _agriculture.BasicResources?.WoodWholeTurnOutput ?? worker.OutputMicroPerTurn) > 0UL;
+        else if (eligible && occupation == PhysicalWorkerOccupation.Mining && _agriculture is not null)
+            eligible = _agriculture.LimitStoneByRelief(node,
+                _agriculture.BasicResources?.StoneWholeTurnOutput ?? worker.OutputMicroPerTurn) > 0UL;
         if (!eligible)
             return new(worker.Id, node, PhysicalWorkerActivity.Other, PhysicalWorkerOccupation.Unassigned, null, null);
         return new(worker.Id, node, Produces(occupation) ? PhysicalWorkerActivity.Producing :
