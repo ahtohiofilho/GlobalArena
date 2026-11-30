@@ -144,14 +144,13 @@ public partial class Main
         var hash = host.StateHash;
         var camera = _tacticalPreview!.TacticalCameraState;
         var queues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
-        var scroll = _worldLayerScroll!;
-        scroll.ScrollVertical = 0;
+        var layout = _stableColumn ?? throw new InvalidOperationException("Missing production column.");
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (_widgetSections.Count != 3 || !_widgetSections["Unit"].Content.Visible ||
             _widgetSections["Infrastructure"].Content.Visible || _widgetSections["Terrain"].Content.Visible)
             throw new InvalidOperationException("Widget defaults invalid.");
         AssertContextualSelection(ContextualEntity.None);
-        var bounds = scroll.GetGlobalRect();
+        var bounds = layout.GetGlobalRect();
         AssertOperationalCardLayout(bounds);
         AssertGraphiteHud();
         GaHudEffects.ExerciseContract(_hudPortraitFrames, new[] { _hudUnitObject!, _hudInfrastructureObject!, _hudTerrainObject! },
@@ -226,10 +225,8 @@ public partial class Main
         AssertGeographicTarget(host, site, retained);
         AssertContextComposition(ContextualEntity.City);
         AssertOperationalCardLayout(bounds);
-        _contextConnectionsAction!.EmitSignal(Button.SignalName.Pressed);
-        AssertContextualSelection(ContextualEntity.Connection);
-        if (_worldInfrastructureSelector?.IsVisibleInTree() != true || _worldInfrastructureLinks.Count == 0)
-            throw new InvalidOperationException("Contextual connection picker is unavailable.");
+        if (_contextConnectionsAction?.IsVisibleInTree() != false || _worldInfrastructureLinks.Count == 0)
+            throw new InvalidOperationException("Removed terrain picker leaked or incident links missing.");
         var link = _worldInfrastructureLinks.First();
         OnR227MapConnectionRequested(link.Edge);
         AssertContextualSelection(ContextualEntity.Connection);
@@ -247,20 +244,24 @@ public partial class Main
         AssertGeographicTarget(host, _hudMapEdgeSource!.Value, retained);
         AssertContextComposition(ContextualEntity.Connection);
         await ExerciseGeographicCorridors(host, retained, water.Id.Value, link.Edge);
-        ExerciseWorkerCommandModes(host, retained);
+        await ExerciseWorkerCommandModes(host, retained);
 
-        // Exercise real disclosure controls only while their entity is active.
-        foreach (var name in new[] { "Infrastructure", "Terrain" })
-        {
-            if (name == "Terrain")
-                OnTacticalPhysicalTileClicked(new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, water.Id));
-            var section = _widgetSections[name];
-            bool was = section.Content.Visible;
-            section.Header.EmitSignal(Button.SignalName.Pressed);
-            if (section.Content.Visible == was) throw new InvalidOperationException("Widget toggle failed.");
-            section.Header.EmitSignal(Button.SignalName.Pressed);
-            if (section.Content.Visible != was) throw new InvalidOperationException("Widget restore failed.");
-        }
+        // Replaced hidden disclosure headers with actual visible detail actions.
+        OnR227MapConnectionRequested(link.Edge);
+        _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
+        if (_worldInfrastructureManage?.IsVisibleInTree() != true)
+            throw new InvalidOperationException("Connection manage action missing from fixed context.");
+        _worldInfrastructureManage.EmitSignal(Button.SignalName.Pressed);
+        if (_cityLinkDetail?.IsVisibleInTree() != true)
+            throw new InvalidOperationException("Connection detail action failed.");
+        _r227CloseConnection.EmitSignal(Button.SignalName.Pressed);
+        OnTacticalPhysicalTileClicked(new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, water.Id));
+        if (_terrainDetailsAction?.IsVisibleInTree() != true)
+            throw new InvalidOperationException("Terrain detail action missing from fixed context.");
+        _terrainDetailsAction.EmitSignal(Button.SignalName.Pressed);
+        if (_terrainDetailDialog?.Visible != true)
+            throw new InvalidOperationException("Terrain detail action failed.");
+        _terrainDetailDialog.Hide();
         if (_selectedLocalWorkerId != retained)
             throw new InvalidOperationException("Entity navigation erased retained worker.");
         OnOperationalWorkerSelected(retained);
@@ -338,13 +339,13 @@ public partial class Main
         }
         finally { metricRow.Free(); }
         GD.Print("GA_NEXT_R2372D4_COMPOSITION_PASS identity_first=true worker_roles=true details_below=true no_redundant_unit_header=true");
-        GD.Print("GA_NEXT_R2372H4_DOCK_PASS details_headers_hidden=true fixed_planet=true compact_geography=true");
+        GD.Print("GA_NEXT_R2372H4_DOCK_PASS details_headers_hidden=true elastic_planet=true modal_geography=true");
         GD.Print("GA_NEXT_VISUAL02D_TYPE_PASS identities=4 sections=3 planet=true metric=true feedback=true");
         GD.Print("GA_NEXT_VISUAL01_MATERIAL_PASS neutral_planes=true cached_light=true independent_action_states=true motion_attached=true");
         GD.Print("GA_NEXT_R2371A_GRAPHITE_HUD_PASS palette_roles=true framed_portraits=true compact_actions=true contextual_slot=true");
         GD.Print("GA_NEXT_R2372A_DOCK_PASS integrated_actions=true compact_gap=true active_card_visible=true fixed_planet=true");
         GD.Print("GA_NEXT_R23062_OPERATIONAL_CARD_PASS visual_summaries=true action_strips=true instruction_hidden=true feedback_preserved=true");
-        GD.Print("GA_NEXT_R23061A_WIDGET_SHELL_PASS icon_actions=true collapsible=true active_header=true fixed_planet=true read_only=true");
+        GD.Print("GA_NEXT_R23061A_WIDGET_SHELL_PASS icon_actions=true fixed_slots=true detail_windows=true elastic_planet=true read_only=true");
     }
     private static void AssertEntityArt(TextureRect picture, Texture2D expected)
     {

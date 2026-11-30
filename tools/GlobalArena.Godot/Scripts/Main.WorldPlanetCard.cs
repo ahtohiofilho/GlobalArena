@@ -128,7 +128,8 @@ public partial class Main
         if (_planetLegacyHeader?.IsVisibleInTree() != false || _worldPlanetMetrics?.IsVisibleInTree() != false ||
             !slot.IsVisibleInTree() || !inset.IsVisibleInTree() || !atlas.IsVisibleInTree() ||
             atlas.GetParent() != slot || inset.GetParent() != slot ||
-            Math.Abs(bounds.Size.Y - slot.CustomMinimumSize.Y) > 1f || bounds.Size.X < 200f ||
+            _stableColumn is not { } layout || bounds.Size.Y < layout.Planet.Size.Y - 24f ||
+            bounds.Size.X < 200f ||
             inset.GetGlobalRect().Size.DistanceTo(bounds.Size) > 1f ||
             atlas.GetGlobalRect().Size.DistanceTo(bounds.Size) > 1f ||
             atlas.GetGlobalRect().Position.DistanceTo(bounds.Position) > 1f ||

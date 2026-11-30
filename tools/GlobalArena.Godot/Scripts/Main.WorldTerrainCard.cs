@@ -216,7 +216,6 @@ public partial class Main
         var hash = host.StateHash;
         OnTacticalPhysicalTileClicked(land);
         if (_cityWindowLayer is not null) _cityWindowLayer.Hide();
-        SetWidgetSectionExpanded("Terrain", true);
         var queues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
         var fine = _r123FineGeography ?? throw new InvalidOperationException("Missing fine geography.");
         GaTerrainVisualContract.AssertContract(fine);
@@ -233,7 +232,7 @@ public partial class Main
         foreach (var crop in CropCatalog.All)
             if (!potential.Text.Split('\n').Contains($"{crop.Id}: {GaDisplayNumbers.PhysicalMicro(agriculture.Resolve(land, crop.Id).WholeTurnOutput)}"))
                 throw new InvalidOperationException("Crop potential differs from configured policy.");
-        if (_terrainWidgets?.IsVisibleInTree() != true || facts.IsVisibleInTree() || potential.IsVisibleInTree() ||
+        if (_terrainWidgets?.IsVisibleInTree() != false || facts.IsVisibleInTree() || potential.IsVisibleInTree() ||
             _terrainSurface?.Text != "Land" || _terrainFootState?.Texture != GaHudWidgets.Icon("check") ||
             _terrainShipState?.Texture != GaHudWidgets.Icon("cancel") ||
             _terrainMetricValues["temperature"].Text != GaDisplayNumbers.PhysicalMicro(fine.FineTemperatureRaw[index]) ||
@@ -245,7 +244,7 @@ public partial class Main
             var widget = _terrainYieldWidgets[crop.Id.ToString()];
             ulong amount = agriculture.Resolve(land, crop.Id).WholeTurnOutput;
             if (widget.Value.Text != GaDisplayNumbers.PhysicalMicro(amount) ||
-                widget.Bar.Value != (double)amount || !widget.Bar.IsVisibleInTree() ||
+                widget.Bar.Value != (double)amount || widget.Bar.IsVisibleInTree() ||
                 widget.Bar.MaxValue != _terrainYieldWidgets["Maize"].Bar.MaxValue)
                 throw new InvalidOperationException("Terrain crop widget diverged from configured yield.");
         }
@@ -282,7 +281,9 @@ public partial class Main
             _terrainDetailsAction?.IsVisibleInTree() != true)
             throw new InvalidOperationException("Strategic terrain card did not preserve canonical potential and unknown minerals.");
         _terrainDetailsAction.EmitSignal(Button.SignalName.Pressed);
-        if (_terrainDetailDialog?.Visible != true || !_terrainDetailDialog.DialogText.Contains(potential.Text, StringComparison.Ordinal))
+        if (_terrainDetailDialog?.Visible != true ||
+            !_terrainDetailDialog.DialogText.Contains(potential.Text, StringComparison.Ordinal) ||
+            !_terrainDetailDialog.DialogText.Contains(facts.Text, StringComparison.Ordinal))
             throw new InvalidOperationException("Terrain detail action lost the existing geography readings.");
         _terrainDetailDialog.Hide();
         GD.Print("GA_NEXT_R2372H4_TERRAIN_PASS best_crop=true minerals_unknown=true details_action=true read_only=true");

@@ -69,15 +69,7 @@ public partial class Main
             RefreshGeographicWork();
             return;
         }
-        if (_stableColumn is null)
-        {
-            var summary = card == _worldInfrastructureCard ? _hudInfrastructureSummary! : _hudTerrainSummary!;
-            var parent = summary.GetParent();
-            if (_geographicTarget.GetParent() != parent) _geographicTarget.Reparent(parent, false);
-            if (_geographicTarget.GetIndex() > summary.GetIndex())
-                parent.MoveChild(_geographicTarget, summary.GetIndex());
-        }
-        // Production: keep canonical geometry current in invisible parking.
+        // The single diagram remains parked outside the fixed slots.
         if (_geographicSource != source)
         {
             var polygons = new Dictionary<ulong, Vector2[]>();
@@ -107,7 +99,7 @@ public partial class Main
         _geographicProject!.Visible = _hudMapEdge.HasValue && host.PersistentOrdersEnabled && !WorkArmed && !HudMoveArmed;
         _geographicProject.Disabled = host.ReadyCivilizations.Contains(_humanCivilization);
         RefreshGeographicAssignment();
-        _geographicTarget.Visible = _stableColumn is null && !UnifiedBuildOpen && !UnifiedWorkOpen;
+        _geographicTarget.Hide();
         RefreshGeographicProductiveBuild();
         RefreshGeographicWork();
     }
@@ -165,18 +157,17 @@ public partial class Main
         var map = _geographicMap!;
         var expected = host.Incidence.FineTopology.Cells[checked((int)source - 1)];
         var actual = map.Corridors.Select(c => c.Link.Neighbor.FineStrategicCellId.Value).OrderBy(n => n);
-        if (!map.IsVisibleInTree() || map.Source != source ||
+        bool modal = UnifiedBuildOpen || UnifiedWorkOpen;
+        if (map.IsVisibleInTree() != modal || map.Source != source ||
             map.BoundaryCount != expected.AdjacentCellIds.Count ||
             !actual.SequenceEqual(expected.AdjacentCellIds.Select(n => n.Value).OrderBy(n => n)) ||
             map.Selected != _hudMapEdge?.FineStrategicEdgeId.Value ||
-            map.Hit(map.CenterPoint).HasValue ||
-            !_worldLayerScroll!.IsAncestorOf(map) ||
-            _geographicReadout?.IsVisibleInTree() != false)
-            throw new InvalidOperationException("Geographic target identity/visibility contract failed.");
-        var summary = ReadContextualEntity() == ContextualEntity.Connection ? _hudInfrastructureSummary! : _hudTerrainSummary!;
-        if (_geographicTarget!.GetGlobalRect().End.Y > summary.GetGlobalRect().Position.Y + 1f ||
-            map.GetGlobalRect().Position.Y < _worldUnitCard!.GetGlobalRect().End.Y - 1f)
-            throw new InvalidOperationException("Geographic map overlaps adjacent operational controls.");
+            (modal && map.Hit(map.CenterPoint).HasValue) ||
+            (UnifiedBuildOpen && map.GetParent() != _buildMapHost) ||
+            (UnifiedWorkOpen && map.GetParent() != _unifiedWorkMapHost) ||
+            _geographicReadout?.IsVisibleInTree() != false ||
+            _geographicTarget?.IsVisibleInTree() != false)
+            throw new InvalidOperationException("Geographic target identity or modal ownership failed.");
         AssertRetainedActor(worker);
     }
 
@@ -193,7 +184,9 @@ public partial class Main
             var cell = host.Incidence.FineTopology.Cells.First(c => c.AdjacentCellIds.Count == count);
             OnTacticalPhysicalTileClicked(new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, cell.Id));
             if (_cityWindowLayer is not null) _cityWindowLayer.Hide();
+            _infrastructureArm!.EmitSignal(Button.SignalName.Pressed);
             for (int frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!UnifiedBuildOpen) throw new InvalidOperationException("Build diagram not open.");
             AssertGeographicTarget(host, cell.Id.Value, worker);
             foreach (var c in map.Corridors)
             {
@@ -212,8 +205,10 @@ public partial class Main
             map._GuiInput(click);
             for (int frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             AssertContextualSelection(ContextualEntity.Connection);
-            if (_cityLinkDetail?.IsVisibleInTree() != true || _quickFundingEdge.HasValue)
-                throw new InvalidOperationException("Left corridor click did not open canonical Connection.");
+            if (_cityLinkDetail?.IsVisibleInTree() != true || !UnifiedBuildOpen ||
+                _cityLinkDetail.GetParent() != _buildForm || host.StateHash != hash ||
+                !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
+                throw new InvalidOperationException("Left corridor click did not mount canonical read-only Connection.");
             _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
             AssertGeographicTarget(host, cell.Id.Value, worker);
             if (_hudMapEdge != chosen.Link.Edge || SelectedWorldInfrastructure?.Edge != chosen.Link.Edge ||

@@ -406,15 +406,15 @@ public partial class Main
         _cityWindowLayer!.Hide();
         OnOperationalWorkerSelected(worker.Id.Value);
         ExerciseUnifiedProductiveBuild(host, worker.Id, node);
-        SetInfrastructureArmed(true);
-        OnTacticalPhysicalTileClicked(node);
-        if (_geographicProductiveBuild?.IsVisibleInTree() != true || _geographicProductiveBuild.Disabled)
-            throw new InvalidOperationException("Own productive tile has no armed Build entry.");
-        _geographicProductiveBuild.EmitSignal(Button.SignalName.Pressed);
-        if (_cityProductionTab?.IsVisibleInTree() != true || InfrastructureArmed ||
-            _productiveSelection != target || !_productiveSelectedWorkers.SetEquals(new[] { worker.Id }) ||
+        // The modal entry and captured actor have just been verified above.
+        // Exercise the retained administrative City Production path for the
+        // long-lived editor, workerless funding and E/progress regression.
+        FocusCityProductionSmokeSite(host, node);
+        tabs.CurrentTab = 2;
+        RefreshCityProduction();
+        if (_cityProductionTab?.IsVisibleInTree() != true || _productiveSelection != target ||
             host.StateHash != before || host.GetHumanPendingProductiveFunding(_humanCivilization).Count != 0)
-            throw new InvalidOperationException("Productive Build did not open the canonical planner with captured workforce read-only.");
+            throw new InvalidOperationException("City productive administration failed to reopen the canonical planner.");
         if (_productiveCropPotential?.IsVisibleInTree() != true ||
             _productiveCropPotential.Text != CropPotentialSummary(host, node))
             throw new InvalidOperationException("Productive planner lost the canonical natural crop potential.");

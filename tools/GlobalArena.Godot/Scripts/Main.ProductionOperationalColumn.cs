@@ -12,11 +12,6 @@ public partial class Main
     private Label? _stableProductiveTitle, _stableProductiveCapital, _stableProductiveStatus;
     private ProgressBar? _stableProductiveProgress;
 
-    private static bool HistoricalOperationalColumnQa =>
-        System.Environment.GetEnvironmentVariable("GA_NEXT_R213_UI_SMOKE") == "1" &&
-        System.Environment.GetEnvironmentVariable("GA_NEXT_R2372J1B_LEGACY_QA") == "1" &&
-        System.Environment.GetEnvironmentVariable("GA_NEXT_R2372J1B_COLUMN_SMOKE") != "1";
-
     private static ScrollContainer StableCardView(GaOperationalSlot slot, PanelContainer card)
     {
         var view = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,

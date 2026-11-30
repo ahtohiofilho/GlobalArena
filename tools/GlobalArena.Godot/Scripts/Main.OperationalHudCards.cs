@@ -336,17 +336,17 @@ public partial class Main
         var active = ReadContextualEntity();
         AssertContextualSelection(active);
         var card = ActiveContextualCard(active);
+        var layout = _stableColumn ?? throw new InvalidOperationException("Missing fixed slots.");
         if (card is not null)
         {
-            var rect = card.GetGlobalRect();
-            // The geographic card can be taller than the remaining viewport.
-            // It must remain in the existing scroll, never overlap the fixed globe.
-            if (rect.Position.Y < bounds.Position.Y - 1f ||
-                (rect.End.Y > bounds.End.Y + 1f && card == _worldUnitCard) ||
-                (rect.End.Y > bounds.End.Y + 1f &&
-                    (!_worldLayerScroll!.IsAncestorOf(card) ||
-                     _worldLayerScroll.GetVScrollBar().MaxValue <= _worldLayerScroll.GetVScrollBar().Page)))
-                throw new InvalidOperationException($"Active operational card inaccessible: {card.Name} {rect} in {bounds}");
+            var slot = card == _worldUnitCard ? layout.Unit : layout.Context;
+            if (slot.ActiveContent is not ScrollContainer view || !view.IsAncestorOf(card) ||
+                !view.IsVisibleInTree() || !slot.ClipContents ||
+                view.GetGlobalRect().Position.DistanceTo(slot.GetGlobalRect().Position) > 1f ||
+                view.GetGlobalRect().Size.DistanceTo(slot.GetGlobalRect().Size) > 1f ||
+                slot.GetGlobalRect().Position.Y < bounds.Position.Y - 1f ||
+                slot.GetGlobalRect().End.Y > bounds.End.Y + 1f)
+                throw new InvalidOperationException("Active card escaped fixed viewport or lost its scroll fallback.");
         }
         if (!_hudUnitObject!.IsAncestorOf(_hudUnitActions!) ||
             !_hudInfrastructureObject!.IsAncestorOf(_worldInfrastructureManage!) ||
@@ -366,9 +366,9 @@ public partial class Main
             {
                 AssertIntegratedActionStrip(_hudUnitObject, _hudUnitActions!);
             }
-            var actor = _worldUnitCard!.GetGlobalRect();
+            var actor = layout.Unit.GetGlobalRect();
             if (card is not null && card != _worldUnitCard &&
-                actor.End.Y + GraphiteSectionGap > card.GetGlobalRect().Position.Y + 1f)
+                actor.End.Y + GaOperationalColumnLayout.SlotGap > layout.Context.GetGlobalRect().Position.Y + 1f)
                 throw new InvalidOperationException("Actor and geographic target overlap.");
         }
         if (active == ContextualEntity.Connection)
@@ -387,7 +387,7 @@ public partial class Main
             !ReferenceEquals(texture, GaEntityArt.WorkerFor(_humanCivilization.Value)) ||
             texture.GetWidth() != 144 || texture.GetHeight() != 144 ||
             art.GetGlobalRect().Size.X < 71f || art.GetGlobalRect().Size.Y < 71f ||
-            _hudUnitObject.GetGlobalRect().Size.X > _worldLayerScroll!.GetGlobalRect().Size.X + 1f ||
+            _hudUnitObject.GetGlobalRect().Size.X > _stableColumn!.Unit.GetGlobalRect().Size.X + 1f ||
             _hudUnitObject.FindChildren("*", "R218WorkerSilhouette", true, false)
                 .OfType<Control>().Any(c => c.IsVisibleInTree()))
             throw new InvalidOperationException("Original Worker art did not fit its contextual slot.");
