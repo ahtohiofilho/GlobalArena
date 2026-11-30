@@ -19,7 +19,7 @@ public partial class Main
     {
         var map = _tacticalPreview!;
         _r218Hud = new PanelContainer { Name = "GANextSiteHover", Visible = false,
-            ZIndex = 20, MouseFilter = MouseFilterEnum.Stop, CustomMinimumSize = new Vector2(R218Width, 0) };
+            ZIndex = SiteHoverUiLayer, MouseFilter = MouseFilterEnum.Stop, CustomMinimumSize = new Vector2(R218Width, 0) };
         _r218Hud.AddThemeStyleboxOverride("panel", GaVisualFoundation.WindowSurface());
         AddChild(_r218Hud);
         _r218Rows = new VBoxContainer { MouseFilter = MouseFilterEnum.Pass };
@@ -39,7 +39,8 @@ public partial class Main
 
     private bool R218Available() => _tacticalHost?.PersistentOrdersEnabled == true &&
         _tacticalPreview?.IsVisibleInTree() == true && _tacticalPreview.IsCartographicSiteMode &&
-        _cityWindowLayer?.Visible != true && _civilizationWindowLayer?.Visible != true;
+        _cityWindowLayer?.Visible != true && _civilizationWindowLayer?.Visible != true &&
+        _r224Window?.Visible != true && _planetWindow?.Visible != true;
 
     private void DismissR218SiteHover()
     {

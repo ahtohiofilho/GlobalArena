@@ -54,7 +54,7 @@ public partial class Main
             _persistentQueuePanel is null) return;
         if (_r224Window is null)
         {
-            _r224Window = new Control { Name = "GANextWorkerWindow", MouseFilter = MouseFilterEnum.Ignore };
+            _r224Window = new Control { Name = "GANextWorkerWindow", ZIndex = FloatingUiLayer, MouseFilter = MouseFilterEnum.Ignore };
             AddChild(_r224Window);
             _r224Window.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             _r224Floating = new GaFloatingWindow {

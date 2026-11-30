@@ -1075,6 +1075,38 @@ public partial class Main : Control
     // navigation: Tab is ui_focus_next and Escape is ui_cancel. Both can be
     // consumed before _UnhandledKeyInput. Keep this handler presentation-
     // only; only E delegates to the existing authoritative turn host.
+    // Presentation bands: map labels and units remain below all floating UI.
+    private const int FloatingUiLayer = 64;
+    private const int SiteHoverUiLayer = 32;
+
+    private bool HasOperationalSelection => _selectedLocalWorkerId.HasValue || _workerSelection.Count != 0 ||
+        _operationalSelectedTile.HasValue || _selectedCartographicSite.HasValue ||
+        _hudMapEdge.HasValue || _contextConnectionPicker ||
+        _tacticalPreview?.SelectedCanonicalPhysicalTileId.HasValue == true;
+
+    private void ClearOperationalSelection()
+    {
+        SetWorkArmed(false);
+        SetHudMoveArmed(false);
+        SetInfrastructureArmed(false);
+        DismissR218SiteHover();
+        _workerSelection.Clear();
+        _workerPage = 0;
+        _selectedLocalWorkerId = null;
+        _persistentSelectionWorker = null;
+        _persistentSelectedOrder = null;
+        _persistentInsertionIndex = -1;
+        _operationalSelectedTile = null;
+        _selectedCartographicSite = null;
+        _operationalCitySelected = false;
+        _hudMapEdge = null;
+        _hudMapEdgeSource = null;
+        _contextConnectionPicker = false;
+        _geographicMap?.SelectEdge(null);
+        _tacticalPreview?.ClearCartographicInteractionSelection();
+        RefreshFineTacticalWorkerControls();
+    }
+
     public override void _Input(InputEvent @event)
     {
         if (_quickFundingEdge.HasValue && @event is InputEventKey fundingKey)
@@ -1131,7 +1163,7 @@ public partial class Main : Control
         {
             OpenCivilizationWindow();
         }
-        else if (key.Keycode == Key.Escape && _cityWorkerOrigin.HasValue && _r224Window?.Visible == true)
+        else if (key.Keycode == Key.Escape && _r224Window?.Visible == true && (LayeredWorldDock || _cityWorkerOrigin.HasValue))
         {
             CloseR224WorkerWindow();
         }
@@ -1142,12 +1174,18 @@ public partial class Main : Control
         }
         else if (key.Keycode == Key.Escape && _cityWindowLayer?.Visible == true)
         {
-            _cityWindowLayer.Visible = false;
+            if (LayeredWorldDock && _cityLinkDetail?.Visible == true) CloseConnectionDetail();
+            else _cityWindowLayer.Visible = false;
         }
         else if (key.Keycode == Key.Escape &&
             _tacticalPreview?.DismissTileClickMenu() == true)
         {
             // Experimental hierarchy closes before any permanent dock.
+        }
+        else if (key.Keycode == Key.Escape && LayeredWorldDock && !_planetWindow.Visible && HasOperationalSelection)
+        {
+            // Deliberate neutral state; selection never cancels private orders.
+            ClearOperationalSelection();
         }
         else if (key.Keycode == Key.Escape &&
             (_planetWindow.Visible || _workspaceWindow.Visible))
@@ -1660,6 +1698,7 @@ public partial class Main : Control
         var planet = new Control
         {
             Name = "GANextPlanetWindow",
+            ZIndex = FloatingUiLayer,
             Visible = false,
             MouseFilter = MouseFilterEnum.Ignore
         };
@@ -1898,6 +1937,7 @@ public partial class Main : Control
         _tacticalPreview = new TacticalContextPreview
         {
             Name = "GANextTacticalViewport",
+            ClipContents = true,
             Visible = false,
             CustomMinimumSize = new Vector2(360f, 300f),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,

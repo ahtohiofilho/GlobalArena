@@ -235,6 +235,7 @@ public partial class Main
         AssertRetainedActor(retained);
         if (_cityLinkDetail?.IsVisibleInTree() != true || _selectedLocalWorkerId != retained)
             throw new InvalidOperationException("Connection selection lost its retained worker or canonical dialog.");
+        _tacticalPreview.AssertCartographicWindowLayers(_cityLinkDetail, _cityWindowPanel!, _civilizationWindowLayer!, _planetWindow!, _r218Hud!);
         _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
         SetWidgetSectionExpanded("Infrastructure", false);
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -280,15 +281,24 @@ public partial class Main
         AssertRetainedActor(retained);
         if (_operationalSelectedTile != water.Id.Value)
             throw new InvalidOperationException("Tile-first selection lost its target.");
-        _selectedLocalWorkerId = null;
-        _selectedCartographicSite = null;
-        _operationalSelectedTile = null;
-        _operationalCitySelected = false;
-        _hudMapEdge = null;
-        _hudMapEdgeSource = null;
-        _contextConnectionPicker = false;
+        // Use the production Escape path with an actor, tile and corridor
+        // selected. The independent actor and geography must both clear.
+        SelectGeographicCorridor(_geographicMap!.Corridors.First().Link.Edge.FineStrategicEdgeId.Value);
+        if (!_hudMapEdge.HasValue) throw new InvalidOperationException("Clear-selection fixture lacks corridor.");
+        _cityWindowLayer!.Hide();
+        using (var escape = new InputEventKey { Keycode = Key.Escape, Pressed = true })
+            _Input(escape);
+        AssertContextualSelection(ContextualEntity.None);
+        _tacticalPreview.AssertCartographicWorkerSelection(Array.Empty<ulong>());
+        if (HasOperationalSelection || _geographicMap.Selected.HasValue ||
+            _workspaceWindow?.Visible != true || _worldUnitCard!.Visible || _worldTerrainCard!.Visible ||
+            _worldInfrastructureCard!.Visible || host.StateHash != hash ||
+            !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues))
+            throw new InvalidOperationException("Escape failed to restore neutral operational context.");
         RefreshFineTacticalWorkerControls();
         AssertContextualSelection(ContextualEntity.None);
+        if (HasOperationalSelection) throw new InvalidOperationException("Refresh resurrected selection.");
+        GD.Print("GA_NEXT_R2372I2_DESELECTION_PASS escape=true actor=true geography=true neutral_refresh=true read_only=true");
         GD.Print("GA_NEXT_R2372D3_ENTITY_ART_PASS terrain=true city=true connection=true passive=true");
         GD.Print("GA_NEXT_R2372E2_DUAL_CONTEXT_PASS actor_first=true tile_first=true retained_actor=true retained_target=true one_geographic_slot=true");
         GD.Print("GA_NEXT_R2372C_CONTEXT_PASS empty=true worker=true terrain=true city=true connection=true retained_worker=true one_geographic_slot=true");

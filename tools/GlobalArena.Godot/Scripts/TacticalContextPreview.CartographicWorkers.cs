@@ -38,6 +38,37 @@ public partial class TacticalContextPreview
     private const int WorkerMapLayer = 20;
     private readonly HashSet<ulong> _cartographicSelectedWorkers = new();
 
+    internal void ClearCartographicInteractionSelection()
+    {
+        SelectPhysicalTile(null);
+        SetR227Hover(null);
+        HoverWorkerBadge(null);
+        SetCartographicWorkerSelection(Array.Empty<ulong>());
+    }
+
+    // Compare actual inherited canvas order, not just nominal window constants.
+    private static int EffectiveCartographicZ(CanvasItem item)
+    {
+        int z = item.ZIndex;
+        while (item.ZAsRelative && item.GetParent() is CanvasItem parent)
+        {
+            z += parent.ZIndex;
+            item = parent;
+        }
+        return z;
+    }
+
+    internal void AssertCartographicWindowLayers(params Control[] windows)
+    {
+        if (_cartographicWorkers.Count == 0 || !ClipContents)
+            throw new InvalidOperationException("Layer test requires a clipped map with actual worker marks.");
+        int mapTop = _cartographicWorkers.Max(m => EffectiveCartographicZ(m.Frame));
+        foreach (var window in windows)
+            if (EffectiveCartographicZ(window) <= mapTop)
+                throw new InvalidOperationException($"Window {window.Name} can be overdrawn by tactical units.");
+        GD.Print("GA_NEXT_R2372I2_WINDOW_LAYER_PASS real_controls=true map_below_windows=true clipped=true");
+    }
+
     internal void SetCartographicWorkerSelection(IEnumerable<ulong> ids)
     {
         _cartographicSelectedWorkers.Clear();

@@ -20,6 +20,7 @@ public partial class Main
         var overlay = new CenterContainer
         {
             Name = "GANextCivilizationWindowLayer",
+            ZIndex = FloatingUiLayer,
             Visible = false,
             MouseFilter = MouseFilterEnum.Ignore
         };
