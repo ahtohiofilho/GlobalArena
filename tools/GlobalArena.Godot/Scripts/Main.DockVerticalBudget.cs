@@ -9,10 +9,10 @@ public partial class Main
     internal static (float Planet, float Geography) DockVerticalBudget(float height)
     {
         // Footer frame padding consumes about ten logical pixels in addition
-        // to the visual slot. The globe receives roughly one quarter of the
-        // usable column; the geographic diagram has a larger minimum.
+        // to the visual slot. Reserve a compact, fixed globe budget so the
+        // operational cards retain more vertical room at production resolutions.
         float h = Math.Max(0f, height);
-        return (Math.Clamp(Mathf.Round(h * .26f - 10f), 112f, 220f),
+        return (Math.Clamp(Mathf.Round(h * .24f - 10f), 112f, 200f),
             Math.Clamp(Mathf.Round(h * .25f), 120f, 184f));
     }
 
@@ -59,9 +59,9 @@ public partial class Main
         var mr = map.GetGlobalRect();
         var fr = footer.GetGlobalRect();
         var wr = worker.GetGlobalRect();
-        if (DockVerticalBudget(480) != (115f, 120f) ||
-            DockVerticalBudget(640) != (156f, 160f) ||
-            DockVerticalBudget(960) != (220f, 184f))
+        if (DockVerticalBudget(480) != (112f, 120f) ||
+            DockVerticalBudget(640) != (144f, 160f) ||
+            DockVerticalBudget(960) != (200f, 184f))
             throw new InvalidOperationException("Responsive vertical budget calculation changed.");
         if (Math.Abs(slot.Size.Y - expected.Planet) > 1f ||
             Math.Abs(map.Size.Y - expected.Geography) > 1f ||

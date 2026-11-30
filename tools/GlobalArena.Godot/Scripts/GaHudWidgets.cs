@@ -20,7 +20,7 @@ internal static class GaHudWidgets
         string path = key switch
         {
             "unit" => "M12 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6 M5 21v-3a7 7 0 0 1 14 0v3",
-            "move" => "M12 2v20 M2 12h20 M8 6l4-4 4 4 M8 18l4 4 4-4 M6 8l-4 4 4 4 M18 8l4 4-4 4",
+            "move" => "M3 12h18 M14 5l7 7-7 7",
             "cancel" => "M6 6l12 12 M18 6L6 18",
             "connection" => "M12 12L4 5 M12 12l8-7 M12 12v9 M2 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M18 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M10 21a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
             "terrain" => "M2 20l7-13 4 7 4-10 5 16Z",

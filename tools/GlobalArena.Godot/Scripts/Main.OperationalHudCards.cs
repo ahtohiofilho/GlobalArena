@@ -1,4 +1,7 @@
 using Godot;
+using GlobalArena.Foundation.Agriculture;
+using GlobalArena.Runtime;
+using GlobalArena.Simulation.Foundation;
 
 namespace GlobalArena.Godot;
 
@@ -11,6 +14,8 @@ public partial class Main
     private TextureRect? _hudInfrastructurePicture, _hudWorkerArt;
     private Label? _hudInfrastructureKind, _hudFeedback;
     private Label? _contextWorkerTitle, _contextWorkerActivity;
+    private TextureRect? _contextWorkerProduct;
+    private HBoxContainer? _contextWorkerActivityRow;
     private const int ContextTitleSize = 15;
     private PanelContainer? _hudUnitObject, _hudInfrastructureObject, _hudTerrainObject;
     private HBoxContainer? _hudUnitActions, _hudInfrastructureActions;
@@ -145,7 +150,14 @@ public partial class Main
         };
         GaVisualFoundation.StyleHudMetric(_contextWorkerActivity);
         unitFacts.AddChild(_contextWorkerTitle);
-        unitFacts.AddChild(_contextWorkerActivity);
+        _contextWorkerActivityRow = new HBoxContainer { Name = "GANextWorkerActivityRow" };
+        _contextWorkerProduct = GaHudWidgets.MetricIcon("crop");
+        _contextWorkerProduct.Name = "GANextWorkerActualProduct";
+        _contextWorkerProduct.MouseFilter = MouseFilterEnum.Pass;
+        _contextWorkerProduct.Hide();
+        _contextWorkerActivityRow.AddChild(_contextWorkerProduct);
+        _contextWorkerActivityRow.AddChild(_contextWorkerActivity);
+        unitFacts.AddChild(_contextWorkerActivityRow);
         RefreshWorkerIdentityPresentation();
         _worldUnitReadout!.Reparent(unitFacts);
         oldUnitRow.Visible = false;
@@ -257,7 +269,44 @@ public partial class Main
             _hudWorkerArt.Texture = GaEntityArt.WorkerFor(_humanCivilization.Value);
         _contextWorkerTitle.Text = lines[0];
         _contextWorkerActivity.Text = lines.Length > 1 ? lines[1] : "";
-        _contextWorkerActivity.Visible = _contextWorkerActivity.Text.Length > 0;
+        RefreshWorkerProductionPresentation();
+    }
+
+    private static string? WorkerProductKey(FoundationPersistentWorkerSlice? slice) => slice?.Occupation switch
+    {
+        PhysicalWorkerOccupation.Forestry => "wood",
+        PhysicalWorkerOccupation.Mining => "stone",
+        PhysicalWorkerOccupation.Agriculture when slice.Crop is { } crop &&
+            Enum.IsDefined((CropId)crop) => ((CropId)crop).ToString().ToLowerInvariant(),
+        _ => null
+    };
+
+    private void RefreshWorkerProductionPresentation()
+    {
+        if (_contextWorkerProduct is null || _contextWorkerActivity is null) return;
+        var host = _tacticalHost;
+        var worker = host?.Snapshot.Workers.Workers.FirstOrDefault(w =>
+            w.Owner == _humanCivilization && w.Id.Value == _selectedLocalWorkerId);
+        var slice = host is not null && worker?.Activity == PhysicalWorkerActivity.Producing
+            ? host.ReadLastClosedWorkerProduction(_humanCivilization, worker.Id) : null;
+        string? key = WorkerProductKey(slice);
+        _contextWorkerProduct.Visible = key is not null;
+        _contextWorkerProduct.TooltipText = key is null ? "" :
+            $"Last closed turn: produced {char.ToUpperInvariant(key[0]) + key[1..]}";
+        if (key is not null) _contextWorkerProduct.Texture = GaHudWidgets.Icon(key);
+        _contextWorkerActivity.Visible = key is null && _contextWorkerActivity.Text.Length > 0;
+    }
+
+    private void AssertWorkerProductPresentation(FoundationTacticalHumanAiTurnHost host, PhysicalWorkerId id)
+    {
+        if (_contextWorkerProduct is null || _contextWorkerActivity is null) return;
+        var worker = host.Snapshot.Workers.Workers.Single(w => w.Id == id);
+        string? key = worker.Activity == PhysicalWorkerActivity.Producing
+            ? WorkerProductKey(host.ReadLastClosedWorkerProduction(_humanCivilization, id)) : null;
+        if (_contextWorkerProduct.Visible != (key is not null) ||
+            (key is not null && (_contextWorkerProduct.Texture != GaHudWidgets.Icon(key) ||
+                string.IsNullOrEmpty(_contextWorkerProduct.TooltipText) || _contextWorkerActivity.Visible)))
+            throw new InvalidOperationException("Worker product icon did not match committed own production.");
     }
 
     private void PinOperationalSummary(string name, VBoxContainer summary)

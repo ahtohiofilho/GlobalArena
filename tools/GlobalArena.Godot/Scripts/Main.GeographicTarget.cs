@@ -22,7 +22,14 @@ public partial class Main
         _geographicMap = new GaGeographicTarget();
         _geographicTarget.AddChild(_geographicMap);
         _geographicTarget.AddChild(_geographicReadout);
-        _geographicMap.ReadoutChanged += value => _geographicReadout.Text = value;
+        // The physical corridor already communicates selection. Keep transient
+        // guidance in the existing map tooltip, not a permanent vertical row.
+        _geographicReadout.Hide();
+        _geographicMap.ReadoutChanged += value =>
+        {
+            _geographicReadout.Text = value;
+            _geographicMap.TooltipText = value;
+        };
         _geographicMap.CorridorSelected += OnGeographicCorridorLeftClicked;
         _geographicMap.EmptySelected += ClearGeographicCorridor;
         _geographicMap.TileSelected += SelectGeographicModeTile;
@@ -143,7 +150,8 @@ public partial class Main
             !actual.SequenceEqual(expected.AdjacentCellIds.Select(n => n.Value).OrderBy(n => n)) ||
             map.Selected != _hudMapEdge?.FineStrategicEdgeId.Value ||
             map.Hit(map.CenterPoint).HasValue ||
-            !_worldLayerScroll!.IsAncestorOf(map))
+            !_worldLayerScroll!.IsAncestorOf(map) ||
+            _geographicReadout?.IsVisibleInTree() != false)
             throw new InvalidOperationException("Geographic target identity/visibility contract failed.");
         var summary = ReadContextualEntity() == ContextualEntity.Connection ? _hudInfrastructureSummary! : _hudTerrainSummary!;
         if (_geographicTarget!.GetGlobalRect().End.Y > summary.GetGlobalRect().Position.Y + 1f ||

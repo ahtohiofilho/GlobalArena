@@ -363,11 +363,14 @@ public partial class Main
             var title = _contextWorkerTitle!;
             var activity = _contextWorkerActivity!;
             var source = _selectedUnitIdentity!.Text.Split('\n', 2);
-            if (!title.IsVisibleInTree() || !activity.IsVisibleInTree() || _selectedUnitIdentity.IsVisibleInTree() ||
+            var activityRow = _contextWorkerActivityRow!;
+            if (!title.IsVisibleInTree() || !activityRow.IsVisibleInTree() ||
+                activity.IsVisibleInTree() == _contextWorkerProduct!.IsVisibleInTree() ||
+                _selectedUnitIdentity.IsVisibleInTree() ||
                 title.Text != source[0] || source.Length != 2 || activity.Text != source[1] ||
                 title.GetThemeFontSize("font_size") <= activity.GetThemeFontSize("font_size") ||
-                title.GetGlobalRect().End.Y > activity.GetGlobalRect().Position.Y + 1f ||
-                activity.GetGlobalRect().End.Y > _hudUnitActions!.GetGlobalRect().Position.Y + 1f ||
+                title.GetGlobalRect().End.Y > activityRow.GetGlobalRect().Position.Y + 1f ||
+                activityRow.GetGlobalRect().End.Y > _hudUnitActions!.GetGlobalRect().Position.Y + 1f ||
                 !_worldUnitDetails!.IsVisibleInTree())
                 throw new InvalidOperationException("Worker title/activity/action hierarchy regressed.");
             return;
