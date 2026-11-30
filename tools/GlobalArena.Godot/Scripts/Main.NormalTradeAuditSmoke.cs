@@ -44,17 +44,21 @@ public partial class Main
             .Select(g =>
             {
                 var worker = people[g.Key.Worker];
-                var land = fine.SurfaceAtIndex(checked((int)g.Key.Node.FineStrategicCellId.Value - 1)) == FoundationFineSurfaceKind.Land;
+                // Independently reconstruct the natural quote; never invoke
+                // market allocation or read the settled production as input.
                 var output = g.Key.Crop.HasValue ? agriculture.Resolve(g.Key.Node, (CropId)g.Key.Crop.Value)
-                    : g.Key.Occupation == PhysicalWorkerOccupation.Forestry ? (basic.Wood, land ? basic.WoodWholeTurnOutput : 0UL)
-                    : g.Key.Occupation == PhysicalWorkerOccupation.Mining ? (basic.Stone, land ? basic.StoneWholeTurnOutput : 0UL)
+                    : g.Key.Occupation == PhysicalWorkerOccupation.Forestry ? (basic.Wood, agriculture.LimitForestryByClimate(g.Key.Node, basic.WoodWholeTurnOutput))
+                    : g.Key.Occupation == PhysicalWorkerOccupation.Mining ? (basic.Stone, agriculture.LimitStoneByRelief(g.Key.Node, basic.StoneWholeTurnOutput))
+                    : g.Key.Occupation == PhysicalWorkerOccupation.Agriculture ? (worker.Commodity, agriculture.LimitByClimate(g.Key.Node, worker.OutputMicroPerTurn))
                     : (worker.Commodity, worker.OutputMicroPerTurn);
                 ulong effort = g.Aggregate(0UL, (sum, s) => checked(sum + s.DurationMicro));
                 return (Node: g.Key.Node, worker.Owner, Commodity: output.Item1,
                     Goods: checked((ulong)((UInt128)output.Item2 * effort / unit)));
             }).Where(x => x.Goods > 0).ToArray();
-        if (supply.Aggregate(0UL, (sum, p) => checked(sum + p.Goods)) != sale.ProducedGoodsMicro)
-            throw new InvalidOperationException("Audit production differs from settled total.");
+        ulong reconstructed = supply.Aggregate(0UL, (sum, p) => checked(sum + p.Goods));
+        if (reconstructed != sale.ProducedGoodsMicro)
+            throw new InvalidOperationException($"Audit production differs from settled total: reconstructed={reconstructed}, committed={sale.ProducedGoodsMicro}.");
+        GD.Print($"GA_NEXT_R238C3_NATURAL_SUPPLY_PASS cycle={receipt.Turn.Value} goods_micro={reconstructed}");
         var demand = presence.Demand.GroupBy(d => (d.Node, d.Commodity))
             .ToDictionary(g => g.Key, g => g.Aggregate(0UL, (sum, d) => checked(sum + d.DemandMicro)));
         var totalSupply = supply.GroupBy(p => p.Commodity)
