@@ -75,7 +75,7 @@ public sealed class FoundationAgriculturalProductionPolicy
         if (BasicResources is { } basic && occupation is (PhysicalWorkerOccupation.Forestry or PhysicalWorkerOccupation.Mining))
         {
             if (!node.IsValid || node.FineGoldbergParameters != _fine) throw new ArgumentException("Foreign resource node.");
-             return occupation == PhysicalWorkerOccupation.Forestry
+            return occupation == PhysicalWorkerOccupation.Forestry
                 ? (basic.Wood, LimitForestryByClimate(node, basic.WoodWholeTurnOutput))
                 : (basic.Stone, LimitStoneByRelief(node, basic.StoneWholeTurnOutput));
         }
