@@ -260,6 +260,12 @@ public partial class Main
             !SameAssignmentQueues(host.GetHumanPersistentQueues(_humanCivilization), queues) || !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Quick funding slot selection changed authority or lost worker identity.");
         GD.Print("GA_NEXT_R2372H5B_LOGISTICS_SLOTS_PASS add_remove=true empty_guard=true read_only=true");
+        GaMoneyInput.ExerciseEditor(_connectionAmount!, RefreshConnectionInvestmentControls);
+        if (_quickFundingEdge != edge || _cityLinkDetail?.IsVisibleInTree() != true ||
+            host.StateHash != hash || !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding) ||
+            !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(queues))
+            throw new InvalidOperationException("Quick funding editor changed command context.");
+        GD.Print("GA_NEXT_R2372I5_QUICK_INPUT_PASS native_keys=true exact_decimal=true shortcuts_isolated=true malformed_bulk_zero=true");
         GaMoneyInput.ExerciseSteps(_connectionMoneySteps!, _connectionAmount!, RefreshConnectionInvestmentControls);
         _connectionAmount!.Text = "4";
         RefreshConnectionInvestmentControls();

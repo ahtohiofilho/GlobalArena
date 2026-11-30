@@ -195,7 +195,7 @@ public partial class Main
         _connectionFunding.AddChild(new Label { Text = "BUILD / IMPROVE TRANSPORT" });
         _connectionFunding.AddChild(GaHudWidgets.MetricRow("capital", "Investment amount ($)", "Incremental investment", out _));
         _connectionAmount = new LineEdit { Text = "0.10" };
-        _connectionAmount.TextChanged += _ => RefreshConnectionInvestmentControls();
+        GaMoneyInput.BindEditor(_connectionAmount, RefreshConnectionInvestmentControls);
         _connectionFunding.AddChild(_connectionAmount);
         _connectionMoneySteps = GaMoneyInput.CreateSteps(_connectionAmount, RefreshConnectionInvestmentControls);
         _connectionFunding.AddChild(_connectionMoneySteps);

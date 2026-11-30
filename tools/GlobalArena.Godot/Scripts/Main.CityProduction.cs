@@ -152,7 +152,7 @@ public partial class Main
         _productivePanel.AddChild(_productiveCapitalComparison);
         _productivePanel.AddChild(GaHudWidgets.MetricRow("capital", "Investment amount ($)", "Incremental investment", out _));
         _productivePanel.AddChild(_productiveAmount);
-        _productiveAmount.TextChanged += _ => RefreshProductiveInvestmentControls();
+        GaMoneyInput.BindEditor(_productiveAmount, RefreshProductiveInvestmentControls);
         _productiveMoneySteps = GaMoneyInput.CreateSteps(_productiveAmount, RefreshProductiveInvestmentControls);
         _productivePanel.AddChild(_productiveMoneySteps);
         var actions = new HBoxContainer();
@@ -188,7 +188,8 @@ public partial class Main
             _productiveActivity is null || _productiveAmount is null || _productiveQueue is null ||
             _productiveCancel is null || _productiveStatus is null || _productiveFeedback is null ||
             _productiveProgress is null) return;
-        _productivePanel.Visible = false;
+        // Do not hide a valid panel during refresh: Godot drops the
+        // descendant LineEdit's keyboard focus immediately on Hide().
         _productiveCanFund = false;
         _productiveQueue.Disabled = _productiveCancel.Disabled = true;
         if (_productiveNoWorkers is not null) _productiveNoWorkers.Hide();
@@ -197,7 +198,11 @@ public partial class Main
         { _productiveWorkers.RemoveChild(child); child.QueueFree(); }
         var host = _tacticalHost;
         if (host?.ProductiveInfrastructureEnabled != true || !_interactiveEconomicPreviewActive ||
-            _cityConnectionSource is not { } source || _productiveActivity.Selected < 0) return;
+            _cityConnectionSource is not { } source || _productiveActivity.Selected < 0)
+        {
+            _productivePanel.Hide();
+            return;
+        }
         var node = new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, new StrategicCellId(source));
         IReadOnlyList<FoundationProductiveCapitalReading> capital;
         IReadOnlyList<FoundationProductiveConstructionProject> projects;
@@ -206,8 +211,15 @@ public partial class Main
             capital = host.GetHumanProductiveCapital(_humanCivilization, node);
             projects = host.GetHumanProductiveProjects(_humanCivilization, node);
         }
-        catch (InvalidOperationException) { _productiveSelection = null; _productiveSelectedWorkers.Clear(); return; }
-        _productivePanel.Visible = true;
+        catch (InvalidOperationException)
+        {
+            _productivePanel.Hide();
+            _productiveSelection = null;
+            _productiveSelectedWorkers.Clear();
+            return;
+        }
+        // A no-op when already visible; invalid/foreign contexts still hide.
+        _productivePanel.Show();
         var target = new FoundationProductiveTarget(node, (FoundationProductiveActivity)_productiveActivity.GetSelectedId());
         if (_productiveCropPotential is not null)
         {
@@ -398,6 +410,15 @@ public partial class Main
         LogCropDiagnosticWitness(host, node);
         if (host.Incidence.FineTopology.Cells.Count >= 251)
             LogCropDiagnosticWitness(host, new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, new StrategicCellId(251UL)));
+        var inputQueues = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
+        int pendingBeforeInput = host.PendingOrderCount;
+        GaMoneyInput.ExerciseEditor(_productiveAmount!, RefreshProductiveInvestmentControls);
+        if (_cityProductionTab?.IsVisibleInTree() != true ||
+            _civilizationWindowLayer?.Visible == true || host.StateHash != before ||
+            host.PendingOrderCount != pendingBeforeInput ||
+            !host.GetHumanPersistentQueues(_humanCivilization).SequenceEqual(inputQueues))
+            throw new InvalidOperationException("Productive editor leaked a game shortcut.");
+        GD.Print("GA_NEXT_R2372I5_PRODUCTIVE_INPUT_PASS native_keys=true exact_decimal=true shortcuts_isolated=true malformed_bulk_zero=true");
         GaMoneyInput.ExerciseSteps(_productiveMoneySteps!, _productiveAmount!, RefreshProductiveInvestmentControls);
         if (host.StateHash != before || host.GetHumanPendingProductiveFunding(_humanCivilization).Count != 0)
             throw new InvalidOperationException("Productive money steps changed funding or authoritative state.");
