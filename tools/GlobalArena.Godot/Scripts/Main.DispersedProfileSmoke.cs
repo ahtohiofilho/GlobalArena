@@ -8,8 +8,8 @@ namespace GlobalArena.Godot;
 
 public partial class Main
 {
-    // QA continuation only: preserve the first 50 reference hashes, then
-    // use the ordinary human command interface to expand on real ground.
+    // QA continuation only: start after the first 50 verified real closes,
+    // then use the ordinary human command interface to expand on real ground.
     private async Task ExerciseDispersedProfileScale(FoundationTacticalHumanAiTurnHost host)
     {
         if (System.Environment.GetEnvironmentVariable("GA_NEXT_R232D_DISPERSED_PROFILE") != "1")
@@ -45,7 +45,7 @@ public partial class Main
         var owners = host.Snapshot.Workers.Workers.Select(w => w.Owner).Distinct().OrderBy(o => o.Value).ToArray();
         int OwnSites() => host.Snapshot.Workers.Workers.Where(w => w.Owner == _humanCivilization)
             .Select(w => w.TacticalTileId!.Value).Distinct().Count();
-        int moveOrders = 0, travelCloses = 0, stableCloses = 0, maxEdges = 0;
+        int moveOrders = 0, travelCloses = 0, stableCloses = 0, maxEdges = 0, frontierWaitCloses = 0;
         bool positiveDispersedTrade = false;
         async Task Close(bool expansion)
         {
@@ -125,7 +125,31 @@ public partial class Main
                 if (orders.Count == limit) break;
             }
             if (orders.Count == 0)
-                throw new InvalidOperationException("No reachable unoccupied ground node for the next expansion wave.");
+            {
+                // A frontier can have a single resident after the changed
+                // economic history. Never abandon a site or inject labor.
+                // Wait for actual post-close demography, but distinguish
+                // a temporary labor shortage from a topological dead end.
+                var frontier = opening.Workers.Workers.Where(w => w.Owner == _humanCivilization)
+                    .GroupBy(w => w.TacticalTileId!.Value)
+                    .Where(site => host.Incidence.FineTopology.Cells[checked((int)site.Key.FineStrategicCellId.Value - 1)]
+                        .AdjacentCellIds.Any(adjacent =>
+                            fine.CrossingAtIndices(checked((int)site.Key.FineStrategicCellId.Value - 1),
+                                checked((int)adjacent.Value - 1)) == FoundationFineTransportCrossingKind.Ground &&
+                            !occupied.Contains(new PhysicalTacticalTileId(host.Incidence.Refinement.FineParameters, adjacent))))
+                    .ToArray();
+                if (frontier.Length == 0)
+                    throw new InvalidOperationException("No unoccupied adjacent ground frontier exists; cannot expand without changing the scenario.");
+                if (frontier.Any(site => site.Count() > 1))
+                    throw new InvalidOperationException("A frontier has spare workers but no expansion order was selected.");
+                frontierWaitCloses++;
+                GD.Print($"GA_NEXT_R238C4_FRONTIER_WAIT cycle={host.NextTurn.Value} sites={OwnSites()} singleton_frontiers={frontier.Length} actual_demography=true");
+                int sitesBeforeWait = OwnSites();
+                await Close(true);
+                if (OwnSites() != sitesBeforeWait || host.Snapshot.EdgeTravels.Pending.Any())
+                    throw new InvalidOperationException("Waiting for frontier labor unexpectedly changed sites or retained travel.");
+                continue;
+            }
             var watch = System.Diagnostics.Stopwatch.StartNew();
             foreach (var move in orders)
                 host.QueueHumanPersistentEdit(_humanCivilization, new FoundationPersistentOrderEdit(
@@ -169,6 +193,7 @@ public partial class Main
         if (host.StateHash != visualHash)
             throw new InvalidOperationException("Strategic ink calibration mutated the simulation.");
         GD.Print("GA_NEXT_VISUAL02B_TRADE_HIERARCHY_PASS actual_cycles=100 atlas_core_cap=6.5 atlas_rim=0.75 tactical_unchanged=true hash_unchanged=true");
+        GD.Print($"GA_NEXT_R238C4_FRONTIER_PASS wait_closes={frontierWaitCloses} retained_sites=true real_births=true");
         GD.Print($"GA_NEXT_R232D_DISPERSED_PASS through={finalCycle} population=201 own_sites={OwnSites()} moves={moveOrders} travel_closes={travelCloses} stationary_closes={stableCloses} max_edges={maxEdges} positive_trade=true replay=true");
     }
 }

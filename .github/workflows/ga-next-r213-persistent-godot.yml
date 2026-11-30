@@ -471,6 +471,7 @@ jobs:
 
           sed -nE 's/^GA_NEXT_R232_TURN cycle=([0-9]+) .* replay=True hash=WorldStateHash \{ FormatVersion = 26, HexDigest = ([A-F0-9]{64}) \} inclusive=true$/\1 \2/p' "$RUNNER_TEMP/uniform-city.log" | awk '$1 <= 50' > "$RUNNER_TEMP/r232b-hashes.txt"
           grep -E 'GA_NEXT_R232D_DISPERSED_PASS through=100 population=201 own_sites=8 moves=7 travel_closes=[1-9][0-9]* stationary_closes=[1-9][0-9]* max_edges=[1-9][0-9]* positive_trade=true replay=true$' "$RUNNER_TEMP/uniform-city.log"
+          grep -E '^GA_NEXT_R238C4_FRONTIER_PASS wait_closes=[0-9]+ retained_sites=true real_births=true$' "$RUNNER_TEMP/uniform-city.log"
           grep -q 'GA_NEXT_VISUAL02A_LABELS_PASS pure_collision=true actual_sites=8 dots_preserved=true hash_unchanged=true' "$RUNNER_TEMP/uniform-city.log"
           grep -q 'GA_NEXT_VISUAL02B_TRADE_HIERARCHY_PASS actual_cycles=100 atlas_core_cap=6.5 atlas_rim=0.75 tactical_unchanged=true hash_unchanged=true' "$RUNNER_TEMP/uniform-city.log"
           for cycle in $(seq 51 100); do
@@ -523,6 +524,7 @@ jobs:
 
           sed -nE 's/^GA_NEXT_R232_TURN cycle=([0-9]+) .* replay=True hash=WorldStateHash \{ FormatVersion = 26, HexDigest = ([A-F0-9]{64}) \} inclusive=true$/\1 \2/p' "$RUNNER_TEMP/uniform-city-optimized.log" | awk '$1 <= 50' > "$RUNNER_TEMP/r232e-optimized-50-hashes.txt"
           grep -E 'GA_NEXT_R232D_DISPERSED_PASS through=100 population=201 own_sites=8 moves=7 travel_closes=[1-9][0-9]* stationary_closes=[1-9][0-9]* max_edges=[1-9][0-9]* positive_trade=true replay=true$' "$RUNNER_TEMP/uniform-city-optimized.log"
+          grep -E '^GA_NEXT_R238C4_FRONTIER_PASS wait_closes=[0-9]+ retained_sites=true real_births=true$' "$RUNNER_TEMP/uniform-city-optimized.log"
           grep -q 'GA_NEXT_VISUAL02A_LABELS_PASS pure_collision=true actual_sites=8 dots_preserved=true hash_unchanged=true' "$RUNNER_TEMP/uniform-city-optimized.log"
           grep -q 'GA_NEXT_VISUAL02B_TRADE_HIERARCHY_PASS actual_cycles=100 atlas_core_cap=6.5 atlas_rim=0.75 tactical_unchanged=true hash_unchanged=true' "$RUNNER_TEMP/uniform-city-optimized.log"
           for cycle in $(seq 51 100); do
