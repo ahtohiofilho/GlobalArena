@@ -159,6 +159,9 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
             eligible = _agriculture!.Resolve(node, (CropId)selected).WholeTurnOutput > 0;
         else if (eligible && occupation == PhysicalWorkerOccupation.Agriculture && _agriculture is not null)
             eligible = _agriculture.LimitByClimate(node, worker.OutputMicroPerTurn) > 0UL;
+        else if (eligible && occupation == PhysicalWorkerOccupation.Forestry && _agriculture is not null)
+            eligible = _agriculture.LimitForestryByClimate(node,
+                _agriculture.BasicResources?.WoodWholeTurnOutput ?? worker.OutputMicroPerTurn) > 0UL;
         if (!eligible)
             return new(worker.Id, node, PhysicalWorkerActivity.Other, PhysicalWorkerOccupation.Unassigned, null, null);
         return new(worker.Id, node, Produces(occupation) ? PhysicalWorkerActivity.Producing :
