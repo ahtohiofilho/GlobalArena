@@ -254,5 +254,16 @@ public partial class Main
         await Settle();
         CheckBounds();
         GD.Print("GA_NEXT_R2372J1B_COLUMN_PASS actual=true fixed_slots=true planet_fill=true modal_commands=true escape=true");
+        if (!host.ProductiveInfrastructureEnabled)
+        {
+            // Exercise the original economic regression contracts on the
+            // actual production column, not just the legacy layout fixture.
+            EndFineCollectiveTurn();
+            await ExerciseProductionQuickFunding(host);
+            await ExerciseGeographicAssignment(host);
+            AttachRuntimeState(host.Snapshot);
+            await ExerciseCollectiveFunding(host);
+            GD.Print("GA_NEXT_R2372J4B1_MODAL_FUNDING_PASS actual=true single=true group=true existing=true pending=true workerless=true replay=true");
+        }
     }
 }

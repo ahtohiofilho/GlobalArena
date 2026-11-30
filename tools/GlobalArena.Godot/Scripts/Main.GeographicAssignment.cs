@@ -16,7 +16,8 @@ public partial class Main
             Text = "Assign workers", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _geographicAssign.Pressed += () =>
         {
-            if (_hudMapEdge is { } edge && _geographicAssign.Disabled == false)
+            if (_hudMapEdge is { } edge && _geographicAssign.Disabled == false &&
+                (!UnifiedBuildOpen || (BuildSelectionValid() && _buildDetailHome is not null)))
                 AssignSelectedWorkers(edge);
         };
         _geographicTarget!.AddChild(_geographicAssign);
@@ -37,14 +38,15 @@ public partial class Main
             ? host.GetHumanConstructionAssignmentProject(_humanCivilization, edge.Value)
             : null;
         var workers = ReadAssignmentSelection();
-        _geographicAssign.Visible = project is not null && workers.Length != 0 && !WorkArmed && !HudMoveArmed;
+        _geographicAssign.Visible = project is not null && workers.Length != 0 && !WorkArmed && !HudMoveArmed &&
+            (!UnifiedBuildOpen || (BuildSelectionValid() && _buildDetailHome is not null));
         _geographicAssign.Disabled = true;
         if (!_geographicAssign.Visible || project is null || host is null) return;
         var queues = host.GetHumanPersistentQueues(_humanCivilization).ToDictionary(q => q.Worker);
         int unassigned = workers.Count(worker => queues.TryGetValue(worker, out var q) &&
             !q.Orders.Any(o => o.Kind == FoundationWorkerOrderKind.Build && o.ProjectId == project.Value));
         _geographicAssign.Text = unassigned == 0 ? "Workforce scheduled" : $"Assign {unassigned} {(unassigned == 1 ? "worker" : "workers")}";
-        _geographicAssign.TooltipText = $"Logistics project · {workers.Length - unassigned}/{workers.Length} selected already scheduled. Right-click corridor or press Assign. No additional funding.";
+        _geographicAssign.TooltipText = $"Logistics project · {workers.Length - unassigned}/{workers.Length} selected already scheduled. Press Assign to confirm. No additional funding.";
         _geographicAssign.Disabled = host.ReadyCivilizations.Contains(_humanCivilization) ||
             workers.Any(worker => !queues.ContainsKey(worker)) || unassigned == 0;
     }
@@ -138,25 +140,16 @@ public partial class Main
 
         OnOperationalWorkerSelected(own[0].Value);
         SelectWorkerForOperations(own[1].Value, true);
-        OnTacticalPhysicalTileClicked(source);
-        _cityWindowLayer?.Hide();
-        for (int frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await OpenBuildCorridorForQa(source, link.Edge, MouseButton.Left);
         var map = _geographicMap!;
-        using var left = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true,
-            Position = map.TargetPoint(link.Edge.FineStrategicEdgeId.Value) };
-        map._GuiInput(left);
         if (_cityLinkDetail?.IsVisibleInTree() != true || !map.ReadInfrastructure(link.Edge.FineStrategicEdgeId.Value).Building ||
             _connectionCapitalComparison?.Addition != project.FundedMoneyMicro ||
-            _hudMapEdge != link.Edge || _geographicAssign?.Disabled != false ||
+            _hudMapEdge != link.Edge || _geographicAssign?.Disabled != false || !_geographicAssign.IsVisibleInTree() ||
             !HasMultipleWorkerSelection || host.StateHash != hash || host.PendingOrderCount != initialPending ||
             !SameAssignmentQueues(host.GetHumanPersistentQueues(_humanCivilization), queues))
             throw new InvalidOperationException("Left corridor selection did not expose exact assignment read-only.");
-        _r227CloseConnection!.EmitSignal(Button.SignalName.Pressed);
-        for (int frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        using var right = new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true,
-            Position = map.TargetPoint(link.Edge.FineStrategicEdgeId.Value) };
         var camera = _tacticalPreview!.TacticalCameraState;
-        map._GuiInput(right);
+        _geographicAssign!.EmitSignal(Button.SignalName.Pressed);
         var after = host.GetHumanPersistentQueues(_humanCivilization).ToArray();
         foreach (var prior in queues)
         {
@@ -177,7 +170,7 @@ public partial class Main
         }
         if (host.PendingOrderCount != initialPending + own.Length)
             throw new InvalidOperationException("Assignment did not stage exactly one command per selected worker.");
-        map._GuiInput(right);
+        _geographicAssign.EmitSignal(Button.SignalName.Pressed);
         bool scheduled = _geographicAssign.Disabled;
         bool edgeRetained = _hudMapEdge == link.Edge;
         bool actorsRetained = HasMultipleWorkerSelection && ReadAssignmentSelection().SequenceEqual(own);
@@ -194,6 +187,7 @@ public partial class Main
                 $"funding={fundingRetained}, queues={queuesRetained}, command_count={countRetained}.");
 
         // Final smoke close verifies the same ordinary edit events and replay.
+        CloseUnifiedBuild();
         host.SetHumanReady(_humanCivilization);
         var receipt = host.TryCloseTurn() ?? throw new InvalidOperationException("Assignment turn did not close.");
         var edits = receipt.PersistentEdits.Where(e => e.Edit.Issuer == _humanCivilization &&

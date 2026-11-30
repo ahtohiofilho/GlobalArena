@@ -13,7 +13,7 @@ public partial class Main
     private Label? _buildHint, _buildTitle;
     private Button? _buildClose;
     private readonly Dictionary<FoundationProductiveActivity, Button> _buildActivities = new();
-    private Node? _buildMapHome, _buildDetailHome, _buildProductiveHome;
+    private Node? _buildMapHome, _buildDetailHome, _buildProductiveHome, _buildAssignHome;
     private bool _buildSwitching, _buildProductiveMounted;
     private ulong? _buildSource;
     private PhysicalWorkerId[] _buildWorkers = Array.Empty<PhysicalWorkerId>();
@@ -90,6 +90,9 @@ public partial class Main
         _buildTitle!.Text = workers.Length == 1 ? $"BUILD | Worker #{workers[0].Value}" : $"BUILD | {workers.Length} workers";
         _buildMapHome = _geographicMap.GetParent();
         _geographicMap.Reparent(_buildMapHost!, false);
+        _buildAssignHome = _geographicAssign!.GetParent();
+        _geographicAssign.Reparent(_buildMapHost!, false);
+        _geographicAssign.Hide();
         _geographicMap.CustomMinimumSize = new Vector2(0, 210);
         _geographicMap.SetTileTargeting(false);
         _buildHint!.Text = "Select a corridor or a productive activity.";
@@ -99,6 +102,7 @@ public partial class Main
         bool productive = CanUseUnifiedProductive();
         foreach (var button in _buildActivities.Values) button.Disabled = !productive;
         RefreshInfrastructureArming();
+        RefreshGeographicAssignment();
     }
 
     private bool BuildSelectionValid() => UnifiedBuildOpen && _buildSource.HasValue &&
@@ -127,6 +131,7 @@ public partial class Main
             _cityLinkDetail.Reparent(_buildDetailHome, false);
             _buildDetailHome = null;
         }
+        _geographicAssign?.Hide();
         if (_buildProductiveHome is not null)
         {
             _buildProductiveMounted = false;
@@ -170,6 +175,7 @@ public partial class Main
             _cityWindowPanel?.Hide();
             _buildHint?.Hide();
             _r227CloseConnection!.Text = "Close";
+            RefreshGeographicAssignment();
         }
         finally { _buildSwitching = false; }
     }
@@ -216,6 +222,11 @@ public partial class Main
         {
             _geographicMap!.Reparent(_buildMapHome, false);
             _buildMapHome = null;
+        }
+        if (_buildAssignHome is not null)
+        {
+            _geographicAssign!.Reparent(_buildAssignHome, false);
+            _buildAssignHome = null;
         }
         _buildWorkers = Array.Empty<PhysicalWorkerId>();
         _buildSource = null;
