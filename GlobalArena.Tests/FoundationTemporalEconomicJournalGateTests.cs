@@ -10,6 +10,21 @@ namespace GlobalArena.Tests;
 
 public sealed class FoundationTemporalEconomicJournalGateTests
 {
+    private static FoundationBasicResourceProductionPolicy BasicResourceFixtureAt(
+        FoundationFineFirstPhysicalGeography fine, PhysicalTacticalIncidenceMap incidence,
+        IReadOnlyDictionary<GlobalArena.Foundation.Agriculture.CropId, CommodityId> crops,
+        PhysicalTacticalTileId node, CommodityId wood, CommodityId stone)
+    {
+        var natural = new FoundationAgriculturalProductionPolicy(fine, incidence, crops, 1_000_000UL);
+        ulong woodFactor = natural.LimitForestryByClimate(node, 1_000_000UL);
+        ulong stoneFactor = natural.LimitStoneByRelief(node, 1_000_000UL);
+        Assert.True(woodFactor > 0UL && stoneFactor > 0UL);
+        static ulong BaseFor(ulong target, ulong factor) =>
+            checked((ulong)(((UInt128)target * 1_000_000UL + factor - 1UL) / factor));
+        return new FoundationBasicResourceProductionPolicy(wood, stone,
+            BaseFor(6_000_000UL, woodFactor), BaseFor(5_000_000UL, stoneFactor));
+    }
+
     private static FoundationProductiveReference[] ProductiveReferences() => new[]
     {
         new FoundationProductiveReference(FoundationProductiveActivity.Agriculture, 2_000_000UL),
@@ -895,7 +910,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         var wood = new CommodityId(100U);
         var stone = new CommodityId(101U);
         var agriculture = new FoundationAgriculturalProductionPolicy(fine, incidence, crops, 1_000_000UL,
-            new FoundationBasicResourceProductionPolicy(wood, stone, 6_000_000UL, 5_000_000UL));
+            BasicResourceFixtureAt(fine, incidence, crops, node, wood, stone));
         var items = crops.Values.Append(wood).Append(stone)
             .Concat(opening.Workers.Workers.Select(w => w.Commodity)).Distinct().ToArray();
         var demand = new FoundationActivityCommodityDemandPolicy(items,
@@ -1813,7 +1828,9 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 var before = hash.Compute(state);
                 var input = new TurnResolutionInput(state, commands.ToArray(), context);
                 var activePhase = NewPhase();
-                if (!progressive && turn == (ulong)turns)
+                // Manual fixed-point now converges with climate-limited crop output;
+                // the legacy and local fixed-point rejection witnesses remain.
+                if (!progressive && mode != "manual-fixed-point" && turn == (ulong)turns)
                 {
                     var error = Assert.Throws<InvalidOperationException>(() => activePhase.Resolve(input, state));
                     Assert.Contains("stable full-pass fixed point", error.Message);
@@ -1982,7 +1999,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             .ToDictionary(c => c, c => new CommodityId((uint)c));
         var wood = new CommodityId(100U);
         var stone = new CommodityId(101U);
-        var basic = new FoundationBasicResourceProductionPolicy(wood, stone, 6_000_000UL, 5_000_000UL);
+        var basic = BasicResourceFixtureAt(fine, incidence, crops, worker.TacticalTileId!.Value, wood, stone);
         var agriculture = new FoundationAgriculturalProductionPolicy(fine, incidence, crops, 1_000_000UL, basic);
         var items = crops.Values.Append(wood).Append(stone).ToArray();
         var demand = new FoundationActivityCommodityDemandPolicy(items,
@@ -2199,7 +2216,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         var wood = new CommodityId(100U);
         var stone = new CommodityId(101U);
         var agriculture = new FoundationAgriculturalProductionPolicy(fine, incidence, crops, 2_000_000UL,
-            new FoundationBasicResourceProductionPolicy(wood, stone, 6_000_000UL, 5_000_000UL));
+            BasicResourceFixtureAt(fine, incidence, crops, worker.TacticalTileId!.Value, wood, stone));
         var items = crops.Values.Append(wood).Append(stone).ToArray();
         var demand = new FoundationActivityCommodityDemandPolicy(items,
             Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(profile => items.Select(c =>
@@ -2307,7 +2324,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             {
                 var projected = FoundationTemporalEconomicTurnProjector.ProjectPersistent(before, timeline.Slices, demand, agriculture);
                 Assert.Contains(projected.Production, p => p.Commodity == wood && p.Worker != manualWorker.Id && p.ProducedMicro > 0);
-                Assert.Contains(projected.Production, p => p.Commodity == stone && p.Worker == manualWorker.Id && p.ProducedMicro == 5_000_000UL);
+                Assert.Contains(projected.Production, p => p.Commodity == stone && p.Worker == manualWorker.Id && p.ProducedMicro == agriculture.LimitStoneByRelief(manualWorker.TacticalTileId!.Value, agriculture.BasicResources!.StoneWholeTurnOutput));
                 Assert.All(timeline.Slices.Where(s => s.Worker != worker.Id &&
                     fine.SurfaceAtIndex((int)s.Node.FineStrategicCellId.Value - 1) == FoundationFineSurfaceKind.Land), s =>
                     Assert.Equal(PhysicalWorkerActivity.Producing, s.Activity));
@@ -4384,10 +4401,18 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         Assert.Equal((byte)4, next.WorkerOrders.Queues.Single(q => q.Worker == worker.Id).Orders.Single().Crop);
         var expected = agriculture.Resolve(slices[1].Node, GlobalArena.Foundation.Agriculture.CropId.Rice);
         Assert.Equal(crops[GlobalArena.Foundation.Agriculture.CropId.Rice], expected.Commodity);
+        ulong UnnamedOutput(PhysicalWorkerId id, PhysicalTacticalTileId node, PhysicalWorkerOccupation role)
+        {
+            ulong output = beginning.Workers.Workers.Single(w => w.Id == id).OutputMicroPerTurn;
+            if (role != PhysicalWorkerOccupation.Agriculture) return output;
+            int index = checked((int)node.FineStrategicCellId.Value - 1);
+            return fine.SurfaceAtIndex(index) == FoundationFineSurfaceKind.Land
+                ? FoundationLandClimateResponse.LimitAgriculturalOutput(output, fine.FineTemperatureRaw[index]) : 0UL;
+        }
         ulong total = timeline.Slices.Where(s => s.Activity == PhysicalWorkerActivity.Producing)
             .GroupBy(s => (s.Worker, s.Node, s.Occupation, s.Crop))
             .Aggregate(0UL, (sum, group) => checked(sum + (ulong)((UInt128)
-                (group.Key.Crop.HasValue ? expected.WholeTurnOutput : beginning.Workers.Workers.Single(w => w.Id == group.Key.Worker).OutputMicroPerTurn)
+                (group.Key.Crop.HasValue ? expected.WholeTurnOutput : UnnamedOutput(group.Key.Worker, group.Key.Node, group.Key.Occupation))
                 * (ulong)group.Sum(s => (long)s.DurationMicro) / 1_000_000UL)));
         Assert.Equal(total, sale.ProducedGoodsMicro);
         var intake = Assert.IsAssignableFrom<IReadOnlyList<FoundationWorkerFoodIntake>>(sale.FoodIntake);
@@ -4401,7 +4426,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     : beginning.Workers.Workers.Single(w => w.Id == g.Key.Worker).Commodity) == cropItem)
                 .Aggregate(0UL, (sum, g) => checked(sum + (ulong)((UInt128)
                     (g.Key.Crop.HasValue ? agriculture.Resolve(g.Key.Node, (GlobalArena.Foundation.Agriculture.CropId)g.Key.Crop.Value).WholeTurnOutput
-                    : beginning.Workers.Workers.Single(w => w.Id == g.Key.Worker).OutputMicroPerTurn)
+                    : UnnamedOutput(g.Key.Worker, g.Key.Node, g.Key.Occupation))
                     * (ulong)g.Sum(s => (long)s.DurationMicro) / 1_000_000UL)));
             Assert.Equal(cropProduction, intake.Where(x => x.Commodity == cropItem)
                 .Aggregate(0UL, (sum, x) => checked(sum + x.ConsumedMicro)));

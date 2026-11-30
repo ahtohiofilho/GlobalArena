@@ -47,6 +47,23 @@ public sealed class FoundationLandClimateResponseTests
             FoundationLandClimateResponse.LimitForestryOutput(ulong.MaxValue, temperature, moisture));
     }
 
+    [Theory]
+    [InlineData(0, 0, 0, 500000)]
+    [InlineData(1000000, 1000000, 0, 1000000)]
+    [InlineData(1000000, 0, 0, 850000)]
+    [InlineData(0, 1000000, 0, 650000)]
+    [InlineData(0, 0, -700000, 200000)]
+    [InlineData(1000000, 1000000, -700000, 400000)]
+    [InlineData(1000000, 1000000, -625000, 700000)]
+    public void R238C2StoneReliefAndIceAreContinuousAndNeverEliminateLandPotential(
+        int altitude, int slope, int temperature, int expected)
+    {
+        Assert.Equal(expected, FoundationLandClimateResponse.StoneFactorMicro(altitude, slope, temperature));
+        Assert.Equal((ulong)expected, FoundationLandClimateResponse.LimitStoneOutput(1_000_000UL, altitude, slope, temperature));
+        Assert.Equal(checked((ulong)((UInt128)ulong.MaxValue * (uint)expected / 1_000_000U)),
+            FoundationLandClimateResponse.LimitStoneOutput(ulong.MaxValue, altitude, slope, temperature));
+    }
+
     [Fact]
     public void R238CColdLimitationIsMonotoneAndBounded()
     {
@@ -75,6 +92,7 @@ public sealed class FoundationLandClimateResponseTests
         const ulong baseYield = 1_000_000;
         var policy = new FoundationAgriculturalProductionPolicy(fine, demo.Incidence, items, baseYield);
         int frozen = 0, transitional = 0, warm = 0, water = 0;
+        long maxElevation = fine.FineElevationRaw.Max();
         foreach (var cell in demo.Incidence.FineTopology.Cells)
         {
             int i = checked((int)cell.Id.Value - 1);
@@ -95,6 +113,13 @@ public sealed class FoundationLandClimateResponseTests
                 ? (ulong)factor * (ulong)FoundationLandClimateResponse.ForestryMoistureFactorMicro(fine.FineMoistureRaw[i]) / 1_000_000UL
                 : 0UL;
             Assert.Equal(expectedWood, policy.LimitForestryByClimate(node, baseYield));
+            int altitude = land ? checked((int)((fine.FineElevationRaw[i] - fine.SeaLevelRaw) * 1_000_000L /
+                (maxElevation - fine.SeaLevelRaw))) : 0;
+            ulong expectedStone = land
+                ? (ulong)FoundationLandClimateResponse.StoneFactorMicro(altitude, agricultureNode.SlopeRaw, fine.FineTemperatureRaw[i])
+                : 0UL;
+            Assert.Equal(expectedStone, policy.LimitStoneByRelief(node, baseYield));
+            if (land) Assert.InRange(expectedStone, 200_000UL, 1_000_000UL);
             foreach (var crop in CropCatalog.All)
             {
                 ulong unconstrained = (ulong)AgriculturalSuitability.Evaluate(crop.Id, agricultureNode);

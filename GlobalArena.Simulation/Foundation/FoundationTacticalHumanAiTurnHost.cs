@@ -1250,7 +1250,7 @@ public sealed class FoundationTacticalHumanAiTurnHost
             BigInteger Potential(PhysicalTacticalTileId node)
             {
                 var best = BigInteger.Max(Value(basic.Wood, agriculture.LimitForestryByClimate(node, basic.WoodWholeTurnOutput)),
-                    Value(basic.Stone, basic.StoneWholeTurnOutput));
+                    Value(basic.Stone, agriculture.LimitStoneByRelief(node, basic.StoneWholeTurnOutput)));
                 foreach (var crop in CropCatalog.All)
                 {
                     var output = agriculture.Resolve(node, crop.Id);
@@ -1366,7 +1366,8 @@ public sealed class FoundationTacticalHumanAiTurnHost
             var choices = new List<(FoundationProductiveActivity Activity, CommodityId Commodity, ulong Natural)>();
             choices.Add((FoundationProductiveActivity.Forestry, basic.Wood,
                 agriculture.LimitForestryByClimate(group.Key, basic.WoodWholeTurnOutput)));
-            choices.Add((FoundationProductiveActivity.Mining, basic.Stone, basic.StoneWholeTurnOutput));
+            choices.Add((FoundationProductiveActivity.Mining, basic.Stone,
+                agriculture.LimitStoneByRelief(group.Key, basic.StoneWholeTurnOutput)));
             foreach (var crop in CropCatalog.All)
             {
                 var output = agriculture.Resolve(group.Key, crop.Id);

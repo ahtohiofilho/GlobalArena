@@ -16,6 +16,7 @@ public sealed class FoundationAgriculturalProductionPolicy
     private readonly IReadOnlyDictionary<CropId, CommodityId> _items;
     private readonly GoldbergParameters _fine;
     private readonly ulong _baseYield;
+    private readonly long _maxLandElevation;
     internal FoundationFineFirstPhysicalGeography Geography { get; }
     public FoundationBasicResourceProductionPolicy? BasicResources { get; }
 
@@ -39,6 +40,7 @@ public sealed class FoundationAgriculturalProductionPolicy
         Geography = geography;
         _baseYield = baseYieldMicro;
         _fine = geography.FineParameters;
+        _maxLandElevation = geography.FineElevationRaw.Max();
         int count = geography.FineElevationRaw.Count;
         var adjacent = Enumerable.Range(0, count).Select(_ => new List<int>()).ToArray();
         foreach (var edge in incidence.FineTopology.Edges)
@@ -73,17 +75,27 @@ public sealed class FoundationAgriculturalProductionPolicy
         if (BasicResources is { } basic && occupation is (PhysicalWorkerOccupation.Forestry or PhysicalWorkerOccupation.Mining))
         {
             if (!node.IsValid || node.FineGoldbergParameters != _fine) throw new ArgumentException("Foreign resource node.");
-            bool land = Geography.SurfaceAtIndex(checked((int)node.FineStrategicCellId.Value - 1)) == FoundationFineSurfaceKind.Land;
             return occupation == PhysicalWorkerOccupation.Forestry
                 ? (basic.Wood, LimitForestryByClimate(node, basic.WoodWholeTurnOutput))
-                : (basic.Stone, land ? basic.StoneWholeTurnOutput : 0UL);
+                : (basic.Stone, LimitStoneByRelief(node, basic.StoneWholeTurnOutput));
         }
-        if (occupation == PhysicalWorkerOccupation.Forestry)
-            return (worker.Commodity, LimitForestryByClimate(node, worker.OutputMicroPerTurn));
         if (occupation == PhysicalWorkerOccupation.Agriculture)
             return (worker.Commodity, LimitByClimate(node, worker.OutputMicroPerTurn));
         return (worker.Commodity, worker.OutputMicroPerTurn);
     }
+    public ulong LimitStoneByRelief(PhysicalTacticalTileId node, ulong unconstrainedOutput)
+    {
+        if (!node.IsValid || node.FineGoldbergParameters != _fine)
+            throw new ArgumentException("Foreign stone node.", nameof(node));
+        int index = checked((int)node.FineStrategicCellId.Value - 1);
+        if (Geography.SurfaceAtIndex(index) != FoundationFineSurfaceKind.Land) return 0UL;
+        long span = _maxLandElevation - Geography.SeaLevelRaw;
+        int altitude = checked((int)((Geography.FineElevationRaw[index] - Geography.SeaLevelRaw) *
+            FoundationLandClimateResponse.Scale / span));
+        return FoundationLandClimateResponse.LimitStoneOutput(unconstrainedOutput, altitude,
+            _projection.GetSlope(index), Geography.FineTemperatureRaw[index]);
+    }
+
     public ulong LimitForestryByClimate(PhysicalTacticalTileId node, ulong unconstrainedOutput)
     {
         if (!node.IsValid || node.FineGoldbergParameters != _fine)

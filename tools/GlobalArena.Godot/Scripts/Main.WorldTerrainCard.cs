@@ -196,7 +196,7 @@ public partial class Main
         if (agriculture.BasicResources is { } basic)
         {
             values.Add("Wood", agriculture.LimitForestryByClimate(node, basic.WoodWholeTurnOutput));
-            values.Add("Stone", surface == FoundationFineSurfaceKind.Land ? basic.StoneWholeTurnOutput : 0UL);
+            values.Add("Stone", agriculture.LimitStoneByRelief(node, basic.StoneWholeTurnOutput));
         }
         SetTerrainYields(values);
         if (_terrainBestCrop is not null)
@@ -256,6 +256,12 @@ public partial class Main
                 widget.Bar.Value != (double)wood ||
                 !potential.Text.Split('\n').Contains($"Wood: {GaDisplayNumbers.PhysicalMicro(wood)}"))
                 throw new InvalidOperationException("Terrain wood widget diverged from configured climate potential.");
+            ulong stone = agriculture.LimitStoneByRelief(land, forest.StoneWholeTurnOutput);
+            var stoneWidget = _terrainYieldWidgets["Stone"];
+            if (stoneWidget.Value.Text != GaDisplayNumbers.PhysicalMicro(stone) ||
+                stoneWidget.Bar.Value != (double)stone ||
+                !potential.Text.Split('\n').Contains($"Stone: {GaDisplayNumbers.PhysicalMicro(stone)}"))
+                throw new InvalidOperationException("Terrain stone widget diverged from configured relief potential.");
         }
         var waterIndex = Enumerable.Range(0, fine.FineElevationRaw.Count)
             .First(i => fine.SurfaceAtIndex(i) == FoundationFineSurfaceKind.OpenWater);
