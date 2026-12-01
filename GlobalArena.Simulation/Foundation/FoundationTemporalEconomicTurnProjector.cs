@@ -68,7 +68,7 @@ public static class FoundationTemporalEconomicTurnProjector
                 minerals is null || opening.WorldBinding != minerals.WorldBinding)
                 throw new InvalidOperationException("Invalid mineral output policy or work identity.");
             // Do not read the stone capital pool for a distinct mineral.
-            var quote = minerals.ResolvePrimitive(node, item);
+            var quote = minerals.ResolveWithCapital(opening, worker.Owner, node, item);
             if (quote.WholeTurnOutput == 0UL)
                 throw new InvalidOperationException("Producing mineral slice requires an accessible deposit.");
             return quote;
@@ -95,6 +95,9 @@ public static class FoundationTemporalEconomicTurnProjector
                     _ => throw new InvalidOperationException("Invalid technical production occupation.")
                 };
                 var owned = opening.ProductiveInfrastructure.Read(new FoundationProductiveTarget(node, target));
+                if (opening.ProductiveInfrastructure.HasMineralReferences &&
+                    owned.ReferenceMoneyMicro != technical.ReferenceCapitalMoneyMicro)
+                    throw new InvalidOperationException("Productive reference differs from technical profile.");
                 if (owned.ReservedOwner == worker.Owner) invested = owned.ActivatedCapitalMoneyMicro;
             }
             return (natural.Commodity, technical.Output(natural.WholeTurnOutput, invested));

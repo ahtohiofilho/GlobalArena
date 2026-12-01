@@ -145,6 +145,13 @@ public sealed class FoundationMonetaryInfrastructureEventExecutor
             _productiveGeography.SurfaceAtIndex(checked((int)target.Node.FineStrategicCellId.Value - 1)) != FoundationFineSurfaceKind.Land ||
             !_productiveGeography.CanTraverseOnFoot(checked((int)target.Node.FineStrategicCellId.Value - 1)))
             throw new InvalidOperationException("Productive funding requires signed traversable land and real investor.");
+        if (target.Mineral is { } mineral &&
+            (!state.WorldBinding!.HasMineralWorldIdentity ||
+             _productiveGeography.Minerals.GetTerrestrial(
+                checked((int)target.Node.FineStrategicCellId.Value - 1), mineral).AreaPico == 0L))
+            throw new InvalidOperationException("Mineral funding requires an accessible geological deposit.");
+        if (target.Mineral.HasValue)
+            _ = state.ProductiveInfrastructure.Read(target);
     }
 
     internal void ValidateFunding(WorldState state, EventId id, ulong expectedRevision,

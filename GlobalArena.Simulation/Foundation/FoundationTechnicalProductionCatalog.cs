@@ -44,6 +44,17 @@ public static class FoundationTechnicalProductionCatalog
             P(20, 100, 1_000_000) // Uranium
         });
 
+    /// <summary>Full opt-in ledger references, with one shared crop pool.</summary>
+    public static IReadOnlyList<FoundationProductiveReference> ProductiveReferences() =>
+        Array.AsReadOnly(new[]
+        {
+            new FoundationProductiveReference(FoundationProductiveActivity.Agriculture, For(new CommodityId(3U)).ReferenceCapitalMoneyMicro),
+            new FoundationProductiveReference(FoundationProductiveActivity.Forestry, For(new CommodityId(1U)).ReferenceCapitalMoneyMicro),
+            new FoundationProductiveReference(FoundationProductiveActivity.Mining, For(new CommodityId(2U)).ReferenceCapitalMoneyMicro)
+        }.Concat(FoundationMineralCommodityCatalog.Minerals.Select(m =>
+            new FoundationProductiveReference(FoundationProductiveActivity.Mining,
+                For(FoundationMineralCommodityCatalog.CommodityFor(m)).ReferenceCapitalMoneyMicro, m))).ToArray());
+
     public static FoundationTechnicalProductionProfile For(CommodityId commodity)
     {
         if (!commodity.IsValid || commodity.Value > (uint)Profiles.Count)

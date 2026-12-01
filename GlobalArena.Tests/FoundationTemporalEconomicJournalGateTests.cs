@@ -857,6 +857,95 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     }
 
     [Fact]
+    public void R238E4AMineralFundingUsesExistingJournalAndOpeningCapitalOnly()
+    {
+        var (legacy, _, _, _, incidence, fine) = Fixture();
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 3);
+        var world = demo.Session.GeneratedWorld;
+        var signature = FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, fine);
+        var bound = demo.Session.Snapshot.PromoteFineFirstBeforeTransport(world, incidence, fine, signature)
+            .DeployInitialFineFirstPhysicalTransport(legacy.Transport, world, incidence, fine, signature);
+        var refs = FoundationTechnicalProductionCatalog.ProductiveReferences();
+        Assert.Equal(15, refs.Count);
+        Assert.Equal(12, refs.Count(r => r.Mineral.HasValue));
+        Assert.Throws<ArgumentException>(() => FoundationProductiveInfrastructureRuntimeState.CreateEmpty(refs.Take(14)));
+        var opening = FoundationPersistedEdgeTravelTransitions.DeployEmpty(bound
+            .DeployInitialTreasury(CivilizationTreasuryRuntimeState.CreateOpening(
+                bound.Civilizations.Civilizations.Select(c => (c, 5_000_000UL)))))
+            .WithConstructions(new FoundationConstructionRuntimeState(Array.Empty<FoundationConstructionProject>()))
+            .DeployInitialWorkerOrders().DeployInitialProductiveInfrastructure(refs);
+        var minerals = new FoundationMineralProductionPolicy(world, incidence, fine, opening.WorldBinding!, 1_000_000UL);
+        var mineral = FoundationMineralId.Uranium;
+        var commodity = FoundationMineralCommodityCatalog.CommodityFor(mineral);
+        PhysicalTacticalTileId Node(StrategicCellId id) => new(incidence.Refinement.FineParameters, id);
+        var node = Node(incidence.FineTopology.Cells.First(c =>
+            fine.CanTraverseOnFoot((int)c.Id.Value - 1) && minerals.ResolvePrimitive(Node(c.Id), mineral).WholeTurnOutput > 0UL).Id);
+        var worker = opening.Workers.Workers.First();
+        var region = incidence.TileIncidences[(int)node.FineStrategicCellId.Value - 1].IncidentCoarseCellIds[0];
+        opening = opening.WithWorkers(new PhysicalWorkerRuntimeState(opening.Workers.Workers.Select(w =>
+            w.Id == worker.Id ? w.WithTacticalAssignment(node, region, PhysicalWorkerActivity.Other,
+                PhysicalWorkerOccupation.Unassigned) : w), true, true))
+            .SetWorkerBaseActivity(worker.Owner, worker.Id, new FoundationWorkerBaseActivity(
+                FoundationWorkerBaseMode.Manual, PhysicalWorkerOccupation.Mining, mineral: mineral));
+        var target = new FoundationProductiveTarget(node, FoundationProductiveActivity.Mining, mineral);
+        var stone = target with { Mineral = null };
+        var iron = target with { Mineral = FoundationMineralId.Iron };
+        var foreign = opening.Civilizations.Civilizations.Single(c => c != worker.Owner);
+        var hash = new CanonicalWorldStateHasher();
+        var before = hash.Compute(opening);
+        Assert.Equal(35U, before.FormatVersion);
+        var context = new SimulationContext(new TurnNumber(1UL), new SimulationSeed(712UL));
+        var journal = new FoundationFundedWorkerIntentJournal(new FoundationConstructionFundingExecutor(
+            new FoundationMonetaryInfrastructureEventExecutor(world, incidence, fine, signature), 1_000_000UL));
+        var id = new EventId(new CommandId(context.Turn, 1UL), 1UL);
+        const ulong money = 500_000UL;
+        var (funded, funding) = journal.RecordProductive(opening, id, worker.Owner, target, money, context,
+            new[] { new FoundationFundedWorkerInsertion(worker.Id, 0) });
+        Assert.Equal(hash.Compute(funded), hash.Compute(journal.Execute(opening, funding, context)));
+        Assert.Equal(opening.Treasury.Get(worker.Owner).CashScaled - GlobalArenaMoneyScale.FromMoneyMicro(money),
+            funded.Treasury.Get(worker.Owner).CashScaled);
+        Assert.Equal(money, funded.ProductiveInfrastructure.Read(target).PendingCapitalMoneyMicro);
+        Assert.Equal(0UL, funded.ProductiveInfrastructure.Read(stone).PendingCapitalMoneyMicro);
+        Assert.Equal(0UL, funded.ProductiveInfrastructure.Read(iron).PendingCapitalMoneyMicro);
+        Assert.Equal(0UL, funded.ProductiveInfrastructure.Read(target).ActivatedCapitalMoneyMicro);
+        var primitive = minerals.ResolvePrimitive(node, mineral);
+        Assert.Equal(primitive, minerals.ResolveWithCapital(funded, worker.Owner, node, mineral));
+        Assert.Throws<InvalidOperationException>(() => journal.Execute(opening, funding with { Target = stone }, context));
+        Assert.Throws<InvalidOperationException>(() => journal.RecordProductive(funded, id, foreign, target, 1UL, context));
+        var absent = Node(incidence.FineTopology.Cells.First(c =>
+            fine.SurfaceAtIndex((int)c.Id.Value - 1) == FoundationFineSurfaceKind.Land &&
+            fine.CanTraverseOnFoot((int)c.Id.Value - 1) &&
+            minerals.Resolve(Node(c.Id), mineral).WholeTurnOutputMicro == 0UL).Id);
+        Assert.Throws<InvalidOperationException>(() => journal.RecordProductive(opening, id, worker.Owner,
+            target with { Node = absent }, 1UL, context));
+        var scheduler = new FoundationPersistentWorkerTurnScheduler(new FoundationConstructionApproachRouter(
+            world, incidence, fine, signature, new FoundationGroundEdgeTravelTimePolicy(1_400_000UL)), minerals: minerals);
+        var demand = FoundationIndependentCommodityDemand.CreatePrimitive(Enumerable.Range(1, 20).Select(i => new CommodityId((uint)i)));
+        var (completed, ev) = scheduler.Record(funded, context);
+        Assert.Equal(hash.Compute(completed), hash.Compute(scheduler.Execute(funded, ev, context)));
+        Assert.True(Assert.Single(completed.ProductiveInfrastructure.Projects).IsActivated);
+        Assert.Equal(money, completed.ProductiveInfrastructure.Read(target).ActivatedCapitalMoneyMicro);
+        var production = Assert.Single(FoundationTemporalEconomicTurnProjector.ProjectPersistent(funded, ev.Slices, demand,
+            minerals: minerals).Production, p => p.Worker == worker.Id);
+        Assert.Equal(500_000U, production.EffortMicro);
+        Assert.Equal(primitive.WholeTurnOutput / 2UL, production.ProducedMicro);
+        var improved = minerals.ResolveWithCapital(completed, worker.Owner, node, mineral);
+        Assert.Equal(FoundationTechnicalProductionCatalog.For(commodity).Output(
+            minerals.Resolve(node, mineral).WholeTurnOutputMicro, money), improved.WholeTurnOutput);
+        Assert.True(improved.WholeTurnOutput > primitive.WholeTurnOutput);
+        Assert.Equal(primitive, minerals.ResolveWithCapital(completed, foreign, node, mineral));
+        var nextContext = new SimulationContext(new TurnNumber(2UL), new SimulationSeed(712UL));
+        var (_, nextEvent) = scheduler.Record(completed, nextContext);
+        var nextProduction = Assert.Single(FoundationTemporalEconomicTurnProjector.ProjectPersistent(completed,
+            nextEvent.Slices, demand, minerals: minerals).Production, p => p.Worker == worker.Id);
+        Assert.Equal(commodity, nextProduction.Commodity);
+        Assert.Equal(improved.WholeTurnOutput, nextProduction.ProducedMicro);
+        Assert.Equal(before, hash.Compute(opening));
+    }
+
+    [Fact]
     public void R238E2AMineralPayloadCannotAliasCropStoneOrAutomatic()
     {
         Assert.Throws<ArgumentException>(() => new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Automatic,

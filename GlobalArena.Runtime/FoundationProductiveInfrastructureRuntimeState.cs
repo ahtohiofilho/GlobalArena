@@ -11,13 +11,14 @@ public enum FoundationProductiveActivity : uint
 }
 
 public readonly record struct FoundationProductiveTarget(
-    PhysicalTacticalTileId Node, FoundationProductiveActivity Activity)
+    PhysicalTacticalTileId Node, FoundationProductiveActivity Activity, FoundationMineralId? Mineral = null)
 {
-    public bool IsValid => Node.IsValid && Enum.IsDefined(Activity);
+    public bool IsValid => Node.IsValid && Enum.IsDefined(Activity) &&
+        (!Mineral.HasValue || (Activity == FoundationProductiveActivity.Mining && Enum.IsDefined(Mineral.Value)));
 }
 
 public sealed record FoundationProductiveReference(
-    FoundationProductiveActivity Activity, ulong ConstructionMoneyMicro);
+    FoundationProductiveActivity Activity, ulong ConstructionMoneyMicro, FoundationMineralId? Mineral = null);
 
 public sealed record FoundationProductiveConstructionProject(
     ulong Id, FoundationProductiveTarget Target, CivilizationId Investor,
@@ -48,7 +49,8 @@ public sealed class FoundationProductiveInfrastructureRuntimeState
     public IReadOnlyList<FoundationProductiveReference> References { get; }
     public IReadOnlyList<FoundationProductiveConstructionProject> Projects { get; }
 
-    private readonly IReadOnlyDictionary<FoundationProductiveActivity, ulong> _references;
+    private readonly IReadOnlyDictionary<(FoundationProductiveActivity, FoundationMineralId?), ulong> _references;
+    public bool HasMineralReferences => References.Any(r => r.Mineral.HasValue);
     private readonly IReadOnlyDictionary<FoundationProductiveTarget, FoundationProductiveCapitalReading> _capital;
 
     public static FoundationProductiveInfrastructureRuntimeState CreateEmpty(
@@ -60,13 +62,16 @@ public sealed class FoundationProductiveInfrastructureRuntimeState
         FoundationProductiveReference[] references, FoundationProductiveConstructionProject[] projects)
     {
         if (initialized && (references.Any(r => r is null || !Enum.IsDefined(r.Activity) ||
-                r.ConstructionMoneyMicro == 0UL) ||
-            references.Length != Enum.GetValues<FoundationProductiveActivity>().Length ||
-            references.Select(r => r.Activity).Distinct().Count() != references.Length))
-            throw new ArgumentException("Every productive activity needs one positive construction reference.");
-        _references = references.ToDictionary(r => r.Activity, r => r.ConstructionMoneyMicro);
+                r.ConstructionMoneyMicro == 0UL ||
+                (r.Mineral.HasValue && (r.Activity != FoundationProductiveActivity.Mining || !Enum.IsDefined(r.Mineral.Value)))) ||
+            references.Count(r => !r.Mineral.HasValue) != Enum.GetValues<FoundationProductiveActivity>().Length ||
+            (references.Any(r => r.Mineral.HasValue) &&
+                references.Count(r => r.Mineral.HasValue) != Enum.GetValues<FoundationMineralId>().Length) ||
+            references.Select(r => (r.Activity, r.Mineral)).Distinct().Count() != references.Length))
+            throw new ArgumentException("Every basic productive activity and, if enabled, every mineral needs one positive construction reference.");
+        _references = references.ToDictionary(r => (r.Activity, r.Mineral), r => r.ConstructionMoneyMicro);
         if (projects.Any(p => p is null || p.Id == 0UL || !p.Target.IsValid || !p.Investor.IsValid ||
-            !_references.ContainsKey(p.Target.Activity) || p.FundedMoneyMicro == 0UL ||
+            !_references.ContainsKey((p.Target.Activity, p.Target.Mineral)) || p.FundedMoneyMicro == 0UL ||
             p.RequiredWorkMicro == 0UL || p.CompletedWorkMicro > p.RequiredWorkMicro ||
             (p.IsActivated && !p.IsComplete)) ||
             projects.Select(p => p.Id).Distinct().Count() != projects.Length)
@@ -85,17 +90,17 @@ public sealed class FoundationProductiveInfrastructureRuntimeState
                 else pending = checked(pending + p.FundedMoneyMicro);
             _ = checked(active + pending); // never reserve unrepresentable capital
             capital.Add(group.Key, new(group.Key, group.First().Investor,
-                _references[group.Key.Activity], active, pending));
+                _references[(group.Key.Activity, group.Key.Mineral)], active, pending));
         }
         _capital = capital;
         IsInitialized = initialized;
-        References = Array.AsReadOnly(references.OrderBy(r => r.Activity).ToArray());
+        References = Array.AsReadOnly(references.OrderBy(r => r.Activity).ThenBy(r => r.Mineral).ToArray());
         Projects = Array.AsReadOnly(projects.OrderBy(p => p.Id).ToArray());
     }
 
     public FoundationProductiveCapitalReading Read(FoundationProductiveTarget target)
     {
-        if (!IsInitialized || !target.IsValid || !_references.TryGetValue(target.Activity, out var reference))
+        if (!IsInitialized || !target.IsValid || !_references.TryGetValue((target.Activity, target.Mineral), out var reference))
             throw new InvalidOperationException("Productive reading requires a deployed activity reference and valid target.");
         return _capital.TryGetValue(target, out var reading) ? reading :
             new(target, null, reference, 0UL, 0UL);
