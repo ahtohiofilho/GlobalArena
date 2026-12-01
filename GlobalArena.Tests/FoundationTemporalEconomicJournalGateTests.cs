@@ -1196,7 +1196,18 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     [InlineData(100_000_000UL, 12)]
     [InlineData(10_000_000_000UL, 12)]
     [InlineData(1_000_000_000_000UL, 12)]
-    public void R238E6C3JCapitalLaborExposure(ulong capital, int workersPerCivilization)
+    public void R238E6C3JCapitalLaborExposure(ulong capital, int workersPerCivilization) =>
+        AuditCapitalLaborExposure(capital, workersPerCivilization, false);
+
+    [Theory]
+    [InlineData(0UL)]
+    [InlineData(100_000_000UL)]
+    [InlineData(10_000_000_000UL)]
+    [InlineData(1_000_000_000_000UL)]
+    public void R238E6D2MaturingCapitalLaborExposure(ulong capital) =>
+        AuditCapitalLaborExposure(capital, 12, true);
+
+    private void AuditCapitalLaborExposure(ulong capital, int workersPerCivilization, bool maturity)
     {
         var (legacy, _, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -1277,7 +1288,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             }
         }
         Assert.All(opening.Treasury.Accounts, a => Assert.Equal(BigInteger.Zero, a.CashScaled));
-        var candidatePolicy = FoundationInventoryDemandPolicy.CreateCandidate();
+        var candidatePolicy = maturity ? FoundationInventoryDemandPolicy.CreateMaturingCandidate() : FoundationInventoryDemandPolicy.CreateCandidate();
         var projected = new FoundationInventoryDemandProjector(world, incidence, fine, signature, candidatePolicy).Project(opening);
         if (capital == 0UL) Assert.Empty(projected);
         else
@@ -1332,9 +1343,11 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     breadth++;
                     if (item.Value >= 9U) mineralBreadth++;
                 }
-                Console.WriteLine(FormattableString.Invariant($"R238E6C3J_ITEM capital={capital} labor={workersPerCivilization} mode={mode} item={item.Value} basal={b} installed={installed} goods={goods} gross={gross}"));
+                string itemTag = maturity ? "R238E6D2_ITEM" : "R238E6C3J_ITEM";
+                Console.WriteLine(FormattableString.Invariant($"{itemTag} capital={capital} labor={workersPerCivilization} mode={mode} item={item.Value} basal={b} installed={installed} goods={goods} gross={gross}"));
             }
-            Console.WriteLine(FormattableString.Invariant($"R238E6C3J_CLOSE capital={capital} labor={workersPerCivilization} mode={mode} breadth={breadth} mineral_breadth={mineralBreadth} goods={sale.ProducedGoodsMicro} gross={sale.GrossSalesScaled} replay=true"));
+            string closeTag = maturity ? "R238E6D2_CLOSE" : "R238E6C3J_CLOSE";
+            Console.WriteLine(FormattableString.Invariant($"{closeTag} capital={capital} labor={workersPerCivilization} mode={mode} breadth={breadth} mineral_breadth={mineralBreadth} goods={sale.ProducedGoodsMicro} gross={sale.GrossSalesScaled} replay=true"));
         }
     }
 
@@ -1351,6 +1364,62 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     [InlineData(20_000_000UL)]
     public void R238E6D1MaturityProjectionAndReplay(ulong capital) =>
         AuditInventoryScale(capital, true);
+
+
+    [Fact]
+    public void R238E6D2MaturityMatrixAudit()
+    {
+        var primitive = FoundationInventoryDemandPolicy.CreateCandidate();
+        var candidate = FoundationInventoryDemandPolicy.CreateMaturingCandidate();
+        Assert.Equal(primitive.Coefficients.ToArray(), candidate.Coefficients.ToArray());
+        Assert.Equal(17, candidate.Transitions.Select(r => r.Source).Distinct().Count());
+        Assert.Equal(92, candidate.Transitions.Count);
+        Assert.All(candidate.Transitions, r => Assert.True(r.StartCapitalMoneyMicro >= 50_000_000UL));
+        var reverse = new FoundationInventoryDemandPolicy(candidate.Coefficients.Reverse(), candidate.Transitions.Reverse());
+        var denominator = candidate.IntegrationDenominator;
+        foreach (var source in Enum.GetValues<FoundationInventoryDemandSource>())
+        {
+            var changes = candidate.Transitions.Where(r => r.Source == source).ToArray();
+            ulong start = changes.Min(r => r.StartCapitalMoneyMicro);
+            ulong end = changes.Max(r => r.EndCapitalMoneyMicro);
+            var baseRates = primitive.Coefficients.Where(r => r.Source == source)
+                .ToDictionary(r => r.Commodity, r => r.MicroGoodsPerWholeCapital);
+            var advancedRates = baseRates.ToDictionary(r => r.Key, r => r.Value);
+            foreach (var row in changes)
+                advancedRates[row.Commodity] = row.AdvancedMicroGoodsPerWholeCapital;
+            var initial = candidate.Integrate(source, start).ToDictionary(r => r.Commodity, r => r.Numerator);
+            Assert.Equal(baseRates.Count, initial.Count);
+            foreach (var pair in baseRates)
+                Assert.Equal((BigInteger)pair.Value * start * denominator, initial[pair.Key]);
+            var final = candidate.Integrate(source, end).ToDictionary(r => r.Commodity, r => r.Numerator);
+            var next = candidate.Integrate(source, end + 1_000_000UL).ToDictionary(r => r.Commodity, r => r.Numerator);
+            foreach (var pair in advancedRates)
+                Assert.Equal((BigInteger)pair.Value * 1_000_000UL * denominator,
+                    next.GetValueOrDefault(pair.Key) - final.GetValueOrDefault(pair.Key));
+            var previous = new Dictionary<CommodityId, BigInteger>();
+            foreach (ulong capital in new[] {0UL, 10_000_000UL, 100_000_000UL, 1_000_000_000UL,
+                10_000_000_000UL, 100_000_000_000UL, 1_000_000_000_000UL,
+                10_000_000_000_000UL, 100_000_000_000_000UL})
+            {
+                var rows = candidate.Integrate(source, capital).ToArray();
+                Assert.Equal(rows, reverse.Integrate(source, capital).ToArray());
+                var current = rows.ToDictionary(r => r.Commodity, r => r.Numerator);
+                foreach (var pair in previous)
+                    Assert.True(current.GetValueOrDefault(pair.Key) >= pair.Value);
+                previous = current;
+                BigInteger Demand(uint item) => current.GetValueOrDefault(new CommodityId(item)) / (denominator * 1_000_000UL);
+                BigInteger all = current.Values.Aggregate(BigInteger.Zero, (sum, n) => sum + n) / (denominator * 1_000_000UL);
+                BigInteger mineral = current.Where(r => r.Key.Value >= 9U).Aggregate(BigInteger.Zero, (sum, r) => sum + r.Value) / (denominator * 1_000_000UL);
+                Console.WriteLine(FormattableString.Invariant($"R238E6D2_PROFILE source={(uint)source} capital={capital} links={rows.Length} wood={Demand(1U)} stone={Demand(2U)} iron={Demand(13U)} copper={Demand(11U)} lithium={Demand(18U)} uranium={Demand(20U)} mineral={mineral} total={all}"));
+            }
+            Console.WriteLine(FormattableString.Invariant($"R238E6D2_MATRIX source={(uint)source} start={start} end={end} transitions={changes.Length} primitive_links={baseRates.Count} advanced_links={advancedRates.Count} primitive_rate={baseRates.Values.Aggregate(0UL, (sum, v) => checked(sum + v))} advanced_rate={advancedRates.Values.Aggregate(0UL, (sum, v) => checked(sum + v))}"));
+        }
+        var ground = FoundationInventoryDemandSource.GroundLogistics;
+        var road = candidate.Transitions.Where(r => r.Source == ground).ToArray();
+        Assert.Equal(30_000UL, road.Single(r => r.Commodity.Value == 2U).AdvancedMicroGoodsPerWholeCapital);
+        Assert.Equal(80_000UL, road.Single(r => r.Commodity.Value == 13U).AdvancedMicroGoodsPerWholeCapital);
+        Assert.Equal(100_000_000_000UL, road.Single(r => r.Commodity.Value == 18U).StartCapitalMoneyMicro);
+    }
 
     [Fact]
     public void R238E6D1IntegratedMarginalRatesAreMonotoneAndExact()
