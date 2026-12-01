@@ -279,19 +279,19 @@ public sealed class FoundationResourceEconomicWeightTests
                         Assert.Empty(inventory);
                         Assert.All(before.Treasury.Accounts, a => Assert.Equal(BigInteger.Zero, a.CashScaled));
                     }
-                    var foodGoods = items.Skip(2).Take(6).Aggregate(BigInteger.Zero, (sum, item) => sum + Totals(item.Value).Goods);
-                    var mineralGoods = items.Skip(8).Aggregate(BigInteger.Zero, (sum, item) => sum + Totals(item.Value).Goods);
+                    var screenFoodGoods = items.Skip(2).Take(6).Aggregate(BigInteger.Zero, (sum, item) => sum + Totals(item.Value).Goods);
+                    var screenMineralGoods = items.Skip(8).Aggregate(BigInteger.Zero, (sum, item) => sum + Totals(item.Value).Goods);
                     var foodGross = items.Skip(2).Take(6).Aggregate(BigInteger.Zero, (sum, item) => sum + Totals(item.Value).Gross);
                     var mineralGross = items.Skip(8).Aggregate(BigInteger.Zero, (sum, item) => sum + Totals(item.Value).Gross);
-                    var food = sale.FoodIntake!;
-                    Assert.NotNull(food);
-                    Assert.Equal(foodGoods, food.Aggregate(BigInteger.Zero, (sum, r) => sum + r.ConsumedMicro));
-                    var perWorker = food.GroupBy(r => r.Worker).ToArray();
-                    Assert.Equal(before.Workers.Workers.Count, perWorker.Length);
+                    var screenFood = sale.FoodIntake!;
+                    Assert.NotNull(screenFood);
+                    Assert.Equal(screenFoodGoods, screenFood.Aggregate(BigInteger.Zero, (sum, r) => sum + r.ConsumedMicro));
+                    var screenPerWorker = screenFood.GroupBy(r => r.Worker).ToArray();
+                    Assert.Equal(before.Workers.Workers.Count, screenPerWorker.Length);
                     var productive = before.ProductiveInfrastructure.Projects.Where(p => p.IsActivated)
                         .Aggregate(BigInteger.Zero, (sum, p) => sum + p.FundedMoneyMicro);
-                    var logistics = before.Transport.Edges.Aggregate(BigInteger.Zero, (sum, e) => sum + e.CommittedInvestmentMoneyMicro.GetValueOrDefault());
-                    Console.WriteLine(FormattableString.Invariant($"R238E6E1_CYCLE seed={seed} profile={primitiveScreen} cycle={cycle} population={before.Workers.Workers.Count} after_population={host.Snapshot.Workers.Workers.Count} productive={productive} logistics={logistics} wood_goods={wood.Goods} stone_goods={stone.Goods} food_goods={foodGoods} mineral_goods={mineralGoods} wood_gross={wood.Gross} stone_gross={stone.Gross} food_gross={foodGross} mineral_gross={mineralGross} wood_net={wood.Net} stone_net={stone.Net} zero_food={perWorker.Count(g => g.All(r => r.ConsumedMicro == 0UL))} gross={sale.GrossSalesScaled} hash={host.StateHash.HexDigest} replay=true"));
+                    var screenLogistics = before.Transport.Edges.Aggregate(BigInteger.Zero, (sum, e) => sum + e.CommittedInvestmentMoneyMicro.GetValueOrDefault());
+                    Console.WriteLine(FormattableString.Invariant($"R238E6E1_CYCLE seed={seed} profile={primitiveScreen} cycle={cycle} population={before.Workers.Workers.Count} after_population={host.Snapshot.Workers.Workers.Count} productive={productive} logistics={screenLogistics} wood_goods={wood.Goods} stone_goods={stone.Goods} food_goods={screenFoodGoods} mineral_goods={screenMineralGoods} wood_gross={wood.Gross} stone_gross={stone.Gross} food_gross={foodGross} mineral_gross={mineralGross} wood_net={wood.Net} stone_net={stone.Net} zero_food={screenPerWorker.Count(g => g.All(r => r.ConsumedMicro == 0UL))} gross={sale.GrossSalesScaled} hash={host.StateHash.HexDigest} replay=true"));
                     continue;
                 }
                 if (longHorizon)
