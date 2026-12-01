@@ -1344,7 +1344,57 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     [InlineData(10_000_000UL)]
     [InlineData(1_000_000_000UL)]
     [InlineData(1_000_000_000_000UL)]
-    public void R238E6C2ReciprocalProductiveCapitalRevenueAttribution(ulong capital)
+    public void R238E6C2ReciprocalProductiveCapitalRevenueAttribution(ulong capital) =>
+        AuditReciprocalProductiveCapital(capital, false);
+
+    [Theory]
+    [InlineData(10_000_000UL)]
+    [InlineData(1_000_000_000UL)]
+    [InlineData(1_000_000_000_000UL)]
+    public void R238E6C3AMineralReciprocalRevenueAttribution(ulong capital) =>
+        AuditReciprocalProductiveCapital(capital, true);
+
+    [Fact]
+    public void R238E6C3AInventoryMatrixAudit()
+    {
+        var policy = FoundationInventoryDemandPolicy.CreateCandidate();
+        var profiles = Enum.GetValues<FoundationInventoryDemandSource>();
+        uint Output(FoundationInventoryDemandSource source) => source switch
+        {
+            FoundationInventoryDemandSource.Agriculture => 3U, // shared crop pool
+            FoundationInventoryDemandSource.Forestry => 1U,
+            FoundationInventoryDemandSource.Stone => 2U,
+            FoundationInventoryDemandSource.GroundLogistics or FoundationInventoryDemandSource.PortLogistics => 0U,
+            _ => (uint)source + 5U
+        };
+        var productive = profiles.Where(s => Output(s) != 0U).ToArray();
+        var arcs = policy.Coefficients.Where(r => Output(r.Source) != 0U)
+            .Select(r => (From: Output(r.Source), To: r.Commodity.Value)).ToHashSet();
+        Assert.Equal(17, profiles.Length);
+        Assert.Equal(15, productive.Length);
+        Assert.All(policy.Coefficients, r => Assert.True(r.Commodity.Value <= 2U || r.Commodity.Value >= 9U));
+        Assert.DoesNotContain(arcs, a => a.From == a.To);
+        int pairs = arcs.Count(a => a.From < a.To && arcs.Contains((a.To, a.From)));
+        int triangles = (from a in arcs
+                         from b in arcs
+                         where a.To == b.From && a.From < a.To && a.From < b.To && a.To != b.To &&
+                             arcs.Contains((b.To, a.From))
+                         select (a.From, a.To, b.To)).Distinct().Count();
+        Assert.True(pairs > 0 && triangles > 0);
+        foreach (var source in profiles)
+        {
+            var entries = policy.Coefficients.Where(r => r.Source == source).ToArray();
+            ulong total = entries.Aggregate(0UL, (sum, r) => checked(sum + r.MicroGoodsPerWholeCapital));
+            // Pure diagnostics. K is the technical reference, not a demand parameter.
+            ulong reference = Output(source) == 0U ? 0UL :
+                FoundationTechnicalProductionCatalog.For(new CommodityId(Output(source))).ReferenceCapitalMoneyMicro;
+            BigInteger atReference = (BigInteger)reference * total / 1_000_000UL;
+            Console.WriteLine(FormattableString.Invariant($"R238E6C3A_SOURCE source={(uint)source} links={entries.Length} rate={total} max_rate={entries.Max(r => r.MicroGoodsPerWholeCapital)} technical_k={reference} demand_at_k={atReference}"));
+        }
+        Console.WriteLine(FormattableString.Invariant($"R238E6C3A_GRAPH sources={profiles.Length} links={policy.Coefficients.Count} reciprocal_pairs={pairs} directed_triangles={triangles}"));
+    }
+
+    private void AuditReciprocalProductiveCapital(ulong capital, bool mineralPair)
     {
         var (legacy, _, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -1372,15 +1422,31 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             opening.Civilizations.Civilizations.Select(c => new FoundationPhysicalEconomicTaxRate(c, 0U)),
             useTemporalProgressiveDistribution: true, requireSafeProgressiveRoutes: true);
         PhysicalTacticalTileId Node(StrategicCellId id) => new(incidence.Refinement.FineParameters, id);
+        bool FirstPotential(PhysicalTacticalTileId node) => mineralPair
+            ? minerals.ResolvePrimitive(node, FoundationMineralId.Iron).WholeTurnOutput > 0UL
+            : agriculture.LimitForestryByClimate(node, 1_000_000UL) > 0UL;
+        bool SecondPotential(PhysicalTacticalTileId node) => mineralPair
+            ? minerals.ResolvePrimitive(node, FoundationMineralId.Copper).WholeTurnOutput > 0UL
+            : agriculture.LimitStoneByRelief(node, 1_000_000UL) > 0UL;
         var locations = (from edge in incidence.FineTopology.Edges
             from id in edge.IncidentCellIds
             let other = edge.IncidentCellIds.Single(x => x != id)
             where fine.SurfaceAtIndex((int)other.Value - 1) == FoundationFineSurfaceKind.Land &&
                 fine.CrossingAtIndices((int)id.Value - 1, (int)other.Value - 1) == FoundationFineTransportCrossingKind.Ground &&
-                agriculture.LimitForestryByClimate(Node(id), 1_000_000UL) > 0UL &&
-                agriculture.LimitStoneByRelief(Node(other), 1_000_000UL) > 0UL
+                FirstPotential(Node(id)) && SecondPotential(Node(other))
             orderby id.Value, other.Value
-            select (Producer: Node(id), Buyer: Node(other))).First();
+            select (Producer: Node(id), Buyer: Node(other))).FirstOrDefault();
+        if (locations == default)
+        {
+            // Mineral deposits need not be adjacent. Retain exact geography;
+            // the real market decides whether cross-node shipping pays.
+            var land = incidence.FineTopology.Cells.Select(c => Node(c.Id))
+                .Where(n => fine.SurfaceAt(n) == FoundationFineSurfaceKind.Land).ToArray();
+            locations = (from a in land.Where(FirstPotential)
+                         from b in land.Where(SecondPotential)
+                         where a != b
+                         select (Producer: a, Buyer: b)).First();
+        }
         var worker = opening.Workers.Workers.First();
         var owner = worker.Owner;
         var foreign = opening.Civilizations.Civilizations.Single(c => c != owner);
@@ -1394,7 +1460,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         foreach (var person in opening.Workers.Workers)
             opening = opening.SetWorkerBaseActivity(person.Owner, person.Id,
                 new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual,
-                    person.Owner == owner ? PhysicalWorkerOccupation.Forestry : PhysicalWorkerOccupation.Mining));
+                    mineralPair || person.Owner != owner ? PhysicalWorkerOccupation.Mining : PhysicalWorkerOccupation.Forestry,
+                    mineral: mineralPair ? (person.Owner == owner ? FoundationMineralId.Iron : FoundationMineralId.Copper) : null));
         var candidate = FoundationInventoryDemandPolicy.CreateCandidate();
         FoundationTemporalCollectiveTurnPhase Phase(FoundationInventoryDemandPolicy? inventory) =>
             new(world, incidence, new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), market, fine, signature,
@@ -1411,15 +1478,21 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             phase.Resolve(new TurnResolutionInput(state, Array.Empty<ISimulationCommand>(), context), state);
         FoundationTemporalSalesSettledEvent Sale(TurnResolutionResult result) =>
             Assert.Single(result.Events.OfType<FoundationTemporalSalesSettledEvent>());
-        var wood = new CommodityId(1U);
-        var stone = new CommodityId(2U);
-        var woodTarget = new FoundationProductiveTarget(locations.Producer, FoundationProductiveActivity.Forestry);
-        var stoneTarget = new FoundationProductiveTarget(locations.Buyer, FoundationProductiveActivity.Mining);
-        Assert.Contains(candidate.Coefficients, r => r.Source == FoundationInventoryDemandSource.Forestry && r.Commodity == stone);
-        Assert.Contains(candidate.Coefficients, r => r.Source == FoundationInventoryDemandSource.Stone && r.Commodity == wood);
+        var wood = new CommodityId(mineralPair ? 13U : 1U);
+        var stone = new CommodityId(mineralPair ? 11U : 2U);
+        var woodTarget = mineralPair
+            ? new FoundationProductiveTarget(locations.Producer, FoundationProductiveActivity.Mining, FoundationMineralId.Iron)
+            : new FoundationProductiveTarget(locations.Producer, FoundationProductiveActivity.Forestry);
+        var stoneTarget = mineralPair
+            ? new FoundationProductiveTarget(locations.Buyer, FoundationProductiveActivity.Mining, FoundationMineralId.Copper)
+            : new FoundationProductiveTarget(locations.Buyer, FoundationProductiveActivity.Mining);
+        var firstSource = FoundationInventoryDemandProjector.Source(woodTarget);
+        var secondSource = FoundationInventoryDemandProjector.Source(stoneTarget);
+        Assert.Contains(candidate.Coefficients, r => r.Source == firstSource && r.Commodity == stone);
+        Assert.Contains(candidate.Coefficients, r => r.Source == secondSource && r.Commodity == wood);
         Assert.DoesNotContain(candidate.Coefficients, r =>
-            (r.Source == FoundationInventoryDemandSource.Forestry && r.Commodity == wood) ||
-            (r.Source == FoundationInventoryDemandSource.Stone && r.Commodity == stone));
+            (r.Source == firstSource && r.Commodity == wood) ||
+            (r.Source == secondSource && r.Commodity == stone));
 
         WorldState Install(WorldState state, CivilizationId investor, FoundationProductiveTarget target)
         {
@@ -1479,7 +1552,10 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             var investment = GlobalArenaMoneyScale.FromMoneyMicro(capital);
             var woodBps = (newW - oldW) * 10_000 / investment;
             var stoneBps = (newS - oldS) * 10_000 / investment;
-            Console.WriteLine(FormattableString.Invariant($"R238E6C2_CASE capital={capital} mode={scenario.Mode} wood_output={newWood.ProducedMicro} stone_output={newStone.ProducedMicro} wood_off={oldW} wood_on={newW} stone_off={oldS} stone_on={newS} wood_induced_bps={woodBps} stone_induced_bps={stoneBps}"));
+            if (mineralPair)
+                Console.WriteLine(FormattableString.Invariant($"R238E6C3A_MINERAL capital={capital} mode={scenario.Mode} iron_output={newWood.ProducedMicro} copper_output={newStone.ProducedMicro} iron_off={oldW} iron_on={newW} copper_off={oldS} copper_on={newS} iron_bps={woodBps} copper_bps={stoneBps}"));
+            else
+                Console.WriteLine(FormattableString.Invariant($"R238E6C2_CASE capital={capital} mode={scenario.Mode} wood_output={newWood.ProducedMicro} stone_output={newStone.ProducedMicro} wood_off={oldW} wood_on={newW} stone_off={oldS} stone_on={newS} wood_induced_bps={woodBps} stone_induced_bps={stoneBps}"));
         }
         var both = creditByMode["both"];
         var onlyWood = creditByMode["wood"];
@@ -1487,7 +1563,10 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         var noCapital = technicalByMode["none"];
         var technicalBoth = technicalByMode["both"];
         Assert.Equal((BigInteger.Zero, BigInteger.Zero), creditByMode["none"]);
-        Console.WriteLine(FormattableString.Invariant($"R238E6C2_INTERACTION capital={capital} wood_induced_interaction={both.Wood - onlyWood.Wood - onlyStone.Wood} stone_induced_interaction={both.Stone - onlyWood.Stone - onlyStone.Stone} wood_technical_delta={technicalBoth.Wood - noCapital.Wood} stone_technical_delta={technicalBoth.Stone - noCapital.Stone} replay=true"));
+        if (mineralPair)
+            Console.WriteLine(FormattableString.Invariant($"R238E6C3A_INTERACTION capital={capital} iron={both.Wood - onlyWood.Wood - onlyStone.Wood} copper={both.Stone - onlyWood.Stone - onlyStone.Stone} replay=true"));
+        else
+            Console.WriteLine(FormattableString.Invariant($"R238E6C2_INTERACTION capital={capital} wood_induced_interaction={both.Wood - onlyWood.Wood - onlyStone.Wood} stone_induced_interaction={both.Stone - onlyWood.Stone - onlyStone.Stone} wood_technical_delta={technicalBoth.Wood - noCapital.Wood} stone_technical_delta={technicalBoth.Stone - noCapital.Stone} replay=true"));
     }
 
     [Theory]
