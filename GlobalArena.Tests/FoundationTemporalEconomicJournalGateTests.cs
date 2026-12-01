@@ -1148,6 +1148,21 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.Single(all, r => r.Node == coast && r.Commodity.Value == 15U).DemandMicro);
         Assert.Equal(Amount(150_000UL) + Amount(50_000UL),
             all.Where(r => r.Commodity.Value == 1U).Aggregate(0UL, (sum, r) => checked(sum + r.DemandMicro)));
+        var mineNode = Node(incidence.FineTopology.Cells.First(c => !occupied.Contains(c.Id) &&
+            Node(c.Id) != a && Node(c.Id) != b && Node(c.Id) != coast &&
+            fine.SurfaceAt(Node(c.Id)) == FoundationFineSurfaceKind.Land &&
+            fine.Minerals.GetTerrestrial((int)c.Id.Value - 1, FoundationMineralId.Uranium).AreaPico > 0L).Id);
+        var otherOwner = opening.Civilizations.Civilizations.Single(c => c != owner);
+        var withMine = withPort.FundProductiveConstruction(otherOwner,
+            new FoundationProductiveTarget(mineNode, FoundationProductiveActivity.Mining, FoundationMineralId.Uranium),
+            capital, 1UL).RecordProductiveConstructionWork(2UL, 1UL).ActivateCompletedProductiveConstruction(2UL);
+        var mineRows = projector.Project(withMine);
+        Assert.Equal(all.ToArray(), mineRows.Where(r => r.Owner == owner).ToArray());
+        var mineDemand = mineRows.Where(r => r.Owner == otherOwner).ToArray();
+        Assert.Equal(5, mineDemand.Length);
+        Assert.All(mineDemand, r => Assert.Equal(mineNode, r.Node));
+        Assert.Equal(Amount(25_000UL), Assert.Single(mineDemand, r => r.Commodity.Value == 13U).DemandMicro);
+        Assert.DoesNotContain(mineDemand, r => r.Commodity.Value == 20U);
         Assert.Equal(before, hash.Compute(opening));
         Assert.Equal(17, policy.Coefficients.Select(r => r.Source).Distinct().Count());
         Assert.Equal(12, Enum.GetValues<FoundationMineralId>().Select(m =>
