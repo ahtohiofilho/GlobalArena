@@ -1023,19 +1023,20 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         Assert.Equal(500_000U, work.DurationMicro);
         Assert.Equal(money, closed.ProductiveInfrastructure.Read(target).ActivatedCapitalMoneyMicro);
         var primitive = minerals.ResolvePrimitive(locations.Producer, mineral);
-        var row = Assert.Single(first.AuditedLocalEconomics!.Read(owner, locations.Producer)!, r => r.Commodity == commodity);
+        var localEvidence = first.AuditedLocalEconomics ?? throw new InvalidOperationException("Missing local economic evidence.");
+        var row = Assert.Single(localEvidence.Read(owner, locations.Producer)!, r => r.Commodity == commodity);
         Assert.Equal(primitive.WholeTurnOutput / 2UL, row.ProducedMicro);
         Assert.True(row.ProducedMicro > 0UL);
         Assert.Equal(row.ProducedMicro, row.SoldMicro);
         Assert.True(row.GrossSalesScaled > BigInteger.Zero);
-        Assert.Equal(20, first.AuditedLocalEconomics.Read(owner, locations.Producer)!.Count);
-        Assert.Equal(20, first.AuditedLocalEconomics.Read(foreign, locations.Buyer)!.Count);
+        Assert.Equal(20, localEvidence.Read(owner, locations.Producer)!.Count);
+        Assert.Equal(20, localEvidence.Read(foreign, locations.Buyer)!.Count);
         foreach (var account in closed.Treasury.Accounts)
             Assert.Equal(opening.Treasury.Get(account.Civilization).CashScaled +
                 first.Credits.Single(c => c.Civilization == account.Civilization).CashCreditScaled -
                 (account.Civilization == owner ? GlobalArenaMoneyScale.FromMoneyMicro(money) : BigInteger.Zero), account.CashScaled);
         Assert.Equal(first.GrossSalesScaled, first.TotalCivilizationCreditsScaled + first.PhysicalFreightScaled);
-        Assert.Equal(first.ProducedGoodsMicro, first.AuditedLocalEconomics.Rows.Aggregate(0UL, (sum, r) => sum + r.Commodity.ReceivedMicro));
+        Assert.Equal(first.ProducedGoodsMicro, localEvidence.Rows.Aggregate(0UL, (sum, r) => checked(sum + r.Commodity.ReceivedMicro)));
         Assert.Contains(closed.Treasury.LocalPriceHistory!, p => p.Commodity == commodity && p.PriceMicro > 0UL);
         Assert.Equal(hasher.Compute(closed), hasher.Compute(phase.ReplayPersistentJournal(opening, result.EventLog, context)));
 
