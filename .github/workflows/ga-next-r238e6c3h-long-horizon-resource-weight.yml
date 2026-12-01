@@ -38,6 +38,10 @@ jobs:
           test "$(wc -l < evidence/witnesses.txt)" -eq 240
           grep -oE 'R238E6C3H_SUM seed=[0-9]+ mode=(control|marginal) cycles=99 wood_goods=[0-9]+ stone_goods=[0-9]+ wood_gross=[0-9]+ stone_gross=[0-9]+ wood_net=[0-9]+ stone_net=[0-9]+ all_gross=[0-9]+ hash=[A-Fa-f0-9]{64}' evidence/horizon.log | sort -u >> evidence/witnesses.txt
           test "$(wc -l < evidence/witnesses.txt)" -eq 242
+          grep -oE 'R238E6C3I_SOURCE seed=[0-9]+ mode=(control|marginal) source=[0-9]+ capital=[0-9]+ wood_num=[0-9]+ stone_num=[0-9]+ all_num=[0-9]+' evidence/horizon.log | sort -u >> evidence/witnesses.txt
+          test "$(wc -l < evidence/witnesses.txt)" -eq 276
+          grep -oE 'R238E6C3I_ROAD seed=[0-9]+ mix=(current|equal) wood_installed=[0-9]+ stone_installed=[0-9]+ wood_goods=[0-9]+ stone_goods=[0-9]+ wood_gross=[0-9]+ stone_gross=[0-9]+ all_gross=[0-9]+ replay=true' evidence/horizon.log | sort -u >> evidence/witnesses.txt
+          test "$(wc -l < evidence/witnesses.txt)" -eq 278
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -51,7 +55,7 @@ jobs:
         with:
           pattern: horizon-*
           path: evidence
-      - name: Compare 1452 exact witnesses
+      - name: Compare 1668 exact witnesses
         shell: bash
         run: |
           set -euo pipefail
