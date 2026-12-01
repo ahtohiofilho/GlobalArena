@@ -1037,7 +1037,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 (account.Civilization == owner ? GlobalArenaMoneyScale.FromMoneyMicro(money) : BigInteger.Zero), account.CashScaled);
         Assert.Equal(first.GrossSalesScaled, first.TotalCivilizationCreditsScaled + first.PhysicalFreightScaled);
         Assert.Equal(first.ProducedGoodsMicro, localEvidence.Rows.Aggregate(0UL, (sum, r) => checked(sum + r.Commodity.ReceivedMicro)));
-        Assert.Contains(closed.Treasury.LocalPriceHistory!, p => p.Commodity == commodity && p.PriceMicro > 0UL);
+        Assert.Contains(FoundationLocalBaseCalendarPlanner.ReadHistory(closed)!, p => p.Commodity == commodity && p.PriceMicro > 0UL);
         Assert.Equal(hasher.Compute(closed), hasher.Compute(phase.ReplayPersistentJournal(opening, result.EventLog, context)));
 
         var secondContext = new SimulationContext(new TurnNumber(2UL), new SimulationSeed(712UL));
