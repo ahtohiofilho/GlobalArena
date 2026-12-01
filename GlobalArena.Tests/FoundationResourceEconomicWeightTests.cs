@@ -46,7 +46,20 @@ public sealed class FoundationResourceEconomicWeightTests
         Assert.Throws<ArgumentException>(() => Score(0, unit, unit));
     }
 
-    internal static void Observe(int seed, bool marginal, bool longHorizon = false)
+    [Theory]
+    [InlineData(20261012, false, 0UL)]
+    [InlineData(20261012, true, 0UL)]
+    [InlineData(20261017, false, 0UL)]
+    [InlineData(20261017, true, 0UL)]
+    [InlineData(20261012, false, 10_000_000_000UL)]
+    [InlineData(20261012, true, 10_000_000_000UL)]
+    [InlineData(20261017, false, 10_000_000_000UL)]
+    [InlineData(20261017, true, 10_000_000_000UL)]
+    public void R238E6D4MaturityThroughHost(int seed, bool evolving, ulong endowedCapital) =>
+        Observe(seed, true, hostAudit: true, evolving: evolving, endowedCapital: endowedCapital);
+
+    internal static void Observe(int seed, bool marginal, bool longHorizon = false,
+        bool hostAudit = false, bool evolving = false, ulong endowedCapital = 0UL)
     {
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
             new WorldGenerationRequest(new WorldSeed((ulong)seed), WorldGenerationVersion.Initial,
@@ -70,7 +83,7 @@ public sealed class FoundationResourceEconomicWeightTests
                 new FoundationNaturalTransportCostBand(500_000UL, 500_000UL),
                 new FoundationNaturalTransportCostBand(25_000UL, 100_000UL), 10_000UL),
             new FoundationMonetaryConstructionPolicy(2_000_000UL, 4_000_000UL, 6_000_000UL, 1_000_000UL),
-            market, owners.Select(c => (c, 0UL)).ToArray());
+            market, owners.Select(c => (c, endowedCapital)).ToArray());
         var crops = CropCatalog.All.ToDictionary(c => c.Id, c => new CommodityId((uint)c.Id + 2U));
         var agriculture = new FoundationAgriculturalProductionPolicy(fine, incidence, crops, 2_000_000UL,
             new FoundationBasicResourceProductionPolicy(items[0], items[1], 1_000_000UL, 1_000_000UL));
@@ -116,7 +129,22 @@ public sealed class FoundationResourceEconomicWeightTests
             .WithConstructions(new FoundationConstructionRuntimeState(Array.Empty<FoundationConstructionProject>()))
             .DeployInitialWorkerOrders().DeployInitialProductiveInfrastructure(FoundationTechnicalProductionCatalog.ProductiveReferences())
             .DeployInitialPurchasedDemography(1_000_000UL, 10UL);
+        if (endowedCapital > 0UL)
+        {
+            // Synthetic, fully funded opening for QA only. No unspent
+            // initial cash, occupation orders, or scripted AI investment.
+            foreach (var founder in founders)
+            {
+                var target = new FoundationProductiveTarget(founder.TacticalTileId!.Value,
+                    FoundationProductiveActivity.Agriculture);
+                opening = opening.FundProductiveConstruction(founder.Owner, target, endowedCapital, 1UL);
+                var id = Assert.Single(opening.ProductiveInfrastructure.Projects, p => !p.IsActivated).Id;
+                opening = opening.RecordProductiveConstructionWork(id, 1UL).ActivateCompletedProductiveConstruction(id);
+            }
+        }
         demo.Session.AcceptSnapshot(opening);
+        var selectedInventory = evolving ? FoundationInventoryDemandPolicy.CreateMaturingCandidate() :
+            FoundationInventoryDemandPolicy.CreateCandidate();
         var minerals = new FoundationMineralProductionPolicy(world, incidence, fine, opening.WorldBinding!, 1_000_000UL);
         var host = new FoundationTacticalHumanAiTurnHost(demo.Session, incidence, Array.Empty<CivilizationId>(),
             owners.ToDictionary(c => c, c => (IFoundationTacticalAiTurnPolicy)new FoundationPersistentAutonomousEconomicAiPolicy()),
@@ -124,7 +152,8 @@ public sealed class FoundationResourceEconomicWeightTests
             physicalTravelPolicy: new FoundationGroundEdgeTravelTimePolicy(1_400_000UL),
             constructionMoneyMicroPerWholeWork: 1_000_000UL, agriculture: agriculture,
             enableExperimentalLocalEconomy: true, enableDefaultAutomaticBase: true,
-            enableExclusiveNodeLabor: true, minerals: minerals);
+            enableExclusiveNodeLabor: true, minerals: minerals,
+            inventoryDemandPolicy: evolving ? selectedInventory : null);
         Assert.True(host.InstalledInventoryDemandEnabled);
         Assert.All(host.Snapshot.Treasury.Accounts, a => Assert.Equal(BigInteger.Zero, a.CashScaled));
         Assert.All(owners, c => Assert.Single(host.Snapshot.Workers.Workers, w => w.Owner == c));
@@ -134,8 +163,12 @@ public sealed class FoundationResourceEconomicWeightTests
         var goodsByItem = new BigInteger[20];
         var grossByItem = new BigInteger[20];
         var inventoryProjector = new FoundationInventoryDemandProjector(world, incidence, fine, signature,
+            selectedInventory);
+        var fixedProjector = new FoundationInventoryDemandProjector(world, incidence, fine, signature,
             FoundationInventoryDemandPolicy.CreateCandidate());
-        ulong horizon = longHorizon ? 99UL : 29UL;
+        var evolvingProjector = new FoundationInventoryDemandProjector(world, incidence, fine, signature,
+            FoundationInventoryDemandPolicy.CreateMaturingCandidate());
+        ulong horizon = hostAudit && endowedCapital > 0UL ? 12UL : longHorizon ? 99UL : 29UL;
         var mode = marginal ? "marginal" : "control";
         var installedByItem = new BigInteger[20];
         var basalByItem = new BigInteger[20];
@@ -143,7 +176,7 @@ public sealed class FoundationResourceEconomicWeightTests
         {
             if (!marginal && !longHorizon) AuditEntryQuotes(seed, cycle, host.Snapshot, fine, agriculture, minerals, market, inventoryProjector);
             var before = host.Snapshot;
-            var inventory = longHorizon ? inventoryProjector.Project(before) : Array.Empty<FoundationPhysicalPresenceDemand>();
+            var inventory = longHorizon || hostAudit ? inventoryProjector.Project(before) : Array.Empty<FoundationPhysicalPresenceDemand>();
             var receipt = Assert.IsType<FoundationTacticalCollectiveReceipt>(host.TryCloseTurn());
             Assert.True(receipt.ReplayMatched);
             Assert.Equal(receipt.Hash, host.StateHash);
@@ -173,6 +206,43 @@ public sealed class FoundationResourceEconomicWeightTests
             woodDemand += wood.Demand; stoneDemand += stone.Demand;
             woodGross += wood.Gross; stoneGross += stone.Gross;
             woodNet += wood.Net; stoneNet += stone.Net; allGross += sale.GrossSalesScaled;
+            if (hostAudit)
+            {
+                var timeline = Assert.IsType<FoundationPersistentWorkerTurnEvent>(receipt.PersistentTimeline);
+                var schedule = timeline.Slices.Select(s => new FoundationWorkerTemporalNodeSlice(
+                    s.Worker, s.Node, s.DurationMicro,
+                    s.Activity == PhysicalWorkerActivity.Producing ? s.DurationMicro : 0U,
+                    s.Activity, s.Occupation)).ToArray();
+                var basal = FoundationPhysicalPresenceDemographicProjector.Project(before, schedule, market.Demand);
+                var expected = basal.Demand.Concat(inventory).GroupBy(r => (r.Owner, r.Node, r.Commodity))
+                    .ToDictionary(g => g.Key, g => g.Aggregate(BigInteger.Zero, (sum, r) => sum + r.DemandMicro));
+                var actual = sale.AuditedLocalEconomics!.Rows.ToDictionary(r =>
+                    (r.Owner, r.Node, r.Commodity.Commodity), r => (BigInteger)r.Commodity.DemandMicro);
+                foreach (var row in actual) Assert.Equal(expected.GetValueOrDefault(row.Key), row.Value);
+                foreach (var row in expected) Assert.Equal(row.Value, actual.GetValueOrDefault(row.Key));
+                var fixedRows = fixedProjector.Project(before);
+                var evolvingRows = evolvingProjector.Project(before);
+                bool differs = !fixedRows.SequenceEqual(evolvingRows);
+                if (cycle == 1UL)
+                {
+                    Assert.Equal(endowedCapital > 0UL, differs);
+                    if (endowedCapital == 0UL) Assert.Empty(inventory);
+                }
+                var foodGoods = items.Skip(2).Take(6).Aggregate(BigInteger.Zero, (sum, item) => sum + Totals(item.Value).Goods);
+                var food = sale.FoodIntake!;
+                Assert.NotNull(food);
+                Assert.Equal(foodGoods, food.Aggregate(BigInteger.Zero, (sum, r) => sum + r.ConsumedMicro));
+                var perWorker = food.GroupBy(r => r.Worker).ToArray();
+                Assert.Equal(before.Workers.Workers.Count, perWorker.Length);
+                var mineralGoods = items.Skip(8).Aggregate(BigInteger.Zero, (sum, item) => sum + Totals(item.Value).Goods);
+                var installed = inventory.Aggregate(BigInteger.Zero, (sum, r) => sum + r.DemandMicro);
+                var active = before.ProductiveInfrastructure.Projects.Where(p => p.IsActivated)
+                    .Aggregate(BigInteger.Zero, (sum, p) => sum + p.FundedMoneyMicro);
+                var logistics = before.Transport.Edges.Aggregate(BigInteger.Zero, (sum, e) => sum + e.CommittedInvestmentMoneyMicro.GetValueOrDefault());
+                string profile = evolving ? "evolving" : "fixed";
+                Console.WriteLine(FormattableString.Invariant($"R238E6D4_HOST seed={seed} profile={profile} endowment={endowedCapital} cycle={cycle} population={before.Workers.Workers.Count} productive={active} logistics={logistics} differs={(differs ? 1 : 0)} installed={installed} wood_goods={wood.Goods} stone_goods={stone.Goods} food_goods={foodGoods} mineral_goods={mineralGoods} zero_food={perWorker.Count(g => g.All(r => r.ConsumedMicro == 0UL))} gross={sale.GrossSalesScaled} hash={host.StateHash.HexDigest} replay=true"));
+                continue;
+            }
             if (longHorizon)
             {
                 // Reconstruct actual basal worker-time independently, not
@@ -241,6 +311,7 @@ public sealed class FoundationResourceEconomicWeightTests
             Console.WriteLine(FormattableString.Invariant($"{cycleTag} seed={seed} cycle={cycle} population={host.Snapshot.Workers.Workers.Count} wood_goods={wood.Goods} stone_goods={stone.Goods} wood_demand={wood.Demand} stone_demand={stone.Demand} wood_gross={wood.Gross} stone_gross={stone.Gross} wood_net={wood.Net} stone_net={stone.Net} replay=true"));
         }
         Assert.Equal(allGross, grossByItem.Aggregate(BigInteger.Zero, (sum, value) => sum + value));
+        if (hostAudit) return;
         if (longHorizon)
         {
             foreach (var item in items)

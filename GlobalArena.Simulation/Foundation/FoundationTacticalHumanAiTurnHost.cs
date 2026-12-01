@@ -558,13 +558,16 @@ public sealed class FoundationTacticalHumanAiTurnHost
         ulong? constructionMoneyMicroPerWholeWork = null, bool enableDemographicGrowth = false, FoundationAgriculturalProductionPolicy? agriculture = null, FoundationOperationalFreightShadowPolicy? operationalPolicy = null,
         bool enableExperimentalLocalEconomy = false, bool enableDefaultAutomaticBase = false,
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? knowledgeScopes = null, bool enableExclusiveNodeLabor = false,
-        ulong? navalDepartureTimeMicro = null, FoundationMineralProductionPolicy? minerals = null)
+        ulong? navalDepartureTimeMicro = null, FoundationMineralProductionPolicy? minerals = null,
+        FoundationInventoryDemandPolicy? inventoryDemandPolicy = null)
     {
         if (enableExclusiveNodeLabor && (!enableDefaultAutomaticBase || !session.Snapshot.WorkerOrders.IsInitialized))
             throw new InvalidOperationException("Exclusive node labor requires persistent default automatic base.");
         AgriculturalProduction = agriculture;
         MineralProduction = minerals;
         InstalledInventoryDemandEnabled = minerals is not null && session.Snapshot.PurchasedDemography.IsInitialized;
+        if (inventoryDemandPolicy is not null && !InstalledInventoryDemandEnabled)
+            throw new InvalidOperationException("An explicit inventory demand policy requires the full mineral/purchased-demography host.");
         OperationalFreight = operationalPolicy;
         if (operationalPolicy is not null && (!session.Snapshot.WorkerOrders.IsInitialized || fineGeography is null)) throw new InvalidOperationException("Operational freight requires signed persistent scheduling.");
         _session = session ?? throw new ArgumentNullException(nameof(session));
@@ -761,7 +764,8 @@ public sealed class FoundationTacticalHumanAiTurnHost
                 navalScopes: navalDepartureTimeMicro.HasValue ? _knowledgeScopes : null,
                 enableNavalSettlement: navalDepartureTimeMicro.HasValue,
                 productiveScopes: Snapshot.ProductiveInfrastructure.IsInitialized ? _knowledgeScopes : null, minerals: minerals,
-                inventoryDemandPolicy: InstalledInventoryDemandEnabled ? FoundationInventoryDemandPolicy.CreateCandidate() : null);
+                inventoryDemandPolicy: InstalledInventoryDemandEnabled
+                     ? inventoryDemandPolicy ?? FoundationInventoryDemandPolicy.CreateCandidate() : null);
             phases.Add(temporal);
             if (persistent)
             {
