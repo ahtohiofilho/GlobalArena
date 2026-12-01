@@ -88,6 +88,16 @@ public sealed class FoundationMineralProductionPolicyTests
                     if (FoundationLandClimateResponse.SnowCoverageMicro(fine.FineTemperatureRaw[i]) ==
                         FoundationLandClimateResponse.Scale) polar++;
                 }
+                // Illustrative 2% primitive efficiency, not a balance
+                // decision. Every accessible terrestrial grade in this
+                // audit supports positive production without investment.
+                ulong primitive = FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(
+                    quote.WholeTurnOutputMicro, 0UL, 1_000_000UL, 20_000U);
+                ulong improved = FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(
+                    quote.WholeTurnOutputMicro, 249_600UL, 1_000_000UL, 20_000U);
+                Assert.Equal(quote.WholeTurnOutputMicro / 50UL, primitive);
+                Assert.Equal(quote.WholeTurnOutputMicro / 2UL, improved);
+                Assert.Equal(quote.WholeTurnOutputMicro > 0UL, primitive > 0UL);
                 // Existing capital response cannot create ore where none is available.
                 Assert.Equal(2UL * quote.WholeTurnOutputMicro,
                     FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(
