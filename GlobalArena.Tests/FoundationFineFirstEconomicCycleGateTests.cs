@@ -44,8 +44,10 @@ public sealed class FoundationFineFirstEconomicCycleGateTests
             new[] { (Red, 0UL), (Blue, 0UL) });
     }
 
-    [Fact]
-    public void FreshG18EconomyClosesTwoRealCyclesWithExactReplayAndNoV1Identity()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FreshG18EconomyClosesTwoRealCyclesWithExactReplayAndNoV1Identity(bool mineralIdentity)
     {
         var host = FoundationConcentratedWorkforceScenario.CreatePreview(
             new WorldGenerationRequest(new WorldSeed(20261012UL),
@@ -56,12 +58,17 @@ public sealed class FoundationFineFirstEconomicCycleGateTests
         var world = host.Session.GeneratedWorld;
         var fine = FoundationFineFirstPhysicalGeography.Generate(
             world, host.Incidence);
-        var signature = FoundationFineFirstWorldgenCanonicalSignature.Compute(
+        var physicalSignature = FoundationFineFirstWorldgenCanonicalSignature.Compute(
             world, host.Incidence, fine);
+        var mineralSignature = FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(
+            world, host.Incidence, fine);
+        var signature = mineralIdentity ? mineralSignature : physicalSignature;
         var config = Policy();
         var opened = FoundationFineFirstEconomicCycleGate.OpenNewEconomy(
             source, world, host.Incidence, fine, signature, config);
         Assert.True(opened.WorldBinding!.IsFineFirstWorld);
+        Assert.Equal(mineralIdentity, opened.WorldBinding.HasMineralWorldIdentity);
+        Assert.Equal(mineralIdentity ? 1002 : 1001, opened.WorldBinding.WorldSignatureFormatVersion);
         Assert.True(opened.Treasury.IsInitialized);
         Assert.Equal(fine.FineElevationRaw.Count,
             host.Incidence.TileIncidences.Count);
@@ -79,6 +86,10 @@ public sealed class FoundationFineFirstEconomicCycleGateTests
             opened, world, host.Incidence, fine, signature,
             config.Settlement, context1);
         Assert.True(first.ReplayMatched);
+        Assert.Throws<InvalidOperationException>(() =>
+            FoundationFineFirstEconomicCycleGate.CloseAndReplay(
+                opened, world, host.Incidence, fine,
+                mineralIdentity ? physicalSignature : mineralSignature, config.Settlement, context1));
         Assert.Equal(1UL, first.Event.EconomicCycleOrdinal);
         Assert.True(first.Event.ProducedGoodsMicro > 0UL);
         Assert.Equal(first.Event.ProducedGoodsMicro,
@@ -97,6 +108,7 @@ public sealed class FoundationFineFirstEconomicCycleGateTests
             first.Next, world, host.Incidence, fine, signature,
             config.Settlement, context2);
         Assert.Equal(2UL, second.Event.EconomicCycleOrdinal);
+        Assert.Equal(opened.WorldBinding, second.Next.WorldBinding);
         Assert.Equal(2UL,
             second.Next.Treasury.LastSettledEconomicCycleOrdinal);
         Assert.True(second.Event.ProducedGoodsMicro > 0UL);
