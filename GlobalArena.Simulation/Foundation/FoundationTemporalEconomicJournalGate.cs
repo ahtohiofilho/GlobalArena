@@ -304,6 +304,8 @@ public static class FoundationTemporalEconomicJournalGate
             staged.EdgeTravels.NavalVoyages?.Any(v => v.PaidNumerator != 0UL) == true ||
             timeline?.NavalLandings.Any(l => l.Voyage.PaidNumerator != 0UL) == true))
             throw new InvalidOperationException("Payable naval voyages require the future naval financial settlement gate.");
+        if (minerals is not null && (timeline is null || verifiedCalendarOpening is null))
+            throw new InvalidOperationException("Mineral settlement requires a replay-verified calendar opening.");
         var calendar = timeline is null
             ? FoundationTemporalEconomicTurnProjector.Project(beginning, staged, physicalEvents, localEvents, policy.Demand)
             : FoundationTemporalEconomicTurnProjector.ProjectPersistent(beginning, timeline.Slices, policy.Demand, agriculture,
