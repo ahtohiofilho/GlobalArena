@@ -1,0 +1,35 @@
+name: GA-Next R238D1 Planetary Mineral Foci
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Simulation/Foundation/FoundationPlanetaryMineralField.cs'
+      - 'GlobalArena.Tests/FoundationPlanetaryMineralFieldTests.cs'
+      - '.github/workflows/ga-next-r238d1-planetary-mineral-foci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  planetary-foci:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test and measure planetary foci
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p mineral-audit
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter FullyQualifiedName~FoundationPlanetaryMineralFieldTests --logger "console;verbosity=detailed" --logger "trx;LogFileName=planetary-foci.trx" --results-directory mineral-audit | tee mineral-audit/planetary-foci.log
+          test "$(grep -c 'R238D1_FOCUS_AUDIT mineral=' mineral-audit/planetary-foci.log)" -eq 12
+          grep -q 'R238D1_FIELD_PASS worlds=200 foci=23800 mesh_independent=true surface_independent=true' mineral-audit/planetary-foci.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r238d1-foci-${{ matrix.os }}
+          path: mineral-audit/
