@@ -7,6 +7,8 @@ on:
       - 'GlobalArena.Simulation/**'
       - 'docs/fixtures/GA-NEXT-R232A-UNIFORM-CITY-50-HASHES.txt'
       - 'docs/fixtures/GA-NEXT-R232D-DISPERSED-100-HASHES.txt'
+      - 'docs/fixtures/GA-NEXT-R238C5-CLIMATE-50-HASHES.txt'
+      - 'docs/fixtures/GA-NEXT-R238C5-CLIMATE-100-HASHES.txt'
       - 'tools/qa/compare_r232e_profiles.py'
       - 'GlobalArena.Simulation/Foundation/FoundationTacticalHumanAiTurnHost.cs'
       - '.github/workflows/ga-next-r213-persistent-godot.yml'
@@ -594,17 +596,17 @@ jobs:
             grep -E "GA_NEXT_R234H_NAVAL_CLOSE turn=$cycle own_afloat=[0-9]+ own_landed=[0-9]+ replay=True hash_v=30" "$RUNNER_TEMP/r234h-naval.log"
           done
           if grep -E 'GA_NEXT_R234H_NAVAL_SMOKE_FAIL|SCRIPT ERROR|Unhandled Exception|GA_NEXT_FINE_HUMAN_AI_REJECTED' "$RUNNER_TEMP/r234h-naval.log"; then exit 1; fi
-      - name: Enforce approved historical economic references
+      - name: Enforce versioned climate-era economic references
         run: |
           status=0
-          diff -u docs/fixtures/GA-NEXT-R232A-UNIFORM-CITY-50-HASHES.txt "$RUNNER_TEMP/r232b-hashes.txt" || status=1
-          diff -u docs/fixtures/GA-NEXT-R232A-UNIFORM-CITY-50-HASHES.txt "$RUNNER_TEMP/r232e-optimized-50-hashes.txt" || status=1
-          diff -u docs/fixtures/GA-NEXT-R232D-DISPERSED-100-HASHES.txt "$RUNNER_TEMP/r238c3-candidate-100-hashes.txt" || status=1
+          diff -u docs/fixtures/GA-NEXT-R238C5-CLIMATE-50-HASHES.txt "$RUNNER_TEMP/r232b-hashes.txt" || status=1
+          diff -u docs/fixtures/GA-NEXT-R238C5-CLIMATE-50-HASHES.txt "$RUNNER_TEMP/r232e-optimized-50-hashes.txt" || status=1
+          diff -u docs/fixtures/GA-NEXT-R238C5-CLIMATE-100-HASHES.txt "$RUNNER_TEMP/r238c3-candidate-100-hashes.txt" || status=1
           if [ "$status" -ne 0 ]; then
-            echo 'Historical references differ; review candidate evidence before approving a new climate-era reference.'
+            echo 'Climate-era reference mismatch; inspect determinism and economic changes before replacing fixtures.'
             exit 1
           fi
-          echo 'GA_NEXT_R232B_BASELINE_EQUIVALENCE_PASS cycles=50 hash_v=26'
+          echo 'GA_NEXT_R238C5_CLIMATE_REFERENCE_PASS cycles=100 hash_v=26'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
