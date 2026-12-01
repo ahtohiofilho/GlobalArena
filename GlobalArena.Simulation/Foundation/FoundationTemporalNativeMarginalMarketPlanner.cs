@@ -27,7 +27,8 @@ public static class FoundationTemporalNativeMarginalMarketPlanner
         IReadOnlyList<FoundationPhysicalRoutingEdgeCost>? verifiedRoads,
         bool useProgressiveDistribution = false,
         IReadOnlyList<FoundationPhysicalEconomicTaxRate>? safeProgressiveRouteTaxes = null,
-        bool useBoundedSafeRoutes = false)
+        bool useBoundedSafeRoutes = false,
+        IReadOnlyList<FoundationPhysicalPresenceDemand>? inventoryDemand = null)
     {
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(incidence);
@@ -44,7 +45,8 @@ public static class FoundationTemporalNativeMarginalMarketPlanner
             throw new InvalidOperationException(
                 "Temporal clearing needs the bound real physical market, signed geography and complete commodity policies.");
         var market = FoundationTemporalNativeMarketInputs.FromTemporal(
-            baseline, temporal, demandPolicy);
+            baseline, temporal, demandPolicy,
+            inventoryDemand ?? Array.Empty<FoundationPhysicalPresenceDemand>());
         var roads = verifiedRoads ?? FoundationPhysicalAuthoritativeTransportProjector
             .FromWorld(transportWorld, incidence).Roads;
         var blocked = new HashSet<PhysicalTacticalEdgeId>();

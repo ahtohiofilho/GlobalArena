@@ -12,8 +12,17 @@ public static class FoundationTemporalNativeMarketInputs
 {
     public static FoundationPhysicalCommodityMarketInputs FromTemporal(
         WorldState baseline, FoundationTemporalEconomicTurnInputs temporal,
-        FoundationActivityCommodityDemandPolicy demandPolicy)
+        FoundationActivityCommodityDemandPolicy demandPolicy) =>
+        FromTemporal(baseline, temporal, demandPolicy, Array.Empty<FoundationPhysicalPresenceDemand>());
+
+    // Opt-in boundary for verified installed-inventory projections. The
+    // authoritative close must derive these rows from its own signed opening.
+    internal static FoundationPhysicalCommodityMarketInputs FromTemporal(
+        WorldState baseline, FoundationTemporalEconomicTurnInputs temporal,
+        FoundationActivityCommodityDemandPolicy demandPolicy,
+        IReadOnlyList<FoundationPhysicalPresenceDemand> inventoryDemand)
     {
+        ArgumentNullException.ThrowIfNull(inventoryDemand);
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(temporal);
         ArgumentNullException.ThrowIfNull(demandPolicy);
@@ -32,7 +41,7 @@ public static class FoundationTemporalNativeMarketInputs
             .GroupBy(s => (s.Node, Owner: workers[s.Worker].Owner))
             .ToDictionary(g => g.Key,
                 g => g.Select(s => s.Worker).Distinct().Count());
-        var demandRows = temporal.Presence.Demand
+        var workerDemandRows = temporal.Presence.Demand
             .Where(d => d.DemandMicro > 0UL)
             .OrderBy(d => d.Node.FineStrategicCellId.Value)
             .ThenBy(d => d.Owner.Value)
@@ -40,6 +49,25 @@ public static class FoundationTemporalNativeMarketInputs
             .Select(d => new FoundationPhysicalCommodityDemandLine(
                 d.Node, d.Owner, d.Commodity,
                 ownerCounts[(d.Node, d.Owner)], d.DemandMicro))
+            .ToArray();
+        if (inventoryDemand.Any(d => d.DemandMicro == 0UL ||
+                !baseline.Civilizations.Civilizations.Contains(d.Owner) ||
+                !demandPolicy.Commodities.Contains(d.Commodity)) ||
+            inventoryDemand.Select(d => (d.Node, d.Owner, d.Commodity)).Distinct().Count() != inventoryDemand.Count)
+            throw new InvalidOperationException(
+                "Inventory demand must contain unique positive owner/node/item rows.");
+
+        // Count workers only in the original presence rows; infrastructure
+        // does not create a worker, even where it shares an existing market.
+        var demandRows = workerDemandRows.Concat(inventoryDemand.Select(d =>
+                new FoundationPhysicalCommodityDemandLine(d.Node, d.Owner, d.Commodity, 0, d.DemandMicro)))
+            .GroupBy(d => (d.Tile, d.Owner, d.Commodity))
+            .OrderBy(g => g.Key.Tile.FineStrategicCellId.Value)
+            .ThenBy(g => g.Key.Owner.Value)
+            .ThenBy(g => g.Key.Commodity.Value)
+            .Select(g => new FoundationPhysicalCommodityDemandLine(g.Key.Tile, g.Key.Owner,
+                g.Key.Commodity, g.Sum(d => d.WorkerCount),
+                g.Aggregate(0UL, (sum, d) => checked(sum + d.DemandMicro))))
             .ToArray();
         var markets = demandRows
             .GroupBy(d => (d.Tile, d.Commodity))
@@ -79,8 +107,10 @@ public static class FoundationTemporalNativeMarketInputs
             (sum, line) => checked(sum + line.DemandMicro));
         ulong supply = lots.Aggregate(0UL,
             (sum, line) => checked(sum + line.CapacityMicroPerTurn));
-        if (demand != temporal.Presence.Demand.Aggregate(0UL,
-                (sum, d) => checked(sum + d.DemandMicro)) ||
+        var expectedDemand = inventoryDemand.Aggregate(
+            temporal.Presence.Demand.Aggregate(0UL, (sum, d) => checked(sum + d.DemandMicro)),
+            (sum, d) => checked(sum + d.DemandMicro));
+        if (demand != expectedDemand ||
             supply != temporal.TotalProductionMicro ||
             demandRows.Any(d => !demandPolicy.Commodities.Contains(d.Commodity)) ||
             lots.Any(l => !demandPolicy.Commodities.Contains(l.Commodity)))
