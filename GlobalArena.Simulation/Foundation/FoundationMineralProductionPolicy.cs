@@ -17,6 +17,7 @@ public sealed class FoundationMineralProductionPolicy
 {
     private readonly FoundationFineFirstPhysicalGeography _geography;
     public RuntimeWorldBinding WorldBinding { get; }
+    internal FoundationFineFirstPhysicalGeography Geography => _geography;
     public ulong BaseWholeTurnOutputMicro { get; }
 
     public FoundationMineralProductionPolicy(
@@ -49,6 +50,17 @@ public sealed class FoundationMineralProductionPolicy
         ulong output = checked((ulong)((UInt128)BaseWholeTurnOutputMicro *
             (uint)potential.PeakGradeMicro / (uint)FoundationPlanetaryMineralField.Scale));
         return new(mineral, commodity, potential.AreaPico, potential.PeakGradeMicro, output);
+    }
+
+    /// <summary>Primitive technical output, independent of stone capital.
+    /// Mineral-specific invested capital will be supplied by its own ledger
+    /// in a subsequent revision, not borrowed from generic Mining.</summary>
+    internal (CommodityId Commodity, ulong WholeTurnOutput) ResolvePrimitive(
+        PhysicalTacticalTileId node, FoundationMineralId mineral)
+    {
+        var natural = Resolve(node, mineral);
+        return (natural.Commodity, FoundationTechnicalProductionCatalog.For(natural.Commodity)
+            .Output(natural.WholeTurnOutputMicro, 0UL));
     }
 
     /// <summary>Natural candidates only, in canonical mineral order.
