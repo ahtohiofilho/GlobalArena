@@ -100,6 +100,11 @@ jobs:
           grep -oE 'R238E6C3E_SUM seed=[0-9]+ cycles=29 wood_goods=[0-9]+ stone_goods=[0-9]+ wood_demand=[0-9]+ stone_demand=[0-9]+ wood_gross=[0-9]+ stone_gross=[0-9]+ wood_net=[0-9]+ stone_net=[0-9]+ all_gross=[0-9]+ hash=[A-Fa-f0-9]{64}' evidence/resource-economic-weight.log | sort -u >> evidence/resource-economic-weight.txt
           test "$(wc -l < evidence/resource-economic-weight.txt)" -eq 180
           cat evidence/resource-economic-weight.txt >> evidence/witnesses.txt
+          grep -oE 'R238E6C3F_ENTRY seed=[0-9]+ cycle=[0-9]+ nodes=[0-9]+ wood_potential=[0-9]+ stone_potential=[0-9]+ wood_unobserved=[0-9]+ stone_unobserved=[0-9]+ current_wood=[0-9]+ current_stone=[0-9]+ current_other=[0-9]+ local_wood=[0-9]+ local_stone=[0-9]+ local_other=[0-9]+' evidence/resource-economic-weight.log | sort -u > evidence/resource-entry.txt
+          test "$(wc -l < evidence/resource-entry.txt)" -eq 174
+          grep -oE 'R238E6C3F_ITEM seed=[0-9]+ item=[0-9]+ goods=[0-9]+ gross=[0-9]+' evidence/resource-economic-weight.log | sort -u >> evidence/resource-entry.txt
+          test "$(wc -l < evidence/resource-entry.txt)" -eq 294
+          cat evidence/resource-entry.txt >> evidence/witnesses.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
