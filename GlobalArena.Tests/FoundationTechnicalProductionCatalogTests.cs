@@ -32,6 +32,35 @@ public sealed class FoundationTechnicalProductionCatalogTests
         Assert.Throws<ArgumentOutOfRangeException>(() => FoundationTechnicalProductionCatalog.For(new CommodityId(21U)));
     }
 
+    [Fact]
+    public void IndustrialScaleAuditSpansSixOrdersOfMagnitude()
+    {
+        // Equal geographical reference, not equal actual tile productivity.
+        // Demand parity uses the one-producer D*Q diagnostic, not market price.
+        ulong[] investments = { 0UL, 1UL, 10UL, 100UL, 1_000UL, 10_000UL, 100_000UL, 1_000_000UL };
+        foreach (var profile in FoundationTechnicalProductionCatalog.Profiles)
+        {
+            ulong prior = 0UL;
+            foreach (ulong investment in investments)
+            {
+                ulong q = profile.Output(1_000_000UL, investment * 1_000_000UL);
+                Assert.True(q >= prior && q > 0UL);
+                prior = q;
+                ulong parityDemand = checked((1_000_000_000_000UL + q - 1UL) / q);
+                _output.WriteLine($"R238E1D2_SCALE item={profile.Commodity.Value} investment={investment} output={q} parity_demand={parityDemand}");
+            }
+            Assert.True(profile.Output(1_000_000UL, profile.ReferenceCapitalMoneyMicro) >= 1_000_000UL);
+            Assert.True(profile.Output(1_000_000UL, checked(100UL * profile.ReferenceCapitalMoneyMicro)) >= 10_000_000UL);
+        }
+        // Candidate calibration checks, not gameplay admission thresholds.
+        var oil = FoundationTechnicalProductionCatalog.For(new CommodityId(15U));
+        var uranium = FoundationTechnicalProductionCatalog.For(new CommodityId(20U));
+        Assert.InRange(oil.Output(1_000_000UL, 7_000_000UL), 1UL, 30_000UL);
+        Assert.InRange(uranium.Output(1_000_000UL, 7_000_000UL), 1UL, 3_000UL);
+        Assert.InRange(uranium.Output(1_000_000UL, 10_000_000_000UL), 1UL, 101_000UL);
+        Assert.True(uranium.Output(1_000_000UL, 1_000_000_000_000UL) >= 1_000_000UL);
+    }
+
     [Theory]
     [InlineData(2, 20261012)]
     [InlineData(2, 20261014)]
@@ -82,8 +111,12 @@ public sealed class FoundationTechnicalProductionCatalogTests
             {
                 ulong q0 = profiles[j].Output(geo[j], 0UL);
                 ulong q8 = profiles[j].Output(geo[j], 8_000_000UL);
+                ulong qRef = profiles[j].Output(geo[j], profiles[j].ReferenceCapitalMoneyMicro);
+                ulong qIndustrial = profiles[j].Output(geo[j], 1_000_000_000_000UL);
+                Assert.True(qRef >= geo[j]);
+                Assert.True(qIndustrial >= q8);
                 Assert.True(q8 >= q0);
-                if (geo[j] == 0UL) Assert.Equal(0UL, q8);
+                if (geo[j] == 0UL) { Assert.Equal(0UL, q8); Assert.Equal(0UL, qIndustrial); }
                 if (j >= 8 && geo[j] > 0UL) Assert.True(q0 > 0UL);
                 if (q0 > 0UL)
                 {
