@@ -14,7 +14,7 @@ public readonly record struct FoundationTechnicalProductionProfile(
             ReferenceCapitalMoneyMicro, PrimitiveEfficiencyMicro);
 }
 
-/// <summary>R238E.1D candidate only; not yet selected by the game host.
+/// <summary>R238E.1D.2 industrial-scale candidate only; not yet selected by the game host.
 /// All crops share the existing agricultural reference and pool.
 /// The reference values below govern the curve, not a minimum project
 /// price. No changes to natural geography or freight seeding.</summary>
@@ -26,22 +26,22 @@ public static class FoundationTechnicalProductionCatalog
     public static IReadOnlyList<FoundationTechnicalProductionProfile> Profiles { get; } =
         Array.AsReadOnly(new[]
         {
-            P(1, 600_000, 2), // Wood
-            P(2, 500_000, 2), // Stone
+            P(1, 600_000, 5), // Wood
+            P(2, 500_000, 5), // Stone
             P(3, 1_000_000, 2), P(4, 1_000_000, 2), P(5, 1_000_000, 2),
             P(6, 1_000_000, 2), P(7, 1_000_000, 2), P(8, 1_000_000, 2),
-            P(9, 250_000, 4), // Gold
-            P(10, 200_000, 4), // Silver
-            P(11, 150_000, 4), // Copper
-            P(12, 180_000, 4), // Tin
-            P(13, 120_000, 4), // Iron
-            P(14, 250_000, 4), // Coal
-            P(15, 20_000, 12), // PetroleumGas
-            P(16, 40_000, 8), // Aluminum
-            P(17, 200_000, 4), // Phosphate
-            P(18, 30_000, 8), // Lithium
-            P(19, 60_000, 8), // Nickel
-            P(20, 10_000, 12) // Uranium
+            P(9, 150_000, 100), // Gold
+            P(10, 100_000, 300), // Silver
+            P(11, 60_000, 1_000), // Copper
+            P(12, 100_000, 100), // Tin
+            P(13, 80_000, 100), // Iron
+            P(14, 120_000, 1_000), // Coal
+            P(15, 1_000, 10_000), // PetroleumGas
+            P(16, 2_000, 10_000), // Aluminum
+            P(17, 120_000, 100), // Phosphate
+            P(18, 500, 100_000), // Lithium
+            P(19, 5_000, 3_000), // Nickel
+            P(20, 100, 1_000_000) // Uranium
         });
 
     public static FoundationTechnicalProductionProfile For(CommodityId commodity)
