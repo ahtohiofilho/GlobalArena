@@ -712,7 +712,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             var slices = ev.Slices.Where(s => s.Worker == worker.Id).ToArray();
             Assert.All(slices, s => { Assert.Equal(mineral, s.Mineral); Assert.Null(s.Crop); Assert.Equal(PhysicalWorkerActivity.Producing, s.Activity); });
             var input = FoundationTemporalEconomicTurnProjector.ProjectPersistent(start, ev.Slices, demand, minerals: minerals);
-            var output = Assert.Single(input.Production.Where(p => p.Worker == worker.Id));
+            var output = Assert.Single(input.Production, p => p.Worker == worker.Id);
             Assert.Equal(quote.Commodity, output.Commodity);
             Assert.Equal(1_000_000U, output.EffortMicro);
             Assert.Equal(expected, output.ProducedMicro);
@@ -757,7 +757,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         Assert.Equal(candidate.Mineral, arrived[1].Mineral);
         Assert.Equal(candidate.Destination, arrived[1].Node);
         var projected = FoundationTemporalEconomicTurnProjector.ProjectPersistent(first, arrival.Slices, demand, minerals: minerals);
-        var residual = Assert.Single(projected.Production.Where(p => p.Worker == worker.Id));
+        var residual = Assert.Single(projected.Production, p => p.Worker == worker.Id);
         var arrivalQuote = minerals.ResolvePrimitive(candidate.Destination, candidate.Mineral);
         Assert.Equal(600_000U, residual.EffortMicro);
         Assert.Equal(arrivalQuote.WholeTurnOutput * 600_000UL / 1_000_000UL, residual.ProducedMicro);
