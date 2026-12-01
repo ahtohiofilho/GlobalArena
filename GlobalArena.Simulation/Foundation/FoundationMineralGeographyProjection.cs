@@ -3,13 +3,6 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
-/// <summary>Stable mineral identities. Stone and wood remain separate basic resources.</summary>
-public enum FoundationMineralId : byte
-{
-    Gold = 1, Silver, Copper, Tin, Iron, Coal, PetroleumGas,
-    Aluminum, Phosphate, Lithium, Nickel, Uranium
-}
-
 /// <summary>Candidate calibration V1. Frequency counts deposit centers per
 /// 10,000 terrestrial fine cells, not occupied cells. Radius is a logical hop
 /// limit; edge retention controls patch irregularity.</summary>

@@ -2,7 +2,9 @@ name: GA-Next R238D1 Planetary Mineral Foci
 on:
   pull_request:
     paths:
-      - 'GlobalArena.Simulation/Foundation/FoundationPlanetaryMineralField.cs'
+      - 'GlobalArena.World/FoundationMineralId.cs'
+      - 'GlobalArena.World/FoundationFineFirstPhysicalGeography.cs'
+      - 'GlobalArena.World/FoundationPlanetaryMineralField.cs'
       - 'GlobalArena.Tests/FoundationPlanetaryMineralFieldTests.cs'
       - '.github/workflows/ga-next-r238d1-planetary-mineral-foci.yml'
   workflow_dispatch:

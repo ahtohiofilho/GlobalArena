@@ -48,9 +48,9 @@ public sealed class FoundationPlanetaryMineralCalibrationTests
                 new WorldGenerationRequest(new WorldSeed(seed), WorldGenerationVersion.Initial,
                     new GoldbergParameters(coarseM, 0)), workersPerCivilization: 1);
             var fine = FoundationFineFirstPhysicalGeography.Generate(demo.Session.GeneratedWorld, demo.Incidence);
-            var field = FoundationPlanetaryMineralField.Generate(seed);
+            var field = fine.MineralField;
             var timer = Stopwatch.StartNew();
-            var projection = FoundationPlanetaryMineralTileProjection.Build(field, fine, demo.Incidence);
+            var projection = fine.Minerals;
             timer.Stop();
             int count = projection.NodeCount;
             Assert.Equal(10 * fineM * fineM + 2, count);

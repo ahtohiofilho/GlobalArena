@@ -54,6 +54,11 @@ public sealed class FoundationPlanetaryMineralTileProjectionTests
         var fine = FoundationFineFirstPhysicalGeography.Generate(demo.Session.GeneratedWorld, demo.Incidence);
         var projection = FoundationPlanetaryMineralTileProjection.Build(field, fine, demo.Incidence);
         CheckConservation(field, projection);
+        Assert.Same(fine.Minerals, fine.Minerals);
+        Assert.Same(fine.MineralField, fine.MineralField);
+        Assert.Equal(field.Foci.ToArray(), fine.MineralField.Foci.ToArray());
+        Assert.Equal(projection.Contributions.ToArray(), fine.Minerals.Contributions.ToArray());
+        Assert.Equal(Digest(projection, true), Digest(fine.Minerals, true));
         var rawWorld = new DeterministicWorldGenerator().Generate(new WorldGenerationRequest(
             new WorldSeed(seed), WorldGenerationVersion.Initial, fine.FineParameters));
         var raw = FoundationPlanetaryMineralTileProjection.BuildGeology(field, rawWorld);

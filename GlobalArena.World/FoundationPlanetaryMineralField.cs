@@ -1,4 +1,4 @@
-namespace GlobalArena.Simulation.Foundation;
+namespace GlobalArena.World;
 
 /// <summary>Candidate resolution-independent mineral parameters.
 /// Area is expressed in millionths of the whole unit sphere, not tiles.

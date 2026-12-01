@@ -2,6 +2,7 @@ name: GA-Next R238B Mineral Calibration
 on:
   pull_request:
     paths:
+      - 'GlobalArena.World/FoundationMineralId.cs'
       - 'GlobalArena.Tests/FoundationMineralCalibrationTests.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationMineralGeographyProjection.cs'
       - '.github/workflows/ga-next-r238b-mineral-calibration.yml'

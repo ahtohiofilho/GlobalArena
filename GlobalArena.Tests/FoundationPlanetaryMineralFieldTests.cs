@@ -1,4 +1,4 @@
-using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
 using Xunit.Abstractions;
 
 namespace GlobalArena.Tests;
