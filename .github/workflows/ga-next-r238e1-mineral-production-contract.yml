@@ -56,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationMineralProductionPolicyTests|FullyQualifiedName~FoundationIndependentCommodityDemandTests|FullyQualifiedName~FoundationUniversalCapitalResponseTests|FullyQualifiedName~R235B|FullyQualifiedName~FoundationTechnicalProductionCatalogTests|FullyQualifiedName~R238E2A|FullyQualifiedName~R238E2B|FullyQualifiedName~R238E3A|FullyQualifiedName~R238E4A|FullyQualifiedName~R238E5A|FullyQualifiedName~R238E6A|FullyQualifiedName~R238E6B2|FullyQualifiedName~R238E6C1|FullyQualifiedName~R238E6C2|FullyQualifiedName~R238E6C3A|FullyQualifiedName~R238E6C3B|FullyQualifiedName~FoundationGeographicResourceBalanceTests|FullyQualifiedName~FoundationTemporalNativeMarketTests|FullyQualifiedName~R235C|FullyQualifiedName~R235D|FullyQualifiedName~FoundationLocalBaseRevenueRankerTests' --logger "console;verbosity=detailed" | tee evidence/mineral-production.log
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationMineralProductionPolicyTests|FullyQualifiedName~FoundationIndependentCommodityDemandTests|FullyQualifiedName~FoundationUniversalCapitalResponseTests|FullyQualifiedName~R235B|FullyQualifiedName~FoundationTechnicalProductionCatalogTests|FullyQualifiedName~R238E2A|FullyQualifiedName~R238E2B|FullyQualifiedName~R238E3A|FullyQualifiedName~R238E4A|FullyQualifiedName~R238E5A|FullyQualifiedName~R238E6A|FullyQualifiedName~R238E6B2|FullyQualifiedName~R238E6C1|FullyQualifiedName~R238E6C2|FullyQualifiedName~R238E6C3A|FullyQualifiedName~R238E6C3B|FullyQualifiedName~R238E6C3J|FullyQualifiedName~FoundationGeographicResourceBalanceTests|FullyQualifiedName~FoundationTemporalNativeMarketTests|FullyQualifiedName~R235C|FullyQualifiedName~R235D|FullyQualifiedName~FoundationLocalBaseRevenueRankerTests' --logger "console;verbosity=detailed" | tee evidence/mineral-production.log
           grep -oE 'R238E1_PRODUCTION_PASS fine=[0-9]+ seed=[0-9]+ terrestrial=[0-9]+ marine_hidden=[0-9]+ sea_ice_hidden=[0-9]+ empty_land=[0-9]+ frozen_land=[0-9]+' evidence/mineral-production.log | sort > evidence/witnesses.txt
           test "$(wc -l < evidence/witnesses.txt)" -eq 4
           grep -oE 'R238E1C_EXACT_PASS cases=360 legacy=true production=true freight=true' evidence/mineral-production.log >> evidence/witnesses.txt
@@ -91,6 +91,11 @@ jobs:
           grep -oE 'R238E6C3D_GEOGRAPHY seed=[0-9]+ profile=[a-z]+ land=[0-9]+ warm=[0-9]+ crop_weight=[0-9]+ wood_mean=[0-9]+ stone_mean=[0-9]+ wood_p10=[0-9]+ stone_p10=[0-9]+ wood_p50=[0-9]+ stone_p50=[0-9]+ wood_p90=[0-9]+ stone_p90=[0-9]+ wood_ge25=[0-9]+ stone_ge25=[0-9]+ wood_warm=[0-9]+ stone_warm=[0-9]+ wood_crop=[0-9]+ stone_crop=[0-9]+ wood_top=[0-9]+ stone_top=[0-9]+ wood_near=[0-9]+ stone_near=[0-9]+ wood_primitive_crop=[0-9]+ stone_primitive_crop=[0-9]+' evidence/mineral-production.log | sort -u > evidence/geographic-resource-balance.txt
           test "$(wc -l < evidence/geographic-resource-balance.txt)" -eq 24
           cat evidence/geographic-resource-balance.txt >> evidence/witnesses.txt
+          grep -oE 'R238E6C3J_ITEM capital=[0-9]+ labor=[0-9]+ mode=(control|marginal) item=[0-9]+ basal=[0-9]+ installed=[0-9]+ goods=[0-9]+ gross=[0-9]+' evidence/mineral-production.log | sort -u > evidence/high-capital-labor.txt
+          test "$(wc -l < evidence/high-capital-labor.txt)" -eq 320
+          grep -oE 'R238E6C3J_CLOSE capital=[0-9]+ labor=[0-9]+ mode=(control|marginal) breadth=[0-9]+ mineral_breadth=[0-9]+ goods=[0-9]+ gross=[0-9]+ replay=true' evidence/mineral-production.log | sort -u >> evidence/high-capital-labor.txt
+          test "$(wc -l < evidence/high-capital-labor.txt)" -eq 336
+          cat evidence/high-capital-labor.txt >> evidence/witnesses.txt
       - name: Measure autonomous singleton economic weight across six G18 seeds
         shell: bash
         run: |
