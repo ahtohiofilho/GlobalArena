@@ -46,7 +46,7 @@ public sealed class FoundationResourceEconomicWeightTests
         Assert.Throws<ArgumentException>(() => Score(0, unit, unit));
     }
 
-    private static void Observe(int seed, bool marginal)
+    internal static void Observe(int seed, bool marginal, bool longHorizon = false)
     {
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
             new WorldGenerationRequest(new WorldSeed((ulong)seed), WorldGenerationVersion.Initial,
@@ -135,9 +135,15 @@ public sealed class FoundationResourceEconomicWeightTests
         var grossByItem = new BigInteger[20];
         var inventoryProjector = new FoundationInventoryDemandProjector(world, incidence, fine, signature,
             FoundationInventoryDemandPolicy.CreateCandidate());
-        for (ulong cycle = 1; cycle <= 29UL; cycle++)
+        ulong horizon = longHorizon ? 99UL : 29UL;
+        var mode = marginal ? "marginal" : "control";
+        var installedByItem = new BigInteger[20];
+        var basalByItem = new BigInteger[20];
+        for (ulong cycle = 1; cycle <= horizon; cycle++)
         {
-            if (!marginal) AuditEntryQuotes(seed, cycle, host.Snapshot, fine, agriculture, minerals, market, inventoryProjector);
+            if (!marginal && !longHorizon) AuditEntryQuotes(seed, cycle, host.Snapshot, fine, agriculture, minerals, market, inventoryProjector);
+            var before = host.Snapshot;
+            var inventory = longHorizon ? inventoryProjector.Project(before) : Array.Empty<FoundationPhysicalPresenceDemand>();
             var receipt = Assert.IsType<FoundationTacticalCollectiveReceipt>(host.TryCloseTurn());
             Assert.True(receipt.ReplayMatched);
             Assert.Equal(receipt.Hash, host.StateHash);
@@ -167,10 +173,75 @@ public sealed class FoundationResourceEconomicWeightTests
             woodDemand += wood.Demand; stoneDemand += stone.Demand;
             woodGross += wood.Gross; stoneGross += stone.Gross;
             woodNet += wood.Net; stoneNet += stone.Net; allGross += sale.GrossSalesScaled;
+            if (longHorizon)
+            {
+                // Reconstruct actual basal worker-time independently, not
+                // population multiplied by a nominal full-turn intensity.
+                var timeline = Assert.IsType<FoundationPersistentWorkerTurnEvent>(receipt.PersistentTimeline);
+                var schedule = timeline.Slices.Select(s => new FoundationWorkerTemporalNodeSlice(
+                    s.Worker, s.Node, s.DurationMicro,
+                    s.Activity == PhysicalWorkerActivity.Producing ? s.DurationMicro : 0U,
+                    s.Activity, s.Occupation)).ToArray();
+                var basal = FoundationPhysicalPresenceDemographicProjector.Project(before, schedule, market.Demand);
+                var basalTotals = basal.Demand.ToLookup(r => r.Commodity);
+                var inventoryTotals = inventory.ToLookup(r => r.Commodity);
+                foreach (var item in items)
+                {
+                    var b = basalTotals[item].Aggregate(BigInteger.Zero, (sum, r) => sum + r.DemandMicro);
+                    var d = inventoryTotals[item].Aggregate(BigInteger.Zero, (sum, r) => sum + r.DemandMicro);
+                    Assert.Equal(b + d, Totals(item.Value).Demand);
+                    basalByItem[(int)item.Value - 1] += b;
+                    installedByItem[(int)item.Value - 1] += d;
+                }
+                BigInteger woodInstalled = inventoryTotals[items[0]].Aggregate(BigInteger.Zero, (sum, r) => sum + r.DemandMicro);
+                BigInteger stoneInstalled = inventoryTotals[items[1]].Aggregate(BigInteger.Zero, (sum, r) => sum + r.DemandMicro);
+                BigInteger allInstalled = inventory.Aggregate(BigInteger.Zero, (sum, r) => sum + r.DemandMicro);
+                var active = before.ProductiveInfrastructure.Projects.Where(p => p.IsActivated).ToArray();
+                BigInteger productive = active.Aggregate(BigInteger.Zero, (sum, p) => sum + p.FundedMoneyMicro);
+                BigInteger logistics = before.Transport.Edges.Aggregate(BigInteger.Zero, (sum, e) => sum + e.CommittedInvestmentMoneyMicro.GetValueOrDefault());
+                if (cycle == 1UL)
+                {
+                    Assert.Equal(BigInteger.Zero, productive);
+                    Assert.Equal(BigInteger.Zero, logistics);
+                    Assert.Empty(inventory);
+                }
+                BigInteger foodGross = items.Skip(2).Take(6).Aggregate(BigInteger.Zero, (sum, item) => sum + Totals(item.Value).Gross);
+                BigInteger mineralGross = items.Skip(8).Aggregate(BigInteger.Zero, (sum, item) => sum + Totals(item.Value).Gross);
+                Console.WriteLine(FormattableString.Invariant($"R238E6C3H_CYCLE seed={seed} mode={mode} cycle={cycle} population={before.Workers.Workers.Count} productive={productive} logistics={logistics} wood_basal={wood.Demand - woodInstalled} stone_basal={stone.Demand - stoneInstalled} wood_installed={woodInstalled} stone_installed={stoneInstalled} all_installed={allInstalled} wood_goods={wood.Goods} stone_goods={stone.Goods} wood_gross={wood.Gross} stone_gross={stone.Gross} food_gross={foodGross} mineral_gross={mineralGross} all_gross={sale.GrossSalesScaled} replay=true"));
+                if (cycle == 29UL)
+                {
+                    string expected = (seed, marginal) switch
+                    {
+                        (20261012, false) => "9BB168C8D2FB1E9618DCF777DB8013ED6633C31C91CEF38F72A3076532325599",
+                        (20261012, true) => "5D14F6700E085B2C967A7BB1593A95414686807D7EADC16EA15B614F09445587",
+                        (20261013, false) => "2E7E69DBDE738C817E93C47424780F75CD951355C6D832410664B4E0DEAF5D26",
+                        (20261013, true) => "CE1A075FAA3DE94858F325DAEA22940FBF10464A048D832302B887A6432DCC27",
+                        (20261014, false) => "1235DFBFB8D8A88FBE3D39736B9D359E1E4432750FC1BF590F01F6E2C42DEE50",
+                        (20261014, true) => "49637FB26D9A433C74540864E66776D08D8802B5D488CB6C8F0DE8EDFFBA2CD3",
+                        (20261015, false) => "0309D37AD6DADE469AACFD680EE3FE5A326F931E432A8ABC3CE20CBEEF4A845A",
+                        (20261015, true) => "BEE8B9DAFAF6203C666C46E87F9F2D80DE94126316A1CC6ED5FEA31C17D33614",
+                        (20261016, false) => "B9A519136E95802BD0FCC963B4B22563D749332B3AA2572D990B92619083F043",
+                        (20261016, true) => "69C293A66417DEC75EB93885F3561D46A5E48A150D622A5D3AC8789C9C433E5C",
+                        (20261017, false) => "D4644BAD387437BADB5B8958BEC1AC8387A2A73BC58DC63523AA98C7BC340B45",
+                        (20261017, true) => "67295A787909578AED79772E83DFC8B6F89D2CEAF5F864FA93D1D6D522FF0B60",
+                        _ => throw new InvalidOperationException("Missing historical short-run witness.")
+                    };
+                    Assert.Equal(expected, host.StateHash.HexDigest);
+                    Console.WriteLine(FormattableString.Invariant($"R238E6C3H_PREFIX seed={seed} mode={mode} hash={host.StateHash.HexDigest}"));
+                }
+                continue;
+            }
             string cycleTag = marginal ? "R238E6C3G_CYCLE" : "R238E6C3E_CYCLE";
             Console.WriteLine(FormattableString.Invariant($"{cycleTag} seed={seed} cycle={cycle} population={host.Snapshot.Workers.Workers.Count} wood_goods={wood.Goods} stone_goods={stone.Goods} wood_demand={wood.Demand} stone_demand={stone.Demand} wood_gross={wood.Gross} stone_gross={stone.Gross} wood_net={wood.Net} stone_net={stone.Net} replay=true"));
         }
         Assert.Equal(allGross, grossByItem.Aggregate(BigInteger.Zero, (sum, value) => sum + value));
+        if (longHorizon)
+        {
+            foreach (var item in items)
+                Console.WriteLine(FormattableString.Invariant($"R238E6C3H_ITEM seed={seed} mode={mode} item={item.Value} goods={goodsByItem[(int)item.Value - 1]} basal={basalByItem[(int)item.Value - 1]} installed={installedByItem[(int)item.Value - 1]} gross={grossByItem[(int)item.Value - 1]}"));
+            Console.WriteLine(FormattableString.Invariant($"R238E6C3H_SUM seed={seed} mode={mode} cycles={horizon} wood_goods={woodGoods} stone_goods={stoneGoods} wood_gross={woodGross} stone_gross={stoneGross} wood_net={woodNet} stone_net={stoneNet} all_gross={allGross} hash={host.StateHash.HexDigest}"));
+            return;
+        }
         string itemTag = marginal ? "R238E6C3G_ITEM" : "R238E6C3F_ITEM";
         foreach (var item in items)
             Console.WriteLine(FormattableString.Invariant($"{itemTag} seed={seed} item={item.Value} goods={goodsByItem[(int)item.Value - 1]} gross={grossByItem[(int)item.Value - 1]}"));
@@ -259,4 +330,38 @@ public sealed class FoundationResourceEconomicWeightTests
         }
         Console.WriteLine(FormattableString.Invariant($"R238E6C3F_ENTRY seed={seed} cycle={cycle} nodes={nodes} wood_potential={woodPotential} stone_potential={stonePotential} wood_unobserved={woodUnobserved} stone_unobserved={stoneUnobserved} current_wood={currentWood} current_stone={currentStone} current_other={currentOther} local_wood={localWood} local_stone={localStone} local_other={localOther}"));
     }
+}
+
+// Separate CI matrix, deliberately not included in the short-run class filter.
+public sealed class FoundationLongHorizonResourceTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Seed20261012(bool marginal) => FoundationResourceEconomicWeightTests.Observe(20261012, marginal, longHorizon: true);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Seed20261013(bool marginal) => FoundationResourceEconomicWeightTests.Observe(20261013, marginal, longHorizon: true);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Seed20261014(bool marginal) => FoundationResourceEconomicWeightTests.Observe(20261014, marginal, longHorizon: true);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Seed20261015(bool marginal) => FoundationResourceEconomicWeightTests.Observe(20261015, marginal, longHorizon: true);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Seed20261016(bool marginal) => FoundationResourceEconomicWeightTests.Observe(20261016, marginal, longHorizon: true);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Seed20261017(bool marginal) => FoundationResourceEconomicWeightTests.Observe(20261017, marginal, longHorizon: true);
 }

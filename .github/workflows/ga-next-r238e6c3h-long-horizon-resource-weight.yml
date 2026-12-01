@@ -1,0 +1,60 @@
+name: GA-Next R238E6C3H Long Horizon Resource Weight
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationResourceEconomicWeightTests.cs'
+      - 'GlobalArena.Simulation/Foundation/**'
+      - 'GlobalArena.Runtime/**'
+      - 'GlobalArena.World/**'
+      - '.github/workflows/ga-next-r238e6c3h-long-horizon-resource-weight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  horizon:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        seed: [20261012, 20261013, 20261014, 20261015, 20261016, 20261017]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compare both allocators until turn 100
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationLongHorizonResourceTests.Seed${{ matrix.seed }}' --logger "console;verbosity=detailed" | tee evidence/horizon.log
+          grep -oE 'R238E6C3H_CYCLE seed=[0-9]+ mode=(control|marginal) cycle=[0-9]+ population=[0-9]+ productive=[0-9]+ logistics=[0-9]+ wood_basal=[0-9]+ stone_basal=[0-9]+ wood_installed=[0-9]+ stone_installed=[0-9]+ all_installed=[0-9]+ wood_goods=[0-9]+ stone_goods=[0-9]+ wood_gross=[0-9]+ stone_gross=[0-9]+ food_gross=[0-9]+ mineral_gross=[0-9]+ all_gross=[0-9]+ replay=true' evidence/horizon.log | sort -u > evidence/witnesses.txt
+          test "$(wc -l < evidence/witnesses.txt)" -eq 198
+          grep -oE 'R238E6C3H_PREFIX seed=[0-9]+ mode=(control|marginal) hash=[A-Fa-f0-9]{64}' evidence/horizon.log | sort -u >> evidence/witnesses.txt
+          test "$(wc -l < evidence/witnesses.txt)" -eq 200
+          grep -oE 'R238E6C3H_ITEM seed=[0-9]+ mode=(control|marginal) item=[0-9]+ goods=[0-9]+ basal=[0-9]+ installed=[0-9]+ gross=[0-9]+' evidence/horizon.log | sort -u >> evidence/witnesses.txt
+          test "$(wc -l < evidence/witnesses.txt)" -eq 240
+          grep -oE 'R238E6C3H_SUM seed=[0-9]+ mode=(control|marginal) cycles=99 wood_goods=[0-9]+ stone_goods=[0-9]+ wood_gross=[0-9]+ stone_gross=[0-9]+ wood_net=[0-9]+ stone_net=[0-9]+ all_gross=[0-9]+ hash=[A-Fa-f0-9]{64}' evidence/horizon.log | sort -u >> evidence/witnesses.txt
+          test "$(wc -l < evidence/witnesses.txt)" -eq 242
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: horizon-${{ matrix.seed }}-${{ matrix.os }}
+          path: evidence/
+  parity:
+    needs: horizon
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: horizon-*
+          path: evidence
+      - name: Compare 1452 exact witnesses
+        shell: bash
+        run: |
+          set -euo pipefail
+          for seed in 20261012 20261013 20261014 20261015 20261016 20261017; do
+            diff -u "evidence/horizon-${seed}-ubuntu-latest/witnesses.txt" "evidence/horizon-${seed}-windows-latest/witnesses.txt"
+          done
