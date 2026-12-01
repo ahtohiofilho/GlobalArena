@@ -107,6 +107,8 @@ public sealed class FoundationFineFirstPhysicalGeography
     // demand; old world signature and economic paths remain unchanged.
     private readonly Lazy<FoundationPlanetaryMineralField> _mineralField;
     private readonly Lazy<FoundationPlanetaryMineralTileProjection> _minerals;
+    private readonly Lazy<string> _mineralSignature;
+    public string MineralSignatureSha256Hex => _mineralSignature.Value;
     public FoundationPlanetaryMineralField MineralField => _mineralField.Value;
     public FoundationPlanetaryMineralTileProjection Minerals => _minerals.Value;
 
@@ -131,6 +133,7 @@ public sealed class FoundationFineFirstPhysicalGeography
         _mineralField = new(() => FoundationPlanetaryMineralField.Generate(Seed.Value));
         _minerals = new(() => FoundationPlanetaryMineralTileProjection.BuildForFineWorld(
             MineralField, this, fineTopology, fineGeometry));
+        _mineralSignature = new(() => FoundationPlanetaryMineralCanonicalSignature.Compute(this));
     }
 
     public bool IsLand(PhysicalTacticalTileId id)
