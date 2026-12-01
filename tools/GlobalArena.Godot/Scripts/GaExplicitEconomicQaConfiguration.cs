@@ -92,7 +92,7 @@ internal static class GaExplicitEconomicQaConfiguration
     internal static IReadOnlyDictionary<CropId, CommodityId> CropItems() =>
         CropCatalog.All.ToDictionary(c => c.Id, c => new CommodityId((uint)c.Id + 2U));
 
-    internal static FoundationGameplayEconomicConfiguration Profile(bool crops = false, bool localEconomy = false, bool boundedTrade = false, bool unitDemand = false, bool recalibratedCoast = false) =>
+    internal static FoundationGameplayEconomicConfiguration Profile(bool crops = false, bool localEconomy = false, bool boundedTrade = false, bool unitDemand = false, bool recalibratedCoast = false, bool primitiveDemand = false) =>
         new(
             new FoundationNaturalTransportSeedingPolicy(
                 new FoundationNaturalTransportCostBand(QaLandEdgeCostMicro, 1_000_000UL),
@@ -102,7 +102,9 @@ internal static class GaExplicitEconomicQaConfiguration
             new FoundationMonetaryConstructionPolicy(
                 2_000_000UL, 4_000_000UL, 6_000_000UL, 1_000_000UL),
             new FoundationAuthoritativeEconomicSettlementPolicy(
-                unitDemand
+                primitiveDemand
+                    ? FoundationIndependentCommodityDemand.CreatePrimitive(MarketItems(crops))
+                    : unitDemand
                     ? FoundationIndependentCommodityDemand.Create(MarketItems(crops))
                     : new FoundationActivityCommodityDemandPolicy(
                         MarketItems(crops),
@@ -256,7 +258,7 @@ internal static class GaExplicitEconomicQaConfiguration
         var identity = mineralIdentity
             ? FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, demo.Incidence, fine)
             : FoundationFineFirstWorldgenCanonicalSignature.Compute(world, demo.Incidence, fine);
-        var configuration = Profile(enableCropPreview, enableLocalEconomy, BoundedTradePreviewEnabled, unitOpening, recalibratedCoast);
+        var configuration = Profile(enableCropPreview, enableLocalEconomy, BoundedTradePreviewEnabled, unitOpening, recalibratedCoast, primitiveDemand: purchased);
         // QA-only provisional equal basic-resource yields; existing commodity 1/2 are wood/stone only in this experiment.
         var basic = enableLocalEconomy ? new FoundationBasicResourceProductionPolicy(CommodityOne, CommodityTwo, 1_000_000UL, 1_000_000UL) : null;
         var agriculture = enableCropPreview ? new FoundationAgriculturalProductionPolicy(fine, demo.Incidence, CropItems(), 2_000_000UL, basic) : null;
