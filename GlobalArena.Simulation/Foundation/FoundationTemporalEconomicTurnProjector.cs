@@ -124,7 +124,8 @@ public static class FoundationTemporalEconomicTurnProjector
     internal static FoundationTemporalEconomicTurnInputs ProjectPersistent(
         WorldState start, IReadOnlyList<FoundationPersistentWorkerSlice> timeline,
         FoundationActivityCommodityDemandPolicy demandPolicy, FoundationAgriculturalProductionPolicy? agriculture = null,
-        FoundationMineralProductionPolicy? minerals = null, bool allowAutomaticMinerals = false)
+        FoundationMineralProductionPolicy? minerals = null, bool allowAutomaticMinerals = false,
+        WorldState? verifiedCalendarOpening = null)
     {
         if (agriculture is null && timeline.Any(s => s.Crop.HasValue))
             throw new InvalidOperationException("Explicit crop production requires configured agricultural policy.");
@@ -134,12 +135,17 @@ public static class FoundationTemporalEconomicTurnProjector
             throw new InvalidOperationException("Every basic resource requires explicit market demand.");
         if (minerals is not null && start.WorldBinding != minerals.WorldBinding)
             throw new InvalidOperationException("Foreign mineral output policy.");
-        var preferences = start.WorkerOrders.Queues.Where(q => q.BaseActivity?.Mineral is not null)
+        if (verifiedCalendarOpening is not null && (minerals is null ||
+            verifiedCalendarOpening.WorldBinding != start.WorldBinding ||
+            verifiedCalendarOpening.Workers.Workers.Count != start.Workers.Workers.Count))
+            throw new InvalidOperationException("Mineral work requires matching verified calendar opening.");
+        var intent = verifiedCalendarOpening ?? start;
+        var preferences = intent.WorkerOrders.Queues.Where(q => q.BaseActivity?.Mineral is not null)
             .ToDictionary(q => q.Worker, q => q.BaseActivity!.Mineral);
         if (preferences.Count != 0 && (minerals is null || preferences.Values.Any(m =>
                 !demandPolicy.Commodities.Contains(FoundationMineralCommodityCatalog.CommodityFor(m!.Value)))))
             throw new InvalidOperationException("Mineral preferences require explicit output policy and commodity demand.");
-        var queues = start.WorkerOrders.Queues.ToDictionary(q => q.Worker);
+        var queues = intent.WorkerOrders.Queues.ToDictionary(q => q.Worker);
         bool MatchesMineralIntent(PhysicalWorkerId worker, FoundationMineralId mineral)
         {
             if (!queues.TryGetValue(worker, out var queue)) return false;
