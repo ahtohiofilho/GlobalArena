@@ -59,8 +59,20 @@ public static class FoundationTemporalEconomicTurnProjector
     // candidate ranking. Capital never changes natural suitability or effort.
     internal static (CommodityId Commodity, ulong WholeTurnOutput) ResolveOpeningOutput(
         WorldState opening, PhysicalWorkerRuntimeRecord worker, PhysicalTacticalTileId node,
-        PhysicalWorkerOccupation occupation, byte? crop, FoundationAgriculturalProductionPolicy? agriculture)
+        PhysicalWorkerOccupation occupation, byte? crop, FoundationAgriculturalProductionPolicy? agriculture,
+        FoundationMineralId? mineral = null, FoundationMineralProductionPolicy? minerals = null)
     {
+        if (mineral is { } item)
+        {
+            if (occupation != PhysicalWorkerOccupation.Mining || crop.HasValue ||
+                minerals is null || opening.WorldBinding != minerals.WorldBinding)
+                throw new InvalidOperationException("Invalid mineral output policy or work identity.");
+            // Do not read the stone capital pool for a distinct mineral.
+            var quote = minerals.ResolvePrimitive(node, item);
+            if (quote.WholeTurnOutput == 0UL)
+                throw new InvalidOperationException("Producing mineral slice requires an accessible deposit.");
+            return quote;
+        }
         var natural = agriculture is not null
             ? agriculture.ResolveActivity(worker, node, occupation, crop)
             : (Commodity: worker.Commodity, WholeTurnOutput: worker.OutputMicroPerTurn);
@@ -85,7 +97,8 @@ public static class FoundationTemporalEconomicTurnProjector
 
     internal static FoundationTemporalEconomicTurnInputs ProjectPersistent(
         WorldState start, IReadOnlyList<FoundationPersistentWorkerSlice> timeline,
-        FoundationActivityCommodityDemandPolicy demandPolicy, FoundationAgriculturalProductionPolicy? agriculture = null)
+        FoundationActivityCommodityDemandPolicy demandPolicy, FoundationAgriculturalProductionPolicy? agriculture = null,
+        FoundationMineralProductionPolicy? minerals = null)
     {
         if (agriculture is null && timeline.Any(s => s.Crop.HasValue))
             throw new InvalidOperationException("Explicit crop production requires configured agricultural policy.");
@@ -93,6 +106,18 @@ public static class FoundationTemporalEconomicTurnProjector
             throw new InvalidOperationException("Every crop requires an explicit market demand entry.");
         if (agriculture is not null && agriculture.BasicResourceCommodities.Any(c => !demandPolicy.Commodities.Contains(c)))
             throw new InvalidOperationException("Every basic resource requires explicit market demand.");
+        if (minerals is not null && start.WorldBinding != minerals.WorldBinding)
+            throw new InvalidOperationException("Foreign mineral output policy.");
+        var preferences = start.WorkerOrders.Queues.ToDictionary(q => q.Worker, q => q.BaseActivity?.Mineral);
+        if (timeline.Any(s => s.Mineral is { } m &&
+                (minerals is null || !Enum.IsDefined(m) ||
+                s.Activity != PhysicalWorkerActivity.Producing || s.Occupation != PhysicalWorkerOccupation.Mining ||
+                s.Crop.HasValue || s.ProjectId.HasValue || s.ProductiveProjectId.HasValue ||
+                !preferences.TryGetValue(s.Worker, out var selected) || selected != m ||
+                !demandPolicy.Commodities.Contains(FoundationMineralCommodityCatalog.CommodityFor(m)))) ||
+            timeline.Any(s => s.Activity == PhysicalWorkerActivity.Producing &&
+                preferences.TryGetValue(s.Worker, out var selected) && selected.HasValue && s.Mineral != selected))
+            throw new InvalidOperationException("Invalid mineral calendar payload or missing commodity demand.");
         var people = start.Workers.Workers.ToDictionary(w => w.Id);
         foreach (var group in timeline.GroupBy(s => s.Worker))
         {
@@ -116,14 +141,14 @@ public static class FoundationTemporalEconomicTurnProjector
         var presence = FoundationPhysicalPresenceDemographicProjector.Project(start, schedule, demandPolicy);
         const ulong whole = FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro;
         var production = timeline.Where(s => s.Activity == PhysicalWorkerActivity.Producing)
-            .GroupBy(s => (s.Worker, s.Node, SliceOccupation: s.Occupation, s.Crop))
+            .GroupBy(s => (s.Worker, s.Node, SliceOccupation: s.Occupation, s.Crop, s.Mineral))
             .OrderBy(g => g.Key.Worker.Value).ThenBy(g => g.Key.Node.FineStrategicCellId.Value)
-            .ThenBy(g => g.Key.SliceOccupation).ThenBy(g => g.Key.Crop)
+            .ThenBy(g => g.Key.SliceOccupation).ThenBy(g => g.Key.Crop).ThenBy(g => g.Key.Mineral)
             .Select(g =>
             {
                 var worker = people[g.Key.Worker];
                 ulong effort = g.Aggregate(0UL, (sum, s) => checked(sum + s.DurationMicro));
-                var output = ResolveOpeningOutput(start, worker, g.Key.Node, g.Key.SliceOccupation, g.Key.Crop, agriculture);
+                var output = ResolveOpeningOutput(start, worker, g.Key.Node, g.Key.SliceOccupation, g.Key.Crop, agriculture, g.Key.Mineral, minerals);
                 return new FoundationTemporalPhysicalProduction(worker.Id, worker.Owner, g.Key.Node,
                     output.Commodity, checked((uint)effort),
                     checked((ulong)((UInt128)output.WholeTurnOutput * effort / whole)),
