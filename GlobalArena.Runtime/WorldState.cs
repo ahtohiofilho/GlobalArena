@@ -987,6 +987,8 @@ public sealed class WorldState
                 !workerState.HasAuthoritativeOccupations || !transportState.HasMonetaryConstructionCosts ||
                 !treasuryState.IsInitialized || !Constructions.IsInitialized || !WorkerOrders.IsInitialized)
                 throw new InvalidOperationException("Productive capital requires signed persistent monetary world.");
+            if (ProductiveInfrastructure.HasMineralReferences && worldBinding.HasMineralWorldIdentity != true)
+                throw new InvalidOperationException("Mineral capital requires mineral-signed geography.");
             var fine = transportState.Edges[0].Edge.FineGoldbergParameters;
             var owners = civilizations.Civilizations.ToHashSet();
             foreach (var project in ProductiveInfrastructure.Projects)
