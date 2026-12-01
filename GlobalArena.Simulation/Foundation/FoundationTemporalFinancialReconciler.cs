@@ -46,7 +46,8 @@ public static class FoundationTemporalFinancialReconciler
         FoundationAuthoritativeEconomicSettlementPolicy policy,
         FoundationFineFirstPhysicalGeography? signedFine = null,
         WorldState? freightSnapshot = null,
-        FoundationOperationalFreightShadowPolicy? operationalPolicy = null)
+        FoundationOperationalFreightShadowPolicy? operationalPolicy = null,
+        IReadOnlyList<FoundationPhysicalPresenceDemand>? inventoryDemand = null)
     {
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(incidence);
@@ -59,7 +60,7 @@ public static class FoundationTemporalFinancialReconciler
                 "Transport-stage market cannot replace the temporal worker census.");
         using var profile = FoundationTurnProfiler.Measure("financial_reconcile");
         var market = FoundationTemporalNativeMarketInputs.FromTemporal(
-            baseline, temporal, policy.Demand);
+            baseline, temporal, policy.Demand, inventoryDemand ?? Array.Empty<FoundationPhysicalPresenceDemand>());
         var roads = FoundationPhysicalAuthoritativeTransportProjector.FromWorld(freightWorld, incidence).Roads;
         IReadOnlyList<FoundationOperationalFreightShadowEdge>? operationalQuotes = null;
         if (operationalPolicy is not null)
@@ -77,7 +78,7 @@ public static class FoundationTemporalFinancialReconciler
             policy.MaxProducerPasses, signedFine, freightWorld, roads,
             policy.UseTemporalProgressiveDistribution,
             policy.RequireSafeProgressiveRoutes ? policy.TaxRates : null,
-            policy.UseBoundedSafeProgressiveRoutes);
+            policy.UseBoundedSafeProgressiveRoutes, inventoryDemand);
         // Matching R169's signed topology, only real permitted freight edges
         // are considered in the financial cost calculation.
         if (signedFine is not null)

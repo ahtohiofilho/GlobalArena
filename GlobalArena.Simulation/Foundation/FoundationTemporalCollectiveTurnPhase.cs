@@ -54,6 +54,7 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
     private readonly bool _navalSettlement;
     private readonly FoundationAgriculturalProductionPolicy? _agriculture;
     private readonly FoundationOperationalFreightShadowPolicy? _operationalPolicy;
+    private readonly FoundationInventoryDemandProjector? _inventoryDemand;
 
     public FoundationTemporalCollectiveTurnPhase(
         WorldGenerationResult world,
@@ -69,7 +70,8 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
         ulong? navalDepartureTimeMicro = null,
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? navalScopes = null, bool enableNavalSettlement = false,
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? productiveScopes = null,
-        FoundationMineralProductionPolicy? minerals = null)
+        FoundationMineralProductionPolicy? minerals = null,
+        FoundationInventoryDemandPolicy? inventoryDemandPolicy = null)
     {
         ArgumentNullException.ThrowIfNull(world);
         _incidence = incidence ?? throw new ArgumentNullException(nameof(incidence));
@@ -107,6 +109,13 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
             !economy.Demand.Commodities.Select(c => c.Value).OrderBy(v => v).SequenceEqual(Enumerable.Range(1, 20).Select(v => (uint)v)) ||
             !economy.Cargo.Commodities.Select(c => c.Value).OrderBy(v => v).SequenceEqual(Enumerable.Range(1, 20).Select(v => (uint)v))))
             throw new InvalidOperationException("Mineral collective market requires the complete signed twenty-item local economy.");
+        if (inventoryDemandPolicy is not null)
+        {
+            if (minerals is null || fine is null || signature is null || agriculture is null ||
+                inventoryDemandPolicy.Coefficients.Any(r => agriculture.Commodities.Contains(r.Commodity)))
+                throw new InvalidOperationException("Installed demand requires the signed mineral economy and nonfood inventory profiles.");
+            _inventoryDemand = new FoundationInventoryDemandProjector(world, incidence, fine, signature, inventoryDemandPolicy);
+        }
         _growth = enableDemographicGrowth;
         _agriculture = agriculture;
         _operationalPolicy = operationalPolicy;
@@ -246,7 +255,7 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
         }
         var receipt = FoundationTemporalEconomicJournalGate.CloseAndReplayWithInvestments(
             beginning, operations, _movement, _movementPolicy, _incidence, _economy, input.Context,
-            _capitalExecutor, _fine, persistentScheduler: _persistent, fundedIntents: _funded, enableDemographicGrowth: _growth, agriculture: _agriculture, operationalPolicy: _operationalPolicy, enableNavalSettlement: _navalSettlement);
+            _capitalExecutor, _fine, persistentScheduler: _persistent, fundedIntents: _funded, enableDemographicGrowth: _growth, agriculture: _agriculture, operationalPolicy: _operationalPolicy, enableNavalSettlement: _navalSettlement, inventoryDemand: _inventoryDemand);
         if (receipt.EconomicEvent.PreSettlementHash != new CanonicalWorldStateHasher().Compute(preSale))
             throw new InvalidOperationException("Persistent timeline and economic settlement diverged.");
         return new TurnResolutionResult(receipt.Next,
@@ -268,6 +277,6 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
         if (_persistent is null) throw new InvalidOperationException("Persistent phase not configured.");
         return FoundationTemporalEconomicJournalGate.ReplayJournal(beginning, log, _movement,
             _movementPolicy, _incidence, _economy, context, _fine, _capitalExecutor,
-            persistentScheduler: _persistent, fundedIntents: _funded, enableDemographicGrowth: _growth, agriculture: _agriculture, operationalPolicy: _operationalPolicy, enableNavalSettlement: _navalSettlement);
+            persistentScheduler: _persistent, fundedIntents: _funded, enableDemographicGrowth: _growth, agriculture: _agriculture, operationalPolicy: _operationalPolicy, enableNavalSettlement: _navalSettlement, inventoryDemand: _inventoryDemand);
     }
 }
