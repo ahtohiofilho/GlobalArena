@@ -8,8 +8,13 @@ public sealed record RuntimeWorldBinding
     // worlds keep their original signature and canonical state hash.
     public const int FineFirstSignatureFormatVersion = 1001;
 
+    public const int FineFirstMineralSignatureFormatVersion = 1002;
+
     public bool IsFineFirstWorld =>
-        WorldSignatureFormatVersion == FineFirstSignatureFormatVersion;
+        WorldSignatureFormatVersion is FineFirstSignatureFormatVersion or FineFirstMineralSignatureFormatVersion;
+
+    public bool HasMineralWorldIdentity =>
+        WorldSignatureFormatVersion == FineFirstMineralSignatureFormatVersion;
 
     public int WorldSignatureFormatVersion { get; }
 
@@ -101,7 +106,9 @@ public sealed record RuntimeWorldBinding
         FoundationFineFirstWorldgenCanonicalSignature.RequireExact(
             identity, strategicWorld, incidence, fine);
         return new RuntimeWorldBinding(
-            FineFirstSignatureFormatVersion,
+            identity.FormatVersion == FoundationFineFirstWorldgenCanonicalSignature.MineralFormatVersion
+                ? FineFirstMineralSignatureFormatVersion
+                : FineFirstSignatureFormatVersion,
             identity.Sha256Hex,
             strategicWorld.Request.StrategicParameters.StrategicCellCount);
     }
