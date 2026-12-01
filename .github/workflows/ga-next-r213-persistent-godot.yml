@@ -311,6 +311,7 @@ jobs:
             grep -Fx "GA_NEXT_R238D4C_REPLAY_PASS cycles=29 binding=1002 digest=$digest stable=true" "$log"
             grep -E '^GA_NEXT_R236G_OBSERVATION first_human=[1-9][0-9]* first_ai=[1-9][0-9]* ai_purchased=[1-9][0-9]* ai_peak_sites=[0-9]+ ai_moves=[0-9]+ ai_productive=[0-9]+ ai_logistics=[0-9]+ median_ms=[0-9]+ max_ms=[0-9]+$' "$log"
             for cycle in $(seq 1 29); do
+              grep -Fx "GA_NEXT_R238E1A_DEMAND_PASS cycle=$cycle commodities=8 independent=true worker_time=true" "$log"
               grep -E "^GA_NEXT_R236G_CYCLE cycle=$cycle hash=[A-Fa-f0-9]{64} human_workers=[0-9]+ ai_workers=[0-9]+ ai_sites=[0-9]+ human_births=[01] ai_births=[01] replay=true$" "$log"
             done
             if grep -E 'GA_NEXT_R236G_INTEGRATED_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
