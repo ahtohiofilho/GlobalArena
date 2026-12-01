@@ -48,7 +48,7 @@ public sealed class FoundationPlanetaryMineralTileProjection
         ArgumentNullException.ThrowIfNull(world);
         if (field.Seed != world.Request.Seed.Value)
             throw new ArgumentException("Mineral field and world seed differ.", nameof(field));
-        return BuildCore(field, world, null);
+        return BuildCore(field, world.StrategicTopology, world.StrategicSphericalGeometry, null);
     }
 
     /// <summary>Geology plus the canonical fine land mask. All marine and
@@ -69,9 +69,19 @@ public sealed class FoundationPlanetaryMineralTileProjection
             geography.Seed, WorldGenerationVersion.Initial, geography.FineParameters));
         if (world.StrategicTopology.Cells.Count != geography.FineElevationRaw.Count)
             throw new InvalidOperationException("Canonical fine mineral geometry differs.");
+        return BuildForFineWorld(field, geography, world.StrategicTopology, world.StrategicSphericalGeometry);
+    }
+
+    internal static FoundationPlanetaryMineralTileProjection BuildForFineWorld(
+        FoundationPlanetaryMineralField field, FoundationFineFirstPhysicalGeography geography,
+        StrategicTopology topology, StrategicSphericalGeometry geometry)
+    {
+        if (field.Seed != geography.Seed.Value || topology.Parameters != geography.FineParameters ||
+            topology.Cells.Count != geography.FineElevationRaw.Count || geometry.Cells.Count != topology.Cells.Count)
+            throw new ArgumentException("Incompatible canonical fine mineral geometry.");
         bool[] land = Enumerable.Range(0, geography.FineElevationRaw.Count)
             .Select(i => geography.SurfaceAtIndex(i) == FoundationFineSurfaceKind.Land).ToArray();
-        return BuildCore(field, world, land);
+        return BuildCore(field, topology, geometry, land);
     }
 
     public FoundationMineralTilePotential GetGeological(int nodeIndex, FoundationMineralId mineral) =>
@@ -94,10 +104,10 @@ public sealed class FoundationPlanetaryMineralTileProjection
     }
 
     private static FoundationPlanetaryMineralTileProjection BuildCore(
-        FoundationPlanetaryMineralField field, WorldGenerationResult world, bool[]? land)
+        FoundationPlanetaryMineralField field, StrategicTopology topology, StrategicSphericalGeometry geometry, bool[]? land)
     {
-        var locator = new PolygonLocator(world);
-        int count = world.StrategicTopology.Cells.Count;
+        var locator = new PolygonLocator(topology, geometry);
+        int count = topology.Cells.Count;
         var potential = new FoundationMineralTilePotential[checked(count * MineralCount)];
         var contributions = new List<FoundationMineralFocusTileContribution>();
         var profiles = FoundationPlanetaryMineralField.Profiles.ToDictionary(p => p.Id);
@@ -153,7 +163,7 @@ public sealed class FoundationPlanetaryMineralTileProjection
                 contributions.Add(new(focus.Mineral, focus.Ordinal, pair.Key, value.AreaPico, value.PeakGradeMicro));
             }
         }
-        return new(field.Seed, world.Request.StrategicParameters, count, potential,
+        return new(field.Seed, topology.Parameters, count, potential,
             contributions.ToArray(), land);
     }
 
@@ -173,11 +183,10 @@ public sealed class FoundationPlanetaryMineralTileProjection
         private readonly int[][] _neighbors;
         private const double BoundaryTolerance = 1e-12;
 
-        public PolygonLocator(WorldGenerationResult world)
+        public PolygonLocator(StrategicTopology topology, StrategicSphericalGeometry geometry)
         {
-            var geometry = world.StrategicSphericalGeometry;
             _centers = geometry.Cells.Select(c => ToVec(c.Center)).ToArray();
-            _neighbors = world.StrategicTopology.Cells.Select(c => c.AdjacentCellIds
+            _neighbors = topology.Cells.Select(c => c.AdjacentCellIds
                 .Select(id => checked((int)id.Value - 1)).ToArray()).ToArray();
             _normals = new Vec[_centers.Length][];
             foreach (var cell in geometry.Cells)
