@@ -268,8 +268,10 @@ internal static class GaExplicitEconomicQaConfiguration
             "mineral" => true,
             _ => throw new InvalidOperationException("Market mode must be legacy or mineral.")
         };
-        if (mineralMarket && (!purchased || !mineralIdentity || !exclusiveNodeLabor || !enableLocalEconomy))
-            throw new InvalidOperationException("Mineral market requires signed singleton productive economy with exclusive labor.");
+        if (mineralMarket && (!purchased || !mineralIdentity || !enableLocalEconomy))
+            throw new InvalidOperationException("Mineral market requires signed singleton productive economy.");
+        // The full profile uses the already approved exclusive-node labor contract.
+        if (mineralMarket) exclusiveNodeLabor = true;
         var configuration = Profile(enableCropPreview, enableLocalEconomy, BoundedTradePreviewEnabled, unitOpening, recalibratedCoast,
             primitiveDemand: purchased, mineralMarket: mineralMarket);
         // QA-only provisional equal basic-resource yields; existing commodity 1/2 are wood/stone only in this experiment.
