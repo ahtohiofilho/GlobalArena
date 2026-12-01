@@ -40,6 +40,7 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
     private readonly FoundationAuthoritativeEconomicSettlementPolicy? _automaticEconomy;
     private readonly FoundationOperationalFreightShadowPolicy? _automaticOperations;
     internal bool UsesLocalPriceAllocation { get; }
+    internal FoundationMineralProductionPolicy? MineralPolicy => _minerals;
     private readonly FoundationWorkerBaseActivity? _defaultBase;
     private readonly bool _exclusiveNodeLabor;
     private readonly bool _navalContinuation;
