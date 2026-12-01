@@ -1,0 +1,50 @@
+name: GA-Next R238E1 Mineral Production Contract
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Simulation/Foundation/FoundationMineralCommodityCatalog.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationMineralProductionPolicy.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationInfrastructureCapitalResponse.cs'
+      - 'GlobalArena.World/**'
+      - 'GlobalArena.Runtime/RuntimeWorldBinding.cs'
+      - 'GlobalArena.Tests/FoundationMineralProductionPolicyTests.cs'
+      - '.github/workflows/ga-next-r238e1-mineral-production-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mineral-production:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify twenty commodity identities and signed natural output
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter FullyQualifiedName~FoundationMineralProductionPolicyTests --logger "console;verbosity=detailed" | tee evidence/mineral-production.log
+          grep -oE 'R238E1_PRODUCTION_PASS fine=[0-9]+ seed=[0-9]+ terrestrial=[0-9]+ marine_hidden=[0-9]+ sea_ice_hidden=[0-9]+ empty_land=[0-9]+ frozen_land=[0-9]+' evidence/mineral-production.log | sort > evidence/witnesses.txt
+          test "$(wc -l < evidence/witnesses.txt)" -eq 4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r238e1-production-${{ matrix.os }}
+          path: evidence/
+  cross-platform:
+    needs: mineral-production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: r238e1-production-*
+          path: evidence
+      - name: Compare canonical availability witnesses
+        run: |
+          diff -u evidence/r238e1-production-ubuntu-latest/witnesses.txt evidence/r238e1-production-windows-latest/witnesses.txt
