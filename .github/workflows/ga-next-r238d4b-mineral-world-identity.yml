@@ -1,0 +1,51 @@
+name: GA-Next R238D4B Mineral World Identity
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.World/Foundation*Mineral*.cs'
+      - 'GlobalArena.World/FoundationFineFirst*.cs'
+      - 'GlobalArena.Runtime/RuntimeWorldBinding.cs'
+      - 'GlobalArena.Tests/FoundationMineralWorldIdentityTests.cs'
+      - 'GlobalArena.Tests/FoundationFineFirstEconomicCycleGateTests.cs'
+      - '.github/workflows/ga-next-r238d4b-mineral-world-identity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  identity:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify mineral world identity and real economic replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationMineralWorldIdentityTests|FullyQualifiedName~FoundationFineFirstWorldgenCanonicalSignatureTests|FullyQualifiedName~FoundationFineFirstEconomicCycleGateTests' --logger "console;verbosity=detailed" | tee evidence/identity.log
+          grep -oE 'R238D4B_IDENTITY [A-Za-z0-9_]+ [a-f0-9]{64} [a-f0-9]{64} [a-f0-9]{64}' evidence/identity.log | sort > evidence/digests.txt
+          test "$(wc -l < evidence/digests.txt)" -eq 4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r238d4b-identity-${{ matrix.os }}
+          path: evidence/
+  cross-platform:
+    needs: identity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: r238d4b-identity-*
+          path: evidence
+      - name: Compare all physical and mineral identity digests
+        run: |
+          set -euo pipefail
+          diff -u evidence/r238d4b-identity-ubuntu-latest/digests.txt evidence/r238d4b-identity-windows-latest/digests.txt
+          echo 'R238D4B_CROSS_PLATFORM_PASS worlds=4 physical_and_mineral=true'

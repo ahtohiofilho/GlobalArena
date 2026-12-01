@@ -19,7 +19,10 @@ public sealed record FoundationFineFirstWorldgenIdentity(
 
 public static class FoundationFineFirstWorldgenCanonicalSignature
 {
+    // Keep the existing default for established worlds and historical journals.
     public const int CurrentFormatVersion = 1;
+    public const int MineralFormatVersion = 2;
+    private const ulong MineralMagic = 0x474146494E453032UL; // GAFINE02
     private const ulong Magic = 0x474146494E453031UL; // GAFINE01
 
     public static FoundationFineFirstWorldgenIdentity Compute(
@@ -117,6 +120,30 @@ public static class FoundationFineFirstWorldgenCanonicalSignature
             fine.FineElevationRaw.Count);
     }
 
+    /// <summary>Opt-in identity for a new world whose mineral geography is
+    /// authoritative. The complete physical V1 digest and canonical mineral
+    /// digest are domain-separated and combined; neither may be substituted.
+    /// Existing V1 callers and economic reference hashes stay unchanged.</summary>
+    public static FoundationFineFirstWorldgenIdentity ComputeWithMinerals(
+        WorldGenerationResult strategicWorld,
+        PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography fine)
+    {
+        var physical = Compute(strategicWorld, incidence, fine);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Span<byte> header = stackalloc byte[12];
+        BinaryPrimitives.WriteUInt64BigEndian(header, MineralMagic);
+        BinaryPrimitives.WriteInt32BigEndian(header[8..], MineralFormatVersion);
+        hash.AppendData(header);
+        hash.AppendData(Convert.FromHexString(physical.Sha256Hex));
+        hash.AppendData(Convert.FromHexString(fine.MineralSignatureSha256Hex));
+        return physical with
+        {
+            FormatVersion = MineralFormatVersion,
+            Sha256Hex = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant()
+        };
+    }
+
     /// <summary>
     /// The migration may be admitted only by a caller that supplies the
     /// complete independently regenerated fine geography. In particular
@@ -129,12 +156,13 @@ public static class FoundationFineFirstWorldgenCanonicalSignature
         FoundationFineFirstPhysicalGeography fine)
     {
         ArgumentNullException.ThrowIfNull(proposed);
-        if (proposed.FormatVersion != CurrentFormatVersion ||
-            proposed.Sha256Hex.Length != 64 ||
-            proposed.Sha256Hex != Compute(strategicWorld, incidence, fine)
-                .Sha256Hex ||
-            proposed.LegacyStrategicSignature !=
-                WorldGenerationCanonicalSignature.Compute(strategicWorld))
+        var expected = proposed.FormatVersion switch
+        {
+            CurrentFormatVersion => Compute(strategicWorld, incidence, fine),
+            MineralFormatVersion => ComputeWithMinerals(strategicWorld, incidence, fine),
+            _ => throw new InvalidOperationException("Unsupported fine-first identity version.")
+        };
+        if (proposed != expected)
             throw new InvalidOperationException(
                 "A fine-first physical world must match its own " +
                 "versioned signed fields, not only the V1 strategic world.");
