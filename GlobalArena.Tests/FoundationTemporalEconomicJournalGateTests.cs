@@ -823,6 +823,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         var (normal, normalEvent) = normalScheduler.Record(opening, context);
         var normalInput = FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening, normalEvent.Slices,
             primitive, agriculture, minerals, allowAutomaticMinerals: true);
+        Assert.Equal(winners.Count, normalInput.Production.Count);
         Assert.All(normalInput.Production, p => Assert.Equal(owner, p.Owner));
         Assert.Equal(hash.Compute(normal), hash.Compute(normalScheduler.Execute(opening, normalEvent, context)));
         var scheduler = Scheduler(shock);
