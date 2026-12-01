@@ -1006,6 +1006,8 @@ public sealed class WorldState
             {
                 if (!people.TryGetValue(queue.Worker, out var person) || person.Owner != queue.Owner)
                     throw new InvalidOperationException("Order queue owner or worker mismatch.");
+                if (queue.BaseActivity?.Mineral is not null && worldBinding.HasMineralWorldIdentity != true)
+                    throw new InvalidOperationException("Explicit mineral work requires mineral-signed geography.");
                 var fine = person.TacticalTileId!.Value.FineGoldbergParameters;
                 foreach (var order in queue.Orders)
                 {
