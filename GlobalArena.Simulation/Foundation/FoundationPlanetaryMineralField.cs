@@ -70,7 +70,7 @@ public sealed class FoundationPlanetaryMineralField
             } while (norm2 == 0 || norm2 > (long)Scale * Scale);
             // Uniform volumetric rejection in a ball gives an isotropic
             // direction, with only the explicit fixed-point quantization.
-            ulong normScaled = IntegerSqrt((UInt128)(ulong)norm2 * Scale * Scale);
+            ulong normScaled = IntegerSqrt((UInt128)(ulong)norm2 * (uint)Scale * (uint)Scale);
             int Normalize(long v) => checked((int)((Int128)v * Scale * Scale / (long)normScaled));
             int variation = 750 + (int)(Mix(salt ^ 0xA24BAED4963EE407UL) % 501UL);
             int area = checked(profile.NominalAreaMicro * variation / 1000);
