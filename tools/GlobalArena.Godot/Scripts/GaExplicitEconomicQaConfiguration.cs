@@ -92,7 +92,7 @@ internal static class GaExplicitEconomicQaConfiguration
     internal static IReadOnlyDictionary<CropId, CommodityId> CropItems() =>
         CropCatalog.All.ToDictionary(c => c.Id, c => new CommodityId((uint)c.Id + 2U));
 
-    internal static FoundationGameplayEconomicConfiguration Profile(bool crops = false, bool localEconomy = false, bool boundedTrade = false, bool unitDemand = false, bool recalibratedCoast = false, bool primitiveDemand = false) =>
+    internal static FoundationGameplayEconomicConfiguration Profile(bool crops = false, bool localEconomy = false, bool boundedTrade = false, bool unitDemand = false, bool recalibratedCoast = false, bool primitiveDemand = false, bool mineralMarket = false) =>
         new(
             new FoundationNaturalTransportSeedingPolicy(
                 new FoundationNaturalTransportCostBand(QaLandEdgeCostMicro, 1_000_000UL),
@@ -103,19 +103,19 @@ internal static class GaExplicitEconomicQaConfiguration
                 2_000_000UL, 4_000_000UL, 6_000_000UL, 1_000_000UL),
             new FoundationAuthoritativeEconomicSettlementPolicy(
                 primitiveDemand
-                    ? FoundationIndependentCommodityDemand.CreatePrimitive(MarketItems(crops))
+                    ? FoundationIndependentCommodityDemand.CreatePrimitive(MarketItems(crops, mineralMarket))
                     : unitDemand
-                    ? FoundationIndependentCommodityDemand.Create(MarketItems(crops))
+                    ? FoundationIndependentCommodityDemand.Create(MarketItems(crops, mineralMarket))
                     : new FoundationActivityCommodityDemandPolicy(
-                        MarketItems(crops),
+                        MarketItems(crops, mineralMarket),
                         Enum.GetValues<FoundationPhysicalDemandProfile>()
                             .SelectMany(activity =>
-                                MarketItems(crops).Select(item =>
+                                MarketItems(crops, mineralMarket).Select(item =>
                                     new FoundationActivityCommodityDemandCoefficient(
                                         activity, item, crops && item.Value > 2U ? 166_667UL : 1_000_000UL)))),
                 new FoundationCommodityCargoConversionPolicy(
                     "explicit-godot-economic-qa-only",
-                    MarketItems(crops).Select(item =>
+                    MarketItems(crops, mineralMarket).Select(item =>
                         new FoundationCommodityCargoConversion(item, QaCargoMicroPerWholeCommodity))),
                 new[]
                 {
@@ -130,7 +130,9 @@ internal static class GaExplicitEconomicQaConfiguration
                 (Blue, 0UL)
             });
 
-    private static CommodityId[] MarketItems(bool crops) => crops
+    private static CommodityId[] MarketItems(bool crops, bool mineralMarket = false) => mineralMarket
+        ? Enumerable.Range(1, 20).Select(i => new CommodityId((uint)i)).ToArray()
+        : crops
         ? new[] { CommodityOne, CommodityTwo }.Concat(CropItems().Values).ToArray()
         : new[] { CommodityOne, CommodityTwo };
 
@@ -258,7 +260,20 @@ internal static class GaExplicitEconomicQaConfiguration
         var identity = mineralIdentity
             ? FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, demo.Incidence, fine)
             : FoundationFineFirstWorldgenCanonicalSignature.Compute(world, demo.Incidence, fine);
-        var configuration = Profile(enableCropPreview, enableLocalEconomy, BoundedTradePreviewEnabled, unitOpening, recalibratedCoast, primitiveDemand: purchased);
+        string? marketMode = System.Environment.GetEnvironmentVariable("GA_NEXT_R238_MARKET");
+        bool mineralMarket = marketMode switch
+        {
+            null => purchased && mineralIdentity,
+            "legacy" => false,
+            "mineral" => true,
+            _ => throw new InvalidOperationException("Market mode must be legacy or mineral.")
+        };
+        if (mineralMarket && (!purchased || !mineralIdentity || !enableLocalEconomy))
+            throw new InvalidOperationException("Mineral market requires signed singleton productive economy.");
+        // The full profile uses the already approved exclusive-node labor contract.
+        if (mineralMarket) exclusiveNodeLabor = true;
+        var configuration = Profile(enableCropPreview, enableLocalEconomy, BoundedTradePreviewEnabled, unitOpening, recalibratedCoast,
+            primitiveDemand: purchased, mineralMarket: mineralMarket);
         // QA-only provisional equal basic-resource yields; existing commodity 1/2 are wood/stone only in this experiment.
         var basic = enableLocalEconomy ? new FoundationBasicResourceProductionPolicy(CommodityOne, CommodityTwo, 1_000_000UL, 1_000_000UL) : null;
         var agriculture = enableCropPreview ? new FoundationAgriculturalProductionPolicy(fine, demo.Incidence, CropItems(), 2_000_000UL, basic) : null;
@@ -389,8 +404,11 @@ internal static class GaExplicitEconomicQaConfiguration
             demo.Session.AcceptSnapshot(demo.Snapshot.DeployInitialWorkerOrders());
         if (ProductivePreviewEnabled)
             demo.Session.AcceptSnapshot(demo.Snapshot.DeployInitialProductiveInfrastructure(
+                mineralMarket ? FoundationTechnicalProductionCatalog.ProductiveReferences() :
                 Enum.GetValues<FoundationProductiveActivity>().Select(activity =>
                     new FoundationProductiveReference(activity, 2_000_000UL))));
+        var minerals = mineralMarket ? new FoundationMineralProductionPolicy(world, demo.Incidence, fine,
+            demo.Snapshot.WorldBinding!, 1_000_000UL) : null;
         if (purchased)
             demo.Session.AcceptSnapshot(demo.Snapshot.DeployInitialPurchasedDemography(
                 QaBirthInitialMoneyMicro, QaBirthReferenceAcquisitions));
@@ -460,14 +478,15 @@ internal static class GaExplicitEconomicQaConfiguration
                 ? new FoundationOperationalFreightShadowPolicy(1_000_000UL, 1_000_000UL) : null,
             enableExperimentalLocalEconomy: enableLocalEconomy, enableDefaultAutomaticBase: enableLocalEconomy,
             knowledgeScopes: navalScopes, enableExclusiveNodeLabor: exclusiveNodeLabor,
-            navalDepartureTimeMicro: NavalPreviewEnabled ? QaNavalTimeMicro : null);
+            navalDepartureTimeMicro: NavalPreviewEnabled ? QaNavalTimeMicro : null, minerals: minerals);
         if (purchased)
             global::Godot.GD.Print($"GA_NEXT_R236E2_READY founders=1 cash=zero hash_v={host.StateHash.FormatVersion} experimental=true");
         if (NavalPreviewEnabled)
             global::Godot.GD.Print($"GA_NEXT_R234H_NAVAL_READY cargo_micro={QaNavalCargoMicro} natural_time_micro={QaNavalTimeMicro} hash_v={host.StateHash.FormatVersion} smoke={NavalSmokeEnabled} experimental=true");
         if (autonomousAi) global::Godot.GD.Print($"GA_NEXT_R233E_AUTONOMOUS_AI_READY experimental=true full_map_qa={(navalScopes is null).ToString().ToLowerInvariant()}");
         if (exclusiveNodeLabor) global::Godot.GD.Print("GA_NEXT_R234B2_EXCLUSIVE_NODE_LABOR_READY experimental=true");
-        if (enableLocalEconomy) global::Godot.GD.Print("GA_NEXT_R22813C_LOCAL_ECONOMY_READY experimental=true automatic_default=true commodities=8");
+        if (enableLocalEconomy) global::Godot.GD.Print($"GA_NEXT_R22813C_LOCAL_ECONOMY_READY experimental=true automatic_default=true commodities={(mineralMarket ? 20 : 8)}");
+        if (mineralMarket) global::Godot.GD.Print("GA_NEXT_R238E5B_MARKET_READY commodities=20 productive_types=15 primitive=true");
         return (host, fine, identity);
     }
 

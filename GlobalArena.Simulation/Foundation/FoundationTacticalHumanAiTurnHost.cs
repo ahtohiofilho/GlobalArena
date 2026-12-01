@@ -183,6 +183,7 @@ public sealed class FoundationTacticalHumanAiTurnHost
     public bool ProductiveInfrastructureEnabled => PersistentOrdersEnabled && Snapshot.ProductiveInfrastructure.IsInitialized;
     public bool ExperimentalLocalEconomyEnabled { get; }
     public bool DefaultAutomaticBaseEnabled { get; }
+    public FoundationMineralProductionPolicy? MineralProduction { get; }
     private readonly CanonicalWorldStateHasher _hasher = new();
     private readonly HashSet<CivilizationId> _humans;
     private readonly IReadOnlyDictionary<CivilizationId,
@@ -554,11 +555,12 @@ public sealed class FoundationTacticalHumanAiTurnHost
         ulong? constructionMoneyMicroPerWholeWork = null, bool enableDemographicGrowth = false, FoundationAgriculturalProductionPolicy? agriculture = null, FoundationOperationalFreightShadowPolicy? operationalPolicy = null,
         bool enableExperimentalLocalEconomy = false, bool enableDefaultAutomaticBase = false,
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? knowledgeScopes = null, bool enableExclusiveNodeLabor = false,
-        ulong? navalDepartureTimeMicro = null)
+        ulong? navalDepartureTimeMicro = null, FoundationMineralProductionPolicy? minerals = null)
     {
         if (enableExclusiveNodeLabor && (!enableDefaultAutomaticBase || !session.Snapshot.WorkerOrders.IsInitialized))
             throw new InvalidOperationException("Exclusive node labor requires persistent default automatic base.");
         AgriculturalProduction = agriculture;
+        MineralProduction = minerals;
         OperationalFreight = operationalPolicy;
         if (operationalPolicy is not null && (!session.Snapshot.WorkerOrders.IsInitialized || fineGeography is null)) throw new InvalidOperationException("Operational freight requires signed persistent scheduling.");
         _session = session ?? throw new ArgumentNullException(nameof(session));
@@ -587,6 +589,14 @@ public sealed class FoundationTacticalHumanAiTurnHost
             throw new InvalidOperationException(
                 "Tactical collective host requires authoritative v10/v11 workers " +
                 "in the exact fine topology of the bound generated world.");
+
+        if (Snapshot.ProductiveInfrastructure.HasMineralReferences != (minerals is not null) ||
+            (minerals is not null && (minerals.WorldBinding != expectedBinding ||
+                !ReferenceEquals(minerals.Geography, fineGeography) ||
+                !constructionMoneyMicroPerWholeWork.HasValue || physicalTravelPolicy is null ||
+                settlementPolicy is null || !enableExclusiveNodeLabor || !enableExperimentalLocalEconomy ||
+                !enableDefaultAutomaticBase || !Snapshot.WorkerOrders.IsInitialized)))
+            throw new InvalidOperationException("Mineral host requires the matching full signed persistent economy.");
 
         _participants = Snapshot.Civilizations.Civilizations
             .OrderBy(civilization => civilization.Value).ToArray();
@@ -746,7 +756,7 @@ public sealed class FoundationTacticalHumanAiTurnHost
                 navalDepartureTimeMicro: navalDepartureTimeMicro,
                 navalScopes: navalDepartureTimeMicro.HasValue ? _knowledgeScopes : null,
                 enableNavalSettlement: navalDepartureTimeMicro.HasValue,
-                productiveScopes: Snapshot.ProductiveInfrastructure.IsInitialized ? _knowledgeScopes : null);
+                productiveScopes: Snapshot.ProductiveInfrastructure.IsInitialized ? _knowledgeScopes : null, minerals: minerals);
             phases.Add(temporal);
             if (persistent)
             {
@@ -1380,7 +1390,9 @@ public sealed class FoundationTacticalHumanAiTurnHost
                     price == 0UL || row.ProducedMicro == 0UL || row.SoldMicro == 0UL) continue;
                 var reading = Snapshot.ProductiveInfrastructure.Read(new FoundationProductiveTarget(group.Key, choice.Activity));
                 ulong active = reading.ReservedOwner == owner ? reading.ActivatedCapitalMoneyMicro : 0UL;
-                ulong output = FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(choice.Natural, active, reading.ReferenceMoneyMicro);
+                ulong output = MineralProduction is null
+                    ? FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(choice.Natural, active, reading.ReferenceMoneyMicro)
+                    : FoundationTechnicalProductionCatalog.For(choice.Commodity).Output(choice.Natural, active);
                 builder = BigInteger.Max(builder, (BigInteger)output * price);
             }
             foreach (var activity in choices.GroupBy(c => c.Activity))
@@ -1401,13 +1413,14 @@ public sealed class FoundationTacticalHumanAiTurnHost
                 {
                     if (!prices.TryGetValue(choice.Commodity, out var row) || row.LocalPriceMicro is not { } price ||
                     price == 0UL || row.ProducedMicro == 0UL || row.SoldMicro == 0UL) continue;
-                    ulong prior = FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(choice.Natural,
-                        capital.ActivatedCapitalMoneyMicro, capital.ReferenceMoneyMicro);
+                    ulong Output(ulong invested) => MineralProduction is null
+                        ? FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(choice.Natural, invested, capital.ReferenceMoneyMicro)
+                        : FoundationTechnicalProductionCatalog.For(choice.Commodity).Output(choice.Natural, invested);
+                    ulong prior = Output(capital.ActivatedCapitalMoneyMicro);
                     ulong after;
                     try
                     {
-                        after = FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(choice.Natural,
-                            checked(capital.ActivatedCapitalMoneyMicro + spend), capital.ReferenceMoneyMicro);
+                        after = Output(checked(capital.ActivatedCapitalMoneyMicro + spend));
                     }
                     catch (OverflowException) { continue; }
                     gain = BigInteger.Max(gain, (BigInteger)(after - prior) * price);
