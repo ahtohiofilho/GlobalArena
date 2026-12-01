@@ -87,6 +87,24 @@ public partial class Main
                     host.PendingOrderCount != 0)
                     throw new InvalidOperationException($"Committed turn/replay mismatch at cycle {cycle}.");
 
+                // Reconstruct the basal demand from the committed worker-time,
+                // not the market's reported demand or a category total.
+                var people = before.Workers.Workers.Where(w => w.Owner == human).ToDictionary(w => w.Id);
+                foreach (var node in receipt.PersistentTimeline.Slices.Where(s => people.ContainsKey(s.Worker)).GroupBy(s => s.Node))
+                {
+                    ulong expected = node.GroupBy(s => s.Worker).Aggregate(0UL, (sum, workerTime) =>
+                        checked(sum + (ulong)((UInt128)people[workerTime.Key].DemandMultiplierMicro *
+                            workerTime.Aggregate(0UL, (time, s) => checked(time + s.DurationMicro)) / 1_000_000UL)));
+                    var local = host.GetLastClosedLocalEconomics(human, node.Key) ??
+                        throw new InvalidOperationException("Missing own demand evidence.");
+                    if (local.Commodities.Count() != 8 ||
+                        !local.Commodities.Select(r => r.Commodity.Value).OrderBy(v => v)
+                            .SequenceEqual(Enumerable.Range(1, 8).Select(v => (uint)v)) ||
+                        local.Commodities.Any(r => r.DemandMicro != expected))
+                        throw new InvalidOperationException($"Independent per-item demand mismatch at cycle {cycle}.");
+                }
+                GD.Print($"GA_NEXT_R238E1A_DEMAND_PASS cycle={cycle} commodities=8 independent=true worker_time=true");
+
                 var oldIds = before.Workers.Workers.Select(w => w.Id).ToHashSet();
                 var newborns = after.Workers.Workers.Where(w => !oldIds.Contains(w.Id)).ToArray();
                 if (after.Workers.Workers.Count != before.Workers.Workers.Count + newborns.Length ||
