@@ -108,7 +108,11 @@ public static class FoundationTemporalEconomicTurnProjector
             throw new InvalidOperationException("Every basic resource requires explicit market demand.");
         if (minerals is not null && start.WorldBinding != minerals.WorldBinding)
             throw new InvalidOperationException("Foreign mineral output policy.");
-        var preferences = start.WorkerOrders.Queues.ToDictionary(q => q.Worker, q => q.BaseActivity?.Mineral);
+        var preferences = start.WorkerOrders.Queues.Where(q => q.BaseActivity?.Mineral is not null)
+            .ToDictionary(q => q.Worker, q => q.BaseActivity!.Mineral);
+        if (preferences.Count != 0 && (minerals is null || preferences.Values.Any(m =>
+                !demandPolicy.Commodities.Contains(FoundationMineralCommodityCatalog.CommodityFor(m!.Value)))))
+            throw new InvalidOperationException("Mineral preferences require explicit output policy and commodity demand.");
         if (timeline.Any(s => s.Mineral is { } m &&
                 (minerals is null || !Enum.IsDefined(m) ||
                 s.Activity != PhysicalWorkerActivity.Producing || s.Occupation != PhysicalWorkerOccupation.Mining ||
