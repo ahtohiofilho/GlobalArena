@@ -184,6 +184,9 @@ public sealed class FoundationTacticalHumanAiTurnHost
     public bool ExperimentalLocalEconomyEnabled { get; }
     public bool DefaultAutomaticBaseEnabled { get; }
     public FoundationMineralProductionPolicy? MineralProduction { get; }
+    // The installed-demand profile is a production configuration, not a
+    // replacement for the signed worker census or a public foreign read model.
+    public bool InstalledInventoryDemandEnabled { get; }
     private readonly CanonicalWorldStateHasher _hasher = new();
     private readonly HashSet<CivilizationId> _humans;
     private readonly IReadOnlyDictionary<CivilizationId,
@@ -561,6 +564,7 @@ public sealed class FoundationTacticalHumanAiTurnHost
             throw new InvalidOperationException("Exclusive node labor requires persistent default automatic base.");
         AgriculturalProduction = agriculture;
         MineralProduction = minerals;
+        InstalledInventoryDemandEnabled = minerals is not null && session.Snapshot.PurchasedDemography.IsInitialized;
         OperationalFreight = operationalPolicy;
         if (operationalPolicy is not null && (!session.Snapshot.WorkerOrders.IsInitialized || fineGeography is null)) throw new InvalidOperationException("Operational freight requires signed persistent scheduling.");
         _session = session ?? throw new ArgumentNullException(nameof(session));
@@ -756,7 +760,8 @@ public sealed class FoundationTacticalHumanAiTurnHost
                 navalDepartureTimeMicro: navalDepartureTimeMicro,
                 navalScopes: navalDepartureTimeMicro.HasValue ? _knowledgeScopes : null,
                 enableNavalSettlement: navalDepartureTimeMicro.HasValue,
-                productiveScopes: Snapshot.ProductiveInfrastructure.IsInitialized ? _knowledgeScopes : null, minerals: minerals);
+                productiveScopes: Snapshot.ProductiveInfrastructure.IsInitialized ? _knowledgeScopes : null, minerals: minerals,
+                inventoryDemandPolicy: InstalledInventoryDemandEnabled ? FoundationInventoryDemandPolicy.CreateCandidate() : null);
             phases.Add(temporal);
             if (persistent)
             {

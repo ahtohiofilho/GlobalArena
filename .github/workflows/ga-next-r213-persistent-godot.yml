@@ -321,7 +321,7 @@ jobs:
           done
           diff -u "$RUNNER_TEMP/r236g-1-hashes.txt" "$RUNNER_TEMP/r236g-2-hashes.txt"
           echo 'GA_NEXT_R236G_REPEAT_PASS cycles=29 runs=2 same_hashes=true'
-      - name: Exercise default twenty-commodity singleton economy twice through turn 30
+      - name: Exercise default twenty-commodity singleton economy with installed demand twice through turn 30
         env:
           GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
           GA_NEXT_INTERACTIVE_ECONOMY_PREVIEW: '1'
@@ -350,13 +350,19 @@ jobs:
             grep -E '^GA_NEXT_R236G_OBSERVATION first_human=[0-9]+ first_ai=[0-9]+ ai_purchased=[0-9]+ ai_peak_sites=[0-9]+ ai_moves=[0-9]+ ai_productive=[0-9]+ ai_logistics=[0-9]+ median_ms=[0-9]+ max_ms=[0-9]+$' "$log"
             for cycle in $(seq 1 29); do
               grep -Fx "GA_NEXT_R238E1B_DEMAND_PASS cycle=$cycle commodities=20 primitive=true worker_time=true" "$log"
+              grep -E "^GA_NEXT_R238E6B3_INVENTORY_PASS cycle=$cycle rows=[0-9]+ total_micro=[0-9]+ own_rows_checked=[0-9]+ opening=true replay=true$" "$log"
               grep -E "^GA_NEXT_R236G_CYCLE cycle=$cycle hash=[A-Fa-f0-9]{64} human_workers=[0-9]+ ai_workers=[0-9]+ ai_sites=[0-9]+ human_births=[01] ai_births=[01] replay=true$" "$log"
             done
             if grep -E 'GA_NEXT_R236G_INTEGRATED_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
             grep '^GA_NEXT_R236G_CYCLE ' "$log" > "$RUNNER_TEMP/r238e5b-$attempt-hashes.txt"
             test "$(wc -l < "$RUNNER_TEMP/r238e5b-$attempt-hashes.txt")" -eq 29
+            grep -Fx 'GA_NEXT_R238E6B3_INVENTORY_PASS cycle=1 rows=0 total_micro=0 own_rows_checked=0 opening=true replay=true' "$log"
+            grep '^GA_NEXT_R238E6B3_INVENTORY_PASS ' "$log" > "$RUNNER_TEMP/r238e6b3-$attempt-inventory.txt"
+            test "$(wc -l < "$RUNNER_TEMP/r238e6b3-$attempt-inventory.txt")" -eq 29
           done
           diff -u "$RUNNER_TEMP/r238e5b-1-hashes.txt" "$RUNNER_TEMP/r238e5b-2-hashes.txt"
+          diff -u "$RUNNER_TEMP/r238e6b3-1-inventory.txt" "$RUNNER_TEMP/r238e6b3-2-inventory.txt"
+          echo 'GA_NEXT_R238E6B3_REPEAT_PASS cycles=29 runs=2 same_hashes=true inventory_projection=true'
           echo 'GA_NEXT_R238E5B_REPEAT_PASS cycles=29 runs=2 same_hashes=true'
       - name: Require positive remote and zero-edge local eight-commodity trade
         env:
@@ -668,6 +674,8 @@ jobs:
             ${{ runner.temp }}/r236g-2-hashes.txt
             ${{ runner.temp }}/r238e5b-1-hashes.txt
             ${{ runner.temp }}/r238e5b-2-hashes.txt
+            ${{ runner.temp }}/r238e6b3-1-inventory.txt
+            ${{ runner.temp }}/r238e6b3-2-inventory.txt
             ${{ runner.temp }}/r235h-1.log
             ${{ runner.temp }}/r235h-2.log
             ${{ runner.temp }}/r235h-1-hashes.txt

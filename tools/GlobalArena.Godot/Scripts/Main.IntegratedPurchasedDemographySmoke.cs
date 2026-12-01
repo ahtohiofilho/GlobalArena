@@ -35,6 +35,19 @@ public partial class Main
             }
             bool mineralMarket = System.Environment.GetEnvironmentVariable("GA_NEXT_R238_MARKET") != "legacy" && expectedMinerals;
             int commodityCount = mineralMarket ? 20 : 8;
+            if (host.InstalledInventoryDemandEnabled != mineralMarket)
+                throw new InvalidOperationException("Unexpected production inventory demand activation.");
+            FoundationInventoryDemandProjector? inventoryProjector = null;
+            if (mineralMarket)
+            {
+                var geography = _r123FineGeography ?? throw new InvalidOperationException("Missing signed inventory geography.");
+                var signature = GlobalArena.World.FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(
+                    host.Session.GeneratedWorld, host.Incidence, geography);
+                inventoryProjector = new FoundationInventoryDemandProjector(host.Session.GeneratedWorld, host.Incidence,
+                    geography, signature, FoundationInventoryDemandPolicy.CreateCandidate());
+                if (inventoryProjector.Project(start).Count != 0)
+                    throw new InvalidOperationException("Singleton opening must not start with installed inventory demand.");
+            }
             if ((host.MineralProduction is not null) != mineralMarket ||
                 start.ProductiveInfrastructure.References.Count != (mineralMarket ? 15 : 3))
                 throw new InvalidOperationException("Unexpected productive market deployment.");
@@ -92,8 +105,12 @@ public partial class Main
                     host.PendingOrderCount != 0)
                     throw new InvalidOperationException($"Committed turn/replay mismatch at cycle {cycle}.");
 
-                // Reconstruct the basal demand from the committed worker-time,
-                // not the market's reported demand or a category total.
+                // Independently reconstruct both demand sources from the original
+                // opening and committed worker-time; never from reported demand.
+                var installed = inventoryProjector?.Project(before) ?? Array.Empty<FoundationPhysicalPresenceDemand>();
+                var installedByKey = installed.ToDictionary(r => (r.Owner, r.Node, r.Commodity), r => r.DemandMicro);
+                ulong installedTotal = installed.Aggregate(0UL, (sum, row) => checked(sum + row.DemandMicro));
+                int ownInventoryRowsChecked = 0;
                 var people = before.Workers.Workers.Where(w => w.Owner == human).ToDictionary(w => w.Id);
                 foreach (var node in receipt.PersistentTimeline.Slices.Where(s => people.ContainsKey(s.Worker)).GroupBy(s => s.Node))
                 {
@@ -106,9 +123,13 @@ public partial class Main
                     if (local.Commodities.Count() != commodityCount ||
                         !local.Commodities.Select(r => r.Commodity.Value).OrderBy(v => v)
                             .SequenceEqual(Enumerable.Range(1, commodityCount).Select(v => (uint)v)) ||
-                        local.Commodities.Any(r => r.DemandMicro != Expected(r.Commodity.Value <= 2U ? 799_992UL : r.Commodity.Value <= 8U ? 999_990UL : 33_333UL)))
+                        local.Commodities.Any(r => r.DemandMicro != checked(Expected(r.Commodity.Value <= 2U ? 799_992UL : r.Commodity.Value <= 8U ? 999_990UL : 33_333UL) +
+                            installedByKey.GetValueOrDefault((human, node.Key, r.Commodity)))))
                         throw new InvalidOperationException($"Independent per-item demand mismatch at cycle {cycle}.");
+                    ownInventoryRowsChecked += local.Commodities.Count(r => installedByKey.ContainsKey((human, node.Key, r.Commodity)));
                 }
+                if (mineralMarket)
+                    GD.Print($"GA_NEXT_R238E6B3_INVENTORY_PASS cycle={cycle} rows={installed.Count} total_micro={installedTotal} own_rows_checked={ownInventoryRowsChecked} opening=true replay=true");
                 GD.Print($"GA_NEXT_R238E1B_DEMAND_PASS cycle={cycle} commodities={commodityCount} primitive=true worker_time=true");
 
                 if (mineralMarket && (host.StateHash.FormatVersion != 35U ||
