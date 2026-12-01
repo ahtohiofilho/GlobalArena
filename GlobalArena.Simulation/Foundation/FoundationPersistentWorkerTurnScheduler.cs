@@ -180,7 +180,9 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
         // Reject unresolved policies before any timeline work, even if a task
         // would consume the entire turn. Only the opt-in fallback is implicit.
         foreach (var q in opening.WorkerOrders.Queues)
-            if (q.BaseActivity is { } b && ((b.Mode == FoundationWorkerBaseMode.Automatic && _automaticEconomy is null) ||
+            if (q.BaseActivity?.Mineral is not null)
+                throw new InvalidOperationException("Explicit mineral calendar execution is not activated.");
+            else if (q.BaseActivity is { } b && ((b.Mode == FoundationWorkerBaseMode.Automatic && _automaticEconomy is null) ||
                 (b.Crop.HasValue && _agriculture is null)))
                 throw new InvalidOperationException("Base activity execution policy is unavailable.");
         if (_navalDepartureTime.HasValue && opening.EdgeTravels.NavalVoyages is null)

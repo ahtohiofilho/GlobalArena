@@ -48,6 +48,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint ProductiveInfrastructureFormatVersion = 31U;
     public const uint PurchasedDemographyFormatVersion = 32U;
     public const uint PurchasedDemographyDebitFormatVersion = 33U;
+    public const uint MineralBaseActivityFormatVersion = 34U;
 
     private static readonly byte[] Magic =
     {
@@ -104,7 +105,9 @@ public sealed class CanonicalWorldStateHasher
         // The opt-in envelope records that base version explicitly.
         bool hasDemographicDebits = worldState.PurchasedDemography.IsInitialized &&
             worldState.Treasury.Accounts.Any(a => a.TotalDemographicPurchaseDebitsScaled.Sign != 0);
-        var wireVersion = hasDemographicDebits ? PurchasedDemographyDebitFormatVersion :
+        var mineralBases = worldState.WorkerOrders.Queues.Where(q => q.BaseActivity?.Mineral is not null).ToArray();
+        var wireVersion = mineralBases.Length != 0 ? MineralBaseActivityFormatVersion :
+            hasDemographicDebits ? PurchasedDemographyDebitFormatVersion :
             worldState.PurchasedDemography.IsInitialized ? PurchasedDemographyFormatVersion :
             worldState.ProductiveInfrastructure.IsInitialized ? ProductiveInfrastructureFormatVersion :
             worldState.Treasury.LastNavalSettlementCycleOrdinal.HasValue ? NavalSettlementFormatVersion :
@@ -761,6 +764,17 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt64(hash, account.PurchasedWorkers);
                 if (hasDemographicDebits)
                     AppendNonnegativeBigInteger(hash, worldState.Treasury.Get(account.Civilization).TotalDemographicPurchaseDebitsScaled);
+            }
+        }
+
+        if (mineralBases.Length != 0)
+        {
+            AppendUInt32(hash, 60U);
+            AppendUInt32(hash, checked((uint)mineralBases.Length));
+            foreach (var queue in mineralBases)
+            {
+                AppendUInt64(hash, queue.Worker.Value);
+                AppendUInt32(hash, (uint)queue.BaseActivity!.Mineral!.Value);
             }
         }
 

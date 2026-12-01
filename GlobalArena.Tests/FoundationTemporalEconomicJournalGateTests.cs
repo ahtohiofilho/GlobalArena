@@ -600,6 +600,89 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     }
 
     [Fact]
+    public void R238E2AMineralPreferenceIsSignedCanonicalAndFailsClosedUntilExecution()
+    {
+        var (legacy, _, _, _, incidence, fine) = Fixture();
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 3);
+        var world = demo.Session.GeneratedWorld;
+        var signature = FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, fine);
+        var bound = demo.Session.Snapshot.PromoteFineFirstBeforeTransport(world, incidence, fine, signature)
+            .DeployInitialFineFirstPhysicalTransport(legacy.Transport, world, incidence, fine, signature);
+        var opening = FoundationPersistedEdgeTravelTransitions.DeployEmpty(bound
+            .DeployInitialTreasury(CivilizationTreasuryRuntimeState.CreateOpening(
+                bound.Civilizations.Civilizations.Select(c => (c, 0UL)))))
+            .WithConstructions(new FoundationConstructionRuntimeState(Array.Empty<FoundationConstructionProject>()))
+            .DeployInitialWorkerOrders().DeployInitialProductiveInfrastructure(ProductiveReferences());
+        var worker = opening.Workers.Workers.First();
+        var foreign = opening.Workers.Workers.First(w => w.Owner != worker.Owner);
+        var hash = new CanonicalWorldStateHasher();
+        var before = hash.Compute(opening);
+        var context = new SimulationContext(new TurnNumber(1UL), new SimulationSeed(712UL));
+        var id = new EventId(new CommandId(context.Turn, 1UL), 1UL);
+        var executor = new FoundationPersistentOrderEditJournal();
+        FoundationWorkerBaseActivity Preference(FoundationMineralId mineral) =>
+            new(FoundationWorkerBaseMode.Manual, PhysicalWorkerOccupation.Mining, mineral: mineral);
+        var stone = new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual, PhysicalWorkerOccupation.Mining);
+        Assert.Equal(31U, before.FormatVersion);
+        Assert.Equal(31U, hash.Compute(opening.SetWorkerBaseActivity(worker.Owner, worker.Id, stone)).FormatVersion);
+        var digests = new HashSet<WorldStateHash>();
+        foreach (var mineral in Enum.GetValues<FoundationMineralId>())
+        {
+            var edit = new FoundationPersistentOrderEdit(worker.Owner, worker.Id,
+                FoundationPersistentOrderEditKind.SetBaseActivity, BaseActivity: Preference(mineral));
+            var (next, ev) = FoundationPersistentOrderEditJournal.Record(opening, id, edit, context);
+            var expected = hash.Compute(next);
+            Assert.Equal(34U, expected.FormatVersion);
+            Assert.True(digests.Add(expected));
+            Assert.Equal(expected, hash.Compute(executor.Execute(opening, ev, context)));
+            Assert.Same(opening.Workers, next.Workers);
+            var copied = next.InsertWorkerOrder(worker.Owner, worker.Id, 0, FoundationWorkerOrderKind.Move, worker.TacticalTileId)
+                .StartWorkerOrder(worker.Owner, worker.Id).CompleteWorkerOrder(worker.Owner, worker.Id, 1UL)
+                .AdvanceRevision().WithWorkers(next.Workers);
+            Assert.Equal(Preference(mineral), copied.WorkerOrders.Queues.Single(q => q.Worker == worker.Id).BaseActivity);
+            Assert.Throws<InvalidOperationException>(() => executor.Execute(opening,
+                ev with { Edit = edit with { BaseActivity = stone } }, context));
+            Assert.Throws<InvalidOperationException>(() => executor.Execute(opening,
+                ev with { Edit = edit with { BaseActivity = Preference(mineral == FoundationMineralId.Gold ? FoundationMineralId.Uranium : FoundationMineralId.Gold) } }, context));
+            Assert.Throws<InvalidOperationException>(() => opening.SetWorkerBaseActivity(foreign.Owner, worker.Id, Preference(mineral)));
+            Assert.Equal(31U, hash.Compute(next.SetWorkerBaseActivity(worker.Owner, worker.Id, stone)).FormatVersion);
+        }
+        Assert.Equal(12, digests.Count);
+        Assert.Equal(before, hash.Compute(opening));
+        var legacyQueue = demo.Session.Snapshot.DeployInitialWorkerOrders();
+        var oldWorker = legacyQueue.Workers.Workers.First();
+        Assert.Throws<InvalidOperationException>(() => legacyQueue.SetWorkerBaseActivity(oldWorker.Owner, oldWorker.Id, Preference(FoundationMineralId.Gold)));
+        var router = new FoundationConstructionApproachRouter(world, incidence, fine, signature,
+            new FoundationGroundEdgeTravelTimePolicy(1_400_000UL));
+        var scheduler = new FoundationPersistentWorkerTurnScheduler(router);
+        var uranium = opening.SetWorkerBaseActivity(worker.Owner, worker.Id, Preference(FoundationMineralId.Uranium));
+        var rejected = Assert.Throws<InvalidOperationException>(() => scheduler.Record(uranium, context));
+        Assert.Contains("mineral calendar execution", rejected.Message);
+        Assert.Equal(before, hash.Compute(opening));
+    }
+
+    [Fact]
+    public void R238E2AMineralPayloadCannotAliasCropStoneOrAutomatic()
+    {
+        Assert.Throws<ArgumentException>(() => new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Automatic,
+            mineral: FoundationMineralId.Gold));
+        Assert.Throws<ArgumentException>(() => new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual,
+            PhysicalWorkerOccupation.Agriculture, 1, FoundationMineralId.Gold));
+        Assert.Throws<ArgumentException>(() => new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual,
+            PhysicalWorkerOccupation.Forestry, mineral: FoundationMineralId.Gold));
+        Assert.Throws<ArgumentException>(() => new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual,
+            PhysicalWorkerOccupation.Mining, mineral: (FoundationMineralId)0));
+        Assert.Throws<ArgumentException>(() => new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual,
+            PhysicalWorkerOccupation.Mining, mineral: (FoundationMineralId)13));
+        var stone = new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual, PhysicalWorkerOccupation.Mining);
+        Assert.Null(stone.Mineral);
+        Assert.NotEqual(stone, new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual,
+            PhysicalWorkerOccupation.Mining, mineral: FoundationMineralId.Iron));
+    }
+
+    [Fact]
     public void R235CEmptyProductiveDeploymentHasCanonicalHashAndSurvivesWorldCopies()
     {
         var (legacy, _, _, _, incidence, fine) = Fixture();
