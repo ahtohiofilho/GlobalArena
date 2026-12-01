@@ -1207,7 +1207,15 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     public void R238E6D2MaturingCapitalLaborExposure(ulong capital) =>
         AuditCapitalLaborExposure(capital, 12, true);
 
-    private void AuditCapitalLaborExposure(ulong capital, int workersPerCivilization, bool maturity)
+    [Theory]
+    [InlineData(10_000_000_000UL, false)]
+    [InlineData(10_000_000_000UL, true)]
+    [InlineData(1_000_000_000_000UL, false)]
+    [InlineData(1_000_000_000_000UL, true)]
+    public void R238E6D3DistributedCapitalAndFoodTrade(ulong capital, bool maturity) =>
+        AuditCapitalLaborExposure(capital, 12, maturity, distributed: true);
+
+    private void AuditCapitalLaborExposure(ulong capital, int workersPerCivilization, bool maturity, bool distributed = false)
     {
         var (legacy, _, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -1230,6 +1238,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             new FoundationBasicResourceProductionPolicy(items[0], items[1], 1_000_000UL, 1_000_000UL));
         PhysicalTacticalTileId Node(StrategicCellId id) => new(incidence.Refinement.FineParameters, id);
         var sites = new Dictionary<CivilizationId, (PhysicalTacticalTileId Node, FoundationMineralId Mineral, PhysicalTacticalEdgeId Road)>();
+        var farms = new Dictionary<CivilizationId, PhysicalTacticalTileId>();
         var usedNodes = new HashSet<PhysicalTacticalTileId>();
         var usedRoads = new HashSet<PhysicalTacticalEdgeId>();
         for (int i = 0; i < owners.Length; i++)
@@ -1244,22 +1253,29 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 let node = Node(id)
                 let road = new PhysicalTacticalEdgeId(incidence.Refinement.FineParameters, edge.Id)
                 where !usedNodes.Contains(node) && !usedRoads.Contains(road) &&
+                    (!distributed || (!usedNodes.Contains(Node(other)) &&
+                        crops.Keys.Any(c => agriculture.Resolve(Node(other), c).WholeTurnOutput > 0UL))) &&
                     fine.CrossingAtIndices((int)id.Value - 1, (int)other.Value - 1) == FoundationFineTransportCrossingKind.Ground &&
                     agriculture.LimitForestryByClimate(node, 1_000_000UL) > 0UL &&
                     minerals.ResolvePrimitive(node, mineral).WholeTurnOutput > 0UL
                 let crop = crops.Keys.Max(c => agriculture.Resolve(node, c).WholeTurnOutput)
                 where crop > 0UL
                 orderby crop, id.Value, edge.Id.Value
-                select (Node: node, Mineral: mineral, Road: road)).ToArray();
+                select (Node: node, Mineral: mineral, Road: road, Farm: Node(other))).ToArray();
             Assert.NotEmpty(candidates);
             var site = candidates[candidates.Length / 2];
-            sites.Add(owners[i], site);
+            sites.Add(owners[i], (site.Node, site.Mineral, site.Road));
+            farms.Add(owners[i], site.Farm);
             usedNodes.Add(site.Node);
+            if (distributed) usedNodes.Add(site.Farm);
             usedRoads.Add(site.Road);
         }
+        var farmWorkers = distributed ? opening.Workers.Workers.GroupBy(w => w.Owner)
+            .SelectMany(g => g.OrderBy(w => w.Id.Value).Take(workersPerCivilization / 2).Select(w => w.Id)).ToHashSet()
+            : new HashSet<PhysicalWorkerId>();
         opening = opening.WithWorkers(new PhysicalWorkerRuntimeState(opening.Workers.Workers.Select(w =>
         {
-            var node = sites[w.Owner].Node;
+            var node = farmWorkers.Contains(w.Id) ? farms[w.Owner] : sites[w.Owner].Node;
             var region = incidence.TileIncidences[(int)node.FineStrategicCellId.Value - 1].IncidentCoarseCellIds[0];
             return w.WithTacticalAssignment(node, region, PhysicalWorkerActivity.Other, PhysicalWorkerOccupation.Unassigned);
         }), true, true));
@@ -1270,7 +1286,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 var site = sites[owner];
                 foreach (var target in new[]
                 {
-                    new FoundationProductiveTarget(site.Node, FoundationProductiveActivity.Agriculture),
+                    new FoundationProductiveTarget(distributed ? farms[owner] : site.Node, FoundationProductiveActivity.Agriculture),
                     new FoundationProductiveTarget(site.Node, FoundationProductiveActivity.Forestry),
                     new FoundationProductiveTarget(site.Node, FoundationProductiveActivity.Mining),
                     new FoundationProductiveTarget(site.Node, FoundationProductiveActivity.Mining, site.Mineral)
@@ -1343,10 +1359,41 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     breadth++;
                     if (item.Value >= 9U) mineralBreadth++;
                 }
-                string itemTag = maturity ? "R238E6D2_ITEM" : "R238E6C3J_ITEM";
+                string itemTag = distributed ? (maturity ? "R238E6D3_EVOLVING_ITEM" : "R238E6D3_FIXED_ITEM") :
+                    maturity ? "R238E6D2_ITEM" : "R238E6C3J_ITEM";
                 Console.WriteLine(FormattableString.Invariant($"{itemTag} capital={capital} labor={workersPerCivilization} mode={mode} item={item.Value} basal={b} installed={installed} goods={goods} gross={gross}"));
             }
-            string closeTag = maturity ? "R238E6D2_CLOSE" : "R238E6C3J_CLOSE";
+            if (distributed)
+            {
+                var food = sale.FoodIntake!;
+                Assert.NotNull(food);
+                var foodItems = items.Where(item => item.Value is >= 3U and <= 8U).ToHashSet();
+                var foodRows = sale.AuditedLocalEconomics!.Rows.Where(r => foodItems.Contains(r.Commodity.Commodity)).ToArray();
+                BigInteger foodOutput = foodRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ProducedMicro);
+                Assert.Equal(foodOutput, food.Aggregate(BigInteger.Zero, (sum, r) => sum + r.ConsumedMicro));
+                Assert.Equal(foodRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ExportedMicro),
+                    foodRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ImportedMicro));
+                var perWorker = food.GroupBy(r => r.Worker).ToDictionary(g => g.Key,
+                    g => g.Aggregate(BigInteger.Zero, (sum, r) => sum + r.ConsumedMicro));
+                Assert.Equal(opening.Workers.Workers.Count, perWorker.Count);
+                foreach (var owner in owners)
+                foreach (bool farm in new[] { false, true })
+                {
+                    var node = farm ? farms[owner] : sites[owner].Node;
+                    var people = opening.Workers.Workers.Where(w => w.Owner == owner && w.TacticalTileId == node).ToArray();
+                    Assert.Equal(workersPerCivilization / 2, people.Length);
+                    var local = foodRows.Where(r => r.Owner == owner && r.Node == node).ToArray();
+                    BigInteger Sum(Func<FoundationLocalEconomicCommodityRow, ulong> value) =>
+                        local.Aggregate(BigInteger.Zero, (sum, r) => sum + value(r.Commodity));
+                    var consumption = people.Aggregate(BigInteger.Zero, (sum, w) => sum + perWorker[w.Id]);
+                    Assert.Equal(Sum(r => r.ReceivedMicro), consumption);
+                    string policyName = maturity ? "evolving" : "fixed";
+                    string role = farm ? "farm" : "industrial";
+                    Console.WriteLine(FormattableString.Invariant($"R238E6D3_NODE capital={capital} policy={policyName} mode={mode} owner={owner.Value} role={role} workers={people.Length} food_output={Sum(r => r.ProducedMicro)} food_import={Sum(r => r.ImportedMicro)} food_export={Sum(r => r.ExportedMicro)} food_received={consumption} zero_food={people.Count(w => perWorker[w.Id].IsZero)}"));
+                }
+            }
+            string closeTag = distributed ? (maturity ? "R238E6D3_EVOLVING_CLOSE" : "R238E6D3_FIXED_CLOSE") :
+                maturity ? "R238E6D2_CLOSE" : "R238E6C3J_CLOSE";
             Console.WriteLine(FormattableString.Invariant($"{closeTag} capital={capital} labor={workersPerCivilization} mode={mode} breadth={breadth} mineral_breadth={mineralBreadth} goods={sale.ProducedGoodsMicro} gross={sale.GrossSalesScaled} replay=true"));
         }
     }
