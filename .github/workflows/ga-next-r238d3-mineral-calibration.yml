@@ -1,0 +1,63 @@
+name: GA-Next R238D3 Planetary Mineral Calibration
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Simulation/Foundation/FoundationPlanetaryMineral*.cs'
+      - 'GlobalArena.Tests/FoundationPlanetaryMineralCalibrationTests.cs'
+      - 'tools/qa/summarize_r238d3_minerals.py'
+      - '.github/workflows/ga-next-r238d3-mineral-calibration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  calibration:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GA_NEXT_R238D3_SHARD: ${{ matrix.shard }}
+      GA_NEXT_R238D3_OUTPUT: ${{ github.workspace }}/mineral-audit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Audit 50 paired seeds on G12 and G18
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p mineral-audit
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter FullyQualifiedName~FoundationPlanetaryMineralCalibrationTests --logger "console;verbosity=detailed" | tee mineral-audit/calibration.log
+          for fine in 12 18; do
+            grep -q "R238D3_SHARD_PASS fine=$fine shard=$GA_NEXT_R238D3_SHARD worlds=50 rows=600" mineral-audit/calibration.log
+            test "$(wc -l < mineral-audit/G${fine}-shard${GA_NEXT_R238D3_SHARD}-worlds.csv)" -eq 51
+            test "$(wc -l < mineral-audit/G${fine}-shard${GA_NEXT_R238D3_SHARD}-minerals.csv)" -eq 601
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r238d3-shard-${{ matrix.shard }}
+          path: mineral-audit/
+  aggregate:
+    needs: calibration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: r238d3-shard-*
+          path: evidence
+      - name: Require all 400 worlds and summarize measured availability
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          python3 tools/qa/summarize_r238d3_minerals.py evidence report/calibration.json | tee report/calibration.log
+          grep -q 'R238D3_CALIBRATION_PASS worlds=400 mineral_rows=4800 paired_area_conserved=true' report/calibration.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r238d3-calibration-report
+          path: report/
