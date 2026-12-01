@@ -2,7 +2,9 @@ name: GA-Next R238D2 Mineral Tile Projection
 on:
   pull_request:
     paths:
-      - 'GlobalArena.Simulation/Foundation/FoundationPlanetaryMineral*.cs'
+      - 'GlobalArena.World/FoundationMineralId.cs'
+      - 'GlobalArena.World/FoundationFineFirstPhysicalGeography.cs'
+      - 'GlobalArena.World/FoundationPlanetaryMineral*.cs'
       - 'GlobalArena.Tests/FoundationPlanetaryMineralTileProjectionTests.cs'
       - '.github/workflows/ga-next-r238d2-mineral-tile-projection.yml'
   workflow_dispatch:
