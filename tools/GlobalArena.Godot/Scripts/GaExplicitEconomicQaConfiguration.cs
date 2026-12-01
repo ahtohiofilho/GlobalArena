@@ -240,8 +240,20 @@ internal static class GaExplicitEconomicQaConfiguration
         var world = demo.Session.GeneratedWorld;
         var fine = FoundationFineFirstPhysicalGeography.Generate(
             world, demo.Incidence);
-        var identity = FoundationFineFirstWorldgenCanonicalSignature.Compute(
-            world, demo.Incidence, fine);
+        // The current singleton purchased-demography opening uses the
+        // mineral-aware world identity. Older QA profiles retain V1;
+        // an explicit physical override is reserved for regression comparison.
+        string? identityMode = System.Environment.GetEnvironmentVariable("GA_NEXT_R238_WORLD_IDENTITY");
+        bool mineralIdentity = identityMode switch
+        {
+            null => purchased,
+            "physical" => false,
+            "mineral" => true,
+            _ => throw new InvalidOperationException("World identity must be physical or mineral.")
+        };
+        var identity = mineralIdentity
+            ? FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, demo.Incidence, fine)
+            : FoundationFineFirstWorldgenCanonicalSignature.Compute(world, demo.Incidence, fine);
         var configuration = Profile(enableCropPreview, enableLocalEconomy, BoundedTradePreviewEnabled, unitOpening && !purchased, recalibratedCoast);
         // QA-only provisional equal basic-resource yields; existing commodity 1/2 are wood/stone only in this experiment.
         var basic = enableLocalEconomy ? new FoundationBasicResourceProductionPolicy(CommodityOne, CommodityTwo, 1_000_000UL, 1_000_000UL) : null;
@@ -312,6 +324,13 @@ internal static class GaExplicitEconomicQaConfiguration
         }
         demo.Session.AcceptFineFirstOpening(
             opening, demo.Incidence, fine, identity);
+        var bound = demo.Snapshot.WorldBinding ??
+            throw new InvalidOperationException("Missing fine-first startup identity.");
+        if (bound.HasMineralWorldIdentity != mineralIdentity ||
+            bound.WorldSignatureSha256Hex != identity.Sha256Hex)
+            throw new InvalidOperationException("Startup world identity differs from signed geography.");
+        if (mineralIdentity)
+            global::Godot.GD.Print($"GA_NEXT_R238D4C_STARTUP_PASS version=1002 foci={fine.MineralField.Foci.Count} mineral_digest={fine.MineralSignatureSha256Hex} world_digest={identity.Sha256Hex}");
         if (enableTemporalFinancialVisualSmoke || enableConstructionPreview)
         {
             // R179 opt-in on the SAME signed G18 opening and existing worker

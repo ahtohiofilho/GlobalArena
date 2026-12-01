@@ -276,6 +276,7 @@ jobs:
           GA_NEXT_R235_PRODUCTIVE_PREVIEW: '1'
           GA_NEXT_R236_PURCHASED_PREVIEW: '1'
           GA_NEXT_R236E2_UI_SMOKE: '1'
+          GA_NEXT_R238_WORLD_IDENTITY: 'physical'
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/r236e2.log"
@@ -304,6 +305,10 @@ jobs:
             timeout 300 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
             grep -q 'GA_NEXT_R233E_AUTONOMOUS_AI_READY' "$log"
             grep -q 'GA_NEXT_R236G_INTEGRATED_PASS cycles=29 turn=30 human_paid=true ai_paid=true cash=true replay=true hash_v=33' "$log"
+            grep -E '^GA_NEXT_R238D4C_STARTUP_PASS version=1002 foci=119 mineral_digest=[a-f0-9]{64} world_digest=[a-f0-9]{64}$' "$log"
+            digest="$(sed -nE 's/^GA_NEXT_R238D4C_STARTUP_PASS version=1002 foci=119 mineral_digest=[a-f0-9]{64} world_digest=([a-f0-9]{64})$/\1/p' "$log")"
+            test "${#digest}" -eq 64
+            grep -Fx "GA_NEXT_R238D4C_REPLAY_PASS cycles=29 binding=1002 digest=$digest stable=true" "$log"
             grep -E '^GA_NEXT_R236G_OBSERVATION first_human=[1-9][0-9]* first_ai=[1-9][0-9]* ai_purchased=[1-9][0-9]* ai_peak_sites=[0-9]+ ai_moves=[0-9]+ ai_productive=[0-9]+ ai_logistics=[0-9]+ median_ms=[0-9]+ max_ms=[0-9]+$' "$log"
             for cycle in $(seq 1 29); do
               grep -E "^GA_NEXT_R236G_CYCLE cycle=$cycle hash=[A-Fa-f0-9]{64} human_workers=[0-9]+ ai_workers=[0-9]+ ai_sites=[0-9]+ human_births=[01] ai_births=[01] replay=true$" "$log"
