@@ -150,7 +150,8 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
                 enableExperimentalAutomaticBase ? economy : null,
                 enableExperimentalAutomaticBase ? operationalPolicy : null, enableLocalPriceAllocation, enableDefaultAutomaticBase, enableExclusiveNodeLabor,
                 enableNavalContinuation: _navalCollective, navalDepartureTimeMicro: navalDepartureTimeMicro,
-                navalScopes: navalScopes, productiveScopes: productiveScopes, minerals: minerals);
+                navalScopes: navalScopes, productiveScopes: productiveScopes, minerals: minerals,
+                allocationInventory: _inventoryDemand);
             _funded = new FoundationFundedWorkerIntentJournal(new FoundationConstructionFundingExecutor(
                 _capitalExecutor, persistentMoneyMicroPerWholeWork.Value));
         }

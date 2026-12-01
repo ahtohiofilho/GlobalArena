@@ -20,13 +20,16 @@ public sealed class FoundationAuthoritativeEconomicSettlementPolicy
     public bool UseTemporalProgressiveDistribution { get; }
     public bool RequireSafeProgressiveRoutes { get; }
     public bool UseBoundedSafeProgressiveRoutes { get; }
+    // Explicit QA-only automatic allocation experiment; no settlement curve change.
+    public bool UseExperimentalLocalMarginalAllocation { get; }
 
     public FoundationAuthoritativeEconomicSettlementPolicy(
         FoundationActivityCommodityDemandPolicy demand,
         FoundationCommodityCargoConversionPolicy cargo,
         IEnumerable<FoundationPhysicalEconomicTaxRate> taxRates,
         int maxProducerPasses = 64, bool useTemporalProgressiveDistribution = false,
-        bool requireSafeProgressiveRoutes = false, bool useBoundedSafeProgressiveRoutes = false)
+        bool requireSafeProgressiveRoutes = false, bool useBoundedSafeProgressiveRoutes = false,
+        bool useExperimentalLocalMarginalAllocation = false)
     {
         Demand = demand ?? throw new ArgumentNullException(nameof(demand));
         Cargo = cargo ?? throw new ArgumentNullException(nameof(cargo));
@@ -50,6 +53,9 @@ public sealed class FoundationAuthoritativeEconomicSettlementPolicy
             throw new ArgumentException("Bounded routes require safe progressive admission.");
         RequireSafeProgressiveRoutes = requireSafeProgressiveRoutes;
         UseBoundedSafeProgressiveRoutes = useBoundedSafeProgressiveRoutes;
+        if (useExperimentalLocalMarginalAllocation && !requireSafeProgressiveRoutes)
+            throw new ArgumentException("Marginal allocation requires the safe progressive local economy.");
+        UseExperimentalLocalMarginalAllocation = useExperimentalLocalMarginalAllocation;
         TaxRates = Array.AsReadOnly(rates.OrderBy(r =>
             r.Civilization.Value).ToArray());
     }
