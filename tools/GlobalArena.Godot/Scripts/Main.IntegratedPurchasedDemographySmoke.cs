@@ -37,14 +37,20 @@ public partial class Main
             int commodityCount = mineralMarket ? 20 : 8;
             if (host.InstalledInventoryDemandEnabled != mineralMarket)
                 throw new InvalidOperationException("Unexpected production inventory demand activation.");
+            bool maturingEconomy = GaExplicitEconomicQaConfiguration.MaturingEconomyPreviewEnabled;
             FoundationInventoryDemandProjector? inventoryProjector = null;
+            FoundationInventoryDemandProjector? fixedProjector = null;
             if (mineralMarket)
             {
                 var geography = _r123FineGeography ?? throw new InvalidOperationException("Missing signed inventory geography.");
                 var signature = GlobalArena.World.FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(
                     host.Session.GeneratedWorld, host.Incidence, geography);
                 inventoryProjector = new FoundationInventoryDemandProjector(host.Session.GeneratedWorld, host.Incidence,
-                    geography, signature, FoundationInventoryDemandPolicy.CreateCandidate());
+                    geography, signature, maturingEconomy ? FoundationInventoryDemandPolicy.CreateMaturingCandidate() :
+                        FoundationInventoryDemandPolicy.CreateCandidate());
+                if (maturingEconomy)
+                    fixedProjector = new FoundationInventoryDemandProjector(host.Session.GeneratedWorld, host.Incidence,
+                        geography, signature, FoundationInventoryDemandPolicy.CreateCandidate());
                 if (inventoryProjector.Project(start).Count != 0)
                     throw new InvalidOperationException("Singleton opening must not start with installed inventory demand.");
             }
@@ -131,6 +137,23 @@ public partial class Main
                 if (mineralMarket)
                     GD.Print($"GA_NEXT_R238E6B3_INVENTORY_PASS cycle={cycle} rows={installed.Count} total_micro={installedTotal} own_rows_checked={ownInventoryRowsChecked} opening=true replay=true");
                 GD.Print($"GA_NEXT_R238E1B_DEMAND_PASS cycle={cycle} commodities={commodityCount} primitive=true worker_time=true");
+                if (maturingEconomy)
+                {
+                    var fixedRows = fixedProjector!.Project(before);
+                    bool differs = !fixedRows.SequenceEqual(installed);
+                    ulong maxProductive = before.ProductiveInfrastructure.Projects.Where(p => p.IsActivated)
+                        .GroupBy(p => (p.Target, p.Investor)).Select(g =>
+                            g.Aggregate(0UL, (sum, p) => checked(sum + p.FundedMoneyMicro))).DefaultIfEmpty(0UL).Max();
+                    ulong maxLogistics = before.Transport.Edges.Select(e =>
+                        e.CommittedInvestmentMoneyMicro.GetValueOrDefault()).DefaultIfEmpty(0UL).Max();
+                    if (maxProductive <= 50_000_000UL && maxLogistics <= 100_000_000UL && differs)
+                        throw new InvalidOperationException("Maturity changed demand below every transition threshold.");
+                    var sale = receipt.TemporalEconomicSettlement;
+                    var food = sale.FoodIntake ?? throw new InvalidOperationException("Missing food intake.");
+                    int zeroFood = food.GroupBy(r => r.Worker).Count(g => g.All(r => r.ConsumedMicro == 0UL));
+                    ulong foodTotal = food.Aggregate(0UL, (sum, r) => checked(sum + r.ConsumedMicro));
+                    GD.Print($"GA_NEXT_R238E6D5_CYCLE cycle={cycle} differs={(differs ? 1 : 0)} installed={installedTotal} max_productive={maxProductive} max_logistics={maxLogistics} food={foodTotal} zero_food={zeroFood} hash={host.StateHash.HexDigest} replay=true");
+                }
 
                 if (mineralMarket && (host.StateHash.FormatVersion != 35U ||
                     after.ProductiveInfrastructure.References.Count != 15 ||
@@ -219,6 +242,8 @@ public partial class Main
                 GD.Print($"GA_NEXT_R238E5B_INTEGRATED_PASS cycles=29 turn=30 commodities=20 productive_types=15 cash=true replay=true hash_v=35 human_first={humanPurchaseCycle} ai_first={firstAiPurchaseCycle}");
             else
                 GD.Print("GA_NEXT_R236G_INTEGRATED_PASS cycles=29 turn=30 human_paid=true ai_paid=true cash=true replay=true hash_v=33");
+            if (maturingEconomy)
+                GD.Print("GA_NEXT_R238E6D5_MATURITY_PASS cycles=29 turn=30 replay=true");
             GetTree().Quit(0);
         }
         catch (Exception ex)

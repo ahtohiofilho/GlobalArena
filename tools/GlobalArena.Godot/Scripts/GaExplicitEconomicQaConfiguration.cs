@@ -50,6 +50,15 @@ internal static class GaExplicitEconomicQaConfiguration
         return mode;
     }
 
+    // Explicit combined candidate; never implicit in an ordinary launcher.
+    internal static bool MaturingEconomyPreviewEnabled =>
+        System.Environment.GetEnvironmentVariable("GA_NEXT_R238_MATURITY_PREVIEW") switch
+        {
+            null or "" or "0" => false,
+            "1" => true,
+            _ => throw new InvalidOperationException("Maturity preview must be 0 or 1.")
+        };
+
     internal static bool PurchasedDemographyPreviewEnabled =>
         System.Environment.GetEnvironmentVariable("GA_NEXT_R236_PURCHASED_PREVIEW") == "1";
     internal static bool PurchasedDemographySmokeEnabled =>
@@ -92,7 +101,7 @@ internal static class GaExplicitEconomicQaConfiguration
     internal static IReadOnlyDictionary<CropId, CommodityId> CropItems() =>
         CropCatalog.All.ToDictionary(c => c.Id, c => new CommodityId((uint)c.Id + 2U));
 
-    internal static FoundationGameplayEconomicConfiguration Profile(bool crops = false, bool localEconomy = false, bool boundedTrade = false, bool unitDemand = false, bool recalibratedCoast = false, bool primitiveDemand = false, bool mineralMarket = false) =>
+    internal static FoundationGameplayEconomicConfiguration Profile(bool crops = false, bool localEconomy = false, bool boundedTrade = false, bool unitDemand = false, bool recalibratedCoast = false, bool primitiveDemand = false, bool mineralMarket = false, bool marginalAllocation = false) =>
         new(
             new FoundationNaturalTransportSeedingPolicy(
                 new FoundationNaturalTransportCostBand(QaLandEdgeCostMicro, 1_000_000UL),
@@ -123,7 +132,8 @@ internal static class GaExplicitEconomicQaConfiguration
                     new FoundationPhysicalEconomicTaxRate(Blue, 500U)
                 },
                 maxProducerPasses: 64, useTemporalProgressiveDistribution: localEconomy,
-                requireSafeProgressiveRoutes: localEconomy, useBoundedSafeProgressiveRoutes: boundedTrade),
+                requireSafeProgressiveRoutes: localEconomy, useBoundedSafeProgressiveRoutes: boundedTrade,
+                useExperimentalLocalMarginalAllocation: marginalAllocation),
             new[]
             {
                 (Red, 0UL),
@@ -270,10 +280,16 @@ internal static class GaExplicitEconomicQaConfiguration
         };
         if (mineralMarket && (!purchased || !mineralIdentity || !enableLocalEconomy))
             throw new InvalidOperationException("Mineral market requires signed singleton productive economy.");
+        bool maturingEconomy = MaturingEconomyPreviewEnabled;
+        if (maturingEconomy && (!mineralMarket || !purchased || !enableLocalEconomy ||
+            !enablePersistentOrders || !autonomousAi || !ProductivePreviewEnabled ||
+            tradeFixture is not null || PurchasedDemographySmokeEnabled ||
+            System.Environment.GetEnvironmentVariable("GA_NEXT_OPERATIONAL_PREVIEW") == "1"))
+            throw new InvalidOperationException("Maturity preview requires the complete autonomous signed mineral purchased-demography profile.");
         // The full profile uses the already approved exclusive-node labor contract.
         if (mineralMarket) exclusiveNodeLabor = true;
         var configuration = Profile(enableCropPreview, enableLocalEconomy, BoundedTradePreviewEnabled, unitOpening, recalibratedCoast,
-            primitiveDemand: purchased, mineralMarket: mineralMarket);
+            primitiveDemand: purchased, mineralMarket: mineralMarket, marginalAllocation: maturingEconomy);
         // QA-only provisional equal basic-resource yields; existing commodity 1/2 are wood/stone only in this experiment.
         var basic = enableLocalEconomy ? new FoundationBasicResourceProductionPolicy(CommodityOne, CommodityTwo, 1_000_000UL, 1_000_000UL) : null;
         var agriculture = enableCropPreview ? new FoundationAgriculturalProductionPolicy(fine, demo.Incidence, CropItems(), 2_000_000UL, basic) : null;
@@ -478,7 +494,10 @@ internal static class GaExplicitEconomicQaConfiguration
                 ? new FoundationOperationalFreightShadowPolicy(1_000_000UL, 1_000_000UL) : null,
             enableExperimentalLocalEconomy: enableLocalEconomy, enableDefaultAutomaticBase: enableLocalEconomy,
             knowledgeScopes: navalScopes, enableExclusiveNodeLabor: exclusiveNodeLabor,
-            navalDepartureTimeMicro: NavalPreviewEnabled ? QaNavalTimeMicro : null, minerals: minerals);
+            navalDepartureTimeMicro: NavalPreviewEnabled ? QaNavalTimeMicro : null, minerals: minerals,
+            inventoryDemandPolicy: maturingEconomy ? FoundationInventoryDemandPolicy.CreateMaturingCandidate() : null);
+        if (maturingEconomy)
+            global::Godot.GD.Print("GA_NEXT_R238E6D5_MATURITY_READY inventory=evolving allocation=marginal experimental=true");
         if (purchased)
             global::Godot.GD.Print($"GA_NEXT_R236E2_READY founders=1 cash=zero hash_v={host.StateHash.FormatVersion} experimental=true");
         if (NavalPreviewEnabled)
