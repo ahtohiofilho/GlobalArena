@@ -24,6 +24,7 @@ on:
       - 'GlobalArena.Tests/FoundationTechnicalProductionCatalogTests.cs'
       - 'GlobalArena.Tests/FoundationUniversalCapitalResponseTests.cs'
       - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - 'GlobalArena.Tests/FoundationGeographicResourceBalanceTests.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationIndependentCommodityDemand.cs'
       - 'GlobalArena.Tests/FoundationIndependentCommodityDemandTests.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationMineralCommodityCatalog.cs'
@@ -53,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationMineralProductionPolicyTests|FullyQualifiedName~FoundationIndependentCommodityDemandTests|FullyQualifiedName~FoundationUniversalCapitalResponseTests|FullyQualifiedName~R235B|FullyQualifiedName~FoundationTechnicalProductionCatalogTests|FullyQualifiedName~R238E2A|FullyQualifiedName~R238E2B|FullyQualifiedName~R238E3A|FullyQualifiedName~R238E4A|FullyQualifiedName~R238E5A|FullyQualifiedName~R238E6A|FullyQualifiedName~R238E6B2|FullyQualifiedName~R238E6C1|FullyQualifiedName~R238E6C2|FullyQualifiedName~R238E6C3A|FullyQualifiedName~R238E6C3B|FullyQualifiedName~FoundationTemporalNativeMarketTests|FullyQualifiedName~R235C|FullyQualifiedName~R235D|FullyQualifiedName~FoundationLocalBaseRevenueRankerTests' --logger "console;verbosity=detailed" | tee evidence/mineral-production.log
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationMineralProductionPolicyTests|FullyQualifiedName~FoundationIndependentCommodityDemandTests|FullyQualifiedName~FoundationUniversalCapitalResponseTests|FullyQualifiedName~R235B|FullyQualifiedName~FoundationTechnicalProductionCatalogTests|FullyQualifiedName~R238E2A|FullyQualifiedName~R238E2B|FullyQualifiedName~R238E3A|FullyQualifiedName~R238E4A|FullyQualifiedName~R238E5A|FullyQualifiedName~R238E6A|FullyQualifiedName~R238E6B2|FullyQualifiedName~R238E6C1|FullyQualifiedName~R238E6C2|FullyQualifiedName~R238E6C3A|FullyQualifiedName~R238E6C3B|FullyQualifiedName~FoundationGeographicResourceBalanceTests|FullyQualifiedName~FoundationTemporalNativeMarketTests|FullyQualifiedName~R235C|FullyQualifiedName~R235D|FullyQualifiedName~FoundationLocalBaseRevenueRankerTests' --logger "console;verbosity=detailed" | tee evidence/mineral-production.log
           grep -oE 'R238E1_PRODUCTION_PASS fine=[0-9]+ seed=[0-9]+ terrestrial=[0-9]+ marine_hidden=[0-9]+ sea_ice_hidden=[0-9]+ empty_land=[0-9]+ frozen_land=[0-9]+' evidence/mineral-production.log | sort > evidence/witnesses.txt
           test "$(wc -l < evidence/witnesses.txt)" -eq 4
           grep -oE 'R238E1C_EXACT_PASS cases=360 legacy=true production=true freight=true' evidence/mineral-production.log >> evidence/witnesses.txt
@@ -85,6 +86,9 @@ jobs:
           grep -oE 'R238E6C3B_SWEEP pair=(wood-stone|iron-copper) capital=[0-9]+ percent=(50|100|200) demand=[0-9]+ goods=[0-9]+ first_off=[0-9]+ first_on=[0-9]+ second_off=[0-9]+ second_on=[0-9]+ first_bps=-?[0-9]+ second_bps=-?[0-9]+ replay=true' evidence/mineral-production.log | sort -u > evidence/inventory-calibration-sweep.txt
           test "$(wc -l < evidence/inventory-calibration-sweep.txt)" -eq 18
           cat evidence/inventory-calibration-sweep.txt >> evidence/witnesses.txt
+          grep -oE 'R238E6C3D_GEOGRAPHY seed=[0-9]+ profile=[a-z]+ land=[0-9]+ warm=[0-9]+ crop_weight=[0-9]+ wood_mean=[0-9]+ stone_mean=[0-9]+ wood_p10=[0-9]+ stone_p10=[0-9]+ wood_p50=[0-9]+ stone_p50=[0-9]+ wood_p90=[0-9]+ stone_p90=[0-9]+ wood_ge25=[0-9]+ stone_ge25=[0-9]+ wood_warm=[0-9]+ stone_warm=[0-9]+ wood_crop=[0-9]+ stone_crop=[0-9]+ wood_top=[0-9]+ stone_top=[0-9]+ wood_near=[0-9]+ stone_near=[0-9]+ wood_primitive_crop=[0-9]+ stone_primitive_crop=[0-9]+' evidence/mineral-production.log | sort -u > evidence/geographic-resource-balance.txt
+          test "$(wc -l < evidence/geographic-resource-balance.txt)" -eq 24
+          cat evidence/geographic-resource-balance.txt >> evidence/witnesses.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
