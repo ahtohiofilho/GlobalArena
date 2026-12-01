@@ -208,6 +208,12 @@ public sealed class FoundationResourceEconomicWeightTests
                 BigInteger foodGross = items.Skip(2).Take(6).Aggregate(BigInteger.Zero, (sum, item) => sum + Totals(item.Value).Gross);
                 BigInteger mineralGross = items.Skip(8).Aggregate(BigInteger.Zero, (sum, item) => sum + Totals(item.Value).Gross);
                 Console.WriteLine(FormattableString.Invariant($"R238E6C3H_CYCLE seed={seed} mode={mode} cycle={cycle} population={before.Workers.Workers.Count} productive={productive} logistics={logistics} wood_basal={wood.Demand - woodInstalled} stone_basal={stone.Demand - stoneInstalled} wood_installed={woodInstalled} stone_installed={stoneInstalled} all_installed={allInstalled} wood_goods={wood.Goods} stone_goods={stone.Goods} wood_gross={wood.Gross} stone_gross={stone.Gross} food_gross={foodGross} mineral_gross={mineralGross} all_gross={sale.GrossSalesScaled} replay=true"));
+                if (cycle == 99UL)
+                {
+                    AuditInstalledSources(seed, mode, before, incidence, fine, inventory);
+                    if (marginal)
+                        AuditRoadMix(seed, cycle, before, world, incidence, fine, signature, market, agriculture, minerals);
+                }
                 if (cycle == 29UL)
                 {
                     string expected = (seed, marginal) switch
@@ -247,6 +253,132 @@ public sealed class FoundationResourceEconomicWeightTests
             Console.WriteLine(FormattableString.Invariant($"{itemTag} seed={seed} item={item.Value} goods={goodsByItem[(int)item.Value - 1]} gross={grossByItem[(int)item.Value - 1]}"));
         string sumTag = marginal ? "R238E6C3G_SUM" : "R238E6C3E_SUM";
         Console.WriteLine(FormattableString.Invariant($"{sumTag} seed={seed} cycles=29 wood_goods={woodGoods} stone_goods={stoneGoods} wood_demand={woodDemand} stone_demand={stoneDemand} wood_gross={woodGross} stone_gross={stoneGross} wood_net={woodNet} stone_net={stoneNet} all_gross={allGross} hash={host.StateHash.HexDigest}"));
+    }
+
+
+    // Independent attribution before the projector's final per-node rounding.
+    // A numerator divided by 2,000,000 gives micro-goods. No artificial
+    // per-source rounding allocation is assigned to the observed market.
+    private static void AuditInstalledSources(int seed, string mode, WorldState opening,
+        PhysicalTacticalIncidenceMap incidence, FoundationFineFirstPhysicalGeography fine,
+        IReadOnlyList<FoundationPhysicalPresenceDemand> actual)
+    {
+        var policy = FoundationInventoryDemandPolicy.CreateCandidate();
+        var capital = new Dictionary<FoundationInventoryDemandSource, BigInteger>();
+        var totals = new Dictionary<(FoundationInventoryDemandSource Source, CommodityId Item), BigInteger>();
+        var byMarket = new Dictionary<(CivilizationId Owner, PhysicalTacticalTileId Node, CommodityId Item), BigInteger>();
+        void Add(CivilizationId owner, PhysicalTacticalTileId node,
+            FoundationInventoryDemandSource source, ulong money, uint halves)
+        {
+            foreach (var row in policy.Coefficients.Where(r => r.Source == source))
+            {
+                var n = (BigInteger)money * row.MicroGoodsPerWholeCapital * halves;
+                var sourceKey = (source, row.Commodity);
+                var marketKey = (owner, node, row.Commodity);
+                totals[sourceKey] = totals.GetValueOrDefault(sourceKey) + n;
+                byMarket[marketKey] = byMarket.GetValueOrDefault(marketKey) + n;
+            }
+        }
+        foreach (var project in opening.ProductiveInfrastructure.Projects.Where(p => p.IsActivated))
+        {
+            var source = FoundationInventoryDemandProjector.Source(project.Target);
+            capital[source] = capital.GetValueOrDefault(source) + project.FundedMoneyMicro;
+            Add(project.Investor, project.Target.Node, source, project.FundedMoneyMicro, 2U);
+        }
+        var edges = incidence.FineTopology.Edges.ToDictionary(e =>
+            new PhysicalTacticalEdgeId(incidence.Refinement.FineParameters, e.Id));
+        foreach (var edge in opening.Transport.Edges.Where(e => e.CommittedInvestmentMoneyMicro.GetValueOrDefault() > 0UL))
+        {
+            var physical = edges[edge.Edge];
+            var a = new PhysicalTacticalTileId(incidence.Refinement.FineParameters, physical.IncidentCellIds[0]);
+            var b = new PhysicalTacticalTileId(incidence.Refinement.FineParameters, physical.IncidentCellIds[1]);
+            var kind = fine.CrossingAtIndices((int)a.FineStrategicCellId.Value - 1, (int)b.FineStrategicCellId.Value - 1);
+            var source = kind switch
+            {
+                FoundationFineTransportCrossingKind.Ground => FoundationInventoryDemandSource.GroundLogistics,
+                FoundationFineTransportCrossingKind.Port => FoundationInventoryDemandSource.PortLogistics,
+                _ => throw new InvalidOperationException("Unexpected installed crossing.")
+            };
+            var owner = edge.InfrastructureOwner ?? throw new InvalidOperationException("Missing infrastructure owner.");
+            var money = edge.CommittedInvestmentMoneyMicro!.Value;
+            capital[source] = capital.GetValueOrDefault(source) + money;
+            if (source == FoundationInventoryDemandSource.GroundLogistics)
+            {
+                Add(owner, a, source, money, 1U);
+                Add(owner, b, source, money, 1U);
+            }
+            else
+                Add(owner, fine.SurfaceAt(a) == FoundationFineSurfaceKind.Land ? a : b, source, money, 2U);
+        }
+        var expected = byMarket.Where(p => p.Value >= 2_000_000UL)
+            .ToDictionary(p => p.Key, p => checked((ulong)(p.Value / 2_000_000UL)));
+        Assert.Equal(expected.Count, actual.Count);
+        foreach (var row in actual)
+            Assert.Equal(expected[(row.Owner, row.Node, row.Commodity)], row.DemandMicro);
+        Assert.Equal(byMarket.Values.Aggregate(BigInteger.Zero, (sum, v) => sum + v),
+            totals.Values.Aggregate(BigInteger.Zero, (sum, v) => sum + v));
+        foreach (var source in Enum.GetValues<FoundationInventoryDemandSource>())
+        {
+            var wood = totals.GetValueOrDefault((source, new CommodityId(1U)));
+            var stone = totals.GetValueOrDefault((source, new CommodityId(2U)));
+            var all = totals.Where(p => p.Key.Source == source).Aggregate(BigInteger.Zero, (sum, p) => sum + p.Value);
+            Console.WriteLine(FormattableString.Invariant($"R238E6C3I_SOURCE seed={seed} mode={mode} source={(uint)source} capital={capital.GetValueOrDefault(source)} wood_num={wood} stone_num={stone} all_num={all}"));
+        }
+    }
+
+    // Same signed late opening, same work queues, no new AI actions.
+    // Compare only the ground-logistics 50k/100k versus 75k/75k link mix.
+    // No coefficient is selected or changed in the actual game.
+    private static void AuditRoadMix(int seed, ulong cycle, WorldState opening,
+        WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography fine, FoundationFineFirstWorldgenIdentity signature,
+        FoundationAuthoritativeEconomicSettlementPolicy market, FoundationAgriculturalProductionPolicy agriculture,
+        FoundationMineralProductionPolicy minerals)
+    {
+        var candidate = FoundationInventoryDemandPolicy.CreateCandidate();
+        var balanced = new FoundationInventoryDemandPolicy(candidate.Coefficients.Select(r =>
+            r.Source == FoundationInventoryDemandSource.GroundLogistics && r.Commodity.Value is 1U or 2U
+                ? r with { MicroGoodsPerWholeCapital = 75_000UL }
+                : r));
+        Assert.Equal(candidate.Coefficients.Aggregate(BigInteger.Zero, (sum, r) => sum + r.MicroGoodsPerWholeCapital),
+            balanced.Coefficients.Aggregate(BigInteger.Zero, (sum, r) => sum + r.MicroGoodsPerWholeCapital));
+        var hash = new CanonicalWorldStateHasher();
+        var before = hash.Compute(opening);
+        var context = new SimulationContext(new TurnNumber(cycle), new SimulationSeed(712UL));
+        foreach (var scenario in new[] { (Name: "current", Policy: candidate), (Name: "equal", Policy: balanced) })
+        {
+            var projected = new FoundationInventoryDemandProjector(world, incidence, fine, signature, scenario.Policy).Project(opening);
+            var phase = new FoundationTemporalCollectiveTurnPhase(world, incidence,
+                new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), market, fine, signature,
+                persistentMoneyMicroPerWholeWork: 1_000_000UL, agriculture: agriculture,
+                enableExperimentalAutomaticBase: true, enableLocalPriceAllocation: true,
+                enableDefaultAutomaticBase: true, enableExclusiveNodeLabor: true, minerals: minerals,
+                inventoryDemandPolicy: scenario.Policy);
+            var result = phase.Resolve(new TurnResolutionInput(opening, Array.Empty<ISimulationCommand>(), context), opening);
+            var sale = Assert.Single(result.Events.OfType<FoundationTemporalSalesSettledEvent>());
+            Assert.Equal(hash.Compute(result.ResultingWorldState),
+                hash.Compute(phase.ReplayPersistentJournal(opening, result.EventLog, context)));
+            Assert.Equal(before, hash.Compute(opening));
+            var rows = sale.AuditedLocalEconomics!.Rows.Select(r => r.Commodity).ToArray();
+            Assert.Equal(sale.GrossSalesScaled, sale.TotalCivilizationCreditsScaled + sale.PhysicalFreightScaled);
+            Assert.Equal(sale.GrossSalesScaled, rows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.GrossSalesScaled));
+            Assert.Equal(sale.ProducedGoodsMicro, rows.Aggregate(0UL, (sum, r) => checked(sum + r.ReceivedMicro)));
+            var timeline = Assert.Single(result.Events.OfType<FoundationPersistentWorkerTurnEvent>());
+            var schedule = timeline.Slices.Select(s => new FoundationWorkerTemporalNodeSlice(
+                s.Worker, s.Node, s.DurationMicro, s.Activity == PhysicalWorkerActivity.Producing ? s.DurationMicro : 0U,
+                s.Activity, s.Occupation)).ToArray();
+            var basal = FoundationPhysicalPresenceDemographicProjector.Project(opening, schedule, market.Demand);
+            foreach (var item in market.Demand.Commodities)
+            {
+                BigInteger demand = basal.Demand.Concat(projected).Where(r => r.Commodity == item)
+                    .Aggregate(BigInteger.Zero, (sum, r) => sum + r.DemandMicro);
+                Assert.Equal(demand, rows.Where(r => r.Commodity == item).Aggregate(BigInteger.Zero, (sum, r) => sum + r.DemandMicro));
+            }
+            BigInteger Installed(uint item) => projected.Where(r => r.Commodity.Value == item).Aggregate(BigInteger.Zero, (sum, r) => sum + r.DemandMicro);
+            BigInteger Goods(uint item) => rows.Where(r => r.Commodity.Value == item).Aggregate(BigInteger.Zero, (sum, r) => sum + r.ProducedMicro);
+            BigInteger Gross(uint item) => rows.Where(r => r.Commodity.Value == item).Aggregate(BigInteger.Zero, (sum, r) => sum + r.GrossSalesScaled);
+            Console.WriteLine(FormattableString.Invariant($"R238E6C3I_ROAD seed={seed} mix={scenario.Name} wood_installed={Installed(1U)} stone_installed={Installed(2U)} wood_goods={Goods(1U)} stone_goods={Goods(2U)} wood_gross={Gross(1U)} stone_gross={Gross(2U)} all_gross={sale.GrossSalesScaled} replay=true"));
+        }
     }
 
     // Read-only local counterfactual: first full-turn available-worker quote
