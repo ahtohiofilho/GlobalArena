@@ -92,7 +92,9 @@ jobs:
   foundation-slice:
     name: New foundation CSharp economic cycle + executable console / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    # Includes targeted contracts, console/client builds, and the full
+    # historical suite (including the economic calibration matrices).
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
