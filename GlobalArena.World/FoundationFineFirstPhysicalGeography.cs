@@ -102,12 +102,20 @@ public sealed class FoundationFineFirstPhysicalGeography
     public IReadOnlyList<int> StrategicIncidentTileCount { get; }
     public int LandTileCount { get; }
 
+    // R238D.4A: one immutable geological field and one signed surface
+    // projection owned by this generated geography. Materialize once on
+    // demand; old world signature and economic paths remain unchanged.
+    private readonly Lazy<FoundationPlanetaryMineralField> _mineralField;
+    private readonly Lazy<FoundationPlanetaryMineralTileProjection> _minerals;
+    public FoundationPlanetaryMineralField MineralField => _mineralField.Value;
+    public FoundationPlanetaryMineralTileProjection Minerals => _minerals.Value;
+
     private FoundationFineFirstPhysicalGeography(
         WorldSeed seed, GoldbergParameters fine, GoldbergParameters coarse,
         long sea, IReadOnlyList<long> elevation,
         IReadOnlyList<long> moisture, IReadOnlyList<long> temperature,
         long[] strategicHeights, int[] strategicLand, int[] strategicCounts,
-        int landCount)
+        int landCount, StrategicTopology fineTopology, StrategicSphericalGeometry fineGeometry)
     {
         Seed = seed;
         FineParameters = fine;
@@ -120,6 +128,9 @@ public sealed class FoundationFineFirstPhysicalGeography
         StrategicLandTileCount = Array.AsReadOnly(strategicLand);
         StrategicIncidentTileCount = Array.AsReadOnly(strategicCounts);
         LandTileCount = landCount;
+        _mineralField = new(() => FoundationPlanetaryMineralField.Generate(Seed.Value));
+        _minerals = new(() => FoundationPlanetaryMineralTileProjection.BuildForFineWorld(
+            MineralField, this, fineTopology, fineGeometry));
     }
 
     public bool IsLand(PhysicalTacticalTileId id)
@@ -215,6 +226,6 @@ public sealed class FoundationFineFirstPhysicalGeography
         return new FoundationFineFirstPhysicalGeography(
             strategicWorld.Request.Seed, incidence.Refinement.FineParameters,
             incidence.Refinement.CoarseParameters, sea, elevation, moisture,
-            temperature, averages, landCounts, counts, land);
+            temperature, averages, landCounts, counts, land, fineWorld.StrategicTopology, geometry);
     }
 }
