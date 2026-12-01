@@ -24,12 +24,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Compare both allocators until turn 100
+      - name: Compare both allocators and evolving demand until turn 100
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p evidence
-          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationLongHorizonResourceTests.Seed${{ matrix.seed }}' --logger "console;verbosity=detailed" | tee evidence/horizon.log
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationLongHorizonResourceTests.Seed${{ matrix.seed }}|FullyQualifiedName~FoundationLongHorizonResourceTests.MaturitySeed${{ matrix.seed }}' --logger "console;verbosity=detailed" | tee evidence/horizon.log
           grep -oE 'R238E6C3H_CYCLE seed=[0-9]+ mode=(control|marginal) cycle=[0-9]+ population=[0-9]+ productive=[0-9]+ logistics=[0-9]+ wood_basal=[0-9]+ stone_basal=[0-9]+ wood_installed=[0-9]+ stone_installed=[0-9]+ all_installed=[0-9]+ wood_goods=[0-9]+ stone_goods=[0-9]+ wood_gross=[0-9]+ stone_gross=[0-9]+ food_gross=[0-9]+ mineral_gross=[0-9]+ all_gross=[0-9]+ replay=true' evidence/horizon.log | sort -u > evidence/witnesses.txt
           test "$(wc -l < evidence/witnesses.txt)" -eq 198
           grep -oE 'R238E6C3H_PREFIX seed=[0-9]+ mode=(control|marginal) hash=[A-Fa-f0-9]{64}' evidence/horizon.log | sort -u >> evidence/witnesses.txt
@@ -42,6 +42,35 @@ jobs:
           test "$(wc -l < evidence/witnesses.txt)" -eq 276
           grep -oE 'R238E6C3I_ROAD seed=[0-9]+ mix=(current|equal) wood_installed=[0-9]+ stone_installed=[0-9]+ wood_goods=[0-9]+ stone_goods=[0-9]+ wood_gross=[0-9]+ stone_gross=[0-9]+ all_gross=[0-9]+ replay=true' evidence/horizon.log | sort -u >> evidence/witnesses.txt
           test "$(wc -l < evidence/witnesses.txt)" -eq 278
+          grep -oE 'R238E6D6_TRACE seed=[0-9]+ profile=(fixed|evolving) cycle=[0-9]+ differs=[01] population=[0-9]+ productive=[0-9]+ logistics=[0-9]+ max_productive=[0-9]+ max_logistics=[0-9]+ installed=[0-9]+ wood_goods=[0-9]+ stone_goods=[0-9]+ food_goods=[0-9]+ mineral_goods=[0-9]+ wood_gross=[0-9]+ stone_gross=[0-9]+ food_gross=[0-9]+ mineral_gross=[0-9]+ zero_food=[0-9]+ gross=[0-9]+ hash=[A-Fa-f0-9]{64} replay=true' evidence/horizon.log | sort -u >> evidence/witnesses.txt
+          test "$(wc -l < evidence/witnesses.txt)" -eq 476
+          grep -oE 'R238E6D6_ITEM seed=[0-9]+ item=[0-9]+ goods=[0-9]+ basal=[0-9]+ installed=[0-9]+ gross=[0-9]+' evidence/horizon.log | sort -u >> evidence/witnesses.txt
+          test "$(wc -l < evidence/witnesses.txt)" -eq 496
+          # The histories must be identical until a demand difference is
+          # observed in the actual opening. After that, no equality quota.
+          awk '
+            /^R238E6D6_TRACE / {
+              for (i=2; i<=NF; i++) { split($i,p,"="); v[p[1]]=p[2] }
+              k=v["profile"] SUBSEP v["cycle"]
+              if (k in hash) exit 1
+              hash[k]=v["hash"]; changed[k]=v["differs"]
+            }
+            END {
+              prefix=0; first=0
+              for (c=1; c<=99; c++) {
+                f="fixed" SUBSEP c; e="evolving" SUBSEP c
+                if (!(f in hash) || !(e in hash)) exit 1
+                if (!first && changed[f] != changed[e]) exit 1
+                if (!first && (changed[f] == 1 || changed[e] == 1)) first=c
+                if (!first) {
+                  if (hash[f] != hash[e]) exit 1
+                  prefix++
+                }
+              }
+              printf "R238E6D6_PREFIX seed=%s identical=%d first_maturity=%d\n", seed, prefix, first
+            }' seed="${{ matrix.seed }}" evidence/witnesses.txt | tee evidence/maturity-prefix.txt
+          cat evidence/maturity-prefix.txt >> evidence/witnesses.txt
+          test "$(wc -l < evidence/witnesses.txt)" -eq 497
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -55,7 +84,7 @@ jobs:
         with:
           pattern: horizon-*
           path: evidence
-      - name: Compare 1668 exact witnesses
+      - name: Compare 2982 exact witnesses
         shell: bash
         run: |
           set -euo pipefail
