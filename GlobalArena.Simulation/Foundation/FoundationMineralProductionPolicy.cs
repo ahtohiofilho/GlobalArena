@@ -63,6 +63,25 @@ public sealed class FoundationMineralProductionPolicy
             .Output(natural.WholeTurnOutputMicro, 0UL));
     }
 
+    // Opening-only owner capital. The older three-pool opt-in fixtures
+    // remain primitive; the full ledger must use the same technical K.
+    internal (CommodityId Commodity, ulong WholeTurnOutput) ResolveWithCapital(
+        WorldState opening, CivilizationId owner, PhysicalTacticalTileId node, FoundationMineralId mineral)
+    {
+        if (opening.WorldBinding != WorldBinding)
+            throw new InvalidOperationException("Foreign mineral production world.");
+        if (!opening.ProductiveInfrastructure.HasMineralReferences)
+            return ResolvePrimitive(node, mineral);
+        var natural = Resolve(node, mineral);
+        var technical = FoundationTechnicalProductionCatalog.For(natural.Commodity);
+        var capital = opening.ProductiveInfrastructure.Read(new FoundationProductiveTarget(
+            node, FoundationProductiveActivity.Mining, mineral));
+        if (capital.ReferenceMoneyMicro != technical.ReferenceCapitalMoneyMicro)
+            throw new InvalidOperationException("Mineral reference differs from technical profile.");
+        ulong invested = capital.ReservedOwner == owner ? capital.ActivatedCapitalMoneyMicro : 0UL;
+        return (natural.Commodity, technical.Output(natural.WholeTurnOutputMicro, invested));
+    }
+
     /// <summary>Natural candidates only, in canonical mineral order.
     /// Ownership, visibility and assignment admission belong to callers.
     /// Marine and absent minerals cannot enter this enumeration.</summary>
