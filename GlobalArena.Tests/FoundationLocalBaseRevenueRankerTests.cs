@@ -1,5 +1,6 @@
 using System.Numerics;
 using GlobalArena.Runtime;
+using GlobalArena.World;
 using GlobalArena.Simulation.Foundation;
 
 namespace GlobalArena.Tests;
@@ -72,6 +73,34 @@ public sealed class FoundationLocalBaseRevenueRankerTests
         counts[(c.Occupation, c.Crop)] = 1;
         counts[(d.Occupation, d.Crop)] = 2;
         Assert.Equal(c, FoundationLocalBaseRevenueRanker.Select(new[] { d, c }, counts));
+    }
+
+    [Fact]
+    public void R238E3AIndependentMineralReservationsAndObservedZero()
+    {
+        var stone = Stone(10, 10);
+        var iron = stone with { Mineral = FoundationMineralId.Iron };
+        var gold = stone with { Mineral = FoundationMineralId.Gold };
+        var counts = new Dictionary<(PhysicalWorkerOccupation, byte?, FoundationMineralId?), uint>();
+        Assert.Equal(stone, FoundationLocalBaseRevenueRanker.SelectWithMinerals(new[] { iron, gold, stone }, counts));
+        counts[(stone.Occupation, null, null)] = 1U;
+        Assert.Equal(gold, FoundationLocalBaseRevenueRanker.SelectWithMinerals(new[] { iron, gold, stone }, counts));
+        counts[(gold.Occupation, null, gold.Mineral)] = 1U;
+        Assert.Equal(iron, FoundationLocalBaseRevenueRanker.SelectWithMinerals(new[] { iron, gold, stone }, counts));
+        Assert.Null(FoundationLocalBaseRevenueRanker.SelectWithMinerals(
+            new[] { iron with { LastLocalPriceMicro = 0UL, ReferencePriceMicro = ulong.MaxValue } }, counts));
+        Assert.Throws<ArgumentException>(() => FoundationLocalBaseRevenueRanker.SelectWithMinerals(new[] { iron, iron }, counts));
+    }
+
+    [Fact]
+    public void R238E3AInitialEstimateUsesDemandAndWholeEffortWithoutPriceFloor()
+    {
+        Assert.Equal(1_000_000UL, FoundationLocalBaseRevenueRanker.EstimateUnobservedPrice(1_000_000UL, 1_000_000U, 1_000_000UL));
+        Assert.Equal(500_000UL, FoundationLocalBaseRevenueRanker.EstimateUnobservedPrice(250_000UL, 1_000_000U, 1_000_000UL));
+        Assert.Equal(2_000_000UL, FoundationLocalBaseRevenueRanker.EstimateUnobservedPrice(1_000_000UL, 1_000_000U, 250_000UL));
+        Assert.Equal(0UL, FoundationLocalBaseRevenueRanker.EstimateUnobservedPrice(0UL, 1_000_000U, 1_000_000UL));
+        Assert.Equal(0UL, FoundationLocalBaseRevenueRanker.EstimateUnobservedPrice(1_000_000UL, 1_000_000U, 0UL));
+        Assert.Equal(1_000_000UL, FoundationLocalBaseRevenueRanker.EstimateUnobservedPrice(ulong.MaxValue, 1_000_000U, ulong.MaxValue));
     }
 
     [Fact]

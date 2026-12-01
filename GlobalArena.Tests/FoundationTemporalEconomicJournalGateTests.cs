@@ -766,6 +766,97 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     }
 
     [Fact]
+    public void R238E3AMineralAutomaticCalendarRespectsLocalDemandAndExclusiveLabor()
+    {
+        var (legacy, _, _, _, incidence, fine) = Fixture();
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 3);
+        var world = demo.Session.GeneratedWorld;
+        var signature = FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, fine);
+        var bound = demo.Session.Snapshot.PromoteFineFirstBeforeTransport(world, incidence, fine, signature)
+            .DeployInitialFineFirstPhysicalTransport(legacy.Transport, world, incidence, fine, signature);
+        var opening = FoundationPersistedEdgeTravelTransitions.DeployEmpty(bound
+            .DeployInitialTreasury(CivilizationTreasuryRuntimeState.CreateOpening(
+                bound.Civilizations.Civilizations.Select(c => (c, 0UL)))))
+            .WithConstructions(new FoundationConstructionRuntimeState(Array.Empty<FoundationConstructionProject>()))
+            .DeployInitialWorkerOrders().DeployInitialProductiveInfrastructure(ProductiveReferences());
+        var minerals = new FoundationMineralProductionPolicy(world, incidence, fine, opening.WorldBinding!, 1_000_000UL);
+        var crops = Enum.GetValues<GlobalArena.Foundation.Agriculture.CropId>()
+            .ToDictionary(c => c, c => new CommodityId((uint)c + 2U));
+        var agriculture = new FoundationAgriculturalProductionPolicy(fine, incidence, crops, 2_000_000UL,
+            new FoundationBasicResourceProductionPolicy(new CommodityId(1U), new CommodityId(2U), 1_000_000UL, 1_000_000UL));
+        var selectedMineral = FoundationMineralId.Uranium;
+        var selectedCommodity = FoundationMineralCommodityCatalog.CommodityFor(selectedMineral);
+        var cell = incidence.FineTopology.Cells.First(c => minerals.ResolvePrimitive(
+            new PhysicalTacticalTileId(incidence.Refinement.FineParameters, c.Id), selectedMineral).WholeTurnOutput > 0UL);
+        var node = new PhysicalTacticalTileId(incidence.Refinement.FineParameters, cell.Id);
+        var region = incidence.TileIncidences[(int)cell.Id.Value - 1].IncidentCoarseCellIds[0];
+        opening = opening.WithWorkers(new PhysicalWorkerRuntimeState(opening.Workers.Workers.Select(w =>
+            w.WithTacticalAssignment(node, region, PhysicalWorkerActivity.Other, PhysicalWorkerOccupation.Unassigned)),
+            tacticalLocationsAuthoritative: true, occupationsAuthoritative: true));
+        var items = Enumerable.Range(1, 20).Select(i => new CommodityId((uint)i)).ToArray();
+        var primitive = FoundationIndependentCommodityDemand.CreatePrimitive(items);
+        // Synthetic demand shock tests mineral selection, not the production
+        // balance, future inventory coefficients or a real market observation.
+        var shock = new FoundationActivityCommodityDemandPolicy(items,
+            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(p => items.Select(c =>
+                new FoundationActivityCommodityDemandCoefficient(p, c, c == selectedCommodity ? 1_000_000_000_000_000UL : 1UL))));
+        var router = new FoundationConstructionApproachRouter(world, incidence, fine, signature,
+            new FoundationGroundEdgeTravelTimePolicy(1_400_000UL));
+        FoundationPersistentWorkerTurnScheduler Scheduler(FoundationActivityCommodityDemandPolicy demand)
+        {
+            var policy = new FoundationAuthoritativeEconomicSettlementPolicy(demand,
+                new FoundationCommodityCargoConversionPolicy("r238e3a", demand.Commodities.Select(c =>
+                    new FoundationCommodityCargoConversion(c, 1_000_000UL))),
+                opening.Civilizations.Civilizations.Select(c => new FoundationPhysicalEconomicTaxRate(c, 0U)));
+            return new FoundationPersistentWorkerTurnScheduler(router, agriculture, policy,
+                enableLocalPriceAllocation: true, enableDefaultAutomaticBase: true,
+                enableExclusiveNodeLabor: true, minerals: minerals);
+        }
+        var context = new SimulationContext(new TurnNumber(1UL), new SimulationSeed(712UL));
+        var hash = new CanonicalWorldStateHasher();
+        var before = hash.Compute(opening);
+        var owner = opening.Civilizations.Civilizations.OrderBy(c => c.Value).First();
+        var winners = opening.Workers.Workers.Where(w => w.Owner == owner).Select(w => w.Id).ToHashSet();
+        var normalScheduler = Scheduler(primitive);
+        var (normal, normalEvent) = normalScheduler.Record(opening, context);
+        var normalInput = FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening, normalEvent.Slices,
+            primitive, agriculture, minerals, allowAutomaticMinerals: true);
+        Assert.Equal(winners.Count, normalInput.Production.Count);
+        Assert.All(normalInput.Production, p => Assert.Equal(owner, p.Owner));
+        Assert.Equal(hash.Compute(normal), hash.Compute(normalScheduler.Execute(opening, normalEvent, context)));
+        var scheduler = Scheduler(shock);
+        var (next, ev) = scheduler.Record(opening, context);
+        Assert.All(ev.Slices.Where(s => winners.Contains(s.Worker)), s =>
+        {
+            Assert.Equal(selectedMineral, s.Mineral);
+            Assert.Equal(PhysicalWorkerActivity.Producing, s.Activity);
+            Assert.Equal(node, s.Node);
+        });
+        Assert.All(ev.Slices.Where(s => !winners.Contains(s.Worker)), s =>
+        {
+            Assert.Null(s.Mineral);
+            Assert.Equal(PhysicalWorkerActivity.Other, s.Activity);
+        });
+        var inputs = FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening, ev.Slices,
+            shock, agriculture, minerals, allowAutomaticMinerals: true);
+        Assert.Equal(winners.Count, inputs.Production.Count);
+        Assert.All(inputs.Production, p =>
+        {
+            Assert.Equal(selectedCommodity, p.Commodity);
+            Assert.Equal(minerals.ResolvePrimitive(node, selectedMineral).WholeTurnOutput, p.ProducedMicro);
+            Assert.Equal(1_000_000U, p.EffortMicro);
+        });
+        Assert.Equal(hash.Compute(next), hash.Compute(scheduler.Execute(opening, ev, context)));
+        var altered = ev.Slices.Select(s => s.Mineral.HasValue ? s with { Mineral = null } : s).ToArray();
+        Assert.Throws<InvalidOperationException>(() => scheduler.Execute(opening, ev with { Slices = altered }, context));
+        Assert.Throws<InvalidOperationException>(() => FoundationTemporalEconomicTurnProjector.ProjectPersistent(
+            opening, ev.Slices, shock, agriculture, minerals));
+        Assert.Equal(before, hash.Compute(opening));
+    }
+
+    [Fact]
     public void R238E2AMineralPayloadCannotAliasCropStoneOrAutomatic()
     {
         Assert.Throws<ArgumentException>(() => new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Automatic,

@@ -1,5 +1,6 @@
 using System.Numerics;
 using GlobalArena.Runtime;
+using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
@@ -10,6 +11,7 @@ public sealed record FoundationLocalBaseCandidate(
     PhysicalWorkerOccupation Occupation, byte? Crop, ulong PotentialGoodsMicro,
     ulong? LastLocalPriceMicro, ulong ReferencePriceMicro)
 {
+    public FoundationMineralId? Mineral { get; init; }
     public ulong EffectivePriceMicro => LastLocalPriceMicro ?? ReferencePriceMicro;
     public BigInteger EstimatedRevenue => new BigInteger(PotentialGoodsMicro) * EffectivePriceMicro;
 }
@@ -26,8 +28,38 @@ public static class FoundationLocalBaseRevenueRanker
     {
         ArgumentNullException.ThrowIfNull(candidates);
         ArgumentNullException.ThrowIfNull(assigned);
-        var ordered = candidates.OrderBy(x => x.Occupation).ThenBy(x => x.Crop).ToArray();
-        if (ordered.Select(x => (x.Occupation, x.Crop)).Distinct().Count() != ordered.Length)
+        return SelectCore(candidates, assigned.ToDictionary(p => (p.Key.Occupation, p.Key.Crop, (FoundationMineralId?)null), p => p.Value), false);
+    }
+
+    internal static FoundationLocalBaseCandidate? SelectWithMinerals(
+        IEnumerable<FoundationLocalBaseCandidate> candidates,
+        IReadOnlyDictionary<(PhysicalWorkerOccupation Occupation, byte? Crop, FoundationMineralId? Mineral), uint> assigned) =>
+        SelectCore(candidates, assigned, true);
+
+    internal static FoundationLocalBaseCandidate? SelectForCalendar(
+        IEnumerable<FoundationLocalBaseCandidate> candidates,
+        IReadOnlyDictionary<(PhysicalWorkerOccupation Occupation, byte? Crop, FoundationMineralId? Mineral), uint> assigned,
+        bool mineralEnabled) => SelectCore(candidates, assigned, mineralEnabled);
+
+    // One-worker, local-only estimate for an unobserved market.
+    // This is not a price floor or actual market-clearing price.
+    internal static ulong EstimateUnobservedPrice(ulong demandIntensityMicro, uint workerDemandMultiplierMicro,
+        ulong wholeTurnOutputMicro)
+    {
+        if (wholeTurnOutputMicro == 0UL) return 0UL;
+        return checked((ulong)FoundationInfrastructureCapitalResponse.IntegerSquareRoot(
+            (BigInteger)demandIntensityMicro * workerDemandMultiplierMicro * 1_000_000UL / wholeTurnOutputMicro));
+    }
+
+    private static FoundationLocalBaseCandidate? SelectCore(
+        IEnumerable<FoundationLocalBaseCandidate> candidates,
+        IReadOnlyDictionary<(PhysicalWorkerOccupation Occupation, byte? Crop, FoundationMineralId? Mineral), uint> assigned,
+        bool mineralEnabled)
+    {
+        ArgumentNullException.ThrowIfNull(candidates);
+        ArgumentNullException.ThrowIfNull(assigned);
+        var ordered = candidates.OrderBy(x => x.Occupation).ThenBy(x => x.Crop).ThenBy(x => x.Mineral).ToArray();
+        if (ordered.Select(x => (x.Occupation, x.Crop, x.Mineral)).Distinct().Count() != ordered.Length)
             throw new ArgumentException("Duplicate local activity.", nameof(candidates));
         FoundationLocalBaseCandidate? best = null;
         BigInteger bestRevenue = BigInteger.Zero;
@@ -37,11 +69,14 @@ public static class FoundationLocalBaseRevenueRanker
             if (candidate.Occupation is not (PhysicalWorkerOccupation.Agriculture or
                 PhysicalWorkerOccupation.Forestry or PhysicalWorkerOccupation.Mining))
                 throw new ArgumentException("Only productive local activities are eligible.", nameof(candidates));
-            if (candidate.ReferencePriceMicro == 0UL)
+            if (candidate.Mineral is { } mineral && (!mineralEnabled || candidate.Crop.HasValue ||
+                candidate.Occupation != PhysicalWorkerOccupation.Mining || !Enum.IsDefined(mineral)))
+                throw new ArgumentException("Invalid mineral candidate.", nameof(candidates));
+            if (!mineralEnabled && candidate.ReferencePriceMicro == 0UL)
                 throw new ArgumentException("A positive initial reference price is required.", nameof(candidates));
             var revenue = candidate.EstimatedRevenue;
             if (revenue <= BigInteger.Zero) continue;
-            var divisor = BigInteger.One + assigned.GetValueOrDefault((candidate.Occupation, candidate.Crop));
+            var divisor = BigInteger.One + assigned.GetValueOrDefault((candidate.Occupation, candidate.Crop, candidate.Mineral));
             // Compare the rational scores exactly; canonical order wins ties.
             if (best is null || revenue * bestDivisor > bestRevenue * divisor)
             {

@@ -67,8 +67,8 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
         _agriculture = agriculture;
         _minerals = minerals;
         if (minerals is not null && (!ReferenceEquals(minerals.Geography, router.Geography) ||
-            experimentalAutomaticEconomy is not null || enableDefaultAutomaticBase))
-            throw new InvalidOperationException("Mineral calendar requires the same signed geography and explicit manual work until automatic integration.");
+            (experimentalAutomaticEconomy is not null && !enableLocalPriceAllocation)))
+            throw new InvalidOperationException("Mineral calendar requires the same signed geography and the local allocator when automatic.");
         _automaticEconomy = experimentalAutomaticEconomy;
         _automaticOperations = automaticOperations;
         UsesLocalPriceAllocation = enableLocalPriceAllocation;
@@ -518,7 +518,7 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
             using (FoundationTurnProfiler.Measure("automatic_allocation"))
                 calendar = UsesLocalPriceAllocation
                 ? FoundationLocalBaseCalendarPlanner.Plan(opening, _router.Incidence,
-                    _router.Geography, _automaticEconomy!, slices, intervals, _agriculture!)
+                    _router.Geography, _automaticEconomy!, slices, intervals, _agriculture!, _minerals)
                 : FoundationFrozenMarginalRevenueEstimator.Plan(opening, _router.Incidence,
                     _router.Geography, _automaticEconomy!, slices, intervals, _agriculture!, _automaticOperations,
                     context.Turn.Value - 1UL).Calendar.ToArray();
@@ -536,7 +536,7 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
                     queues[item.Worker].Orders.Count != 0)
                     throw new InvalidOperationException("Automatic base cannot supersede a physical task.");
                 changes.Add(item.Worker, new Mode(item.Worker, selected.Node, selected.Activity,
-                    selected.Occupation, null, null, selected.Crop));
+                    selected.Occupation, null, null, selected.Crop, Mineral: selected.Mineral));
             }
             state = AssignStationaryBatch(state, changes);
         }
