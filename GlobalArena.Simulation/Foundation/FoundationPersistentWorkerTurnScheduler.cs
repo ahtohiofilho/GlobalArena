@@ -13,6 +13,7 @@ public sealed record FoundationPersistentWorkerSlice(
 {
     // ProjectId is the legacy transport namespace. Productive work is distinct.
     public ulong? ProductiveProjectId { get; init; }
+    public FoundationMineralId? Mineral { get; init; }
 }
 
 public sealed record FoundationNavalLanding(FoundationNavalVoyage Voyage,
@@ -35,6 +36,7 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
     private readonly FoundationConstructionApproachRouter _router;
     private static readonly CanonicalWorldStateHasher Hasher = new();
     private readonly FoundationAgriculturalProductionPolicy? _agriculture;
+    private readonly FoundationMineralProductionPolicy? _minerals;
     private readonly FoundationAuthoritativeEconomicSettlementPolicy? _automaticEconomy;
     private readonly FoundationOperationalFreightShadowPolicy? _automaticOperations;
     internal bool UsesLocalPriceAllocation { get; }
@@ -58,10 +60,15 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
         bool enableExclusiveNodeLabor = false, bool enableNavalContinuation = false,
         ulong? navalDepartureTimeMicro = null,
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? navalScopes = null,
-        IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? productiveScopes = null)
+        IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? productiveScopes = null,
+        FoundationMineralProductionPolicy? minerals = null)
     {
         _router = router ?? throw new ArgumentNullException(nameof(router));
         _agriculture = agriculture;
+        _minerals = minerals;
+        if (minerals is not null && (!ReferenceEquals(minerals.Geography, router.Geography) ||
+            experimentalAutomaticEconomy is not null || enableDefaultAutomaticBase))
+            throw new InvalidOperationException("Mineral calendar requires the same signed geography and explicit manual work until automatic integration.");
         _automaticEconomy = experimentalAutomaticEconomy;
         _automaticOperations = automaticOperations;
         UsesLocalPriceAllocation = enableLocalPriceAllocation;
@@ -90,7 +97,7 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
 
     private sealed record Mode(PhysicalWorkerId Worker, PhysicalTacticalTileId Node,
         PhysicalWorkerActivity Activity, PhysicalWorkerOccupation Occupation,
-        ulong? Project, FoundationPendingEdgeTravel? Travel, byte? Crop = null, bool Productive = false);
+        ulong? Project, FoundationPendingEdgeTravel? Travel, byte? Crop = null, bool Productive = false, FoundationMineralId? Mineral = null);
 
     private static bool Produces(PhysicalWorkerOccupation occupation) =>
         occupation is PhysicalWorkerOccupation.Agriculture or PhysicalWorkerOccupation.Forestry
@@ -155,7 +162,9 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
         // Provisional conservative eligibility: retain preference but do not
         // invent work/output on incompatible physical surfaces.
         bool eligible = _router.Geography.SurfaceAtIndex(index) == FoundationFineSurfaceKind.Land;
-        if (eligible && preference.Crop is { } selected)
+        if (eligible && preference.Mineral is { } mineral)
+            eligible = _minerals!.ResolvePrimitive(node, mineral).WholeTurnOutput > 0UL;
+        else if (eligible && preference.Crop is { } selected)
             eligible = _agriculture!.Resolve(node, (CropId)selected).WholeTurnOutput > 0;
         else if (eligible && occupation == PhysicalWorkerOccupation.Agriculture && _agriculture is not null)
             eligible = _agriculture.LimitByClimate(node, worker.OutputMicroPerTurn) > 0UL;
@@ -166,7 +175,7 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
         if (!eligible)
             return new(worker.Id, node, PhysicalWorkerActivity.Other, PhysicalWorkerOccupation.Unassigned, null, null);
         return new(worker.Id, node, Produces(occupation) ? PhysicalWorkerActivity.Producing :
-            PhysicalWorkerActivity.Other, occupation, null, null, preference.Crop);
+            PhysicalWorkerActivity.Other, occupation, null, null, preference.Crop, Mineral: preference.Mineral);
     }
 
     private (WorldState Next, FoundationPersistentWorkerSlice[] Slices, FoundationNavalLanding[] Landings) Calculate(WorldState opening, SimulationContext context)
@@ -179,8 +188,10 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
             throw new InvalidOperationException("Persistent scheduling requires deployed ledgers.");
         // Reject unresolved policies before any timeline work, even if a task
         // would consume the entire turn. Only the opt-in fallback is implicit.
+        if (_minerals is not null && opening.WorldBinding != _minerals.WorldBinding)
+            throw new InvalidOperationException("Mineral calendar requires its own signed world binding.");
         foreach (var q in opening.WorkerOrders.Queues)
-            if (q.BaseActivity?.Mineral is not null)
+            if (q.BaseActivity?.Mineral is not null && _minerals is null)
                 throw new InvalidOperationException("Explicit mineral calendar execution is not activated.");
             else if (q.BaseActivity is { } b && ((b.Mode == FoundationWorkerBaseMode.Automatic && _automaticEconomy is null) ||
                 (b.Crop.HasValue && _agriculture is null)))
@@ -416,7 +427,7 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
                 uint work = m.Project.HasValue ? shares[m.Worker] : duration;
                 if (work > 0) slices.Add(new FoundationPersistentWorkerSlice(m.Worker, m.Node, now,
                     work, m.Activity, m.Occupation, m.Productive ? null : m.Project, m.Crop)
-                    { ProductiveProjectId = m.Productive ? m.Project : null });
+                    { ProductiveProjectId = m.Productive ? m.Project : null, Mineral = m.Mineral });
                 if (work < duration)
                 {
                     // Team completion can leave a sub-micro remainder for a
@@ -495,7 +506,7 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
                     .OrderBy(s => s.StartMicro).ToArray();
                 if (suffix.Length == 0 || suffix[0].StartMicro != item.Value ||
                     suffix.Any(s => s.Node != suffix[0].Node || s.Activity != PhysicalWorkerActivity.Other ||
-                        s.Occupation != PhysicalWorkerOccupation.Unassigned || s.ProjectId.HasValue || s.ProductiveProjectId.HasValue || s.Crop.HasValue) ||
+                        s.Occupation != PhysicalWorkerOccupation.Unassigned || s.ProjectId.HasValue || s.ProductiveProjectId.HasValue || s.Crop.HasValue || s.Mineral.HasValue) ||
                     suffix.Aggregate(0UL, (sum, s) => sum + s.DurationMicro) != Whole - item.Value)
                     throw new InvalidOperationException("Automatic base must occupy only the stationary available suffix.");
                 slices.RemoveAll(s => s.Worker == item.Key && s.StartMicro >= item.Value);

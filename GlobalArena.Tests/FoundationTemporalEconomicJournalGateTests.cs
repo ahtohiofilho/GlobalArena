@@ -664,6 +664,108 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     }
 
     [Fact]
+    public void R238E2BManualMineralCalendarProducesAllTwelveAndReplaysResidualTravel()
+    {
+        var (legacy, _, _, _, incidence, fine) = Fixture();
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 3);
+        var world = demo.Session.GeneratedWorld;
+        var signature = FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, fine);
+        var bound = demo.Session.Snapshot.PromoteFineFirstBeforeTransport(world, incidence, fine, signature)
+            .DeployInitialFineFirstPhysicalTransport(legacy.Transport, world, incidence, fine, signature);
+        var opening = FoundationPersistedEdgeTravelTransitions.DeployEmpty(bound
+            .DeployInitialTreasury(CivilizationTreasuryRuntimeState.CreateOpening(
+                bound.Civilizations.Civilizations.Select(c => (c, 0UL)))))
+            .WithConstructions(new FoundationConstructionRuntimeState(Array.Empty<FoundationConstructionProject>()))
+            .DeployInitialWorkerOrders().DeployInitialProductiveInfrastructure(ProductiveReferences());
+        var minerals = new FoundationMineralProductionPolicy(world, incidence, fine, opening.WorldBinding!, 1_000_000UL);
+        var router = new FoundationConstructionApproachRouter(world, incidence, fine, signature,
+            new FoundationGroundEdgeTravelTimePolicy(1_400_000UL));
+        var scheduler = new FoundationPersistentWorkerTurnScheduler(router, minerals: minerals);
+        var demand = FoundationIndependentCommodityDemand.CreatePrimitive(
+            Enumerable.Range(1, 20).Select(i => new CommodityId((uint)i)));
+        var worker = opening.Workers.Workers.First();
+        var context = new SimulationContext(new TurnNumber(1UL), new SimulationSeed(712UL));
+        var secondContext = new SimulationContext(new TurnNumber(2UL), new SimulationSeed(712UL));
+        var hasher = new CanonicalWorldStateHasher();
+        var before = hasher.Compute(opening);
+        PhysicalTacticalTileId Node(StrategicCellId id) => new(incidence.Refinement.FineParameters, id);
+        WorldState At(PhysicalTacticalTileId node, FoundationMineralId mineral)
+        {
+            var region = incidence.TileIncidences[(int)node.FineStrategicCellId.Value - 1].IncidentCoarseCellIds[0];
+            return opening.WithWorkers(new PhysicalWorkerRuntimeState(opening.Workers.Workers.Select(w =>
+                w.Id == worker.Id ? w.WithTacticalAssignment(node, region, PhysicalWorkerActivity.Other,
+                    PhysicalWorkerOccupation.Unassigned) : w), true, true))
+                .SetWorkerBaseActivity(worker.Owner, worker.Id, new FoundationWorkerBaseActivity(
+                    FoundationWorkerBaseMode.Manual, PhysicalWorkerOccupation.Mining, mineral: mineral));
+        }
+        foreach (var mineral in Enum.GetValues<FoundationMineralId>())
+        {
+            var node = Node(incidence.FineTopology.Cells.First(c =>
+                minerals.Resolve(Node(c.Id), mineral).WholeTurnOutputMicro > 0UL).Id);
+            var start = At(node, mineral);
+            var quote = minerals.Resolve(node, mineral);
+            var expected = FoundationTechnicalProductionCatalog.For(quote.Commodity).Output(quote.WholeTurnOutputMicro, 0UL);
+            Assert.True(expected > 0UL);
+            var (next, ev) = scheduler.Record(start, context);
+            var slices = ev.Slices.Where(s => s.Worker == worker.Id).ToArray();
+            Assert.All(slices, s => { Assert.Equal(mineral, s.Mineral); Assert.Null(s.Crop); Assert.Equal(PhysicalWorkerActivity.Producing, s.Activity); });
+            var input = FoundationTemporalEconomicTurnProjector.ProjectPersistent(start, ev.Slices, demand, minerals: minerals);
+            var output = Assert.Single(input.Production, p => p.Worker == worker.Id);
+            Assert.Equal(quote.Commodity, output.Commodity);
+            Assert.Equal(1_000_000U, output.EffortMicro);
+            Assert.Equal(expected, output.ProducedMicro);
+            Assert.Equal(hasher.Compute(next), hasher.Compute(scheduler.Execute(start, ev, context)));
+            var forged = ev.Slices.Select(s => s.Worker == worker.Id ? s with { Mineral = null } : s).ToArray();
+            Assert.Throws<InvalidOperationException>(() => scheduler.Execute(start, ev with { Slices = forged }, context));
+            Assert.Throws<InvalidOperationException>(() => FoundationTemporalEconomicTurnProjector.ProjectPersistent(start, forged, demand, minerals: minerals));
+            Assert.Throws<InvalidOperationException>(() => FoundationTemporalEconomicTurnProjector.ProjectPersistent(start, ev.Slices, demand));
+            var basicDemand = FoundationIndependentCommodityDemand.CreatePrimitive(Enumerable.Range(1, 8).Select(i => new CommodityId((uint)i)));
+            Assert.Throws<InvalidOperationException>(() => FoundationTemporalEconomicTurnProjector.ProjectPersistent(start, ev.Slices, basicDemand, minerals: minerals));
+            var absent = Node(incidence.FineTopology.Cells.First(c =>
+                fine.SurfaceAtIndex((int)c.Id.Value - 1) == FoundationFineSurfaceKind.Land &&
+                minerals.Resolve(Node(c.Id), mineral).WholeTurnOutputMicro == 0UL).Id);
+            var empty = At(absent, mineral);
+            var (_, idle) = scheduler.Record(empty, context);
+            Assert.All(idle.Slices.Where(s => s.Worker == worker.Id), s =>
+            { Assert.Equal(PhysicalWorkerActivity.Other, s.Activity); Assert.Null(s.Mineral); });
+            Assert.DoesNotContain(FoundationTemporalEconomicTurnProjector.ProjectPersistent(empty, idle.Slices, demand, minerals: minerals).Production, p => p.Worker == worker.Id);
+        }
+
+        var candidate = (from edge in incidence.FineTopology.Edges
+            where fine.CrossingAtIndices((int)edge.IncidentCellIds[0].Value - 1,
+                (int)edge.IncidentCellIds[1].Value - 1) == FoundationFineTransportCrossingKind.Ground
+            from id in edge.IncidentCellIds
+            let destination = Node(id)
+            let source = Node(edge.IncidentCellIds.Single(n => n != id))
+            from mineral in Enum.GetValues<FoundationMineralId>()
+            where minerals.Resolve(destination, mineral).WholeTurnOutputMicro > 0UL
+            orderby mineral != FoundationMineralId.Uranium, id.Value
+            select (Source: source, Destination: destination, Mineral: mineral)).First();
+        var moving = At(candidate.Source, candidate.Mineral).InsertWorkerOrder(
+            worker.Owner, worker.Id, 0, FoundationWorkerOrderKind.Move, candidate.Destination);
+        var (first, travel) = scheduler.Record(moving, context);
+        Assert.All(travel.Slices.Where(s => s.Worker == worker.Id), s =>
+        { Assert.Equal(PhysicalWorkerActivity.Traveling, s.Activity); Assert.Null(s.Mineral); });
+        Assert.Equal(400_000UL, first.EdgeTravels.Pending.Single(p => p.Worker == worker.Id).RemainingMicro);
+        var (second, arrival) = scheduler.Record(first, secondContext);
+        var arrived = arrival.Slices.Where(s => s.Worker == worker.Id).ToArray();
+        Assert.Equal(400_000U, arrived[0].DurationMicro);
+        Assert.Null(arrived[0].Mineral);
+        Assert.Equal(600_000U, arrived[1].DurationMicro);
+        Assert.Equal(candidate.Mineral, arrived[1].Mineral);
+        Assert.Equal(candidate.Destination, arrived[1].Node);
+        var projected = FoundationTemporalEconomicTurnProjector.ProjectPersistent(first, arrival.Slices, demand, minerals: minerals);
+        var residual = Assert.Single(projected.Production, p => p.Worker == worker.Id);
+        var arrivalQuote = minerals.ResolvePrimitive(candidate.Destination, candidate.Mineral);
+        Assert.Equal(600_000U, residual.EffortMicro);
+        Assert.Equal(arrivalQuote.WholeTurnOutput * 600_000UL / 1_000_000UL, residual.ProducedMicro);
+        Assert.Equal(hasher.Compute(second), hasher.Compute(scheduler.Execute(first, arrival, secondContext)));
+        Assert.Equal(before, hasher.Compute(opening));
+    }
+
+    [Fact]
     public void R238E2AMineralPayloadCannotAliasCropStoneOrAutomatic()
     {
         Assert.Throws<ArgumentException>(() => new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Automatic,
