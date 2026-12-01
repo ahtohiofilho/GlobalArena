@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'GlobalArena.Simulation/Foundation/FoundationInventoryDemandProjector.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalNativeMarketInputs.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalNativeMarginalMarketPlanner.cs'
+      - 'GlobalArena.Tests/FoundationTemporalNativeMarketTests.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationTemporalCollectiveTurnPhase.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicJournalGate.cs'
       - 'GlobalArena.Runtime/FoundationProductiveInfrastructureRuntimeState.cs'
@@ -48,7 +51,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationMineralProductionPolicyTests|FullyQualifiedName~FoundationIndependentCommodityDemandTests|FullyQualifiedName~FoundationUniversalCapitalResponseTests|FullyQualifiedName~R235B|FullyQualifiedName~FoundationTechnicalProductionCatalogTests|FullyQualifiedName~R238E2A|FullyQualifiedName~R238E2B|FullyQualifiedName~R238E3A|FullyQualifiedName~R238E4A|FullyQualifiedName~R238E5A|FullyQualifiedName~R238E6A|FullyQualifiedName~R235C|FullyQualifiedName~R235D|FullyQualifiedName~FoundationLocalBaseRevenueRankerTests' --logger "console;verbosity=detailed" | tee evidence/mineral-production.log
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationMineralProductionPolicyTests|FullyQualifiedName~FoundationIndependentCommodityDemandTests|FullyQualifiedName~FoundationUniversalCapitalResponseTests|FullyQualifiedName~R235B|FullyQualifiedName~FoundationTechnicalProductionCatalogTests|FullyQualifiedName~R238E2A|FullyQualifiedName~R238E2B|FullyQualifiedName~R238E3A|FullyQualifiedName~R238E4A|FullyQualifiedName~R238E5A|FullyQualifiedName~R238E6A|FullyQualifiedName~FoundationTemporalNativeMarketTests|FullyQualifiedName~R235C|FullyQualifiedName~R235D|FullyQualifiedName~FoundationLocalBaseRevenueRankerTests' --logger "console;verbosity=detailed" | tee evidence/mineral-production.log
           grep -oE 'R238E1_PRODUCTION_PASS fine=[0-9]+ seed=[0-9]+ terrestrial=[0-9]+ marine_hidden=[0-9]+ sea_ice_hidden=[0-9]+ empty_land=[0-9]+ frozen_land=[0-9]+' evidence/mineral-production.log | sort > evidence/witnesses.txt
           test "$(wc -l < evidence/witnesses.txt)" -eq 4
           grep -oE 'R238E1C_EXACT_PASS cases=360 legacy=true production=true freight=true' evidence/mineral-production.log >> evidence/witnesses.txt

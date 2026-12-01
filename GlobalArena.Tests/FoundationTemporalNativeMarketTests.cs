@@ -137,6 +137,61 @@ public sealed class FoundationTemporalNativeMarketTests
     }
 
     [Fact]
+    public void R238E6B1InventoryBuyersDoNotRequireWorkerPresence()
+    {
+        var (world, worker, destination, movement, incidence, fine) = Fixture();
+        var before = FoundationPersistedEdgeTravelTransitions.DeployEmpty(world);
+        var turn = new TurnNumber(1UL);
+        var phase = new FoundationEdgeTravelTurnPhase(movement,
+            new FoundationGroundEdgeTravelTimePolicy(1_400_000UL));
+        var resolved = phase.Resolve(new TurnResolutionInput(before,
+            new ISimulationCommand[] { new FoundationEdgeTravelTurnCommand(
+                new CommandId(turn, 1UL), worker.Owner, worker.Id, destination, isStart: true) },
+            new SimulationContext(turn, new SimulationSeed(712UL))), before);
+        var temporal = FoundationTemporalEconomicTurnProjector.Project(
+            before, resolved.ResultingWorldState,
+            new[] { Assert.IsType<FoundationEdgeTravelTurnEvent>(Assert.Single(resolved.Events)) }, Demand());
+        var policy = Demand();
+        var basal = FoundationTemporalNativeMarketInputs.FromTemporal(before, temporal, policy);
+        var empty = new PhysicalTacticalTileId(incidence.Refinement.FineParameters,
+            incidence.FineTopology.Cells.First(c =>
+                fine.CanTraverseOnFoot(checked((int)c.Id.Value - 1)) &&
+                !temporal.Slices.Any(s => s.Node.FineStrategicCellId == c.Id)).Id);
+        var occupied = basal.DemandByCivilization.First();
+        var additions = new[]
+        {
+            new FoundationPhysicalPresenceDemand(occupied.Owner, occupied.Tile, occupied.Commodity, 37UL),
+            new FoundationPhysicalPresenceDemand(occupied.Owner, empty, occupied.Commodity, 2_000_000UL)
+        };
+        var combined = FoundationTemporalNativeMarketInputs.FromTemporal(before, temporal, policy, additions);
+        var oldRow = Assert.Single(combined.DemandByCivilization, d =>
+            d.Tile == occupied.Tile && d.Owner == occupied.Owner && d.Commodity == occupied.Commodity);
+        Assert.Equal(occupied.WorkerCount, oldRow.WorkerCount);
+        Assert.Equal(occupied.DemandMicro + 37UL, oldRow.DemandMicro);
+        var newRow = Assert.Single(combined.DemandByCivilization, d => d.Tile == empty);
+        Assert.Equal(0, newRow.WorkerCount);
+        Assert.Equal(2_000_000UL, newRow.DemandMicro);
+        Assert.Equal(basal.DistinctWorkers, combined.DistinctWorkers);
+        Assert.Equal(basal.TotalCommodityDemandMicro + 2_000_037UL, combined.TotalCommodityDemandMicro);
+        Assert.Equal(basal.TotalActiveCapacityMicroPerTurn, combined.TotalActiveCapacityMicroPerTurn);
+        Assert.Equal(basal.DemandByCivilization.ToArray(),
+            FoundationTemporalNativeMarketInputs.FromTemporal(before, temporal, policy,
+                Array.Empty<FoundationPhysicalPresenceDemand>()).DemandByCivilization.ToArray());
+        Assert.Throws<InvalidOperationException>(() =>
+            FoundationTemporalNativeMarketInputs.FromTemporal(before, temporal, policy,
+                additions.Concat(new[] { additions[0] }).ToArray()));
+
+        var cargo = new FoundationCommodityCargoConversionPolicy("test-cargo",
+            policy.Commodities.Select(id => new FoundationCommodityCargoConversion(id, 1_000_000UL)));
+        var plan = FoundationTemporalNativeMarginalMarketPlanner.CoordinateVerified(
+            before, incidence, temporal, policy, cargo, 64, fine, null, null,
+            useProgressiveDistribution: true, inventoryDemand: additions);
+        Assert.Equal(temporal.TotalProductionMicro, plan.AllocationAudit.TotalAllocatedGoodsMicro);
+        Assert.Contains(plan.MarketTotals, row => row.Tile == empty &&
+            row.Buyer == occupied.Owner && row.Commodity == occupied.Commodity && row.DemandMicro == 2_000_000UL);
+    }
+
+    [Fact]
     public void NativeTemporalMarketRejectsWrongSourceWorld()
     {
         var (world, worker, destination, movement, incidence, fine) = Fixture();
