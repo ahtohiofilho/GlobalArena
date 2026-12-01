@@ -33,8 +33,13 @@ public partial class Main
                 if (binding != RuntimeWorldBinding.FromFineFirst(host.Session.GeneratedWorld, host.Incidence, fine, identity))
                     throw new InvalidOperationException("Actual Godot opening is not bound to its complete mineral field.");
             }
+            bool mineralMarket = System.Environment.GetEnvironmentVariable("GA_NEXT_R238_MARKET") != "legacy" && expectedMinerals;
+            int commodityCount = mineralMarket ? 20 : 8;
+            if ((host.MineralProduction is not null) != mineralMarket ||
+                start.ProductiveInfrastructure.References.Count != (mineralMarket ? 15 : 3))
+                throw new InvalidOperationException("Unexpected productive market deployment.");
             if (!host.PurchasedDemographyEnabled || !host.ProductiveInfrastructureEnabled ||
-                !host.DefaultAutomaticBaseEnabled || host.StateHash.FormatVersion != 32U ||
+                !host.DefaultAutomaticBaseEnabled || host.StateHash.FormatVersion != (mineralMarket ? 35U : 32U) ||
                 start.Workers.Workers.Count != 2 ||
                 owners.Any(c => start.Workers.Workers.Count(w => w.Owner == c) != 1) ||
                 start.Treasury.Accounts.Any(a => !a.CashScaled.IsZero) ||
@@ -98,14 +103,20 @@ public partial class Main
                             1_000_000_000_000UL)));
                     var local = host.GetLastClosedLocalEconomics(human, node.Key) ??
                         throw new InvalidOperationException("Missing own demand evidence.");
-                    if (local.Commodities.Count() != 8 ||
+                    if (local.Commodities.Count() != commodityCount ||
                         !local.Commodities.Select(r => r.Commodity.Value).OrderBy(v => v)
-                            .SequenceEqual(Enumerable.Range(1, 8).Select(v => (uint)v)) ||
-                        local.Commodities.Any(r => r.DemandMicro != Expected(r.Commodity.Value <= 2U ? 799_992UL : 999_990UL)))
+                            .SequenceEqual(Enumerable.Range(1, commodityCount).Select(v => (uint)v)) ||
+                        local.Commodities.Any(r => r.DemandMicro != Expected(r.Commodity.Value <= 2U ? 799_992UL : r.Commodity.Value <= 8U ? 999_990UL : 33_333UL)))
                         throw new InvalidOperationException($"Independent per-item demand mismatch at cycle {cycle}.");
                 }
-                GD.Print($"GA_NEXT_R238E1B_DEMAND_PASS cycle={cycle} commodities=8 primitive=true worker_time=true");
+                GD.Print($"GA_NEXT_R238E1B_DEMAND_PASS cycle={cycle} commodities={commodityCount} primitive=true worker_time=true");
 
+                if (mineralMarket && (host.StateHash.FormatVersion != 35U ||
+                    after.ProductiveInfrastructure.References.Count != 15 ||
+                    receipt.TemporalEconomicSettlement.ProducedGoodsMicro == 0UL ||
+                    receipt.TemporalEconomicSettlement.TotalCivilizationCreditsScaled +
+                        receipt.TemporalEconomicSettlement.PhysicalFreightScaled != receipt.TemporalEconomicSettlement.GrossSalesScaled))
+                    throw new InvalidOperationException("Full market close did not conserve real output and revenue.");
                 var oldIds = before.Workers.Workers.Select(w => w.Id).ToHashSet();
                 var newborns = after.Workers.Workers.Where(w => !oldIds.Contains(w.Id)).ToArray();
                 if (after.Workers.Workers.Count != before.Workers.Workers.Count + newborns.Length ||
@@ -177,13 +188,16 @@ public partial class Main
             }
             var final = host.Snapshot;
             var aiPurchased = final.PurchasedDemography.Get(ai).PurchasedWorkers;
-            if (humanPurchaseCycle == 0UL || firstAiPurchaseCycle == 0UL ||
-                aiPurchased == 0UL || host.StateHash.FormatVersion != 33U)
+            if (!mineralMarket && (humanPurchaseCycle == 0UL || firstAiPurchaseCycle == 0UL ||
+                aiPurchased == 0UL || host.StateHash.FormatVersion != 33U))
                 throw new InvalidOperationException("Both singleton civilizations must complete a paid birth.");
             var sorted = elapsed.OrderBy(v => v).ToArray();
             GD.Print($"GA_NEXT_R236G_OBSERVATION first_human={humanPurchaseCycle} first_ai={firstAiPurchaseCycle} ai_purchased={aiPurchased} ai_peak_sites={peakAiSites} ai_moves={aiMoves} ai_productive={aiProductive} ai_logistics={aiLogistics} median_ms={sorted[sorted.Length / 2]} max_ms={sorted[^1]}");
             GD.Print($"GA_NEXT_R238D4C_REPLAY_PASS cycles=29 binding={binding.WorldSignatureFormatVersion} digest={binding.WorldSignatureSha256Hex} stable=true");
-            GD.Print("GA_NEXT_R236G_INTEGRATED_PASS cycles=29 turn=30 human_paid=true ai_paid=true cash=true replay=true hash_v=33");
+            if (mineralMarket)
+                GD.Print($"GA_NEXT_R238E5B_INTEGRATED_PASS cycles=29 turn=30 commodities=20 productive_types=15 cash=true replay=true hash_v=35 human_first={humanPurchaseCycle} ai_first={firstAiPurchaseCycle}");
+            else
+                GD.Print("GA_NEXT_R236G_INTEGRATED_PASS cycles=29 turn=30 human_paid=true ai_paid=true cash=true replay=true hash_v=33");
             GetTree().Quit(0);
         }
         catch (Exception ex)
