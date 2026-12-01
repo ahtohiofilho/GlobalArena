@@ -85,6 +85,9 @@ public partial class Main
                 names.Add(basic.Stone, "Stone");
             }
         }
+        if (host.MineralProduction is not null)
+            foreach (var mineral in FoundationMineralCommodityCatalog.Minerals)
+                names.Add(FoundationMineralCommodityCatalog.CommodityFor(mineral), mineral.ToString());
         return names;
     }
 
@@ -240,7 +243,18 @@ public partial class Main
         AddCityProductionRow(_productiveCapital, new[] { "Activity", "Active ($)", "Pending ($)", "Multiplier" }, true);
         foreach (var row in capital)
         {
-            var multiplier = Math.Sqrt(1.0 + (double)row.ActivatedCapitalMoneyMicro / row.ReferenceMoneyMicro);
+            double efficiency = 1.0;
+            if (host.MineralProduction is not null)
+            {
+                uint item = row.Target.Activity switch
+                {
+                    FoundationProductiveActivity.Forestry => 1U,
+                    FoundationProductiveActivity.Mining => 2U,
+                    _ => 3U
+                };
+                efficiency = FoundationTechnicalProductionCatalog.For(new CommodityId(item)).PrimitiveEfficiencyMicro / 1_000_000.0;
+            }
+            var multiplier = Math.Sqrt(efficiency * efficiency + (double)row.ActivatedCapitalMoneyMicro / row.ReferenceMoneyMicro);
             AddCityProductionRow(_productiveCapital, new[] { row.Target.Activity.ToString(),
                 FormatMoneyMicroForDisplay(row.ActivatedCapitalMoneyMicro),
                 FormatMoneyMicroForDisplay(row.PendingCapitalMoneyMicro),
