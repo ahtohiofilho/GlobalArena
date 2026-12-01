@@ -49,6 +49,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint PurchasedDemographyFormatVersion = 32U;
     public const uint PurchasedDemographyDebitFormatVersion = 33U;
     public const uint MineralBaseActivityFormatVersion = 34U;
+    public const uint MineralProductiveCapitalFormatVersion = 35U;
 
     private static readonly byte[] Magic =
     {
@@ -106,7 +107,8 @@ public sealed class CanonicalWorldStateHasher
         bool hasDemographicDebits = worldState.PurchasedDemography.IsInitialized &&
             worldState.Treasury.Accounts.Any(a => a.TotalDemographicPurchaseDebitsScaled.Sign != 0);
         var mineralBases = worldState.WorkerOrders.Queues.Where(q => q.BaseActivity?.Mineral is not null).ToArray();
-        var wireVersion = mineralBases.Length != 0 ? MineralBaseActivityFormatVersion :
+        var wireVersion = worldState.ProductiveInfrastructure.HasMineralReferences ? MineralProductiveCapitalFormatVersion :
+            mineralBases.Length != 0 ? MineralBaseActivityFormatVersion :
             hasDemographicDebits ? PurchasedDemographyDebitFormatVersion :
             worldState.PurchasedDemography.IsInitialized ? PurchasedDemographyFormatVersion :
             worldState.ProductiveInfrastructure.IsInitialized ? ProductiveInfrastructureFormatVersion :
@@ -775,6 +777,28 @@ public sealed class CanonicalWorldStateHasher
             {
                 AppendUInt64(hash, queue.Worker.Value);
                 AppendUInt32(hash, (uint)queue.BaseActivity!.Mineral!.Value);
+            }
+        }
+
+        if (worldState.ProductiveInfrastructure.HasMineralReferences)
+        {
+            // The existing section 58 carries amounts, activity, owner and
+            // progress. This section binds the distinct mineral identities
+            // to the same ordered references and project IDs.
+            AppendUInt32(hash, 61U);
+            var references = worldState.ProductiveInfrastructure.References.Where(r => r.Mineral.HasValue).ToArray();
+            AppendUInt32(hash, checked((uint)references.Length));
+            foreach (var reference in references)
+            {
+                AppendUInt32(hash, (uint)reference.Mineral!.Value);
+                AppendUInt64(hash, reference.ConstructionMoneyMicro);
+            }
+            var projects = worldState.ProductiveInfrastructure.Projects.Where(p => p.Target.Mineral.HasValue).ToArray();
+            AppendUInt32(hash, checked((uint)projects.Length));
+            foreach (var project in projects)
+            {
+                AppendUInt64(hash, project.Id);
+                AppendUInt32(hash, (uint)project.Target.Mineral!.Value);
             }
         }
 
