@@ -17,12 +17,28 @@ public enum FoundationInventoryDemandSource : byte
 public sealed record FoundationInventoryDemandCoefficient(
     FoundationInventoryDemandSource Source, CommodityId Commodity, ulong MicroGoodsPerWholeCapital);
 
+/// <summary>Explicit optional linear transition of a marginal demand rate.
+/// Capital is micro-money; rate is micro-goods per whole money.
+/// A missing primitive link starts at zero. Advanced zero is allowed.</summary>
+public sealed record FoundationInventoryDemandTransition(
+    FoundationInventoryDemandSource Source, CommodityId Commodity,
+    ulong StartCapitalMoneyMicro, ulong EndCapitalMoneyMicro,
+    ulong AdvancedMicroGoodsPerWholeCapital);
+
 public sealed class FoundationInventoryDemandPolicy
 {
     public IReadOnlyList<FoundationInventoryDemandCoefficient> Coefficients { get; }
     private readonly IReadOnlyDictionary<FoundationInventoryDemandSource, FoundationInventoryDemandCoefficient[]> _rows;
 
-    public FoundationInventoryDemandPolicy(IEnumerable<FoundationInventoryDemandCoefficient> coefficients)
+    public IReadOnlyList<FoundationInventoryDemandTransition> Transitions { get; }
+    private readonly IReadOnlyDictionary<FoundationInventoryDemandSource, CommodityId[]> _items;
+    private readonly IReadOnlyDictionary<(FoundationInventoryDemandSource, CommodityId), FoundationInventoryDemandTransition> _transitions;
+    // One exact common denominator for the integrated marginal rates.
+    // With no transitions this is 1, preserving historical arithmetic.
+    internal BigInteger IntegrationDenominator { get; }
+
+    public FoundationInventoryDemandPolicy(IEnumerable<FoundationInventoryDemandCoefficient> coefficients,
+        IEnumerable<FoundationInventoryDemandTransition>? transitions = null)
     {
         ArgumentNullException.ThrowIfNull(coefficients);
         var rows = coefficients.ToArray();
@@ -34,9 +50,63 @@ public sealed class FoundationInventoryDemandPolicy
         var ordered = rows.OrderBy(r => r.Source).ThenBy(r => r.Commodity.Value).ToArray();
         Coefficients = Array.AsReadOnly(ordered);
         _rows = ordered.GroupBy(r => r.Source).ToDictionary(g => g.Key, g => g.ToArray());
+        var changes = (transitions ?? Array.Empty<FoundationInventoryDemandTransition>()).ToArray();
+        uint Own(FoundationInventoryDemandSource source) => source switch
+        {
+            FoundationInventoryDemandSource.Forestry => 1U,
+            FoundationInventoryDemandSource.Stone => 2U,
+            >= FoundationInventoryDemandSource.Gold and <= FoundationInventoryDemandSource.Uranium => (uint)source + 5U,
+            _ => 0U
+        };
+        if (changes.Any(r => r is null || !Enum.IsDefined(r.Source) ||
+                r.Commodity.Value is not (1U or 2U or >= 9U and <= 20U) ||
+                r.Commodity.Value == Own(r.Source) ||
+                r.EndCapitalMoneyMicro <= r.StartCapitalMoneyMicro ||
+                (r.AdvancedMicroGoodsPerWholeCapital == 0UL &&
+                    !ordered.Any(b => b.Source == r.Source && b.Commodity == r.Commodity))) ||
+            changes.Select(r => (r.Source, r.Commodity)).Distinct().Count() != changes.Length)
+            throw new ArgumentException("Maturity transitions require unique valid nonfood cross-sector links and positive widths.");
+        var sorted = changes.OrderBy(r => r.Source).ThenBy(r => r.Commodity.Value).ToArray();
+        Transitions = Array.AsReadOnly(sorted);
+        _transitions = sorted.ToDictionary(r => (r.Source, r.Commodity));
+        _items = _rows.ToDictionary(p => p.Key, p => p.Value.Select(r => r.Commodity)
+            .Concat(sorted.Where(r => r.Source == p.Key).Select(r => r.Commodity))
+            .Distinct().OrderBy(c => c.Value).ToArray());
+        BigInteger denominator = BigInteger.One;
+        foreach (var row in sorted)
+        {
+            BigInteger width = 2 * (BigInteger)(row.EndCapitalMoneyMicro - row.StartCapitalMoneyMicro);
+            denominator = denominator / BigInteger.GreatestCommonDivisor(denominator, width) * width;
+        }
+        IntegrationDenominator = denominator;
     }
 
     internal IReadOnlyList<FoundationInventoryDemandCoefficient> For(FoundationInventoryDemandSource source) => _rows[source];
+
+    // Integral of a nonnegative marginal rate. The primitive rate applies
+    // through Start; it changes linearly to Advanced at End, then remains
+    // constant. No floating point, no per-project or per-source rounding.
+    // Returns capital*rate multiplied by IntegrationDenominator.
+    internal IEnumerable<(CommodityId Commodity, BigInteger Numerator)> Integrate(
+        FoundationInventoryDemandSource source, ulong installed)
+    {
+        foreach (var item in _items[source])
+        {
+            ulong primitive = _rows[source].FirstOrDefault(r => r.Commodity == item)?.MicroGoodsPerWholeCapital ?? 0UL;
+            BigInteger n = (BigInteger)installed * primitive * IntegrationDenominator;
+            if (_transitions.TryGetValue((source, item), out var row) && installed > row.StartCapitalMoneyMicro)
+            {
+                BigInteger width = row.EndCapitalMoneyMicro - row.StartCapitalMoneyMicro;
+                BigInteger elapsed = installed - row.StartCapitalMoneyMicro;
+                BigInteger ramp = BigInteger.Min(elapsed, width);
+                BigInteger tail = elapsed - ramp;
+                BigInteger delta = (BigInteger)row.AdvancedMicroGoodsPerWholeCapital - primitive;
+                n += delta * (ramp * ramp + 2 * width * tail) * (IntegrationDenominator / (2 * width));
+            }
+            if (n.Sign < 0) throw new InvalidOperationException("Negative integrated demand.");
+            if (n.Sign > 0) yield return (item, n);
+        }
+    }
 
     // Candidate only: no automatic activation, no calibration claim.
     // Noble metals have small cross-sector coefficients; omit direct
@@ -121,11 +191,10 @@ public sealed class FoundationInventoryDemandProjector
             ulong installed, uint halves)
         {
             if (!owners.Contains(owner)) throw new InvalidOperationException("Inventory owner is not registered.");
-            foreach (var row in _policy.For(source))
+            foreach (var row in _policy.Integrate(source, installed))
             {
                 var key = (owner, node, row.Commodity);
-                numerators[key] = numerators.GetValueOrDefault(key) +
-                    (BigInteger)installed * row.MicroGoodsPerWholeCapital * halves;
+                numerators[key] = numerators.GetValueOrDefault(key) + row.Numerator * halves;
             }
         }
         foreach (var group in opening.ProductiveInfrastructure.Projects.Where(p => p.IsActivated)
@@ -165,7 +234,7 @@ public sealed class FoundationInventoryDemandProjector
         }
         if (investedEdges.Count != 0) throw new InvalidOperationException("Foreign installed edge.");
         return Array.AsReadOnly(numerators.Select(p => new FoundationPhysicalPresenceDemand(
-                p.Key.Owner, p.Key.Node, p.Key.Item, checked((ulong)(p.Value / 2_000_000UL))))
+                p.Key.Owner, p.Key.Node, p.Key.Item, checked((ulong)(p.Value / (2_000_000UL * _policy.IntegrationDenominator)))))
             .Where(r => r.DemandMicro > 0UL).OrderBy(r => r.Owner.Value)
             .ThenBy(r => r.Node.FineStrategicCellId.Value).ThenBy(r => r.Commodity.Value).ToArray());
     }
