@@ -21,6 +21,18 @@ public partial class Main
             var human = _humanCivilization;
             var owners = new[] { human, ai };
             var start = host.Snapshot;
+            var binding = start.WorldBinding ?? throw new InvalidOperationException("Missing signed opening.");
+            bool expectedMinerals = System.Environment.GetEnvironmentVariable("GA_NEXT_R238_WORLD_IDENTITY") != "physical";
+            if (binding.HasMineralWorldIdentity != expectedMinerals)
+                throw new InvalidOperationException("Unexpected startup identity format in purchased opening.");
+            if (expectedMinerals)
+            {
+                var fine = _r123FineGeography ?? throw new InvalidOperationException("Missing canonical mineral geography.");
+                var identity = GlobalArena.World.FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(
+                    host.Session.GeneratedWorld, host.Incidence, fine);
+                if (binding != RuntimeWorldBinding.FromFineFirst(host.Session.GeneratedWorld, host.Incidence, fine, identity))
+                    throw new InvalidOperationException("Actual Godot opening is not bound to its complete mineral field.");
+            }
             if (!host.PurchasedDemographyEnabled || !host.ProductiveInfrastructureEnabled ||
                 !host.DefaultAutomaticBaseEnabled || host.StateHash.FormatVersion != 32U ||
                 start.Workers.Workers.Count != 2 ||
@@ -65,7 +77,8 @@ public partial class Main
                 var receipt = _integratedPurchasedReceipt ??
                     throw new InvalidOperationException($"Integrated demographic close rejected at cycle {cycle}.");
                 var after = host.Snapshot;
-                if (!receipt.ReplayMatched || receipt.Hash != host.StateHash ||
+                if (after.WorldBinding != binding ||
+                    !receipt.ReplayMatched || receipt.Hash != host.StateHash ||
                     receipt.Hash == beforeHash || receipt.Turn.Value != cycle ||
                     host.NextTurn.Value != cycle + 1UL ||
                     after.Treasury.LastSettledEconomicCycleOrdinal != cycle ||
@@ -150,6 +163,7 @@ public partial class Main
                 throw new InvalidOperationException("Both singleton civilizations must complete a paid birth.");
             var sorted = elapsed.OrderBy(v => v).ToArray();
             GD.Print($"GA_NEXT_R236G_OBSERVATION first_human={humanPurchaseCycle} first_ai={firstAiPurchaseCycle} ai_purchased={aiPurchased} ai_peak_sites={peakAiSites} ai_moves={aiMoves} ai_productive={aiProductive} ai_logistics={aiLogistics} median_ms={sorted[sorted.Length / 2]} max_ms={sorted[^1]}");
+            GD.Print($"GA_NEXT_R238D4C_REPLAY_PASS cycles=29 binding={binding.WorldSignatureFormatVersion} digest={binding.WorldSignatureSha256Hex} stable=true");
             GD.Print("GA_NEXT_R236G_INTEGRATED_PASS cycles=29 turn=30 human_paid=true ai_paid=true cash=true replay=true hash_v=33");
             GetTree().Quit(0);
         }
