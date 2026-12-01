@@ -36,6 +36,11 @@ public static class FoundationLocalBaseRevenueRanker
         IReadOnlyDictionary<(PhysicalWorkerOccupation Occupation, byte? Crop, FoundationMineralId? Mineral), uint> assigned) =>
         SelectCore(candidates, assigned, true);
 
+    internal static FoundationLocalBaseCandidate? SelectForCalendar(
+        IEnumerable<FoundationLocalBaseCandidate> candidates,
+        IReadOnlyDictionary<(PhysicalWorkerOccupation Occupation, byte? Crop, FoundationMineralId? Mineral), uint> assigned,
+        bool mineralEnabled) => SelectCore(candidates, assigned, mineralEnabled);
+
     // One-worker, local-only estimate for an unobserved market.
     // This is not a price floor or actual market-clearing price.
     internal static ulong EstimateUnobservedPrice(ulong demandIntensityMicro, uint workerDemandMultiplierMicro,
