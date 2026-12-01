@@ -14,6 +14,7 @@ on:
       - 'GlobalArena.Simulation/Foundation/FoundationMonetaryInfrastructureTurnPhase.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationLocalBaseRevenueRanker.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationLocalBaseCalendarPlanner.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationAuthoritativeEconomicSalesSettlementPhase.cs'
       - 'GlobalArena.Tests/FoundationLocalBaseRevenueRankerTests.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicTurnProjector.cs'
       - 'GlobalArena.Runtime/FoundationWorkerBaseActivity.cs'
@@ -44,7 +45,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -105,6 +106,13 @@ jobs:
           grep -oE 'R238E6C3F_ITEM seed=[0-9]+ item=[0-9]+ goods=[0-9]+ gross=[0-9]+' evidence/resource-economic-weight.log | sort -u >> evidence/resource-entry.txt
           test "$(wc -l < evidence/resource-entry.txt)" -eq 294
           cat evidence/resource-entry.txt >> evidence/witnesses.txt
+          grep -oE 'R238E6C3G_CYCLE seed=[0-9]+ cycle=[0-9]+ population=[0-9]+ wood_goods=[0-9]+ stone_goods=[0-9]+ wood_demand=[0-9]+ stone_demand=[0-9]+ wood_gross=[0-9]+ stone_gross=[0-9]+ wood_net=[0-9]+ stone_net=[0-9]+ replay=true' evidence/resource-economic-weight.log | sort -u > evidence/resource-marginal.txt
+          test "$(wc -l < evidence/resource-marginal.txt)" -eq 174
+          grep -oE 'R238E6C3G_ITEM seed=[0-9]+ item=[0-9]+ goods=[0-9]+ gross=[0-9]+' evidence/resource-economic-weight.log | sort -u >> evidence/resource-marginal.txt
+          test "$(wc -l < evidence/resource-marginal.txt)" -eq 294
+          grep -oE 'R238E6C3G_SUM seed=[0-9]+ cycles=29 wood_goods=[0-9]+ stone_goods=[0-9]+ wood_demand=[0-9]+ stone_demand=[0-9]+ wood_gross=[0-9]+ stone_gross=[0-9]+ wood_net=[0-9]+ stone_net=[0-9]+ all_gross=[0-9]+ hash=[A-Fa-f0-9]{64}' evidence/resource-economic-weight.log | sort -u >> evidence/resource-marginal.txt
+          test "$(wc -l < evidence/resource-marginal.txt)" -eq 300
+          cat evidence/resource-marginal.txt >> evidence/witnesses.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -39,6 +39,7 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
     private readonly FoundationMineralProductionPolicy? _minerals;
     private readonly FoundationAuthoritativeEconomicSettlementPolicy? _automaticEconomy;
     private readonly FoundationOperationalFreightShadowPolicy? _automaticOperations;
+    private readonly FoundationInventoryDemandProjector? _allocationInventory;
     internal bool UsesLocalPriceAllocation { get; }
     internal FoundationMineralProductionPolicy? MineralPolicy => _minerals;
     private readonly FoundationWorkerBaseActivity? _defaultBase;
@@ -62,7 +63,8 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
         ulong? navalDepartureTimeMicro = null,
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? navalScopes = null,
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? productiveScopes = null,
-        FoundationMineralProductionPolicy? minerals = null)
+        FoundationMineralProductionPolicy? minerals = null,
+        FoundationInventoryDemandProjector? allocationInventory = null)
     {
         _router = router ?? throw new ArgumentNullException(nameof(router));
         _agriculture = agriculture;
@@ -72,6 +74,10 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
             throw new InvalidOperationException("Mineral calendar requires the same signed geography and the local allocator when automatic.");
         _automaticEconomy = experimentalAutomaticEconomy;
         _automaticOperations = automaticOperations;
+        _allocationInventory = allocationInventory;
+        if (_automaticEconomy?.UseExperimentalLocalMarginalAllocation == true &&
+            (!enableLocalPriceAllocation || minerals is null || allocationInventory is null))
+            throw new InvalidOperationException("Marginal allocation experiment requires full signed installed-demand economy.");
         UsesLocalPriceAllocation = enableLocalPriceAllocation;
         if (enableDefaultAutomaticBase && (!enableLocalPriceAllocation || agriculture?.BasicResources is null))
             throw new InvalidOperationException("Default automatic base requires explicit local allocation and basic resources.");
@@ -519,7 +525,7 @@ public sealed class FoundationPersistentWorkerTurnScheduler : ISimulationEventEx
             using (FoundationTurnProfiler.Measure("automatic_allocation"))
                 calendar = UsesLocalPriceAllocation
                 ? FoundationLocalBaseCalendarPlanner.Plan(opening, _router.Incidence,
-                    _router.Geography, _automaticEconomy!, slices, intervals, _agriculture!, _minerals)
+                    _router.Geography, _automaticEconomy!, slices, intervals, _agriculture!, _minerals, _allocationInventory)
                 : FoundationFrozenMarginalRevenueEstimator.Plan(opening, _router.Incidence,
                     _router.Geography, _automaticEconomy!, slices, intervals, _agriculture!, _automaticOperations,
                     context.Turn.Value - 1UL).Calendar.ToArray();

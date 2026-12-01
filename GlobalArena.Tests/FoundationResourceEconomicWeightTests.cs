@@ -19,7 +19,34 @@ public sealed class FoundationResourceEconomicWeightTests
     [InlineData(20261015)]
     [InlineData(20261016)]
     [InlineData(20261017)]
-    public void R238E6C3EObserveWoodAndStoneAcrossSingletonGames(int seed)
+    public void R238E6C3EObserveWoodAndStoneAcrossSingletonGames(int seed) =>
+        Observe(seed, false);
+
+    [Theory]
+    [InlineData(20261012)]
+    [InlineData(20261013)]
+    [InlineData(20261014)]
+    [InlineData(20261015)]
+    [InlineData(20261016)]
+    [InlineData(20261017)]
+    public void R238E6C3GCompareLocalMarginalAllocation(int seed) =>
+        Observe(seed, true);
+
+    [Fact]
+    public void R238E6C3GLocalMarginalScoreUsesSameCurveAndOwnRevenue()
+    {
+        const ulong unit = 1_000_000UL;
+        BigInteger Score(ulong total, ulong own, ulong added) =>
+            FoundationLocalBaseCalendarPlanner.LocalMarginalGross(unit, total, own, added);
+        Assert.Equal(new BigInteger(1_000_000_000_000UL), Score(0, 0, unit));
+        Assert.True(Score(unit, unit, unit) < Score(0, 0, unit));
+        Assert.True(Score(unit, 0, unit) > Score(unit, unit, unit));
+        Assert.Equal(BigInteger.Zero, Score(unit, unit, 0));
+        Assert.Equal(BigInteger.Zero, FoundationLocalBaseCalendarPlanner.LocalMarginalGross(0, unit, unit, unit));
+        Assert.Throws<ArgumentException>(() => Score(0, unit, unit));
+    }
+
+    private static void Observe(int seed, bool marginal)
     {
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
             new WorldGenerationRequest(new WorldSeed((ulong)seed), WorldGenerationVersion.Initial,
@@ -35,7 +62,8 @@ public sealed class FoundationResourceEconomicWeightTests
             new FoundationCommodityCargoConversionPolicy("explicit-godot-economic-qa-only",
                 items.Select(i => new FoundationCommodityCargoConversion(i, 1_000_000UL))),
             owners.Select(c => new FoundationPhysicalEconomicTaxRate(c, c == owners[0] ? 1_000U : 500U)),
-            maxProducerPasses: 64, useTemporalProgressiveDistribution: true, requireSafeProgressiveRoutes: true);
+            maxProducerPasses: 64, useTemporalProgressiveDistribution: true, requireSafeProgressiveRoutes: true,
+            useExperimentalLocalMarginalAllocation: marginal);
         var configuration = new FoundationGameplayEconomicConfiguration(
             new FoundationNaturalTransportSeedingPolicy(
                 new FoundationNaturalTransportCostBand(250_000UL, 1_000_000UL),
@@ -109,7 +137,7 @@ public sealed class FoundationResourceEconomicWeightTests
             FoundationInventoryDemandPolicy.CreateCandidate());
         for (ulong cycle = 1; cycle <= 29UL; cycle++)
         {
-            AuditEntryQuotes(seed, cycle, host.Snapshot, fine, agriculture, minerals, market, inventoryProjector);
+            if (!marginal) AuditEntryQuotes(seed, cycle, host.Snapshot, fine, agriculture, minerals, market, inventoryProjector);
             var receipt = Assert.IsType<FoundationTacticalCollectiveReceipt>(host.TryCloseTurn());
             Assert.True(receipt.ReplayMatched);
             Assert.Equal(receipt.Hash, host.StateHash);
@@ -139,12 +167,15 @@ public sealed class FoundationResourceEconomicWeightTests
             woodDemand += wood.Demand; stoneDemand += stone.Demand;
             woodGross += wood.Gross; stoneGross += stone.Gross;
             woodNet += wood.Net; stoneNet += stone.Net; allGross += sale.GrossSalesScaled;
-            Console.WriteLine(FormattableString.Invariant($"R238E6C3E_CYCLE seed={seed} cycle={cycle} population={host.Snapshot.Workers.Workers.Count} wood_goods={wood.Goods} stone_goods={stone.Goods} wood_demand={wood.Demand} stone_demand={stone.Demand} wood_gross={wood.Gross} stone_gross={stone.Gross} wood_net={wood.Net} stone_net={stone.Net} replay=true"));
+            string cycleTag = marginal ? "R238E6C3G_CYCLE" : "R238E6C3E_CYCLE";
+            Console.WriteLine(FormattableString.Invariant($"{cycleTag} seed={seed} cycle={cycle} population={host.Snapshot.Workers.Workers.Count} wood_goods={wood.Goods} stone_goods={stone.Goods} wood_demand={wood.Demand} stone_demand={stone.Demand} wood_gross={wood.Gross} stone_gross={stone.Gross} wood_net={wood.Net} stone_net={stone.Net} replay=true"));
         }
         Assert.Equal(allGross, grossByItem.Aggregate(BigInteger.Zero, (sum, value) => sum + value));
+        string itemTag = marginal ? "R238E6C3G_ITEM" : "R238E6C3F_ITEM";
         foreach (var item in items)
-            Console.WriteLine(FormattableString.Invariant($"R238E6C3F_ITEM seed={seed} item={item.Value} goods={goodsByItem[(int)item.Value - 1]} gross={grossByItem[(int)item.Value - 1]}"));
-        Console.WriteLine(FormattableString.Invariant($"R238E6C3E_SUM seed={seed} cycles=29 wood_goods={woodGoods} stone_goods={stoneGoods} wood_demand={woodDemand} stone_demand={stoneDemand} wood_gross={woodGross} stone_gross={stoneGross} wood_net={woodNet} stone_net={stoneNet} all_gross={allGross} hash={host.StateHash.HexDigest}"));
+            Console.WriteLine(FormattableString.Invariant($"{itemTag} seed={seed} item={item.Value} goods={goodsByItem[(int)item.Value - 1]} gross={grossByItem[(int)item.Value - 1]}"));
+        string sumTag = marginal ? "R238E6C3G_SUM" : "R238E6C3E_SUM";
+        Console.WriteLine(FormattableString.Invariant($"{sumTag} seed={seed} cycles=29 wood_goods={woodGoods} stone_goods={stoneGoods} wood_demand={woodDemand} stone_demand={stoneDemand} wood_gross={woodGross} stone_gross={stoneGross} wood_net={woodNet} stone_net={stoneNet} all_gross={allGross} hash={host.StateHash.HexDigest}"));
     }
 
     // Read-only local counterfactual: first full-turn available-worker quote

@@ -1,3 +1,4 @@
+using System.Numerics;
 using GlobalArena.Foundation.Agriculture;
 using GlobalArena.Runtime;
 using GlobalArena.World;
@@ -17,7 +18,8 @@ internal static class FoundationLocalBaseCalendarPlanner
         FoundationAuthoritativeEconomicSettlementPolicy policy,
         IReadOnlyList<FoundationPersistentWorkerSlice> calendar,
         IReadOnlyList<FoundationBaseMarginalInterval> intervals,
-        FoundationAgriculturalProductionPolicy agriculture, FoundationMineralProductionPolicy? minerals = null)
+        FoundationAgriculturalProductionPolicy agriculture, FoundationMineralProductionPolicy? minerals = null,
+        FoundationInventoryDemandProjector? allocationInventory = null)
     {
         if (agriculture.BasicResourceCommodities.Any(c => !policy.Demand.Commodities.Contains(c)))
             throw new InvalidOperationException("Every basic resource requires explicit market demand.");
@@ -34,6 +36,49 @@ internal static class FoundationLocalBaseCalendarPlanner
         var workers = opening.Workers.Workers.ToDictionary(w => w.Id);
         var prices = (ReadHistory(opening) ?? Array.Empty<CivilizationObservedMarketPrice>())
             .ToDictionary(p => (p.Node, p.Commodity), p => p.PriceMicro);
+        bool marginal = policy.UseExperimentalLocalMarginalAllocation;
+        // Only the explicit experimental primitive profile may use this
+        // local proxy. Demand must not depend on the occupation we choose.
+        var demand = new Dictionary<(PhysicalTacticalTileId, CommodityId), ulong>();
+        var totalSupply = new Dictionary<(PhysicalTacticalTileId, CommodityId), ulong>();
+        var ownSupply = new Dictionary<(CivilizationId, PhysicalTacticalTileId, CommodityId), ulong>();
+        void Reserve(CivilizationId owner, PhysicalTacticalTileId node, CommodityId item, ulong goods)
+        {
+            var marketKey = (node, item);
+            var ownKey = (owner, node, item);
+            totalSupply[marketKey] = checked(totalSupply.GetValueOrDefault(marketKey) + goods);
+            ownSupply[ownKey] = checked(ownSupply.GetValueOrDefault(ownKey) + goods);
+        }
+        if (marginal)
+        {
+            if (minerals is null || allocationInventory is null ||
+                policy.Demand.Commodities.Any(item => Enum.GetValues<FoundationPhysicalDemandProfile>()
+                    .Any(profile => policy.Demand.IntensityMicroPerWorker(profile, item) !=
+                        FoundationIndependentCommodityDemand.PrimitiveIntensityMicro(item))))
+                throw new InvalidOperationException("Marginal allocation experiment requires occupation-independent primitive demand.");
+            // Presence is the complete actual time calendar, including
+            // movement and construction, before automatic occupation choices.
+            var schedule = ordered.Select(s => new FoundationWorkerTemporalNodeSlice(
+                s.Worker, s.Node, s.DurationMicro,
+                s.Activity == PhysicalWorkerActivity.Producing ? s.DurationMicro : 0U,
+                s.Activity, s.Occupation)).ToArray();
+            var presence = FoundationPhysicalPresenceDemographicProjector.Project(opening, schedule, policy.Demand);
+            foreach (var row in presence.Demand.Concat(allocationInventory.Project(opening)))
+            {
+                var key = (row.Node, row.Commodity);
+                demand[key] = checked(demand.GetValueOrDefault(key) + row.DemandMicro);
+            }
+            foreach (var g in ordered.Where(s => s.Activity == PhysicalWorkerActivity.Producing)
+                .GroupBy(s => (s.Worker, s.Node, s.Occupation, s.Crop, s.Mineral)))
+            {
+                var person = workers[g.Key.Worker];
+                var quote = FoundationTemporalEconomicTurnProjector.ResolveOpeningOutput(opening, person,
+                    g.Key.Node, g.Key.Occupation, g.Key.Crop, agriculture, g.Key.Mineral, minerals);
+                ulong effort = g.Aggregate(0UL, (sum, s) => checked(sum + s.DurationMicro));
+                Reserve(person.Owner, g.Key.Node, quote.Commodity,
+                    checked((ulong)((UInt128)quote.WholeTurnOutput * effort / 1_000_000UL)));
+            }
+        }
         var reservations = new Dictionary<(CivilizationId, PhysicalTacticalTileId),
             Dictionary<(PhysicalWorkerOccupation, byte?, FoundationMineralId?), uint>>();
         foreach (var interval in intervals.OrderBy(i => i.Worker.Value).ThenBy(i => i.StartMicro))
@@ -83,8 +128,34 @@ internal static class FoundationLocalBaseCalendarPlanner
                         worker.DemandMultiplierMicro, output.WholeTurnOutput);
                 return new FoundationLocalBaseCandidate(choice.Role, choice.Crop, goods, observed, reference)
                     { Mineral = choice.Mineral };
-            });
-            var selected = FoundationLocalBaseRevenueRanker.SelectForCalendar(candidates, counts, minerals is not null);
+            }).ToArray();
+            FoundationLocalBaseCandidate? selected;
+            if (!marginal)
+                selected = FoundationLocalBaseRevenueRanker.SelectForCalendar(candidates, counts, minerals is not null);
+            else
+            {
+                selected = null;
+                BigInteger best = BigInteger.Zero;
+                foreach (var candidate in candidates.OrderBy(c => c.Occupation).ThenBy(c => c.Crop).ThenBy(c => c.Mineral))
+                {
+                    var item = FoundationTemporalEconomicTurnProjector.ResolveOpeningOutput(opening, worker,
+                        idle.Node, candidate.Occupation, candidate.Crop, agriculture, candidate.Mineral, minerals).Commodity;
+                    var score = LocalMarginalGross(demand.GetValueOrDefault((idle.Node, item)),
+                        totalSupply.GetValueOrDefault((idle.Node, item)),
+                        ownSupply.GetValueOrDefault((worker.Owner, idle.Node, item)), candidate.PotentialGoodsMicro);
+                    if (score > best)
+                    {
+                        best = score;
+                        selected = candidate;
+                    }
+                }
+                if (selected is not null)
+                {
+                    var item = FoundationTemporalEconomicTurnProjector.ResolveOpeningOutput(opening, worker,
+                        idle.Node, selected.Occupation, selected.Crop, agriculture, selected.Mineral, minerals).Commodity;
+                    Reserve(worker.Owner, idle.Node, item, selected.PotentialGoodsMicro);
+                }
+            }
             if (selected is null) continue;
             ordered[index] = idle with { Activity = PhysicalWorkerActivity.Producing,
                 Occupation = selected.Occupation, Crop = selected.Crop, Mineral = selected.Mineral };
@@ -92,5 +163,17 @@ internal static class FoundationLocalBaseCalendarPlanner
             counts[activity] = checked(counts.GetValueOrDefault(activity) + 1U);
         }
         return ordered;
+    }
+
+    // Counterfactual gross receipt difference at one shared local market.
+    // No remote demand, freight or price history is inferred; not settlement.
+    // Use the exact continuous sqrt(D/Q) curve with canonical integer quotes.
+    internal static BigInteger LocalMarginalGross(ulong demand, ulong total, ulong own, ulong added)
+    {
+        if (own > total) throw new ArgumentException("Own supply exceeds total local supply.");
+        if (added == 0UL || demand == 0UL) return BigInteger.Zero;
+        BigInteger Price(ulong goods) => goods == 0UL ? BigInteger.Zero :
+            FoundationInfrastructureCapitalResponse.IntegerSquareRoot((BigInteger)demand * 1_000_000UL * 1_000_000UL / goods);
+        return (BigInteger)checked(own + added) * Price(checked(total + added)) - (BigInteger)own * Price(total);
     }
 }
