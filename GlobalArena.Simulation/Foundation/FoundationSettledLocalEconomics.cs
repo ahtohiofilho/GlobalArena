@@ -43,16 +43,19 @@ internal sealed class FoundationSettledLocalEconomics
     internal static FoundationSettledLocalEconomics FromClose(ulong ordinal,
         FoundationTemporalEconomicTurnInputs calendar,
         IReadOnlyList<FoundationPhysicalEconomicAccountingLine> lines,
-        FoundationSettledLocalPriceSnapshot prices, IEnumerable<CommodityId> commodities)
+        FoundationSettledLocalPriceSnapshot prices, IEnumerable<CommodityId> commodities,
+        IReadOnlyList<FoundationPhysicalPresenceDemand>? inventoryDemand = null)
     {
         if (prices.CycleOrdinal != ordinal) throw new InvalidOperationException("Local evidence cycle mismatch.");
         var catalog = commodities.OrderBy(c => c.Value).ToArray();
         var production = calendar.Production.ToLookup(p => (p.Owner, p.Node, p.Commodity));
-        var demand = calendar.Presence.Demand.ToLookup(p => (p.Owner, p.Node, p.Commodity));
+        var installed = inventoryDemand ?? Array.Empty<FoundationPhysicalPresenceDemand>();
+        var demand = calendar.Presence.Demand.Concat(installed).ToLookup(p => (p.Owner, p.Node, p.Commodity));
         var sales = lines.ToLookup(l => (Owner: l.Seller, Node: l.SourceTile, l.Commodity));
         var purchases = lines.ToLookup(l => (Owner: l.Buyer, Node: l.BuyerTile, l.Commodity));
         var rows = new List<FoundationOwnedLocalEconomicRow>();
-        foreach (var bucket in calendar.Presence.Buckets)
+        foreach (var bucket in calendar.Presence.Buckets.Select(p => (p.Owner, p.Node))
+            .Concat(installed.Select(p => (p.Owner, p.Node))).Distinct())
         foreach (var item in catalog)
         {
             var key = (bucket.Owner, bucket.Node, item);

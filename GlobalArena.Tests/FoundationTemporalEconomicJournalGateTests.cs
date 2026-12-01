@@ -1065,6 +1065,125 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         Assert.Throws<InvalidOperationException>(() => legacyPhase.ReplayPersistentJournal(opening, result.EventLog, context));
     }
 
+    [Fact]
+    public void R238E6B2InstalledDemandClosesAndReplaysFromOpeningOnly()
+    {
+        const FoundationMineralId mineral = FoundationMineralId.Iron;
+        var (legacy, _, _, _, incidence, fine) = Fixture();
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 3);
+        var world = demo.Session.GeneratedWorld;
+        var signature = FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, fine);
+        var bound = demo.Session.Snapshot.PromoteFineFirstBeforeTransport(world, incidence, fine, signature)
+            .DeployInitialFineFirstPhysicalTransport(legacy.Transport, world, incidence, fine, signature);
+        var opening = FoundationPersistedEdgeTravelTransitions.DeployEmpty(bound
+            .DeployInitialTreasury(CivilizationTreasuryRuntimeState.CreateOpening(
+                bound.Civilizations.Civilizations.Select(c => (c, 100_000_000UL)))))
+            .WithConstructions(new FoundationConstructionRuntimeState(Array.Empty<FoundationConstructionProject>()))
+            .DeployInitialWorkerOrders().DeployInitialProductiveInfrastructure(FoundationTechnicalProductionCatalog.ProductiveReferences());
+        var minerals = new FoundationMineralProductionPolicy(world, incidence, fine, opening.WorldBinding!, 1_000_000UL);
+        var crops = Enum.GetValues<GlobalArena.Foundation.Agriculture.CropId>()
+            .ToDictionary(c => c, c => new CommodityId((uint)c + 2U));
+        var agriculture = new FoundationAgriculturalProductionPolicy(fine, incidence, crops, 2_000_000UL,
+            new FoundationBasicResourceProductionPolicy(new CommodityId(1U), new CommodityId(2U), 1_000_000UL, 1_000_000UL));
+        var items = Enumerable.Range(1, 20).Select(i => new CommodityId((uint)i)).ToArray();
+        var demand = FoundationIndependentCommodityDemand.CreatePrimitive(items);
+        var market = new FoundationAuthoritativeEconomicSettlementPolicy(demand,
+            new FoundationCommodityCargoConversionPolicy("r238e5a", items.Select(c =>
+                new FoundationCommodityCargoConversion(c, 1_000_000UL))),
+            opening.Civilizations.Civilizations.Select(c => new FoundationPhysicalEconomicTaxRate(c, 0U)),
+            useTemporalProgressiveDistribution: true, requireSafeProgressiveRoutes: true);
+        var commodity = FoundationMineralCommodityCatalog.CommodityFor(mineral);
+        PhysicalTacticalTileId Node(StrategicCellId id) => new(incidence.Refinement.FineParameters, id);
+        var locations = (from edge in incidence.FineTopology.Edges
+            from id in edge.IncidentCellIds
+            let other = edge.IncidentCellIds.Single(x => x != id)
+            where fine.SurfaceAtIndex((int)other.Value - 1) == FoundationFineSurfaceKind.Land &&
+                fine.CrossingAtIndices((int)id.Value - 1, (int)other.Value - 1) == FoundationFineTransportCrossingKind.Ground &&
+                minerals.ResolvePrimitive(Node(id), mineral).WholeTurnOutput > 0UL
+            orderby id.Value, other.Value
+            select (Producer: Node(id), Buyer: Node(other))).First();
+        var worker = opening.Workers.Workers.First();
+        var owner = worker.Owner;
+        var foreign = opening.Civilizations.Civilizations.Single(c => c != owner);
+        StrategicCellId Region(PhysicalTacticalTileId node) =>
+            incidence.TileIncidences[(int)node.FineStrategicCellId.Value - 1].IncidentCoarseCellIds[0];
+        opening = opening.WithWorkers(new PhysicalWorkerRuntimeState(opening.Workers.Workers.Select(w =>
+        {
+            var node = w.Owner == owner ? locations.Producer : locations.Buyer;
+            return w.WithTacticalAssignment(node, Region(node), PhysicalWorkerActivity.Other, PhysicalWorkerOccupation.Unassigned);
+        }), true, true));
+        foreach (var other in opening.Workers.Workers.Where(w => w.Id != worker.Id))
+            opening = opening.SetWorkerBaseActivity(other.Owner, other.Id,
+                new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual, PhysicalWorkerOccupation.Mining));
+        opening = opening.SetWorkerBaseActivity(owner, worker.Id,
+            new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual,
+                PhysicalWorkerOccupation.Mining, mineral: mineral));
+        var candidate = FoundationInventoryDemandPolicy.CreateCandidate();
+        FoundationTemporalCollectiveTurnPhase Phase(FoundationInventoryDemandPolicy? inventory) =>
+            new(world, incidence, new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), market, fine, signature,
+                persistentMoneyMicroPerWholeWork: 1_000_000UL, agriculture: agriculture,
+                enableExperimentalAutomaticBase: true, enableLocalPriceAllocation: true,
+                enableDefaultAutomaticBase: true, enableExclusiveNodeLabor: true, minerals: minerals,
+                inventoryDemandPolicy: inventory);
+        var off = Phase(null);
+        var on = Phase(candidate);
+        var hash = new CanonicalWorldStateHasher();
+        var context = new SimulationContext(new TurnNumber(1UL), new SimulationSeed(712UL));
+        var projector = new FoundationInventoryDemandProjector(world, incidence, fine, signature, candidate);
+        TurnResolutionResult Close(FoundationTemporalCollectiveTurnPhase phase, WorldState state) =>
+            phase.Resolve(new TurnResolutionInput(state, Array.Empty<ISimulationCommand>(), context), state);
+        FoundationTemporalSalesSettledEvent Sale(TurnResolutionResult result) =>
+            Assert.Single(result.Events.OfType<FoundationTemporalSalesSettledEvent>());
+        Assert.Empty(projector.Project(opening));
+        var basal = Close(off, opening);
+        var noInventory = Close(on, opening);
+        Assert.Equal(hash.Compute(basal.ResultingWorldState), hash.Compute(noInventory.ResultingWorldState));
+        Assert.True(Sale(basal).AuditedLocalEconomics!.Identical(Sale(noInventory).AuditedLocalEconomics!));
+
+        var empty = Node(incidence.FineTopology.Cells.First(c =>
+            c.Id != locations.Producer.FineStrategicCellId && c.Id != locations.Buyer.FineStrategicCellId &&
+            fine.SurfaceAtIndex((int)c.Id.Value - 1) == FoundationFineSurfaceKind.Land).Id);
+        const ulong capital = 10_000_000UL;
+        var occupiedTarget = new FoundationProductiveTarget(locations.Producer, FoundationProductiveActivity.Forestry);
+        var emptyTarget = new FoundationProductiveTarget(empty, FoundationProductiveActivity.Forestry);
+        var pending = opening.FundProductiveConstruction(owner, occupiedTarget, capital, 1UL);
+        Assert.Empty(projector.Project(pending));
+        var pendingOff = Close(off, pending);
+        var pendingOn = Close(on, pending);
+        Assert.Equal(hash.Compute(pendingOff.ResultingWorldState), hash.Compute(pendingOn.ResultingWorldState));
+        var active = pending.RecordProductiveConstructionWork(1UL, 1UL).ActivateCompletedProductiveConstruction(1UL)
+            .FundProductiveConstruction(owner, emptyTarget, capital, 1UL)
+            .RecordProductiveConstructionWork(2UL, 1UL).ActivateCompletedProductiveConstruction(2UL);
+        var priorHash = hash.Compute(active);
+        var projected = projector.Project(active);
+        Assert.NotEmpty(projected);
+        var control = Close(off, active);
+        var integrated = Close(on, active);
+        var oldSale = Sale(control);
+        var newSale = Sale(integrated);
+        var oldRows = oldSale.AuditedLocalEconomics!;
+        var newRows = newSale.AuditedLocalEconomics!;
+        Assert.Null(oldRows.Read(owner, empty));
+        Assert.NotNull(newRows.Read(owner, empty));
+        foreach (var row in projected)
+        {
+            var original = oldRows.Read(row.Owner, row.Node)?.Single(r => r.Commodity == row.Commodity).DemandMicro ?? 0UL;
+            var combined = newRows.Read(row.Owner, row.Node)!.Single(r => r.Commodity == row.Commodity);
+            Assert.Equal(checked(original + row.DemandMicro), combined.DemandMicro);
+        }
+        Assert.Equal(oldSale.ProducedGoodsMicro, newSale.ProducedGoodsMicro);
+        Assert.Equal(oldSale.FoodIntake!.ToArray(), newSale.FoodIntake!.ToArray());
+        Assert.NotEqual(oldSale.GrossSalesScaled, newSale.GrossSalesScaled);
+        Assert.Equal(newSale.GrossSalesScaled, newSale.TotalCivilizationCreditsScaled + newSale.PhysicalFreightScaled);
+        Assert.Equal(newSale.ProducedGoodsMicro, newRows.Rows.Aggregate(0UL, (sum, row) => checked(sum + row.Commodity.ReceivedMicro)));
+        Assert.Equal(hash.Compute(integrated.ResultingWorldState),
+            hash.Compute(on.ReplayPersistentJournal(active, integrated.EventLog, context)));
+        Assert.Throws<InvalidOperationException>(() => off.ReplayPersistentJournal(active, integrated.EventLog, context));
+        Assert.Equal(priorHash, hash.Compute(active));
+    }
+
     [Theory]
     [InlineData(10_000_000UL)]
     [InlineData(1_000_000_000_000_000UL)]

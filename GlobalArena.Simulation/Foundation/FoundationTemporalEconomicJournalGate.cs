@@ -179,7 +179,8 @@ public static class FoundationTemporalEconomicJournalGate
         FoundationConstructionCollectiveTurnPhase? constructionPhase = null,
         FoundationPersistentWorkerTurnScheduler? persistentScheduler = null,
         FoundationFundedWorkerIntentJournal? fundedIntents = null,
-        bool enableDemographicGrowth = false, FoundationAgriculturalProductionPolicy? agriculture = null, FoundationOperationalFreightShadowPolicy? operationalPolicy = null, bool enableNavalSettlement = false)
+        bool enableDemographicGrowth = false, FoundationAgriculturalProductionPolicy? agriculture = null, FoundationOperationalFreightShadowPolicy? operationalPolicy = null, bool enableNavalSettlement = false,
+        FoundationInventoryDemandProjector? inventoryDemand = null)
     {
         ArgumentNullException.ThrowIfNull(beginning);
         ArgumentNullException.ThrowIfNull(physicalAndInvestmentEvents);
@@ -190,7 +191,7 @@ public static class FoundationTemporalEconomicJournalGate
                 "Temporal cash cannot close without a bound opt-in world and funded treasury.");
         using var profile = FoundationTurnProfiler.Measure("journal_close_and_replay");
         var executor = new ReplayExecutor(beginning, movement, movementPolicy,
-            incidence, economicPolicy, signedFine, investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement);
+            incidence, economicPolicy, signedFine, investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand);
         var staged = beginning;
         using (FoundationTurnProfiler.Measure("journal_stage_events"))
             foreach (var ev in physicalAndInvestmentEvents)
@@ -202,7 +203,7 @@ public static class FoundationTemporalEconomicJournalGate
             executor.VerifiedInvestmentCount,
             incidence, economicPolicy, context, signedFine, executor.VerifiedTimeline, agriculture, operationalPolicy,
             persistentScheduler?.UsesLocalPriceAllocation == true, enableNavalSettlement,
-            persistentScheduler?.MineralPolicy, executor.VerifiedCalendarOpening);
+            persistentScheduler?.MineralPolicy, executor.VerifiedCalendarOpening, inventoryDemand);
         // Resolution solves once; the fresh journal executor below solves
         // independently once more. Avoid an unneeded third market pass.
         var actual = expected;
@@ -232,7 +233,7 @@ public static class FoundationTemporalEconomicJournalGate
                 wasEligible: true, wasExecuted: true)).ToArray());
         var independent = ReplayJournal(beginning, journal, movement,
             movementPolicy, incidence, economicPolicy, context, signedFine,
-            investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement);
+            investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand);
         var hash = Hasher.Compute(actual);
         if (hash != Hasher.Compute(independent))
             throw new InvalidOperationException(
@@ -256,13 +257,14 @@ public static class FoundationTemporalEconomicJournalGate
         FoundationConstructionCollectiveTurnPhase? constructionPhase = null,
         FoundationPersistentWorkerTurnScheduler? persistentScheduler = null,
         FoundationFundedWorkerIntentJournal? fundedIntents = null,
-        bool enableDemographicGrowth = false, FoundationAgriculturalProductionPolicy? agriculture = null, FoundationOperationalFreightShadowPolicy? operationalPolicy = null, bool enableNavalSettlement = false)
+        bool enableDemographicGrowth = false, FoundationAgriculturalProductionPolicy? agriculture = null, FoundationOperationalFreightShadowPolicy? operationalPolicy = null, bool enableNavalSettlement = false,
+        FoundationInventoryDemandProjector? inventoryDemand = null)
     {
         ArgumentNullException.ThrowIfNull(beginning);
         ArgumentNullException.ThrowIfNull(journal);
         using var profile = FoundationTurnProfiler.Measure("independent_replay");
         var executor = new ReplayExecutor(beginning, movement, movementPolicy,
-            incidence, economicPolicy, signedFine, investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement);
+            incidence, economicPolicy, signedFine, investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand);
         var state = new SimulationEventLogReplayer(executor).Replay(
             new SimulationReplayInput(beginning, journal, context));
         if (!executor.IsClosed)
@@ -283,7 +285,8 @@ public static class FoundationTemporalEconomicJournalGate
         FoundationFineFirstPhysicalGeography? signedFine,
         FoundationPersistentWorkerTurnEvent? timeline = null, FoundationAgriculturalProductionPolicy? agriculture = null, FoundationOperationalFreightShadowPolicy? operationalPolicy = null,
         bool retainLocalPriceHistory = false, bool enableNavalSettlement = false,
-        FoundationMineralProductionPolicy? minerals = null, WorldState? verifiedCalendarOpening = null)
+        FoundationMineralProductionPolicy? minerals = null, WorldState? verifiedCalendarOpening = null,
+        FoundationInventoryDemandProjector? inventoryDemand = null)
     {
         using var profile = FoundationTurnProfiler.Measure("economic_derive");
         if (policy.UseTemporalProgressiveDistribution && !retainLocalPriceHistory)
@@ -311,8 +314,15 @@ public static class FoundationTemporalEconomicJournalGate
             : FoundationTemporalEconomicTurnProjector.ProjectPersistent(beginning, timeline.Slices, policy.Demand, agriculture,
                 minerals, allowAutomaticMinerals: minerals is not null && retainLocalPriceHistory,
                 verifiedCalendarOpening: minerals is null ? null : verifiedCalendarOpening);
+        // The signed opening, not the post-command or post-construction state,
+        // is the only source of installed demand. Replay derives it again.
+        if (inventoryDemand is not null && (minerals is null || agriculture is null))
+            throw new InvalidOperationException("Installed demand requires the full signed mineral economy.");
+        var installed = inventoryDemand?.Project(beginning) ?? Array.Empty<FoundationPhysicalPresenceDemand>();
+        if (agriculture is not null && installed.Any(d => agriculture.Commodities.Contains(d.Commodity)))
+            throw new InvalidOperationException("Food inventory demand requires a separate nutrition attribution contract.");
         var financial = FoundationTemporalFinancialReconciler.Evaluate(
-            beginning, incidence, calendar, policy, signedFine, beginning.Constructions.IsInitialized ? beginning : staged, operationalPolicy);
+            beginning, incidence, calendar, policy, signedFine, beginning.Constructions.IsInitialized ? beginning : staged, operationalPolicy, installed);
         ulong ordinal = checked(staged.Treasury.LastSettledEconomicCycleOrdinal + 1UL);
         if (staged.Treasury.HasClosedEconomicCycle &&
             staged.Treasury.LastSettledCargoUnitCode != policy.Cargo.CargoUnitCode)
@@ -349,7 +359,7 @@ public static class FoundationTemporalEconomicJournalGate
         ev.AttachAuditedLocalPrices(FoundationSettledLocalPriceSnapshot.FromAccounting(
             ordinal, financial.Accounting.Lines));
         ev.AttachAuditedLocalEconomics(FoundationSettledLocalEconomics.FromClose(ordinal, calendar,
-            financial.Accounting.Lines, ev.AuditedLocalPrices!, policy.Demand.Commodities));
+            financial.Accounting.Lines, ev.AuditedLocalPrices!, policy.Demand.Commodities, installed));
         var amounts = ev.Credits.ToDictionary(c => c.Civilization,
             c => c.CashCreditScaled);
         var observed = retainLocalPriceHistory ? ev.AuditedLocalPrices!.Prices.Select(p =>
@@ -435,6 +445,7 @@ public static class FoundationTemporalEconomicJournalGate
         private readonly bool _growth;
         private readonly FoundationAgriculturalProductionPolicy? _agriculture;
         private readonly FoundationOperationalFreightShadowPolicy? _operationalPolicy;
+        private readonly FoundationInventoryDemandProjector? _inventoryDemand;
         private readonly FoundationPersistentWorkerTurnScheduler? _scheduler;
         private readonly FoundationFundedWorkerIntentJournal? _fundedIntents;
         private readonly HashSet<EventId> _persistentIds = new();
@@ -456,7 +467,8 @@ public static class FoundationTemporalEconomicJournalGate
             FoundationMonetaryInfrastructureEventExecutor? investment,
             FoundationConstructionCollectiveTurnPhase? constructionPhase,
             FoundationPersistentWorkerTurnScheduler? persistentScheduler,
-            FoundationFundedWorkerIntentJournal? fundedIntents, bool enableDemographicGrowth, FoundationAgriculturalProductionPolicy? agriculture, FoundationOperationalFreightShadowPolicy? operationalPolicy, bool enableNavalSettlement)
+            FoundationFundedWorkerIntentJournal? fundedIntents, bool enableDemographicGrowth, FoundationAgriculturalProductionPolicy? agriculture, FoundationOperationalFreightShadowPolicy? operationalPolicy, bool enableNavalSettlement,
+            FoundationInventoryDemandProjector? inventoryDemand)
         {
             _beginning = beginning;
             _navalSettlement = enableNavalSettlement;
@@ -471,6 +483,7 @@ public static class FoundationTemporalEconomicJournalGate
                 throw new InvalidOperationException("Purchased demography requires signed land persistent settlement without legacy growth.");
             _agriculture = agriculture;
             _operationalPolicy = operationalPolicy;
+            _inventoryDemand = inventoryDemand;
             operationalPolicy?.RequireValid();
             if (operationalPolicy is not null && (signedFine is null || persistentScheduler is null))
                 throw new InvalidOperationException("Operational freight requires signed persistent scheduling.");
@@ -626,7 +639,7 @@ public static class FoundationTemporalEconomicJournalGate
                 _localEvents, _investmentCount, _incidence, _policy,
                 context, _signedFine, VerifiedTimeline, _agriculture, _operationalPolicy,
                 _scheduler?.UsesLocalPriceAllocation == true, _navalSettlement,
-                _scheduler?.MineralPolicy, VerifiedCalendarOpening);
+                _scheduler?.MineralPolicy, VerifiedCalendarOpening, _inventoryDemand);
             RequireIdentical(monetary, derived);
             // Older journals need not carry derived local prices. Rebuild
             // them only from the already independently verified close.
