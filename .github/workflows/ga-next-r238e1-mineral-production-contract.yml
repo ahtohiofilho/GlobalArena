@@ -2,6 +2,8 @@ name: GA-Next R238E1 Mineral Production Contract
 on:
   pull_request:
     paths:
+      - 'GlobalArena.Simulation/Foundation/FoundationTechnicalProductionCatalog.cs'
+      - 'GlobalArena.Tests/FoundationTechnicalProductionCatalogTests.cs'
       - 'GlobalArena.Tests/FoundationUniversalCapitalResponseTests.cs'
       - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationIndependentCommodityDemand.cs'
@@ -33,11 +35,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationMineralProductionPolicyTests|FullyQualifiedName~FoundationIndependentCommodityDemandTests|FullyQualifiedName~FoundationUniversalCapitalResponseTests|FullyQualifiedName~R235B' --logger "console;verbosity=detailed" | tee evidence/mineral-production.log
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationMineralProductionPolicyTests|FullyQualifiedName~FoundationIndependentCommodityDemandTests|FullyQualifiedName~FoundationUniversalCapitalResponseTests|FullyQualifiedName~R235B|FullyQualifiedName~FoundationTechnicalProductionCatalogTests' --logger "console;verbosity=detailed" | tee evidence/mineral-production.log
           grep -oE 'R238E1_PRODUCTION_PASS fine=[0-9]+ seed=[0-9]+ terrestrial=[0-9]+ marine_hidden=[0-9]+ sea_ice_hidden=[0-9]+ empty_land=[0-9]+ frozen_land=[0-9]+' evidence/mineral-production.log | sort > evidence/witnesses.txt
           test "$(wc -l < evidence/witnesses.txt)" -eq 4
           grep -oE 'R238E1C_EXACT_PASS cases=360 legacy=true production=true freight=true' evidence/mineral-production.log >> evidence/witnesses.txt
           test "$(wc -l < evidence/witnesses.txt)" -eq 5
+          grep -oE 'R238E1D_RANK fine=[0-9]+ seed=[0-9]+ scenario=[0-9]+ land=[0-9]+ cultivable=[0-9]+ empty=[0-9]+ food=[0-9]+ basic=[0-9]+ mineral=[0-9]+' evidence/mineral-production.log | sort >> evidence/witnesses.txt
+          grep -oE 'R238E1D_ITEM fine=[0-9]+ seed=[0-9]+ item=[0-9]+ positive=[0-9]+ min=[0-9]+ max=[0-9]+' evidence/mineral-production.log | sort >> evidence/witnesses.txt
+          test "$(wc -l < evidence/witnesses.txt)" -eq 97
       - uses: actions/upload-artifact@v4
         if: always()
         with:
