@@ -1394,7 +1394,17 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         Console.WriteLine(FormattableString.Invariant($"R238E6C3A_GRAPH sources={profiles.Length} links={policy.Coefficients.Count} reciprocal_pairs={pairs} directed_triangles={triangles}"));
     }
 
-    private void AuditReciprocalProductiveCapital(ulong capital, bool mineralPair)
+    [Theory]
+    [InlineData(10_000_000UL, false)]
+    [InlineData(1_000_000_000UL, false)]
+    [InlineData(1_000_000_000_000UL, false)]
+    [InlineData(10_000_000UL, true)]
+    [InlineData(1_000_000_000UL, true)]
+    [InlineData(1_000_000_000_000UL, true)]
+    public void R238E6C3BInventoryIntensitySensitivity(ulong capital, bool mineralPair) =>
+        AuditReciprocalProductiveCapital(capital, mineralPair, calibrationSweep: true);
+
+    private void AuditReciprocalProductiveCapital(ulong capital, bool mineralPair, bool calibrationSweep = false)
     {
         var (legacy, _, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -1506,6 +1516,56 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             (Mode: "stone", State: Install(opening, foreign, stoneTarget)),
             (Mode: "both", State: Install(Install(opening, owner, woodTarget), foreign, stoneTarget))
         };
+        if (calibrationSweep)
+        {
+            // Controlled alternatives, not gameplay progression or a new
+            // production K. The signed opening and worker calendar are held fixed.
+            var state = openings.Single(s => s.Mode == "both").State;
+            var originalHash = hash.Compute(state);
+            var control = Close(off, state);
+            var controlSale = Sale(control);
+            var baseRows = controlSale.AuditedLocalEconomics!;
+            var referenceProjection = projector.Project(state);
+            BigInteger denominator = GlobalArenaMoneyScale.FromMoneyMicro(capital);
+            BigInteger Credit(FoundationTemporalSalesSettledEvent sale, CivilizationId civ) =>
+                sale.Credits.Single(c => c.Civilization == civ).CashCreditScaled;
+            var firstControl = Credit(controlSale, owner);
+            var secondControl = Credit(controlSale, foreign);
+            foreach (int percent in new[] { 50, 100, 200 })
+            {
+                var alternative = new FoundationInventoryDemandPolicy(candidate.Coefficients.Select(r =>
+                    r with { MicroGoodsPerWholeCapital = checked(r.MicroGoodsPerWholeCapital * (ulong)percent / 100UL) }));
+                var projection = new FoundationInventoryDemandProjector(world, incidence, fine, signature, alternative).Project(state);
+                Assert.Equal(referenceProjection.Count, projection.Count);
+                foreach (var row in referenceProjection)
+                {
+                    var current = Assert.Single(projection, r => r.Owner == row.Owner && r.Node == row.Node && r.Commodity == row.Commodity);
+                    Assert.Equal(checked(row.DemandMicro * (ulong)percent / 100UL), current.DemandMicro);
+                }
+                var phase = Phase(alternative);
+                var result = Close(phase, state);
+                var sale = Sale(result);
+                var rows = sale.AuditedLocalEconomics!;
+                foreach (var row in projection)
+                {
+                    var basal = baseRows.Read(row.Owner, row.Node)!.Single(r => r.Commodity == row.Commodity);
+                    var actual = rows.Read(row.Owner, row.Node)!.Single(r => r.Commodity == row.Commodity);
+                    Assert.Equal(checked(basal.DemandMicro + row.DemandMicro), actual.DemandMicro);
+                }
+                Assert.Equal(controlSale.ProducedGoodsMicro, sale.ProducedGoodsMicro);
+                Assert.Equal(controlSale.FoodIntake!.ToArray(), sale.FoodIntake!.ToArray());
+                Assert.Equal(sale.ProducedGoodsMicro, rows.Rows.Aggregate(0UL, (sum, r) => checked(sum + r.Commodity.ReceivedMicro)));
+                Assert.Equal(sale.GrossSalesScaled, sale.TotalCivilizationCreditsScaled + sale.PhysicalFreightScaled);
+                Assert.Equal(hash.Compute(result.ResultingWorldState), hash.Compute(phase.ReplayPersistentJournal(state, result.EventLog, context)));
+                Assert.Equal(originalHash, hash.Compute(state));
+                ulong total = projection.Aggregate(0UL, (sum, r) => checked(sum + r.DemandMicro));
+                var first = Credit(sale, owner);
+                var second = Credit(sale, foreign);
+                string pair = mineralPair ? "iron-copper" : "wood-stone";
+                Console.WriteLine(FormattableString.Invariant($"R238E6C3B_SWEEP pair={pair} capital={capital} percent={percent} demand={total} goods={sale.ProducedGoodsMicro} first_off={firstControl} first_on={first} second_off={secondControl} second_on={second} first_bps={(first - firstControl) * 10_000 / denominator} second_bps={(second - secondControl) * 10_000 / denominator} replay=true"));
+            }
+            return;
+        }
         var creditByMode = new Dictionary<string, (BigInteger Wood, BigInteger Stone)>();
         var technicalByMode = new Dictionary<string, (BigInteger Wood, BigInteger Stone)>();
         foreach (var scenario in openings)
