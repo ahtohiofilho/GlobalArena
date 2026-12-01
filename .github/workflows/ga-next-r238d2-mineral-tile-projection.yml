@@ -1,0 +1,51 @@
+name: GA-Next R238D2 Mineral Tile Projection
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Simulation/Foundation/FoundationPlanetaryMineral*.cs'
+      - 'GlobalArena.Tests/FoundationPlanetaryMineralTileProjectionTests.cs'
+      - '.github/workflows/ga-next-r238d2-mineral-tile-projection.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  projection:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify mineral geometry and access
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p mineral-audit
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter FullyQualifiedName~FoundationPlanetaryMineralTileProjectionTests --logger "console;verbosity=detailed" | tee mineral-audit/projection.log
+          grep -oE 'R238D2_DIGEST [A-Za-z0-9_]+ [A-F0-9]{64}' mineral-audit/projection.log | sort > mineral-audit/digests.txt
+          test "$(wc -l < mineral-audit/digests.txt)" -eq 10
+          test "$(grep -c 'R238D2_SUMMARY seed=' mineral-audit/projection.log)" -eq 4
+          test "$(grep -c 'R238D2_MINERAL seed=' mineral-audit/projection.log)" -eq 48
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r238d2-projection-${{ matrix.os }}
+          path: mineral-audit/
+  cross-platform:
+    needs: projection
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: r238d2-projection-*
+          path: evidence
+      - name: Compare all ten canonical projection digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          diff -u evidence/r238d2-projection-ubuntu-latest/digests.txt evidence/r238d2-projection-windows-latest/digests.txt
+          echo 'R238D2_CROSS_PLATFORM_PASS projections=10 identical=true'
