@@ -103,8 +103,13 @@ public sealed class FoundationResourceEconomicWeightTests
 
         BigInteger woodGoods = 0, stoneGoods = 0, woodDemand = 0, stoneDemand = 0;
         BigInteger woodGross = 0, stoneGross = 0, woodNet = 0, stoneNet = 0, allGross = 0;
+        var goodsByItem = new BigInteger[20];
+        var grossByItem = new BigInteger[20];
+        var inventoryProjector = new FoundationInventoryDemandProjector(world, incidence, fine, signature,
+            FoundationInventoryDemandPolicy.CreateCandidate());
         for (ulong cycle = 1; cycle <= 29UL; cycle++)
         {
+            AuditEntryQuotes(seed, cycle, host.Snapshot, fine, agriculture, minerals, market, inventoryProjector);
             var receipt = Assert.IsType<FoundationTacticalCollectiveReceipt>(host.TryCloseTurn());
             Assert.True(receipt.ReplayMatched);
             Assert.Equal(receipt.Hash, host.StateHash);
@@ -122,6 +127,12 @@ public sealed class FoundationResourceEconomicWeightTests
                     selected.Aggregate(BigInteger.Zero, (sum, r) => sum + r.GrossSalesScaled),
                     selected.Aggregate(BigInteger.Zero, (sum, r) => sum + r.SellerNetScaled));
             }
+            foreach (var item in items)
+            {
+                var total = Totals(item.Value);
+                goodsByItem[(int)item.Value - 1] += total.Goods;
+                grossByItem[(int)item.Value - 1] += total.Gross;
+            }
             var wood = Totals(1U);
             var stone = Totals(2U);
             woodGoods += wood.Goods; stoneGoods += stone.Goods;
@@ -130,6 +141,91 @@ public sealed class FoundationResourceEconomicWeightTests
             woodNet += wood.Net; stoneNet += stone.Net; allGross += sale.GrossSalesScaled;
             Console.WriteLine(FormattableString.Invariant($"R238E6C3E_CYCLE seed={seed} cycle={cycle} population={host.Snapshot.Workers.Workers.Count} wood_goods={wood.Goods} stone_goods={stone.Goods} wood_demand={wood.Demand} stone_demand={stone.Demand} wood_gross={wood.Gross} stone_gross={stone.Gross} wood_net={wood.Net} stone_net={stone.Net} replay=true"));
         }
+        Assert.Equal(allGross, grossByItem.Aggregate(BigInteger.Zero, (sum, value) => sum + value));
+        foreach (var item in items)
+            Console.WriteLine(FormattableString.Invariant($"R238E6C3F_ITEM seed={seed} item={item.Value} goods={goodsByItem[(int)item.Value - 1]} gross={grossByItem[(int)item.Value - 1]}"));
         Console.WriteLine(FormattableString.Invariant($"R238E6C3E_SUM seed={seed} cycles=29 wood_goods={woodGoods} stone_goods={stoneGoods} wood_demand={woodDemand} stone_demand={stoneDemand} wood_gross={woodGross} stone_gross={stoneGross} wood_net={woodNet} stone_net={stoneNet} all_gross={allGross} hash={host.StateHash.HexDigest}"));
+    }
+
+    // Read-only local counterfactual: first full-turn available-worker quote
+    // per occupied owner/node, without reservations. Not a scheduler replay.
+    private static void AuditEntryQuotes(int seed, ulong cycle, WorldState opening,
+        FoundationFineFirstPhysicalGeography fine, FoundationAgriculturalProductionPolicy agriculture,
+        FoundationMineralProductionPolicy minerals, FoundationAuthoritativeEconomicSettlementPolicy market,
+        FoundationInventoryDemandProjector inventoryProjector)
+    {
+        var prices = (FoundationLocalBaseCalendarPlanner.ReadHistory(opening) ??
+            Array.Empty<CivilizationObservedMarketPrice>()).ToDictionary(r => (r.Node, r.Commodity), r => r.PriceMicro);
+        var residents = opening.Workers.Workers.Where(w => w.TacticalTileId.HasValue &&
+            fine.SurfaceAt(w.TacticalTileId.Value) == FoundationFineSurfaceKind.Land)
+            .ToLookup(w => w.TacticalTileId!.Value);
+        var installed = inventoryProjector.Project(opening).ToLookup(r => (r.Node, r.Commodity));
+        int nodes = 0, woodPotential = 0, stonePotential = 0, woodUnobserved = 0, stoneUnobserved = 0;
+        int currentWood = 0, currentStone = 0, localWood = 0, localStone = 0, currentOther = 0, localOther = 0;
+        foreach (var group in residents.SelectMany(node => node.GroupBy(w => w.Owner)))
+        {
+            var worker = group.OrderBy(w => w.Id.Value).First();
+            var node = worker.TacticalTileId!.Value;
+            nodes++;
+            var choices = CropCatalog.All.Select(c =>
+                (Role: PhysicalWorkerOccupation.Agriculture, Crop: (byte?)c.Id, Mineral: (FoundationMineralId?)null)).ToList();
+            choices.Add((PhysicalWorkerOccupation.Forestry, null, null));
+            choices.Add((PhysicalWorkerOccupation.Mining, null, null));
+            foreach (var item in minerals.AvailableAt(node))
+                if (minerals.ResolvePrimitive(node, item.Mineral).WholeTurnOutput > 0UL)
+                    choices.Add((PhysicalWorkerOccupation.Mining, null, item.Mineral));
+            var current = new List<FoundationLocalBaseCandidate>();
+            var alternate = new List<FoundationLocalBaseCandidate>();
+            foreach (var choice in choices)
+            {
+                var output = FoundationTemporalEconomicTurnProjector.ResolveOpeningOutput(opening, worker, node,
+                    choice.Role, choice.Crop, agriculture, choice.Mineral, minerals);
+                if (output.WholeTurnOutput == 0UL) continue;
+                ulong? observed = prices.TryGetValue((node, output.Commodity), out var price) ? price : null;
+                var profile = choice.Role switch
+                {
+                    PhysicalWorkerOccupation.Agriculture => FoundationPhysicalDemandProfile.AgricultureProduction,
+                    PhysicalWorkerOccupation.Forestry => FoundationPhysicalDemandProfile.ForestryProduction,
+                    _ => FoundationPhysicalDemandProfile.MiningProduction
+                };
+                ulong intensity = market.Demand.IntensityMicroPerWorker(profile, output.Commodity);
+                ulong reference = observed.HasValue ? 0UL : FoundationLocalBaseRevenueRanker.EstimateUnobservedPrice(
+                    intensity, worker.DemandMultiplierMicro, output.WholeTurnOutput);
+                var row = new FoundationLocalBaseCandidate(choice.Role, choice.Crop, output.WholeTurnOutput, observed, reference)
+                    { Mineral = choice.Mineral };
+                current.Add(row);
+                // Local opening census + active inventory, same sqrt curve.
+                // Not actual turn demand: ignores movement/time and remote trade.
+                ulong localDemand = residents[node].Aggregate(0UL, (sum, person) =>
+                    checked(sum + (ulong)((UInt128)intensity * person.DemandMultiplierMicro / 1_000_000UL)));
+                localDemand = installed[(node, output.Commodity)].Aggregate(localDemand,
+                    (sum, entry) => checked(sum + entry.DemandMicro));
+                ulong localReference = observed.HasValue ? 0UL : FoundationLocalBaseRevenueRanker.EstimateUnobservedPrice(
+                    localDemand, 1_000_000U, output.WholeTurnOutput);
+                alternate.Add(row with { ReferencePriceMicro = localReference });
+                if (output.Commodity.Value == 1U)
+                {
+                    woodPotential++;
+                    if (!observed.HasValue) woodUnobserved++;
+                }
+                if (output.Commodity.Value == 2U)
+                {
+                    stonePotential++;
+                    if (!observed.HasValue) stoneUnobserved++;
+                }
+            }
+            var empty = new Dictionary<(PhysicalWorkerOccupation, byte?, FoundationMineralId?), uint>();
+            var original = FoundationLocalBaseRevenueRanker.SelectWithMinerals(current, empty);
+            var hypothetical = FoundationLocalBaseRevenueRanker.SelectWithMinerals(alternate, empty);
+            bool IsWood(FoundationLocalBaseCandidate? c) => c?.Occupation == PhysicalWorkerOccupation.Forestry;
+            bool IsStone(FoundationLocalBaseCandidate? c) => c?.Occupation == PhysicalWorkerOccupation.Mining && c.Mineral is null;
+            if (IsWood(original)) currentWood++;
+            else if (IsStone(original)) currentStone++;
+            else if (original is not null) currentOther++;
+            if (IsWood(hypothetical)) localWood++;
+            else if (IsStone(hypothetical)) localStone++;
+            else if (hypothetical is not null) localOther++;
+        }
+        Console.WriteLine(FormattableString.Invariant($"R238E6C3F_ENTRY seed={seed} cycle={cycle} nodes={nodes} wood_potential={woodPotential} stone_potential={stonePotential} wood_unobserved={woodUnobserved} stone_unobserved={stoneUnobserved} current_wood={currentWood} current_stone={currentStone} current_other={currentOther} local_wood={localWood} local_stone={localStone} local_other={localOther}"));
     }
 }
