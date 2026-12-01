@@ -1,0 +1,172 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// Demand coefficients express micro-goods per whole monetary unit of
+// installed capital, NOT a share of a fixed demand budget or a production K.
+public enum FoundationInventoryDemandSource : byte
+{
+    Agriculture = 1, Forestry = 2, Stone = 3,
+    Gold = 4, Silver = 5, Copper = 6, Tin = 7, Iron = 8, Coal = 9,
+    PetroleumGas = 10, Aluminum = 11, Phosphate = 12, Lithium = 13,
+    Nickel = 14, Uranium = 15, GroundLogistics = 16, PortLogistics = 17
+}
+
+public sealed record FoundationInventoryDemandCoefficient(
+    FoundationInventoryDemandSource Source, CommodityId Commodity, ulong MicroGoodsPerWholeCapital);
+
+public sealed class FoundationInventoryDemandPolicy
+{
+    public IReadOnlyList<FoundationInventoryDemandCoefficient> Coefficients { get; }
+    private readonly IReadOnlyDictionary<FoundationInventoryDemandSource, FoundationInventoryDemandCoefficient[]> _rows;
+
+    public FoundationInventoryDemandPolicy(IEnumerable<FoundationInventoryDemandCoefficient> coefficients)
+    {
+        ArgumentNullException.ThrowIfNull(coefficients);
+        var rows = coefficients.ToArray();
+        if (rows.Any(r => r is null || !Enum.IsDefined(r.Source) ||
+                r.Commodity.Value is < 1U or > 20U || r.MicroGoodsPerWholeCapital == 0UL) ||
+            rows.Select(r => (r.Source, r.Commodity)).Distinct().Count() != rows.Length ||
+            rows.Select(r => r.Source).Distinct().Count() != Enum.GetValues<FoundationInventoryDemandSource>().Length)
+            throw new ArgumentException("Each implemented inventory source needs an explicit nonempty unique commodity profile.");
+        var ordered = rows.OrderBy(r => r.Source).ThenBy(r => r.Commodity.Value).ToArray();
+        Coefficients = Array.AsReadOnly(ordered);
+        _rows = ordered.GroupBy(r => r.Source).ToDictionary(g => g.Key, g => g.ToArray());
+    }
+
+    internal IReadOnlyList<FoundationInventoryDemandCoefficient> For(FoundationInventoryDemandSource source) => _rows[source];
+
+    // Candidate only: no automatic activation, no calibration claim.
+    // Noble metals have small cross-sector coefficients; omit direct
+    // self-demand in this first audit to isolate cross-sector effects.
+    public static FoundationInventoryDemandPolicy CreateCandidate()
+    {
+        var rows = new List<FoundationInventoryDemandCoefficient>();
+        void Add(FoundationInventoryDemandSource source, uint own, params (uint Item, ulong Rate)[] links)
+        {
+            foreach (var (item, rate) in links.Concat(new (uint, ulong)[] { (9U, 1_000UL), (10U, 1_000UL) }))
+                if (item != own)
+                    rows.Add(new(source, new CommodityId(item), rate));
+        }
+        Add(FoundationInventoryDemandSource.Agriculture, 0, (1,100_000),(2,100_000),(17,5_000));
+        Add(FoundationInventoryDemandSource.Forestry, 1, (2,50_000),(12,10_000),(13,25_000));
+        Add(FoundationInventoryDemandSource.Stone, 2, (1,50_000),(12,10_000),(13,25_000));
+        Add(FoundationInventoryDemandSource.Gold, 9, (1,20_000),(2,20_000),(13,10_000));
+        Add(FoundationInventoryDemandSource.Silver, 10, (1,20_000),(2,20_000),(13,10_000));
+        Add(FoundationInventoryDemandSource.Copper, 11, (13,20_000),(14,20_000),(15,10_000),(16,5_000),(19,5_000));
+        Add(FoundationInventoryDemandSource.Tin, 12, (11,25_000),(14,25_000));
+        Add(FoundationInventoryDemandSource.Iron, 13, (11,25_000),(14,25_000));
+        Add(FoundationInventoryDemandSource.Coal, 14, (13,20_000),(11,20_000),(15,10_000),(16,5_000),(19,5_000));
+        Add(FoundationInventoryDemandSource.PetroleumGas, 15, (16,25_000),(11,25_000),(19,10_000));
+        Add(FoundationInventoryDemandSource.Aluminum, 16, (18,5_000),(19,10_000),(11,25_000));
+        Add(FoundationInventoryDemandSource.Phosphate, 17, (2,20_000),(13,20_000),(14,10_000));
+        Add(FoundationInventoryDemandSource.Lithium, 18, (11,20_000),(16,20_000),(20,1_000));
+        Add(FoundationInventoryDemandSource.Nickel, 19, (11,20_000),(16,20_000),(20,1_000));
+        Add(FoundationInventoryDemandSource.Uranium, 20, (13,25_000),(11,25_000),(16,25_000));
+        Add(FoundationInventoryDemandSource.GroundLogistics, 0, (1,50_000),(2,100_000),(13,25_000),(14,10_000));
+        Add(FoundationInventoryDemandSource.PortLogistics, 0, (1,50_000),(13,25_000),(11,10_000),(15,5_000));
+        return new(rows);
+    }
+}
+
+/// <summary>Pure projection from the exact signed opening inventory. No
+/// worker requirement, market solver, treasury debit or physical recipe.
+/// </summary>
+public sealed class FoundationInventoryDemandProjector
+{
+    private readonly RuntimeWorldBinding _binding;
+    private readonly PhysicalTacticalIncidenceMap _incidence;
+    private readonly FoundationFineFirstPhysicalGeography _fine;
+    private readonly FoundationInventoryDemandPolicy _policy;
+
+    public FoundationInventoryDemandProjector(WorldGenerationResult world,
+        PhysicalTacticalIncidenceMap incidence, FoundationFineFirstPhysicalGeography fine,
+        FoundationFineFirstWorldgenIdentity signature, FoundationInventoryDemandPolicy policy)
+    {
+        _binding = RuntimeWorldBinding.FromFineFirst(world, incidence, fine, signature);
+        if (!_binding.HasMineralWorldIdentity)
+            throw new InvalidOperationException("Inventory demand requires the complete mineral-signed world.");
+        _incidence = incidence;
+        _fine = fine;
+        _policy = policy ?? throw new ArgumentNullException(nameof(policy));
+    }
+
+    internal static FoundationInventoryDemandSource Source(FoundationProductiveTarget target)
+    {
+        if (!target.IsValid) throw new ArgumentException("Invalid productive target.");
+        if (target.Mineral is { } m)
+            return (FoundationInventoryDemandSource)(FoundationMineralCommodityCatalog.CommodityFor(m).Value - 5U);
+        return target.Activity switch
+        {
+            FoundationProductiveActivity.Agriculture => FoundationInventoryDemandSource.Agriculture,
+            FoundationProductiveActivity.Forestry => FoundationInventoryDemandSource.Forestry,
+            FoundationProductiveActivity.Mining => FoundationInventoryDemandSource.Stone,
+            _ => throw new ArgumentException("Unknown productive inventory type.")
+        };
+    }
+
+    // The edge split is applied before aggregation, with no repeated
+    // rounding by individual project. The final floor is per owner/node/item.
+    public IReadOnlyList<FoundationPhysicalPresenceDemand> Project(WorldState opening)
+    {
+        ArgumentNullException.ThrowIfNull(opening);
+        if (opening.WorldBinding != _binding || !opening.ProductiveInfrastructure.HasMineralReferences ||
+            !opening.Transport.IsInitialized)
+            throw new InvalidOperationException("Inventory projection requires its own signed full opening ledger.");
+        var owners = opening.Civilizations.Civilizations.ToHashSet();
+        var numerators = new Dictionary<(CivilizationId Owner, PhysicalTacticalTileId Node, CommodityId Item), BigInteger>();
+        void Add(CivilizationId owner, PhysicalTacticalTileId node, FoundationInventoryDemandSource source,
+            ulong installed, uint halves)
+        {
+            if (!owners.Contains(owner)) throw new InvalidOperationException("Inventory owner is not registered.");
+            foreach (var row in _policy.For(source))
+            {
+                var key = (owner, node, row.Commodity);
+                numerators[key] = numerators.GetValueOrDefault(key) +
+                    (BigInteger)installed * row.MicroGoodsPerWholeCapital * halves;
+            }
+        }
+        foreach (var group in opening.ProductiveInfrastructure.Projects.Where(p => p.IsActivated)
+            .GroupBy(p => (p.Target, p.Investor)))
+        {
+            var target = group.Key.Target;
+            if (_fine.SurfaceAt(target.Node) != FoundationFineSurfaceKind.Land ||
+                (target.Mineral is { } m && _fine.Minerals.GetTerrestrial(
+                    checked((int)target.Node.FineStrategicCellId.Value - 1), m).AreaPico == 0L))
+                throw new InvalidOperationException("Installed productive inventory lacks valid signed geography.");
+            Add(group.Key.Investor, target.Node, Source(target),
+                group.Aggregate(0UL, (sum, p) => checked(sum + p.FundedMoneyMicro)), 2U);
+        }
+        var investedEdges = opening.Transport.Edges.Where(e => e.CommittedInvestmentMoneyMicro.GetValueOrDefault() > 0UL)
+            .ToDictionary(e => e.Edge);
+        if (investedEdges.Count > 0)
+        foreach (var edge in _incidence.FineTopology.Edges)
+        {
+            var id = new PhysicalTacticalEdgeId(_incidence.Refinement.FineParameters, edge.Id);
+            if (!investedEdges.Remove(id, out var capital)) continue;
+            var owner = capital.InfrastructureOwner ?? throw new InvalidOperationException("Installed edge has no owner.");
+            ulong installed = capital.CommittedInvestmentMoneyMicro!.Value;
+            var a = new PhysicalTacticalTileId(_incidence.Refinement.FineParameters, edge.IncidentCellIds[0]);
+            var b = new PhysicalTacticalTileId(_incidence.Refinement.FineParameters, edge.IncidentCellIds[1]);
+            switch (_fine.CrossingAtIndices(checked((int)a.FineStrategicCellId.Value - 1), checked((int)b.FineStrategicCellId.Value - 1)))
+            {
+                case FoundationFineTransportCrossingKind.Ground:
+                    Add(owner, a, FoundationInventoryDemandSource.GroundLogistics, installed, 1U);
+                    Add(owner, b, FoundationInventoryDemandSource.GroundLogistics, installed, 1U);
+                    break;
+                case FoundationFineTransportCrossingKind.Port:
+                    Add(owner, _fine.SurfaceAt(a) == FoundationFineSurfaceKind.Land ? a : b,
+                        FoundationInventoryDemandSource.PortLogistics, installed, 2U);
+                    break;
+                default: throw new InvalidOperationException("Nonbuildable crossing has installed capital.");
+            }
+        }
+        if (investedEdges.Count != 0) throw new InvalidOperationException("Foreign installed edge.");
+        return Array.AsReadOnly(numerators.Select(p => new FoundationPhysicalPresenceDemand(
+                p.Key.Owner, p.Key.Node, p.Key.Item, checked((ulong)(p.Value / 2_000_000UL))))
+            .Where(r => r.DemandMicro > 0UL).OrderBy(r => r.Owner.Value)
+            .ThenBy(r => r.Node.FineStrategicCellId.Value).ThenBy(r => r.Commodity.Value).ToArray());
+    }
+}

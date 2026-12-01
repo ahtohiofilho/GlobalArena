@@ -1065,6 +1065,112 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         Assert.Throws<InvalidOperationException>(() => legacyPhase.ReplayPersistentJournal(opening, result.EventLog, context));
     }
 
+    [Theory]
+    [InlineData(10_000_000UL)]
+    [InlineData(1_000_000_000_000_000UL)]
+    [InlineData(1_000_000_000_000_000_000UL)]
+    public void R238E6AInstalledInventoryProjectsAtItsOwnNodesWithoutWorkers(ulong capital)
+    {
+        var (legacy, _, _, _, incidence, fine) = Fixture();
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 3);
+        var world = demo.Session.GeneratedWorld;
+        var signature = FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, fine);
+        var bound = demo.Session.Snapshot.PromoteFineFirstBeforeTransport(world, incidence, fine, signature)
+            .DeployInitialFineFirstPhysicalTransport(legacy.Transport, world, incidence, fine, signature);
+        var opening = FoundationPersistedEdgeTravelTransitions.DeployEmpty(bound
+            .DeployInitialTreasury(CivilizationTreasuryRuntimeState.CreateOpening(
+                bound.Civilizations.Civilizations.Select(c => (c, checked(4UL * capital))))))
+            .WithConstructions(new FoundationConstructionRuntimeState(Array.Empty<FoundationConstructionProject>()))
+            .DeployInitialWorkerOrders().DeployInitialProductiveInfrastructure(FoundationTechnicalProductionCatalog.ProductiveReferences());
+        var policy = FoundationInventoryDemandPolicy.CreateCandidate();
+        var projector = new FoundationInventoryDemandProjector(world, incidence, fine, signature, policy);
+        var owner = opening.Civilizations.Civilizations.First();
+        var occupied = opening.Workers.Workers.Select(w => w.TacticalTileId!.Value.FineStrategicCellId).ToHashSet();
+        PhysicalTacticalTileId Node(StrategicCellId id) => new(incidence.Refinement.FineParameters, id);
+        var ground = incidence.FineTopology.Edges.First(e =>
+            e.IncidentCellIds.All(id => !occupied.Contains(id) && fine.SurfaceAt(Node(id)) == FoundationFineSurfaceKind.Land));
+        var port = incidence.FineTopology.Edges.First(e =>
+            e.IncidentCellIds.All(id => !occupied.Contains(id) && !ground.IncidentCellIds.Contains(id)) &&
+            fine.CrossingAtIndices((int)e.IncidentCellIds[0].Value - 1, (int)e.IncidentCellIds[1].Value - 1) == FoundationFineTransportCrossingKind.Port);
+        var a = Node(ground.IncidentCellIds[0]);
+        var b = Node(ground.IncidentCellIds[1]);
+        var coast = port.IncidentCellIds.Select(Node).Single(n => fine.SurfaceAt(n) == FoundationFineSurfaceKind.Land);
+        var water = port.IncidentCellIds.Select(Node).Single(n => n != coast);
+        var target = new FoundationProductiveTarget(a, FoundationProductiveActivity.Agriculture);
+        var hash = new CanonicalWorldStateHasher();
+        var before = hash.Compute(opening);
+        Assert.Empty(projector.Project(opening));
+        var funded = opening.FundProductiveConstruction(owner, target, capital, 2UL);
+        var incomplete = funded.RecordProductiveConstructionWork(1UL, 1UL);
+        var complete = incomplete.RecordProductiveConstructionWork(1UL, 1UL);
+        Assert.Empty(projector.Project(funded));
+        Assert.Empty(projector.Project(incomplete));
+        Assert.Empty(projector.Project(complete));
+        var active = complete.ActivateCompletedProductiveConstruction(1UL);
+        var rows = projector.Project(active);
+        ulong Amount(ulong rate, uint halves = 2U) => checked((ulong)((BigInteger)capital * rate * halves / 2_000_000UL));
+        Assert.Equal(5, rows.Count);
+        Assert.All(rows, r => { Assert.Equal(a, r.Node); Assert.Equal(owner, r.Owner); });
+        Assert.Equal(Amount(100_000UL), Assert.Single(rows, r => r.Commodity.Value == 1U).DemandMicro);
+        Assert.Equal(Amount(100_000UL), Assert.Single(rows, r => r.Commodity.Value == 2U).DemandMicro);
+        Assert.Equal(Amount(5_000UL), Assert.Single(rows, r => r.Commodity.Value == 17U).DemandMicro);
+        Assert.Equal(rows.ToArray(), projector.Project(active.AdvanceRevision()).ToArray());
+        var split = opening.FundProductiveConstruction(owner, target, capital / 2UL, 1UL)
+            .RecordProductiveConstructionWork(1UL, 1UL).ActivateCompletedProductiveConstruction(1UL)
+            .FundProductiveConstruction(owner, target, capital / 2UL, 1UL)
+            .RecordProductiveConstructionWork(2UL, 1UL).ActivateCompletedProductiveConstruction(2UL);
+        Assert.Equal(rows.ToArray(), projector.Project(split).ToArray());
+
+        var road = new PhysicalTacticalEdgeId(incidence.Refinement.FineParameters, ground.Id);
+        var pier = new PhysicalTacticalEdgeId(incidence.Refinement.FineParameters, port.Id);
+        WorldState Commission(WorldState state, PhysicalTacticalEdgeId edge)
+        {
+            var pending = state.FundConstruction(owner, edge, capital, 1UL);
+            Assert.Equal(projector.Project(state).ToArray(), projector.Project(pending).ToArray());
+            var project = Assert.Single(pending.Constructions.Projects, p => !p.IsActivated);
+            var finished = pending.WithConstructions(new FoundationConstructionRuntimeState(
+                pending.Constructions.Projects.Select(p => p.Id == project.Id ? p with { CompletedWorkMicro = p.RequiredWorkMicro } : p)));
+            Assert.Equal(projector.Project(state).ToArray(), projector.Project(finished).ToArray());
+            return finished.ActivateCompletedConstruction(project.Id);
+        }
+        var withRoad = Commission(active, road);
+        var withPort = Commission(withRoad, pier);
+        var all = projector.Project(withPort);
+        Assert.All(all, r => Assert.Equal(owner, r.Owner));
+        Assert.DoesNotContain(all, r => r.Node == water);
+        Assert.Equal(Amount(100_000UL) + Amount(50_000UL, 1U),
+            Assert.Single(all, r => r.Node == a && r.Commodity.Value == 1U).DemandMicro);
+        Assert.Equal(Amount(50_000UL, 1U),
+            Assert.Single(all, r => r.Node == b && r.Commodity.Value == 1U).DemandMicro);
+        Assert.Equal(Amount(5_000UL),
+            Assert.Single(all, r => r.Node == coast && r.Commodity.Value == 15U).DemandMicro);
+        Assert.Equal(Amount(150_000UL) + Amount(50_000UL),
+            all.Where(r => r.Commodity.Value == 1U).Aggregate(0UL, (sum, r) => checked(sum + r.DemandMicro)));
+        var mineNode = Node(incidence.FineTopology.Cells.First(c => !occupied.Contains(c.Id) &&
+            Node(c.Id) != a && Node(c.Id) != b && Node(c.Id) != coast &&
+            fine.SurfaceAt(Node(c.Id)) == FoundationFineSurfaceKind.Land &&
+            fine.Minerals.GetTerrestrial((int)c.Id.Value - 1, FoundationMineralId.Uranium).AreaPico > 0L).Id);
+        var otherOwner = opening.Civilizations.Civilizations.Single(c => c != owner);
+        var withMine = withPort.FundProductiveConstruction(otherOwner,
+            new FoundationProductiveTarget(mineNode, FoundationProductiveActivity.Mining, FoundationMineralId.Uranium),
+            capital, 1UL).RecordProductiveConstructionWork(2UL, 1UL).ActivateCompletedProductiveConstruction(2UL);
+        var mineRows = projector.Project(withMine);
+        Assert.Equal(all.ToArray(), mineRows.Where(r => r.Owner == owner).ToArray());
+        var mineDemand = mineRows.Where(r => r.Owner == otherOwner).ToArray();
+        Assert.Equal(5, mineDemand.Length);
+        Assert.All(mineDemand, r => Assert.Equal(mineNode, r.Node));
+        Assert.Equal(Amount(25_000UL), Assert.Single(mineDemand, r => r.Commodity.Value == 13U).DemandMicro);
+        Assert.DoesNotContain(mineDemand, r => r.Commodity.Value == 20U);
+        Assert.Equal(before, hash.Compute(opening));
+        Assert.Equal(17, policy.Coefficients.Select(r => r.Source).Distinct().Count());
+        Assert.Equal(12, Enum.GetValues<FoundationMineralId>().Select(m =>
+            FoundationInventoryDemandProjector.Source(new FoundationProductiveTarget(a, FoundationProductiveActivity.Mining, m))).Distinct().Count());
+        Assert.Throws<ArgumentException>(() => new FoundationInventoryDemandPolicy(policy.Coefficients.Append(policy.Coefficients[0])));
+        Assert.Throws<InvalidOperationException>(() => projector.Project(legacy));
+    }
+
     [Fact]
     public void R238E2AMineralPayloadCannotAliasCropStoneOrAutomatic()
     {
