@@ -68,7 +68,8 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
         bool enableDefaultAutomaticBase = false, bool enableExclusiveNodeLabor = false,
         ulong? navalDepartureTimeMicro = null,
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? navalScopes = null, bool enableNavalSettlement = false,
-        IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? productiveScopes = null)
+        IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? productiveScopes = null,
+        FoundationMineralProductionPolicy? minerals = null)
     {
         ArgumentNullException.ThrowIfNull(world);
         _incidence = incidence ?? throw new ArgumentNullException(nameof(incidence));
@@ -97,6 +98,15 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
             throw new InvalidOperationException("Collective naval QA requires signed persistent local economy and explicit positive duration.");
         if (!_navalCollective && navalScopes is not null)
             throw new InvalidOperationException("Naval knowledge requires collective naval QA.");
+        if (minerals is not null && (!ReferenceEquals(fine, minerals.Geography) ||
+            signature?.FormatVersion != FoundationFineFirstWorldgenCanonicalSignature.MineralFormatVersion ||
+            !persistentMoneyMicroPerWholeWork.HasValue || !enableDefaultAutomaticBase ||
+            !enableExclusiveNodeLabor || !enableLocalPriceAllocation || agriculture?.BasicResources is null ||
+            !agriculture.BasicResourceCommodities.Select(c => c.Value).OrderBy(v => v).SequenceEqual(new uint[] { 1U, 2U }) ||
+            !agriculture.Commodities.Select(c => c.Value).OrderBy(v => v).SequenceEqual(Enumerable.Range(3, 6).Select(v => (uint)v)) ||
+            !economy.Demand.Commodities.Select(c => c.Value).OrderBy(v => v).SequenceEqual(Enumerable.Range(1, 20).Select(v => (uint)v)) ||
+            !economy.Cargo.Commodities.Select(c => c.Value).OrderBy(v => v).SequenceEqual(Enumerable.Range(1, 20).Select(v => (uint)v))))
+            throw new InvalidOperationException("Mineral collective market requires the complete signed twenty-item local economy.");
         _growth = enableDemographicGrowth;
         _agriculture = agriculture;
         _operationalPolicy = operationalPolicy;
@@ -131,7 +141,7 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
                 enableExperimentalAutomaticBase ? economy : null,
                 enableExperimentalAutomaticBase ? operationalPolicy : null, enableLocalPriceAllocation, enableDefaultAutomaticBase, enableExclusiveNodeLabor,
                 enableNavalContinuation: _navalCollective, navalDepartureTimeMicro: navalDepartureTimeMicro,
-                navalScopes: navalScopes, productiveScopes: productiveScopes);
+                navalScopes: navalScopes, productiveScopes: productiveScopes, minerals: minerals);
             _funded = new FoundationFundedWorkerIntentJournal(new FoundationConstructionFundingExecutor(
                 _capitalExecutor, persistentMoneyMicroPerWholeWork.Value));
         }
