@@ -1342,7 +1342,66 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     [InlineData(10_000_000UL)]
     [InlineData(1_000_000_000_000_000UL)]
     [InlineData(1_000_000_000_000_000_000UL)]
-    public void R238E6C1ActualInventoryMarketAcrossCapitalScales(ulong capital)
+    public void R238E6C1ActualInventoryMarketAcrossCapitalScales(ulong capital) =>
+        AuditInventoryScale(capital, false);
+
+    [Theory]
+    [InlineData(2_000_000UL)]
+    [InlineData(10_000_000UL)]
+    [InlineData(20_000_000UL)]
+    public void R238E6D1MaturityProjectionAndReplay(ulong capital) =>
+        AuditInventoryScale(capital, true);
+
+    [Fact]
+    public void R238E6D1IntegratedMarginalRatesAreMonotoneAndExact()
+    {
+        var basis = FoundationInventoryDemandPolicy.CreateCandidate();
+        var stone = new CommodityId(2U);
+        var copper = new CommodityId(11U);
+        var source = FoundationInventoryDemandSource.GroundLogistics;
+        var changes = new[]
+        {
+            new FoundationInventoryDemandTransition(source, stone, 5UL, 12UL, 0UL),
+            new FoundationInventoryDemandTransition(source, copper, 3UL, 14UL, 30_000UL)
+        };
+        var policy = new FoundationInventoryDemandPolicy(basis.Coefficients, changes);
+        var reverse = new FoundationInventoryDemandPolicy(basis.Coefficients.Reverse(), changes.Reverse());
+        Assert.Equal(new BigInteger(154), policy.IntegrationDenominator);
+        BigInteger N(FoundationInventoryDemandPolicy p, CommodityId item, ulong capital) =>
+            p.Integrate(source, capital).SingleOrDefault(r => r.Commodity == item).Numerator;
+        Assert.Equal(BigInteger.Zero, N(policy, stone, 0UL));
+        Assert.Equal(500_000 * policy.IntegrationDenominator, N(policy, stone, 5UL));
+        Assert.Equal(850_000 * policy.IntegrationDenominator, N(policy, stone, 12UL));
+        Assert.Equal(N(policy, stone, 12UL), N(policy, stone, ulong.MaxValue));
+        Assert.Equal(BigInteger.Zero, N(policy, copper, 3UL));
+        Assert.Equal(165_000 * policy.IntegrationDenominator, N(policy, copper, 14UL));
+        Assert.Equal((165_000 + 30_000) * policy.IntegrationDenominator, N(policy, copper, 15UL));
+        // Nonintegral ramp values must survive until final market aggregation.
+        Assert.Equal(100_000 * 6 * policy.IntegrationDenominator - 100_000 * 11,
+            N(policy, stone, 6UL));
+        foreach (var item in new[] { stone, copper })
+        for (ulong c = 0; c < 30UL; c++)
+        {
+            Assert.True(N(policy, item, c + 1) >= N(policy, item, c));
+            Assert.Equal(N(policy, item, c), N(reverse, item, c));
+        }
+        Assert.Throws<ArgumentException>(() => new FoundationInventoryDemandPolicy(basis.Coefficients,
+            changes.Append(changes[0])));
+        Assert.Throws<ArgumentException>(() => new FoundationInventoryDemandPolicy(basis.Coefficients,
+            new[] { changes[0] with { EndCapitalMoneyMicro = 5UL } }));
+        Assert.Throws<ArgumentException>(() => new FoundationInventoryDemandPolicy(basis.Coefficients,
+            new[] { changes[0] with { Commodity = new CommodityId(3U) } }));
+        Assert.Throws<ArgumentException>(() => new FoundationInventoryDemandPolicy(basis.Coefficients,
+            new[] { changes[0] with { Source = FoundationInventoryDemandSource.Stone } }));
+        foreach (var group in basis.Coefficients.GroupBy(r => r.Source))
+        {
+            Assert.Equal(BigInteger.One, basis.IntegrationDenominator);
+            Assert.Equal(group.Select(r => (r.Commodity, Numerator: (BigInteger)r.MicroGoodsPerWholeCapital * 123UL)).ToArray(),
+                basis.Integrate(group.Key, 123UL).ToArray());
+        }
+    }
+
+    private void AuditInventoryScale(ulong capital, bool maturity)
     {
         const FoundationMineralId mineral = FoundationMineralId.Iron;
         var (legacy, _, _, _, incidence, fine) = Fixture();
@@ -1396,7 +1455,18 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         opening = opening.SetWorkerBaseActivity(owner, worker.Id,
             new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual,
                 PhysicalWorkerOccupation.Mining, mineral: mineral));
-        var candidate = FoundationInventoryDemandPolicy.CreateCandidate();
+        var baseline = FoundationInventoryDemandPolicy.CreateCandidate();
+        // Test-only curves, not the approved advanced matrix. Distinct
+        // widths exercise exact aggregation across source denominators.
+        var candidate = maturity ? new FoundationInventoryDemandPolicy(baseline.Coefficients,
+            new[]
+            {
+                new FoundationInventoryDemandTransition(FoundationInventoryDemandSource.Forestry, new CommodityId(2U), 5_000_000UL, 15_000_000UL, 20_000UL),
+                new FoundationInventoryDemandTransition(FoundationInventoryDemandSource.GroundLogistics, new CommodityId(2U), 5_000_000UL, 15_000_000UL, 20_000UL),
+                new FoundationInventoryDemandTransition(FoundationInventoryDemandSource.GroundLogistics, new CommodityId(13U), 5_000_000UL, 15_000_000UL, 100_000UL),
+                new FoundationInventoryDemandTransition(FoundationInventoryDemandSource.GroundLogistics, new CommodityId(11U), 3_000_000UL, 17_000_000UL, 30_000UL),
+                new FoundationInventoryDemandTransition(FoundationInventoryDemandSource.PortLogistics, new CommodityId(1U), 5_000_000UL, 15_000_000UL, 10_000UL)
+            }) : baseline;
         FoundationTemporalCollectiveTurnPhase Phase(FoundationInventoryDemandPolicy? inventory) =>
             new(world, incidence, new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), market, fine, signature,
                 persistentMoneyMicroPerWholeWork: 1_000_000UL, agriculture: agriculture,
@@ -1448,6 +1518,48 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         Assert.Contains(expected, r => r.Node == b && r.Owner == owner);
         Assert.Contains(expected, r => r.Node == land && r.Owner == owner);
         Assert.DoesNotContain(expected, r => r.Node == water);
+        if (maturity)
+        {
+            // Primitive, midpoint and advanced closed-form witnesses.
+            ulong NodeDemand(PhysicalTacticalTileId node, uint item) =>
+                expected.SingleOrDefault(r => r.Owner == owner && r.Node == node && r.Commodity.Value == item)?.DemandMicro ?? 0UL;
+            ulong roadStone = capital switch
+            {
+                2_000_000UL => 100_000UL,
+                10_000_000UL => 450_000UL,
+                20_000_000UL => 600_000UL,
+                _ => throw new InvalidOperationException("Unexpected test capital.")
+            };
+            ulong forestryStone = capital switch
+            {
+                2_000_000UL => 100_000UL,
+                10_000_000UL => 462_500UL,
+                20_000_000UL => 700_000UL,
+                _ => throw new InvalidOperationException("Unexpected test capital.")
+            };
+            ulong portWood = capital switch
+            {
+                2_000_000UL => 100_000UL,
+                10_000_000UL => 450_000UL,
+                20_000_000UL => 600_000UL,
+                _ => throw new InvalidOperationException("Unexpected test capital.")
+            };
+            Assert.Equal(roadStone, NodeDemand(a, 2U));
+            Assert.Equal(roadStone, NodeDemand(b, 2U));
+            Assert.Equal(forestryStone, NodeDemand(locations.Producer, 2U));
+            Assert.Equal(portWood, NodeDemand(land, 1U));
+            // Directly commission a second project at the same target:
+            // splitting capital into projects cannot restart its curve.
+            if (capital == 10_000_000UL)
+            {
+                var split = opening.FundProductiveConstruction(owner, target, capital / 2UL, 1UL)
+                    .RecordProductiveConstructionWork(1UL, 1UL).ActivateCompletedProductiveConstruction(1UL)
+                    .FundProductiveConstruction(owner, target, capital / 2UL, 1UL)
+                    .RecordProductiveConstructionWork(2UL, 1UL).ActivateCompletedProductiveConstruction(2UL);
+                Assert.Equal(projector.Project(active).ToArray(), projector.Project(split).ToArray());
+            }
+            Console.WriteLine(FormattableString.Invariant($"R238E6D1_MATURITY capital={capital} road_stone={roadStone} forestry_stone={forestryStone} port_wood={portWood} road_copper={NodeDemand(a, 11U)}"));
+        }
         var control = Close(off, installed);
         var result = Close(on, installed);
         var basal = Sale(control);
@@ -1489,9 +1601,11 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             var newGross = newItem.Aggregate(BigInteger.Zero, (sum, r) => sum + r.GrossSalesScaled);
             ulong oldPrice = oldItem.Select(r => r.LocalPriceMicro ?? 0UL).DefaultIfEmpty(0UL).Max();
             ulong newPrice = newItem.Select(r => r.LocalPriceMicro ?? 0UL).DefaultIfEmpty(0UL).Max();
-            Console.WriteLine(FormattableString.Invariant($"R238E6C1_ITEM capital={capital} item={item.Value} basal={basalDemand} installed={extraDemand} output={produced} old_max_price={oldPrice} new_max_price={newPrice} old_gross={oldGross} new_gross={newGross}"));
+            string tag = maturity ? "R238E6D1_ITEM" : "R238E6C1_ITEM";
+            Console.WriteLine(FormattableString.Invariant($"{tag} capital={capital} item={item.Value} basal={basalDemand} installed={extraDemand} output={produced} old_max_price={oldPrice} new_max_price={newPrice} old_gross={oldGross} new_gross={newGross}"));
         }
-        Console.WriteLine(FormattableString.Invariant($"R238E6C1_CLOSE capital={capital} rows={expected.Count} goods={integrated.ProducedGoodsMicro} old_gross={basal.GrossSalesScaled} new_gross={integrated.GrossSalesScaled} replay=true"));
+        string closeTag = maturity ? "R238E6D1_CLOSE" : "R238E6C1_CLOSE";
+        Console.WriteLine(FormattableString.Invariant($"{closeTag} capital={capital} rows={expected.Count} goods={integrated.ProducedGoodsMicro} old_gross={basal.GrossSalesScaled} new_gross={integrated.GrossSalesScaled} replay=true"));
     }
 
     [Theory]
