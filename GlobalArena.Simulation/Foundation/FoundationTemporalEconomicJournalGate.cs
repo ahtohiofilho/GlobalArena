@@ -201,7 +201,8 @@ public static class FoundationTemporalEconomicJournalGate
             executor.VerifiedPhysicalEvents, executor.VerifiedLocalEvents,
             executor.VerifiedInvestmentCount,
             incidence, economicPolicy, context, signedFine, executor.VerifiedTimeline, agriculture, operationalPolicy,
-            persistentScheduler?.UsesLocalPriceAllocation == true, enableNavalSettlement);
+            persistentScheduler?.UsesLocalPriceAllocation == true, enableNavalSettlement,
+            persistentScheduler?.MineralPolicy, executor.VerifiedCalendarOpening);
         // Resolution solves once; the fresh journal executor below solves
         // independently once more. Avoid an unneeded third market pass.
         var actual = expected;
@@ -281,7 +282,8 @@ public static class FoundationTemporalEconomicJournalGate
         SimulationContext context,
         FoundationFineFirstPhysicalGeography? signedFine,
         FoundationPersistentWorkerTurnEvent? timeline = null, FoundationAgriculturalProductionPolicy? agriculture = null, FoundationOperationalFreightShadowPolicy? operationalPolicy = null,
-        bool retainLocalPriceHistory = false, bool enableNavalSettlement = false)
+        bool retainLocalPriceHistory = false, bool enableNavalSettlement = false,
+        FoundationMineralProductionPolicy? minerals = null, WorldState? verifiedCalendarOpening = null)
     {
         using var profile = FoundationTurnProfiler.Measure("economic_derive");
         if (policy.UseTemporalProgressiveDistribution && !retainLocalPriceHistory)
@@ -304,7 +306,9 @@ public static class FoundationTemporalEconomicJournalGate
             throw new InvalidOperationException("Payable naval voyages require the future naval financial settlement gate.");
         var calendar = timeline is null
             ? FoundationTemporalEconomicTurnProjector.Project(beginning, staged, physicalEvents, localEvents, policy.Demand)
-            : FoundationTemporalEconomicTurnProjector.ProjectPersistent(beginning, timeline.Slices, policy.Demand, agriculture);
+            : FoundationTemporalEconomicTurnProjector.ProjectPersistent(beginning, timeline.Slices, policy.Demand, agriculture,
+                minerals, allowAutomaticMinerals: minerals is not null && retainLocalPriceHistory,
+                verifiedCalendarOpening: minerals is null ? null : verifiedCalendarOpening);
         var financial = FoundationTemporalFinancialReconciler.Evaluate(
             beginning, incidence, calendar, policy, signedFine, beginning.Constructions.IsInitialized ? beginning : staged, operationalPolicy);
         ulong ordinal = checked(staged.Treasury.LastSettledEconomicCycleOrdinal + 1UL);
@@ -433,6 +437,7 @@ public static class FoundationTemporalEconomicJournalGate
         private readonly FoundationFundedWorkerIntentJournal? _fundedIntents;
         private readonly HashSet<EventId> _persistentIds = new();
         public FoundationPersistentWorkerTurnEvent? VerifiedTimeline { get; private set; }
+        internal WorldState? VerifiedCalendarOpening { get; private set; }
         public FoundationPurchasedDemographicFundingEvent? VerifiedDemographicFunding { get; private set; }
 
         public IReadOnlyList<FoundationEdgeTravelTurnEvent> VerifiedPhysicalEvents => _events;
@@ -478,6 +483,16 @@ public static class FoundationTemporalEconomicJournalGate
             _signedFine = signedFine;
             _investment = investment;
             _scheduler = persistentScheduler;
+            var minerals = _scheduler?.MineralPolicy;
+            if (beginning.ProductiveInfrastructure.HasMineralReferences != (minerals is not null))
+                throw new InvalidOperationException("Mineral collective policy and productive ledger must match.");
+            if (minerals is not null &&
+                (!ReferenceEquals(signedFine, minerals.Geography) || beginning.WorldBinding != minerals.WorldBinding ||
+                 !beginning.ProductiveInfrastructure.References.SequenceEqual(
+                    FoundationTechnicalProductionCatalog.ProductiveReferences().OrderBy(r => r.Activity).ThenBy(r => r.Mineral)) ||
+                 !policy.Demand.Commodities.Select(c => c.Value).OrderBy(v => v).SequenceEqual(Enumerable.Range(1, 20).Select(v => (uint)v)) ||
+                 !policy.Cargo.Commodities.Select(c => c.Value).OrderBy(v => v).SequenceEqual(Enumerable.Range(1, 20).Select(v => (uint)v))))
+                throw new InvalidOperationException("Mineral market requires exact signed world, technical references and twenty commodities.");
             _fundedIntents = fundedIntents;
             if (beginning.WorkerOrders.IsInitialized != (_scheduler is not null) ||
                 (_scheduler is not null && (_fundedIntents is null || constructionPhase is not null)))
@@ -544,6 +559,7 @@ public static class FoundationTemporalEconomicJournalGate
                 {
                     var next = _scheduler.Execute(state, timeline, context);
                     VerifiedTimeline = timeline;
+                    if (_scheduler.MineralPolicy is not null) VerifiedCalendarOpening = state;
                     _investmentCount++; // scheduler may activate funded capital
                     return next;
                 }
@@ -607,7 +623,8 @@ public static class FoundationTemporalEconomicJournalGate
             var (derived, after) = Derive(_beginning, state, _events,
                 _localEvents, _investmentCount, _incidence, _policy,
                 context, _signedFine, VerifiedTimeline, _agriculture, _operationalPolicy,
-                _scheduler?.UsesLocalPriceAllocation == true, _navalSettlement);
+                _scheduler?.UsesLocalPriceAllocation == true, _navalSettlement,
+                _scheduler?.MineralPolicy, VerifiedCalendarOpening);
             RequireIdentical(monetary, derived);
             // Older journals need not carry derived local prices. Rebuild
             // them only from the already independently verified close.
