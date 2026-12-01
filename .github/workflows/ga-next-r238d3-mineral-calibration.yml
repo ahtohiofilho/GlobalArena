@@ -2,7 +2,9 @@ name: GA-Next R238D3 Planetary Mineral Calibration
 on:
   pull_request:
     paths:
-      - 'GlobalArena.Simulation/Foundation/FoundationPlanetaryMineral*.cs'
+      - 'GlobalArena.World/FoundationMineralId.cs'
+      - 'GlobalArena.World/FoundationFineFirstPhysicalGeography.cs'
+      - 'GlobalArena.World/FoundationPlanetaryMineral*.cs'
       - 'GlobalArena.Tests/FoundationPlanetaryMineralCalibrationTests.cs'
       - 'tools/qa/summarize_r238d3_minerals.py'
       - '.github/workflows/ga-next-r238d3-mineral-calibration.yml'
