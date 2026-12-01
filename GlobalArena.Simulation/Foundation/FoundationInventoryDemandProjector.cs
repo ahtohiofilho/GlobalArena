@@ -139,6 +139,64 @@ public sealed class FoundationInventoryDemandPolicy
         Add(FoundationInventoryDemandSource.PortLogistics, 0, (1,50_000),(13,25_000),(11,10_000),(15,5_000));
         return new(rows);
     }
+
+    // Explicit maturity calibration candidate, never selected implicitly.
+    // Start/end are per-asset capital in whole monetary units, not K,
+    // technology dates, civilization wealth, or a fixed demand budget.
+    // Unlisted primitive links retain their original rate.
+    public static FoundationInventoryDemandPolicy CreateMaturingCandidate()
+    {
+        var primitive = CreateCandidate();
+        var transitions = new List<FoundationInventoryDemandTransition>();
+        void Change(FoundationInventoryDemandSource source, ulong start, ulong end,
+            params (uint Item, ulong AdvancedRate)[] links)
+        {
+            foreach (var (item, rate) in links)
+                transitions.Add(new(source, new CommodityId(item),
+                    checked(start * 1_000_000UL), checked(end * 1_000_000UL), rate));
+        }
+        Change(FoundationInventoryDemandSource.Agriculture, 50UL, 5_000UL,
+            (1U, 35_000UL), (2U, 35_000UL), (17U, 40_000UL), (13U, 50_000UL), (15U, 30_000UL), (11U, 10_000UL));
+        Change(FoundationInventoryDemandSource.Forestry, 100UL, 10_000UL,
+            (2U, 20_000UL), (12U, 5_000UL), (13U, 50_000UL), (15U, 35_000UL), (11U, 10_000UL));
+        Change(FoundationInventoryDemandSource.Stone, 100UL, 10_000UL,
+            (1U, 20_000UL), (12U, 5_000UL), (13U, 50_000UL), (15U, 35_000UL), (11U, 10_000UL));
+        Change(FoundationInventoryDemandSource.Gold, 1_000UL, 100_000UL,
+            (1U, 8_000UL), (2U, 8_000UL), (13U, 30_000UL), (14U, 10_000UL), (15U, 15_000UL), (11U, 10_000UL));
+        Change(FoundationInventoryDemandSource.Silver, 1_000UL, 100_000UL,
+            (1U, 8_000UL), (2U, 8_000UL), (13U, 30_000UL), (14U, 10_000UL), (15U, 15_000UL), (11U, 10_000UL));
+        Change(FoundationInventoryDemandSource.Copper, 10_000UL, 1_000_000UL,
+            (13U, 35_000UL), (14U, 10_000UL), (15U, 25_000UL), (16U, 20_000UL), (19U, 15_000UL));
+        Change(FoundationInventoryDemandSource.Tin, 1_000UL, 100_000UL,
+            (11U, 35_000UL), (14U, 15_000UL), (13U, 30_000UL), (15U, 20_000UL));
+        Change(FoundationInventoryDemandSource.Iron, 1_000UL, 100_000UL,
+            (11U, 35_000UL), (14U, 40_000UL), (15U, 20_000UL), (19U, 15_000UL));
+        Change(FoundationInventoryDemandSource.Coal, 10_000UL, 1_000_000UL,
+            (13U, 35_000UL), (11U, 25_000UL), (15U, 20_000UL), (16U, 15_000UL), (19U, 10_000UL));
+        Change(FoundationInventoryDemandSource.PetroleumGas, 10_000UL, 1_000_000UL,
+            (16U, 35_000UL), (11U, 35_000UL), (19U, 20_000UL), (13U, 25_000UL));
+        Change(FoundationInventoryDemandSource.Aluminum, 10_000UL, 1_000_000UL,
+            (18U, 15_000UL), (19U, 20_000UL), (11U, 35_000UL), (13U, 20_000UL), (14U, 25_000UL));
+        Change(FoundationInventoryDemandSource.Phosphate, 1_000UL, 100_000UL,
+            (2U, 8_000UL), (13U, 35_000UL), (14U, 15_000UL), (15U, 25_000UL), (11U, 10_000UL));
+        Change(FoundationInventoryDemandSource.Lithium, 100_000UL, 10_000_000UL,
+            (11U, 35_000UL), (16U, 35_000UL), (20U, 5_000UL), (19U, 20_000UL), (15U, 15_000UL));
+        Change(FoundationInventoryDemandSource.Nickel, 10_000UL, 1_000_000UL,
+            (11U, 35_000UL), (16U, 35_000UL), (20U, 3_000UL), (13U, 25_000UL), (15U, 15_000UL));
+        Change(FoundationInventoryDemandSource.Uranium, 100_000UL, 10_000_000UL,
+            (13U, 35_000UL), (11U, 35_000UL), (16U, 35_000UL), (19U, 25_000UL), (15U, 15_000UL));
+        Change(FoundationInventoryDemandSource.GroundLogistics, 100UL, 10_000UL,
+            (1U, 20_000UL), (2U, 30_000UL), (13U, 80_000UL), (14U, 25_000UL), (11U, 25_000UL), (15U, 25_000UL));
+        Change(FoundationInventoryDemandSource.PortLogistics, 1_000UL, 100_000UL,
+            (1U, 15_000UL), (13U, 50_000UL), (11U, 25_000UL), (15U, 35_000UL), (16U, 25_000UL));
+        Change(FoundationInventoryDemandSource.GroundLogistics, 100_000UL, 10_000_000UL,
+            (16U, 20_000UL), (19U, 10_000UL), (18U, 5_000UL));
+        Change(FoundationInventoryDemandSource.PortLogistics, 100_000UL, 10_000_000UL,
+            (19U, 10_000UL), (18U, 5_000UL));
+        Change(FoundationInventoryDemandSource.Agriculture, 100_000UL, 10_000_000UL,
+            (16U, 10_000UL));
+        return new(primitive.Coefficients, transitions);
+    }
 }
 
 /// <summary>Pure projection from the exact signed opening inventory. No

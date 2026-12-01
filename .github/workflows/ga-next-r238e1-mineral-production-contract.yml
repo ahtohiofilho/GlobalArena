@@ -56,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationMineralProductionPolicyTests|FullyQualifiedName~FoundationIndependentCommodityDemandTests|FullyQualifiedName~FoundationUniversalCapitalResponseTests|FullyQualifiedName~R235B|FullyQualifiedName~FoundationTechnicalProductionCatalogTests|FullyQualifiedName~R238E2A|FullyQualifiedName~R238E2B|FullyQualifiedName~R238E3A|FullyQualifiedName~R238E4A|FullyQualifiedName~R238E5A|FullyQualifiedName~R238E6A|FullyQualifiedName~R238E6B2|FullyQualifiedName~R238E6C1|FullyQualifiedName~R238E6C2|FullyQualifiedName~R238E6C3A|FullyQualifiedName~R238E6C3B|FullyQualifiedName~R238E6C3J|FullyQualifiedName~R238E6D1|FullyQualifiedName~FoundationGeographicResourceBalanceTests|FullyQualifiedName~FoundationTemporalNativeMarketTests|FullyQualifiedName~R235C|FullyQualifiedName~R235D|FullyQualifiedName~FoundationLocalBaseRevenueRankerTests' --logger "console;verbosity=detailed" | tee evidence/mineral-production.log
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationMineralProductionPolicyTests|FullyQualifiedName~FoundationIndependentCommodityDemandTests|FullyQualifiedName~FoundationUniversalCapitalResponseTests|FullyQualifiedName~R235B|FullyQualifiedName~FoundationTechnicalProductionCatalogTests|FullyQualifiedName~R238E2A|FullyQualifiedName~R238E2B|FullyQualifiedName~R238E3A|FullyQualifiedName~R238E4A|FullyQualifiedName~R238E5A|FullyQualifiedName~R238E6A|FullyQualifiedName~R238E6B2|FullyQualifiedName~R238E6C1|FullyQualifiedName~R238E6C2|FullyQualifiedName~R238E6C3A|FullyQualifiedName~R238E6C3B|FullyQualifiedName~R238E6C3J|FullyQualifiedName~R238E6D1|FullyQualifiedName~R238E6D2|FullyQualifiedName~FoundationGeographicResourceBalanceTests|FullyQualifiedName~FoundationTemporalNativeMarketTests|FullyQualifiedName~R235C|FullyQualifiedName~R235D|FullyQualifiedName~FoundationLocalBaseRevenueRankerTests' --logger "console;verbosity=detailed" | tee evidence/mineral-production.log
           grep -oE 'R238E1_PRODUCTION_PASS fine=[0-9]+ seed=[0-9]+ terrestrial=[0-9]+ marine_hidden=[0-9]+ sea_ice_hidden=[0-9]+ empty_land=[0-9]+ frozen_land=[0-9]+' evidence/mineral-production.log | sort > evidence/witnesses.txt
           test "$(wc -l < evidence/witnesses.txt)" -eq 4
           grep -oE 'R238E1C_EXACT_PASS cases=360 legacy=true production=true freight=true' evidence/mineral-production.log >> evidence/witnesses.txt
@@ -103,6 +103,15 @@ jobs:
           grep -oE 'R238E6D1_CLOSE capital=[0-9]+ rows=[0-9]+ goods=[0-9]+ old_gross=[0-9]+ new_gross=[0-9]+ replay=true' evidence/mineral-production.log | sort -u >> evidence/maturity.txt
           test "$(wc -l < evidence/maturity.txt)" -eq 66
           cat evidence/maturity.txt >> evidence/witnesses.txt
+          grep -oE 'R238E6D2_PROFILE source=[0-9]+ capital=[0-9]+ links=[0-9]+ wood=[0-9]+ stone=[0-9]+ iron=[0-9]+ copper=[0-9]+ lithium=[0-9]+ uranium=[0-9]+ mineral=[0-9]+ total=[0-9]+' evidence/mineral-production.log | sort -u > evidence/maturity-matrix.txt
+          test "$(wc -l < evidence/maturity-matrix.txt)" -eq 153
+          grep -oE 'R238E6D2_MATRIX source=[0-9]+ start=[0-9]+ end=[0-9]+ transitions=[0-9]+ primitive_links=[0-9]+ advanced_links=[0-9]+ primitive_rate=[0-9]+ advanced_rate=[0-9]+' evidence/mineral-production.log | sort -u >> evidence/maturity-matrix.txt
+          test "$(wc -l < evidence/maturity-matrix.txt)" -eq 170
+          grep -oE 'R238E6D2_ITEM capital=[0-9]+ labor=[0-9]+ mode=(control|marginal) item=[0-9]+ basal=[0-9]+ installed=[0-9]+ goods=[0-9]+ gross=[0-9]+' evidence/mineral-production.log | sort -u >> evidence/maturity-matrix.txt
+          test "$(wc -l < evidence/maturity-matrix.txt)" -eq 330
+          grep -oE 'R238E6D2_CLOSE capital=[0-9]+ labor=[0-9]+ mode=(control|marginal) breadth=[0-9]+ mineral_breadth=[0-9]+ goods=[0-9]+ gross=[0-9]+ replay=true' evidence/mineral-production.log | sort -u >> evidence/maturity-matrix.txt
+          test "$(wc -l < evidence/maturity-matrix.txt)" -eq 338
+          cat evidence/maturity-matrix.txt >> evidence/witnesses.txt
       - name: Measure autonomous singleton economic weight across six G18 seeds
         shell: bash
         run: |
