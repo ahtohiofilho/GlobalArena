@@ -76,7 +76,30 @@ public static class FoundationTemporalEconomicTurnProjector
         var natural = agriculture is not null
             ? agriculture.ResolveActivity(worker, node, occupation, crop)
             : (Commodity: worker.Commodity, WholeTurnOutput: worker.OutputMicroPerTurn);
-        if (!opening.ProductiveInfrastructure.IsInitialized || natural.WholeTurnOutput == 0UL)
+        if (natural.WholeTurnOutput == 0UL) return natural;
+        // Opt-in technical calibration for the eight primary resources.
+        // The old profiles keep their exact quote. Existing owner capital
+        // is read from the corresponding pool, not the pending projects.
+        if (minerals is not null && agriculture?.BasicResources is not null &&
+            natural.Commodity.Value is >= 1U and <= 8U)
+        {
+            var technical = FoundationTechnicalProductionCatalog.For(natural.Commodity);
+            ulong invested = 0UL;
+            if (opening.ProductiveInfrastructure.IsInitialized)
+            {
+                var target = occupation switch
+                {
+                    PhysicalWorkerOccupation.Agriculture => FoundationProductiveActivity.Agriculture,
+                    PhysicalWorkerOccupation.Forestry => FoundationProductiveActivity.Forestry,
+                    PhysicalWorkerOccupation.Mining => FoundationProductiveActivity.Mining,
+                    _ => throw new InvalidOperationException("Invalid technical production occupation.")
+                };
+                var owned = opening.ProductiveInfrastructure.Read(new FoundationProductiveTarget(node, target));
+                if (owned.ReservedOwner == worker.Owner) invested = owned.ActivatedCapitalMoneyMicro;
+            }
+            return (natural.Commodity, technical.Output(natural.WholeTurnOutput, invested));
+        }
+        if (!opening.ProductiveInfrastructure.IsInitialized)
             return natural;
         FoundationProductiveActivity? activity = occupation switch
         {
@@ -98,7 +121,7 @@ public static class FoundationTemporalEconomicTurnProjector
     internal static FoundationTemporalEconomicTurnInputs ProjectPersistent(
         WorldState start, IReadOnlyList<FoundationPersistentWorkerSlice> timeline,
         FoundationActivityCommodityDemandPolicy demandPolicy, FoundationAgriculturalProductionPolicy? agriculture = null,
-        FoundationMineralProductionPolicy? minerals = null)
+        FoundationMineralProductionPolicy? minerals = null, bool allowAutomaticMinerals = false)
     {
         if (agriculture is null && timeline.Any(s => s.Crop.HasValue))
             throw new InvalidOperationException("Explicit crop production requires configured agricultural policy.");
@@ -113,11 +136,19 @@ public static class FoundationTemporalEconomicTurnProjector
         if (preferences.Count != 0 && (minerals is null || preferences.Values.Any(m =>
                 !demandPolicy.Commodities.Contains(FoundationMineralCommodityCatalog.CommodityFor(m!.Value)))))
             throw new InvalidOperationException("Mineral preferences require explicit output policy and commodity demand.");
+        var queues = start.WorkerOrders.Queues.ToDictionary(q => q.Worker);
+        bool MatchesMineralIntent(PhysicalWorkerId worker, FoundationMineralId mineral)
+        {
+            if (!queues.TryGetValue(worker, out var queue)) return false;
+            if (queue.BaseActivity is { Mode: GlobalArena.Runtime.PersistentOrders.FoundationWorkerBaseMode.Manual } manual)
+                return manual.Mineral == mineral;
+            return allowAutomaticMinerals && queue.Orders.All(o => o.Kind != GlobalArena.Runtime.PersistentOrders.FoundationWorkerOrderKind.Occupation);
+        }
         if (timeline.Any(s => s.Mineral is { } m &&
                 (minerals is null || !Enum.IsDefined(m) ||
                 s.Activity != PhysicalWorkerActivity.Producing || s.Occupation != PhysicalWorkerOccupation.Mining ||
                 s.Crop.HasValue || s.ProjectId.HasValue || s.ProductiveProjectId.HasValue ||
-                !preferences.TryGetValue(s.Worker, out var selected) || selected != m ||
+                !MatchesMineralIntent(s.Worker, m) ||
                 !demandPolicy.Commodities.Contains(FoundationMineralCommodityCatalog.CommodityFor(m)))) ||
             timeline.Any(s => s.Activity == PhysicalWorkerActivity.Producing &&
                 preferences.TryGetValue(s.Worker, out var selected) && selected.HasValue && s.Mineral != selected))
