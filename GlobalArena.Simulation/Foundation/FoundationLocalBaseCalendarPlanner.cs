@@ -37,8 +37,9 @@ internal static class FoundationLocalBaseCalendarPlanner
         var prices = (ReadHistory(opening) ?? Array.Empty<CivilizationObservedMarketPrice>())
             .ToDictionary(p => (p.Node, p.Commodity), p => p.PriceMicro);
         bool marginal = policy.UseExperimentalLocalMarginalAllocation;
-        // Only the explicit experimental primitive profile may use this
-        // local proxy. Demand must not depend on the occupation we choose.
+        // This explicit experimental local proxy requires positive,
+        // occupation-independent demand, not a fixed numerical calibration.
+        // Demand must not depend on the occupation we choose.
         var demand = new Dictionary<(PhysicalTacticalTileId, CommodityId), ulong>();
         var totalSupply = new Dictionary<(PhysicalTacticalTileId, CommodityId), ulong>();
         var ownSupply = new Dictionary<(CivilizationId, PhysicalTacticalTileId, CommodityId), ulong>();
@@ -52,10 +53,13 @@ internal static class FoundationLocalBaseCalendarPlanner
         if (marginal)
         {
             if (minerals is null || allocationInventory is null ||
-                policy.Demand.Commodities.Any(item => Enum.GetValues<FoundationPhysicalDemandProfile>()
-                    .Any(profile => policy.Demand.IntensityMicroPerWorker(profile, item) !=
-                        FoundationIndependentCommodityDemand.PrimitiveIntensityMicro(item))))
-                throw new InvalidOperationException("Marginal allocation experiment requires occupation-independent primitive demand.");
+                policy.Demand.Commodities.Any(item =>
+                {
+                    var intensities = Enum.GetValues<FoundationPhysicalDemandProfile>()
+                        .Select(profile => policy.Demand.IntensityMicroPerWorker(profile, item)).ToArray();
+                    return intensities.Any(value => value == 0UL) || intensities.Distinct().Count() != 1;
+                }))
+                throw new InvalidOperationException("Marginal allocation experiment requires positive occupation-independent demand.");
             // Presence is the complete actual time calendar, including
             // movement and construction, before automatic occupation choices.
             var schedule = ordered.Select(s => new FoundationWorkerTemporalNodeSlice(

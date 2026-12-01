@@ -1,0 +1,58 @@
+name: GA-Next R238E6E1 Primitive Balance Screen
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationResourceEconomicWeightTests.cs'
+      - 'GlobalArena.Simulation/Foundation/**'
+      - 'GlobalArena.Runtime/**'
+      - 'GlobalArena.World/**'
+      - '.github/workflows/ga-next-r238e6e1-primitive-balance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  screen:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        seed: [20261012, 20261013, 20261014, 20261015, 20261016, 20261017]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run matched 2-by-2 primitive balance screen
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationPrimitiveBalanceScreenTests.Seed${{ matrix.seed }}' --logger "console;verbosity=detailed" | tee evidence/screen.log
+          grep -oE 'R238E6E1_CYCLE seed=[0-9]+ profile=[0-3] cycle=[0-9]+ population=[0-9]+ after_population=[0-9]+ productive=[0-9]+ logistics=[0-9]+ wood_goods=[0-9]+ stone_goods=[0-9]+ food_goods=[0-9]+ mineral_goods=[0-9]+ wood_gross=[0-9]+ stone_gross=[0-9]+ food_gross=[0-9]+ mineral_gross=[0-9]+ wood_net=[0-9]+ stone_net=[0-9]+ zero_food=[0-9]+ gross=[0-9]+ hash=[A-Fa-f0-9]{64} replay=true' evidence/screen.log | sort -u > evidence/witnesses.txt
+          test "$(wc -l < evidence/witnesses.txt)" -eq 116
+          grep -oE 'R238E6E1_ITEM seed=[0-9]+ profile=[0-3] item=[0-9]+ goods=[0-9]+ basal=[0-9]+ installed=[0-9]+ gross=[0-9]+' evidence/screen.log | sort -u >> evidence/witnesses.txt
+          test "$(wc -l < evidence/witnesses.txt)" -eq 196
+          grep -oE 'R238E6E1_SUM seed=[0-9]+ profile=[0-3] cycles=29 demand_factor=[12] output_factor=[12] wood_gross=[0-9]+ stone_gross=[0-9]+ wood_net=[0-9]+ stone_net=[0-9]+ gross=[0-9]+ hash=[A-Fa-f0-9]{64}' evidence/screen.log | sort -u >> evidence/witnesses.txt
+          test "$(wc -l < evidence/witnesses.txt)" -eq 200
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: primitive-balance-${{ matrix.seed }}-${{ matrix.os }}
+          path: evidence/
+  parity:
+    needs: screen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: primitive-balance-*
+          path: evidence
+      - name: Compare 1200 exact witnesses
+        shell: bash
+        run: |
+          set -euo pipefail
+          for seed in 20261012 20261013 20261014 20261015 20261016 20261017; do
+            diff -u "evidence/primitive-balance-${seed}-ubuntu-latest/witnesses.txt" "evidence/primitive-balance-${seed}-windows-latest/witnesses.txt"
+          done
