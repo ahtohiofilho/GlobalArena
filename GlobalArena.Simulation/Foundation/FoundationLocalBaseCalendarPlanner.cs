@@ -84,9 +84,7 @@ internal static class FoundationLocalBaseCalendarPlanner
                 return new FoundationLocalBaseCandidate(choice.Role, choice.Crop, goods, observed, reference)
                     { Mineral = choice.Mineral };
             });
-            var selected = minerals is null
-                ? FoundationLocalBaseRevenueRanker.Select(candidates, counts.ToDictionary(p => (p.Key.Item1, p.Key.Item2), p => p.Value))
-                : FoundationLocalBaseRevenueRanker.SelectWithMinerals(candidates, counts);
+            var selected = FoundationLocalBaseRevenueRanker.SelectForCalendar(candidates, counts, minerals is not null);
             if (selected is null) continue;
             ordered[index] = idle with { Activity = PhysicalWorkerActivity.Producing,
                 Occupation = selected.Occupation, Crop = selected.Crop, Mineral = selected.Mineral };
