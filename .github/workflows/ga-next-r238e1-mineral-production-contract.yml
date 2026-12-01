@@ -25,6 +25,7 @@ on:
       - 'GlobalArena.Tests/FoundationUniversalCapitalResponseTests.cs'
       - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
       - 'GlobalArena.Tests/FoundationGeographicResourceBalanceTests.cs'
+      - 'GlobalArena.Tests/FoundationResourceEconomicWeightTests.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationIndependentCommodityDemand.cs'
       - 'GlobalArena.Tests/FoundationIndependentCommodityDemandTests.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationMineralCommodityCatalog.cs'
@@ -43,7 +44,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -89,6 +90,16 @@ jobs:
           grep -oE 'R238E6C3D_GEOGRAPHY seed=[0-9]+ profile=[a-z]+ land=[0-9]+ warm=[0-9]+ crop_weight=[0-9]+ wood_mean=[0-9]+ stone_mean=[0-9]+ wood_p10=[0-9]+ stone_p10=[0-9]+ wood_p50=[0-9]+ stone_p50=[0-9]+ wood_p90=[0-9]+ stone_p90=[0-9]+ wood_ge25=[0-9]+ stone_ge25=[0-9]+ wood_warm=[0-9]+ stone_warm=[0-9]+ wood_crop=[0-9]+ stone_crop=[0-9]+ wood_top=[0-9]+ stone_top=[0-9]+ wood_near=[0-9]+ stone_near=[0-9]+ wood_primitive_crop=[0-9]+ stone_primitive_crop=[0-9]+' evidence/mineral-production.log | sort -u > evidence/geographic-resource-balance.txt
           test "$(wc -l < evidence/geographic-resource-balance.txt)" -eq 24
           cat evidence/geographic-resource-balance.txt >> evidence/witnesses.txt
+      - name: Measure autonomous singleton economic weight across six G18 seeds
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --no-build --filter 'FullyQualifiedName~FoundationResourceEconomicWeightTests' --logger "console;verbosity=detailed" | tee evidence/resource-economic-weight.log
+          grep -oE 'R238E6C3E_CYCLE seed=[0-9]+ cycle=[0-9]+ population=[0-9]+ wood_goods=[0-9]+ stone_goods=[0-9]+ wood_demand=[0-9]+ stone_demand=[0-9]+ wood_gross=[0-9]+ stone_gross=[0-9]+ wood_net=[0-9]+ stone_net=[0-9]+ replay=true' evidence/resource-economic-weight.log | sort -u > evidence/resource-economic-weight.txt
+          test "$(wc -l < evidence/resource-economic-weight.txt)" -eq 174
+          grep -oE 'R238E6C3E_SUM seed=[0-9]+ cycles=29 wood_goods=[0-9]+ stone_goods=[0-9]+ wood_demand=[0-9]+ stone_demand=[0-9]+ wood_gross=[0-9]+ stone_gross=[0-9]+ wood_net=[0-9]+ stone_net=[0-9]+ all_gross=[0-9]+ hash=[A-Fa-f0-9]{64}' evidence/resource-economic-weight.log | sort -u >> evidence/resource-economic-weight.txt
+          test "$(wc -l < evidence/resource-economic-weight.txt)" -eq 180
+          cat evidence/resource-economic-weight.txt >> evidence/witnesses.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
