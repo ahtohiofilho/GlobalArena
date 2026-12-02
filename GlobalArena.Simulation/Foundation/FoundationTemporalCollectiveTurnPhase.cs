@@ -50,6 +50,7 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
     private readonly FoundationPersistentWorkerTurnScheduler? _persistent;
     private readonly FoundationFundedWorkerIntentJournal? _funded;
     private readonly bool _growth;
+    private readonly bool _automaticBirths;
     private readonly bool _navalCollective;
     private readonly bool _navalSettlement;
     private readonly FoundationAgriculturalProductionPolicy? _agriculture;
@@ -71,7 +72,7 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? navalScopes = null, bool enableNavalSettlement = false,
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? productiveScopes = null,
         FoundationMineralProductionPolicy? minerals = null,
-        FoundationInventoryDemandPolicy? inventoryDemandPolicy = null)
+        FoundationInventoryDemandPolicy? inventoryDemandPolicy = null, bool automaticBirths = false)
     {
         ArgumentNullException.ThrowIfNull(world);
         _incidence = incidence ?? throw new ArgumentNullException(nameof(incidence));
@@ -117,6 +118,9 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
             _inventoryDemand = new FoundationInventoryDemandProjector(world, incidence, fine, signature, inventoryDemandPolicy);
         }
         _growth = enableDemographicGrowth;
+        _automaticBirths = automaticBirths;
+        if (_automaticBirths && (!_growth || fine is null || _navalCollective))
+            throw new InvalidOperationException("Automatic births require signed persistent land growth.");
         _agriculture = agriculture;
         _operationalPolicy = operationalPolicy;
         operationalPolicy?.RequireValid();
@@ -256,7 +260,7 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
         }
         var receipt = FoundationTemporalEconomicJournalGate.CloseAndReplayWithInvestments(
             beginning, operations, _movement, _movementPolicy, _incidence, _economy, input.Context,
-            _capitalExecutor, _fine, persistentScheduler: _persistent, fundedIntents: _funded, enableDemographicGrowth: _growth, agriculture: _agriculture, operationalPolicy: _operationalPolicy, enableNavalSettlement: _navalSettlement, inventoryDemand: _inventoryDemand);
+            _capitalExecutor, _fine, persistentScheduler: _persistent, fundedIntents: _funded, enableDemographicGrowth: _growth, agriculture: _agriculture, operationalPolicy: _operationalPolicy, enableNavalSettlement: _navalSettlement, inventoryDemand: _inventoryDemand, automaticBirths: _automaticBirths);
         if (receipt.EconomicEvent.PreSettlementHash != new CanonicalWorldStateHasher().Compute(preSale))
             throw new InvalidOperationException("Persistent timeline and economic settlement diverged.");
         return new TurnResolutionResult(receipt.Next,
@@ -291,6 +295,6 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
         if (_persistent is null) throw new InvalidOperationException("Persistent phase not configured.");
         return FoundationTemporalEconomicJournalGate.ReplayJournal(beginning, log, _movement,
             _movementPolicy, _incidence, _economy, context, _fine, _capitalExecutor,
-            persistentScheduler: _persistent, fundedIntents: _funded, enableDemographicGrowth: _growth, agriculture: _agriculture, operationalPolicy: _operationalPolicy, enableNavalSettlement: _navalSettlement, inventoryDemand: _inventoryDemand);
+            persistentScheduler: _persistent, fundedIntents: _funded, enableDemographicGrowth: _growth, agriculture: _agriculture, operationalPolicy: _operationalPolicy, enableNavalSettlement: _navalSettlement, inventoryDemand: _inventoryDemand, automaticBirths: _automaticBirths);
     }
 }

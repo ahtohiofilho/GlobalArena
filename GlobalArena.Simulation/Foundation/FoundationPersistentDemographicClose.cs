@@ -19,7 +19,7 @@ public static class FoundationPersistentDemographicClose
     internal static (WorldState Next, FoundationPhysicalBirthBatchEvent Event) Record(
         WorldState opening, WorldState settled, FoundationPersistentWorkerTurnEvent timeline,
         FoundationActivityCommodityDemandPolicy demand, PhysicalTacticalWorkerMoveEventExecutor movement,
-        SimulationContext context)
+        SimulationContext context, bool automaticBirths = false, FoundationFineFirstPhysicalGeography? fine = null)
     {
         using var profile = FoundationTurnProfiler.Measure("demography");
         if (opening.PurchasedDemography.IsInitialized || settled.PurchasedDemography.IsInitialized)
@@ -38,7 +38,16 @@ public static class FoundationPersistentDemographicClose
         FoundationPhysicalTemporalPresenceReport presence;
         IReadOnlyList<FoundationPhysicalPresenceBirth> births;
         PhysicalWorkerId[]? parents = null;
-        if (uniformCity)
+        if (automaticBirths)
+        {
+            if (uniformCity || !individual || fine is null)
+                throw new InvalidOperationException("Automatic births require signed individual land demography.");
+            var plan = FoundationPhysicalPresenceDemographicProjector.PlanAutomaticBirths(opening, slices, demand, fine, context.Turn.Value);
+            presence = plan.Presence;
+            births = plan.Births.Select(b => b.Birth).ToArray();
+            parents = plan.Births.Select(b => b.Parent).ToArray();
+        }
+        else if (uniformCity)
         {
             presence = FoundationPhysicalPresenceDemographicProjector.Project(opening, slices, demand);
             births = FoundationPhysicalPresenceDemographicProjector.PlanUniformCityBirths(settled, timeline.Slices, presence.ScheduleDigest, context.Turn.Value);
@@ -86,9 +95,10 @@ public static class FoundationPersistentDemographicClose
 
     internal static WorldState Replay(WorldState opening, WorldState settled,
         FoundationPersistentWorkerTurnEvent timeline, FoundationActivityCommodityDemandPolicy demand,
-        PhysicalTacticalWorkerMoveEventExecutor movement, SimulationContext context, FoundationPhysicalBirthBatchEvent received)
+        PhysicalTacticalWorkerMoveEventExecutor movement, SimulationContext context, FoundationPhysicalBirthBatchEvent received,
+        bool automaticBirths = false, FoundationFineFirstPhysicalGeography? fine = null)
     {
-        var (next, expected) = Record(opening, settled, timeline, demand, movement, context);
+        var (next, expected) = Record(opening, settled, timeline, demand, movement, context, automaticBirths, fine);
         if (received.Id != expected.Id || received.Before != expected.Before || received.After != expected.After ||
             received.ScheduleDigest != expected.ScheduleDigest || !received.Newborns.SequenceEqual(expected.Newborns) ||
             (received.SelectedParents is null) != (expected.SelectedParents is null) ||

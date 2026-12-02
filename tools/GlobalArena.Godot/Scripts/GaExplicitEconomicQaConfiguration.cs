@@ -77,6 +77,16 @@ internal static class GaExplicitEconomicQaConfiguration
             "1" => true,
             _ => throw new InvalidOperationException("Independent economy must be 0 or 1.")
         };
+    internal static bool AutomaticBirthPreviewEnabled =>
+        System.Environment.GetEnvironmentVariable("GA_NEXT_R239_AUTOMATIC_BIRTHS") switch
+        {
+            null or "" or "0" => false,
+            "1" => true,
+            _ => throw new InvalidOperationException("Automatic birth preview must be 0 or 1.")
+        };
+    internal static bool AutomaticBirthSmokeEnabled =>
+        System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1";
+
     internal static bool IndependentEconomySmokeEnabled =>
         System.Environment.GetEnvironmentVariable("GA_NEXT_R239B_SMOKE") == "1";
 
@@ -209,7 +219,8 @@ internal static class GaExplicitEconomicQaConfiguration
             !enableLocalEconomy || DemographicPreviewEnabled || NavalPreviewEnabled ||
             tradeFixture is not null || System.Environment.GetEnvironmentVariable("GA_NEXT_R213_UI_SMOKE") == "1"))
             throw new InvalidOperationException("Integrated productive smoke requires autonomous productive local QA without free births, naval or historical smoke.");
-        bool growth = DemographicPreviewEnabled;
+        bool automatic = AutomaticBirthPreviewEnabled;
+        bool growth = DemographicPreviewEnabled || automatic;
         if (NavalSmokeEnabled && !NavalPreviewEnabled)
             throw new InvalidOperationException("Naval smoke requires explicit naval QA.");
         if (NavalPreviewEnabled && (!enableLocalEconomy || !enablePersistentOrders ||
@@ -220,7 +231,17 @@ internal static class GaExplicitEconomicQaConfiguration
             throw new InvalidOperationException("Naval QA requires autonomous signed exclusive labor, recalibrated coast, capital-only freight and uniform city births if enabled.");
         bool purchased = PurchasedDemographyPreviewEnabled;
         bool independent = IndependentEconomyPreviewEnabled;
-        bool modernSingleton = purchased || independent;
+        bool modernSingleton = purchased || independent || automatic;
+        if (AutomaticBirthSmokeEnabled && !automatic)
+            throw new InvalidOperationException("Automatic birth smoke requires its explicit preview.");
+        if (automatic && (purchased || independent || DemographicPreviewEnabled || NavalPreviewEnabled ||
+            UnitOpeningPreviewEnabled || IndividualDemographyPreviewEnabled || UniformCityDemographyPreviewEnabled ||
+            BoundedTradePreviewEnabled || tradeFixture is not null || IntegratedProductiveSmokeEnabled ||
+            PurchasedDemographySmokeEnabled || IntegratedPurchasedDemographySmokeEnabled || IndependentEconomySmokeEnabled ||
+            System.Environment.GetEnvironmentVariable("GA_NEXT_R213_UI_SMOKE") == "1" ||
+            !enableLocalEconomy || !enablePersistentOrders || !ProductivePreviewEnabled || !autonomousAi ||
+            !MaturingEconomyPreviewEnabled || !BalancedEconomyPreviewEnabled))
+            throw new InvalidOperationException("Automatic births require the isolated balanced singleton land economy.");
         if (IndependentEconomySmokeEnabled && !independent)
             throw new InvalidOperationException("Independent economy smoke requires its explicit profile.");
         if (independent && (purchased || growth || NavalPreviewEnabled ||
@@ -472,7 +493,7 @@ internal static class GaExplicitEconomicQaConfiguration
         if (UniformCityDemographyPreviewEnabled)
             demo.Session.AcceptSnapshot(demo.Snapshot.WithWorkers(new PhysicalWorkerRuntimeState(
                 demo.Snapshot.Workers.Workers.Select(w => w.WithUniformCityDemography()), true, true)));
-        if (IndividualDemographyPreviewEnabled)
+        if (IndividualDemographyPreviewEnabled || automatic)
             demo.Session.AcceptSnapshot(demo.Snapshot.WithWorkers(new PhysicalWorkerRuntimeState(
                 demo.Snapshot.Workers.Workers.Select(w => w.WithBirthWaitTurns(0UL)), true, true)));
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? navalScopes = null;
@@ -536,11 +557,14 @@ internal static class GaExplicitEconomicQaConfiguration
             enableExperimentalLocalEconomy: enableLocalEconomy, enableDefaultAutomaticBase: enableLocalEconomy,
             knowledgeScopes: navalScopes, enableExclusiveNodeLabor: exclusiveNodeLabor,
             navalDepartureTimeMicro: NavalPreviewEnabled ? QaNavalTimeMicro : null, minerals: minerals,
-            inventoryDemandPolicy: maturingEconomy ? FoundationInventoryDemandPolicy.CreateMaturingCandidate() : null);
+            inventoryDemandPolicy: maturingEconomy ? FoundationInventoryDemandPolicy.CreateMaturingCandidate() : null,
+            automaticBirths: automatic);
         if (maturingEconomy)
             global::Godot.GD.Print("GA_NEXT_R238E6D5_MATURITY_READY inventory=evolving allocation=marginal experimental=true");
         if (balancedEconomy)
             global::Godot.GD.Print("GA_NEXT_R238E6E5_BALANCED_READY profile=D inventory=evolving allocation=marginal experimental=true");
+        if (automatic)
+            global::Godot.GD.Print("GA_NEXT_R239C_AUTOMATIC_READY singleton=true purchases=false zero_weight_skip=true");
         if (independent)
             global::Godot.GD.Print("GA_NEXT_R239B_INDEPENDENT_READY purchases=false growth=false singleton=true");
         if (purchased)
