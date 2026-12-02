@@ -10,6 +10,7 @@ internal partial class GaOperationalSlot : Control
     private readonly Label _empty;
     private readonly PanelContainer _emptyFrame;
     private readonly VBoxContainer _emptyBody;
+    private readonly PanelContainer? _emptyPortrait;
     internal Control? ActiveContent { get; private set; }
 
     internal GaOperationalSlot(string name, string emptyText, float minimumHeight, bool expand)
@@ -28,11 +29,29 @@ internal partial class GaOperationalSlot : Control
         };
         _empty.AddThemeColorOverride("font_color", GaGraphiteTokens.SecondaryText);
         _emptyFrame = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        _emptyFrame.AddThemeStyleboxOverride("panel", GaVisualFoundation.HudOperationalCardSurface());
+        // Keep the selection card visible even when its entity view is absent.
+        // The planet fallback is not a selection card.
+        _emptyFrame.AddThemeStyleboxOverride("panel", expand
+            ? GaVisualFoundation.HudOperationalCardSurface()
+            : GaVisualFoundation.HudObjectSurface());
         AddChild(_emptyFrame);
         _emptyFrame.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _emptyBody = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        _emptyFrame.AddChild(_emptyBody);
+        _emptyBody = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        if (!expand)
+        {
+            var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            row.AddThemeConstantOverride("separation", 6);
+            _emptyFrame.AddChild(row);
+            _emptyPortrait = new PanelContainer { Name = "EmptyPortrait",
+                CustomMinimumSize = new Vector2(80, 48),
+                SizeFlagsVertical = SizeFlags.ExpandFill,
+                MouseFilter = MouseFilterEnum.Ignore };
+            _emptyPortrait.AddThemeStyleboxOverride("panel", GaVisualFoundation.HudPortraitSurface());
+            row.AddChild(_emptyPortrait);
+            row.AddChild(_emptyBody);
+        }
+        else _emptyFrame.AddChild(_emptyBody);
         _empty.SizeFlagsVertical = SizeFlags.ExpandFill;
         _emptyBody.AddChild(_empty);
     }
@@ -63,6 +82,21 @@ internal partial class GaOperationalSlot : Control
     }
 
     internal bool IsNeutral => ActiveContent is null && _emptyFrame.Visible;
+
+    internal void AssertNeutralSelectionShell()
+    {
+        if (!IsNeutral || !_emptyFrame.IsVisibleInTree() ||
+            _emptyPortrait?.IsVisibleInTree() != true ||
+            _emptyFrame.GetThemeStylebox("panel") is not StyleBoxFlat frame ||
+            frame.BorderWidthLeft <= 0 ||
+            _emptyPortrait.GetThemeStylebox("panel") is not StyleBoxFlat portrait ||
+            portrait.BorderWidthLeft <= 0 ||
+            _emptyPortrait.GetGlobalRect().Size.X < 79f ||
+            _emptyBody.GetChildren().OfType<HBoxContainer>()
+                .SelectMany(row => row.GetChildren().OfType<Button>())
+                .Any(button => !button.Disabled))
+            throw new InvalidOperationException("Neutral selection card lost its empty visual shell or enabled an action.");
+    }
 }
 
 /// <summary>Two stable selection slots and an elastic planet. Fixed heights
