@@ -68,6 +68,18 @@ internal static class GaExplicitEconomicQaConfiguration
             _ => throw new InvalidOperationException("Balanced preview must be 0 or 1.")
         };
 
+    // R239B isolation fixture: the full balanced economy with neither
+    // purchases nor births. The production birth policy arrives separately.
+    internal static bool IndependentEconomyPreviewEnabled =>
+        System.Environment.GetEnvironmentVariable("GA_NEXT_R239_INDEPENDENT_ECONOMY") switch
+        {
+            null or "" or "0" => false,
+            "1" => true,
+            _ => throw new InvalidOperationException("Independent economy must be 0 or 1.")
+        };
+    internal static bool IndependentEconomySmokeEnabled =>
+        System.Environment.GetEnvironmentVariable("GA_NEXT_R239B_SMOKE") == "1";
+
     internal static bool PurchasedDemographyPreviewEnabled =>
         System.Environment.GetEnvironmentVariable("GA_NEXT_R236_PURCHASED_PREVIEW") == "1";
     internal static bool PurchasedDemographySmokeEnabled =>
@@ -207,6 +219,19 @@ internal static class GaExplicitEconomicQaConfiguration
             System.Environment.GetEnvironmentVariable("GA_NEXT_R213_UI_SMOKE") == "1"))
             throw new InvalidOperationException("Naval QA requires autonomous signed exclusive labor, recalibrated coast, capital-only freight and uniform city births if enabled.");
         bool purchased = PurchasedDemographyPreviewEnabled;
+        bool independent = IndependentEconomyPreviewEnabled;
+        bool modernSingleton = purchased || independent;
+        if (IndependentEconomySmokeEnabled && !independent)
+            throw new InvalidOperationException("Independent economy smoke requires its explicit profile.");
+        if (independent && (purchased || growth || NavalPreviewEnabled ||
+            UnitOpeningPreviewEnabled || IndividualDemographyPreviewEnabled ||
+            UniformCityDemographyPreviewEnabled || BoundedTradePreviewEnabled ||
+            tradeFixture is not null || IntegratedProductiveSmokeEnabled ||
+            PurchasedDemographySmokeEnabled || IntegratedPurchasedDemographySmokeEnabled ||
+            System.Environment.GetEnvironmentVariable("GA_NEXT_R213_UI_SMOKE") == "1" ||
+            !enableLocalEconomy || !enablePersistentOrders || !ProductivePreviewEnabled ||
+            !autonomousAi || !MaturingEconomyPreviewEnabled || !BalancedEconomyPreviewEnabled))
+            throw new InvalidOperationException("Independent economy requires the isolated full balanced singleton profile without a birth policy.");
         if (IntegratedPurchasedDemographySmokeEnabled &&
             (!purchased || !autonomousAi || PurchasedDemographySmokeEnabled))
             throw new InvalidOperationException("Integrated purchased smoke requires the autonomous singleton profile and no other purchase smoke.");
@@ -218,12 +243,12 @@ internal static class GaExplicitEconomicQaConfiguration
             IntegratedProductiveSmokeEnabled ||
             System.Environment.GetEnvironmentVariable("GA_NEXT_R213_UI_SMOKE") == "1"))
             throw new InvalidOperationException("Purchased demography requires isolated signed productive local QA without free growth or naval collective.");
-        bool unitOpening = UnitOpeningPreviewEnabled || purchased;
+        bool unitOpening = UnitOpeningPreviewEnabled || modernSingleton;
         if (UniformCityDemographyPreviewEnabled && (!unitOpening || IndividualDemographyPreviewEnabled))
             throw new InvalidOperationException("Uniform city demography requires unit opening and no legacy individual mode.");
         if (IndividualDemographyPreviewEnabled && !unitOpening)
             throw new InvalidOperationException("Individual demographic preview requires the one-worker opening.");
-        if (unitOpening && !purchased && (!BoundedTradePreviewEnabled || !growth || !enableLocalEconomy || tradeFixture is not null))
+        if (unitOpening && !modernSingleton && (!BoundedTradePreviewEnabled || !growth || !enableLocalEconomy || tradeFixture is not null))
             throw new InvalidOperationException("Unit opening requires bounded demographic local economy, without trade fixture.");
         if (BoundedTradePreviewEnabled && (!growth || !enableLocalEconomy || tradeFixture is not null))
             throw new InvalidOperationException("Bounded trade preview requires the normal demographic local economy.");
@@ -273,7 +298,7 @@ internal static class GaExplicitEconomicQaConfiguration
         string? identityMode = System.Environment.GetEnvironmentVariable("GA_NEXT_R238_WORLD_IDENTITY");
         bool mineralIdentity = identityMode switch
         {
-            null => purchased,
+            null => modernSingleton,
             "physical" => false,
             "mineral" => true,
             _ => throw new InvalidOperationException("World identity must be physical or mineral.")
@@ -284,26 +309,26 @@ internal static class GaExplicitEconomicQaConfiguration
         string? marketMode = System.Environment.GetEnvironmentVariable("GA_NEXT_R238_MARKET");
         bool mineralMarket = marketMode switch
         {
-            null => purchased && mineralIdentity,
+            null => modernSingleton && mineralIdentity,
             "legacy" => false,
             "mineral" => true,
             _ => throw new InvalidOperationException("Market mode must be legacy or mineral.")
         };
-        if (mineralMarket && (!purchased || !mineralIdentity || !enableLocalEconomy))
+        if (mineralMarket && (!modernSingleton || !mineralIdentity || !enableLocalEconomy))
             throw new InvalidOperationException("Mineral market requires signed singleton productive economy.");
         bool maturingEconomy = MaturingEconomyPreviewEnabled;
-        if (maturingEconomy && (!mineralMarket || !purchased || !enableLocalEconomy ||
+        if (maturingEconomy && (!mineralMarket || !modernSingleton || !enableLocalEconomy ||
             !enablePersistentOrders || !autonomousAi || !ProductivePreviewEnabled ||
             tradeFixture is not null || PurchasedDemographySmokeEnabled ||
             System.Environment.GetEnvironmentVariable("GA_NEXT_OPERATIONAL_PREVIEW") == "1"))
-            throw new InvalidOperationException("Maturity preview requires the complete autonomous signed mineral purchased-demography profile.");
+            throw new InvalidOperationException("Maturity preview requires the complete autonomous signed mineral singleton profile.");
         bool balancedEconomy = BalancedEconomyPreviewEnabled;
         if (balancedEconomy && !maturingEconomy)
             throw new InvalidOperationException("Balanced preview requires the explicit combined maturity and marginal-allocation profile.");
         // The full profile uses the already approved exclusive-node labor contract.
         if (mineralMarket) exclusiveNodeLabor = true;
         var configuration = Profile(enableCropPreview, enableLocalEconomy, BoundedTradePreviewEnabled, unitOpening, recalibratedCoast,
-            primitiveDemand: purchased, mineralMarket: mineralMarket, marginalAllocation: maturingEconomy,
+            primitiveDemand: modernSingleton, mineralMarket: mineralMarket, marginalAllocation: maturingEconomy,
             balancedEconomy: balancedEconomy);
         // QA-only provisional equal basic-resource yields; existing commodity 1/2 are wood/stone only in this experiment.
         ulong basicOutput = balancedEconomy ? FoundationIndependentCommodityDemand.BalancedBasicReferenceOutputMicro : 1_000_000UL;
@@ -516,6 +541,8 @@ internal static class GaExplicitEconomicQaConfiguration
             global::Godot.GD.Print("GA_NEXT_R238E6D5_MATURITY_READY inventory=evolving allocation=marginal experimental=true");
         if (balancedEconomy)
             global::Godot.GD.Print("GA_NEXT_R238E6E5_BALANCED_READY profile=D inventory=evolving allocation=marginal experimental=true");
+        if (independent)
+            global::Godot.GD.Print("GA_NEXT_R239B_INDEPENDENT_READY purchases=false growth=false singleton=true");
         if (purchased)
             global::Godot.GD.Print($"GA_NEXT_R236E2_READY founders=1 cash=zero hash_v={host.StateHash.FormatVersion} experimental=true");
         if (NavalPreviewEnabled)
