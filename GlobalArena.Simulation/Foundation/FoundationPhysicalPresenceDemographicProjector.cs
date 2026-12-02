@@ -386,6 +386,60 @@ public static class FoundationPhysicalPresenceDemographicProjector
         return (presence, Array.AsReadOnly(result.ToArray()));
     }
 
+    /// <summary>R239C: zero-based opening waiting weights, at most one
+    /// birth per owner. A zero total never creates a birth or deferred credit.
+    /// Only actual non-travel presence on traversable land is eligible.</summary>
+    public static (FoundationPhysicalTemporalPresenceReport Presence,
+        IReadOnlyList<(PhysicalWorkerId Parent, FoundationPhysicalPresenceBirth Birth)> Births)
+        PlanAutomaticBirths(WorldState baseline, IReadOnlyList<FoundationWorkerTemporalNodeSlice> slices,
+            FoundationActivityCommodityDemandPolicy demand, FoundationFineFirstPhysicalGeography fine, ulong turn)
+    {
+        ArgumentNullException.ThrowIfNull(fine);
+        if (turn == 0UL || baseline.PurchasedDemography.IsInitialized ||
+            baseline.CityResidences.IsInitialized ||
+            baseline.Workers.Workers.Any(w => !w.BirthWaitTurns.HasValue || w.UniformCityDemography))
+            throw new InvalidOperationException("Automatic births require the zero-based individual physical census.");
+        var presence = Project(baseline, slices, demand);
+        var eligible = slices.Where(s =>
+        {
+            int index = checked((int)s.Node.FineStrategicCellId.Value - 1);
+            return s.PresenceMicro > 0U && s.DemandActivity != PhysicalWorkerActivity.Traveling &&
+                fine.SurfaceAtIndex(index) == FoundationFineSurfaceKind.Land && fine.CanTraverseOnFoot(index);
+        }).ToLookup(s => s.Worker);
+        string key = "R239C-AUTOMATIC|" + presence.BaselineIdentity + "|" + presence.ScheduleDigest;
+        var result = new List<(PhysicalWorkerId Parent, FoundationPhysicalPresenceBirth Birth)>();
+        foreach (var group in baseline.Workers.Workers.GroupBy(w => w.Owner).OrderBy(g => g.Key.Value))
+        {
+            var candidates = group.Where(w => w.BirthWaitTurns > 0UL && eligible.Contains(w.Id))
+                .OrderBy(w => w.Id.Value).ToArray();
+            ulong total = candidates.Aggregate(0UL, (sum, w) => checked(sum + w.BirthWaitTurns!.Value));
+            if (total == 0UL) continue;
+            ulong pick = Draw(key + "|PARENT", turn, group.Key.Value, total);
+            var parent = candidates[0];
+            foreach (var candidate in candidates)
+            {
+                ulong weight = candidate.BirthWaitTurns!.Value;
+                if (pick < weight) { parent = candidate; break; }
+                pick -= weight;
+            }
+            var nodes = eligible[parent.Id].GroupBy(s => s.Node)
+                .OrderBy(g => g.Key.FineStrategicCellId.Value)
+                .Select(g => (Node: g.Key, Weight: g.Aggregate(0UL, (sum, s) => checked(sum + s.PresenceMicro))))
+                .ToArray();
+            ulong nodePick = Draw(key + "|NODE", turn, group.Key.Value,
+                nodes.Aggregate(0UL, (sum, n) => checked(sum + n.Weight)));
+            var node = nodes[0].Node;
+            foreach (var candidate in nodes)
+            {
+                if (nodePick < candidate.Weight) { node = candidate.Node; break; }
+                nodePick -= candidate.Weight;
+            }
+            result.Add((parent.Id, new FoundationPhysicalPresenceBirth(
+                checked((ulong)result.Count + 1UL), group.Key, node, null)));
+        }
+        return (presence, Array.AsReadOnly(result.ToArray()));
+    }
+
     /// <summary>R231.12: one uniform draw among distinct eligible physical
     /// nodes per owner, from the settled census. No parent or waiting weight.
     /// The caller supplies the already verified persistent calendar.</summary>
