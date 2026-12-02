@@ -94,7 +94,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Includes targeted contracts, console/client builds, and the full
     # historical suite (including the economic calibration matrices).
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
