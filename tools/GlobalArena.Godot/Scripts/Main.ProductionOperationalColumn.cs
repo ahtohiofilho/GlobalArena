@@ -109,6 +109,16 @@ public partial class Main
         var u = layout.Unit.GetGlobalRect();
         var c = layout.Context.GetGlobalRect();
         var p = layout.Planet.GetGlobalRect();
+        var neutralUnit = layout.Unit.NeutralCardRect;
+        var neutralContext = layout.Context.NeutralCardRect;
+        void CheckCardFootprint(Rect2 neutral, PanelContainer populated)
+        {
+            var actual = populated.GetGlobalRect();
+            if (!populated.IsVisibleInTree() ||
+                actual.Position.DistanceTo(neutral.Position) > 1f ||
+                actual.Size.DistanceTo(neutral.Size) > 1f)
+                throw new InvalidOperationException($"Neutral/populated visual card geometry differs: neutral={neutral} actual={actual}.");
+        }
         void CheckBounds()
         {
             if (layout.Unit.GetGlobalRect() != u || layout.Context.GetGlobalRect() != c || layout.Planet.GetGlobalRect() != p ||
@@ -133,6 +143,7 @@ public partial class Main
         OnOperationalWorkerSelected(worker.Id.Value);
         await Settle();
         CheckBounds();
+        CheckCardFootprint(neutralUnit, _hudUnitObject!);
         if (layout.Unit.ActiveContent != _stableUnitView || !layout.Context.IsNeutral ||
             _hudUnitActions is not { } actions || !actions.IsVisibleInTree() ||
             actions.GetGlobalRect().End.Y > u.End.Y + 1f)
@@ -142,6 +153,7 @@ public partial class Main
         await Settle();
         CheckBounds();
         if (layout.Context.ActiveContent != _stableTerrainView) throw new InvalidOperationException("Terrain context missing.");
+        CheckCardFootprint(neutralContext, _hudTerrainObject!);
         var link = map.Corridors.First().Link;
         OnR227MapConnectionRequested(link.Edge);
         await Settle();
@@ -219,6 +231,11 @@ public partial class Main
             !SameAssignmentQueues(host.GetHumanPersistentQueues(_humanCivilization), queues) ||
             !host.GetHumanPersistentFunding(_humanCivilization).SequenceEqual(funding))
             throw new InvalidOperationException("Escape or selection changed committed state or private plans.");
+        layout.Unit.AssertNeutralSelectionShell();
+        layout.Context.AssertNeutralSelectionShell();
+        if (layout.Unit.NeutralCardRect != neutralUnit || layout.Context.NeutralCardRect != neutralContext)
+            throw new InvalidOperationException("Escape changed the neutral card footprint.");
+        GD.Print("GA_NEXT_R238H2B_CARD_GEOMETRY_PASS unit=true terrain=true neutral=true escape=true planet_fixed=true");
         GD.Print("GA_NEXT_R2372J4A_INTEGRATION_PASS modal_turn_guard=true work_context=true move_escape=true neutral_escape=true group_capture=true");
         EndFineCollectiveTurn();
         if (host.ProductiveInfrastructureEnabled)
