@@ -848,6 +848,8 @@ public partial class Main : Control
                     _lastDemographicPreviewReceipt = receipt;
                 if (GaExplicitEconomicQaConfiguration.IntegratedProductiveSmokeEnabled)
                     _integratedProductiveReceipt = receipt;
+                if (GaExplicitEconomicQaConfiguration.AutomaticBirthSmokeEnabled)
+                    _automaticBirthReceipt = receipt;
                 if (GaExplicitEconomicQaConfiguration.IndependentEconomySmokeEnabled)
                     _independentEconomyReceipt = receipt;
                 if (GaExplicitEconomicQaConfiguration.IntegratedPurchasedDemographySmokeEnabled)
@@ -2615,7 +2617,9 @@ public partial class Main : Control
                 $"worker={first.Id.Value} coarse_preview_focus={first.CellId.Value} " +
                 $"physical_worker_location_authoritative={(_tacticalHost is not null).ToString().ToLowerInvariant()} " +
                 "tactical_visible=true");
-            if (GaExplicitEconomicQaConfiguration.IndependentEconomySmokeEnabled)
+            if (GaExplicitEconomicQaConfiguration.AutomaticBirthSmokeEnabled)
+                _ = ExerciseAutomaticBirthSmoke();
+            else if (GaExplicitEconomicQaConfiguration.IndependentEconomySmokeEnabled)
                 _ = ExerciseIndependentEconomySmoke();
             else if (GaExplicitEconomicQaConfiguration.IntegratedPurchasedDemographySmokeEnabled)
                 _ = ExerciseIntegratedPurchasedDemographySmoke();
