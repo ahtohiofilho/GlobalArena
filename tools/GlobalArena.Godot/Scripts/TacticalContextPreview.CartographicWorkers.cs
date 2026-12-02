@@ -24,6 +24,7 @@ public partial class TacticalContextPreview
     {
         _workerStamps = stamps;
         foreach (var mark in _cartographicWorkers) RefreshCartographicStamp(mark);
+        PositionCartographicWorkers();
     }
 
     private void RefreshCartographicStamp(CartographicWorkerMark mark)
@@ -33,8 +34,21 @@ public partial class TacticalContextPreview
             states.Length == mark.Members.Length && states.All(s => s.Key == states[0].Key)
                 ? new GaWorkerStampState(states[0].Key, states.Any(s => s.Pending))
                 : new GaWorkerStampState("queue", states.Any(s => s.Pending));
+        if (ContextualWorkerArt && mark.Members.Any(IsCartographicMovement))
+            state = new GaWorkerStampState("move", states.Any(s => s.Key == "move" && s.Pending));
         mark.Stamp.Present(state);
     }
+    // R238 manual homologation profile: resident workers are represented
+    // by population dots. Keep historical QA fixtures on their old contract.
+    private static bool ContextualWorkerArt => GaExplicitEconomicQaConfiguration.BalancedEconomyPreviewEnabled;
+
+    private bool IsCartographicMovement(ulong id) =>
+        _displayWorkers.Any(w => w.Id.Value == id && w.Activity == GlobalArena.Runtime.PhysicalWorkerActivity.Traveling) ||
+        (_workerStamps.TryGetValue(id, out var stamp) && stamp.Key == "move");
+
+    private bool ShouldShowCartographicWorker(CartographicWorkerMark mark) =>
+        !ContextualWorkerArt || mark.Members.Any(id => _cartographicSelectedWorkers.Contains(id) || IsCartographicMovement(id));
+
     private const int WorkerMapLayer = 20;
     private readonly HashSet<ulong> _cartographicSelectedWorkers = new();
 
@@ -74,6 +88,7 @@ public partial class TacticalContextPreview
         _cartographicSelectedWorkers.Clear();
         _cartographicSelectedWorkers.UnionWith(ids);
         foreach (var mark in _cartographicWorkers) RefreshCartographicWorkerSelection(mark);
+        PositionCartographicWorkers();
     }
 
     private void RefreshCartographicWorkerSelection(CartographicWorkerMark mark)
@@ -123,7 +138,7 @@ public partial class TacticalContextPreview
             frame.AddChild(art);
             var count = new Label { MouseFilter = MouseFilterEnum.Ignore,
                 Text = members.Length.ToString(CultureInfo.InvariantCulture),
-                HorizontalAlignment = HorizontalAlignment.Center, Visible = members.Length > 1 };
+                HorizontalAlignment = HorizontalAlignment.Center, Visible = !ContextualWorkerArt && members.Length > 1 };
             count.AddThemeFontSizeOverride("font_size", 12);
             count.AddThemeColorOverride("font_color", Colors.White);
             count.AddThemeColorOverride("font_outline_color", Colors.Black);
@@ -182,11 +197,12 @@ public partial class TacticalContextPreview
         {
             bool projected = TryProjectCartographicWorker(mark.Anchor, out var screen);
             float scale = projected ? ProjectedUnitScale(mark) : 0f;
-            mark.Frame.Visible = scale > 0f;
-            if (scale <= 0f) continue;
+            mark.Frame.Visible = scale > 0f && ShouldShowCartographicWorker(mark);
+            if (!mark.Frame.Visible) continue;
             // Apply a single transform to art, count, frame and stamp.
             mark.Frame.Scale = new Vector2(scale, scale);
-            mark.Frame.Position = screen - new Vector2(mark.Frame.Size.X * .5f, WorkerMapArtSize) * scale;
+            mark.Frame.Position = screen - new Vector2(mark.Frame.Size.X * .5f,
+                ContextualWorkerArt ? WorkerMapArtSize * .5f : WorkerMapArtSize) * scale;
         }
     }
 
@@ -232,7 +248,7 @@ public partial class TacticalContextPreview
             if (!mark.Members.SequenceEqual(own[mark.Tile]) ||
                 mark.Art.Texture != GaEntityArt.WorkerFor(CartographicWorkerOwner.Value) ||
                 mark.Count.Text != mark.Members.Length.ToString(CultureInfo.InvariantCulture) ||
-                mark.Count.Visible != (mark.Members.Length > 1))
+                mark.Count.Visible != (!ContextualWorkerArt && mark.Members.Length > 1))
                 throw new InvalidOperationException("Worker map census, shared art or count invalid.");
         }
         AssertSitePopulationPresentation();
@@ -241,8 +257,9 @@ public partial class TacticalContextPreview
         {
             bool projected = TryProjectCartographicWorker(mark.Anchor, out var screen);
             float scale = projected ? ProjectedUnitScale(mark) : 0f;
-            bool visible = scale > 0f;
-            var foot = mark.Frame.Position + new Vector2(mark.Frame.Size.X * .5f, WorkerMapArtSize) * mark.Frame.Scale;
+            bool visible = scale > 0f && ShouldShowCartographicWorker(mark);
+            var foot = mark.Frame.Position + new Vector2(mark.Frame.Size.X * .5f,
+                ContextualWorkerArt ? WorkerMapArtSize * .5f : WorkerMapArtSize) * mark.Frame.Scale;
             if (!TryGetSitePolygonCentroid(mark.Tile, out var canonical) || canonical.DistanceTo(mark.Anchor) > 0.00001f ||
                 mark.Frame.Visible != visible || (visible && (foot.DistanceTo(screen) > 0.01f ||
                     Math.Abs(mark.Frame.Scale.X - scale) > 0.0001f || mark.Frame.Scale.X != mark.Frame.Scale.Y)) ||
@@ -313,6 +330,29 @@ public partial class TacticalContextPreview
             PositionLocalSiteMarkers();
         }
         GD.Print("GA_NEXT_R2372I3_UNIT_LOD_PASS proportional=true anchor=true hidden_hit=false sites_retained=true restored=true");
+    }
+
+    internal void ExerciseContextualResidentArt(ulong workerId)
+    {
+        if (!ContextualWorkerArt) throw new InvalidOperationException("Contextual art is disabled.");
+        var mark = _cartographicWorkers.Single(m => m.Members.Contains(workerId));
+        var saved = _cartographicSelectedWorkers.ToArray();
+        if (mark.Members.Any(IsCartographicMovement))
+            throw new InvalidOperationException("Resident fixture has movement.");
+        try
+        {
+            SetCartographicWorkerSelection(Array.Empty<ulong>());
+            PositionLocalSiteMarkers();
+            if (mark.Frame.Visible || !_localSiteMarkers.Any(s => s.TileId == mark.Tile && s.Dot.Visible))
+                throw new InvalidOperationException("Unselected resident art must yield to the population dot.");
+            SetCartographicWorkerSelection(new[] { workerId });
+            PositionLocalSiteMarkers();
+            if (!mark.Frame.Visible) throw new InvalidOperationException("Selected resident art missing.");
+            AssertCartographicWorkerPresentation();
+            SetCartographicWorkerSelection(Array.Empty<ulong>());
+            if (mark.Frame.Visible) throw new InvalidOperationException("Deselected resident art remains visible.");
+        }
+        finally { SetCartographicWorkerSelection(saved); }
     }
 
     internal bool ExerciseCartographicWorkerClick(ulong workerId)

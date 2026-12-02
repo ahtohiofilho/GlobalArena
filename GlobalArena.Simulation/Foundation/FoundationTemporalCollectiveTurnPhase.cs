@@ -273,6 +273,18 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
         return _persistent.Record(staged, context).Next;
     }
 
+    // Same scheduler as the close, on a private immutable projection.
+    internal IReadOnlyList<FoundationPersistentWorkerSlice> PreviewOwnCalendar(WorldState staged,
+        SimulationContext context, CivilizationId owner)
+    {
+        if (_persistent is null || _fine is null || !staged.PurchasedDemography.IsInitialized ||
+            _growth || _navalCollective)
+            throw new InvalidOperationException("Private singleton calendar is not configured.");
+        var own = staged.Workers.Workers.Where(w => w.Owner == owner).Select(w => w.Id).ToHashSet();
+        return Array.AsReadOnly(_persistent.Record(staged, context).Event.Slices
+            .Where(s => own.Contains(s.Worker)).ToArray());
+    }
+
     public WorldState ReplayPersistentJournal(WorldState beginning, SimulationEventLog log, SimulationContext context)
     {
         if (_persistent is null) throw new InvalidOperationException("Persistent phase not configured.");

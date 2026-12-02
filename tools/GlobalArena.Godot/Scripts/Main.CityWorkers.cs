@@ -82,6 +82,31 @@ public partial class Main
             (worker.Activity == PhysicalWorkerActivity.Other ? "Idle" : worker.Activity.ToString());
     }
 
+    // Projection, not a claim about the last closed production. Mineral
+    // identity takes precedence over the generic mining occupation.
+    private static string DescribeProjectedWorkerSlice(FoundationPersistentWorkerSlice slice)
+    {
+        if (slice.Activity == PhysicalWorkerActivity.Traveling) return "Traveling";
+        if (slice.ProductiveProjectId.HasValue || slice.ProjectId.HasValue) return "Building";
+        if (slice.Activity == PhysicalWorkerActivity.Producing)
+        {
+            if (slice.Mineral is { } mineral) return $"Producing | {mineral}";
+            if (slice.Crop is { } crop) return $"Producing | {(CropId)crop}";
+            return slice.Occupation switch
+            {
+                PhysicalWorkerOccupation.Forestry => "Producing | Wood",
+                PhysicalWorkerOccupation.Mining => "Producing | Stone",
+                _ => $"Producing | {slice.Occupation}"
+            };
+        }
+        return slice.Occupation switch
+        {
+            PhysicalWorkerOccupation.LandTransport => "Land transport",
+            PhysicalWorkerOccupation.PortOperations => "Port operations",
+            _ => "No viable production"
+        };
+    }
+
     private void CreateCityWorkersTab(TabContainer tabs)
     {
         _cityWorkersTabs = tabs;
@@ -118,20 +143,28 @@ public partial class Main
             (LayeredWorldDock ? "Click for details · Ctrl+click to add/remove selection" : "Select a worker for detailed management.");
         var queues = host.PersistentOrdersEnabled
             ? host.GetHumanPersistentQueues(_humanCivilization).ToDictionary(q => q.Worker) : null;
+        var planned = GaExplicitEconomicQaConfiguration.BalancedEconomyPreviewEnabled && workers.Length > 0
+            ? host.GetHumanProjectedCalendar(_humanCivilization).ToLookup(s => s.Worker)
+            : null;
         foreach (var worker in workers)
         {
             var q = queues?.GetValueOrDefault(worker.Id);
-            string activity = DescribeCommittedCityWorkerActivity(host, worker);
+            string activity = planned is null ? DescribeCommittedCityWorkerActivity(host, worker) :
+                string.Join(" → ", planned[worker.Id].OrderBy(s => s.StartMicro)
+                    .Select(DescribeProjectedWorkerSlice).Distinct());
+            if (string.IsNullOrEmpty(activity)) activity = "No viable production";
             string preference = q is null ? "Not configured" : DescribeWorkerBase(host, q);
             string orders = q is null ? "Detailed planning unavailable" : SilentProduction ? $"Orders: {q.Orders.Count}" : $"Orders: {q.Orders.Count} | Base: {preference}";
             var button = new Button { Name = $"GANextCityWorker{worker.Id.Value}",
                 Text = $"Worker #{worker.Id.Value} | {activity}\n{orders}",
                 Alignment = HorizontalAlignment.Left, Disabled = !host.PersistentOrdersEnabled };
+            if (planned is not null) button.TooltipText = "Current-turn plan; subject to collective close.";
             var id = worker.Id;
             if (LayeredWorldDock)
             {
                 bool selected = _workerSelection.Contains(id.Value);
-                button.TooltipText = selected ? "Selected · Ctrl+click to remove" : "Ctrl+click to add to selection";
+                button.TooltipText += (button.TooltipText.Length > 0 ? "\n" : "") +
+                    (selected ? "Selected · Ctrl+click to remove" : "Ctrl+click to add to selection");
                 if (selected) button.AddThemeColorOverride("font_color", GaGraphiteTokens.Focus);
             }
             button.Pressed += () => OpenCityWorker(source, id, LayeredWorldDock && Input.IsKeyPressed(Key.Ctrl));
