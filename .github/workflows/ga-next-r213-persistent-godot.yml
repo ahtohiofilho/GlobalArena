@@ -36,6 +36,28 @@ jobs:
           echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
       - name: Import project
         run: timeout 180 "$GODOT_BIN" --headless --editor --path tools/GlobalArena.Godot --import
+      - name: Exercise R239B balanced economy independent of birth policy
+        env:
+          GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
+          GA_NEXT_INTERACTIVE_ECONOMY_PREVIEW: '1'
+          GA_NEXT_QA_LOCAL_SITE_MARKERS: '1'
+          GA_NEXT_CONSTRUCTION_PREVIEW: '1'
+          GA_NEXT_PERSISTENT_ORDERS: '1'
+          GA_NEXT_CROP_PREVIEW: '1'
+          GA_NEXT_LOCAL_ECONOMY_PREVIEW: '1'
+          GA_NEXT_R235_PRODUCTIVE_PREVIEW: '1'
+          GA_NEXT_R233E_AUTONOMOUS_AI: '1'
+          GA_NEXT_R238_MATURITY_PREVIEW: '1'
+          GA_NEXT_R238_BALANCED_PREVIEW: '1'
+          GA_NEXT_R239_INDEPENDENT_ECONOMY: '1'
+          GA_NEXT_R239B_SMOKE: '1'
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/r239b-independent.log"
+          timeout 300 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
+          grep -Fx 'GA_NEXT_R239B_INDEPENDENT_READY purchases=false growth=false singleton=true' "$log"
+          grep -Fx 'GA_NEXT_R239B_INDEPENDENT_PASS cycles=4 commodities=20 inventory=true own_calendar=true replay=true purchases=false births=false' "$log"
+          if grep -E 'GA_NEXT_R239B_INDEPENDENT_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Exercise actual controls
         env:
           GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
