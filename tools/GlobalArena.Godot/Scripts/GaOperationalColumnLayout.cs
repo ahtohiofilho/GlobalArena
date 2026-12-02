@@ -35,7 +35,8 @@ internal partial class GaOperationalSlot : Control
             ? GaVisualFoundation.HudOperationalCardSurface()
             : GaVisualFoundation.HudObjectSurface());
         AddChild(_emptyFrame);
-        _emptyFrame.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _emptyFrame.SetAnchorsAndOffsetsPreset(expand ? LayoutPreset.FullRect : LayoutPreset.TopWide);
+        if (!expand) _emptyFrame.OffsetBottom = GaOperationalColumnLayout.EntityCardHeight;
         _emptyBody = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore,
             SizeFlagsHorizontal = SizeFlags.ExpandFill };
         if (!expand)
@@ -83,6 +84,9 @@ internal partial class GaOperationalSlot : Control
 
     internal bool IsNeutral => ActiveContent is null && _emptyFrame.Visible;
 
+    internal Rect2 NeutralCardRect => _emptyFrame.GetGlobalRect();
+    internal Rect2 NeutralPortraitRect => _emptyPortrait?.GetGlobalRect() ?? default;
+
     internal void AssertNeutralSelectionShell()
     {
         if (!IsNeutral || !_emptyFrame.IsVisibleInTree() ||
@@ -92,6 +96,7 @@ internal partial class GaOperationalSlot : Control
             _emptyPortrait.GetThemeStylebox("panel") is not StyleBoxFlat portrait ||
             portrait.BorderWidthLeft <= 0 ||
             _emptyPortrait.GetGlobalRect().Size.X < 79f ||
+            Math.Abs(_emptyFrame.GetGlobalRect().Size.Y - GaOperationalColumnLayout.EntityCardHeight) > 1f ||
             _emptyBody.GetChildren().OfType<HBoxContainer>()
                 .SelectMany(row => row.GetChildren().OfType<Button>())
                 .Any(button => !button.Disabled))
@@ -105,6 +110,9 @@ internal partial class GaOperationalSlot : Control
 /// workspace may choose a bounded scrolling fallback at activation.</summary>
 internal partial class GaOperationalColumnLayout : VBoxContainer
 {
+    // Keep the 116px reserved viewport and its overflow fallback. The visible
+    // entity card is shorter, based on the normal populated card footprint.
+    internal const float EntityCardHeight = 100f;
     internal const float SelectionHeight = 116f;
     internal const float PlanetMinimumHeight = 112f;
     internal const int SlotGap = 6;
