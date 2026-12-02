@@ -94,7 +94,9 @@ public sealed class FoundationResourceEconomicWeightTests
         var signature = FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, fine);
         var owners = demo.Snapshot.Civilizations.Civilizations.OrderBy(c => c.Value).ToArray();
         var items = Enumerable.Range(1, 20).Select(i => new CommodityId((uint)i)).ToArray();
-        var basalPolicy = basicDemandPercent == 100UL
+        var basalPolicy = primitiveScreen == 3
+            ? FoundationIndependentCommodityDemand.CreateBalancedCandidate(items)
+            : basicDemandPercent == 100UL
             ? FoundationIndependentCommodityDemand.CreatePrimitive(items)
             : new FoundationActivityCommodityDemandPolicy(items,
                 Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(profile => items.Select(item =>
@@ -118,7 +120,10 @@ public sealed class FoundationResourceEconomicWeightTests
         var crops = CropCatalog.All.ToDictionary(c => c.Id, c => new CommodityId((uint)c.Id + 2U));
         var agriculture = new FoundationAgriculturalProductionPolicy(fine, incidence, crops, 2_000_000UL,
             new FoundationBasicResourceProductionPolicy(items[0], items[1],
-                checked(1_000_000UL * woodOutputPercent / 100UL), checked(1_000_000UL * stoneOutputPercent / 100UL)));
+                primitiveScreen == 3 ? FoundationIndependentCommodityDemand.BalancedBasicReferenceOutputMicro :
+                    checked(1_000_000UL * woodOutputPercent / 100UL),
+                primitiveScreen == 3 ? FoundationIndependentCommodityDemand.BalancedBasicReferenceOutputMicro :
+                    checked(1_000_000UL * stoneOutputPercent / 100UL)));
 
         // The demo's nominal coarse homes are not a geographic spawn policy.
         // Admit each founder at the closest distinct cultivable land tile

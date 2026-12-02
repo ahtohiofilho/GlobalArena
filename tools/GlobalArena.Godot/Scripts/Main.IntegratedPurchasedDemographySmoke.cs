@@ -38,6 +38,11 @@ public partial class Main
             if (host.InstalledInventoryDemandEnabled != mineralMarket)
                 throw new InvalidOperationException("Unexpected production inventory demand activation.");
             bool maturingEconomy = GaExplicitEconomicQaConfiguration.MaturingEconomyPreviewEnabled;
+            bool balancedEconomy = GaExplicitEconomicQaConfiguration.BalancedEconomyPreviewEnabled;
+            if (balancedEconomy && (!maturingEconomy || !mineralMarket ||
+                host.AgriculturalProduction?.BasicResources is not { } basic ||
+                basic.WoodWholeTurnOutput != 2_000_000UL || basic.StoneWholeTurnOutput != 2_000_000UL))
+                throw new InvalidOperationException("Balanced preview did not install the certified basic output reference.");
             FoundationInventoryDemandProjector? inventoryProjector = null;
             FoundationInventoryDemandProjector? fixedProjector = null;
             if (mineralMarket)
@@ -117,6 +122,9 @@ public partial class Main
                 var installedByKey = installed.ToDictionary(r => (r.Owner, r.Node, r.Commodity), r => r.DemandMicro);
                 ulong installedTotal = installed.Aggregate(0UL, (sum, row) => checked(sum + row.DemandMicro));
                 int ownInventoryRowsChecked = 0;
+                var ownWoodGross = System.Numerics.BigInteger.Zero;
+                var ownStoneGross = System.Numerics.BigInteger.Zero;
+                var ownObservedGross = System.Numerics.BigInteger.Zero;
                 var people = before.Workers.Workers.Where(w => w.Owner == human).ToDictionary(w => w.Id);
                 foreach (var node in receipt.PersistentTimeline.Slices.Where(s => people.ContainsKey(s.Worker)).GroupBy(s => s.Node))
                 {
@@ -129,14 +137,31 @@ public partial class Main
                     if (local.Commodities.Count() != commodityCount ||
                         !local.Commodities.Select(r => r.Commodity.Value).OrderBy(v => v)
                             .SequenceEqual(Enumerable.Range(1, commodityCount).Select(v => (uint)v)) ||
-                        local.Commodities.Any(r => r.DemandMicro != checked(Expected(r.Commodity.Value <= 2U ? 799_992UL : r.Commodity.Value <= 8U ? 999_990UL : 33_333UL) +
+                        local.Commodities.Any(r => r.DemandMicro != checked(Expected(r.Commodity.Value <= 2U ? (balancedEconomy ? 1_599_984UL : 799_992UL) : r.Commodity.Value <= 8U ? 999_990UL : 33_333UL) +
                             installedByKey.GetValueOrDefault((human, node.Key, r.Commodity)))))
                         throw new InvalidOperationException($"Independent per-item demand mismatch at cycle {cycle}.");
                     ownInventoryRowsChecked += local.Commodities.Count(r => installedByKey.ContainsKey((human, node.Key, r.Commodity)));
+                    if (balancedEconomy)
+                        foreach (var row in local.Commodities)
+                        {
+                            ownObservedGross += row.GrossSalesScaled;
+                            if (row.Commodity.Value == 1U) ownWoodGross += row.GrossSalesScaled;
+                            if (row.Commodity.Value == 2U) ownStoneGross += row.GrossSalesScaled;
+                        }
                 }
                 if (mineralMarket)
                     GD.Print($"GA_NEXT_R238E6B3_INVENTORY_PASS cycle={cycle} rows={installed.Count} total_micro={installedTotal} own_rows_checked={ownInventoryRowsChecked} opening=true replay=true");
                 GD.Print($"GA_NEXT_R238E1B_DEMAND_PASS cycle={cycle} commodities={commodityCount} primitive=true worker_time=true");
+                if (balancedEconomy)
+                {
+                    // Only the existing human-scoped observed nodes, never
+                    // the server-only global commodity/owner evidence.
+                    if (ownWoodGross < 0 || ownStoneGross < 0 ||
+                        ownWoodGross + ownStoneGross > ownObservedGross ||
+                        ownObservedGross > receipt.TemporalEconomicSettlement.GrossSalesScaled)
+                        throw new InvalidOperationException("Observed own gross sales do not reconcile with the receipt.");
+                    GD.Print($"GA_NEXT_R238E6E5_BALANCED_CYCLE cycle={cycle} own_wood_gross={ownWoodGross} own_stone_gross={ownStoneGross} own_observed_gross={ownObservedGross} gross={receipt.TemporalEconomicSettlement.GrossSalesScaled} demand=true output_reference=true hash={host.StateHash.HexDigest} replay=true");
+                }
                 if (maturingEconomy)
                 {
                     var fixedRows = fixedProjector!.Project(before);
@@ -244,6 +269,8 @@ public partial class Main
                 GD.Print("GA_NEXT_R236G_INTEGRATED_PASS cycles=29 turn=30 human_paid=true ai_paid=true cash=true replay=true hash_v=33");
             if (maturingEconomy)
                 GD.Print("GA_NEXT_R238E6D5_MATURITY_PASS cycles=29 turn=30 replay=true");
+            if (balancedEconomy)
+                GD.Print("GA_NEXT_R238E6E5_BALANCED_PASS cycles=29 turn=30 replay=true");
             GetTree().Quit(0);
         }
         catch (Exception ex)
