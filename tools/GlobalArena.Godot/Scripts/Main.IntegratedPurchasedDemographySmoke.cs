@@ -122,6 +122,9 @@ public partial class Main
                 var installedByKey = installed.ToDictionary(r => (r.Owner, r.Node, r.Commodity), r => r.DemandMicro);
                 ulong installedTotal = installed.Aggregate(0UL, (sum, row) => checked(sum + row.DemandMicro));
                 int ownInventoryRowsChecked = 0;
+                var ownWoodGross = System.Numerics.BigInteger.Zero;
+                var ownStoneGross = System.Numerics.BigInteger.Zero;
+                var ownObservedGross = System.Numerics.BigInteger.Zero;
                 var people = before.Workers.Workers.Where(w => w.Owner == human).ToDictionary(w => w.Id);
                 foreach (var node in receipt.PersistentTimeline.Slices.Where(s => people.ContainsKey(s.Worker)).GroupBy(s => s.Node))
                 {
@@ -138,18 +141,26 @@ public partial class Main
                             installedByKey.GetValueOrDefault((human, node.Key, r.Commodity)))))
                         throw new InvalidOperationException($"Independent per-item demand mismatch at cycle {cycle}.");
                     ownInventoryRowsChecked += local.Commodities.Count(r => installedByKey.ContainsKey((human, node.Key, r.Commodity)));
+                    if (balancedEconomy)
+                        foreach (var row in local.Commodities)
+                        {
+                            ownObservedGross += row.GrossSalesScaled;
+                            if (row.Commodity.Value == 1U) ownWoodGross += row.GrossSalesScaled;
+                            if (row.Commodity.Value == 2U) ownStoneGross += row.GrossSalesScaled;
+                        }
                 }
                 if (mineralMarket)
                     GD.Print($"GA_NEXT_R238E6B3_INVENTORY_PASS cycle={cycle} rows={installed.Count} total_micro={installedTotal} own_rows_checked={ownInventoryRowsChecked} opening=true replay=true");
                 GD.Print($"GA_NEXT_R238E1B_DEMAND_PASS cycle={cycle} commodities={commodityCount} primitive=true worker_time=true");
                 if (balancedEconomy)
                 {
-                    var rows = receipt.TemporalEconomicSettlement.AuditedLocalEconomics!.Rows.Select(r => r.Commodity).ToArray();
-                    var woodGross = rows.Where(r => r.Commodity.Value == 1U)
-                        .Aggregate(System.Numerics.BigInteger.Zero, (sum, r) => sum + r.GrossSalesScaled);
-                    var stoneGross = rows.Where(r => r.Commodity.Value == 2U)
-                        .Aggregate(System.Numerics.BigInteger.Zero, (sum, r) => sum + r.GrossSalesScaled);
-                    GD.Print($"GA_NEXT_R238E6E5_BALANCED_CYCLE cycle={cycle} wood_gross={woodGross} stone_gross={stoneGross} gross={receipt.TemporalEconomicSettlement.GrossSalesScaled} demand=true output_reference=true hash={host.StateHash.HexDigest} replay=true");
+                    // Only the existing human-scoped observed nodes, never
+                    // the server-only global commodity/owner evidence.
+                    if (ownWoodGross < 0 || ownStoneGross < 0 ||
+                        ownWoodGross + ownStoneGross > ownObservedGross ||
+                        ownObservedGross > receipt.TemporalEconomicSettlement.GrossSalesScaled)
+                        throw new InvalidOperationException("Observed own gross sales do not reconcile with the receipt.");
+                    GD.Print($"GA_NEXT_R238E6E5_BALANCED_CYCLE cycle={cycle} own_wood_gross={ownWoodGross} own_stone_gross={ownStoneGross} own_observed_gross={ownObservedGross} gross={receipt.TemporalEconomicSettlement.GrossSalesScaled} demand=true output_reference=true hash={host.StateHash.HexDigest} replay=true");
                 }
                 if (maturingEconomy)
                 {

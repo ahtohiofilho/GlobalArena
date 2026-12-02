@@ -447,7 +447,7 @@ jobs:
             grep -Fx "GA_NEXT_R238D4C_REPLAY_PASS cycles=29 binding=1002 digest=$digest stable=true" "$log"
             grep -E '^GA_NEXT_R236G_OBSERVATION first_human=[0-9]+ first_ai=[0-9]+ ai_purchased=[0-9]+ ai_peak_sites=[0-9]+ ai_moves=[0-9]+ ai_productive=[0-9]+ ai_logistics=[0-9]+ median_ms=[0-9]+ max_ms=[0-9]+$' "$log"
             for cycle in $(seq 1 29); do
-              grep -E "^GA_NEXT_R238E6E5_BALANCED_CYCLE cycle=$cycle wood_gross=[0-9]+ stone_gross=[0-9]+ gross=[0-9]+ demand=true output_reference=true hash=[A-Fa-f0-9]{64} replay=true$" "$log"
+              grep -E "^GA_NEXT_R238E6E5_BALANCED_CYCLE cycle=$cycle own_wood_gross=[0-9]+ own_stone_gross=[0-9]+ own_observed_gross=[0-9]+ gross=[0-9]+ demand=true output_reference=true hash=[A-Fa-f0-9]{64} replay=true$" "$log"
               grep -E "^GA_NEXT_R238E6D5_CYCLE cycle=$cycle differs=[01] installed=[0-9]+ max_productive=[0-9]+ max_logistics=[0-9]+ food=[0-9]+ zero_food=[0-9]+ hash=[A-Fa-f0-9]{64} replay=true$" "$log"
               grep -Fx "GA_NEXT_R238E1B_DEMAND_PASS cycle=$cycle commodities=20 primitive=true worker_time=true" "$log"
               grep -E "^GA_NEXT_R238E6B3_INVENTORY_PASS cycle=$cycle rows=[0-9]+ total_micro=[0-9]+ own_rows_checked=[0-9]+ opening=true replay=true$" "$log"
