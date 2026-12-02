@@ -1,0 +1,11 @@
+# R238E.6E.2 — Targeted primitive balance refinement
+
+Base #847 8dbf9e753b31923d3364da809910db7954a8cb8e: 10/10 workflows green, 24 games and 1200 exact cross-platform witnesses. Equal-game mean gross shares for 29 closes: A wood 1.0424%, stone 1.1216%; B 1.8681/2.8602%; C 1.7126/2.6722%; D 9.2575/5.3179%. D combined 14.5754%, 15 zero-food worker-turns in 3156, cumulative food output 4861.275356 units versus A 5355.461912, final mean population 38.3333 versus 38.6667. D shares across seeds 3.29–22.92%; no mineral output. 75/20/5 is an indicative demand reference, not constraint or quota; target approximately 20% combined realized gross share, roughly balanced wood/stone with small wood advantage acceptable. No artificial production quotas.
+
+Retain A–D exactly. Add three matched perturbations around D, in six seeds 20261012..17 and ordinary 29-close singleton full-map autonomous maturity host:
+- E (4): basic demand 200%, wood reference 200%, stone reference 300% of original.
+- F (5): basic demand 250%, wood reference 200%, stone reference 200%.
+- G (6): basic demand 250%, wood reference 200%, stone reference 300%.
+D is 200/200/200. Per-worker demand .799992 times factor (1.599984 or 1.999980). Percent arithmetic integer, unchanged mineral/food intensity. Geographic production conditioning, technical efficiency and K remain untouched. Reference output change affects primitive and advanced levels; do not mistake it for independent efficiency adjustment. No normalization of nominal shares, price curve change, or new runtime policies. All same-opening/settled demand, goods, credits/freight, food attribution and replay assertions retained. Assert D close-29 hash for each seed, in addition to A already pinned.
+
+18 additional trajectories / 522 closes; 900 new exact witnesses, total 42 trajectories / 1218 closes / 2100 witnesses on each OS. Compare paired marginal effects and interaction, equal-seed gross shares (not pooled revenue), absolute food and net revenues, zero-food worker-turn rate, population and investment; no imposed numerical pass threshold. Select candidate only from results; 29-close reduced-world fixture is screening, not final balance. Next validate promising candidate(s) to turn 100 and consider efficiency/K if still necessary. No local .NET execution, no default changes, draft, no merge, CI pending.
