@@ -34,7 +34,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Full regression includes the six-seed 99-close maturity audit.
     # Keep every test enabled; the former 15-minute job limit canceled both platforms.
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
