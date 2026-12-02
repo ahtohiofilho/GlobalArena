@@ -20,7 +20,7 @@ public partial class Main
     private PanelContainer? _hudUnitObject, _hudInfrastructureObject, _hudTerrainObject;
     private HBoxContainer? _hudUnitActions, _hudInfrastructureActions;
     private const int GraphiteSectionGap = 6;
-    private const float CompactEntityHeight = 96f;
+    private const float CompactEntityHeight = GaOperationalColumnLayout.EntityCardHeight;
     private Label? _contextTerrainTitle, _terrainBestCrop, _terrainMinerals;
     private Button? _terrainDetailsAction;
     private AcceptDialog? _terrainDetailDialog;
@@ -182,6 +182,7 @@ public partial class Main
         _hudInfrastructureSummary.AddThemeConstantOverride("separation", 2);
         infrastructure.AddChild(_hudInfrastructureSummary);
         _hudInfrastructureObject = HudObject(_hudInfrastructureSummary, "GANextHudInfrastructureObject", out var infraRow);
+        _hudInfrastructureObject.CustomMinimumSize = new Vector2(0, CompactEntityHeight);
         _hudInfrastructurePicture = GaHudWidgets.MetricIcon("connection");
         FrameHudPortrait(infraRow, _hudInfrastructurePicture, "Connection type illustration · not installed infrastructure");
         _hudInfrastructurePicture.CustomMinimumSize = new Vector2(72, 72);
