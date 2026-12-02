@@ -1724,6 +1724,20 @@ public sealed class FoundationTacticalHumanAiTurnHost
             Array.Empty<PhysicalWorkerRuntimeRecord>()).Where(w => w.Owner == human).ToArray());
     }
 
+    /// <summary>Own conditional current-turn plan only, based on committed
+    /// opening plus own staged orders; excludes unpublished foreign commands.
+    /// No market close, new journal, cash posting or world mutation.</summary>
+    public IReadOnlyList<FoundationPersistentWorkerSlice> GetHumanProjectedCalendar(CivilizationId human)
+    {
+        RequireHuman(human);
+        CheckSnapshot();
+        if (!PurchasedDemographyEnabled || !DefaultAutomaticBaseEnabled || _persistentPhase is null)
+            throw new InvalidOperationException("Projected calendar requires the singleton automatic economy.");
+        var staged = ProjectPersistentPlan(human, _persistentPlans[human], validatePurchase: false);
+        return _persistentPhase.PreviewOwnCalendar(staged,
+            new SimulationContext(NextTurn, new SimulationSeed(712UL)), human);
+    }
+
     public IReadOnlyList<FoundationWorkerOrderQueue> GetHumanPersistentQueues(CivilizationId human)
     {
         RequireHuman(human);

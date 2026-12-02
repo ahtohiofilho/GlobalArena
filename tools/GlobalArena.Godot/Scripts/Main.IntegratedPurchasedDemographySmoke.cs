@@ -69,6 +69,31 @@ public partial class Main
                 start.Treasury.Accounts.Any(a => !a.CashScaled.IsZero) ||
                 start.Workers.Workers.Any(w => w.BirthWaitTurns != 0UL))
                 throw new InvalidOperationException("Integrated demographic opening must be singleton and zero cash.");
+            FoundationPersistentWorkerSlice? openingProduction = null;
+            if (balancedEconomy)
+            {
+                var founder = start.Workers.Workers.Single(w => w.Owner == human);
+                var beforePreview = host.StateHash;
+                var forecast = host.GetHumanProjectedCalendar(human);
+                if (forecast.Any(x => x.Worker != founder.Id) ||
+                    forecast.Aggregate(0UL, (sum, x) => sum + x.DurationMicro) != 1_000_000UL)
+                    throw new InvalidOperationException("Private opening calendar census/time mismatch.");
+                openingProduction = forecast.Single(x => x.Activity == PhysicalWorkerActivity.Producing);
+                if (!openingProduction.Crop.HasValue && !openingProduction.Mineral.HasValue &&
+                    openingProduction.Occupation is not (PhysicalWorkerOccupation.Forestry or PhysicalWorkerOccupation.Mining))
+                    throw new InvalidOperationException("Opening production lacks a named item.");
+                FocusCityProductionSmokeSite(host, founder.TacticalTileId!.Value);
+                _cityWorkersTabs!.CurrentTab = 3;
+                AssertCityWorkerList(host, founder.TacticalTileId.Value);
+                var row = _cityWorkersList!.GetChildren().OfType<Button>().Single();
+                if (!row.Text.StartsWith($"Worker #{founder.Id.Value} | {DescribeProjectedWorkerSlice(openingProduction)}\n", StringComparison.Ordinal))
+                    throw new InvalidOperationException("Opening worker row differs from private calendar.");
+                _cityWindowLayer!.Visible = false;
+                _tacticalPreview!.ExerciseContextualResidentArt(founder.Id.Value);
+                if (host.StateHash != beforePreview)
+                    throw new InvalidOperationException("Opening preview mutated canonical state.");
+                GD.Print("GA_NEXT_R238H1_OPENING_PASS item=true own_only=true centered=true hidden_resident=true read_only=true");
+            }
             var price = new FoundationPurchasedDemographicPricePolicy(
                 start.PurchasedDemography.InitialMoneyMicro, start.PurchasedDemography.ReferenceAcquisitions);
             OpenCivilizationWindow();
@@ -115,6 +140,10 @@ public partial class Main
                     host.GetLastClosedEconomicTradeView(human).EconomicCycleOrdinal != cycle ||
                     host.PendingOrderCount != 0)
                     throw new InvalidOperationException($"Committed turn/replay mismatch at cycle {cycle}.");
+
+                if (cycle == 1UL && openingProduction is not null &&
+                    !receipt.PersistentTimeline.Slices.Contains(openingProduction))
+                    throw new InvalidOperationException("Unchanged opening forecast differs from the actual first calendar.");
 
                 // Independently reconstruct both demand sources from the original
                 // opening and committed worker-time; never from reported demand.

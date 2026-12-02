@@ -439,6 +439,7 @@ jobs:
             grep -Fx 'GA_NEXT_R238E6D5_MATURITY_PASS cycles=29 turn=30 replay=true' "$log"
             grep -Fx 'GA_NEXT_R238E6E5_BALANCED_READY profile=D inventory=evolving allocation=marginal experimental=true' "$log"
             grep -Fx 'GA_NEXT_R238E6E5_BALANCED_PASS cycles=29 turn=30 replay=true' "$log"
+            grep -Fx 'GA_NEXT_R238H1_OPENING_PASS item=true own_only=true centered=true hidden_resident=true read_only=true' "$log"
             grep -q 'GA_NEXT_R238E5B_MARKET_READY commodities=20 productive_types=15 primitive=true' "$log"
             grep -E '^GA_NEXT_R238E5B_INTEGRATED_PASS cycles=29 turn=30 commodities=20 productive_types=15 cash=true replay=true hash_v=35 human_first=[0-9]+ ai_first=[0-9]+$' "$log"
             grep -E '^GA_NEXT_R238D4C_STARTUP_PASS version=1002 foci=119 mineral_digest=[a-f0-9]{64} world_digest=[a-f0-9]{64}$' "$log"
