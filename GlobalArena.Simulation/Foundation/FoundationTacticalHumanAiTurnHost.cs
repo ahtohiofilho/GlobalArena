@@ -565,9 +565,12 @@ public sealed class FoundationTacticalHumanAiTurnHost
             throw new InvalidOperationException("Exclusive node labor requires persistent default automatic base.");
         AgriculturalProduction = agriculture;
         MineralProduction = minerals;
-        InstalledInventoryDemandEnabled = minerals is not null && session.Snapshot.PurchasedDemography.IsInitialized;
+        // An explicit installed-demand policy is an economic capability, not a
+        // birth policy. Preserve the implicit historical purchased profile.
+        InstalledInventoryDemandEnabled = minerals is not null &&
+            (inventoryDemandPolicy is not null || session.Snapshot.PurchasedDemography.IsInitialized);
         if (inventoryDemandPolicy is not null && !InstalledInventoryDemandEnabled)
-            throw new InvalidOperationException("An explicit inventory demand policy requires the full mineral/purchased-demography host.");
+            throw new InvalidOperationException("An explicit inventory demand policy requires the full signed mineral economy.");
         OperationalFreight = operationalPolicy;
         if (operationalPolicy is not null && (!session.Snapshot.WorkerOrders.IsInitialized || fineGeography is null)) throw new InvalidOperationException("Operational freight requires signed persistent scheduling.");
         _session = session ?? throw new ArgumentNullException(nameof(session));
@@ -1731,8 +1734,8 @@ public sealed class FoundationTacticalHumanAiTurnHost
     {
         RequireHuman(human);
         CheckSnapshot();
-        if (!PurchasedDemographyEnabled || !DefaultAutomaticBaseEnabled || _persistentPhase is null)
-            throw new InvalidOperationException("Projected calendar requires the singleton automatic economy.");
+        if (!DefaultAutomaticBaseEnabled || _persistentPhase is null)
+            throw new InvalidOperationException("Projected calendar requires the persistent automatic economy.");
         var staged = ProjectPersistentPlan(human, _persistentPlans[human], validatePurchase: false);
         return _persistentPhase.PreviewOwnCalendar(staged,
             new SimulationContext(NextTurn, new SimulationSeed(712UL)), human);
