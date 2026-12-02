@@ -19,7 +19,7 @@ permissions:
 jobs:
   persistent-ui:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -413,6 +413,62 @@ jobs:
           diff -u "$RUNNER_TEMP/r238e6d5-1-hashes.txt" "$RUNNER_TEMP/r238e6d5-2-hashes.txt"
           diff -u "$RUNNER_TEMP/r238e6d5-inventory-1-inventory.txt" "$RUNNER_TEMP/r238e6d5-inventory-2-inventory.txt"
           echo 'GA_NEXT_R238E6D5_REPEAT_PASS cycles=29 runs=2 same_hashes=true inventory_projection=true'
+      - name: Exercise selected D balance with evolving demand and marginal allocation twice
+        env:
+          GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
+          GA_NEXT_INTERACTIVE_ECONOMY_PREVIEW: '1'
+          GA_NEXT_QA_LOCAL_SITE_MARKERS: '1'
+          GA_NEXT_CONSTRUCTION_PREVIEW: '1'
+          GA_NEXT_PERSISTENT_ORDERS: '1'
+          GA_NEXT_CROP_PREVIEW: '1'
+          GA_NEXT_LOCAL_ECONOMY_PREVIEW: '1'
+          GA_NEXT_R235_PRODUCTIVE_PREVIEW: '1'
+          GA_NEXT_R236_PURCHASED_PREVIEW: '1'
+          GA_NEXT_R233E_AUTONOMOUS_AI: '1'
+          GA_NEXT_R236G_INTEGRATED_SMOKE: '1'
+          GA_NEXT_R238_MATURITY_PREVIEW: '1'
+          GA_NEXT_R238_BALANCED_PREVIEW: '1'
+          GA_NEXT_R232_TURN_PROFILE: '1'
+        run: |
+          set -euo pipefail
+          for attempt in 1 2; do
+            log="$RUNNER_TEMP/r238e6e5-$attempt.log"
+            timeout 300 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
+            grep -q 'GA_NEXT_R233E_AUTONOMOUS_AI_READY' "$log"
+            grep -Fx 'GA_NEXT_R238E6D5_MATURITY_READY inventory=evolving allocation=marginal experimental=true' "$log"
+            grep -Fx 'GA_NEXT_R238E6D5_MATURITY_PASS cycles=29 turn=30 replay=true' "$log"
+            grep -Fx 'GA_NEXT_R238E6E5_BALANCED_READY profile=D inventory=evolving allocation=marginal experimental=true' "$log"
+            grep -Fx 'GA_NEXT_R238E6E5_BALANCED_PASS cycles=29 turn=30 replay=true' "$log"
+            grep -q 'GA_NEXT_R238E5B_MARKET_READY commodities=20 productive_types=15 primitive=true' "$log"
+            grep -E '^GA_NEXT_R238E5B_INTEGRATED_PASS cycles=29 turn=30 commodities=20 productive_types=15 cash=true replay=true hash_v=35 human_first=[0-9]+ ai_first=[0-9]+$' "$log"
+            grep -E '^GA_NEXT_R238D4C_STARTUP_PASS version=1002 foci=119 mineral_digest=[a-f0-9]{64} world_digest=[a-f0-9]{64}$' "$log"
+            digest="$(sed -nE 's/^GA_NEXT_R238D4C_STARTUP_PASS version=1002 foci=119 mineral_digest=[a-f0-9]{64} world_digest=([a-f0-9]{64})$/\1/p' "$log")"
+            test "${#digest}" -eq 64
+            grep -Fx "GA_NEXT_R238D4C_REPLAY_PASS cycles=29 binding=1002 digest=$digest stable=true" "$log"
+            grep -E '^GA_NEXT_R236G_OBSERVATION first_human=[0-9]+ first_ai=[0-9]+ ai_purchased=[0-9]+ ai_peak_sites=[0-9]+ ai_moves=[0-9]+ ai_productive=[0-9]+ ai_logistics=[0-9]+ median_ms=[0-9]+ max_ms=[0-9]+$' "$log"
+            for cycle in $(seq 1 29); do
+              grep -E "^GA_NEXT_R238E6E5_BALANCED_CYCLE cycle=$cycle wood_gross=[0-9]+ stone_gross=[0-9]+ gross=[0-9]+ demand=true output_reference=true hash=[A-Fa-f0-9]{64} replay=true$" "$log"
+              grep -E "^GA_NEXT_R238E6D5_CYCLE cycle=$cycle differs=[01] installed=[0-9]+ max_productive=[0-9]+ max_logistics=[0-9]+ food=[0-9]+ zero_food=[0-9]+ hash=[A-Fa-f0-9]{64} replay=true$" "$log"
+              grep -Fx "GA_NEXT_R238E1B_DEMAND_PASS cycle=$cycle commodities=20 primitive=true worker_time=true" "$log"
+              grep -E "^GA_NEXT_R238E6B3_INVENTORY_PASS cycle=$cycle rows=[0-9]+ total_micro=[0-9]+ own_rows_checked=[0-9]+ opening=true replay=true$" "$log"
+              grep -E "^GA_NEXT_R236G_CYCLE cycle=$cycle hash=[A-Fa-f0-9]{64} human_workers=[0-9]+ ai_workers=[0-9]+ ai_sites=[0-9]+ human_births=[01] ai_births=[01] replay=true$" "$log"
+            done
+            if grep -E 'GA_NEXT_R236G_INTEGRATED_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
+            grep '^GA_NEXT_R236G_CYCLE ' "$log" > "$RUNNER_TEMP/r238e6e5-$attempt-hashes.txt"
+            test "$(wc -l < "$RUNNER_TEMP/r238e6e5-$attempt-hashes.txt")" -eq 29
+            grep -Fx 'GA_NEXT_R238E6B3_INVENTORY_PASS cycle=1 rows=0 total_micro=0 own_rows_checked=0 opening=true replay=true' "$log"
+            grep '^GA_NEXT_R238E6B3_INVENTORY_PASS ' "$log" > "$RUNNER_TEMP/r238e6e5-inventory-$attempt-inventory.txt"
+            test "$(wc -l < "$RUNNER_TEMP/r238e6e5-inventory-$attempt-inventory.txt")" -eq 29
+            grep '^GA_NEXT_R238E6D5_CYCLE ' "$log" > "$RUNNER_TEMP/r238e6e5-$attempt-maturity.txt"
+            test "$(wc -l < "$RUNNER_TEMP/r238e6e5-$attempt-maturity.txt")" -eq 29
+            grep '^GA_NEXT_R238E6E5_BALANCED_CYCLE ' "$log" > "$RUNNER_TEMP/r238e6e5-$attempt-balance.txt"
+            test "$(wc -l < "$RUNNER_TEMP/r238e6e5-$attempt-balance.txt")" -eq 29
+          done
+          diff -u "$RUNNER_TEMP/r238e6e5-1-maturity.txt" "$RUNNER_TEMP/r238e6e5-2-maturity.txt"
+          diff -u "$RUNNER_TEMP/r238e6e5-1-hashes.txt" "$RUNNER_TEMP/r238e6e5-2-hashes.txt"
+          diff -u "$RUNNER_TEMP/r238e6e5-inventory-1-inventory.txt" "$RUNNER_TEMP/r238e6e5-inventory-2-inventory.txt"
+          diff -u "$RUNNER_TEMP/r238e6e5-1-balance.txt" "$RUNNER_TEMP/r238e6e5-2-balance.txt"
+          echo 'GA_NEXT_R238E6E5_REPEAT_PASS cycles=29 runs=2 same_hashes=true inventory_projection=true'
       - name: Require positive remote and zero-edge local eight-commodity trade
         env:
           GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'

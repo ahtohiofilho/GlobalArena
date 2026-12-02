@@ -59,6 +59,15 @@ internal static class GaExplicitEconomicQaConfiguration
             _ => throw new InvalidOperationException("Maturity preview must be 0 or 1.")
         };
 
+    // Explicit calibrated profile, layered on the maturity preview only.
+    internal static bool BalancedEconomyPreviewEnabled =>
+        System.Environment.GetEnvironmentVariable("GA_NEXT_R238_BALANCED_PREVIEW") switch
+        {
+            null or "" or "0" => false,
+            "1" => true,
+            _ => throw new InvalidOperationException("Balanced preview must be 0 or 1.")
+        };
+
     internal static bool PurchasedDemographyPreviewEnabled =>
         System.Environment.GetEnvironmentVariable("GA_NEXT_R236_PURCHASED_PREVIEW") == "1";
     internal static bool PurchasedDemographySmokeEnabled =>
@@ -101,7 +110,7 @@ internal static class GaExplicitEconomicQaConfiguration
     internal static IReadOnlyDictionary<CropId, CommodityId> CropItems() =>
         CropCatalog.All.ToDictionary(c => c.Id, c => new CommodityId((uint)c.Id + 2U));
 
-    internal static FoundationGameplayEconomicConfiguration Profile(bool crops = false, bool localEconomy = false, bool boundedTrade = false, bool unitDemand = false, bool recalibratedCoast = false, bool primitiveDemand = false, bool mineralMarket = false, bool marginalAllocation = false) =>
+    internal static FoundationGameplayEconomicConfiguration Profile(bool crops = false, bool localEconomy = false, bool boundedTrade = false, bool unitDemand = false, bool recalibratedCoast = false, bool primitiveDemand = false, bool mineralMarket = false, bool marginalAllocation = false, bool balancedEconomy = false) =>
         new(
             new FoundationNaturalTransportSeedingPolicy(
                 new FoundationNaturalTransportCostBand(QaLandEdgeCostMicro, 1_000_000UL),
@@ -111,7 +120,9 @@ internal static class GaExplicitEconomicQaConfiguration
             new FoundationMonetaryConstructionPolicy(
                 2_000_000UL, 4_000_000UL, 6_000_000UL, 1_000_000UL),
             new FoundationAuthoritativeEconomicSettlementPolicy(
-                primitiveDemand
+                balancedEconomy
+                    ? FoundationIndependentCommodityDemand.CreateBalancedCandidate(MarketItems(crops, mineralMarket))
+                    : primitiveDemand
                     ? FoundationIndependentCommodityDemand.CreatePrimitive(MarketItems(crops, mineralMarket))
                     : unitDemand
                     ? FoundationIndependentCommodityDemand.Create(MarketItems(crops, mineralMarket))
@@ -286,12 +297,17 @@ internal static class GaExplicitEconomicQaConfiguration
             tradeFixture is not null || PurchasedDemographySmokeEnabled ||
             System.Environment.GetEnvironmentVariable("GA_NEXT_OPERATIONAL_PREVIEW") == "1"))
             throw new InvalidOperationException("Maturity preview requires the complete autonomous signed mineral purchased-demography profile.");
+        bool balancedEconomy = BalancedEconomyPreviewEnabled;
+        if (balancedEconomy && !maturingEconomy)
+            throw new InvalidOperationException("Balanced preview requires the explicit combined maturity and marginal-allocation profile.");
         // The full profile uses the already approved exclusive-node labor contract.
         if (mineralMarket) exclusiveNodeLabor = true;
         var configuration = Profile(enableCropPreview, enableLocalEconomy, BoundedTradePreviewEnabled, unitOpening, recalibratedCoast,
-            primitiveDemand: purchased, mineralMarket: mineralMarket, marginalAllocation: maturingEconomy);
+            primitiveDemand: purchased, mineralMarket: mineralMarket, marginalAllocation: maturingEconomy,
+            balancedEconomy: balancedEconomy);
         // QA-only provisional equal basic-resource yields; existing commodity 1/2 are wood/stone only in this experiment.
-        var basic = enableLocalEconomy ? new FoundationBasicResourceProductionPolicy(CommodityOne, CommodityTwo, 1_000_000UL, 1_000_000UL) : null;
+        ulong basicOutput = balancedEconomy ? FoundationIndependentCommodityDemand.BalancedBasicReferenceOutputMicro : 1_000_000UL;
+        var basic = enableLocalEconomy ? new FoundationBasicResourceProductionPolicy(CommodityOne, CommodityTwo, basicOutput, basicOutput) : null;
         var agriculture = enableCropPreview ? new FoundationAgriculturalProductionPolicy(fine, demo.Incidence, CropItems(), 2_000_000UL, basic) : null;
         var shallowMode = System.Environment.GetEnvironmentVariable(
             "GA_NEXT_QA_SHALLOW_PORTS") == "1";
@@ -498,6 +514,8 @@ internal static class GaExplicitEconomicQaConfiguration
             inventoryDemandPolicy: maturingEconomy ? FoundationInventoryDemandPolicy.CreateMaturingCandidate() : null);
         if (maturingEconomy)
             global::Godot.GD.Print("GA_NEXT_R238E6D5_MATURITY_READY inventory=evolving allocation=marginal experimental=true");
+        if (balancedEconomy)
+            global::Godot.GD.Print("GA_NEXT_R238E6E5_BALANCED_READY profile=D inventory=evolving allocation=marginal experimental=true");
         if (purchased)
             global::Godot.GD.Print($"GA_NEXT_R236E2_READY founders=1 cash=zero hash_v={host.StateHash.FormatVersion} experimental=true");
         if (NavalPreviewEnabled)

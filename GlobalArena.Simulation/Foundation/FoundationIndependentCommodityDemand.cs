@@ -31,6 +31,21 @@ public static class FoundationIndependentCommodityDemand
     public static FoundationActivityCommodityDemandPolicy CreatePrimitive(IEnumerable<CommodityId> commodities) =>
         CreateWithIntensity(commodities, PrimitiveIntensityMicro);
 
+    // R238E.6E candidate D, expressed in the existing SUEF coordinates.
+    // No normalization, nutrition conversion or implicit default migration.
+    public const ulong BalancedBasicReferenceOutputMicro = 2_000_000UL;
+
+    public static FoundationActivityCommodityDemandPolicy CreateBalancedCandidate(IEnumerable<CommodityId> commodities)
+    {
+        ArgumentNullException.ThrowIfNull(commodities);
+        var items = commodities.ToArray();
+        if (!items.Select(c => c.Value).OrderBy(v => v)
+            .SequenceEqual(Enumerable.Range(1, 20).Select(v => (uint)v)))
+            throw new ArgumentException("Balanced candidate requires the complete twenty-item catalog.", nameof(commodities));
+        return CreateWithIntensity(items, item => checked(PrimitiveIntensityMicro(item) *
+            (item.Value <= 2U ? 2UL : 1UL)));
+    }
+
     public static FoundationActivityCommodityDemandPolicy Create(IEnumerable<CommodityId> commodities) =>
         CreateWithIntensity(commodities, _ => UnitDemandMicro);
 
