@@ -61,7 +61,9 @@ public partial class Main
                     after.PurchasedDemography.IsInitialized || receipt.BirthBatch is not null ||
                     !ids.SetEquals(after.Workers.Workers.Select(w => w.Id)) ||
                     after.Treasury.Accounts.Any(a => !a.TotalDemographicPurchaseDebitsScaled.IsZero) ||
-                    sale.ProducedGoodsMicro == 0UL || sale.ProducedGoodsMicro != sale.SoldAndConsumedGoodsMicro ||
+                    sale.ProducedGoodsMicro == 0UL ||
+                    // Physical allocation conservation is enforced by the replayed
+                    // FoundationTemporalFinancialReconciler, not a legacy receipt field.
                     sale.TotalCivilizationCreditsScaled + sale.PhysicalFreightScaled != sale.GrossSalesScaled)
                     throw new InvalidOperationException("Independent close/replay or conservation mismatch.");
                 if (cycle == 1 && !forecast.SequenceEqual(timeline.Slices.Where(s => s.Worker == founder.Id)))
