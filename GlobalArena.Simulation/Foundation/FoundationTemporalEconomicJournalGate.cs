@@ -180,7 +180,7 @@ public static class FoundationTemporalEconomicJournalGate
         FoundationPersistentWorkerTurnScheduler? persistentScheduler = null,
         FoundationFundedWorkerIntentJournal? fundedIntents = null,
         bool enableDemographicGrowth = false, FoundationAgriculturalProductionPolicy? agriculture = null, FoundationOperationalFreightShadowPolicy? operationalPolicy = null, bool enableNavalSettlement = false,
-        FoundationInventoryDemandProjector? inventoryDemand = null)
+        FoundationInventoryDemandProjector? inventoryDemand = null, bool automaticBirths = false)
     {
         ArgumentNullException.ThrowIfNull(beginning);
         ArgumentNullException.ThrowIfNull(physicalAndInvestmentEvents);
@@ -191,7 +191,7 @@ public static class FoundationTemporalEconomicJournalGate
                 "Temporal cash cannot close without a bound opt-in world and funded treasury.");
         using var profile = FoundationTurnProfiler.Measure("journal_close_and_replay");
         var executor = new ReplayExecutor(beginning, movement, movementPolicy,
-            incidence, economicPolicy, signedFine, investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand);
+            incidence, economicPolicy, signedFine, investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand, automaticBirths);
         var staged = beginning;
         using (FoundationTurnProfiler.Measure("journal_stage_events"))
             foreach (var ev in physicalAndInvestmentEvents)
@@ -218,7 +218,7 @@ public static class FoundationTemporalEconomicJournalGate
         if (enableDemographicGrowth)
         {
             var birth = FoundationPersistentDemographicClose.Record(beginning, actual,
-                executor.VerifiedTimeline!, economicPolicy.Demand, movement, context);
+                executor.VerifiedTimeline!, economicPolicy.Demand, movement, context, automaticBirths, signedFine);
             actual = birth.Next;
             events.Add(birth.Event);
         }
@@ -233,7 +233,7 @@ public static class FoundationTemporalEconomicJournalGate
                 wasEligible: true, wasExecuted: true)).ToArray());
         var independent = ReplayJournal(beginning, journal, movement,
             movementPolicy, incidence, economicPolicy, context, signedFine,
-            investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand);
+            investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand, automaticBirths);
         var hash = Hasher.Compute(actual);
         if (hash != Hasher.Compute(independent))
             throw new InvalidOperationException(
@@ -258,13 +258,13 @@ public static class FoundationTemporalEconomicJournalGate
         FoundationPersistentWorkerTurnScheduler? persistentScheduler = null,
         FoundationFundedWorkerIntentJournal? fundedIntents = null,
         bool enableDemographicGrowth = false, FoundationAgriculturalProductionPolicy? agriculture = null, FoundationOperationalFreightShadowPolicy? operationalPolicy = null, bool enableNavalSettlement = false,
-        FoundationInventoryDemandProjector? inventoryDemand = null)
+        FoundationInventoryDemandProjector? inventoryDemand = null, bool automaticBirths = false)
     {
         ArgumentNullException.ThrowIfNull(beginning);
         ArgumentNullException.ThrowIfNull(journal);
         using var profile = FoundationTurnProfiler.Measure("independent_replay");
         var executor = new ReplayExecutor(beginning, movement, movementPolicy,
-            incidence, economicPolicy, signedFine, investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand);
+            incidence, economicPolicy, signedFine, investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand, automaticBirths);
         var state = new SimulationEventLogReplayer(executor).Replay(
             new SimulationReplayInput(beginning, journal, context));
         if (!executor.IsClosed)
@@ -443,6 +443,7 @@ public static class FoundationTemporalEconomicJournalGate
         private bool _navalSeen;
         private readonly bool _navalSettlement;
         private readonly bool _growth;
+        private readonly bool _automaticBirths;
         private readonly FoundationAgriculturalProductionPolicy? _agriculture;
         private readonly FoundationOperationalFreightShadowPolicy? _operationalPolicy;
         private readonly FoundationInventoryDemandProjector? _inventoryDemand;
@@ -468,7 +469,7 @@ public static class FoundationTemporalEconomicJournalGate
             FoundationConstructionCollectiveTurnPhase? constructionPhase,
             FoundationPersistentWorkerTurnScheduler? persistentScheduler,
             FoundationFundedWorkerIntentJournal? fundedIntents, bool enableDemographicGrowth, FoundationAgriculturalProductionPolicy? agriculture, FoundationOperationalFreightShadowPolicy? operationalPolicy, bool enableNavalSettlement,
-            FoundationInventoryDemandProjector? inventoryDemand)
+            FoundationInventoryDemandProjector? inventoryDemand, bool automaticBirths)
         {
             _beginning = beginning;
             _navalSettlement = enableNavalSettlement;
@@ -477,6 +478,11 @@ public static class FoundationTemporalEconomicJournalGate
             if (!_navalSettlement && beginning.Treasury.LastNavalSettlementCycleOrdinal.HasValue)
                 throw new InvalidOperationException("Cannot disable deployed naval settlement.");
             _growth = enableDemographicGrowth;
+            _automaticBirths = automaticBirths;
+            if (_automaticBirths && (!_growth || signedFine is null || persistentScheduler is null ||
+                beginning.EdgeTravels.NavalVoyages is not null ||
+                beginning.Workers.Workers.Any(w => !w.BirthWaitTurns.HasValue || w.UniformCityDemography)))
+                throw new InvalidOperationException("Automatic birth policy requires signed persistent individual land growth.");
             if (beginning.PurchasedDemography.IsInitialized &&
                 (_growth || beginning.EdgeTravels.NavalVoyages is not null || _navalSettlement ||
                  persistentScheduler is null || signedFine is null))
@@ -542,7 +548,7 @@ public static class FoundationTemporalEconomicJournalGate
                 if (!_growth || _birthsSeen || ev is not FoundationPhysicalBirthBatchEvent birth)
                     throw new InvalidOperationException("Unexpected event after economic close.");
                 var next = FoundationPersistentDemographicClose.Replay(_beginning, state,
-                    VerifiedTimeline!, _policy.Demand, _local, context, birth);
+                    VerifiedTimeline!, _policy.Demand, _local, context, birth, _automaticBirths, _signedFine);
                 _birthsSeen = true;
                 return next;
             }
