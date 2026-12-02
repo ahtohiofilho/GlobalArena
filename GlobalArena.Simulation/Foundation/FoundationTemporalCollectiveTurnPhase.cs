@@ -277,9 +277,10 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
     internal IReadOnlyList<FoundationPersistentWorkerSlice> PreviewOwnCalendar(WorldState staged,
         SimulationContext context, CivilizationId owner)
     {
-        if (_persistent is null || _fine is null || !staged.PurchasedDemography.IsInitialized ||
-            _growth || _navalCollective)
-            throw new InvalidOperationException("Private singleton calendar is not configured.");
+        // The worker calendar precedes the demographic close. It must not
+        // require a purchase ledger or a particular birth policy.
+        if (_persistent is null || _fine is null || _navalCollective)
+            throw new InvalidOperationException("Private persistent land calendar is not configured.");
         var own = staged.Workers.Workers.Where(w => w.Owner == owner).Select(w => w.Id).ToHashSet();
         return Array.AsReadOnly(_persistent.Record(staged, context).Event.Slices
             .Where(s => own.Contains(s.Worker)).ToArray());
