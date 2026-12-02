@@ -559,7 +559,7 @@ public sealed class FoundationTacticalHumanAiTurnHost
         bool enableExperimentalLocalEconomy = false, bool enableDefaultAutomaticBase = false,
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? knowledgeScopes = null, bool enableExclusiveNodeLabor = false,
         ulong? navalDepartureTimeMicro = null, FoundationMineralProductionPolicy? minerals = null,
-        FoundationInventoryDemandPolicy? inventoryDemandPolicy = null)
+        FoundationInventoryDemandPolicy? inventoryDemandPolicy = null, bool automaticBirths = false)
     {
         if (enableExclusiveNodeLabor && (!enableDefaultAutomaticBase || !session.Snapshot.WorkerOrders.IsInitialized))
             throw new InvalidOperationException("Exclusive node labor requires persistent default automatic base.");
@@ -648,6 +648,10 @@ public sealed class FoundationTacticalHumanAiTurnHost
             physicalTravelPolicy is not null ? settlementPolicy : null;
         _signedFine = fineGeography;
         bool persistent = Snapshot.WorkerOrders.IsInitialized;
+        if (automaticBirths && (!enableDemographicGrowth || !persistent || _temporalPolicy is null ||
+            fineGeography is null || navalDepartureTimeMicro.HasValue || Snapshot.PurchasedDemography.IsInitialized ||
+            Snapshot.Workers.Workers.Any(w => !w.BirthWaitTurns.HasValue || w.UniformCityDemography)))
+            throw new InvalidOperationException("Automatic births require a signed persistent individual land census.");
         if (Snapshot.PurchasedDemography.IsInitialized &&
             (!persistent || _temporalPolicy is null || fineGeography is null ||
              enableDemographicGrowth || navalDepartureTimeMicro.HasValue))
@@ -768,7 +772,8 @@ public sealed class FoundationTacticalHumanAiTurnHost
                 enableNavalSettlement: navalDepartureTimeMicro.HasValue,
                 productiveScopes: Snapshot.ProductiveInfrastructure.IsInitialized ? _knowledgeScopes : null, minerals: minerals,
                 inventoryDemandPolicy: InstalledInventoryDemandEnabled
-                     ? inventoryDemandPolicy ?? FoundationInventoryDemandPolicy.CreateCandidate() : null);
+                     ? inventoryDemandPolicy ?? FoundationInventoryDemandPolicy.CreateCandidate() : null,
+                automaticBirths: automaticBirths);
             phases.Add(temporal);
             if (persistent)
             {
