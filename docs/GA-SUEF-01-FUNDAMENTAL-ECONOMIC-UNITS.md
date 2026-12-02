@@ -1,0 +1,37 @@
+# GA-SUEF-01 — Fundamental Economic Units (approved architectural direction)
+
+Status: architectural contract, not a runtime rebalance or save migration. User approved the SUEF direction after R238E.6E.3; base #849 ed9dfff999bcd9b374dd52be70aa3942e15cc327 (7/7 workflows green). The 75/20/5 composition is indicative, not a quota.
+
+## 1. Dimensions and semantics
+
+| Dimension | Canonical reference | Current representation |
+|---|---|---|
+| Labor L | One worker's full turn of available time | 1,000,000 micro-turns; presence and productive effort distinct |
+| Goods U_j | One abstract unit of named commodity j | 1,000,000 micro-goods; distinct per commodity |
+| Subsistence S | Reference food contribution needed by one standard worker over one turn | Not yet numerically calibrated |
+| Money M | One canonical monetary unit | Existing fixed-point monetary ledger; not pegged to food or labor |
+| Cargo C | Common transport burden | Explicit commodity cargo conversion; QA currently one unit per goods unit |
+
+A worker-turn is a time budget, not a unit of goods, guaranteed output, wage, or a real-world person-year. Commodity-specific reference output B_j is U_j/L under specified reference conditions, not a cross-commodity equivalence. Geographic conditioning G_j = B_j times local suitability/grade response; actual whole-turn output Q_j = G_j sqrt(s_j^2 + I/K_j), with actual productive effort applied separately and canonical rounding. s_j is dimensionless; I and K_j are money in the same unit. Retain current physical presence, geography, mineral deposits and shared agricultural infrastructure. No new resource pool, universal production quota, physical recipes, or real-world mass claim.
+
+Each commodity has independently named basal demand d_j in U_j/L of presence. Installed asset demand rates have U_j/M per turn; the integrated maturity curve adds demand to basal presence and is not a consumption recipe. A new item never automatically rescales prior items. Revenue, quantity, labor allocation, nutritional coverage and cargo burden are different indicators; aggregate raw unlike goods is only a diagnostic in the existing coordinate system, not physical tonnage or welfare.
+
+## 2. Nutrition anchor
+
+Define 1 S as the reference food contribution for a standard worker-turn. For each of the six distinct crop markets, explicit positive n_j converts one U_j to S. If actual settled intake is x_j, normalized food per worker-turn = sum(n_j*x_j) divided by actual standard worker-turn count. For a full-turn worker this is sum(n_j*x_j); 1 is the defined reference, not a claim of biological adequacy, nor an enforced consumption target. No implicit equal conversions, no mass or caloric numbers without a decision, and no forced substitution between independent markets. Existing FoundationSettledFoodIntake.Attribute conserves actual delivered foods, with modeled individual shares by presence. FoundationSettledFoodIntake.Evaluate already accepts explicit six-food conversions per RAW micro-good and CanonicalNutritionCandidateParameters; to use S per whole U_j supply n_j/1,000,000. Its current evaluator is read-only, not an authoritative labor multiplier; sufficiency curve and diversity coefficients are separate unresolved calibration. Do not activate them or infer nutritional adequacy from positive intake.
+
+## 3. Coordinate conversion versus physical balance
+
+Let a_j>0 be the number of new units representing one old U_j (Q'=a_j Q; D'=a_j D). The current dimensionless ratio D/Q is unchanged, but the current implicit monetary price anchor is 1 in the old coordinate system. Write P_j=A_j sqrt(D/Q), A_j in M/U_j. For a neutral goods conversion at fixed money scale, A'_j=A_j/a_j and P'=P/a_j so gross PQ is unchanged. Scale B_j, actual goods and basal/installed demand quantities by a_j, cargo conversion and nutrition coefficients by 1/a_j; all per-unit monetary charges by 1/a_j, quantity floors/thresholds consistently, keep capital M, K and actual worker-time unchanged. Preserve freight in M, tax and net, purchase/activation costs, eligibility, AI comparisons, food contribution and replay contract. Example exact ideal arithmetic: old D=4, Q=1, P=2, R=2; a=2 => D'=8,Q'=2, anchor=.5, P'=1,R'=2. Keeping anchor=1 instead gives R'=4. The current kernel does not expose per-item A_j for this migration; do not change internal units now. Rounding, solver cutoffs, quantity floors and state hashes require separate invariance validation, not an assumption of exact runtime equivalence. Presentation-only conversions may be introduced without touching authoritative coordinates. Multiplying output alone at fixed D is a real calibration, not a change of units.
+
+## 4. Parameter governance
+
+For each future item document identity, U_j semantics, reference B_j, geography/availability, s_j and K_j, basal d_j, installed demand links and maturity, cargo conversion, nutrition conversion if applicable, and any price anchor or per-unit costs. Record whether each value is measured, design-normalized, experimental or approved. Do not infer industrial productivity from physical scarcity; calibrate relative economic contribution, labor time, investment affordability, food access, geographical variation, and progression by independently observed results. Do not constrain exact 75/20/5 or force per-seed shares. Shared reference output for foods/materials does not imply equal mass or value.
+
+## 5. Current baseline and independent validation
+
+Original A: food B=2, wood/stone B=1; food d=.999990, wood/stone d=.799992, minerals d=.033333 each; mineral B=1 before local grade. Candidate D: wood/stone B=2, d=1.599984 each, other parameters unchanged. Technical primitive s for food/wood/stone 1/.6/.5, K 2/5/5 money; mineral parameters remain in FoundationTechnicalProductionCatalog. These values are in existing abstract units, not S. Do not discard or rescale them. Historical same-seed 99-close equal-game gross shares A wood/stone 1.6421/2.3192%, D 8.6601/9.0230%, F 12.2142/12.3571%; D offers higher food output and fewer zero-food worker-turns than F (679/40311 versus 967/40068). No maturity divergence observed. D preferred, still not default.
+
+Predeclare independent consecutive seeds 20261018..21 (not among calibration seeds 12..17); compare A vs D 99 closes each, same singleton full-map autonomous reduced G3/G18 fixture, zero opening cash/capital, marginal allocator and evolving installed-demand policy. No selection or reroll based on outcome. All existing settlement/food/monetary/replay checks, same-opening maturity comparison and per-item actual demand retained. 8 trajectories, 792 closes, 1760 exact witnesses per OS. No historical hash exists for new seeds; compare actual deterministic witnesses across OS instead. Report equal-game shares and variation, food per worker-turn in existing raw units (not S), zero-food frequency, capital and population; not a numerical quota pass gate. One bounded external-sample check before candidate selection and interactive validation, not indefinite target-fitting. Reduced world and AI fixture remain limitations. No local .NET execution or runtime changes; CI pending, no merge.
+
+Next: if results support D, explicitly wire candidate profile to the host while preserving legacy compatibility, verify native viewer then homologate. Specify S coefficients and any real unit/price anchor conversion separately, with explicit decision and invariance tests, before using them in authoritative dynamics.
