@@ -300,6 +300,10 @@ public partial class Main
         RefreshFineTacticalWorkerControls();
         AssertContextualSelection(ContextualEntity.None);
         if (HasOperationalSelection) throw new InvalidOperationException("Refresh resurrected selection.");
+        for (int frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        _stableColumn!.Unit.AssertNeutralSelectionShell();
+        _stableColumn.Context.AssertNeutralSelectionShell();
+        GD.Print("GA_NEXT_R238H2_NEUTRAL_SHELL_PASS unit=true context=true portrait=true disabled_actions=true");
         GD.Print("GA_NEXT_R2372I2_DESELECTION_PASS escape=true actor=true geography=true neutral_refresh=true read_only=true");
         GD.Print("GA_NEXT_R2372D3_ENTITY_ART_PASS terrain=true city=true connection=true passive=true");
         GD.Print("GA_NEXT_R2372E2_DUAL_CONTEXT_PASS actor_first=true tile_first=true retained_actor=true retained_target=true one_geographic_slot=true");

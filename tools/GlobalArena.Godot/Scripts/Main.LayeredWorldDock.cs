@@ -104,6 +104,8 @@ public partial class Main
             Math.Abs(footer.End.Y - layout.GetGlobalRect().End.Y) > 1f)
             throw new InvalidOperationException("Production slots overlap or fail to fill column.");
         for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        layout.Unit.AssertNeutralSelectionShell();
+        layout.Context.AssertNeutralSelectionShell();
         if (planet.GetGlobalRect() != footer || layout.Unit.GetGlobalRect() != u || layout.Context.GetGlobalRect() != c)
             throw new InvalidOperationException("Neutral production layout moved on refresh.");
         if (host.StateHash != hash || _tacticalPreview.TacticalCameraState != camera)
