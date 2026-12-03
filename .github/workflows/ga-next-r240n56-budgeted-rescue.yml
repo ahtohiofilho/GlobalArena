@@ -1,0 +1,61 @@
+name: GA-Next R240N56 Budgeted Rescue
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationPhysicalAuthoritativeTransportProjector.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationFundedWorkerIntentJournal.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalCollectiveTurnPhase.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicJournalGate.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationRootNutritionFixedPoint.cs'
+      - '.github/workflows/ga-next-r240n56-budgeted-rescue.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  budgeted-rescue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify budget, physical activation and measure recovery
+        run: |
+          set -euo pipefail
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R240N56EarnedBudgetAndNormalConstructionRescueAudit' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r240n56.log"
+          python3 - "$RUNNER_TEMP/r240n56.log" <<'PY'
+          import sys
+          rows = {}
+          budgets = []
+          for line in open(sys.argv[1], encoding="utf-8"):
+              if line.startswith("GA_NEXT_R240N56_BUDGET "):
+                  budgets.append(dict(x.split("=", 1) for x in line.strip().split()[1:]))
+              if line.startswith("GA_NEXT_R240N56_CLOSE "):
+                  row = dict(x.split("=", 1) for x in line.strip().split()[1:])
+                  c = int(row["cycle"])
+                  assert row["replay"] == "true"
+                  assert c not in rows or rows[c] == row
+                  rows[c] = row
+          assert len(budgets) == 1
+          assert set(rows) == set(range(7, 17))
+          assert int(budgets[0]["rate_micro"]) == 1000000
+          assert 0 < int(budgets[0]["investment_micro"]) <= 6000000
+          previous_work = 0
+          for c, row in sorted(rows.items()):
+              work = int(row["completed_work_micro"])
+              required = int(row["required_work_micro"])
+              assert previous_work <= work <= required
+              assert work - previous_work <= 1000000
+              assert int(row["activated"]) == int(work == required)
+              previous_work = work
+          assert int(rows[16]["activated"]) == 1
+          print("GA_NEXT_R240N56_PASS", {
+              "investment_micro": int(budgets[0]["investment_micro"]),
+              "activation_cycle": min(c for c, r in rows.items() if int(r["activated"])),
+              "first_import_cycle": next((c for c, r in sorted(rows.items()) if int(r["imports_micro"]) > 0), None),
+              "first_output_cycle": next((c for c, r in sorted(rows.items()) if int(r["output_micro"]) > 0), None),
+              "final_zero_h": int(rows[16]["zero_h"]),
+              "final_cost_micro": int(rows[16]["cost_micro"])})
+          PY

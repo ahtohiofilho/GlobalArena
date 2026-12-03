@@ -7638,7 +7638,12 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     public void R240N55FundedLogisticsCanRescueZeroEfficiencyRegion() =>
         AuditProgressiveAgriculturalLaborShock(10UL, logisticRescue: true);
 
-    private static void AuditProgressiveAgriculturalLaborShock(ulong freightFactor, bool logisticRescue = false)
+    [Fact]
+    public void R240N56EarnedBudgetAndNormalConstructionRescueAudit() =>
+        AuditProgressiveAgriculturalLaborShock(10UL, budgetedRescue: true);
+
+    private static void AuditProgressiveAgriculturalLaborShock(ulong freightFactor, bool logisticRescue = false,
+        bool budgetedRescue = false)
     {
         var (legacy, _, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -7768,17 +7773,23 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             {
                 Assert.Single(result.Events.OfType<FoundationFundedWorkerIntentEvent>());
                 var project = Assert.Single(next.Constructions.Projects, p => p.Edge == rescueEdge);
-                Assert.True(project.IsActivated);
-                Assert.Equal(rescueMoney, next.Transport.Edges.Single(e => e.Edge == rescueEdge)
-                    .CommittedInvestmentMoneyMicro.GetValueOrDefault());
+                if (!budgetedRescue)
+                {
+                    Assert.True(project.IsActivated);
+                    Assert.Equal(rescueMoney, next.Transport.Edges.Single(e => e.Edge == rescueEdge)
+                        .CommittedInvestmentMoneyMicro.GetValueOrDefault());
+                }
                 Assert.Equal(state.Treasury.Get(donor).TotalInfrastructureInvestmentScaled +
                     GlobalArenaMoneyScale.FromMoneyMicro(rescueMoney), next.Treasury.Get(donor).TotalInfrastructureInvestmentScaled);
                 Assert.Equal(state.Treasury.Get(donor).CashScaled - GlobalArenaMoneyScale.FromMoneyMicro(rescueMoney) +
                     sale.Credits.Single(c => c.Civilization == donor).CashCreditScaled, next.Treasury.Get(donor).CashScaled);
                 var committed = next.Transport.Edges.Single(e => e.Edge == rescueEdge);
                 ulong cost = FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(committed);
-                Assert.Equal(FoundationPhysicalAuthoritativeTransportProjector.ProjectUnitFreightCost(naturalEdge, rescueMoney), cost);
-                Console.WriteLine($"GA_NEXT_R240N55_FUND cycle={cycle} investment_micro={rescueMoney} old_cost_micro={FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(naturalEdge)} new_cost_micro={cost} activated=true");
+                if (!budgetedRescue)
+                {
+                    Assert.Equal(FoundationPhysicalAuthoritativeTransportProjector.ProjectUnitFreightCost(naturalEdge, rescueMoney), cost);
+                    Console.WriteLine($"GA_NEXT_R240N55_FUND cycle={cycle} investment_micro={rescueMoney} old_cost_micro={FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(naturalEdge)} new_cost_micro={cost} activated=true");
+                }
             }
             Assert.Equal(cycle, sale.EconomicCycleOrdinal);
             Assert.Equal(cycle, next.Treasury.LastSettledEconomicCycleOrdinal);
@@ -7842,7 +7853,9 @@ public sealed class FoundationTemporalEconomicJournalGateTests
 
         // Five closes with progressively reduced agricultural labor, then
         // four restored closes. No required terminal or recovery outcome.
-        int[] stressFarmers = { 4, 2, 1, 1, 1, 6, 6, 6, 6 };
+        int[] stressFarmers = budgetedRescue
+            ? new[] { 4, 2, 1, 1, 1, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6 }
+            : new[] { 4, 2, 1, 1, 1, 6, 6, 6, 6 };
         var control = baseline;
         var stress = baseline;
         var rescue = baseline;
@@ -7855,12 +7868,26 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.All(control.Next.HumanEfficiency!.Records, r => Assert.True(r.EfficiencyMicro.Sign > 0));
             if (cycle == 2UL)
                 Assert.True(Food(stress.Sale) < Food(control.Sale));
-            if (!logisticRescue) continue;
+            if (!logisticRescue && !budgetedRescue) continue;
             if (cycle == 6UL)
             {
                 Assert.All(stress.Next.HumanEfficiency!.Records.Where(r => r.Owner == recipient),
                     r => Assert.True(r.EfficiencyMicro.IsZero));
                 rescue = stress;
+                if (budgetedRescue)
+                {
+                    // No new money: spend at most 25% of the accumulated net
+                    // cash above the shared opening treasury, capped at six
+                    // money units (six full work-turns at the fixture rate).
+                    BigInteger earned = rescue.Next.Treasury.Get(donor).CashScaled -
+                        opening.Treasury.Get(donor).CashScaled;
+                    Assert.True(earned.Sign > 0);
+                    BigInteger microScale = GlobalArenaMoneyScale.FromMoneyMicro(1UL);
+                    rescueMoney = checked((ulong)BigInteger.Min(6_000_000UL, earned / (4 * microScale)));
+                    Assert.InRange(rescueMoney, 1UL, 6_000_000UL);
+                    Assert.True(GlobalArenaMoneyScale.FromMoneyMicro(rescueMoney) * 4 <= earned);
+                    Console.WriteLine($"GA_NEXT_R240N56_BUDGET cycle=6 earned_scaled={earned} investment_micro={rescueMoney} rate_micro={constructionRate} projected_cost_micro={FoundationPhysicalAuthoritativeTransportProjector.ProjectUnitFreightCost(naturalEdge, rescueMoney)}");
+                }
             }
             if (cycle < 7UL) continue;
             var previouslyZero = rescue.Next.HumanEfficiency!.Records.Where(r => r.Owner == recipient)
@@ -7883,10 +7910,29 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 if (localH.Any(r => r.EfficiencyMicro.Sign > 0))
                     Assert.True(imports > 0);
             }
-            if (cycle == 9UL)
-                Assert.All(localH, r => Assert.True(r.EfficiencyMicro.Sign > 0));
-            if (cycle == 10UL)
-                Assert.True(produced > 0);
+            if (!budgetedRescue)
+            {
+                if (cycle == 9UL)
+                    Assert.All(localH, r => Assert.True(r.EfficiencyMicro.Sign > 0));
+                if (cycle == 10UL)
+                    Assert.True(produced > 0);
+            }
+            else
+            {
+                var project = Assert.Single(rescue.Next.Constructions.Projects, p => p.Edge == rescueEdge);
+                var edge = rescue.Next.Transport.Edges.Single(e => e.Edge == rescueEdge);
+                ulong cost = FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(edge);
+                Assert.Equal(project.IsActivated ? rescueMoney : 0UL, edge.CommittedInvestmentMoneyMicro.GetValueOrDefault());
+                Assert.Equal(FoundationPhysicalAuthoritativeTransportProjector.ProjectUnitFreightCost(naturalEdge,
+                    project.IsActivated ? rescueMoney : 0UL), cost);
+                Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(rescueMoney), rescue.Next.Treasury.Get(donor).TotalInfrastructureInvestmentScaled);
+                Assert.Equal(0UL, stress.Next.Transport.Edges.Single(e => e.Edge == rescueEdge).CommittedInvestmentMoneyMicro.GetValueOrDefault());
+                if (!project.IsActivated)
+                    Assert.All(localH, r => Assert.True(r.EfficiencyMicro.IsZero));
+                Console.WriteLine($"GA_NEXT_R240N56_CLOSE cycle={cycle} required_work_micro={project.RequiredWorkMicro} completed_work_micro={project.CompletedWorkMicro} activated={(project.IsActivated ? 1 : 0)} cost_micro={cost} imports_micro={imports} output_micro={produced} h_sum_micro={localH.Aggregate(BigInteger.Zero, (sum, r) => sum + r.EfficiencyMicro)} zero_h={localH.Count(r => r.EfficiencyMicro.IsZero)} donor_cash_scaled={rescue.Next.Treasury.Get(donor).CashScaled} replay=true");
+                if (cycle == 16UL)
+                    Assert.True(project.IsActivated);
+            }
         }
         Assert.Equal(openingHash, hasher.Compute(opening));
     }
