@@ -29,6 +29,52 @@ public sealed class FoundationPhysicalPresenceDemographicTests
     }
 
     [Fact]
+    public void GlobalPoolAllowsSevenBirthsInOneOwnerAndZeroInSixOthers()
+    {
+        // Seven synthetic owners, eleven opening workers each. All eligible
+        // positive weights belong to one owner: no owner quota is permitted.
+        var rows = Enumerable.Range(0, 77).Select(i =>
+            (Worker: new PhysicalWorkerId((ulong)i + 1UL),
+             Weight: i < 11 ? (ulong)i + 1UL : 0UL)).ToArray();
+        var a = FoundationPhysicalPresenceDemographicProjector.SelectGlobalAutomaticParents(
+            rows, 7, "seven-owner-fixture", 13UL);
+        var b = FoundationPhysicalPresenceDemographicProjector.SelectGlobalAutomaticParents(
+            rows.Reverse(), 7, "seven-owner-fixture", 13UL);
+        Assert.Equal(7, a.Count);
+        Assert.Equal(7, a.Distinct().Count());
+        Assert.All(a, id => Assert.InRange(id.Value, 1UL, 11UL));
+        Assert.Equal(a.ToArray(), b.ToArray());
+        Assert.Throws<ArgumentException>(() =>
+            FoundationPhysicalPresenceDemographicProjector.SelectGlobalAutomaticParents(
+                rows, 7, "seven-owner-fixture", 12UL));
+    }
+
+    [Fact]
+    public void GlobalPoolStopsOnExhaustionAndDoesNotBootstrapZeroWeights()
+    {
+        var rows = Enumerable.Range(1, 7).Select(i =>
+            (Worker: new PhysicalWorkerId((ulong)i), Weight: i == 2 || i == 4 ? 5UL : 0UL)).ToArray();
+        var selected = FoundationPhysicalPresenceDemographicProjector.SelectGlobalAutomaticParents(
+            rows, 7, "exhaustion-fixture", 13UL);
+        Assert.Equal(new ulong[] { 2UL, 4UL }, selected.Select(id => id.Value).OrderBy(v => v).ToArray());
+        Assert.Empty(FoundationPhysicalPresenceDemographicProjector.SelectGlobalAutomaticParents(
+            rows.Select(r => (r.Worker, 0UL)), 7, "zero-fixture", 13UL));
+        Assert.Throws<ArgumentException>(() =>
+            FoundationPhysicalPresenceDemographicProjector.SelectGlobalAutomaticParents(
+                rows.Append(rows[0]), 7, "duplicate-fixture", 13UL));
+    }
+
+    [Fact]
+    public void GlobalPoolUsesIndividualWeightsWithoutOwnerNormalization()
+    {
+        var rows = new[] { (new PhysicalWorkerId(1UL), 1UL), (new PhysicalWorkerId(2UL), 9UL) };
+        int heavy = Enumerable.Range(13, 1000).Count(t =>
+            FoundationPhysicalPresenceDemographicProjector.SelectGlobalAutomaticParents(
+                rows, 1, "individual-weight-fixture", (ulong)t).Single().Value == 2UL);
+        Assert.InRange(heavy, 840, 960);
+    }
+
+    [Fact]
     public void FortyPercentTravelAndSixtyPercentWorkPreserveTimeAndSplitDemand()
     {
         var (world, policy, owners) = Fixture();
