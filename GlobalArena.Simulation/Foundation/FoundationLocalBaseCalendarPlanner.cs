@@ -80,7 +80,7 @@ internal static class FoundationLocalBaseCalendarPlanner
                     g.Key.Node, g.Key.Occupation, g.Key.Crop, agriculture, g.Key.Mineral, minerals);
                 ulong effort = g.Aggregate(0UL, (sum, s) => checked(sum + s.DurationMicro));
                 Reserve(person.Owner, g.Key.Node, quote.Commodity,
-                    checked((ulong)((UInt128)quote.WholeTurnOutput * effort / 1_000_000UL)));
+                    FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(opening, person, quote.WholeTurnOutput, effort));
             }
         }
         var reservations = new Dictionary<(CivilizationId, PhysicalTacticalTileId),
@@ -118,7 +118,7 @@ internal static class FoundationLocalBaseCalendarPlanner
             {
                 var output = FoundationTemporalEconomicTurnProjector.ResolveOpeningOutput(opening, worker,
                     idle.Node, choice.Role, choice.Crop, agriculture, choice.Mineral, minerals);
-                ulong goods = checked((ulong)((UInt128)output.WholeTurnOutput * idle.DurationMicro / 1_000_000UL));
+                ulong goods = FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(opening, worker, output.WholeTurnOutput, idle.DurationMicro);
                 ulong? observed = prices.TryGetValue((idle.Node, output.Commodity), out var price) ? price : null;
                 var profile = choice.Role switch
                 {
