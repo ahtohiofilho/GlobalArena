@@ -136,6 +136,52 @@ public sealed class FoundationPhysicalPresenceDemographicTests
     }
 
     [Fact]
+    public void RetainedIndividualDemandExactlyReconcilesAndPreservesExistingRounding()
+    {
+        var (world, policy, _) = Fixture();
+        var traveler = world.Workers.Workers.Single(w => w.Activity == PhysicalWorkerActivity.Traveling);
+        var staying = world.Workers.Workers.Single(w => w.Id != traveler.Id);
+        var from = traveler.TacticalTileId!.Value;
+        var to = new PhysicalTacticalTileId(from.FineGoldbergParameters,
+            new StrategicCellId(from.FineStrategicCellId.Value + 1UL));
+        // The same worker's two fragments at the departure node must be
+        // accumulated before the existing per-worker/node/item floor.
+        var schedule = new[]
+        {
+            new FoundationWorkerTemporalNodeSlice(traveler.Id, from, 1U, 0U, PhysicalWorkerActivity.Traveling),
+            new FoundationWorkerTemporalNodeSlice(traveler.Id, from, 399_999U, 0U, PhysicalWorkerActivity.Traveling),
+            new FoundationWorkerTemporalNodeSlice(traveler.Id, to, 600_000U, 600_000U, PhysicalWorkerActivity.Producing),
+            new FoundationWorkerTemporalNodeSlice(staying.Id, staying.TacticalTileId!.Value,
+                1_000_000U, 1_000_000U, PhysicalWorkerActivity.Producing)
+        };
+        var fractional = new FoundationActivityCommodityDemandPolicy(policy.Commodities,
+            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(profile =>
+                policy.Commodities.Select(item =>
+                    new FoundationActivityCommodityDemandCoefficient(profile, item, 3UL))));
+        var original = FoundationPhysicalPresenceDemographicProjector.Project(world, schedule, fractional);
+        var audited = FoundationPhysicalPresenceDemographicProjector.Project(world, schedule, fractional, retainWorkerDemand: true);
+        var reversed = FoundationPhysicalPresenceDemographicProjector.Project(world, schedule.Reverse().ToArray(),
+            fractional, retainWorkerDemand: true);
+        Assert.Null(original.WorkerDemandContributions);
+        var rows = Assert.IsAssignableFrom<IReadOnlyList<FoundationWorkerDemandContribution>>(audited.WorkerDemandContributions);
+        Assert.Equal(6, rows.Count);
+        Assert.Equal(rows.ToArray(), reversed.WorkerDemandContributions!.ToArray());
+        Assert.Equal(original.Demand.ToArray(), audited.Demand.ToArray());
+        Assert.Equal(original.ScheduleDigest, audited.ScheduleDigest);
+        Assert.Equal(original.BaselineIdentity, audited.BaselineIdentity);
+        Assert.Equal(original.WorkerTurnMicro, audited.WorkerTurnMicro);
+        Assert.All(rows.Where(r => r.Worker == traveler.Id), r => Assert.Equal(1UL, r.DemandMicro));
+        Assert.All(rows.Where(r => r.Worker == staying.Id), r => Assert.Equal(3UL, r.DemandMicro));
+        Assert.All(rows, r => Assert.Equal(world.Workers.Workers.Single(w => w.Id == r.Worker).Owner, r.Owner));
+        var grouped = rows.GroupBy(r => (r.Owner, r.Node, r.Commodity))
+            .Select(g => new FoundationPhysicalPresenceDemand(g.Key.Owner, g.Key.Node, g.Key.Commodity,
+                g.Aggregate(0UL, (sum, r) => checked(sum + r.DemandMicro))))
+            .OrderBy(r => r.Owner.Value).ThenBy(r => r.Node.FineStrategicCellId.Value)
+            .ThenBy(r => r.Commodity.Value).ToArray();
+        Assert.Equal(original.Demand.ToArray(), grouped);
+    }
+
+    [Fact]
     public void BirthCanOccurAtNonCityTransitNodeWithoutChangingTheBirthBudget()
     {
         var (world, policy, owners) = Fixture();
