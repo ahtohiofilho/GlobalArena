@@ -309,11 +309,31 @@ public static class FoundationTemporalEconomicJournalGate
             throw new InvalidOperationException("Payable naval voyages require the future naval financial settlement gate.");
         if (minerals is not null && (timeline is null || verifiedCalendarOpening is null))
             throw new InvalidOperationException("Mineral settlement requires a replay-verified calendar opening.");
+        bool auditWorkerDemand = timeline is not null &&
+            System.Environment.GetEnvironmentVariable("GA_NEXT_R240C1_WORKER_AUDIT") == "1" &&
+            System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1";
         var calendar = timeline is null
             ? FoundationTemporalEconomicTurnProjector.Project(beginning, staged, physicalEvents, localEvents, policy.Demand)
             : FoundationTemporalEconomicTurnProjector.ProjectPersistent(beginning, timeline.Slices, policy.Demand, agriculture,
                 minerals, allowAutomaticMinerals: minerals is not null && retainLocalPriceHistory,
-                verifiedCalendarOpening: minerals is null ? null : verifiedCalendarOpening);
+                verifiedCalendarOpening: minerals is null ? null : verifiedCalendarOpening,
+                retainWorkerDemand: auditWorkerDemand);
+        if (auditWorkerDemand)
+        {
+            var contributions = calendar.Presence.WorkerDemandContributions ??
+                throw new InvalidOperationException("Missing worker demand provenance.");
+            var census = beginning.Workers.Workers.ToDictionary(w => w.Id, w => w.Owner);
+            if (contributions.Any(r => !census.TryGetValue(r.Worker, out var owner) || owner != r.Owner))
+                throw new InvalidOperationException("Foreign worker demand contributor.");
+            var regrouped = contributions.GroupBy(r => (r.Owner, r.Node, r.Commodity))
+                .Select(g => new FoundationPhysicalPresenceDemand(g.Key.Owner, g.Key.Node, g.Key.Commodity,
+                    g.Aggregate(0UL, (sum, r) => checked(sum + r.DemandMicro))))
+                .OrderBy(r => r.Owner.Value).ThenBy(r => r.Node.FineStrategicCellId.Value)
+                .ThenBy(r => r.Commodity.Value).ToArray();
+            if (!regrouped.SequenceEqual(calendar.Presence.Demand))
+                throw new InvalidOperationException("Worker demand provenance differs from market demand.");
+            Console.WriteLine($"GA_NEXT_R240C1_WORKER cycle={checked(staged.Treasury.LastSettledEconomicCycleOrdinal + 1UL)} contributors={contributions.Count} exact=true");
+        }
         // The signed opening, not the post-command or post-construction state,
         // is the only source of installed demand. Replay derives it again.
         if (inventoryDemand is not null && (minerals is null || agriculture is null))
