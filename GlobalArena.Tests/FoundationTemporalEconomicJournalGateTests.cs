@@ -7624,7 +7624,17 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     }
 
     [Fact]
-    public void R240N53ProgressiveAgriculturalLaborShockAndRestorationReplay()
+    public void R240N53ProgressiveAgriculturalLaborShockAndRestorationReplay() =>
+        AuditProgressiveAgriculturalLaborShock(0UL);
+
+    [Theory]
+    [InlineData(1UL)]
+    [InlineData(10UL)]
+    [InlineData(100UL)]
+    public void R240N54FreightSensitivityOfProgressiveScarcity(ulong freightFactor) =>
+        AuditProgressiveAgriculturalLaborShock(freightFactor);
+
+    private static void AuditProgressiveAgriculturalLaborShock(ulong freightFactor)
     {
         var (legacy, _, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -7633,8 +7643,19 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             workersPerCivilization: 3);
         var world = demo.Session.GeneratedWorld;
         var signature = FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, fine);
+        // Factor zero retains the certified R240N.5.3 fixture exactly.
+        // The other profiles vary only explicitly seeded natural freight.
+        var transport = freightFactor == 0UL ? legacy.Transport :
+            FoundationPhysicalNaturalTransportSeeder.PreviewFineFirst(world, incidence, fine,
+                new FoundationNaturalTransportSeedingPolicy(
+                    new FoundationNaturalTransportCostBand(checked(250_000UL * freightFactor), 1_000_000UL),
+                    new FoundationNaturalTransportCostBand(checked(500_000UL * freightFactor), 500_000UL),
+                    new FoundationNaturalTransportCostBand(checked(25_000UL * freightFactor), 100_000UL),
+                    10_000UL),
+                new FoundationMonetaryConstructionPolicy(
+                    2_000_000UL, 4_000_000UL, 6_000_000UL, 1_000_000UL)).Transport;
         var bound = demo.Session.Snapshot.PromoteFineFirstBeforeTransport(world, incidence, fine, signature)
-            .DeployInitialFineFirstPhysicalTransport(legacy.Transport, world, incidence, fine, signature);
+            .DeployInitialFineFirstPhysicalTransport(transport, world, incidence, fine, signature);
         var opening = FoundationPersistedEdgeTravelTransitions.DeployEmpty(bound
             .DeployInitialTreasury(CivilizationTreasuryRuntimeState.CreateOpening(
                 bound.Civilizations.Civilizations.Select(c => (c, 5_000_000UL)))))
@@ -7654,7 +7675,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             opening.Civilizations.Civilizations.Select(c => new FoundationPhysicalEconomicTaxRate(c, 0U)),
             useTemporalProgressiveDistribution: true, requireSafeProgressiveRoutes: true);
         // Choose actual neighboring viable land sites, not a fabricated route.
-        // Use the existing low-cost natural transport fixture; no midgame
+        // Sites and orders are identical across freight profiles; no midgame
         // transport or nutrition state is edited.
         var eligible = (from id in incidence.FineTopology.Edges.SelectMany(e => e.IncidentCellIds).Distinct()
             where fine.CanTraverseOnFoot((int)id.Value - 1) &&
@@ -7758,7 +7779,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             var records = next.HumanEfficiency.Records;
             BigInteger hSum = records.Aggregate(BigInteger.Zero, (sum, r) => sum + r.EfficiencyMicro);
             int zeroH = records.Count(r => r.EfficiencyMicro.IsZero);
-            Console.WriteLine($"GA_NEXT_R240N53_CLOSE scenario={scenario} cycle={cycle} farmers={farmers} farm_time_micro={farmTime} goods_micro={sale.ProducedGoodsMicro} food_micro={output} demand_micro={foodDemand} imports_micro={imports} h_sum_micro={hSum} h_min_micro={records.Min(r => r.EfficiencyMicro)} zero_h={zeroH} quantized={quantum.ActualQuantizedGroups} gross_scaled={sale.GrossSalesScaled} freight_scaled={sale.PhysicalFreightScaled} replay=true");
+            Console.WriteLine($"GA_NEXT_R240N53_CLOSE freight_factor={freightFactor} scenario={scenario} cycle={cycle} farmers={farmers} farm_time_micro={farmTime} goods_micro={sale.ProducedGoodsMicro} food_micro={output} demand_micro={foodDemand} imports_micro={imports} h_sum_micro={hSum} h_min_micro={records.Min(r => r.EfficiencyMicro)} zero_h={zeroH} quantized={quantum.ActualQuantizedGroups} gross_scaled={sale.GrossSalesScaled} freight_scaled={sale.PhysicalFreightScaled} replay=true");
             foreach (var owner in owners)
             {
                 var local = rows.Where(r => r.Owner == owner).ToArray();
@@ -7766,7 +7787,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 var ids = next.Workers.Workers.Where(w => w.Owner == owner).Select(w => w.Id).ToHashSet();
                 BigInteger intake = food.Where(f => ids.Contains(f.Worker)).Aggregate(BigInteger.Zero, (sum, f) => sum + f.ConsumedMicro);
                 Assert.Equal(intake, local.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ReceivedMicro));
-                Console.WriteLine($"GA_NEXT_R240N53_REGION scenario={scenario} cycle={cycle} owner={owner.Value} farmers={farmIds.Count(ids.Contains)} food_output_micro={local.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ProducedMicro)} food_received_micro={intake} imports_micro={local.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ImportedMicro)} h_sum_micro={localH.Aggregate(BigInteger.Zero, (sum, r) => sum + r.EfficiencyMicro)} zero_h={localH.Count(r => r.EfficiencyMicro.IsZero)}");
+                Console.WriteLine($"GA_NEXT_R240N53_REGION freight_factor={freightFactor} scenario={scenario} cycle={cycle} owner={owner.Value} farmers={farmIds.Count(ids.Contains)} food_output_micro={local.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ProducedMicro)} food_received_micro={intake} imports_micro={local.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ImportedMicro)} h_sum_micro={localH.Aggregate(BigInteger.Zero, (sum, r) => sum + r.EfficiencyMicro)} zero_h={localH.Count(r => r.EfficiencyMicro.IsZero)}");
             }
             return (next, sale);
         }
