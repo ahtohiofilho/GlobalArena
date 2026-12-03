@@ -95,9 +95,15 @@ public static class FoundationTemporalEconomicTurnProjector
                     _ => throw new InvalidOperationException("Invalid technical production occupation.")
                 };
                 var owned = opening.ProductiveInfrastructure.Read(new FoundationProductiveTarget(node, target));
-                if (opening.ProductiveInfrastructure.HasMineralReferences &&
-                    owned.ReferenceMoneyMicro != technical.ReferenceCapitalMoneyMicro)
-                    throw new InvalidOperationException("Productive reference differs from technical profile.");
+                if (opening.ProductiveInfrastructure.HasMineralReferences)
+                {
+                    // The shared crop K is an explicit, immutable genesis reference.
+                    // All other technical references retain the catalog contract.
+                    if (target == FoundationProductiveActivity.Agriculture)
+                        technical = technical with { ReferenceCapitalMoneyMicro = owned.ReferenceMoneyMicro };
+                    else if (owned.ReferenceMoneyMicro != technical.ReferenceCapitalMoneyMicro)
+                        throw new InvalidOperationException("Productive reference differs from technical profile.");
+                }
                 if (owned.ReservedOwner == worker.Owner) invested = owned.ActivatedCapitalMoneyMicro;
             }
             return (natural.Commodity, technical.Output(natural.WholeTurnOutput, invested));
