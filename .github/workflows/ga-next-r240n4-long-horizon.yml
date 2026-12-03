@@ -10,6 +10,7 @@ on:
       - 'GlobalArena.Simulation/Foundation/FoundationSettledFoodIntake.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationRootNutritionFixedPoint.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationWorkerEfficiencyObservation.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationProductionQuantumAudit.cs'
       - 'GlobalArena.Runtime/FoundationHumanEfficiencyRuntimeState.cs'
       - 'GlobalArena.Runtime/WorldState.cs'
       - 'GlobalArena.Simulation/CanonicalWorldStateHasher.cs'
@@ -78,7 +79,18 @@ jobs:
           python3 - "$log" "$GA_NEXT_R240N34_LIVE_AUDIT" <<'PY'
           import re, sys
           rows = {}
+          quantum = {}
           for line in open(sys.argv[1], encoding="utf-8"):
+              if line.startswith("GA_NEXT_R240N43_QUANTUM "):
+                  assert line.rstrip().endswith("exact=true replay=true")
+                  q = {k: int(v) for k, v in re.findall(r"(\w+)=([0-9]+)", line)}
+                  assert q["cycle"] not in quantum or quantum[q["cycle"]] == q
+                  assert q["groups"] == q["positive_quotes"] + q["zero_quotes"]
+                  assert q["positive_quotes"] == q["probes"] + q["min_h_full_zero"]
+                  assert 0 <= q["actual_quantized"] <= q["positive_quotes"]
+                  assert 0 <= q["min_h_full_zero"] <= q["min_h_quantized"] <= q["positive_quotes"]
+                  assert 0 <= q["zero_h"] <= q["groups"]
+                  quantum[q["cycle"]] = q
               if line.startswith("GA_NEXT_R240N4_LONG "):
                   assert line.rstrip().endswith("replay=true")
                   r = {k: int(v) for k, v in re.findall(r"(\w+)=([0-9]+)", line)}
@@ -91,6 +103,23 @@ jobs:
           assert rows[1]["workers"] == 2
           assert rows[29]["human_funding"] == 0 and rows[30]["human_funding"] == 1
           assert rows[99]["human_activated"] == 1
+          if int(sys.argv[2]):
+              assert set(quantum) == set(range(1, 100))
+              assert sum(q["probes"] for q in quantum.values()) > 0
+              assert all(q["zero_food_workers"] <= rows[k]["workers"] for k, q in quantum.items())
+              positive = [q for q in quantum.values() if q["positive_quotes"] > 0]
+              print("GA_NEXT_R240N43_QUANTUM_PASS", {
+                  "cycles": len(quantum),
+                  "groups": sum(q["groups"] for q in quantum.values()),
+                  "probes": sum(q["probes"] for q in quantum.values()),
+                  "actual_quantized": sum(q["actual_quantized"] for q in quantum.values()),
+                  "min_h_quantized": sum(q["min_h_quantized"] for q in quantum.values()),
+                  "min_h_full_zero": sum(q["min_h_full_zero"] for q in quantum.values()),
+                  "min_quote_micro": min(q["min_quote_micro"] for q in positive),
+                  "max_min_h_duration_micro": max(q["max_min_h_duration_micro"] for q in positive),
+                  "zero_food_worker_closes": sum(q["zero_food_workers"] for q in quantum.values())})
+          else:
+              assert not quantum
           for cycle in (1, 29, 49, 99):
               print("GA_NEXT_R240N4_CHECKPOINT", rows[cycle])
           print("GA_NEXT_R240N4_TELEMETRY_PASS cycles=99 investment=true")
