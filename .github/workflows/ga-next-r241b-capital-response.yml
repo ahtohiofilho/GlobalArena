@@ -1,0 +1,107 @@
+name: GA-Next R241B Capital Response
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - 'GlobalArena.Runtime/FoundationProductiveInfrastructureRuntimeState.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationInfrastructureCapitalResponse.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTechnicalProductionCatalog.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationPhysicalAuthoritativeTransportProjector.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicTurnProjector.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationLocalBaseCalendarPlanner.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicJournalGate.cs'
+      - '.github/workflows/ga-next-r241b-capital-response.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capital-response:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Audit reference sensitivity with matched earned capital
+        run: |
+          set -euo pipefail
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R241BCapitalReferenceSensitivity' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241b.log"
+          python3 - "$RUNNER_TEMP/r241b.log" <<'PY'
+          import sys
+          budgets, rows = {}, {}
+          for line in open(sys.argv[1], encoding="utf-8"):
+              if not line.startswith(("GA_NEXT_R241B_BUDGET ", "GA_NEXT_R241B_CLOSE ")):
+                  continue
+              r = dict(x.split("=", 1) for x in line.strip().split()[1:])
+              key = tuple(int(r[k]) for k in ("freight_factor", "road_reference_micro", "farm_reference_micro"))
+              assert int(r["work_rate_micro"]) == 1000000
+              if line.startswith("GA_NEXT_R241B_BUDGET "):
+                  assert key not in budgets or budgets[key] == r
+                  budgets[key] = r
+              else:
+                  assert r["replay"] == "true"
+                  key += (r["arm"], int(r["cycle"]))
+                  assert key not in rows or rows[key] == r
+                  rows[key] = r
+          base = 2000000
+          profiles = {(f, r, a) for f in (1, 4) for r, a in ((base, base), (1000000, base), (8000000, base), (base, 1000000), (base, 8000000))}
+          cycles = range(4, 16)
+          assert set(budgets) == profiles
+          assert set(rows) == {p + (a, c) for p in profiles for a in ("control", "road", "farm") for c in cycles}
+          def value(p, arm, cycle, field):
+              return int(rows[p + (arm, cycle)][field])
+          fields = ("food_micro", "goods_micro", "imports_micro", "h_sum_micro", "zero_h", "donor_cash_scaled",
+                    "donor_income_since_fork_scaled", "gross_scaled", "freight_scaled", "freight_cost_micro", "farm_opening_quote_micro")
+          for p in sorted(profiles):
+              f, kr, kf = p
+              baseline = (f, base, base)
+              b = int(budgets[p]["money_micro"])
+              assert 0 < b <= base
+              for field in ("money_micro", "earned_scaled"):
+                  assert budgets[p][field] == budgets[baseline][field]
+              for c in cycles:
+                  for field in fields:
+                      assert value(p, "control", c, field) == value(baseline, "control", c, field), (p,c,field)
+              for arm in ("road", "farm"):
+                  a = [rows[p + (arm,c)] for c in cycles]
+                  assert all(int(r["money_micro"]) == b for r in a)
+                  assert sum(int(r["work_this_close_micro"]) for r in a) == int(a[-1]["required_work_micro"]) == b
+                  activation = next(c for c in cycles if value(p,arm,c,"activated"))
+                  assert activation == 4 + (b + 999999)//1000000 - 1
+                  assert value(p,arm,activation,"activated") == 1
+                  assert all(value(p,arm,c,"activated") == int(c >= activation) for c in cycles)
+                  assert all(value(p,arm,c,"farm_opening_quote_micro") == value(p,"control",c,"farm_opening_quote_micro")
+                             for c in cycles if c <= activation)
+                  assert all(value(p,arm,c,"freight_cost_micro") == value(p,"control",c,"freight_cost_micro")
+                             for c in cycles if c < activation)
+                  # When the other reference alone varies, the funded arm must not change.
+                  if (arm == "farm" and kf == base) or (arm == "road" and kr == base):
+                      for c in cycles:
+                          for field in fields:
+                              assert value(p,arm,c,field) == value(baseline,arm,c,field), (p,arm,c,field)
+                  deltas = {c: value(p,arm,c,"donor_cash_scaled") - value(p,"control",c,"donor_cash_scaled") for c in cycles}
+                  first = next((c for c in cycles if c >= activation and deltas[c] >= 0), None)
+                  sustained = next((c for c in cycles if c >= activation and all(deltas[t] >= 0 for t in cycles if t >= c)), None)
+                  print("GA_NEXT_R241B_PROFILE", {
+                      "freight_factor": f, "road_reference_micro": kr, "farm_reference_micro": kf,
+                      "arm": arm, "money_micro": b, "activation_cycle": activation,
+                      "first_nonnegative_cash_delta": first, "sustained_to_end_cash_delta_cycle": sustained,
+                      "delta_cash_turn9_scaled": deltas[9], "delta_cash_turn15_scaled": deltas[15],
+                      "cumulative_food_delta_micro": sum(value(p,arm,c,"food_micro") - value(p,"control",c,"food_micro") for c in cycles),
+                      "final_food_micro": value(p,arm,15,"food_micro"), "control_food_micro": value(p,"control",15,"food_micro"),
+                      "final_imports_micro": value(p,arm,15,"imports_micro"), "control_imports_micro": value(p,"control",15,"imports_micro"),
+                      "final_h_sum_micro": value(p,arm,15,"h_sum_micro"), "control_h_sum_micro": value(p,"control",15,"h_sum_micro"),
+                      "final_freight_cost_micro": value(p,arm,15,"freight_cost_micro"),
+                      "final_farm_quote_micro": value(p,arm,15,"farm_opening_quote_micro")})
+              assert value(p,"road",15,"freight_cost_micro") < value(p,"control",15,"freight_cost_micro")
+              assert value(p,"farm",15,"farm_opening_quote_micro") > value(p,"control",15,"farm_opening_quote_micro")
+          for f in (1,4):
+              assert (value((f,1000000,base),"road",15,"freight_cost_micro")
+                      < value((f,base,base),"road",15,"freight_cost_micro")
+                      < value((f,8000000,base),"road",15,"freight_cost_micro"))
+              assert (value((f,base,1000000),"farm",15,"farm_opening_quote_micro")
+                      > value((f,base,base),"farm",15,"farm_opening_quote_micro")
+                      > value((f,base,8000000),"farm",15,"farm_opening_quote_micro"))
+          print("GA_NEXT_R241B_PASS profiles=10 postfork_closes=360 shared_closes=30 replay=true")
+          PY
