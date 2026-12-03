@@ -7863,6 +7863,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 rescue = stress;
             }
             if (cycle < 7UL) continue;
+            var previouslyZero = rescue.Next.HumanEfficiency!.Records.Where(r => r.Owner == recipient)
+                .All(r => r.EfficiencyMicro.IsZero);
             rescue = Close(rescue.Next, cycle, 6, "rescue", fundRescue: cycle == 7UL);
             Assert.All(stress.Next.HumanEfficiency!.Records.Where(r => r.Owner == recipient),
                 r => Assert.True(r.EfficiencyMicro.IsZero));
@@ -7873,11 +7875,13 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             BigInteger imports = local.Aggregate(BigInteger.Zero, (sum, row) => sum + row.ImportedMicro);
             BigInteger produced = local.Aggregate(BigInteger.Zero, (sum, row) => sum + row.ProducedMicro);
             Console.WriteLine($"GA_NEXT_R240N55_RESCUE cycle={cycle} imports_micro={imports} output_micro={produced} zero_h={localH.Count(r => r.EfficiencyMicro.IsZero)} replay=true");
-            if (cycle == 7UL)
+            if (previouslyZero)
             {
                 Assert.Equal(BigInteger.Zero, produced);
                 Assert.Equal(imports, rescue.Sale.FoodIntake!.Where(f => localH.Select(r => r.Worker).Contains(f.Worker))
                     .Aggregate(BigInteger.Zero, (sum, f) => sum + f.ConsumedMicro));
+                if (localH.Any(r => r.EfficiencyMicro.Sign > 0))
+                    Assert.True(imports > 0);
             }
             if (cycle == 9UL)
                 Assert.All(localH, r => Assert.True(r.EfficiencyMicro.Sign > 0));
