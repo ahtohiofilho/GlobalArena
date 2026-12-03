@@ -1,0 +1,106 @@
+name: GA-Next R241I Autonomous Strategy
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - 'GlobalArena.Simulation/Foundation/**'
+      - '.github/workflows/ga-next-r241i-autonomous-strategy.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  autonomous-strategy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Observe real collective-host autonomous decisions
+        run: |
+          set -euo pipefail
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R241IAutonomousEconomicStrategyOnGrowingSingletonStarts' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241i.log"
+          python3 - "$RUNNER_TEMP/r241i.log" <<'PY'
+          import sys
+          tables = {k: {} for k in ("SITE","CLOSE","REGION")}
+          for line in open(sys.argv[1],encoding="utf-8"):
+              for kind, table in tables.items():
+                  if not line.startswith("GA_NEXT_R241I_" + kind + " "):
+                      continue
+                  row = dict(x.split("=",1) for x in line.strip().split()[1:])
+                  key = (int(row["freight_factor"]),int(row["opportunity"]),row["arm"])
+                  if kind != "SITE":
+                      key += (int(row["cycle"]),)
+                  if kind == "REGION":
+                      key += (int(row["owner"]),)
+                  assert key not in table or table[key] == row
+                  table[key] = row
+          profiles = {(f,g) for f in (1,2,4) for g in (0,1)}
+          arms = ("hold","auto")
+          cycles = range(1,16)
+          assert set(tables["SITE"]) == {p+(a,) for p in profiles for a in arms}
+          keys = {p+(a,c) for p in profiles for a in arms for c in cycles}
+          assert set(tables["CLOSE"]) == keys
+          owners = {key[-1] for key in tables["REGION"]}
+          assert len(owners) == 2
+          assert set(tables["REGION"]) == {key+(o,) for key in keys for o in owners}
+          def v(p,a,c,field):
+              return int(tables["CLOSE"][p+(a,c)][field])
+          def region(p,a,c,o,field):
+              return int(tables["REGION"][p+(a,c,o)][field])
+          actions = ("moves","road_orders","productive_orders")
+          total_actions = 0
+          for p in sorted(profiles):
+              f,g = p
+              site = tables["SITE"][p+("hold",)]
+              auto_site = tables["SITE"][p+("auto",)]
+              assert all(site[k] == auto_site[k] for k in site if k != "arm")
+              assert site["origin"] != site["foreign"]
+              for field in ("origin","foreign","origin_quote_micro","foreign_quote_micro"):
+                  assert site[field] == tables["SITE"][(1,g,"hold")][field]
+              for a in arms:
+                  previous, previous_births = 2,0
+                  owner_previous = dict.fromkeys(owners,1)
+                  for c in cycles:
+                      r = tables["CLOSE"][p+(a,c)]
+                      assert r["replay"] == "true"
+                      assert int(r["opening"]) == previous
+                      assert int(r["closing"]) == previous + int(r["births"])
+                      assert int(r["inherited"]) == int(r["births"])
+                      assert int(r["inherited_replaced"]) == previous_births
+                      previous,previous_births = int(r["closing"]),int(r["births"])
+                      local = [tables["REGION"][p+(a,c,o)] for o in owners]
+                      for rr in local:
+                          o = int(rr["owner"])
+                          assert int(rr["opening"]) == owner_previous[o]
+                          assert int(rr["closing"]) == int(rr["opening"]) + int(rr["births"])
+                          owner_previous[o] = int(rr["closing"])
+                          assert 0 <= int(rr["zero_h"]) <= int(rr["opening"])
+                          assert 1 <= int(rr["sites"]) <= int(rr["closing"])
+                          assert int(rr["cash_scaled"]) >= 0
+                          assert all(int(rr[k]) >= 0 for k in actions+("travel_micro","road_debit_scaled","productive_debit_scaled"))
+                          if a == "hold":
+                              assert int(rr["sites"]) == 1
+                              assert all(int(rr[k]) == 0 for k in actions+("travel_micro","road_debit_scaled","productive_debit_scaled"))
+                      for k in ("opening","closing","births","food_micro","h_sum_micro"):
+                          assert sum(int(rr[k]) for rr in local) == int(r[k])
+                      assert sum(int(rr["received_micro"]) for rr in local) == int(r["food_micro"])
+                  counts = {k:sum(region(p,a,c,o,k) for c in cycles for o in owners) for k in actions}
+                  total_actions += sum(counts.values())
+                  active = [c for c in cycles if v(p,a,c,"imports_micro") > 0]
+                  print("GA_NEXT_R241I_PROFILE",{
+                      "freight_factor":f,"opportunity":g,"arm":a,
+                      **counts,
+                      "first_strategy_cycle":next((c for c in cycles if any(region(p,a,c,o,k) > 0 for o in owners for k in actions)),None),
+                      "first_trade_cycle":min(active,default=None),"trade_cycles":len(active),
+                      "final_population":v(p,a,15,"closing"),"measured_population":v(p,a,15,"opening"),
+                      "final_food_micro":v(p,a,15,"food_micro"),"final_h_sum_micro":v(p,a,15,"h_sum_micro"),
+                      "cumulative_food_delta_micro":sum(v(p,a,c,"food_micro")-v(p,"hold",c,"food_micro") for c in cycles),
+                      "cumulative_imports_micro":sum(v(p,a,c,"imports_micro") for c in cycles),
+                      "cumulative_road_debit_scaled":sum(region(p,a,c,o,"road_debit_scaled") for c in cycles for o in owners),
+                      "cumulative_productive_debit_scaled":sum(region(p,a,c,o,"productive_debit_scaled") for c in cycles for o in owners),
+                      "final_regions":[tables["REGION"][p+(a,15,o)] for o in sorted(owners)]})
+          assert total_actions > 0, "No strategic action exercised in any autonomous arm"
+          print("GA_NEXT_R241I_PASS profiles=6 arms=12 closes=180 replay=true")
+          PY
