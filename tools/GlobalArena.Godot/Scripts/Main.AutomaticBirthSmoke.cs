@@ -33,7 +33,10 @@ public partial class Main
             var target = new FoundationProductiveTarget(founder.TacticalTileId!.Value, FoundationProductiveActivity.Agriculture);
             int civilizationCount = start.Civilizations.Civilizations.Count;
             var candidate = GaExplicitEconomicQaConfiguration.SustainabilityCandidateDemandMicro;
-            int closeCount = candidate.HasValue ? 29 : 99;
+            bool longNutrition = System.Environment.GetEnvironmentVariable("GA_NEXT_R240N4_LONG_AUDIT") == "1";
+            if (longNutrition && (!candidate.HasValue || start.HumanEfficiency is null))
+                throw new InvalidOperationException("Long nutrition audit requires explicit canonical primitive candidate.");
+            int closeCount = candidate.HasValue && !longNutrition ? 29 : 99;
             bool liveEfficiency = start.HumanEfficiency?.AppliesToProduction == true;
             if (liveEfficiency && !candidate.HasValue) throw new InvalidOperationException("Live efficiency is restricted to the primitive candidate experiment.");
             bool efficiencyAudit = System.Environment.GetEnvironmentVariable("GA_NEXT_R240N31_CONTINUITY_AUDIT") == "1";
@@ -200,6 +203,13 @@ public partial class Main
                 }
                 humanCapitalActivated |= after.ProductiveInfrastructure.Projects.Any(p =>
                     p.Investor == human && p.Target == target && p.IsActivated);
+                if (longNutrition)
+                {
+                    var ledger = after.HumanEfficiency!;
+                    var humanAccount = after.Treasury.Get(human);
+                    var aiAccount = after.Treasury.Get(ai);
+                    GD.Print($"GA_NEXT_R240N4_LONG cycle={cycle} live={(liveEfficiency ? 1 : 0)} workers={opening.Count} produced_micro={sale.ProducedGoodsMicro} gross_scaled={sale.GrossSalesScaled} freight_scaled={sale.PhysicalFreightScaled} h_min_micro={ledger.Records.Min(r => r.EfficiencyMicro)} h_max_micro={ledger.Records.Max(r => r.EfficiencyMicro)} h_sum_micro={ledger.Records.Aggregate(System.Numerics.BigInteger.Zero, (sum, r) => sum + r.EfficiencyMicro)} zero={ledger.Records.Count(r => r.EfficiencyMicro.IsZero)} human_cash_scaled={humanAccount.CashScaled} ai_cash_scaled={aiAccount.CashScaled} trade_closes={tradeCloses} ai_productive={aiProductiveFunding} ai_logistics={aiLogisticsFunding} ai_moves={aiMoves} human_funding={(humanFundingObserved ? 1 : 0)} human_activated={(humanCapitalActivated ? 1 : 0)} replay=true");
+                }
                 if (cycle == 29UL || cycle == 49UL || cycle == 99UL)
                 {
                     var humanAccount = after.Treasury.Get(human);
@@ -210,6 +220,14 @@ public partial class Main
                     GD.Print("GA_NEXT_R239D_GLOBAL_PASS cycles=29 parity_closes=12 global_closes=17 zero_weight_skip=true counters=true natal=true purchases=false replay=true");
                 GD.Print($"GA_NEXT_R239C_CYCLE cycle={cycle} human_opening={opening.Values.Count(w => w.Owner == human)} pool={(cycle <= 12UL ? "owner" : "global")} human_births={newborns.Count(w => w.Owner == human)} total_births={newborns.Length} replay=true");
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+            if (longNutrition)
+            {
+                if (globalCloses != 87 || !humanFundingObserved || !humanCapitalActivated)
+                    throw new InvalidOperationException("Long nutrition audit requires real funded and activated capital.");
+                GD.Print($"GA_NEXT_R240N4_LONG_PASS total_micro={candidate!.Value} live={(liveEfficiency ? 1 : 0)} cycles=99 investment=true replay=true treasury_legacy=true");
+                GetTree().Quit(0);
+                return;
             }
             if (candidate is { } total)
             {
