@@ -1,7 +1,9 @@
 name: GA Foundation Physical Worker Economic Turn — CSharp Vertical Slice
 
 on:
+  # Full integration gates; development PRs use the focused CI.
   pull_request:
+    branches: [main, 'integration/**']
     paths:
       - 'GlobalArena.Simulation/Foundation/**'
       - 'GlobalArena.Runtime/PhysicalWorkerRuntimeState.cs'
