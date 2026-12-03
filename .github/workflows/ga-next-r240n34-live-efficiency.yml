@@ -1,0 +1,96 @@
+name: GA-Next R240N34 Live Human Efficiency
+on:
+  pull_request:
+    paths:
+      - 'tools/GlobalArena.Godot/Scripts/GaExplicitEconomicQaConfiguration.cs'
+      - 'tools/GlobalArena.Godot/Scripts/Main.AutomaticBirthSmoke.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationSustainabilityShadowAudit.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationRealizedMaintenance.cs'
+      - 'GlobalArena.Simulation/CanonicalNutritionCandidateEvaluator.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationSettledFoodIntake.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationRootNutritionFixedPoint.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationWorkerEfficiencyObservation.cs'
+      - 'GlobalArena.Runtime/FoundationHumanEfficiencyRuntimeState.cs'
+      - 'GlobalArena.Runtime/WorldState.cs'
+      - 'GlobalArena.Simulation/CanonicalWorldStateHasher.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicJournalGate.cs'
+      - 'tools/qa/audit_r240d3_primitive_viability.py'
+      - 'tools/qa/audit_r240n2_consumption_capital.py'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicTurnProjector.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationLocalBaseCalendarPlanner.cs'
+      - '.github/workflows/ga-next-r240n34-live-efficiency.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dynamic:
+    name: Live nutrition demand ${{ matrix.total }} / ubuntu-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        total: [149760, 299520]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compile client
+        run: dotnet build tools/GlobalArena.Godot -c Debug -p:Optimize=false
+      - name: Install Godot
+        run: |
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_mono_linux_x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          GODOT_BIN="$(find "$RUNNER_TEMP/godot" -type f -name 'Godot_v4.7.2-stable_mono_linux*' | head -n 1)"
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+      - name: Import project
+        run: timeout 180 "$GODOT_BIN" --headless --editor --path tools/GlobalArena.Godot --import
+      - name: Run coupled nutrition and real production
+        env:
+          GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
+          GA_NEXT_INTERACTIVE_ECONOMY_PREVIEW: '1'
+          GA_NEXT_QA_LOCAL_SITE_MARKERS: '1'
+          GA_NEXT_CONSTRUCTION_PREVIEW: '1'
+          GA_NEXT_PERSISTENT_ORDERS: '1'
+          GA_NEXT_CROP_PREVIEW: '1'
+          GA_NEXT_LOCAL_ECONOMY_PREVIEW: '1'
+          GA_NEXT_R235_PRODUCTIVE_PREVIEW: '1'
+          GA_NEXT_R233E_AUTONOMOUS_AI: '1'
+          GA_NEXT_R238_MATURITY_PREVIEW: '1'
+          GA_NEXT_R238_BALANCED_PREVIEW: '1'
+          GA_NEXT_R239_AUTOMATIC_BIRTHS: '1'
+          GA_NEXT_R239C_SMOKE: '1'
+          GA_NEXT_R240A_SHADOW_AUDIT: '1'
+          GA_NEXT_R240N1_ROOT_AUDIT: '1'
+          GA_NEXT_R240N31_CONTINUITY_AUDIT: '1'
+          GA_NEXT_R240N33_CANONICAL_AUDIT: '1'
+          GA_NEXT_R240N34_LIVE_AUDIT: '1'
+          GA_NEXT_R240B2_CANDIDATE: ${{ matrix.total }}
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/r240b2.log"
+          timeout 600 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
+          grep -Fx "GA_NEXT_R240N34_LIVE_PASS total_micro=$GA_NEXT_R240B2_CANDIDATE cycles=29 replay=true treasury_legacy=true" "$log"
+          grep -Eq '^GA_NEXT_R240N34_GENESIS cycle=1 actual_micro=[1-9][0-9]* bootstrap=true replay=true$' "$log"
+          python3 - "$log" <<'PY'
+          import re, sys
+          rows = {}
+          ledgers = set()
+          for line in open(sys.argv[1], encoding="utf-8"):
+              if line.startswith("GA_NEXT_R240N34_LIVE "):
+                  assert line.rstrip().endswith("exact=true replay=true")
+                  r = {k: int(v) for k, v in re.findall(r"(\w+)=([0-9]+)", line)}
+                  assert r["cycle"] not in rows or rows[r["cycle"]] == r
+                  rows[r["cycle"]] = r
+              if line.startswith("GA_NEXT_R240N33_LEDGER "):
+                  assert line.rstrip().endswith("source_exact=true replay=true")
+                  ledgers.add(int(re.search(r"cycle=(\d+)", line)[1]))
+          assert set(rows) == set(range(2, 30))
+          assert ledgers == set(range(1, 30))
+          assert any(r["actual_micro"] != r["baseline_micro"] for r in rows.values())
+          assert any(r["bootstrap_groups"] > 0 for r in rows.values())
+          print("GA_NEXT_R240N34_COUPLED_PASS transitions=28 actual_supply=true replay=true")
+          PY
+          if grep -E 'GA_NEXT_R239C_AUTOMATIC_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
