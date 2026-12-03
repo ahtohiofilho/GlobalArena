@@ -87,6 +87,37 @@ internal static class GaExplicitEconomicQaConfiguration
     internal static bool AutomaticBirthSmokeEnabled =>
         System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1";
 
+    // Explicit synthetic candidate. Never selected by normal gameplay.
+    internal static ulong? SustainabilityCandidateDemandMicro =>
+        System.Environment.GetEnvironmentVariable("GA_NEXT_R240B2_CANDIDATE") switch
+        {
+            null or "" => null,
+            "149760" => 149_760UL,
+            "299520" => 299_520UL,
+            _ => throw new InvalidOperationException("Unknown R240B.2 demand candidate.")
+        };
+
+    private static FoundationActivityCommodityDemandPolicy SustainabilityCandidateDemand(
+        IReadOnlyList<CommodityId> items, ulong total)
+    {
+        if (total is not (149_760UL or 299_520UL) ||
+            !items.Select(i => i.Value).OrderBy(v => v).SequenceEqual(Enumerable.Range(1, 20).Select(v => (uint)v)))
+            throw new InvalidOperationException("R240B.2 needs an explicit twenty-item candidate.");
+        ulong unit = total / 240UL;
+        ulong Intensity(CommodityId item) => unit * (item.Value switch
+        {
+            1U or 2U => 24UL,
+            >= 3U and <= 8U => 30UL,
+            >= 9U and <= 20U => 1UL,
+            _ => throw new InvalidOperationException("Unexpected candidate commodity.")
+        });
+        if (items.Aggregate(0UL, (sum, item) => sum + Intensity(item)) != total)
+            throw new InvalidOperationException("Candidate demand total mismatch.");
+        return new FoundationActivityCommodityDemandPolicy(items,
+            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(profile =>
+                items.Select(item => new FoundationActivityCommodityDemandCoefficient(profile, item, Intensity(item)))));
+    }
+
     internal static bool IndependentEconomySmokeEnabled =>
         System.Environment.GetEnvironmentVariable("GA_NEXT_R239B_SMOKE") == "1";
 
@@ -132,7 +163,7 @@ internal static class GaExplicitEconomicQaConfiguration
     internal static IReadOnlyDictionary<CropId, CommodityId> CropItems() =>
         CropCatalog.All.ToDictionary(c => c.Id, c => new CommodityId((uint)c.Id + 2U));
 
-    internal static FoundationGameplayEconomicConfiguration Profile(bool crops = false, bool localEconomy = false, bool boundedTrade = false, bool unitDemand = false, bool recalibratedCoast = false, bool primitiveDemand = false, bool mineralMarket = false, bool marginalAllocation = false, bool balancedEconomy = false) =>
+    internal static FoundationGameplayEconomicConfiguration Profile(bool crops = false, bool localEconomy = false, bool boundedTrade = false, bool unitDemand = false, bool recalibratedCoast = false, bool primitiveDemand = false, bool mineralMarket = false, bool marginalAllocation = false, bool balancedEconomy = false, ulong? sustainabilityDemandMicro = null) =>
         new(
             new FoundationNaturalTransportSeedingPolicy(
                 new FoundationNaturalTransportCostBand(QaLandEdgeCostMicro, 1_000_000UL),
@@ -142,7 +173,9 @@ internal static class GaExplicitEconomicQaConfiguration
             new FoundationMonetaryConstructionPolicy(
                 2_000_000UL, 4_000_000UL, 6_000_000UL, 1_000_000UL),
             new FoundationAuthoritativeEconomicSettlementPolicy(
-                balancedEconomy
+                sustainabilityDemandMicro is { } total
+                    ? SustainabilityCandidateDemand(MarketItems(crops, mineralMarket), total)
+                    : balancedEconomy
                     ? FoundationIndependentCommodityDemand.CreateBalancedCandidate(MarketItems(crops, mineralMarket))
                     : primitiveDemand
                     ? FoundationIndependentCommodityDemand.CreatePrimitive(MarketItems(crops, mineralMarket))
@@ -220,6 +253,9 @@ internal static class GaExplicitEconomicQaConfiguration
             tradeFixture is not null || System.Environment.GetEnvironmentVariable("GA_NEXT_R213_UI_SMOKE") == "1"))
             throw new InvalidOperationException("Integrated productive smoke requires autonomous productive local QA without free births, naval or historical smoke.");
         bool automatic = AutomaticBirthPreviewEnabled;
+        var sustainabilityCandidate = SustainabilityCandidateDemandMicro;
+        if (sustainabilityCandidate.HasValue && (!automatic || !AutomaticBirthSmokeEnabled))
+            throw new InvalidOperationException("R240B.2 candidate is restricted to the explicit automatic birth smoke.");
         bool growth = DemographicPreviewEnabled || automatic;
         if (NavalSmokeEnabled && !NavalPreviewEnabled)
             throw new InvalidOperationException("Naval smoke requires explicit naval QA.");
@@ -350,7 +386,7 @@ internal static class GaExplicitEconomicQaConfiguration
         if (mineralMarket) exclusiveNodeLabor = true;
         var configuration = Profile(enableCropPreview, enableLocalEconomy, BoundedTradePreviewEnabled, unitOpening, recalibratedCoast,
             primitiveDemand: modernSingleton, mineralMarket: mineralMarket, marginalAllocation: maturingEconomy,
-            balancedEconomy: balancedEconomy);
+            balancedEconomy: balancedEconomy, sustainabilityDemandMicro: sustainabilityCandidate);
         // QA-only provisional equal basic-resource yields; existing commodity 1/2 are wood/stone only in this experiment.
         ulong basicOutput = balancedEconomy ? FoundationIndependentCommodityDemand.BalancedBasicReferenceOutputMicro : 1_000_000UL;
         var basic = enableLocalEconomy ? new FoundationBasicResourceProductionPolicy(CommodityOne, CommodityTwo, basicOutput, basicOutput) : null;
@@ -563,6 +599,8 @@ internal static class GaExplicitEconomicQaConfiguration
             global::Godot.GD.Print("GA_NEXT_R238E6D5_MATURITY_READY inventory=evolving allocation=marginal experimental=true");
         if (balancedEconomy)
             global::Godot.GD.Print("GA_NEXT_R238E6E5_BALANCED_READY profile=D inventory=evolving allocation=marginal experimental=true");
+        if (sustainabilityCandidate is { } candidateTotal)
+            global::Godot.GD.Print($"GA_NEXT_R240B2_READY total_micro={candidateTotal} basket=primitive");
         if (automatic)
             global::Godot.GD.Print("GA_NEXT_R239C_AUTOMATIC_READY singleton=true purchases=false zero_weight_skip=true");
         if (independent)
