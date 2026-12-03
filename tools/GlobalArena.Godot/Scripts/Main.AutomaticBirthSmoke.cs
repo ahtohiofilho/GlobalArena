@@ -34,6 +34,9 @@ public partial class Main
             int civilizationCount = start.Civilizations.Civilizations.Count;
             var candidate = GaExplicitEconomicQaConfiguration.SustainabilityCandidateDemandMicro;
             int closeCount = candidate.HasValue ? 29 : 99;
+            bool efficiencyAudit = System.Environment.GetEnvironmentVariable("GA_NEXT_R240N31_CONTINUITY_AUDIT") == "1";
+            FoundationWorkerEfficiencyObservation? priorEfficiency = null;
+            PhysicalWorkerId[] priorNewborns = Array.Empty<PhysicalWorkerId>();
             for (int index = 0; index < closeCount; index++)
             {
                 ulong cycle = (ulong)index + 1UL;
@@ -69,6 +72,26 @@ public partial class Main
                     !birth.Newborns.SequenceEqual(newborns) ||
                     after.Workers.Workers.Count != opening.Count + newborns.Length)
                     throw new InvalidOperationException("Automatic birth replay/census/accounting mismatch.");
+                if (efficiencyAudit)
+                {
+                    if (priorEfficiency is not null)
+                    {
+                        var readings = priorEfficiency.Project(cycle, before,
+                            timeline.Slices.Where(s => s.Activity == PhysicalWorkerActivity.Producing)
+                                .Select(s => (s.Worker, (ulong)s.DurationMicro)), priorNewborns);
+                        if (readings.Count != opening.Count ||
+                            readings.Count(r => !r.EfficiencyMicro.HasValue) != priorNewborns.Length ||
+                            readings.Any(r => r.EfficiencyMicro.HasValue &&
+                                r.EffectiveWorkNumerator != r.EfficiencyMicro.Value * r.ProductiveTimeMicro))
+                            throw new InvalidOperationException("Invalid prior worker efficiency evidence.");
+                        GD.Print($"GA_NEXT_R240N31_CONTINUITY cycle={cycle} observed={readings.Count - priorNewborns.Length} newborns={priorNewborns.Length} productive_observed={readings.Count(r => r.EfficiencyMicro.HasValue && r.ProductiveTimeMicro > 0)} zero_efficiency={readings.Count(r => r.EfficiencyMicro.HasValue && r.EfficiencyMicro.Value.IsZero)} shadow=true");
+                    }
+                    else if (cycle != 1UL)
+                        throw new InvalidOperationException("Missing prior nutrition observation.");
+                    priorEfficiency = FoundationWorkerEfficiencyObservation.Capture(cycle, before,
+                        sale.FoodIntake ?? throw new InvalidOperationException("Missing closed food evidence."));
+                    priorNewborns = newborns.Select(w => w.Id).ToArray();
+                }
                 var landPresence = timeline.Slices.Where(s =>
                 {
                     int tile = checked((int)s.Node.FineStrategicCellId.Value - 1);

@@ -9,6 +9,7 @@ on:
       - 'GlobalArena.Simulation/CanonicalNutritionCandidateEvaluator.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationSettledFoodIntake.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationRootNutritionFixedPoint.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationWorkerEfficiencyObservation.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicJournalGate.cs'
       - 'tools/qa/audit_r240d3_primitive_viability.py'
       - 'tools/qa/audit_r240n2_consumption_capital.py'
@@ -58,6 +59,7 @@ jobs:
           GA_NEXT_R239C_SMOKE: '1'
           GA_NEXT_R240A_SHADOW_AUDIT: '1'
           GA_NEXT_R240N1_ROOT_AUDIT: '1'
+          GA_NEXT_R240N31_CONTINUITY_AUDIT: '1'
           GA_NEXT_R240B2_CANDIDATE: ${{ matrix.total }}
         run: |
           set -euo pipefail
@@ -86,5 +88,9 @@ jobs:
           echo 'GA_NEXT_R240N1_ROOT_PASS cycles=29 owners=2 shadow_only=true'
           test "$(sed -n 's/^GA_NEXT_R240N3_FIXED cycle=\([0-9]*\) owner=\([0-9]*\) .*parity=true next_cycle_only=true shadow=true$/\1 \2/p' "$log" | sort -u | wc -l)" -eq 58
           echo 'GA_NEXT_R240N3_FIXED_PASS cycles=29 owners=2 parity=true next_cycle_only=true shadow_only=true'
+          test "$(sed -n 's/^GA_NEXT_R240N31_CONTINUITY cycle=\([0-9]*\) observed=[1-9][0-9]* .*shadow=true$/\1/p' "$log" | sort -u | wc -l)" -eq 28
+          grep -Eq '^GA_NEXT_R240N31_CONTINUITY cycle=[0-9]+ observed=[1-9][0-9]* newborns=[1-9][0-9]* productive_observed=[0-9]+ zero_efficiency=[0-9]+ shadow=true$' "$log"
+          grep -Eq '^GA_NEXT_R240N31_CONTINUITY cycle=[0-9]+ observed=[1-9][0-9]* newborns=[0-9]+ productive_observed=[1-9][0-9]* zero_efficiency=[0-9]+ shadow=true$' "$log"
+          echo 'GA_NEXT_R240N31_CONTINUITY_PASS transitions=28 actual_calendar=true newborns_explicit=true shadow_only=true'
           python3 tools/qa/audit_r240n2_consumption_capital.py "$log" "$GA_NEXT_R240B2_CANDIDATE"
           if grep -E 'GA_NEXT_R239C_AUTOMATIC_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
