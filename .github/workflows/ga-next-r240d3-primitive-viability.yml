@@ -1,0 +1,78 @@
+name: GA-Next R240D3 Primitive Viability
+on:
+  pull_request:
+    paths:
+      - 'tools/GlobalArena.Godot/Scripts/GaExplicitEconomicQaConfiguration.cs'
+      - 'tools/GlobalArena.Godot/Scripts/Main.AutomaticBirthSmoke.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationSustainabilityShadowAudit.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationRealizedMaintenance.cs'
+      - 'tools/qa/audit_r240d3_primitive_viability.py'
+      - '.github/workflows/ga-next-r240d3-primitive-viability.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dynamic:
+    name: Primitive demand ${{ matrix.total }} / ubuntu-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        total: [149760, 299520]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compile client
+        run: dotnet build tools/GlobalArena.Godot -c Debug -p:Optimize=false
+      - name: Install Godot
+        run: |
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_mono_linux_x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          GODOT_BIN="$(find "$RUNNER_TEMP/godot" -type f -name 'Godot_v4.7.2-stable_mono_linux*' | head -n 1)"
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+      - name: Import project
+        run: timeout 180 "$GODOT_BIN" --headless --editor --path tools/GlobalArena.Godot --import
+      - name: Run actual candidate economy with autonomous AI and shadow valuation
+        env:
+          GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
+          GA_NEXT_INTERACTIVE_ECONOMY_PREVIEW: '1'
+          GA_NEXT_QA_LOCAL_SITE_MARKERS: '1'
+          GA_NEXT_CONSTRUCTION_PREVIEW: '1'
+          GA_NEXT_PERSISTENT_ORDERS: '1'
+          GA_NEXT_CROP_PREVIEW: '1'
+          GA_NEXT_LOCAL_ECONOMY_PREVIEW: '1'
+          GA_NEXT_R235_PRODUCTIVE_PREVIEW: '1'
+          GA_NEXT_R233E_AUTONOMOUS_AI: '1'
+          GA_NEXT_R238_MATURITY_PREVIEW: '1'
+          GA_NEXT_R238_BALANCED_PREVIEW: '1'
+          GA_NEXT_R239_AUTOMATIC_BIRTHS: '1'
+          GA_NEXT_R239C_SMOKE: '1'
+          GA_NEXT_R240A_SHADOW_AUDIT: '1'
+          GA_NEXT_R240B2_CANDIDATE: ${{ matrix.total }}
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/r240b2.log"
+          timeout 600 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
+          grep -Fx "GA_NEXT_R240B2_READY total_micro=$GA_NEXT_R240B2_CANDIDATE basket=primitive" "$log"
+          grep -Fx "GA_NEXT_R240B2_DYNAMIC_PASS total_micro=$GA_NEXT_R240B2_CANDIDATE cycles=29 basket=primitive replay=true treasury_legacy=true" "$log"
+          test "$(sed -n 's/.*GA_NEXT_R240A_SHADOW cycle=\([0-9]*\) owner=\([0-9]*\) .*/\1 \2/p' "$log" | sort -u | wc -l)" -eq 58
+          python3 - "$log" "$GA_NEXT_R240B2_CANDIDATE" <<'PY'
+          import sys, re
+          rows = set()
+          for line in open(sys.argv[1], encoding='utf-8'):
+              if line.startswith('GA_NEXT_R240A_ITEM cycle=1 '):
+                  values = dict(re.findall(r'(\w+)=([^\s]+)', line))
+                  if values['source'] == 'workers':
+                      rows.add((int(values['owner']), int(values['commodity']),
+                                int(values['priced_demand_micro']) + int(values['unpriced_demand_micro'])))
+          for owner in (1, 2):
+              items = [(item, amount) for civ, item, amount in rows if civ == owner]
+              assert len(items) == 20 and sum(amount for _, amount in items) == int(sys.argv[2]), items
+          print('GA_NEXT_R240B2_BASKET_PASS owners=2 commodities=20 exact_total=true')
+          PY
+          python3 tools/qa/audit_r240d3_primitive_viability.py "$log" "$GA_NEXT_R240B2_CANDIDATE"
+          if grep -E 'GA_NEXT_R239C_AUTOMATIC_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
