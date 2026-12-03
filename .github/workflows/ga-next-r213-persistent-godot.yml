@@ -73,6 +73,7 @@ jobs:
           GA_NEXT_R238_BALANCED_PREVIEW: '1'
           GA_NEXT_R239_AUTOMATIC_BIRTHS: '1'
           GA_NEXT_R239C_SMOKE: '1'
+          GA_NEXT_R239F_TRADE_AUDIT: '1'
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/r239c-automatic.log"
@@ -80,6 +81,7 @@ jobs:
           grep -Fx 'GA_NEXT_R239C_AUTOMATIC_READY singleton=true purchases=false zero_weight_skip=true' "$log"
           grep -Fx 'GA_NEXT_R239D_GLOBAL_PASS cycles=29 parity_closes=12 global_closes=17 zero_weight_skip=true counters=true natal=true purchases=false replay=true' "$log"
           grep -Fx 'GA_NEXT_R239E_LONG_PASS cycles=99 turn=100 parity_closes=12 global_closes=87 treasury=true investment=true replay=true' "$log"
+          grep -Fx 'GA_NEXT_R239F_VIEW_PASS cycles=99 exact_publication=true' "$log"
           if grep -E 'GA_NEXT_R239C_AUTOMATIC_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Exercise actual controls
         env:
