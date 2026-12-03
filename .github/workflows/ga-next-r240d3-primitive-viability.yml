@@ -8,6 +8,7 @@ on:
       - 'GlobalArena.Simulation/Foundation/FoundationRealizedMaintenance.cs'
       - 'GlobalArena.Simulation/CanonicalNutritionCandidateEvaluator.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationSettledFoodIntake.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationRootNutritionFixedPoint.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicJournalGate.cs'
       - 'tools/qa/audit_r240d3_primitive_viability.py'
       - 'tools/qa/audit_r240n2_consumption_capital.py'
@@ -83,5 +84,7 @@ jobs:
           test "$(sed -n 's/^GA_NEXT_R240N1_ROOT cycle=\([0-9]*\) owner=\([0-9]*\) .*shadow=true$/\1 \2/p' "$log" | sort -u | wc -l)" -eq 58
           grep -E '^GA_NEXT_R240N1_ROOT cycle=1 owner=[12] workers=1 zero=0 ' "$log"
           echo 'GA_NEXT_R240N1_ROOT_PASS cycles=29 owners=2 shadow_only=true'
+          test "$(sed -n 's/^GA_NEXT_R240N3_FIXED cycle=\([0-9]*\) owner=\([0-9]*\) .*parity=true next_cycle_only=true shadow=true$/\1 \2/p' "$log" | sort -u | wc -l)" -eq 58
+          echo 'GA_NEXT_R240N3_FIXED_PASS cycles=29 owners=2 parity=true next_cycle_only=true shadow_only=true'
           python3 tools/qa/audit_r240n2_consumption_capital.py "$log" "$GA_NEXT_R240B2_CANDIDATE"
           if grep -E 'GA_NEXT_R239C_AUTOMATIC_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
