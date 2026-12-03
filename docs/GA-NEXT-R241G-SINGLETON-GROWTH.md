@@ -1,0 +1,15 @@
+# R241G — Singleton starts and automatic demographic growth
+
+## R241F closure
+
+PR #902 HEAD a4efee6: 25 retrieved workflows successful, no merge conflict. Dedicated run 47160558644 / job 144446515634 certifies three profiles, nine common and 108 postfork closes, replay. Selected mineral ID 9, commodity 17, natural quote 0.900793, primitive quote 0.108095; absent at both initial occupied nodes. Automatic expansion extracted none of that mineral at all three freight factors. Manual extraction produced cumulative 1.803333 / 0.190758 / 0.197489 units at freight 1/2/4, respectively; investor cash below both control and automatic expansion. At freight 1x final food 19.727667 control, 21.613093 auto and 15.565832 manual. Manual actor opening H reached zero at turn 15 for freight 2x and 4x. No general ranking across minerals or industrial demand inferred. Scope closed, no final calibration.
+
+## R241G design
+
+Return to the stipulated production opening census of one worker per civilization. Reuse R241D signed world and site selection (ground distance 1 and 3, same donor and crop-profile matched counterpart), freight 1/2/4, default technical K, fixed opening treasury of 5 money per civilization as a QA fixture, natural geography and production, automatic local marginal allocation, inventory demand, live nutrition and parental H inheritance. Initialize existing birth wait counters to zero at genesis. Compare fixed population versus existing automatic birth policy, from the same two-worker opening, no new capital, moves, manual assignments, purchased births or synthetic demand. First turn enables automatic base; no further orders. This is the existing automatic birth policy, not a new fertility function based on nutrition or economic success. Six profiles, 12 arms, 12 closes per arm, 144 total.
+
+Gate opening/closing census by owner; actual births only after economic settlement; newborns have no labor or food record in birth cycle, inherit exact measured parental H, retain natal node, start with empty orders, replace inherited H with actual nutrition in next cycle; exact production quantum, food conservation, imports=exports, treasury reconciliation and deterministic replay. Record opening and closing census separately, measured total H and food, zero H and cash by civilization, inherited zero H, first trade and persistence. First-turn economic results must match across demographic arms; growth must occur in the growth arm over the window. No growth target or winner imposed. Report per-capita food and H only using measured opening census, not including newborns until their first close.
+
+## Limits
+
+One signed QA world, selected geography, 12-turn horizon and freight grid are experimental choices; fixed locations and no new investments or autonomous strategic AI. Population growth here follows existing automatic births, with endogenous nutrition/efficiency feedback, not a newly implemented economic fertility rule. This is a singleton opening experiment, not the full production start configuration or a representative long game. No runtime rule or production coefficient change. No local compilation or merge. CI pending.
