@@ -13,3 +13,7 @@ Independently compute shortest ground-only cost from the signed terrain graph us
 ## Gate and limitations
 
 12 profiles, 144 closes; check signed geographic selection, fixed population/location, no projects, actual treasury reconciliation, imports equal exports, exact production/food/efficiency and replay. Gate verifies matched sites/crop quotes across freight factors and positive monotonically increasing minimum ground cost, not prescribed trade onset. Distances, freight factors, matching criterion and horizon are QA choices. This is one donor and three counterpart sites on one signed world, not global calibration, not controlled sea-distance or route-attribution study, no autonomous expansion, no capital feedback yet. No local compilation or merge. CI pending.
+
+## R241D correction — compiler scope
+
+HEAD e07493f: dedicated R241D, focused CI and Windows/Linux hash validation logs all report CS0136 at FoundationTemporalEconomicJournalGateTests.cs line 7846. The inner recipient crop-matching local `baseline` conflicts with an existing enclosing declaration. Rename it to `adjacentRecipientCropQuotes` without changing matching, topology, coefficients, assertions or runtime. No test results are inferred from the failed build. CI must rerun before closure.
