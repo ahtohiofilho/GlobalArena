@@ -51,6 +51,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint MineralBaseActivityFormatVersion = 34U;
     public const uint MineralProductiveCapitalFormatVersion = 35U;
     public const uint HumanEfficiencyFormatVersion = 36U;
+    public const uint ProductiveHumanEfficiencyFormatVersion = 37U;
 
     private static readonly byte[] Magic =
     {
@@ -108,7 +109,8 @@ public sealed class CanonicalWorldStateHasher
         bool hasDemographicDebits = worldState.PurchasedDemography.IsInitialized &&
             worldState.Treasury.Accounts.Any(a => a.TotalDemographicPurchaseDebitsScaled.Sign != 0);
         var mineralBases = worldState.WorkerOrders.Queues.Where(q => q.BaseActivity?.Mineral is not null).ToArray();
-        var wireVersion = worldState.HumanEfficiency is not null ? HumanEfficiencyFormatVersion :
+        var wireVersion = worldState.HumanEfficiency?.AppliesToProduction == true ? ProductiveHumanEfficiencyFormatVersion :
+            worldState.HumanEfficiency is not null ? HumanEfficiencyFormatVersion :
             worldState.ProductiveInfrastructure.HasMineralReferences ? MineralProductiveCapitalFormatVersion :
             mineralBases.Length != 0 ? MineralBaseActivityFormatVersion :
             hasDemographicDebits ? PurchasedDemographyDebitFormatVersion :
@@ -807,6 +809,7 @@ public sealed class CanonicalWorldStateHasher
         if (worldState.HumanEfficiency is { } efficiency)
         {
             AppendUInt32(hash, 62U);
+            if (efficiency.AppliesToProduction) AppendUInt32(hash, 1U);
             AppendUInt64(hash, efficiency.SourceCycle);
             AppendUInt64(hash, efficiency.SubsistenceMicroPerWholeGood);
             AppendUInt64(hash, efficiency.BetaNumerator);
