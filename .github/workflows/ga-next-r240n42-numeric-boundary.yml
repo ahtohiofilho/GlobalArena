@@ -1,0 +1,22 @@
+name: GA-Next R240N42 Numeric Boundary
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTestsNumericBoundary.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationRootNutritionFixedPoint.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicTurnProjector.cs'
+      - '.github/workflows/ga-next-r240n42-numeric-boundary.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  numeric-boundary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify exact nutrition and commodity boundaries
+        run: dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~FoundationTemporalEconomicJournalGateTestsNumericBoundary' --logger 'console;verbosity=normal'
