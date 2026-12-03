@@ -7648,8 +7648,12 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     public void R240N61MarginalAutomaticAllocationAfterScarcity(ulong freightFactor) =>
         AuditProgressiveAgriculturalLaborShock(freightFactor, automaticRecovery: true);
 
+    [Fact]
+    public void R240N62DemographicBootstrapAfterRegionalCollapse() =>
+        AuditProgressiveAgriculturalLaborShock(10UL, demographicRecovery: true);
+
     private static void AuditProgressiveAgriculturalLaborShock(ulong freightFactor, bool logisticRescue = false,
-        bool budgetedRescue = false, bool automaticRecovery = false)
+        bool budgetedRescue = false, bool automaticRecovery = false, bool demographicRecovery = false)
     {
         var (legacy, _, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -7689,7 +7693,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 new FoundationCommodityCargoConversion(c, 1_000_000UL))),
             opening.Civilizations.Civilizations.Select(c => new FoundationPhysicalEconomicTaxRate(c, 0U)),
             useTemporalProgressiveDistribution: true, requireSafeProgressiveRoutes: true,
-            useExperimentalLocalMarginalAllocation: automaticRecovery);
+            useExperimentalLocalMarginalAllocation: automaticRecovery || demographicRecovery);
         // Choose actual neighboring viable land sites, not a fabricated route.
         // Sites and orders are identical across freight profiles; no midgame
         // transport or nutrition state is edited.
@@ -7734,14 +7738,15 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         {
             var node = byOwner[w.Owner].Node;
             var region = incidence.TileIncidences[(int)node.FineStrategicCellId.Value - 1].IncidentCoarseCellIds[0];
-            return w.WithTacticalAssignment(node, region, PhysicalWorkerActivity.Other, PhysicalWorkerOccupation.Unassigned);
+            var assigned = w.WithTacticalAssignment(node, region, PhysicalWorkerActivity.Other, PhysicalWorkerOccupation.Unassigned);
+            return demographicRecovery ? assigned.WithBirthWaitTurns(0UL) : assigned;
         }), true, true)).DeployInitialHumanEfficiency(1_000_000UL, 11UL, 25UL, appliesToProduction: true);
         var phase = new FoundationTemporalCollectiveTurnPhase(world, incidence,
             new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), market, fine, signature,
             persistentMoneyMicroPerWholeWork: constructionRate, agriculture: agriculture,
             enableExperimentalAutomaticBase: true, enableLocalPriceAllocation: true,
             enableDefaultAutomaticBase: true, enableExclusiveNodeLabor: true, minerals: minerals,
-            inventoryDemandPolicy: automaticRecovery ? FoundationInventoryDemandPolicy.CreateCandidate() : null);
+            inventoryDemandPolicy: automaticRecovery || demographicRecovery ? FoundationInventoryDemandPolicy.CreateCandidate() : null);
         var hasher = new CanonicalWorldStateHasher();
         var openingHash = hasher.Compute(opening);
 
@@ -7914,6 +7919,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         var rescue = baseline;
         var earlyAuto = baseline;
         var lateAuto = baseline;
+        var demographicFork = baseline;
         for (int i = 0; i < stressFarmers.Length; i++)
         {
             ulong cycle = (ulong)i + 2UL;
@@ -7923,6 +7929,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.All(control.Next.HumanEfficiency!.Records, r => Assert.True(r.EfficiencyMicro.Sign > 0));
             if (cycle == 2UL)
                 Assert.True(Food(stress.Sale) < Food(control.Sale));
+            if (demographicRecovery && cycle == 6UL)
+                demographicFork = stress;
             if (automaticRecovery)
             {
                 if (cycle == 3UL) earlyAuto = stress;
@@ -7998,6 +8006,110 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 Console.WriteLine($"GA_NEXT_R240N56_CLOSE cycle={cycle} required_work_micro={project.RequiredWorkMicro} completed_work_micro={project.CompletedWorkMicro} activated={(project.IsActivated ? 1 : 0)} cost_micro={cost} imports_micro={imports} output_micro={produced} h_sum_micro={localH.Aggregate(BigInteger.Zero, (sum, r) => sum + r.EfficiencyMicro)} zero_h={localH.Count(r => r.EfficiencyMicro.IsZero)} donor_cash_scaled={rescue.Next.Treasury.Get(donor).CashScaled} replay=true");
                 if (cycle == 16UL)
                     Assert.True(project.IsActivated);
+            }
+        }
+        if (demographicRecovery)
+        {
+            // Controlled fork: birth policy disabled through the induced
+            // scarcity, then enabled with the already initialized zero-based
+            // waiting counters. No worker or nutrition record injected.
+            var frozen = demographicFork.Next;
+            var frozenHash = hasher.Compute(frozen);
+            Assert.Equal(6, frozen.Workers.Workers.Count);
+            Assert.All(frozen.HumanEfficiency!.Records.Where(r => r.Owner == recipient),
+                r => Assert.True(r.EfficiencyMicro.IsZero));
+            Assert.All(frozen.Workers.Workers, w => Assert.Equal(0UL, w.BirthWaitTurns!.Value));
+            var originalRecipient = frozen.Workers.Workers.Where(w => w.Owner == recipient)
+                .Select(w => w.Id).ToHashSet();
+            Assert.Equal(3, originalRecipient.Count);
+            var birthPhase = new FoundationTemporalCollectiveTurnPhase(world, incidence,
+                new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), market, fine, signature,
+                persistentMoneyMicroPerWholeWork: constructionRate, agriculture: agriculture,
+                enableDemographicGrowth: true, enableExperimentalAutomaticBase: true,
+                enableLocalPriceAllocation: true, enableDefaultAutomaticBase: true,
+                enableExclusiveNodeLabor: true, minerals: minerals,
+                inventoryDemandPolicy: FoundationInventoryDemandPolicy.CreateCandidate(), automaticBirths: true);
+            var fixedState = frozen;
+            var growing = frozen;
+            for (ulong cycle = 7UL; cycle <= 12UL; cycle++)
+            {
+                fixedState = Close(fixedState, cycle, 0, "birth_fixed", automatic: true,
+                    releaseToAutomatic: cycle == 7UL).Next;
+                Assert.All(fixedState.HumanEfficiency!.Records.Where(r => r.Owner == recipient),
+                    r => Assert.True(r.EfficiencyMicro.IsZero));
+
+                var context = new SimulationContext(new TurnNumber(cycle), new SimulationSeed(712UL));
+                var previous = growing;
+                var before = hasher.Compute(previous);
+                var census = previous.Workers.Workers.ToDictionary(w => w.Id);
+                var prior = previous.HumanEfficiency!;
+                var priorIds = prior.Records.Select(r => r.Worker).ToHashSet();
+                var bootstrap = census.Values.Where(w => !priorIds.Contains(w.Id)).Select(w => w.Id).ToHashSet();
+                Assert.All(census.Values.Where(w => bootstrap.Contains(w.Id)), w =>
+                    Assert.Equal(new BigInteger(1_000_000), prior.ReadProductionEfficiency(w, cycle - 1UL)));
+                var commands = cycle == 7UL ? census.Values.OrderBy(w => w.Id.Value).Select((w, i) =>
+                    (ISimulationCommand)new FoundationPersistentOrderEditCommand(
+                        new CommandId(context.Turn, (ulong)i + 1UL),
+                        new FoundationPersistentOrderEdit(w.Owner, w.Id,
+                            FoundationPersistentOrderEditKind.SetBaseActivity,
+                            BaseActivity: new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Automatic)))).ToArray()
+                    : Array.Empty<ISimulationCommand>();
+                var result = birthPhase.Resolve(new TurnResolutionInput(previous, commands, context), previous);
+                growing = result.ResultingWorldState;
+                var sale = Assert.Single(result.Events.OfType<FoundationTemporalSalesSettledEvent>());
+                var timeline = Assert.Single(result.Events.OfType<FoundationPersistentWorkerTurnEvent>());
+                var birth = Assert.IsType<FoundationPhysicalBirthBatchEvent>(result.Events.Last());
+                Assert.IsType<FoundationTemporalSalesSettledEvent>(result.Events.Reverse().Skip(1).First());
+                var ledger = growing.HumanEfficiency!;
+                var food = sale.FoodIntake!;
+                Assert.Equal(cycle, ledger.SourceCycle);
+                Assert.Equal(cycle, growing.Treasury.LastSettledEconomicCycleOrdinal);
+                Assert.Equal(census.Count, ledger.Records.Count);
+                Assert.True(ledger.Records.Select(r => r.Worker).ToHashSet().SetEquals(census.Keys));
+                Assert.Equal(census.Count + birth.Newborns.Count, growing.Workers.Workers.Count);
+                Assert.Equal(census.Count * 6, food.Count);
+                Assert.True(timeline.Slices.Select(s => s.Worker).ToHashSet().SetEquals(census.Keys));
+                Assert.All(timeline.Slices.GroupBy(s => s.Worker), g =>
+                    Assert.Equal(1_000_000L, g.Sum(s => (long)s.DurationMicro)));
+                Assert.Equal(sale.GrossSalesScaled, sale.TotalCivilizationCreditsScaled + sale.PhysicalFreightScaled);
+                Assert.Equal(hasher.Compute(growing),
+                    hasher.Compute(birthPhase.ReplayPersistentJournal(previous, result.EventLog, context)));
+                Assert.Equal(before, hasher.Compute(previous));
+                Assert.Equal(frozenHash, hasher.Compute(frozen));
+                foreach (var row in ledger.Records)
+                {
+                    var expected = FoundationRootNutritionFixedPoint.Evaluate(1_000_000UL,
+                        food.Where(f => f.Worker == row.Worker).Select(f =>
+                            new FoundationRootNutritionInput(f.Commodity, f.ConsumedMicro, 1_000_000UL)), 11UL, 25UL);
+                    Assert.Equal(expected.EfficiencyMicro, row.EfficiencyMicro);
+                }
+                foreach (var child in birth.Newborns)
+                {
+                    Assert.DoesNotContain(ledger.Records, r => r.Worker == child.Id);
+                    Assert.DoesNotContain(timeline.Slices, s => s.Worker == child.Id);
+                    Assert.Equal(child.TacticalTileId, child.NatalNode);
+                    Assert.Equal(0UL, child.BirthWaitTurns!.Value);
+                }
+                Assert.Equal(cycle == 7UL ? 0 : 2, birth.Newborns.Count);
+                if (cycle >= 8UL)
+                    Assert.Single(birth.Newborns, w => w.Owner == recipient);
+                var quantum = FoundationProductionQuantumAudit.Evaluate(previous, timeline.Slices, agriculture,
+                    minerals, food, sale.ProducedGoodsMicro);
+                var local = sale.AuditedLocalEconomics!.Rows.Where(r => r.Owner == recipient &&
+                    r.Commodity.Commodity.Value is >= 3U and <= 8U).ToArray();
+                BigInteger output = local.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ProducedMicro);
+                BigInteger imports = local.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ImportedMicro);
+                var recipientOpening = census.Values.Where(w => w.Owner == recipient).ToArray();
+                var localIds = recipientOpening.Select(w => w.Id).ToHashSet();
+                var intake = food.Where(f => localIds.Contains(f.Worker)).Aggregate(BigInteger.Zero, (sum, f) => sum + f.ConsumedMicro);
+                Assert.Equal(intake, local.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ReceivedMicro));
+                var legacyRecords = ledger.Records.Where(r => originalRecipient.Contains(r.Worker)).ToArray();
+                if (cycle <= 8UL)
+                {
+                    Assert.Equal(BigInteger.Zero, output);
+                    Assert.All(legacyRecords, r => Assert.True(r.EfficiencyMicro.IsZero));
+                }
+                Console.WriteLine($"GA_NEXT_R240N62_CLOSE cycle={cycle} opening={census.Count} newborns={birth.Newborns.Count} recipient_opening={recipientOpening.Length} recipient_bootstrap={recipientOpening.Count(w => bootstrap.Contains(w.Id))} recipient_births={birth.Newborns.Count(w => w.Owner == recipient)} recipient_food_micro={output} recipient_imports_micro={imports} recipient_intake_micro={intake} original_zero_h={legacyRecords.Count(r => r.EfficiencyMicro.IsZero)} original_h_sum_micro={legacyRecords.Aggregate(BigInteger.Zero, (sum, r) => sum + r.EfficiencyMicro)} world_food_micro={quantum.WorldFoodMicro} replay=true");
             }
         }
         Assert.Equal(openingHash, hasher.Compute(opening));

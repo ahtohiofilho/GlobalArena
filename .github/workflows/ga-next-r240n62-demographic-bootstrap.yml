@@ -1,0 +1,57 @@
+name: GA-Next R240N62 Demographic Bootstrap
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationPersistentDemographicClose.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationPhysicalPresenceDemographicProjector.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalCollectiveTurnPhase.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicJournalGate.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicTurnProjector.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationLocalBaseCalendarPlanner.cs'
+      - 'GlobalArena.Runtime/FoundationHumanEfficiencyRuntimeState.cs'
+      - '.github/workflows/ga-next-r240n62-demographic-bootstrap.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  demographic-bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify existing automatic births after actual regional collapse
+        run: |
+          set -euo pipefail
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R240N62DemographicBootstrapAfterRegionalCollapse' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r240n62.log"
+          python3 - "$RUNNER_TEMP/r240n62.log" <<'PY'
+          import sys
+          rows = {}
+          for line in open(sys.argv[1], encoding="utf-8"):
+              if not line.startswith("GA_NEXT_R240N62_CLOSE "):
+                  continue
+              row = dict(x.split("=", 1) for x in line.strip().split()[1:])
+              assert row.pop("replay") == "true"
+              row = {k: int(v) for k, v in row.items()}
+              c = row["cycle"]
+              assert c not in rows or rows[c] == row
+              rows[c] = row
+          assert set(rows) == set(range(7, 13))
+          assert rows[7]["opening"] == 6 and rows[7]["newborns"] == 0
+          for c in range(8, 13):
+              assert rows[c]["opening"] == rows[c-1]["opening"] + rows[c-1]["newborns"]
+              assert rows[c]["recipient_opening"] == rows[c-1]["recipient_opening"] + rows[c-1]["recipient_births"]
+              assert rows[c]["recipient_bootstrap"] == rows[c-1]["recipient_births"]
+              assert rows[c]["newborns"] == 2 and rows[c]["recipient_births"] == 1
+          for c in (7, 8):
+              assert rows[c]["original_zero_h"] == 3 and rows[c]["recipient_food_micro"] == 0
+          print("GA_NEXT_R240N62_PASS", {
+              "closes": len(rows),
+              "first_recipient_food": next((c for c in sorted(rows) if rows[c]["recipient_food_micro"] > 0), None),
+              "first_original_recovery": next((c for c in sorted(rows) if rows[c]["original_zero_h"] < 3), None),
+              "final_original_zero_h": rows[12]["original_zero_h"],
+              "final_recipient_food_micro": rows[12]["recipient_food_micro"]})
+          PY
