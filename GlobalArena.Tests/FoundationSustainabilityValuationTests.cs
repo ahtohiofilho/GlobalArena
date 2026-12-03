@@ -65,4 +65,35 @@ public sealed class FoundationSustainabilityValuationTests
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             FoundationSustainabilityValuationCandidate.Evaluate(Money(1), -Money(2), empty));
     }
+
+    // Characterization only: this documents the current candidate's incentive
+    // discontinuity, not an approved gameplay rule or a solver certification.
+    [Fact]
+    public void MissingReferenceCanMakeStoppingScarceProductionImproveCandidateResult()
+    {
+        // D=1, Q=1/4, p=sqrt(D/Q)=2; one owner sells locally, no freight.
+        var scarce = FoundationSustainabilityValuationCandidate.Evaluate(Money(0),
+            Money(500_000), new (ulong, ulong?)[] { (1_000_000, 2_000_000) });
+        var absent = FoundationSustainabilityValuationCandidate.Evaluate(Money(0),
+            Money(0), new (ulong, ulong?)[] { (1_000_000, null) });
+        Assert.Equal(-Money(1_500_000), scarce.OperatingResultScaled);
+        Assert.Equal(-Money(1_000_000), absent.OperatingResultScaled);
+        Assert.Equal(Money(500_000),
+            absent.OperatingResultScaled - scarce.OperatingResultScaled);
+        Assert.False(scarce.IsCommitted);
+        Assert.False(absent.IsCommitted);
+    }
+
+    [Fact]
+    public void MissingReferenceIsNotAnObservedQuoteAndCannotCreateRevenue()
+    {
+        var r = FoundationSustainabilityValuationCandidate.Evaluate(Money(2_000_000),
+            Money(0), new (ulong, ulong?)[] { (1_000_000, null), (1_000_000, 0) });
+        Assert.Equal(new BigInteger(1_000_000), r.UnpricedDemandMicro);
+        Assert.Equal(new BigInteger(1_000_000), r.ObservedDemandMicro);
+        Assert.Equal(Money(1_000_000), r.ReferenceBurdenScaled);
+        Assert.Equal(BigInteger.Zero, r.ObservedBurdenScaled);
+        Assert.Equal(Money(1_000_000), r.ProjectedCashScaled);
+        Assert.False(r.IsCommitted);
+    }
 }
