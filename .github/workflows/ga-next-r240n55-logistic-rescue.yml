@@ -1,0 +1,25 @@
+name: GA-Next R240N55 Logistic Rescue
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationPhysicalAuthoritativeTransportProjector.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationFundedWorkerIntentJournal.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalCollectiveTurnPhase.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicJournalGate.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationRootNutritionFixedPoint.cs'
+      - '.github/workflows/ga-next-r240n55-logistic-rescue.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  logistic-rescue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify actual investment, food imports and productive restart
+        run: dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R240N55FundedLogisticsCanRescueZeroEfficiencyRegion' --logger 'console;verbosity=detailed'
