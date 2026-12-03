@@ -1,5 +1,6 @@
 using System.Numerics;
 using GlobalArena.Runtime;
+using GlobalArena.Foundation.Agriculture;
 
 namespace GlobalArena.Simulation.Foundation;
 
@@ -73,5 +74,49 @@ public sealed class FoundationWorkerEfficiencyObservation
                 : new WorkReading(id, duration, null, null);
         }).ToArray();
         return Array.AsReadOnly(result);
+    }
+
+    public sealed record ProductionProjection(BigInteger BaselineGoodsMicro,
+        BigInteger CandidateGoodsMicro, int ProductionGroups, int ObservedGroups,
+        int BootstrapGroups, int ZeroEfficiencyGroups);
+
+    /// <summary>Explicit experiment on the actual verified calendar. No
+    /// second market solve, no posting of these hypothetical goods.
+    /// Bootstrap is supplied explicitly, only for verified new workers.</summary>
+    public ProductionProjection ProjectProduction(ulong workCycle, WorldState opening,
+        IReadOnlyList<FoundationPersistentWorkerSlice> timeline,
+        IReadOnlyCollection<PhysicalWorkerId> newborns,
+        FoundationAgriculturalProductionPolicy agriculture,
+        FoundationMineralProductionPolicy minerals, BigInteger bootstrapEfficiencyMicro)
+    {
+        ArgumentNullException.ThrowIfNull(timeline);
+        ArgumentNullException.ThrowIfNull(agriculture);
+        ArgumentNullException.ThrowIfNull(minerals);
+        if (bootstrapEfficiencyMicro.Sign < 0)
+            throw new ArgumentOutOfRangeException(nameof(bootstrapEfficiencyMicro));
+        var producing = timeline.Where(s => s.Activity == PhysicalWorkerActivity.Producing).ToArray();
+        var reads = Project(workCycle, opening,
+            producing.Select(s => (s.Worker, (ulong)s.DurationMicro)), newborns)
+            .ToDictionary(r => r.Worker);
+        var people = opening.Workers.Workers.ToDictionary(w => w.Id);
+        BigInteger baseline = BigInteger.Zero, candidate = BigInteger.Zero;
+        int groups = 0, observed = 0, bootstrap = 0, zeros = 0;
+        foreach (var g in producing.GroupBy(s => (s.Worker, s.Node, s.Occupation, s.Crop, s.Mineral)))
+        {
+            var worker = people[g.Key.Worker];
+            var quote = FoundationTemporalEconomicTurnProjector.ResolveOpeningOutput(
+                opening, worker, g.Key.Node, g.Key.Occupation, g.Key.Crop, agriculture,
+                g.Key.Mineral, minerals);
+            ulong time = g.Aggregate(0UL, (sum, s) => checked(sum + s.DurationMicro));
+            var reading = reads[worker.Id].EfficiencyMicro;
+            BigInteger h = reading ?? bootstrapEfficiencyMicro;
+            baseline += FoundationRootNutritionFixedPoint.ProjectGoods(quote.WholeTurnOutput,
+                time, FoundationRootNutritionFixedPoint.Micro);
+            candidate += FoundationRootNutritionFixedPoint.ProjectGoods(quote.WholeTurnOutput, time, h);
+            groups++;
+            if (reading.HasValue) observed++; else bootstrap++;
+            if (h.IsZero) zeros++;
+        }
+        return new(baseline, candidate, groups, observed, bootstrap, zeros);
     }
 }
