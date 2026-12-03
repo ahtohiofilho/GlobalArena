@@ -1,0 +1,110 @@
+name: GA-Next R241C Concentration Expansion
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicTurnProjector.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationLocalBaseCalendarPlanner.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicJournalGate.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationPersistentWorkerTurnScheduler.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTechnicalProductionCatalog.cs'
+      - '.github/workflows/ga-next-r241c-concentration-expansion.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  concentration-expansion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compare actual movement against funded concentration
+        run: |
+          set -euo pipefail
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R241CConcentrationVersusPhysicalExpansion' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241c.log"
+          python3 - "$RUNNER_TEMP/r241c.log" <<'PY'
+          import sys
+          tables = {kind: {} for kind in ("SITE", "BUDGET", "CLOSE", "ACTOR")}
+          for line in open(sys.argv[1], encoding="utf-8"):
+              for kind, table in tables.items():
+                  if not line.startswith("GA_NEXT_R241C_" + kind + " "):
+                      continue
+                  row = dict(x.split("=", 1) for x in line.strip().split()[1:])
+                  key = tuple(int(row[k]) for k in ("freight_factor", "farm_reference_micro"))
+                  if kind in ("CLOSE", "ACTOR"):
+                      key += (row["arm"], int(row["cycle"]))
+                  assert key not in table or table[key] == row
+                  table[key] = row
+          profiles = {(f, k) for f in (1, 4) for k in (1000000, 2000000, 8000000)}
+          cycles = range(4,16)
+          arms = ("control", "farm", "expand")
+          keys = {p + (a,c) for p in profiles for a in arms for c in cycles}
+          for kind in ("SITE", "BUDGET"):
+              assert set(tables[kind]) == profiles
+          for kind in ("CLOSE", "ACTOR"):
+              assert set(tables[kind]) == keys
+          def v(kind,p,a,c,k):
+              return int(tables[kind][p+(a,c)][k])
+          fields = ("food_micro","goods_micro","imports_micro","h_sum_micro","zero_h","donor_cash_scaled",
+                    "donor_income_since_fork_scaled","gross_scaled","freight_scaled","farm_opening_quote_micro")
+          site0 = tables["SITE"][(1,2000000)]
+          for p in sorted(profiles):
+              f,k = p
+              site = tables["SITE"][p]
+              for field in ("origin","target","foreign","origin_quote_micro","target_quote_micro"):
+                  assert site[field] == site0[field]
+              assert len({site["origin"],site["target"],site["foreign"]}) == 3
+              assert 0 < int(site["target_quote_micro"]) <= int(site["origin_quote_micro"])
+              budget = int(tables["BUDGET"][p]["money_micro"])
+              assert 0 < budget <= 2000000
+              baseline = (f,2000000)
+              for field in ("money_micro","earned_scaled"):
+                  assert tables["BUDGET"][p][field] == tables["BUDGET"][baseline][field]
+              actor_ids = {v("ACTOR",p,a,c,"actor") for a in arms for c in cycles}
+              assert len(actor_ids) == 1
+              for a in arms:
+                  for c in cycles:
+                      r = tables["CLOSE"][p+(a,c)]
+                      assert r["replay"] == "true"
+                      assert int(r["money_micro"]) == (budget if a == "farm" else 0)
+                      assert int(r["road_capital_micro"]) == 0
+                      assert v("ACTOR",p,a,c,"move_order") == int(a == "expand" and c == 4)
+                      assert 0 <= v("ACTOR",p,a,c,"target_productive_micro") <= v("ACTOR",p,a,c,"productive_micro")
+                      assert v("ACTOR",p,a,c,"travel_micro") + v("ACTOR",p,a,c,"productive_micro") <= 1000000
+                      if a != "expand":
+                          assert v("ACTOR",p,a,c,"actor_at_target") == 0
+                          assert v("ACTOR",p,a,c,"donor_sites") == 1
+                          assert v("ACTOR",p,a,c,"travel_micro") == 0
+                      if a != "farm":
+                          assert int(r["farm_capital_micro"]) == 0 and int(r["work_micro"]) == 0
+                          for field in fields:
+                              assert int(r[field]) == v("CLOSE",baseline,a,c,field), (p,a,c,field)
+                  travel = sum(v("ACTOR",p,a,c,"travel_micro") for c in cycles)
+                  target_work = sum(v("ACTOR",p,a,c,"target_productive_micro") for c in cycles)
+                  arrival = next((c for c in cycles if v("ACTOR",p,a,c,"actor_at_target")),None)
+                  if a == "expand":
+                      assert travel > 0 and target_work > 0 and arrival is not None
+                      assert v("ACTOR",p,a,15,"actor_at_target") == 1
+                      assert v("ACTOR",p,a,15,"donor_sites") == 2
+                  else:
+                      assert travel == target_work == 0 and arrival is None
+                  if a == "farm":
+                      assert v("CLOSE",p,a,15,"farm_capital_micro") == budget
+                      assert sum(v("CLOSE",p,a,c,"work_this_close_micro") for c in cycles) == budget
+                  if a != "control":
+                      print("GA_NEXT_R241C_PROFILE",{
+                          "freight_factor":f,"farm_reference_micro":k,"arm":a,
+                          "origin_quote_micro":int(site["origin_quote_micro"]),"target_quote_micro":int(site["target_quote_micro"]),
+                          "money_micro":budget if a=="farm" else 0,"travel_micro":travel,"arrival_cycle":arrival,
+                          "target_productive_micro":target_work,"donor_sites":v("ACTOR",p,a,15,"donor_sites"),
+                          "cash_delta_turn15_scaled":v("CLOSE",p,a,15,"donor_cash_scaled")-v("CLOSE",p,"control",15,"donor_cash_scaled"),
+                          "income_delta_turn15_scaled":v("CLOSE",p,a,15,"donor_income_since_fork_scaled")-v("CLOSE",p,"control",15,"donor_income_since_fork_scaled"),
+                          "cumulative_food_delta_micro":sum(v("CLOSE",p,a,c,"food_micro")-v("CLOSE",p,"control",c,"food_micro") for c in cycles),
+                          "final_food_micro":v("CLOSE",p,a,15,"food_micro"),"control_food_micro":v("CLOSE",p,"control",15,"food_micro"),
+                          "final_imports_micro":v("CLOSE",p,a,15,"imports_micro"),"final_h_sum_micro":v("CLOSE",p,a,15,"h_sum_micro"),
+                          "final_freight_scaled":v("CLOSE",p,a,15,"freight_scaled")})
+          print("GA_NEXT_R241C_PASS profiles=6 shared_closes=18 postfork_closes=216 replay=true")
+          PY
