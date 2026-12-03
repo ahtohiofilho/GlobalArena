@@ -101,6 +101,11 @@ jobs:
           grep -Eq 'GA_NEXT_R240D1_ITEM .*demand=[1-9][0-9]* received=0 maintained=0 unmet=[1-9][0-9]* excess=0 burden_scaled=0$' "$log"
           grep -Eq 'GA_NEXT_R240D1_ITEM .*maintained=[1-9][0-9]* .*burden_scaled=[1-9][0-9]*$' "$log"
           echo 'GA_NEXT_R240D1_SHADOW_PASS cycles=99 owners=2 canonical_checkpoints=3'
+          test "$(sed -n 's/.*GA_NEXT_R240D2_ASSETS cycle=\([0-9]*\) workers=[1-9][0-9]* productive=[0-9]* logistics=[0-9]* shortages=[0-9]* exact=true$/\1/p' "$log" | sort -u | wc -l)" -eq 99
+          grep -Eq 'GA_NEXT_R240D2_ASSETS cycle=[0-9]+ workers=[0-9]+ productive=[1-9][0-9]* logistics=[0-9]+ shortages=[0-9]+ exact=true$' "$log"
+          grep -Eq 'GA_NEXT_R240D2_ASSETS cycle=[0-9]+ workers=[0-9]+ productive=[0-9]+ logistics=[1-9][0-9]* shortages=[0-9]+ exact=true$' "$log"
+          grep -Eq 'GA_NEXT_R240D2_ASSETS cycle=[0-9]+ workers=[0-9]+ productive=[0-9]+ logistics=[0-9]+ shortages=[1-9][0-9]* exact=true$' "$log"
+          echo 'GA_NEXT_R240D2_ASSETS_PASS cycles=99 exact=true workers=true productive=true logistics=true shortages=true'
           # 5 checkpoints x 4 scales x 2 owners; replay duplicates are not extra cases.
           test "$(sed -n 's/.*GA_NEXT_R240B_SCALE cycle=\([0-9]*\) owner=\([0-9]*\) divisor=\([0-9]*\) .*/\1 \2 \3/p' "$log" | sort -u | wc -l)" -eq 40
           echo 'GA_NEXT_R240B_SCALE_PASS checkpoints=5 scales=4 owners=2'

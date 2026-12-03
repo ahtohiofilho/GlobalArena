@@ -1,5 +1,6 @@
 using System.Numerics;
 using GlobalArena.Runtime;
+using GlobalArena.World;
 using GlobalArena.Simulation.Foundation;
 
 namespace GlobalArena.Tests;
@@ -155,5 +156,40 @@ public sealed class FoundationSustainabilityValuationTests
         Assert.Equal(Money(1_500_000), Money(2_000_000) - abundant.BurdenScaled);
         Assert.True(scarce.UnmetMicro < absent.UnmetMicro);
         Assert.Equal(0UL, abundant.UnmetMicro);
+    }
+
+    [Theory]
+    [InlineData(0UL)]
+    [InlineData(1UL)]
+    [InlineData(3UL)]
+    [InlineData(4UL)]
+    public void AssetMaintenancePreservesExactFractionalShares(ulong received)
+    {
+        var node = new PhysicalTacticalTileId(new GoldbergParameters(3, 0), new StrategicCellId(1UL));
+        var owner = new CivilizationId(1U);
+        var item = new CommodityId(1U);
+        var farm = new FoundationProductiveTarget(node, FoundationProductiveActivity.Agriculture);
+        var forest = new FoundationProductiveTarget(node, FoundationProductiveActivity.Forestry);
+        var rows = new FoundationAssetMaintenance.Contribution[]
+        {
+            new(owner, node, item, null, farm, null, 1),
+            new(owner, node, item, null, forest, null, 2)
+        };
+        var market = FoundationRealizedMaintenance.Evaluate(3, received, received == 0 ? null : 2UL);
+        var shares = FoundationAssetMaintenance.Attribute(market, rows);
+        Assert.All(shares, r => Assert.Equal(3UL, r.Denominator));
+        Assert.Equal(new BigInteger(market.MaintainedMicro), shares[0].MaintainedNumerator);
+        Assert.Equal(2 * new BigInteger(market.MaintainedMicro), shares[1].MaintainedNumerator);
+        Assert.Equal(3 * new BigInteger(market.UnmetMicro),
+            shares.Aggregate(BigInteger.Zero, (s, r) => s + r.UnmetNumerator));
+        Assert.Equal(3 * market.BurdenScaled,
+            shares.Aggregate(BigInteger.Zero, (s, r) => s + r.BurdenNumerator));
+        Assert.Equal(shares, FoundationAssetMaintenance.Attribute(market, rows.Reverse()).Reverse().ToArray());
+        Assert.Throws<InvalidOperationException>(() => FoundationAssetMaintenance.Attribute(market,
+            new[] { rows[0], rows[1] with { Owner = new CivilizationId(2U) } }));
+        Assert.Throws<InvalidOperationException>(() => FoundationAssetMaintenance.Attribute(market,
+            new[] { rows[0], rows[1] with { Target = farm } }));
+        Assert.Throws<InvalidOperationException>(() => FoundationAssetMaintenance.Attribute(market,
+            new[] { rows[0] }));
     }
 }
