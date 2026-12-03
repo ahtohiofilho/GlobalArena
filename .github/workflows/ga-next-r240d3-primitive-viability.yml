@@ -10,6 +10,9 @@ on:
       - 'GlobalArena.Simulation/Foundation/FoundationSettledFoodIntake.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationRootNutritionFixedPoint.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationWorkerEfficiencyObservation.cs'
+      - 'GlobalArena.Runtime/FoundationHumanEfficiencyRuntimeState.cs'
+      - 'GlobalArena.Runtime/WorldState.cs'
+      - 'GlobalArena.Simulation/CanonicalWorldStateHasher.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicJournalGate.cs'
       - 'tools/qa/audit_r240d3_primitive_viability.py'
       - 'tools/qa/audit_r240n2_consumption_capital.py'
@@ -60,6 +63,7 @@ jobs:
           GA_NEXT_R240A_SHADOW_AUDIT: '1'
           GA_NEXT_R240N1_ROOT_AUDIT: '1'
           GA_NEXT_R240N31_CONTINUITY_AUDIT: '1'
+          GA_NEXT_R240N33_CANONICAL_AUDIT: '1'
           GA_NEXT_R240B2_CANDIDATE: ${{ matrix.total }}
         run: |
           set -euo pipefail
@@ -92,6 +96,9 @@ jobs:
           grep -Eq '^GA_NEXT_R240N31_CONTINUITY cycle=[0-9]+ observed=[1-9][0-9]* newborns=[1-9][0-9]* productive_observed=[0-9]+ zero_efficiency=[0-9]+ shadow=true$' "$log"
           grep -Eq '^GA_NEXT_R240N31_CONTINUITY cycle=[0-9]+ observed=[1-9][0-9]* newborns=[0-9]+ productive_observed=[1-9][0-9]* zero_efficiency=[0-9]+ shadow=true$' "$log"
           echo 'GA_NEXT_R240N31_CONTINUITY_PASS transitions=28 actual_calendar=true newborns_explicit=true shadow_only=true'
+          test "$(sed -n 's/^GA_NEXT_R240N33_LEDGER cycle=\([0-9]*\) rows=[1-9][0-9]* .*source_exact=true replay=true$/\1/p' "$log" | sort -u | wc -l)" -eq 29
+          grep -Eq '^GA_NEXT_R240N33_LEDGER cycle=[0-9]+ rows=[1-9][0-9]* newborns=[1-9][0-9]* source_exact=true replay=true$' "$log"
+          echo 'GA_NEXT_R240N33_LEDGER_PASS cycles=29 canonical=true replay=true newborns_explicit=true'
           test "$(sed -n 's/^GA_NEXT_R240N32_SUPPLY cycle=\([0-9]*\) .*baseline_exact=true shadow=true$/\1/p' "$log" | sort -u | wc -l)" -eq 28
           python3 - "$log" <<'PY'
           import re, sys
