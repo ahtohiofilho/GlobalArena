@@ -85,6 +85,14 @@ public partial class Main
                                 r.EffectiveWorkNumerator != r.EfficiencyMicro.Value * r.ProductiveTimeMicro))
                             throw new InvalidOperationException("Invalid prior worker efficiency evidence.");
                         GD.Print($"GA_NEXT_R240N31_CONTINUITY cycle={cycle} observed={readings.Count - priorNewborns.Length} newborns={priorNewborns.Length} productive_observed={readings.Count(r => r.EfficiencyMicro.HasValue && r.ProductiveTimeMicro > 0)} zero_efficiency={readings.Count(r => r.EfficiencyMicro.HasValue && r.EfficiencyMicro.Value.IsZero)} shadow=true");
+                        var projection = priorEfficiency.ProjectProduction(cycle, before, timeline.Slices,
+                            priorNewborns, host.AgriculturalProduction ?? throw new InvalidOperationException("Missing agriculture."),
+                            host.MineralProduction ?? throw new InvalidOperationException("Missing minerals."),
+                            1_000_000UL); // Explicit experimental newborn H=1, never an observed diet.
+                        if (projection.BaselineGoodsMicro != sale.ProducedGoodsMicro ||
+                            projection.ProductionGroups != projection.ObservedGroups + projection.BootstrapGroups)
+                            throw new InvalidOperationException("Production bridge differs from executed baseline.");
+                        GD.Print($"GA_NEXT_R240N32_SUPPLY cycle={cycle} baseline_micro={projection.BaselineGoodsMicro} candidate_micro={projection.CandidateGoodsMicro} observed_groups={projection.ObservedGroups} bootstrap_groups={projection.BootstrapGroups} zero_groups={projection.ZeroEfficiencyGroups} baseline_exact=true shadow=true");
                     }
                     else if (cycle != 1UL)
                         throw new InvalidOperationException("Missing prior nutrition observation.");

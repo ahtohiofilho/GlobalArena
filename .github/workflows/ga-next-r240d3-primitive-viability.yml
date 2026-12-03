@@ -92,5 +92,19 @@ jobs:
           grep -Eq '^GA_NEXT_R240N31_CONTINUITY cycle=[0-9]+ observed=[1-9][0-9]* newborns=[1-9][0-9]* productive_observed=[0-9]+ zero_efficiency=[0-9]+ shadow=true$' "$log"
           grep -Eq '^GA_NEXT_R240N31_CONTINUITY cycle=[0-9]+ observed=[1-9][0-9]* newborns=[0-9]+ productive_observed=[1-9][0-9]* zero_efficiency=[0-9]+ shadow=true$' "$log"
           echo 'GA_NEXT_R240N31_CONTINUITY_PASS transitions=28 actual_calendar=true newborns_explicit=true shadow_only=true'
+          test "$(sed -n 's/^GA_NEXT_R240N32_SUPPLY cycle=\([0-9]*\) .*baseline_exact=true shadow=true$/\1/p' "$log" | sort -u | wc -l)" -eq 28
+          python3 - "$log" <<'PY'
+          import re, sys
+          rows = {}
+          for line in open(sys.argv[1], encoding="utf-8"):
+              if line.startswith("GA_NEXT_R240N32_SUPPLY "):
+                  r = {k: int(v) for k, v in re.findall(r"(\w+)=([0-9]+)", line)}
+                  assert r["cycle"] not in rows or rows[r["cycle"]] == r
+                  rows[r["cycle"]] = r
+          assert set(rows) == set(range(2, 30))
+          assert any(r["candidate_micro"] != r["baseline_micro"] for r in rows.values())
+          assert any(r["bootstrap_groups"] > 0 for r in rows.values())
+          print("GA_NEXT_R240N32_SUPPLY_PASS transitions=28 baseline_exact=true changed_supply=true bootstrap_explicit=true shadow_only=true")
+          PY
           python3 tools/qa/audit_r240n2_consumption_capital.py "$log" "$GA_NEXT_R240B2_CANDIDATE"
           if grep -E 'GA_NEXT_R239C_AUTOMATIC_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi

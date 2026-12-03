@@ -65,4 +65,16 @@ internal static class FoundationRootNutritionFixedPoint
             throw new InvalidOperationException("Effective work requires the preceding closed cycle.");
         return WorkNumerator(timeMicro, reading.EfficiencyMicro);
     }
+
+    // Single rounding at the commodity production boundary. The geographic
+    // and capital quote is for one full standard worker-turn. H scales work,
+    // not the physical duration or the technical quote itself.
+    internal static BigInteger ProjectGoods(ulong wholeTurnOutputMicro,
+        ulong productiveTimeMicro, BigInteger efficiencyMicro)
+    {
+        if (productiveTimeMicro > Micro)
+            throw new ArgumentOutOfRangeException(nameof(productiveTimeMicro));
+        return wholeTurnOutputMicro * WorkNumerator(productiveTimeMicro, efficiencyMicro) /
+            ((BigInteger)Micro * Micro);
+    }
 }
