@@ -121,6 +121,19 @@ public static class FoundationTemporalEconomicTurnProjector
             natural.WholeTurnOutput, capital.ActivatedCapitalMoneyMicro, capital.ReferenceMoneyMicro));
     }
 
+    // One shared physical-output calculation for actual settlement and local
+    // automatic allocation. Keep historic neutral arithmetic byte-compatible.
+    internal static ulong ResolveProducedGoods(WorldState opening,
+        PhysicalWorkerRuntimeRecord worker, ulong technicalOutputMicro, ulong durationMicro)
+    {
+        if (opening.HumanEfficiency is { AppliesToProduction: true } ledger)
+            return checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(
+                technicalOutputMicro, durationMicro,
+                ledger.ReadProductionEfficiency(worker, opening.Treasury.LastSettledEconomicCycleOrdinal)));
+        return checked((ulong)((UInt128)technicalOutputMicro * durationMicro /
+            FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro));
+    }
+
     internal static FoundationTemporalEconomicTurnInputs ProjectPersistent(
         WorldState start, IReadOnlyList<FoundationPersistentWorkerSlice> timeline,
         FoundationActivityCommodityDemandPolicy demandPolicy, FoundationAgriculturalProductionPolicy? agriculture = null,
@@ -195,7 +208,7 @@ public static class FoundationTemporalEconomicTurnProjector
                 var output = ResolveOpeningOutput(start, worker, g.Key.Node, g.Key.SliceOccupation, g.Key.Crop, agriculture, g.Key.Mineral, minerals);
                 return new FoundationTemporalPhysicalProduction(worker.Id, worker.Owner, g.Key.Node,
                     output.Commodity, checked((uint)effort),
-                    checked((ulong)((UInt128)output.WholeTurnOutput * effort / whole)),
+                    ResolveProducedGoods(start, worker, output.WholeTurnOutput, effort),
                     g.Key.SliceOccupation);
             }).ToArray();
         return new FoundationTemporalEconomicTurnInputs(presence, schedule, production);
