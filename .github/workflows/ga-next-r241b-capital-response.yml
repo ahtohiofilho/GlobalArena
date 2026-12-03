@@ -34,7 +34,7 @@ jobs:
               if not line.startswith(("GA_NEXT_R241B_BUDGET ", "GA_NEXT_R241B_CLOSE ")):
                   continue
               r = dict(x.split("=", 1) for x in line.strip().split()[1:])
-              key = tuple(int(r[k]) for k in ("freight_factor", "road_reference_micro", "farm_reference_micro"))
+              key = tuple(int(r[k]) for k in ("freight_factor", "road_base_reference_micro", "farm_reference_micro"))
               assert int(r["work_rate_micro"]) == 1000000
               if line.startswith("GA_NEXT_R241B_BUDGET "):
                   assert key not in budgets or budgets[key] == r
@@ -57,6 +57,11 @@ jobs:
               f, kr, kf = p
               baseline = (f, base, base)
               b = int(budgets[p]["money_micro"])
+              effective_kr = int(budgets[p]["road_reference_micro"])
+              slope = int(budgets[baseline]["road_reference_micro"]) - base
+              assert slope >= 0 and effective_kr == kr + slope
+              assert all(value(p, arm, c, "road_reference_micro") == effective_kr
+                         for arm in ("control", "road", "farm") for c in cycles)
               assert 0 < b <= base
               for field in ("money_micro", "earned_scaled"):
                   assert budgets[p][field] == budgets[baseline][field]
@@ -84,7 +89,7 @@ jobs:
                   first = next((c for c in cycles if c >= activation and deltas[c] >= 0), None)
                   sustained = next((c for c in cycles if c >= activation and all(deltas[t] >= 0 for t in cycles if t >= c)), None)
                   print("GA_NEXT_R241B_PROFILE", {
-                      "freight_factor": f, "road_reference_micro": kr, "farm_reference_micro": kf,
+                      "freight_factor": f, "road_base_reference_micro": kr, "road_reference_micro": effective_kr, "farm_reference_micro": kf,
                       "arm": arm, "money_micro": b, "activation_cycle": activation,
                       "first_nonnegative_cash_delta": first, "sustained_to_end_cash_delta_cycle": sustained,
                       "delta_cash_turn9_scaled": deltas[9], "delta_cash_turn15_scaled": deltas[15],
