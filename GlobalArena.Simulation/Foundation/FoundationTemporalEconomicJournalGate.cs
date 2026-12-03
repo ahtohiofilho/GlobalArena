@@ -384,6 +384,10 @@ public static class FoundationTemporalEconomicJournalGate
             System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1")
             FoundationSustainabilityShadowAudit.Observe(staged, ordinal, calendar.Presence.Demand,
                 installed, ev.AuditedLocalPrices!, financial.Accounting);
+        if (System.Environment.GetEnvironmentVariable("GA_NEXT_R240B_SCALE_SCREEN") == "1" &&
+            System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1")
+            FoundationSustainabilityDemandScaleScreen.Evaluate(beginning, incidence, calendar, policy,
+                signedFine, beginning.Constructions.IsInitialized ? beginning : staged, operationalPolicy, installed, ordinal);
         var amounts = ev.Credits.ToDictionary(c => c.Civilization,
             c => c.CashCreditScaled);
         var observed = retainLocalPriceHistory ? ev.AuditedLocalPrices!.Prices.Select(p =>
