@@ -32,7 +32,9 @@ public partial class Main
             var ai = host.AiCivilizations.Single();
             var target = new FoundationProductiveTarget(founder.TacticalTileId!.Value, FoundationProductiveActivity.Agriculture);
             int civilizationCount = start.Civilizations.Civilizations.Count;
-            for (int index = 0; index < 99; index++)
+            var candidate = GaExplicitEconomicQaConfiguration.SustainabilityCandidateDemandMicro;
+            int closeCount = candidate.HasValue ? 29 : 99;
+            for (int index = 0; index < closeCount; index++)
             {
                 ulong cycle = (ulong)index + 1UL;
                 var before = host.Snapshot;
@@ -158,6 +160,14 @@ public partial class Main
                     GD.Print("GA_NEXT_R239D_GLOBAL_PASS cycles=29 parity_closes=12 global_closes=17 zero_weight_skip=true counters=true natal=true purchases=false replay=true");
                 GD.Print($"GA_NEXT_R239C_CYCLE cycle={cycle} human_opening={opening.Values.Count(w => w.Owner == human)} pool={(cycle <= 12UL ? "owner" : "global")} human_births={newborns.Count(w => w.Owner == human)} total_births={newborns.Length} replay=true");
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+            if (candidate is { } total)
+            {
+                if (globalCloses != 17)
+                    throw new InvalidOperationException("Missing candidate global pool closes.");
+                GD.Print($"GA_NEXT_R240B2_DYNAMIC_PASS total_micro={total} cycles=29 basket=primitive replay=true treasury_legacy=true");
+                GetTree().Quit(0);
+                return;
             }
             if (globalCloses != 87 || !humanFundingObserved || !humanCapitalActivated)
                 throw new InvalidOperationException("Missing long-horizon global closes or human capital activation.");
