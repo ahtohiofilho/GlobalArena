@@ -235,9 +235,59 @@ public sealed class FoundationInventoryDemandProjector
         };
     }
 
+    // Keep the exact pre-floor numerator and its deterministic share of
+    // the original aggregate floor. A productive pool is identified by
+    // owner + target; a logistics pool by owner + edge, at each demand node.
+    internal sealed record Contribution(
+        CivilizationId Owner, PhysicalTacticalTileId Node, CommodityId Commodity,
+        FoundationInventoryDemandSource Source, FoundationProductiveTarget? Target,
+        PhysicalTacticalEdgeId? Edge, ulong InstalledMoneyMicro, BigInteger Numerator,
+        ulong DemandMicro = 0UL);
+
+    internal sealed record Provenance(IReadOnlyList<FoundationPhysicalPresenceDemand> Demand,
+        IReadOnlyList<Contribution> Contributions, BigInteger Denominator);
+
+    // Largest remainder at the SAME owner/node/item floor. Stable asset
+    // identity breaks exact ties, independent of project enumeration order.
+    internal static Contribution[] Attribute(IEnumerable<Contribution> rows, BigInteger denominator)
+    {
+        if (denominator.Sign <= 0) throw new ArgumentOutOfRangeException(nameof(denominator));
+        var result = new List<Contribution>();
+        foreach (var group in rows.GroupBy(r => (r.Owner, r.Node, r.Commodity))
+            .OrderBy(g => g.Key.Owner.Value).ThenBy(g => g.Key.Node.FineStrategicCellId.Value)
+            .ThenBy(g => g.Key.Commodity.Value))
+        {
+            var ordered = group.OrderByDescending(r => r.Numerator % denominator)
+                .ThenBy(r => r.Source).ThenBy(r => r.Edge?.FineStrategicEdgeId.Value ?? 0UL).ToArray();
+            if (ordered.Any(r => r.Numerator.Sign <= 0 || r.Target.HasValue == r.Edge.HasValue) ||
+                ordered.Select(r => (r.Source, r.Target, r.Edge)).Distinct().Count() != ordered.Length)
+                throw new InvalidOperationException("Invalid installed contribution identity.");
+            BigInteger residual = ordered.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Numerator % denominator) / denominator;
+            for (int i = 0; i < ordered.Length; i++)
+            {
+                var r = ordered[i];
+                result.Add(r with { DemandMicro = checked((ulong)(r.Numerator / denominator +
+                    (i < residual ? BigInteger.One : BigInteger.Zero))) });
+            }
+        }
+        return result.ToArray();
+    }
+
+    internal Provenance ProjectWithProvenance(WorldState opening)
+    {
+        var raw = new List<Contribution>();
+        var demand = ProjectCore(opening, raw);
+        BigInteger denominator = 2_000_000UL * _policy.IntegrationDenominator;
+        return new Provenance(demand, Array.AsReadOnly(Attribute(raw, denominator)), denominator);
+    }
+
     // The edge split is applied before aggregation, with no repeated
     // rounding by individual project. The final floor is per owner/node/item.
-    public IReadOnlyList<FoundationPhysicalPresenceDemand> Project(WorldState opening)
+    public IReadOnlyList<FoundationPhysicalPresenceDemand> Project(WorldState opening) =>
+        ProjectCore(opening, null);
+
+    private IReadOnlyList<FoundationPhysicalPresenceDemand> ProjectCore(WorldState opening,
+        List<Contribution>? provenance)
     {
         ArgumentNullException.ThrowIfNull(opening);
         if (opening.WorldBinding != _binding || !opening.ProductiveInfrastructure.HasMineralReferences ||
@@ -246,13 +296,17 @@ public sealed class FoundationInventoryDemandProjector
         var owners = opening.Civilizations.Civilizations.ToHashSet();
         var numerators = new Dictionary<(CivilizationId Owner, PhysicalTacticalTileId Node, CommodityId Item), BigInteger>();
         void Add(CivilizationId owner, PhysicalTacticalTileId node, FoundationInventoryDemandSource source,
-            ulong installed, uint halves)
+            ulong installed, uint halves, FoundationProductiveTarget? target = null,
+            PhysicalTacticalEdgeId? edge = null)
         {
             if (!owners.Contains(owner)) throw new InvalidOperationException("Inventory owner is not registered.");
             foreach (var row in _policy.Integrate(source, installed))
             {
                 var key = (owner, node, row.Commodity);
-                numerators[key] = numerators.GetValueOrDefault(key) + row.Numerator * halves;
+                var numerator = row.Numerator * halves;
+                numerators[key] = numerators.GetValueOrDefault(key) + numerator;
+                provenance?.Add(new Contribution(owner, node, row.Commodity, source,
+                    target, edge, installed, numerator));
             }
         }
         foreach (var group in opening.ProductiveInfrastructure.Projects.Where(p => p.IsActivated)
@@ -264,7 +318,7 @@ public sealed class FoundationInventoryDemandProjector
                     checked((int)target.Node.FineStrategicCellId.Value - 1), m).AreaPico == 0L))
                 throw new InvalidOperationException("Installed productive inventory lacks valid signed geography.");
             Add(group.Key.Investor, target.Node, Source(target),
-                group.Aggregate(0UL, (sum, p) => checked(sum + p.FundedMoneyMicro)), 2U);
+                group.Aggregate(0UL, (sum, p) => checked(sum + p.FundedMoneyMicro)), 2U, target: target);
         }
         var investedEdges = opening.Transport.Edges.Where(e => e.CommittedInvestmentMoneyMicro.GetValueOrDefault() > 0UL)
             .ToDictionary(e => e.Edge);
@@ -280,12 +334,12 @@ public sealed class FoundationInventoryDemandProjector
             switch (_fine.CrossingAtIndices(checked((int)a.FineStrategicCellId.Value - 1), checked((int)b.FineStrategicCellId.Value - 1)))
             {
                 case FoundationFineTransportCrossingKind.Ground:
-                    Add(owner, a, FoundationInventoryDemandSource.GroundLogistics, installed, 1U);
-                    Add(owner, b, FoundationInventoryDemandSource.GroundLogistics, installed, 1U);
+                    Add(owner, a, FoundationInventoryDemandSource.GroundLogistics, installed, 1U, edge: id);
+                    Add(owner, b, FoundationInventoryDemandSource.GroundLogistics, installed, 1U, edge: id);
                     break;
                 case FoundationFineTransportCrossingKind.Port:
                     Add(owner, _fine.SurfaceAt(a) == FoundationFineSurfaceKind.Land ? a : b,
-                        FoundationInventoryDemandSource.PortLogistics, installed, 2U);
+                        FoundationInventoryDemandSource.PortLogistics, installed, 2U, edge: id);
                     break;
                 default: throw new InvalidOperationException("Nonbuildable crossing has installed capital.");
             }
