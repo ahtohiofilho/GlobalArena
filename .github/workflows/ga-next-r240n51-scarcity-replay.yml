@@ -1,0 +1,25 @@
+name: GA-Next R240N51 Scarcity Replay
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationRootNutritionFixedPoint.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicTurnProjector.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicJournalGate.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationSettledFoodIntake.cs'
+      - 'GlobalArena.Runtime/FoundationHumanEfficiencyRuntimeState.cs'
+      - '.github/workflows/ga-next-r240n51-scarcity-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scarcity-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify matched canonical scarcity and restart
+        run: dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R240N51CanonicalScarcityShockAndRestartAttemptReplayWithoutArtificialFood' --logger 'console;verbosity=detailed'
