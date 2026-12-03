@@ -7246,4 +7246,90 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         Assert.Throws<ArgumentException>(() => FoundationSettledFoodIntake.Evaluate(worker, mixed.Skip(1).ToArray(), conversions, p));
     }
 
+
+    [Fact]
+    public void R240N41ZeroNutritionCannotSelfRestartButRealImportedFoodRestoresWork()
+    {
+        var (world, donor, destination, _, incidence, fine) = Fixture();
+        var recipient = world.Workers.Workers.First(w => w.Owner != donor.Owner);
+        var foods = Enumerable.Range(3, 6).Select(i => new CommodityId((uint)i)).ToArray();
+        var grain = foods[0];
+        var source = donor.TacticalTileId!.Value;
+        var coarse = incidence.TileIncidences[checked((int)destination.FineStrategicCellId.Value - 1)]
+            .IncidentCoarseCellIds[0];
+        var people = new[]
+        {
+            new PhysicalWorkerRuntimeRecord(donor.Id, donor.Owner, donor.CellId, grain,
+                1_000_000UL, PhysicalWorkerActivity.Producing, 1_000_000U, source, PhysicalWorkerOccupation.Agriculture),
+            new PhysicalWorkerRuntimeRecord(recipient.Id, recipient.Owner, coarse, grain,
+                1_000_000UL, PhysicalWorkerActivity.Producing, 1_000_000U, destination, PhysicalWorkerOccupation.Agriculture)
+        };
+        var opening = world.WithWorkers(new PhysicalWorkerRuntimeState(people, true, true));
+        var demand = new FoundationActivityCommodityDemandPolicy(foods,
+            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(p => foods.Select(c =>
+                new FoundationActivityCommodityDemandCoefficient(p, c, 1_000_000UL))));
+        var cargo = new FoundationCommodityCargoConversionPolicy("nutrition-recovery-fixture",
+            foods.Select(c => new FoundationCommodityCargoConversion(c, 1_000_000UL)));
+        var edge = Assert.Single(incidence.FineTopology.Edges, e =>
+            e.IncidentCellIds.Contains(source.FineStrategicCellId) &&
+            e.IncidentCellIds.Contains(destination.FineStrategicCellId));
+        var road = new FoundationPhysicalRoutingEdgeCost(
+            new PhysicalTacticalEdgeId(incidence.Refinement.FineParameters, edge.Id),
+            FoundationInfrastructureOwnershipKind.NoInfrastructure, null, 1UL, 0UL);
+        var slices = people.Select(w => new FoundationWorkerTemporalNodeSlice(
+            w.Id, w.TacticalTileId!.Value, 1_000_000U, 1_000_000U,
+            PhysicalWorkerActivity.Producing, PhysicalWorkerOccupation.Agriculture)).ToArray();
+        var presence = FoundationPhysicalPresenceDemographicProjector.Project(opening, slices, demand);
+        FoundationRootNutritionFixedReading Read(PhysicalWorkerId id, FoundationWorkerFoodIntake[] rows)
+            => FoundationRootNutritionFixedPoint.Evaluate(1_000_000UL,
+                rows.Where(r => r.Worker == id).Select(r => new FoundationRootNutritionInput(
+                    r.Commodity, r.ConsumedMicro, 1_000_000UL)), 11UL, 25UL);
+
+        (FoundationWorkerFoodIntake[] Intake, FoundationPhysicalGlobalMarginalCoordinationPlan Market)
+            Close(BigInteger donorH, BigInteger recipientH, bool connected)
+        {
+            var output = people.Select((w, i) => new FoundationTemporalPhysicalProduction(
+                w.Id, w.Owner, w.TacticalTileId!.Value, grain, 1_000_000U,
+                checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(
+                    1_000_000UL, 1_000_000UL, i == 0 ? donorH : recipientH)),
+                PhysicalWorkerOccupation.Agriculture)).ToArray();
+            var calendar = new FoundationTemporalEconomicTurnInputs(presence, slices, output);
+            var market = FoundationTemporalNativeMarginalMarketPlanner.CoordinateVerified(
+                opening, incidence, calendar, demand, cargo, 64, fine, null,
+                connected ? new[] { road } : Array.Empty<FoundationPhysicalRoutingEdgeCost>(),
+                useProgressiveDistribution: true);
+            Assert.Equal(calendar.TotalProductionMicro, market.AllocationAudit.TotalAllocatedGoodsMicro);
+            return (FoundationSettledFoodIntake.Attribute(opening, calendar, market, foods), market);
+        }
+
+        // Explicit zero prior observation, not a missing/newborn reading.
+        var isolated = Close(1_000_000, BigInteger.Zero, false);
+        Assert.Equal(12, isolated.Intake.Length);
+        Assert.All(isolated.Intake.Where(r => r.Worker == recipient.Id), r => Assert.Equal(0UL, r.ConsumedMicro));
+        var zero = Read(recipient.Id, isolated.Intake);
+        Assert.True(zero.EfficiencyMicro.IsZero);
+        var stillIsolated = Close(Read(donor.Id, isolated.Intake).EfficiencyMicro, zero.EfficiencyMicro, false);
+        Assert.True(Read(recipient.Id, stillIsolated.Intake).EfficiencyMicro.IsZero);
+
+        // Same workers, same technical capacity, real available route. Food
+        // comes from the donor's production, not from an invented grant.
+        var connected = Close(Read(donor.Id, stillIsolated.Intake).EfficiencyMicro,
+            Read(recipient.Id, stillIsolated.Intake).EfficiencyMicro, true);
+        var imports = connected.Market.Candidates.Where(r =>
+            r.Buyer == recipient.Owner && r.BuyerTile == destination && r.SourceTile == source).ToArray();
+        Assert.NotEmpty(imports);
+        Assert.Equal(imports.Aggregate(0UL, (sum, r) => checked(sum + r.GoodsMicro)),
+            connected.Intake.Where(r => r.Worker == recipient.Id).Aggregate(0UL, (sum, r) => checked(sum + r.ConsumedMicro)));
+        var recovered = Read(recipient.Id, connected.Intake);
+        Assert.True(recovered.EfficiencyMicro > BigInteger.Zero);
+        var restarted = Close(Read(donor.Id, connected.Intake).EfficiencyMicro, recovered.EfficiencyMicro, false);
+        Assert.Contains(restarted.Market.Candidates, r => r.Seller == recipient.Owner && r.GoodsMicro > 0UL);
+        Assert.True(Read(recipient.Id, restarted.Intake).EfficiencyMicro > BigInteger.Zero);
+
+        // Positive demand alone cannot conjure food when global supply is zero.
+        var empty = Close(BigInteger.Zero, BigInteger.Zero, true);
+        Assert.Empty(empty.Market.Candidates);
+        Assert.All(empty.Intake, r => Assert.Equal(0UL, r.ConsumedMicro));
+        Assert.True(Read(recipient.Id, empty.Intake).EfficiencyMicro.IsZero);
+    }
 }
