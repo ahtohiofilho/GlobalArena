@@ -7768,8 +7768,17 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             e.IncidentCellIds.Contains(pair.Donor.Id) && e.IncidentCellIds.Contains(pair.Recipient.Id));
         var rescueEdge = new PhysicalTacticalEdgeId(incidence.Refinement.FineParameters, crossing.Id);
         var naturalEdge = transport.Edges.Single(e => e.Edge == rescueEdge);
+        ulong roadBaseReference = calibrationRoadReference ?? 2_000_000UL;
         if (calibrationRoadReference.HasValue)
-            Assert.Equal(calibrationRoadReference.Value, naturalEdge.NaturalConstructionCostMoneyMicro!.Value);
+        {
+            // The band is a base quote, not the final terrain-conditioned K.
+            // Independently reconstruct the quadratic surcharge from signed elevations.
+            BigInteger delta = (BigInteger)fine.FineElevationRaw[(int)pair.Donor.Id.Value - 1] -
+                fine.FineElevationRaw[(int)pair.Recipient.Id.Value - 1];
+            BigInteger scale = StrategicScalarField.Denominator;
+            ulong surcharge = checked((ulong)(1_000_000UL * delta * delta / (scale * scale)));
+            Assert.Equal(checked(roadBaseReference + surcharge), naturalEdge.NaturalConstructionCostMoneyMicro!.Value);
+        }
         ulong rescueMoney = logisticRescue
             ? checked(99UL * naturalEdge.NaturalConstructionCostMoneyMicro!.Value) : 0UL;
         ulong constructionRate = calibrationWorkRate ?? (logisticRescue ? 1_000_000_000UL : 1_000_000UL);
@@ -7987,7 +7996,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 earned / (4 * GlobalArenaMoneyScale.FromMoneyMicro(1UL))));
             Assert.InRange(rescueMoney, 1UL, 2_000_000UL);
             Assert.True(GlobalArenaMoneyScale.FromMoneyMicro(rescueMoney) * 4 <= earned);
-            Console.WriteLine($"{tag}_BUDGET freight_factor={freightFactor} work_rate_micro={constructionRate} money_micro={rescueMoney} earned_scaled={earned} road_reference_micro={naturalEdge.NaturalConstructionCostMoneyMicro!.Value} farm_reference_micro={farmReference}");
+            Console.WriteLine($"{tag}_BUDGET freight_factor={freightFactor} work_rate_micro={constructionRate} money_micro={rescueMoney} earned_scaled={earned} road_base_reference_micro={roadBaseReference} road_reference_micro={naturalEdge.NaturalConstructionCostMoneyMicro!.Value} farm_reference_micro={farmReference}");
             var builder = common.Workers.Workers.Where(w => w.Owner == donor).OrderBy(w => w.Id.Value).First();
             foreach (string arm in new[] { "control", "road", "farm" })
             {
@@ -8048,7 +8057,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     var foodOutput = rows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ProducedMicro);
                     var imports = rows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ImportedMicro);
                     var h = state.HumanEfficiency!.Records;
-                    Console.WriteLine($"{tag}_CLOSE freight_factor={freightFactor} work_rate_micro={constructionRate} road_reference_micro={naturalEdge.NaturalConstructionCostMoneyMicro!.Value} farm_reference_micro={farmReference} arm={arm} cycle={cycle} money_micro={(arm == "control" ? 0UL : rescueMoney)} work_micro={work} required_work_micro={required} work_this_close_micro={work - priorWork} activated={(activated ? 1 : 0)} road_capital_micro={roadCapital} farm_capital_micro={farmCapital} freight_cost_micro={cost} farm_opening_quote_micro={technical.WholeTurnOutput} food_micro={foodOutput} imports_micro={imports} goods_micro={sale.ProducedGoodsMicro} donor_cash_scaled={account.CashScaled} donor_credit_scaled={sale.Credits.Single(c => c.Civilization == donor).CashCreditScaled} donor_income_since_fork_scaled={account.TotalSettledEconomicIncomeScaled - common.Treasury.Get(donor).TotalSettledEconomicIncomeScaled} gross_scaled={sale.GrossSalesScaled} freight_scaled={sale.PhysicalFreightScaled} h_sum_micro={h.Aggregate(BigInteger.Zero, (sum, row) => sum + row.EfficiencyMicro)} zero_h={h.Count(row => row.EfficiencyMicro.IsZero)} replay=true");
+                    Console.WriteLine($"{tag}_CLOSE freight_factor={freightFactor} work_rate_micro={constructionRate} road_base_reference_micro={roadBaseReference} road_reference_micro={naturalEdge.NaturalConstructionCostMoneyMicro!.Value} farm_reference_micro={farmReference} arm={arm} cycle={cycle} money_micro={(arm == "control" ? 0UL : rescueMoney)} work_micro={work} required_work_micro={required} work_this_close_micro={work - priorWork} activated={(activated ? 1 : 0)} road_capital_micro={roadCapital} farm_capital_micro={farmCapital} freight_cost_micro={cost} farm_opening_quote_micro={technical.WholeTurnOutput} food_micro={foodOutput} imports_micro={imports} goods_micro={sale.ProducedGoodsMicro} donor_cash_scaled={account.CashScaled} donor_credit_scaled={sale.Credits.Single(c => c.Civilization == donor).CashCreditScaled} donor_income_since_fork_scaled={account.TotalSettledEconomicIncomeScaled - common.Treasury.Get(donor).TotalSettledEconomicIncomeScaled} gross_scaled={sale.GrossSalesScaled} freight_scaled={sale.PhysicalFreightScaled} h_sum_micro={h.Aggregate(BigInteger.Zero, (sum, row) => sum + row.EfficiencyMicro)} zero_h={h.Count(row => row.EfficiencyMicro.IsZero)} replay=true");
                     priorWork = work;
                     if (cycle == finalCycle && arm != "control")
                         Assert.True(activated);
