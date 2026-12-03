@@ -58,7 +58,7 @@ jobs:
           grep -Fx 'GA_NEXT_R239B_INDEPENDENT_READY purchases=false growth=false singleton=true' "$log"
           grep -Fx 'GA_NEXT_R239B_INDEPENDENT_PASS cycles=4 commodities=20 inventory=true own_calendar=true replay=true purchases=false births=false' "$log"
           if grep -E 'GA_NEXT_R239B_INDEPENDENT_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
-      - name: Exercise R239C automatic zero-weight birth policy
+      - name: Exercise R239D automatic births and global pool transition
         env:
           GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
           GA_NEXT_INTERACTIVE_ECONOMY_PREVIEW: '1'
@@ -78,7 +78,7 @@ jobs:
           log="$RUNNER_TEMP/r239c-automatic.log"
           timeout 300 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
           grep -Fx 'GA_NEXT_R239C_AUTOMATIC_READY singleton=true purchases=false zero_weight_skip=true' "$log"
-          grep -Fx 'GA_NEXT_R239C_AUTOMATIC_PASS cycles=8 zero_weight_skip=true counters=true natal=true purchases=false replay=true' "$log"
+          grep -Fx 'GA_NEXT_R239D_GLOBAL_PASS cycles=29 parity_closes=12 global_closes=17 zero_weight_skip=true counters=true natal=true purchases=false replay=true' "$log"
           if grep -E 'GA_NEXT_R239C_AUTOMATIC_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Exercise actual controls
         env:
