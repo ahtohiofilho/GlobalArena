@@ -7716,10 +7716,25 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         AuditProgressiveAgriculturalLaborShock(freightFactor, inheritedRecovery: true,
             calibrationWorkRate: 1_000_000UL, tradeGroundHops: groundHops);
 
+    [Theory]
+    [InlineData(1UL, 1_000_000UL)]
+    [InlineData(1UL, 2_000_000UL)]
+    [InlineData(1UL, 8_000_000UL)]
+    [InlineData(2UL, 1_000_000UL)]
+    [InlineData(2UL, 2_000_000UL)]
+    [InlineData(2UL, 8_000_000UL)]
+    [InlineData(4UL, 1_000_000UL)]
+    [InlineData(4UL, 2_000_000UL)]
+    [InlineData(4UL, 8_000_000UL)]
+    public void R241EGeographicOpportunityVersusConcentration(ulong freightFactor, ulong farmReference) =>
+        AuditProgressiveAgriculturalLaborShock(freightFactor, inheritedRecovery: true,
+            calibrationWorkRate: 1_000_000UL, calibrationFarmReference: farmReference,
+            calibrationRoadReference: 2_000_000UL, expansionCalibration: true, geographicOpportunity: true);
+
     private static void AuditProgressiveAgriculturalLaborShock(ulong freightFactor, bool logisticRescue = false,
         bool budgetedRescue = false, bool automaticRecovery = false, bool demographicRecovery = false,
         bool inheritedRecovery = false, bool fractionalInheritance = false, ulong? calibrationWorkRate = null,
-        ulong? calibrationFarmReference = null, ulong? calibrationRoadReference = null, bool expansionCalibration = false, int tradeGroundHops = 0)
+        ulong? calibrationFarmReference = null, ulong? calibrationRoadReference = null, bool expansionCalibration = false, int tradeGroundHops = 0, bool geographicOpportunity = false)
     {
         var (legacy, _, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -7789,6 +7804,36 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     FoundationFineTransportCrossingKind.Ground
             orderby eligible[id].Quote descending, id.Value, other.Value
             select (Donor: eligible[id], Recipient: eligible[other])).First();
+        // R241E changes only the signed site selection at genesis. Pick a
+        // viable origin with a clearly better vacant neighbor, and a separate
+        // viable foreign neighbor, rather than starting at the global best.
+        StrategicCellId? opportunityDestination = null;
+        if (geographicOpportunity)
+        {
+            var opportunityLinks = (from edge in incidence.FineTopology.Edges
+                from id in edge.IncidentCellIds
+                let other = edge.IncidentCellIds.Single(x => x != id)
+                where eligible.ContainsKey(id) && eligible.ContainsKey(other) &&
+                    fine.CrossingAtIndices((int)id.Value - 1, (int)other.Value - 1) ==
+                        FoundationFineTransportCrossingKind.Ground
+                select (Origin: id, Neighbor: other)).ToLookup(x => x.Origin, x => x.Neighbor);
+            var opportunity = (from group in opportunityLinks
+                let origin = eligible[group.Key]
+                where origin.Quote >= 1_000_000UL
+                from destinationId in group
+                let destination = eligible[destinationId]
+                where destination.Quote > origin.Quote
+                from foreignId in group
+                where foreignId != destinationId
+                let foreignSite = eligible[foreignId]
+                orderby ((BigInteger)destination.Quote * 1_000_000UL / origin.Quote) descending,
+                    destination.Quote descending, origin.Id.Value, destination.Id.Value,
+                    foreignSite.Quote descending, foreignSite.Id.Value
+                select (Origin: origin, Destination: destination, Foreign: foreignSite)).First();
+            pair = (Donor: opportunity.Origin, Recipient: opportunity.Foreign);
+            opportunityDestination = opportunity.Destination.Id;
+            Assert.True(opportunity.Destination.Quote > pair.Donor.Quote);
+        }
         var owners = opening.Civilizations.Civilizations.OrderBy(c => c.Value).ToArray();
         Assert.Equal(2, owners.Length);
         var donor = owners[0];
@@ -7897,6 +7942,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 where edge.IncidentCellIds.Contains(pair.Donor.Id)
                 let id = edge.IncidentCellIds.Single(x => x != pair.Donor.Id)
                 where id != pair.Recipient.Id && eligible.ContainsKey(id) &&
+                    (!geographicOpportunity || id == opportunityDestination!.Value) &&
                     fine.CrossingAtIndices((int)pair.Donor.Id.Value - 1, (int)id.Value - 1) ==
                         FoundationFineTransportCrossingKind.Ground
                 orderby eligible[id].Quote descending, id.Value
@@ -7904,7 +7950,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             expansionTarget = candidate.Node;
             Assert.NotEqual(pair.Donor.Node, candidate.Node);
             Assert.DoesNotContain(opening.Workers.Workers, w => w.TacticalTileId == candidate.Node);
-            Console.WriteLine($"GA_NEXT_R241C_SITE freight_factor={freightFactor} farm_reference_micro={farmReference} origin={pair.Donor.Id.Value} target={candidate.Id.Value} foreign={pair.Recipient.Id.Value} origin_quote_micro={pair.Donor.Quote} target_quote_micro={candidate.Quote}");
+            string expansionTag = geographicOpportunity ? "GA_NEXT_R241E" : "GA_NEXT_R241C";
+            Console.WriteLine($"{expansionTag}_SITE freight_factor={freightFactor} farm_reference_micro={farmReference} origin={pair.Donor.Id.Value} target={candidate.Id.Value} foreign={pair.Recipient.Id.Value} origin_quote_micro={pair.Donor.Quote} target_quote_micro={candidate.Quote}");
         }
 
         (WorldState Next, FoundationTemporalSalesSettledEvent Sale) Close(
@@ -7978,7 +8025,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 var travel = slices.Where(s => s.Activity == PhysicalWorkerActivity.Traveling).Sum(s => (long)s.DurationMicro);
                 var produce = slices.Where(s => s.Activity == PhysicalWorkerActivity.Producing).Sum(s => (long)s.DurationMicro);
                 var atTarget = slices.Where(s => s.Activity == PhysicalWorkerActivity.Producing && s.Node == expansionTarget!.Value).Sum(s => (long)s.DurationMicro);
-                Console.WriteLine($"GA_NEXT_R241C_ACTOR freight_factor={freightFactor} farm_reference_micro={farmReference} arm={scenario.Substring("calibration_".Length)} cycle={cycle} actor={actor.Id.Value} travel_micro={travel} productive_micro={produce} target_productive_micro={atTarget} actor_at_target={(actorAfter.TacticalTileId == expansionTarget ? 1 : 0)} donor_sites={next.Workers.Workers.Where(w => w.Owner == donor).Select(w => w.TacticalTileId).Distinct().Count()} move_order={(moveExpansion ? 1 : 0)}");
+                string actorTag = geographicOpportunity ? "GA_NEXT_R241E" : "GA_NEXT_R241C";
+                Console.WriteLine($"{actorTag}_ACTOR freight_factor={freightFactor} farm_reference_micro={farmReference} arm={scenario.Substring("calibration_".Length)} cycle={cycle} actor={actor.Id.Value} travel_micro={travel} productive_micro={produce} target_productive_micro={atTarget} actor_at_target={(actorAfter.TacticalTileId == expansionTarget ? 1 : 0)} donor_sites={next.Workers.Workers.Where(w => w.Owner == donor).Select(w => w.TacticalTileId).Distinct().Count()} move_order={(moveExpansion ? 1 : 0)}");
             }
             if (fundRescue)
             {
@@ -8134,7 +8182,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         if (calibrationWorkRate.HasValue)
         {
             bool sensitivity = calibrationFarmReference.HasValue;
-            string tag = expansionCalibration ? "GA_NEXT_R241C" : sensitivity ? "GA_NEXT_R241B" : "GA_NEXT_R241A";
+            string tag = geographicOpportunity ? "GA_NEXT_R241E" : expansionCalibration ? "GA_NEXT_R241C" : sensitivity ? "GA_NEXT_R241B" : "GA_NEXT_R241A";
             ulong finalCycle = sensitivity ? 15UL : 9UL;
             // Compare actual competing uses of the same earned budget.
             // Keep starting cash, geography, work rate and actual earned-budget rule matched.
@@ -8213,6 +8261,15 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     var imports = rows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ImportedMicro);
                     var h = state.HumanEfficiency!.Records;
                     Console.WriteLine($"{tag}_CLOSE freight_factor={freightFactor} work_rate_micro={constructionRate} road_base_reference_micro={roadBaseReference} road_reference_micro={naturalEdge.NaturalConstructionCostMoneyMicro!.Value} farm_reference_micro={farmReference} arm={arm} cycle={cycle} money_micro={(fundedArm ? rescueMoney : 0UL)} work_micro={work} required_work_micro={required} work_this_close_micro={work - priorWork} activated={(activated ? 1 : 0)} road_capital_micro={roadCapital} farm_capital_micro={farmCapital} freight_cost_micro={cost} farm_opening_quote_micro={technical.WholeTurnOutput} food_micro={foodOutput} imports_micro={imports} goods_micro={sale.ProducedGoodsMicro} donor_cash_scaled={account.CashScaled} donor_credit_scaled={sale.Credits.Single(c => c.Civilization == donor).CashCreditScaled} donor_income_since_fork_scaled={account.TotalSettledEconomicIncomeScaled - common.Treasury.Get(donor).TotalSettledEconomicIncomeScaled} gross_scaled={sale.GrossSalesScaled} freight_scaled={sale.PhysicalFreightScaled} h_sum_micro={h.Aggregate(BigInteger.Zero, (sum, row) => sum + row.EfficiencyMicro)} zero_h={h.Count(row => row.EfficiencyMicro.IsZero)} replay=true");
+                    if (geographicOpportunity)
+                    {
+                        var donorFoodRows = rows.Where(r => r.Owner == donor).ToArray();
+                        var recipientFoodRows = rows.Where(r => r.Owner == recipient).ToArray();
+                        var donorFood = donorFoodRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ProducedMicro);
+                        var recipientFood = recipientFoodRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ProducedMicro);
+                        Assert.Equal(foodOutput, donorFood + recipientFood);
+                        Console.WriteLine($"GA_NEXT_R241E_REGION freight_factor={freightFactor} farm_reference_micro={farmReference} arm={arm} cycle={cycle} donor_food_micro={donorFood} recipient_food_micro={recipientFood} donor_received_micro={donorFoodRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ReceivedMicro)} recipient_received_micro={recipientFoodRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ReceivedMicro)} donor_h_micro={h.Where(r => r.Owner == donor).Aggregate(BigInteger.Zero, (sum, r) => sum + r.EfficiencyMicro)} recipient_h_micro={h.Where(r => r.Owner == recipient).Aggregate(BigInteger.Zero, (sum, r) => sum + r.EfficiencyMicro)}");
+                    }
                     priorWork = work;
                     if (cycle == finalCycle && fundedArm)
                         Assert.True(activated);
