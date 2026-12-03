@@ -7699,10 +7699,27 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             calibrationWorkRate: 1_000_000UL, calibrationFarmReference: farmReference,
             calibrationRoadReference: 2_000_000UL, expansionCalibration: true);
 
+    [Theory]
+    [InlineData(1UL, 1)]
+    [InlineData(1UL, 2)]
+    [InlineData(1UL, 3)]
+    [InlineData(2UL, 1)]
+    [InlineData(2UL, 2)]
+    [InlineData(2UL, 3)]
+    [InlineData(4UL, 1)]
+    [InlineData(4UL, 2)]
+    [InlineData(4UL, 3)]
+    [InlineData(10UL, 1)]
+    [InlineData(10UL, 2)]
+    [InlineData(10UL, 3)]
+    public void R241DTradeOnsetAcrossGroundDistances(ulong freightFactor, int groundHops) =>
+        AuditProgressiveAgriculturalLaborShock(freightFactor, inheritedRecovery: true,
+            calibrationWorkRate: 1_000_000UL, tradeGroundHops: groundHops);
+
     private static void AuditProgressiveAgriculturalLaborShock(ulong freightFactor, bool logisticRescue = false,
         bool budgetedRescue = false, bool automaticRecovery = false, bool demographicRecovery = false,
         bool inheritedRecovery = false, bool fractionalInheritance = false, ulong? calibrationWorkRate = null,
-        ulong? calibrationFarmReference = null, ulong? calibrationRoadReference = null, bool expansionCalibration = false)
+        ulong? calibrationFarmReference = null, ulong? calibrationRoadReference = null, bool expansionCalibration = false, int tradeGroundHops = 0)
     {
         var (legacy, _, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -7800,7 +7817,60 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.True(FoundationPhysicalAuthoritativeTransportProjector.ProjectUnitFreightCost(naturalEdge, rescueMoney)
                 < FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(naturalEdge));
         }
-        var byOwner = new[] { (Owner: donor, Site: pair.Donor), (Owner: recipient, Site: pair.Recipient) }
+        var tradeRecipient = pair.Recipient;
+        if (tradeGroundHops > 0)
+        {
+            // Use real signed ground topology. Retain the same donor and
+            // choose the closest primitive crop profile to the original
+            // adjacent recipient within each exact shortest ground-hop ring.
+            var adjacency = new Dictionary<StrategicCellId, List<(StrategicCellId Node, ulong Cost)>>();
+            var edgeCosts = transport.Edges.ToDictionary(e => e.Edge);
+            foreach (var edge in incidence.FineTopology.Edges)
+            {
+                var a = edge.IncidentCellIds[0]; var b = edge.IncidentCellIds[1];
+                if (fine.CrossingAtIndices((int)a.Value - 1, (int)b.Value - 1) !=
+                    FoundationFineTransportCrossingKind.Ground) continue;
+                var id = new PhysicalTacticalEdgeId(incidence.Refinement.FineParameters, edge.Id);
+                ulong cost = FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(edgeCosts[id]);
+                if (!adjacency.ContainsKey(a)) adjacency[a] = new();
+                if (!adjacency.ContainsKey(b)) adjacency[b] = new();
+                adjacency[a].Add((b, cost)); adjacency[b].Add((a, cost));
+            }
+            var hops = new Dictionary<StrategicCellId, int> { [pair.Donor.Id] = 0 };
+            var queue = new Queue<StrategicCellId>(); queue.Enqueue(pair.Donor.Id);
+            while (queue.TryDequeue(out var node))
+                foreach (var neighbor in adjacency[node])
+                    if (hops.TryAdd(neighbor.Node, hops[node] + 1)) queue.Enqueue(neighbor.Node);
+            if (tradeGroundHops != 1)
+            {
+                var adjacentRecipientCropQuotes = crops.Keys.Select(c => agriculture.Resolve(pair.Recipient.Node, c).WholeTurnOutput).ToArray();
+                tradeRecipient = eligible.Values.Where(site => hops.GetValueOrDefault(site.Id, -1) == tradeGroundHops)
+                    .OrderBy(site => crops.Keys.Select((c, i) => BigInteger.Abs((BigInteger)agriculture.Resolve(site.Node, c).WholeTurnOutput - adjacentRecipientCropQuotes[i]))
+                        .Aggregate(BigInteger.Zero, (sum, gap) => sum + gap))
+                    .ThenBy(site => site.Id.Value).First();
+            }
+            Assert.Equal(tradeGroundHops, hops[tradeRecipient.Id]);
+            // Independent minimum cost on the ground-only graph, not an
+            // assertion about the actual market's potentially maritime route.
+            var costs = new Dictionary<StrategicCellId, ulong> { [pair.Donor.Id] = 0UL };
+            var frontier = new PriorityQueue<StrategicCellId, ulong>();
+            frontier.Enqueue(pair.Donor.Id, 0UL);
+            while (frontier.TryDequeue(out var routeNode, out var current))
+            {
+                if (costs[routeNode] != current) continue;
+                if (routeNode == tradeRecipient.Id) break;
+                foreach (var neighbor in adjacency[routeNode])
+                {
+                    ulong candidate = checked(current + neighbor.Cost);
+                    if (costs.TryGetValue(neighbor.Node, out var old) && old <= candidate) continue;
+                    costs[neighbor.Node] = candidate; frontier.Enqueue(neighbor.Node, candidate);
+                }
+            }
+            var donorCrops = string.Join(",", crops.Keys.OrderBy(c => (byte)c).Select(c => agriculture.Resolve(pair.Donor.Node, c).WholeTurnOutput));
+            var recipientCrops = string.Join(",", crops.Keys.OrderBy(c => (byte)c).Select(c => agriculture.Resolve(tradeRecipient.Node, c).WholeTurnOutput));
+            Console.WriteLine($"GA_NEXT_R241D_SITE freight_factor={freightFactor} ground_hops={tradeGroundHops} donor={pair.Donor.Id.Value} recipient={tradeRecipient.Id.Value} donor_crops={donorCrops} recipient_crops={recipientCrops} ground_min_cost_micro={costs[tradeRecipient.Id]}");
+        }
+        var byOwner = new[] { (Owner: donor, Site: pair.Donor), (Owner: recipient, Site: tradeRecipient) }
             .ToDictionary(x => x.Owner, x => x.Site);
         opening = opening.WithWorkers(new PhysicalWorkerRuntimeState(opening.Workers.Workers.Select(w =>
         {
@@ -8028,6 +8098,39 @@ public sealed class FoundationTemporalEconomicJournalGateTests
 
         static BigInteger Food(FoundationTemporalSalesSettledEvent sale) =>
             sale.FoodIntake!.Aggregate(BigInteger.Zero, (sum, f) => sum + f.ConsumedMicro);
+        if (tradeGroundHops > 0)
+        {
+            var state = opening;
+            for (ulong cycle = 1UL; cycle <= 12UL; cycle++)
+            {
+                var close = Close(state, cycle, 0, "trade_distance", automatic: true, releaseToAutomatic: cycle == 1UL);
+                state = close.Next;
+                var sale = close.Sale;
+                Assert.All(state.Workers.Workers, w => Assert.Equal(byOwner[w.Owner].Node, w.TacticalTileId));
+                Assert.Empty(state.Constructions.Projects);
+                Assert.Empty(state.ProductiveInfrastructure.Projects);
+                var rows = sale.AuditedLocalEconomics!.Rows;
+                var foodRows = rows.Where(r => r.Commodity.Commodity.Value is >= 3U and <= 8U).ToArray();
+                var imports = rows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ImportedMicro);
+                var exports = rows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ExportedMicro);
+                Assert.Equal(imports, exports);
+                foreach (var owner in owners)
+                {
+                    var account = state.Treasury.Get(owner);
+                    Assert.Equal(opening.Treasury.Get(owner).TotalInfrastructureInvestmentScaled, account.TotalInfrastructureInvestmentScaled);
+                    Assert.Equal(opening.Treasury.Get(owner).CashScaled + account.TotalSettledEconomicIncomeScaled -
+                        opening.Treasury.Get(owner).TotalSettledEconomicIncomeScaled, account.CashScaled);
+                }
+                var food = foodRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ProducedMicro);
+                var foodImports = foodRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ImportedMicro);
+                var donorImports = rows.Where(r => r.Owner == donor).Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ImportedMicro);
+                var recipientImports = rows.Where(r => r.Owner == recipient).Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ImportedMicro);
+                Assert.Equal(imports, donorImports + recipientImports);
+                Console.WriteLine($"GA_NEXT_R241D_CLOSE freight_factor={freightFactor} ground_hops={tradeGroundHops} cycle={cycle} imports_micro={imports} food_imports_micro={foodImports} donor_imports_micro={donorImports} recipient_imports_micro={recipientImports} food_micro={food} goods_micro={sale.ProducedGoodsMicro} freight_scaled={sale.PhysicalFreightScaled} gross_scaled={sale.GrossSalesScaled} h_sum_micro={state.HumanEfficiency!.Records.Aggregate(BigInteger.Zero, (sum, r) => sum + r.EfficiencyMicro)} donor_cash_scaled={state.Treasury.Get(donor).CashScaled} recipient_cash_scaled={state.Treasury.Get(recipient).CashScaled} replay=true");
+            }
+            Assert.Equal(openingHash, hasher.Compute(opening));
+            return;
+        }
         if (calibrationWorkRate.HasValue)
         {
             bool sensitivity = calibrationFarmReference.HasValue;

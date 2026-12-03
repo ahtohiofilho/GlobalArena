@@ -1,0 +1,76 @@
+name: GA-Next R241D Trade Distance
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - 'GlobalArena.Simulation/Foundation/**'
+      - '.github/workflows/ga-next-r241d-trade-distance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trade-distance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Measure trade across actual ground distance rings
+        run: |
+          set -euo pipefail
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R241DTradeOnsetAcrossGroundDistances' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241d.log"
+          python3 - "$RUNNER_TEMP/r241d.log" <<'PY'
+          import sys
+          sites, rows = {}, {}
+          for line in open(sys.argv[1], encoding="utf-8"):
+              if not line.startswith(("GA_NEXT_R241D_SITE ", "GA_NEXT_R241D_CLOSE ")):
+                  continue
+              r = dict(x.split("=",1) for x in line.strip().split()[1:])
+              key = (int(r["freight_factor"]),int(r["ground_hops"]))
+              table = sites if line.startswith("GA_NEXT_R241D_SITE ") else rows
+              if table is rows:
+                  key += (int(r["cycle"]),)
+              assert key not in table or table[key] == r
+              table[key] = r
+          profiles = {(f,h) for f in (1,2,4,10) for h in (1,2,3)}
+          cycles = range(1,13)
+          assert set(sites) == profiles
+          assert set(rows) == {p+(c,) for p in profiles for c in cycles}
+          assert len({r["donor"] for r in sites.values()}) == 1
+          assert len({sites[(1,h)]["recipient"] for h in (1,2,3)}) == 3
+          for p in sorted(profiles):
+              f,h = p
+              site = sites[p]
+              assert site["donor"] != site["recipient"]
+              for k in ("donor","recipient","donor_crops","recipient_crops"):
+                  assert site[k] == sites[(1,h)][k]
+              for k in ("donor_crops","recipient_crops"):
+                  q = [int(x) for x in site[k].split(",")]
+                  assert len(q) == 6 and max(q)>0
+              cost = int(site["ground_min_cost_micro"])
+              assert cost >= f*h*250000
+              a = [rows[p+(c,)] for c in cycles]
+              for r in a:
+                  assert r["replay"] == "true"
+                  assert int(r["imports_micro"]) == int(r["donor_imports_micro"]) + int(r["recipient_imports_micro"])
+                  assert 0 <= int(r["food_imports_micro"]) <= int(r["imports_micro"])
+              active = [int(r["cycle"]) for r in a if int(r["imports_micro"])>0]
+              food_active = [int(r["cycle"]) for r in a if int(r["food_imports_micro"])>0]
+              end = a[-1]
+              print("GA_NEXT_R241D_PROFILE",{
+                  "freight_factor":f,"ground_hops":h,"donor":int(site["donor"]),"recipient":int(site["recipient"]),
+                  "donor_crops":site["donor_crops"],"recipient_crops":site["recipient_crops"],
+                  "ground_min_cost_micro":cost,"first_trade_cycle":min(active,default=None),
+                  "first_food_trade_cycle":min(food_active,default=None),"trade_cycles":len(active),
+                  "cumulative_imports_micro":sum(int(r["imports_micro"]) for r in a),
+                  "cumulative_food_imports_micro":sum(int(r["food_imports_micro"]) for r in a),
+                  "final_imports_micro":int(end["imports_micro"]),"final_food_micro":int(end["food_micro"]),
+                  "final_h_sum_micro":int(end["h_sum_micro"]),"final_freight_scaled":int(end["freight_scaled"]),
+                  "donor_cash_scaled":int(end["donor_cash_scaled"]),"recipient_cash_scaled":int(end["recipient_cash_scaled"])})
+          for h in (1,2,3):
+              assert all(int(sites[(a,h)]["ground_min_cost_micro"]) < int(sites[(b,h)]["ground_min_cost_micro"])
+                         for a,b in ((1,2),(2,4),(4,10)))
+          print("GA_NEXT_R241D_PASS profiles=12 closes=144 replay=true")
+          PY
