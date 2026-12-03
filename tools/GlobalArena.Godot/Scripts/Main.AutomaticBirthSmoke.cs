@@ -26,8 +26,13 @@ public partial class Main
                 throw new InvalidOperationException("Automatic birth singleton opening mismatch.");
             int[] expectedHumanOpening = { 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
             int globalCloses = 0;
+            int aiProductiveFunding = 0, aiLogisticsFunding = 0, aiMoves = 0, tradeCloses = 0;
+            bool humanFundingObserved = false, humanCapitalActivated = false;
+            var founder = start.Workers.Workers.Single(w => w.Owner == human);
+            var ai = host.AiCivilizations.Single();
+            var target = new FoundationProductiveTarget(founder.TacticalTileId!.Value, FoundationProductiveActivity.Agriculture);
             int civilizationCount = start.Civilizations.Civilizations.Count;
-            for (int index = 0; index < 29; index++)
+            for (int index = 0; index < 99; index++)
             {
                 ulong cycle = (ulong)index + 1UL;
                 var before = host.Snapshot;
@@ -35,6 +40,11 @@ public partial class Main
                 var opening = before.Workers.Workers.ToDictionary(w => w.Id);
                 if (index < expectedHumanOpening.Length && opening.Values.Count(w => w.Owner == human) != expectedHumanOpening[index])
                     throw new InvalidOperationException("Unexpected human opening population.");
+                // Preserve the previously certified 29-close trajectory, then
+                // exercise a real human investment using earned treasury.
+                if (cycle == 30UL)
+                    host.QueueHumanProductiveFunding(human, target, 100_000UL,
+                        new[] { new FoundationFundedWorkerInsertion(founder.Id, 0) });
                 var forecast = host.GetHumanProjectedCalendar(human);
                 if (forecast.Any(s => opening[s.Worker].Owner != human) ||
                     host.StateHash != beforeHash)
@@ -96,12 +106,43 @@ public partial class Main
                         after.WorkerOrders.Queues.Single(q => q.Worker == child.Id).Orders.Count != 0)
                         throw new InvalidOperationException("Invalid natal location, newborn activity or owner.");
                 }
+                foreach (var account in after.Treasury.Accounts)
+                    if (account.CashScaled.Sign < 0 ||
+                        account.CashScaled != account.TotalSettledEconomicIncomeScaled -
+                            account.TotalInfrastructureInvestmentScaled - account.TotalNavalFareDebitsScaled -
+                            account.TotalDemographicPurchaseDebitsScaled)
+                        throw new InvalidOperationException("Treasury does not reconcile to actual income and investment.");
+                var trade = host.GetLastClosedEconomicTradeView(human);
+                if (trade.EconomicCycleOrdinal != cycle)
+                    throw new InvalidOperationException("Trade read model not bound to current economic close.");
+                if (trade.UsedEdges.Count > 0) tradeCloses++;
+                aiProductiveFunding += receipt.ProductiveFunding.Count(e => e.Investor == ai);
+                aiLogisticsFunding += receipt.PersistentFunding.Count(e => e.Investor == ai);
+                aiMoves += receipt.PersistentEdits.Count(e => e.Edit.Issuer == ai &&
+                    e.Edit.OrderKind == GlobalArena.Runtime.PersistentOrders.FoundationWorkerOrderKind.Move);
+                if (cycle == 30UL)
+                {
+                    humanFundingObserved = receipt.ProductiveFunding.Any(e => e.Investor == human &&
+                        e.Target == target && e.MoneyMicro == 100_000UL);
+                    if (!humanFundingObserved)
+                        throw new InvalidOperationException("Human productive funding did not close.");
+                }
+                humanCapitalActivated |= after.ProductiveInfrastructure.Projects.Any(p =>
+                    p.Investor == human && p.Target == target && p.IsActivated);
+                if (cycle == 29UL || cycle == 49UL || cycle == 99UL)
+                {
+                    var humanAccount = after.Treasury.Get(human);
+                    var aiAccount = after.Treasury.Get(ai);
+                    GD.Print($"GA_NEXT_R239E_CHECKPOINT turn={cycle + 1UL} human={after.Workers.Workers.Count(w => w.Owner == human)} ai={after.Workers.Workers.Count(w => w.Owner == ai)} human_cash_scaled={humanAccount.CashScaled} ai_cash_scaled={aiAccount.CashScaled} gross_scaled={sale.GrossSalesScaled} freight_scaled={sale.PhysicalFreightScaled} produced_micro={sale.ProducedGoodsMicro} trade_closes={tradeCloses} ai_productive={aiProductiveFunding} ai_logistics={aiLogisticsFunding} ai_moves={aiMoves} human_funding={humanFundingObserved} human_activated={humanCapitalActivated} hash={host.StateHash.HexDigest} replay=true");
+                }
+                if (cycle == 29UL)
+                    GD.Print("GA_NEXT_R239D_GLOBAL_PASS cycles=29 parity_closes=12 global_closes=17 zero_weight_skip=true counters=true natal=true purchases=false replay=true");
                 GD.Print($"GA_NEXT_R239C_CYCLE cycle={cycle} human_opening={opening.Values.Count(w => w.Owner == human)} pool={(cycle <= 12UL ? "owner" : "global")} human_births={newborns.Count(w => w.Owner == human)} total_births={newborns.Length} replay=true");
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             }
-            if (globalCloses != 17)
-                throw new InvalidOperationException("Missing global-pool closes.");
-            GD.Print("GA_NEXT_R239D_GLOBAL_PASS cycles=29 parity_closes=12 global_closes=17 zero_weight_skip=true counters=true natal=true purchases=false replay=true");
+            if (globalCloses != 87 || !humanFundingObserved || !humanCapitalActivated)
+                throw new InvalidOperationException("Missing long-horizon global closes or human capital activation.");
+            GD.Print("GA_NEXT_R239E_LONG_PASS cycles=99 turn=100 parity_closes=12 global_closes=87 treasury=true investment=true replay=true");
             GetTree().Quit(0);
         }
         catch (Exception ex)
