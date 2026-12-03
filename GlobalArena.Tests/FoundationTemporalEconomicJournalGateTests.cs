@@ -7750,10 +7750,22 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         AuditProgressiveAgriculturalLaborShock(freightFactor, inheritedRecovery: true,
             calibrationWorkRate: 1_000_000UL, tradeGroundHops: groundHops, singletonGrowthCalibration: true);
 
+    [Theory]
+    [InlineData(1UL, false)]
+    [InlineData(1UL, true)]
+    [InlineData(2UL, false)]
+    [InlineData(2UL, true)]
+    [InlineData(4UL, false)]
+    [InlineData(4UL, true)]
+    public void R241HGrowingPopulationStrategicTradeoffs(ulong freightFactor, bool geographicOpportunity) =>
+        AuditProgressiveAgriculturalLaborShock(freightFactor, inheritedRecovery: true,
+            calibrationWorkRate: 1_000_000UL, tradeGroundHops: 1, geographicOpportunity: geographicOpportunity,
+            singletonGrowthCalibration: true, growingStrategyCalibration: true);
+
     private static void AuditProgressiveAgriculturalLaborShock(ulong freightFactor, bool logisticRescue = false,
         bool budgetedRescue = false, bool automaticRecovery = false, bool demographicRecovery = false,
         bool inheritedRecovery = false, bool fractionalInheritance = false, ulong? calibrationWorkRate = null,
-        ulong? calibrationFarmReference = null, ulong? calibrationRoadReference = null, bool expansionCalibration = false, int tradeGroundHops = 0, bool geographicOpportunity = false, bool mineralAccessCalibration = false, bool singletonGrowthCalibration = false)
+        ulong? calibrationFarmReference = null, ulong? calibrationRoadReference = null, bool expansionCalibration = false, int tradeGroundHops = 0, bool geographicOpportunity = false, bool mineralAccessCalibration = false, bool singletonGrowthCalibration = false, bool growingStrategyCalibration = false)
     {
         var (legacy, _, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -7967,7 +7979,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             }
             var donorCrops = string.Join(",", crops.Keys.OrderBy(c => (byte)c).Select(c => agriculture.Resolve(pair.Donor.Node, c).WholeTurnOutput));
             var recipientCrops = string.Join(",", crops.Keys.OrderBy(c => (byte)c).Select(c => agriculture.Resolve(tradeRecipient.Node, c).WholeTurnOutput));
-            string distanceTag = singletonGrowthCalibration ? "GA_NEXT_R241G" : "GA_NEXT_R241D";
+            string distanceTag = growingStrategyCalibration ? "GA_NEXT_R241H_DISTANCE" : singletonGrowthCalibration ? "GA_NEXT_R241G" : "GA_NEXT_R241D";
             Console.WriteLine($"{distanceTag}_SITE freight_factor={freightFactor} ground_hops={tradeGroundHops} donor={pair.Donor.Id.Value} recipient={tradeRecipient.Id.Value} donor_crops={donorCrops} recipient_crops={recipientCrops} ground_min_cost_micro={costs[tradeRecipient.Id]}");
         }
         var byOwner = new[] { (Owner: donor, Site: pair.Donor), (Owner: recipient, Site: tradeRecipient) }
@@ -8009,6 +8021,21 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Console.WriteLine($"{expansionTag}_SITE freight_factor={freightFactor} farm_reference_micro={farmReference} origin={pair.Donor.Id.Value} target={candidate.Id.Value} foreign={pair.Recipient.Id.Value} origin_quote_micro={pair.Donor.Quote} target_quote_micro={candidate.Quote}");
         }
 
+        if (growingStrategyCalibration)
+        {
+            var strategyDestination = (from edge in incidence.FineTopology.Edges
+                where edge.IncidentCellIds.Contains(pair.Donor.Id)
+                let id = edge.IncidentCellIds.Single(x => x != pair.Donor.Id)
+                where id != pair.Recipient.Id && eligible.ContainsKey(id) &&
+                    (!geographicOpportunity || id == opportunityDestination!.Value) &&
+                    fine.CrossingAtIndices((int)pair.Donor.Id.Value - 1, (int)id.Value - 1) ==
+                        FoundationFineTransportCrossingKind.Ground
+                orderby eligible[id].Quote descending, id.Value
+                select eligible[id]).First();
+            expansionTarget = strategyDestination.Node;
+            Assert.DoesNotContain(opening.Workers.Workers, w => w.TacticalTileId == expansionTarget);
+            Console.WriteLine($"GA_NEXT_R241H_SITE freight_factor={freightFactor} opportunity={(geographicOpportunity ? 1 : 0)} origin={pair.Donor.Id.Value} target={strategyDestination.Id.Value} foreign={pair.Recipient.Id.Value} origin_quote_micro={pair.Donor.Quote} target_quote_micro={strategyDestination.Quote}");
+        }
         if (mineralAccessCalibration)
         {
             expansionTarget = eligible[opportunityDestination!.Value].Node;
@@ -8267,11 +8294,16 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 enableLocalPriceAllocation: true, enableDefaultAutomaticBase: true,
                 enableExclusiveNodeLabor: true, minerals: minerals,
                 inventoryDemandPolicy: FoundationInventoryDemandPolicy.CreateCandidate(), automaticBirths: true);
-            foreach (string growthArm in new[] { "fixed", "growth" })
+            string growthTag = growingStrategyCalibration ? "GA_NEXT_R241H" : "GA_NEXT_R241G";
+            var strategyActor = opening.Workers.Workers.Single(w => w.Owner == donor).Id;
+            foreach (string growthArm in growingStrategyCalibration
+                ? new[] { "control", "farm", "road", "expand" } : new[] { "fixed", "growth" })
             {
-                bool grows = growthArm == "growth";
+                bool grows = growingStrategyCalibration || growthArm == "growth";
                 var growthPhase = grows ? singletonBirthPhase : phase;
                 var growthState = opening;
+                ulong strategyBudget = 0UL;
+                ulong strategyPriorWork = 0UL;
                 for (ulong growthCycle = 1UL; growthCycle <= 12UL; growthCycle++)
                 {
                     var growthPrevious = growthState;
@@ -8285,6 +8317,29 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                             new FoundationPersistentOrderEdit(w.Owner,w.Id,FoundationPersistentOrderEditKind.SetBaseActivity,
                                 BaseActivity: new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Automatic)))).ToArray()
                         : Array.Empty<ISimulationCommand>();
+                    if (growingStrategyCalibration && growthCycle == 4UL)
+                    {
+                        BigInteger strategyEarned = growthPrevious.Treasury.Get(donor).CashScaled - opening.Treasury.Get(donor).CashScaled;
+                        Assert.True(strategyEarned.Sign > 0);
+                        strategyBudget = checked((ulong)BigInteger.Min(2_000_000UL,
+                            strategyEarned / (4 * GlobalArenaMoneyScale.FromMoneyMicro(1UL))));
+                        Assert.InRange(strategyBudget, 1UL, 2_000_000UL);
+                        Assert.True(GlobalArenaMoneyScale.FromMoneyMicro(strategyBudget) * 4 <= strategyEarned);
+                        Console.WriteLine($"GA_NEXT_R241H_FORK freight_factor={freightFactor} opportunity={(geographicOpportunity ? 1 : 0)} arm={growthArm} budget_micro={strategyBudget} earned_scaled={strategyEarned} opening={growthCensus.Count} hash={growthBefore.HexDigest}");
+                        if (growthArm == "farm")
+                            growthCommands = new ISimulationCommand[] { new FoundationProductiveFundingCommand(
+                                new CommandId(growthContext.Turn, 1UL), donor, farmTarget, strategyBudget)
+                                { Assignments = new[] { new FoundationFundedWorkerInsertion(strategyActor, 0) } } };
+                        else if (growthArm == "road")
+                            growthCommands = new ISimulationCommand[] { new FoundationFundedWorkerIntentCommand(
+                                new CommandId(growthContext.Turn, 1UL), donor, rescueEdge, strategyBudget,
+                                new[] { new FoundationFundedWorkerInsertion(strategyActor, 0) }) };
+                        else if (growthArm == "expand")
+                            growthCommands = new ISimulationCommand[] { new FoundationPersistentOrderEditCommand(
+                                new CommandId(growthContext.Turn, 1UL), new FoundationPersistentOrderEdit(donor, strategyActor,
+                                    FoundationPersistentOrderEditKind.Insert, Index: 0,
+                                    OrderKind: FoundationWorkerOrderKind.Move, Destination: expansionTarget!.Value)) };
+                    }
                     var growthResult = growthPhase.Resolve(new TurnResolutionInput(growthPrevious, growthCommands, growthContext), growthPrevious);
                     growthState = growthResult.ResultingWorldState;
                     var growthSale = Assert.Single(growthResult.Events.OfType<FoundationTemporalSalesSettledEvent>());
@@ -8350,20 +8405,72 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     Assert.Equal(growthQuantum.WorldFoodMicro,growthOutput);
                     Assert.Equal(growthImports,growthRows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.ExportedMicro));
                     Assert.Equal(growthOutput,growthFoodRows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.ReceivedMicro));
-                    Assert.Empty(growthState.Constructions.Projects);
-                    Assert.Empty(growthState.ProductiveInfrastructure.Projects);
-                    Assert.All(growthState.Workers.Workers,w=>Assert.Equal(byOwner[w.Owner].Node,w.TacticalTileId));
+                    ulong strategyWork = 0UL, strategyRequired = 0UL;
+                    bool strategyActivated = false;
+                    bool strategyFunded = growingStrategyCalibration && growthCycle >= 4UL &&
+                        (growthArm == "farm" || growthArm == "road");
+                    ulong strategyFarmCapital = growthState.ProductiveInfrastructure.Read(farmTarget).ActivatedCapitalMoneyMicro;
+                    var strategyRoad = growthState.Transport.Edges.Single(e => e.Edge == rescueEdge);
+                    ulong strategyRoadCapital = strategyRoad.CommittedInvestmentMoneyMicro.GetValueOrDefault();
+                    if (strategyFunded && growthArm == "farm")
+                    {
+                        var strategyProject = Assert.Single(growthState.ProductiveInfrastructure.Projects);
+                        Assert.Equal(farmTarget, strategyProject.Target);
+                        strategyWork = strategyProject.CompletedWorkMicro;
+                        strategyRequired = strategyProject.RequiredWorkMicro;
+                        strategyActivated = strategyProject.IsActivated;
+                        Assert.Empty(growthState.Constructions.Projects);
+                    }
+                    else if (strategyFunded && growthArm == "road")
+                    {
+                        var strategyProject = Assert.Single(growthState.Constructions.Projects);
+                        Assert.Equal(rescueEdge, strategyProject.Edge);
+                        strategyWork = strategyProject.CompletedWorkMicro;
+                        strategyRequired = strategyProject.RequiredWorkMicro;
+                        strategyActivated = strategyProject.IsActivated;
+                        Assert.Empty(growthState.ProductiveInfrastructure.Projects);
+                    }
+                    else
+                    {
+                        Assert.Empty(growthState.Constructions.Projects);
+                        Assert.Empty(growthState.ProductiveInfrastructure.Projects);
+                    }
+                    Assert.Equal(strategyActivated && growthArm == "farm" ? strategyBudget : 0UL, strategyFarmCapital);
+                    Assert.Equal(strategyActivated && growthArm == "road" ? strategyBudget : 0UL, strategyRoadCapital);
+                    Assert.Equal(strategyFunded ? strategyBudget : 0UL, strategyRequired);
+                    Assert.InRange(strategyWork, strategyPriorWork, strategyRequired);
+                    Assert.InRange(strategyWork - strategyPriorWork, 0UL, 1_000_000UL);
+                    Assert.Equal(strategyFunded && strategyWork == strategyRequired, strategyActivated);
+                    if (growingStrategyCalibration)
+                    {
+                        var strategySlices = growthTimeline.Slices.Where(r => r.Worker == strategyActor).ToArray();
+                        long strategyTravel = strategySlices.Where(r => r.Activity == PhysicalWorkerActivity.Traveling).Sum(r => (long)r.DurationMicro);
+                        long strategyTargetWork = strategySlices.Where(r => r.Activity == PhysicalWorkerActivity.Producing &&
+                            r.Node == expansionTarget!.Value).Sum(r => (long)r.DurationMicro);
+                        var strategyActorAfter = growthState.Workers.Workers.Single(w => w.Id == strategyActor);
+                        Assert.All(growthState.Workers.Workers, w =>
+                            Assert.True(w.TacticalTileId == byOwner[w.Owner].Node ||
+                                (growthArm == "expand" && w.Owner == donor && w.TacticalTileId == expansionTarget)));
+                        if (growthCycle == 12UL && strategyFunded) Assert.True(strategyActivated);
+                        if (growthCycle == 12UL && growthArm == "expand")
+                            Assert.Equal(expansionTarget, strategyActorAfter.TacticalTileId);
+                        Console.WriteLine($"GA_NEXT_R241H_ACTION freight_factor={freightFactor} opportunity={(geographicOpportunity ? 1 : 0)} arm={growthArm} cycle={growthCycle} actor={strategyActor.Value} money_micro={(strategyFunded ? strategyBudget : 0UL)} work_micro={strategyWork} work_this_close_micro={strategyWork - strategyPriorWork} activated={(strategyActivated ? 1 : 0)} farm_capital_micro={strategyFarmCapital} road_capital_micro={strategyRoadCapital} travel_micro={strategyTravel} target_work_micro={strategyTargetWork} at_target={(strategyActorAfter.TacticalTileId == expansionTarget ? 1 : 0)} donor_sites={growthState.Workers.Workers.Where(w => w.Owner == donor).Select(w => w.TacticalTileId).Distinct().Count()} freight_cost_micro={FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(strategyRoad)}");
+                    }
+                    else
+                        Assert.All(growthState.Workers.Workers,w=>Assert.Equal(byOwner[w.Owner].Node,w.TacticalTileId));
+                    strategyPriorWork = strategyWork;
                     foreach (var growthOwner in owners)
                     {
                         var growthAccount = growthState.Treasury.Get(growthOwner);
-                        Assert.Equal(opening.Treasury.Get(growthOwner).TotalInfrastructureInvestmentScaled,growthAccount.TotalInfrastructureInvestmentScaled);
-                        Assert.Equal(opening.Treasury.Get(growthOwner).CashScaled + growthAccount.TotalSettledEconomicIncomeScaled -
+                        var strategyDebit = GlobalArenaMoneyScale.FromMoneyMicro(strategyFunded && growthOwner == donor ? strategyBudget : 0UL);
+                        Assert.Equal(opening.Treasury.Get(growthOwner).TotalInfrastructureInvestmentScaled + strategyDebit,growthAccount.TotalInfrastructureInvestmentScaled);
+                        Assert.Equal(opening.Treasury.Get(growthOwner).CashScaled - strategyDebit + growthAccount.TotalSettledEconomicIncomeScaled -
                             opening.Treasury.Get(growthOwner).TotalSettledEconomicIncomeScaled,growthAccount.CashScaled);
                         var ownerReadings = growthLedger.Records.Where(r=>r.Owner==growthOwner).ToArray();
                         var ownerRows = growthFoodRows.Where(r=>r.Owner==growthOwner).ToArray();
-                        Console.WriteLine($"GA_NEXT_R241G_REGION freight_factor={freightFactor} ground_hops={tradeGroundHops} arm={growthArm} cycle={growthCycle} owner={growthOwner.Value} opening={ownerReadings.Length} closing={growthState.Workers.Workers.Count(w=>w.Owner==growthOwner)} births={growthBirth?.Newborns.Count(w=>w.Owner==growthOwner) ?? 0} food_micro={ownerRows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.ProducedMicro)} received_micro={ownerRows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.ReceivedMicro)} h_sum_micro={ownerReadings.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.EfficiencyMicro)} zero_h={ownerReadings.Count(r=>r.EfficiencyMicro.IsZero)} cash_scaled={growthAccount.CashScaled}");
+                        Console.WriteLine($"{growthTag}_REGION freight_factor={freightFactor} ground_hops={tradeGroundHops}{(growingStrategyCalibration ? $" opportunity={(geographicOpportunity ? 1 : 0)}" : "")} arm={growthArm} cycle={growthCycle} owner={growthOwner.Value} opening={ownerReadings.Length} closing={growthState.Workers.Workers.Count(w=>w.Owner==growthOwner)} births={growthBirth?.Newborns.Count(w=>w.Owner==growthOwner) ?? 0} food_micro={ownerRows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.ProducedMicro)} received_micro={ownerRows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.ReceivedMicro)} h_sum_micro={ownerReadings.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.EfficiencyMicro)} zero_h={ownerReadings.Count(r=>r.EfficiencyMicro.IsZero)} cash_scaled={growthAccount.CashScaled}");
                     }
-                    Console.WriteLine($"GA_NEXT_R241G_CLOSE freight_factor={freightFactor} ground_hops={tradeGroundHops} arm={growthArm} cycle={growthCycle} opening={growthCensus.Count} closing={growthState.Workers.Workers.Count} births={growthBirthCount} inherited={growthLedger.Inherited.Count} inherited_zero={growthLedger.Inherited.Count(r=>r.EfficiencyMicro.IsZero)} inherited_replaced={growthPrior.Inherited.Count} food_micro={growthOutput} imports_micro={growthImports} goods_micro={growthSale.ProducedGoodsMicro} h_sum_micro={growthLedger.Records.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.EfficiencyMicro)} gross_scaled={growthSale.GrossSalesScaled} freight_scaled={growthSale.PhysicalFreightScaled} replay=true");
+                    Console.WriteLine($"{growthTag}_CLOSE freight_factor={freightFactor} ground_hops={tradeGroundHops}{(growingStrategyCalibration ? $" opportunity={(geographicOpportunity ? 1 : 0)}" : "")} arm={growthArm} cycle={growthCycle} opening={growthCensus.Count} closing={growthState.Workers.Workers.Count} births={growthBirthCount} inherited={growthLedger.Inherited.Count} inherited_zero={growthLedger.Inherited.Count(r=>r.EfficiencyMicro.IsZero)} inherited_replaced={growthPrior.Inherited.Count} food_micro={growthOutput} imports_micro={growthImports} goods_micro={growthSale.ProducedGoodsMicro} h_sum_micro={growthLedger.Records.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.EfficiencyMicro)} gross_scaled={growthSale.GrossSalesScaled} freight_scaled={growthSale.PhysicalFreightScaled} replay=true");
                 }
                 Assert.Equal(openingHash, hasher.Compute(opening));
             }
