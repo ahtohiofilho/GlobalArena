@@ -338,7 +338,44 @@ public static class FoundationTemporalEconomicJournalGate
         // is the only source of installed demand. Replay derives it again.
         if (inventoryDemand is not null && (minerals is null || agriculture is null))
             throw new InvalidOperationException("Installed demand requires the full signed mineral economy.");
-        var installed = inventoryDemand?.Project(beginning) ?? Array.Empty<FoundationPhysicalPresenceDemand>();
+        bool auditInventory = inventoryDemand is not null &&
+            System.Environment.GetEnvironmentVariable("GA_NEXT_R240C2_INVENTORY_AUDIT") == "1" &&
+            System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1";
+        var provenance = auditInventory ? inventoryDemand!.ProjectWithProvenance(beginning) : null;
+        var installed = provenance?.Demand ?? inventoryDemand?.Project(beginning) ??
+            Array.Empty<FoundationPhysicalPresenceDemand>();
+        if (provenance is not null)
+        {
+            var regrouped = provenance.Contributions.GroupBy(r => (r.Owner, r.Node, r.Commodity))
+                .Select(g =>
+                {
+                    ulong amount = g.Aggregate(0UL, (sum, r) => checked(sum + r.DemandMicro));
+                    var exact = g.Aggregate(System.Numerics.BigInteger.Zero, (sum, r) => sum + r.Numerator);
+                    if (amount != exact / provenance.Denominator)
+                        throw new InvalidOperationException("Installed provenance floor mismatch.");
+                    return new FoundationPhysicalPresenceDemand(g.Key.Owner, g.Key.Node, g.Key.Commodity, amount);
+                }).Where(r => r.DemandMicro > 0UL)
+                .OrderBy(r => r.Owner.Value).ThenBy(r => r.Node.FineStrategicCellId.Value)
+                .ThenBy(r => r.Commodity.Value).ToArray();
+            if (!regrouped.SequenceEqual(installed))
+                throw new InvalidOperationException("Installed provenance differs from market demand.");
+            var edgeLedger = beginning.Transport.Edges.ToDictionary(e => e.Edge);
+            foreach (var row in provenance.Contributions)
+            {
+                if (row.Target is { } target)
+                {
+                    var capital = beginning.ProductiveInfrastructure.Read(target);
+                    if (capital.ReservedOwner != row.Owner || capital.ActivatedCapitalMoneyMicro != row.InstalledMoneyMicro ||
+                        target.Node != row.Node)
+                        throw new InvalidOperationException("Invalid productive provenance source.");
+                }
+                else if (row.Edge is not { } edge || !edgeLedger.TryGetValue(edge, out var capital) ||
+                    capital.InfrastructureOwner != row.Owner ||
+                    capital.CommittedInvestmentMoneyMicro != row.InstalledMoneyMicro)
+                    throw new InvalidOperationException("Invalid logistical provenance source.");
+            }
+            Console.WriteLine($"GA_NEXT_R240C2_INVENTORY cycle={checked(staged.Treasury.LastSettledEconomicCycleOrdinal + 1UL)} productive={provenance.Contributions.Count(r => r.Target.HasValue)} logistics={provenance.Contributions.Count(r => r.Edge.HasValue)} exact=true");
+        }
         if (agriculture is not null && installed.Any(d => agriculture.Commodities.Contains(d.Commodity)))
             throw new InvalidOperationException("Food inventory demand requires a separate nutrition attribution contract.");
         var financial = FoundationTemporalFinancialReconciler.Evaluate(
