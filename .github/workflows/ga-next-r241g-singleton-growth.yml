@@ -1,0 +1,101 @@
+name: GA-Next R241G Singleton Growth
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - 'GlobalArena.Simulation/Foundation/**'
+      - '.github/workflows/ga-next-r241g-singleton-growth.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  singleton-growth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compare fixed and growing singleton starts
+        run: |
+          set -euo pipefail
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R241GSingletonAutomaticDemographicCalibration' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241g.log"
+          python3 - "$RUNNER_TEMP/r241g.log" <<'PY'
+          import sys
+          tables = {k: {} for k in ("SITE","CLOSE","REGION")}
+          for line in open(sys.argv[1],encoding="utf-8"):
+              for kind, table in tables.items():
+                  if not line.startswith("GA_NEXT_R241G_" + kind + " "):
+                      continue
+                  r = dict(x.split("=",1) for x in line.strip().split()[1:])
+                  key = (int(r["freight_factor"]),int(r["ground_hops"]))
+                  if kind != "SITE":
+                      key += (r["arm"],int(r["cycle"]))
+                  if kind == "REGION":
+                      key += (int(r["owner"]),)
+                  assert key not in table or table[key] == r
+                  table[key] = r
+          profiles = {(f,h) for f in (1,2,4) for h in (1,3)}
+          arms = ("fixed","growth")
+          cycles = range(1,13)
+          assert set(tables["SITE"]) == profiles
+          keys = {p+(a,c) for p in profiles for a in arms for c in cycles}
+          assert set(tables["CLOSE"]) == keys
+          owner_ids = {key[-1] for key in tables["REGION"]}
+          assert len(owner_ids) == 2
+          assert set(tables["REGION"]) == {key+(owner,) for key in keys for owner in owner_ids}
+          def v(p,a,c,k):
+              return int(tables["CLOSE"][p+(a,c)][k])
+          for p in sorted(profiles):
+              f,h = p
+              site = tables["SITE"][p]
+              for k in ("donor","recipient","donor_crops","recipient_crops"):
+                  assert site[k] == tables["SITE"][(1,h)][k]
+              assert site["donor"] != site["recipient"]
+              assert int(site["ground_min_cost_micro"]) >= f*h*250000
+              for a in arms:
+                  prior_close, prior_births = 2,0
+                  owner_prior = dict.fromkeys(owner_ids,1)
+                  for c in cycles:
+                      r = tables["CLOSE"][p+(a,c)]
+                      assert r["replay"] == "true"
+                      assert int(r["opening"]) == prior_close
+                      assert int(r["closing"]) == prior_close + int(r["births"])
+                      assert int(r["inherited"]) == int(r["births"])
+                      assert int(r["inherited_replaced"]) == prior_births
+                      assert 0 <= int(r["inherited_zero"]) <= int(r["births"])
+                      if a == "fixed":
+                          assert int(r["births"]) == 0 and int(r["closing"]) == 2
+                      prior_close, prior_births = int(r["closing"]),int(r["births"])
+                      regions = [tables["REGION"][p+(a,c,owner)] for owner in owner_ids]
+                      for rr in regions:
+                          owner = int(rr["owner"])
+                          assert int(rr["opening"]) == owner_prior[owner]
+                          assert int(rr["closing"]) == int(rr["opening"]) + int(rr["births"])
+                          assert 0 <= int(rr["zero_h"]) <= int(rr["opening"])
+                          owner_prior[owner] = int(rr["closing"])
+                      for k in ("opening","closing","births","food_micro","h_sum_micro"):
+                          assert sum(int(rr[k]) for rr in regions) == int(r[k])
+                      assert sum(int(rr["received_micro"]) for rr in regions) == int(r["food_micro"])
+                  active = [c for c in cycles if v(p,a,c,"imports_micro") > 0]
+                  if a == "growth":
+                      assert v(p,a,12,"closing") > 2
+                  print("GA_NEXT_R241G_PROFILE",{
+                      "freight_factor":f,"ground_hops":h,"arm":a,
+                      "final_population":v(p,a,12,"closing"),
+                      "final_measured_population":v(p,a,12,"opening"),
+                      "total_births":sum(v(p,a,c,"births") for c in cycles),
+                      "zero_inheritance_count":sum(v(p,a,c,"inherited_zero") for c in cycles),
+                      "first_trade_cycle":min(active,default=None),"trade_cycles":len(active),
+                      "cumulative_imports_micro":sum(v(p,a,c,"imports_micro") for c in cycles),
+                      "final_food_micro":v(p,a,12,"food_micro"),
+                      "final_h_sum_micro":v(p,a,12,"h_sum_micro"),
+                      "final_gross_scaled":v(p,a,12,"gross_scaled"),
+                      "final_freight_scaled":v(p,a,12,"freight_scaled"),
+                      "final_regions":[tables["REGION"][p+(a,12,owner)] for owner in sorted(owner_ids)]})
+              # Births follow settlement, so the first close has identical economic outputs.
+              for k in ("food_micro","goods_micro","imports_micro","h_sum_micro","gross_scaled","freight_scaled"):
+                  assert v(p,"fixed",1,k) == v(p,"growth",1,k)
+          print("GA_NEXT_R241G_PASS profiles=6 arms=12 closes=144 replay=true")
+          PY
