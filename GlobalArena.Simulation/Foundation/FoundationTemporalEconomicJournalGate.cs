@@ -637,7 +637,9 @@ public static class FoundationTemporalEconomicJournalGate
             if (minerals is not null &&
                 (!ReferenceEquals(signedFine, minerals.Geography) || beginning.WorldBinding != minerals.WorldBinding ||
                  !beginning.ProductiveInfrastructure.References.SequenceEqual(
-                    FoundationTechnicalProductionCatalog.ProductiveReferences().OrderBy(r => r.Activity).ThenBy(r => r.Mineral)) ||
+                    FoundationTechnicalProductionCatalog.ProductiveReferences(beginning.ProductiveInfrastructure.References
+                        .Single(r => r.Activity == FoundationProductiveActivity.Agriculture).ConstructionMoneyMicro)
+                        .OrderBy(r => r.Activity).ThenBy(r => r.Mineral)) ||
                  !policy.Demand.Commodities.Select(c => c.Value).OrderBy(v => v).SequenceEqual(Enumerable.Range(1, 20).Select(v => (uint)v)) ||
                  !policy.Cargo.Commodities.Select(c => c.Value).OrderBy(v => v).SequenceEqual(Enumerable.Range(1, 20).Select(v => (uint)v))))
                 throw new InvalidOperationException("Mineral market requires exact signed world, technical references and twenty commodities.");
