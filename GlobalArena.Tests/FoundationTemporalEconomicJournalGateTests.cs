@@ -7652,8 +7652,13 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     public void R240N62DemographicBootstrapAfterRegionalCollapse() =>
         AuditProgressiveAgriculturalLaborShock(10UL, demographicRecovery: true);
 
+    [Fact]
+    public void R240N63NewbornInheritsSettledOriginEfficiencyAfterScarcity() =>
+        AuditProgressiveAgriculturalLaborShock(10UL, demographicRecovery: true, inheritedRecovery: true);
+
     private static void AuditProgressiveAgriculturalLaborShock(ulong freightFactor, bool logisticRescue = false,
-        bool budgetedRescue = false, bool automaticRecovery = false, bool demographicRecovery = false)
+        bool budgetedRescue = false, bool automaticRecovery = false, bool demographicRecovery = false,
+        bool inheritedRecovery = false)
     {
         var (legacy, _, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -7740,7 +7745,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             var region = incidence.TileIncidences[(int)node.FineStrategicCellId.Value - 1].IncidentCoarseCellIds[0];
             var assigned = w.WithTacticalAssignment(node, region, PhysicalWorkerActivity.Other, PhysicalWorkerOccupation.Unassigned);
             return demographicRecovery ? assigned.WithBirthWaitTurns(0UL) : assigned;
-        }), true, true)).DeployInitialHumanEfficiency(1_000_000UL, 11UL, 25UL, appliesToProduction: true);
+        }), true, true)).DeployInitialHumanEfficiency(1_000_000UL, 11UL, 25UL, appliesToProduction: true,
+            inheritsNewbornEfficiency: inheritedRecovery);
         var phase = new FoundationTemporalCollectiveTurnPhase(world, incidence,
             new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), market, fine, signature,
             persistentMoneyMicroPerWholeWork: constructionRate, agriculture: agriculture,
@@ -8045,8 +8051,19 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 var prior = previous.HumanEfficiency!;
                 var priorIds = prior.Records.Select(r => r.Worker).ToHashSet();
                 var bootstrap = census.Values.Where(w => !priorIds.Contains(w.Id)).Select(w => w.Id).ToHashSet();
-                Assert.All(census.Values.Where(w => bootstrap.Contains(w.Id)), w =>
-                    Assert.Equal(new BigInteger(1_000_000), prior.ReadProductionEfficiency(w, cycle - 1UL)));
+                if (inheritedRecovery)
+                {
+                    Assert.True(prior.Inherited.Select(r => r.Worker).ToHashSet().SetEquals(bootstrap));
+                    Assert.Equal(38U, hasher.Compute(previous).FormatVersion);
+                    foreach (var row in prior.Inherited)
+                    {
+                        Assert.Equal(prior.Records.Single(r => r.Worker == row.Origin).EfficiencyMicro, row.EfficiencyMicro);
+                        Assert.Equal(row.EfficiencyMicro, prior.ReadProductionEfficiency(census[row.Worker], cycle - 1UL));
+                    }
+                }
+                else
+                    Assert.All(census.Values.Where(w => bootstrap.Contains(w.Id)), w =>
+                        Assert.Equal(new BigInteger(1_000_000), prior.ReadProductionEfficiency(w, cycle - 1UL)));
                 var commands = cycle == 7UL ? census.Values.OrderBy(w => w.Id.Value).Select((w, i) =>
                     (ISimulationCommand)new FoundationPersistentOrderEditCommand(
                         new CommandId(context.Turn, (ulong)i + 1UL),
@@ -8090,6 +8107,36 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     Assert.Equal(child.TacticalTileId, child.NatalNode);
                     Assert.Equal(0UL, child.BirthWaitTurns!.Value);
                 }
+                if (inheritedRecovery)
+                {
+                    Assert.Equal(38U, hasher.Compute(growing).FormatVersion);
+                    Assert.Equal(birth.Newborns.Count, ledger.Inherited.Count);
+                    var parents = birth.SelectedParents!;
+                    for (int i = 0; i < birth.Newborns.Count; i++)
+                    {
+                        var child = birth.Newborns[i];
+                        var parent = ledger.Records.Single(r => r.Worker == parents[i]);
+                        var inherited = ledger.Inherited.Single(r => r.Worker == child.Id);
+                        Assert.Equal(parent.Worker, inherited.Origin);
+                        Assert.Equal(parent.Owner, child.Owner);
+                        Assert.Equal(parent.EfficiencyMicro, inherited.EfficiencyMicro);
+                        Assert.Equal(parent.EfficiencyMicro, ledger.ReadProductionEfficiency(child, cycle));
+                        Assert.Empty(growing.WorkerOrders.Queues.Single(q => q.Worker == child.Id).Orders);
+                    }
+                    Assert.DoesNotContain(ledger.Inherited, r => bootstrap.Contains(r.Worker));
+                    Assert.All(bootstrap, id => Assert.Contains(ledger.Records, r => r.Worker == id));
+                    if (cycle >= 8UL)
+                    {
+                        Assert.True(ledger.Inherited.Single(r => r.Owner == donor).EfficiencyMicro > 1_000_000);
+                        Assert.True(ledger.Inherited.Single(r => r.Owner == recipient).EfficiencyMicro.IsZero);
+                        // Forged parent association must not survive the authoritative replay.
+                        var forged = birth with { SelectedParents = parents.Reverse().ToArray() };
+                        var log = new SimulationEventLog(result.EventLog.Entries.Select((e, i) =>
+                            new SimulationEventLogEntry(checked((ulong)i + 1UL),
+                                e.Event is FoundationPhysicalBirthBatchEvent ? forged : e.Event, true, true)).ToArray());
+                        Assert.Throws<InvalidOperationException>(() => birthPhase.ReplayPersistentJournal(previous, log, context));
+                    }
+                }
                 Assert.Equal(cycle == 7UL ? 0 : 2, birth.Newborns.Count);
                 if (cycle >= 8UL)
                     Assert.Single(birth.Newborns, w => w.Owner == recipient);
@@ -8104,10 +8151,17 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 var intake = food.Where(f => localIds.Contains(f.Worker)).Aggregate(BigInteger.Zero, (sum, f) => sum + f.ConsumedMicro);
                 Assert.Equal(intake, local.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ReceivedMicro));
                 var legacyRecords = ledger.Records.Where(r => originalRecipient.Contains(r.Worker)).ToArray();
-                if (cycle <= 8UL)
+                if (cycle <= 8UL || inheritedRecovery)
                 {
                     Assert.Equal(BigInteger.Zero, output);
                     Assert.All(legacyRecords, r => Assert.True(r.EfficiencyMicro.IsZero));
+                }
+                if (inheritedRecovery)
+                {
+                    Assert.Equal(BigInteger.Zero, imports);
+                    Assert.Equal(BigInteger.Zero, intake);
+                    Assert.All(ledger.Records.Where(r => r.Owner == recipient), r => Assert.True(r.EfficiencyMicro.IsZero));
+                    Console.WriteLine($"GA_NEXT_R240N63_CLOSE cycle={cycle} opening={census.Count} newborns={birth.Newborns.Count} inherited={ledger.Inherited.Count} inherited_zero={ledger.Inherited.Count(r => r.EfficiencyMicro.IsZero)} inherited_above_one={ledger.Inherited.Count(r => r.EfficiencyMicro > 1_000_000)} recipient_food_micro={output} recipient_imports_micro={imports} original_zero_h={legacyRecords.Count(r => r.EfficiencyMicro.IsZero)} replay=true");
                 }
                 Console.WriteLine($"GA_NEXT_R240N62_CLOSE cycle={cycle} opening={census.Count} newborns={birth.Newborns.Count} recipient_opening={recipientOpening.Length} recipient_bootstrap={recipientOpening.Count(w => bootstrap.Contains(w.Id))} recipient_births={birth.Newborns.Count(w => w.Owner == recipient)} recipient_food_micro={output} recipient_imports_micro={imports} recipient_intake_micro={intake} original_zero_h={legacyRecords.Count(r => r.EfficiencyMicro.IsZero)} original_h_sum_micro={legacyRecords.Aggregate(BigInteger.Zero, (sum, r) => sum + r.EfficiencyMicro)} world_food_micro={quantum.WorldFoodMicro} replay=true");
             }

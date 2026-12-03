@@ -99,6 +99,18 @@ public sealed class FoundationWorkerEfficiencyObservation
             producing.Select(s => (s.Worker, (ulong)s.DurationMicro)), newborns)
             .ToDictionary(r => r.Worker);
         var people = opening.Workers.Workers.ToDictionary(w => w.Id);
+        var inherited = opening.HumanEfficiency is { InheritsNewbornEfficiency: true } ledger
+            ? ledger.Inherited.ToDictionary(r => r.Worker)
+            : null;
+        if (inherited is not null)
+        {
+            if (!inherited.Keys.ToHashSet().SetEquals(newborns))
+                throw new InvalidOperationException("Inherited efficiency must cover exactly the newborn cohort.");
+            foreach (var row in inherited.Values)
+                if (!_rows.TryGetValue(row.Origin, out var origin) || origin.Owner != row.Owner ||
+                    origin.Reading.EfficiencyMicro != row.EfficiencyMicro || people[row.Worker].Owner != row.Owner)
+                    throw new InvalidOperationException("Birth inheritance differs from independently observed origin diet.");
+        }
         BigInteger baseline = BigInteger.Zero, candidate = BigInteger.Zero;
         int groups = 0, observed = 0, bootstrap = 0, zeros = 0;
         foreach (var g in producing.GroupBy(s => (s.Worker, s.Node, s.Occupation, s.Crop, s.Mineral)))
@@ -109,7 +121,7 @@ public sealed class FoundationWorkerEfficiencyObservation
                 g.Key.Mineral, minerals);
             ulong time = g.Aggregate(0UL, (sum, s) => checked(sum + s.DurationMicro));
             var reading = reads[worker.Id].EfficiencyMicro;
-            BigInteger h = reading ?? bootstrapEfficiencyMicro;
+            BigInteger h = reading ?? (inherited is null ? bootstrapEfficiencyMicro : inherited[worker.Id].EfficiencyMicro);
             baseline += FoundationRootNutritionFixedPoint.ProjectGoods(quote.WholeTurnOutput,
                 time, FoundationRootNutritionFixedPoint.Micro);
             candidate += FoundationRootNutritionFixedPoint.ProjectGoods(quote.WholeTurnOutput, time, h);

@@ -93,7 +93,7 @@ public partial class Main
                         var projection = priorEfficiency.ProjectProduction(cycle, before, timeline.Slices,
                             priorNewborns, host.AgriculturalProduction ?? throw new InvalidOperationException("Missing agriculture."),
                             host.MineralProduction ?? throw new InvalidOperationException("Missing minerals."),
-                            1_000_000UL); // Explicit experimental newborn H=1, never an observed diet.
+                            1_000_000UL); // Historical fallback only; inherited H is independently checked against origin diet.
                         if ((liveEfficiency ? projection.CandidateGoodsMicro : projection.BaselineGoodsMicro) != sale.ProducedGoodsMicro ||
                             projection.ProductionGroups != projection.ObservedGroups + projection.BootstrapGroups)
                             throw new InvalidOperationException("Production bridge differs from executed baseline.");
@@ -129,6 +129,22 @@ public partial class Main
                         before.HumanEfficiency?.SourceCycle != cycle - 1UL ||
                         host.StateHash != new GlobalArena.Simulation.CanonicalWorldStateHasher().Compute(after))
                         throw new InvalidOperationException("Canonical efficiency census, timing or hash mismatch.");
+                    if (ledger.InheritsNewbornEfficiency)
+                    {
+                        if (!ledger.Inherited.Select(r => r.Worker).ToHashSet().SetEquals(newborns.Select(w => w.Id)))
+                            throw new InvalidOperationException("Incomplete inherited newborn census.");
+                        for (int i = 0; i < birth.Newborns.Count; i++)
+                        {
+                            var child = birth.Newborns[i];
+                            var inherited = ledger.Inherited.Single(r => r.Worker == child.Id);
+                            var origin = ledger.Records.Single(r => r.Worker == parents[i]);
+                            if (inherited.Origin != origin.Worker || inherited.Owner != origin.Owner ||
+                                inherited.EfficiencyMicro != origin.EfficiencyMicro ||
+                                ledger.ReadProductionEfficiency(child, cycle) != origin.EfficiencyMicro)
+                                throw new InvalidOperationException("Newborn inherited H differs from origin's current close.");
+                        }
+                        GD.Print($"GA_NEXT_R240N63_INHERITED cycle={cycle} newborns={newborns.Length} zero={ledger.Inherited.Count(r => r.EfficiencyMicro.IsZero)} above_one={ledger.Inherited.Count(r => r.EfficiencyMicro > 1_000_000)} exact=true replay=true");
+                    }
                     GD.Print($"GA_NEXT_R240N33_LEDGER cycle={cycle} rows={ledger.Records.Count} newborns={newborns.Length} source_exact=true replay=true");
                 }
                 var landPresence = timeline.Slices.Where(s =>
