@@ -24,14 +24,16 @@ public partial class Main
                 start.Workers.Workers.Any(w => w.BirthWaitTurns != 0UL) ||
                 start.Treasury.Accounts.Any(a => !a.CashScaled.IsZero))
                 throw new InvalidOperationException("Automatic birth singleton opening mismatch.");
-            int[] expectedHumanOpening = { 1, 1, 2, 2, 3, 4, 5, 6 };
-            for (int index = 0; index < expectedHumanOpening.Length; index++)
+            int[] expectedHumanOpening = { 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+            int globalCloses = 0;
+            int civilizationCount = start.Civilizations.Civilizations.Count;
+            for (int index = 0; index < 29; index++)
             {
                 ulong cycle = (ulong)index + 1UL;
                 var before = host.Snapshot;
                 var beforeHash = host.StateHash;
                 var opening = before.Workers.Workers.ToDictionary(w => w.Id);
-                if (opening.Values.Count(w => w.Owner == human) != expectedHumanOpening[index])
+                if (index < expectedHumanOpening.Length && opening.Values.Count(w => w.Owner == human) != expectedHumanOpening[index])
                     throw new InvalidOperationException("Unexpected human opening population.");
                 var forecast = host.GetHumanProjectedCalendar(human);
                 if (forecast.Any(s => opening[s.Worker].Owner != human) ||
@@ -61,15 +63,24 @@ public partial class Main
                     return s.DurationMicro > 0U && s.Activity != PhysicalWorkerActivity.Traveling &&
                         fine.SurfaceAtIndex(tile) == FoundationFineSurfaceKind.Land && fine.CanTraverseOnFoot(tile);
                 }).ToLookup(s => s.Worker);
-                foreach (var owner in opening.Values.Select(w => w.Owner).Distinct())
+                var eligible = opening.Values.Where(w => w.BirthWaitTurns > 0UL &&
+                    landPresence.Contains(w.Id)).Select(w => w.Id).ToHashSet();
+                if (parents.Any(id => !eligible.Contains(id)))
+                    throw new InvalidOperationException("Selected a zero-weight or physically ineligible parent.");
+                if (cycle <= 12UL)
                 {
-                    var eligible = opening.Values.Where(w => w.Owner == owner &&
-                        w.BirthWaitTurns > 0UL && landPresence.Contains(w.Id)).Select(w => w.Id).ToHashSet();
-                    var ownParents = parents.Where(id => opening[id].Owner == owner).ToArray();
-                    var ownBirths = newborns.Count(w => w.Owner == owner);
-                    if (ownParents.Length != (eligible.Count > 0 ? 1 : 0) ||
-                        ownBirths != ownParents.Length || ownParents.Any(id => !eligible.Contains(id)))
-                        throw new InvalidOperationException("Owner birth cap, positive weights or zero-total skip failed.");
+                    foreach (var owner in opening.Values.Select(w => w.Owner).Distinct())
+                    {
+                        int expected = eligible.Any(id => opening[id].Owner == owner) ? 1 : 0;
+                        if (parents.Count(id => opening[id].Owner == owner) != expected)
+                            throw new InvalidOperationException("Initial parity pool mismatch.");
+                    }
+                }
+                else
+                {
+                    globalCloses++;
+                    if (parents.Count != Math.Min(civilizationCount, eligible.Count))
+                        throw new InvalidOperationException("Global birth budget or exhaustion mismatch.");
                 }
                 var selected = parents.ToHashSet();
                 foreach (var w in after.Workers.Workers.Where(w => opening.ContainsKey(w.Id)))
@@ -85,10 +96,12 @@ public partial class Main
                         after.WorkerOrders.Queues.Single(q => q.Worker == child.Id).Orders.Count != 0)
                         throw new InvalidOperationException("Invalid natal location, newborn activity or owner.");
                 }
-                GD.Print($"GA_NEXT_R239C_CYCLE cycle={cycle} human_opening={expectedHumanOpening[index]} human_births={newborns.Count(w => w.Owner == human)} total_births={newborns.Length} replay=true");
+                GD.Print($"GA_NEXT_R239C_CYCLE cycle={cycle} human_opening={opening.Values.Count(w => w.Owner == human)} pool={(cycle <= 12UL ? "owner" : "global")} human_births={newborns.Count(w => w.Owner == human)} total_births={newborns.Length} replay=true");
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             }
-            GD.Print("GA_NEXT_R239C_AUTOMATIC_PASS cycles=8 zero_weight_skip=true counters=true natal=true purchases=false replay=true");
+            if (globalCloses != 17)
+                throw new InvalidOperationException("Missing global-pool closes.");
+            GD.Print("GA_NEXT_R239D_GLOBAL_PASS cycles=29 parity_closes=12 global_closes=17 zero_weight_skip=true counters=true natal=true purchases=false replay=true");
             GetTree().Quit(0);
         }
         catch (Exception ex)
