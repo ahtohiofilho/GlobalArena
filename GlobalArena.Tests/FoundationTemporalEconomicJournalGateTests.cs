@@ -7843,9 +7843,9 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     if (hops.TryAdd(neighbor.Node, hops[node] + 1)) queue.Enqueue(neighbor.Node);
             if (tradeGroundHops != 1)
             {
-                var baseline = crops.Keys.Select(c => agriculture.Resolve(pair.Recipient.Node, c).WholeTurnOutput).ToArray();
+                var adjacentRecipientCropQuotes = crops.Keys.Select(c => agriculture.Resolve(pair.Recipient.Node, c).WholeTurnOutput).ToArray();
                 tradeRecipient = eligible.Values.Where(site => hops.GetValueOrDefault(site.Id, -1) == tradeGroundHops)
-                    .OrderBy(site => crops.Keys.Select((c, i) => BigInteger.Abs((BigInteger)agriculture.Resolve(site.Node, c).WholeTurnOutput - baseline[i]))
+                    .OrderBy(site => crops.Keys.Select((c, i) => BigInteger.Abs((BigInteger)agriculture.Resolve(site.Node, c).WholeTurnOutput - adjacentRecipientCropQuotes[i]))
                         .Aggregate(BigInteger.Zero, (sum, gap) => sum + gap))
                     .ThenBy(site => site.Id.Value).First();
             }
