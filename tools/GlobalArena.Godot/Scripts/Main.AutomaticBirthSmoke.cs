@@ -108,6 +108,15 @@ public partial class Main
                         sale.FoodIntake ?? throw new InvalidOperationException("Missing closed food evidence."));
                     priorNewborns = newborns.Select(w => w.Id).ToArray();
                 }
+                if (longNutrition && liveEfficiency)
+                {
+                    var quantum = FoundationProductionQuantumAudit.Evaluate(before, timeline.Slices,
+                        host.AgriculturalProduction ?? throw new InvalidOperationException("Missing agriculture."),
+                        host.MineralProduction ?? throw new InvalidOperationException("Missing minerals."),
+                        sale.FoodIntake ?? throw new InvalidOperationException("Missing food evidence."),
+                        sale.ProducedGoodsMicro);
+                    GD.Print($"GA_NEXT_R240N43_QUANTUM cycle={cycle} groups={quantum.Groups} positive_quotes={quantum.PositiveQuoteGroups} zero_quotes={quantum.ZeroQuoteGroups} zero_h={quantum.ZeroEfficiencyGroups} actual_quantized={quantum.ActualQuantizedGroups} min_h_quantized={quantum.MinimumHQuantizedGroups} min_h_full_zero={quantum.MinimumHFullTurnZeroGroups} probes={quantum.BoundaryProbes} min_quote_micro={quantum.MinPositiveQuoteMicro} max_min_h_duration_micro={quantum.MaxMinimumHDurationMicro} actual_goods_micro={quantum.ActualGoodsMicro} zero_food_workers={quantum.ZeroFoodWorkersWithPositiveWorldFood} world_food_micro={quantum.WorldFoodMicro} exact=true replay=true");
+                }
                 if (liveEfficiency && cycle == 1UL)
                     GD.Print($"GA_NEXT_R240N34_GENESIS cycle=1 actual_micro={sale.ProducedGoodsMicro} bootstrap=true replay=true");
                 if (start.HumanEfficiency is not null)
