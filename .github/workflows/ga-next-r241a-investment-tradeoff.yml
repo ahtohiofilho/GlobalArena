@@ -1,0 +1,68 @@
+name: GA-Next R241A Investment Tradeoff
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationInfrastructureCapitalResponse.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTechnicalProductionCatalog.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationPhysicalAuthoritativeTransportProjector.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicTurnProjector.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationLocalBaseCalendarPlanner.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicJournalGate.cs'
+      - '.github/workflows/ga-next-r241a-investment-tradeoff.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  investment-tradeoff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Measure road versus agriculture under equal earned budget
+        run: |
+          set -euo pipefail
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R241AEqualEarnedBudgetRoadVersusAgriculture' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241a.log"
+          python3 - "$RUNNER_TEMP/r241a.log" <<'PY'
+          import sys
+          budgets, rows = {}, {}
+          for line in open(sys.argv[1], encoding="utf-8"):
+              if not line.startswith(("GA_NEXT_R241A_BUDGET ", "GA_NEXT_R241A_CLOSE ")):
+                  continue
+              r = dict(x.split("=", 1) for x in line.strip().split()[1:])
+              key = (int(r["freight_factor"]), int(r["work_rate_micro"]))
+              if line.startswith("GA_NEXT_R241A_BUDGET "):
+                  assert key not in budgets or budgets[key] == r
+                  budgets[key] = r
+              else:
+                  assert r["replay"] == "true"
+                  key += (r["arm"], int(r["cycle"]))
+                  assert key not in rows or rows[key] == r
+                  rows[key] = r
+          profiles = {(f, w) for f in (1, 10) for w in (500000, 1000000)}
+          assert set(budgets) == profiles
+          assert set(rows) == {p + (a, c) for p in profiles for a in ("control", "road", "farm") for c in range(4, 10)}
+          for p in sorted(profiles):
+              b = int(budgets[p]["money_micro"])
+              assert 0 < b <= 2000000
+              for a in ("road", "farm"):
+                  arm = [rows[p + (a, c)] for c in range(4, 10)]
+                  assert all(int(r["money_micro"]) == b for r in arm)
+                  assert int(arm[-1]["activated"]) == 1
+                  assert sum(int(r["work_this_close_micro"]) for r in arm) == int(arm[-1]["required_work_micro"])
+                  end = arm[-1]
+                  control = rows[p + ("control", 9)]
+                  print("GA_NEXT_R241A_PROFILE", {
+                      "freight_factor": p[0], "work_rate_micro": p[1], "arm": a,
+                      "money_micro": b, "activation_cycle": next(int(r["cycle"]) for r in arm if int(r["activated"])),
+                      "delta_donor_cash_scaled": int(end["donor_cash_scaled"]) - int(control["donor_cash_scaled"]),
+                      "delta_donor_income_scaled": int(end["donor_income_since_fork_scaled"]) - int(control["donor_income_since_fork_scaled"]),
+                      "final_food_micro": int(end["food_micro"]), "control_food_micro": int(control["food_micro"]),
+                      "final_imports_micro": int(end["imports_micro"]), "control_imports_micro": int(control["imports_micro"]),
+                      "final_freight_cost_micro": int(end["freight_cost_micro"]),
+                      "final_farm_quote_micro": int(end["farm_opening_quote_micro"])})
+          print("GA_NEXT_R241A_PASS profiles=4 postfork_closes=72 replay=true")
+          PY
