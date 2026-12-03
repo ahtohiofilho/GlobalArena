@@ -125,7 +125,7 @@ public static class FoundationTemporalEconomicTurnProjector
         WorldState start, IReadOnlyList<FoundationPersistentWorkerSlice> timeline,
         FoundationActivityCommodityDemandPolicy demandPolicy, FoundationAgriculturalProductionPolicy? agriculture = null,
         FoundationMineralProductionPolicy? minerals = null, bool allowAutomaticMinerals = false,
-        WorldState? verifiedCalendarOpening = null)
+        WorldState? verifiedCalendarOpening = null, bool retainWorkerDemand = false)
     {
         if (agriculture is null && timeline.Any(s => s.Crop.HasValue))
             throw new InvalidOperationException("Explicit crop production requires configured agricultural policy.");
@@ -182,7 +182,7 @@ public static class FoundationTemporalEconomicTurnProjector
             s.Worker, s.Node, s.DurationMicro,
             s.Activity == PhysicalWorkerActivity.Producing ? s.DurationMicro : 0U,
             s.Activity, s.Occupation)).ToArray();
-        var presence = FoundationPhysicalPresenceDemographicProjector.Project(start, schedule, demandPolicy);
+        var presence = FoundationPhysicalPresenceDemographicProjector.Project(start, schedule, demandPolicy, retainWorkerDemand: retainWorkerDemand);
         const ulong whole = FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro;
         var production = timeline.Where(s => s.Activity == PhysicalWorkerActivity.Producing)
             .GroupBy(s => (s.Worker, s.Node, SliceOccupation: s.Occupation, s.Crop, s.Mineral))
