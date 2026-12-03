@@ -1,6 +1,8 @@
 name: GA-Next R238E6C3H Long Horizon Resource Weight
 on:
+  # Full integration gates; development PRs use the focused CI.
   pull_request:
+    branches: [main, 'integration/**']
     paths:
       - 'GlobalArena.Tests/FoundationResourceEconomicWeightTests.cs'
       - 'GlobalArena.Simulation/Foundation/**'

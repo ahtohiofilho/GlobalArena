@@ -13,7 +13,9 @@ on:
       - "GlobalArena.Tests/**"
       - "Directory.Build.props"
       - "GlobalArena.slnx"
+  # Full integration gates; development PRs use the focused CI.
   pull_request:
+    branches: [main, 'integration/**']
     paths:
       - ".github/workflows/cross-platform-kernel-regression.yml"
       - "GlobalArena.Kernel/**"

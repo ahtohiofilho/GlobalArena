@@ -1,7 +1,9 @@
 name: GA-Next R119 Shallow-Depth Routing AB
 
 on:
+  # Full integration gates; development PRs use the focused CI.
   pull_request:
+    branches: [main, 'integration/**']
     paths:
       - "GlobalArena.Console/**"
       - "GlobalArena.World/**"

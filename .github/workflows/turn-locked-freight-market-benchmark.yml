@@ -1,7 +1,9 @@
 name: Turn-Locked Freight Market Reference Benchmark
 
 on:
+  # Full integration gates; development PRs use the focused CI.
   pull_request:
+    branches: [main, 'integration/**']
     paths:
       - ".github/workflows/turn-locked-freight-market-benchmark.yml"
       - "GlobalArena.Benchmarks/**"
