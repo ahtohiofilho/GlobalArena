@@ -33,6 +33,12 @@ public sealed record FoundationPhysicalPresenceDemand(
     CommodityId Commodity,
     ulong DemandMicro);
 
+// Internal evidence at exactly the existing per-worker/node/item rounding
+// boundary. Never published as a foreign worker read model.
+internal sealed record FoundationWorkerDemandContribution(
+    PhysicalWorkerId Worker, CivilizationId Owner, PhysicalTacticalTileId Node,
+    CommodityId Commodity, ulong DemandMicro);
+
 public sealed class FoundationPhysicalTemporalPresenceReport
 {
     public string BaselineIdentity { get; }
@@ -40,18 +46,22 @@ public sealed class FoundationPhysicalTemporalPresenceReport
     public IReadOnlyList<FoundationPhysicalPresenceBucket> Buckets { get; }
     public IReadOnlyList<FoundationPhysicalPresenceDemand> Demand { get; }
     public ulong WorkerTurnMicro { get; }
+    internal IReadOnlyList<FoundationWorkerDemandContribution>? WorkerDemandContributions { get; }
     public bool IsCommitted => false;
 
     internal FoundationPhysicalTemporalPresenceReport(
         string baseline, string scheduleDigest,
         FoundationPhysicalPresenceBucket[] buckets,
-        FoundationPhysicalPresenceDemand[] demand, ulong workerTurnMicro)
+        FoundationPhysicalPresenceDemand[] demand, ulong workerTurnMicro,
+        FoundationWorkerDemandContribution[]? workerDemandContributions = null)
     {
         BaselineIdentity = baseline;
         ScheduleDigest = scheduleDigest;
         Buckets = Array.AsReadOnly(buckets);
         Demand = Array.AsReadOnly(demand);
         WorkerTurnMicro = workerTurnMicro;
+        WorkerDemandContributions = workerDemandContributions is null ? null :
+            Array.AsReadOnly(workerDemandContributions);
     }
 }
 
@@ -123,7 +133,8 @@ public static class FoundationPhysicalPresenceDemographicProjector
         WorldState baseline,
         IReadOnlyList<FoundationWorkerTemporalNodeSlice> slices,
         FoundationActivityCommodityDemandPolicy demandPolicy,
-        IReadOnlyDictionary<PhysicalWorkerId, PhysicalWorkerOccupation>? occupationOverrides = null)
+        IReadOnlyDictionary<PhysicalWorkerId, PhysicalWorkerOccupation>? occupationOverrides = null,
+        bool retainWorkerDemand = false)
     {
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(slices);
@@ -256,20 +267,21 @@ public static class FoundationPhysicalPresenceDemographicProjector
             .Select(x => new FoundationPhysicalPresenceBucket(
                 x.Key.Owner, x.Key.Node, x.Value.Presence, x.Value.Effort))
             .ToArray();
-        var demandRows = demandNumerators
-            .Select(x => new
-            {
-                x.Key.Owner, x.Key.Node, x.Key.Item,
-                Micro = checked((ulong)(x.Value /
-                    ((UInt128)WholeTurnMicro * WholeTurnMicro)))
-            })
-            .GroupBy(x => (x.Owner, x.Node, x.Item))
+        var individual = demandNumerators.Select(x => new FoundationWorkerDemandContribution(
+            x.Key.Worker, x.Key.Owner, x.Key.Node, x.Key.Item,
+            checked((ulong)(x.Value / ((UInt128)WholeTurnMicro * WholeTurnMicro)))));
+        var retained = retainWorkerDemand ? individual.OrderBy(x => x.Owner.Value)
+            .ThenBy(x => x.Worker.Value).ThenBy(x => x.Node.FineStrategicCellId.Value)
+            .ThenBy(x => x.Commodity.Value).ToArray() : null;
+        IEnumerable<FoundationWorkerDemandContribution> rows = retained is null ? individual : retained;
+        var demandRows = rows
+            .GroupBy(x => (x.Owner, x.Node, Item: x.Commodity))
             .OrderBy(x => x.Key.Owner.Value)
             .ThenBy(x => x.Key.Node.FineStrategicCellId.Value)
             .ThenBy(x => x.Key.Item.Value)
             .Select(g => new FoundationPhysicalPresenceDemand(
                 g.Key.Owner, g.Key.Node, g.Key.Item,
-                g.Aggregate(0UL, (sum, x) => checked(sum + x.Micro))))
+                g.Aggregate(0UL, (sum, x) => checked(sum + x.DemandMicro))))
             .ToArray();
         string baselineHash = new CanonicalWorldStateHasher().Compute(baseline)
             .ToString() ?? throw new InvalidOperationException("Missing world hash.");
@@ -277,7 +289,7 @@ public static class FoundationPhysicalPresenceDemographicProjector
             SHA256.HashData(Encoding.UTF8.GetBytes(evidence.ToString())));
         return new FoundationPhysicalTemporalPresenceReport(
             baselineHash, digest, buckets, demandRows,
-            checked((ulong)workers.Count * WholeTurnMicro));
+            checked((ulong)workers.Count * WholeTurnMicro), retained);
     }
 
     public static FoundationPhysicalPresenceGrowthPlan PlanBirths(
