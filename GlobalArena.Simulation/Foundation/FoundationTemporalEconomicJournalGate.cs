@@ -356,6 +356,26 @@ public static class FoundationTemporalEconomicJournalGate
             FoundationSettledTradeParticipantProjection.FromTemporalDistribution(
                 beginning.Constructions.IsInitialized ? beginning : staged,
                 incidence, policy.Cargo, financial.Distribution));
+        // Explicit synthetic CI diagnostic only. Never alter the solver,
+        // participant read contract, canonical state, or normal game output.
+        if (System.Environment.GetEnvironmentVariable("GA_NEXT_R239F_TRADE_AUDIT") == "1" &&
+            System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1")
+        {
+            var remote = financial.Accounting.Lines.Where(l => l.SourceTile != l.BuyerTile).ToArray();
+            var worldEdges = financial.Distribution.AllocationAudit.Freight.UsedEdges.Count;
+            Console.WriteLine($"GA_NEXT_R239F_KERNEL cycle={ordinal} world_remote_deliveries={remote.Length} world_edges={worldEdges} world_freight_scaled={ev.PhysicalFreightScaled}");
+            foreach (var owner in beginning.Civilizations.Civilizations)
+            {
+                var involved = remote.Where(l => l.Seller == owner || l.Buyer == owner).ToArray();
+                var auditedEdges = ev.AuditedParticipantEdges![owner];
+                ulong goods = involved.Aggregate(0UL, (sum, l) => checked(sum + l.GoodsMicro));
+                string items = string.Join(",", involved.GroupBy(l => l.Commodity.Value).OrderBy(g => g.Key)
+                    .Select(g => $"{g.Key}:{g.Aggregate(0UL, (sum, l) => checked(sum + l.GoodsMicro))}"));
+                Console.WriteLine($"GA_NEXT_R239F_PARTICIPANT cycle={ordinal} owner={owner.Value} remote_deliveries={involved.Length} remote_goods_micro={goods} audited_edges={auditedEdges.Count} commodities={items}");
+                if (involved.Length == 0 && auditedEdges.Count != 0)
+                    throw new InvalidOperationException("Participant has audited crossings without remote accounting lines.");
+            }
+        }
         ev.AttachAuditedLocalPrices(FoundationSettledLocalPriceSnapshot.FromAccounting(
             ordinal, financial.Accounting.Lines));
         ev.AttachAuditedLocalEconomics(FoundationSettledLocalEconomics.FromClose(ordinal, calendar,
