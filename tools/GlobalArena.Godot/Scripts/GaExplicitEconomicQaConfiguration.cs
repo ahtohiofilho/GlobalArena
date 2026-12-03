@@ -532,6 +532,12 @@ internal static class GaExplicitEconomicQaConfiguration
         if (IndividualDemographyPreviewEnabled || automatic)
             demo.Session.AcceptSnapshot(demo.Snapshot.WithWorkers(new PhysicalWorkerRuntimeState(
                 demo.Snapshot.Workers.Workers.Select(w => w.WithBirthWaitTurns(0UL)), true, true)));
+        if (System.Environment.GetEnvironmentVariable("GA_NEXT_R240N33_CANONICAL_AUDIT") == "1")
+        {
+            if (!sustainabilityCandidate.HasValue || !automatic || !AutomaticBirthSmokeEnabled)
+                throw new InvalidOperationException("Canonical efficiency audit requires explicit primitive candidate QA.");
+            demo.Session.AcceptSnapshot(demo.Snapshot.DeployInitialHumanEfficiency(1_000_000UL, 11UL, 25UL));
+        }
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? navalScopes = null;
         NavalSmokeDestination = null;
         if (NavalPreviewEnabled)

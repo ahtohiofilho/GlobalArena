@@ -473,8 +473,27 @@ public static class FoundationTemporalEconomicJournalGate
         var observed = retainLocalPriceHistory ? ev.AuditedLocalPrices!.Prices.Select(p =>
             new CivilizationObservedMarketPrice(p.Node, p.Commodity, p.PriceMicro, ordinal)) : null;
         var state = staged.RecordAuditedEconomicCycle(
-            ordinal, policy.Cargo.CargoUnitCode, amounts, nextFreight, observed)
-            .AdvanceRevision();
+            ordinal, policy.Cargo.CargoUnitCode, amounts, nextFreight, observed);
+        if (beginning.HumanEfficiency is { } efficiency)
+        {
+            if (!ReferenceEquals(staged.HumanEfficiency, efficiency) ||
+                efficiency.SourceCycle != ordinal - 1UL || timeline is null || agriculture is null)
+                throw new InvalidOperationException("Efficiency requires the preceding canonical ledger and actual food close.");
+            var food = ev.FoodIntake ?? throw new InvalidOperationException("Missing canonical food intake.");
+            var groups = food.GroupBy(r => r.Worker).ToDictionary(g => g.Key, g => g.ToArray());
+            if (!groups.Keys.ToHashSet().SetEquals(beginning.Workers.Workers.Select(w => w.Id)))
+                throw new InvalidOperationException("Efficiency intake must cover exactly the closing workers.");
+            var rows = beginning.Workers.Workers.Select(w =>
+            {
+                var reading = FoundationRootNutritionFixedPoint.Evaluate(1_000_000UL,
+                    groups[w.Id].Select(r => new FoundationRootNutritionInput(r.Commodity,
+                        r.ConsumedMicro, efficiency.SubsistenceMicroPerWholeGood)),
+                    efficiency.BetaNumerator, efficiency.BetaDenominator);
+                return new FoundationWorkerEfficiencyRecord(w.Id, w.Owner, reading.EfficiencyMicro);
+            }).ToArray();
+            state = state.RecordAuditedHumanEfficiency(ordinal, rows);
+        }
+        state = state.AdvanceRevision();
         return (ev, state);
     }
 
