@@ -66,10 +66,13 @@ public static class FoundationPersistentDemographicClose
             births = FoundationPhysicalPresenceDemographicProjector.PlanBirths(opening, presence, surviving, context.Turn.Value).Births;
         }
         ulong next = settled.Workers.Workers.Max(w => w.Id.Value);
-        var children = births.Select(b =>
+        var children = births.Select((b, i) =>
         {
-            // Temporary neutral worker profile; no inherited order or automatic work.
-            var template = opening.Workers.Workers.First(w => w.Owner == b.Owner);
+            // Under the new contract use the actual origin as the population template.
+            // Preserve historical profile selection for legacy deployments.
+            var template = settled.HumanEfficiency?.InheritsNewbornEfficiency == true && parents is not null
+                ? opening.Workers.Workers.Single(w => w.Id == parents[i] && w.Owner == b.Owner)
+                : opening.Workers.Workers.First(w => w.Owner == b.Owner);
             return new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(checked(++next)), b.Owner,
                 movement.PresentationRegion(b.NatalNode, template.CellId), template.Commodity,
                 template.OutputMicroPerTurn, PhysicalWorkerActivity.Other, 1_000_000U,
@@ -86,7 +89,7 @@ public static class FoundationPersistentDemographicClose
             weighted = settled.WithWorkers(new PhysicalWorkerRuntimeState(settled.Workers.Workers.Select(w =>
                 w.WithBirthWaitTurns(selected.Contains(w.Id) ? 0UL : checked(openingWait[w.Id] + 1UL))), true, true));
         }
-        var result = weighted.AppendPhysicalBirths(children).AdvanceRevision();
+        var result = weighted.AppendPhysicalBirths(children, parents).AdvanceRevision();
         return (result, new FoundationPhysicalBirthBatchEvent(
             EventId.ForSystemPhase(context.Turn, FoundationTemporalEconomicJournalGate.StablePhaseId, 3UL),
             Hasher.Compute(settled), Hasher.Compute(result), presence.ScheduleDigest, Array.AsReadOnly(children))
