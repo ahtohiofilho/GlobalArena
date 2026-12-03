@@ -89,9 +89,23 @@ public static class FoundationSettledFoodIntake
                 if (!food.Select(r => r.Commodity.Value).OrderBy(v => v)
                     .SequenceEqual(Enumerable.Range(3, 6).Select(v => (uint)v)))
                     throw new InvalidOperationException("Expected six settled crops per worker.");
-                return evaluator.EvaluateRoot(1, food.Select(r =>
+                var reading = evaluator.EvaluateRoot(1, food.Select(r =>
                     new CanonicalNutritionFoodIntake(r.Commodity, r.ConsumedMicro, 0.000001)), 0.44);
+                var fixedReading = FoundationRootNutritionFixedPoint.Evaluate(
+                    FoundationRootNutritionFixedPoint.Micro, food.Select(r =>
+                        new FoundationRootNutritionInput(r.Commodity, r.ConsumedMicro, 1_000_000UL)),
+                    11UL, 25UL);
+                double exactFloor = (double)fixedReading.EfficiencyMicro / FoundationRootNutritionFixedPoint.Micro;
+                if (exactFloor - reading.HumanEfficiency > 1e-10 ||
+                    reading.HumanEfficiency - exactFloor > 0.0000010001)
+                    throw new InvalidOperationException("Fixed-point root differs from the diagnostic reference.");
+                var effort = FoundationRootNutritionFixedPoint.WorkFromPriorClose(cycle,
+                    checked(cycle + 1UL), 1_000_000UL, fixedReading);
+                if (effort != fixedReading.EfficiencyMicro * 1_000_000UL)
+                    throw new InvalidOperationException("Full-turn effective work mismatch.");
+                return reading;
             }).ToArray();
+            Console.WriteLine($"GA_NEXT_R240N3_FIXED cycle={cycle} owner={owner.Key.Value} workers={results.Length} parity=true next_cycle_only=true shadow=true");
             Console.WriteLine(FormattableString.Invariant($"GA_NEXT_R240N1_ROOT cycle={cycle} owner={owner.Key.Value} workers={results.Length} zero={results.Count(r => r.FoodPerWorkerTurn == 0)} min_h={results.Min(r => r.HumanEfficiency):R} mean_h={results.Average(r => r.HumanEfficiency):R} max_h={results.Max(r => r.HumanEfficiency):R} shadow=true"));
         }
     }
