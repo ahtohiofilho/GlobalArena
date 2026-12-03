@@ -444,6 +444,17 @@ public static class FoundationTemporalEconomicJournalGate
                 installed, ev.AuditedLocalPrices!, financial.Accounting);
             FoundationRealizedMaintenance.Observe(staged, ordinal,
                 ev.AuditedLocalEconomics!, financial.Accounting);
+            if (auditWorkerDemand && provenance is not null)
+            {
+                var assetContributions = calendar.Presence.WorkerDemandContributions!
+                    .Select(r => new FoundationAssetMaintenance.Contribution(r.Owner, r.Node,
+                        r.Commodity, r.Worker, null, null, r.DemandMicro))
+                    .Concat(provenance.Contributions.Select(r =>
+                        new FoundationAssetMaintenance.Contribution(r.Owner, r.Node,
+                            r.Commodity, null, r.Target, r.Edge, r.DemandMicro)));
+                FoundationAssetMaintenance.Observe(ordinal, ev.AuditedLocalEconomics!,
+                    assetContributions);
+            }
         }
         if (System.Environment.GetEnvironmentVariable("GA_NEXT_R240B_SCALE_SCREEN") == "1" &&
             System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1")
