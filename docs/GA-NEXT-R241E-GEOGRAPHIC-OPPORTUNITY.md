@@ -13,3 +13,7 @@ Reuse R241C actual persistent movement, common three closes, earned-budget cap 2
 ## Limits
 
 Selected high-opportunity site, primitive output floor, parameters and horizon are QA choices. A superior best crop quote is not a promise of superior market returns: demand diversification and nutritional feedback remain active. This is agricultural opportunity only; mineral-specific access, multi-hop expansion, singleton starts, growing population and autonomous AI are subsequent experiments. No runtime rule or coefficient change, local compilation or merge. CI pending.
+
+## R241E correction — LINQ contextual keyword
+
+HEAD b0a94e4: dedicated R241E, focused CI and Windows/Linux hash validation logs show a syntax cascade beginning with CS1001 at FoundationTemporalEconomicJournalGateTests.cs line 7820. The LINQ range variable `group` is a contextual query keyword. Rename to `originNeighbors` throughout the selection query. Geographic selection, ranking, test assertions, economic coefficients and runtime remain unchanged. No economic conclusions can be drawn from the failed build. CI rerun required.
