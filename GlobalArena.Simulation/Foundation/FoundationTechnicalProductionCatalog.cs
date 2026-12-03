@@ -46,9 +46,14 @@ public static class FoundationTechnicalProductionCatalog
 
     /// <summary>Full opt-in ledger references, with one shared crop pool.</summary>
     public static IReadOnlyList<FoundationProductiveReference> ProductiveReferences() =>
+        ProductiveReferences(For(new CommodityId(3U)).ReferenceCapitalMoneyMicro);
+
+    /// <summary>Explicit genesis reference for the shared agricultural pool.
+    /// Other commodity references and primitive efficiencies remain unchanged.</summary>
+    public static IReadOnlyList<FoundationProductiveReference> ProductiveReferences(ulong agricultureReferenceMoneyMicro) =>
         Array.AsReadOnly(new[]
         {
-            new FoundationProductiveReference(FoundationProductiveActivity.Agriculture, For(new CommodityId(3U)).ReferenceCapitalMoneyMicro),
+            new FoundationProductiveReference(FoundationProductiveActivity.Agriculture, agricultureReferenceMoneyMicro),
             new FoundationProductiveReference(FoundationProductiveActivity.Forestry, For(new CommodityId(1U)).ReferenceCapitalMoneyMicro),
             new FoundationProductiveReference(FoundationProductiveActivity.Mining, For(new CommodityId(2U)).ReferenceCapitalMoneyMicro)
         }.Concat(FoundationMineralCommodityCatalog.Minerals.Select(m =>
