@@ -80,7 +80,14 @@ jobs:
           import re, sys
           rows = {}
           quantum = {}
+          inherited = {}
           for line in open(sys.argv[1], encoding="utf-8"):
+              if line.startswith("GA_NEXT_R240N63_INHERITED "):
+                  assert line.rstrip().endswith("exact=true replay=true")
+                  b = {k: int(v) for k, v in re.findall(r"(\w+)=([0-9]+)", line)}
+                  assert b["cycle"] not in inherited or inherited[b["cycle"]] == b
+                  assert 0 <= b["zero"] + b["above_one"] <= b["newborns"]
+                  inherited[b["cycle"]] = b
               if line.startswith("GA_NEXT_R240N43_QUANTUM "):
                   assert line.rstrip().endswith("exact=true replay=true")
                   q = {k: int(v) for k, v in re.findall(r"(\w+)=([0-9]+)", line)}
@@ -105,6 +112,13 @@ jobs:
           assert rows[99]["human_activated"] == 1
           if int(sys.argv[2]):
               assert set(quantum) == set(range(1, 100))
+              assert set(inherited) == set(range(1, 100))
+              assert sum(b["newborns"] for b in inherited.values()) > 0
+              print("GA_NEXT_R240N63_LONG_PASS", {
+                  "closes": len(inherited),
+                  "births": sum(b["newborns"] for b in inherited.values()),
+                  "zero": sum(b["zero"] for b in inherited.values()),
+                  "above_one": sum(b["above_one"] for b in inherited.values())})
               assert sum(q["probes"] for q in quantum.values()) > 0
               assert all(q["zero_food_workers"] <= rows[k]["workers"] for k, q in quantum.items())
               positive = [q for q in quantum.values() if q["positive_quotes"] > 0]
@@ -119,7 +133,7 @@ jobs:
                   "max_min_h_duration_micro": max(q["max_min_h_duration_micro"] for q in positive),
                   "zero_food_worker_closes": sum(q["zero_food_workers"] for q in quantum.values())})
           else:
-              assert not quantum
+              assert not quantum and not inherited
           for cycle in (1, 29, 49, 99):
               print("GA_NEXT_R240N4_CHECKPOINT", rows[cycle])
           print("GA_NEXT_R240N4_TELEMETRY_PASS cycles=99 investment=true")
