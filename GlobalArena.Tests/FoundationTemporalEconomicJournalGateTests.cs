@@ -7817,13 +7817,13 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     fine.CrossingAtIndices((int)id.Value - 1, (int)other.Value - 1) ==
                         FoundationFineTransportCrossingKind.Ground
                 select (Origin: id, Neighbor: other)).ToLookup(x => x.Origin, x => x.Neighbor);
-            var opportunity = (from group in opportunityLinks
-                let origin = eligible[group.Key]
+            var opportunity = (from originNeighbors in opportunityLinks
+                let origin = eligible[originNeighbors.Key]
                 where origin.Quote >= 1_000_000UL
-                from destinationId in group
+                from destinationId in originNeighbors
                 let destination = eligible[destinationId]
                 where destination.Quote > origin.Quote
-                from foreignId in group
+                from foreignId in originNeighbors
                 where foreignId != destinationId
                 let foreignSite = eligible[foreignId]
                 orderby ((BigInteger)destination.Quote * 1_000_000UL / origin.Quote) descending,
