@@ -78,4 +78,30 @@ public sealed class FoundationRootNutritionFixedPointTests
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             FoundationRootNutritionFixedPoint.Evaluate(1, Mono(1), 11, 0));
     }
+
+    [Theory]
+    [InlineData(0UL, 0UL)]
+    [InlineData(100_000UL, 100_000UL)]
+    [InlineData(948_683UL, 948_683UL)]
+    [InlineData(1_000_000UL, 1_000_000UL)]
+    [InlineData(30_000_000UL, 30_000_000UL)]
+    public void GoodsProjectionScalesWorkWithoutScalingTime(ulong h, ulong expected)
+    {
+        // Two goods per standard full-turn; half a turn of physical work.
+        Assert.Equal(new BigInteger(expected),
+            FoundationRootNutritionFixedPoint.ProjectGoods(2_000_000, 500_000, h));
+    }
+
+    [Fact]
+    public void GoodsProjectionRoundsOnlyAtProductionBoundary()
+    {
+        Assert.Equal(BigInteger.One,
+            FoundationRootNutritionFixedPoint.ProjectGoods(1, 500_000, 2_000_000));
+        Assert.Equal(new BigInteger(ulong.MaxValue) * 30,
+            FoundationRootNutritionFixedPoint.ProjectGoods(ulong.MaxValue, 1_000_000, 30_000_000));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            FoundationRootNutritionFixedPoint.ProjectGoods(1, 1_000_001, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            FoundationRootNutritionFixedPoint.ProjectGoods(1, 1, -BigInteger.One));
+    }
 }
