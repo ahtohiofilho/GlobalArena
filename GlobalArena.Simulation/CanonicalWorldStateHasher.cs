@@ -815,7 +815,7 @@ public sealed class CanonicalWorldStateHasher
             foreach (var row in efficiency.Records)
             {
                 AppendUInt64(hash, row.Worker.Value);
-                AppendUInt32(hash, row.Owner.Value);
+                AppendUInt64(hash, row.Owner.Value);
                 AppendNonnegativeBigInteger(hash, row.EfficiencyMicro);
             }
         }
