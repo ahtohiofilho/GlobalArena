@@ -1,0 +1,70 @@
+name: GA-Next R240N61 Automatic Scarcity
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationLocalBaseCalendarPlanner.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationLocalBaseRevenueRanker.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalCollectiveTurnPhase.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicJournalGate.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationTemporalEconomicTurnProjector.cs'
+      - 'GlobalArena.Simulation/Foundation/FoundationRootNutritionFixedPoint.cs'
+      - '.github/workflows/ga-next-r240n61-automatic-scarcity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  automatic-scarcity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Observe early and late release to automatic allocation
+        run: |
+          set -euo pipefail
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R240N61MarginalAutomaticAllocationAfterScarcity' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r240n61.log"
+          python3 - "$RUNNER_TEMP/r240n61.log" <<'PY'
+          import sys
+          rows, regions = {}, {}
+          for line in open(sys.argv[1], encoding="utf-8"):
+              if not line.startswith(("GA_NEXT_R240N61_CLOSE ", "GA_NEXT_R240N61_REGION ")):
+                  continue
+              row = dict(x.split("=", 1) for x in line.strip().split()[1:])
+              key = (int(row["freight_factor"]), row["scenario"], int(row["cycle"]))
+              if line.startswith("GA_NEXT_R240N61_CLOSE "):
+                  assert row["replay"] == "true"
+                  assert key not in rows or rows[key] == row
+                  rows[key] = row
+              else:
+                  key += (int(row["owner"]),)
+                  assert key not in regions or regions[key] == row
+                  regions[key] = row
+          expected = {(f, "common", 1) for f in (1, 10)}
+          for f in (1, 10):
+              expected |= {(f, s, c) for s in ("control", "stress") for c in range(2, 11)}
+              expected |= {(f, "early_auto", c) for c in range(4, 11)}
+              expected |= {(f, "late_auto", c) for c in range(7, 11)}
+          assert set(rows) == expected
+          assert set(regions) == {k + (owner,) for k in expected for owner in (1, 2)}
+          for key, row in rows.items():
+              f, scenario, c = key
+              auto = scenario.endswith("_auto")
+              release = (scenario == "early_auto" and c == 4) or (scenario == "late_auto" and c == 7)
+              assert int(row["automatic"]) == int(auto)
+              assert int(row["release"]) == int(release)
+              assert int(row["commands"]) == (6 if not auto or release else 0)
+              assert int(row["productive_time_micro"]) + int(row["idle_time_micro"]) == 6000000
+              assert 0 <= int(row["positive_h_idle_micro"]) <= int(row["idle_time_micro"])
+          for f in (1, 10):
+              for scenario, start in (("early_auto", 4), ("late_auto", 7)):
+                  print("GA_NEXT_R240N61_PROFILE", {
+                      "freight_factor": f, "scenario": scenario,
+                      "food_final_micro": int(rows[f, scenario, 10]["food_micro"]),
+                      "zero_h_final": int(rows[f, scenario, 10]["zero_h"]),
+                      "positive_h_idle_micro": sum(int(rows[f, scenario, c]["positive_h_idle_micro"]) for c in range(start, 11)),
+                      "recipient_food_final_micro": int(regions[f, scenario, 10, 2]["food_micro"])})
+          print("GA_NEXT_R240N61_PASS closes=60 regions=120 replay=true")
+          PY
