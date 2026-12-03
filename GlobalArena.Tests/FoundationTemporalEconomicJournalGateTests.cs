@@ -7642,8 +7642,14 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     public void R240N56EarnedBudgetAndNormalConstructionRescueAudit() =>
         AuditProgressiveAgriculturalLaborShock(10UL, budgetedRescue: true);
 
+    [Theory]
+    [InlineData(1UL)]
+    [InlineData(10UL)]
+    public void R240N61MarginalAutomaticAllocationAfterScarcity(ulong freightFactor) =>
+        AuditProgressiveAgriculturalLaborShock(freightFactor, automaticRecovery: true);
+
     private static void AuditProgressiveAgriculturalLaborShock(ulong freightFactor, bool logisticRescue = false,
-        bool budgetedRescue = false)
+        bool budgetedRescue = false, bool automaticRecovery = false)
     {
         var (legacy, _, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -7682,7 +7688,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             new FoundationCommodityCargoConversionPolicy("r240n53", items.Select(c =>
                 new FoundationCommodityCargoConversion(c, 1_000_000UL))),
             opening.Civilizations.Civilizations.Select(c => new FoundationPhysicalEconomicTaxRate(c, 0U)),
-            useTemporalProgressiveDistribution: true, requireSafeProgressiveRoutes: true);
+            useTemporalProgressiveDistribution: true, requireSafeProgressiveRoutes: true,
+            useExperimentalLocalMarginalAllocation: automaticRecovery);
         // Choose actual neighboring viable land sites, not a fabricated route.
         // Sites and orders are identical across freight profiles; no midgame
         // transport or nutrition state is edited.
@@ -7733,12 +7740,14 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), market, fine, signature,
             persistentMoneyMicroPerWholeWork: constructionRate, agriculture: agriculture,
             enableExperimentalAutomaticBase: true, enableLocalPriceAllocation: true,
-            enableDefaultAutomaticBase: true, enableExclusiveNodeLabor: true, minerals: minerals);
+            enableDefaultAutomaticBase: true, enableExclusiveNodeLabor: true, minerals: minerals,
+            inventoryDemandPolicy: automaticRecovery ? FoundationInventoryDemandPolicy.CreateCandidate() : null);
         var hasher = new CanonicalWorldStateHasher();
         var openingHash = hasher.Compute(opening);
 
         (WorldState Next, FoundationTemporalSalesSettledEvent Sale) Close(
-            WorldState state, ulong cycle, int farmers, string scenario, bool fundRescue = false)
+            WorldState state, ulong cycle, int farmers, string scenario, bool fundRescue = false,
+            bool automatic = false, bool releaseToAutomatic = false)
         {
             var context = new SimulationContext(new TurnNumber(cycle), new SimulationSeed(712UL));
             // Interleave stable worker ranks across owners: 4 and 2 farmers
@@ -7755,6 +7764,17 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                             ? new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual, PhysicalWorkerOccupation.Mining)
                             : new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual, PhysicalWorkerOccupation.Agriculture,
                                 (byte)byOwner[w.Owner].Crop)))).ToArray();
+            if (automatic)
+            {
+                commands = releaseToAutomatic
+                    ? state.Workers.Workers.OrderBy(w => w.Id.Value).Select((w, i) =>
+                        (ISimulationCommand)new FoundationPersistentOrderEditCommand(
+                            new CommandId(context.Turn, (ulong)i + 1UL),
+                            new FoundationPersistentOrderEdit(w.Owner, w.Id,
+                                FoundationPersistentOrderEditKind.SetBaseActivity,
+                                BaseActivity: new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Automatic)))).ToArray()
+                    : Array.Empty<ISimulationCommand>();
+            }
             if (fundRescue)
             {
                 var builder = state.Workers.Workers.Where(w => w.Owner == donor).OrderBy(w => w.Id.Value).First();
@@ -7799,12 +7819,13 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.Equal(next.Workers.Workers.Count, next.HumanEfficiency.Records.Count);
             Assert.All(timeline.Slices.GroupBy(s => s.Worker), g =>
                 Assert.Equal(1_000_000L, g.Sum(s => (long)s.DurationMicro)));
-            Assert.All(timeline.Slices.Where(s => s.Activity == PhysicalWorkerActivity.Producing), s =>
-                Assert.Equal(farmIds.Contains(s.Worker) ? PhysicalWorkerOccupation.Agriculture :
-                    PhysicalWorkerOccupation.Mining, s.Occupation));
+            if (!automatic)
+                Assert.All(timeline.Slices.Where(s => s.Activity == PhysicalWorkerActivity.Producing), s =>
+                    Assert.Equal(farmIds.Contains(s.Worker) ? PhysicalWorkerOccupation.Agriculture :
+                        PhysicalWorkerOccupation.Mining, s.Occupation));
             long farmTime = timeline.Slices.Where(s => s.Activity == PhysicalWorkerActivity.Producing &&
                 s.Occupation == PhysicalWorkerOccupation.Agriculture).Sum(s => (long)s.DurationMicro);
-            Assert.InRange(farmTime, 0L, farmers * 1_000_000L);
+            Assert.InRange(farmTime, 0L, (automatic ? state.Workers.Workers.Count : farmers) * 1_000_000L);
             Assert.Equal(sale.GrossSalesScaled, sale.TotalCivilizationCreditsScaled + sale.PhysicalFreightScaled);
             Assert.Equal(hasher.Compute(next),
                 hasher.Compute(phase.ReplayPersistentJournal(state, result.EventLog, context)));
@@ -7842,6 +7863,38 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 Assert.Equal(intake, local.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ReceivedMicro));
                 Console.WriteLine($"GA_NEXT_R240N53_REGION freight_factor={freightFactor} scenario={scenario} cycle={cycle} owner={owner.Value} farmers={farmIds.Count(ids.Contains)} food_output_micro={local.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ProducedMicro)} food_received_micro={intake} imports_micro={local.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ImportedMicro)} h_sum_micro={localH.Aggregate(BigInteger.Zero, (sum, r) => sum + r.EfficiencyMicro)} zero_h={localH.Count(r => r.EfficiencyMicro.IsZero)}");
             }
+            if (automaticRecovery)
+            {
+                var productive = timeline.Slices.Where(s => s.Activity == PhysicalWorkerActivity.Producing).ToArray();
+                var productiveTime = productive.Sum(s => (long)s.DurationMicro);
+                var stationaryIdle = timeline.Slices.Where(s => s.Activity == PhysicalWorkerActivity.Other &&
+                    s.Occupation == PhysicalWorkerOccupation.Unassigned).ToArray();
+                long idleTime = stationaryIdle.Sum(s => (long)s.DurationMicro);
+                long positiveHIdle = stationaryIdle.Where(s => state.HumanEfficiency!.ReadProductionEfficiency(
+                    state.Workers.Workers.Single(w => w.Id == s.Worker), state.Treasury.LastSettledEconomicCycleOrdinal).Sign > 0)
+                    .Sum(s => (long)s.DurationMicro);
+                Assert.Equal(state.Workers.Workers.Count * 1_000_000L, productiveTime + idleTime);
+                Console.WriteLine($"GA_NEXT_R240N61_CLOSE freight_factor={freightFactor} scenario={scenario} cycle={cycle} automatic={(automatic ? 1 : 0)} release={(releaseToAutomatic ? 1 : 0)} commands={commands.Length} farm_time_micro={farmTime} productive_time_micro={productiveTime} idle_time_micro={idleTime} positive_h_idle_micro={positiveHIdle} food_micro={output} imports_micro={imports} h_sum_micro={hSum} zero_h={zeroH} gross_scaled={sale.GrossSalesScaled} freight_scaled={sale.PhysicalFreightScaled} replay=true");
+                foreach (var owner in owners)
+                {
+                    var local = sale.AuditedLocalEconomics!.Rows.Where(r => r.Owner == owner).ToArray();
+                    var ids = state.Workers.Workers.Where(w => w.Owner == owner).Select(w => w.Id).ToHashSet();
+                    var localH = records.Where(r => r.Owner == owner).ToArray();
+                    var localFood = local.Where(r => r.Commodity.Commodity.Value is >= 3U and <= 8U).ToArray();
+                    var localOutput = localFood.Aggregate(BigInteger.Zero, (sum, row) => sum + row.Commodity.ProducedMicro);
+                    var localImports = localFood.Aggregate(BigInteger.Zero, (sum, row) => sum + row.Commodity.ImportedMicro);
+                    if (state.HumanEfficiency!.SourceCycle > 0UL &&
+                        state.HumanEfficiency.Records.Where(r => r.Owner == owner).All(r => r.EfficiencyMicro.IsZero))
+                    {
+                        Assert.Equal(BigInteger.Zero, localOutput);
+                        if (localH.Any(r => r.EfficiencyMicro.Sign > 0))
+                            Assert.True(localImports > 0);
+                    }
+                    Console.WriteLine($"GA_NEXT_R240N61_REGION freight_factor={freightFactor} scenario={scenario} cycle={cycle} owner={owner.Value} farm_time_micro={productive.Where(s => ids.Contains(s.Worker) && s.Occupation == PhysicalWorkerOccupation.Agriculture).Sum(s => (long)s.DurationMicro)} idle_time_micro={stationaryIdle.Where(s => ids.Contains(s.Worker)).Sum(s => (long)s.DurationMicro)} food_micro={localOutput} imports_micro={localImports} h_sum_micro={localH.Aggregate(BigInteger.Zero, (sum, r) => sum + r.EfficiencyMicro)} zero_h={localH.Count(r => r.EfficiencyMicro.IsZero)}");
+                    foreach (var row in local.OrderBy(r => r.Commodity.Commodity.Value))
+                        Console.WriteLine($"GA_NEXT_R240N61_ITEM freight_factor={freightFactor} scenario={scenario} cycle={cycle} owner={owner.Value} item={row.Commodity.Commodity.Value} produced_micro={row.Commodity.ProducedMicro} received_micro={row.Commodity.ReceivedMicro} gross_scaled={row.Commodity.GrossSalesScaled}");
+                }
+            }
             return (next, sale);
         }
 
@@ -7859,6 +7912,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         var control = baseline;
         var stress = baseline;
         var rescue = baseline;
+        var earlyAuto = baseline;
+        var lateAuto = baseline;
         for (int i = 0; i < stressFarmers.Length; i++)
         {
             ulong cycle = (ulong)i + 2UL;
@@ -7868,6 +7923,17 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.All(control.Next.HumanEfficiency!.Records, r => Assert.True(r.EfficiencyMicro.Sign > 0));
             if (cycle == 2UL)
                 Assert.True(Food(stress.Sale) < Food(control.Sale));
+            if (automaticRecovery)
+            {
+                if (cycle == 3UL) earlyAuto = stress;
+                if (cycle == 6UL) lateAuto = stress;
+                if (cycle >= 4UL)
+                    earlyAuto = Close(earlyAuto.Next, cycle, 0, "early_auto",
+                        automatic: true, releaseToAutomatic: cycle == 4UL);
+                if (cycle >= 7UL)
+                    lateAuto = Close(lateAuto.Next, cycle, 0, "late_auto",
+                        automatic: true, releaseToAutomatic: cycle == 7UL);
+            }
             if (!logisticRescue && !budgetedRescue) continue;
             if (cycle == 6UL)
             {
