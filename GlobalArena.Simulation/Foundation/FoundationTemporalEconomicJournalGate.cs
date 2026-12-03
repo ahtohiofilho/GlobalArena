@@ -380,6 +380,10 @@ public static class FoundationTemporalEconomicJournalGate
             ordinal, financial.Accounting.Lines));
         ev.AttachAuditedLocalEconomics(FoundationSettledLocalEconomics.FromClose(ordinal, calendar,
             financial.Accounting.Lines, ev.AuditedLocalPrices!, policy.Demand.Commodities, installed));
+        if (System.Environment.GetEnvironmentVariable("GA_NEXT_R240A_SHADOW_AUDIT") == "1" &&
+            System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1")
+            FoundationSustainabilityShadowAudit.Observe(staged, ordinal, calendar.Presence.Demand,
+                installed, ev.AuditedLocalPrices!, financial.Accounting);
         var amounts = ev.Credits.ToDictionary(c => c.Civilization,
             c => c.CashCreditScaled);
         var observed = retainLocalPriceHistory ? ev.AuditedLocalPrices!.Prices.Select(p =>

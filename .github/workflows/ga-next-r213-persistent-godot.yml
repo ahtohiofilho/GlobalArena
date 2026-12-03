@@ -74,6 +74,7 @@ jobs:
           GA_NEXT_R239_AUTOMATIC_BIRTHS: '1'
           GA_NEXT_R239C_SMOKE: '1'
           GA_NEXT_R239F_TRADE_AUDIT: '1'
+          GA_NEXT_R240A_SHADOW_AUDIT: '1'
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/r239c-automatic.log"
@@ -82,6 +83,16 @@ jobs:
           grep -Fx 'GA_NEXT_R239D_GLOBAL_PASS cycles=29 parity_closes=12 global_closes=17 zero_weight_skip=true counters=true natal=true purchases=false replay=true' "$log"
           grep -Fx 'GA_NEXT_R239E_LONG_PASS cycles=99 turn=100 parity_closes=12 global_closes=87 treasury=true investment=true replay=true' "$log"
           grep -Fx 'GA_NEXT_R239F_VIEW_PASS cycles=99 exact_publication=true' "$log"
+          # Require both owners for all 99 closes; duplicate replay diagnostics
+          # must not count as extra independent observations.
+          test "$(sed -n 's/.*GA_NEXT_R240A_SHADOW cycle=\([0-9]*\) owner=\([0-9]*\) .*/\1 \2/p' "$log" | sort -u | wc -l)" -eq 198
+          grep -E 'GA_NEXT_R240A_ITEM cycle=1 owner=1 source=workers .*unpriced_demand_micro=[1-9][0-9]* ' "$log"
+          grep -E 'GA_NEXT_R240A_ITEM .*source=capital .*priced_demand_micro=[1-9][0-9]* ' "$log"
+          # Shadow audit must not alter the canonical R239F trajectory.
+          grep -E 'GA_NEXT_R239E_CHECKPOINT turn=30 .*hash=E9D24E322825520CA4E2E5A0E7B165631AE22E10068C6F42AECAF6A83139A923 replay=true' "$log"
+          grep -E 'GA_NEXT_R239E_CHECKPOINT turn=50 .*hash=65BA07F72960A2EAB62A1918737F0CC341373898F01512D324BD66433890D25B replay=true' "$log"
+          grep -E 'GA_NEXT_R239E_CHECKPOINT turn=100 .*hash=C37DCA181277B0ACDDE163BD9E3B466F8E2B73D0C37E093A718346767E18295F replay=true' "$log"
+          echo 'GA_NEXT_R240A_SHADOW_PASS cycles=99 owners=2 canonical_checkpoints=3'
           if grep -E 'GA_NEXT_R239C_AUTOMATIC_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Exercise actual controls
         env:
