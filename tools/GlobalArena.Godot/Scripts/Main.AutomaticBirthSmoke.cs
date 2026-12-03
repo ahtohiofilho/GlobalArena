@@ -116,6 +116,25 @@ public partial class Main
                 if (trade.EconomicCycleOrdinal != cycle)
                     throw new InvalidOperationException("Trade read model not bound to current economic close.");
                 if (trade.UsedEdges.Count > 0) tradeCloses++;
+                if (System.Environment.GetEnvironmentVariable("GA_NEXT_R239F_TRADE_AUDIT") == "1")
+                {
+                    // Inspect the actual viewer after the regular close and
+                    // refresh. Do not call Present again, which could mask a bug.
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    var tactical = _tacticalPreview ?? throw new InvalidOperationException("Missing tactical view.");
+                    var globe = _strategicGlobe ?? throw new InvalidOperationException("Missing globe view.");
+                    var expected = tactical.ExpectedResidentTradeEdges(trade);
+                    var drawn = tactical.DrawnTradeEdgeIds;
+                    var spherical = globe.SphericalTradeEdgeIds;
+                    bool match = trade.PublishedHash == host.StateHash &&
+                        tactical.PresentedEconomicCycleOrdinal == cycle &&
+                        globe.PresentedSphericalTradeCycle == cycle &&
+                        drawn.SequenceEqual(expected) &&
+                        spherical.SequenceEqual(trade.UsedEdges.OrderBy(e => e.Edge.FineStrategicEdgeId.Value).Select(e => e.Edge));
+                    GD.Print($"GA_NEXT_R239F_VIEW cycle={cycle} owner={human.Value} authorized={trade.UsedEdges.Count} resident_expected={expected.Count} tactical_drawn={drawn.Count} globe_drawn={spherical.Count} tactical_layer={tactical.IsSettledTradeLayerVisible} match={match}");
+                    if (!match)
+                        throw new InvalidOperationException($"Trade publication/render geometry mismatch at cycle {cycle}.");
+                }
                 aiProductiveFunding += receipt.ProductiveFunding.Count(e => e.Investor == ai);
                 aiLogisticsFunding += receipt.PersistentFunding.Count(e => e.Investor == ai);
                 aiMoves += receipt.PersistentEdits.Count(e => e.Edit.Issuer == ai &&
@@ -143,6 +162,8 @@ public partial class Main
             if (globalCloses != 87 || !humanFundingObserved || !humanCapitalActivated)
                 throw new InvalidOperationException("Missing long-horizon global closes or human capital activation.");
             GD.Print("GA_NEXT_R239E_LONG_PASS cycles=99 turn=100 parity_closes=12 global_closes=87 treasury=true investment=true replay=true");
+            if (System.Environment.GetEnvironmentVariable("GA_NEXT_R239F_TRADE_AUDIT") == "1")
+                GD.Print("GA_NEXT_R239F_VIEW_PASS cycles=99 exact_publication=true");
             GetTree().Quit(0);
         }
         catch (Exception ex)
