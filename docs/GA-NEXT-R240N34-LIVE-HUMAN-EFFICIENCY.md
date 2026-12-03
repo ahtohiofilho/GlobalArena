@@ -1,0 +1,15 @@
+# R240N.3.4 — First coupled human efficiency production experiment
+
+Base #881 corrected HEAD 59b472a: all 17 consulted workflows green. Keep the observation-only hash v36 and every historical non-opt-in profile unchanged. Explicit productive capability at genesis uses hash v37, and is preserved in every subsequent ledger close. No environment check inside the economic calculation; the QA configuration opts in at genesis.
+
+## Active production
+- Use only H from the preceding canonical close, identified by worker ID and owner. The source ordinal must match the opening treasury ordinal. Actual zero remains zero.
+- For a founder or newborn without an observation, the experiment uses neutral H=1. The existing close records the entire opening census; the verified post-close birth batch is the only normal addition. This is a provisional initialization policy, not a nutritional measurement or immunity to scarcity. The native harness independently checks the missing identities against the real birth batch.
+- Scale the technical output by effective work once: floor(B*t_micro*H_micro/10^12), checked against the existing goods representation. Never scale physical time or demand.
+- Use the same output helper for local automatic candidate supply and previously reserved production in marginal allocation. Do not add a bonus for diversity to the revenue score: diversity acts through realized consumption and future H.
+- Actual market, receipts, next nutrition and journal replay consume the changed output. The prior independent QA projection must match real output on the actual calendar. No new market or fictional prices.
+
+## Experiment and limits
+Retain the previous observation-only workflow and add two separate 29-close live candidate jobs (149760 and 299520), with actual market, canonical ledger, independent replay and unchanged legacy treasury credits. Require 28 next-turn comparisons in each job, real output differing from neutral same-calendar output at least once, and newborn production. Retain demographic event invariants, but do not require the live trajectory to reproduce the historical population checkpoints. The native diagnostic is a comparison on the same calendar, not a matched counterfactual full economy.
+
+Explicit equal S conversion and beta=11/25 are not final balance. No artificial H floor or upper gameplay ceiling; checked numeric representation bounds remain. A zero-H worker may have no positive marginal production candidate; zero output and possible recovery through delivered food require targeted tests. Construction work, travel, military, demand and the higher-level AI investment/expansion forecasting have not yet been coupled to H. The local auto-occupation allocator is coupled, but no explicit forward-looking nutrition objective has been introduced. Save roundtrip, lifecycle removal, genesis/newborn policy, zero-efficiency recovery, full financial accumulation policy and degradation remain unresolved. No local compile or merge; CI pending.

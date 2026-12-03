@@ -34,6 +34,8 @@ public partial class Main
             int civilizationCount = start.Civilizations.Civilizations.Count;
             var candidate = GaExplicitEconomicQaConfiguration.SustainabilityCandidateDemandMicro;
             int closeCount = candidate.HasValue ? 29 : 99;
+            bool liveEfficiency = start.HumanEfficiency?.AppliesToProduction == true;
+            if (liveEfficiency && !candidate.HasValue) throw new InvalidOperationException("Live efficiency is restricted to the primitive candidate experiment.");
             bool efficiencyAudit = System.Environment.GetEnvironmentVariable("GA_NEXT_R240N31_CONTINUITY_AUDIT") == "1";
             FoundationWorkerEfficiencyObservation? priorEfficiency = null;
             PhysicalWorkerId[] priorNewborns = Array.Empty<PhysicalWorkerId>();
@@ -43,7 +45,7 @@ public partial class Main
                 var before = host.Snapshot;
                 var beforeHash = host.StateHash;
                 var opening = before.Workers.Workers.ToDictionary(w => w.Id);
-                if (index < expectedHumanOpening.Length && opening.Values.Count(w => w.Owner == human) != expectedHumanOpening[index])
+                if (!liveEfficiency && index < expectedHumanOpening.Length && opening.Values.Count(w => w.Owner == human) != expectedHumanOpening[index])
                     throw new InvalidOperationException("Unexpected human opening population.");
                 // Preserve the previously certified 29-close trajectory, then
                 // exercise a real human investment using earned treasury.
@@ -89,10 +91,13 @@ public partial class Main
                             priorNewborns, host.AgriculturalProduction ?? throw new InvalidOperationException("Missing agriculture."),
                             host.MineralProduction ?? throw new InvalidOperationException("Missing minerals."),
                             1_000_000UL); // Explicit experimental newborn H=1, never an observed diet.
-                        if (projection.BaselineGoodsMicro != sale.ProducedGoodsMicro ||
+                        if ((liveEfficiency ? projection.CandidateGoodsMicro : projection.BaselineGoodsMicro) != sale.ProducedGoodsMicro ||
                             projection.ProductionGroups != projection.ObservedGroups + projection.BootstrapGroups)
                             throw new InvalidOperationException("Production bridge differs from executed baseline.");
-                        GD.Print($"GA_NEXT_R240N32_SUPPLY cycle={cycle} baseline_micro={projection.BaselineGoodsMicro} candidate_micro={projection.CandidateGoodsMicro} observed_groups={projection.ObservedGroups} bootstrap_groups={projection.BootstrapGroups} zero_groups={projection.ZeroEfficiencyGroups} baseline_exact=true shadow=true");
+                        if (liveEfficiency)
+                            GD.Print($"GA_NEXT_R240N34_LIVE cycle={cycle} baseline_micro={projection.BaselineGoodsMicro} actual_micro={sale.ProducedGoodsMicro} observed_groups={projection.ObservedGroups} bootstrap_groups={projection.BootstrapGroups} zero_groups={projection.ZeroEfficiencyGroups} exact=true replay=true");
+                        else
+                            GD.Print($"GA_NEXT_R240N32_SUPPLY cycle={cycle} baseline_micro={projection.BaselineGoodsMicro} candidate_micro={projection.CandidateGoodsMicro} observed_groups={projection.ObservedGroups} bootstrap_groups={projection.BootstrapGroups} zero_groups={projection.ZeroEfficiencyGroups} baseline_exact=true shadow=true");
                     }
                     else if (cycle != 1UL)
                         throw new InvalidOperationException("Missing prior nutrition observation.");
@@ -100,10 +105,12 @@ public partial class Main
                         sale.FoodIntake ?? throw new InvalidOperationException("Missing closed food evidence."));
                     priorNewborns = newborns.Select(w => w.Id).ToArray();
                 }
+                if (liveEfficiency && cycle == 1UL)
+                    GD.Print($"GA_NEXT_R240N34_GENESIS cycle=1 actual_micro={sale.ProducedGoodsMicro} bootstrap=true replay=true");
                 if (start.HumanEfficiency is not null)
                 {
                     var ledger = after.HumanEfficiency ?? throw new InvalidOperationException("Lost canonical efficiency ledger.");
-                    if (ledger.SourceCycle != cycle || ledger.Records.Count != opening.Count ||
+                    if (ledger.AppliesToProduction != liveEfficiency || ledger.SourceCycle != cycle || ledger.Records.Count != opening.Count ||
                         !ledger.Records.Select(r => r.Worker).ToHashSet().SetEquals(opening.Keys) ||
                         ledger.Records.Any(r => r.Owner != opening[r.Worker].Owner) ||
                         newborns.Any(w => ledger.Records.Any(r => r.Worker == w.Id)) ||
@@ -208,7 +215,10 @@ public partial class Main
             {
                 if (globalCloses != 17)
                     throw new InvalidOperationException("Missing candidate global pool closes.");
-                GD.Print($"GA_NEXT_R240B2_DYNAMIC_PASS total_micro={total} cycles=29 basket=primitive replay=true treasury_legacy=true");
+                if (liveEfficiency)
+                    GD.Print($"GA_NEXT_R240N34_LIVE_PASS total_micro={total} cycles=29 replay=true treasury_legacy=true");
+                else
+                    GD.Print($"GA_NEXT_R240B2_DYNAMIC_PASS total_micro={total} cycles=29 basket=primitive replay=true treasury_legacy=true");
                 GetTree().Quit(0);
                 return;
             }

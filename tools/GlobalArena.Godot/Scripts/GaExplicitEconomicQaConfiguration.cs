@@ -536,7 +536,8 @@ internal static class GaExplicitEconomicQaConfiguration
         {
             if (!sustainabilityCandidate.HasValue || !automatic || !AutomaticBirthSmokeEnabled)
                 throw new InvalidOperationException("Canonical efficiency audit requires explicit primitive candidate QA.");
-            demo.Session.AcceptSnapshot(demo.Snapshot.DeployInitialHumanEfficiency(1_000_000UL, 11UL, 25UL));
+            demo.Session.AcceptSnapshot(demo.Snapshot.DeployInitialHumanEfficiency(1_000_000UL, 11UL, 25UL,
+                appliesToProduction: System.Environment.GetEnvironmentVariable("GA_NEXT_R240N34_LIVE_AUDIT") == "1"));
         }
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? navalScopes = null;
         NavalSmokeDestination = null;

@@ -361,13 +361,13 @@ public sealed class WorldState
             residenceLedger, EdgeTravels, Constructions, WorkerOrders, ProductiveInfrastructure, PurchasedDemography, HumanEfficiency);
     }
 
-    public WorldState DeployInitialHumanEfficiency(ulong conversion, ulong betaNumerator, ulong betaDenominator)
+    public WorldState DeployInitialHumanEfficiency(ulong conversion, ulong betaNumerator, ulong betaDenominator, bool appliesToProduction = false)
     {
         if (HumanEfficiency is not null || !Treasury.IsInitialized || Treasury.HasClosedEconomicCycle ||
             !Workers.HasAuthoritativeOccupations || !WorkerOrders.IsInitialized)
             throw new InvalidOperationException("Human efficiency requires a fresh persistent economic world.");
         return CopyWithHumanEfficiency(new FoundationHumanEfficiencyRuntimeState(0, conversion,
-            betaNumerator, betaDenominator, Array.Empty<FoundationWorkerEfficiencyRecord>()));
+            betaNumerator, betaDenominator, Array.Empty<FoundationWorkerEfficiencyRecord>(), appliesToProduction));
     }
 
     internal WorldState RecordAuditedHumanEfficiency(ulong cycle,
