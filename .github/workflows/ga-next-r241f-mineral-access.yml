@@ -1,0 +1,89 @@
+name: GA-Next R241F Mineral Access
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - 'GlobalArena.Simulation/Foundation/**'
+      - '.github/workflows/ga-next-r241f-mineral-access.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mineral-access:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compare natural mineral access against automatic allocation
+        run: |
+          set -euo pipefail
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R241FMineralAccessVersusAutomaticAllocation' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241f.log"
+          python3 - "$RUNNER_TEMP/r241f.log" <<'PY'
+          import sys
+          tables = {k: {} for k in ("SITE", "ACCESS", "CLOSE")}
+          for line in open(sys.argv[1], encoding="utf-8"):
+              for kind, table in tables.items():
+                  if not line.startswith("GA_NEXT_R241F_" + kind + " "):
+                      continue
+                  r = dict(x.split("=",1) for x in line.strip().split()[1:])
+                  key = (int(r["freight_factor"]),)
+                  if kind != "SITE":
+                      key += (r["arm"],int(r["cycle"]))
+                  assert key not in table or table[key] == r
+                  table[key] = r
+          factors = (1,2,4)
+          arms = ("control","auto","mine")
+          cycles = range(4,16)
+          assert set(tables["SITE"]) == {(f,) for f in factors}
+          for kind in ("ACCESS","CLOSE"):
+              assert set(tables[kind]) == {(f,a,c) for f in factors for a in arms for c in cycles}
+          def v(kind,f,a,c,key):
+              return int(tables[kind][(f,a,c)][key])
+          for f in factors:
+              site = tables["SITE"][(f,)]
+              assert all(site[k] == tables["SITE"][(1,)][k] for k in site if k != "freight_factor")
+              assert len({site["origin"],site["target"],site["foreign"]}) == 3
+              assert int(site["origin_natural_micro"]) == int(site["foreign_natural_micro"]) == 0
+              assert int(site["target_natural_micro"]) >= int(site["target_primitive_micro"]) > 0
+              assert all(int(site[k]) >= 1000000 for k in ("origin_crop_micro","target_crop_micro","foreign_crop_micro"))
+              assert len({v("ACCESS",f,a,c,"actor") for a in arms for c in cycles}) == 1
+              for a in arms:
+                  for c in cycles:
+                      r = tables["ACCESS"][(f,a,c)]
+                      assert tables["CLOSE"][(f,a,c)]["replay"] == "true"
+                      assert int(r["move_order"]) == int(a != "control" and c == 4)
+                      assert int(r["mine_order"]) == int(a == "mine" and c == 6)
+                      assert 0 <= int(r["mineral_effort_micro"]) <= int(r["target_work_micro"])
+                      assert int(r["target_work_micro"]) + int(r["travel_micro"]) <= 1000000
+                      assert int(r["mineral_output_micro"]) == int(r["mineral_received_micro"])
+                      if a == "control":
+                          assert all(int(r[k]) == 0 for k in ("travel_micro","target_work_micro","actor_at_target","mineral_effort_micro","mineral_output_micro"))
+                          assert int(r["donor_sites"]) == 1
+                      if a != "control" and c <= 5:
+                          for kind in ("ACCESS","CLOSE"):
+                              assert all(value == tables[kind][(f,"auto",c)][key] for key,value in tables[kind][(f,a,c)].items() if key != "arm")
+                  if a != "control":
+                      assert sum(v("ACCESS",f,a,c,"travel_micro") for c in cycles) == 1400000
+                      assert v("ACCESS",f,a,5,"actor_at_target") == 1
+                      assert v("ACCESS",f,a,15,"actor_at_target") == 1
+                      assert v("ACCESS",f,a,15,"donor_sites") == 2
+                      if a == "mine":
+                          assert sum(v("ACCESS",f,a,c,"mineral_effort_micro") for c in range(6,16)) > 0
+                          assert sum(v("ACCESS",f,a,c,"mineral_output_micro") for c in range(6,16)) > 0
+                  print("GA_NEXT_R241F_PROFILE", {
+                      "freight_factor":f,"arm":a,"mineral":int(site["mineral"]),"commodity":int(site["commodity"]),
+                      "target_primitive_micro":int(site["target_primitive_micro"]),
+                      "mineral_effort_micro":sum(v("ACCESS",f,a,c,"mineral_effort_micro") for c in cycles),
+                      "cumulative_mineral_output_micro":sum(v("ACCESS",f,a,c,"mineral_output_micro") for c in cycles),
+                      "cumulative_mineral_imports_micro":sum(v("ACCESS",f,a,c,"mineral_imports_micro") for c in cycles),
+                      "cumulative_mineral_gross_scaled":sum(v("ACCESS",f,a,c,"mineral_gross_scaled") for c in cycles),
+                      "final_mineral_demand_micro":v("ACCESS",f,a,15,"mineral_demand_micro"),
+                      "final_actor_h_opening_micro":v("ACCESS",f,a,15,"actor_h_micro"),
+                      "cash_delta_turn15_scaled":v("CLOSE",f,a,15,"donor_cash_scaled")-v("CLOSE",f,"control",15,"donor_cash_scaled"),
+                      "cumulative_food_delta_micro":sum(v("CLOSE",f,a,c,"food_micro")-v("CLOSE",f,"control",c,"food_micro") for c in cycles),
+                      "final_food_micro":v("CLOSE",f,a,15,"food_micro"),"final_h_sum_micro":v("CLOSE",f,a,15,"h_sum_micro")})
+          print("GA_NEXT_R241F_PASS profiles=3 shared_closes=9 postfork_closes=108 replay=true")
+          PY
