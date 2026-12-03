@@ -96,4 +96,64 @@ public sealed class FoundationSustainabilityValuationTests
         Assert.Equal(Money(1_000_000), r.ProjectedCashScaled);
         Assert.False(r.IsCommitted);
     }
+
+    [Theory]
+    [InlineData(100UL, 0UL, 0UL, 100UL, 0UL)]
+    [InlineData(100UL, 40UL, 40UL, 60UL, 0UL)]
+    [InlineData(100UL, 100UL, 100UL, 0UL, 0UL)]
+    [InlineData(100UL, 150UL, 100UL, 0UL, 50UL)]
+    [InlineData(0UL, 0UL, 0UL, 0UL, 0UL)]
+    public void RealizedMaintenanceConservesBothNeedsAndReceipts(
+        ulong demand, ulong received, ulong maintained, ulong unmet, ulong excess)
+    {
+        ulong? price = received == 0UL ? null : 2_000_000UL;
+        var r = FoundationRealizedMaintenance.Evaluate(demand, received, price);
+        Assert.Equal(maintained, r.MaintainedMicro);
+        Assert.Equal(unmet, r.UnmetMicro);
+        Assert.Equal(excess, r.ExcessMicro);
+        Assert.Equal((BigInteger)maintained * 2_000_000 *
+            FoundationPhysicalEconomicAccountingProposal.BasisPoints, r.BurdenScaled);
+        Assert.Equal(demand, r.MaintainedMicro + r.UnmetMicro);
+        Assert.Equal(received, r.MaintainedMicro + r.ExcessMicro);
+    }
+
+    [Fact]
+    public void SharedLocalQuoteDoesNotChargeAnOwnerWithoutReceipts()
+    {
+        var absent = FoundationRealizedMaintenance.Evaluate(100, 0, 2_000_000);
+        var present = FoundationRealizedMaintenance.Evaluate(100, 40, 2_000_000);
+        Assert.Equal(BigInteger.Zero, absent.BurdenScaled);
+        Assert.Equal(100UL, absent.UnmetMicro);
+        Assert.Equal(60UL, present.UnmetMicro);
+        Assert.Equal(40UL, present.MaintainedMicro);
+        Assert.Throws<InvalidOperationException>(() =>
+            FoundationRealizedMaintenance.Evaluate(100, 1, null));
+        Assert.Throws<InvalidOperationException>(() =>
+            FoundationRealizedMaintenance.Evaluate(0, 1, 1));
+    }
+
+    [Fact]
+    public void RealizedMaintenanceKeepsObservedZeroAndExactLargeAmounts()
+    {
+        var free = FoundationRealizedMaintenance.Evaluate(100, 40, 0);
+        Assert.Equal(BigInteger.Zero, free.BurdenScaled);
+        Assert.Equal(60UL, free.UnmetMicro);
+        var large = FoundationRealizedMaintenance.Evaluate(ulong.MaxValue, ulong.MaxValue, ulong.MaxValue);
+        Assert.Equal((BigInteger)ulong.MaxValue * ulong.MaxValue *
+            FoundationPhysicalEconomicAccountingProposal.BasisPoints, large.BurdenScaled);
+        Assert.Equal(0UL, large.UnmetMicro);
+    }
+
+    [Fact]
+    public void ScarceProductionImprovesMaterialSustenanceWithoutInventingCash()
+    {
+        var absent = FoundationRealizedMaintenance.Evaluate(1_000_000, 0, null);
+        var scarce = FoundationRealizedMaintenance.Evaluate(1_000_000, 250_000, 2_000_000);
+        var abundant = FoundationRealizedMaintenance.Evaluate(1_000_000, 4_000_000, 500_000);
+        Assert.Equal(BigInteger.Zero, absent.BurdenScaled);
+        Assert.Equal(BigInteger.Zero, Money(500_000) - scarce.BurdenScaled);
+        Assert.Equal(Money(1_500_000), Money(2_000_000) - abundant.BurdenScaled);
+        Assert.True(scarce.UnmetMicro < absent.UnmetMicro);
+        Assert.Equal(0UL, abundant.UnmetMicro);
+    }
 }

@@ -1,52 +1,54 @@
 # GA-Next — Economic sustainability and asset degradation contract
 
-Status: approved conceptual design, 2026-12-02. Not a runtime implementation or a calibrated economic policy.
+Status: revised conceptual design approved by the user on 2026-12-03, superseding the full-demand monetary burden and missing-price candidate. R240D.1 implements read-only evidence first; authoritative debits and asset losses remain separate gates.
 
-## 1. Purpose and approved principles
+## 1. Structural principles
 
-A civilization must be able not only to acquire assets but also to sustain its entire demand-generating inventory. The existing economy must not allow strategically unproductive accumulation of fleets or other assets to create unbounded treasury income merely because they increase commodity demand.
+- Every demand-generating asset (workers, installed productive/logistic capital, future military and industrial assets) generates a weighted reference basket for full sustenance. The same demand feeds the existing market; no second demand system.
+- Distinguish reference need, actual received goods, maintenance consumption, excess receipt, and unmet material need. Keep the universal market law and spatial market allocation, all production sold, and no stockpiles.
+- Charge only realized maintenance at the actual shared buyer-node commodity price. No invented quote for unmet demand; no reference-only valuation, price ceiling, historical quote, or zero-price fiction. A real observed zero remains distinct from no observation.
+- Material insufficiency is not equivalent to a financial deficit. Cash cannot retroactively supply unavailable goods. Zero delivery with positive need means full material insufficiency for that commodity, not automatic loss of the entire asset or of unrelated revenue.
+- The treasury represents abstract accumulated economic surplus, not individual buyer wallets or a closed monetary circuit. Excess goods above maintenance remain real sold/received quantities with existing revenues, but are not maintenance consumption or stock. The abstraction and its incentives must be evaluated before authority changes.
+- The kernel remains blind to biological, social and military semantics. Use the existing demand basket and provenance, not arbitrary vulnerability, essentiality or asset priority coefficients. No immunity, automatic survival subsidy, scripted crisis or growth cap.
 
-- Inventory includes workers, productive and logistical infrastructure, future military units and other demand-generating assets. Every such element contributes to recurring economic burden through its existing commodity demand profile.
-- Value the full generated demand (not just fulfilled purchases) as an abstract recurring economic burden. This is not an individual purchaser wallet, material invoice or wage simulation.
-- Economic result is production value less inventory demand value, with consistent treatment of spatial prices and existing freight and other costs. Positive result can accumulate treasury; negative result can consume treasury reserves.
-- Uncovered negative result may generate asset degradation and loss, including population decline.
-- Attribute degradation to the commodities contributing to the deficit, then to the assets that generate their demand. Reuse actual demand contributions rather than inventing vulnerability coefficients or arbitrary priority orders.
-- The kernel is blind to social, biological and military semantics. No immunity or special essentiality hierarchy: a worker can be removed because of stone-related economic insufficiency, not only food. Do not distinguish death, emigration, deprivation or other narrative explanations at the authority layer unless a later separate design explicitly requires it.
-- The same economic relationships determine expansion, sustainability and contraction; avoid artificial caps or scripted crises.
+## 2. Realized accounting
 
-## 2. Candidate accounting and attribution
+At each existing owner/node/commodity demand bucket let D be generated need and Q the actual settled deliveries assigned to that owner at that node, not production at the source or all receipts of the shared market.
 
-For a civilization c, commodity i and asset j, define D[c,j,i] as the existing demand contribution of that asset. D[c,i] = sum_j D[c,j,i]. For a simplified single-price local market, burden C[c] = sum_i p[i] * D[c,i]. Production value V[c] = sum_i p[i] * O[c,i]. Candidate operating result R[c] = V[c] - C[c].
+    C = min(D,Q)      realized maintenance
+    I = D-C           material insufficiency
+    X = Q-C           excess received
+    D = C+I
+    Q = C+X
 
-The actual spatial implementation must reconcile owner, node, commodity, price and units using authoritative market evidence; a global uniform price is not approved. If local prices differ, use the actual valuation contributions, not unweighted quantities across heterogeneous prices.
+Use the observed buyer-node price p (shared across owners at that tile) only when C>0. Charge B=p*C in the existing exact scaled integer money domain. If C=0, B=0 without requiring or manufacturing a price. Positive receipts with missing price are invalid settlement evidence. Zero receipts may coexist with a real shared quote from another owner's receipts.
 
-Let L[i] = max(0, C[c,i] - V[c,i]), and U be the aggregate deficit left uncovered by treasury reserves after offsets from surpluses and existing costs. Where the deficit attribution denominator is positive, a candidate allocation is:
+For owner-wide existing net credit V (seller net + tax and toll receipts), available pre-credit cash A (after existing funding), realized burden B summed across markets:
 
-    W[i] = L[i] / sum_k L[k]
-    A[j,i] = C[c,j,i] / C[c,i]
-    pressure[j] = U * sum_i W[i] * A[j,i]
+    R = V-B
+    remaining = max(0,A+R)
+    uncovered = max(0,-A-R)
+    A+R = remaining-uncovered
 
-At equal local prices the second ratio reduces to the asset's demand quantity share. This is a candidate procedural attribution derived solely from existing economy values. No additional vulnerability multipliers. The sum of pressures must reconcile to the uncovered deficit, not the sum of gross per-commodity losses. Zero denominators and freight-only residual losses must be handled explicitly, never by inventing demand shares.
+This is shadow arithmetic until the settlement gate. Do not deduct freight, taxes, tolls or prepaid construction twice. Financial and material pressure must be reconciled without double counting; no debt carry-forward or physical loss is implemented by this arithmetic. Historical full-demand diagnostics are retained only as comparative evidence, not the new authority policy.
 
-A pressure allocation is not yet a physical asset-loss rule.
+## 3. Attribution and open gates
 
-## 3. Open design / implementation gates
+- Attribute maintenance and material insufficiency to actual worker and installed-asset contributions at each owner/node/commodity. Proportional allocation according to existing demand contributions is an implementation candidate; conserve quantities and stable identity, never transfer shortages or receipts between markets. Keep exact numerator evidence and distinguish rounding from policy. No independent priorities.
+- Measure a weighted basket rather than a list of individually indispensable inputs. Do not sum unlike physical goods as a meaningful cross-commodity measure; the exact normalization/aggregation and substitutability of goods must be validated. The current primitive basket coefficients are not newly calibrated.
+- Separate financially uncovered realized maintenance from already unmet material need. Define a consistent pressure representation, avoid charging the same need twice, reconcile funding and loss conversion, and resolve zero denominators and residual non-maintenance costs explicitly. The earlier monetary-only pressure formula is superseded, not silently reused.
+- Establish physical conversion for continuous capital and indivisible units, fractions, timing, extinction, queues, transit, construction dependency and births. No new loss coefficient, replacement cost, or singleton protection is approved.
+- Validate the actual one-worker, zero-cash opening, goods with no local access, partial and abundant supply, shared markets, international trade, unproductive demand generators, investment, and long-run survival/accumulation. In particular, realized-only charging can still reward demand-induced price increases or excess receipts; no claim of globally correct incentives follows from the isolated scarcity example.
+- Preserve historical state and journal hashes in shadow gates, deterministic replay, exact conservation and privacy. Evaluate actual coupled trajectories before adopting a normal gameplay default.
 
-- Establish monetary consistency: the current economy begins with zero treasury and credits gross sales less freight. Replacing this with full abstract demand charges changes aggregate monetary creation, solvency, and opening growth. Validate the initial singleton economy before choosing a balance or source of liquidity; no automatic grants or rescue policy approved.
-- Define valuation for zero supply, zero demand, missing price and spatially inaccessible commodities. A quantity without a market quote cannot silently receive a zero or infinite value. Preserve finite deterministic accounting.
-- Determine precisely how freight, existing construction prepayment, capital activation and recurring demand interact, with no duplicate deductions.
-- Preserve demand provenance per asset in the authoritative opening/temporal ledger, including installed capital and individual worker presence. Current aggregation by owner/node/commodity may lose asset attribution; retain auditable evidence without another market solve.
-- Convert uncovered monetary pressure into physical losses: capital reduction is a candidate for continuous infrastructure; indivisible workers and future military units need a separately approved conversion rule. Do not invent replacement costs or coefficients. Decide accumulated fractions, rounding, deterministic selection, remaining inventory caps, excess pressure and zero eligible targets.
-- Resolve timing of settlement, degradation and automatic births, including workers removed from queues or in transit, destroyed infrastructure dependencies, extinction and subsequent eligibility. Keep conservation, journal replay, deterministic hashes and privacy.
-- Test marginal incentives. With p=sqrt(D/O) and fixed O, (O-D)*sqrt(D/O) can rise with D below O/3. Full-demand charging constrains excessive demand but does not by itself prove that every additional asset reduces net income.
-- Evaluate survival and accumulation from zero cash, commodity deficits, balanced specialization, domestic demand-induced price changes, overbuilt unproductive inventory, productive asset loss and recovery/decline spirals. No arbitrary food exemption, last-worker protection, or minimum survival guarantee has been approved.
+## 4. Sequencing
 
-## 4. Sequencing and governance
+R240A/B and R240C.1/C.2 remain historical approved technical gates. R240D.0 characterized the obsolete missing-price candidate. R240D.1 observes realized quantities and financial shadow from the existing verified local economic close, no second market solve. Next: exact per-asset attribution and primitive viability diagnostics, authoritative financial settlement, unified pressure and degradation, then integrated gameplay evaluation and autonomous management. No merge is implied.
 
-Complete R239 demographic work first (positive individual waiting weights; zero total means no birth). Treat sustainability as a separate structural economic cycle, proposed before structural UI/data presentation and hydrology, with explicit integration gates. Existing economic and demographic fixtures remain historical baselines.
+## Historical diagnostics and calibration direction
 
-This contract approves conceptual principles, not the exact attribution math under all spatial and monetary conditions, conversion rules, numeric balance, or source changes. No implementation, merge or local test is implied.
-
+The following prior entries document the original experimental model and progression direction. Their full-demand valuation and missing-price proposals are superseded by sections 1–4; retain their historical evidence, not their former policy.
+ 
 ## R240A diagnostic gate
 
 Carry this approved contract forward from PR #856 without changing its rules. Base: #862 includes R239F (13/13 workflows, 99 exact trade publication checks) and the shared city-management contract. Manual population acceptance is explicit; the earlier manual investment checklist was not explicitly closed. No merge is implied.
