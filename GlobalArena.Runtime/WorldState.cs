@@ -361,13 +361,13 @@ public sealed class WorldState
             residenceLedger, EdgeTravels, Constructions, WorkerOrders, ProductiveInfrastructure, PurchasedDemography, HumanEfficiency);
     }
 
-    public WorldState DeployInitialHumanEfficiency(ulong conversion, ulong betaNumerator, ulong betaDenominator, bool appliesToProduction = false)
+    public WorldState DeployInitialHumanEfficiency(ulong conversion, ulong betaNumerator, ulong betaDenominator, bool appliesToProduction = false, bool inheritsNewbornEfficiency = false)
     {
         if (HumanEfficiency is not null || !Treasury.IsInitialized || Treasury.HasClosedEconomicCycle ||
             !Workers.HasAuthoritativeOccupations || !WorkerOrders.IsInitialized)
             throw new InvalidOperationException("Human efficiency requires a fresh persistent economic world.");
         return CopyWithHumanEfficiency(new FoundationHumanEfficiencyRuntimeState(0, conversion,
-            betaNumerator, betaDenominator, Array.Empty<FoundationWorkerEfficiencyRecord>(), appliesToProduction));
+            betaNumerator, betaDenominator, Array.Empty<FoundationWorkerEfficiencyRecord>(), appliesToProduction, inheritsNewbornEfficiency));
     }
 
     internal WorldState RecordAuditedHumanEfficiency(ulong cycle,
@@ -817,7 +817,11 @@ public sealed class WorldState
     /// <summary>Atomic append of journal-authorized births and empty individual queues.
     /// Existing worker facts, orders, trips and construction are preserved.
     /// The legacy complete-home schema is deliberately not a demographic authority.</summary>
-    public WorldState AppendPhysicalBirths(IEnumerable<PhysicalWorkerRuntimeRecord> newborns)
+    public WorldState AppendPhysicalBirths(IEnumerable<PhysicalWorkerRuntimeRecord> newborns) =>
+        AppendPhysicalBirths(newborns, null);
+
+    internal WorldState AppendPhysicalBirths(IEnumerable<PhysicalWorkerRuntimeRecord> newborns,
+        IReadOnlyList<PhysicalWorkerId>? origins)
     {
         ArgumentNullException.ThrowIfNull(newborns);
         if (PurchasedDemography.IsInitialized)
@@ -837,9 +841,17 @@ public sealed class WorldState
         var workers = new PhysicalWorkerRuntimeState(Workers.Workers.Concat(rows), true, true);
         var queues = new FoundationWorkerOrderQueueSet(WorkerOrders.Queues.Concat(
             rows.Select(w => FoundationWorkerOrderQueue.Empty(w.Id, w.Owner))));
+        var efficiency = HumanEfficiency;
+        if (efficiency?.InheritsNewbornEfficiency == true && rows.Length != 0)
+        {
+            if (efficiency.SourceCycle != Treasury.LastSettledEconomicCycleOrdinal ||
+                efficiency.Records.Count != Workers.Workers.Count)
+                throw new InvalidOperationException("Birth inheritance requires the complete current settled census.");
+            efficiency = efficiency.RecordBirths(rows, origins);
+        }
         return new WorldState(Revision, WorldBinding, Civilizations, Territory, Diplomacy,
             Economy, Population, Warfare, workers, Transport, Treasury, CityResidences,
-            EdgeTravels, Constructions, queues, ProductiveInfrastructure, PurchasedDemography, HumanEfficiency);
+            EdgeTravels, Constructions, queues, ProductiveInfrastructure, PurchasedDemography, efficiency);
     }
 
     public WorldState DeployInitialWorkerOrders()
@@ -997,7 +1009,8 @@ public sealed class WorldState
             var ownersByWorker = workerState.Workers.ToDictionary(w => w.Id, w => w.Owner);
             if (!treasuryState.IsInitialized || !workerState.HasAuthoritativeOccupations ||
                 efficiency.SourceCycle > treasuryState.LastSettledEconomicCycleOrdinal ||
-                efficiency.Records.Any(r => !ownersByWorker.TryGetValue(r.Worker, out var owner) || owner != r.Owner))
+                efficiency.Records.Any(r => !ownersByWorker.TryGetValue(r.Worker, out var owner) || owner != r.Owner) ||
+                 efficiency.Inherited.Any(r => !ownersByWorker.TryGetValue(r.Worker, out var owner) || owner != r.Owner))
                 throw new InvalidOperationException("Human efficiency ledger must refer to the canonical workforce.");
         }
         if (PurchasedDemography.IsInitialized)
