@@ -7634,7 +7634,11 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     public void R240N54FreightSensitivityOfProgressiveScarcity(ulong freightFactor) =>
         AuditProgressiveAgriculturalLaborShock(freightFactor);
 
-    private static void AuditProgressiveAgriculturalLaborShock(ulong freightFactor)
+    [Fact]
+    public void R240N55FundedLogisticsCanRescueZeroEfficiencyRegion() =>
+        AuditProgressiveAgriculturalLaborShock(10UL, logisticRescue: true);
+
+    private static void AuditProgressiveAgriculturalLaborShock(ulong freightFactor, bool logisticRescue = false)
     {
         var (legacy, _, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -7658,7 +7662,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             .DeployInitialFineFirstPhysicalTransport(transport, world, incidence, fine, signature);
         var opening = FoundationPersistedEdgeTravelTransitions.DeployEmpty(bound
             .DeployInitialTreasury(CivilizationTreasuryRuntimeState.CreateOpening(
-                bound.Civilizations.Civilizations.Select(c => (c, 5_000_000UL)))))
+                bound.Civilizations.Civilizations.Select(c => (c, logisticRescue ? 1_000_000_000UL : 5_000_000UL)))))
             .WithConstructions(new FoundationConstructionRuntimeState(Array.Empty<FoundationConstructionProject>()))
             .DeployInitialWorkerOrders()
             .DeployInitialProductiveInfrastructure(FoundationTechnicalProductionCatalog.ProductiveReferences());
@@ -7699,6 +7703,19 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         Assert.Equal(2, owners.Length);
         var donor = owners[0];
         var recipient = owners[1];
+        var crossing = incidence.FineTopology.Edges.Single(e =>
+            e.IncidentCellIds.Contains(pair.Donor.Id) && e.IncidentCellIds.Contains(pair.Recipient.Id));
+        var rescueEdge = new PhysicalTacticalEdgeId(incidence.Refinement.FineParameters, crossing.Id);
+        var naturalEdge = transport.Edges.Single(e => e.Edge == rescueEdge);
+        ulong rescueMoney = logisticRescue
+            ? checked(99UL * naturalEdge.NaturalConstructionCostMoneyMicro!.Value) : 0UL;
+        ulong constructionRate = logisticRescue ? 1_000_000_000UL : 1_000_000UL;
+        if (logisticRescue)
+        {
+            Assert.InRange(rescueMoney, 1UL, constructionRate);
+            Assert.True(FoundationPhysicalAuthoritativeTransportProjector.ProjectUnitFreightCost(naturalEdge, rescueMoney)
+                < FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(naturalEdge));
+        }
         var byOwner = new[] { (Owner: donor, Site: pair.Donor), (Owner: recipient, Site: pair.Recipient) }
             .ToDictionary(x => x.Owner, x => x.Site);
         opening = opening.WithWorkers(new PhysicalWorkerRuntimeState(opening.Workers.Workers.Select(w =>
@@ -7709,14 +7726,14 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         }), true, true)).DeployInitialHumanEfficiency(1_000_000UL, 11UL, 25UL, appliesToProduction: true);
         var phase = new FoundationTemporalCollectiveTurnPhase(world, incidence,
             new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), market, fine, signature,
-            persistentMoneyMicroPerWholeWork: 1_000_000UL, agriculture: agriculture,
+            persistentMoneyMicroPerWholeWork: constructionRate, agriculture: agriculture,
             enableExperimentalAutomaticBase: true, enableLocalPriceAllocation: true,
             enableDefaultAutomaticBase: true, enableExclusiveNodeLabor: true, minerals: minerals);
         var hasher = new CanonicalWorldStateHasher();
         var openingHash = hasher.Compute(opening);
 
         (WorldState Next, FoundationTemporalSalesSettledEvent Sale) Close(
-            WorldState state, ulong cycle, int farmers, string scenario)
+            WorldState state, ulong cycle, int farmers, string scenario, bool fundRescue = false)
         {
             var context = new SimulationContext(new TurnNumber(cycle), new SimulationSeed(712UL));
             // Interleave stable worker ranks across owners: 4 and 2 farmers
@@ -7733,11 +7750,36 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                             ? new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual, PhysicalWorkerOccupation.Mining)
                             : new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual, PhysicalWorkerOccupation.Agriculture,
                                 (byte)byOwner[w.Owner].Crop)))).ToArray();
+            if (fundRescue)
+            {
+                var builder = state.Workers.Workers.Where(w => w.Owner == donor).OrderBy(w => w.Id.Value).First();
+                Assert.True(state.HumanEfficiency!.Records.Single(r => r.Worker == builder.Id).EfficiencyMicro.Sign > 0);
+                Assert.True(state.Treasury.Get(donor).CashScaled >= GlobalArenaMoneyScale.FromMoneyMicro(rescueMoney));
+                commands = commands.Append((ISimulationCommand)new FoundationFundedWorkerIntentCommand(
+                    new CommandId(context.Turn, (ulong)commands.Length + 1UL), donor, rescueEdge, rescueMoney,
+                    new[] { new FoundationFundedWorkerInsertion(builder.Id, 0) })).ToArray();
+            }
             var before = hasher.Compute(state);
             var result = phase.Resolve(new TurnResolutionInput(state, commands, context), state);
             var next = result.ResultingWorldState;
             var sale = Assert.Single(result.Events.OfType<FoundationTemporalSalesSettledEvent>());
             var timeline = Assert.Single(result.Events.OfType<FoundationPersistentWorkerTurnEvent>());
+            if (fundRescue)
+            {
+                Assert.Single(result.Events.OfType<FoundationFundedWorkerIntentEvent>());
+                var project = Assert.Single(next.Constructions.Projects, p => p.Edge == rescueEdge);
+                Assert.True(project.IsActivated);
+                Assert.Equal(rescueMoney, next.Transport.Edges.Single(e => e.Edge == rescueEdge)
+                    .CommittedInvestmentMoneyMicro.GetValueOrDefault());
+                Assert.Equal(state.Treasury.Get(donor).TotalInfrastructureInvestmentScaled +
+                    GlobalArenaMoneyScale.FromMoneyMicro(rescueMoney), next.Treasury.Get(donor).TotalInfrastructureInvestmentScaled);
+                Assert.Equal(state.Treasury.Get(donor).CashScaled - GlobalArenaMoneyScale.FromMoneyMicro(rescueMoney) +
+                    sale.Credits.Single(c => c.Civilization == donor).CashCreditScaled, next.Treasury.Get(donor).CashScaled);
+                var committed = next.Transport.Edges.Single(e => e.Edge == rescueEdge);
+                ulong cost = FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(committed);
+                Assert.Equal(FoundationPhysicalAuthoritativeTransportProjector.ProjectUnitFreightCost(naturalEdge, rescueMoney), cost);
+                Console.WriteLine($"GA_NEXT_R240N55_FUND cycle={cycle} investment_micro={rescueMoney} old_cost_micro={FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(naturalEdge)} new_cost_micro={cost} activated=true");
+            }
             Assert.Equal(cycle, sale.EconomicCycleOrdinal);
             Assert.Equal(cycle, next.Treasury.LastSettledEconomicCycleOrdinal);
             Assert.Equal(cycle, next.HumanEfficiency!.SourceCycle);
@@ -7803,6 +7845,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         int[] stressFarmers = { 4, 2, 1, 1, 1, 6, 6, 6, 6 };
         var control = baseline;
         var stress = baseline;
+        var rescue = baseline;
         for (int i = 0; i < stressFarmers.Length; i++)
         {
             ulong cycle = (ulong)i + 2UL;
@@ -7812,6 +7855,34 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.All(control.Next.HumanEfficiency!.Records, r => Assert.True(r.EfficiencyMicro.Sign > 0));
             if (cycle == 2UL)
                 Assert.True(Food(stress.Sale) < Food(control.Sale));
+            if (!logisticRescue) continue;
+            if (cycle == 6UL)
+            {
+                Assert.All(stress.Next.HumanEfficiency!.Records.Where(r => r.Owner == recipient),
+                    r => Assert.True(r.EfficiencyMicro.IsZero));
+                rescue = stress;
+            }
+            if (cycle < 7UL) continue;
+            rescue = Close(rescue.Next, cycle, 6, "rescue", fundRescue: cycle == 7UL);
+            Assert.All(stress.Next.HumanEfficiency!.Records.Where(r => r.Owner == recipient),
+                r => Assert.True(r.EfficiencyMicro.IsZero));
+            var local = rescue.Sale.AuditedLocalEconomics!.Read(recipient, pair.Recipient.Node)!
+                .Where(r => r.Commodity.Value is >= 3U and <= 8U).ToArray();
+            var localH = rescue.Next.HumanEfficiency!.Records.Where(r => r.Owner == recipient).ToArray();
+            Assert.Equal(3, localH.Length);
+            BigInteger imports = local.Aggregate(BigInteger.Zero, (sum, row) => sum + row.ImportedMicro);
+            BigInteger produced = local.Aggregate(BigInteger.Zero, (sum, row) => sum + row.ProducedMicro);
+            Console.WriteLine($"GA_NEXT_R240N55_RESCUE cycle={cycle} imports_micro={imports} output_micro={produced} zero_h={localH.Count(r => r.EfficiencyMicro.IsZero)} replay=true");
+            if (cycle == 7UL)
+            {
+                Assert.Equal(BigInteger.Zero, produced);
+                Assert.Equal(imports, rescue.Sale.FoodIntake!.Where(f => localH.Select(r => r.Worker).Contains(f.Worker))
+                    .Aggregate(BigInteger.Zero, (sum, f) => sum + f.ConsumedMicro));
+            }
+            if (cycle == 9UL)
+                Assert.All(localH, r => Assert.True(r.EfficiencyMicro.Sign > 0));
+            if (cycle == 10UL)
+                Assert.True(produced > 0);
         }
         Assert.Equal(openingHash, hasher.Compute(opening));
     }
