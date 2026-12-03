@@ -100,6 +100,18 @@ public partial class Main
                         sale.FoodIntake ?? throw new InvalidOperationException("Missing closed food evidence."));
                     priorNewborns = newborns.Select(w => w.Id).ToArray();
                 }
+                if (start.HumanEfficiency is not null)
+                {
+                    var ledger = after.HumanEfficiency ?? throw new InvalidOperationException("Lost canonical efficiency ledger.");
+                    if (ledger.SourceCycle != cycle || ledger.Records.Count != opening.Count ||
+                        !ledger.Records.Select(r => r.Worker).ToHashSet().SetEquals(opening.Keys) ||
+                        ledger.Records.Any(r => r.Owner != opening[r.Worker].Owner) ||
+                        newborns.Any(w => ledger.Records.Any(r => r.Worker == w.Id)) ||
+                        before.HumanEfficiency?.SourceCycle != cycle - 1UL ||
+                        host.StateHash != new GlobalArena.Simulation.CanonicalWorldStateHasher().Compute(after))
+                        throw new InvalidOperationException("Canonical efficiency census, timing or hash mismatch.");
+                    GD.Print($"GA_NEXT_R240N33_LEDGER cycle={cycle} rows={ledger.Records.Count} newborns={newborns.Length} source_exact=true replay=true");
+                }
                 var landPresence = timeline.Slices.Where(s =>
                 {
                     int tile = checked((int)s.Node.FineStrategicCellId.Value - 1);
