@@ -8099,19 +8099,19 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 ulong itemEffort = itemSlices.Aggregate(0UL, (sum, slice) => checked(sum + slice.DurationMicro));
                 var primitive = minerals.ResolvePrimitive(expansionTarget!.Value, accessMineral!.Value);
                 var actorH = state.HumanEfficiency!.ReadProductionEfficiency(actor, state.Treasury.LastSettledEconomicCycleOrdinal);
-                BigInteger expected = FoundationRootNutritionFixedPoint.ProjectGoods(primitive.WholeTurnOutput, itemEffort, actorH);
+                BigInteger mineralExpected = FoundationRootNutritionFixedPoint.ProjectGoods(primitive.WholeTurnOutput, itemEffort, actorH);
                 var itemRows = sale.AuditedLocalEconomics!.Rows.Where(r => r.Commodity.Commodity == primitive.Commodity).ToArray();
-                var produced = itemRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ProducedMicro);
-                var received = itemRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ReceivedMicro);
-                var imported = itemRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ImportedMicro);
-                var exported = itemRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ExportedMicro);
-                Assert.Equal(expected, produced);
-                Assert.Equal(produced, received);
-                Assert.Equal(imported, exported);
+                var mineralProduced = itemRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ProducedMicro);
+                var mineralReceived = itemRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ReceivedMicro);
+                var mineralImported = itemRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ImportedMicro);
+                var mineralExported = itemRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.ExportedMicro);
+                Assert.Equal(mineralExpected, mineralProduced);
+                Assert.Equal(mineralProduced, mineralReceived);
+                Assert.Equal(mineralImported, mineralExported);
                 var travel = actorSlices.Where(slice => slice.Activity == PhysicalWorkerActivity.Traveling).Sum(slice => (long)slice.DurationMicro);
                 var targetWork = actorSlices.Where(slice => slice.Activity == PhysicalWorkerActivity.Producing &&
                     slice.Node == expansionTarget.Value).Sum(slice => (long)slice.DurationMicro);
-                Console.WriteLine($"GA_NEXT_R241F_ACCESS freight_factor={freightFactor} arm={scenario} cycle={cycle} actor={actor.Id.Value} travel_micro={travel} target_work_micro={targetWork} actor_at_target={(actorAfter.TacticalTileId == expansionTarget ? 1 : 0)} donor_sites={next.Workers.Workers.Where(w => w.Owner == donor).Select(w => w.TacticalTileId).Distinct().Count()} move_order={(moveExpansion ? 1 : 0)} mine_order={(designateAccessMineral ? 1 : 0)} mineral_effort_micro={itemEffort} actor_h_micro={actorH} mineral_output_micro={produced} mineral_received_micro={received} mineral_imports_micro={imported} mineral_demand_micro={itemRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.DemandMicro)} mineral_gross_scaled={itemRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.GrossSalesScaled)}");
+                Console.WriteLine($"GA_NEXT_R241F_ACCESS freight_factor={freightFactor} arm={scenario} cycle={cycle} actor={actor.Id.Value} travel_micro={travel} target_work_micro={targetWork} actor_at_target={(actorAfter.TacticalTileId == expansionTarget ? 1 : 0)} donor_sites={next.Workers.Workers.Where(w => w.Owner == donor).Select(w => w.TacticalTileId).Distinct().Count()} move_order={(moveExpansion ? 1 : 0)} mine_order={(designateAccessMineral ? 1 : 0)} mineral_effort_micro={itemEffort} actor_h_micro={actorH} mineral_output_micro={mineralProduced} mineral_received_micro={mineralReceived} mineral_imports_micro={mineralImported} mineral_demand_micro={itemRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.DemandMicro)} mineral_gross_scaled={itemRows.Aggregate(BigInteger.Zero, (sum, r) => sum + r.Commodity.GrossSalesScaled)}");
             }
             if (expansionCalibration && cycle >= 4UL)
             {
