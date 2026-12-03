@@ -386,8 +386,47 @@ public static class FoundationPhysicalPresenceDemographicProjector
         return (presence, Array.AsReadOnly(result.ToArray()));
     }
 
-    /// <summary>R239C: zero-based opening waiting weights, at most one
-    /// birth per owner. A zero total never creates a birth or deferred credit.
+    public const ulong AutomaticDemographicParityLastTurn = 12UL;
+
+    /// <summary>R239D: global weighted sampling without replacement, using
+    /// only positive eligible opening weights. No owner quotas or bootstrap.
+    /// Candidate ordering and the draw domain are deterministic.</summary>
+    public static IReadOnlyList<PhysicalWorkerId> SelectGlobalAutomaticParents(
+        IEnumerable<(PhysicalWorkerId Worker, ulong Weight)> candidates, int birthCap,
+        string source, ulong turn)
+    {
+        ArgumentNullException.ThrowIfNull(candidates);
+        if (birthCap < 0 || turn <= AutomaticDemographicParityLastTurn || string.IsNullOrWhiteSpace(source))
+            throw new ArgumentException("Invalid global birth draw context.");
+        var rows = candidates.OrderBy(c => c.Worker.Value).ToArray();
+        if (rows.Any(c => !c.Worker.IsValid) || rows.Select(c => c.Worker).Distinct().Count() != rows.Length)
+            throw new ArgumentException("Invalid or duplicated global parent.");
+        var weights = rows.Select(c => c.Weight).ToArray();
+        ulong total = weights.Aggregate(0UL, (sum, weight) => checked(sum + weight));
+        var selected = new List<PhysicalWorkerId>();
+        for (int ordinal = 0; ordinal < birthCap && total > 0UL; ordinal++)
+        {
+            ulong pick = Draw(source + "|GLOBAL-PARENT", turn, checked((ulong)ordinal + 1UL), total);
+            for (int i = 0; i < rows.Length; i++)
+            {
+                ulong weight = weights[i];
+                if (pick < weight)
+                {
+                    selected.Add(rows[i].Worker);
+                    weights[i] = 0UL;
+                    total -= weight;
+                    break;
+                }
+                pick -= weight;
+            }
+        }
+        return Array.AsReadOnly(selected.ToArray());
+    }
+
+    /// <summary>R239C/D: zero-based opening waiting weights; independent
+    /// owner pools for closes 1–12, then a single global pool with a budget
+    /// equal to the registered civilization census. A zero total never
+    /// creates a birth or deferred credit.
     /// Only actual non-travel presence on traversable land is eligible.</summary>
     public static (FoundationPhysicalTemporalPresenceReport Presence,
         IReadOnlyList<(PhysicalWorkerId Parent, FoundationPhysicalPresenceBirth Birth)> Births)
@@ -408,6 +447,16 @@ public static class FoundationPhysicalPresenceDemographicProjector
         }).ToLookup(s => s.Worker);
         string key = "R239C-AUTOMATIC|" + presence.BaselineIdentity + "|" + presence.ScheduleDigest;
         var result = new List<(PhysicalWorkerId Parent, FoundationPhysicalPresenceBirth Birth)>();
+        if (turn > AutomaticDemographicParityLastTurn)
+        {
+            var opening = baseline.Workers.Workers.ToDictionary(w => w.Id);
+            var parents = SelectGlobalAutomaticParents(opening.Values
+                .Where(w => eligible.Contains(w.Id)).Select(w => (w.Id, w.BirthWaitTurns!.Value)),
+                baseline.Civilizations.Civilizations.Count, key, turn);
+            foreach (var id in parents)
+                AddBirth(opening[id], key + "|GLOBAL-NODE", checked((ulong)result.Count + 1UL));
+            return (presence, Array.AsReadOnly(result.ToArray()));
+        }
         foreach (var group in baseline.Workers.Workers.GroupBy(w => w.Owner).OrderBy(g => g.Key.Value))
         {
             var candidates = group.Where(w => w.BirthWaitTurns > 0UL && eligible.Contains(w.Id))
@@ -422,11 +471,17 @@ public static class FoundationPhysicalPresenceDemographicProjector
                 if (pick < weight) { parent = candidate; break; }
                 pick -= weight;
             }
+            AddBirth(parent, key + "|NODE", group.Key.Value);
+        }
+        return (presence, Array.AsReadOnly(result.ToArray()));
+
+        void AddBirth(PhysicalWorkerRuntimeRecord parent, string nodeDomain, ulong ordinal)
+        {
             var nodes = eligible[parent.Id].GroupBy(s => s.Node)
                 .OrderBy(g => g.Key.FineStrategicCellId.Value)
                 .Select(g => (Node: g.Key, Weight: g.Aggregate(0UL, (sum, s) => checked(sum + s.PresenceMicro))))
                 .ToArray();
-            ulong nodePick = Draw(key + "|NODE", turn, group.Key.Value,
+            ulong nodePick = Draw(nodeDomain, turn, ordinal,
                 nodes.Aggregate(0UL, (sum, n) => checked(sum + n.Weight)));
             var node = nodes[0].Node;
             foreach (var candidate in nodes)
@@ -435,9 +490,8 @@ public static class FoundationPhysicalPresenceDemographicProjector
                 nodePick -= candidate.Weight;
             }
             result.Add((parent.Id, new FoundationPhysicalPresenceBirth(
-                checked((ulong)result.Count + 1UL), group.Key, node, null)));
+                checked((ulong)result.Count + 1UL), parent.Owner, node, null)));
         }
-        return (presence, Array.AsReadOnly(result.ToArray()));
     }
 
     /// <summary>R231.12: one uniform draw among distinct eligible physical
