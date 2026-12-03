@@ -7592,7 +7592,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         Assert.Equal(6, localFood.Length);
         Assert.Equal(6, donorFood.Length);
         Assert.All(localFood, r => Assert.Equal(0UL, r.ProducedMicro));
-        Assert.True(donorFood.Any(r => r.ProducedMicro > 0UL));
+        Assert.Contains(donorFood, r => r.ProducedMicro > 0UL);
         BigInteger imports = localFood.Aggregate(BigInteger.Zero, (sum, r) => sum + r.ImportedMicro);
         Assert.True(imports > 0);
         Assert.Equal(imports, donorFood.Aggregate(BigInteger.Zero, (sum, r) => sum + r.ExportedMicro));
