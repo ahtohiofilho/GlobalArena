@@ -1,0 +1,125 @@
+name: GA-Next R241H Growing Strategy
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - 'GlobalArena.Simulation/Foundation/**'
+      - '.github/workflows/ga-next-r241h-growing-strategy.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  growing-strategy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compare four strategies with actual births
+        run: |
+          set -euo pipefail
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R241HGrowingPopulationStrategicTradeoffs' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241h.log"
+          python3 - "$RUNNER_TEMP/r241h.log" <<'PY'
+          import sys
+          tables = {k: {} for k in ("SITE","FORK","CLOSE","REGION","ACTION")}
+          for line in open(sys.argv[1],encoding="utf-8"):
+              for kind, table in tables.items():
+                  if not line.startswith("GA_NEXT_R241H_" + kind + " "):
+                      continue
+                  r = dict(x.split("=",1) for x in line.strip().split()[1:])
+                  key = (int(r["freight_factor"]),int(r["opportunity"]))
+                  if kind != "SITE":
+                      key += (r["arm"],)
+                  if kind in ("CLOSE","REGION","ACTION"):
+                      key += (int(r["cycle"]),)
+                  if kind == "REGION":
+                      key += (int(r["owner"]),)
+                  assert key not in table or table[key] == r
+                  table[key] = r
+          profiles = {(f,g) for f in (1,2,4) for g in (0,1)}
+          arms = ("control","farm","road","expand")
+          cycles = range(1,13)
+          assert set(tables["SITE"]) == profiles
+          assert set(tables["FORK"]) == {p+(a,) for p in profiles for a in arms}
+          keys = {p+(a,c) for p in profiles for a in arms for c in cycles}
+          for k in ("CLOSE","ACTION"):
+              assert set(tables[k]) == keys
+          owners = {key[-1] for key in tables["REGION"]}
+          assert len(owners) == 2
+          assert set(tables["REGION"]) == {key+(o,) for key in keys for o in owners}
+          donor = min(owners)
+          def v(k,p,a,c,field):
+              return int(tables[k][p+(a,c)][field])
+          for p in sorted(profiles):
+              f,g = p
+              site = tables["SITE"][p]
+              assert all(site[k] == tables["SITE"][(1,g)][k] for k in site if k != "freight_factor")
+              assert len({site["origin"],site["target"],site["foreign"]}) == 3
+              origin,target = int(site["origin_quote_micro"]),int(site["target_quote_micro"])
+              assert 0 < target and 0 < origin
+              assert (target > origin) if g else (target <= origin)
+              fork = tables["FORK"][p+("control",)]
+              budget = int(fork["budget_micro"])
+              assert 0 < budget <= 2000000
+              assert len({v("ACTION",p,a,c,"actor") for a in arms for c in cycles}) == 1
+              for a in arms:
+                  assert all(value == fork[key] for key,value in tables["FORK"][p+(a,)].items() if key != "arm")
+                  prior_close,prior_births = 2,0
+                  owner_prior = dict.fromkeys(owners,1)
+                  for c in cycles:
+                      row = tables["CLOSE"][p+(a,c)]
+                      action = tables["ACTION"][p+(a,c)]
+                      assert row["replay"] == "true"
+                      assert int(row["opening"]) == prior_close
+                      assert int(row["closing"]) == prior_close + int(row["births"])
+                      assert int(row["inherited"]) == int(row["births"])
+                      assert int(row["inherited_replaced"]) == prior_births
+                      prior_close,prior_births = int(row["closing"]),int(row["births"])
+                      regions = [tables["REGION"][p+(a,c,o)] for o in owners]
+                      for rr in regions:
+                          o=int(rr["owner"])
+                          assert int(rr["opening"])==owner_prior[o]
+                          assert int(rr["closing"])==int(rr["opening"])+int(rr["births"])
+                          owner_prior[o]=int(rr["closing"])
+                      for k in ("opening","closing","births","food_micro","h_sum_micro"):
+                          assert sum(int(rr[k]) for rr in regions)==int(row[k])
+                      assert sum(int(rr["received_micro"]) for rr in regions)==int(row["food_micro"])
+                      funded = a in ("farm","road") and c>=4
+                      assert int(action["money_micro"])==(budget if funded else 0)
+                      if c <= 3:
+                          for kind in ("CLOSE","ACTION"):
+                              assert all(value == tables[kind][p+("control",c)][key] for key,value in tables[kind][p+(a,c)].items() if key!="arm")
+                      if a!="expand":
+                          assert int(action["travel_micro"])==int(action["target_work_micro"])==int(action["at_target"])==0
+                          assert int(action["donor_sites"])==1
+                  if a in ("farm","road"):
+                      assert sum(v("ACTION",p,a,c,"work_this_close_micro") for c in cycles)==budget
+                      assert v("ACTION",p,a,12,"activated")==1
+                      assert v("ACTION",p,a,12,a+"_capital_micro")==budget
+                      assert v("ACTION",p,a,12,("road" if a=="farm" else "farm")+"_capital_micro")==0
+                  else:
+                      assert sum(v("ACTION",p,a,c,"work_this_close_micro") for c in cycles)==0
+                  if a=="road":
+                      assert v("ACTION",p,a,12,"freight_cost_micro") < v("ACTION",p,"control",12,"freight_cost_micro")
+                  if a=="expand":
+                      assert sum(v("ACTION",p,a,c,"travel_micro") for c in cycles)==1400000
+                      assert v("ACTION",p,a,5,"at_target")==1
+                      assert v("ACTION",p,a,12,"donor_sites")==2
+                  active = [c for c in cycles if v("CLOSE",p,a,c,"imports_micro")>0]
+                  own = tables["REGION"][p+(a,12,donor)]
+                  base = tables["REGION"][p+("control",12,donor)]
+                  print("GA_NEXT_R241H_PROFILE",{
+                      "freight_factor":f,"opportunity":g,"arm":a,"budget_micro":budget,
+                      "first_trade_cycle":min(active,default=None),"trade_cycles":len(active),
+                      "population":v("CLOSE",p,a,12,"closing"),"measured_population":v("CLOSE",p,a,12,"opening"),
+                      "food_micro":v("CLOSE",p,a,12,"food_micro"),"h_sum_micro":v("CLOSE",p,a,12,"h_sum_micro"),
+                      "cumulative_food_delta_micro":sum(v("CLOSE",p,a,c,"food_micro")-v("CLOSE",p,"control",c,"food_micro") for c in cycles),
+                      "cumulative_imports_micro":sum(v("CLOSE",p,a,c,"imports_micro") for c in cycles),
+                      "donor_cash_delta_scaled":int(own["cash_scaled"])-int(base["cash_scaled"]),
+                      "donor_h_micro":int(own["h_sum_micro"]),"donor_population":int(own["closing"]),
+                      "donor_sites":v("ACTION",p,a,12,"donor_sites"),
+                      "activation_cycle":next((c for c in cycles if v("ACTION",p,a,c,"activated")),None)})
+          print("GA_NEXT_R241H_PASS profiles=6 arms=24 closes=288 replay=true")
+          PY
