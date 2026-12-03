@@ -196,7 +196,6 @@ public static class FoundationTemporalEconomicTurnProjector
             s.Activity == PhysicalWorkerActivity.Producing ? s.DurationMicro : 0U,
             s.Activity, s.Occupation)).ToArray();
         var presence = FoundationPhysicalPresenceDemographicProjector.Project(start, schedule, demandPolicy, retainWorkerDemand: retainWorkerDemand);
-        const ulong whole = FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro;
         var production = timeline.Where(s => s.Activity == PhysicalWorkerActivity.Producing)
             .GroupBy(s => (s.Worker, s.Node, SliceOccupation: s.Occupation, s.Crop, s.Mineral))
             .OrderBy(g => g.Key.Worker.Value).ThenBy(g => g.Key.Node.FineStrategicCellId.Value)
