@@ -50,6 +50,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint PurchasedDemographyDebitFormatVersion = 33U;
     public const uint MineralBaseActivityFormatVersion = 34U;
     public const uint MineralProductiveCapitalFormatVersion = 35U;
+    public const uint HumanEfficiencyFormatVersion = 36U;
 
     private static readonly byte[] Magic =
     {
@@ -107,7 +108,8 @@ public sealed class CanonicalWorldStateHasher
         bool hasDemographicDebits = worldState.PurchasedDemography.IsInitialized &&
             worldState.Treasury.Accounts.Any(a => a.TotalDemographicPurchaseDebitsScaled.Sign != 0);
         var mineralBases = worldState.WorkerOrders.Queues.Where(q => q.BaseActivity?.Mineral is not null).ToArray();
-        var wireVersion = worldState.ProductiveInfrastructure.HasMineralReferences ? MineralProductiveCapitalFormatVersion :
+        var wireVersion = worldState.HumanEfficiency is not null ? HumanEfficiencyFormatVersion :
+            worldState.ProductiveInfrastructure.HasMineralReferences ? MineralProductiveCapitalFormatVersion :
             mineralBases.Length != 0 ? MineralBaseActivityFormatVersion :
             hasDemographicDebits ? PurchasedDemographyDebitFormatVersion :
             worldState.PurchasedDemography.IsInitialized ? PurchasedDemographyFormatVersion :
@@ -799,6 +801,22 @@ public sealed class CanonicalWorldStateHasher
             {
                 AppendUInt64(hash, project.Id);
                 AppendUInt32(hash, (uint)project.Target.Mineral!.Value);
+            }
+        }
+
+        if (worldState.HumanEfficiency is { } efficiency)
+        {
+            AppendUInt32(hash, 62U);
+            AppendUInt64(hash, efficiency.SourceCycle);
+            AppendUInt64(hash, efficiency.SubsistenceMicroPerWholeGood);
+            AppendUInt64(hash, efficiency.BetaNumerator);
+            AppendUInt64(hash, efficiency.BetaDenominator);
+            AppendUInt32(hash, checked((uint)efficiency.Records.Count));
+            foreach (var row in efficiency.Records)
+            {
+                AppendUInt64(hash, row.Worker.Value);
+                AppendUInt32(hash, row.Owner.Value);
+                AppendNonnegativeBigInteger(hash, row.EfficiencyMicro);
             }
         }
 
