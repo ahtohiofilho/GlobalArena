@@ -439,8 +439,12 @@ public static class FoundationTemporalEconomicJournalGate
             financial.Accounting.Lines, ev.AuditedLocalPrices!, policy.Demand.Commodities, installed));
         if (System.Environment.GetEnvironmentVariable("GA_NEXT_R240A_SHADOW_AUDIT") == "1" &&
             System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1")
+        {
             FoundationSustainabilityShadowAudit.Observe(staged, ordinal, calendar.Presence.Demand,
                 installed, ev.AuditedLocalPrices!, financial.Accounting);
+            FoundationRealizedMaintenance.Observe(staged, ordinal,
+                ev.AuditedLocalEconomics!, financial.Accounting);
+        }
         if (System.Environment.GetEnvironmentVariable("GA_NEXT_R240B_SCALE_SCREEN") == "1" &&
             System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1")
             FoundationSustainabilityDemandScaleScreen.Evaluate(beginning, incidence, calendar, policy,
