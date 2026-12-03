@@ -7855,11 +7855,11 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             var costs = new Dictionary<StrategicCellId, ulong> { [pair.Donor.Id] = 0UL };
             var frontier = new PriorityQueue<StrategicCellId, ulong>();
             frontier.Enqueue(pair.Donor.Id, 0UL);
-            while (frontier.TryDequeue(out var node, out var current))
+            while (frontier.TryDequeue(out var routeNode, out var current))
             {
-                if (costs[node] != current) continue;
-                if (node == tradeRecipient.Id) break;
-                foreach (var neighbor in adjacency[node])
+                if (costs[routeNode] != current) continue;
+                if (routeNode == tradeRecipient.Id) break;
+                foreach (var neighbor in adjacency[routeNode])
                 {
                     ulong candidate = checked(current + neighbor.Cost);
                     if (costs.TryGetValue(neighbor.Node, out var old) && old <= candidate) continue;
