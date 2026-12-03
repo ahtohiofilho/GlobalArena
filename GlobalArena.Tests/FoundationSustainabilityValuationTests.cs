@@ -2,6 +2,7 @@ using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 using GlobalArena.Simulation.Foundation;
+using GlobalArena.Simulation;
 
 namespace GlobalArena.Tests;
 
@@ -191,5 +192,55 @@ public sealed class FoundationSustainabilityValuationTests
             new[] { rows[0], rows[1] with { Target = farm } }));
         Assert.Throws<InvalidOperationException>(() => FoundationAssetMaintenance.Attribute(market,
             new[] { rows[0] }));
+    }
+
+    private static CanonicalRootNutritionReading RootDiet(ulong[] raw, double beta = 0.44)
+        => new CanonicalNutritionCandidateEvaluator().EvaluateRoot(1,
+            raw.Select((q, i) => new CanonicalNutritionFoodIntake(
+                new CommodityId((uint)i + 3U), q, 0.000001)), beta);
+
+    [Theory]
+    [InlineData(0UL, 0.0)]
+    [InlineData(10_000UL, 0.1)]
+    [InlineData(250_000UL, 0.5)]
+    [InlineData(900_000UL, 0.9486832980505138)]
+    [InlineData(1_000_000UL, 1.0)]
+    [InlineData(4_000_000UL, 2.0)]
+    [InlineData(900_000_000UL, 30.0)]
+    public void RootNutritionHasNoCeilingAndModeratesNearReferenceScarcity(ulong q, double expected)
+    {
+        var r = RootDiet(new ulong[] { q, 0, 0, 0, 0, 0 });
+        Assert.Equal(expected, r.HumanEfficiency, 10);
+        Assert.Equal(0, r.Diversity, 10);
+        Assert.False(r.AuthorizesProductivityChange);
+    }
+
+    [Fact]
+    public void RootNutritionRewardsBalancedDiversityWithoutInventingFood()
+    {
+        var mono = RootDiet(new ulong[] { 6_000_000, 0, 0, 0, 0, 0 });
+        var mixed = RootDiet(Enumerable.Repeat(1_000_000UL, 6).ToArray());
+        Assert.Equal(mono.FoodPerWorkerTurn, mixed.FoodPerWorkerTurn, 10);
+        Assert.Equal(1, mixed.Diversity, 10);
+        Assert.Equal(1.2, mixed.HumanEfficiency / mono.HumanEfficiency, 10);
+        var trace = RootDiet(new ulong[] { 5_999_999, 1, 0, 0, 0, 0 });
+        Assert.True(trace.HumanEfficiency > mono.HumanEfficiency);
+        Assert.True(trace.HumanEfficiency < mixed.HumanEfficiency);
+        var scarce = RootDiet(Enumerable.Repeat(1UL, 6).ToArray());
+        Assert.True(scarce.HumanEfficiency < 0.01);
+    }
+
+    [Fact]
+    public void RootNutritionRequiresExplicitSixFoodEvidence()
+    {
+        var e = new CanonicalNutritionCandidateEvaluator();
+        var rows = Enumerable.Range(3, 6).Select(i =>
+            new CanonicalNutritionFoodIntake(new CommodityId((uint)i), 1_000_000, 0.000001)).ToArray();
+        Assert.Equal(e.EvaluateRoot(1, rows, 0.44), e.EvaluateRoot(1, rows.Reverse(), 0.44));
+        Assert.Throws<ArgumentException>(() => e.EvaluateRoot(1, rows.Take(5), 0.44));
+        Assert.Throws<ArgumentException>(() => e.EvaluateRoot(1, rows.Take(5).Append(rows[0]), 0.44));
+        Assert.Throws<ArgumentOutOfRangeException>(() => e.EvaluateRoot(0, rows, 0.44));
+        Assert.Throws<ArgumentOutOfRangeException>(() => e.EvaluateRoot(1, rows, -1));
+        Assert.Equal(Math.Sqrt(3), e.EvaluateRoot(2, rows, 0).HumanEfficiency, 10);
     }
 }

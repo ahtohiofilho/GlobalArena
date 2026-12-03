@@ -409,6 +409,10 @@ public static class FoundationTemporalEconomicJournalGate
             financial.Accounting.RevenueTaxScaled,
             financial.Accounting.ExternalTollsScaled, credits,
             agriculture is null ? null : FoundationSettledFoodIntake.Attribute(beginning, calendar, financial.Distribution, agriculture.Commodities), financial.OperationalQuotes, policy.UseTemporalProgressiveDistribution, policy.RequireSafeProgressiveRoutes, policy.UseBoundedSafeProgressiveRoutes);
+        if (System.Environment.GetEnvironmentVariable("GA_NEXT_R240N1_ROOT_AUDIT") == "1" &&
+            System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1")
+            FoundationSettledFoodIntake.ObserveRootNutrition(ordinal, beginning,
+                ev.FoodIntake ?? throw new InvalidOperationException("Root audit requires settled food intake."));
         ev.AttachAuditedParticipantEdges(
             FoundationSettledTradeParticipantProjection.FromTemporalDistribution(
                 beginning.Constructions.IsInitialized ? beginning : staged,

@@ -70,4 +70,29 @@ public static class FoundationSettledFoodIntake
             foods.Select(r => new CanonicalNutritionFoodIntake(r.Commodity, r.ConsumedMicro, conversions[r.Commodity])),
             parameters, sufficiency);
     }
+
+    // Diagnostic only. Equal S conversions and beta=0.44 are explicit
+    // test inputs, not biological constants or a production configuration.
+    internal static void ObserveRootNutrition(ulong cycle, WorldState opening,
+        IReadOnlyList<FoundationWorkerFoodIntake> settled)
+    {
+        var workers = opening.Workers.Workers.ToDictionary(w => w.Id, w => w.Owner);
+        var groups = settled.GroupBy(r => r.Worker).ToDictionary(g => g.Key, g => g.ToArray());
+        if (!groups.Keys.ToHashSet().SetEquals(workers.Keys))
+            throw new InvalidOperationException("Nutrition evidence does not cover opening workers.");
+        var evaluator = new CanonicalNutritionCandidateEvaluator();
+        foreach (var owner in workers.GroupBy(w => w.Value).OrderBy(g => g.Key.Value))
+        {
+            var results = owner.OrderBy(w => w.Key.Value).Select(w =>
+            {
+                var food = groups[w.Key];
+                if (!food.Select(r => r.Commodity.Value).OrderBy(v => v)
+                    .SequenceEqual(Enumerable.Range(3, 6).Select(v => (uint)v)))
+                    throw new InvalidOperationException("Expected six settled crops per worker.");
+                return evaluator.EvaluateRoot(1, food.Select(r =>
+                    new CanonicalNutritionFoodIntake(r.Commodity, r.ConsumedMicro, 0.000001)), 0.44);
+            }).ToArray();
+            Console.WriteLine(FormattableString.Invariant($"GA_NEXT_R240N1_ROOT cycle={cycle} owner={owner.Key.Value} workers={results.Length} zero={results.Count(r => r.FoodPerWorkerTurn == 0)} min_h={results.Min(r => r.HumanEfficiency):R} mean_h={results.Average(r => r.HumanEfficiency):R} max_h={results.Max(r => r.HumanEfficiency):R} shadow=true"));
+        }
+    }
 }

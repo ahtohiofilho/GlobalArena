@@ -1,0 +1,21 @@
+# R240N.1 — Root nutrition and human efficiency
+
+User approved the revised design direction on 2026-12-03: near-reference shortfalls should not cause disproportionately severe penalties; severe scarcity should matter most near zero; improvements remain unbounded with decreasing marginal returns. Do not introduce a steeper curve without gameplay evidence. Education and further determinants are future expansions, not current implementation.
+
+Base #875: both workflows and both primitive 29-close candidate runs green. Each candidate has 58 positive shadow results, strict single-food coverage 1/6 and equal-food pooling at 100% of the illustrative market food basket at opening. This is not the SUEF nutrition reference or live solvency.
+
+## Revised nutrition contract
+
+Retain SUEF units and the actual six distinct crop markets. For full worker-turns t>0, z_j = received food in U_j times explicit n_j in S/U_j divided by t, f=sum(z_j). For f>0, a_j=z_j/f. Define delta=(6/5)*(1-sum(a_j^2)), Q=f*(1+beta*delta), H=sqrt(Q), beta>=0 explicit. At f=0 set delta=Q=H=0. Mono reference f=1 gives H=1; at f=.9, H≈.948683; f=.01 gives H=.1; f=900 gives H=30 in the mono case. At fixed composition the root has diminishing marginal gain and no finite upper bound. Diversity is a normalized composition measure, not a stock or a ceiling on H. At fixed composition scaling all intake gives root scaling; absolute diversity benefit also vanishes as f approaches zero. The prior R219A.3 sufficiency/variety formula remains available for historical evidence, superseded as the preferred design candidate. No coefficient or unit conversion is ratified.
+
+For this GA use H derived from nutrition; maintain separation of individual H, worker presence/time, effective Work and local technical/geographic productivity. Candidate later authority: W=t*H using closed-cycle N evidence only for N+1. No same-close loop; no education fields, artificial efficiency floor, automatic mortality, or initial state decision in this increment. Zero observed intake is not missing evidence; analyze the zero-efficiency recovery/absorbing state before activation. A fixed-point deterministic representation, prior-cycle persistence/replay and precise scope of affected activities remain open.
+
+## Experimental implementation
+
+Extend the existing CanonicalNutritionCandidateEvaluator with a read-only root result. Validate all six explicit conversions, distinct identity, finite values and positive worker-turn normalization. Preserve the existing candidate evaluator and existing food attribution (presence-time split, including all received food, explicit zero rows). Synthetic native observer uses equal 1 S per whole U_j, beta=.44 (20% maximum relative diversity multiplier), full standard worker-turn per opening worker; explicit test values only. Reports min/mean/max H and zero-intake count per owner and close. Requires 58 owner-cycle rows per 29-close candidate, singleton initial evidence and existing replay checks. Unit cases verify near-reference scarcity, unbounded growth, zero intake, diversity, trace foods, explicit normalization and invalid inputs. No new solver, canonical fields, authoritative productivity change, cash settlement or merge; CI pending.
+
+## Accounting gate before live coupling
+
+All received food is actual modeled intake under the existing closed-market contract. Above-reference food cannot silently be both free investable surplus and a source of additional efficiency. Charging the full realized food intake at observed buyer prices would remove the cash surplus from an isolated self-supplying food-only economy (before other costs). This is an accounting design issue, not a justification for inventing money, discarding nutrition, exempting the first worker or capping H. Compare alternative interpretations of reference need, consumption cost and accumulation before authoritative settlement. Avoid double-counting material pressure and nutritional efficiency penalties. Preserve independent prices and quantities. No policy change to nonfood degradation in this increment.
+
+Next: inspect actual diagnostic distributions, resolve nutrition unit conversion and consumption/accumulation semantics, then specify deterministic state and coupled validation before R240D.4/R240E. No local compilation.

@@ -169,4 +169,40 @@ public sealed class CanonicalNutritionCandidateEvaluator
         return new CanonicalNutritionCandidateResult(
             f, diversity, activation, varietyFactor, quality);
     }
+
+    // R240N.1: same six explicit food observations, revised composition
+    // index and unbounded square-root response. No authoritative multiplier.
+    public CanonicalRootNutritionReading EvaluateRoot(
+        double workerTurns,
+        IEnumerable<CanonicalNutritionFoodIntake> foods,
+        double diversityWeight)
+    {
+        ArgumentNullException.ThrowIfNull(foods);
+        if (!double.IsFinite(workerTurns) || workerTurns <= 0)
+            throw new ArgumentOutOfRangeException(nameof(workerTurns));
+        if (!double.IsFinite(diversityWeight) || diversityWeight < 0)
+            throw new ArgumentOutOfRangeException(nameof(diversityWeight));
+        var ordered = foods.OrderBy(r => r?.Commodity.Value ?? 0U).ToArray();
+        if (ordered.Length != RequiredFoodVarieties ||
+            ordered.Any(r => r is null || !r.Commodity.IsValid ||
+                !double.IsFinite(r.UnitsPerRaw) || r.UnitsPerRaw <= 0) ||
+            ordered.Select(r => r.Commodity).Distinct().Count() != RequiredFoodVarieties)
+            throw new ArgumentException("Root nutrition requires six named foods and explicit conversions.");
+        var z = ordered.Select(r => r.ConsumedRaw * r.UnitsPerRaw / workerTurns).ToArray();
+        double f = z.Sum();
+        if (!double.IsFinite(f) || z.Any(v => !double.IsFinite(v) || v < 0))
+            throw new ArgumentOutOfRangeException(nameof(foods));
+        double diversity = f == 0 ? 0 : Math.Clamp(
+            (6.0 / 5.0) * (1.0 - z.Sum(v => { double a = v / f; return a * a; })), 0, 1);
+        double quality = f * (1 + diversityWeight * diversity);
+        if (!double.IsFinite(quality))
+            throw new ArgumentOutOfRangeException(nameof(diversityWeight));
+        return new(f, diversity, quality, Math.Sqrt(quality));
+    }
+}
+
+public sealed record CanonicalRootNutritionReading(
+    double FoodPerWorkerTurn, double Diversity, double FoodQuality, double HumanEfficiency)
+{
+    public bool AuthorizesProductivityChange => false;
 }
