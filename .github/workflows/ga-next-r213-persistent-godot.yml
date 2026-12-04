@@ -804,7 +804,8 @@ jobs:
           GA_NEXT_R234A_COASTAL_FREIGHT: '1'
         run: |
           set -o pipefail
-          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility --quit-after 30 2>&1 | tee "$RUNNER_TEMP/r234a-coast.log"
+          GA_NEXT_R243F_HYDROLOGY=1 timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility --quit-after 30 2>&1 | tee "$RUNNER_TEMP/r234a-coast.log"
+          grep -E 'GA_NEXT_R243F_HYDROLOGY_READY profile=1 rivers=[1-9][0-9]* navigable=[0-9]+ depressions=[0-9]+ source=signed_fine' "$RUNNER_TEMP/r234a-coast.log"
           grep -E 'GA_NEXT_R234A_COASTAL_FREIGHT_PASS land_base=250000 coast=1000000 sea=25000 ports=[1-9][0-9]* signed=true' "$RUNNER_TEMP/r234a-coast.log"
           grep -q 'GA_NEXT_R233E_AUTONOMOUS_AI_READY' "$RUNNER_TEMP/r234a-coast.log"
           if grep -E 'SCRIPT ERROR|Unhandled Exception|GA_NEXT_FINE_HUMAN_AI_REJECTED' "$RUNNER_TEMP/r234a-coast.log"; then exit 1; fi

@@ -1,0 +1,15 @@
+# R243F — Signed globe hydrology diagnostic
+
+Certified base #924 HEAD c2dfabf: 30/30 returned workflows, 64 consolidated tests. R243E result: 3275 nonmarine vertices, 32 positive retention-depth vertices, 23 retained inland sinks, maximum depth sum 125625. Source: run 47315616445, job 144981761806. These are not actual lakes.
+
+## Visual contract
+
+Opt-in trusted local QA only: set GA_NEXT_R243F_HYDROLOGY=1 in the existing signed fine-first interactive preview environment. Use the same signed physical globe, canonical fine geometry and kernel hydrology classification; no second geography or renderer-computed hydrological rule. Blue ribbons are classified non-navigable river segments; brighter cyan, thicker ribbons are potential navigation candidates; amber diamonds mark positive retention potential, not lakes. Ribbon width is presentation only, relative to fine-cell scale. Depth testing preserves occlusion. The opt-in NEXT PROFILE / OFF button below the legend cycles permissive/intermediate/restrictive/off; no F8 dependency; M retains its existing globe/tactical toggle. Legend displays global counts for each candidate profile. Ordinary startup unchanged; no additional permanent HUD controls. The full-world view is explicitly a trusted diagnostic, not a gameplay knowledge or authorization contract. Tactical overlay and final thematic selector integration are deferred.
+
+CI reuses the existing R234A coastal Godot headless smoke, enabling the diagnostic in that same run and requiring its mesh-ready marker. No new workflow or extra execution, no changes to kernel, terrain, game state, economy or AI. Headless build/marker does not establish actual visual legibility or mouse input acceptance. Local compilation and GUI are unavailable in this session. No merge.
+
+## Manual Windows acceptance after CI
+
+In PowerShell, set `$env:GA_NEXT_R243F_HYDROLOGY = "1"` before launching the same signed fine-first preview in that terminal (or add the environment variable to the existing launch script if it resets the environment). Start Godot as usual, press M for the physical globe. Confirm blue rivers trace polygon boundaries, cyan candidates stand out, amber diamonds are isolated retention points, rear hemisphere is occluded, rotation and zoom remain stable. Click NEXT PROFILE / OFF to cycle 1/3, 2/3, 3/3, OFF, 1/3; legend changes correspondingly. M still returns to tactical view. No requirement to compare fixed counts except in the original fixture; different world parameters may produce different counts. Review actual screenshots before choosing a threshold; #922 navigability remains prospective and no lakes or economic integration are implemented. #906/#913 unchanged.
+
+Windows operator evidence on d835e608: initial physical globe rendered 478 ordinary river segments, 30 navigation candidates and 32 retention points. F8 was intercepted by an apparent external overlay; the exact application is unconfirmed. The diagnostic-only button replaces the shortcut. Repeat visual/input acceptance on the revised commit; no hydrology thresholds or gameplay changes.
