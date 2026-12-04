@@ -1,0 +1,15 @@
+# R241K — Common economic opportunity comparison (foundation)
+
+## User-reaffirmed design boundary (2026-12-04)
+Calibrate causes, not consequences. Anchor movement and freight in the intended logical distance of neighboring nodes and physical/economic difficulty. Development, expansion, urban concentration, capital accumulation and commerce emerge from the simple rules; do not calibrate them to target trajectories. AI decisions may use economic evidence; the game must not prescribe the economic outcome. Industrial-energy R2 remains separate (#906).
+
+## Certified base
+R241J #907 HEAD 96b5c0b: 29/29 workflows successful (Focused Development CI succeeded on rerun), 24 arms, 360 deterministic closes, 720 owner closes, 14,400 commodity observations. The single-seed experiment is a diagnostic, not a target. Unilateral own accumulated food improved 9/12, settlement credits 3/12, final cash 2/12. All unilateral active roles formed capital. No mineral output in these profiles. These facts do not prove that expansion is irrational or that current movement/freight coefficients are wrong.
+
+## First contract
+A common exact-money incremental comparison against continuing ordinary automatic production. Given a planning horizon H, completion/travel delay d, upfront cost C, forgone net income rate L during that delay, and incremental net income rate G after completion, compare (H-min(d,H))*G - min(d,H)*L - C*microTurnsPerTurn. Rates are per full turn in exact treasury units and H/d in micro-turns. Score numerator retains the common denominator. No type bonus, no turn-modulo selection, no artificial desired development. Continue production if no positive affordable estimate. Stable tie break only for equal estimates.
+
+Expansion: G = projected destination net income minus displaced source net income; L = source net income lost during transit; C = actual fare if any. Productive capital: G = incremental net receipts attributable to installed capital, L = foregone builder net income; C = funding. Logistics: G = attributable incremental net receipts or realized savings (not total physical cargo savings by default), L = foregone builder net income, C = funding. These are proposed evidence mappings, not implemented forecasts.
+
+## Explicit limits and dependency
+Existing host quotes are not interchangeable: adjacency uses best natural commodity at source price, expansion hurdle scales by residents, logistics quotes lack delay/builder opportunity cost and actual capture of savings, productive estimates use frozen gross prices and approximate delay. Do not relabel these as net returns or invent missing values. This increment implements/test-drives pure comparison only; no production policy activation, no world mutation, no changes to the existing economic AI, prices, geography, transport, construction, or calibration. Next increment should derive compatible owner-scoped evidence from actual receipts, physical timelines, and authorized candidate quotes, then test an opt-in comparator against legacy policy. Planning horizon remains a caller choice, not a hard-coded game rule. No local compilation, CI pending, no merge.
