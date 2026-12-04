@@ -23,7 +23,7 @@ jobs:
       - name: Run unified strategic scenarios and all comparison contracts
         run: |
           set -euo pipefail
-          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R241IAutonomousEconomicStrategyOnGrowingSingletonStarts|FullyQualifiedName~R241JAsymmetricEconomicStrategyOnGrowingSingletonStarts|FullyQualifiedName~FoundationEconomicOpportunityComparisonTests|FullyQualifiedName~FoundationAiRealizedIncomeEvidenceTests|FullyQualifiedName~FoundationAiExpansionEstimateTests|FullyQualifiedName~FoundationAiProductivePaybackTests|FullyQualifiedName~FoundationAiLogisticsPaybackTests|FullyQualifiedName~FoundationAiStrategicComparisonTests' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241p.log"
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R241IAutonomousEconomicStrategyOnGrowingSingletonStarts|FullyQualifiedName~R241JAsymmetricEconomicStrategyOnGrowingSingletonStarts|FullyQualifiedName~R241QIntegratedEconomicStrategyExecutesAuthorizedChoice|FullyQualifiedName~FoundationEconomicOpportunityComparisonTests|FullyQualifiedName~FoundationAiRealizedIncomeEvidenceTests|FullyQualifiedName~FoundationAiExpansionEstimateTests|FullyQualifiedName~FoundationAiProductivePaybackTests|FullyQualifiedName~FoundationAiLogisticsPaybackTests|FullyQualifiedName~FoundationAiStrategicComparisonTests' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241p.log"
           python3 - "$RUNNER_TEMP/r241p.log" <<'PY'
           import sys
           tables = {k: {} for k in ("SITE","CLOSE","REGION")}
@@ -118,6 +118,8 @@ jobs:
                   if not line.startswith(prefix):
                       continue
                   row = dict(x.split("=",1) for x in line.strip().split()[1:])
+                  if row["arm"] == "integrated":
+                      continue
                   key = (int(row["freight_factor"]),int(row["opportunity"]),row["arm"])
                   if k != "SITE": key += (int(row["cycle"]),)
                   if k in ("REGION","CAPITAL","ITEM"): key += (int(row["owner"]),)
@@ -297,4 +299,20 @@ jobs:
                        (rows[b+("long_partial",)]["choice"],rows[b+("long_partial",)]["id"]) for b in base)
           print("GA_NEXT_R241P_PASS closes=180 owner_closes=360 profile_reads="+str(len(rows)),
                 "payback_choice_changes="+str(changed),"coverage_choice_changes="+str(coverage),"replay=true")
+          PY
+          python3 - "$RUNNER_TEMP/r241p.log" <<'PY'
+          import sys,collections
+          rows={}
+          for line in open(sys.argv[1],encoding="utf-8"):
+              if not line.startswith("GA_NEXT_R241Q_EXECUTION "): continue
+              r=dict(x.split("=",1) for x in line.strip().split()[1:])
+              key=(int(r["opportunity"]),int(r["cycle"]))
+              assert key not in rows or rows[key]==r
+              assert r["replay"]=="true"
+              assert r["choice"] in ("Production","Expansion","Logistics","ProductiveCapital")
+              assert (r["choice"]=="Production" and int(r["score"])==0) or (r["choice"]!="Production" and int(r["score"])>0)
+              rows[key]=r
+          assert set(rows)=={(g,c) for g in (0,1) for c in range(1,16)}
+          assert any(r["choice"]!="Production" for r in rows.values())
+          print("GA_NEXT_R241Q_PASS closes=30 choices",dict(collections.Counter(r["choice"] for r in rows.values())),"replay=true")
           PY

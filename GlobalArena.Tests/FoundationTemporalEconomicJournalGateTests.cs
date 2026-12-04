@@ -7798,6 +7798,14 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             calibrationWorkRate: 1_000_000UL, tradeGroundHops: 1, geographicOpportunity: geographicOpportunity,
             singletonGrowthCalibration: true, autonomousCalibration: autonomousMode);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void R241QIntegratedEconomicStrategyExecutesAuthorizedChoice(bool geographicOpportunity) =>
+        AuditProgressiveAgriculturalLaborShock(2UL, inheritedRecovery: true,
+            calibrationWorkRate: 1_000_000UL, tradeGroundHops: 1, geographicOpportunity: geographicOpportunity,
+            singletonGrowthCalibration: true, autonomousCalibration: 5);
+
     private static void AuditProgressiveAgriculturalLaborShock(ulong freightFactor, bool logisticRescue = false,
         bool budgetedRescue = false, bool automaticRecovery = false, bool demographicRecovery = false,
         bool inheritedRecovery = false, bool fractionalInheritance = false, ulong? calibrationWorkRate = null,
@@ -8329,17 +8337,23 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.All(owners, owner => Assert.Single(opening.Workers.Workers, w => w.Owner == owner));
             string aiArm = autonomousCalibration switch
             {
-                1 => "hold", 2 => "auto", 3 => "auto_origin", 4 => "auto_foreign",
+                1 => "hold", 2 => "auto", 3 => "auto_origin", 4 => "auto_foreign", 5 => "integrated",
                 _ => throw new ArgumentOutOfRangeException(nameof(autonomousCalibration))
             };
             bool IsAutonomous(CivilizationId owner) => autonomousCalibration == 2 ||
                 (autonomousCalibration == 3 && owner == donor) ||
-                (autonomousCalibration == 4 && owner == recipient);
+                (autonomousCalibration == 4 && owner == recipient) ||
+                (autonomousCalibration == 5 && owner == donor);
             int opportunityFlag = geographicOpportunity ? 1 : 0;
             // Publish the relocated QA census and initial H on the already signed world.
             demo.Session.AcceptSnapshot(opening);
+            // QA-only explicit preference; no production/default profile.
+            var integratedPreference=new FoundationAiStrategicPreference(
+                new FoundationAiPaybackPreference(30_000_000UL,30_000_000UL,30_000_000UL),30_000_000UL,true);
             var aiPolicies = owners.ToDictionary(owner => owner, owner => IsAutonomous(owner)
-                ? (IFoundationTacticalAiTurnPolicy)new FoundationPersistentAutonomousEconomicAiPolicy()
+                ? (autonomousCalibration == 5
+                    ? (IFoundationTacticalAiTurnPolicy)new FoundationPersistentIntegratedEconomicAiPolicy(integratedPreference)
+                    : new FoundationPersistentAutonomousEconomicAiPolicy())
                 : new FoundationTacticalAiHoldPolicy());
             var aiHost = new FoundationTacticalHumanAiTurnHost(demo.Session, incidence, Array.Empty<CivilizationId>(),
                 aiPolicies, enableMonetaryInfrastructure: true, settlementPolicy: market,
@@ -8360,6 +8374,15 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 var aiCensus = aiPrevious.Workers.Workers.ToDictionary(w => w.Id);
                 var aiPrior = aiPrevious.HumanEfficiency!;
                 Assert.Equal(aiCycle, aiHost.NextTurn.Value);
+                FoundationAiStrategicReading? expectedChoice=null;
+                if(autonomousCalibration==5)
+                {
+                    var candidates=FoundationAiStrategicCandidate.Combine(aiHost.ReadAiExpansionEstimates(donor),
+                        aiHost.ReadAiLogisticsEstimates(donor),aiHost.ReadAiProductiveEstimates(donor));
+                    expectedChoice=FoundationAiStrategicComparison.Decide(candidates,integratedPreference,
+                        aiPrevious.Treasury.Get(donor).CashScaled).Selected;
+                    Assert.Equal(aiBefore,aiHost.StateHash);
+                }
                 aiHost.PrepareAiCivilizations();
                 Assert.Equal(aiBefore, aiHost.StateHash);
                 int aiPending = aiHost.PendingOrderCount;
@@ -8371,6 +8394,54 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 Assert.Equal(aiReceipt.Hash, aiHost.StateHash);
                 Assert.Equal(aiBefore, hasher.Compute(aiPrevious));
                 Assert.Equal(0, aiHost.PendingOrderCount);
+                if(autonomousCalibration==5)
+                {
+                    var selected=expectedChoice?.Candidate;
+                    if(selected?.Expansion is { } expansionChoice)
+                    {
+                        var edit=Assert.Single(aiReceipt.PersistentEdits).Edit;
+                        Assert.Equal(donor,edit.Issuer);
+                        Assert.Equal(expansionChoice.Worker,edit.Worker);
+                        Assert.Equal(FoundationPersistentOrderEditKind.Insert,edit.Kind);
+                        Assert.Equal(FoundationWorkerOrderKind.Move,edit.OrderKind);
+                        Assert.Equal(expansionChoice.Edge.Destination,edit.Destination!.Value);
+                        Assert.Empty(aiReceipt.PersistentFunding);
+                        Assert.Empty(aiReceipt.ProductiveFunding);
+                    }
+                    else if(selected?.Logistics is { } roadChoice)
+                    {
+                        var order=Assert.Single(aiReceipt.PersistentFunding);
+                        Assert.Equal(donor,order.Investor);
+                        Assert.Equal(roadChoice.Candidate.Edge,order.Edge);
+                        Assert.Equal(roadChoice.Candidate.MoneyMicro,order.MoneyMicro);
+                        var builder=Assert.Single(order.Assignments);
+                        Assert.Equal(donor,aiCensus[builder.Worker].Owner);
+                        Assert.Equal(roadChoice.Candidate.Source,aiCensus[builder.Worker].TacticalTileId!.Value);
+                        Assert.Empty(aiReceipt.PersistentEdits);
+                        Assert.Empty(aiReceipt.ProductiveFunding);
+                    }
+                    else if(selected?.Productive is { } productiveChoice)
+                    {
+                        var order=Assert.Single(aiReceipt.ProductiveFunding);
+                        Assert.Equal(donor,order.Investor);
+                        Assert.Equal(productiveChoice.Candidate.Target,order.Target);
+                        Assert.Equal(productiveChoice.Candidate.MoneyMicro,order.MoneyMicro);
+                        Assert.Equal(productiveChoice.Candidate.RequiredWorkMicro,order.RequiredWorkMicro);
+                        var builder=Assert.Single(order.Assignments);
+                        Assert.Equal(donor,aiCensus[builder.Worker].Owner);
+                        Assert.Equal(order.Target.Node,aiCensus[builder.Worker].TacticalTileId!.Value);
+                        Assert.Empty(aiReceipt.PersistentEdits);
+                        Assert.Empty(aiReceipt.PersistentFunding);
+                    }
+                    else
+                    {
+                        Assert.Null(selected);
+                        Assert.Empty(aiReceipt.PersistentEdits);
+                        Assert.Empty(aiReceipt.PersistentFunding);
+                        Assert.Empty(aiReceipt.ProductiveFunding);
+                    }
+                    Console.WriteLine($"GA_NEXT_R241Q_EXECUTION opportunity={opportunityFlag} cycle={aiCycle} choice={selected?.Kind.ToString()??"Production"} score={expectedChoice?.ScoreNumerator??BigInteger.Zero} replay=true");
+                }
                 var aiNext = aiHost.Snapshot;
                 var aiSale = aiReceipt.TemporalEconomicSettlement!;
                 var aiTimeline = aiReceipt.PersistentTimeline!;
@@ -8415,7 +8486,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 var aiQuantum = FoundationProductionQuantumAudit.Evaluate(aiPrevious, aiTimeline.Slices, agriculture,
                     minerals, aiFood, aiSale.ProducedGoodsMicro);
                 var aiRows = aiSale.AuditedLocalEconomics!.Rows;
-                if (autonomousCalibration >= 3)
+                if (autonomousCalibration is 3 or 4)
                 {
                     foreach (var owner in owners)
                     {
