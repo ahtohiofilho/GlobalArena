@@ -8448,6 +8448,27 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                                 else Assert.Equal(c.SellerNetScaled,item.EstimateAtObservedUnitNet(c.SoldMicro)!.Value);
                             }
                         }
+                        var expansion = aiHost.ReadAiExpansionEstimates(owner);
+                        Assert.Equal(expansion.Count, expansion.Select(e=>e.CandidateId).Distinct().Count());
+                        foreach(var candidate in expansion)
+                        {
+                            var worker=Assert.Single(aiNext.Workers.Workers,w=>w.Id==candidate.Worker);
+                            Assert.Equal(owner,worker.Owner);
+                            Assert.Equal(worker.TacticalTileId!.Value,candidate.Edge.Source);
+                            Assert.False(candidate.Edge.IsNaval);
+                            Assert.True(candidate.Edge.CrossingTimeMicro>0UL);
+                            Assert.True(candidate.SourceUnknownItems>=0 && candidate.DestinationUnknownItems>=0);
+                            if(candidate.Quote is { } q)
+                            {
+                                Assert.Equal(candidate.SourceNet!.Value,q.ForgoneNetIncomePerTurnScaled);
+                                Assert.Equal(candidate.DestinationNet!.Value-candidate.SourceNet.Value,q.IncrementalNetIncomePerTurnScaled);
+                                Assert.Equal(candidate.Edge.CrossingTimeMicro,q.DelayMicro);
+                                Assert.Equal(candidate.Edge.FareScaled,q.UpfrontMoneyScaled);
+                                Assert.Equal(q,FoundationEconomicOpportunityComparison.Evaluate(q,10_000_000UL).Quote);
+                            }
+                        }
+                        Assert.Equal(aiReceipt.Hash,aiHost.StateHash);
+                        Console.WriteLine($"GA_NEXT_R241M_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} candidates={expansion.Count} quoted={expansion.Count(e=>e.Quote!=null)} incomplete={expansion.Count(e=>e.SourceUnknownItems>0 || e.DestinationUnknownItems>0)} replay=true");
                         Console.WriteLine($"GA_NEXT_R241L_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} nodes={evidence.Count} observed_items={evidence.Sum(e=>e.Items.Count(i=>i.SoldMicro>0UL))} replay=true");
                     }
                 }
