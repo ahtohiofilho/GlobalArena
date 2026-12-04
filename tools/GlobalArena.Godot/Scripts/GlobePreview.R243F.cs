@@ -98,7 +98,7 @@ public partial class GlobePreview
         tool.Begin(Mesh.PrimitiveType.Triangles);
         int rivers = 0, navigable = 0, depressions = 0;
         // Width is relative to fine-cell scale, not physical river width.
-        float width = 0.035f / MathF.Sqrt(_r243fGeometry.Cells.Count);
+        float width = 0.09f / MathF.Sqrt(_r243fGeometry.Cells.Count);
         Vector3 Point(StrategicVertexId id) =>
             ToGodot(_r243fGeometry.GetVertex(id).Position).Normalized();
         void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color)
@@ -133,7 +133,8 @@ public partial class GlobePreview
                 (p-u).Normalized()*radius, (p-v).Normalized()*radius,
                 new Color(1f, 0.74f, 0.16f));
         }
-        _r243fOverlay.Mesh = rivers + depressions == 0 ? null : tool.Commit();
+        _r243fOverlay.Mesh = rivers + depressions == 0 ? null : (tool.Commit() ??
+            throw new InvalidOperationException("Hydrology diagnostic mesh is empty."));
         _r243fLegend.Text = $"HYDROLOGY QA {_r243fMode}/3 | F8: next / off\n" +
             $"Blue: river {rivers-navigable} | Cyan: navigation candidate {navigable}\n" +
             $"Amber: retention potential {depressions} (not lakes)";
