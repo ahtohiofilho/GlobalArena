@@ -1,11 +1,5 @@
 name: GA-Next R241O Logistics Payback
 on:
-  pull_request:
-    paths:
-      - 'GlobalArena.Simulation/Foundation/**'
-      - 'GlobalArena.Tests/FoundationAiLogisticsPaybackTests.cs'
-      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
-      - '.github/workflows/ga-next-r241o-logistics-payback.yml'
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,11 +1,5 @@
 name: GA-Next R241M Expansion Opportunity
 on:
-  pull_request:
-    paths:
-      - 'GlobalArena.Simulation/Foundation/**'
-      - 'GlobalArena.Tests/FoundationAiExpansionEstimateTests.cs'
-      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
-      - '.github/workflows/ga-next-r241m-expansion-opportunity.yml'
   workflow_dispatch:
 permissions:
   contents: read

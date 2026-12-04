@@ -8529,6 +8529,71 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                         }
                         Assert.True(shortRoad<=longRoad);
                         Assert.Equal(aiReceipt.Hash,aiHost.StateHash);
+                        var inventory=FoundationAiStrategicCandidate.Combine(expansion,logistics,capitalEstimates);
+                        Assert.Equal(expansion.Count+logistics.Count+capitalEstimates.Count,inventory.Count);
+                        var cash=aiNext.Treasury.Get(owner).CashScaled;
+                        var profiles=new[]
+                        {
+                            (Name:"short_partial",Profile:new FoundationAiStrategicPreference(shortPreference,30_000_000UL,true)),
+                            (Name:"long_partial",Profile:new FoundationAiStrategicPreference(longPreference,30_000_000UL,true)),
+                            (Name:"long_strict",Profile:new FoundationAiStrategicPreference(longPreference,30_000_000UL,false))
+                        };
+                        var reports=profiles.Select(p=>FoundationAiStrategicComparison.Decide(inventory,p.Profile,cash)).ToArray();
+                        bool Accepted(FoundationAiStrategicReading r)=>r.Status is
+                            FoundationAiStrategicStatus.Eligible or FoundationAiStrategicStatus.Selected;
+                        Assert.True(reports[0].Rows.Where(Accepted).Select(r=>r.Candidate.Key).ToHashSet()
+                            .IsSubsetOf(reports[1].Rows.Where(Accepted).Select(r=>r.Candidate.Key)));
+                        Assert.True(reports[2].Rows.Where(Accepted).Select(r=>r.Candidate.Key).ToHashSet()
+                            .IsSubsetOf(reports[1].Rows.Where(Accepted).Select(r=>r.Candidate.Key)));
+                        for(int pi=0;pi<profiles.Length;pi++)
+                        {
+                            var (name,profile)=profiles[pi];
+                            var report=reports[pi];
+                            var reordered=FoundationAiStrategicComparison.Decide(inventory.Reverse().ToArray(),profile,cash);
+                            Assert.Equal(report.Rows.ToArray(),reordered.Rows.ToArray());
+                            Assert.Equal(report.Selected,reordered.Selected);
+                            Assert.Equal(inventory.Count,report.Rows.Count);
+                            Assert.Equal(report.Selected is null?0:1,report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.Selected));
+                            var eligibleRows=report.Rows.Where(Accepted).ToArray();
+                            foreach(var row in report.Rows)
+                            {
+                                var q=row.Candidate.Quote;
+                                if(q is null)
+                                {
+                                    Assert.Equal(FoundationAiStrategicStatus.MissingQuote,row.Status);
+                                    Assert.Null(row.ScoreNumerator);
+                                    Assert.Null(row.BreakEvenMicro);
+                                    continue;
+                                }
+                                Assert.Equal(FoundationEconomicOpportunityComparison.Evaluate(q,profile.ComparisonHorizonMicro).IncrementalMoneyNumerator,row.ScoreNumerator!.Value);
+                                Assert.Equal(FoundationAiPaybackPreference.BreakEvenMicro(q),row.BreakEvenMicro);
+                                if(Accepted(row))
+                                {
+                                    Assert.True(q.UpfrontMoneyScaled<=cash);
+                                    Assert.True(profile.Payback.Accepts(q));
+                                    Assert.True(row.ScoreNumerator.Value>0);
+                                    Assert.True(profile.AllowPartialItemCoverage || !row.Candidate.PartialItemCoverage);
+                                }
+                                else
+                                {
+                                    Assert.True((!profile.AllowPartialItemCoverage && row.Candidate.PartialItemCoverage) ||
+                                        q.UpfrontMoneyScaled>cash || !profile.Payback.Accepts(q) ||
+                                        row.ScoreNumerator.Value<=0);
+                                }
+                            }
+                            if(report.Selected is { } selected)
+                            {
+                                Assert.Equal(eligibleRows.Max(r=>r.ScoreNumerator!.Value),selected.ScoreNumerator!.Value);
+                                Assert.Equal(selected,eligibleRows.OrderByDescending(r=>r.ScoreNumerator!.Value)
+                                    .ThenBy(r=>r.Candidate.Kind).ThenBy(r=>r.Candidate.Id).First());
+                            }
+                            else Assert.Empty(eligibleRows);
+                            var choice=report.Selected?.Candidate.Kind.ToString()??"Production";
+                            ulong chosenId=report.Selected?.Candidate.Id??0UL;
+                            var score=report.Selected?.ScoreNumerator??BigInteger.Zero;
+                            Console.WriteLine($"GA_NEXT_R241P_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} profile={name} candidates={inventory.Count} eligible={eligibleRows.Length} missing={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.MissingQuote)} partial={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.PartialEvidence)} unaffordable={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.Unaffordable)} payback={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.OutsidePayback)} nonpositive={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.NonpositiveReturn)} choice={choice} id={chosenId} score={score} replay=true");
+                        }
+                        Assert.Equal(aiReceipt.Hash,aiHost.StateHash);
                         Console.WriteLine($"GA_NEXT_R241O_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} candidates={logistics.Count} quoted={logistics.Count(e=>e.Quote!=null)} own_positive={ownPositive} short_accepted={shortRoad} long_accepted={longRoad} replay=true");
                         Console.WriteLine($"GA_NEXT_R241N_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} candidates={capitalEstimates.Count} quoted={capitalEstimates.Count(e=>e.Quote!=null)} incomplete={capitalEstimates.Count(e=>e.UnknownItems>0)} short_accepted={shortAccepted} long_accepted={longAccepted} replay=true");
                         Console.WriteLine($"GA_NEXT_R241M_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} candidates={expansion.Count} quoted={expansion.Count(e=>e.Quote!=null)} incomplete={expansion.Count(e=>e.SourceUnknownItems>0 || e.DestinationUnknownItems>0)} replay=true");
