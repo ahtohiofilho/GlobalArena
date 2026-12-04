@@ -1,0 +1,41 @@
+name: GA-Next R241L Realized Income Evidence
+on:
+  pull_request:
+    paths:
+      - 'GlobalArena.Simulation/Foundation/**'
+      - 'GlobalArena.Tests/FoundationAiRealizedIncomeEvidenceTests.cs'
+      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
+      - '.github/workflows/ga-next-r241l-realized-income.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  realized-income:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Audit owner-scoped realized income against the real calendar
+        run: |
+          set -euo pipefail
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~FoundationAiRealizedIncomeEvidenceTests|FullyQualifiedName~R241JAsymmetricEconomicStrategyOnGrowingSingletonStarts' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241l.log"
+          python3 - "$RUNNER_TEMP/r241l.log" <<'PY'
+          import sys
+          rows = {}
+          for line in open(sys.argv[1],encoding="utf-8"):
+              if not line.startswith("GA_NEXT_R241L_EVIDENCE "): continue
+              r = dict(x.split("=",1) for x in line.strip().split()[1:])
+              key = (int(r["freight_factor"]),int(r["opportunity"]),r["arm"],int(r["cycle"]),int(r["owner"]))
+              assert key not in rows or rows[key]==r
+              assert r["replay"]=="true"
+              assert int(r["nodes"])>=0 and int(r["observed_items"])>=0
+              rows[key]=r
+          owners = {k[-1] for k in rows}
+          assert len(owners)==2
+          assert set(rows)=={(f,g,a,c,o) for f in (1,2,4) for g in (0,1) for a in ("auto_origin","auto_foreign") for c in range(1,16) for o in owners}
+          assert sum(int(r["observed_items"]) for r in rows.values())>0
+          print("GA_NEXT_R241L_PASS profiles=6 arms=12 closes=180 owner_closes=360 node_observations="+str(sum(int(r["nodes"]) for r in rows.values()))+" sold_item_observations="+str(sum(int(r["observed_items"]) for r in rows.values()))+" replay=true")
+          PY
