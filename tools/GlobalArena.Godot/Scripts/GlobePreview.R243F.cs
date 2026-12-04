@@ -13,6 +13,7 @@ public partial class GlobePreview
     private StrategicSphericalGeometry? _r243fGeometry;
     private MeshInstance3D? _r243fOverlay;
     private Label? _r243fLegend;
+    private Button? _r243fNextProfile;
     private int _r243fMode;
     private static readonly FoundationFineRiverThresholds[] R243FProfiles =
     {
@@ -60,11 +61,26 @@ public partial class GlobePreview
         _r243fLegend.AddThemeConstantOverride("shadow_offset_x", 1);
         _r243fLegend.AddThemeConstantOverride("shadow_offset_y", 1);
         if (_r243fLegend.GetParent() is null) AddChild(_r243fLegend);
+        if (_r243fNextProfile is null)
+        {
+            _r243fNextProfile = new Button
+            {
+                Name = "R243FHydrologyNextProfile",
+                Text = "NEXT PROFILE / OFF",
+                Position = new Vector2(12f, 82f),
+                CustomMinimumSize = new Vector2(168f, 30f),
+                MouseFilter = Control.MouseFilterEnum.Stop,
+                FocusMode = Control.FocusModeEnum.None,
+                ZIndex = 10
+            };
+            _r243fNextProfile.Pressed += () => { CycleR243FHydrology(); };
+            AddChild(_r243fNextProfile);
+        }
         _r243fMode = 1;
         RebuildR243FHydrology();
     }
 
-    internal bool CycleR243FHydrology()
+    private bool CycleR243FHydrology()
     {
         if (_r243fBoundary is null || _mapMode != SignedG18MapMode) return false;
         _r243fMode = (_r243fMode + 1) % 4;
@@ -76,10 +92,12 @@ public partial class GlobePreview
     {
         bool visible = _mapMode == SignedG18MapMode && _r243fMode != 0;
         if (_r243fOverlay is not null) _r243fOverlay.Visible = visible;
+        if (_r243fNextProfile is not null)
+            _r243fNextProfile.Visible = _mapMode == SignedG18MapMode;
         if (_r243fLegend is not null)
         {
             _r243fLegend.Visible = _mapMode == SignedG18MapMode;
-            if (_r243fMode == 0) _r243fLegend.Text = "HYDROLOGY QA | OFF | F8 to cycle";
+            if (_r243fMode == 0) _r243fLegend.Text = "HYDROLOGY QA | OFF";
         }
     }
 
@@ -135,7 +153,7 @@ public partial class GlobePreview
         }
         _r243fOverlay.Mesh = rivers + depressions == 0 ? null : (tool.Commit() ??
             throw new InvalidOperationException("Hydrology diagnostic mesh is empty."));
-        _r243fLegend.Text = $"HYDROLOGY QA {_r243fMode}/3 | F8: next / off\n" +
+        _r243fLegend.Text = $"HYDROLOGY QA {_r243fMode}/3\n" +
             $"Blue: river {rivers-navigable} | Cyan: navigation candidate {navigable}\n" +
             $"Amber: retention potential {depressions} (not lakes)";
         RefreshR243FHydrologyVisibility();

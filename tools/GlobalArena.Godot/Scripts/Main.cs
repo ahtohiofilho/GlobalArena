@@ -1179,12 +1179,6 @@ public partial class Main : Control
             SetHudMoveArmed(false);
             TogglePlanetWindow();
         }
-        else if (key.Keycode == Key.F8 && _planetWindow.Visible &&
-                 _cityWindowLayer?.Visible != true && _civilizationWindowLayer?.Visible != true &&
-                 _r224Window?.Visible != true && _strategicGlobe?.CycleR243FHydrology() == true)
-        {
-            // Opt-in diagnostic only; no command or state edit.
-        }
         else if (key.Keycode == Key.H && LayeredWorldDock && !_planetWindow.Visible &&
                  _cityWindowLayer?.Visible != true && _civilizationWindowLayer?.Visible != true &&
                  _r224Window?.Visible != true && _tacticalPreview?.CanToggleHumidity == true)
