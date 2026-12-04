@@ -8500,6 +8500,36 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                         }
                         Assert.True(shortAccepted<=longAccepted);
                         Assert.Equal(aiReceipt.Hash,aiHost.StateHash);
+                        var logistics=aiHost.ReadAiLogisticsEstimates(owner);
+                        Assert.Equal(logistics.Count,logistics.Select(e=>e.CandidateId).Distinct().Count());
+                        var sellerCargo=aiSale.AuditedSellerCargo!;
+                        Assert.Equal(aiCycle,sellerCargo.Cycle);
+                        var participantEdges=aiSale.AuditedParticipantEdges![owner].ToDictionary(e=>e.Edge);
+                        foreach(var load in sellerCargo.Rows.Where(r=>r.Seller==owner))
+                        {
+                            Assert.True(participantEdges.TryGetValue(load.Edge,out var participant));
+                            Assert.True(load.CargoMicro<=participant!.TotalCargoMicro);
+                        }
+                        int ownPositive=0,shortRoad=0,longRoad=0;
+                        foreach(var estimate in logistics)
+                        {
+                            Assert.Equal(sellerCargo.Read(owner,estimate.Candidate.Edge),estimate.OwnSellerCargoMicro);
+                            Assert.True(estimate.OwnSellerCargoMicro<=estimate.Candidate.CargoMicro);
+                            if(estimate.OwnSellerCargoMicro>0UL) ownPositive++;
+                            if(estimate.Quote is not { } lq) continue;
+                            Assert.Equal((BigInteger)estimate.OwnSellerCargoMicro*
+                                (estimate.Candidate.UnitCostBeforeMicro-estimate.Candidate.UnitCostAfterMicro)*
+                                FoundationPhysicalEconomicAccountingProposal.BasisPoints,lq.IncrementalNetIncomePerTurnScaled);
+                            Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(estimate.Candidate.MoneyMicro),lq.UpfrontMoneyScaled);
+                            Assert.True(lq.DelayMicro>=estimate.RequiredWorkMicro);
+                            if(estimate.OwnSellerCargoMicro==0UL)
+                                Assert.Null(FoundationAiPaybackPreference.BreakEvenMicro(lq));
+                            if(shortPreference.Accepts(lq)) shortRoad++;
+                            if(longPreference.Accepts(lq)) longRoad++;
+                        }
+                        Assert.True(shortRoad<=longRoad);
+                        Assert.Equal(aiReceipt.Hash,aiHost.StateHash);
+                        Console.WriteLine($"GA_NEXT_R241O_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} candidates={logistics.Count} quoted={logistics.Count(e=>e.Quote!=null)} own_positive={ownPositive} short_accepted={shortRoad} long_accepted={longRoad} replay=true");
                         Console.WriteLine($"GA_NEXT_R241N_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} candidates={capitalEstimates.Count} quoted={capitalEstimates.Count(e=>e.Quote!=null)} incomplete={capitalEstimates.Count(e=>e.UnknownItems>0)} short_accepted={shortAccepted} long_accepted={longAccepted} replay=true");
                         Console.WriteLine($"GA_NEXT_R241M_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} candidates={expansion.Count} quoted={expansion.Count(e=>e.Quote!=null)} incomplete={expansion.Count(e=>e.SourceUnknownItems>0 || e.DestinationUnknownItems>0)} replay=true");
                         Console.WriteLine($"GA_NEXT_R241L_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} nodes={evidence.Count} observed_items={evidence.Sum(e=>e.Items.Count(i=>i.SoldMicro>0UL))} replay=true");
