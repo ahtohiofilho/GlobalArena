@@ -33,6 +33,68 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     };
 
     [Fact]
+    public void R243AFineDrainageConservesNaturalRunoff()
+    {
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL),
+                WorldGenerationVersion.Initial, new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var before = new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot);
+        var first = FoundationFineHydrology.Generate(world, incidence, fine);
+        var repeat = FoundationFineHydrology.Generate(world, incidence, fine);
+        Assert.Equal(FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, fine),
+            first.SourceIdentity);
+        Assert.Equal(first.SourceIdentity, repeat.SourceIdentity);
+        var fields = first.Fields;
+        Assert.Equal(fine.FineElevationRaw.Count, fields.Count);
+        Assert.Equal(fine.FineElevationRaw.ToArray(), fields.Elevation.RawValues.ToArray());
+        Assert.Equal(fine.FineMoistureRaw.ToArray(), fields.WaterAvailability.RawValues.ToArray());
+        Assert.Equal(fields.FlowAccumulation.RawValues.ToArray(), repeat.Fields.FlowAccumulation.RawValues.ToArray());
+        long runoff = 0, terminalFlow = 0;
+        int water = 0, sinks = 0, transfers = 0;
+        for (int i = 0; i < fields.Count; i++)
+        {
+            bool land = fine.SurfaceAtIndex(i) == FoundationFineSurfaceKind.Land;
+            long local = land ? fine.FineMoistureRaw[i] : 0L;
+            runoff = checked(runoff + local);
+            var target = fields.GetDownstreamNodeIndex(i);
+            Assert.Equal(target, repeat.Fields.GetDownstreamNodeIndex(i));
+            var neighbors = fields.SurfaceGraph.GetNeighborIndexes(i);
+            var expected = neighbors.Where(n => fine.FineElevationRaw[n] < fine.FineElevationRaw[i])
+                .OrderBy(n => fine.FineElevationRaw[n]).ThenBy(n => n).Select(n => (int?)n).FirstOrDefault();
+            Assert.Equal(land ? expected : null, target);
+            long upstream = neighbors.Where(n => fields.GetDownstreamNodeIndex(n) == i)
+                .Sum(n => fields.FlowAccumulation.GetRawValue(n));
+            Assert.Equal(checked(local + upstream), fields.FlowAccumulation.GetRawValue(i));
+            if (target.HasValue)
+            {
+                transfers++;
+                Assert.Equal(StrategicHydrologyNodeKind.Downstream, fields.GetNodeKind(i));
+            }
+            else
+            {
+                terminalFlow = checked(terminalFlow + fields.FlowAccumulation.GetRawValue(i));
+                if (land)
+                {
+                    sinks++;
+                    Assert.Equal(StrategicHydrologyNodeKind.InlandSink, fields.GetNodeKind(i));
+                }
+                else
+                {
+                    water++;
+                    Assert.Equal(StrategicHydrologyNodeKind.WaterOutlet, fields.GetNodeKind(i));
+                }
+            }
+        }
+        Assert.True(water > 0 && transfers > 0 && runoff > 0);
+        Assert.Equal(runoff, terminalFlow);
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot));
+        Console.WriteLine($"GA_NEXT_R243A_PASS nodes={fields.Count} transfers={transfers} water={water} sinks={sinks} runoff={runoff} terminal={terminalFlow}");
+    }
+
+    [Fact]
     public void R242ASignedScopedWheatLayerMatchesNaturalProduction()
     {
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
