@@ -1,11 +1,5 @@
 name: GA-Next R241N Productive Payback
 on:
-  pull_request:
-    paths:
-      - 'GlobalArena.Simulation/Foundation/**'
-      - 'GlobalArena.Tests/FoundationAiProductivePaybackTests.cs'
-      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
-      - '.github/workflows/ga-next-r241n-productive-payback.yml'
   workflow_dispatch:
 permissions:
   contents: read

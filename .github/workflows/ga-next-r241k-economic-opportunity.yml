@@ -1,10 +1,5 @@
 name: GA-Next R241K Economic Opportunity
 on:
-  pull_request:
-    paths:
-      - 'GlobalArena.Simulation/Foundation/**'
-      - 'GlobalArena.Tests/FoundationEconomicOpportunityComparisonTests.cs'
-      - '.github/workflows/ga-next-r241k-economic-opportunity.yml'
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,10 +1,5 @@
 name: GA-Next R241J Asymmetric Strategy
 on:
-  pull_request:
-    paths:
-      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
-      - 'GlobalArena.Simulation/Foundation/**'
-      - '.github/workflows/ga-next-r241j-asymmetric-strategy.yml'
   workflow_dispatch:
 permissions:
   contents: read

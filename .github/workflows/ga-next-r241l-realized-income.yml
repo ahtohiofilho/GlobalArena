@@ -1,11 +1,5 @@
 name: GA-Next R241L Realized Income Evidence
 on:
-  pull_request:
-    paths:
-      - 'GlobalArena.Simulation/Foundation/**'
-      - 'GlobalArena.Tests/FoundationAiRealizedIncomeEvidenceTests.cs'
-      - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
-      - '.github/workflows/ga-next-r241l-realized-income.yml'
   workflow_dispatch:
 permissions:
   contents: read

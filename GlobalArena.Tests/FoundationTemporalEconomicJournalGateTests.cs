@@ -8554,7 +8554,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                             Assert.Equal(report.Selected,reordered.Selected);
                             Assert.Equal(inventory.Count,report.Rows.Count);
                             Assert.Equal(report.Selected is null?0:1,report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.Selected));
-                            var eligible=report.Rows.Where(Accepted).ToArray();
+                            var eligibleRows=report.Rows.Where(Accepted).ToArray();
                             foreach(var row in report.Rows)
                             {
                                 var q=row.Candidate.Quote;
@@ -8583,15 +8583,15 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                             }
                             if(report.Selected is { } selected)
                             {
-                                Assert.Equal(eligible.Max(r=>r.ScoreNumerator!.Value),selected.ScoreNumerator!.Value);
-                                Assert.Equal(selected,eligible.OrderByDescending(r=>r.ScoreNumerator!.Value)
+                                Assert.Equal(eligibleRows.Max(r=>r.ScoreNumerator!.Value),selected.ScoreNumerator!.Value);
+                                Assert.Equal(selected,eligibleRows.OrderByDescending(r=>r.ScoreNumerator!.Value)
                                     .ThenBy(r=>r.Candidate.Kind).ThenBy(r=>r.Candidate.Id).First());
                             }
-                            else Assert.Empty(eligible);
+                            else Assert.Empty(eligibleRows);
                             var choice=report.Selected?.Candidate.Kind.ToString()??"Production";
                             ulong chosenId=report.Selected?.Candidate.Id??0UL;
                             var score=report.Selected?.ScoreNumerator??BigInteger.Zero;
-                            Console.WriteLine($"GA_NEXT_R241P_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} profile={name} candidates={inventory.Count} eligible={eligible.Length} missing={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.MissingQuote)} partial={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.PartialEvidence)} unaffordable={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.Unaffordable)} payback={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.OutsidePayback)} nonpositive={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.NonpositiveReturn)} choice={choice} id={chosenId} score={score} replay=true");
+                            Console.WriteLine($"GA_NEXT_R241P_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} profile={name} candidates={inventory.Count} eligible={eligibleRows.Length} missing={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.MissingQuote)} partial={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.PartialEvidence)} unaffordable={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.Unaffordable)} payback={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.OutsidePayback)} nonpositive={report.Rows.Count(r=>r.Status==FoundationAiStrategicStatus.NonpositiveReturn)} choice={choice} id={chosenId} score={score} replay=true");
                         }
                         Assert.Equal(aiReceipt.Hash,aiHost.StateHash);
                         Console.WriteLine($"GA_NEXT_R241O_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} candidates={logistics.Count} quoted={logistics.Count(e=>e.Quote!=null)} own_positive={ownPositive} short_accepted={shortRoad} long_accepted={longRoad} replay=true");
