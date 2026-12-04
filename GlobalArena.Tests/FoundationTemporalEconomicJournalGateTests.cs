@@ -33,6 +33,72 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     };
 
     [Fact]
+    public void R243EFineDepressionEscapeLevelsAreMinimalAndPreserveRawHydrology()
+    {
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL),
+                WorldGenerationVersion.Initial, new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var before = new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot);
+        var hydrology = FoundationFineHydrology.Generate(world, incidence, fine);
+        var boundary = FoundationFineBoundaryHydrology.Generate(hydrology);
+        var rawVertices = boundary.Vertices.ToArray();
+        var rawEdges = boundary.Edges.ToArray();
+        var potential = FoundationFineDepressionPotential.Generate(hydrology, boundary);
+        var repeat = FoundationFineDepressionPotential.Generate(hydrology, boundary);
+        Assert.Equal(boundary.SourceIdentity, potential.SourceIdentity);
+        Assert.Equal(potential.Readings.ToArray(), repeat.Readings.ToArray());
+        var byId = potential.Readings.ToDictionary(r => r.Vertex);
+        var raw = rawVertices.ToDictionary(v => v.Vertex);
+        var topology = incidence.FineTopology;
+        IEnumerable<StrategicVertexId> Neighbors(StrategicVertexId id) =>
+            topology.Vertices[checked((int)id.Value - 1)].IncidentEdgeIds
+                .Select(e => topology.Edges[checked((int)e.Value - 1)].IncidentVertexIds.Single(v => v != id));
+        Assert.Equal(rawVertices.Count(v => v.Kind != FoundationBoundaryHydrologyVertexKind.Marine), byId.Count);
+        foreach (var v in rawVertices)
+        {
+            if (v.Kind == FoundationBoundaryHydrologyVertexKind.Marine)
+            {
+                Assert.False(byId.ContainsKey(v.Vertex));
+                continue;
+            }
+            var reading = byId[v.Vertex];
+            Assert.Equal(v.ElevationSumRaw, reading.ElevationSumRaw);
+            Assert.True(reading.RetentionDepthSumRaw >= 0L);
+            if (v.Kind == FoundationBoundaryHydrologyVertexKind.CoastalOutlet)
+            {
+                Assert.Null(reading.EscapeNext);
+                Assert.Equal(0L, reading.RetentionDepthSumRaw);
+                continue;
+            }
+            // Bellman lower-bound inequalities and a finite witness path to
+            // the coast jointly certify the minimax optimum.
+            foreach (var neighbor in Neighbors(v.Vertex).Where(byId.ContainsKey))
+                Assert.True(reading.EscapeLevelSumRaw <= Math.Max(v.ElevationSumRaw, byId[neighbor].EscapeLevelSumRaw));
+            var current = reading;
+            var visited = new HashSet<StrategicVertexId> { current.Vertex };
+            long maximum = current.ElevationSumRaw;
+            while (current.EscapeNext is StrategicVertexId next)
+            {
+                Assert.Contains(next, Neighbors(current.Vertex));
+                Assert.True(visited.Add(next));
+                current = byId[next];
+                maximum = Math.Max(maximum, current.ElevationSumRaw);
+            }
+            Assert.Equal(FoundationBoundaryHydrologyVertexKind.CoastalOutlet, raw[current.Vertex].Kind);
+            Assert.Equal(reading.EscapeLevelSumRaw, maximum);
+        }
+        var positive = potential.Readings.Where(r => r.RetentionDepthSumRaw > 0L).ToArray();
+        int retainedSinks = positive.Count(r => raw[r.Vertex].Kind == FoundationBoundaryHydrologyVertexKind.InlandSink);
+        Assert.Equal(rawVertices, boundary.Vertices.ToArray());
+        Assert.Equal(rawEdges, boundary.Edges.ToArray());
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot));
+        Console.WriteLine($"GA_NEXT_R243E_PASS vertices={byId.Count} positive_depth={positive.Length} retained_sinks={retainedSinks} max_depth_sum={positive.Select(r=>r.RetentionDepthSumRaw).DefaultIfEmpty(0L).Max()}");
+    }
+
+    [Fact]
     public void R243DExplicitRiverThresholdsPreserveRawFlowAndDownstreamContinuity()
     {
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(

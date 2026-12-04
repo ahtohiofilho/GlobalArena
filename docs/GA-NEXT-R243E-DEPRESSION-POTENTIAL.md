@@ -1,0 +1,11 @@
+# R243E — Natural depression escape potential
+
+Certified base #923 HEAD 9c4771e: 30/30 returned workflows, 63 consolidated tests, 1297 raw directed edges; classification profiles (river / navigable candidates) 508/30, 216/12, 50/3. High-flow counts before drop restriction 216, 50, 9. Source: run 47312501421, job 144971138824. No default threshold selected. Connectivity and visualization matter before fixing navigability. Hypothesis #922 remains prospective.
+
+## Depression geometry, not lake formation
+
+For every nonmarine fine boundary vertex, derive the minimum possible maximum vertex elevation sum along any boundary path to a coastal terminal (minimax escape level). Multi-source priority traversal from the coast, deterministic queue order by level then canonical vertex index. Marine vertices excluded; no alterations to original elevations, drainage, basins or river classifications. An escape witness points to a previously settled vertex, not a new hydrological downstream direction. Positive difference between escape level and elevation sum is geometric retention potential. Zero is no modeled barrier. Existing inland sink runoff remains a terminal in R243C; no implicit overflow or water transfer.
+
+The boundary elevation sum is an approximation proportional to the mean of three tile elevations. Retention depth in that scale is not physical depth, volume, actual standing water or inundated area. No water balance, evaporation, lake levels, flood dynamics, surface reclassification, navigation, irrigation, hydroelectric or gameplay assumptions. Actual lakes and their representation remain open design work; do not assume every positive-depth vertex or inland sink is a lake. A land vertex without a coastal escape path is rejected explicitly (all-land worlds not supported by this detached projection).
+
+One additional real-fixture contract checks signed identity, deterministic outputs, exclusion of marine vertices, nonnegative depth, coastal terminals, minimax Bellman inequalities and finite path witnesses, raw hydrology and world-state preservation; reports positive-depth counts and maximum proxy depth. Existing consolidated workflow reused. No new workflows, no local compilation or merge. Next review visual diagnostics with candidate river/depression layers; no further AI development. #906/#913/#922 unchanged.
