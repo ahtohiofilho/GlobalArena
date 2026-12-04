@@ -8002,6 +8002,10 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         }
         var byOwner = new[] { (Owner: donor, Site: pair.Donor), (Owner: recipient, Site: tradeRecipient) }
             .ToDictionary(x => x.Owner, x => x.Site);
+        // Adopt signed geography while the original census reference is still intact.
+        // Only the autonomous host fixture needs the session; earlier phase audits do not.
+        if (autonomousCalibration != 0)
+            demo.Session.AcceptFineFirstOpening(opening, incidence, fine, signature);
         opening = opening.WithWorkers(new PhysicalWorkerRuntimeState(opening.Workers.Workers.Select(w =>
         {
             var node = byOwner[w.Owner].Node;
@@ -8307,7 +8311,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.All(owners, owner => Assert.Single(opening.Workers.Workers, w => w.Owner == owner));
             string aiArm = autonomousCalibration == 1 ? "hold" : "auto";
             int opportunityFlag = geographicOpportunity ? 1 : 0;
-            demo.Session.AcceptFineFirstOpening(opening, incidence, fine, signature);
+            // Publish the relocated QA census and initial H on the already signed world.
+            demo.Session.AcceptSnapshot(opening);
             var aiPolicies = owners.ToDictionary(owner => owner, owner => autonomousCalibration == 1
                 ? (IFoundationTacticalAiTurnPolicy)new FoundationTacticalAiHoldPolicy()
                 : new FoundationPersistentAutonomousEconomicAiPolicy());
