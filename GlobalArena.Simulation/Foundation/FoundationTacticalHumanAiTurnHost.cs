@@ -1341,6 +1341,68 @@ public sealed class FoundationTacticalHumanAiTurnHost
         return Array.AsReadOnly(result.ToArray());
     }
 
+    // Read-only diagnostic over the existing authorized expansion candidates.
+    // No destination market price, foreign census, or hypothetical settlement.
+    internal IReadOnlyList<FoundationAiExpansionEstimate> ReadAiExpansionEstimates(CivilizationId owner)
+    {
+        var evidence = ReadAiRealizedIncome(owner).ToDictionary(e=>e.Node);
+        if (evidence.Count==0 || AgriculturalProduction is not { BasicResources: not null } agriculture)
+            return Array.Empty<FoundationAiExpansionEstimate>();
+        var opening = Snapshot;
+        var queues = opening.WorkerOrders.Queues.Where(q=>q.Owner==owner).ToDictionary(q=>q.Worker);
+        var crossings = opening.EdgeTravels.Pending.Select(p=>p.Worker).ToHashSet();
+        if (opening.EdgeTravels.NavalVoyages is { } voyages) crossings.UnionWith(voyages.Select(v=>v.Worker));
+        var people = opening.Workers.Workers.Where(w=>w.Owner==owner).ToDictionary(w=>w.Id);
+        var workers = people.Values.OrderBy(w=>w.Id.Value).Select(w=>new FoundationPersistentAiWorker(
+            w.Id,w.TacticalTileId!.Value,w.Activity,crossings.Contains(w.Id),queues[w.Id])).ToArray();
+        var local = evidence.Keys.Select(n=>ReadCommittedOwnNodeEconomics(owner,n))
+            .OfType<FoundationViewerLocalEconomicClose>().ToArray();
+        var candidates = ReadAdjacentAiOpportunities(owner,workers,local);
+        var reserved = workers.SelectMany(w=>w.Queue.Orders)
+            .Where(o=>o.Kind==FoundationWorkerOrderKind.Move && o.Destination.HasValue)
+            .Select(o=>o.Destination!.Value).ToHashSet();
+        var result = new List<FoundationAiExpansionEstimate>();
+        ulong id=0;
+        foreach(var edge in candidates.OrderBy(e=>e.Source.FineStrategicCellId.Value)
+            .ThenBy(e=>e.Destination.FineStrategicCellId.Value).ThenBy(e=>e.IsNaval))
+        {
+            // Naval quotes depend on the representative's boarding eligibility.
+            // Until individual authorization is supplied, estimate land only.
+            if(edge.IsNaval || reserved.Contains(edge.Destination) ||
+                !evidence.TryGetValue(edge.Source,out var source)) continue;
+            var available = workers.Where(w=>w.Node==edge.Source && !w.Crossing &&
+                w.Activity!=PhysicalWorkerActivity.Traveling && w.Queue.Orders.Count==0 &&
+                w.Queue.BaseActivity?.Mode!=FoundationWorkerBaseMode.Manual).ToArray();
+            foreach(var actor in available)
+            {
+                var worker=people[actor.Id];
+                Dictionary<CommodityId,ulong> Output(PhysicalTacticalTileId node)
+                {
+                    var output=new Dictionary<CommodityId,ulong>();
+                    void Add(PhysicalWorkerOccupation role,byte? crop=null,FoundationMineralId? mineral=null)
+                    {
+                        var q=FoundationTemporalEconomicTurnProjector.ResolveOpeningOutput(opening,worker,node,
+                            role,crop,agriculture,mineral,MineralProduction);
+                        output.Add(q.Commodity,FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(
+                            opening,worker,q.WholeTurnOutput,1_000_000UL));
+                    }
+                    Add(PhysicalWorkerOccupation.Forestry);
+                    Add(PhysicalWorkerOccupation.Mining);
+                    foreach(var crop in CropCatalog.All) Add(PhysicalWorkerOccupation.Agriculture,(byte)crop.Id);
+                    if(MineralProduction is { } minerals)
+                        foreach(var item in minerals.AvailableAt(node))
+                            if(minerals.ResolvePrimitive(node,item.Mineral).WholeTurnOutput>0UL)
+                                Add(PhysicalWorkerOccupation.Mining,mineral:item.Mineral);
+                    return output;
+                }
+                var estimate=FoundationAiExpansionEstimate.Create(++id,actor.Id,edge,source,
+                    Output(edge.Source),Output(edge.Destination));
+                result.Add(estimate);
+            }
+        }
+        return Array.AsReadOnly(result.ToArray());
+    }
+
     // Read only the owner's verified participant cargo, never global load.
     // Keep this first estimate to known, locally occupied ground links.
     private IReadOnlyList<FoundationAiInvestmentOpportunity> ReadAiInvestmentOpportunities(
