@@ -8468,6 +8468,39 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                             }
                         }
                         Assert.Equal(aiReceipt.Hash,aiHost.StateHash);
+                        var capitalEstimates=aiHost.ReadAiProductiveEstimates(owner);
+                        Assert.Equal(capitalEstimates.Count,capitalEstimates.Select(e=>e.CandidateId).Distinct().Count());
+                        // QA preferences only. No profile values are assigned to a live civilization.
+                        var shortPreference=new FoundationAiPaybackPreference(3_000_000UL,3_000_000UL,3_000_000UL);
+                        var longPreference=new FoundationAiPaybackPreference(30_000_000UL,30_000_000UL,30_000_000UL);
+                        int shortAccepted=0,longAccepted=0;
+                        foreach(var estimate in capitalEstimates)
+                        {
+                            Assert.Contains(aiNext.Workers.Workers,w=>w.Owner==owner && w.TacticalTileId==estimate.Candidate.Target.Node);
+                            Assert.True(estimate.Candidate.RequiredWorkMicro>0UL);
+                            Assert.True(estimate.UnknownItems>=0);
+                            if(estimate.Quote is not { } pq) continue;
+                            Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(estimate.Candidate.MoneyMicro),pq.UpfrontMoneyScaled);
+                            Assert.True(pq.DelayMicro>=estimate.Candidate.RequiredWorkMicro);
+                            Assert.Equal(0UL,pq.DelayMicro%1_000_000UL);
+                            var breakEven=FoundationAiPaybackPreference.BreakEvenMicro(pq);
+                            if(breakEven.HasValue)
+                            {
+                                Assert.True(breakEven.Value>=pq.DelayMicro);
+                                if(breakEven.Value<=ulong.MaxValue)
+                                {
+                                    var h=(ulong)breakEven.Value;
+                                    Assert.True(FoundationEconomicOpportunityComparison.Evaluate(pq,h).IncrementalMoneyNumerator>=0);
+                                    if(h>1UL)
+                                        Assert.True(FoundationEconomicOpportunityComparison.Evaluate(pq,h-1UL).IncrementalMoneyNumerator<0);
+                                }
+                            }
+                            if(shortPreference.Accepts(pq)) shortAccepted++;
+                            if(longPreference.Accepts(pq)) longAccepted++;
+                        }
+                        Assert.True(shortAccepted<=longAccepted);
+                        Assert.Equal(aiReceipt.Hash,aiHost.StateHash);
+                        Console.WriteLine($"GA_NEXT_R241N_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} candidates={capitalEstimates.Count} quoted={capitalEstimates.Count(e=>e.Quote!=null)} incomplete={capitalEstimates.Count(e=>e.UnknownItems>0)} short_accepted={shortAccepted} long_accepted={longAccepted} replay=true");
                         Console.WriteLine($"GA_NEXT_R241M_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} candidates={expansion.Count} quoted={expansion.Count(e=>e.Quote!=null)} incomplete={expansion.Count(e=>e.SourceUnknownItems>0 || e.DestinationUnknownItems>0)} replay=true");
                         Console.WriteLine($"GA_NEXT_R241L_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} nodes={evidence.Count} observed_items={evidence.Sum(e=>e.Items.Count(i=>i.SoldMicro>0UL))} replay=true");
                     }

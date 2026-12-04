@@ -1536,6 +1536,68 @@ public sealed class FoundationTacticalHumanAiTurnHost
         return Array.AsReadOnly(result.ToArray());
     }
 
+    // Diagnostic only: project the last observed mix at the current capital
+    // response ratio, then value it at the same realized own seller net.
+    // No market forecast, additional workers, or new candidate authority.
+    internal IReadOnlyList<FoundationAiProductiveEstimate> ReadAiProductiveEstimates(CivilizationId owner)
+    {
+        var evidence=ReadAiRealizedIncome(owner).ToDictionary(e=>e.Node);
+        if(evidence.Count==0 || AgriculturalProduction is not { BasicResources: { } basic } agriculture)
+            return Array.Empty<FoundationAiProductiveEstimate>();
+        var opening=Snapshot;
+        var queues=opening.WorkerOrders.Queues.Where(q=>q.Owner==owner).ToDictionary(q=>q.Worker);
+        var crossings=opening.EdgeTravels.Pending.Select(p=>p.Worker).ToHashSet();
+        if(opening.EdgeTravels.NavalVoyages is { } voyages) crossings.UnionWith(voyages.Select(v=>v.Worker));
+        var workers=opening.Workers.Workers.Where(w=>w.Owner==owner).OrderBy(w=>w.Id.Value)
+            .Select(w=>new FoundationPersistentAiWorker(w.Id,w.TacticalTileId!.Value,w.Activity,
+                crossings.Contains(w.Id),queues[w.Id])).ToArray();
+        var local=evidence.Keys.Select(n=>ReadCommittedOwnNodeEconomics(owner,n))
+            .OfType<FoundationViewerLocalEconomicClose>().ToArray();
+        var result=new List<FoundationAiProductiveEstimate>();
+        ulong id=0;
+        foreach(var candidate in ReadAiProductiveOpportunities(owner,workers,local))
+        {
+            if(!evidence.TryGetValue(candidate.Target.Node,out var observed)) continue;
+            var target=candidate.Target;
+            var capital=opening.ProductiveInfrastructure.Read(target);
+            var changes=new List<FoundationAiCapitalOutputChange>();
+            void Add(CommodityId commodity,ulong natural)
+            {
+                ulong Output(ulong invested)
+                {
+                    if(MineralProduction is null)
+                        return FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(natural,invested,capital.ReferenceMoneyMicro);
+                    var technical=FoundationTechnicalProductionCatalog.For(commodity);
+                    if(opening.ProductiveInfrastructure.HasMineralReferences && target.Activity==FoundationProductiveActivity.Agriculture)
+                        technical=technical with {ReferenceCapitalMoneyMicro=capital.ReferenceMoneyMicro};
+                    return technical.Output(natural,invested);
+                }
+                changes.Add(new(commodity,Output(capital.ActivatedCapitalMoneyMicro),
+                    Output(checked(capital.ActivatedCapitalMoneyMicro+candidate.MoneyMicro))));
+            }
+            switch(target.Activity)
+            {
+                case FoundationProductiveActivity.Agriculture:
+                    foreach(var crop in CropCatalog.All)
+                    {
+                        var q=agriculture.Resolve(target.Node,crop.Id);
+                        Add(q.Commodity,q.WholeTurnOutput);
+                    }
+                    break;
+                case FoundationProductiveActivity.Forestry:
+                    Add(basic.Wood,agriculture.LimitForestryByClimate(target.Node,basic.WoodWholeTurnOutput));
+                    break;
+                case FoundationProductiveActivity.Mining when !target.Mineral.HasValue:
+                    Add(basic.Stone,agriculture.LimitStoneByRelief(target.Node,basic.StoneWholeTurnOutput));
+                    break;
+                default: continue; // existing candidate generator has no mineral-specific investment quotes
+            }
+            result.Add(FoundationAiProductiveEstimate.Create(++id,candidate,observed,changes,
+                GlobalArenaMoneyScale.FromMoneyMicro(candidate.MoneyMicro)));
+        }
+        return Array.AsReadOnly(result.ToArray());
+    }
+
     public FoundationTacticalCollectiveReceipt? TryCloseTurn()
     {
         CheckSnapshot();
