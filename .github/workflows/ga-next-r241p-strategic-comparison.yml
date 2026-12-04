@@ -4,6 +4,7 @@ on:
     paths:
       - 'GlobalArena.Simulation/Foundation/**'
       - 'GlobalArena.World/FoundationFineHydrology.cs'
+      - 'GlobalArena.World/FoundationFineHydrologicalBasins.cs'
       - 'GlobalArena.Tests/FoundationAi*Tests.cs'
       - 'GlobalArena.Tests/FoundationEconomicOpportunityComparisonTests.cs'
       - '.github/workflows/ga-next-r241[i-o]-*.yml'
@@ -24,7 +25,7 @@ jobs:
       - name: Run unified strategic scenarios and all comparison contracts
         run: |
           set -euo pipefail
-          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R241IAutonomousEconomicStrategyOnGrowingSingletonStarts|FullyQualifiedName~R241JAsymmetricEconomicStrategyOnGrowingSingletonStarts|FullyQualifiedName~R241QIntegratedEconomicStrategyExecutesAuthorizedChoice|FullyQualifiedName~R241RProlongedReciprocalEconomicStrategy|FullyQualifiedName~R241SReciprocalPaybackPreference|FullyQualifiedName~R242ASignedScopedWheatLayerMatchesNaturalProduction|FullyQualifiedName~R243AFineDrainageConservesNaturalRunoff|FullyQualifiedName~FoundationEconomicOpportunityComparisonTests|FullyQualifiedName~FoundationAiRealizedIncomeEvidenceTests|FullyQualifiedName~FoundationAiExpansionEstimateTests|FullyQualifiedName~FoundationAiProductivePaybackTests|FullyQualifiedName~FoundationAiLogisticsPaybackTests|FullyQualifiedName~FoundationAiStrategicComparisonTests' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241p.log"
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R241IAutonomousEconomicStrategyOnGrowingSingletonStarts|FullyQualifiedName~R241JAsymmetricEconomicStrategyOnGrowingSingletonStarts|FullyQualifiedName~R241QIntegratedEconomicStrategyExecutesAuthorizedChoice|FullyQualifiedName~R241RProlongedReciprocalEconomicStrategy|FullyQualifiedName~R241SReciprocalPaybackPreference|FullyQualifiedName~R242ASignedScopedWheatLayerMatchesNaturalProduction|FullyQualifiedName~R243AFineDrainageConservesNaturalRunoff|FullyQualifiedName~R243BFineBasinsPartitionLandAndConserveRunoff|FullyQualifiedName~FoundationEconomicOpportunityComparisonTests|FullyQualifiedName~FoundationAiRealizedIncomeEvidenceTests|FullyQualifiedName~FoundationAiExpansionEstimateTests|FullyQualifiedName~FoundationAiProductivePaybackTests|FullyQualifiedName~FoundationAiLogisticsPaybackTests|FullyQualifiedName~FoundationAiStrategicComparisonTests' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241p.log"
           python3 - "$RUNNER_TEMP/r241p.log" <<'PY'
           import sys
           tables = {k: {} for k in ("SITE","CLOSE","REGION")}

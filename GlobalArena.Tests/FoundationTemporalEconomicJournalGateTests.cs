@@ -33,6 +33,66 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     };
 
     [Fact]
+    public void R243BFineBasinsPartitionLandAndConserveRunoff()
+    {
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL),
+                WorldGenerationVersion.Initial, new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var before = new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot);
+        var hydrology = FoundationFineHydrology.Generate(world, incidence, fine);
+        var basins = FoundationFineHydrologicalBasins.Generate(hydrology);
+        var repeat = FoundationFineHydrologicalBasins.Generate(hydrology);
+        Assert.Equal(hydrology.SourceIdentity, basins.SourceIdentity);
+        Assert.Equal(basins.Basins.ToArray(), repeat.Basins.ToArray());
+        var fields = hydrology.Fields;
+        var membership = new Dictionary<PhysicalTacticalTileId, (int Count, long Runoff)>();
+        int land = 0;
+        long runoff = 0;
+        for (int i = 0; i < fields.Count; i++)
+        {
+            var node = new PhysicalTacticalTileId(fine.FineParameters, fields.SurfaceGraph.GetCellId(i));
+            var reading = basins.Read(node);
+            Assert.Equal(reading, repeat.Read(node));
+            if (fields.LandWater.GetKind(i) != StrategicLandWaterKind.Land)
+            {
+                Assert.Null(reading);
+                continue;
+            }
+            land++;
+            long local = fields.WaterAvailability.GetRawValue(i);
+            runoff = checked(runoff + local);
+            Assert.True(reading.HasValue);
+            var basin = reading!.Value;
+            int destination = i;
+            while (fields.GetDownstreamNodeIndex(destination) is int next)
+                destination = next;
+            var terminal = new PhysicalTacticalTileId(fine.FineParameters, fields.SurfaceGraph.GetCellId(destination));
+            Assert.Equal(terminal, basin.Terminal);
+            Assert.Equal(fields.GetNodeKind(destination), basin.TerminalKind);
+            Assert.Equal(fields.FlowAccumulation.GetRawValue(destination), basin.TotalRunoffRaw);
+            var prior = membership.GetValueOrDefault(terminal);
+            membership[terminal] = (prior.Count + 1, checked(prior.Runoff + local));
+        }
+        Assert.Equal(land, basins.Basins.Sum(b => b.LandTileCount));
+        Assert.Equal(runoff, basins.Basins.Sum(b => b.TotalRunoffRaw));
+        Assert.Equal(membership.Count, basins.Basins.Count);
+        Assert.Equal(basins.Basins.Select(b => b.Terminal.FineStrategicCellId.Value).OrderBy(x => x).ToArray(),
+            basins.Basins.Select(b => b.Terminal.FineStrategicCellId.Value).ToArray());
+        foreach (var basin in basins.Basins)
+            Assert.Equal(membership[basin.Terminal], (basin.LandTileCount, basin.TotalRunoffRaw));
+        int inland = basins.Basins.Count(b => b.TerminalKind == StrategicHydrologyNodeKind.InlandSink);
+        int coastal = basins.Basins.Count(b => b.TerminalKind == StrategicHydrologyNodeKind.WaterOutlet);
+        Assert.True(inland > 0 && coastal > 0);
+        Assert.Equal(basins.Basins.Count, inland + coastal);
+        Assert.Throws<ArgumentOutOfRangeException>(() => basins.Read(default));
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot));
+        Console.WriteLine($"GA_NEXT_R243B_PASS basins={basins.Basins.Count} coastal={coastal} inland={inland} land={land} runoff={runoff} largest_tiles={basins.Basins.Max(b=>b.LandTileCount)} largest_runoff={basins.Basins.Max(b=>b.TotalRunoffRaw)}");
+    }
+
+    [Fact]
     public void R243AFineDrainageConservesNaturalRunoff()
     {
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
