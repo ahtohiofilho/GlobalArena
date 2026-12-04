@@ -7806,6 +7806,14 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             calibrationWorkRate: 1_000_000UL, tradeGroundHops: 1, geographicOpportunity: geographicOpportunity,
             singletonGrowthCalibration: true, autonomousCalibration: 5);
 
+    [Theory]
+    [InlineData(6)]
+    [InlineData(7)]
+    public void R241RProlongedReciprocalEconomicStrategy(int autonomousMode) =>
+        AuditProgressiveAgriculturalLaborShock(2UL, inheritedRecovery: true,
+            calibrationWorkRate: 1_000_000UL, tradeGroundHops: 1, geographicOpportunity: true,
+            singletonGrowthCalibration: true, autonomousCalibration: autonomousMode);
+
     private static void AuditProgressiveAgriculturalLaborShock(ulong freightFactor, bool logisticRescue = false,
         bool budgetedRescue = false, bool automaticRecovery = false, bool demographicRecovery = false,
         bool inheritedRecovery = false, bool fractionalInheritance = false, ulong? calibrationWorkRate = null,
@@ -8338,12 +8346,16 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             string aiArm = autonomousCalibration switch
             {
                 1 => "hold", 2 => "auto", 3 => "auto_origin", 4 => "auto_foreign", 5 => "integrated",
+                6 => "integrated_origin", 7 => "integrated_foreign",
                 _ => throw new ArgumentOutOfRangeException(nameof(autonomousCalibration))
             };
-            bool IsAutonomous(CivilizationId owner) => autonomousCalibration == 2 ||
+            bool IsAutonomous(CivilizationId owner) => autonomousCalibration is 2 or 6 or 7 ||
                 (autonomousCalibration == 3 && owner == donor) ||
                 (autonomousCalibration == 4 && owner == recipient) ||
                 (autonomousCalibration == 5 && owner == donor);
+            bool IsIntegrated(CivilizationId owner) =>
+                ((autonomousCalibration is 5 or 6) && owner == donor) ||
+                (autonomousCalibration == 7 && owner == recipient);
             int opportunityFlag = geographicOpportunity ? 1 : 0;
             // Publish the relocated QA census and initial H on the already signed world.
             demo.Session.AcceptSnapshot(opening);
@@ -8351,7 +8363,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             var integratedPreference=new FoundationAiStrategicPreference(
                 new FoundationAiPaybackPreference(30_000_000UL,30_000_000UL,30_000_000UL),30_000_000UL,true);
             var aiPolicies = owners.ToDictionary(owner => owner, owner => IsAutonomous(owner)
-                ? (autonomousCalibration == 5
+                ? (IsIntegrated(owner)
                     ? (IFoundationTacticalAiTurnPolicy)new FoundationPersistentIntegratedEconomicAiPolicy(integratedPreference)
                     : new FoundationPersistentAutonomousEconomicAiPolicy())
                 : new FoundationTacticalAiHoldPolicy());
@@ -8367,7 +8379,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             if (autonomousCalibration >= 3)
                 Assert.All(owners, o => Assert.Empty(aiHost.ReadAiRealizedIncome(o)));
             Console.WriteLine($"GA_NEXT_R241I_SITE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} origin={pair.Donor.Id.Value} foreign={pair.Recipient.Id.Value} origin_quote_micro={pair.Donor.Quote} foreign_quote_micro={pair.Recipient.Quote} hash={aiHost.StateHash.HexDigest}");
-            for (ulong aiCycle = 1UL; aiCycle <= 15UL; aiCycle++)
+            ulong aiHorizon = autonomousCalibration is 6 or 7 ? 30UL : 15UL;
+            for (ulong aiCycle = 1UL; aiCycle <= aiHorizon; aiCycle++)
             {
                 var aiPrevious = aiHost.Snapshot;
                 var aiBefore = aiHost.StateHash;
@@ -8706,6 +8719,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     int aiProductiveOrders = aiReceipt.ProductiveFunding.Count(e=>e.Investor==aiOwner);
                     long aiTravel = aiTimeline.Slices.Where(r=>aiCensus[r.Worker].Owner==aiOwner && r.Activity==PhysicalWorkerActivity.Traveling).Sum(r=>(long)r.DurationMicro);
                     long aiProduce = aiTimeline.Slices.Where(r=>aiCensus[r.Worker].Owner==aiOwner && r.Activity==PhysicalWorkerActivity.Producing).Sum(r=>(long)r.DurationMicro);
+                    if (IsIntegrated(aiOwner))
+                        Assert.InRange(aiMoves + aiRoadOrders + aiProductiveOrders, 0, 1);
                     if (!IsAutonomous(aiOwner))
                     {
                         Assert.DoesNotContain(aiReceipt.PersistentEdits, e => e.Edit.Issuer == aiOwner);
@@ -8725,6 +8740,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     BigInteger aiPreviousWork = aiPrevious.Constructions.Projects.Where(p=>p.Investor==aiOwner).Aggregate(BigInteger.Zero,(sum,p)=>sum+p.CompletedWorkMicro) +
                         aiPrevious.ProductiveInfrastructure.Projects.Where(p=>p.Investor==aiOwner).Aggregate(BigInteger.Zero,(sum,p)=>sum+p.CompletedWorkMicro);
                     var aiOwnerRows = aiRows.Where(r=>r.Owner==aiOwner).ToArray();
+                    if (autonomousCalibration is 6 or 7)
+                        Console.WriteLine($"GA_NEXT_R241R_ROLE arm={aiArm} cycle={aiCycle} owner={aiOwner.Value} role={(IsIntegrated(aiOwner) ? "integrated" : "legacy")} imports_micro={aiOwnerRows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.ImportedMicro)} exports_micro={aiOwnerRows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.ExportedMicro)} replay=true");
                     Console.WriteLine($"GA_NEXT_R241J_CAPITAL freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={aiOwner.Value} autonomous={(IsAutonomous(aiOwner)?1:0)} credit_scaled={aiSale.Credits.Single(c=>c.Civilization==aiOwner).CashCreditScaled} income_scaled={aiAccount.TotalSettledEconomicIncomeScaled} road_active_micro={aiRoadActive} road_pending_micro={aiRoadPending} productive_active_micro={aiPlantActive} productive_pending_micro={aiPlantPending} road_completed={aiRoads.Count(p=>p.IsActivated)} productive_completed={aiPlants.Count(p=>p.IsActivated)} work_delta_micro={aiWork-aiPreviousWork} produce_time_micro={aiProduce}");
                     foreach (var aiItem in items)
                     {
