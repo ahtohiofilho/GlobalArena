@@ -7780,6 +7780,24 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             calibrationWorkRate: 1_000_000UL, tradeGroundHops: 1, geographicOpportunity: geographicOpportunity,
             singletonGrowthCalibration: true, autonomousCalibration: autonomousMode);
 
+    [Theory]
+    [InlineData(1UL, false, 3)]
+    [InlineData(1UL, false, 4)]
+    [InlineData(1UL, true, 3)]
+    [InlineData(1UL, true, 4)]
+    [InlineData(2UL, false, 3)]
+    [InlineData(2UL, false, 4)]
+    [InlineData(2UL, true, 3)]
+    [InlineData(2UL, true, 4)]
+    [InlineData(4UL, false, 3)]
+    [InlineData(4UL, false, 4)]
+    [InlineData(4UL, true, 3)]
+    [InlineData(4UL, true, 4)]
+    public void R241JAsymmetricEconomicStrategyOnGrowingSingletonStarts(ulong freightFactor, bool geographicOpportunity, int autonomousMode) =>
+        AuditProgressiveAgriculturalLaborShock(freightFactor, inheritedRecovery: true,
+            calibrationWorkRate: 1_000_000UL, tradeGroundHops: 1, geographicOpportunity: geographicOpportunity,
+            singletonGrowthCalibration: true, autonomousCalibration: autonomousMode);
+
     private static void AuditProgressiveAgriculturalLaborShock(ulong freightFactor, bool logisticRescue = false,
         bool budgetedRescue = false, bool automaticRecovery = false, bool demographicRecovery = false,
         bool inheritedRecovery = false, bool fractionalInheritance = false, ulong? calibrationWorkRate = null,
@@ -8309,13 +8327,20 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         {
             Assert.Equal(2, opening.Workers.Workers.Count);
             Assert.All(owners, owner => Assert.Single(opening.Workers.Workers, w => w.Owner == owner));
-            string aiArm = autonomousCalibration == 1 ? "hold" : "auto";
+            string aiArm = autonomousCalibration switch
+            {
+                1 => "hold", 2 => "auto", 3 => "auto_origin", 4 => "auto_foreign",
+                _ => throw new ArgumentOutOfRangeException(nameof(autonomousCalibration))
+            };
+            bool IsAutonomous(CivilizationId owner) => autonomousCalibration == 2 ||
+                (autonomousCalibration == 3 && owner == donor) ||
+                (autonomousCalibration == 4 && owner == recipient);
             int opportunityFlag = geographicOpportunity ? 1 : 0;
             // Publish the relocated QA census and initial H on the already signed world.
             demo.Session.AcceptSnapshot(opening);
-            var aiPolicies = owners.ToDictionary(owner => owner, owner => autonomousCalibration == 1
-                ? (IFoundationTacticalAiTurnPolicy)new FoundationTacticalAiHoldPolicy()
-                : new FoundationPersistentAutonomousEconomicAiPolicy());
+            var aiPolicies = owners.ToDictionary(owner => owner, owner => IsAutonomous(owner)
+                ? (IFoundationTacticalAiTurnPolicy)new FoundationPersistentAutonomousEconomicAiPolicy()
+                : new FoundationTacticalAiHoldPolicy());
             var aiHost = new FoundationTacticalHumanAiTurnHost(demo.Session, incidence, Array.Empty<CivilizationId>(),
                 aiPolicies, enableMonetaryInfrastructure: true, settlementPolicy: market,
                 fineGeography: fine, fineSignature: signature,
@@ -8422,6 +8447,32 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     int aiRoadOrders = aiReceipt.PersistentFunding.Count(e=>e.Investor==aiOwner);
                     int aiProductiveOrders = aiReceipt.ProductiveFunding.Count(e=>e.Investor==aiOwner);
                     long aiTravel = aiTimeline.Slices.Where(r=>aiCensus[r.Worker].Owner==aiOwner && r.Activity==PhysicalWorkerActivity.Traveling).Sum(r=>(long)r.DurationMicro);
+                    long aiProduce = aiTimeline.Slices.Where(r=>aiCensus[r.Worker].Owner==aiOwner && r.Activity==PhysicalWorkerActivity.Producing).Sum(r=>(long)r.DurationMicro);
+                    if (!IsAutonomous(aiOwner))
+                    {
+                        Assert.DoesNotContain(aiReceipt.PersistentEdits, e => e.Edit.Issuer == aiOwner);
+                        Assert.Equal(0, aiRoadOrders);
+                        Assert.Equal(0, aiProductiveOrders);
+                        Assert.Equal(0L, aiTravel);
+                        Assert.All(aiOwnerPeople, w => Assert.Equal(byOwner[w.Owner].Node, w.TacticalTileId));
+                    }
+                    var aiRoads = aiNext.Constructions.Projects.Where(p => p.Investor == aiOwner).ToArray();
+                    var aiPlants = aiNext.ProductiveInfrastructure.Projects.Where(p => p.Investor == aiOwner).ToArray();
+                    BigInteger aiRoadActive = aiRoads.Where(p=>p.IsActivated).Aggregate(BigInteger.Zero,(sum,p)=>sum+p.FundedMoneyMicro);
+                    BigInteger aiRoadPending = aiRoads.Where(p=>!p.IsActivated).Aggregate(BigInteger.Zero,(sum,p)=>sum+p.FundedMoneyMicro);
+                    BigInteger aiPlantActive = aiPlants.Where(p=>p.IsActivated).Aggregate(BigInteger.Zero,(sum,p)=>sum+p.FundedMoneyMicro);
+                    BigInteger aiPlantPending = aiPlants.Where(p=>!p.IsActivated).Aggregate(BigInteger.Zero,(sum,p)=>sum+p.FundedMoneyMicro);
+                    BigInteger aiWork = aiRoads.Aggregate(BigInteger.Zero,(sum,p)=>sum+p.CompletedWorkMicro) +
+                        aiPlants.Aggregate(BigInteger.Zero,(sum,p)=>sum+p.CompletedWorkMicro);
+                    BigInteger aiPreviousWork = aiPrevious.Constructions.Projects.Where(p=>p.Investor==aiOwner).Aggregate(BigInteger.Zero,(sum,p)=>sum+p.CompletedWorkMicro) +
+                        aiPrevious.ProductiveInfrastructure.Projects.Where(p=>p.Investor==aiOwner).Aggregate(BigInteger.Zero,(sum,p)=>sum+p.CompletedWorkMicro);
+                    var aiOwnerRows = aiRows.Where(r=>r.Owner==aiOwner).ToArray();
+                    Console.WriteLine($"GA_NEXT_R241J_CAPITAL freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={aiOwner.Value} autonomous={(IsAutonomous(aiOwner)?1:0)} credit_scaled={aiSale.Credits.Single(c=>c.Civilization==aiOwner).CashCreditScaled} income_scaled={aiAccount.TotalSettledEconomicIncomeScaled} road_active_micro={aiRoadActive} road_pending_micro={aiRoadPending} productive_active_micro={aiPlantActive} productive_pending_micro={aiPlantPending} road_completed={aiRoads.Count(p=>p.IsActivated)} productive_completed={aiPlants.Count(p=>p.IsActivated)} work_delta_micro={aiWork-aiPreviousWork} produce_time_micro={aiProduce}");
+                    foreach (var aiItem in items)
+                    {
+                        var aiItemRows = aiOwnerRows.Where(r=>r.Commodity.Commodity==aiItem).ToArray();
+                        Console.WriteLine($"GA_NEXT_R241J_ITEM freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={aiOwner.Value} item={aiItem.Value} produced_micro={aiItemRows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.ProducedMicro)} received_micro={aiItemRows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.ReceivedMicro)} imported_micro={aiItemRows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.ImportedMicro)} exported_micro={aiItemRows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.ExportedMicro)} gross_scaled={aiItemRows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.GrossSalesScaled)}");
+                    }
                     Console.WriteLine($"GA_NEXT_R241I_REGION freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={aiOwner.Value} opening={aiOwnerReadings.Length} closing={aiOwnerPeople.Length} births={aiBirth.Newborns.Count(w=>w.Owner==aiOwner)} sites={aiOwnerPeople.Select(w=>w.TacticalTileId).Distinct().Count()} moves={aiMoves} road_orders={aiRoadOrders} productive_orders={aiProductiveOrders} road_debit_scaled={aiRoadDebit} productive_debit_scaled={aiProductiveDebit} travel_micro={aiTravel} food_micro={aiOwnerFood.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.ProducedMicro)} received_micro={aiOwnerFood.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.ReceivedMicro)} h_sum_micro={aiOwnerReadings.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.EfficiencyMicro)} zero_h={aiOwnerReadings.Count(r=>r.EfficiencyMicro.IsZero)} cash_scaled={aiAccount.CashScaled}");
                 }
                 Console.WriteLine($"GA_NEXT_R241I_CLOSE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} opening={aiCensus.Count} closing={aiNext.Workers.Workers.Count} births={aiBirth.Newborns.Count} inherited={aiLedger.Inherited.Count} inherited_replaced={aiPrior.Inherited.Count} food_micro={aiOutput} imports_micro={aiImports} goods_micro={aiSale.ProducedGoodsMicro} h_sum_micro={aiLedger.Records.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.EfficiencyMicro)} gross_scaled={aiSale.GrossSalesScaled} freight_scaled={aiSale.PhysicalFreightScaled} replay=true");
