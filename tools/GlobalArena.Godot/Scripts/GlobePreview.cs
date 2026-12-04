@@ -1037,6 +1037,7 @@ public partial class GlobePreview : SubViewportContainer
         RefreshSelectionColors();
         UpdateMapLegend();
         RebuildSphericalSettledTradeRoutes();
+        ConfigureR243FHydrology(strategicWorld, incidence, geography, worldBinding, geometry);
         GD.Print($"GA_NEXT_R99_G18_SPHERE_READY tiles={geometry.Cells.Count} " +
             $"triangles={triangles} firm_sea_ice={iceTiles} " +
             "source=signed_g18 terrain_palette=tactical_exact " +
@@ -1052,6 +1053,7 @@ public partial class GlobePreview : SubViewportContainer
         if (_highResSurface is not null) _highResSurface.Visible = fineView;
         if (_signedG18Sphere is not null) _signedG18Sphere.Visible = signedView;
         RefreshSphericalTradeVisibility();
+        RefreshR243FHydrologyVisibility();
         if (signedView)
         {
             // The displayed tiles are physical G18; strategic G3 picking is
