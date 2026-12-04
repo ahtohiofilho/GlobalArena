@@ -23,7 +23,7 @@ jobs:
       - name: Run unified strategic scenarios and all comparison contracts
         run: |
           set -euo pipefail
-          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R241IAutonomousEconomicStrategyOnGrowingSingletonStarts|FullyQualifiedName~R241JAsymmetricEconomicStrategyOnGrowingSingletonStarts|FullyQualifiedName~R241QIntegratedEconomicStrategyExecutesAuthorizedChoice|FullyQualifiedName~R241RProlongedReciprocalEconomicStrategy|FullyQualifiedName~FoundationEconomicOpportunityComparisonTests|FullyQualifiedName~FoundationAiRealizedIncomeEvidenceTests|FullyQualifiedName~FoundationAiExpansionEstimateTests|FullyQualifiedName~FoundationAiProductivePaybackTests|FullyQualifiedName~FoundationAiLogisticsPaybackTests|FullyQualifiedName~FoundationAiStrategicComparisonTests' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241p.log"
+          dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Debug --filter 'FullyQualifiedName~R241IAutonomousEconomicStrategyOnGrowingSingletonStarts|FullyQualifiedName~R241JAsymmetricEconomicStrategyOnGrowingSingletonStarts|FullyQualifiedName~R241QIntegratedEconomicStrategyExecutesAuthorizedChoice|FullyQualifiedName~R241RProlongedReciprocalEconomicStrategy|FullyQualifiedName~R241SReciprocalPaybackPreference|FullyQualifiedName~FoundationEconomicOpportunityComparisonTests|FullyQualifiedName~FoundationAiRealizedIncomeEvidenceTests|FullyQualifiedName~FoundationAiExpansionEstimateTests|FullyQualifiedName~FoundationAiProductivePaybackTests|FullyQualifiedName~FoundationAiLogisticsPaybackTests|FullyQualifiedName~FoundationAiStrategicComparisonTests' --logger 'console;verbosity=detailed' | tee "$RUNNER_TEMP/r241p.log"
           python3 - "$RUNNER_TEMP/r241p.log" <<'PY'
           import sys
           tables = {k: {} for k in ("SITE","CLOSE","REGION")}
@@ -318,62 +318,64 @@ jobs:
           PY
           python3 - "$RUNNER_TEMP/r241p.log" <<'PY'
           import sys
-          prefixes = {"SITE":"GA_NEXT_R241I_SITE", "CLOSE":"GA_NEXT_R241I_CLOSE",
-                      "REGION":"GA_NEXT_R241I_REGION", "CAPITAL":"GA_NEXT_R241J_CAPITAL",
-                      "ROLE":"GA_NEXT_R241R_ROLE"}
-          arms = ("integrated_origin", "integrated_foreign")
-          tables = {k:{} for k in prefixes}
-          for line in open(sys.argv[1],encoding="utf-8"):
-              for k,prefix in prefixes.items():
-                  if not line.startswith(prefix+" "): continue
-                  r=dict(x.split("=",1) for x in line.strip().split()[1:])
-                  if r["arm"] not in arms: continue
-                  key=(r["arm"],)
-                  if k!="SITE": key+=(int(r["cycle"]),)
-                  if k in ("REGION","CAPITAL","ROLE"): key+=(int(r["owner"]),)
-                  assert key not in tables[k] or tables[k][key]==r
-                  tables[k][key]=r
-          assert set(tables["SITE"])=={(a,) for a in arms}
-          first,second=[tables["SITE"][(a,)] for a in arms]
-          assert all(first[k]==second[k] for k in first if k!="arm")
-          # SITE origin and foreign are tile IDs, not civilization IDs.
-          owners=sorted({k[2] for k in tables["ROLE"]})
-          assert len(owners)==2
-          closes={(a,c) for a in arms for c in range(1,31)}
-          region_keys={k+(o,) for k in closes for o in owners}
-          assert set(tables["CLOSE"])==closes
-          for k in ("REGION","CAPITAL","ROLE"):
-              assert set(tables[k])==region_keys
-          assert all(r["replay"]=="true" for r in tables["CLOSE"].values())
-          for a in arms:
-              roles={o:tables["ROLE"][(a,1,o)]["role"] for o in owners}
-              assert set(roles.values())=={"integrated","legacy"}
+          def audit(arms, expected_roles, tag):
+              prefixes = {"SITE":"GA_NEXT_R241I_SITE", "CLOSE":"GA_NEXT_R241I_CLOSE",
+                          "REGION":"GA_NEXT_R241I_REGION", "CAPITAL":"GA_NEXT_R241J_CAPITAL",
+                          "ROLE":"GA_NEXT_R241R_ROLE"}
+              tables = {k:{} for k in prefixes}
+              for line in open(sys.argv[1],encoding="utf-8"):
+                  for k,prefix in prefixes.items():
+                      if not line.startswith(prefix+" "): continue
+                      r=dict(x.split("=",1) for x in line.strip().split()[1:])
+                      if r["arm"] not in arms: continue
+                      key=(r["arm"],)
+                      if k!="SITE": key+=(int(r["cycle"]),)
+                      if k in ("REGION","CAPITAL","ROLE"): key+=(int(r["owner"]),)
+                      assert key not in tables[k] or tables[k][key]==r
+                      tables[k][key]=r
+              assert set(tables["SITE"])=={(a,) for a in arms}
+              first,second=[tables["SITE"][(a,)] for a in arms]
+              assert all(first[k]==second[k] for k in first if k!="arm")
+              # SITE origin and foreign are tile IDs, not civilization IDs.
+              owners=sorted({k[2] for k in tables["ROLE"]})
+              assert len(owners)==2
+              closes={(a,c) for a in arms for c in range(1,31)}
+              region_keys={k+(o,) for k in closes for o in owners}
+              assert set(tables["CLOSE"])==closes
+              for k in ("REGION","CAPITAL","ROLE"):
+                  assert set(tables[k])==region_keys
+              assert all(r["replay"]=="true" for r in tables["CLOSE"].values())
+              for a in arms:
+                  roles={o:tables["ROLE"][(a,1,o)]["role"] for o in owners}
+                  assert set(roles.values())==expected_roles
+                  for o in owners:
+                      for c in range(1,31):
+                          key=(a,c,o)
+                          role=tables["ROLE"][key]
+                          r=tables["REGION"][key]
+                          assert role["role"]==roles[o] and role["replay"]=="true"
+                          if roles[o]!="legacy":
+                              assert sum(int(r[k]) for k in ("moves","road_orders","productive_orders"))<=1
+                      for c in (10,20,30):
+                          key=(a,c,o)
+                          r=tables["REGION"][key]
+                          cap=tables["CAPITAL"][key]
+                          rr=[tables["REGION"][(a,t,o)] for t in range(1,c+1)]
+                          trade=[tables["ROLE"][(a,t,o)] for t in range(1,c+1)]
+                          totals={k:sum(int(x[k]) for x in rr) for k in
+                                  ("moves","road_orders","productive_orders","births","travel_micro","food_micro")}
+                          totals.update({k:sum(int(x[k]) for x in trade) for k in ("imports_micro","exports_micro")})
+                          print(tag+"_PROFILE",{"arm":a,"cycle":c,"owner":o,"role":roles[o],
+                                "population":int(r["closing"]),"occupied_nodes":int(r["sites"]),
+                                "cash_scaled":int(r["cash_scaled"]),"income_scaled":int(cap["income_scaled"]),
+                                "h_sum_micro":int(r["h_sum_micro"]),"h_population":int(r["opening"]),
+                                "zero_h":int(r["zero_h"]),"road_active_micro":int(cap["road_active_micro"]),
+                                "road_pending_micro":int(cap["road_pending_micro"]),
+                                "productive_active_micro":int(cap["productive_active_micro"]),
+                                "productive_pending_micro":int(cap["productive_pending_micro"]),**totals})
               for o in owners:
-                  for c in range(1,31):
-                      key=(a,c,o)
-                      role=tables["ROLE"][key]
-                      r=tables["REGION"][key]
-                      assert role["role"]==roles[o] and role["replay"]=="true"
-                      if roles[o]=="integrated":
-                          assert sum(int(r[k]) for k in ("moves","road_orders","productive_orders"))<=1
-                  for c in (10,20,30):
-                      key=(a,c,o)
-                      r=tables["REGION"][key]
-                      cap=tables["CAPITAL"][key]
-                      rr=[tables["REGION"][(a,t,o)] for t in range(1,c+1)]
-                      trade=[tables["ROLE"][(a,t,o)] for t in range(1,c+1)]
-                      totals={k:sum(int(x[k]) for x in rr) for k in
-                              ("moves","road_orders","productive_orders","births","travel_micro","food_micro")}
-                      totals.update({k:sum(int(x[k]) for x in trade) for k in ("imports_micro","exports_micro")})
-                      print("GA_NEXT_R241R_PROFILE",{"arm":a,"cycle":c,"owner":o,"role":roles[o],
-                            "population":int(r["closing"]),"occupied_nodes":int(r["sites"]),
-                            "cash_scaled":int(r["cash_scaled"]),"income_scaled":int(cap["income_scaled"]),
-                            "h_sum_micro":int(r["h_sum_micro"]),"h_population":int(r["opening"]),
-                            "zero_h":int(r["zero_h"]),"road_active_micro":int(cap["road_active_micro"]),
-                            "road_pending_micro":int(cap["road_pending_micro"]),
-                            "productive_active_micro":int(cap["productive_active_micro"]),
-                            "productive_pending_micro":int(cap["productive_pending_micro"]),**totals})
-          for o in owners:
-              assert tables["ROLE"][(arms[0],1,o)]["role"]!=tables["ROLE"][(arms[1],1,o)]["role"]
-          print("GA_NEXT_R241R_PASS arms=2 closes=60 owner_closes=120 checkpoints=12 replay=true")
+                  assert tables["ROLE"][(arms[0],1,o)]["role"]!=tables["ROLE"][(arms[1],1,o)]["role"]
+              print(tag+"_PASS arms=2 closes=60 owner_closes=120 checkpoints=12 replay=true")
+          audit(("integrated_origin", "integrated_foreign"), {"integrated","legacy"}, "GA_NEXT_R241R")
+          audit(("short_origin", "short_foreign"), {"short","long"}, "GA_NEXT_R241S")
           PY
