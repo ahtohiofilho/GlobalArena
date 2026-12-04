@@ -33,6 +33,71 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     };
 
     [Fact]
+    public void R243DExplicitRiverThresholdsPreserveRawFlowAndDownstreamContinuity()
+    {
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL),
+                WorldGenerationVersion.Initial, new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var before = new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot);
+        var boundary = FoundationFineBoundaryHydrology.Generate(FoundationFineHydrology.Generate(world, incidence, fine));
+        var raw = boundary.Edges.ToArray();
+        var heights = boundary.Vertices.ToDictionary(v => v.Vertex, v => v.ElevationSumRaw);
+        // Diagnostic thresholds, not gameplay defaults or desired river counts.
+        var profiles = new[]
+        {
+            new FoundationFineRiverThresholds(500_000L, 1_000_000L, 100_000L),
+            new FoundationFineRiverThresholds(1_000_000L, 2_000_000L, 100_000L),
+            new FoundationFineRiverThresholds(2_000_000L, 4_000_000L, 100_000L)
+        };
+        int previousRivers = int.MaxValue, previousNavigable = int.MaxValue;
+        foreach (var profile in profiles)
+        {
+            var classified = FoundationFineRiverClassification.Generate(boundary, profile);
+            var repeat = FoundationFineRiverClassification.Generate(boundary, profile);
+            Assert.Equal(boundary.SourceIdentity, classified.SourceIdentity);
+            Assert.Equal(profile, classified.Thresholds);
+            Assert.Equal(raw, classified.Readings.Select(r => r.Flow).ToArray());
+            Assert.Equal(classified.Readings.ToArray(), repeat.Readings.ToArray());
+            var outgoing = classified.Readings.ToDictionary(r => r.Flow.From);
+            foreach (var reading in classified.Readings)
+            {
+                long drop = heights[reading.Flow.From] - heights[reading.Flow.To];
+                Assert.Equal(drop, reading.DropSumRaw);
+                var expected = reading.Flow.FlowRaw < profile.RiverMinimumFlowRaw
+                    ? FoundationFineRiverKind.NotCanonized
+                    : reading.Flow.FlowRaw >= profile.NavigableMinimumFlowRaw &&
+                      drop <= profile.NavigableMaximumDropSumRaw
+                        ? FoundationFineRiverKind.NavigableCandidate : FoundationFineRiverKind.River;
+                Assert.Equal(expected, reading.Kind);
+                if (reading.Kind != FoundationFineRiverKind.NotCanonized &&
+                    outgoing.TryGetValue(reading.Flow.To, out var downstream))
+                    Assert.NotEqual(FoundationFineRiverKind.NotCanonized, downstream.Kind);
+            }
+            int rivers = classified.Readings.Count(r => r.Kind != FoundationFineRiverKind.NotCanonized);
+            int navigable = classified.Readings.Count(r => r.Kind == FoundationFineRiverKind.NavigableCandidate);
+            int largeFlow = classified.Readings.Count(r => r.Flow.FlowRaw >= profile.NavigableMinimumFlowRaw);
+            Assert.True(rivers <= previousRivers && navigable <= previousNavigable);
+            Assert.InRange(navigable, 0, largeFlow);
+            previousRivers = rivers;
+            previousNavigable = navigable;
+            Console.WriteLine($"GA_NEXT_R243D_PROFILE river_min={profile.RiverMinimumFlowRaw} nav_min={profile.NavigableMinimumFlowRaw} drop_max={profile.NavigableMaximumDropSumRaw} rivers={rivers} large_flow={largeFlow} nav_candidates={navigable}");
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(() => FoundationFineRiverClassification.Generate(boundary, default));
+        Assert.Throws<ArgumentOutOfRangeException>(() => FoundationFineRiverClassification.Generate(boundary, new(2L, 1L, 1L)));
+        var excluded = FoundationFineRiverClassification.Generate(boundary, new(long.MaxValue, long.MaxValue, 1L));
+        Assert.All(excluded.Readings, r => Assert.Equal(FoundationFineRiverKind.NotCanonized, r.Kind));
+        var allPositive = FoundationFineRiverClassification.Generate(boundary, new(1L, 1L, long.MaxValue));
+        Assert.Equal(raw.Count(e => e.FlowRaw > 0L),
+            allPositive.Readings.Count(r => r.Kind == FoundationFineRiverKind.NavigableCandidate));
+        Assert.Equal(raw, boundary.Edges.ToArray());
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot));
+        Console.WriteLine($"GA_NEXT_R243D_PASS edges={raw.Length} profiles={profiles.Length}");
+    }
+
+    [Fact]
     public void R243CFineBoundaryFlowUsesRealEdgesAndConservesRunoff()
     {
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
