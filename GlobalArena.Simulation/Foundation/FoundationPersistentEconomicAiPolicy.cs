@@ -26,6 +26,8 @@ public sealed record FoundationPersistentAiView(
         Array.Empty<FoundationViewerLocalEconomicClose>();
     internal IReadOnlyList<FoundationAiRealizedIncomeEvidence> RealizedIncome { get; init; } =
         Array.Empty<FoundationAiRealizedIncomeEvidence>();
+    internal IReadOnlyList<FoundationAiStrategicCandidate> StrategicCandidates { get; init; } =
+        Array.Empty<FoundationAiStrategicCandidate>();
     public bool AutomaticBaseAvailable { get; internal init; }
     public bool DefaultAutomaticBase { get; internal init; }
     public BigInteger? OwnCashScaled { get; internal init; }
@@ -49,6 +51,7 @@ public sealed record FoundationAiFundingIntent(
 /// remain unchanged. Planning proposes ordinary order edits only.</summary>
 public abstract class FoundationPersistentEconomicAiPolicy : IFoundationTacticalAiTurnPolicy
 {
+    internal virtual bool RequiresStrategicEstimates => false;
     internal virtual bool RequiresRealizedIncomeEvidence => false;
     internal virtual bool RequiresExpansionCandidates => false;
     internal virtual bool RequiresInvestmentCandidates => false;

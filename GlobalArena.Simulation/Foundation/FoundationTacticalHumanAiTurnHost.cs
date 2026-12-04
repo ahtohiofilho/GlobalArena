@@ -1161,6 +1161,10 @@ public sealed class FoundationTacticalHumanAiTurnHost
         var view = new FoundationPersistentAiView(civ, NextTurn, Array.AsReadOnly(workers))
         {
             LocalEconomics = Array.AsReadOnly(local),
+            StrategicCandidates = policy.RequiresStrategicEstimates
+                ? FoundationAiStrategicCandidate.Combine(ReadAiExpansionEstimates(civ),
+                    ReadAiLogisticsEstimates(civ),ReadAiProductiveEstimates(civ))
+                : Array.Empty<FoundationAiStrategicCandidate>(),
             RealizedIncome = policy.RequiresRealizedIncomeEvidence
                 ? ReadAiRealizedIncome(civ) : Array.Empty<FoundationAiRealizedIncomeEvidence>(),
             AutomaticBaseAvailable = ExperimentalLocalEconomyEnabled,
