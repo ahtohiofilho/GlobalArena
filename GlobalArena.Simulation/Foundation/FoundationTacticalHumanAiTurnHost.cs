@@ -1598,6 +1598,38 @@ public sealed class FoundationTacticalHumanAiTurnHost
         return Array.AsReadOnly(result.ToArray());
     }
 
+    // Diagnostic: fixed prior seller flow, current versus projected physical
+    // freight rates. Participant import volume is never credited as own saving.
+    internal IReadOnlyList<FoundationAiLogisticsEstimate> ReadAiLogisticsEstimates(CivilizationId owner)
+    {
+        var evidence=ReadAiRealizedIncome(owner).ToDictionary(e=>e.Node);
+        var sale=_lastTemporalClose?.TemporalEconomicSettlement;
+        if(evidence.Count==0 || _persistentFunding is null ||
+            sale?.AuditedSellerCargo is not { } seller || seller.Cycle!=sale.EconomicCycleOrdinal)
+            return Array.Empty<FoundationAiLogisticsEstimate>();
+        var opening=Snapshot;
+        var queues=opening.WorkerOrders.Queues.Where(q=>q.Owner==owner).ToDictionary(q=>q.Worker);
+        var crossings=opening.EdgeTravels.Pending.Select(p=>p.Worker).ToHashSet();
+        if(opening.EdgeTravels.NavalVoyages is { } voyages) crossings.UnionWith(voyages.Select(v=>v.Worker));
+        var workers=opening.Workers.Workers.Where(w=>w.Owner==owner).OrderBy(w=>w.Id.Value)
+            .Select(w=>new FoundationPersistentAiWorker(w.Id,w.TacticalTileId!.Value,w.Activity,
+                crossings.Contains(w.Id),queues[w.Id])).ToArray();
+        var result=new List<FoundationAiLogisticsEstimate>();
+        ulong id=0;
+        foreach(var candidate in ReadAiInvestmentOpportunities(owner,workers))
+        {
+            if(!evidence.TryGetValue(candidate.Source,out var observed)) continue;
+            ulong work;
+            try {work=_persistentFunding.QuoteWork(candidate.MoneyMicro);}
+            catch(OverflowException){continue;}
+            if(work==0UL) continue;
+            result.Add(FoundationAiLogisticsEstimate.Create(++id,candidate,observed,
+                seller.Read(owner,candidate.Edge),work,
+                GlobalArenaMoneyScale.FromMoneyMicro(candidate.MoneyMicro)));
+        }
+        return Array.AsReadOnly(result.ToArray());
+    }
+
     public FoundationTacticalCollectiveReceipt? TryCloseTurn()
     {
         CheckSnapshot();

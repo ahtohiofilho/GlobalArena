@@ -46,6 +46,16 @@ public sealed class FoundationTemporalSalesSettledEvent : ISimulationEvent
         AuditedParticipantEdges = edges ?? throw new ArgumentNullException(nameof(edges));
     }
 
+    // Private seller-paid physical cargo, independently rebuilt during replay.
+    internal FoundationSettledSellerCargo? AuditedSellerCargo { get; private set; }
+    internal void AttachAuditedSellerCargo(FoundationSettledSellerCargo evidence)
+    {
+        ArgumentNullException.ThrowIfNull(evidence);
+        if (AuditedSellerCargo is not null || evidence.Cycle != EconomicCycleOrdinal)
+            throw new InvalidOperationException("Invalid or duplicate seller cargo evidence.");
+        AuditedSellerCargo=evidence;
+    }
+
     // Derived server-only evidence, never an externally supplied price rule.
     internal FoundationSettledLocalPriceSnapshot? AuditedLocalPrices { get; private set; }
 
@@ -437,6 +447,8 @@ public static class FoundationTemporalEconomicJournalGate
                     throw new InvalidOperationException("Participant has audited crossings without remote accounting lines.");
             }
         }
+        ev.AttachAuditedSellerCargo(FoundationSettledSellerCargo.FromDistribution(
+            ordinal,policy.Cargo,financial.Distribution));
         ev.AttachAuditedLocalPrices(FoundationSettledLocalPriceSnapshot.FromAccounting(
             ordinal, financial.Accounting.Lines));
         ev.AttachAuditedLocalEconomics(FoundationSettledLocalEconomics.FromClose(ordinal, calendar,
@@ -536,6 +548,8 @@ public static class FoundationTemporalEconomicJournalGate
             !received.Credits.SequenceEqual(expected.Credits) ||
             !FoundationSettledTradeParticipantProjection.Identical(
                 received.AuditedParticipantEdges, expected.AuditedParticipantEdges) ||
+            (received.AuditedSellerCargo is not null &&
+                (expected.AuditedSellerCargo is null || !received.AuditedSellerCargo.Identical(expected.AuditedSellerCargo))) ||
             (received.AuditedLocalPrices is not null &&
                 (expected.AuditedLocalPrices is null || !received.AuditedLocalPrices.Identical(expected.AuditedLocalPrices))) ||
             (received.AuditedLocalEconomics is not null &&
@@ -778,6 +792,8 @@ public static class FoundationTemporalEconomicJournalGate
             RequireIdentical(monetary, derived);
             // Older journals need not carry derived local prices. Rebuild
             // them only from the already independently verified close.
+            if (monetary.AuditedSellerCargo is null)
+                monetary.AttachAuditedSellerCargo(derived.AuditedSellerCargo!);
             if (monetary.AuditedLocalPrices is null)
                 monetary.AttachAuditedLocalPrices(derived.AuditedLocalPrices!);
             if (monetary.AuditedLocalEconomics is null)
