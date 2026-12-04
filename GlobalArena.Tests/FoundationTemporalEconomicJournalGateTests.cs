@@ -33,6 +33,66 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     };
 
     [Fact]
+    public void R242ASignedScopedWheatLayerMatchesNaturalProduction()
+    {
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL),
+                WorldGenerationVersion.Initial, new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var signature = FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, fine);
+        var binding = RuntimeWorldBinding.FromFineFirst(world, incidence, fine, signature);
+        var owner = demo.Session.Snapshot.Civilizations.Civilizations.First();
+        var nodes = incidence.FineTopology.Cells.Select(c =>
+            new PhysicalTacticalTileId(incidence.Refinement.FineParameters, c.Id)).ToArray();
+        var known = nodes.Where(n => n.FineStrategicCellId.Value % 2UL == 0UL).ToList();
+        var allowed = known.ToHashSet();
+        var layer = new FoundationThematicCropLayer(world, incidence, fine, binding, owner, known);
+        var repeat = new FoundationThematicCropLayer(world, incidence, fine, binding, owner, known.AsEnumerable().Reverse());
+        known.Clear();
+        var crops = Enum.GetValues<GlobalArena.Foundation.Agriculture.CropId>()
+            .ToDictionary(c => c, c => new CommodityId((uint)c + 2U));
+        var natural = new FoundationAgriculturalProductionPolicy(fine, incidence, crops, 1_000_000UL);
+        var before = new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot);
+        Assert.Equal(binding, layer.WorldBinding);
+        Assert.Equal(owner, layer.Viewer);
+        int positive = 0, unknown = 0, inapplicable = 0;
+        foreach (var node in nodes)
+        {
+            var reading = layer.ReadWheat(node);
+            Assert.Equal(reading, repeat.ReadWheat(node));
+            Assert.Equal(node, reading.Node);
+            var expected = natural.Resolve(node, GlobalArena.Foundation.Agriculture.CropId.Wheat);
+            Assert.Equal(expected.Commodity, reading.Commodity);
+            Assert.Equal(FoundationThematicMetric.NaturalCropPotential, reading.Metric);
+            Assert.Equal(FoundationThematicUnit.OutputMicroPerReferenceWholeTurn, reading.Unit);
+            if (!allowed.Contains(node))
+            {
+                Assert.Equal(FoundationThematicObservation.Unknown, reading.Observation);
+                Assert.Null(reading.Value);
+                unknown++;
+            }
+            else if (fine.SurfaceAtIndex((int)node.FineStrategicCellId.Value - 1) != FoundationFineSurfaceKind.Land)
+            {
+                Assert.Equal(FoundationThematicObservation.NotApplicable, reading.Observation);
+                Assert.Null(reading.Value);
+                inapplicable++;
+            }
+            else
+            {
+                Assert.Equal(FoundationThematicObservation.Observed, reading.Observation);
+                Assert.Equal(expected.WholeTurnOutput, reading.Value!.Value);
+                if (reading.Value.Value > 0UL) positive++;
+            }
+        }
+        Assert.True(positive > 0 && unknown > 0 && inapplicable > 0);
+        Assert.Throws<ArgumentOutOfRangeException>(() => layer.ReadWheat(default));
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot));
+        Console.WriteLine($"GA_NEXT_R242A_PASS nodes={nodes.Length} positive={positive} unknown={unknown} inapplicable={inapplicable}");
+    }
+
+    [Fact]
     public void R235CDetachedProductiveLedgerReservesExclusiveTitleAndActivatesOnlyCompletedCapital()
     {
         var (world, worker, destination, _, _, _) = Fixture();
