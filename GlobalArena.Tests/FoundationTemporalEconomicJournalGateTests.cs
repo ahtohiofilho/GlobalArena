@@ -33,6 +33,91 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     };
 
     [Fact]
+    public void R243CFineBoundaryFlowUsesRealEdgesAndConservesRunoff()
+    {
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL),
+                WorldGenerationVersion.Initial, new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var before = new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot);
+        var hydrology = FoundationFineHydrology.Generate(world, incidence, fine);
+        var boundary = FoundationFineBoundaryHydrology.Generate(hydrology);
+        var repeat = FoundationFineBoundaryHydrology.Generate(hydrology);
+        Assert.Equal(hydrology.SourceIdentity, boundary.SourceIdentity);
+        Assert.Equal(boundary.Vertices.ToArray(), repeat.Vertices.ToArray());
+        Assert.Equal(boundary.Edges.ToArray(), repeat.Edges.ToArray());
+        var topology = incidence.FineTopology;
+        var vertices = boundary.Vertices.ToDictionary(v => v.Vertex);
+        var outgoing = boundary.Edges.ToDictionary(e => e.From);
+        var incoming = boundary.Edges.ToLookup(e => e.To);
+        Assert.Equal(topology.Vertices.Count, vertices.Count);
+        Assert.Equal(boundary.Edges.Count, boundary.Edges.Select(e => e.Edge).Distinct().Count());
+        Assert.Equal(boundary.Edges.Select(e => e.Edge.Value).OrderBy(x => x).ToArray(),
+            boundary.Edges.Select(e => e.Edge.Value).ToArray());
+        foreach (var e in boundary.Edges)
+        {
+            var edge = topology.Edges[checked((int)e.Edge.Value - 1)];
+            Assert.Contains(e.From, edge.IncidentVertexIds);
+            Assert.Contains(e.To, edge.IncidentVertexIds);
+            Assert.NotEqual(e.From, e.To);
+            Assert.All(edge.IncidentCellIds, id =>
+                Assert.Equal(StrategicLandWaterKind.Land, hydrology.Fields.LandWater.GetKind(id)));
+            Assert.True(vertices[e.From].ElevationSumRaw > vertices[e.To].ElevationSumRaw);
+            Assert.Equal(vertices[e.From].AccumulatedRunoffRaw, e.FlowRaw);
+            Assert.True(e.FlowRaw >= 0L);
+        }
+        foreach (var v in boundary.Vertices)
+        {
+            var vertex = topology.Vertices[checked((int)v.Vertex.Value - 1)];
+            int land = vertex.IncidentCellIds.Count(id =>
+                hydrology.Fields.LandWater.GetKind(id) == StrategicLandWaterKind.Land);
+            Assert.Equal(vertex.IncidentCellIds.Sum(id => hydrology.Fields.Elevation.GetRawValue(id)), v.ElevationSumRaw);
+            Assert.True(v.LocalRunoffRaw >= 0L);
+            Assert.Equal(v.LocalRunoffRaw + incoming[v.Vertex].Sum(e => e.FlowRaw), v.AccumulatedRunoffRaw);
+            if (land == 0)
+            {
+                Assert.Equal(FoundationBoundaryHydrologyVertexKind.Marine, v.Kind);
+                Assert.Equal(0L, v.AccumulatedRunoffRaw);
+            }
+            else if (land < 3)
+                Assert.Equal(FoundationBoundaryHydrologyVertexKind.CoastalOutlet, v.Kind);
+            else
+            {
+                var expected = vertex.IncidentEdgeIds
+                    .Select(id => topology.Edges[checked((int)id.Value - 1)])
+                    .Select(e => e.IncidentVertexIds.Single(id => id != v.Vertex))
+                    .Where(id => vertices[id].Kind != FoundationBoundaryHydrologyVertexKind.Marine &&
+                        vertices[id].ElevationSumRaw < v.ElevationSumRaw)
+                    .OrderBy(id => vertices[id].ElevationSumRaw).ThenBy(id => id.Value)
+                    .Select(id => (StrategicVertexId?)id).FirstOrDefault();
+                Assert.Equal(expected, v.Downstream);
+                Assert.Equal(expected.HasValue ? FoundationBoundaryHydrologyVertexKind.Downstream :
+                    FoundationBoundaryHydrologyVertexKind.InlandSink, v.Kind);
+            }
+            if (v.Kind == FoundationBoundaryHydrologyVertexKind.Downstream)
+                Assert.Equal(v.Downstream!.Value, outgoing[v.Vertex].To);
+            else
+            {
+                Assert.Null(v.Downstream);
+                Assert.False(outgoing.ContainsKey(v.Vertex));
+            }
+        }
+        long runoff = topology.Cells.Where(c => hydrology.Fields.LandWater.GetKind(c.Id) == StrategicLandWaterKind.Land)
+            .Sum(c => hydrology.Fields.WaterAvailability.GetRawValue(c.Id));
+        Assert.Equal(runoff, boundary.Vertices.Sum(v => v.LocalRunoffRaw));
+        long coast = boundary.Vertices.Where(v => v.Kind == FoundationBoundaryHydrologyVertexKind.CoastalOutlet)
+            .Sum(v => v.AccumulatedRunoffRaw);
+        long inland = boundary.Vertices.Where(v => v.Kind == FoundationBoundaryHydrologyVertexKind.InlandSink)
+            .Sum(v => v.AccumulatedRunoffRaw);
+        Assert.Equal(runoff, coast + inland);
+        Assert.True(boundary.Edges.Any(e => e.FlowRaw > 0L) && coast > 0L);
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot));
+        Console.WriteLine($"GA_NEXT_R243C_PASS vertices={vertices.Count} directed_edges={boundary.Edges.Count} positive_edges={boundary.Edges.Count(e=>e.FlowRaw>0L)} runoff={runoff} coast={coast} inland={inland} max_flow={boundary.Edges.Max(e=>e.FlowRaw)}");
+    }
+
+    [Fact]
     public void R243BFineBasinsPartitionLandAndConserveRunoff()
     {
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
