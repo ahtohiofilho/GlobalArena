@@ -1,0 +1,16 @@
+# R241P — Integrated strategic shadow comparison
+
+Certified base #912 HEAD 7e80510: 41/41 workflows, 15/15 dedicated tests, 180 replay-matched closes, 440 logistics candidates, 404 conditional quotes. No desired development trajectory. R2 #906 and thematic layers #913 stay separate roadmap items.
+
+## Read-only decision
+Combine typed expansion (land), productive capital and logistics estimates with category + stable candidate ID; preserve worker/source/target and missing quote/partial item coverage. Production is the zero incremental baseline. Apply explicit caller-supplied per-category maximum payback, one common comparison horizon, affordability and partial item coverage tolerance. No category multiplier or calendar priority. Each row carries exact score, break-even and one primary rejection reason (missing quote, partial item coverage, unaffordable, outside payback including no finite return, nonpositive incremental return) or eligible/selected. Deterministic exact comparison chooses at most one positive candidate. Equal score tie follows existing stable key. No score at break-even beats baseline. No command or new world rule.
+
+Coverage flag is narrowly about observed item coverage, not uncertainty in general. Even fully covered projections are conditional on prior prices/flow/effort. Logistics uses own seller cargo only and has no item-coverage flag; omission of indirect benefits does not mean comprehensive return. Capital estimates use mean builder opportunity cost and conservative opening-rounded delay. Existing candidate constraints (budget, worker eligibility, land expansion, no mineral-specific investment quotes) remain; this is not exhaustive economic optimization. No change to live strategy, demography, rules or calibration. No retroactive parameter audit.
+
+## Prospective AI behavior seams
+Implemented caller-supplied common comparison horizon and partial item coverage tolerance in addition to R241N payback limits. Profiles may vary with context later. QA uses three synthetic configurations: short payback 3 turns with partial coverage allowed; long payback 30 turns with partial coverage allowed; long payback 30 turns with partial coverage rejected. All use a 30-turn ranking horizon to isolate screening differences. These values are diagnostic only, no live archetypes/defaults. Future thematic providers (#913) may improve discovery/ordering without changing comparison math or information rights. No new UI.
+
+## Gate
+17 unit/integration tests expected (5 unit + 12 unilateral arms); 180 closes, 360 owner-close inventories, 1080 profile evaluations. Validate identity, all row statuses and scores, deterministic reverse ordering, affordability, monotone screening, positive winner or production baseline, unchanged committed hash. Report choices and changes by profile, not required category or outcome. Legacy AI actually executes the scenario; shadow choices do not. Next: after CI, wire explicitly opt-in host policy and validate ordinary authorization/execution/replay separately.
+
+Focused Development CI time budget increased from 15 to 30 minutes due to recurring ~15-minute cancellations; no test class/filter, build or acceptance removed. No local compilation or merge; CI pending.
