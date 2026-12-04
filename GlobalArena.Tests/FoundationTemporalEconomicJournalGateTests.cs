@@ -8350,6 +8350,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 enableExclusiveNodeLabor: true, minerals: minerals,
                 inventoryDemandPolicy: FoundationInventoryDemandPolicy.CreateCandidate(), automaticBirths: true);
             Assert.Equal(openingHash, aiHost.StateHash);
+            if (autonomousCalibration >= 3)
+                Assert.All(owners, o => Assert.Empty(aiHost.ReadAiRealizedIncome(o)));
             Console.WriteLine($"GA_NEXT_R241I_SITE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} origin={pair.Donor.Id.Value} foreign={pair.Recipient.Id.Value} origin_quote_micro={pair.Donor.Quote} foreign_quote_micro={pair.Recipient.Quote} hash={aiHost.StateHash.HexDigest}");
             for (ulong aiCycle = 1UL; aiCycle <= 15UL; aiCycle++)
             {
@@ -8413,6 +8415,42 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 var aiQuantum = FoundationProductionQuantumAudit.Evaluate(aiPrevious, aiTimeline.Slices, agriculture,
                     minerals, aiFood, aiSale.ProducedGoodsMicro);
                 var aiRows = aiSale.AuditedLocalEconomics!.Rows;
+                if (autonomousCalibration >= 3)
+                {
+                    foreach (var owner in owners)
+                    {
+                        var currentNodes = aiNext.Workers.Workers.Where(w=>w.Owner==owner)
+                            .Select(w=>w.TacticalTileId!.Value).ToHashSet();
+                        var expectedNodes = aiRows.Where(r=>r.Owner==owner && currentNodes.Contains(r.Node))
+                            .Select(r=>r.Node).Distinct().ToHashSet();
+                        var evidence = aiHost.ReadAiRealizedIncome(owner);
+                        Assert.True(expectedNodes.SetEquals(evidence.Select(e=>e.Node)));
+                        foreach (var ev in evidence)
+                        {
+                            Assert.Equal(owner, ev.Owner);
+                            Assert.Equal(aiCycle, ev.Cycle);
+                            Assert.Equal(aiReceipt.Hash, ev.Hash);
+                            var expected = aiRows.Where(r=>r.Owner==owner && r.Node==ev.Node).ToArray();
+                            Assert.Equal(expected.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Commodity.SellerNetScaled),ev.NetSalesScaled);
+                            ulong time = aiTimeline.Slices.Where(s=>s.Node==ev.Node &&
+                                aiCensus[s.Worker].Owner==owner && s.Activity==PhysicalWorkerActivity.Producing)
+                                .Aggregate(0UL,(sum,s)=>sum+s.DurationMicro);
+                            Assert.Equal(time,ev.ProductiveTimeMicro);
+                            if (time==0UL) Assert.Null(ev.ObservedNetPerProductiveTurnScaled);
+                            else Assert.Equal(ev.NetSalesScaled*1_000_000UL/time,ev.ObservedNetPerProductiveTurnScaled!.Value);
+                            foreach (var row in expected)
+                            {
+                                var c = row.Commodity;
+                                var item = Assert.Single(ev.Items, i=>i.Commodity==c.Commodity);
+                                Assert.Equal(c.SoldMicro,item.SoldMicro);
+                                Assert.Equal(c.SellerNetScaled,item.NetSalesScaled);
+                                if(c.SoldMicro==0UL) Assert.Null(item.EstimateAtObservedUnitNet(1_000_000UL));
+                                else Assert.Equal(c.SellerNetScaled,item.EstimateAtObservedUnitNet(c.SoldMicro)!.Value);
+                            }
+                        }
+                        Console.WriteLine($"GA_NEXT_R241L_EVIDENCE freight_factor={freightFactor} opportunity={opportunityFlag} arm={aiArm} cycle={aiCycle} owner={owner.Value} nodes={evidence.Count} observed_items={evidence.Sum(e=>e.Items.Count(i=>i.SoldMicro>0UL))} replay=true");
+                    }
+                }
                 var aiFoodRows = aiRows.Where(r => r.Commodity.Commodity.Value is >= 3U and <= 8U).ToArray();
                 BigInteger aiOutput = aiFoodRows.Aggregate(BigInteger.Zero, (sum,r)=>sum+r.Commodity.ProducedMicro);
                 BigInteger aiImports = aiRows.Aggregate(BigInteger.Zero, (sum,r)=>sum+r.Commodity.ImportedMicro);

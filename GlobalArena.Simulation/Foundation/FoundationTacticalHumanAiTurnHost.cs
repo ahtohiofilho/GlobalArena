@@ -231,6 +231,30 @@ public sealed class FoundationTacticalHumanAiTurnHost
         return rows is null ? null : new(viewer, node, evidence.CycleOrdinal, receipt.Hash, rows);
     }
 
+    // Same committed own-node boundary as the existing price evidence.
+    // Births have no prior slices; the current model retains worker IDs
+    // and ownership. A future death/conquest model must retain historical
+    // owner identities at the close instead of using this census.
+    internal IReadOnlyList<FoundationAiRealizedIncomeEvidence> ReadAiRealizedIncome(CivilizationId owner)
+    {
+        CheckSnapshot();
+        if (!_participants.Contains(owner))
+            throw new InvalidOperationException("Unknown economic evidence participant.");
+        var receipt = _lastTemporalClose;
+        if (receipt?.PersistentTimeline is not { } timeline ||
+            receipt.Turn.Value != NextTurn.Value - 1UL)
+            return Array.Empty<FoundationAiRealizedIncomeEvidence>();
+        var workers = Snapshot.Workers.Workers.Where(w => w.Owner == owner).ToArray();
+        var ids = workers.Select(w => w.Id).ToHashSet();
+        var rows = workers.Select(w => w.TacticalTileId!.Value).Distinct()
+            .OrderBy(n => n.FineStrategicCellId.Value)
+            .Select(n => ReadCommittedOwnNodeEconomics(owner, n))
+            .OfType<FoundationViewerLocalEconomicClose>()
+            .Select(local => FoundationAiRealizedIncomeEvidence.FromClose(local, timeline.Slices, ids))
+            .ToArray();
+        return Array.AsReadOnly(rows);
+    }
+
     // Internal diagnostic/authorization foundation only. Do not expose
     // foreign workforce totals to player or AI policy views.
     internal FoundationClosedNodeWorkEvidence? ReadLastClosedNodeWork(
@@ -1137,6 +1161,8 @@ public sealed class FoundationTacticalHumanAiTurnHost
         var view = new FoundationPersistentAiView(civ, NextTurn, Array.AsReadOnly(workers))
         {
             LocalEconomics = Array.AsReadOnly(local),
+            RealizedIncome = policy.RequiresRealizedIncomeEvidence
+                ? ReadAiRealizedIncome(civ) : Array.Empty<FoundationAiRealizedIncomeEvidence>(),
             AutomaticBaseAvailable = ExperimentalLocalEconomyEnabled,
             DefaultAutomaticBase = DefaultAutomaticBaseEnabled,
             OwnCashScaled = before.Treasury.IsInitialized ? before.Treasury.Get(civ).CashScaled : null,

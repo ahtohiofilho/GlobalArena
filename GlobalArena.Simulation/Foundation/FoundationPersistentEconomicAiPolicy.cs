@@ -24,6 +24,8 @@ public sealed record FoundationPersistentAiView(
     // Missing evidence is absent, never a fabricated zero-price observation.
     public IReadOnlyList<FoundationViewerLocalEconomicClose> LocalEconomics { get; internal init; } =
         Array.Empty<FoundationViewerLocalEconomicClose>();
+    internal IReadOnlyList<FoundationAiRealizedIncomeEvidence> RealizedIncome { get; init; } =
+        Array.Empty<FoundationAiRealizedIncomeEvidence>();
     public bool AutomaticBaseAvailable { get; internal init; }
     public bool DefaultAutomaticBase { get; internal init; }
     public BigInteger? OwnCashScaled { get; internal init; }
@@ -47,6 +49,7 @@ public sealed record FoundationAiFundingIntent(
 /// remain unchanged. Planning proposes ordinary order edits only.</summary>
 public abstract class FoundationPersistentEconomicAiPolicy : IFoundationTacticalAiTurnPolicy
 {
+    internal virtual bool RequiresRealizedIncomeEvidence => false;
     internal virtual bool RequiresExpansionCandidates => false;
     internal virtual bool RequiresInvestmentCandidates => false;
     internal virtual bool RequiresProductiveCandidates => false;
