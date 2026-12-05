@@ -1,5 +1,6 @@
 param(
-    [string]$Godot = "C:\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe"
+    [string]$Godot = "C:\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe",
+    [switch]$CompareHydrology
 )
 $ErrorActionPreference = "Stop"
 $Project = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -25,9 +26,10 @@ try {
         "R233E_AUTONOMOUS_AI",
         "R238_MATURITY_PREVIEW",
         "R238_BALANCED_PREVIEW",
-        "R239_AUTOMATIC_BIRTHS",
-        "R243L_INTEGRATED_HYDROLOGY"
+        "R239_AUTOMATIC_BIRTHS"
     ) | ForEach-Object { Set-Item -LiteralPath ("Env:GA_NEXT_" + $_) -Value "1" }
+    if ($CompareHydrology) { $env:GA_NEXT_R243O_COMPARE_HYDROLOGY = "1" }
+    else { $env:GA_NEXT_R243L_INTEGRATED_HYDROLOGY = "1" }
     dotnet build $Project -c Debug -p:Optimize=false
     if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)." }
     & $Godot --headless --editor --path $Project --import --rendering-method gl_compatibility
