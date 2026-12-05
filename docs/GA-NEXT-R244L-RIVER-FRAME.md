@@ -1,0 +1,3 @@
+# R244L — Actual river ink
+
+R244K #957: six workflows successful; 36 closes; capital and both framebuffers approved. Ten published midpoint-touching segments from cycles 31–36; distinguish longitudinal half-reaches from bank access. On first naturally published longitudinal freight, verify signed navigable edge and vertex incidence, temporarily isolate already-published bands in graphical QA only, focus and exercise actual tactical and atlas pixels. Restore normal draw and navigation; no synthetic freight or coefficient changes. Reuse the existing 36-close run. No river occurrence required; if present, frame proof required. Local GPU acceptance pending. No merge or local build.

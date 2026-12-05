@@ -23,6 +23,7 @@ public partial class TacticalContextPreview
     private int TacticalBandCount => _lastAuthorizedTrade?.MixedSegments is not null
         ? _mixedTacticalTradeBands.Count : _tradeBands.Count;
     private IEnumerable<GaTradeRenderBand> ActiveTacticalBands() =>
+        _riverOnlyQa ? RiverBandsQa() :
         _lastAuthorizedTrade?.MixedSegments is not null ? _mixedTacticalTradeBands :
         _tradeBands.Select(b => new GaTradeRenderBand(b.A,b.B,b.Width));
     private Transform3D _lastInkCamera;

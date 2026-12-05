@@ -124,13 +124,14 @@ jobs:
           GA_NEXT_R244_MIXED_TRADE: '1'
           GA_NEXT_BOUNDED_TRADE_PREVIEW: '1'
           GA_NEXT_R244K_CAPITAL_FRAME: '1'
+          GA_NEXT_R244L_RIVER_FRAME: '1'
           GA_NEXT_R244J_FRAME_DIR: ${{ runner.temp }}/r244k-frames
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/r244k.log"
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 900 "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
-          grep -E '^GA_NEXT_R244K_PASS cycles=36 capital=true atlas_pixels=true tactical_pixels=true river_closes=[0-9]+ replay=true$' "$log"
+          grep -E '^GA_NEXT_R244K_PASS cycles=36 capital=true atlas_pixels=true tactical_pixels=true river_closes=[0-9]+ replay=true
           grep -E '^GA_NEXT_R244J_PASS cycles=36 river_closes=[0-9]+ atlas_pixels=True tactical_pixels=True replay=true$' "$log"
           grep -E 'GA_NEXT_R244J_TACTICAL_PIXELS_PASS black=[1-9][0-9]* white=[1-9][0-9]* root=true reversible=true$' "$log"
           grep -E 'GA_NEXT_R23110_ATLAS_PIXELS_PASS black=[1-9][0-9]* white=[1-9][0-9]* root_frame=true real_m=true reversible=true hash_unchanged=true$' "$log"
@@ -146,7 +147,76 @@ jobs:
         if: always() && matrix.total == 149760
         uses: actions/upload-artifact@v4
         with:
-          name: r244k-mixed-rendered-evidence
+          name: r244l-mixed-river-rendered-evidence
           path: |
             ${{ runner.temp }}/r244k.log
-            ${{ runner.temp }}/r244k-frames/*.png
+            ${{ runner.temp }}/r244k-frames/**/*.png
+ "$log"
+          if grep -Eq '^GA_NEXT_R244L_RIVER cycle=[0-9]+ midpoint_segments=[0-9]+ half_reaches=[1-9][0-9]* replay=true
+          grep -E '^GA_NEXT_R244J_PASS cycles=36 river_closes=[0-9]+ atlas_pixels=True tactical_pixels=True replay=true$' "$log"
+          grep -E 'GA_NEXT_R244J_TACTICAL_PIXELS_PASS black=[1-9][0-9]* white=[1-9][0-9]* root=true reversible=true$' "$log"
+          grep -E 'GA_NEXT_R23110_ATLAS_PIXELS_PASS black=[1-9][0-9]* white=[1-9][0-9]* root_frame=true real_m=true reversible=true hash_unchanged=true$' "$log"
+          grep -E 'GA_NEXT_R239E_CHECKPOINT turn=30 .*hash=D21F47E358DB4BE4A8CE5A139BBE7B6EC5D82CB3EFCCF82E53E83F2887BC6954 replay=true' "$log"
+          test "$(sed -n 's/^GA_NEXT_R244J_CLOSE cycle=\([0-9]*\) .*bounded=true replay=true$/\1/p' "$log" | sort -u | wc -l)" -eq 36
+          test "$(sed -n 's/.*GA_NEXT_R240C2_INVENTORY cycle=\([0-9]*\) .*exact=true$/\1/p' "$log" | sort -u | wc -l)" -eq 36
+          grep -E 'GA_NEXT_R240C2_INVENTORY cycle=3[1-6] productive=[1-9][0-9]* logistics=[0-9]+ exact=true$' "$log"
+          for stage in r244j_tactical_off r244j_tactical_on r244j_tactical_off_again 01_atlas_routes_off 02_atlas_routes_on 03_atlas_routes_off_again; do
+            test -s "$GA_NEXT_R244J_FRAME_DIR/$stage.png"
+          done
+          if grep -E 'GA_NEXT_R239C_AUTOMATIC_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
+      - name: Upload mixed rendered evidence and diagnostic log
+        if: always() && matrix.total == 149760
+        uses: actions/upload-artifact@v4
+        with:
+          name: r244l-mixed-river-rendered-evidence
+          path: |
+            ${{ runner.temp }}/r244k.log
+            ${{ runner.temp }}/r244k-frames/**/*.png
+ "$log"; then
+            grep -E '^GA_NEXT_R244L_FRAME_PASS cycle=[0-9]+ half_reaches=[1-9][0-9]* tactical=true atlas=true published_only=true
+          grep -E '^GA_NEXT_R244J_PASS cycles=36 river_closes=[0-9]+ atlas_pixels=True tactical_pixels=True replay=true$' "$log"
+          grep -E 'GA_NEXT_R244J_TACTICAL_PIXELS_PASS black=[1-9][0-9]* white=[1-9][0-9]* root=true reversible=true$' "$log"
+          grep -E 'GA_NEXT_R23110_ATLAS_PIXELS_PASS black=[1-9][0-9]* white=[1-9][0-9]* root_frame=true real_m=true reversible=true hash_unchanged=true$' "$log"
+          grep -E 'GA_NEXT_R239E_CHECKPOINT turn=30 .*hash=D21F47E358DB4BE4A8CE5A139BBE7B6EC5D82CB3EFCCF82E53E83F2887BC6954 replay=true' "$log"
+          test "$(sed -n 's/^GA_NEXT_R244J_CLOSE cycle=\([0-9]*\) .*bounded=true replay=true$/\1/p' "$log" | sort -u | wc -l)" -eq 36
+          test "$(sed -n 's/.*GA_NEXT_R240C2_INVENTORY cycle=\([0-9]*\) .*exact=true$/\1/p' "$log" | sort -u | wc -l)" -eq 36
+          grep -E 'GA_NEXT_R240C2_INVENTORY cycle=3[1-6] productive=[1-9][0-9]* logistics=[0-9]+ exact=true$' "$log"
+          for stage in r244j_tactical_off r244j_tactical_on r244j_tactical_off_again 01_atlas_routes_off 02_atlas_routes_on 03_atlas_routes_off_again; do
+            test -s "$GA_NEXT_R244J_FRAME_DIR/$stage.png"
+          done
+          if grep -E 'GA_NEXT_R239C_AUTOMATIC_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
+      - name: Upload mixed rendered evidence and diagnostic log
+        if: always() && matrix.total == 149760
+        uses: actions/upload-artifact@v4
+        with:
+          name: r244l-mixed-river-rendered-evidence
+          path: |
+            ${{ runner.temp }}/r244k.log
+            ${{ runner.temp }}/r244k-frames/**/*.png
+ "$log"
+            grep -Fx 'GA_NEXT_R244L_PASS river_frame=True replay=true' "$log"
+            for stage in r244j_tactical_off r244j_tactical_on r244j_tactical_off_again 01_atlas_routes_off 02_atlas_routes_on 03_atlas_routes_off_again; do
+              test -s "$GA_NEXT_R244J_FRAME_DIR/river/$stage.png"
+            done
+          else
+            grep -Fx 'GA_NEXT_R244L_PASS river_frame=False replay=true' "$log"
+          fi
+          grep -E '^GA_NEXT_R244J_PASS cycles=36 river_closes=[0-9]+ atlas_pixels=True tactical_pixels=True replay=true$' "$log"
+          grep -E 'GA_NEXT_R244J_TACTICAL_PIXELS_PASS black=[1-9][0-9]* white=[1-9][0-9]* root=true reversible=true$' "$log"
+          grep -E 'GA_NEXT_R23110_ATLAS_PIXELS_PASS black=[1-9][0-9]* white=[1-9][0-9]* root_frame=true real_m=true reversible=true hash_unchanged=true$' "$log"
+          grep -E 'GA_NEXT_R239E_CHECKPOINT turn=30 .*hash=D21F47E358DB4BE4A8CE5A139BBE7B6EC5D82CB3EFCCF82E53E83F2887BC6954 replay=true' "$log"
+          test "$(sed -n 's/^GA_NEXT_R244J_CLOSE cycle=\([0-9]*\) .*bounded=true replay=true$/\1/p' "$log" | sort -u | wc -l)" -eq 36
+          test "$(sed -n 's/.*GA_NEXT_R240C2_INVENTORY cycle=\([0-9]*\) .*exact=true$/\1/p' "$log" | sort -u | wc -l)" -eq 36
+          grep -E 'GA_NEXT_R240C2_INVENTORY cycle=3[1-6] productive=[1-9][0-9]* logistics=[0-9]+ exact=true$' "$log"
+          for stage in r244j_tactical_off r244j_tactical_on r244j_tactical_off_again 01_atlas_routes_off 02_atlas_routes_on 03_atlas_routes_off_again; do
+            test -s "$GA_NEXT_R244J_FRAME_DIR/$stage.png"
+          done
+          if grep -E 'GA_NEXT_R239C_AUTOMATIC_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
+      - name: Upload mixed rendered evidence and diagnostic log
+        if: always() && matrix.total == 149760
+        uses: actions/upload-artifact@v4
+        with:
+          name: r244l-mixed-river-rendered-evidence
+          path: |
+            ${{ runner.temp }}/r244k.log
+            ${{ runner.temp }}/r244k-frames/**/*.png

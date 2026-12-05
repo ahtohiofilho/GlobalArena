@@ -21,6 +21,7 @@ public partial class GlobePreview
     private int SphericalBandCount => _authorizedGlobeTrade?.MixedSegments is not null
         ? _mixedSphericalTradeBands.Count : _sphericalTradeBands.Count;
     private IEnumerable<GaTradeRenderBand> ActiveSphericalBands() =>
+        _riverOnlyQa ? RiverBandsQa() :
         _authorizedGlobeTrade?.MixedSegments is not null ? _mixedSphericalTradeBands :
         _sphericalTradeBands.Select(b => new GaTradeRenderBand(b.A,b.B,b.Width));
     private RuntimeWorldBinding? _signedG18WorldBinding;

@@ -9,7 +9,7 @@ public partial class Main
 {
     // Graphical-only acceptance of the player's actual M window. Test
     // composited ROOT pixels, not the private route list or a draw counter.
-    internal async Task AssertRenderedStrategicTrade(FoundationTacticalHumanAiTurnHost host, string directory)
+    internal async Task AssertRenderedStrategicTrade(FoundationTacticalHumanAiTurnHost host, string directory, bool riverOnly = false)
     {
         var globe = _strategicGlobe ?? throw new InvalidOperationException("Missing strategic globe.");
         var map = _tacticalPreview ?? throw new InvalidOperationException("Missing tactical map.");
@@ -68,7 +68,8 @@ public partial class Main
             close.GetThemeStylebox("focus") is not StyleBoxFlat ||
             !close.IsVisibleInTree())
             throw new InvalidOperationException("Floating atlas material continuity contract failed.");
-        globe.FocusFirstPublishedTradeForRenderSmoke();
+        if (riverOnly) globe.FocusPublishedRiverQa();
+        else globe.FocusFirstPublishedTradeForRenderSmoke();
         globe.SetSphericalSettledTradeRoutesVisible(false);
         var off = await Capture("01_atlas_routes_off");
         globe.SetSphericalSettledTradeRoutesVisible(true);
