@@ -224,4 +224,190 @@ public sealed class FoundationFineFirstInteractiveTurnHostTests
         Assert.Equal(before, new CanonicalWorldStateHasher().Compute(opened));
         Console.WriteLine($"GA_NEXT_R243Y_PASS nodes={foreign.Locations.Count} links={foreign.Links.Count} seller_tolls=2 owner_exempt=true state_preserved=true");
     }
+
+    [Theory]
+    [InlineData(20261012UL)]
+    [InlineData(20261013UL)]
+    [InlineData(20261014UL)]
+    public void R244BPairedRiverExposureMatrix(ulong seed)
+    {
+        // Deliberately small, detached G18 census. Reuse the existing R234A
+        // QA freight hierarchy, not the very cheap R86/R244A ground fixture.
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(seed), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 3);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var identity = FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, fine);
+        var original = Configuration();
+        var policy = new FoundationGameplayEconomicConfiguration(
+            new FoundationNaturalTransportSeedingPolicy(
+                new FoundationNaturalTransportCostBand(250_000UL, 1_000_000UL),
+                new FoundationNaturalTransportCostBand(1_000_000UL, 500_000UL),
+                new FoundationNaturalTransportCostBand(25_000UL, 100_000UL), 10_000UL),
+            original.MonetaryConstruction, original.Settlement, original.OpeningBalances);
+        var opened = FoundationFineFirstEconomicCycleGate.OpenNewEconomy(
+            demo.Snapshot, world, incidence, fine, identity, policy);
+        var originalHash = new CanonicalWorldStateHasher().Compute(opened);
+        var hydro = FoundationSpillMixedFreightPreview.FromSnapshot(opened, world, incidence, fine,
+            policy.OperatingTransport, policy.MonetaryConstruction, Red);
+        var plain = FoundationSpillMixedFreightPreview.FromSnapshot(opened, world, incidence, fine,
+            policy.OperatingTransport, policy.MonetaryConstruction, Red, includeHydrology: false);
+        var topology = hydro.Topology;
+        var barriers = hydro.Thermal.Readings.Where(r => r.Kind != FoundationFineRiverKind.NotCanonized)
+            .Select(r => r.Hydraulic.Edge.Flow.Edge).ToHashSet();
+        var navigable = topology.BankAccesses.Where(x => x.Water.Kind == FoundationAquaticLocationKind.RiverEdge)
+            .GroupBy(x => x.Water).ToDictionary(g => g.Key, g => g.Select(x => x.Land).OrderBy(x => x.Value).ToArray());
+        var coastal = topology.BankAccesses.Where(x => x.Water.Kind == FoundationAquaticLocationKind.SeaTile)
+            .GroupBy(x => x.Water).ToDictionary(g => g.Key, g => g.Select(x => x.Land).OrderBy(x => x.Value).ToArray());
+        var sites = new List<(string Name, StrategicCellId Source, StrategicCellId Destination)>();
+        void AddGround(string name, Func<StrategicEdgeId, bool> predicate)
+        {
+            var edge = incidence.FineTopology.Edges.FirstOrDefault(e =>
+                predicate(e.Id) && e.IncidentCellIds.All(c =>
+                    fine.SurfaceAtIndex(checked((int)c.Value - 1)) == FoundationFineSurfaceKind.Land));
+            if (edge is not null)
+                sites.Add((name, edge.IncidentCellIds[0], edge.IncidentCellIds[1]));
+            else Console.WriteLine($"GA_NEXT_R244B_UNAVAILABLE seed={seed} scenario={name}");
+        }
+        AddGround("ordinary_land", e => !barriers.Contains(e));
+        var navIds = navigable.Keys.Select(n => n.Ordinal).ToHashSet();
+        AddGround("transverse_nonnavigable", e => barriers.Contains(e) && !navIds.Contains(e.Value));
+
+        // Pick a long connected river corridor by topology only, never by
+        // market output or a preferred shortest freight route.
+        var riverLinks = topology.Links.Where(l => l.A.Kind == FoundationAquaticLocationKind.RiverEdge &&
+            l.B.Kind == FoundationAquaticLocationKind.RiverEdge).ToArray();
+        Dictionary<FoundationAquaticLocation, int> Distances(FoundationAquaticLocation start,
+            IReadOnlyList<FoundationAquaticLink> links)
+        {
+            var result = new Dictionary<FoundationAquaticLocation, int> { [start] = 0 };
+            var queue = new Queue<FoundationAquaticLocation>();
+            queue.Enqueue(start);
+            while (queue.TryDequeue(out var current))
+                foreach (var l in links.Where(l => l.A == current || l.B == current))
+                {
+                    var next = l.A == current ? l.B : l.A;
+                    if (result.TryAdd(next, result[current] + 1)) queue.Enqueue(next);
+                }
+            return result;
+        }
+        var seen = new HashSet<FoundationAquaticLocation>();
+        var corridor = (Start: default(FoundationAquaticLocation), End: default(FoundationAquaticLocation), Hops: -1);
+        foreach (var root in navigable.Keys.OrderBy(x => x.Ordinal))
+        {
+            if (seen.Contains(root)) continue;
+            var component = Distances(root, riverLinks);
+            seen.UnionWith(component.Keys);
+            var start = component.OrderByDescending(x => x.Value).ThenBy(x => x.Key.Ordinal).First().Key;
+            var end = Distances(start, riverLinks).OrderByDescending(x => x.Value).ThenBy(x => x.Key.Ordinal).First();
+            if (end.Value > corridor.Hops) corridor = (start, end.Key, end.Value);
+        }
+        if (corridor.Hops >= 0)
+        {
+            var source = navigable[corridor.Start][0];
+            var destination = navigable[corridor.End].FirstOrDefault(x => x != source);
+            if (!destination.IsValid)
+            {
+                source = navigable[corridor.Start][1];
+                destination = navigable[corridor.End].First(x => x != source);
+            }
+            sites.Add(("river_corridor", source, destination));
+            Console.WriteLine($"GA_NEXT_R244B_CORRIDOR seed={seed} river_hops={corridor.Hops}");
+        }
+        else Console.WriteLine($"GA_NEXT_R244B_UNAVAILABLE seed={seed} scenario=river_corridor");
+
+        // Mouth exposure: from an upstream bank to a different coastal land
+        // site on the same connected open sea. No fabricated mouth or port.
+        var seaLinks = topology.Links.Where(l => l.A.Kind == FoundationAquaticLocationKind.SeaTile &&
+            l.B.Kind == FoundationAquaticLocationKind.SeaTile).ToArray();
+        bool mouthFound = false;
+        foreach (var mouth in topology.Links.Where(l => l.A.Kind == FoundationAquaticLocationKind.SeaTile &&
+            l.B.Kind == FoundationAquaticLocationKind.RiverEdge))
+        {
+            var inland = Distances(mouth.B, riverLinks).OrderByDescending(x => x.Value).ThenBy(x => x.Key.Ordinal).First();
+            var source = navigable[inland.Key][0];
+            var candidates = Distances(mouth.A, seaLinks)
+                .Where(x => x.Value > 0 && coastal.ContainsKey(x.Key))
+                .OrderBy(x => x.Value).ThenBy(x => x.Key.Ordinal)
+                .SelectMany(x => coastal[x.Key]).Where(x => x != source).ToArray();
+            if (candidates.Length == 0) continue;
+            sites.Add(("river_sea", source, candidates[0]));
+            mouthFound = true;
+            break;
+        }
+        if (!mouthFound) Console.WriteLine($"GA_NEXT_R244B_UNAVAILABLE seed={seed} scenario=river_sea");
+        Assert.NotEmpty(sites);
+
+        var tiles = incidence.TileIncidences.ToDictionary(x => x.PhysicalTacticalTileId.FineStrategicCellId);
+        foreach (var site in sites)
+        {
+            Assert.NotEqual(site.Source, site.Destination);
+            var people = opened.Workers.Workers.Select(w =>
+            {
+                var tile = tiles[w.Owner == Red ? site.Source : site.Destination];
+                return w.WithTacticalLocationAndActivity(tile.PhysicalTacticalTileId,
+                    tile.IncidentCoarseCellIds.OrderBy(x => x.Value).First(), w.Activity);
+            });
+            var natural = opened.WithWorkers(new PhysicalWorkerRuntimeState(people, true, true));
+            var a = FoundationMixedLocation.Ground(site.Source);
+            var b = FoundationMixedLocation.Ground(site.Destination);
+            var baselineRoute = plain.FindRoute(a, b);
+            var candidateRoute = hydro.FindRoute(a, b);
+            Console.WriteLine($"GA_NEXT_R244B_ROUTE seed={seed} scenario={site.Name} source={site.Source.Value} destination={site.Destination.Value} a_cost={baselineRoute?.CostHalfMicro} b_cost={candidateRoute?.CostHalfMicro}");
+            void Compare(string capital, WorldState state)
+            {
+                var before = new CanonicalWorldStateHasher().Compute(state);
+                var result = FoundationRiverShadowMarket.Compare(state, world, incidence, fine, policy);
+                Assert.Equal(result.Baseline.SoldGoodsMicro, result.Hydrology.SoldGoodsMicro);
+                Assert.True(result.Baseline.SoldGoodsMicro > 0);
+                Assert.Equal(0UL, result.Baseline.RiverGoodsMicro);
+                foreach (var arm in new[] { result.Baseline, result.Hydrology })
+                {
+                    Assert.Equal(arm.GrossScaled, arm.FreightScaled + arm.TreasuryCreditScaled);
+                    Assert.Equal(arm.NetScaled + arm.TaxScaled + arm.TollScaled, arm.TreasuryCreditScaled);
+                    Assert.All(arm.Sales, s => Assert.True(s.NetScaled.Sign >= 0));
+                }
+                var x = result.Baseline;
+                var y = result.Hydrology;
+                ulong seaGoods = y.Sales.Where(s => s.Route.Links.Any(l =>
+                    l.A.Kind == FoundationMixedLocationKind.SeaTile || l.B.Kind == FoundationMixedLocationKind.SeaTile))
+                    .Aggregate(0UL, (sum, s) => checked(sum + s.GoodsMicro));
+                ulong mixedGoods = y.Sales.Where(s => s.Route.Links.Any(l =>
+                    l.A.Kind == FoundationMixedLocationKind.SeaTile || l.B.Kind == FoundationMixedLocationKind.SeaTile) &&
+                    s.Route.Links.Any(l => l.A.Kind == FoundationMixedLocationKind.RiverEdge || l.B.Kind == FoundationMixedLocationKind.RiverEdge))
+                    .Aggregate(0UL, (sum, s) => checked(sum + s.GoodsMicro));
+                Assert.Equal(before, new CanonicalWorldStateHasher().Compute(state));
+                Console.WriteLine($"GA_NEXT_R244B_PROFILE seed={seed} scenario={site.Name} capital={capital} sold={x.SoldGoodsMicro} a_remote={x.RemoteGoodsMicro} b_remote={y.RemoteGoodsMicro} b_river={y.RiverGoodsMicro} b_sea={seaGoods} b_river_sea={mixedGoods} a_gross={x.GrossScaled} b_gross={y.GrossScaled} a_freight={x.FreightScaled} b_freight={y.FreightScaled} a_net={x.NetScaled} b_net={y.NetScaled} a_credit={x.TreasuryCreditScaled} b_credit={y.TreasuryCreditScaled} state_preserved=true");
+            }
+            Compare("natural", natural);
+
+            // A separate hypothetical census fork: fund up to two finite
+            // edges of the ordinary route at their actual reference quote.
+            // Same workers and capital inventory in both arms, no river
+            // title or bank construction invented, no capital injected.
+            var developed = natural;
+            var edgeIds = baselineRoute?.Links.Where(l => l.InventoryEdge.HasValue)
+                .Select(l => l.InventoryEdge!.Value).Distinct().ToArray() ?? Array.Empty<PhysicalTacticalEdgeId>();
+            var investable = natural.Transport.Edges.Where(r => edgeIds.Contains(r.Edge) &&
+                r.OwnershipKind == PhysicalTransportOwnershipKind.NoInfrastructure &&
+                r.CargoMicroAtReferenceLoad != ulong.MaxValue && r.NaturalConstructionCostMoneyMicro is > 0UL)
+                .OrderBy(r => Array.IndexOf(edgeIds, r.Edge)).Take(2).ToArray();
+            foreach (var edge in investable)
+                developed = developed.RecordMonetaryInfrastructureInvestment(Red, edge.Edge,
+                    edge.NaturalConstructionCostMoneyMicro!.Value);
+            if (investable.Length > 0)
+            {
+                foreach (var edge in investable)
+                    Assert.True(FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(
+                        developed.Transport.Edges.Single(r => r.Edge == edge.Edge)) <
+                        FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(edge));
+                Compare("funded", developed);
+            }
+            else Console.WriteLine($"GA_NEXT_R244B_UNAVAILABLE seed={seed} scenario={site.Name} capital=funded");
+        }
+        Assert.Equal(originalHash, new CanonicalWorldStateHasher().Compute(opened));
+        Console.WriteLine($"GA_NEXT_R244B_PASS seed={seed} scenarios={sites.Count} state_preserved=true");
+    }
 }
