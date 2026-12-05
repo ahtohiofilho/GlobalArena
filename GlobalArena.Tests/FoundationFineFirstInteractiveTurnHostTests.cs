@@ -1,3 +1,4 @@
+using GlobalArena.Kernel;
 using GlobalArena.Runtime;
 using GlobalArena.Simulation;
 using GlobalArena.Simulation.Foundation;
@@ -409,5 +410,108 @@ public sealed class FoundationFineFirstInteractiveTurnHostTests
         }
         Assert.Equal(originalHash, new CanonicalWorldStateHasher().Compute(opened));
         Console.WriteLine($"GA_NEXT_R244B_PASS seed={seed} scenarios={sites.Count} state_preserved=true");
+    }
+
+    [Fact]
+    public void R244CTemporalRiverShadowUsesActualFractionalTravelAndPreservesOpening()
+    {
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 3);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var identity = FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, fine);
+        var original = Configuration();
+        var policy = new FoundationGameplayEconomicConfiguration(
+            new FoundationNaturalTransportSeedingPolicy(
+                new FoundationNaturalTransportCostBand(250_000UL, 1_000_000UL),
+                new FoundationNaturalTransportCostBand(1_000_000UL, 500_000UL),
+                new FoundationNaturalTransportCostBand(25_000UL, 100_000UL), 10_000UL),
+            original.MonetaryConstruction, original.Settlement, original.OpeningBalances);
+        var opened = FoundationFineFirstEconomicCycleGate.OpenNewEconomy(
+            demo.Snapshot, world, incidence, fine, identity, policy);
+        var topology = FoundationFineAquaticTopology.GenerateSpillThermal(world, incidence, fine);
+        var banks = topology.BankAccesses.Where(a => a.Water.Kind == FoundationAquaticLocationKind.RiverEdge)
+            .GroupBy(a => a.Water).First().OrderBy(a => a.Land.Value).ToArray();
+        Assert.Equal(2, banks.Length);
+        var tiles = incidence.TileIncidences.ToDictionary(x => x.PhysicalTacticalTileId.FineStrategicCellId);
+        var source = tiles[banks[0].Land];
+        var destination = tiles[banks[1].Land];
+        var relocated = opened.WithWorkers(new PhysicalWorkerRuntimeState(opened.Workers.Workers.Select(w =>
+        {
+            var site = w.Owner == Red ? source : destination;
+            return w.WithTacticalLocationAndActivity(site.PhysicalTacticalTileId,
+                site.IncidentCoarseCellIds.OrderBy(x => x.Value).First(), w.Activity);
+        }), true, true));
+        var worker = relocated.Workers.Workers.First(w => w.Owner == Red && w.Activity == PhysicalWorkerActivity.Producing);
+        var validator = new PhysicalTacticalWorkerMoveEventExecutor(world, incidence, fine, identity);
+        Assert.True(validator.CheckEdge(source.PhysicalTacticalTileId, destination.PhysicalTacticalTileId).HasValue);
+        var before = FoundationPersistedEdgeTravelTransitions.DeployEmpty(relocated);
+        var firstHash = new CanonicalWorldStateHasher().Compute(before);
+        var phase = new FoundationEdgeTravelTurnPhase(validator, new FoundationGroundEdgeTravelTimePolicy(1_400_000UL));
+        var turn = new TurnNumber(1UL);
+        var resolved = phase.Resolve(new TurnResolutionInput(before, new ISimulationCommand[]
+        {
+            new FoundationEdgeTravelTurnCommand(new CommandId(turn, 1UL), worker.Owner, worker.Id,
+                destination.PhysicalTacticalTileId, isStart: true)
+        }, new SimulationContext(turn, new SimulationSeed(712UL))), before);
+        var firstEvent = Assert.IsType<FoundationEdgeTravelTurnEvent>(Assert.Single(resolved.Events));
+        var end1 = resolved.ResultingWorldState;
+        var end1Hash = new CanonicalWorldStateHasher().Compute(end1);
+        var first = FoundationTemporalEconomicTurnProjector.Project(before, end1, new[] { firstEvent }, policy.Settlement.Demand);
+        Assert.DoesNotContain(first.Production, p => p.Worker == worker.Id);
+        var (end2, receipt) = FoundationPersistedEdgeTravelTransitions.Advance(end1, worker.Id, validator);
+        var secondEvent = new FoundationEdgeTravelTurnEvent(
+            new EventId(new CommandId(new TurnNumber(2UL), 1UL), 1UL), worker.Owner, worker.Id,
+            destination.PhysicalTacticalTileId, receipt);
+        var second = FoundationTemporalEconomicTurnProjector.Project(end1, end2, new[] { secondEvent }, policy.Settlement.Demand);
+        var output = Assert.Single(second.Production, p => p.Worker == worker.Id);
+        Assert.Equal(600_000U, output.EffortMicro);
+        Assert.Equal(destination.PhysicalTacticalTileId, output.Node);
+        Assert.Equal(600_000UL, output.ProducedMicro);
+        Assert.Equal(400_000U, second.Slices.Single(s => s.Worker == worker.Id && s.Node == source.PhysicalTacticalTileId).PresenceMicro);
+        Assert.Equal(600_000U, second.Slices.Single(s => s.Worker == worker.Id && s.Node == destination.PhysicalTacticalTileId).PresenceMicro);
+        Assert.Throws<InvalidOperationException>(() => FoundationRiverShadowMarket.CompareTemporal(end1, world, incidence, fine, policy, first));
+
+        void Evaluate(int ordinal, WorldState opening, FoundationTemporalEconomicTurnInputs inputs)
+        {
+            var hash = new CanonicalWorldStateHasher().Compute(opening);
+            var native = FoundationTemporalNativeMarketInputs.FromTemporal(opening, inputs, policy.Settlement.Demand);
+            var comparison = FoundationRiverShadowMarket.CompareTemporal(opening, world, incidence, fine, policy, inputs);
+            Assert.Equal(6_000_000UL, inputs.TotalPresenceMicro);
+            Assert.Equal(ordinal == 1 ? 4_000_000UL : 4_600_000UL, inputs.TotalProductionMicro);
+            foreach (var arm in new[] { comparison.Baseline, comparison.Hydrology })
+            {
+                Assert.Equal(inputs.TotalProductionMicro, arm.SoldGoodsMicro);
+                Assert.Equal(native.TotalCommodityDemandMicro, arm.MarketTotals.Aggregate(0UL, (sum, row) => checked(sum + row.DemandMicro)));
+                Assert.Equal(arm.GrossScaled, arm.FreightScaled + arm.TreasuryCreditScaled);
+                Assert.Equal(arm.NetScaled + arm.TaxScaled + arm.TollScaled, arm.TreasuryCreditScaled);
+                Assert.All(arm.Sales, sale => Assert.True(sale.NetScaled.Sign >= 0));
+                Assert.Equal(native.SupplyLots.Select(l => (l.Owner, l.Tile, l.Occupation, l.Commodity)).ToHashSet().Count,
+                    arm.Sales.Select(s => (s.Seller, s.Source, s.Occupation, s.Commodity)).Distinct().Count());
+            }
+            Assert.Equal(0UL, comparison.Baseline.RiverGoodsMicro);
+            Assert.Equal(hash, new CanonicalWorldStateHasher().Compute(opening));
+            Console.WriteLine($"GA_NEXT_R244C_TURN turn={ordinal} presence={inputs.TotalPresenceMicro} demand={native.TotalCommodityDemandMicro} sold={inputs.TotalProductionMicro} a_remote={comparison.Baseline.RemoteGoodsMicro} b_remote={comparison.Hydrology.RemoteGoodsMicro} b_river={comparison.Hydrology.RiverGoodsMicro} a_freight={comparison.Baseline.FreightScaled} b_freight={comparison.Hydrology.FreightScaled} a_credit={comparison.Baseline.TreasuryCreditScaled} b_credit={comparison.Hydrology.TreasuryCreditScaled} state_preserved=true");
+        }
+        Evaluate(1, before, first);
+        Evaluate(2, end1, second);
+        Assert.Equal(firstHash, new CanonicalWorldStateHasher().Compute(before));
+        Assert.Equal(end1Hash, new CanonicalWorldStateHasher().Compute(end1));
+
+        // Isolate the existing natural access quote without changing it:
+        // two river bank accesses alone are a lower bound on a direct
+        // bank-to-bank aquatic path (before any reach movement).
+        var graph = FoundationSpillMixedFreightPreview.FromSnapshot(before, world, incidence, fine,
+            policy.OperatingTransport, policy.MonetaryConstruction, Red);
+        var ports = graph.Links.Where(l => l.PortAccess is { } p && p.Water == banks[0].Water).ToArray();
+        Assert.Equal(2, ports.Length);
+        var accessFloor = ports.Aggregate(0UL, (sum, l) => checked(sum + l.AtoBHalfMicro));
+        var a = FoundationMixedLocation.Ground(banks[0].Land);
+        var b = FoundationMixedLocation.Ground(banks[1].Land);
+        var direct = graph.FindRoute(a, b, groundOnly: true);
+        Console.WriteLine($"GA_NEXT_R244C_ACCESS seed=20261012 river={banks[0].Water.Ordinal} two_bank_half_micro={accessFloor} ground_only_half_micro={direct?.CostHalfMicro}");
+        Console.WriteLine("GA_NEXT_R244C_PASS temporal_turns=2 same_opening=true no_authoritative_close=true");
     }
 }
