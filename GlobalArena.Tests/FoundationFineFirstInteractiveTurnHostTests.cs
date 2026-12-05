@@ -677,4 +677,51 @@ public sealed class FoundationFineFirstInteractiveTurnHostTests
         Assert.Equal(hash, new CanonicalWorldStateHasher().Compute(opened));
         Console.WriteLine("GA_NEXT_R244F_PASS participants=2 domestic_once=true unrelated_hidden=true replay_geometry=true no_publication=true state_preserved=true");
     }
+
+    [Fact]
+    public void R244GRestrictedMixedTemporalJournalCreditsRealTreasuryAndReplays()
+    {
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 3);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var identity = FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, fine);
+        var policy = Configuration();
+        var opened = FoundationFineFirstEconomicCycleGate.OpenNewEconomy(
+            demo.Snapshot, world, incidence, fine, identity, policy);
+        var current = FoundationPersistedEdgeTravelTransitions.DeployEmpty(opened);
+        var openingHash = new CanonicalWorldStateHasher().Compute(current);
+        var original = current;
+        var validator = new PhysicalTacticalWorkerMoveEventExecutor(world, incidence, fine, identity);
+        var movement = new FoundationGroundEdgeTravelTimePolicy(1_400_000UL);
+        var mixed = new FoundationMixedTemporalSettlementConfiguration(world, policy);
+        for (ulong turn = 1; turn <= 2; turn++)
+        {
+            var context = new SimulationContext(new TurnNumber(turn), new SimulationSeed(712UL));
+            var receipt = FoundationTemporalEconomicJournalGate.CloseAndReplayWithInvestments(
+                current, Array.Empty<ISimulationEvent>(), validator, movement, incidence,
+                policy.Settlement, context, investmentExecutor: null, signedFine: fine, mixedSettlement: mixed);
+            var ev = receipt.EconomicEvent;
+            Assert.True(receipt.ReplayMatched);
+            Assert.True(ev.UsesMixedFreight);
+            Assert.Null(ev.AuditedParticipantEdges);
+            Assert.NotNull(ev.AuditedMixedParticipantGeometry);
+            Assert.Equal(2, ev.AuditedMixedParticipantGeometry!.Count);
+            Assert.Equal(turn, receipt.Next.Treasury.LastSettledEconomicCycleOrdinal);
+            Assert.Equal(5_000_000UL, ev.ProducedGoodsMicro);
+            Assert.True(ev.GrossSalesScaled.Sign > 0);
+            Assert.Equal(ev.GrossSalesScaled, ev.PhysicalFreightScaled + ev.TotalCivilizationCreditsScaled);
+            foreach (var credit in ev.Credits)
+                Assert.Equal(credit.CashCreditScaled, receipt.Next.Treasury.Get(credit.Civilization).CashScaled -
+                    current.Treasury.Get(credit.Civilization).CashScaled);
+            Assert.Throws<InvalidOperationException>(() => FoundationTemporalEconomicJournalGate.ReplayJournal(
+                current, receipt.Journal, validator, movement, incidence, policy.Settlement, context, fine));
+            current = receipt.Next;
+            Console.WriteLine($"GA_NEXT_R244G_TURN cycle={turn} sold={ev.ProducedGoodsMicro} gross={ev.GrossSalesScaled} freight={ev.PhysicalFreightScaled} credits={ev.TotalCivilizationCreditsScaled} replay=true");
+        }
+        Assert.Equal(openingHash, new CanonicalWorldStateHasher().Compute(original));
+        Console.WriteLine("GA_NEXT_R244G_PASS real_treasury=true independent_replay=true restricted_opt_in=true normal_host_unchanged=true");
+    }
 }

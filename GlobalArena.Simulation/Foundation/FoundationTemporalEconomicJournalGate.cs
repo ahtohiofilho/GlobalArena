@@ -41,9 +41,22 @@ public sealed class FoundationTemporalSalesSettledEvent : ISimulationEvent
     internal void AttachAuditedParticipantEdges(
         IReadOnlyDictionary<CivilizationId, IReadOnlyList<FoundationPhysicalTradeEdgeLoad>> edges)
     {
-        if (AuditedParticipantEdges is not null)
+        if (AuditedParticipantEdges is not null || AuditedMixedParticipantGeometry is not null)
             throw new InvalidOperationException("Temporal trade evidence is immutable.");
         AuditedParticipantEdges = edges ?? throw new ArgumentNullException(nameof(edges));
+    }
+
+    // Mutually exclusive with the old edge-only proof. Not a public
+    // settlement input and never inferred from an absent legacy edge list.
+    internal IReadOnlyDictionary<CivilizationId, IReadOnlyList<FoundationMixedTradeGeometrySegment>>?
+        AuditedMixedParticipantGeometry { get; private set; }
+    public bool UsesMixedFreight => AuditedMixedParticipantGeometry is not null;
+    internal void AttachAuditedMixedParticipantGeometry(
+        IReadOnlyDictionary<CivilizationId, IReadOnlyList<FoundationMixedTradeGeometrySegment>> geometry)
+    {
+        if (AuditedMixedParticipantGeometry is not null || AuditedParticipantEdges is not null)
+            throw new InvalidOperationException("Mixed trade evidence is immutable and exclusive.");
+        AuditedMixedParticipantGeometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
     }
 
     // Private seller-paid physical cargo, independently rebuilt during replay.
@@ -190,7 +203,8 @@ public static class FoundationTemporalEconomicJournalGate
         FoundationPersistentWorkerTurnScheduler? persistentScheduler = null,
         FoundationFundedWorkerIntentJournal? fundedIntents = null,
         bool enableDemographicGrowth = false, FoundationAgriculturalProductionPolicy? agriculture = null, FoundationOperationalFreightShadowPolicy? operationalPolicy = null, bool enableNavalSettlement = false,
-        FoundationInventoryDemandProjector? inventoryDemand = null, bool automaticBirths = false)
+        FoundationInventoryDemandProjector? inventoryDemand = null, bool automaticBirths = false,
+        FoundationMixedTemporalSettlementConfiguration? mixedSettlement = null)
     {
         ArgumentNullException.ThrowIfNull(beginning);
         ArgumentNullException.ThrowIfNull(physicalAndInvestmentEvents);
@@ -201,7 +215,7 @@ public static class FoundationTemporalEconomicJournalGate
                 "Temporal cash cannot close without a bound opt-in world and funded treasury.");
         using var profile = FoundationTurnProfiler.Measure("journal_close_and_replay");
         var executor = new ReplayExecutor(beginning, movement, movementPolicy,
-            incidence, economicPolicy, signedFine, investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand, automaticBirths);
+            incidence, economicPolicy, signedFine, investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand, automaticBirths, mixedSettlement);
         var staged = beginning;
         using (FoundationTurnProfiler.Measure("journal_stage_events"))
             foreach (var ev in physicalAndInvestmentEvents)
@@ -213,7 +227,7 @@ public static class FoundationTemporalEconomicJournalGate
             executor.VerifiedInvestmentCount,
             incidence, economicPolicy, context, signedFine, executor.VerifiedTimeline, agriculture, operationalPolicy,
             persistentScheduler?.UsesLocalPriceAllocation == true, enableNavalSettlement,
-            persistentScheduler?.MineralPolicy, executor.VerifiedCalendarOpening, inventoryDemand);
+            persistentScheduler?.MineralPolicy, executor.VerifiedCalendarOpening, inventoryDemand, mixedSettlement);
         // Resolution solves once; the fresh journal executor below solves
         // independently once more. Avoid an unneeded third market pass.
         var actual = expected;
@@ -243,7 +257,7 @@ public static class FoundationTemporalEconomicJournalGate
                 wasEligible: true, wasExecuted: true)).ToArray());
         var independent = ReplayJournal(beginning, journal, movement,
             movementPolicy, incidence, economicPolicy, context, signedFine,
-            investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand, automaticBirths);
+            investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand, automaticBirths, mixedSettlement);
         var hash = Hasher.Compute(actual);
         if (hash != Hasher.Compute(independent))
             throw new InvalidOperationException(
@@ -268,13 +282,14 @@ public static class FoundationTemporalEconomicJournalGate
         FoundationPersistentWorkerTurnScheduler? persistentScheduler = null,
         FoundationFundedWorkerIntentJournal? fundedIntents = null,
         bool enableDemographicGrowth = false, FoundationAgriculturalProductionPolicy? agriculture = null, FoundationOperationalFreightShadowPolicy? operationalPolicy = null, bool enableNavalSettlement = false,
-        FoundationInventoryDemandProjector? inventoryDemand = null, bool automaticBirths = false)
+        FoundationInventoryDemandProjector? inventoryDemand = null, bool automaticBirths = false,
+        FoundationMixedTemporalSettlementConfiguration? mixedSettlement = null)
     {
         ArgumentNullException.ThrowIfNull(beginning);
         ArgumentNullException.ThrowIfNull(journal);
         using var profile = FoundationTurnProfiler.Measure("independent_replay");
         var executor = new ReplayExecutor(beginning, movement, movementPolicy,
-            incidence, economicPolicy, signedFine, investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand, automaticBirths);
+            incidence, economicPolicy, signedFine, investmentExecutor, constructionPhase, persistentScheduler, fundedIntents, enableDemographicGrowth, agriculture, operationalPolicy, enableNavalSettlement, inventoryDemand, automaticBirths, mixedSettlement);
         var state = new SimulationEventLogReplayer(executor).Replay(
             new SimulationReplayInput(beginning, journal, context));
         if (!executor.IsClosed)
@@ -296,7 +311,8 @@ public static class FoundationTemporalEconomicJournalGate
         FoundationPersistentWorkerTurnEvent? timeline = null, FoundationAgriculturalProductionPolicy? agriculture = null, FoundationOperationalFreightShadowPolicy? operationalPolicy = null,
         bool retainLocalPriceHistory = false, bool enableNavalSettlement = false,
         FoundationMineralProductionPolicy? minerals = null, WorldState? verifiedCalendarOpening = null,
-        FoundationInventoryDemandProjector? inventoryDemand = null)
+        FoundationInventoryDemandProjector? inventoryDemand = null,
+        FoundationMixedTemporalSettlementConfiguration? mixedSettlement = null)
     {
         using var profile = FoundationTurnProfiler.Measure("economic_derive");
         if (policy.UseTemporalProgressiveDistribution && !retainLocalPriceHistory)
@@ -388,14 +404,18 @@ public static class FoundationTemporalEconomicJournalGate
         }
         if (agriculture is not null && installed.Any(d => agriculture.Commodities.Contains(d.Commodity)))
             throw new InvalidOperationException("Food inventory demand requires a separate nutrition attribution contract.");
-        var financial = FoundationTemporalFinancialReconciler.Evaluate(
-            beginning, incidence, calendar, policy, signedFine, beginning.Constructions.IsInitialized ? beginning : staged, operationalPolicy, installed);
+        var freightSource = beginning.Constructions.IsInitialized ? beginning : staged;
+        var mixed = mixedSettlement is null ? null : FoundationMixedTemporalFinancialBridge.Evaluate(
+            beginning, freightSource, incidence, signedFine!, calendar, policy, mixedSettlement);
+        var financial = mixed is null ? FoundationTemporalFinancialReconciler.Evaluate(
+            beginning, incidence, calendar, policy, signedFine, freightSource, operationalPolicy, installed) : null;
+        var accounting = mixed?.Accounting ?? financial!.Accounting;
         ulong ordinal = checked(staged.Treasury.LastSettledEconomicCycleOrdinal + 1UL);
         if (staged.Treasury.HasClosedEconomicCycle &&
             staged.Treasury.LastSettledCargoUnitCode != policy.Cargo.CargoUnitCode)
             throw new InvalidOperationException(
                 "Temporal market cannot change historical cargo units.");
-        var credits = financial.Accounting.Accounts
+        var credits = accounting.Accounts
             .Select(row => new FoundationCivilizationEconomicSettlementCredit(
                 row.Civilization, row.SellerNetScaled, row.RevenueTaxScaled,
                 row.TollIncomeScaled, row.SellerNetScaled +
@@ -413,27 +433,29 @@ public static class FoundationTemporalEconomicJournalGate
             Hasher.Compute(beginning), Hasher.Compute(staged),
             staged.Revision, ordinal, calendar.Presence.ScheduleDigest,
             policy.Cargo.CargoUnitCode, calendar.TotalProductionMicro,
-            financial.Accounting.GrossSalesScaled,
-            financial.Accounting.PhysicalFreightScaled,
-            financial.Accounting.NetSellerReceiptsScaled,
-            financial.Accounting.RevenueTaxScaled,
-            financial.Accounting.ExternalTollsScaled, credits,
-            agriculture is null ? null : FoundationSettledFoodIntake.Attribute(beginning, calendar, financial.Distribution, agriculture.Commodities), financial.OperationalQuotes, policy.UseTemporalProgressiveDistribution, policy.RequireSafeProgressiveRoutes, policy.UseBoundedSafeProgressiveRoutes);
+            accounting.GrossSalesScaled,
+            accounting.PhysicalFreightScaled,
+            accounting.NetSellerReceiptsScaled,
+            accounting.RevenueTaxScaled,
+            accounting.ExternalTollsScaled, credits,
+            agriculture is null ? null : FoundationSettledFoodIntake.Attribute(beginning, calendar, financial!.Distribution, agriculture.Commodities), financial?.OperationalQuotes, policy.UseTemporalProgressiveDistribution, policy.RequireSafeProgressiveRoutes, policy.UseBoundedSafeProgressiveRoutes);
         if (System.Environment.GetEnvironmentVariable("GA_NEXT_R240N1_ROOT_AUDIT") == "1" &&
             System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1")
             FoundationSettledFoodIntake.ObserveRootNutrition(ordinal, beginning,
                 ev.FoodIntake ?? throw new InvalidOperationException("Root audit requires settled food intake."));
-        ev.AttachAuditedParticipantEdges(
-            FoundationSettledTradeParticipantProjection.FromTemporalDistribution(
-                beginning.Constructions.IsInitialized ? beginning : staged,
-                incidence, policy.Cargo, financial.Distribution));
+        if (mixed is null)
+            ev.AttachAuditedParticipantEdges(
+                FoundationSettledTradeParticipantProjection.FromTemporalDistribution(
+                    freightSource, incidence, policy.Cargo, financial!.Distribution));
+        else
+            ev.AttachAuditedMixedParticipantGeometry(mixed.ParticipantGeometry);
         // Explicit synthetic CI diagnostic only. Never alter the solver,
         // participant read contract, canonical state, or normal game output.
-        if (System.Environment.GetEnvironmentVariable("GA_NEXT_R239F_TRADE_AUDIT") == "1" &&
+        if (mixed is null && System.Environment.GetEnvironmentVariable("GA_NEXT_R239F_TRADE_AUDIT") == "1" &&
             System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1")
         {
-            var remote = financial.Accounting.Lines.Where(l => l.SourceTile != l.BuyerTile).ToArray();
-            var worldEdges = financial.Distribution.AllocationAudit.Freight.UsedEdges.Count;
+            var remote = accounting.Lines.Where(l => l.SourceTile != l.BuyerTile).ToArray();
+            var worldEdges = financial!.Distribution.AllocationAudit.Freight.UsedEdges.Count;
             Console.WriteLine($"GA_NEXT_R239F_KERNEL cycle={ordinal} world_remote_deliveries={remote.Length} world_edges={worldEdges} world_freight_scaled={ev.PhysicalFreightScaled}");
             foreach (var owner in beginning.Civilizations.Civilizations)
             {
@@ -447,19 +469,20 @@ public static class FoundationTemporalEconomicJournalGate
                     throw new InvalidOperationException("Participant has audited crossings without remote accounting lines.");
             }
         }
-        ev.AttachAuditedSellerCargo(FoundationSettledSellerCargo.FromDistribution(
-            ordinal,policy.Cargo,financial.Distribution));
+        if (mixed is null)
+            ev.AttachAuditedSellerCargo(FoundationSettledSellerCargo.FromDistribution(
+                ordinal,policy.Cargo,financial!.Distribution));
         ev.AttachAuditedLocalPrices(FoundationSettledLocalPriceSnapshot.FromAccounting(
-            ordinal, financial.Accounting.Lines));
+            ordinal, accounting.Lines));
         ev.AttachAuditedLocalEconomics(FoundationSettledLocalEconomics.FromClose(ordinal, calendar,
-            financial.Accounting.Lines, ev.AuditedLocalPrices!, policy.Demand.Commodities, installed));
+            accounting.Lines, ev.AuditedLocalPrices!, policy.Demand.Commodities, installed));
         if (System.Environment.GetEnvironmentVariable("GA_NEXT_R240A_SHADOW_AUDIT") == "1" &&
             System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1")
         {
             FoundationSustainabilityShadowAudit.Observe(staged, ordinal, calendar.Presence.Demand,
-                installed, ev.AuditedLocalPrices!, financial.Accounting);
+                installed, ev.AuditedLocalPrices!, accounting);
             FoundationRealizedMaintenance.Observe(staged, ordinal,
-                ev.AuditedLocalEconomics!, financial.Accounting);
+                ev.AuditedLocalEconomics!, accounting);
             if (auditWorkerDemand && provenance is not null)
             {
                 var assetContributions = calendar.Presence.WorkerDemandContributions!
@@ -546,8 +569,12 @@ public static class FoundationTemporalEconomicJournalGate
             received.TotalCivilizationCreditsScaled !=
                 expected.TotalCivilizationCreditsScaled ||
             !received.Credits.SequenceEqual(expected.Credits) ||
-            !FoundationSettledTradeParticipantProjection.Identical(
-                received.AuditedParticipantEdges, expected.AuditedParticipantEdges) ||
+            received.UsesMixedFreight != expected.UsesMixedFreight ||
+            (expected.UsesMixedFreight
+                ? !FoundationMixedTradeParticipantProjection.Identical(
+                    received.AuditedMixedParticipantGeometry, expected.AuditedMixedParticipantGeometry)
+                : !FoundationSettledTradeParticipantProjection.Identical(
+                    received.AuditedParticipantEdges, expected.AuditedParticipantEdges)) ||
             (received.AuditedSellerCargo is not null &&
                 (expected.AuditedSellerCargo is null || !received.AuditedSellerCargo.Identical(expected.AuditedSellerCargo))) ||
             (received.AuditedLocalPrices is not null &&
@@ -588,6 +615,7 @@ public static class FoundationTemporalEconomicJournalGate
         private readonly FoundationAgriculturalProductionPolicy? _agriculture;
         private readonly FoundationOperationalFreightShadowPolicy? _operationalPolicy;
         private readonly FoundationInventoryDemandProjector? _inventoryDemand;
+        private readonly FoundationMixedTemporalSettlementConfiguration? _mixedSettlement;
         private readonly FoundationPersistentWorkerTurnScheduler? _scheduler;
         private readonly FoundationFundedWorkerIntentJournal? _fundedIntents;
         private readonly HashSet<EventId> _persistentIds = new();
@@ -610,9 +638,25 @@ public static class FoundationTemporalEconomicJournalGate
             FoundationConstructionCollectiveTurnPhase? constructionPhase,
             FoundationPersistentWorkerTurnScheduler? persistentScheduler,
             FoundationFundedWorkerIntentJournal? fundedIntents, bool enableDemographicGrowth, FoundationAgriculturalProductionPolicy? agriculture, FoundationOperationalFreightShadowPolicy? operationalPolicy, bool enableNavalSettlement,
-            FoundationInventoryDemandProjector? inventoryDemand, bool automaticBirths)
+            FoundationInventoryDemandProjector? inventoryDemand, bool automaticBirths,
+            FoundationMixedTemporalSettlementConfiguration? mixedSettlement)
         {
             _beginning = beginning;
+            _mixedSettlement = mixedSettlement;
+            // First real journal opt-in is deliberately limited to the
+            // nonpersistent calendar. Nutrition, seller-cargo consumers,
+            // inventory, construction and naval flows must not be silently
+            // dropped. Normal host does not request this mode yet.
+            if (mixedSettlement is not null && (signedFine is null ||
+                !ReferenceEquals(policy, mixedSettlement.Gameplay.Settlement) ||
+                persistentScheduler is not null || beginning.WorkerOrders.IsInitialized ||
+                constructionPhase is not null || investment is not null ||
+                beginning.Constructions.IsInitialized || agriculture is not null ||
+                inventoryDemand is not null || operationalPolicy is not null ||
+                enableDemographicGrowth || automaticBirths || enableNavalSettlement ||
+                beginning.HumanEfficiency is not null || beginning.PurchasedDemography.IsInitialized ||
+                policy.UseTemporalProgressiveDistribution))
+                throw new InvalidOperationException("Restricted mixed journal requires a signed nonpersistent calendar.");
             _navalSettlement = enableNavalSettlement;
             if (_navalSettlement && (beginning.EdgeTravels.NavalCargoMicroPerWorker is null || persistentScheduler is null || operationalPolicy is not null))
                 throw new InvalidOperationException("Naval settlement requires priced persistent capital-only freight.");
@@ -788,12 +832,12 @@ public static class FoundationTemporalEconomicJournalGate
                 _localEvents, _investmentCount, _incidence, _policy,
                 context, _signedFine, VerifiedTimeline, _agriculture, _operationalPolicy,
                 _scheduler?.UsesLocalPriceAllocation == true, _navalSettlement,
-                _scheduler?.MineralPolicy, VerifiedCalendarOpening, _inventoryDemand);
+                _scheduler?.MineralPolicy, VerifiedCalendarOpening, _inventoryDemand, _mixedSettlement);
             RequireIdentical(monetary, derived);
             // Older journals need not carry derived local prices. Rebuild
             // them only from the already independently verified close.
-            if (monetary.AuditedSellerCargo is null)
-                monetary.AttachAuditedSellerCargo(derived.AuditedSellerCargo!);
+            if (monetary.AuditedSellerCargo is null && derived.AuditedSellerCargo is not null)
+                monetary.AttachAuditedSellerCargo(derived.AuditedSellerCargo);
             if (monetary.AuditedLocalPrices is null)
                 monetary.AttachAuditedLocalPrices(derived.AuditedLocalPrices!);
             if (monetary.AuditedLocalEconomics is null)

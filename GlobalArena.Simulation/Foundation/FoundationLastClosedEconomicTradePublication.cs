@@ -267,6 +267,8 @@ internal sealed class FoundationEconomicTradeCycleReadBoundary
     {
         ArgumentNullException.ThrowIfNull(settled);
         ArgumentNullException.ThrowIfNull(committedSnapshot);
+        if (settled.UsesMixedFreight)
+            throw new InvalidOperationException("Mixed settlement needs the dedicated participant publication path.");
         var audited = settled.AuditedParticipantEdges;
         if (settled.Id.OriginKind != EventOriginKind.System ||
             settled.Id.SystemPhaseId != FoundationTemporalEconomicJournalGate.StablePhaseId ||
