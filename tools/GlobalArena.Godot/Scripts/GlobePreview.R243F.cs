@@ -16,6 +16,9 @@ public partial class GlobePreview
     private Button? _r243fNextProfile;
     private int _r243fMode;
     private bool _r243lIntegrated;
+    private bool _r243vIntegrated;
+    private FoundationFineRiverThermalNavigation? _r243vThermal;
+    private FoundationFineAquaticTopology? _r243vAquatic;
     private bool _r243oCompare;
     private bool _r243pThermalCompare;
     private bool _r243qThermalCompare;
@@ -49,11 +52,12 @@ public partial class GlobePreview
         PhysicalTacticalIncidenceMap incidence, FoundationFineFirstPhysicalGeography geography,
         RuntimeWorldBinding binding, StrategicSphericalGeometry geometry)
     {
+        _r243vIntegrated = System.Environment.GetEnvironmentVariable("GA_NEXT_R243V_INTEGRATED_HYDROLOGY") == "1";
         _r243lIntegrated = System.Environment.GetEnvironmentVariable("GA_NEXT_R243L_INTEGRATED_HYDROLOGY") == "1";
         _r243qThermalCompare = System.Environment.GetEnvironmentVariable("GA_NEXT_R243Q_THERMAL_COMPARE") == "1";
         _r243pThermalCompare = _r243qThermalCompare || System.Environment.GetEnvironmentVariable("GA_NEXT_R243P_THERMAL_COMPARE") == "1";
         _r243oCompare = _r243pThermalCompare || System.Environment.GetEnvironmentVariable("GA_NEXT_R243O_COMPARE_HYDROLOGY") == "1";
-        if (!_r243oCompare && !_r243lIntegrated && System.Environment.GetEnvironmentVariable("GA_NEXT_R243F_HYDROLOGY") != "1") return;
+        if (!_r243vIntegrated && !_r243oCompare && !_r243lIntegrated && System.Environment.GetEnvironmentVariable("GA_NEXT_R243F_HYDROLOGY") != "1") return;
         var identity = binding.HasMineralWorldIdentity
             ? FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, geography)
             : FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, geography);
@@ -63,7 +67,19 @@ public partial class GlobePreview
         _r243fBoundary = FoundationFineBoundaryHydrology.Generate(hydrology);
         _r243fDepressions = FoundationFineDepressionPotential.Generate(hydrology, _r243fBoundary);
         _r243fGeometry = geometry;
-        if (_r243oCompare)
+        if (_r243vIntegrated)
+        {
+            _r243vThermal = FoundationFineRiverThermalNavigation.Generate(world, incidence, geography);
+            _r243vAquatic = FoundationFineAquaticTopology.GenerateSpillThermal(world, incidence, geography);
+            if (_r243vThermal.SourceIdentity != _r243fBoundary.SourceIdentity ||
+                _r243vAquatic.SourceIdentity != _r243vThermal.SourceIdentity || !_r243vAquatic.UsesSpillThermal ||
+                !_r243vAquatic.Locations.Where(n => n.Kind == FoundationAquaticLocationKind.RiverEdge)
+                    .Select(n => n.Ordinal).SequenceEqual(_r243vThermal.Readings
+                    .Where(r => r.Kind == FoundationFineRiverKind.NavigableCandidate)
+                    .Select(r => r.Hydraulic.Edge.Flow.Edge.Value)))
+                throw new InvalidOperationException("Integrated visual requires identical signed B.2 candidate sets.");
+        }
+        else if (_r243oCompare)
         {
             var spill = FoundationFineSpillDrainage.Generate(hydrology);
             var basins = FoundationFineSpillBasinDrainage.Generate(hydrology);
@@ -133,7 +149,7 @@ public partial class GlobePreview
             _r243fNextProfile = new Button
             {
                 Name = "R243FHydrologyNextProfile",
-                Text = _r243pThermalCompare ? "NEXT THERMAL / OFF" : _r243oCompare ? "NEXT MODEL / OFF" : "NEXT PROFILE / OFF",
+                Text = _r243vIntegrated ? "NEXT HYDROLOGY / OFF" : _r243pThermalCompare ? "NEXT THERMAL / OFF" : _r243oCompare ? "NEXT MODEL / OFF" : "NEXT PROFILE / OFF",
                 Position = new Vector2(12f, 82f),
                 CustomMinimumSize = new Vector2(168f, 30f),
                 MouseFilter = Control.MouseFilterEnum.Stop,
@@ -150,7 +166,7 @@ public partial class GlobePreview
     private bool CycleR243FHydrology()
     {
         if (_r243fBoundary is null || _mapMode != SignedG18MapMode) return false;
-        _r243fMode = (_r243fMode + 1) % (_r243oCompare ? R243ComparisonCount + 1 : R243ActiveProfiles.Length + 1);
+        _r243fMode = (_r243fMode + 1) % (_r243vIntegrated ? 4 : _r243oCompare ? R243ComparisonCount + 1 : R243ActiveProfiles.Length + 1);
         RebuildR243FHydrology();
         return true;
     }
@@ -175,6 +191,11 @@ public partial class GlobePreview
         if (_r243fMode == 0)
         {
             RefreshR243FHydrologyVisibility();
+            return;
+        }
+        if (_r243vIntegrated)
+        {
+            RebuildR243VHydrology();
             return;
         }
         if (_r243oCompare)
@@ -307,5 +328,96 @@ public partial class GlobePreview
             else
                 GD.Print($"GA_NEXT_R243P_COMPARE_READY mode={_r243fMode} canonical={rivers} original={_r243pOriginal} retained={retained}");
         }
+    }
+
+    // Presentation only: all identities and navigation decisions come from
+    // the R243S/R243U logical graph. Width is exactly the R243Q visual
+    // baseline, never a physical distance or a transport coefficient.
+    private void RebuildR243VHydrology()
+    {
+        if (_r243vThermal is null || _r243vAquatic is null ||
+            _r243fGeometry is null || _r243fOverlay is null || _r243fLegend is null) return;
+        var geometry = _r243fGeometry;
+        var thermal = _r243vThermal;
+        var aquatic = _r243vAquatic;
+        bool plain = _r243fMode == 2;
+        bool connections = _r243fMode == 3;
+        var tool = new SurfaceTool();
+        tool.Begin(Mesh.PrimitiveType.Triangles);
+        float width = 0.09f / MathF.Sqrt(geometry.Cells.Count);
+        var plainColor = new Color(0.20f, 0.77f, 1f);
+        var nonNavColor = new Color(0.12f, 0.49f, 1f);
+        var navColor = new Color(0.20f, 1f, 0.92f);
+        var amber = new Color(1f, 0.70f, 0.20f);
+        var accessColor = new Color(0.65f, 0.89f, 0.60f);
+        var mouthColor = new Color(0.90f, 0.97f, 1f);
+        Vector3 Point(StrategicVertexId id) => ToGodot(geometry.GetVertex(id).Position).Normalized();
+        Vector3 Center(StrategicCellId id) => ToGodot(geometry.GetCell(id).Center).Normalized();
+        void Ribbon(Vector3 a, Vector3 b, float w, float radius, Color color)
+        {
+            var side = a.Cross(b).Normalized() * w;
+            var p = (a - side).Normalized() * radius;
+            var q = (a + side).Normalized() * radius;
+            var r = (b + side).Normalized() * radius;
+            var s = (b - side).Normalized() * radius;
+            AddVertex(tool, p, color); AddVertex(tool, q, color); AddVertex(tool, r, color);
+            AddVertex(tool, p, color); AddVertex(tool, r, color); AddVertex(tool, s, color);
+        }
+        var potential = thermal.Drainage.Basins.SelectMany(b => b.PotentialWholeTiles)
+            .Distinct().OrderBy(c => c.Value).ToArray();
+        foreach (var id in potential)
+        {
+            var cell = geometry.GetCell(id);
+            var center = Center(id);
+            Vector3 Inset(StrategicVertexId v) => center.Lerp(Point(v), 0.82f).Normalized() * 1.0016f;
+            for (int i = 0; i < cell.BoundaryVertexIds.Count; i++)
+            {
+                AddVertex(tool, center * 1.0016f, amber);
+                AddVertex(tool, Inset(cell.BoundaryVertexIds[i]), amber);
+                AddVertex(tool, Inset(cell.BoundaryVertexIds[(i + 1) % cell.BoundaryVertexIds.Count]), amber);
+            }
+        }
+        int rivers = 0, nav = 0, restricted = 0;
+        foreach (var row in thermal.Readings)
+        {
+            if (row.Kind == FoundationFineRiverKind.NotCanonized) continue;
+            rivers++;
+            bool navigable = row.Kind == FoundationFineRiverKind.NavigableCandidate;
+            if (navigable) nav++;
+            else if (row.Hydraulic.Kind == FoundationFineRiverKind.NavigableCandidate) restricted++;
+            var f = row.Hydraulic.Edge.Flow;
+            Ribbon(Point(f.From), Point(f.To), width, 1.0025f,
+                plain ? plainColor : navigable ? navColor : nonNavColor);
+        }
+        var byRiver = thermal.Readings.Where(r => r.Kind == FoundationFineRiverKind.NavigableCandidate)
+            .ToDictionary(r => r.Hydraulic.Edge.Flow.Edge.Value);
+        var banks = aquatic.BankAccesses.Where(a => a.Water.Kind == FoundationAquaticLocationKind.RiverEdge).ToArray();
+        var mouths = aquatic.Links.Where(l => l.A.Kind != l.B.Kind).ToArray();
+        if (connections)
+        {
+            foreach (var access in banks)
+            {
+                var f = byRiver[access.Water.Ordinal].Hydraulic.Edge.Flow;
+                var midpoint = (Point(f.From) + Point(f.To)).Normalized();
+                Ribbon(Center(access.Land), midpoint, width * 0.50f, 1.0020f, accessColor);
+            }
+            foreach (var mouth in mouths)
+            {
+                var river = mouth.A.Kind == FoundationAquaticLocationKind.RiverEdge ? mouth.A : mouth.B;
+                var sea = mouth.A.Kind == FoundationAquaticLocationKind.SeaTile ? mouth.A : mouth.B;
+                var f = byRiver[river.Ordinal].Hydraulic.Edge.Flow;
+                Ribbon(Point(f.To), Center(new StrategicCellId(sea.Ordinal)), width * 0.65f, 1.0030f, mouthColor);
+            }
+        }
+        _r243fOverlay.Mesh = rivers + potential.Length == 0 ? null : (tool.Commit() ??
+            throw new InvalidOperationException("Integrated hydrology diagnostic mesh is empty."));
+        string mode = plain ? "R243Q BASELINE" : connections ? "CONNECTIONS" : "NAVIGATION";
+        _r243fLegend.Text = $"HYDROLOGY B.2 | {mode} ({_r243fMode}/3)\n" +
+            (plain ? $"Blue: all rivers {rivers} | Amber: potential tiles {potential.Length}" :
+                $"Blue: {rivers-nav} | Cyan: {nav} | Cold restricted: {restricted}") + "\n" +
+            (connections ? $"Green: river bank accesses {banks.Length} | White: sea links {mouths.Length}" :
+                $"Amber: potential tiles {potential.Length} | Components {thermal.Drainage.Basins.Count}");
+        RefreshR243FHydrologyVisibility();
+        GD.Print($"GA_NEXT_R243V_HYDROLOGY_READY mode={_r243fMode} canonical={rivers} navigable={nav} cold_restricted={restricted} river_banks={banks.Length} sea_links={mouths.Length} potential_tiles={potential.Length} components={thermal.Drainage.Basins.Count} source=signed_fine");
     }
 }
