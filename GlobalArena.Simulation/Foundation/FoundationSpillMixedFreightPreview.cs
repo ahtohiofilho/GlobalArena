@@ -1,4 +1,5 @@
 using GlobalArena.World;
+using GlobalArena.Runtime;
 
 namespace GlobalArena.Simulation.Foundation;
 
@@ -8,15 +9,22 @@ namespace GlobalArena.Simulation.Foundation;
 public sealed record FoundationSpillMixedLink(
     FoundationMixedLocation A, FoundationMixedLocation B, FoundationMixedFreightLinkKind Kind,
     ulong AtoBHalfMicro, ulong BtoAHalfMicro, ulong ReferenceCargoMicro,
-    StrategicEdgeId? GroundEdge = null, FoundationAquaticBankAccess? PortAccess = null);
+    StrategicEdgeId? GroundEdge = null, FoundationAquaticBankAccess? PortAccess = null,
+    PhysicalTacticalEdgeId? InventoryEdge = null, CivilizationId? InfrastructureOwner = null,
+    ulong SellerTariffHalfMicro = 0UL);
 
-public sealed record FoundationSpillMixedRoute(ulong CostHalfMicro, IReadOnlyList<FoundationSpillMixedLink> Links);
+public sealed record FoundationSpillMixedRoute(ulong CostHalfMicro, IReadOnlyList<FoundationSpillMixedLink> Links)
+{
+    public ulong ExternalTariffHalfMicro => Links.Aggregate(0UL, (sum, l) => checked(sum + l.SellerTariffHalfMicro));
+    public ulong PhysicalHalfMicro => checked(CostHalfMicro - ExternalTariffHalfMicro);
+}
 
 /// <summary>Opt-in detached B.2 natural multimodal graph, not a market,
 /// installed capital inventory or unit movement authorization.</summary>
 public sealed class FoundationSpillMixedFreightPreview
 {
     public FoundationFineAquaticTopology Topology { get; }
+    public CivilizationId? QuotedSeller { get; }
     public FoundationFineRiverThermalNavigation Thermal { get; }
     public FoundationRiverDirectionalFreightPreview Directional { get; }
     public IReadOnlyList<FoundationMixedLocation> Locations { get; }
@@ -26,8 +34,9 @@ public sealed class FoundationSpillMixedFreightPreview
 
     private FoundationSpillMixedFreightPreview(FoundationFineAquaticTopology topology,
         FoundationFineRiverThermalNavigation thermal, FoundationRiverDirectionalFreightPreview directional,
-        FoundationMixedLocation[] locations, FoundationSpillMixedLink[] links)
+        FoundationMixedLocation[] locations, FoundationSpillMixedLink[] links, CivilizationId? quotedSeller = null)
     {
+        QuotedSeller = quotedSeller;
         Topology = topology;
         Thermal = thermal;
         Directional = directional;
@@ -41,8 +50,8 @@ public sealed class FoundationSpillMixedFreightPreview
             int a = _indices[l.A], b = _indices[l.B];
             if (a == b || l.AtoBHalfMicro == 0 || l.BtoAHalfMicro == 0)
                 throw new InvalidOperationException("Nonpositive or self link.");
-            _adj[a].Add((b, i, l.AtoBHalfMicro));
-            _adj[b].Add((a, i, l.BtoAHalfMicro));
+            _adj[a].Add((b, i, checked(l.AtoBHalfMicro + l.SellerTariffHalfMicro)));
+            _adj[b].Add((a, i, checked(l.BtoAHalfMicro + l.SellerTariffHalfMicro)));
         }
     }
 
@@ -129,6 +138,74 @@ public sealed class FoundationSpillMixedFreightPreview
                 FoundationMixedFreightLinkKind.Aquatic, ab, ba, ulong.MaxValue));
         }
         return new(topology, thermal, directional, locations, links.ToArray());
+    }
+
+
+    /// <summary>R243Y: read-only, seller-specific candidate prices using an
+    /// actual opening snapshot. Ground and existing coastal crossings retain
+    /// their real capital response, owner and external toll. New river banks
+    /// have only the explicit natural quote: no title or cash invented.
+    /// Requires the unmodified natural freight policy (no research seeding).
+    /// Not a settlement, authoritative candidate adapter or boarding permit.</summary>
+    public static FoundationSpillMixedFreightPreview FromSnapshot(WorldState snapshot,
+        WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography,
+        FoundationNaturalTransportSeedingPolicy operatingPolicy,
+        FoundationMonetaryConstructionPolicy monetaryPolicy, CivilizationId seller,
+        uint crossingMultiplier = 4U)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var binding = snapshot.WorldBinding ?? throw new InvalidOperationException("Missing signed world.");
+        var identity = binding.HasMineralWorldIdentity
+            ? FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, geography)
+            : FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, geography);
+        if (binding != RuntimeWorldBinding.FromFineFirst(world, incidence, geography, identity) ||
+            !snapshot.Transport.HasMonetaryConstructionCosts || !snapshot.Treasury.IsInitialized ||
+            !snapshot.Civilizations.Civilizations.Contains(seller))
+            throw new InvalidOperationException("Mixed freight candidate requires the identical signed economy and real seller.");
+        var projected = FoundationPhysicalAuthoritativeTransportProjector.FromWorld(snapshot, incidence);
+        var costs = projected.Roads.ToDictionary(r => r.Edge.FineStrategicEdgeId);
+        var scales = snapshot.Transport.Edges.ToDictionary(r => r.Edge.FineStrategicEdgeId);
+        var natural = FoundationPhysicalNaturalTransportSeeder.PreviewFineFirst(world, incidence, geography,
+            operatingPolicy, monetaryPolicy).Transport.Edges;
+        // Fail closed rather than multiply an already river-adjusted quote
+        // or silently mix a shallow/research profile with the natural graph.
+        foreach (var n in natural)
+        {
+            var r = scales[n.Edge.FineStrategicEdgeId];
+            if (r.FreePhysicalCostMicroPerWholeCargoUnit != n.FreePhysicalCostMicroPerWholeCargoUnit ||
+                r.NaturalConstructionCostMoneyMicro != n.NaturalConstructionCostMoneyMicro ||
+                r.CargoMicroAtReferenceLoad != n.CargoMicroAtReferenceLoad)
+                throw new InvalidOperationException("Snapshot natural transport differs from the explicit baseline policy.");
+        }
+        var baseGraph = Generate(world, incidence, geography, operatingPolicy, monetaryPolicy, crossingMultiplier);
+        var barrier = baseGraph.Thermal.Readings.Where(r => r.Kind != FoundationFineRiverKind.NotCanonized)
+            .Select(r => r.Hydraulic.Edge.Flow.Edge).ToHashSet();
+        var riverPolicy = new FoundationExperimentalRiverFreightPolicy(
+            FoundationFineRiverThresholds.R243GProvisionalG18, crossingMultiplier);
+        var coastal = incidence.FineTopology.Edges
+            .Where(e => geography.CrossingAtIndices(checked((int)e.IncidentCellIds[0].Value - 1),
+                checked((int)e.IncidentCellIds[1].Value - 1)) == FoundationFineTransportCrossingKind.Port)
+            .ToDictionary(e => (Math.Min(e.IncidentCellIds[0].Value,e.IncidentCellIds[1].Value),
+                Math.Max(e.IncidentCellIds[0].Value,e.IncidentCellIds[1].Value)), e => e.Id);
+        var links = baseGraph.Links.Select(l =>
+        {
+            StrategicEdgeId? id = l.GroundEdge;
+            if (l.PortAccess is { } p && p.Water.Kind == FoundationAquaticLocationKind.SeaTile)
+                id = coastal[(Math.Min(p.Land.Value,p.Water.Ordinal), Math.Max(p.Land.Value,p.Water.Ordinal))];
+            if (!id.HasValue) return l;
+            var row = costs[id.Value];
+            ulong rate = row.PhysicalCostMicroPerWholeCargoUnit;
+            if (l.GroundEdge.HasValue && barrier.Contains(id.Value)) rate = riverPolicy.Apply(rate);
+            ulong toll = row.InfrastructureOwner.HasValue && row.InfrastructureOwner.Value != seller
+                ? checked(2UL * row.ExternalTariffMicroPerWholeCargoUnit) : 0UL;
+            return l with { AtoBHalfMicro = checked(2UL * rate), BtoAHalfMicro = checked(2UL * rate),
+                ReferenceCargoMicro = scales[id.Value].CargoMicroAtReferenceLoad,
+                InventoryEdge = row.Edge, InfrastructureOwner = row.InfrastructureOwner,
+                SellerTariffHalfMicro = toll };
+        }).ToArray();
+        return new(baseGraph.Topology, baseGraph.Thermal, baseGraph.Directional,
+            baseGraph.Locations.ToArray(), links, seller);
     }
 
     public FoundationSpillMixedRoute? FindRoute(FoundationMixedLocation origin,
