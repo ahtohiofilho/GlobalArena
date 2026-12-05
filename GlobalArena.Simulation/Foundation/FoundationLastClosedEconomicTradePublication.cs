@@ -267,8 +267,10 @@ internal sealed class FoundationEconomicTradeCycleReadBoundary
     {
         ArgumentNullException.ThrowIfNull(settled);
         ArgumentNullException.ThrowIfNull(committedSnapshot);
-        if (settled.UsesMixedFreight)
-            throw new InvalidOperationException("Mixed settlement needs the dedicated participant publication path.");
+        var mixed = settled.AuditedMixedParticipantGeometry;
+        if (mixed is not null && (mixed.Count != _participants.Count ||
+            mixed.Keys.Any(civ => !_participants.Contains(civ))))
+            throw new InvalidOperationException("Incomplete mixed participant geometry.");
         var audited = settled.AuditedParticipantEdges;
         if (settled.Id.OriginKind != EventOriginKind.System ||
             settled.Id.SystemPhaseId != FoundationTemporalEconomicJournalGate.StablePhaseId ||
@@ -303,10 +305,32 @@ internal sealed class FoundationEconomicTradeCycleReadBoundary
                     line.ByCommodity.Aggregate(0UL, (sum, item) => checked(sum + item.CargoMicro)) != line.TotalCargoMicro)
                     throw new InvalidOperationException("Invalid replay-verified temporal trade crossing.");
             }
+            IReadOnlyList<FoundationMixedTradeGeometrySegment>? segments = null;
+            if (mixed is not null)
+            {
+                segments = mixed[civ];
+                var seen = new HashSet<(FoundationMixedTradeAnchor,FoundationMixedTradeAnchor)>();
+                bool Valid(FoundationMixedTradeAnchor a) => a.Ordinal > 0UL && a.Ordinal <= (a.Kind switch
+                {
+                    FoundationMixedTradeAnchorKind.TileCenter => _fine.StrategicCellCount,
+                    FoundationMixedTradeAnchorKind.RiverMidpoint => _fine.StrategicEdgeCount,
+                    FoundationMixedTradeAnchorKind.BoundaryVertex => _fine.StrategicVertexCount,
+                    _ => 0UL
+                });
+                foreach (var s in segments)
+                {
+                    if (!Valid(s.A) || !Valid(s.B) || s.A == s.B ||
+                        !seen.Add((s.A,s.B)) || s.TotalCargoMicro == 0UL ||
+                        s.ByCommodity.Any(c => !c.Commodity.IsValid || c.CargoMicro == 0UL) ||
+                        s.ByCommodity.Select(c => c.Commodity).Distinct().Count() != s.ByCommodity.Count ||
+                        s.ByCommodity.Aggregate(0UL,(sum,c) => checked(sum+c.CargoMicro)) != s.TotalCargoMicro)
+                        throw new InvalidOperationException("Invalid replay-verified mixed geometry.");
+                }
+            }
             next.Add(civ, new FoundationLastClosedEconomicTradeView(
                 FoundationEconomicTradeOverlayAvailability.AuthorizedSubset,
                 _binding, _fine, settled.EconomicCycleOrdinal, settled.Id.Turn,
-                committedSnapshot.Revision, hash, settled.CargoUnitCode, visible));
+                committedSnapshot.Revision, hash, settled.CargoUnitCode, visible, segments));
         }
         lock (_sync)
         {

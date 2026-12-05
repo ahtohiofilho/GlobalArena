@@ -1,0 +1,7 @@
+# R244I — Mixed host and participant publication
+
+R244H #954: 33 workflows successful; focused 339/339; persistent mixed close produced 4,257,217 microgoods, 36 food rows, construction and replay passed.
+
+Publish replay-verified mixed geometry at the existing private last-closed boundary. Retain ordinary center-to-center crossing subset for existing connection UI and investment readers. River longitudinal movement or bank/mouth geometry never invents a dual-graph crossing. Both evidence sets are independently replay-compared. Full geometry is immutable and validated against the signed topology bounds. Mixed UI draws only the mixed segments, not the physical subset again; reuse same screen-space black/white ink, horizon clipping and resident tactical filtering; clear stale bands on rebuild. Existing legacy publication and rendering default unchanged.
+
+Persistent host explicit opt-in threaded through the existing atomic collective close. Godot launch environment GA_NEXT_R244_MIXED_TRADE=1 enables the signed persistent land profile using unchanged configuration. No automatic activation of existing launchers, no naval/operational compatibility claim. Existing R219A mixed fixture now exercises publication/read and historical physical subset. Existing legacy graphical smoke remains unchanged; no mixed framebuffer acceptance or live manual play yet. Host opt-in still needs integrated full-profile smoke, including bounded safe allocation/inventory/efficiency. No new workflow, calibration, merge or local compilation.

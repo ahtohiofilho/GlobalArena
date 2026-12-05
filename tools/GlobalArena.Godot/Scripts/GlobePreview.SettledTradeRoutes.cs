@@ -16,6 +16,13 @@ namespace GlobalArena.Godot;
 public partial class GlobePreview
 {
     private StrategicSphericalGeometry? _signedG18RouteGeometry;
+    private StrategicTopology? _signedG18TradeTopology;
+    private IReadOnlyList<GaTradeRenderBand> _mixedSphericalTradeBands = Array.Empty<GaTradeRenderBand>();
+    private int SphericalBandCount => _authorizedGlobeTrade?.MixedSegments is not null
+        ? _mixedSphericalTradeBands.Count : _sphericalTradeBands.Count;
+    private IEnumerable<GaTradeRenderBand> ActiveSphericalBands() =>
+        _authorizedGlobeTrade?.MixedSegments is not null ? _mixedSphericalTradeBands :
+        _sphericalTradeBands.Select(b => new GaTradeRenderBand(b.A,b.B,b.Width));
     private RuntimeWorldBinding? _signedG18WorldBinding;
     private Control? _sphericalTradeInk;
     private readonly List<(PhysicalTacticalEdgeId Id, Vector3 A, Vector3 B, float Width)> _sphericalTradeBands = new();
@@ -27,7 +34,7 @@ public partial class GlobePreview
 
     public int VisibleSphericalSettledTradeCrossings { get; private set; }
     internal ulong? PresentedSphericalTradeCycle => _authorizedGlobeTrade?.EconomicCycleOrdinal;
-    internal bool HasSphericalTradeInk => _sphericalTradeInk is not null && _sphericalTradeBands.Count > 0;
+    internal bool HasSphericalTradeInk => _sphericalTradeInk is not null && SphericalBandCount > 0;
     internal IReadOnlyList<PhysicalTacticalEdgeId> SphericalTradeEdgeIds => _sphericalTradeBands.Select(x => x.Id).ToArray();
 
     private void InitializeSphericalTradeInk(SubViewport viewport)
@@ -49,7 +56,7 @@ public partial class GlobePreview
     {
         if (_sphericalTradeInk is null) return;
         _sphericalTradeInk.Visible = _showSettledGlobeRoutes &&
-            _mapMode == SignedG18MapMode && _sphericalTradeBands.Count > 0;
+            _mapMode == SignedG18MapMode && SphericalBandCount > 0;
         _sphericalTradeInk.QueueRedraw();
     }
 
@@ -142,7 +149,7 @@ public partial class GlobePreview
         var camera = _planet.ToLocal(_camera.GlobalPosition);
         var projected = new List<(Vector2 A, Vector2 B, float Width)>();
         const int segments = 8;
-        foreach (var route in _sphericalTradeBands)
+        foreach (var route in ActiveSphericalBands())
         {
             for (int i = 0; i < segments; i++)
             {
@@ -164,8 +171,8 @@ public partial class GlobePreview
 
     internal void FocusFirstPublishedTradeForRenderSmoke()
     {
-        if (_sphericalTradeBands.Count == 0) throw new InvalidOperationException("Missing actual trade.");
-        var band = _sphericalTradeBands[0];
+        if (SphericalBandCount == 0) throw new InvalidOperationException("Missing actual trade.");
+        var band = ActiveSphericalBands().First();
         CenterOnGeography((band.A + band.B).Normalized());
     }
 
@@ -195,8 +202,17 @@ public partial class GlobePreview
     {
         VisibleSphericalSettledTradeCrossings = 0;
         _sphericalTradeBands.Clear();
+        _mixedSphericalTradeBands = Array.Empty<GaTradeRenderBand>();
         if (_planet is null || _signedG18RouteGeometry is null) { RefreshSphericalTradeVisibility(); return; }
         var view = _authorizedGlobeTrade;
+        if (view?.MixedSegments is { } mixed)
+        {
+            _mixedSphericalTradeBands = BuildMixedSphericalTradeBands(
+                _signedG18TradeTopology ?? throw new InvalidOperationException("Missing signed trade topology."),mixed);
+            VisibleSphericalSettledTradeCrossings = _mixedSphericalTradeBands.Count;
+            RefreshSphericalTradeVisibility();
+            return;
+        }
         if (view is null || view.UsedEdges.Count == 0) { RefreshSphericalTradeVisibility(); return; }
 
         var seen = new HashSet<PhysicalTacticalEdgeId>();

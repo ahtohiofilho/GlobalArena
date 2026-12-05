@@ -602,7 +602,9 @@ internal static class GaExplicitEconomicQaConfiguration
             knowledgeScopes: navalScopes, enableExclusiveNodeLabor: exclusiveNodeLabor,
             navalDepartureTimeMicro: NavalPreviewEnabled ? QaNavalTimeMicro : null, minerals: minerals,
             inventoryDemandPolicy: maturingEconomy ? FoundationInventoryDemandPolicy.CreateMaturingCandidate() : null,
-            automaticBirths: automatic);
+            automaticBirths: automatic,
+            mixedSettlement: System.Environment.GetEnvironmentVariable("GA_NEXT_R244_MIXED_TRADE") == "1"
+                ? new FoundationMixedTemporalSettlementConfiguration(world,configuration) : null);
         if (maturingEconomy)
             global::Godot.GD.Print("GA_NEXT_R238E6D5_MATURITY_READY inventory=evolving allocation=marginal experimental=true");
         if (balancedEconomy)
