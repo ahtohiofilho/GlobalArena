@@ -25,7 +25,7 @@ public partial class Main
         planet.AddChild(overview);
         if (globe.ReadSignedPhysicalSurface() is { } surface)
         {
-            _auxiliaryPlanet = new GaAuxiliaryPlanet(surface.Mesh, surface.Material)
+            _auxiliaryPlanet = new GaAuxiliaryPlanet(surface.Mesh, surface.Material, globe.ReadR243WRiverMesh())
             {
                 CustomMinimumSize = new Vector2(112, 112),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill

@@ -16,7 +16,7 @@ public partial class GaAuxiliaryPlanet : SubViewportContainer
     internal Vector3 CenterGeography => _camera.Position.Normalized();
     internal Vector3 NorthGeography => _camera.Transform.Basis.Y.Normalized();
 
-    public GaAuxiliaryPlanet(Mesh mesh, Material? material)
+    public GaAuxiliaryPlanet(Mesh mesh, Material? material, (Mesh Mesh, Material? Material)? rivers = null)
     {
         Name = "GANextAuxiliaryPlanet";
         CustomMinimumSize = new Vector2(0, 160);
@@ -31,6 +31,11 @@ public partial class GaAuxiliaryPlanet : SubViewportContainer
         AddChild(_view);
         _surface = new MeshInstance3D { Mesh = mesh, MaterialOverride = material };
         _view.AddChild(_surface);
+        if (rivers is { } river)
+        {
+            _view.AddChild(new MeshInstance3D { Name = "R243WPlanetRivers", Mesh = river.Mesh, MaterialOverride = river.Material });
+            GD.Print("GA_NEXT_R243W_PLANET_RIVERS_READY shared_mesh=true");
+        }
         _camera = new Camera3D { Projection = Camera3D.ProjectionType.Orthogonal,
             Size = 2.22f, Position = new Vector3(0,0,3), Current = true };
         _view.AddChild(_camera);

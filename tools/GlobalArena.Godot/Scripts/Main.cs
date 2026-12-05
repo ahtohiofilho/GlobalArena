@@ -1727,7 +1727,7 @@ public partial class Main : Control
             {
                 operationsColumn.AddChild(new HSeparator());
                 operationsColumn.AddChild(new Label { Text = "PLANET | MAP FOCUS" });
-                _auxiliaryPlanet = new GaAuxiliaryPlanet(surface.Mesh, surface.Material);
+                _auxiliaryPlanet = new GaAuxiliaryPlanet(surface.Mesh, surface.Material, globe.ReadR243WRiverMesh());
                 operationsColumn.AddChild(_auxiliaryPlanet);
                 RefreshAuxiliaryPlanet();
             }
@@ -2423,6 +2423,7 @@ public partial class Main : Control
                         _tacticalHost.Session.GeneratedWorld,
                         _tacticalHost.Incidence, g18.Geography, g18.Identity,
                         _tacticalHost.Snapshot, humidityExperiment: LayeredWorldDock);
+                    _tacticalPreview.BindR243WRivers(globe.R243WCartography, _tacticalHost.Incidence);
                     if (globe.PresentedCanonicalWorld?.Request.Seed !=
                             _goldbergStartup.WorldRequest.Seed ||
                         globe.PresentedCanonicalWorld?.Request.StrategicParameters !=
