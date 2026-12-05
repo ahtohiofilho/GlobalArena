@@ -49,6 +49,38 @@ public static class FoundationRiverShadowMarket
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(policy);
         var market = FoundationPhysicalCommodityDemandProjector.Project(snapshot.Workers, policy.Settlement.Demand);
+        return CompareInputs(snapshot, world, incidence, geography, policy, market, crossingMultiplier);
+    }
+
+    /// <summary>R244C: both arms consume the same actual temporal production
+    /// and presence, optionally including the existing signed inventory
+    /// projector's demand. Opening capital is common to both arms. This
+    /// remains detached: no treasury, journal, prices or activity published.
+    /// </summary>
+    public static FoundationRiverShadowComparison CompareTemporal(WorldState opening,
+        WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
+        FoundationTemporalEconomicTurnInputs temporal,
+        FoundationInventoryDemandProjector? inventory = null, uint crossingMultiplier = 4U)
+    {
+        ArgumentNullException.ThrowIfNull(opening);
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(temporal);
+        var demand = inventory is null ? Array.Empty<FoundationPhysicalPresenceDemand>() : inventory.Project(opening);
+        var market = FoundationTemporalNativeMarketInputs.FromTemporal(opening, temporal,
+            policy.Settlement.Demand, demand);
+        var result = CompareInputs(opening, world, incidence, geography, policy, market, crossingMultiplier);
+        if (result.Baseline.SoldGoodsMicro != temporal.TotalProductionMicro ||
+            result.Hydrology.SoldGoodsMicro != temporal.TotalProductionMicro)
+            throw new InvalidOperationException("Paired temporal research lost real production.");
+        return result;
+    }
+
+    private static FoundationRiverShadowComparison CompareInputs(WorldState snapshot,
+        WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
+        FoundationPhysicalCommodityMarketInputs market, uint crossingMultiplier)
+    {
         var cargo = policy.Settlement.Cargo;
         var taxes = policy.Settlement.TaxRates.ToDictionary(t => t.Civilization, t => t.GrossRevenueBasisPoints);
         if (!market.Commodities.SequenceEqual(cargo.Commodities) ||
