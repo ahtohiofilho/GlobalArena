@@ -104,6 +104,25 @@ public static class FoundationRiverShadowMarket
         return new(a,b);
     }
 
+    // Single-arm entry for the explicit journal integration. No second
+    // allocation or comparison is required to settle a selected graph.
+    internal static FoundationRiverShadowArm EvaluateMixedInputs(WorldState freightSource,
+        WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
+        FoundationPhysicalCommodityMarketInputs market)
+    {
+        var cargo = policy.Settlement.Cargo;
+        var taxes = policy.Settlement.TaxRates.ToDictionary(t => t.Civilization, t => t.GrossRevenueBasisPoints);
+        if (!market.Commodities.SequenceEqual(cargo.Commodities) ||
+            !taxes.Keys.ToHashSet().SetEquals(freightSource.Civilizations.Civilizations) ||
+            taxes.Values.Any(t => t > Basis))
+            throw new InvalidOperationException("Invalid mixed market policy.");
+        var graphs = market.SupplyLots.Select(l => l.Owner).Distinct().OrderBy(c => c.Value)
+            .ToDictionary(s => s, s => FoundationSpillMixedFreightPreview.FromSnapshot(
+                freightSource, world, incidence, geography, policy.OperatingTransport, policy.MonetaryConstruction, s));
+        return Allocate(market, cargo, taxes, graphs, true);
+    }
+
     private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,
         FoundationCommodityCargoConversionPolicy cargo, IReadOnlyDictionary<CivilizationId,uint> taxes,
         IReadOnlyDictionary<CivilizationId,FoundationSpillMixedFreightPreview> graphs, bool hydro)

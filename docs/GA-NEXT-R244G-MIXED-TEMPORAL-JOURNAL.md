@@ -1,0 +1,7 @@
+# R244G — First replay-authoritative mixed temporal close (restricted opt-in)
+
+R244F #952: nine workflows successful, focused 346/346; participant privacy and structural replay comparator passed.
+
+Add a single mixed-arm evaluation path (not A/B) using actual native temporal demand/production. Adapt verified mixed sale lines and per-owner tolls to the existing exact monetary accounting model, verify each supply lot and global balances, derive private geometry from the audited selected routes. Reuse the existing temporal journal's cash credit, observed local price/economic evidence and independent recomputation, with explicit mutually exclusive mixed evidence and replay comparison. Legacy default remains unchanged. Old publisher refuses to treat mixed close as ordinary edge-only publication.
+
+First opt-in is intentionally limited to signed nonpersistent worker calendars; rejects persistent scheduling, construction/investment, inventory, agriculture/nutrition, demographic/naval and operational modes rather than silently dropping their consumers. This does not yet enable the normal player host. Seller-edge cargo and full persistent/food/inventory integration, publication into the actual Godot ink, and manual play remain next work. No recalibration, forced navigation, new workflow, merge or local compilation. Test two actual closed treasury cycles with real production, exact credits, replay and wrong-mode replay rejection. CI pending.
