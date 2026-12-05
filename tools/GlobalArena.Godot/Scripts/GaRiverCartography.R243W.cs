@@ -24,7 +24,27 @@ public partial class GlobePreview
     private void ConfigureR243WCartography(WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
         FoundationFineFirstPhysicalGeography geography, StrategicSphericalGeometry geometry)
     {
-        if (System.Environment.GetEnvironmentVariable("GA_NEXT_R243W_RIVER_CARTOGRAPHY") != "1") return;
+        // R243X: signed fine-first normal views include the homologated rivers.
+        // Diagnostic launches replace normal cartography rather than stack it,
+        // so their existing OFF state and comparisons remain uncontaminated.
+        if (new[]
+        {
+            "GA_NEXT_R243F_HYDROLOGY",
+            "GA_NEXT_R243L_INTEGRATED_HYDROLOGY",
+            "GA_NEXT_R243O_COMPARE_HYDROLOGY",
+            "GA_NEXT_R243P_THERMAL_COMPARE",
+            "GA_NEXT_R243Q_THERMAL_COMPARE",
+            "GA_NEXT_R243V_INTEGRATED_HYDROLOGY"
+        }.Any(flag => System.Environment.GetEnvironmentVariable(flag) == "1"))
+        {
+            R243WCartography = null;
+            if (_r243wRivers is not null)
+            {
+                _r243wRivers.Visible = false;
+                _r243wRivers.Mesh = null;
+            }
+            return;
+        }
         R243WCartography = FoundationFineRiverThermalNavigation.Generate(world, incidence, geography);
         var tool = new SurfaceTool();
         tool.Begin(Mesh.PrimitiveType.Triangles);
