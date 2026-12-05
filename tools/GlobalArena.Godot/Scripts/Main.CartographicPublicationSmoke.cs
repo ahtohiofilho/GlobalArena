@@ -1,4 +1,6 @@
 using Godot;
+using GlobalArena.World;
+using GlobalArena.Runtime;
 using GlobalArena.Simulation.Foundation;
 
 namespace GlobalArena.Godot;
@@ -123,6 +125,32 @@ public partial class Main
             host.StateHash != hash)
             throw new InvalidOperationException($"Cartographic publication mismatch at cycle {cycle}: host={view.UsedEdges.Count}, tactical={map.VisibleSettledTradeCrossings}, expected={expected.Count}, globe={globe.VisibleSphericalSettledTradeCrossings}");
         globe.AssertSphericalTradeGeometry(view);
+        if (cycle == 1UL && globe.R243WCartography is { } hydrology)
+        {
+            // Geometry-only sample, never fed to the published trade layer.
+            // Reuse every real navigable half-reach and actual bank identity
+            // from the signed cartography so local coverage is opportunistic.
+            var topology = host.Incidence.FineTopology;
+            var samples = new List<FoundationMixedTradeGeometrySegment>();
+            var item = new CommodityId(1U);
+            var cargo = new[] { new FoundationMixedTradeCommodityCargo(item, 1_000_000UL) };
+            foreach (var row in hydrology.Readings.Where(r => r.Kind == FoundationFineRiverKind.NavigableCandidate))
+            {
+                var flow = row.Hydraulic.Edge.Flow;
+                var edge = topology.Edges[checked((int)flow.Edge.Value - 1)];
+                var mid = new FoundationMixedTradeAnchor(FoundationMixedTradeAnchorKind.RiverMidpoint, edge.Id.Value);
+                foreach (var vertex in edge.IncidentVertexIds)
+                    samples.Add(new(mid, new(FoundationMixedTradeAnchorKind.BoundaryVertex, vertex.Value), 1_000_000UL, cargo));
+                foreach (var cell in edge.IncidentCellIds)
+                    samples.Add(new(GaMixedTradeRenderGeometry.Center(cell.Value), mid, 1_000_000UL, cargo));
+            }
+            globe.ExerciseMixedSphericalTradeGeometry(topology, samples);
+            var local = map.BuildMixedTacticalTradeBands(samples);
+            if (local.Any(b => b.Width != GaCartographicStyle.TradeWidth(1_000_000UL)) ||
+                host.StateHash != hash)
+                throw new InvalidOperationException("Mixed visual projection changed the cartographic style or world.");
+            GD.Print($"GA_NEXT_R244E_GEOMETRY_PASS strategic={samples.Count} tactical_resident={local.Count} diagnostic_only=true state_preserved=true");
+        }
         map.AssertSitePopulationPresentation();
         GD.Print($"GA_NEXT_R2311_TRADE_PUBLICATION cycle={cycle} authorized={view.UsedEdges.Count} resident={expected.Count} globe={globe.VisibleSphericalSettledTradeCrossings} hash_unchanged=true");
     }

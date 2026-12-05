@@ -1,0 +1,7 @@
+# R244E — Shared Godot mixed trade render geometry
+
+R244D #950 0b3f638: nine workflows successful; focused 345/345; six geometry categories passed. No economic recalibration.
+
+Introduce shared anchor-to-sphere resolution: tile center, actual boundary vertex, normalized midpoint of real boundary edge. Tactical projection uses the existing local Flatten transform and resident tile/edge/vertex incidence; existing center anchors retain the polygon centroid policy. Strategic projection uses the existing spherical coordinate and horizon clipping convention. Existing ordinary route band construction in both Godot renderers now uses the shared band builder, retaining widths, IDs, black cores, white outlines and normal authorization. Mixed-band builders prepare the same positional/width shape; no normal gameplay caller or untrusted mixed-view publication is added yet.
+
+The existing cartographic smoke exercises actual signed navigable half-reaches and bank access geometry with diagnostic cargo only, when the signed river atlas is available. No fabricated settled sales, no global market audit passed to the viewer, no extra workflow. Tactical coverage depends on actual resident geography and may be zero; the check reports it honestly. No mixed framebuffer/pixel acceptance or manual gameplay claim. Next: authorized mixed read boundary and economic integration, then actual published mixed ink and visual/manual acceptance. CI pending; no local compilation or merge.

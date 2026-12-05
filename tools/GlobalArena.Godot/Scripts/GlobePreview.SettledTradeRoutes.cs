@@ -207,10 +207,12 @@ public partial class GlobePreview
                 edge.FirstTile.FineGoldbergParameters != view.FineTopology ||
                 edge.SecondTile.FineGoldbergParameters != view.FineTopology || edge.TotalCargoMicro == 0UL)
                 throw new InvalidOperationException("Globe routes require unique, real, positive physical crossings.");
-            Vector3 a = ToGodot(_signedG18RouteGeometry.GetCell(edge.FirstTile.FineStrategicCellId).Center).Normalized();
-            Vector3 b = ToGodot(_signedG18RouteGeometry.GetCell(edge.SecondTile.FineStrategicCellId).Center).Normalized();
-            if (a.DistanceSquaredTo(b) < 1e-12f) throw new InvalidOperationException("Degenerate freight edge.");
-            _sphericalTradeBands.Add((edge.Edge, a, b, GaCartographicStyle.StrategicTradeWidth(edge.TotalCargoMicro)));
+            var band = GaMixedTradeRenderGeometry.Build(
+                GaMixedTradeRenderGeometry.Center(edge.FirstTile.FineStrategicCellId.Value),
+                GaMixedTradeRenderGeometry.Center(edge.SecondTile.FineStrategicCellId.Value),
+                edge.TotalCargoMicro, anchor => ToGodot(_signedG18RouteGeometry.GetCell(
+                    new StrategicCellId(anchor.Ordinal)).Center).Normalized(), strategic: true);
+            _sphericalTradeBands.Add((edge.Edge, band.A, band.B, band.Width));
         }
         VisibleSphericalSettledTradeCrossings = _sphericalTradeBands.Count;
         RefreshSphericalTradeVisibility();

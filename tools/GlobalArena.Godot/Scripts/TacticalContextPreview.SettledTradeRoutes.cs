@@ -145,11 +145,10 @@ public partial class TacticalContextPreview
                 edge.Edge.FineGoldbergParameters != view.FineTopology || edge.TotalCargoMicro == 0UL)
                 throw new InvalidOperationException("Only unique, nonempty canonical crossings are drawable.");
             ulong first = edge.FirstTile.FineStrategicCellId.Value, second = edge.SecondTile.FineStrategicCellId.Value;
-            Vector3 a = TryGetSitePolygonCentroid(first, out var ca) ? ca : _tileCenters[first];
-            Vector3 b = TryGetSitePolygonCentroid(second, out var cb) ? cb : _tileCenters[second];
-            if (a.DistanceSquaredTo(b) < 1e-12f)
-                throw new InvalidOperationException("Degenerate freight edge.");
-            _tradeBands.Add((edge.Edge, a, b, GaCartographicStyle.TradeWidth(edge.TotalCargoMicro)));
+            var band = GaMixedTradeRenderGeometry.Build(GaMixedTradeRenderGeometry.Center(first),
+                GaMixedTradeRenderGeometry.Center(second), edge.TotalCargoMicro,
+                TacticalTradeCenter, strategic: false);
+            _tradeBands.Add((edge.Edge, band.A, band.B, band.Width));
         }
         VisibleSettledTradeCrossings = _tradeBands.Count;
         _tradeInkClip.Visible = _showSettledTradeRoutes && _tradeBands.Count > 0;
