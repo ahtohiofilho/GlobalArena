@@ -17,6 +17,10 @@ public partial class GlobePreview
     private int _r243fMode;
     private bool _r243lIntegrated;
     private bool _r243oCompare;
+    private bool _r243pThermalCompare;
+    private long _r243pRetained;
+    private long _r243pOriginal;
+    private int R243ComparisonCount => _r243pThermalCompare ? 2 : 3;
     private FoundationBoundaryHydrologyEdge[][]? _r243oFlows;
     private StrategicCellId[]? _r243oPotentialTiles;
     private int _r243oComponents;
@@ -44,7 +48,8 @@ public partial class GlobePreview
         RuntimeWorldBinding binding, StrategicSphericalGeometry geometry)
     {
         _r243lIntegrated = System.Environment.GetEnvironmentVariable("GA_NEXT_R243L_INTEGRATED_HYDROLOGY") == "1";
-        _r243oCompare = System.Environment.GetEnvironmentVariable("GA_NEXT_R243O_COMPARE_HYDROLOGY") == "1";
+        _r243pThermalCompare = System.Environment.GetEnvironmentVariable("GA_NEXT_R243P_THERMAL_COMPARE") == "1";
+        _r243oCompare = _r243pThermalCompare || System.Environment.GetEnvironmentVariable("GA_NEXT_R243O_COMPARE_HYDROLOGY") == "1";
         if (!_r243oCompare && !_r243lIntegrated && System.Environment.GetEnvironmentVariable("GA_NEXT_R243F_HYDROLOGY") != "1") return;
         var identity = binding.HasMineralWorldIdentity
             ? FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, geography)
@@ -71,6 +76,19 @@ public partial class GlobePreview
             _r243oPotentialTiles = basins.Basins.SelectMany(b => b.PotentialWholeTiles)
                 .Distinct().OrderBy(c => c.Value).ToArray();
             _r243oComponents = basins.Basins.Count;
+            if (_r243pThermalCompare)
+            {
+                var thermal = FoundationFineHydrology.Generate(world, incidence, geography, thermalRunoff: true);
+                var thermalBasins = FoundationFineSpillBasinDrainage.Generate(thermal);
+                if (thermalBasins.SourceIdentity != basins.SourceIdentity)
+                    throw new InvalidOperationException("Thermal comparison requires matching terrain.");
+                _r243pRetained = Enumerable.Range(0, thermal.Fields.Count).Sum(i => thermal.RetainedRunoff.GetRawValue(i));
+                _r243pOriginal = basins.CoastalRunoffRaw;
+                if (thermalBasins.CoastalRunoffRaw + _r243pRetained != _r243pOriginal)
+                    throw new InvalidOperationException("Thermal comparison runoff imbalance.");
+                _r243oFlows = new[] { basins.Edges.Select(e => e.Flow).ToArray(),
+                    thermalBasins.Edges.Select(e => e.Flow).ToArray() };
+            }
         }
         _r243fOverlay ??= new MeshInstance3D
         {
@@ -100,7 +118,7 @@ public partial class GlobePreview
             _r243fNextProfile = new Button
             {
                 Name = "R243FHydrologyNextProfile",
-                Text = _r243oCompare ? "NEXT MODEL / OFF" : "NEXT PROFILE / OFF",
+                Text = _r243pThermalCompare ? "NEXT THERMAL / OFF" : _r243oCompare ? "NEXT MODEL / OFF" : "NEXT PROFILE / OFF",
                 Position = new Vector2(12f, 82f),
                 CustomMinimumSize = new Vector2(168f, 30f),
                 MouseFilter = Control.MouseFilterEnum.Stop,
@@ -117,7 +135,7 @@ public partial class GlobePreview
     private bool CycleR243FHydrology()
     {
         if (_r243fBoundary is null || _mapMode != SignedG18MapMode) return false;
-        _r243fMode = (_r243fMode + 1) % (_r243oCompare ? 4 : R243ActiveProfiles.Length + 1);
+        _r243fMode = (_r243fMode + 1) % (_r243oCompare ? R243ComparisonCount + 1 : R243ActiveProfiles.Length + 1);
         RebuildR243FHydrology();
         return true;
     }
@@ -216,8 +234,9 @@ public partial class GlobePreview
         var tileColor = new Color(1f, 0.70f, 0.20f);
         Vector3 Point(StrategicVertexId id) =>
             ToGodot(geometry.GetVertex(id).Position).Normalized();
-        int tileCount = _r243fMode == 3 ? _r243oPotentialTiles.Length : 0;
-        if (_r243fMode == 3)
+        bool showTiles = _r243pThermalCompare || _r243fMode == 3;
+        int tileCount = showTiles ? _r243oPotentialTiles.Length : 0;
+        if (showTiles)
         {
             // Diagnostic coverage only, not a new water surface or lake.
             // Use an inset so the underlying tile boundary stays visible.
@@ -253,12 +272,20 @@ public partial class GlobePreview
         }
         _r243fOverlay.Mesh = rivers + tileCount == 0 ? null : (tool.Commit() ??
             throw new InvalidOperationException("Hydrology comparison mesh is empty."));
-        string model = _r243fMode switch { 1 => "A", 2 => "B.1", _ => "B.2" };
-        _r243fLegend.Text = $"HYDROLOGY COMPARE | {model} ({_r243fMode}/3)\n" +
+        string model = _r243pThermalCompare
+            ? (_r243fMode == 1 ? "B.2 ORIGINAL" : "B.2 THERMAL")
+            : _r243fMode switch { 1 => "A", 2 => "B.1", _ => "B.2" };
+        _r243fLegend.Text = $"HYDROLOGY COMPARE | {model} ({_r243fMode}/{R243ComparisonCount})\n" +
             $"Blue: river {rivers} | Flow min: {R243OFlowMinimum}\n" +
-            (_r243fMode == 3 ? $"Amber: potential tiles {tileCount} | Components {_r243oComponents}" :
+            (showTiles ? $"Amber: potential tiles {tileCount} | Components {_r243oComponents}" :
                 "Navigation / ice classification excluded");
         RefreshR243FHydrologyVisibility();
         GD.Print($"GA_NEXT_R243O_COMPARE_READY model={model} canonical={rivers} potential_tiles={tileCount} source=signed_fine");
+        if (_r243pThermalCompare)
+        {
+            long retained = _r243fMode == 2 ? _r243pRetained : 0;
+            _r243fLegend.Text += $" | Retained: {(100.0 * retained / Math.Max(1L, _r243pOriginal)):F1}%";
+            GD.Print($"GA_NEXT_R243P_COMPARE_READY mode={_r243fMode} canonical={rivers} original={_r243pOriginal} retained={retained}");
+        }
     }
 }

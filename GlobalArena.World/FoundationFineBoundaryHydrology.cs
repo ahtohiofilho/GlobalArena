@@ -59,7 +59,7 @@ public sealed class FoundationFineBoundaryHydrology
                 FoundationBoundaryHydrologyVertexKind.InlandSink;
         }
 
-        // Split each land cell's moisture once among its incident edges,
+        // Split each land cell's effective liquid runoff once among its incident edges,
         // then divide each share among the two endpoints. Canonical remainder
         // assignment preserves integer runoff exactly, including coastal edges.
         foreach (var cell in topology.Cells)
