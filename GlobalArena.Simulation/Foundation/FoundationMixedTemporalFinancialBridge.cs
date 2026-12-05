@@ -12,6 +12,7 @@ public sealed record FoundationMixedTemporalSettlementConfiguration(
 
 internal sealed record FoundationMixedTemporalFinancialResult(
     FoundationPhysicalEconomicAccountingProposal Accounting,
+    FoundationSettledSellerCargo SellerCargo,
     IReadOnlyDictionary<CivilizationId, IReadOnlyList<FoundationMixedTradeGeometrySegment>> ParticipantGeometry);
 
 internal static class FoundationMixedTemporalFinancialBridge
@@ -19,12 +20,13 @@ internal static class FoundationMixedTemporalFinancialBridge
     internal static FoundationMixedTemporalFinancialResult Evaluate(WorldState beginning,
         WorldState freightSource, PhysicalTacticalIncidenceMap incidence,
         FoundationFineFirstPhysicalGeography fine, FoundationTemporalEconomicTurnInputs calendar,
-        FoundationAuthoritativeEconomicSettlementPolicy policy, FoundationMixedTemporalSettlementConfiguration configuration)
+        FoundationAuthoritativeEconomicSettlementPolicy policy, FoundationMixedTemporalSettlementConfiguration configuration,
+        IReadOnlyList<FoundationPhysicalPresenceDemand> installed, ulong ordinal)
     {
         if (!ReferenceEquals(policy, configuration.Gameplay.Settlement) ||
             beginning.WorldBinding != freightSource.WorldBinding)
             throw new InvalidOperationException("Mixed journal requires its exact signed freight and settlement policy.");
-        var market = FoundationTemporalNativeMarketInputs.FromTemporal(beginning, calendar, policy.Demand);
+        var market = FoundationTemporalNativeMarketInputs.FromTemporal(beginning, calendar, policy.Demand, installed);
         var arm = FoundationRiverShadowMarket.EvaluateMixedInputs(freightSource, configuration.World,
             incidence, fine, configuration.Gameplay, market);
         var sales = arm.Sales;
@@ -63,6 +65,7 @@ internal static class FoundationMixedTemporalFinancialBridge
             configuration.World, incidence, fine, configuration.Gameplay, sales.Select(s =>
                 new FoundationMixedTradeDelivery(s.Ordinal, s.Seller, s.Buyer, s.Source, s.Destination,
                     s.Commodity, s.GoodsMicro, s.Route)));
-        return new(result, geometry);
+        var sellerCargo = FoundationSettledSellerCargo.FromMixedAudits(ordinal, freightSource, incidence, arm.RouteAudits);
+        return new(result, sellerCargo, geometry);
     }
 }

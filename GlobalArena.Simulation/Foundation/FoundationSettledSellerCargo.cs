@@ -23,6 +23,37 @@ internal sealed class FoundationSettledSellerCargo
     internal bool Identical(FoundationSettledSellerCargo other) =>
         Cycle==other.Cycle && Rows.SequenceEqual(other.Rows);
 
+    // Preserve the existing physical-edge investment read contract. New
+    // river reaches/banks have no installed inventory identity; never
+    // reinterpret longitudinal navigation as a transverse ground crossing.
+    internal static FoundationSettledSellerCargo FromMixedAudits(ulong cycle, WorldState freightSource,
+        PhysicalTacticalIncidenceMap incidence, IReadOnlyList<FoundationMixedRouteAuditResult> audits)
+    {
+        if (cycle == 0UL) throw new ArgumentOutOfRangeException(nameof(cycle));
+        var edges = freightSource.Transport.Edges.Select(e => e.Edge).ToHashSet();
+        var seaEdges = incidence.FineTopology.Edges.ToDictionary(e =>
+            (Math.Min(e.IncidentCellIds[0].Value,e.IncidentCellIds[1].Value),
+             Math.Max(e.IncidentCellIds[0].Value,e.IncidentCellIds[1].Value)),
+            e => new PhysicalTacticalEdgeId(incidence.Refinement.FineParameters,e.Id));
+        var loads = new Dictionary<(CivilizationId Seller,PhysicalTacticalEdgeId Edge),ulong>();
+        foreach (var audit in audits)
+        foreach (var delivery in audit.Deliveries)
+        foreach (var step in delivery.Steps)
+        {
+            var id = step.InventoryEdge;
+            if (!id.HasValue && step.Kind == FoundationMixedFreightLinkKind.Aquatic &&
+                step.From.Kind == FoundationMixedLocationKind.SeaTile && step.To.Kind == FoundationMixedLocationKind.SeaTile)
+                id = seaEdges[(Math.Min(step.From.Ordinal,step.To.Ordinal), Math.Max(step.From.Ordinal,step.To.Ordinal))];
+            if (!id.HasValue) continue;
+            if (!edges.Contains(id.Value)) throw new InvalidOperationException("Unknown mixed inventory crossing.");
+            var key = (audit.Seller,id.Value);
+            loads[key] = checked(loads.GetValueOrDefault(key) + delivery.CargoMicro);
+        }
+        return new(cycle,loads.OrderBy(x=>x.Key.Seller.Value)
+            .ThenBy(x=>x.Key.Edge.FineStrategicEdgeId.Value)
+            .Select(x=>new FoundationSellerEdgeCargo(x.Key.Seller,x.Key.Edge,x.Value)).ToArray());
+    }
+
     internal static FoundationSettledSellerCargo FromDistribution(ulong cycle,
         FoundationCommodityCargoConversionPolicy cargo,FoundationPhysicalGlobalMarginalCoordinationPlan distribution)
     {

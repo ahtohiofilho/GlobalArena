@@ -120,12 +120,13 @@ public static class FoundationRiverShadowMarket
         var graphs = market.SupplyLots.Select(l => l.Owner).Distinct().OrderBy(c => c.Value)
             .ToDictionary(s => s, s => FoundationSpillMixedFreightPreview.FromSnapshot(
                 freightSource, world, incidence, geography, policy.OperatingTransport, policy.MonetaryConstruction, s));
-        return Allocate(market, cargo, taxes, graphs, true);
+        return Allocate(market, cargo, taxes, graphs, true, policy.Settlement.UseBoundedSafeProgressiveRoutes);
     }
 
     private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,
         FoundationCommodityCargoConversionPolicy cargo, IReadOnlyDictionary<CivilizationId,uint> taxes,
-        IReadOnlyDictionary<CivilizationId,FoundationSpillMixedFreightPreview> graphs, bool hydro)
+        IReadOnlyDictionary<CivilizationId,FoundationSpillMixedFreightPreview> graphs, bool hydro,
+        bool useBoundedSafeRoutes = false)
     {
         var owners = FoundationPhysicalMarginalMarketDistributor.IndexRealBuyers(market);
         var delivered = market.MarketDemand.ToDictionary(d => (d.Tile,d.Commodity), _ => 0UL);
@@ -135,8 +136,14 @@ public static class FoundationRiverShadowMarket
         var allocations = new List<Allocation>();
         var routes = new Dictionary<(CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId),FoundationSpillMixedRoute?>();
         FoundationMixedLocation Ground(PhysicalTacticalTileId tile) => FoundationMixedLocation.Ground(tile.FineStrategicCellId);
+        var localRemaining = useBoundedSafeRoutes ? market.SupplyLots.GroupBy(l => (l.Tile,l.Commodity))
+            .ToDictionary(g => g.Key, g => g.Aggregate(0UL, (sum,l) => checked(sum+l.CapacityMicroPerTurn))) : null;
+        var lockedCaps = new Dictionary<(PhysicalTacticalTileId, CommodityId), ulong>();
+        if (localRemaining is not null && localRemaining.Keys.Any(k => !delivered.ContainsKey(k)))
+            throw new InvalidOperationException("Bounded mixed market requires positive local demand at each supply site.");
         foreach (var lot in market.SupplyLots)
         {
+            if (localRemaining is not null) localRemaining[(lot.Tile,lot.Commodity)] -= lot.CapacityMicroPerTurn;
             var buyers = new List<Buyer>();
             ulong cargoPerGood = cargo.CargoMicro(lot.Commodity, Micro);
             ulong quantum = Micro / FoundationPhysicalMarginalMarketDistributor.Gcd(Micro,cargoPerGood);
@@ -149,12 +156,26 @@ public static class FoundationRiverShadowMarket
                 // Both arms use double score scale, preserving odd half-rate
                 // quotes without rounding or changing the universal price.
                 BigInteger cost = new BigInteger(cargoPerGood) * route.CostHalfMicro;
-                BigInteger minPrice = FoundationPhysicalMarginalIntegratedUtility.IntegerSqrt(
-                    new BigInteger(d.DemandMicro)*Micro*Micro/supply[lot.Commodity]);
-                if (minPrice*Micro*2*(Basis-taxes[lot.Owner]) < cost*Basis) continue;
+                ulong additional = ulong.MaxValue;
+                if (useBoundedSafeRoutes)
+                {
+                    var marketKey = (d.Tile,d.Commodity);
+                    ulong cap = Math.Min(lockedCaps.GetValueOrDefault(marketKey, ulong.MaxValue),
+                        FoundationPhysicalMarginalMarketDistributor.SafeDestinationCapacity(
+                            d.DemandMicro, cost, taxes[lot.Owner], scoreScaleMultiplier: 2U));
+                    additional = FoundationPhysicalMarginalMarketDistributor.RemainingSafeCapacity(
+                        cap, delivered[marketKey], localRemaining!.GetValueOrDefault(marketKey));
+                    if (additional < quantum) continue;
+                }
+                else
+                {
+                    BigInteger minPrice = FoundationPhysicalMarginalIntegratedUtility.IntegerSqrt(
+                        new BigInteger(d.DemandMicro)*Micro*Micro/supply[lot.Commodity]);
+                    if (minPrice*Micro*2*(Basis-taxes[lot.Owner]) < cost*Basis) continue;
+                }
                 buyers.Add(new(FoundationPhysicalMarginalMarketDistributor.SharedDemand(d,owners),
                     route,new BigInteger(FoundationPhysicalUniversalMarketPricing.UnitQuoteMicroPerWholeCommodityUnit)*Micro*2,
-                    cost,delivered[(d.Tile,d.Commodity)],quantum));
+                    cost,delivered[(d.Tile,d.Commodity)],quantum,additional));
             }
             var quanta = FoundationPhysicalMarginalMarketDistributor.DistributeOneLot(buyers,lot.CapacityMicroPerTurn);
             ulong lotSold = 0;
@@ -165,6 +186,15 @@ public static class FoundationRiverShadowMarket
                 var b = buyers[i];
                 var key = (b.Demand.Tile,b.Demand.Commodity);
                 delivered[key] = checked(delivered[key]+goods);
+                if (useBoundedSafeRoutes)
+                {
+                    ulong cap = Math.Min(lockedCaps.GetValueOrDefault(key, ulong.MaxValue),
+                        FoundationPhysicalMarginalMarketDistributor.SafeDestinationCapacity(
+                            b.Demand.DemandMicro, b.CostScaled, taxes[lot.Owner], scoreScaleMultiplier: 2U));
+                    lockedCaps[key] = cap;
+                    if (delivered[key] > cap || localRemaining!.GetValueOrDefault(key) > cap - delivered[key])
+                        throw new InvalidOperationException("Mixed destination exceeded its safe final capacity.");
+                }
                 lotSold = checked(lotSold+goods);
                 foreach (var share in FoundationPhysicalMarginalMarketDistributor.AttributeRealBuyers(
                     owners,b.Demand.Tile,lot.Commodity,goods,quantum))

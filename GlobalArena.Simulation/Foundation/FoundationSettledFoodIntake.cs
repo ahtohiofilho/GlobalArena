@@ -11,6 +11,17 @@ public static class FoundationSettledFoodIntake
 {
     internal static FoundationWorkerFoodIntake[] Attribute(WorldState opening,
         FoundationTemporalEconomicTurnInputs temporal, FoundationPhysicalGlobalMarginalCoordinationPlan plan,
+        IReadOnlyCollection<CommodityId> foods) =>
+        AttributeDeliveries(opening, temporal, plan.Candidates.Select(c => (c.Buyer,c.BuyerTile,c.Commodity,c.GoodsMicro)), foods);
+
+    internal static FoundationWorkerFoodIntake[] AttributeAccounting(WorldState opening,
+        FoundationTemporalEconomicTurnInputs temporal, IEnumerable<FoundationPhysicalEconomicAccountingLine> lines,
+        IReadOnlyCollection<CommodityId> foods) =>
+        AttributeDeliveries(opening, temporal, lines.Select(c => (c.Buyer,c.BuyerTile,c.Commodity,c.GoodsMicro)), foods);
+
+    private static FoundationWorkerFoodIntake[] AttributeDeliveries(WorldState opening,
+        FoundationTemporalEconomicTurnInputs temporal,
+        IEnumerable<(CivilizationId Buyer, PhysicalTacticalTileId BuyerTile, CommodityId Commodity, ulong GoodsMicro)> deliveries,
         IReadOnlyCollection<CommodityId> foods)
     {
         var owners = opening.Workers.Workers.ToDictionary(w => w.Id, w => w.Owner);
@@ -20,7 +31,7 @@ public static class FoundationSettledFoodIntake
                 .OrderBy(w => w.Worker.Value).ToArray());
         var foodSet = foods.ToHashSet();
         var totals = owners.Keys.ToDictionary(w => w, w => foods.ToDictionary(c => c, _ => 0UL));
-        foreach (var delivery in plan.Candidates.Where(c => foodSet.Contains(c.Commodity))
+        foreach (var delivery in deliveries.Where(c => foodSet.Contains(c.Commodity))
             .GroupBy(c => (c.Buyer, c.BuyerTile, c.Commodity)))
         {
             ulong quantity = delivery.Aggregate(0UL, (sum, c) => checked(sum + c.GoodsMicro));

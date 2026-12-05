@@ -91,13 +91,13 @@ public static class FoundationPhysicalMarginalMarketDistributor
     // Invert the exact existing floor-price safety inequality. The cap
     // is total destination goods, not just the incoming shipment.
     internal static ulong SafeDestinationCapacity(ulong demand,
-        BigInteger cargoCostScaled, uint sellerTaxBasisPoints)
+        BigInteger cargoCostScaled, uint sellerTaxBasisPoints, uint scoreScaleMultiplier = 1U)
     {
-        if (demand == 0 || cargoCostScaled.Sign < 0 || sellerTaxBasisPoints > 10_000U)
+        if (demand == 0 || cargoCostScaled.Sign < 0 || sellerTaxBasisPoints > 10_000U || scoreScaleMultiplier == 0U)
             throw new ArgumentException("Invalid safe capacity inputs.");
         if (cargoCostScaled.IsZero) return ulong.MaxValue;
         if (sellerTaxBasisPoints == 10_000U) return 0UL;
-        BigInteger denominator = new BigInteger(Micro) * (10_000U - sellerTaxBasisPoints);
+        BigInteger denominator = new BigInteger(Micro) * scoreScaleMultiplier * (10_000U - sellerTaxBasisPoints);
         BigInteger price = (cargoCostScaled * 10_000U + denominator - 1) / denominator;
         BigInteger cap = new BigInteger(demand) * Micro * Micro / (price * price);
         return cap >= ulong.MaxValue ? ulong.MaxValue : (ulong)cap;
