@@ -7,6 +7,75 @@ namespace GlobalArena.Tests;
 
 public sealed class FoundationSpillDrainageTests
 {
+    [Fact]
+    public void R243PThermalResponseAndSameWorldConservation()
+    {
+        const long scale = FoundationThermalRunoff.Scale;
+        Assert.Equal(0.5, FoundationThermalRunoff.LiquidFraction(FoundationThermalRunoff.CenterRaw));
+        double previous = -1;
+        for (long temperature = -scale; temperature <= scale; temperature += 1000)
+        {
+            double fraction = FoundationThermalRunoff.LiquidFraction(temperature);
+            Assert.InRange(fraction, 0.0, 1.0);
+            Assert.True(fraction >= previous);
+            previous = fraction;
+        }
+        Assert.InRange(FoundationThermalRunoff.LiquidFraction(FoundationLandClimateResponse.FullSnowRaw), 0.04, 0.05);
+        Assert.InRange(FoundationThermalRunoff.LiquidFraction(FoundationLandClimateResponse.SnowStartsRaw), 0.95, 0.96);
+        Assert.Equal(0L, FoundationThermalRunoff.LiquidRaw(0, -scale));
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var geography = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var before = new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot);
+        var baseline = FoundationFineHydrology.Generate(world, incidence, geography);
+        var cold = FoundationFineHydrology.Generate(world, incidence, geography, thermalRunoff: true);
+        Assert.Equal(baseline.SourceIdentity, cold.SourceIdentity);
+        Assert.False(baseline.ThermalRunoffEnabled);
+        Assert.True(cold.ThermalRunoffEnabled);
+        long original = 0, liquid = 0, retained = 0, downstreamTerminals = 0;
+        for (int i = 0; i < cold.Fields.Count; i++)
+        {
+            long moisture = geography.FineMoistureRaw[i];
+            Assert.Equal(moisture, cold.ClimateMoisture.GetRawValue(i));
+            Assert.Equal(baseline.Fields.GetDownstreamNodeIndex(i), cold.Fields.GetDownstreamNodeIndex(i));
+            if (cold.Fields.GetDownstreamNodeIndex(i) is null)
+                downstreamTerminals += cold.Fields.FlowAccumulation.GetRawValue(i);
+            if (cold.Fields.LandWater.GetKind(i) != StrategicLandWaterKind.Land) continue;
+            long local = cold.Fields.WaterAvailability.GetRawValue(i);
+            long held = cold.RetainedRunoff.GetRawValue(i);
+            Assert.Equal(moisture, local + held);
+            Assert.Equal(FoundationThermalRunoff.LiquidRaw(moisture, geography.FineTemperatureRaw[i]), local);
+            original += moisture;
+            liquid += local;
+            retained += held;
+        }
+        Assert.True(retained > 0);
+        Assert.Equal(original, liquid + retained);
+        Assert.Equal(liquid, downstreamTerminals);
+        var raw = FoundationFineBoundaryHydrology.Generate(cold);
+        var baseRaw = FoundationFineBoundaryHydrology.Generate(baseline);
+        Assert.Equal(liquid, raw.Vertices.Sum(v => v.LocalRunoffRaw));
+        Assert.Equal(liquid, raw.Vertices.Where(v => v.Downstream is null).Sum(v => v.AccumulatedRunoffRaw));
+        Assert.Equal(baseRaw.Edges.Select(e => (e.Edge, e.From, e.To)).ToArray(),
+            raw.Edges.Select(e => (e.Edge, e.From, e.To)).ToArray());
+        var spill = FoundationFineSpillDrainage.Generate(cold);
+        var basins = FoundationFineSpillBasinDrainage.Generate(cold);
+        var baseBasins = FoundationFineSpillBasinDrainage.Generate(baseline);
+        Assert.Equal(liquid, spill.Vertices.Where(v => v.Downstream is null).Sum(v => v.AccumulatedRunoffRaw));
+        Assert.Equal(liquid, basins.CoastalRunoffRaw);
+        Assert.Equal(baseBasins.Basins.SelectMany(b => b.PotentialWholeTiles).OrderBy(x => x.Value).ToArray(),
+            basins.Basins.SelectMany(b => b.PotentialWholeTiles).OrderBy(x => x.Value).ToArray());
+        var baseFlows = baseBasins.Edges.ToDictionary(e => e.Flow.Edge, e => e.Flow.FlowRaw);
+        Assert.All(basins.Edges, e => Assert.InRange(e.Flow.FlowRaw, 0L, baseFlows[e.Flow.Edge]));
+        Assert.Equal(basins.Edges.ToArray(), FoundationFineSpillBasinDrainage.Generate(
+            FoundationFineHydrology.Generate(world, incidence, geography, thermalRunoff: true)).Edges.ToArray());
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot));
+        Console.WriteLine($"GA_NEXT_R243P_PASS original={original} liquid={liquid} retained={retained} baseline_rivers={baseBasins.Edges.Count(e => e.Flow.FlowRaw >= 500_000L)} thermal_rivers={basins.Edges.Count(e => e.Flow.FlowRaw >= 500_000L)} state_preserved=true");
+    }
+
     [Theory]
     [InlineData(20261012UL)]
     [InlineData(20261013UL)]

@@ -9,16 +9,24 @@ public sealed class FoundationFineHydrology
 {
     public FoundationFineFirstWorldgenIdentity SourceIdentity { get; }
     public StrategicHydrologyFieldSet Fields { get; }
+    public StrategicScalarField ClimateMoisture { get; }
+    public StrategicScalarField RetainedRunoff { get; }
+    public bool ThermalRunoffEnabled { get; }
 
     private FoundationFineHydrology(FoundationFineFirstWorldgenIdentity sourceIdentity,
-        StrategicHydrologyFieldSet fields)
+        StrategicHydrologyFieldSet fields, StrategicScalarField climateMoisture,
+        StrategicScalarField retainedRunoff, bool thermalRunoffEnabled)
     {
         SourceIdentity = sourceIdentity;
         Fields = fields;
+        ClimateMoisture = climateMoisture;
+        RetainedRunoff = retainedRunoff;
+        ThermalRunoffEnabled = thermalRunoffEnabled;
     }
 
     public static FoundationFineHydrology Generate(WorldGenerationResult world,
-        PhysicalTacticalIncidenceMap incidence, FoundationFineFirstPhysicalGeography geography)
+        PhysicalTacticalIncidenceMap incidence, FoundationFineFirstPhysicalGeography geography,
+        bool thermalRunoff = false)
     {
         ArgumentNullException.ThrowIfNull(geography);
         var identity = FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, geography);
@@ -28,7 +36,22 @@ public sealed class FoundationFineHydrology
         var elevation = new StrategicScalarField(graph, geography.FineElevationRaw);
         var landWater = new StrategicLandWaterMap(elevation, new StrategicSeaLevel(geography.SeaLevelRaw));
         var moisture = new StrategicScalarField(graph, geography.FineMoistureRaw);
-        var fields = StrategicHydrologyFieldGenerator.Generate(elevation, landWater, moisture);
-        return new FoundationFineHydrology(identity, fields);
+        var liquid = geography.FineMoistureRaw.ToArray();
+        var retained = new long[liquid.Length];
+        if (thermalRunoff)
+        {
+            for (int i = 0; i < liquid.Length; i++)
+            {
+                if (landWater.GetKind(i) != StrategicLandWaterKind.Land) continue;
+                liquid[i] = FoundationThermalRunoff.LiquidRaw(moisture.GetRawValue(i),
+                    geography.FineTemperatureRaw[i]);
+                retained[i] = moisture.GetRawValue(i) - liquid[i];
+            }
+        }
+        // Water cells remain terminal; no local runoff is injected there.
+        var availability = thermalRunoff ? new StrategicScalarField(graph, liquid) : moisture;
+        var fields = StrategicHydrologyFieldGenerator.Generate(elevation, landWater, availability);
+        return new FoundationFineHydrology(identity, fields, moisture,
+            new StrategicScalarField(graph, retained), thermalRunoff);
     }
 }
