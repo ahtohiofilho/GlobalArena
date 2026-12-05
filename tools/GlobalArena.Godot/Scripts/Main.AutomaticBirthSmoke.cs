@@ -41,7 +41,8 @@ public partial class Main
             if (liveEfficiency && !candidate.HasValue) throw new InvalidOperationException("Live efficiency is restricted to the primitive candidate experiment.");
             bool efficiencyAudit = System.Environment.GetEnvironmentVariable("GA_NEXT_R240N31_CONTINUITY_AUDIT") == "1";
             bool mixedSmoke = System.Environment.GetEnvironmentVariable("GA_NEXT_R244_MIXED_TRADE") == "1";
-            bool mixedAtlasPixels = false, mixedTacticalPixels = false;
+            bool mixedAtlasPixels = false, mixedTacticalPixels = false, riverFrame = false;
+            bool riverAudit = mixedSmoke && System.Environment.GetEnvironmentVariable("GA_NEXT_R244L_RIVER_FRAME") == "1";
             bool mixedGraphicalCapital = mixedSmoke && System.Environment.GetEnvironmentVariable("GA_NEXT_R244K_CAPITAL_FRAME") == "1";
             if (mixedGraphicalCapital)
             {
@@ -225,6 +226,18 @@ public partial class Main
                     int river = segments.Count(x => x.A.Kind == FoundationMixedTradeAnchorKind.RiverMidpoint ||
                         x.B.Kind == FoundationMixedTradeAnchorKind.RiverMidpoint);
                     if (river > 0) mixedRiverCloses++;
+                    if (riverAudit)
+                    {
+                        var reaches = segments.Where(GaRiverTradeFrameQa.Longitudinal).ToArray();
+                        GD.Print($"GA_NEXT_R244L_RIVER cycle={cycle} midpoint_segments={river} half_reaches={reaches.Length} replay=true");
+                        if (!riverFrame && reaches.Length > 0)
+                        {
+                            var output = System.Environment.GetEnvironmentVariable("GA_NEXT_R244J_FRAME_DIR")
+                                ?? throw new InvalidOperationException("Missing river frame directory.");
+                            await AssertPublishedRiverFrame(host, reaches, Path.Combine(output, "river"));
+                            riverFrame = true;
+                        }
+                    }
                     GD.Print($"GA_NEXT_R244J_CLOSE cycle={cycle} segments={segments.Count} river={river} resident={tactical.VisibleSettledTradeCrossings} goods={sale.ProducedGoodsMicro} bounded=true replay=true");
                     var directory = System.Environment.GetEnvironmentVariable("GA_NEXT_R244J_FRAME_DIR");
                     if (!string.IsNullOrEmpty(directory))
@@ -293,6 +306,7 @@ public partial class Main
             }
             if (mixedSmoke)
                 GD.Print($"GA_NEXT_R244J_PASS cycles={closeCount} river_closes={mixedRiverCloses} atlas_pixels={mixedAtlasPixels} tactical_pixels={mixedTacticalPixels} replay=true");
+            if (riverAudit) GD.Print($"GA_NEXT_R244L_PASS river_frame={riverFrame} replay=true");
             if (mixedGraphicalCapital)
             {
                 if (globalCloses != 24 || !humanFundingObserved || !humanCapitalActivated || !mixedAtlasPixels || !mixedTacticalPixels)
