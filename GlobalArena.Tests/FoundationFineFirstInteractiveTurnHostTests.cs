@@ -606,4 +606,75 @@ public sealed class FoundationFineFirstInteractiveTurnHostTests
         Assert.Equal(hash, new CanonicalWorldStateHasher().Compute(opened));
         Console.WriteLine($"GA_NEXT_R244D_PASS ground={ground} coast={coast} sea={sea} bank={bank} river={river} mouth={mouth} geometry_only=true state_preserved=true");
     }
+
+    [Fact]
+    public void R244FParticipantMixedGeometryFiltersBeforeAggregating()
+    {
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var identity = FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, fine);
+        var policy = Configuration();
+        var opened = FoundationFineFirstEconomicCycleGate.OpenNewEconomy(
+            demo.Snapshot, world, incidence, fine, identity, policy);
+        var hash = new CanonicalWorldStateHasher().Compute(opened);
+        var graph = FoundationSpillMixedFreightPreview.FromSnapshot(opened, world, incidence, fine,
+            policy.OperatingTransport, policy.MonetaryConstruction, Red);
+        var banks = graph.Topology.BankAccesses.Where(x => x.Water.Kind == FoundationAquaticLocationKind.RiverEdge)
+            .GroupBy(x => x.Water).First().ToArray();
+        var a = new PhysicalTacticalTileId(incidence.Refinement.FineParameters, banks[0].Land);
+        var b = new PhysicalTacticalTileId(incidence.Refinement.FineParameters, banks[1].Land);
+        var left = graph.Links.Single(l => l.PortAccess == banks[0]);
+        var right = graph.Links.Single(l => l.PortAccess == banks[1]);
+        var forward = new FoundationSpillMixedRoute(checked(left.AtoBHalfMicro + right.BtoAHalfMicro),
+            new[] { left, right });
+        var reverse = new FoundationSpillMixedRoute(checked(right.AtoBHalfMicro + left.BtoAHalfMicro),
+            new[] { right, left });
+        var local = new FoundationSpillMixedRoute(0UL, Array.Empty<FoundationSpillMixedLink>());
+        // Structural QA only, not forced market sales. All three remote
+        // deliveries share the same two bank segments, but not all are
+        // observable by both civilizations.
+        var deliveries = new[]
+        {
+            new FoundationMixedTradeDelivery(1UL, Red, Red, a, b, Grain, 2UL, forward),
+            new FoundationMixedTradeDelivery(2UL, Red, Blue, a, b, Grain, 3UL, forward),
+            new FoundationMixedTradeDelivery(3UL, Blue, Blue, b, a, Wood, 7UL, reverse),
+            new FoundationMixedTradeDelivery(4UL, Blue, Blue, b, b, Grain, 11UL, local)
+        };
+        var visible = FoundationMixedTradeParticipantProjection.FromDeliveries(
+            opened, world, incidence, fine, policy, deliveries);
+        Assert.Equal(2, visible.Count);
+        Assert.Equal(2, visible[Red].Count);
+        Assert.Equal(2, visible[Blue].Count);
+        Assert.All(visible[Red], s =>
+        {
+            Assert.Equal(5UL, s.TotalCargoMicro);
+            Assert.Equal(5UL, Assert.Single(s.ByCommodity).CargoMicro);
+            Assert.Equal(Grain, Assert.Single(s.ByCommodity).Commodity);
+        });
+        Assert.All(visible[Blue], s =>
+        {
+            Assert.Equal(10UL, s.TotalCargoMicro);
+            Assert.Equal(3UL, s.ByCommodity.Single(c => c.Commodity == Grain).CargoMicro);
+            Assert.Equal(7UL, s.ByCommodity.Single(c => c.Commodity == Wood).CargoMicro);
+        });
+        Assert.True(FoundationMixedTradeParticipantProjection.Identical(visible,
+            FoundationMixedTradeParticipantProjection.FromDeliveries(opened, world, incidence, fine,
+                policy, deliveries.Reverse())));
+        var forged = visible.ToDictionary(x => x.Key, x => x.Value);
+        forged[Red] = visible[Blue];
+        Assert.False(FoundationMixedTradeParticipantProjection.Identical(visible, forged));
+        Assert.Throws<InvalidOperationException>(() => FoundationMixedTradeParticipantProjection.FromDeliveries(
+            opened, world, incidence, fine, policy, deliveries.Concat(new[] { deliveries[0] })));
+        Assert.Throws<InvalidOperationException>(() => FoundationMixedTradeParticipantProjection.FromDeliveries(
+            opened, world, incidence, fine, policy, new[] { deliveries[0] with { Buyer = new CivilizationId(99UL) } }));
+        var empty = FoundationMixedTradeParticipantProjection.FromDeliveries(
+            opened, world, incidence, fine, policy, Array.Empty<FoundationMixedTradeDelivery>());
+        Assert.All(empty.Values, segments => Assert.Empty(segments));
+        Assert.Equal(hash, new CanonicalWorldStateHasher().Compute(opened));
+        Console.WriteLine("GA_NEXT_R244F_PASS participants=2 domestic_once=true unrelated_hidden=true replay_geometry=true no_publication=true state_preserved=true");
+    }
 }
