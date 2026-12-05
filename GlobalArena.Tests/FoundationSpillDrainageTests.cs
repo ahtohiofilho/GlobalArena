@@ -140,7 +140,7 @@ public sealed class FoundationSpillDrainageTests
             int retained = members.Count(v => by[v].RetentionPotentialSumRaw > 0L);
             Assert.True(retained > 0);
             if (retained > 1) merged++;
-            var exit = Assert.Single(graph.Edges.Where(e => members.Contains(e.Flow.From) && !members.Contains(e.Flow.To)));
+            var exit = Assert.Single(graph.Edges, e => members.Contains(e.Flow.From) && !members.Contains(e.Flow.To));
             Assert.Equal(basin.OutletEdge, exit.Flow.Edge);
             Assert.Equal(basin.OutletFrom, exit.Flow.From);
             Assert.Equal(basin.OutletTo, exit.Flow.To);
