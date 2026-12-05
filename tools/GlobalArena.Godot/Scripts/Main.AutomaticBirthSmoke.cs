@@ -42,6 +42,13 @@ public partial class Main
             bool efficiencyAudit = System.Environment.GetEnvironmentVariable("GA_NEXT_R240N31_CONTINUITY_AUDIT") == "1";
             bool mixedSmoke = System.Environment.GetEnvironmentVariable("GA_NEXT_R244_MIXED_TRADE") == "1";
             bool mixedAtlasPixels = false, mixedTacticalPixels = false;
+            bool mixedGraphicalCapital = mixedSmoke && System.Environment.GetEnvironmentVariable("GA_NEXT_R244K_CAPITAL_FRAME") == "1";
+            if (mixedGraphicalCapital)
+            {
+                if (longNutrition || string.IsNullOrWhiteSpace(System.Environment.GetEnvironmentVariable("GA_NEXT_R244J_FRAME_DIR")))
+                    throw new InvalidOperationException("R244K requires the finite mixed graphical audit.");
+                closeCount = 36;
+            }
             int mixedRiverCloses = 0;
             if (mixedSmoke && (!liveEfficiency || !efficiencyAudit || !GaExplicitEconomicQaConfiguration.BoundedTradePreviewEnabled))
                 throw new InvalidOperationException("R244J smoke requires explicit bounded live efficiency profile.");
@@ -286,6 +293,14 @@ public partial class Main
             }
             if (mixedSmoke)
                 GD.Print($"GA_NEXT_R244J_PASS cycles={closeCount} river_closes={mixedRiverCloses} atlas_pixels={mixedAtlasPixels} tactical_pixels={mixedTacticalPixels} replay=true");
+            if (mixedGraphicalCapital)
+            {
+                if (globalCloses != 24 || !humanFundingObserved || !humanCapitalActivated || !mixedAtlasPixels || !mixedTacticalPixels)
+                    throw new InvalidOperationException("R244K requires actual activated capital and both real framebuffer checks.");
+                GD.Print($"GA_NEXT_R244K_PASS cycles={closeCount} capital=true atlas_pixels=true tactical_pixels=true river_closes={mixedRiverCloses} replay=true");
+                GetTree().Quit(0);
+                return;
+            }
             if (longNutrition)
             {
                 if (globalCloses != 87 || !humanFundingObserved || !humanCapitalActivated)
