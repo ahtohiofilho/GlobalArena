@@ -1,0 +1,16 @@
+# R243G — Procedural river calibration and functional contract
+
+Base #925 HEAD 01b25549: 3/3 reported workflows successful (47437043126, 47437043119, 47437043124). Operator verified all three diagnostic profiles via mouse; OFF and complete integrated UI acceptance were not explicitly confirmed. R243E fixture baseline: canonical totals 508/216/50, navigation candidates 30/12/3, high-flow counts before maximum-drop restriction 216/50/9. No threshold approved yet.
+
+## Approved functional direction
+
+- A canonized river is a natural barrier: land crossing remains possible but incurs additional commercial freight resistance. Navigable rivers retain that barrier and add longitudinal aquatic trade and naval access.
+- One navigable edge is one physical aquatic location, logically incident to both adjoining land cells. Independent bank access/port capital and ownership, same port type and existing boarding principles where applicable; a bank investment does not improve opposite access or land crossing. No free cross-bank teleportation or duplication of units/cargo. Connected navigable edges and compatible coastal junctions extend the existing maritime network; no separate fluvial market.
+- Fully procedural classification. No quotas, forced downstream navigation, forced ocean connectivity or manual river repairs. Interior navigable reaches are legitimate when supported by local physical criteria. Target nonnavigable:navigable ratio roughly 1:1 to 3:1 is a calibration reference only, not a rule or test invariant.
+- Preserve raw runoff and elevation data for future hydropower. Dam effects, actual power production, ice and military rules remain future contracts. No decor-only rivers.
+
+## Sensitivity experiment
+
+Use fixed seed-independent thresholds for three signed G3-to-G18 preview seeds 20261012–20261014. River minimum 0.5/1/1.5/2 million raw flow; navigation minimum 1/1.5/2 times river minimum; max elevation-sum drop 100/200/400 thousand. These 36 profiles per world are exploratory, not selected coefficients. Report canonical, nonnavigable, navigation candidate and high-flow excluded counts, coastal terminal counts, downstream navigation interruptions and longest directed contiguous navigable chain (segments, not physical distance). Classify the same raw graph for every profile. Verify deterministic replay, exact existing rule, raw/state preservation, monotonic counts as drop limit is relaxed, and nondecreasing downstream accumulation. No assertion of ratio, navigation continuity or minimum presence across worlds. The current drop and runoff measures are proxies, not length-normalized grade or physical discharge; broader resolution/climate robustness is still open.
+
+No production classifier, overlay, world signature, economy, transport cost, UI or AI changes. Existing focused CI and consolidated strategic comparison workflow reused; no new workflow. After actual CI data, compare tradeoffs and select a defensible provisional profile, or revise the physical criterion if necessary. R243H land crossing resistance; R243I unified aquatic topology; R243J independent bank access; R243K commercial integration; R243L integrated visual/operational QA. Manual QA must use the current integrated launch configuration rather than the isolated smoke flags. No merge, no local compilation. #906/#913/#922 preserved.
