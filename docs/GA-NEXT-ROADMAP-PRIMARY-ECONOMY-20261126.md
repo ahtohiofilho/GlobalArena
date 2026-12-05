@@ -27,3 +27,7 @@ The turn-100 Windows globe showed all trade routes but the thickest ink dominate
 ## Inventory demand acceptance gates
 
 Use authoritative inventory and existing temporal worker evidence, not new per-worker market solves. Test equal inventory under different turn numbers, localized demand, ownership transfers, construction completion boundary, idle and destroyed assets, no duplicate endpoint attribution, absent/zero-supply commodities, and deterministic replay. Prototype coefficient/normalization choices before kernel integration; specifically test whether an extraction asset can profit primarily by generating demand for its own output. Do not treat any coefficient, cap, capital response or endpoint split as calibrated. Future beneficiation and energy remain deferred. See issue #692 for approval.
+
+## Follow-up roadmap (2026-12-05)
+
+[Universal capital review — naval service access, polar navigation and logistics research](GA-NEXT-ROADMAP-CAPITAL-NAVAL-SERVICES-20261205.md). Approved principles; future cycle only, does not displace current hydrology work or activate new production rules.

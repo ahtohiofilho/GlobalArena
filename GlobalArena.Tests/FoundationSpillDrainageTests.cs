@@ -7,6 +7,62 @@ namespace GlobalArena.Tests;
 
 public sealed class FoundationSpillDrainageTests
 {
+    [Theory]
+    [InlineData(20261012UL)]
+    [InlineData(20261013UL)]
+    [InlineData(20261014UL)]
+    public void R243RContinuousNavigationOnThermalSpillGraph(ulong seed)
+    {
+        Assert.Equal(0.0, FoundationSpillNavigation.Suitability(0, 0));
+        Assert.Equal(1_000_000.0, FoundationSpillNavigation.Suitability(1_000_000, 0));
+        Assert.True(FoundationSpillNavigation.Suitability(2_000_000, 400_000) >
+            FoundationSpillNavigation.Suitability(1_000_000, 400_000));
+        Assert.True(FoundationSpillNavigation.Suitability(1_000_000, 0) >
+            FoundationSpillNavigation.Suitability(1_000_000, 400_000));
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(seed), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var geography = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var before = new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot);
+        var hydro = FoundationFineHydrology.Generate(world, incidence, geography, thermalRunoff: true,
+            thermalProfile: FoundationThermalRunoffProfile.R243Q);
+        var basin = FoundationFineSpillBasinDrainage.Generate(hydro);
+        var rows = FoundationSpillNavigation.Generate(basin);
+        Assert.Equal(basin.Edges.Count, rows.Count);
+        Assert.Equal(basin.Edges.ToArray(), rows.Select(r => r.Edge).ToArray());
+        Assert.Equal(rows.ToArray(), FoundationSpillNavigation.Generate(basin).ToArray());
+        var topology = incidence.FineTopology;
+        foreach (var r in rows)
+        {
+            var f = r.Edge.Flow;
+            Assert.True(r.HeadDropSumRaw >= 0);
+            Assert.Equal(basin.SpillLevelsSumRaw[f.From] - basin.SpillLevelsSumRaw[f.To], r.HeadDropSumRaw);
+            Assert.InRange(r.SuitabilityRaw, 0.0, (double)f.FlowRaw);
+            var edge = topology.Edges[checked((int)f.Edge.Value - 1)];
+            Assert.Contains(f.From, edge.IncidentVertexIds);
+            Assert.Contains(f.To, edge.IncidentVertexIds);
+            Assert.All(edge.IncidentCellIds, id => Assert.True(
+                geography.FineElevationRaw[checked((int)id.Value - 1)] > geography.SeaLevelRaw));
+            bool nav = (Int128)f.FlowRaw * 800_000 >=
+                (Int128)FoundationSpillNavigation.NavigationReferenceFlowRaw * (800_000 + (Int128)3 * r.HeadDropSumRaw);
+            var expected = f.FlowRaw < FoundationSpillNavigation.RiverMinimumFlowRaw
+                ? FoundationFineRiverKind.NotCanonized : nav
+                ? FoundationFineRiverKind.NavigableCandidate : FoundationFineRiverKind.River;
+            Assert.Equal(expected, r.Kind);
+        }
+        var canonical = rows.Where(r => r.Kind != FoundationFineRiverKind.NotCanonized).ToArray();
+        var navigable = canonical.Where(r => r.Kind == FoundationFineRiverKind.NavigableCandidate).ToArray();
+        if (seed == 20261012UL) Assert.Equal(526, canonical.Length);
+        long coastLevel = checked(2L * geography.SeaLevelRaw);
+        int mouths = navigable.Count(r => basin.SpillLevelsSumRaw[r.Edge.Flow.To] == coastLevel &&
+            topology.Vertices[checked((int)r.Edge.Flow.To.Value - 1)].IncidentCellIds.Any(c =>
+                geography.FineElevationRaw[checked((int)c.Value - 1)] <= geography.SeaLevelRaw));
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot));
+        Console.WriteLine($"GA_NEXT_R243R_PASS seed={seed} canonical={canonical.Length} navigable={navigable.Length} flat={canonical.Count(r => r.HeadDropSumRaw == 0)} flat_nav={navigable.Count(r => r.HeadDropSumRaw == 0)} mouths={mouths} state_preserved=true");
+    }
+
     [Fact]
     public void R243QColderCenterPreservesColdTailAndRecoversRunoff()
     {
