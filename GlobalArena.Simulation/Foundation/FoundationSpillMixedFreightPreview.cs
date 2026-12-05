@@ -25,6 +25,7 @@ public sealed class FoundationSpillMixedFreightPreview
 {
     public FoundationFineAquaticTopology Topology { get; }
     public CivilizationId? QuotedSeller { get; }
+    public bool IncludesHydrology { get; }
     public FoundationFineRiverThermalNavigation Thermal { get; }
     public FoundationRiverDirectionalFreightPreview Directional { get; }
     public IReadOnlyList<FoundationMixedLocation> Locations { get; }
@@ -34,9 +35,10 @@ public sealed class FoundationSpillMixedFreightPreview
 
     private FoundationSpillMixedFreightPreview(FoundationFineAquaticTopology topology,
         FoundationFineRiverThermalNavigation thermal, FoundationRiverDirectionalFreightPreview directional,
-        FoundationMixedLocation[] locations, FoundationSpillMixedLink[] links, CivilizationId? quotedSeller = null)
+        FoundationMixedLocation[] locations, FoundationSpillMixedLink[] links, CivilizationId? quotedSeller = null, bool includesHydrology = true)
     {
         QuotedSeller = quotedSeller;
+        IncludesHydrology = includesHydrology;
         Topology = topology;
         Thermal = thermal;
         Directional = directional;
@@ -152,7 +154,7 @@ public sealed class FoundationSpillMixedFreightPreview
         FoundationFineFirstPhysicalGeography geography,
         FoundationNaturalTransportSeedingPolicy operatingPolicy,
         FoundationMonetaryConstructionPolicy monetaryPolicy, CivilizationId seller,
-        uint crossingMultiplier = 4U)
+        uint crossingMultiplier = 4U, bool includeHydrology = true)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         var binding = snapshot.WorldBinding ?? throw new InvalidOperationException("Missing signed world.");
@@ -188,7 +190,8 @@ public sealed class FoundationSpillMixedFreightPreview
                 checked((int)e.IncidentCellIds[1].Value - 1)) == FoundationFineTransportCrossingKind.Port)
             .ToDictionary(e => (Math.Min(e.IncidentCellIds[0].Value,e.IncidentCellIds[1].Value),
                 Math.Max(e.IncidentCellIds[0].Value,e.IncidentCellIds[1].Value)), e => e.Id);
-        var links = baseGraph.Links.Select(l =>
+        var links = baseGraph.Links.Where(l => includeHydrology ||
+            (l.A.Kind != FoundationMixedLocationKind.RiverEdge && l.B.Kind != FoundationMixedLocationKind.RiverEdge)).Select(l =>
         {
             StrategicEdgeId? id = l.GroundEdge;
             if (l.PortAccess is { } p && p.Water.Kind == FoundationAquaticLocationKind.SeaTile)
@@ -196,7 +199,7 @@ public sealed class FoundationSpillMixedFreightPreview
             if (!id.HasValue) return l;
             var row = costs[id.Value];
             ulong rate = row.PhysicalCostMicroPerWholeCargoUnit;
-            if (l.GroundEdge.HasValue && barrier.Contains(id.Value)) rate = riverPolicy.Apply(rate);
+            if (includeHydrology && l.GroundEdge.HasValue && barrier.Contains(id.Value)) rate = riverPolicy.Apply(rate);
             ulong toll = row.InfrastructureOwner.HasValue && row.InfrastructureOwner.Value != seller
                 ? checked(2UL * row.ExternalTariffMicroPerWholeCargoUnit) : 0UL;
             return l with { AtoBHalfMicro = checked(2UL * rate), BtoAHalfMicro = checked(2UL * rate),
@@ -205,7 +208,8 @@ public sealed class FoundationSpillMixedFreightPreview
                 SellerTariffHalfMicro = toll };
         }).ToArray();
         return new(baseGraph.Topology, baseGraph.Thermal, baseGraph.Directional,
-            baseGraph.Locations.ToArray(), links, seller);
+            baseGraph.Locations.Where(n => includeHydrology || n.Kind != FoundationMixedLocationKind.RiverEdge).ToArray(),
+            links, seller, includeHydrology);
     }
 
     public FoundationSpillMixedRoute? FindRoute(FoundationMixedLocation origin,
