@@ -159,6 +159,46 @@ public sealed class FoundationFineFirstInteractiveTurnHostTests
         var route = foreign.FindRoute(port.A, port.B);
         Assert.NotNull(route);
         Assert.Equal(route!.CostHalfMicro, checked(route.PhysicalHalfMicro + route.ExternalTariffHalfMicro));
+        // Audit a real bank-to-bank route and an explicitly selected owned
+        // ground crossing in both directions, plus a local delivery.
+        var river = foreign.Topology.BankAccesses.Where(x => x.Water.Kind == FoundationAquaticLocationKind.RiverEdge)
+            .GroupBy(x => x.Water).First().ToArray();
+        var left = FoundationMixedLocation.Ground(river[0].Land);
+        var right = FoundationMixedLocation.Ground(river[1].Land);
+        var mixed = foreign.FindRoute(left, right)!;
+        var ownedGround = foreign.Links.Single(l => l.GroundEdge == ground.Id);
+        var direct = new FoundationSpillMixedRoute(checked(ownedGround.AtoBHalfMicro + ownedGround.SellerTariffHalfMicro),
+            new[] { ownedGround });
+        var reverse = new FoundationSpillMixedRoute(checked(ownedGround.BtoAHalfMicro + ownedGround.SellerTariffHalfMicro),
+            new[] { ownedGround });
+        const string unit = "r243z-cargo";
+        var deliveries = new[] {
+            new FoundationMixedDeliveryEvidence(1UL, Grain, 1UL, unit, ownedGround.A, ownedGround.B, direct),
+            new FoundationMixedDeliveryEvidence(2UL, Grain, 3UL, unit, ownedGround.B, ownedGround.A, reverse),
+            new FoundationMixedDeliveryEvidence(3UL, Wood, 7UL, unit, left, right, mixed),
+            new FoundationMixedDeliveryEvidence(4UL, Wood, 5UL, unit, left, left,
+                new FoundationSpillMixedRoute(0UL, Array.Empty<FoundationSpillMixedLink>()))
+        };
+        var audit = FoundationMixedRouteAuditor.Audit(foreign, unit, deliveries);
+        Assert.Equal(16UL, audit.DeliveredCargoMicro);
+        Assert.Equal(4UL + 7UL * (ulong)mixed.Links.Count, audit.TraversalCargoMicro);
+        Assert.Equal(ownedGround.A, audit.Deliveries[0].Steps[0].From);
+        Assert.Equal(ownedGround.B, audit.Deliveries[1].Steps[0].From);
+        Assert.Empty(audit.Deliveries[3].Steps);
+        Assert.Equal(new System.Numerics.BigInteger(5000) * direct.PhysicalHalfMicro,
+            audit.Deliveries[0].PhysicalFreightScaled);
+        Assert.Equal(new System.Numerics.BigInteger(5000) * 246UL * 4UL +
+            new System.Numerics.BigInteger(5000) * mixed.ExternalTariffHalfMicro * 7UL, audit.ExternalTollsScaled);
+        Assert.Equal(audit.ExternalTollsScaled, Assert.Single(audit.OwnerTolls).IncomeScaled);
+        Assert.Equal(Blue, Assert.Single(audit.OwnerTolls).Owner);
+        Assert.Equal(audit.Loads.ToArray(), FoundationMixedRouteAuditor.Audit(foreign, unit, deliveries.Reverse()).Loads.ToArray());
+        Assert.Throws<InvalidOperationException>(() => FoundationMixedRouteAuditor.Audit(foreign, unit,
+            new[] { deliveries[0] with { Route = direct with { CostHalfMicro = direct.CostHalfMicro + 1UL } } }));
+        Assert.Throws<InvalidOperationException>(() => FoundationMixedRouteAuditor.Audit(foreign, unit,
+            new[] { deliveries[0] with { Route = direct with { Links = new[] { ownedGround with { SellerTariffHalfMicro = 0UL } } } } }));
+        Assert.Throws<ArgumentException>(() => FoundationMixedRouteAuditor.Audit(foreign, unit,
+            new[] { deliveries[0], deliveries[0] }));
+        Console.WriteLine($"GA_NEXT_R243Z_PASS delivered={audit.DeliveredCargoMicro} traversal={audit.TraversalCargoMicro} toll_reconciled=true exact_money=true");
         Assert.Equal(before, new CanonicalWorldStateHasher().Compute(opened));
         Console.WriteLine($"GA_NEXT_R243Y_PASS nodes={foreign.Locations.Count} links={foreign.Links.Count} seller_tolls=2 owner_exempt=true state_preserved=true");
     }
