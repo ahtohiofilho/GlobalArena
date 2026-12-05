@@ -8,6 +8,78 @@ namespace GlobalArena.Tests;
 public sealed class FoundationSpillDrainageTests
 {
     [Fact]
+    public void R243QColderCenterPreservesColdTailAndRecoversRunoff()
+    {
+        const long scale = FoundationThermalRunoff.Scale;
+        const FoundationThermalRunoffProfile profile = FoundationThermalRunoffProfile.R243Q;
+        Assert.Equal(-675_000L, FoundationThermalRunoff.R243QCenterRaw);
+        Assert.Equal(0.5, FoundationThermalRunoff.LiquidFraction(FoundationThermalRunoff.R243QCenterRaw, profile));
+        Assert.InRange(FoundationThermalRunoff.LiquidFraction(-900_000, profile), 0.0, 0.00013);
+        Assert.InRange(FoundationThermalRunoff.LiquidFraction(-700_000, profile), 0.26, 0.27);
+        Assert.InRange(FoundationThermalRunoff.LiquidFraction(-550_000, profile), 0.99, 1.0);
+        double previous = -1;
+        for (long t = -scale; t <= scale; t += 1000)
+        {
+            double fraction = FoundationThermalRunoff.LiquidFraction(t, profile);
+            Assert.InRange(fraction, 0.0, 1.0);
+            Assert.True(fraction >= previous);
+            Assert.True(fraction >= FoundationThermalRunoff.LiquidFraction(t));
+            previous = fraction;
+        }
+
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var geography = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var before = new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot);
+        var original = FoundationFineHydrology.Generate(world, incidence, geography);
+        var p = FoundationFineHydrology.Generate(world, incidence, geography, thermalRunoff: true);
+        var q = FoundationFineHydrology.Generate(world, incidence, geography, thermalRunoff: true,
+            thermalProfile: profile);
+        Assert.Equal(original.SourceIdentity, q.SourceIdentity);
+        long retained = 0, pRetained = 0, liquid = 0, moistureTotal = 0;
+        for (int i = 0; i < q.Fields.Count; i++)
+        {
+            long moisture = geography.FineMoistureRaw[i];
+            Assert.Equal(moisture, q.ClimateMoisture.GetRawValue(i));
+            Assert.Equal(p.Fields.GetDownstreamNodeIndex(i), q.Fields.GetDownstreamNodeIndex(i));
+            if (q.Fields.LandWater.GetKind(i) != StrategicLandWaterKind.Land) continue;
+            long local = q.Fields.WaterAvailability.GetRawValue(i);
+            long held = q.RetainedRunoff.GetRawValue(i);
+            Assert.Equal(moisture, local + held);
+            Assert.InRange(local, p.Fields.WaterAvailability.GetRawValue(i), moisture);
+            Assert.Equal(FoundationThermalRunoff.LiquidRaw(moisture, geography.FineTemperatureRaw[i], profile), local);
+            retained += held;
+            pRetained += p.RetainedRunoff.GetRawValue(i);
+            liquid += local;
+            moistureTotal += moisture;
+        }
+        Assert.True(retained > 0 && retained < pRetained);
+        Assert.Equal(moistureTotal, liquid + retained);
+        Assert.Equal(liquid, Enumerable.Range(0, q.Fields.Count)
+            .Where(i => q.Fields.GetDownstreamNodeIndex(i) is null).Sum(i => q.Fields.FlowAccumulation.GetRawValue(i)));
+        var raw = FoundationFineBoundaryHydrology.Generate(q);
+        Assert.Equal(liquid, raw.Vertices.Sum(v => v.LocalRunoffRaw));
+        Assert.Equal(liquid, raw.Vertices.Where(v => v.Downstream is null).Sum(v => v.AccumulatedRunoffRaw));
+        var spill = FoundationFineSpillDrainage.Generate(q);
+        Assert.Equal(liquid, spill.Vertices.Where(v => v.Downstream is null).Sum(v => v.AccumulatedRunoffRaw));
+        var b0 = FoundationFineSpillBasinDrainage.Generate(original);
+        var bp = FoundationFineSpillBasinDrainage.Generate(p);
+        var bq = FoundationFineSpillBasinDrainage.Generate(q);
+        Assert.Equal(liquid, bq.CoastalRunoffRaw);
+        var zero = b0.Edges.ToDictionary(e => e.Flow.Edge, e => e.Flow.FlowRaw);
+        var previousFlows = bp.Edges.ToDictionary(e => e.Flow.Edge, e => e.Flow.FlowRaw);
+        Assert.Equal(zero.Count, bq.Edges.Count);
+        Assert.All(bq.Edges, e => Assert.InRange(e.Flow.FlowRaw, previousFlows[e.Flow.Edge], zero[e.Flow.Edge]));
+        Assert.Equal(b0.Basins.SelectMany(b => b.PotentialWholeTiles).OrderBy(x => x.Value).ToArray(),
+            bq.Basins.SelectMany(b => b.PotentialWholeTiles).OrderBy(x => x.Value).ToArray());
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot));
+        Console.WriteLine($"GA_NEXT_R243Q_PASS original={moistureTotal} p_retained={pRetained} q_retained={retained} original_rivers={b0.Edges.Count(e => e.Flow.FlowRaw >= 500_000L)} p_rivers={bp.Edges.Count(e => e.Flow.FlowRaw >= 500_000L)} q_rivers={bq.Edges.Count(e => e.Flow.FlowRaw >= 500_000L)} state_preserved=true");
+    }
+
+    [Fact]
     public void R243PThermalResponseAndSameWorldConservation()
     {
         const long scale = FoundationThermalRunoff.Scale;
