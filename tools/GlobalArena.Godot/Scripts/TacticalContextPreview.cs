@@ -784,6 +784,7 @@ public partial class TacticalContextPreview : SubViewportContainer
         if (_camera.Position != originalPosition || _cameraTarget != originalTarget ||
             _camera.Size != originalSize || _yawDegrees != originalYaw)
             throw new InvalidOperationException("R27 must never modify camera state.");
+        if (added > 0) RebuildR243WRivers();
         GD.Print($"GA_TACTICAL_RESIDENT_EXTENSION_R27 source={_activeFocus} next={destinationFocus} " +
             $"prepared={plan.ToPrepare.Count} added={added} rejected_horizon={horizonRejected} " +
             $"rendered_total={_renderedPhysicalTileIds.Count} extension_total={_extendedPhysicalTiles.Count} " +
@@ -1922,6 +1923,7 @@ public partial class TacticalContextPreview : SubViewportContainer
         // Same private closed-cycle evidence, reprojected at the new focus
         // and ring size. No rerun of the economic solver or publication.
         RebuildSettledTradeMesh();
+        RebuildR243WRivers();
         // Recompute the presentation-only selection outline after a ring or projection change.
         // A tile outside the new region is deselected rather than inventing an alias.
         SelectPhysicalTile(_selectedFineTileId);

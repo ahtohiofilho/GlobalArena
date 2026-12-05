@@ -3,7 +3,8 @@ param(
     [switch]$CompareHydrology,
     [switch]$CompareThermalRunoff,
     [switch]$CompareThermalCalibration,
-    [switch]$IntegratedSpillNavigation
+    [switch]$IntegratedSpillNavigation,
+    [switch]$RiverCartography
 )
 $ErrorActionPreference = "Stop"
 $Project = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -31,7 +32,8 @@ try {
         "R238_BALANCED_PREVIEW",
         "R239_AUTOMATIC_BIRTHS"
     ) | ForEach-Object { Set-Item -LiteralPath ("Env:GA_NEXT_" + $_) -Value "1" }
-    if ($IntegratedSpillNavigation) { $env:GA_NEXT_R243V_INTEGRATED_HYDROLOGY = "1" }
+    if ($RiverCartography) { $env:GA_NEXT_R243W_RIVER_CARTOGRAPHY = "1" }
+    elseif ($IntegratedSpillNavigation) { $env:GA_NEXT_R243V_INTEGRATED_HYDROLOGY = "1" }
     elseif ($CompareThermalCalibration) { $env:GA_NEXT_R243Q_THERMAL_COMPARE = "1" }
     elseif ($CompareThermalRunoff) { $env:GA_NEXT_R243P_THERMAL_COMPARE = "1" }
     elseif ($CompareHydrology) { $env:GA_NEXT_R243O_COMPARE_HYDROLOGY = "1" }
