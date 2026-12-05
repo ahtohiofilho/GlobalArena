@@ -55,6 +55,16 @@ public static class FoundationPhysicalMarginalMarketDistributor
     internal const ulong Micro = 1_000_000UL;
     internal static readonly BigInteger ScoreScale = new(Micro);
 
+    internal interface IMarginalBuyer
+    {
+        FoundationPhysicalCommodityDemandLine Demand { get; }
+        BigInteger BaseQuoteScaled { get; }
+        BigInteger CostScaled { get; }
+        ulong PreviousGoodsMicro { get; }
+        ulong CargoQuantum { get; }
+        ulong MaximumAdditionalGoodsMicro { get; }
+    }
+
     internal sealed record Buyer(
         FoundationPhysicalCommodityDemandLine Demand,
         FoundationCommodityMarketPlanningQuote Quote,
@@ -63,7 +73,7 @@ public static class FoundationPhysicalMarginalMarketDistributor
         BigInteger CostScaled,
         ulong PreviousGoodsMicro,
         ulong CargoQuantum,
-        ulong MaximumAdditionalGoodsMicro = ulong.MaxValue);
+        ulong MaximumAdditionalGoodsMicro = ulong.MaxValue) : IMarginalBuyer;
 
     // Worst-case final price uses all real supply of this commodity at the
     // destination. This is a conservative admissibility bound, not a quote
@@ -112,7 +122,7 @@ public static class FoundationPhysicalMarginalMarketDistributor
     /// Squaring the strictly-positive side removes all floats/square roots.
     /// </summary>
     private static ulong AtThreshold(
-        Buyer buyer, BigInteger lambda, ulong supplyQuanta)
+        IMarginalBuyer buyer, BigInteger lambda, ulong supplyQuanta)
     {
         var right = lambda + buyer.CostScaled;
         ulong limit = Math.Min(supplyQuanta, buyer.MaximumAdditionalGoodsMicro / buyer.CargoQuantum);
@@ -132,7 +142,7 @@ public static class FoundationPhysicalMarginalMarketDistributor
     }
 
     internal static ulong[] DistributeOneLot(
-        IReadOnlyList<Buyer> buyers, ulong quantityMicro,
+        IReadOnlyList<IMarginalBuyer> buyers, ulong quantityMicro,
         IReadOnlyList<ulong>? incumbentQuanta = null)
     {
         if (buyers.Count == 0)

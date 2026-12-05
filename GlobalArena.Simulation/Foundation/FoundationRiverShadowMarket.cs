@@ -1,0 +1,175 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+public sealed record FoundationRiverShadowSale(ulong Ordinal, CivilizationId Seller,
+    CivilizationId Buyer, PhysicalWorkerOccupation Occupation, PhysicalTacticalTileId Source,
+    PhysicalTacticalTileId Destination, CommodityId Commodity, ulong GoodsMicro,
+    FoundationSpillMixedRoute Route, ulong PriceMicro, BigInteger GrossScaled,
+    BigInteger FreightScaled, BigInteger TollScaled, BigInteger TaxScaled, BigInteger NetScaled);
+
+public sealed record FoundationRiverShadowArm(bool IncludesHydrology,
+    IReadOnlyList<FoundationRiverShadowSale> Sales,
+    IReadOnlyList<FoundationPhysicalMarketAllocationTotal> MarketTotals,
+    IReadOnlyList<FoundationMixedRouteAuditResult> RouteAudits,
+    ulong SoldGoodsMicro, ulong RemoteGoodsMicro, ulong RiverGoodsMicro,
+    BigInteger GrossScaled, BigInteger FreightScaled, BigInteger TollScaled,
+    BigInteger TaxScaled, BigInteger NetScaled, BigInteger TreasuryCreditScaled);
+
+public sealed record FoundationRiverShadowComparison(FoundationRiverShadowArm Baseline,
+    FoundationRiverShadowArm Hydrology);
+
+/// <summary>R244A: paired one-census progressive research. Both arms use
+/// identical marginal water-filling, prices, taxes, cargo conversion, order
+/// and safety bound. A is the ordinary ground/coast/sea graph; B adds the
+/// R243U river nodes, banks, directional quotes and transverse penalty.
+/// No temporal activity, future turn, journal or treasury mutation.</summary>
+public static class FoundationRiverShadowMarket
+{
+    private const ulong Micro = FoundationPhysicalMarginalMarketDistributor.Micro;
+    private const uint Basis = FoundationPhysicalEconomicAccountingProposal.BasisPoints;
+
+    private sealed record Buyer(FoundationPhysicalCommodityDemandLine Demand,
+        FoundationSpillMixedRoute Route, BigInteger BaseQuoteScaled,
+        BigInteger CostScaled, ulong PreviousGoodsMicro, ulong CargoQuantum,
+        ulong MaximumAdditionalGoodsMicro = ulong.MaxValue)
+        : FoundationPhysicalMarginalMarketDistributor.IMarginalBuyer;
+
+    private sealed record Allocation(ulong Ordinal, FoundationPhysicalSupplyLot Lot,
+        CivilizationId Buyer, PhysicalTacticalTileId Destination, ulong Goods,
+        FoundationSpillMixedRoute Route);
+
+    public static FoundationRiverShadowComparison Compare(WorldState snapshot,
+        WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
+        uint crossingMultiplier = 4U)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(policy);
+        var market = FoundationPhysicalCommodityDemandProjector.Project(snapshot.Workers, policy.Settlement.Demand);
+        var cargo = policy.Settlement.Cargo;
+        var taxes = policy.Settlement.TaxRates.ToDictionary(t => t.Civilization, t => t.GrossRevenueBasisPoints);
+        if (!market.Commodities.SequenceEqual(cargo.Commodities) ||
+            !taxes.Keys.ToHashSet().SetEquals(snapshot.Civilizations.Civilizations) ||
+            taxes.Values.Any(t => t > Basis))
+            throw new InvalidOperationException("Invalid common market/cargo/tax policy.");
+        var sellers = market.SupplyLots.Select(l => l.Owner).Distinct().OrderBy(x => x.Value).ToArray();
+        var before = new CanonicalWorldStateHasher().Compute(snapshot);
+        FoundationRiverShadowArm Run(bool hydro)
+        {
+            var graphs = sellers.ToDictionary(s => s, s => FoundationSpillMixedFreightPreview.FromSnapshot(
+                snapshot, world, incidence, geography, policy.OperatingTransport, policy.MonetaryConstruction,
+                s, crossingMultiplier, includeHydrology: hydro));
+            return Allocate(market, cargo, taxes, graphs, hydro);
+        }
+        var a = Run(false);
+        var b = Run(true);
+        if (a.SoldGoodsMicro != b.SoldGoodsMicro || a.SoldGoodsMicro != market.TotalActiveCapacityMicroPerTurn ||
+            new CanonicalWorldStateHasher().Compute(snapshot) != before)
+            throw new InvalidOperationException("Paired research lost output or modified state.");
+        return new(a,b);
+    }
+
+    private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,
+        FoundationCommodityCargoConversionPolicy cargo, IReadOnlyDictionary<CivilizationId,uint> taxes,
+        IReadOnlyDictionary<CivilizationId,FoundationSpillMixedFreightPreview> graphs, bool hydro)
+    {
+        var owners = FoundationPhysicalMarginalMarketDistributor.IndexRealBuyers(market);
+        var delivered = market.MarketDemand.ToDictionary(d => (d.Tile,d.Commodity), _ => 0UL);
+        var ownerGoods = market.DemandByCivilization.ToDictionary(d => (d.Tile,d.Owner,d.Commodity), _ => 0UL);
+        var supply = market.SupplyLots.GroupBy(l => l.Commodity)
+            .ToDictionary(g => g.Key, g => g.Aggregate(0UL,(s,l) => checked(s+l.CapacityMicroPerTurn)));
+        var allocations = new List<Allocation>();
+        var routes = new Dictionary<(CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId),FoundationSpillMixedRoute?>();
+        FoundationMixedLocation Ground(PhysicalTacticalTileId tile) => FoundationMixedLocation.Ground(tile.FineStrategicCellId);
+        foreach (var lot in market.SupplyLots)
+        {
+            var buyers = new List<Buyer>();
+            ulong cargoPerGood = cargo.CargoMicro(lot.Commodity, Micro);
+            ulong quantum = Micro / FoundationPhysicalMarginalMarketDistributor.Gcd(Micro,cargoPerGood);
+            foreach (var d in market.MarketDemand.Where(d => d.Commodity == lot.Commodity))
+            {
+                var key = (lot.Owner,lot.Tile,d.Tile);
+                if (!routes.TryGetValue(key,out var route))
+                    routes.Add(key,route = graphs[lot.Owner].FindRoute(Ground(lot.Tile),Ground(d.Tile)));
+                if (route is null) continue;
+                // Both arms use double score scale, preserving odd half-rate
+                // quotes without rounding or changing the universal price.
+                BigInteger cost = new BigInteger(cargoPerGood) * route.CostHalfMicro;
+                BigInteger minPrice = FoundationPhysicalMarginalIntegratedUtility.IntegerSqrt(
+                    new BigInteger(d.DemandMicro)*Micro*Micro/supply[lot.Commodity]);
+                if (minPrice*Micro*2*(Basis-taxes[lot.Owner]) < cost*Basis) continue;
+                buyers.Add(new(FoundationPhysicalMarginalMarketDistributor.SharedDemand(d,owners),
+                    route,new BigInteger(FoundationPhysicalUniversalMarketPricing.UnitQuoteMicroPerWholeCommodityUnit)*Micro*2,
+                    cost,delivered[(d.Tile,d.Commodity)],quantum));
+            }
+            var quanta = FoundationPhysicalMarginalMarketDistributor.DistributeOneLot(buyers,lot.CapacityMicroPerTurn);
+            ulong lotSold = 0;
+            for (int i=0;i<buyers.Count;i++)
+            {
+                ulong goods = checked(quanta[i]*quantum);
+                if (goods == 0) continue;
+                var b = buyers[i];
+                var key = (b.Demand.Tile,b.Demand.Commodity);
+                delivered[key] = checked(delivered[key]+goods);
+                lotSold = checked(lotSold+goods);
+                foreach (var share in FoundationPhysicalMarginalMarketDistributor.AttributeRealBuyers(
+                    owners,b.Demand.Tile,lot.Commodity,goods,quantum))
+                {
+                    if (share.GoodsMicro == 0) continue;
+                    var ownerKey = (b.Demand.Tile,share.Owner,lot.Commodity);
+                    ownerGoods[ownerKey] = checked(ownerGoods[ownerKey]+share.GoodsMicro);
+                    allocations.Add(new(checked((ulong)allocations.Count+1),lot,share.Owner,
+                        b.Demand.Tile,share.GoodsMicro,b.Route));
+                }
+            }
+            if (lotSold != lot.CapacityMicroPerTurn) throw new InvalidOperationException("Lot not conserved.");
+        }
+        var audits = graphs.OrderBy(g => g.Key.Value).Select(g => FoundationMixedRouteAuditor.Audit(
+            g.Value,cargo.CargoUnitCode,allocations.Where(a => a.Lot.Owner == g.Key).Select(a =>
+                new FoundationMixedDeliveryEvidence(a.Ordinal,a.Lot.Commodity,cargo.CargoMicro(a.Lot.Commodity,a.Goods),
+                    cargo.CargoUnitCode,Ground(a.Lot.Tile),Ground(a.Destination),a.Route)))).ToArray();
+        var receipts = audits.SelectMany(a => a.Deliveries).ToDictionary(a => a.DeliveryOrdinal);
+        var demands = market.MarketDemand.ToDictionary(d => (d.Tile,d.Commodity), d => d.DemandMicro);
+        var sales = allocations.Select(a =>
+        {
+            var key = (a.Destination,a.Lot.Commodity);
+            ulong price = checked((ulong)FoundationPhysicalMarginalIntegratedUtility.IntegerSqrt(
+                new BigInteger(demands[key])*Micro*Micro/delivered[key]));
+            var r = receipts[a.Ordinal];
+            BigInteger gross = new BigInteger(a.Goods)*price*Basis;
+            BigInteger tax = new BigInteger(a.Goods)*price*taxes[a.Lot.Owner];
+            BigInteger net = gross-r.PhysicalFreightScaled-r.ExternalTollsScaled-tax;
+            if (net.Sign < 0) throw new InvalidOperationException("Negative-return candidate.");
+            return new FoundationRiverShadowSale(a.Ordinal,a.Lot.Owner,a.Buyer,a.Lot.Occupation,
+                a.Lot.Tile,a.Destination,a.Lot.Commodity,a.Goods,a.Route,price,gross,
+                r.PhysicalFreightScaled,r.ExternalTollsScaled,tax,net);
+        }).ToArray();
+        var totals = market.DemandByCivilization.Select(d => new FoundationPhysicalMarketAllocationTotal(
+            d.Tile,d.Owner,d.Commodity,d.DemandMicro,ownerGoods[(d.Tile,d.Owner,d.Commodity)])).ToArray();
+        ulong SumGoods(IEnumerable<FoundationRiverShadowSale> rows) =>
+            rows.Aggregate(0UL,(s,r)=>checked(s+r.GoodsMicro));
+        BigInteger SumMoney(Func<FoundationRiverShadowSale,BigInteger> value) =>
+            sales.Aggregate(BigInteger.Zero,(s,r)=>s+value(r));
+        ulong sold=SumGoods(sales);
+        var gross=SumMoney(s=>s.GrossScaled); var freight=SumMoney(s=>s.FreightScaled);
+        var toll=SumMoney(s=>s.TollScaled); var taxTotal=SumMoney(s=>s.TaxScaled); var netTotal=SumMoney(s=>s.NetScaled);
+        var credit=netTotal+taxTotal+toll;
+        if (sold != market.TotalActiveCapacityMicroPerTurn ||
+            totals.Aggregate(0UL,(s,r)=>checked(s+r.AllocatedGoodsMicro)) != sold ||
+            gross != freight+credit || toll != audits.SelectMany(a=>a.OwnerTolls).Aggregate(BigInteger.Zero,(s,r)=>s+r.IncomeScaled) ||
+            freight != audits.Aggregate(BigInteger.Zero,(s,r)=>s+r.PhysicalFreightScaled))
+            throw new InvalidOperationException("Shadow market accounting failed.");
+        foreach (var d in market.MarketDemand)
+            if (totals.Where(t=>t.Tile==d.Tile && t.Commodity==d.Commodity)
+                .Aggregate(0UL,(s,t)=>checked(s+t.AllocatedGoodsMicro)) != delivered[(d.Tile,d.Commodity)])
+                throw new InvalidOperationException("Shared market attribution mismatch.");
+        ulong riverGoods=SumGoods(sales.Where(s=>s.Route.Links.Any(l=>
+            l.A.Kind==FoundationMixedLocationKind.RiverEdge || l.B.Kind==FoundationMixedLocationKind.RiverEdge)));
+        if (!hydro && riverGoods!=0) throw new InvalidOperationException("Baseline uses a river.");
+        return new(hydro,Array.AsReadOnly(sales),Array.AsReadOnly(totals),Array.AsReadOnly(audits),
+            sold,SumGoods(sales.Where(s=>s.Source!=s.Destination)),riverGoods,gross,freight,toll,taxTotal,netTotal,credit);
+    }
+}

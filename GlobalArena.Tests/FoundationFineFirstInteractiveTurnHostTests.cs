@@ -199,6 +199,28 @@ public sealed class FoundationFineFirstInteractiveTurnHostTests
         Assert.Throws<ArgumentException>(() => FoundationMixedRouteAuditor.Audit(foreign, unit,
             new[] { deliveries[0], deliveries[0] }));
         Console.WriteLine($"GA_NEXT_R243Z_PASS delivered={audit.DeliveredCargoMicro} traversal={audit.TraversalCargoMicro} toll_reconciled=true exact_money=true");
+        var comparison = FoundationRiverShadowMarket.Compare(opened, world, incidence, fine, policy);
+        Assert.False(comparison.Baseline.IncludesHydrology);
+        Assert.True(comparison.Hydrology.IncludesHydrology);
+        Assert.Equal(comparison.Baseline.SoldGoodsMicro, comparison.Hydrology.SoldGoodsMicro);
+        Assert.True(comparison.Baseline.SoldGoodsMicro > 0UL);
+        Assert.Equal(0UL, comparison.Baseline.RiverGoodsMicro);
+        foreach (var arm in new[] { comparison.Baseline, comparison.Hydrology })
+        {
+            Assert.Equal(arm.GrossScaled, arm.FreightScaled + arm.TreasuryCreditScaled);
+            Assert.Equal(arm.TollScaled + arm.TaxScaled + arm.NetScaled, arm.TreasuryCreditScaled);
+            Assert.All(arm.Sales, sale => Assert.True(sale.NetScaled.Sign >= 0));
+        }
+        // Baseline graph must recover the existing physical inventory's
+        // effective rate, not inherit the transverse river multiplier.
+        var plain = FoundationSpillMixedFreightPreview.FromSnapshot(opened, world, incidence, fine,
+            policy.OperatingTransport, policy.MonetaryConstruction, Red, includeHydrology: false);
+        Assert.DoesNotContain(plain.Locations, n => n.Kind == FoundationMixedLocationKind.RiverEdge);
+        var rowsByEdge = opened.Transport.Edges.ToDictionary(r => r.Edge.FineStrategicEdgeId);
+        Assert.All(plain.Links.Where(l => l.GroundEdge.HasValue), l =>
+            Assert.Equal(2UL * FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(
+                rowsByEdge[l.GroundEdge!.Value]), l.AtoBHalfMicro));
+        Console.WriteLine($"GA_NEXT_R244A_PASS sold={comparison.Baseline.SoldGoodsMicro} a_remote={comparison.Baseline.RemoteGoodsMicro} b_remote={comparison.Hydrology.RemoteGoodsMicro} b_river={comparison.Hydrology.RiverGoodsMicro} a_freight={comparison.Baseline.FreightScaled} b_freight={comparison.Hydrology.FreightScaled} a_credit={comparison.Baseline.TreasuryCreditScaled} b_credit={comparison.Hydrology.TreasuryCreditScaled} state_preserved=true");
         Assert.Equal(before, new CanonicalWorldStateHasher().Compute(opened));
         Console.WriteLine($"GA_NEXT_R243Y_PASS nodes={foreign.Locations.Count} links={foreign.Links.Count} seller_tolls=2 owner_exempt=true state_preserved=true");
     }
