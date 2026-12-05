@@ -4,7 +4,8 @@ param(
     [switch]$CompareThermalRunoff,
     [switch]$CompareThermalCalibration,
     [switch]$IntegratedSpillNavigation,
-    [switch]$RiverCartography
+    [switch]$RiverCartography,
+    [switch]$LegacyHydrology
 )
 $ErrorActionPreference = "Stop"
 $Project = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -32,12 +33,13 @@ try {
         "R238_BALANCED_PREVIEW",
         "R239_AUTOMATIC_BIRTHS"
     ) | ForEach-Object { Set-Item -LiteralPath ("Env:GA_NEXT_" + $_) -Value "1" }
-    if ($RiverCartography) { $env:GA_NEXT_R243W_RIVER_CARTOGRAPHY = "1" }
+    # Compatibility alias: -RiverCartography now selects the default normal view.
+    if ($RiverCartography) { }
     elseif ($IntegratedSpillNavigation) { $env:GA_NEXT_R243V_INTEGRATED_HYDROLOGY = "1" }
     elseif ($CompareThermalCalibration) { $env:GA_NEXT_R243Q_THERMAL_COMPARE = "1" }
     elseif ($CompareThermalRunoff) { $env:GA_NEXT_R243P_THERMAL_COMPARE = "1" }
     elseif ($CompareHydrology) { $env:GA_NEXT_R243O_COMPARE_HYDROLOGY = "1" }
-    else { $env:GA_NEXT_R243L_INTEGRATED_HYDROLOGY = "1" }
+    elseif ($LegacyHydrology) { $env:GA_NEXT_R243L_INTEGRATED_HYDROLOGY = "1" }
     dotnet build $Project -c Debug -p:Optimize=false
     if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)." }
     & $Godot --headless --editor --path $Project --import --rendering-method gl_compatibility

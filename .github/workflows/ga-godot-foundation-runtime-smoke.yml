@@ -277,6 +277,8 @@ jobs:
           grep -q 'GA_NEXT_R87_FINE_FIRST_INTERACTIVE_READY' "$RUNNER_TEMP/ga-godot/r87-g18-interactive.log"
           grep -q 'GA_NEXT_R99_G18_SPHERE_READY' "$RUNNER_TEMP/ga-godot/r87-g18-interactive.log"
           grep -q 'GA_NEXT_R87_G18_TERRAIN_BOUND source=signed_g18' "$RUNNER_TEMP/ga-godot/r87-g18-interactive.log"
+          grep -q 'GA_NEXT_R243W_ATLAS_RIVERS_READY rivers=' "$RUNNER_TEMP/ga-godot/r87-g18-interactive.log"
+          grep -q 'GA_NEXT_R243W_TACTICAL_RIVERS_READY resident_rivers=' "$RUNNER_TEMP/ga-godot/r87-g18-interactive.log"
           if grep -E 'GA_NEXT_R87_G18_GODOT_ACCEPTANCE_PASS|GA_NEXT_R87_G18_GODOT_ACCEPTANCE_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/r87-g18-interactive.log"; then exit 1; fi
       - name: R45 continuous tactical navigation (two focus handoffs in one held drag)
         shell: bash
