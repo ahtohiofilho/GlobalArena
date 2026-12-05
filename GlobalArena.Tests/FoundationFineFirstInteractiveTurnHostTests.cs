@@ -706,7 +706,7 @@ public sealed class FoundationFineFirstInteractiveTurnHostTests
             var ev = receipt.EconomicEvent;
             Assert.True(receipt.ReplayMatched);
             Assert.True(ev.UsesMixedFreight);
-            Assert.Null(ev.AuditedParticipantEdges);
+            Assert.NotNull(ev.AuditedParticipantEdges);
             Assert.NotNull(ev.AuditedMixedParticipantGeometry);
             Assert.Equal(2, ev.AuditedMixedParticipantGeometry!.Count);
             Assert.Equal(turn, receipt.Next.Treasury.LastSettledEconomicCycleOrdinal);

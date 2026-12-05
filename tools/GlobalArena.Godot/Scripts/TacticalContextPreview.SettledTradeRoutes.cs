@@ -19,6 +19,12 @@ public partial class TacticalContextPreview
     private Control? _tradeInkClip;
     private Node2D? _tradeInk;
     private readonly List<(PhysicalTacticalEdgeId Id, Vector3 A, Vector3 B, float Width)> _tradeBands = new();
+    private IReadOnlyList<GaTradeRenderBand> _mixedTacticalTradeBands = Array.Empty<GaTradeRenderBand>();
+    private int TacticalBandCount => _lastAuthorizedTrade?.MixedSegments is not null
+        ? _mixedTacticalTradeBands.Count : _tradeBands.Count;
+    private IEnumerable<GaTradeRenderBand> ActiveTacticalBands() =>
+        _lastAuthorizedTrade?.MixedSegments is not null ? _mixedTacticalTradeBands :
+        _tradeBands.Select(b => new GaTradeRenderBand(b.A,b.B,b.Width));
     private Transform3D _lastInkCamera;
     private Vector2 _lastInkSize;
     private float _lastInkZoom = -1f;
@@ -67,7 +73,7 @@ public partial class TacticalContextPreview
     {
         _showSettledTradeRoutes = enabled;
         if (_tradeInkClip is not null)
-            _tradeInkClip.Visible = enabled && _tradeBands.Count > 0;
+            _tradeInkClip.Visible = enabled && TacticalBandCount > 0;
         _tradeInk?.QueueRedraw();
     }
 
@@ -115,7 +121,7 @@ public partial class TacticalContextPreview
         if (_tradeInk is null || _camera is null || _innerViewport is null || _innerViewport.Size.Y <= 0 ||
             _innerViewport.Size.X <= 0) return;
         Vector2 scale = new(Size.X / _innerViewport.Size.X, Size.Y / _innerViewport.Size.Y);
-        var screen = _tradeBands.Select(b => (A: _camera.UnprojectPosition(b.A) * scale,
+        var screen = ActiveTacticalBands().Select(b => (A: _camera.UnprojectPosition(b.A) * scale,
             B: _camera.UnprojectPosition(b.B) * scale, b.Width)).ToArray();
         // All outlines first, then all cores: no white transverse seams
         // where two real crossings join at a physical node.
@@ -129,11 +135,23 @@ public partial class TacticalContextPreview
     {
         VisibleSettledTradeCrossings = 0;
         _tradeBands.Clear();
+        _mixedTacticalTradeBands = Array.Empty<GaTradeRenderBand>();
         if (_tradeInkClip is null) return;
         _tradeInkClip.Visible = false;
         _tradeInk?.QueueRedraw();
         var view = _lastAuthorizedTrade;
-        if (view is null || _cachedPhysicalMap is null || _tileCenters.Count == 0 || view.UsedEdges.Count == 0) return;
+        if (view is null || _cachedPhysicalMap is null || _tileCenters.Count == 0) return;
+        if (view.MixedSegments is { } mixed)
+        {
+            if (view.FineTopology != _cachedPhysicalMap.Refinement.FineParameters)
+                throw new InvalidOperationException("Mixed trade belongs to another fine topology.");
+            _mixedTacticalTradeBands = BuildMixedTacticalTradeBands(mixed);
+            VisibleSettledTradeCrossings = _mixedTacticalTradeBands.Count;
+            _tradeInkClip.Visible = _showSettledTradeRoutes && TacticalBandCount > 0;
+            _tradeInk?.QueueRedraw();
+            return;
+        }
+        if (view.UsedEdges.Count == 0) return;
         if (view.FineTopology != _cachedPhysicalMap.Refinement.FineParameters)
             throw new InvalidOperationException("Visible trade edge belongs to another real topology.");
         var expected = ExpectedResidentTradeEdges(view).ToHashSet();
@@ -151,7 +169,7 @@ public partial class TacticalContextPreview
             _tradeBands.Add((edge.Edge, band.A, band.B, band.Width));
         }
         VisibleSettledTradeCrossings = _tradeBands.Count;
-        _tradeInkClip.Visible = _showSettledTradeRoutes && _tradeBands.Count > 0;
+        _tradeInkClip.Visible = _showSettledTradeRoutes && TacticalBandCount > 0;
         _tradeInk?.QueueRedraw();
     }
 }

@@ -13,6 +13,7 @@ public sealed record FoundationMixedTemporalSettlementConfiguration(
 internal sealed record FoundationMixedTemporalFinancialResult(
     FoundationPhysicalEconomicAccountingProposal Accounting,
     FoundationSettledSellerCargo SellerCargo,
+    IReadOnlyDictionary<CivilizationId, IReadOnlyList<FoundationPhysicalTradeEdgeLoad>> ParticipantCrossings,
     IReadOnlyDictionary<CivilizationId, IReadOnlyList<FoundationMixedTradeGeometrySegment>> ParticipantGeometry);
 
 internal static class FoundationMixedTemporalFinancialBridge
@@ -66,6 +67,35 @@ internal static class FoundationMixedTemporalFinancialBridge
                 new FoundationMixedTradeDelivery(s.Ordinal, s.Seller, s.Buyer, s.Source, s.Destination,
                     s.Commodity, s.GoodsMicro, s.Route)));
         var sellerCargo = FoundationSettledSellerCargo.FromMixedAudits(ordinal, freightSource, incidence, arm.RouteAudits);
-        return new(result, sellerCargo, geometry);
+        // Existing city/connection and investment readers retain real
+        // center-to-center crossings only. A river bank, junction or mouth
+        // cannot manufacture a transverse physical crossing.
+        var physical = freightSource.Transport.Edges.ToDictionary(e => e.Edge);
+        var pairs = incidence.FineTopology.Edges.ToDictionary(e =>
+            (Math.Min(e.IncidentCellIds[0].Value,e.IncidentCellIds[1].Value),
+             Math.Max(e.IncidentCellIds[0].Value,e.IncidentCellIds[1].Value)));
+        var crossings = geometry.ToDictionary(p => p.Key, p =>
+            (IReadOnlyList<FoundationPhysicalTradeEdgeLoad>)Array.AsReadOnly(p.Value
+                .Where(s => s.A.Kind == FoundationMixedTradeAnchorKind.TileCenter &&
+                    s.B.Kind == FoundationMixedTradeAnchorKind.TileCenter)
+                .Select(s =>
+                {
+                    var edge = pairs[(s.A.Ordinal,s.B.Ordinal)];
+                    var id = new PhysicalTacticalEdgeId(incidence.Refinement.FineParameters,edge.Id);
+                    var actual = physical[id];
+                    var kind = actual.OwnershipKind switch
+                    {
+                        PhysicalTransportOwnershipKind.NoInfrastructure => FoundationInfrastructureOwnershipKind.NoInfrastructure,
+                        PhysicalTransportOwnershipKind.UnownedInfrastructure => FoundationInfrastructureOwnershipKind.UnownedInfrastructure,
+                        PhysicalTransportOwnershipKind.Owned => FoundationInfrastructureOwnershipKind.Owned,
+                        _ => throw new InvalidOperationException("Unknown mixed crossing ownership.")
+                    };
+                    return new FoundationPhysicalTradeEdgeLoad(id,
+                        new PhysicalTacticalTileId(incidence.Refinement.FineParameters,edge.IncidentCellIds[0]),
+                        new PhysicalTacticalTileId(incidence.Refinement.FineParameters,edge.IncidentCellIds[1]),
+                        s.TotalCargoMicro,new(id,kind,actual.InfrastructureOwner),
+                        s.ByCommodity.Select(c => new FoundationPhysicalEdgeCommodityLoad(c.Commodity,c.CargoMicro)).ToArray());
+                }).OrderBy(e => e.Edge.FineStrategicEdgeId.Value).ToArray()));
+        return new(result, sellerCargo, crossings, geometry);
     }
 }

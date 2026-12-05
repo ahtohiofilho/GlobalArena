@@ -984,6 +984,7 @@ public partial class GlobePreview : SubViewportContainer
         if (geometry.Cells.Count != geography.FineElevationRaw.Count)
             throw new InvalidOperationException("Fine spherical geometry and signed physical field differ.");
         _signedG18RouteGeometry = geometry;
+        _signedG18TradeTopology = incidence.FineTopology;
         _signedG18WorldBinding = worldBinding;
 
         long minimum = geography.FineElevationRaw.Min();

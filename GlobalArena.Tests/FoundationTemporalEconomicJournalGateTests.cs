@@ -6388,8 +6388,21 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         if (mixedFreight)
         {
             Assert.NotNull(sale.AuditedMixedParticipantGeometry);
-            Assert.Null(sale.AuditedParticipantEdges);
+            Assert.NotNull(sale.AuditedParticipantEdges);
             Assert.True(sale.UsedSafeProgressiveRoutes);
+            var boundary = new FoundationEconomicTradeCycleReadBoundary(beginning.WorldBinding!,
+                incidence.Refinement.FineParameters, beginning.Civilizations.Civilizations);
+            boundary.PublishVerifiedTemporalSettlement(sale,next,new TurnNumber(2UL));
+            foreach (var civ in beginning.Civilizations.Civilizations)
+            {
+                var view = boundary.Read(civ,next);
+                Assert.Equal(1UL,view.EconomicCycleOrdinal);
+                Assert.Equal(hash.Compute(next),view.PublishedHash);
+                Assert.NotNull(view.MixedSegments);
+                Assert.Equal(sale.AuditedMixedParticipantGeometry![civ].Select(s => (s.A,s.B,s.TotalCargoMicro)),
+                    view.MixedSegments!.Select(s => (s.A,s.B,s.TotalCargoMicro)));
+                Assert.Equal(sale.AuditedParticipantEdges![civ].Select(e => e.Edge), view.UsedEdges.Select(e => e.Edge));
+            }
             Console.WriteLine($"GA_NEXT_R244H_PERSISTENT_PASS goods={sale.ProducedGoodsMicro} food={intake.Count} construction=true replay=true");
         }
         Assert.Equal(22U, hash.Compute(next).FormatVersion);

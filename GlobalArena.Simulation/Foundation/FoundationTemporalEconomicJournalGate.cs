@@ -41,12 +41,12 @@ public sealed class FoundationTemporalSalesSettledEvent : ISimulationEvent
     internal void AttachAuditedParticipantEdges(
         IReadOnlyDictionary<CivilizationId, IReadOnlyList<FoundationPhysicalTradeEdgeLoad>> edges)
     {
-        if (AuditedParticipantEdges is not null || AuditedMixedParticipantGeometry is not null)
+        if (AuditedParticipantEdges is not null)
             throw new InvalidOperationException("Temporal trade evidence is immutable.");
         AuditedParticipantEdges = edges ?? throw new ArgumentNullException(nameof(edges));
     }
 
-    // Mutually exclusive with the old edge-only proof. Not a public
+    // Full mixed geometry alongside the real physical crossing subset. Not a public
     // settlement input and never inferred from an absent legacy edge list.
     internal IReadOnlyDictionary<CivilizationId, IReadOnlyList<FoundationMixedTradeGeometrySegment>>?
         AuditedMixedParticipantGeometry { get; private set; }
@@ -54,8 +54,8 @@ public sealed class FoundationTemporalSalesSettledEvent : ISimulationEvent
     internal void AttachAuditedMixedParticipantGeometry(
         IReadOnlyDictionary<CivilizationId, IReadOnlyList<FoundationMixedTradeGeometrySegment>> geometry)
     {
-        if (AuditedMixedParticipantGeometry is not null || AuditedParticipantEdges is not null)
-            throw new InvalidOperationException("Mixed trade evidence is immutable and exclusive.");
+        if (AuditedMixedParticipantGeometry is not null)
+            throw new InvalidOperationException("Mixed trade evidence is immutable.");
         AuditedMixedParticipantGeometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
     }
 
@@ -450,7 +450,10 @@ public static class FoundationTemporalEconomicJournalGate
                 FoundationSettledTradeParticipantProjection.FromTemporalDistribution(
                     freightSource, incidence, policy.Cargo, financial!.Distribution));
         else
+        {
+            ev.AttachAuditedParticipantEdges(mixed.ParticipantCrossings);
             ev.AttachAuditedMixedParticipantGeometry(mixed.ParticipantGeometry);
+        }
         // Explicit synthetic CI diagnostic only. Never alter the solver,
         // participant read contract, canonical state, or normal game output.
         if (mixed is null && System.Environment.GetEnvironmentVariable("GA_NEXT_R239F_TRADE_AUDIT") == "1" &&
@@ -571,11 +574,11 @@ public static class FoundationTemporalEconomicJournalGate
                 expected.TotalCivilizationCreditsScaled ||
             !received.Credits.SequenceEqual(expected.Credits) ||
             received.UsesMixedFreight != expected.UsesMixedFreight ||
-            (expected.UsesMixedFreight
-                ? !FoundationMixedTradeParticipantProjection.Identical(
-                    received.AuditedMixedParticipantGeometry, expected.AuditedMixedParticipantGeometry)
-                : !FoundationSettledTradeParticipantProjection.Identical(
-                    received.AuditedParticipantEdges, expected.AuditedParticipantEdges)) ||
+            (expected.UsesMixedFreight &&
+                !FoundationMixedTradeParticipantProjection.Identical(
+                    received.AuditedMixedParticipantGeometry, expected.AuditedMixedParticipantGeometry)) ||
+            !FoundationSettledTradeParticipantProjection.Identical(
+                received.AuditedParticipantEdges, expected.AuditedParticipantEdges) ||
             (received.AuditedSellerCargo is not null &&
                 (expected.AuditedSellerCargo is null || !received.AuditedSellerCargo.Identical(expected.AuditedSellerCargo))) ||
             (received.AuditedLocalPrices is not null &&
