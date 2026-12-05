@@ -20,14 +20,17 @@ public sealed class FoundationFineSpillBasinDrainage
     public IReadOnlyList<FoundationSpillBasinComponent> Basins { get; }
     public IReadOnlyList<FoundationSpillEdgeReading> Edges { get; }
     public long CoastalRunoffRaw { get; }
+    public IReadOnlyDictionary<StrategicVertexId, long> SpillLevelsSumRaw { get; }
 
     private FoundationFineSpillBasinDrainage(FoundationFineFirstWorldgenIdentity identity,
-        FoundationSpillBasinComponent[] basins, FoundationSpillEdgeReading[] edges, long coast)
+        FoundationSpillBasinComponent[] basins, FoundationSpillEdgeReading[] edges, long coast,
+        IReadOnlyDictionary<StrategicVertexId, long> spillLevels)
     {
         SourceIdentity = identity;
         Basins = Array.AsReadOnly(basins);
         Edges = Array.AsReadOnly(edges);
         CoastalRunoffRaw = coast;
+        SpillLevelsSumRaw = spillLevels;
     }
 
     public static FoundationFineSpillBasinDrainage Generate(FoundationFineHydrology hydrology)
@@ -155,6 +158,8 @@ public sealed class FoundationFineSpillBasinDrainage
         }
         if (processed != by.Count || coastal != spill.Vertices.Sum(v => v.LocalRunoffRaw))
             throw new InvalidOperationException("Basin drainage cycle or runoff imbalance.");
-        return new(spill.SourceIdentity, basins.ToArray(), flows.OrderBy(e => e.Flow.Edge.Value).ToArray(), coastal);
+        return new(spill.SourceIdentity, basins.ToArray(), flows.OrderBy(e => e.Flow.Edge.Value).ToArray(), coastal,
+            new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicVertexId, long>(
+                spill.Vertices.ToDictionary(v => v.Vertex, v => v.SpillLevelSumRaw)));
     }
 }
