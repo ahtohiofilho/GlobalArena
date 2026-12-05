@@ -514,4 +514,96 @@ public sealed class FoundationFineFirstInteractiveTurnHostTests
         Console.WriteLine($"GA_NEXT_R244C_ACCESS seed=20261012 river={banks[0].Water.Ordinal} two_bank_half_micro={accessFloor} ground_only_half_micro={direct?.CostHalfMicro}");
         Console.WriteLine("GA_NEXT_R244C_PASS temporal_turns=2 same_opening=true no_authoritative_close=true");
     }
+
+    [Fact]
+    public void R244DMixedTradeGeometryFollowsCanonicalRiverJunctionsAndMouths()
+    {
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var identity = FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, fine);
+        var policy = Configuration();
+        var opened = FoundationFineFirstEconomicCycleGate.OpenNewEconomy(
+            demo.Snapshot, world, incidence, fine, identity, policy);
+        var hash = new CanonicalWorldStateHasher().Compute(opened);
+        var graph = FoundationSpillMixedFreightPreview.FromSnapshot(opened, world, incidence, fine,
+            policy.OperatingTransport, policy.MonetaryConstruction, Red);
+        FoundationMixedTradeAnchor Center(ulong id) => new(FoundationMixedTradeAnchorKind.TileCenter, id);
+        FoundationMixedTradeAnchor Mid(ulong id) => new(FoundationMixedTradeAnchorKind.RiverMidpoint, id);
+        FoundationMixedTradeAnchor Vertex(ulong id) => new(FoundationMixedTradeAnchorKind.BoundaryVertex, id);
+        bool Joins(FoundationMixedTradeGeometrySegment row, FoundationMixedTradeAnchor a, FoundationMixedTradeAnchor b) =>
+            (row.A == a && row.B == b) || (row.A == b && row.B == a);
+        var edges = incidence.FineTopology.Edges.ToDictionary(e => e.Id.Value);
+        var rivers = graph.Thermal.Readings.Where(r => r.Kind == FoundationFineRiverKind.NavigableCandidate)
+            .ToDictionary(r => r.Hydraulic.Edge.Flow.Edge.Value, r => r.Hydraulic.Edge.Flow);
+        int ground = 0, sea = 0, bank = 0, river = 0, mouth = 0, coast = 0;
+        // Exercise existing structural links only. Positive sample cargo
+        // is geometry QA evidence, explicitly not an economic sale.
+        foreach (var link in graph.Links.GroupBy(l => (l.Kind,
+            RiverCount: (l.A.Kind == FoundationMixedLocationKind.RiverEdge ? 1 : 0) +
+                (l.B.Kind == FoundationMixedLocationKind.RiverEdge ? 1 : 0))).Select(g => g.First()))
+        {
+            var loads = new[] {
+                new FoundationMixedDirectedCargoLoad(link.A, link.B, link.Kind, Grain, 2UL),
+                new FoundationMixedDirectedCargoLoad(link.B, link.A, link.Kind, Grain, 3UL),
+                new FoundationMixedDirectedCargoLoad(link.A, link.B, link.Kind, Wood, 7UL)
+            };
+            var rows = FoundationMixedTradeGeometry.Project(graph, incidence, loads);
+            Assert.All(rows, row =>
+            {
+                Assert.Equal(12UL, row.TotalCargoMicro);
+                Assert.Equal(5UL, row.ByCommodity.Single(c => c.Commodity == Grain).CargoMicro);
+                Assert.Equal(7UL, row.ByCommodity.Single(c => c.Commodity == Wood).CargoMicro);
+            });
+            bool ar = link.A.Kind == FoundationMixedLocationKind.RiverEdge;
+            bool br = link.B.Kind == FoundationMixedLocationKind.RiverEdge;
+            var a = ar ? Mid(link.A.Ordinal) : Center(link.A.Ordinal);
+            var b = br ? Mid(link.B.Ordinal) : Center(link.B.Ordinal);
+            if (link.Kind == FoundationMixedFreightLinkKind.Aquatic && (ar || br))
+            {
+                Assert.Equal(2, rows.Count);
+                var junction = ar && br
+                    ? edges[link.A.Ordinal].IncidentVertexIds.Intersect(edges[link.B.Ordinal].IncidentVertexIds).Single()
+                    : rivers[(ar ? link.A : link.B).Ordinal].To;
+                Assert.Contains(rows, r => Joins(r, a, Vertex(junction.Value)));
+                Assert.Contains(rows, r => Joins(r, Vertex(junction.Value), b));
+                Assert.DoesNotContain(rows, r => Joins(r, a, b));
+                if (ar && br) river++; else mouth++;
+            }
+            else
+            {
+                Assert.True(Joins(Assert.Single(rows), a, b));
+                if (link.Kind == FoundationMixedFreightLinkKind.Ground) ground++;
+                else if (link.Kind == FoundationMixedFreightLinkKind.Aquatic) sea++;
+                else if (ar || br) bank++;
+                else coast++;
+            }
+        }
+        Assert.True(ground > 0 && sea > 0 && bank > 0 && river > 0 && mouth > 0 && coast > 0);
+        Assert.Empty(FoundationMixedTradeGeometry.Project(graph, incidence, Array.Empty<FoundationMixedDirectedCargoLoad>()));
+        var first = graph.Links[0];
+        Assert.Throws<InvalidOperationException>(() => FoundationMixedTradeGeometry.Project(graph, incidence,
+            new[] { new FoundationMixedDirectedCargoLoad(first.A, first.A, first.Kind, Grain, 1UL) }));
+
+        // An actual structural audit of an explicitly selected existing
+        // river-bank route, not a claim that this route clears the market.
+        var banks = graph.Topology.BankAccesses.Where(x => x.Water.Kind == FoundationAquaticLocationKind.RiverEdge)
+            .GroupBy(x => x.Water).First().ToArray();
+        var left = FoundationMixedLocation.Ground(banks[0].Land);
+        var right = FoundationMixedLocation.Ground(banks[1].Land);
+        var leftLink = graph.Links.Single(l => l.PortAccess == banks[0]);
+        var rightLink = graph.Links.Single(l => l.PortAccess == banks[1]);
+        var route = new FoundationSpillMixedRoute(checked(leftLink.AtoBHalfMicro + rightLink.BtoAHalfMicro),
+            new[] { leftLink, rightLink });
+        var audit = FoundationMixedRouteAuditor.Audit(graph, "r244d-geometry-qa",
+            new[] { new FoundationMixedDeliveryEvidence(1UL, Grain, 13UL, "r244d-geometry-qa", left, right, route) });
+        var projected = FoundationMixedTradeGeometry.Project(graph, incidence, audit.Loads);
+        Assert.Equal(2, projected.Count);
+        Assert.All(projected, r => Assert.Equal(13UL, r.TotalCargoMicro));
+        Assert.Equal(hash, new CanonicalWorldStateHasher().Compute(opened));
+        Console.WriteLine($"GA_NEXT_R244D_PASS ground={ground} coast={coast} sea={sea} bank={bank} river={river} mouth={mouth} geometry_only=true state_preserved=true");
+    }
 }
