@@ -99,4 +99,75 @@ public sealed class FoundationRiverCalibrationTests
         Assert.Equal(before, new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot));
         Console.WriteLine($"GA_NEXT_R243G_PASS seed={seed} profiles={profiles} raw_edges={raw.Length} state_preserved=true");
     }
+
+    [Fact]
+    public void R243HCanonizedRiverResistanceChangesOnlyTransverseLandFreight()
+    {
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL),
+                WorldGenerationVersion.Initial, new GoldbergParameters(3, 0)),
+            workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var before = new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot);
+        var thresholds = FoundationFineRiverThresholds.R243GProvisionalG18;
+        var boundary = FoundationFineBoundaryHydrology.Generate(
+            FoundationFineHydrology.Generate(world, incidence, fine));
+        var canon = FoundationFineRiverClassification.Generate(boundary, thresholds).Readings
+            .Where(r => r.Kind != FoundationFineRiverKind.NotCanonized)
+            .ToDictionary(r => r.Flow.Edge, r => r.Kind);
+        var policy = new FoundationNaturalTransportSeedingPolicy(
+            new(250_000UL, 1_000_000UL), new(1_000_000UL, 500_000UL),
+            new(25_000UL, 100_000UL), 10_000UL);
+        var money = new FoundationMonetaryConstructionPolicy(
+            2_000_000UL, 4_000_000UL, 6_000_000UL, 1_000_000UL);
+        var baseline = FoundationPhysicalNaturalTransportSeeder.PreviewFineFirst(world, incidence, fine, policy, money);
+        var doubleCost = FoundationPhysicalNaturalTransportSeeder.PreviewFineFirst(world, incidence, fine,
+            policy, money, researchRiver: new(thresholds, 2U));
+        var quadrupleCost = FoundationPhysicalNaturalTransportSeeder.PreviewFineFirst(world, incidence, fine,
+            policy, money, researchRiver: new(thresholds, 4U));
+        var repeat = FoundationPhysicalNaturalTransportSeeder.PreviewFineFirst(world, incidence, fine,
+            policy, money, researchRiver: new(thresholds, 4U));
+        Assert.Equal(quadrupleCost.Transport.Edges.ToArray(), repeat.Transport.Edges.ToArray());
+        Assert.Equal(baseline.LandCrossingCount, doubleCost.LandCrossingCount);
+        Assert.Equal(baseline.CoastCrossingCount, doubleCost.CoastCrossingCount);
+        Assert.Equal(baseline.SeaCrossingCount, doubleCost.SeaCrossingCount);
+        var original = baseline.Transport.Edges.ToDictionary(r => r.Edge.FineStrategicEdgeId);
+        var two = doubleCost.Transport.Edges.ToDictionary(r => r.Edge.FineStrategicEdgeId);
+        var four = quadrupleCost.Transport.Edges.ToDictionary(r => r.Edge.FineStrategicEdgeId);
+        int navigable = 0, nonnavigable = 0, untouched = 0;
+        foreach (var edge in incidence.FineTopology.Edges)
+        {
+            var a = checked((int)edge.IncidentCellIds[0].Value - 1);
+            var b = checked((int)edge.IncidentCellIds[1].Value - 1);
+            var row = original[edge.Id];
+            if (canon.TryGetValue(edge.Id, out var kind) &&
+                fine.SurfaceAtIndex(a) == FoundationFineSurfaceKind.Land &&
+                fine.SurfaceAtIndex(b) == FoundationFineSurfaceKind.Land)
+            {
+                Assert.Equal(FoundationFineTransportCrossingKind.Ground, fine.CrossingAtIndices(a, b));
+                if (kind == FoundationFineRiverKind.NavigableCandidate) navigable++;
+                else nonnavigable++;
+                var c0 = row.FreePhysicalCostMicroPerWholeCargoUnit;
+                Assert.Equal(row with { FreePhysicalCostMicroPerWholeCargoUnit = checked(c0 * 2UL) }, two[edge.Id]);
+                Assert.Equal(row with { FreePhysicalCostMicroPerWholeCargoUnit = checked(c0 * 4UL) }, four[edge.Id]);
+                var invested = four[edge.Id] with { CommittedInvestmentMoneyMicro = row.NaturalConstructionCostMoneyMicro!.Value };
+                Assert.True(FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(invested) <
+                    FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(four[edge.Id]));
+            }
+            else
+            {
+                Assert.Equal(row, two[edge.Id]);
+                Assert.Equal(row, four[edge.Id]);
+                untouched++;
+            }
+        }
+        Assert.True(navigable > 0 && nonnavigable > 0 && untouched > 0);
+        Assert.Equal(canon.Count, navigable + nonnavigable);
+        Assert.Equal(original.Count, navigable + nonnavigable + untouched);
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new FoundationExperimentalRiverFreightPolicy(thresholds, 1U));
+        Console.WriteLine($"GA_NEXT_R243H_PASS navigable={navigable} nonnavigable={nonnavigable} untouched={untouched} factors=2,4 state_preserved=true");
+    }
 }
