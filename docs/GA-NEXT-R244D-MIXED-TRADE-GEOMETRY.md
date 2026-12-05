@@ -1,0 +1,9 @@
+# R244D — Mixed trade geometry projection
+
+R244C #949 b616031: nine retrieved workflows successful, focused 344/344; two temporal turns sold 4,000,000 and 4,600,000 micro, exact accounting and unchanged opening states. No river use in the small research fixture. User explicitly directed: no artificial incentives, discounts or repeated searches for river trade; evaluate emergence in manual populated-world play once functional and visual integration is available.
+
+R244D provides a detached shared geometry contract for future globe and tactical rendering. Ground/open sea center-to-center; bank access center-to-river midpoint; river junction midpoint-to-common vertex-to-next midpoint; mouth midpoint-to-real downstream outlet vertex-to-sea center. Use canonical anchors, not new routable locations. Aggregate both directions and commodities on each actual geometric segment, including shared half-reaches, exactly once per input traversal. A river crossing through two bank links does not invent an along-river segment. No market solver, cost changes, new port rules, fake market sales or authority change.
+
+Tests use one real graph link of each geometric category with explicit diagnostic cargo and a structurally audited bank route. These prove geometry, not economic use. Preserve opening hash; reject unknown links. Empty load has no geometry. Existing focused class and workflow only. No local compilation, CI pending.
+
+Next: connect anchor projection to shared Godot render geometry (black core, white outline, existing volume widths), then implement participant-authorized mixed settled read contract alongside economic authority integration. Do not present detached evidence as actual closed trade, and do not expose global audits to UI. No Godot renderer changes or manual playable integration yet; no merge.
