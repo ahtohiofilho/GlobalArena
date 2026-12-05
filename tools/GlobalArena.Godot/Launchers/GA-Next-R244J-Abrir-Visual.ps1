@@ -32,8 +32,28 @@ try {
     if ($BoundedTrade) { $env:GA_NEXT_BOUNDED_TRADE_PREVIEW = "1" }
     dotnet build $Project -c Debug -p:Optimize=false
     if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)." }
-    & $Godot --headless --editor --path $Project --import --rendering-method gl_compatibility
-    if ($LASTEXITCODE -ne 0) { throw "Godot import failed ($LASTEXITCODE)." }
+    # Windows GUI executables must be awaited explicitly; launching the game
+    # before editor import completes can leave resources unavailable in a fresh worktree.
+    $Import = Start-Process -FilePath $Godot -ArgumentList @("--headless", "--editor", "--path", ('"' + $Project + '"'), "--import", "--rendering-method", "gl_compatibility") -WorkingDirectory $Project -Wait -PassThru
+    if ($Import.ExitCode -ne 0) { throw "Godot import failed ($($Import.ExitCode))." }
+    $EntityArt = Join-Path $Project "Assets\Art\Entities"
+    $RequiredArt = @("worker.png", "land.svg", "water.svg", "ice.svg", "city.svg", "connection-land.svg", "connection-coastal.svg", "connection-sea.svg", "connection-blocked.svg")
+    foreach ($Name in $RequiredArt) {
+        $Source = Join-Path $EntityArt $Name
+        $Manifest = $Source + ".import"
+        if (-not (Test-Path -LiteralPath $Source -PathType Leaf) -or -not (Test-Path -LiteralPath $Manifest -PathType Leaf)) {
+            throw "Required entity art missing or not imported: $Name ($Manifest)"
+        }
+        $Remap = @(Select-String -LiteralPath $Manifest -Pattern '^path(?:\.[^=]+)?="res://([^"]+)"$')
+        if ($Remap.Count -eq 0) { throw "No imported resource mapping: $Manifest" }
+        $Found = $false
+        foreach ($Entry in $Remap) {
+            $Imported = Join-Path $Project $Entry.Matches[0].Groups[1].Value
+            if (Test-Path -LiteralPath $Imported -PathType Leaf) { $Found = $true; break }
+        }
+        if (-not $Found) { throw "Imported resource missing on disk: $Name" }
+    }
+    Write-Host "GA_NEXT_R244L_ENTITY_IMPORT_READY required=9"
     Start-Process -FilePath $Godot -ArgumentList @("--path", ('"' + $Project + '"'), "--rendering-method", "gl_compatibility") -WorkingDirectory $Project
 }
 finally {
