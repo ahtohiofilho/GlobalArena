@@ -102,4 +102,64 @@ public sealed class FoundationFineFirstInteractiveTurnHostTests
         Assert.Equal(second.Hash, host.StateHash);
         Assert.True(host.Snapshot.Transport.IsInitialized);
     }
+
+    [Fact]
+    public void R243YSnapshotMixedCandidatePreservesRealTitlesAndSellerExemption()
+    {
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var identity = FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, fine);
+        var policy = Configuration();
+        var initial = FoundationPhysicalNaturalTransportSeeder.PreviewFineFirst(world, incidence, fine,
+            policy.OperatingTransport, policy.MonetaryConstruction).Transport;
+        var coast = incidence.FineTopology.Edges.First(e =>
+            fine.CrossingAtIndices(checked((int)e.IncidentCellIds[0].Value - 1),
+                checked((int)e.IncidentCellIds[1].Value - 1)) == FoundationFineTransportCrossingKind.Port);
+        var ground = incidence.FineTopology.Edges.First(e =>
+            fine.CrossingAtIndices(checked((int)e.IncidentCellIds[0].Value - 1),
+                checked((int)e.IncidentCellIds[1].Value - 1)) == FoundationFineTransportCrossingKind.Ground);
+        var rows = initial.Edges.Select(r => r.Edge.FineStrategicEdgeId == coast.Id ||
+            r.Edge.FineStrategicEdgeId == ground.Id ? r with {
+                OwnershipKind = PhysicalTransportOwnershipKind.Owned, InfrastructureOwner = Blue,
+                ExternalTariffMicroPerWholeCargoUnit = 123UL } : r);
+        var opened = demo.Snapshot.PromoteFineFirstBeforeTransport(world, incidence, fine, identity)
+            .DeployInitialFineFirstPhysicalTransport(PhysicalTransportInfrastructureRuntimeState.CreateInitial(rows),
+                world, incidence, fine, identity)
+            .DeployInitialTreasury(CivilizationTreasuryRuntimeState.CreateOpening(policy.OpeningBalances));
+        var before = new CanonicalWorldStateHasher().Compute(opened);
+        var foreign = FoundationSpillMixedFreightPreview.FromSnapshot(opened, world, incidence, fine,
+            policy.OperatingTransport, policy.MonetaryConstruction, Red);
+        var owner = FoundationSpillMixedFreightPreview.FromSnapshot(opened, world, incidence, fine,
+            policy.OperatingTransport, policy.MonetaryConstruction, Blue);
+        Assert.Equal(Red, foreign.QuotedSeller);
+        Assert.Equal(Blue, owner.QuotedSeller);
+        Assert.Equal(2, foreign.Links.Count(l => l.SellerTariffHalfMicro != 0));
+        foreach (var pair in foreign.Links.Zip(owner.Links))
+        {
+            Assert.Equal(pair.First with { SellerTariffHalfMicro = 0UL }, pair.Second);
+            if (pair.First.InfrastructureOwner == Blue)
+            {
+                Assert.NotNull(pair.First.InventoryEdge);
+                Assert.Equal(246UL, pair.First.SellerTariffHalfMicro);
+            }
+            if (pair.First.PortAccess is { } p && p.Water.Kind == FoundationAquaticLocationKind.RiverEdge)
+            {
+                Assert.Null(pair.First.InventoryEdge);
+                Assert.Null(pair.First.InfrastructureOwner);
+                Assert.Equal(0UL, pair.First.SellerTariffHalfMicro);
+            }
+        }
+        var port = foreign.Links.Single(l => l.InventoryEdge.HasValue &&
+            l.InventoryEdge.Value.FineStrategicEdgeId == coast.Id);
+        Assert.Equal(FoundationMixedFreightLinkKind.PortAccess, port.Kind);
+        var route = foreign.FindRoute(port.A, port.B);
+        Assert.NotNull(route);
+        Assert.Equal(route!.CostHalfMicro, checked(route.PhysicalHalfMicro + route.ExternalTariffHalfMicro));
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(opened));
+        Console.WriteLine($"GA_NEXT_R243Y_PASS nodes={foreign.Locations.Count} links={foreign.Links.Count} seller_tolls=2 owner_exempt=true state_preserved=true");
+    }
 }
