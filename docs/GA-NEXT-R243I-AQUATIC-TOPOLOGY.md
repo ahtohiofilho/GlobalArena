@@ -1,0 +1,11 @@
+# R243I — Detached unified aquatic topology
+
+Certified base #927 HEAD 10d95f51: 13/13 returned workflows passed. Consolidated run 47459415907 job 145480976370: 68/68 tests, river barrier preview changed exactly 175 navigable + 333 nonnavigable land edges, leaving 9212 untouched, 2x/4x factors and state preserved.
+
+## Contract
+
+One tagged, signed-world-scoped position per open-water tile or navigable river edge. Ordinals are canonical within the fine topology; sea and river namespaces are distinct. Sea adjacency retains real shared polygon boundaries. River adjacency uses real shared endpoints; two directions are potential connections independent of downhill drainage direction. A sea junction exists only at a navigable reach's downstream coastal terminal incident to an open-water cell. No implicit connection through a nonnavigable reach, land, a nearby coast or firm sea ice. This is a prospective natural topology, not actual passage authorization. No new climate rule for frozen rivers, upstream cost, water depth, vessel type or hydraulic intervention. R243G provisional explicit thresholds remain the reference, never a forced quota.
+
+Bank access is a separate incidence between a land tile and a water position. A river edge exposes exactly two independent access identities (land, tagged water), retaining the original transverse land crossing as a separate economic connection. Sea access preserves existing land/open-water adjacency; no ice embarkation. Bank access rows are not water-to-water links and do not create free land transfer, ownership, ports or infrastructure. R243J will attach capital and authorization to these identities; actual deployment needs a versioned state and cost contract. No gameplay, market, UI, AI, save or world-state changes.
+
+One direct real-fixture contract checks exact positions, deduplicated adjacency, natural mouth links, independent bank access, replay and state preservation; reports counts. Focused Development CI auto-selects the changed test class; deliberately no new workflow or extra consolidated strategic scenario run requested. Existing path-triggered workflows remain intact. No merge or local compilation. R243F OFF and integrated UI acceptance remain unverified; full integrated visual QA at R243L. #906/#913/#922 preserved.
