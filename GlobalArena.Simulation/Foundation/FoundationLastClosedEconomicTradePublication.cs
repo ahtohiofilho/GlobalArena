@@ -31,12 +31,18 @@ public sealed class FoundationLastClosedEconomicTradeView
     public string? CargoUnitCode { get; }
     public IReadOnlyList<FoundationPhysicalTradeEdgeLoad> UsedEdges { get; }
 
+    // Null means the existing physical-edge publication contract is in
+    // use; an empty nonnull list means a mixed settlement with no visible
+    // cargo. Only the future verified mixed close may populate this.
+    public IReadOnlyList<FoundationMixedTradeGeometrySegment>? MixedSegments { get; }
+
     internal FoundationLastClosedEconomicTradeView(
         FoundationEconomicTradeOverlayAvailability availability,
         RuntimeWorldBinding binding, GoldbergParameters fine,
         ulong? cycle, TurnNumber? workerTurn, ulong? revision,
         WorldStateHash? hash, string? unit,
-        IEnumerable<FoundationPhysicalTradeEdgeLoad> edges)
+        IEnumerable<FoundationPhysicalTradeEdgeLoad> edges,
+        IEnumerable<FoundationMixedTradeGeometrySegment>? mixedSegments = null)
     {
         Availability = availability;
         WorldBinding = binding;
@@ -47,6 +53,8 @@ public sealed class FoundationLastClosedEconomicTradeView
         PublishedHash = hash;
         CargoUnitCode = unit;
         UsedEdges = Array.AsReadOnly(edges.ToArray());
+        MixedSegments = mixedSegments is null ? null : Array.AsReadOnly(mixedSegments
+            .Select(s => s with { ByCommodity = Array.AsReadOnly(s.ByCommodity.ToArray()) }).ToArray());
     }
 }
 
