@@ -7,6 +7,58 @@ namespace GlobalArena.Tests;
 
 public sealed class FoundationSpillDrainageTests
 {
+    [Fact]
+    public void R243TDirectionalRatesArePositiveBoundedAndPreserveThermalCandidates()
+    {
+        const ulong baseRate = 25_000UL;
+        Assert.Equal(new FoundationRiverDirectionalRate(baseRate, baseRate),
+            FoundationRiverDirectionalFreightPreview.Quote(baseRate, 0));
+        Assert.Equal(new FoundationRiverDirectionalRate(18_182UL, 40_000UL),
+            FoundationRiverDirectionalFreightPreview.Quote(baseRate, 800_000));
+        Assert.Throws<ArgumentOutOfRangeException>(() => FoundationRiverDirectionalFreightPreview.Quote(0, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => FoundationRiverDirectionalFreightPreview.Quote(baseRate, -1));
+        Assert.Throws<OverflowException>(() => FoundationRiverDirectionalFreightPreview.Quote(ulong.MaxValue, 1));
+        Assert.Equal(new FoundationRiverDirectionalRate(ulong.MaxValue, ulong.MaxValue),
+            FoundationRiverDirectionalFreightPreview.Quote(ulong.MaxValue, 0));
+        var previous = FoundationRiverDirectionalFreightPreview.Quote(baseRate, 0);
+        foreach (long head in Enumerable.Range(1, 2000).Select(i => (long)i * 1000).Append(long.MaxValue))
+        {
+            var rate = FoundationRiverDirectionalFreightPreview.Quote(baseRate, head);
+            Assert.InRange(rate.DownstreamUnitCostMicro, 16_667UL, baseRate);
+            Assert.InRange(rate.UpstreamUnitCostMicro, baseRate, 50_000UL);
+            Assert.True(rate.DownstreamUnitCostMicro <= previous.DownstreamUnitCostMicro);
+            Assert.True(rate.UpstreamUnitCostMicro >= previous.UpstreamUnitCostMicro);
+            previous = rate;
+        }
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var geography = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var before = new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot);
+        var thermal = FoundationFineRiverThermalNavigation.Generate(world, incidence, geography);
+        var sourceRows = thermal.Readings.ToArray();
+        var rates = FoundationRiverDirectionalFreightPreview.Generate(thermal, baseRate);
+        Assert.Equal(thermal.SourceIdentity, rates.SourceIdentity);
+        Assert.Equal(baseRate, rates.StillWaterUnitCostMicro);
+        Assert.Equal(sourceRows, thermal.Readings.ToArray());
+        Assert.Equal(sourceRows.Where(r => r.Kind == FoundationFineRiverKind.NavigableCandidate).ToArray(),
+            rates.Readings.Select(r => r.River).ToArray());
+        Assert.Equal(176, rates.Readings.Count);
+        Assert.Equal(rates.Readings.ToArray(), FoundationRiverDirectionalFreightPreview.Generate(thermal, baseRate).Readings.ToArray());
+        foreach (var r in rates.Readings)
+        {
+            long head = r.River.Hydraulic.HeadDropSumRaw;
+            Assert.Equal(FoundationRiverDirectionalFreightPreview.Quote(baseRate, head), r.Rate);
+            Assert.InRange(r.Rate.DownstreamUnitCostMicro, 16_667UL, baseRate);
+            Assert.InRange(r.Rate.UpstreamUnitCostMicro, baseRate, 50_000UL);
+            if (head == 0) Assert.Equal(new FoundationRiverDirectionalRate(baseRate, baseRate), r.Rate);
+        }
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot));
+        Console.WriteLine($"GA_NEXT_R243T_PASS candidates={rates.Readings.Count} flat={rates.Readings.Count(r => r.River.Hydraulic.HeadDropSumRaw == 0)} min_down={rates.Readings.Min(r => r.Rate.DownstreamUnitCostMicro)} max_up={rates.Readings.Max(r => r.Rate.UpstreamUnitCostMicro)} base_rate={baseRate} state_preserved=true");
+    }
+
     [Theory]
     [InlineData(20261012UL)]
     [InlineData(20261013UL)]
