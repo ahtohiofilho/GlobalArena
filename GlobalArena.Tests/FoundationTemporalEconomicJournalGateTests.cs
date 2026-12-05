@@ -6274,8 +6274,10 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         Assert.Equal(hash.Compute(second.ResultingWorldState), hash.Compute(phase.ReplayPersistentJournal(next, second.EventLog, secondContext)));
     }
 
-    [Fact]
-    public void R219AExplicitCropUsesArrivalRemainderAndCanonicalMarketReplay()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void R219AExplicitCropUsesArrivalRemainderAndCanonicalMarketReplay(bool mixedFreight)
     {
         var (world, worker, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -6309,9 +6311,15 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 new FoundationCommodityCargoConversion(c, 1_000_000UL))),
             beginning.Civilizations.Civilizations.Select(c => new FoundationPhysicalEconomicTaxRate(c, 0U)),
             maxProducerPasses: 64);
+        var gameplay = new FoundationGameplayEconomicConfiguration(
+            new FoundationNaturalTransportSeedingPolicy(new(1_000UL,1_000_000UL),
+                new(5_000UL,500_000UL),new(25_000UL,100_000UL),10_000UL),
+            new FoundationMonetaryConstructionPolicy(2_000_000UL,4_000_000UL,6_000_000UL,1_000_000UL),
+            policy, beginning.Civilizations.Civilizations.Select(c => (c,5_000_000UL)).ToArray());
         var phase = new FoundationTemporalCollectiveTurnPhase(demo.Session.GeneratedWorld, incidence,
             new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), policy,
-            fine, signature, persistentMoneyMicroPerWholeWork: 1_000_000UL, agriculture: agriculture);
+            fine, signature, persistentMoneyMicroPerWholeWork: 1_000_000UL, agriculture: agriculture,
+            mixedSettlement: mixedFreight ? new(demo.Session.GeneratedWorld, gameplay) : null);
         var context = new SimulationContext(new TurnNumber(1UL), new SimulationSeed(712UL));
         var commands = new ISimulationCommand[]
         {
@@ -6375,6 +6383,15 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         Assert.False(nutrition.AuthorizesProductivityChange);
 
         var hash = new CanonicalWorldStateHasher();
+        Assert.Equal(mixedFreight, sale.UsesMixedFreight);
+        Assert.NotNull(sale.AuditedSellerCargo);
+        if (mixedFreight)
+        {
+            Assert.NotNull(sale.AuditedMixedParticipantGeometry);
+            Assert.Null(sale.AuditedParticipantEdges);
+            Assert.True(sale.UsedSafeProgressiveRoutes);
+            Console.WriteLine($"GA_NEXT_R244H_PERSISTENT_PASS goods={sale.ProducedGoodsMicro} food={intake.Count} construction=true replay=true");
+        }
         Assert.Equal(22U, hash.Compute(next).FormatVersion);
         Assert.Equal(hash.Compute(next), hash.Compute(phase.ReplayPersistentJournal(beginning, resolved.EventLog, context)));
         var water = Enumerable.Range(0, fine.FineElevationRaw.Count).First(i => fine.SurfaceAtIndex(i) != FoundationFineSurfaceKind.Land);

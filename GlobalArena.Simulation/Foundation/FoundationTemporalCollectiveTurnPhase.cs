@@ -56,6 +56,7 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
     private readonly FoundationAgriculturalProductionPolicy? _agriculture;
     private readonly FoundationOperationalFreightShadowPolicy? _operationalPolicy;
     private readonly FoundationInventoryDemandProjector? _inventoryDemand;
+    private readonly FoundationMixedTemporalSettlementConfiguration? _mixedSettlement;
 
     public FoundationTemporalCollectiveTurnPhase(
         WorldGenerationResult world,
@@ -72,13 +73,19 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? navalScopes = null, bool enableNavalSettlement = false,
         IReadOnlyDictionary<CivilizationId, FoundationCivilizationKnowledgeScope>? productiveScopes = null,
         FoundationMineralProductionPolicy? minerals = null,
-        FoundationInventoryDemandPolicy? inventoryDemandPolicy = null, bool automaticBirths = false)
+        FoundationInventoryDemandPolicy? inventoryDemandPolicy = null, bool automaticBirths = false,
+        FoundationMixedTemporalSettlementConfiguration? mixedSettlement = null)
     {
         ArgumentNullException.ThrowIfNull(world);
         _incidence = incidence ?? throw new ArgumentNullException(nameof(incidence));
         _movementPolicy = movementPolicy ?? throw new ArgumentNullException(nameof(movementPolicy));
         _movementPolicy.RequireValid();
         _economy = economy ?? throw new ArgumentNullException(nameof(economy));
+        _mixedSettlement = mixedSettlement;
+        if (mixedSettlement is not null && (!ReferenceEquals(world, mixedSettlement.World) ||
+            !ReferenceEquals(economy, mixedSettlement.Gameplay.Settlement) || fine is null ||
+            operationalPolicy is not null || navalDepartureTimeMicro.HasValue))
+            throw new InvalidOperationException("Mixed collective requires the same signed world and capital-only land calendar.");
         if ((fine is null) != (signature is null))
             throw new InvalidOperationException(
                 "Temporal collective settlement requires complete signed geography.");
@@ -196,7 +203,7 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
                 "Temporal collective operation journal contains missing or competing orders.");
         var receipt = FoundationTemporalEconomicJournalGate.CloseAndReplayWithInvestments(
             stagedState, operations, _movement, _movementPolicy, _incidence,
-            _economy, input.Context, _capitalExecutor, _fine, _construction);
+            _economy, input.Context, _capitalExecutor, _fine, _construction, mixedSettlement: _mixedSettlement);
         if (receipt.EconomicEvent.PreSettlementHash !=
                 new CanonicalWorldStateHasher().Compute(capital.ResultingWorldState) ||
             receipt.EconomicEvent.PreSettlementRevision !=
@@ -260,7 +267,7 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
         }
         var receipt = FoundationTemporalEconomicJournalGate.CloseAndReplayWithInvestments(
             beginning, operations, _movement, _movementPolicy, _incidence, _economy, input.Context,
-            _capitalExecutor, _fine, persistentScheduler: _persistent, fundedIntents: _funded, enableDemographicGrowth: _growth, agriculture: _agriculture, operationalPolicy: _operationalPolicy, enableNavalSettlement: _navalSettlement, inventoryDemand: _inventoryDemand, automaticBirths: _automaticBirths);
+            _capitalExecutor, _fine, persistentScheduler: _persistent, fundedIntents: _funded, enableDemographicGrowth: _growth, agriculture: _agriculture, operationalPolicy: _operationalPolicy, enableNavalSettlement: _navalSettlement, inventoryDemand: _inventoryDemand, automaticBirths: _automaticBirths, mixedSettlement: _mixedSettlement);
         if (receipt.EconomicEvent.PreSettlementHash != new CanonicalWorldStateHasher().Compute(preSale))
             throw new InvalidOperationException("Persistent timeline and economic settlement diverged.");
         return new TurnResolutionResult(receipt.Next,
@@ -295,6 +302,6 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
         if (_persistent is null) throw new InvalidOperationException("Persistent phase not configured.");
         return FoundationTemporalEconomicJournalGate.ReplayJournal(beginning, log, _movement,
             _movementPolicy, _incidence, _economy, context, _fine, _capitalExecutor,
-            persistentScheduler: _persistent, fundedIntents: _funded, enableDemographicGrowth: _growth, agriculture: _agriculture, operationalPolicy: _operationalPolicy, enableNavalSettlement: _navalSettlement, inventoryDemand: _inventoryDemand, automaticBirths: _automaticBirths);
+            persistentScheduler: _persistent, fundedIntents: _funded, enableDemographicGrowth: _growth, agriculture: _agriculture, operationalPolicy: _operationalPolicy, enableNavalSettlement: _navalSettlement, inventoryDemand: _inventoryDemand, automaticBirths: _automaticBirths, mixedSettlement: _mixedSettlement);
     }
 }

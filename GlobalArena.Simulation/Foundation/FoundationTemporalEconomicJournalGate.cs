@@ -405,12 +405,12 @@ public static class FoundationTemporalEconomicJournalGate
         if (agriculture is not null && installed.Any(d => agriculture.Commodities.Contains(d.Commodity)))
             throw new InvalidOperationException("Food inventory demand requires a separate nutrition attribution contract.");
         var freightSource = beginning.Constructions.IsInitialized ? beginning : staged;
+        ulong ordinal = checked(staged.Treasury.LastSettledEconomicCycleOrdinal + 1UL);
         var mixed = mixedSettlement is null ? null : FoundationMixedTemporalFinancialBridge.Evaluate(
-            beginning, freightSource, incidence, signedFine!, calendar, policy, mixedSettlement);
+            beginning, freightSource, incidence, signedFine!, calendar, policy, mixedSettlement, installed, ordinal);
         var financial = mixed is null ? FoundationTemporalFinancialReconciler.Evaluate(
             beginning, incidence, calendar, policy, signedFine, freightSource, operationalPolicy, installed) : null;
         var accounting = mixed?.Accounting ?? financial!.Accounting;
-        ulong ordinal = checked(staged.Treasury.LastSettledEconomicCycleOrdinal + 1UL);
         if (staged.Treasury.HasClosedEconomicCycle &&
             staged.Treasury.LastSettledCargoUnitCode != policy.Cargo.CargoUnitCode)
             throw new InvalidOperationException(
@@ -438,7 +438,9 @@ public static class FoundationTemporalEconomicJournalGate
             accounting.NetSellerReceiptsScaled,
             accounting.RevenueTaxScaled,
             accounting.ExternalTollsScaled, credits,
-            agriculture is null ? null : FoundationSettledFoodIntake.Attribute(beginning, calendar, financial!.Distribution, agriculture.Commodities), financial?.OperationalQuotes, policy.UseTemporalProgressiveDistribution, policy.RequireSafeProgressiveRoutes, policy.UseBoundedSafeProgressiveRoutes);
+            agriculture is null ? null : FoundationSettledFoodIntake.AttributeAccounting(beginning, calendar, accounting.Lines, agriculture.Commodities),
+            financial?.OperationalQuotes, mixed is not null || policy.UseTemporalProgressiveDistribution,
+            mixed is not null || policy.RequireSafeProgressiveRoutes, policy.UseBoundedSafeProgressiveRoutes);
         if (System.Environment.GetEnvironmentVariable("GA_NEXT_R240N1_ROOT_AUDIT") == "1" &&
             System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1")
             FoundationSettledFoodIntake.ObserveRootNutrition(ordinal, beginning,
@@ -469,9 +471,8 @@ public static class FoundationTemporalEconomicJournalGate
                     throw new InvalidOperationException("Participant has audited crossings without remote accounting lines.");
             }
         }
-        if (mixed is null)
-            ev.AttachAuditedSellerCargo(FoundationSettledSellerCargo.FromDistribution(
-                ordinal,policy.Cargo,financial!.Distribution));
+        ev.AttachAuditedSellerCargo(mixed?.SellerCargo ?? FoundationSettledSellerCargo.FromDistribution(
+            ordinal,policy.Cargo,financial!.Distribution));
         ev.AttachAuditedLocalPrices(FoundationSettledLocalPriceSnapshot.FromAccounting(
             ordinal, accounting.Lines));
         ev.AttachAuditedLocalEconomics(FoundationSettledLocalEconomics.FromClose(ordinal, calendar,
@@ -643,20 +644,16 @@ public static class FoundationTemporalEconomicJournalGate
         {
             _beginning = beginning;
             _mixedSettlement = mixedSettlement;
-            // First real journal opt-in is deliberately limited to the
-            // nonpersistent calendar. Nutrition, seller-cargo consumers,
-            // inventory, construction and naval flows must not be silently
-            // dropped. Normal host does not request this mode yet.
+            // Persistent land calendar, opening capital and installed
+            // demand now reuse the normal replay and food attribution.
+            // Operational quotes and actual naval worker presence still
+            // require separate integration; do not silently drop either.
             if (mixedSettlement is not null && (signedFine is null ||
                 !ReferenceEquals(policy, mixedSettlement.Gameplay.Settlement) ||
-                persistentScheduler is not null || beginning.WorkerOrders.IsInitialized ||
-                constructionPhase is not null || investment is not null ||
-                beginning.Constructions.IsInitialized || agriculture is not null ||
-                inventoryDemand is not null || operationalPolicy is not null ||
-                enableDemographicGrowth || automaticBirths || enableNavalSettlement ||
-                beginning.HumanEfficiency is not null || beginning.PurchasedDemography.IsInitialized ||
-                policy.UseTemporalProgressiveDistribution))
-                throw new InvalidOperationException("Restricted mixed journal requires a signed nonpersistent calendar.");
+                operationalPolicy is not null || enableNavalSettlement ||
+                beginning.EdgeTravels.NavalVoyages is not null ||
+                (policy.UseTemporalProgressiveDistribution && !policy.RequireSafeProgressiveRoutes)))
+                throw new InvalidOperationException("Mixed journal requires signed capital-only land worker scheduling and safe progressive policy.");
             _navalSettlement = enableNavalSettlement;
             if (_navalSettlement && (beginning.EdgeTravels.NavalCargoMicroPerWorker is null || persistentScheduler is null || operationalPolicy is not null))
                 throw new InvalidOperationException("Naval settlement requires priced persistent capital-only freight.");
