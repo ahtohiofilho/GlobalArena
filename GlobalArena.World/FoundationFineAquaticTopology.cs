@@ -23,6 +23,7 @@ public sealed class FoundationFineAquaticTopology
     public FoundationFineFirstWorldgenIdentity SourceIdentity { get; }
     public GoldbergParameters FineParameters { get; }
     public FoundationFineRiverThresholds Thresholds { get; }
+    public bool UsesSpillThermal { get; }
     public IReadOnlyList<FoundationAquaticLocation> Locations { get; }
     public IReadOnlyList<FoundationAquaticLink> Links { get; }
     public IReadOnlyList<FoundationAquaticBankAccess> BankAccesses { get; }
@@ -30,11 +31,12 @@ public sealed class FoundationFineAquaticTopology
     private FoundationFineAquaticTopology(FoundationFineFirstWorldgenIdentity identity,
         GoldbergParameters fine, FoundationFineRiverThresholds thresholds,
         FoundationAquaticLocation[] locations, FoundationAquaticLink[] links,
-        FoundationAquaticBankAccess[] accesses)
+        FoundationAquaticBankAccess[] accesses, bool usesSpillThermal)
     {
         SourceIdentity = identity;
         FineParameters = fine;
         Thresholds = thresholds;
+        UsesSpillThermal = usesSpillThermal;
         Locations = Array.AsReadOnly(locations);
         Links = Array.AsReadOnly(links);
         BankAccesses = Array.AsReadOnly(accesses);
@@ -47,6 +49,30 @@ public sealed class FoundationFineAquaticTopology
         var hydrology = FoundationFineHydrology.Generate(world, incidence, geography);
         var boundary = FoundationFineBoundaryHydrology.Generate(hydrology);
         var classified = FoundationFineRiverClassification.Generate(boundary, thresholds);
+        return Build(incidence, geography, classified.SourceIdentity, thresholds,
+            classified.Readings.Where(r => r.Kind == FoundationFineRiverKind.NavigableCandidate).Select(r => r.Flow));
+    }
+
+    /// <summary>Opt-in B.2/R243Q/R243S natural topology; legacy A remains unchanged.</summary>
+    public static FoundationFineAquaticTopology GenerateSpillThermal(WorldGenerationResult world,
+        PhysicalTacticalIncidenceMap incidence, FoundationFineFirstPhysicalGeography geography)
+    {
+        var thermal = FoundationFineRiverThermalNavigation.Generate(world, incidence, geography);
+        return FromSpillThermal(incidence, geography, thermal);
+    }
+
+    // Only the world assembly may bind an already generated profile. The
+    // public entry derives the signed thermal source itself.
+    internal static FoundationFineAquaticTopology FromSpillThermal(PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography, FoundationFineRiverThermalNavigation thermal) =>
+        Build(incidence, geography, thermal.SourceIdentity, FoundationFineRiverThresholds.R243GProvisionalG18,
+            thermal.Readings.Where(r => r.Kind == FoundationFineRiverKind.NavigableCandidate).Select(r => r.Hydraulic.Edge.Flow), true);
+
+    private static FoundationFineAquaticTopology Build(PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography, FoundationFineFirstWorldgenIdentity identity,
+        FoundationFineRiverThresholds thresholds, IEnumerable<FoundationBoundaryHydrologyEdge> navigable,
+        bool usesSpillThermal = false)
+    {
         var topology = incidence.FineTopology;
         FoundationFineSurfaceKind Surface(StrategicCellId id) =>
             geography.SurfaceAtIndex(checked((int)id.Value - 1));
@@ -54,7 +80,6 @@ public sealed class FoundationFineAquaticTopology
         var links = new HashSet<FoundationAquaticLink>();
         var accesses = new HashSet<FoundationAquaticBankAccess>();
         var riversAt = new Dictionary<StrategicVertexId, List<FoundationAquaticLocation>>();
-        var kinds = boundary.Vertices.ToDictionary(v => v.Vertex, v => v.Kind);
         var vertices = topology.Vertices.ToDictionary(v => v.Id);
 
         void Connect(FoundationAquaticLocation a, FoundationAquaticLocation b)
@@ -81,10 +106,9 @@ public sealed class FoundationFineAquaticTopology
             else if (sb == FoundationFineSurfaceKind.Land && sa == FoundationFineSurfaceKind.OpenWater)
                 accesses.Add(new(b, FoundationAquaticLocation.Sea(a)));
         }
-        foreach (var reading in classified.Readings)
+        foreach (var flow in navigable)
         {
-            if (reading.Kind != FoundationFineRiverKind.NavigableCandidate) continue;
-            var edge = topology.Edges[checked((int)reading.Flow.Edge.Value - 1)];
+            var edge = topology.Edges[checked((int)flow.Edge.Value - 1)];
             if (edge.IncidentCellIds.Any(id => Surface(id) != FoundationFineSurfaceKind.Land))
                 throw new InvalidOperationException("A navigable boundary river requires two land banks.");
             var river = FoundationAquaticLocation.River(edge.Id);
@@ -99,8 +123,8 @@ public sealed class FoundationFineAquaticTopology
             }
             // Only an actual coastal drainage terminal touching open water
             // can connect this reach to a sea tile. No passage through ice.
-            var terminal = reading.Flow.To;
-            if (kinds[terminal] == FoundationBoundaryHydrologyVertexKind.CoastalOutlet)
+            var terminal = flow.To;
+            if (vertices[terminal].IncidentCellIds.Any(id => Surface(id) != FoundationFineSurfaceKind.Land))
                 foreach (var cell in vertices[terminal].IncidentCellIds)
                     if (Surface(cell) == FoundationFineSurfaceKind.OpenWater)
                         Connect(river, FoundationAquaticLocation.Sea(cell));
@@ -114,9 +138,9 @@ public sealed class FoundationFineAquaticTopology
             accesses.Any(a => !nodes.Contains(a.Water)))
             throw new InvalidOperationException("Aquatic connectivity references a missing position.");
 
-        return new FoundationFineAquaticTopology(classified.SourceIdentity, topology.Parameters, thresholds,
+        return new FoundationFineAquaticTopology(identity, topology.Parameters, thresholds,
             nodes.OrderBy(n => n.Kind).ThenBy(n => n.Ordinal).ToArray(),
             links.OrderBy(l => l.A.Kind).ThenBy(l => l.A.Ordinal).ThenBy(l => l.B.Kind).ThenBy(l => l.B.Ordinal).ToArray(),
-            accesses.OrderBy(a => a.Land.Value).ThenBy(a => a.Water.Kind).ThenBy(a => a.Water.Ordinal).ToArray());
+            accesses.OrderBy(a => a.Land.Value).ThenBy(a => a.Water.Kind).ThenBy(a => a.Water.Ordinal).ToArray(), usesSpillThermal);
     }
 }

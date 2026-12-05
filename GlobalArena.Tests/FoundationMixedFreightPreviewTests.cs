@@ -8,6 +8,99 @@ namespace GlobalArena.Tests;
 public sealed class FoundationMixedFreightPreviewTests
 {
     [Fact]
+    public void R243USpillThermalMixedGraphPreservesBarriersAndDirectionalHalfCosts()
+    {
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var before = new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot);
+        var policy = new FoundationNaturalTransportSeedingPolicy(
+            new(10_000_000UL, 1_000_000UL), new(1_000_000UL, 500_000UL),
+            new(25_000UL, 100_000UL), 10_000UL);
+        var money = new FoundationMonetaryConstructionPolicy(
+            2_000_000UL, 4_000_000UL, 6_000_000UL, 1_000_000UL);
+        var graph = FoundationSpillMixedFreightPreview.Generate(world, incidence, fine, policy, money);
+        var repeat = FoundationSpillMixedFreightPreview.Generate(world, incidence, fine, policy, money);
+        Assert.Equal(graph.Links.ToArray(), repeat.Links.ToArray());
+        Assert.True(graph.Topology.UsesSpillThermal);
+        Assert.Equal(graph.Thermal.SourceIdentity, graph.Topology.SourceIdentity);
+        var candidates = graph.Directional.Readings.ToDictionary(r => r.River.Hydraulic.Edge.Flow.Edge.Value);
+        Assert.Equal(176, candidates.Count);
+        Assert.Equal(candidates.Keys.OrderBy(x => x).ToArray(), graph.Topology.Locations
+            .Where(n => n.Kind == FoundationAquaticLocationKind.RiverEdge).Select(n => n.Ordinal).ToArray());
+        var ground = graph.Links.Where(l => l.GroundEdge.HasValue).ToDictionary(l => l.GroundEdge!.Value);
+        var natural = FoundationPhysicalNaturalTransportSeeder.PreviewFineFirst(world, incidence, fine, policy, money)
+            .Transport.Edges.ToDictionary(r => r.Edge.FineStrategicEdgeId);
+        var barriers = graph.Thermal.Readings.Where(r => r.Kind != FoundationFineRiverKind.NotCanonized)
+            .Select(r => r.Hydraulic.Edge.Flow.Edge).ToHashSet();
+        Assert.Equal(526, barriers.Count);
+        Assert.All(ground, x => {
+            ulong expected = 2UL * FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(natural[x.Key])
+                * (barriers.Contains(x.Key) ? 4UL : 1UL);
+            Assert.Equal(expected, x.Value.AtoBHalfMicro);
+            Assert.Equal(expected, x.Value.BtoAHalfMicro);
+        });
+        Assert.All(barriers, e => Assert.Contains(e, ground.Keys));
+        var portLinks = graph.Links.Where(l => l.PortAccess.HasValue).ToDictionary(l => l.PortAccess!.Value);
+        Assert.Equal(graph.Topology.BankAccesses.Count, portLinks.Count);
+        foreach (var group in graph.Topology.BankAccesses.Where(a => a.Water.Kind == FoundationAquaticLocationKind.RiverEdge).GroupBy(a => a.Water))
+        {
+            var banks = group.ToArray();
+            Assert.Equal(2, banks.Length);
+            Assert.Equal(2_000_000UL, portLinks[banks[0]].AtoBHalfMicro);
+            var a = FoundationMixedLocation.Ground(banks[0].Land);
+            var b = FoundationMixedLocation.Ground(banks[1].Land);
+            var route = graph.FindRoute(a, b);
+            Assert.NotNull(route);
+            Assert.Equal(4_000_000UL, route!.CostHalfMicro);
+            Assert.Equal(2, route.Links.Count);
+            Assert.All(route.Links, l => Assert.Equal(FoundationMixedFreightLinkKind.PortAccess, l.Kind));
+            break;
+        }
+        var aquatic = graph.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic).ToArray();
+        Assert.Equal(graph.Topology.Links.Count, aquatic.Length);
+        int mouths = 0, asymmetric = 0;
+        foreach (var l in aquatic)
+        {
+            Assert.Equal(ulong.MaxValue, l.ReferenceCargoMicro);
+            Assert.Null(l.PortAccess);
+            bool ar = l.A.Kind == FoundationMixedLocationKind.RiverEdge, br = l.B.Kind == FoundationMixedLocationKind.RiverEdge;
+            if (!ar && !br) { Assert.Equal(50_000UL, l.AtoBHalfMicro); Assert.Equal(l.AtoBHalfMicro, l.BtoAHalfMicro); continue; }
+            var a = ar ? candidates[l.A.Ordinal].River.Hydraulic.Edge.Flow : default;
+            var b = br ? candidates[l.B.Ordinal].River.Hydraulic.Edge.Flow : default;
+            var junction = ar && br ? new[] { a.From, a.To }.Intersect(new[] { b.From, b.To }).Single() : ar ? a.To : b.To;
+            ulong Half(FoundationMixedLocation n, bool leaves)
+            {
+                if (n.Kind == FoundationMixedLocationKind.SeaTile) return 25_000UL;
+                var r = candidates[n.Ordinal]; var f = r.River.Hydraulic.Edge.Flow;
+                return (leaves ? junction == f.To : junction == f.From) ? r.Rate.DownstreamUnitCostMicro : r.Rate.UpstreamUnitCostMicro;
+            }
+            Assert.Equal(Half(l.A, true) + Half(l.B, false), l.AtoBHalfMicro);
+            Assert.Equal(Half(l.B, true) + Half(l.A, false), l.BtoAHalfMicro);
+            if (ar != br)
+            {
+                mouths++;
+                var sea = ar ? l.B : l.A;
+                Assert.Contains(new StrategicCellId(sea.Ordinal), incidence.FineTopology.Vertices[checked((int)junction.Value - 1)].IncidentCellIds);
+                Assert.Equal(FoundationFineSurfaceKind.OpenWater, fine.SurfaceAtIndex(checked((int)sea.Ordinal - 1)));
+            }
+            if (l.AtoBHalfMicro != l.BtoAHalfMicro) asymmetric++;
+        }
+        Assert.True(mouths > 0 && asymmetric > 0);
+        var directional = aquatic.First(l => l.AtoBHalfMicro != l.BtoAHalfMicro);
+        var forward = graph.FindRoute(directional.A, directional.B);
+        var reverse = graph.FindRoute(directional.B, directional.A);
+        Assert.NotNull(forward); Assert.NotNull(reverse);
+        Assert.True(forward!.CostHalfMicro <= directional.AtoBHalfMicro);
+        Assert.True(reverse!.CostHalfMicro <= directional.BtoAHalfMicro);
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot));
+        Console.WriteLine($"GA_NEXT_R243U_PASS rivers={barriers.Count} navigable={candidates.Count} nodes={graph.Locations.Count} links={graph.Links.Count} mouths={mouths} asymmetric={asymmetric} state_preserved=true");
+    }
+
+    [Fact]
     public void R243KMixedRoutesPreservePortCostsAndExcludeWaterCongestion()
     {
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
