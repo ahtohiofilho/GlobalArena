@@ -15,6 +15,16 @@ public partial class GlobePreview
     private Label? _r243fLegend;
     private Button? _r243fNextProfile;
     private int _r243fMode;
+    private bool _r243lIntegrated;
+    private FoundationFineRiverThresholds[] R243ActiveProfiles => _r243lIntegrated
+        ? R243LProfiles : R243FProfiles;
+    private static readonly FoundationFineRiverThresholds[] R243LProfiles =
+    {
+        FoundationFineRiverThresholds.R243GProvisionalG18,
+        new(500_000L, 1_000_000L, 100_000L),
+        new(1_000_000L, 2_000_000L, 100_000L),
+        new(2_000_000L, 4_000_000L, 100_000L)
+    };
     private static readonly FoundationFineRiverThresholds[] R243FProfiles =
     {
         new(500_000L, 1_000_000L, 100_000L),
@@ -28,7 +38,8 @@ public partial class GlobePreview
         PhysicalTacticalIncidenceMap incidence, FoundationFineFirstPhysicalGeography geography,
         RuntimeWorldBinding binding, StrategicSphericalGeometry geometry)
     {
-        if (System.Environment.GetEnvironmentVariable("GA_NEXT_R243F_HYDROLOGY") != "1") return;
+        _r243lIntegrated = System.Environment.GetEnvironmentVariable("GA_NEXT_R243L_INTEGRATED_HYDROLOGY") == "1";
+        if (!_r243lIntegrated && System.Environment.GetEnvironmentVariable("GA_NEXT_R243F_HYDROLOGY") != "1") return;
         var identity = binding.HasMineralWorldIdentity
             ? FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, geography)
             : FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, geography);
@@ -83,7 +94,7 @@ public partial class GlobePreview
     private bool CycleR243FHydrology()
     {
         if (_r243fBoundary is null || _mapMode != SignedG18MapMode) return false;
-        _r243fMode = (_r243fMode + 1) % 4;
+        _r243fMode = (_r243fMode + 1) % (R243ActiveProfiles.Length + 1);
         RebuildR243FHydrology();
         return true;
     }
@@ -110,7 +121,7 @@ public partial class GlobePreview
             RefreshR243FHydrologyVisibility();
             return;
         }
-        var profile = R243FProfiles[_r243fMode - 1];
+        var profile = R243ActiveProfiles[_r243fMode - 1];
         var classified = FoundationFineRiverClassification.Generate(_r243fBoundary, profile);
         var tool = new SurfaceTool();
         tool.Begin(Mesh.PrimitiveType.Triangles);
@@ -153,10 +164,13 @@ public partial class GlobePreview
         }
         _r243fOverlay.Mesh = rivers + depressions == 0 ? null : (tool.Commit() ??
             throw new InvalidOperationException("Hydrology diagnostic mesh is empty."));
-        _r243fLegend.Text = $"HYDROLOGY QA {_r243fMode}/3\n" +
+        string profileName = _r243lIntegrated && _r243fMode == 1 ? " | R243G CALIBRATED" : "";
+        _r243fLegend.Text = $"HYDROLOGY QA {_r243fMode}/{R243ActiveProfiles.Length}{profileName}\n" +
             $"Blue: river {rivers-navigable} | Cyan: navigation candidate {navigable}\n" +
             $"Amber: retention potential {depressions} (not lakes)";
         RefreshR243FHydrologyVisibility();
         GD.Print($"GA_NEXT_R243F_HYDROLOGY_READY profile={_r243fMode} rivers={rivers} navigable={navigable} depressions={depressions} source=signed_fine");
+        if (_r243lIntegrated && _r243fMode == 1)
+            GD.Print($"GA_NEXT_R243L_HYDROLOGY_READY river_min={profile.RiverMinimumFlowRaw} nav_min={profile.NavigableMinimumFlowRaw} drop_max={profile.NavigableMaximumDropSumRaw} canonical={rivers} navigable={navigable} depressions={depressions} source=signed_fine");
     }
 }
