@@ -22,6 +22,16 @@ public partial class GlobePreview
             strategic: true)).ToArray();
     }
 
+    internal void AssertMixedSphericalPublication(StrategicTopology topology,
+        IReadOnlyList<FoundationMixedTradeGeometrySegment> segments)
+    {
+        var expected = BuildMixedSphericalTradeBands(topology, segments);
+        if (!_mixedSphericalTradeBands.SequenceEqual(expected) || _sphericalTradeBands.Count != 0 ||
+            VisibleSphericalSettledTradeCrossings != expected.Count || HasSphericalTradeInk != (expected.Count > 0))
+            throw new InvalidOperationException("Published mixed strategic ink mismatch.");
+        ExerciseMixedSphericalTradeGeometry(topology, segments);
+    }
+
     internal void ExerciseMixedSphericalTradeGeometry(StrategicTopology topology,
         IReadOnlyList<FoundationMixedTradeGeometrySegment> segments)
     {
@@ -39,6 +49,14 @@ public partial class GlobePreview
 
 public partial class TacticalContextPreview
 {
+    internal void AssertMixedTacticalPublication(IReadOnlyList<FoundationMixedTradeGeometrySegment> segments)
+    {
+        var expected = BuildMixedTacticalTradeBands(segments);
+        if (!_mixedTacticalTradeBands.SequenceEqual(expected) || _tradeBands.Count != 0 ||
+            VisibleSettledTradeCrossings != expected.Count || IsSettledTradeLayerVisible != (expected.Count > 0))
+            throw new InvalidOperationException("Published mixed tactical ink mismatch.");
+    }
+
     private Vector3 TacticalTradeCenter(FoundationMixedTradeAnchor anchor) =>
         TryGetSitePolygonCentroid(anchor.Ordinal, out var center) ? center : _tileCenters[anchor.Ordinal];
 
