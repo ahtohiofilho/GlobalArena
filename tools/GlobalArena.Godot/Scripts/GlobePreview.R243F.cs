@@ -16,6 +16,11 @@ public partial class GlobePreview
     private Button? _r243fNextProfile;
     private int _r243fMode;
     private bool _r243lIntegrated;
+    private bool _r243oCompare;
+    private FoundationBoundaryHydrologyEdge[][]? _r243oFlows;
+    private StrategicCellId[]? _r243oPotentialTiles;
+    private int _r243oComponents;
+    private const long R243OFlowMinimum = 500_000L;
     private FoundationFineRiverThresholds[] R243ActiveProfiles => _r243lIntegrated
         ? R243LProfiles : R243FProfiles;
     private static readonly FoundationFineRiverThresholds[] R243LProfiles =
@@ -39,7 +44,8 @@ public partial class GlobePreview
         RuntimeWorldBinding binding, StrategicSphericalGeometry geometry)
     {
         _r243lIntegrated = System.Environment.GetEnvironmentVariable("GA_NEXT_R243L_INTEGRATED_HYDROLOGY") == "1";
-        if (!_r243lIntegrated && System.Environment.GetEnvironmentVariable("GA_NEXT_R243F_HYDROLOGY") != "1") return;
+        _r243oCompare = System.Environment.GetEnvironmentVariable("GA_NEXT_R243O_COMPARE_HYDROLOGY") == "1";
+        if (!_r243oCompare && !_r243lIntegrated && System.Environment.GetEnvironmentVariable("GA_NEXT_R243F_HYDROLOGY") != "1") return;
         var identity = binding.HasMineralWorldIdentity
             ? FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, geography)
             : FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, geography);
@@ -49,6 +55,23 @@ public partial class GlobePreview
         _r243fBoundary = FoundationFineBoundaryHydrology.Generate(hydrology);
         _r243fDepressions = FoundationFineDepressionPotential.Generate(hydrology, _r243fBoundary);
         _r243fGeometry = geometry;
+        if (_r243oCompare)
+        {
+            var spill = FoundationFineSpillDrainage.Generate(hydrology);
+            var basins = FoundationFineSpillBasinDrainage.Generate(hydrology);
+            if (spill.SourceIdentity != _r243fBoundary.SourceIdentity ||
+                basins.SourceIdentity != _r243fBoundary.SourceIdentity)
+                throw new InvalidOperationException("Hydrology comparison requires a common signed source.");
+            _r243oFlows = new[]
+            {
+                _r243fBoundary.Edges.ToArray(),
+                spill.Edges.Select(e => e.Flow).ToArray(),
+                basins.Edges.Select(e => e.Flow).ToArray()
+            };
+            _r243oPotentialTiles = basins.Basins.SelectMany(b => b.PotentialWholeTiles)
+                .Distinct().OrderBy(c => c.Value).ToArray();
+            _r243oComponents = basins.Basins.Count;
+        }
         _r243fOverlay ??= new MeshInstance3D
         {
             Name = "R243FHydrologyOverlay",
@@ -77,7 +100,7 @@ public partial class GlobePreview
             _r243fNextProfile = new Button
             {
                 Name = "R243FHydrologyNextProfile",
-                Text = "NEXT PROFILE / OFF",
+                Text = _r243oCompare ? "NEXT MODEL / OFF" : "NEXT PROFILE / OFF",
                 Position = new Vector2(12f, 82f),
                 CustomMinimumSize = new Vector2(168f, 30f),
                 MouseFilter = Control.MouseFilterEnum.Stop,
@@ -94,7 +117,7 @@ public partial class GlobePreview
     private bool CycleR243FHydrology()
     {
         if (_r243fBoundary is null || _mapMode != SignedG18MapMode) return false;
-        _r243fMode = (_r243fMode + 1) % (R243ActiveProfiles.Length + 1);
+        _r243fMode = (_r243fMode + 1) % (_r243oCompare ? 4 : R243ActiveProfiles.Length + 1);
         RebuildR243FHydrology();
         return true;
     }
@@ -119,6 +142,11 @@ public partial class GlobePreview
         if (_r243fMode == 0)
         {
             RefreshR243FHydrologyVisibility();
+            return;
+        }
+        if (_r243oCompare)
+        {
+            RebuildR243OHydrologyComparison();
             return;
         }
         var profile = R243ActiveProfiles[_r243fMode - 1];
@@ -172,5 +200,65 @@ public partial class GlobePreview
         GD.Print($"GA_NEXT_R243F_HYDROLOGY_READY profile={_r243fMode} rivers={rivers} navigable={navigable} depressions={depressions} source=signed_fine");
         if (_r243lIntegrated && _r243fMode == 1)
             GD.Print($"GA_NEXT_R243L_HYDROLOGY_READY river_min={profile.RiverMinimumFlowRaw} nav_min={profile.NavigableMinimumFlowRaw} drop_max={profile.NavigableMaximumDropSumRaw} canonical={rivers} navigable={navigable} depressions={depressions} source=signed_fine");
+    }
+
+    // The three alternatives use exactly the same visibility threshold,
+    // colour and width. No navigation or ice decision is made here.
+    private void RebuildR243OHydrologyComparison()
+    {
+        if (_r243oFlows is null || _r243oPotentialTiles is null ||
+            _r243fGeometry is null || _r243fOverlay is null || _r243fLegend is null) return;
+        var geometry = _r243fGeometry;
+        var tool = new SurfaceTool();
+        tool.Begin(Mesh.PrimitiveType.Triangles);
+        float width = 0.09f / MathF.Sqrt(geometry.Cells.Count);
+        var riverColor = new Color(0.20f, 0.77f, 1f);
+        var tileColor = new Color(1f, 0.70f, 0.20f);
+        Vector3 Point(StrategicVertexId id) =>
+            ToGodot(geometry.GetVertex(id).Position).Normalized();
+        int tileCount = _r243fMode == 3 ? _r243oPotentialTiles.Length : 0;
+        if (_r243fMode == 3)
+        {
+            // Diagnostic coverage only, not a new water surface or lake.
+            // Use an inset so the underlying tile boundary stays visible.
+            foreach (var id in _r243oPotentialTiles)
+            {
+                var cell = geometry.GetCell(id);
+                var center = ToGodot(cell.Center).Normalized();
+                Vector3 Inset(StrategicVertexId v) =>
+                    center.Lerp(Point(v), 0.82f).Normalized() * 1.0016f;
+                for (int i = 0; i < cell.BoundaryVertexIds.Count; i++)
+                {
+                    AddVertex(tool, center * 1.0016f, tileColor);
+                    AddVertex(tool, Inset(cell.BoundaryVertexIds[i]), tileColor);
+                    AddVertex(tool, Inset(cell.BoundaryVertexIds[(i + 1) % cell.BoundaryVertexIds.Count]), tileColor);
+                }
+            }
+        }
+        int rivers = 0;
+        foreach (var flow in _r243oFlows[_r243fMode - 1])
+        {
+            if (flow.FlowRaw < R243OFlowMinimum) continue;
+            rivers++;
+            var a = Point(flow.From);
+            var b = Point(flow.To);
+            var side = a.Cross(b).Normalized() * width;
+            const float radius = 1.0025f;
+            var p = (a - side).Normalized() * radius;
+            var q = (a + side).Normalized() * radius;
+            var r = (b + side).Normalized() * radius;
+            var s = (b - side).Normalized() * radius;
+            AddVertex(tool, p, riverColor); AddVertex(tool, q, riverColor); AddVertex(tool, r, riverColor);
+            AddVertex(tool, p, riverColor); AddVertex(tool, r, riverColor); AddVertex(tool, s, riverColor);
+        }
+        _r243fOverlay.Mesh = rivers + tileCount == 0 ? null : (tool.Commit() ??
+            throw new InvalidOperationException("Hydrology comparison mesh is empty."));
+        string model = _r243fMode switch { 1 => "A", 2 => "B.1", _ => "B.2" };
+        _r243fLegend.Text = $"HYDROLOGY COMPARE | {model} ({_r243fMode}/3)\n" +
+            $"Blue: river {rivers} | Flow min: {R243OFlowMinimum}\n" +
+            (_r243fMode == 3 ? $"Amber: potential tiles {tileCount} | Components {_r243oComponents}" :
+                "Navigation / ice classification excluded");
+        RefreshR243FHydrologyVisibility();
+        GD.Print($"GA_NEXT_R243O_COMPARE_READY model={model} canonical={rivers} potential_tiles={tileCount} source=signed_fine");
     }
 }
