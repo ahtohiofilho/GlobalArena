@@ -11,6 +11,78 @@ public sealed class FoundationSpillDrainageTests
     [InlineData(20261012UL)]
     [InlineData(20261013UL)]
     [InlineData(20261014UL)]
+    public void R243SThermalNavigationPreservesRiverMaskAndHydraulicFlow(ulong seed)
+    {
+        const long reference = FoundationSpillNavigation.NavigationReferenceFlowRaw;
+        const int scale = FoundationFineRiverThermalNavigation.Scale;
+        Assert.Equal(0.0, FoundationFineRiverThermalNavigation.FlowProtectionRaw(0));
+        Assert.Equal(25_000.0, FoundationFineRiverThermalNavigation.FlowProtectionRaw(reference));
+        Assert.InRange(FoundationFineRiverThermalNavigation.FlowProtectionRaw(long.MaxValue),
+            49_999.0, 50_000.0);
+        Assert.InRange(FoundationFineRiverThermalNavigation.Availability(-900_000, 10 * reference), 0.0, 0.001);
+        Assert.Equal(scale, FoundationFineRiverThermalNavigation.AvailabilityMicro(0, reference));
+        foreach (long flow in new long[] { 0, reference, 10 * reference })
+        {
+            double prior = -1;
+            for (long t = -scale; t <= scale; t += 5000)
+            {
+                double factor = FoundationFineRiverThermalNavigation.Availability(t, flow);
+                Assert.InRange(factor, 0.0, 1.0);
+                Assert.True(factor >= prior);
+                Assert.True(FoundationFineRiverThermalNavigation.Availability(t, flow + reference) >= factor);
+                prior = factor;
+            }
+        }
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(seed), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var geography = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var before = new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot);
+        var thermal = FoundationFineRiverThermalNavigation.Generate(world, incidence, geography);
+        var repeat = FoundationFineRiverThermalNavigation.Generate(world, incidence, geography);
+        var hydraulic = FoundationSpillNavigation.Generate(thermal.Drainage);
+        Assert.Equal(hydraulic.ToArray(), thermal.Readings.Select(r => r.Hydraulic).ToArray());
+        Assert.Equal(thermal.Readings.ToArray(), repeat.Readings.ToArray());
+        Assert.Equal(thermal.Drainage.CoastalRunoffRaw, repeat.Drainage.CoastalRunoffRaw);
+        Assert.Equal(thermal.SourceIdentity, repeat.SourceIdentity);
+        foreach (var r in thermal.Readings)
+        {
+            var row = r.Hydraulic;
+            var edge = incidence.FineTopology.Edges[checked((int)row.Edge.Flow.Edge.Value - 1)];
+            Assert.Equal(edge.IncidentCellIds.Sum(id => geography.FineTemperatureRaw[checked((int)id.Value - 1)]) / 2.0,
+                r.BankTemperatureRaw);
+            Assert.InRange(r.AvailabilityMicro, 0, scale);
+            Assert.InRange(r.EffectiveSuitabilityRaw, 0.0, row.SuitabilityRaw);
+            Assert.Equal(row.Kind == FoundationFineRiverKind.NotCanonized,
+                r.Kind == FoundationFineRiverKind.NotCanonized);
+            Assert.True(r.Kind != FoundationFineRiverKind.NavigableCandidate ||
+                row.Kind == FoundationFineRiverKind.NavigableCandidate);
+            Assert.Equal(row.Kind, FoundationFineRiverThermalNavigation.Classify(row, scale));
+            if (row.Kind == FoundationFineRiverKind.NavigableCandidate)
+                Assert.Equal(FoundationFineRiverKind.River, FoundationFineRiverThermalNavigation.Classify(row, 0));
+            bool passes = (Int128)row.Edge.Flow.FlowRaw * 800_000 * r.AvailabilityMicro >=
+                (Int128)reference * (800_000 + (Int128)3 * row.HeadDropSumRaw) * scale;
+            Assert.Equal(row.Kind == FoundationFineRiverKind.NavigableCandidate && passes,
+                r.Kind == FoundationFineRiverKind.NavigableCandidate);
+        }
+        int rivers = thermal.Readings.Count(r => r.Kind != FoundationFineRiverKind.NotCanonized);
+        int candidates = hydraulic.Count(r => r.Kind == FoundationFineRiverKind.NavigableCandidate);
+        int available = thermal.Readings.Count(r => r.Kind == FoundationFineRiverKind.NavigableCandidate);
+        if (seed == 20261012UL)
+        {
+            Assert.Equal(526, rivers);
+            Assert.Equal(176, candidates);
+        }
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(demo.Session.Snapshot));
+        Console.WriteLine($"GA_NEXT_R243S_PASS seed={seed} rivers={rivers} hydraulic_candidates={candidates} thermal_candidates={available} cold_restricted={candidates - available} runoff={thermal.Drainage.CoastalRunoffRaw} state_preserved=true");
+    }
+
+    [Theory]
+    [InlineData(20261012UL)]
+    [InlineData(20261013UL)]
+    [InlineData(20261014UL)]
     public void R243RContinuousNavigationOnThermalSpillGraph(ulong seed)
     {
         Assert.Equal(0.0, FoundationSpillNavigation.Suitability(0, 0));
