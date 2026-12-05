@@ -26,7 +26,7 @@ jobs:
   dynamic:
     name: Live nutrition demand ${{ matrix.total }} / ubuntu-latest
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -94,3 +94,42 @@ jobs:
           print("GA_NEXT_R240N34_COUPLED_PASS transitions=28 actual_supply=true replay=true")
           PY
           if grep -E 'GA_NEXT_R239C_AUTOMATIC_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
+
+      - name: Exercise R244J signed mixed bounded live economy
+        if: matrix.total == 149760
+        env:
+          GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
+          GA_NEXT_INTERACTIVE_ECONOMY_PREVIEW: '1'
+          GA_NEXT_QA_LOCAL_SITE_MARKERS: '1'
+          GA_NEXT_CONSTRUCTION_PREVIEW: '1'
+          GA_NEXT_PERSISTENT_ORDERS: '1'
+          GA_NEXT_CROP_PREVIEW: '1'
+          GA_NEXT_LOCAL_ECONOMY_PREVIEW: '1'
+          GA_NEXT_R235_PRODUCTIVE_PREVIEW: '1'
+          GA_NEXT_R233E_AUTONOMOUS_AI: '1'
+          GA_NEXT_R238_MATURITY_PREVIEW: '1'
+          GA_NEXT_R238_BALANCED_PREVIEW: '1'
+          GA_NEXT_R239_AUTOMATIC_BIRTHS: '1'
+          GA_NEXT_R239C_SMOKE: '1'
+          GA_NEXT_R240N31_CONTINUITY_AUDIT: '1'
+          GA_NEXT_R240N33_CANONICAL_AUDIT: '1'
+          GA_NEXT_R240N34_LIVE_AUDIT: '1'
+          GA_NEXT_R240C2_INVENTORY_AUDIT: '1'
+          GA_NEXT_R240B2_CANDIDATE: '149760'
+          GA_NEXT_R244_MIXED_TRADE: '1'
+          GA_NEXT_BOUNDED_TRADE_PREVIEW: '1'
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/r244j.log"
+          timeout 600 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
+          grep -E '^GA_NEXT_R244J_PASS cycles=29 river_closes=[0-9]+ atlas_pixels=False tactical_pixels=False replay=true$' "$log"
+          grep -Fx 'GA_NEXT_R240N34_LIVE_PASS total_micro=149760 cycles=29 replay=true treasury_legacy=true' "$log"
+          test "$(sed -n 's/^GA_NEXT_R244J_CLOSE cycle=\([0-9]*\) .*bounded=true replay=true$/\1/p' "$log" | sort -u | wc -l)" -eq 29
+          test "$(sed -n 's/.*GA_NEXT_R240C2_INVENTORY cycle=\([0-9]*\) .*exact=true$/\1/p' "$log" | sort -u | wc -l)" -eq 29
+          if grep -E 'GA_NEXT_R239C_AUTOMATIC_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
+      - name: Upload mixed diagnostic log
+        if: always() && matrix.total == 149760
+        uses: actions/upload-artifact@v4
+        with:
+          name: r244j-mixed-diagnostic
+          path: ${{ runner.temp }}/r244j.log

@@ -40,6 +40,11 @@ public partial class Main
             bool liveEfficiency = start.HumanEfficiency?.AppliesToProduction == true;
             if (liveEfficiency && !candidate.HasValue) throw new InvalidOperationException("Live efficiency is restricted to the primitive candidate experiment.");
             bool efficiencyAudit = System.Environment.GetEnvironmentVariable("GA_NEXT_R240N31_CONTINUITY_AUDIT") == "1";
+            bool mixedSmoke = System.Environment.GetEnvironmentVariable("GA_NEXT_R244_MIXED_TRADE") == "1";
+            bool mixedAtlasPixels = false, mixedTacticalPixels = false;
+            int mixedRiverCloses = 0;
+            if (mixedSmoke && (!liveEfficiency || !efficiencyAudit || !GaExplicitEconomicQaConfiguration.BoundedTradePreviewEnabled))
+                throw new InvalidOperationException("R244J smoke requires explicit bounded live efficiency profile.");
             FoundationWorkerEfficiencyObservation? priorEfficiency = null;
             PhysicalWorkerId[] priorNewborns = Array.Empty<PhysicalWorkerId>();
             for (int index = 0; index < closeCount; index++)
@@ -196,6 +201,39 @@ public partial class Main
                 if (trade.EconomicCycleOrdinal != cycle)
                     throw new InvalidOperationException("Trade read model not bound to current economic close.");
                 if (trade.UsedEdges.Count > 0) tradeCloses++;
+                if (mixedSmoke)
+                {
+                    if (!sale.UsesMixedFreight || !sale.UsedSafeProgressiveRoutes || !sale.UsedBoundedSafeProgressiveRoutes ||
+                        sale.FoodIntake is null || trade.PublishedHash != host.StateHash ||
+                        trade.Availability != FoundationEconomicTradeOverlayAvailability.AuthorizedSubset ||
+                        trade.MixedSegments is not { } segments)
+                        throw new InvalidOperationException("Missing verified mixed economic publication.");
+                    var tactical = _tacticalPreview ?? throw new InvalidOperationException("Missing tactical view.");
+                    var globe = _strategicGlobe ?? throw new InvalidOperationException("Missing globe view.");
+                    if (globe.R243WCartography is null ||
+                        tactical.PresentedEconomicCycleOrdinal != cycle || globe.PresentedSphericalTradeCycle != cycle)
+                        throw new InvalidOperationException("Mixed profile lost signed river cartography or current publication.");
+                    tactical.AssertMixedTacticalPublication(segments);
+                    globe.AssertMixedSphericalPublication(host.Incidence.FineTopology, segments);
+                    int river = segments.Count(x => x.A.Kind == FoundationMixedTradeAnchorKind.RiverMidpoint ||
+                        x.B.Kind == FoundationMixedTradeAnchorKind.RiverMidpoint);
+                    if (river > 0) mixedRiverCloses++;
+                    GD.Print($"GA_NEXT_R244J_CLOSE cycle={cycle} segments={segments.Count} river={river} resident={tactical.VisibleSettledTradeCrossings} goods={sale.ProducedGoodsMicro} bounded=true replay=true");
+                    var directory = System.Environment.GetEnvironmentVariable("GA_NEXT_R244J_FRAME_DIR");
+                    if (!string.IsNullOrEmpty(directory))
+                    {
+                        if (!mixedTacticalPixels && tactical.VisibleSettledTradeCrossings > 0)
+                        {
+                            await AssertMixedTacticalPixels(host, directory);
+                            mixedTacticalPixels = true;
+                        }
+                        if (!mixedAtlasPixels && segments.Count > 0)
+                        {
+                            await AssertRenderedStrategicTrade(host, directory);
+                            mixedAtlasPixels = true;
+                        }
+                    }
+                }
                 if (System.Environment.GetEnvironmentVariable("GA_NEXT_R239F_TRADE_AUDIT") == "1")
                 {
                     // Inspect the actual viewer after the regular close and
@@ -246,6 +284,8 @@ public partial class Main
                 GD.Print($"GA_NEXT_R239C_CYCLE cycle={cycle} human_opening={opening.Values.Count(w => w.Owner == human)} pool={(cycle <= 12UL ? "owner" : "global")} human_births={newborns.Count(w => w.Owner == human)} total_births={newborns.Length} replay=true");
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             }
+            if (mixedSmoke)
+                GD.Print($"GA_NEXT_R244J_PASS cycles={closeCount} river_closes={mixedRiverCloses} atlas_pixels={mixedAtlasPixels} tactical_pixels={mixedTacticalPixels} replay=true");
             if (longNutrition)
             {
                 if (globalCloses != 87 || !humanFundingObserved || !humanCapitalActivated)

@@ -272,7 +272,7 @@ internal static class GaExplicitEconomicQaConfiguration
             throw new InvalidOperationException("Automatic birth smoke requires its explicit preview.");
         if (automatic && (purchased || independent || DemographicPreviewEnabled || NavalPreviewEnabled ||
             UnitOpeningPreviewEnabled || IndividualDemographyPreviewEnabled || UniformCityDemographyPreviewEnabled ||
-            BoundedTradePreviewEnabled || tradeFixture is not null || IntegratedProductiveSmokeEnabled ||
+            (BoundedTradePreviewEnabled && System.Environment.GetEnvironmentVariable("GA_NEXT_R244_MIXED_TRADE") != "1") || tradeFixture is not null || IntegratedProductiveSmokeEnabled ||
             PurchasedDemographySmokeEnabled || IntegratedPurchasedDemographySmokeEnabled || IndependentEconomySmokeEnabled ||
             System.Environment.GetEnvironmentVariable("GA_NEXT_R213_UI_SMOKE") == "1" ||
             !enableLocalEconomy || !enablePersistentOrders || !ProductivePreviewEnabled || !autonomousAi ||

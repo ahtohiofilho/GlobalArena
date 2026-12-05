@@ -14,7 +14,8 @@ public partial class Main
         var globe = _strategicGlobe ?? throw new InvalidOperationException("Missing strategic globe.");
         var map = _tacticalPreview ?? throw new InvalidOperationException("Missing tactical map.");
         if (_planetWindow is null || _planetWindow.Visible ||
-            host.GetLastClosedEconomicTradeView(_humanCivilization).UsedEdges.Count == 0)
+            (host.GetLastClosedEconomicTradeView(_humanCivilization) is var published &&
+                (published.MixedSegments?.Count ?? published.UsedEdges.Count) == 0))
             throw new InvalidOperationException("Render acceptance requires a closed atlas and real freight.");
         var hash = host.StateHash;
         var focus = map.CenterGeography;
