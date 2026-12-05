@@ -124,6 +124,33 @@ public sealed class FoundationExperimentalShallowFreightPolicy
 }
 
 /// <summary>
+/// Explicit research-only resistance for crossing canonized rivers on land.
+/// A navigable candidate remains a transverse barrier. No naval access,
+/// bridge asset, congestion or construction price is introduced here.
+/// </summary>
+public sealed class FoundationExperimentalRiverFreightPolicy
+{
+    public FoundationFineRiverThresholds Thresholds { get; }
+    public uint CrossingCostMultiplier { get; }
+
+    public FoundationExperimentalRiverFreightPolicy(FoundationFineRiverThresholds thresholds,
+        uint crossingCostMultiplier)
+    {
+        if (thresholds.RiverMinimumFlowRaw <= 0L ||
+            thresholds.NavigableMinimumFlowRaw < thresholds.RiverMinimumFlowRaw ||
+            thresholds.NavigableMaximumDropSumRaw <= 0L)
+            throw new ArgumentOutOfRangeException(nameof(thresholds));
+        if (crossingCostMultiplier < 2U)
+            throw new ArgumentOutOfRangeException(nameof(crossingCostMultiplier));
+        Thresholds = thresholds;
+        CrossingCostMultiplier = crossingCostMultiplier;
+    }
+
+    public ulong Apply(ulong naturalLandCost) =>
+        checked(naturalLandCost * CrossingCostMultiplier);
+}
+
+/// <summary>
 /// Inspectable seed evidence. Classification is based on an interpolated,
 /// coarse-derived fine elevation, not a falsely claimed independent tactical
 /// altitude field. The inventory is still UNCOMMITTED until WorldState
@@ -180,7 +207,8 @@ public static class FoundationPhysicalNaturalTransportSeeder
         FoundationFineFirstPhysicalGeography fineGeography,
         FoundationNaturalTransportSeedingPolicy operatingPolicy,
         FoundationMonetaryConstructionPolicy? monetaryPolicy = null,
-        FoundationExperimentalShallowFreightPolicy? researchShallow = null)
+        FoundationExperimentalShallowFreightPolicy? researchShallow = null,
+        FoundationExperimentalRiverFreightPolicy? researchRiver = null)
     {
         ArgumentNullException.ThrowIfNull(fineGeography);
         if (fineGeography.Seed != generatedWorld.Request.Seed ||
@@ -190,7 +218,7 @@ public static class FoundationPhysicalNaturalTransportSeeder
             throw new InvalidOperationException(
                 "Fine-first preview must be bound to the same seed and scales.");
         return CreateCore(generatedWorld, incidence,
-            operatingPolicy, monetaryPolicy, fineGeography, researchShallow);
+            operatingPolicy, monetaryPolicy, fineGeography, researchShallow, researchRiver);
     }
 
     private static FoundationNaturalTransportSeedEvidence CreateCore(
@@ -199,7 +227,8 @@ public static class FoundationPhysicalNaturalTransportSeeder
         FoundationNaturalTransportSeedingPolicy policy,
         FoundationMonetaryConstructionPolicy? monetaryPolicy,
         FoundationFineFirstPhysicalGeography? fineGeography = null,
-        FoundationExperimentalShallowFreightPolicy? researchShallow = null)
+        FoundationExperimentalShallowFreightPolicy? researchShallow = null,
+        FoundationExperimentalRiverFreightPolicy? researchRiver = null)
     {
         ArgumentNullException.ThrowIfNull(generatedWorld);
         ArgumentNullException.ThrowIfNull(incidence);
@@ -243,6 +272,18 @@ public static class FoundationPhysicalNaturalTransportSeeder
             if (isLand[i]) landTiles++;
         }
 
+        HashSet<StrategicEdgeId>? riverBarriers = null;
+        if (researchRiver is not null)
+        {
+            if (fineGeography is null)
+                throw new InvalidOperationException("River resistance requires signed fine-first geography.");
+            var drainage = FoundationFineBoundaryHydrology.Generate(
+                FoundationFineHydrology.Generate(generatedWorld, incidence, fineGeography));
+            riverBarriers = FoundationFineRiverClassification.Generate(drainage, researchRiver.Thresholds)
+                .Readings.Where(r => r.Kind != FoundationFineRiverKind.NotCanonized)
+                .Select(r => r.Flow.Edge).ToHashSet();
+        }
+
         int landCrossings = 0, coastCrossings = 0, seaCrossings = 0;
         var rows = new PhysicalTransportEdgeRuntimeRecord[
             incidence.FineTopology.Edges.Count];
@@ -279,6 +320,10 @@ public static class FoundationPhysicalNaturalTransportSeeder
                     heightDelta / scale;
                 cost = checked((ulong)((UInt128)band.FreePhysicalCostMicroPerWholeCargoUnit +
                     operating));
+                if (researchRiver is not null && riverBarriers!.Contains(edge.Id) &&
+                    fineGeography!.SurfaceAtIndex(a) == FoundationFineSurfaceKind.Land &&
+                    fineGeography.SurfaceAtIndex(b) == FoundationFineSurfaceKind.Land)
+                    cost = researchRiver.Apply(cost);
                 if (monetaryPolicy is not null)
                 {
                     UInt128 construction = (UInt128)monetaryPolicy.LandHeightSquaredCostMoneyMicro *

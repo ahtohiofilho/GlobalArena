@@ -8,7 +8,13 @@ public enum FoundationFineRiverKind : byte
 /// <summary>Explicit exploratory thresholds in the raw runoff and elevation
 /// sum scales. No default values or claim of physical discharge or slope.</summary>
 public readonly record struct FoundationFineRiverThresholds(
-    long RiverMinimumFlowRaw, long NavigableMinimumFlowRaw, long NavigableMaximumDropSumRaw);
+    long RiverMinimumFlowRaw, long NavigableMinimumFlowRaw, long NavigableMaximumDropSumRaw)
+{
+    // R243G evidence on three G18 fixtures. Explicit experimental reference,
+    // not a default or a cross-resolution physical calibration.
+    public static FoundationFineRiverThresholds R243GProvisionalG18 =>
+        new(500_000L, 1_000_000L, 400_000L);
+}
 
 public readonly record struct FoundationFineRiverReading(
     FoundationBoundaryHydrologyEdge Flow, long DropSumRaw, FoundationFineRiverKind Kind);
