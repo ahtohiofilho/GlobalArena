@@ -1,7 +1,8 @@
 param(
     [string]$Godot = "C:\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe",
     [switch]$CompareHydrology,
-    [switch]$CompareThermalRunoff
+    [switch]$CompareThermalRunoff,
+    [switch]$CompareThermalCalibration
 )
 $ErrorActionPreference = "Stop"
 $Project = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -29,7 +30,8 @@ try {
         "R238_BALANCED_PREVIEW",
         "R239_AUTOMATIC_BIRTHS"
     ) | ForEach-Object { Set-Item -LiteralPath ("Env:GA_NEXT_" + $_) -Value "1" }
-    if ($CompareThermalRunoff) { $env:GA_NEXT_R243P_THERMAL_COMPARE = "1" }
+    if ($CompareThermalCalibration) { $env:GA_NEXT_R243Q_THERMAL_COMPARE = "1" }
+    elseif ($CompareThermalRunoff) { $env:GA_NEXT_R243P_THERMAL_COMPARE = "1" }
     elseif ($CompareHydrology) { $env:GA_NEXT_R243O_COMPARE_HYDROLOGY = "1" }
     else { $env:GA_NEXT_R243L_INTEGRATED_HYDROLOGY = "1" }
     dotnet build $Project -c Debug -p:Optimize=false

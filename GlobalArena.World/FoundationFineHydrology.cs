@@ -26,7 +26,8 @@ public sealed class FoundationFineHydrology
 
     public static FoundationFineHydrology Generate(WorldGenerationResult world,
         PhysicalTacticalIncidenceMap incidence, FoundationFineFirstPhysicalGeography geography,
-        bool thermalRunoff = false)
+        bool thermalRunoff = false,
+        FoundationThermalRunoffProfile thermalProfile = FoundationThermalRunoffProfile.R243P)
     {
         ArgumentNullException.ThrowIfNull(geography);
         var identity = FoundationFineFirstWorldgenCanonicalSignature.ComputeWithMinerals(world, incidence, geography);
@@ -44,7 +45,7 @@ public sealed class FoundationFineHydrology
             {
                 if (landWater.GetKind(i) != StrategicLandWaterKind.Land) continue;
                 liquid[i] = FoundationThermalRunoff.LiquidRaw(moisture.GetRawValue(i),
-                    geography.FineTemperatureRaw[i]);
+                    geography.FineTemperatureRaw[i], thermalProfile);
                 retained[i] = moisture.GetRawValue(i) - liquid[i];
             }
         }

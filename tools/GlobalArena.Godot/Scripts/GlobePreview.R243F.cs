@@ -18,9 +18,11 @@ public partial class GlobePreview
     private bool _r243lIntegrated;
     private bool _r243oCompare;
     private bool _r243pThermalCompare;
+    private bool _r243qThermalCompare;
+    private long _r243qRetained;
     private long _r243pRetained;
     private long _r243pOriginal;
-    private int R243ComparisonCount => _r243pThermalCompare ? 2 : 3;
+    private int R243ComparisonCount => _r243pThermalCompare && !_r243qThermalCompare ? 2 : 3;
     private FoundationBoundaryHydrologyEdge[][]? _r243oFlows;
     private StrategicCellId[]? _r243oPotentialTiles;
     private int _r243oComponents;
@@ -48,7 +50,8 @@ public partial class GlobePreview
         RuntimeWorldBinding binding, StrategicSphericalGeometry geometry)
     {
         _r243lIntegrated = System.Environment.GetEnvironmentVariable("GA_NEXT_R243L_INTEGRATED_HYDROLOGY") == "1";
-        _r243pThermalCompare = System.Environment.GetEnvironmentVariable("GA_NEXT_R243P_THERMAL_COMPARE") == "1";
+        _r243qThermalCompare = System.Environment.GetEnvironmentVariable("GA_NEXT_R243Q_THERMAL_COMPARE") == "1";
+        _r243pThermalCompare = _r243qThermalCompare || System.Environment.GetEnvironmentVariable("GA_NEXT_R243P_THERMAL_COMPARE") == "1";
         _r243oCompare = _r243pThermalCompare || System.Environment.GetEnvironmentVariable("GA_NEXT_R243O_COMPARE_HYDROLOGY") == "1";
         if (!_r243oCompare && !_r243lIntegrated && System.Environment.GetEnvironmentVariable("GA_NEXT_R243F_HYDROLOGY") != "1") return;
         var identity = binding.HasMineralWorldIdentity
@@ -88,6 +91,18 @@ public partial class GlobePreview
                     throw new InvalidOperationException("Thermal comparison runoff imbalance.");
                 _r243oFlows = new[] { basins.Edges.Select(e => e.Flow).ToArray(),
                     thermalBasins.Edges.Select(e => e.Flow).ToArray() };
+                if (_r243qThermalCompare)
+                {
+                    var q = FoundationFineHydrology.Generate(world, incidence, geography,
+                        thermalRunoff: true, thermalProfile: FoundationThermalRunoffProfile.R243Q);
+                    var qBasins = FoundationFineSpillBasinDrainage.Generate(q);
+                    _r243qRetained = Enumerable.Range(0, q.Fields.Count).Sum(i => q.RetainedRunoff.GetRawValue(i));
+                    if (qBasins.SourceIdentity != basins.SourceIdentity ||
+                        qBasins.CoastalRunoffRaw + _r243qRetained != _r243pOriginal)
+                        throw new InvalidOperationException("R243Q thermal comparison identity or runoff imbalance.");
+                    _r243oFlows = new[] { _r243oFlows[0], _r243oFlows[1],
+                        qBasins.Edges.Select(e => e.Flow).ToArray() };
+                }
             }
         }
         _r243fOverlay ??= new MeshInstance3D
@@ -273,7 +288,9 @@ public partial class GlobePreview
         _r243fOverlay.Mesh = rivers + tileCount == 0 ? null : (tool.Commit() ??
             throw new InvalidOperationException("Hydrology comparison mesh is empty."));
         string model = _r243pThermalCompare
-            ? (_r243fMode == 1 ? "B.2 ORIGINAL" : "B.2 THERMAL")
+            ? (_r243qThermalCompare
+                ? (_r243fMode switch { 1 => "B.2 ORIGINAL", 2 => "B.2 R243P", _ => "B.2 R243Q" })
+                : (_r243fMode == 1 ? "B.2 ORIGINAL" : "B.2 THERMAL"))
             : _r243fMode switch { 1 => "A", 2 => "B.1", _ => "B.2" };
         _r243fLegend.Text = $"HYDROLOGY COMPARE | {model} ({_r243fMode}/{R243ComparisonCount})\n" +
             $"Blue: river {rivers} | Flow min: {R243OFlowMinimum}\n" +
@@ -283,9 +300,12 @@ public partial class GlobePreview
         GD.Print($"GA_NEXT_R243O_COMPARE_READY model={model} canonical={rivers} potential_tiles={tileCount} source=signed_fine");
         if (_r243pThermalCompare)
         {
-            long retained = _r243fMode == 2 ? _r243pRetained : 0;
+            long retained = _r243fMode switch { 2 => _r243pRetained, 3 => _r243qRetained, _ => 0 };
             _r243fLegend.Text += $" | Retained: {(100.0 * retained / Math.Max(1L, _r243pOriginal)):F1}%";
-            GD.Print($"GA_NEXT_R243P_COMPARE_READY mode={_r243fMode} canonical={rivers} original={_r243pOriginal} retained={retained}");
+            if (_r243qThermalCompare)
+                GD.Print($"GA_NEXT_R243Q_COMPARE_READY mode={_r243fMode} canonical={rivers} original={_r243pOriginal} retained={retained}");
+            else
+                GD.Print($"GA_NEXT_R243P_COMPARE_READY mode={_r243fMode} canonical={rivers} original={_r243pOriginal} retained={retained}");
         }
     }
 }
