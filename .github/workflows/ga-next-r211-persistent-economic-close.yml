@@ -1,6 +1,9 @@
 name: GA-Next R211 Persistent Economic Close
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Simulation/Foundation/FoundationTemporal*.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationPhysicalPresenceDemographicProjector.cs'

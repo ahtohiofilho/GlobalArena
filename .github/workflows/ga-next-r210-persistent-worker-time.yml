@@ -1,6 +1,9 @@
 name: GA-Next R210 Persistent Worker Time
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Simulation/Foundation/FoundationPersistentWorkerTurnScheduler.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationConstructionApproachRouter.cs'

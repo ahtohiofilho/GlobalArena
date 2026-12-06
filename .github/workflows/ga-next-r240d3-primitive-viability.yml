@@ -1,6 +1,9 @@
 name: GA-Next R240D3 Primitive Viability
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'tools/GlobalArena.Godot/Scripts/GaExplicitEconomicQaConfiguration.cs'
       - 'tools/GlobalArena.Godot/Scripts/Main.AutomaticBirthSmoke.cs'

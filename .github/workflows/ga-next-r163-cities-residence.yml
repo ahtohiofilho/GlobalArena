@@ -2,6 +2,9 @@ name: GA-Next R163 Canonical Cities And Residence
 
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Runtime/FoundationCityResidenceRuntimeState.cs'
       - 'GlobalArena.Runtime/WorldState.cs'

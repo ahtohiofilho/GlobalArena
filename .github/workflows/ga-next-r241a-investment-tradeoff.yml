@@ -1,6 +1,9 @@
 name: GA-Next R241A Investment Tradeoff
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationInfrastructureCapitalResponse.cs'

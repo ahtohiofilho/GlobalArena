@@ -2,6 +2,9 @@ name: GA-Next R170 Temporal Financial Reconciliation
 
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Simulation/Foundation/FoundationPhysicalEconomicAccountingProposal.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationTemporalFinancialReconciler.cs'

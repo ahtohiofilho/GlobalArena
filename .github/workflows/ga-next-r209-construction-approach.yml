@@ -1,6 +1,9 @@
 name: GA-Next R209 Construction Approach
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Simulation/Foundation/FoundationConstructionApproachRouter.cs'
       - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'

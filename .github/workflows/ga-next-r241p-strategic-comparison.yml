@@ -1,6 +1,9 @@
 name: GA-Next R241P Strategic Comparison
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Simulation/Foundation/**'
       - 'GlobalArena.World/FoundationFineHydrology.cs'

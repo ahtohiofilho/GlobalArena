@@ -12,6 +12,18 @@ on:
       - 'GlobalArena.slnx'
       - '.github/workflows/**'
   workflow_dispatch:
+    inputs:
+      suite:
+        description: 'Focused development or complete xUnit regression (historical workflow diagnostics remain separate)'
+        type: choice
+        options:
+          - focused
+          - full
+        default: focused
+
+concurrency:
+  group: ga-next-development-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -20,7 +32,7 @@ jobs:
   development:
     name: Focused kernel contracts / ubuntu-latest
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,6 +65,17 @@ jobs:
               'FoundationConstructionEffortTests',
               'FoundationFineFirstPhysicalGeographyTests',
           }
+          # Preserve directly affected logistics contracts even if the
+          # implementation changes without touching their test source files.
+          names.update({
+              'FoundationCanonicalRiverCapacityTests',
+              'FoundationCapitalSensitiveCongestionTests',
+              'FoundationLogisticsCapitalComparisonTests',
+              'FoundationLogisticsResourceCongestionTests',
+              'FoundationLogisticsResourceLoadTests',
+              'FoundationLogisticsSnapshotCongestionTests',
+              'FoundationRiverLaggedCongestionShadowTests',
+          })
           base, head = os.environ.get('BASE_SHA'), os.environ.get('HEAD_SHA')
           if base and head:
               changed = subprocess.check_output(['git', 'diff', '--name-only', '-z', base, head]).decode().split('\0')
@@ -66,7 +89,16 @@ jobs:
               output.write('GA_TEST_FILTER=' + filt + '\n')
           print('Focused test classes:', ', '.join(sorted(names)))
           PY
-      - name: Run focused contracts
-        run: dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --no-build --filter "$GA_TEST_FILTER" --logger 'console;verbosity=normal'
+      - name: Run selected contracts
+        shell: bash
+        env:
+          GA_SUITE: ${{ inputs.suite || 'focused' }}
+        run: |
+          set -euo pipefail
+          if [[ "$GA_SUITE" == "full" ]]; then
+            dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --no-build --logger 'console;verbosity=normal'
+          else
+            dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --no-build --filter "$GA_TEST_FILTER" --logger 'console;verbosity=normal'
+          fi
       - name: Build executable console
         run: dotnet build GlobalArena.Console/GlobalArena.Console.csproj -c Release

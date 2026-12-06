@@ -1,6 +1,9 @@
 name: GA-Next R240N54 Freight Resilience
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationPhysicalNaturalTransportSeeder.cs'
