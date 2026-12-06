@@ -611,6 +611,38 @@ internal static class GaExplicitEconomicQaConfiguration
             automaticBirths: automatic,
             mixedSettlement: System.Environment.GetEnvironmentVariable("GA_NEXT_R244_MIXED_TRADE") == "1"
                 ? new FoundationMixedTemporalSettlementConfiguration(world,configuration) : null);
+        if (System.Environment.GetEnvironmentVariable("GA_NEXT_R245E_INTEGRATED_AUDIT") == "1")
+        {
+            if (!configuration.OperatingTransport.UseContinuousRiverResistance ||
+                !configuration.MonetaryConstruction.IncludeRiverConstructionWidth)
+                throw new InvalidOperationException("R245E opening policy not selected.");
+            var thermal = FoundationFineRiverThermalNavigation.Generate(world, demo.Incidence, fine);
+            var flows = thermal.Readings.ToDictionary(r => r.Hydraulic.Edge.Flow.Edge);
+            var baseline = FoundationPhysicalNaturalTransportSeeder.PreviewFineFirst(world, demo.Incidence, fine,
+                configuration.OperatingTransport, new FoundationMonetaryConstructionPolicy(2_000_000UL, 4_000_000UL, 6_000_000UL, 1_000_000UL));
+            var actual = host.Snapshot.Transport.Edges.ToDictionary(r => r.Edge);
+            int positive = 0, nonvisible = 0, zero = 0;
+            foreach (var row in baseline.Transport.Edges)
+            {
+                long flow = flows.TryGetValue(row.Edge.FineStrategicEdgeId, out var reading)
+                    ? reading.Hydraulic.Edge.Flow.FlowRaw : 0L;
+                ulong extra = configuration.MonetaryConstruction.RiverConstructionSurchargeMoneyMicro(flow);
+                var seeded = actual[row.Edge];
+                if (seeded.NaturalConstructionCostMoneyMicro != checked(row.NaturalConstructionCostMoneyMicro!.Value + extra) ||
+                    seeded.FreePhysicalCostMicroPerWholeCargoUnit != row.FreePhysicalCostMicroPerWholeCargoUnit ||
+                    seeded.CargoMicroAtReferenceLoad != row.CargoMicroAtReferenceLoad)
+                    throw new InvalidOperationException("R245E actual opening transport differs from signed width policy.");
+                if (extra == 0UL) zero++;
+                else
+                {
+                    positive++;
+                    if (reading.Kind == FoundationFineRiverKind.NotCanonized) nonvisible++;
+                }
+            }
+            if (positive == 0 || nonvisible == 0 || zero == 0)
+                throw new InvalidOperationException("R245E expected positive, invisible and zero flow examples in actual world.");
+            global::Godot.GD.Print($"GA_NEXT_R245E_OPENING_PASS positive={positive} nonvisible={nonvisible} zero={zero} exact=true");
+        }
         if (maturingEconomy)
             global::Godot.GD.Print("GA_NEXT_R238E6D5_MATURITY_READY inventory=evolving allocation=marginal experimental=true");
         if (balancedEconomy)
