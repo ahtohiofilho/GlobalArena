@@ -713,7 +713,10 @@ public sealed class FoundationTacticalHumanAiTurnHost
             throw new InvalidOperationException(
                 "Opt-in persisted physical travel requires an explicit natural-time policy.");
         physicalTravelPolicy?.RequireValid();
-        _travelPolicy = physicalTravelPolicy;
+        _travelPolicy = mixedSettlement?.Gameplay.OperatingTransport.UseContinuousRiverResistance == true
+            ? physicalTravelPolicy!.BindContinuousRiverResistance(session.GeneratedWorld, incidence, fineGeography!, fineSignature!)
+            : physicalTravelPolicy;
+        _travelPolicy?.RequireWorld(Snapshot.WorldBinding);
         if ((Snapshot.EdgeTravels.NavalVoyages is not null) != navalDepartureTimeMicro.HasValue ||
             (navalDepartureTimeMicro.HasValue && (!persistent || !enableDefaultAutomaticBase ||
                 !enableExclusiveNodeLabor || fineGeography is null || navalDepartureTimeMicro == 0UL ||
@@ -1457,6 +1460,11 @@ public sealed class FoundationTacticalHumanAiTurnHost
             if (spend == 0UL) continue;
             ulong current = FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(edge);
             ulong projected = FoundationPhysicalAuthoritativeTransportProjector.ProjectUnitFreightCost(edge, spend);
+            if (_travelPolicy is not null)
+            {
+                current = _travelPolicy.ApplyRiverResistance(edge.Edge, current);
+                projected = _travelPolicy.ApplyRiverResistance(edge.Edge, projected);
+            }
             if (projected >= current) continue;
             foreach (var source in new[] { load.FirstTile, load.SecondTile }.Where(sources.Contains))
                 result.Add(new(edge.Edge, source, load.TotalCargoMicro, spend, current, projected));

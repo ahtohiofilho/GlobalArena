@@ -89,6 +89,11 @@ public sealed class FoundationTemporalCollectiveTurnPhase : ITurnResolutionPhase
         if ((fine is null) != (signature is null))
             throw new InvalidOperationException(
                 "Temporal collective settlement requires complete signed geography.");
+        if (mixedSettlement?.Gameplay.OperatingTransport.UseContinuousRiverResistance == true)
+        {
+            movementPolicy = movementPolicy.BindContinuousRiverResistance(world, incidence, fine!, signature!);
+            _movementPolicy = movementPolicy;
+        }
         if (enableExperimentalAutomaticBase && (!persistentMoneyMicroPerWholeWork.HasValue || agriculture is null || fine is null))
             throw new InvalidOperationException("Experimental automatic base requires signed persistent crop scheduling.");
         if (economy.UseTemporalProgressiveDistribution && !enableLocalPriceAllocation)
