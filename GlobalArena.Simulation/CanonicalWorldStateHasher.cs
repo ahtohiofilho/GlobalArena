@@ -56,6 +56,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint SettledLogisticsCargoFormatVersion = 39U;
     public const uint LogisticsCongestionMemoryFormatVersion = 40U;
     public const uint ActiveLogisticsCongestionFormatVersion = 41U;
+    public const uint GroundConsolidationFormatVersion = 42U;
 
     private static readonly byte[] Magic =
     {
@@ -131,6 +132,8 @@ public sealed class CanonicalWorldStateHasher
         if (worldState.Treasury.LogisticsCongestionMemory is not null)
             wireVersion = worldState.Treasury.LogisticsCongestionMemory.Policy.ApplyToMarket
                 ? ActiveLogisticsCongestionFormatVersion : LogisticsCongestionMemoryFormatVersion;
+        if (worldState.Treasury.LogisticsCongestionMemory?.Policy.GroundConsolidation is not null)
+            wireVersion = GroundConsolidationFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -884,6 +887,21 @@ public sealed class CanonicalWorldStateHasher
         {
             AppendUInt32(hash, 65U);
             AppendUInt32(hash, 1U);
+        }
+
+        if (worldState.Treasury.LogisticsCongestionMemory is { } groundMemory &&
+            groundMemory.Policy.GroundConsolidation is { } groundPolicy)
+        {
+            AppendUInt32(hash, 66U);
+            AppendUInt32(hash, groundPolicy.VirginPenaltyMicro);
+            AppendUInt32(hash, groundPolicy.RelaxationDenominator);
+            var residuals = groundMemory.GroundResiduals!;
+            AppendUInt32(hash, checked((uint)residuals.Count));
+            foreach (var row in residuals)
+            {
+                AppendUInt64(hash, row.Edge);
+                AppendUInt32(hash, row.ResidualMicro);
+            }
         }
 
         var digest =

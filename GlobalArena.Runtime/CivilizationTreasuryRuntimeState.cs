@@ -60,13 +60,17 @@ internal sealed record CivilizationSettledLogisticsResourceCargo(
 
 // Candidate congestion memory, in half-money-micro units. Sparse zero rows
 // are implicit; the signed policy cannot be changed during a running trial.
+internal sealed record CivilizationGroundConsolidationPolicy(uint VirginPenaltyMicro, uint RelaxationDenominator);
+internal sealed record CivilizationGroundResidual(ulong Edge, uint ResidualMicro);
 internal sealed record CivilizationLogisticsCongestionPolicy(
     uint GroundMicro, uint PortMicro, uint RiverMicro, long RiverReferenceFlowRaw,
-    ulong RiverReferenceCargoMicro, uint SmoothingDenominator, bool ApplyToMarket = false);
+    ulong RiverReferenceCargoMicro, uint SmoothingDenominator, bool ApplyToMarket = false,
+    CivilizationGroundConsolidationPolicy? GroundConsolidation = null);
 internal sealed record CivilizationLogisticsSurcharge(
     byte Kind, ulong Primary, ulong Secondary, ulong Forward, ulong Reverse);
 internal sealed record CivilizationLogisticsCongestionMemory(
-    CivilizationLogisticsCongestionPolicy Policy, IReadOnlyList<CivilizationLogisticsSurcharge> Rows);
+    CivilizationLogisticsCongestionPolicy Policy, IReadOnlyList<CivilizationLogisticsSurcharge> Rows,
+    IReadOnlyList<CivilizationGroundResidual>? GroundResiduals = null);
 
 public sealed record CivilizationObservedMarketPrice(
     PhysicalTacticalTileId Node, CommodityId Commodity, ulong PriceMicro, ulong ObservedCycleOrdinal);
@@ -323,8 +327,16 @@ public sealed class CivilizationTreasuryRuntimeState
                     (r.Forward == 0 && r.Reverse == 0) || (r.Kind != 4 && r.Forward != r.Reverse)) ||
                 rows.Select(r => (r.Kind, r.Primary, r.Secondary)).Distinct().Count() != rows.Length)
                 throw new InvalidOperationException("Invalid canonical candidate congestion memory.");
+            var residuals = congestionMemory.GroundResiduals?.ToArray();
+            if ((p.GroundConsolidation is null) != (residuals is null) ||
+                (p.GroundConsolidation is { } ground &&
+                    (ground.RelaxationDenominator == 0U || ground.RelaxationDenominator > uint.MaxValue / 2U ||
+                     residuals!.Any(r => r is null || r.Edge == 0UL || r.ResidualMicro >= 1_000_000U) ||
+                     residuals!.Select(r => r.Edge).Distinct().Count() != residuals!.Length)))
+                throw new InvalidOperationException("Invalid canonical ground consolidation memory.");
             congestionMemory = new(p, Array.AsReadOnly(rows.OrderBy(r => r.Kind)
-                .ThenBy(r => r.Primary).ThenBy(r => r.Secondary).ToArray()));
+                .ThenBy(r => r.Primary).ThenBy(r => r.Secondary).ToArray()),
+                residuals is null ? null : Array.AsReadOnly(residuals.OrderBy(r => r.Edge).ToArray()));
         }
         return new CivilizationTreasuryRuntimeState(
             this, next, economicCycleOrdinal, cargoUnitCode, quotes, history,

@@ -2,17 +2,21 @@ using GlobalArena.Runtime;
 
 namespace GlobalArena.Simulation.Foundation;
 
+public sealed record FoundationGroundConsolidationResearchPolicy(uint VirginPenaltyMicro, uint RelaxationDenominator);
+
 /// <summary>Explicit experimental calibration and optional market activation.
 /// The mode is immutable from the first close; no gameplay defaults.</summary>
 public sealed record FoundationLogisticsCongestionResearchPolicy(
     FoundationLogisticsSensitivityReferences Sensitivity, long RiverReferenceFlowRaw,
-    ulong RiverReferenceCargoMicro, uint SmoothingDenominator, bool ApplyToMarket = false);
+    ulong RiverReferenceCargoMicro, uint SmoothingDenominator, bool ApplyToMarket = false,
+    FoundationGroundConsolidationResearchPolicy? GroundConsolidation = null);
 
 internal static class FoundationSettledLogisticsCongestion
 {
     internal static CivilizationLogisticsCongestionMemory Next(WorldState opening,
         FoundationSettledLogisticsCargo cargo, FoundationLogisticsCongestionResearchPolicy policy,
-        IReadOnlyList<FoundationLogisticsResourceProfile> profiles)
+        IReadOnlyList<FoundationLogisticsResourceProfile> profiles,
+        IReadOnlyDictionary<ulong, ulong>? groundCapacities = null)
     {
         if (opening.WorldBinding != cargo.Binding ||
             cargo.Cycle != checked(opening.Treasury.LastSettledEconomicCycleOrdinal + 1UL) ||
@@ -28,7 +32,25 @@ internal static class FoundationSettledLogisticsCongestion
             .Select(q => new CivilizationLogisticsSurcharge((byte)q.Profile.Resource.Kind,
                 q.Profile.Resource.Primary, q.Profile.Resource.Secondary,
                 q.ForwardNextSurchargeHalfMicro, q.ReverseNextSurchargeHalfMicro)).ToArray();
-        return new(p, Array.AsReadOnly(rows));
+        IReadOnlyList<CivilizationGroundResidual>? residuals = null;
+        if (policy.GroundConsolidation is { } ground)
+        {
+            if (groundCapacities is null)
+                throw new InvalidOperationException("Missing signed ground eligibility.");
+            var prior = ReadGround(opening.Treasury) ?? new Dictionary<ulong, uint>();
+            if (prior.Keys.Any(k => !groundCapacities.ContainsKey(k)))
+                throw new InvalidOperationException("Unknown prior consolidation resource.");
+            var used = cargo.Rows.Where(r => r.Resource.Kind == FoundationLogisticsResourceKind.GroundCrossing &&
+                groundCapacities.ContainsKey(r.Resource.Primary))
+                .ToDictionary(r => r.Resource.Primary, r => r.CargoMicro);
+            var updated = prior.Keys.Union(used.Keys).OrderBy(k => k).Select(k =>
+                new CivilizationGroundResidual(k, FoundationGroundUseConsolidationPreview.NextResidualShare(
+                    prior.GetValueOrDefault(k, FoundationGroundUseConsolidationPreview.ShareScale),
+                    used.GetValueOrDefault(k), groundCapacities[k], ground.RelaxationDenominator)))
+                .Where(r => r.ResidualMicro != FoundationGroundUseConsolidationPreview.ShareScale).ToArray();
+            residuals = Array.AsReadOnly(updated);
+        }
+        return new(p, Array.AsReadOnly(rows), residuals);
     }
 
     internal static CivilizationLogisticsCongestionPolicy RequireOpeningPolicy(
@@ -37,12 +59,20 @@ internal static class FoundationSettledLogisticsCongestion
         ArgumentNullException.ThrowIfNull(policy.Sensitivity);
         var p = new CivilizationLogisticsCongestionPolicy(policy.Sensitivity.GroundMicro,
             policy.Sensitivity.PortMicro, policy.Sensitivity.RiverMicro, policy.RiverReferenceFlowRaw,
-            policy.RiverReferenceCargoMicro, policy.SmoothingDenominator, policy.ApplyToMarket);
+            policy.RiverReferenceCargoMicro, policy.SmoothingDenominator, policy.ApplyToMarket,
+            policy.GroundConsolidation is { } ground ? new(ground.VirginPenaltyMicro, ground.RelaxationDenominator) : null);
+        if (policy.GroundConsolidation is { } g &&
+            (g.RelaxationDenominator == 0U || g.RelaxationDenominator > uint.MaxValue /
+                FoundationGroundUseConsolidationPreview.RecoveryInertiaMultiplier))
+            throw new ArgumentOutOfRangeException(nameof(policy));
         var prior = treasury.LogisticsCongestionMemory;
         if ((prior is null && treasury.HasClosedEconomicCycle) || (prior is not null && prior.Policy != p))
             throw new InvalidOperationException("Missing preceding congestion memory or changed research policy.");
         return p;
     }
+
+    internal static IReadOnlyDictionary<ulong, uint>? ReadGround(CivilizationTreasuryRuntimeState treasury) =>
+        treasury.LogisticsCongestionMemory?.GroundResiduals?.ToDictionary(r => r.Edge, r => r.ResidualMicro);
 
     internal static IReadOnlyDictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)>? Read(
         CivilizationTreasuryRuntimeState treasury) =>
