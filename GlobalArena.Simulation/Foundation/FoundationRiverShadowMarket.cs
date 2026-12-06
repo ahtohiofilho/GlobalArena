@@ -16,7 +16,11 @@ public sealed record FoundationRiverShadowArm(bool IncludesHydrology,
     IReadOnlyList<FoundationMixedRouteAuditResult> RouteAudits,
     ulong SoldGoodsMicro, ulong RemoteGoodsMicro, ulong RiverGoodsMicro,
     BigInteger GrossScaled, BigInteger FreightScaled, BigInteger TollScaled,
-    BigInteger TaxScaled, BigInteger NetScaled, BigInteger TreasuryCreditScaled);
+    BigInteger TaxScaled, BigInteger NetScaled, BigInteger TreasuryCreditScaled)
+{
+    // Only populated by the actual mixed journal allocation entry.
+    internal IReadOnlyList<FoundationLogisticsResourceLoad>? AuditedResourceLoads { get; init; }
+}
 
 public sealed record FoundationRiverShadowComparison(FoundationRiverShadowArm Baseline,
     FoundationRiverShadowArm Hydrology);
@@ -205,7 +209,19 @@ public static class FoundationRiverShadowMarket
         var graphs = market.SupplyLots.Select(l => l.Owner).Distinct().OrderBy(c => c.Value)
             .ToDictionary(s => s, s => FoundationSpillMixedFreightPreview.FromSnapshot(
                 freightSource, world, incidence, geography, policy.OperatingTransport, policy.MonetaryConstruction, s));
-        return Allocate(market, cargo, taxes, graphs, true, policy.Settlement.UseBoundedSafeProgressiveRoutes);
+        var arm = Allocate(market, cargo, taxes, graphs, true, policy.Settlement.UseBoundedSafeProgressiveRoutes);
+        if (!arm.RouteAudits.Select(a => a.Seller).ToHashSet().SetEquals(graphs.Keys) ||
+            arm.RouteAudits.Count != graphs.Count ||
+            arm.RouteAudits.Any(a => a.CargoUnitCode != cargo.CargoUnitCode))
+            throw new InvalidOperationException("Mixed resource evidence requires complete seller audits.");
+        // Each seller's deliveries were already validated by Allocate.
+        // Physical adjacency is common across these snapshot graphs; only
+        // seller-specific tariffs differ. Project each traversal exactly once.
+        var loads = graphs.Count == 0 ? Array.Empty<FoundationLogisticsResourceLoad>() :
+            FoundationLogisticsResourceLoadPreview.ProjectAuditedGraph(
+                graphs.OrderBy(g => g.Key.Value).First().Value,
+                arm.RouteAudits.SelectMany(a => a.Loads));
+        return arm with { AuditedResourceLoads = loads };
     }
 
     private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,

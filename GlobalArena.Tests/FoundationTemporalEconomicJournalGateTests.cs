@@ -6385,10 +6385,43 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         var hash = new CanonicalWorldStateHasher();
         Assert.Equal(mixedFreight, sale.UsesMixedFreight);
         Assert.NotNull(sale.AuditedSellerCargo);
+        Assert.Equal(mixedFreight, sale.AuditedLogisticsCargo is not null);
         if (mixedFreight)
         {
             Assert.NotNull(sale.AuditedMixedParticipantGeometry);
             Assert.NotNull(sale.AuditedParticipantEdges);
+            var resourceEvidence = sale.AuditedLogisticsCargo!;
+            Assert.Equal(1UL, resourceEvidence.Cycle);
+            Assert.Equal(beginning.WorldBinding, resourceEvidence.Binding);
+            Assert.Equal(policy.Cargo.CargoUnitCode, resourceEvidence.CargoUnitCode);
+            Assert.Equal(resourceEvidence.Rows.Count,
+                resourceEvidence.Rows.Select(r => r.Resource).Distinct().Count());
+            Assert.All(resourceEvidence.Rows, r => Assert.True(r.CargoMicro > 0));
+            // Independently compare real inventory-crossing loads with the
+            // seller audit, not the participant projection (which overlaps).
+            var expectedResources = new Dictionary<FoundationLogisticsResourceKey, ulong>();
+            foreach (var r in sale.AuditedSellerCargo!.Rows)
+            {
+                var e = incidence.FineTopology.Edges[checked((int)r.Edge.FineStrategicEdgeId.Value - 1)];
+                var a = e.IncidentCellIds[0];
+                var b = e.IncidentCellIds[1];
+                var sa = fine.SurfaceAtIndex(checked((int)a.Value - 1));
+                var sb = fine.SurfaceAtIndex(checked((int)b.Value - 1));
+                FoundationLogisticsResourceKey key;
+                if (sa == FoundationFineSurfaceKind.Land && sb == FoundationFineSurfaceKind.OpenWater)
+                    key = new(FoundationLogisticsResourceKind.MaritimeAccess, a.Value, b.Value);
+                else if (sb == FoundationFineSurfaceKind.Land && sa == FoundationFineSurfaceKind.OpenWater)
+                    key = new(FoundationLogisticsResourceKind.MaritimeAccess, b.Value, a.Value);
+                else if (sa == FoundationFineSurfaceKind.OpenWater && sb == FoundationFineSurfaceKind.OpenWater)
+                    continue;
+                else
+                    key = new(FoundationLogisticsResourceKind.GroundCrossing, e.Id.Value);
+                expectedResources[key] = checked(expectedResources.GetValueOrDefault(key) + r.CargoMicro);
+            }
+            Assert.Equal(expectedResources.Count, resourceEvidence.Rows.Count(r =>
+                r.Resource.Kind is FoundationLogisticsResourceKind.GroundCrossing or FoundationLogisticsResourceKind.MaritimeAccess));
+            foreach (var r in expectedResources)
+                Assert.Equal(r.Value, resourceEvidence.Rows.Single(x => x.Resource == r.Key).CargoMicro);
             Assert.True(sale.UsedSafeProgressiveRoutes);
             var boundary = new FoundationEconomicTradeCycleReadBoundary(beginning.WorldBinding!,
                 incidence.Refinement.FineParameters, beginning.Civilizations.Civilizations);

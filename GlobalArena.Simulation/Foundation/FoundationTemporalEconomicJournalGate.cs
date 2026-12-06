@@ -59,6 +59,18 @@ public sealed class FoundationTemporalSalesSettledEvent : ISimulationEvent
         AuditedMixedParticipantGeometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
     }
 
+    // Private global physical resource loads, derived from mixed route audits.
+    // Not participant geometry, a client input, or a persisted freight quote.
+    internal FoundationSettledLogisticsCargo? AuditedLogisticsCargo { get; private set; }
+    internal void AttachAuditedLogisticsCargo(FoundationSettledLogisticsCargo evidence)
+    {
+        ArgumentNullException.ThrowIfNull(evidence);
+        if (AuditedLogisticsCargo is not null || !UsesMixedFreight ||
+            evidence.Cycle != EconomicCycleOrdinal || evidence.CargoUnitCode != CargoUnitCode)
+            throw new InvalidOperationException("Invalid or duplicate logistics cargo evidence.");
+        AuditedLogisticsCargo = evidence;
+    }
+
     // Private seller-paid physical cargo, independently rebuilt during replay.
     internal FoundationSettledSellerCargo? AuditedSellerCargo { get; private set; }
     internal void AttachAuditedSellerCargo(FoundationSettledSellerCargo evidence)
@@ -453,6 +465,7 @@ public static class FoundationTemporalEconomicJournalGate
         {
             ev.AttachAuditedParticipantEdges(mixed.ParticipantCrossings);
             ev.AttachAuditedMixedParticipantGeometry(mixed.ParticipantGeometry);
+            ev.AttachAuditedLogisticsCargo(mixed.LogisticsCargo);
         }
         // Explicit synthetic CI diagnostic only. Never alter the solver,
         // participant read contract, canonical state, or normal game output.
@@ -579,6 +592,9 @@ public static class FoundationTemporalEconomicJournalGate
                     received.AuditedMixedParticipantGeometry, expected.AuditedMixedParticipantGeometry)) ||
             !FoundationSettledTradeParticipantProjection.Identical(
                 received.AuditedParticipantEdges, expected.AuditedParticipantEdges) ||
+            (received.AuditedLogisticsCargo is not null &&
+                (expected.AuditedLogisticsCargo is null ||
+                 !received.AuditedLogisticsCargo.Identical(expected.AuditedLogisticsCargo))) ||
             (received.AuditedSellerCargo is not null &&
                 (expected.AuditedSellerCargo is null || !received.AuditedSellerCargo.Identical(expected.AuditedSellerCargo))) ||
             (received.AuditedLocalPrices is not null &&
@@ -836,6 +852,8 @@ public static class FoundationTemporalEconomicJournalGate
             RequireIdentical(monetary, derived);
             // Older journals need not carry derived local prices. Rebuild
             // them only from the already independently verified close.
+            if (monetary.AuditedLogisticsCargo is null && derived.AuditedLogisticsCargo is not null)
+                monetary.AttachAuditedLogisticsCargo(derived.AuditedLogisticsCargo);
             if (monetary.AuditedSellerCargo is null && derived.AuditedSellerCargo is not null)
                 monetary.AttachAuditedSellerCargo(derived.AuditedSellerCargo);
             if (monetary.AuditedLocalPrices is null)
