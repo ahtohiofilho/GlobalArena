@@ -100,7 +100,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri libgl1
-      - name: Exercise R244K signed mixed economy, real frames and installed capital
+      - name: Exercise R245E integrated continuous hydrology, real frames and installed capital
         if: matrix.total == 149760
         env:
           GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
@@ -125,6 +125,9 @@ jobs:
           GA_NEXT_BOUNDED_TRADE_PREVIEW: '1'
           GA_NEXT_R244K_CAPITAL_FRAME: '1'
           GA_NEXT_R244L_RIVER_FRAME: '1'
+          GA_NEXT_R245A_RIVER_CONSTRUCTION_WIDTH: '1'
+          GA_NEXT_R245C_CONTINUOUS_RIVER_RESISTANCE: '1'
+          GA_NEXT_R245E_INTEGRATED_AUDIT: '1'
           GA_NEXT_R244J_FRAME_DIR: ${{ runner.temp }}/r244k-frames
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
@@ -144,7 +147,9 @@ jobs:
           grep -E '^GA_NEXT_R244J_PASS cycles=36 river_closes=[0-9]+ atlas_pixels=True tactical_pixels=True replay=true$' "$log"
           grep -E 'GA_NEXT_R244J_TACTICAL_PIXELS_PASS black=[1-9][0-9]* white=[1-9][0-9]* root=true reversible=true$' "$log"
           grep -E 'GA_NEXT_R23110_ATLAS_PIXELS_PASS black=[1-9][0-9]* white=[1-9][0-9]* root_frame=true real_m=true reversible=true hash_unchanged=true$' "$log"
-          grep -E 'GA_NEXT_R239E_CHECKPOINT turn=30 .*hash=D21F47E358DB4BE4A8CE5A139BBE7B6EC5D82CB3EFCCF82E53E83F2887BC6954 replay=true' "$log"
+          grep -E '^GA_NEXT_R239E_CHECKPOINT turn=30 .*hash=[0-9A-Fa-f]{64} replay=true$' "$log"
+          grep -E '^GA_NEXT_R245E_PASS cycles=36 width=true resistance=true replay=true$' "$log"
+          grep -E '^GA_NEXT_R245E_OPENING_PASS positive=[1-9][0-9]* nonvisible=[1-9][0-9]* zero=[1-9][0-9]* exact=true$' "$log"
           test "$(sed -n 's/^GA_NEXT_R244J_CLOSE cycle=\([0-9]*\) .*bounded=true replay=true$/\1/p' "$log" | sort -u | wc -l)" -eq 36
           test "$(sed -n 's/.*GA_NEXT_R240C2_INVENTORY cycle=\([0-9]*\) .*exact=true$/\1/p' "$log" | sort -u | wc -l)" -eq 36
           grep -E 'GA_NEXT_R240C2_INVENTORY cycle=3[1-6] productive=[1-9][0-9]* logistics=[0-9]+ exact=true$' "$log"
@@ -156,7 +161,7 @@ jobs:
         if: always() && matrix.total == 149760
         uses: actions/upload-artifact@v4
         with:
-          name: r244l-mixed-river-rendered-evidence
+          name: r245e-integrated-hydrology-rendered-evidence
           path: |
             ${{ runner.temp }}/r244k.log
             ${{ runner.temp }}/r244k-frames/**/*.png

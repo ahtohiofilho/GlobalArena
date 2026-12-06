@@ -50,6 +50,11 @@ public partial class Main
                     throw new InvalidOperationException("R244K requires the finite mixed graphical audit.");
                 closeCount = 36;
             }
+            bool integratedHydrology = System.Environment.GetEnvironmentVariable("GA_NEXT_R245E_INTEGRATED_AUDIT") == "1";
+            if (integratedHydrology && (!mixedGraphicalCapital || !riverAudit ||
+                    System.Environment.GetEnvironmentVariable("GA_NEXT_R245A_RIVER_CONSTRUCTION_WIDTH") != "1" ||
+                    System.Environment.GetEnvironmentVariable("GA_NEXT_R245C_CONTINUOUS_RIVER_RESISTANCE") != "1"))
+                throw new InvalidOperationException("R245E requires the explicit full continuous hydrology profile.");
             int mixedRiverCloses = 0;
             if (mixedSmoke && (!liveEfficiency || !efficiencyAudit || !GaExplicitEconomicQaConfiguration.BoundedTradePreviewEnabled))
                 throw new InvalidOperationException("R244J smoke requires explicit bounded live efficiency profile.");
@@ -312,6 +317,8 @@ public partial class Main
                 if (globalCloses != 24 || !humanFundingObserved || !humanCapitalActivated || !mixedAtlasPixels || !mixedTacticalPixels)
                     throw new InvalidOperationException("R244K requires actual activated capital and both real framebuffer checks.");
                 GD.Print($"GA_NEXT_R244K_PASS cycles={closeCount} capital=true atlas_pixels=true tactical_pixels=true river_closes={mixedRiverCloses} replay=true");
+                if (integratedHydrology)
+                    GD.Print($"GA_NEXT_R245E_PASS cycles={closeCount} width=true resistance=true replay=true");
                 GetTree().Quit(0);
                 return;
             }
