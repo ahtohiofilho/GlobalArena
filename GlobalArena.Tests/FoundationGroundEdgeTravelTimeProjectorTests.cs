@@ -1,3 +1,4 @@
+using System.Numerics;
 using GlobalArena.Kernel;
 using GlobalArena.Runtime;
 using GlobalArena.Simulation;
@@ -154,5 +155,92 @@ public sealed class FoundationGroundEdgeTravelTimeProjectorTests
             FoundationGroundEdgeTravelTimeProjector.Start(
                 world, worker, worker.TacticalTileId!.Value, validator,
                 new FoundationGroundEdgeTravelTimePolicy(1_000_000UL)));
+    }
+
+    [Fact]
+    public void R245DAllRiverFlowsChangeWalkingTimeAndPersistedCrossingsReplay()
+    {
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 1);
+        var world = demo.Session.GeneratedWorld;
+        var incidence = demo.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var signature = FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, fine);
+        var thermal = FoundationFineRiverThermalNavigation.Generate(world, incidence, fine);
+        var baseTime = new FoundationGroundEdgeTravelTimePolicy(1_400_000UL);
+        var time = baseTime.BindContinuousRiverResistance(world, incidence, fine, signature);
+        var validator = new PhysicalTacticalWorkerMoveEventExecutor(world, incidence, fine, signature);
+        var operating = new FoundationNaturalTransportSeedingPolicy(
+            new(250_000UL,1_000_000UL),new(500_000UL,500_000UL),new(25_000UL,100_000UL),10_000UL,true);
+        var money = new FoundationMonetaryConstructionPolicy(2_000_000UL,4_000_000UL,6_000_000UL,1_000_000UL,true);
+        var seed = FoundationPhysicalNaturalTransportSeeder.PreviewFineFirst(world,incidence,fine,operating,money);
+        var rows = seed.Transport.Edges.ToDictionary(e=>e.Edge);
+        var flows = thermal.Readings.ToDictionary(r=>r.Hydraulic.Edge.Flow.Edge);
+        int invisible=0,visible=0,zero=0;
+        foreach(var edge in incidence.FineTopology.Edges)
+        {
+            var id = new PhysicalTacticalEdgeId(incidence.Refinement.FineParameters,edge.Id);
+            var row = rows[id];
+            long flow = flows.TryGetValue(edge.Id,out var reading) ? reading.Hydraulic.Edge.Flow.FlowRaw : 0L;
+            var quote = FoundationGroundEdgeTravelTimeProjector.FromInfrastructure(row,time);
+            ulong expected = FoundationRiverTransverseResistance.Apply(baseTime.NaturalCrossingTimeMicro,flow);
+            Assert.Equal(expected,quote.NaturalCrossingTimeMicro);
+            Assert.Equal(expected,quote.ImprovedCrossingTimeMicro);
+            if(flow==0L) { zero++; continue; }
+            if(reading.Kind==FoundationFineRiverKind.NotCanonized) invisible++; else visible++;
+            var funded = row with { CommittedInvestmentMoneyMicro = 1_600_000UL };
+            Assert.True(FoundationGroundEdgeTravelTimeProjector.FromInfrastructure(funded,time).ImprovedCrossingTimeMicro<expected);
+            ulong cost = FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(row);
+            Assert.Equal(FoundationRiverTransverseResistance.Apply(cost,flow),time.ApplyRiverResistance(id,cost));
+        }
+        Assert.True(invisible>0 && visible>0 && zero>0);
+
+        // Real bank-to-bank crossing, directly booked to exercise the travel
+        // journal independently of whether a cheaper detour is preferred.
+        var river = thermal.Readings.Where(r=>r.Kind==FoundationFineRiverKind.NavigableCandidate)
+            .OrderByDescending(r=>r.Hydraulic.Edge.Flow.FlowRaw).ThenBy(r=>r.Hydraulic.Edge.Flow.Edge.Value).First();
+        var crossing = incidence.FineTopology.Edges[checked((int)river.Hydraulic.Edge.Flow.Edge.Value-1)];
+        var source = new PhysicalTacticalTileId(incidence.Refinement.FineParameters,crossing.IncidentCellIds[0]);
+        var destination = new PhysicalTacticalTileId(incidence.Refinement.FineParameters,crossing.IncidentCellIds[1]);
+        var region = incidence.TileIncidences[checked((int)source.FineStrategicCellId.Value-1)].IncidentCoarseCellIds[0];
+        var worker = demo.Session.Snapshot.Workers.Workers.First(w=>w.Activity==PhysicalWorkerActivity.Producing);
+        var census = demo.Session.Snapshot.Workers.Workers.Select(w=>w.Id==worker.Id
+            ? w.WithTacticalLocationAndActivity(source,region,PhysicalWorkerActivity.Producing) : w);
+        var opening = demo.Session.Snapshot.WithWorkers(new PhysicalWorkerRuntimeState(census,
+                tacticalLocationsAuthoritative:true,occupationsAuthoritative:true))
+            .PromoteFineFirstBeforeTransport(world,incidence,fine,signature)
+            .DeployInitialFineFirstPhysicalTransport(seed.Transport,world,incidence,fine,signature);
+        opening=FoundationPersistedEdgeTravelTransitions.DeployEmpty(opening).DeployInitialWorkerOrders();
+        var router = new FoundationConstructionApproachRouter(world,incidence,fine,signature,time);
+        var route=router.PlanMove(opening,worker.Id,destination);
+        Assert.Equal(FoundationConstructionApproachStatus.RouteAvailable,route.Status);
+        BigInteger sum=0;
+        for(int i=1;i<route.Path.Count;i++)
+            sum+=FoundationGroundEdgeTravelTimeProjector.Quote(opening,validator,route.Path[i-1],route.Path[i],time).ImprovedCrossingTimeMicro;
+        Assert.Equal(sum,route.RemainingTravelMicro);
+        var direct=FoundationGroundEdgeTravelTimeProjector.Quote(opening,validator,source,destination,time);
+        Assert.Equal(direct,FoundationGroundEdgeTravelTimeProjector.Quote(opening,validator,destination,source,time));
+        Assert.True(sum<=direct.ImprovedCrossingTimeMicro);
+        var hasher=new CanonicalWorldStateHasher();
+        var (state,start)=FoundationPersistedEdgeTravelTransitions.StartAndAdvance(opening,worker.Id,destination,validator,time);
+        Assert.Equal(hasher.Compute(state),hasher.Compute(FoundationPersistedEdgeTravelTransitions.ReplayStartAndAdvance(opening,start,destination,validator,time)));
+        Assert.True(direct.ImprovedCrossingTimeMicro>baseTime.NaturalCrossingTimeMicro);
+        var pending=Assert.Single(state.EdgeTravels.Pending);
+        Assert.Equal(direct.ImprovedCrossingTimeMicro-1_000_000UL,pending.RemainingMicro);
+        Assert.Throws<InvalidOperationException>(()=>FoundationPersistedEdgeTravelTransitions.ReplayStartAndAdvance(opening,start,destination,validator,baseTime));
+        ulong turns=1;
+        while(state.EdgeTravels.Pending.Any(p=>p.Worker==worker.Id))
+        {
+            var prior=state;
+            var result=FoundationPersistedEdgeTravelTransitions.Advance(prior,worker.Id,validator);
+            state=result.State;
+            Assert.Equal(hasher.Compute(state),hasher.Compute(FoundationPersistedEdgeTravelTransitions.ReplayAdvance(prior,result.Receipt,validator)));
+            turns++;
+            Assert.True(turns<=1+(direct.ImprovedCrossingTimeMicro-1)/1_000_000UL);
+        }
+        Assert.Equal(destination,state.Workers.Workers.Single(w=>w.Id==worker.Id).TacticalTileId!.Value);
+        Assert.Equal(1+(direct.ImprovedCrossingTimeMicro-1)/1_000_000UL,turns);
+        Console.WriteLine($"GA_NEXT_R245D_MOVEMENT_PASS invisible={invisible} visible={visible} zero={zero} direct_time={direct.ImprovedCrossingTimeMicro} route_time={sum} turns={turns} replay=true");
     }
 }

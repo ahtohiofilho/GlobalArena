@@ -36,6 +36,7 @@ public sealed class FoundationConstructionApproachRouter
         _policy.RequireValid();
         _movement = new(world, map, geo, signature);
         _binding = RuntimeWorldBinding.FromFineFirst(world, map, geo, signature);
+        _policy.RequireWorld(_binding);
         _legacyBinding = RuntimeWorldBinding.FromGeneratedWorld(world);
         NavalTransitions = new FoundationNavalVoyageTransitions(world, map, geo, signature);
     }
@@ -46,6 +47,7 @@ public sealed class FoundationConstructionApproachRouter
         if ((world.WorldBinding != _binding && world.WorldBinding != _legacyBinding) || !world.WorkerOrders.IsInitialized || !world.EdgeTravels.IsInitialized ||
             !world.Constructions.IsInitialized || !world.Transport.IsInitialized)
             throw new InvalidOperationException("Approach requires canonical queues, journeys and projects.");
+        _policy.RequireWorld(world.WorldBinding);
         var worker = world.Workers.Workers.Single(w => w.Id == workerId);
         var queue = world.WorkerOrders.Queues.Single(q => q.Worker == workerId);
         var head = queue.Orders.FirstOrDefault();
@@ -91,6 +93,7 @@ public sealed class FoundationConstructionApproachRouter
         if ((world.WorldBinding != _binding && world.WorldBinding != _legacyBinding) ||
             !world.WorkerOrders.IsInitialized || !world.EdgeTravels.IsInitialized || !world.Transport.IsInitialized)
             throw new InvalidOperationException("Move requires canonical physical orders.");
+        _policy.RequireWorld(world.WorldBinding);
         var worker = world.Workers.Workers.Single(w => w.Id == workerId);
         var source = worker.TacticalTileId!.Value;
         if (destination.FineGoldbergParameters != _map.Refinement.FineParameters ||

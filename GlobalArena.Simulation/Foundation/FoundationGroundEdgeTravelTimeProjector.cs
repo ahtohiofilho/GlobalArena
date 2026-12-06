@@ -13,6 +13,42 @@ namespace GlobalArena.Simulation.Foundation;
 public sealed record FoundationGroundEdgeTravelTimePolicy(
     ulong NaturalCrossingTimeMicro)
 {
+    private RuntimeWorldBinding? RiverBinding { get; init; }
+    private IReadOnlyDictionary<PhysicalTacticalEdgeId, long>? RiverFlows { get; init; }
+
+    // Bind once to the same signed B.2 thermal geography used by mixed freight.
+    // No extra topology, threshold, random draw or mutable route history.
+    internal FoundationGroundEdgeTravelTimePolicy BindContinuousRiverResistance(
+        WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography fine, FoundationFineFirstWorldgenIdentity signature)
+    {
+        RequireValid();
+        var binding = RuntimeWorldBinding.FromFineFirst(world, incidence, fine, signature);
+        if (RiverBinding is not null)
+        {
+            RequireWorld(binding);
+            return this;
+        }
+        var thermal = FoundationFineRiverThermalNavigation.Generate(world, incidence, fine);
+        var flows = thermal.Readings.Where(r => r.Hydraulic.Edge.Flow.FlowRaw > 0L)
+            .ToDictionary(r => new PhysicalTacticalEdgeId(incidence.Refinement.FineParameters, r.Hydraulic.Edge.Flow.Edge),
+                r => r.Hydraulic.Edge.Flow.FlowRaw);
+        return this with { RiverBinding = binding,
+            RiverFlows = new System.Collections.ObjectModel.ReadOnlyDictionary<PhysicalTacticalEdgeId, long>(flows) };
+    }
+
+    internal void RequireWorld(RuntimeWorldBinding? binding)
+    {
+        if (RiverBinding is not null && RiverBinding != binding)
+            throw new InvalidOperationException("River movement policy belongs to a different signed world.");
+    }
+
+    // Also used for existing AI investment quote parity, not for market
+    // prices or cargo tariffs. Without the explicit profile this is identity.
+    internal ulong ApplyRiverResistance(PhysicalTacticalEdgeId edge, ulong rate) =>
+        RiverFlows is not null && RiverFlows.TryGetValue(edge, out long flow)
+            ? FoundationRiverTransverseResistance.Apply(rate, flow) : rate;
+
     public void RequireValid()
     {
         if (NaturalCrossingTimeMicro == 0UL)
@@ -61,6 +97,7 @@ public static class FoundationGroundEdgeTravelTimeProjector
         var record = world.Transport.Edges.SingleOrDefault(row => row.Edge == edge)
             ?? throw new InvalidOperationException(
                 "Travel edge missing from authoritative physical transport inventory.");
+        policy.RequireWorld(world.WorldBinding);
         // CheckEdge already rejects open sea and forbidden ground crossings.
         // Natural crossing time is separate from freight currency units.
         return FromInfrastructure(record, policy);
@@ -83,12 +120,15 @@ public static class FoundationGroundEdgeTravelTimeProjector
         if (natural == 0UL || effective == 0UL || effective > natural)
             throw new InvalidOperationException(
                 "Movement cannot improve from a nonpositive or inflated physical freight base.");
-        BigInteger numerator = (BigInteger)policy.NaturalCrossingTimeMicro *
-            effective;
+        // Geography changes the primitive time, not the edge length.
+        // Apply the same normalized resistance once, before the existing
+        // capital ratio; a pending crossing keeps its already booked time.
+        ulong naturalTime = policy.ApplyRiverResistance(record.Edge, policy.NaturalCrossingTimeMicro);
+        BigInteger numerator = (BigInteger)naturalTime * effective;
         BigInteger duration = (numerator + natural - 1UL) / natural;
         if (duration < BigInteger.One) duration = BigInteger.One;
         return new FoundationGroundEdgeTravelTimeReading(record.Edge,
-            policy.NaturalCrossingTimeMicro,
+            naturalTime,
             checked((ulong)duration),
             record.CommittedInvestmentMoneyMicro.GetValueOrDefault(),
             natural, effective);
