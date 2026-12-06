@@ -1,3 +1,4 @@
+using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 
@@ -63,12 +64,14 @@ public sealed class FoundationMonetaryConstructionPolicy
     public ulong CoastBaseCostMoneyMicro { get; }
     public ulong SeaBaseCostMoneyMicro { get; }
     public ulong LandHeightSquaredCostMoneyMicro { get; }
+    public bool IncludeRiverConstructionWidth { get; }
 
     public FoundationMonetaryConstructionPolicy(
         ulong landBaseCostMoneyMicro,
         ulong coastBaseCostMoneyMicro,
         ulong seaBaseCostMoneyMicro,
-        ulong landHeightSquaredCostMoneyMicro)
+        ulong landHeightSquaredCostMoneyMicro,
+        bool includeRiverConstructionWidth = false)
     {
         if (landBaseCostMoneyMicro == 0UL ||
             coastBaseCostMoneyMicro == 0UL ||
@@ -81,6 +84,21 @@ public sealed class FoundationMonetaryConstructionPolicy
         CoastBaseCostMoneyMicro = coastBaseCostMoneyMicro;
         SeaBaseCostMoneyMicro = seaBaseCostMoneyMicro;
         LandHeightSquaredCostMoneyMicro = landHeightSquaredCostMoneyMicro;
+        if (includeRiverConstructionWidth && coastBaseCostMoneyMicro <= landBaseCostMoneyMicro)
+            throw new ArgumentException("River construction width requires a positive coastal-land reference difference.", nameof(coastBaseCostMoneyMicro));
+        IncludeRiverConstructionWidth = includeRiverConstructionWidth;
+    }
+
+    // R245A: width proxy sqrt(Q/Qref) for ALL accumulated flow, with no
+    // canonical threshold or ceiling. Round the monetary surcharge once,
+    // exactly, using the existing integer square root implementation.
+    public ulong RiverConstructionSurchargeMoneyMicro(long flowRaw)
+    {
+        if (flowRaw < 0L) throw new ArgumentOutOfRangeException(nameof(flowRaw));
+        if (!IncludeRiverConstructionWidth || flowRaw == 0L) return 0UL;
+        BigInteger delta = CoastBaseCostMoneyMicro - LandBaseCostMoneyMicro;
+        return checked((ulong)FoundationInfrastructureCapitalResponse.IntegerSquareRoot(
+            delta * delta * flowRaw / FoundationSpillNavigation.NavigationReferenceFlowRaw));
     }
 }
 
@@ -284,6 +302,19 @@ public static class FoundationPhysicalNaturalTransportSeeder
                 .Select(r => r.Flow.Edge).ToHashSet();
         }
 
+        Dictionary<StrategicEdgeId, long>? constructionFlow = null;
+        if (monetaryPolicy?.IncludeRiverConstructionWidth == true)
+        {
+            if (fineGeography is null)
+                throw new InvalidOperationException("River construction width requires signed fine-first geography.");
+            // Same B.2 thermal runoff and basin drainage as the commercial
+            // hydrology. Read all drainage edges, not only visible rivers.
+            var hydrology = FoundationFineHydrology.Generate(generatedWorld, incidence, fineGeography,
+                thermalRunoff: true, thermalProfile: FoundationThermalRunoffProfile.R243Q);
+            constructionFlow = FoundationFineSpillBasinDrainage.Generate(hydrology).Edges
+                .ToDictionary(r => r.Flow.Edge, r => r.Flow.FlowRaw);
+        }
+
         int landCrossings = 0, coastCrossings = 0, seaCrossings = 0;
         var rows = new PhysicalTransportEdgeRuntimeRecord[
             incidence.FineTopology.Edges.Count];
@@ -331,6 +362,10 @@ public static class FoundationPhysicalNaturalTransportSeeder
                     constructionMoney = checked((ulong)(
                         (UInt128)monetaryPolicy.LandBaseCostMoneyMicro +
                         construction));
+                    if (constructionFlow is not null &&
+                        constructionFlow.TryGetValue(edge.Id, out long flow))
+                        constructionMoney = checked(constructionMoney.Value +
+                            monetaryPolicy.RiverConstructionSurchargeMoneyMicro(flow));
                 }
             }
             else if (fineGeography is null ? firstLand || secondLand : portCrossing)

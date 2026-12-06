@@ -163,7 +163,7 @@ internal static class GaExplicitEconomicQaConfiguration
     internal static IReadOnlyDictionary<CropId, CommodityId> CropItems() =>
         CropCatalog.All.ToDictionary(c => c.Id, c => new CommodityId((uint)c.Id + 2U));
 
-    internal static FoundationGameplayEconomicConfiguration Profile(bool crops = false, bool localEconomy = false, bool boundedTrade = false, bool unitDemand = false, bool recalibratedCoast = false, bool primitiveDemand = false, bool mineralMarket = false, bool marginalAllocation = false, bool balancedEconomy = false, ulong? sustainabilityDemandMicro = null) =>
+    internal static FoundationGameplayEconomicConfiguration Profile(bool crops = false, bool localEconomy = false, bool boundedTrade = false, bool unitDemand = false, bool recalibratedCoast = false, bool primitiveDemand = false, bool mineralMarket = false, bool marginalAllocation = false, bool balancedEconomy = false, ulong? sustainabilityDemandMicro = null, bool riverConstructionWidth = false) =>
         new(
             new FoundationNaturalTransportSeedingPolicy(
                 new FoundationNaturalTransportCostBand(QaLandEdgeCostMicro, 1_000_000UL),
@@ -171,7 +171,7 @@ internal static class GaExplicitEconomicQaConfiguration
                 new FoundationNaturalTransportCostBand(QaSeaEdgeCostMicro, 100_000UL),
                 10_000UL),
             new FoundationMonetaryConstructionPolicy(
-                2_000_000UL, 4_000_000UL, 6_000_000UL, 1_000_000UL),
+                2_000_000UL, 4_000_000UL, 6_000_000UL, 1_000_000UL, riverConstructionWidth),
             new FoundationAuthoritativeEconomicSettlementPolicy(
                 sustainabilityDemandMicro is { } total
                     ? SustainabilityCandidateDemand(MarketItems(crops, mineralMarket), total)
@@ -384,9 +384,14 @@ internal static class GaExplicitEconomicQaConfiguration
             throw new InvalidOperationException("Balanced preview requires the explicit combined maturity and marginal-allocation profile.");
         // The full profile uses the already approved exclusive-node labor contract.
         if (mineralMarket) exclusiveNodeLabor = true;
+        bool riverConstructionWidth = System.Environment.GetEnvironmentVariable("GA_NEXT_R245A_RIVER_CONSTRUCTION_WIDTH") == "1";
+        if (riverConstructionWidth && (!enableLocalEconomy || !enableConstructionPreview ||
+            System.Environment.GetEnvironmentVariable("GA_NEXT_R244_MIXED_TRADE") != "1"))
+            throw new InvalidOperationException("River construction width requires explicit signed mixed construction QA.");
         var configuration = Profile(enableCropPreview, enableLocalEconomy, BoundedTradePreviewEnabled, unitOpening, recalibratedCoast,
             primitiveDemand: modernSingleton, mineralMarket: mineralMarket, marginalAllocation: maturingEconomy,
-            balancedEconomy: balancedEconomy, sustainabilityDemandMicro: sustainabilityCandidate);
+            balancedEconomy: balancedEconomy, sustainabilityDemandMicro: sustainabilityCandidate,
+            riverConstructionWidth: riverConstructionWidth);
         // QA-only provisional equal basic-resource yields; existing commodity 1/2 are wood/stone only in this experiment.
         ulong basicOutput = balancedEconomy ? FoundationIndependentCommodityDemand.BalancedBasicReferenceOutputMicro : 1_000_000UL;
         var basic = enableLocalEconomy ? new FoundationBasicResourceProductionPolicy(CommodityOne, CommodityTwo, basicOutput, basicOutput) : null;
