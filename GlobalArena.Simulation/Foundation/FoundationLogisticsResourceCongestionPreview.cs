@@ -201,7 +201,7 @@ public static class FoundationLogisticsResourceCongestionPreview
                     p.ForwardFreeHalfMicro != p.ReverseFreeHalfMicro) ||
                 (p.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach &&
                     p.ActivatedCapitalMoneyMicro != 0UL))
-                throw new ArgumentException("Invalid finite resource profile.", nameof(profiles));
+                throw new ArgumentException("Invalid finite resource profile.", nameof(rows));
             ulong capacity = p.ActivatedCapitalMoneyMicro == 0UL ? p.NaturalReferenceCargoMicro :
                 FoundationLogisticsCapitalComparisonPreview.ProjectUniversalFiniteReferenceCargo(
                     p.NaturalReferenceCargoMicro, p.ActivatedCapitalMoneyMicro,
