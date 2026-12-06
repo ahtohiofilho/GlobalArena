@@ -151,6 +151,16 @@ public static class FoundationPhysicalAuthoritativeTransportProjector
             throw new InvalidOperationException(
                 "Investment requires a positive monetary construction reference.");
 
+        return ProjectLegacyFiniteReferenceCargo(natural, invested, baseQuote);
+    }
+
+    // Extract the unchanged R49 numerical law for detached comparison;
+    // no policy change to existing inventory consumers.
+    internal static ulong ProjectLegacyFiniteReferenceCargo(
+        ulong natural, ulong invested, ulong baseQuote)
+    {
+        if (natural == 0UL || natural == ulong.MaxValue || baseQuote == 0UL)
+            throw new ArgumentOutOfRangeException(nameof(natural));
         BigInteger amount = new BigInteger(invested);
         BigInteger quote = new BigInteger(baseQuote);
         BigInteger baseCapacity = new BigInteger(natural);
