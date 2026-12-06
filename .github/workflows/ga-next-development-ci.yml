@@ -75,6 +75,7 @@ jobs:
               'FoundationLogisticsResourceLoadTests',
               'FoundationLogisticsSnapshotCongestionTests',
               'FoundationRiverLaggedCongestionShadowTests',
+              'FoundationMaritimeAutonomyTests',
           })
           base, head = os.environ.get('BASE_SHA'), os.environ.get('HEAD_SHA')
           if base and head:
