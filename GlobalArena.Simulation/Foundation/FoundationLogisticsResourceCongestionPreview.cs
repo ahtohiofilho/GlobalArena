@@ -1,3 +1,6 @@
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
 namespace GlobalArena.Simulation.Foundation;
 
 /// <summary>Explicit experimental sensitivity references, with one port
@@ -36,13 +39,42 @@ public static class FoundationLogisticsResourceCongestionPreview
         FoundationSpillMixedFreightPreview graph,
         FoundationLogisticsSensitivityReferences sensitivity)
     {
-        ArgumentNullException.ThrowIfNull(potential);
         ArgumentNullException.ThrowIfNull(graph);
+        if (graph.QuotedSeller.HasValue)
+            throw new InvalidOperationException("Natural profiles require a natural graph.");
+        return BuildProfiles(potential, graph, sensitivity, null);
+    }
+
+    /// <summary>Read-only snapshot-backed experiment. Construct graph and
+    /// profiles from the same validated snapshot; no caller-supplied capital.
+    /// River banks remain natural-only until independent inventory exists.</summary>
+    public static (FoundationSpillMixedFreightPreview Graph,
+        IReadOnlyList<FoundationLogisticsResourceProfile> Profiles) FromSnapshot(
+        FoundationCanonicalRiverCapacityPreview potential, WorldState snapshot,
+        WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography,
+        FoundationNaturalTransportSeedingPolicy operatingPolicy,
+        FoundationMonetaryConstructionPolicy monetaryPolicy, CivilizationId seller,
+        FoundationLogisticsSensitivityReferences sensitivity,
+        uint crossingMultiplier = 4U, bool includeHydrology = true)
+    {
+        var graph = FoundationSpillMixedFreightPreview.FromSnapshot(snapshot,
+            world, incidence, geography, operatingPolicy, monetaryPolicy, seller,
+            crossingMultiplier, includeHydrology);
+        return (graph, BuildProfiles(potential, graph, sensitivity, snapshot));
+    }
+
+    private static IReadOnlyList<FoundationLogisticsResourceProfile> BuildProfiles(
+        FoundationCanonicalRiverCapacityPreview potential,
+        FoundationSpillMixedFreightPreview graph,
+        FoundationLogisticsSensitivityReferences sensitivity, WorldState? snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(potential);
         ArgumentNullException.ThrowIfNull(sensitivity);
-        if (graph.QuotedSeller.HasValue ||
-            potential.PotentialTopology.SourceIdentity != graph.Topology.SourceIdentity ||
+        if (potential.PotentialTopology.SourceIdentity != graph.Topology.SourceIdentity ||
             potential.PotentialTopology.FineParameters != graph.Topology.FineParameters)
-            throw new InvalidOperationException("Natural profiles require a matching natural graph.");
+            throw new InvalidOperationException("Resource profiles require a matching signed world.");
+        var inventory = snapshot?.Transport.Edges.ToDictionary(e => e.Edge);
         foreach (uint alpha in new[] { sensitivity.GroundMicro, sensitivity.PortMicro, sensitivity.RiverMicro })
             if (alpha > FoundationCapitalSensitiveCongestionPreview.SensitivityScale)
                 throw new ArgumentOutOfRangeException(nameof(sensitivity));
@@ -64,6 +96,18 @@ public static class FoundationLogisticsResourceCongestionPreview
                 row = new(key, link.AtoBHalfMicro, link.BtoAHalfMicro,
                     link.ReferenceCargoMicro, key.Kind == FoundationLogisticsResourceKind.GroundCrossing
                         ? sensitivity.GroundMicro : sensitivity.PortMicro);
+            }
+            if (inventory is not null &&
+                key.Kind is FoundationLogisticsResourceKind.GroundCrossing or FoundationLogisticsResourceKind.MaritimeAccess)
+            {
+                if (link.InventoryEdge is not { } id || !inventory.TryGetValue(id, out var asset) ||
+                    asset.CargoMicroAtReferenceLoad != row.NaturalReferenceCargoMicro)
+                    throw new InvalidOperationException("Missing or incompatible snapshot crossing.");
+                row = row with
+                {
+                    ActivatedCapitalMoneyMicro = asset.CommittedInvestmentMoneyMicro ?? 0UL,
+                    ReferenceConstructionMoneyMicro = asset.NaturalConstructionCostMoneyMicro
+                };
             }
             if (!profiles.TryAdd(key, row) && profiles[key] != row)
                 throw new InvalidOperationException("Conflicting profile for shared resource.");
