@@ -1,18 +1,21 @@
 namespace GlobalArena.Simulation.Foundation;
 
-/// <summary>Detached ground-only virgin resistance hypothesis, with the
-/// same relaxation for consolidation and recovery. No persisted state,
+/// <summary>Detached ground-only aggregate virgin resistance hypothesis.
+/// Physical transformation, route knowledge and habit share one state.
+/// Rewilding has twice the consolidation relaxation denominator. No persisted state,
 /// capital creation, capacity change, route permission or active pricing.</summary>
 public static class FoundationGroundUseConsolidationPreview
 {
     public const uint ShareScale = 1_000_000U;
+    public const uint RecoveryInertiaMultiplier = 2U;
 
     // p* = K/(K+V), p_next = p + (p* - p)/d.
     // At zero load the target is virgin; at large load it tends to zero.
-    // Finite recurrent load maintains partial virgin resistance. One
-    // explicit relaxation denominator governs BOTH directions. The
-    // existing relaxation helper advances by the nearest inward quantum
-    // (ceil magnitude of the step), with no directional bias or overshoot.
+    // Finite recurrent load maintains partial virgin resistance. The
+    // same relaxation law governs both directions; recovery uses twice
+    // the denominator, not a separate tunable coefficient. Select by
+    // target direction, not by a binary traffic/abandonment gate.
+    // Round inward by ceil step magnitude, without overshoot.
     public static uint NextResidualShare(uint previousResidualMicro,
         ulong observedCargoMicro, ulong naturalReferenceCargoMicro,
         uint relaxationDenominator)
@@ -21,13 +24,17 @@ public static class FoundationGroundUseConsolidationPreview
             throw new ArgumentOutOfRangeException(nameof(previousResidualMicro));
         if (naturalReferenceCargoMicro == 0UL || naturalReferenceCargoMicro == ulong.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(naturalReferenceCargoMicro));
-        if (relaxationDenominator == 0U)
+        if (relaxationDenominator == 0U ||
+            relaxationDenominator > uint.MaxValue / RecoveryInertiaMultiplier)
             throw new ArgumentOutOfRangeException(nameof(relaxationDenominator));
         UInt128 denominator = (UInt128)naturalReferenceCargoMicro + observedCargoMicro;
         UInt128 numerator = (UInt128)naturalReferenceCargoMicro * ShareScale;
         uint target = checked((uint)((numerator + denominator / 2) / denominator));
+        uint effectiveDenominator = target > previousResidualMicro
+            ? checked(relaxationDenominator * RecoveryInertiaMultiplier)
+            : relaxationDenominator;
         return checked((uint)FoundationPhysicalEndogenousCongestionFeedback.RelaxCostTowards(
-            previousResidualMicro, target, relaxationDenominator));
+            previousResidualMicro, target, effectiveDenominator));
     }
 
     // C = Cbase + Cbase * virginPenalty * p. Preserve the existing
