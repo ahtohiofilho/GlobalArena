@@ -98,7 +98,28 @@ jobs:
           if [[ "$GA_SUITE" == "full" ]]; then
             dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --no-build --logger 'console;verbosity=normal'
           else
-            dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --no-build --filter "$GA_TEST_FILTER" --logger 'console;verbosity=normal'
+            dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --no-build --filter "$GA_TEST_FILTER" --logger 'console;verbosity=normal' --logger 'trx;LogFileName=focused.trx' --results-directory "$RUNNER_TEMP/ga-focused"
           fi
+      - name: Report R246B9 calibration telemetry from test output
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'ga-focused' / 'focused.trx'
+          if not path.exists():
+              print('No focused TRX available (build/test may have failed or full suite selected).')
+          else:
+              root = ET.parse(path).getroot()
+              rows = set()
+              for element in root.iter():
+                  if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
+                      for line in (element.text or '').splitlines():
+                          if line.strip().startswith('R246B9 arm='):
+                              rows.add(line.strip())
+              for row in sorted(rows, key=lambda r: (int(r.split('cycle=')[1].split()[0]), r)):
+                  print(row)
+              print(f'R246B9 telemetry rows={len(rows)}; expected 8 when matched experiment runs.')
+          PY
       - name: Build executable console
         run: dotnet build GlobalArena.Console/GlobalArena.Console.csproj -c Release
