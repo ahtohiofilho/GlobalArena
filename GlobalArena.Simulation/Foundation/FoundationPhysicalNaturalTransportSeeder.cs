@@ -24,12 +24,14 @@ public sealed class FoundationNaturalTransportSeedingPolicy
     public FoundationNaturalTransportCostBand Coast { get; }
     public FoundationNaturalTransportCostBand Sea { get; }
     public ulong LandSlopeCostMicroPerNormalizedElevation { get; }
+    public bool UseContinuousRiverResistance { get; }
 
     public FoundationNaturalTransportSeedingPolicy(
         FoundationNaturalTransportCostBand land,
         FoundationNaturalTransportCostBand coast,
         FoundationNaturalTransportCostBand sea,
-        ulong landSlopeCostMicroPerNormalizedElevation)
+        ulong landSlopeCostMicroPerNormalizedElevation,
+        bool useContinuousRiverResistance = false)
     {
         static void RequireValid(FoundationNaturalTransportCostBand? band,
             string name)
@@ -49,6 +51,7 @@ public sealed class FoundationNaturalTransportSeedingPolicy
         Sea = sea;
         LandSlopeCostMicroPerNormalizedElevation =
             landSlopeCostMicroPerNormalizedElevation;
+        UseContinuousRiverResistance = useContinuousRiverResistance;
     }
 }
 

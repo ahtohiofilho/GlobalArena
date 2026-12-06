@@ -92,8 +92,10 @@ public sealed class FoundationRiverConstructionWidthTests
         Console.WriteLine($"GA_NEXT_R245A_WIDTH_PASS invisible={invisible} visible={visible} zero={zero} capital_response={slowerCapital} natural_freight_unchanged=true");
     }
 
-    [Fact]
-    public void R245BRealFundedRiverCrossingActivatesAndReplaysWithLowerReturnOnSameCapital()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void R245BRealFundedRiverCrossingActivatesAndReplaysWithLowerReturnOnSameCapital(bool continuousResistance)
     {
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
             new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
@@ -132,6 +134,9 @@ public sealed class FoundationRiverConstructionWidthTests
             maxProducerPasses: 64);
         var operating = new FoundationNaturalTransportSeedingPolicy(
             new(250_000UL, 1_000_000UL), new(500_000UL, 500_000UL), new(25_000UL, 100_000UL), 10_000UL);
+        if (continuousResistance)
+            operating = new FoundationNaturalTransportSeedingPolicy(operating.Land, operating.Coast,
+                operating.Sea, operating.LandSlopeCostMicroPerNormalizedElevation, true);
         const ulong investment = 1_600_000UL;
         var hasher = new CanonicalWorldStateHasher();
         var results = new List<(ulong Reference, ulong Natural, ulong Active)>();
@@ -153,7 +158,10 @@ public sealed class FoundationRiverConstructionWidthTests
                 .Single(link => link.GroundEdge == crossing.Id).AtoBHalfMicro;
             var row = beginning.Transport.Edges.Single(e => e.Edge == edge);
             ulong natural = Quote(beginning);
-            Assert.Equal(8UL * row.FreePhysicalCostMicroPerWholeCargoUnit, natural);
+            ulong Cross(ulong rate) => continuousResistance
+                ? FoundationRiverTransverseResistance.Apply(rate, reading.Hydraulic.Edge.Flow.FlowRaw)
+                : checked(4UL * rate);
+            Assert.Equal(2UL * Cross(row.FreePhysicalCostMicroPerWholeCargoUnit), natural);
             var state = beginning;
             for (ulong cycle = 1; cycle <= 2; cycle++)
             {
@@ -187,11 +195,11 @@ public sealed class FoundationRiverConstructionWidthTests
                 state = next;
             }
             ulong active = Quote(state);
-            Assert.Equal(8UL * FoundationInfrastructureCapitalResponse.ProjectUnitCost(
-                row.FreePhysicalCostMicroPerWholeCargoUnit, investment, row.NaturalConstructionCostMoneyMicro!.Value), active);
+            Assert.Equal(2UL * Cross(FoundationInfrastructureCapitalResponse.ProjectUnitCost(
+                row.FreePhysicalCostMicroPerWholeCargoUnit, investment, row.NaturalConstructionCostMoneyMicro!.Value)), active);
             Assert.True(active < natural);
             results.Add((row.NaturalConstructionCostMoneyMicro.Value, natural, active));
-            Console.WriteLine($"GA_NEXT_R245B_FUNDED_PASS width={enabled} edge={crossing.Id.Value} flow={reading.Hydraulic.Edge.Flow.FlowRaw} reference={row.NaturalConstructionCostMoneyMicro} investment={investment} natural_half_micro={natural} active_half_micro={active} cycles=2 debit=true replay=true");
+            Console.WriteLine($"GA_NEXT_R245B_FUNDED_PASS continuous={continuousResistance} width={enabled} edge={crossing.Id.Value} flow={reading.Hydraulic.Edge.Flow.FlowRaw} reference={row.NaturalConstructionCostMoneyMicro} investment={investment} natural_half_micro={natural} active_half_micro={active} cycles=2 debit=true replay=true");
         }
         Assert.Equal(results[0].Natural, results[1].Natural);
         Assert.True(results[1].Reference > results[0].Reference);

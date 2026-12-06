@@ -1,7 +1,8 @@
 param(
     [string]$Godot = "C:\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe",
     [switch]$BoundedTrade,
-    [switch]$RiverConstructionWidth
+    [switch]$RiverConstructionWidth,
+    [switch]$ContinuousRiverResistance
 )
 $ErrorActionPreference = "Stop"
 $Project = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -31,7 +32,8 @@ try {
         "R244_MIXED_TRADE"
     ) | ForEach-Object { Set-Item -LiteralPath ("Env:GA_NEXT_" + $_) -Value "1" }
     if ($BoundedTrade) { $env:GA_NEXT_BOUNDED_TRADE_PREVIEW = "1" }
-    if ($RiverConstructionWidth) { $env:GA_NEXT_R245A_RIVER_CONSTRUCTION_WIDTH = "1" }
+    if ($RiverConstructionWidth -or $ContinuousRiverResistance) { $env:GA_NEXT_R245A_RIVER_CONSTRUCTION_WIDTH = "1" }
+    if ($ContinuousRiverResistance) { $env:GA_NEXT_R245C_CONTINUOUS_RIVER_RESISTANCE = "1" }
     dotnet build $Project -c Debug -p:Optimize=false
     if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)." }
     # Windows GUI executables must be awaited explicitly; launching the game

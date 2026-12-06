@@ -73,6 +73,9 @@ public sealed class FoundationSpillMixedFreightPreview
             .Select(r => r.Hydraulic.Edge.Flow.Edge).ToHashSet();
         var riverPolicy = new FoundationExperimentalRiverFreightPolicy(
             FoundationFineRiverThresholds.R243GProvisionalG18, crossingMultiplier);
+        var flow = operatingPolicy.UseContinuousRiverResistance
+            ? thermal.Readings.ToDictionary(r => r.Hydraulic.Edge.Flow.Edge, r => r.Hydraulic.Edge.Flow.FlowRaw)
+            : null;
         var ports = FoundationAquaticPortPreview.Generate(topology, operatingPolicy, monetaryPolicy);
         var natural = FoundationPhysicalNaturalTransportSeeder.PreviewFineFirst(
             world, incidence, geography, operatingPolicy, monetaryPolicy);
@@ -90,7 +93,9 @@ public sealed class FoundationSpillMixedFreightPreview
                 != FoundationFineTransportCrossingKind.Ground) continue;
             var row = rows[e.Id];
             ulong rate = FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(row);
-            if (barrier.Contains(e.Id)) rate = riverPolicy.Apply(rate);
+            if (flow is not null)
+                rate = FoundationRiverTransverseResistance.Apply(rate, flow.GetValueOrDefault(e.Id), crossingMultiplier);
+            else if (barrier.Contains(e.Id)) rate = riverPolicy.Apply(rate);
             ulong twice = checked(2UL * rate);
             links.Add(new(FoundationMixedLocation.Ground(a), FoundationMixedLocation.Ground(b),
                 FoundationMixedFreightLinkKind.Ground, twice, twice, row.CargoMicroAtReferenceLoad, GroundEdge: e.Id));
@@ -185,6 +190,9 @@ public sealed class FoundationSpillMixedFreightPreview
             .Select(r => r.Hydraulic.Edge.Flow.Edge).ToHashSet();
         var riverPolicy = new FoundationExperimentalRiverFreightPolicy(
             FoundationFineRiverThresholds.R243GProvisionalG18, crossingMultiplier);
+        var flow = operatingPolicy.UseContinuousRiverResistance
+            ? baseGraph.Thermal.Readings.ToDictionary(r => r.Hydraulic.Edge.Flow.Edge, r => r.Hydraulic.Edge.Flow.FlowRaw)
+            : null;
         var coastal = incidence.FineTopology.Edges
             .Where(e => geography.CrossingAtIndices(checked((int)e.IncidentCellIds[0].Value - 1),
                 checked((int)e.IncidentCellIds[1].Value - 1)) == FoundationFineTransportCrossingKind.Port)
@@ -199,7 +207,12 @@ public sealed class FoundationSpillMixedFreightPreview
             if (!id.HasValue) return l;
             var row = costs[id.Value];
             ulong rate = row.PhysicalCostMicroPerWholeCargoUnit;
-            if (includeHydrology && l.GroundEdge.HasValue && barrier.Contains(id.Value)) rate = riverPolicy.Apply(rate);
+            if (includeHydrology && l.GroundEdge.HasValue)
+            {
+                if (flow is not null)
+                    rate = FoundationRiverTransverseResistance.Apply(rate, flow.GetValueOrDefault(id.Value), crossingMultiplier);
+                else if (barrier.Contains(id.Value)) rate = riverPolicy.Apply(rate);
+            }
             ulong toll = row.InfrastructureOwner.HasValue && row.InfrastructureOwner.Value != seller
                 ? checked(2UL * row.ExternalTariffMicroPerWholeCargoUnit) : 0UL;
             return l with { AtoBHalfMicro = checked(2UL * rate), BtoAHalfMicro = checked(2UL * rate),
