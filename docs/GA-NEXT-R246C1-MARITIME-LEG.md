@@ -1,0 +1,9 @@
+# R246C1 — Detached exact coastal maritime leg
+
+Base #980 passed 3/3 workflows. R246 design #964 specifies origin-port capital, no open-sea congestion/consolidation, monotone nonlinear leg distance and correctness/performance gate. Implement the coastal-to-coastal continuous sea portion first.
+
+Detached comparison, not combined: Csea=c0*D/F*(1+D/(A0*F)) versus Csea=c0*D/F*(1+D/A0). Existing capital response F=floor(1e6*sqrt(1+I/B))/1e6, actual opening coastal inventory. A0 explicit positive reference, not calibrated. D and A0 logical half edges; sea rate is money micro per whole cargo/whole crossing, output half-money-micro. Exact rational at fixed-point F, round upward once; no economic floor or range. Terminal physical costs and seller-specific tolls independent. Destination capital does not determine origin service.
+
+For a fixed ordered coastal pair monotone price makes shortest sea-only unit-distance witness exact (BFS). Actual frozen sea-to-sea adjacency, deterministic neighbor order, no river/land transitions within witness. Cache only most recent origin tree, no global all-pairs. Distinct land ports on one sea tile may have zero sea distance but pay both terminal costs. No arbitrary sea-node reset. No change to live graph, market, treasury, route auditor or UI.
+
+Tests: arithmetic anchors and monotonicity, signed G18 coastal pair versus independent repeated relaxation oracle, witness, cache count, unchanged opening hash, actual invested origin versus reverse route. Restricted leg only; no claim of global mixed optimum. River-mouth half steps, river-port origin service, paid transshipment, service permissions, frozen congestion integration and nonlinear route audit remain open. Measure full mixed-market workload before activation; no wall-time claim. No extra CI workflow, no default activation, no merge. CI pending.
