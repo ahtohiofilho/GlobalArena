@@ -24,6 +24,7 @@ public sealed class FoundationFineAquaticTopology
     public GoldbergParameters FineParameters { get; }
     public FoundationFineRiverThresholds Thresholds { get; }
     public bool UsesSpillThermal { get; }
+    public bool IsCanonicalRiverPotential { get; }
     public IReadOnlyList<FoundationAquaticLocation> Locations { get; }
     public IReadOnlyList<FoundationAquaticLink> Links { get; }
     public IReadOnlyList<FoundationAquaticBankAccess> BankAccesses { get; }
@@ -31,12 +32,13 @@ public sealed class FoundationFineAquaticTopology
     private FoundationFineAquaticTopology(FoundationFineFirstWorldgenIdentity identity,
         GoldbergParameters fine, FoundationFineRiverThresholds thresholds,
         FoundationAquaticLocation[] locations, FoundationAquaticLink[] links,
-        FoundationAquaticBankAccess[] accesses, bool usesSpillThermal)
+        FoundationAquaticBankAccess[] accesses, bool usesSpillThermal, bool isCanonicalRiverPotential)
     {
         SourceIdentity = identity;
         FineParameters = fine;
         Thresholds = thresholds;
         UsesSpillThermal = usesSpillThermal;
+        IsCanonicalRiverPotential = isCanonicalRiverPotential;
         Locations = Array.AsReadOnly(locations);
         Links = Array.AsReadOnly(links);
         BankAccesses = Array.AsReadOnly(accesses);
@@ -61,6 +63,22 @@ public sealed class FoundationFineAquaticTopology
         return FromSpillThermal(incidence, geography, thermal);
     }
 
+    /// <summary>R246A detached geographical potential: all and only visible
+    /// canonical river reaches, even when their current thermal suitability
+    /// is poor. This is not an operational graph or voyage authorization.
+    /// Existing gameplay and legacy graph generation remain unchanged.</summary>
+    public static FoundationFineAquaticTopology GenerateCanonicalRiverPotential(
+        WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography,
+        out FoundationFineRiverThermalNavigation thermal)
+    {
+        thermal = FoundationFineRiverThermalNavigation.Generate(world, incidence, geography);
+        return Build(incidence, geography, thermal.SourceIdentity,
+            FoundationFineRiverThresholds.R243GProvisionalG18,
+            thermal.Readings.Where(r => r.Kind != FoundationFineRiverKind.NotCanonized)
+                .Select(r => r.Hydraulic.Edge.Flow), true, true);
+    }
+
     // Only the world assembly may bind an already generated profile. The
     // public entry derives the signed thermal source itself.
     internal static FoundationFineAquaticTopology FromSpillThermal(PhysicalTacticalIncidenceMap incidence,
@@ -71,7 +89,7 @@ public sealed class FoundationFineAquaticTopology
     private static FoundationFineAquaticTopology Build(PhysicalTacticalIncidenceMap incidence,
         FoundationFineFirstPhysicalGeography geography, FoundationFineFirstWorldgenIdentity identity,
         FoundationFineRiverThresholds thresholds, IEnumerable<FoundationBoundaryHydrologyEdge> navigable,
-        bool usesSpillThermal = false)
+        bool usesSpillThermal = false, bool isCanonicalRiverPotential = false)
     {
         var topology = incidence.FineTopology;
         FoundationFineSurfaceKind Surface(StrategicCellId id) =>
@@ -141,6 +159,6 @@ public sealed class FoundationFineAquaticTopology
         return new FoundationFineAquaticTopology(identity, topology.Parameters, thresholds,
             nodes.OrderBy(n => n.Kind).ThenBy(n => n.Ordinal).ToArray(),
             links.OrderBy(l => l.A.Kind).ThenBy(l => l.A.Ordinal).ThenBy(l => l.B.Kind).ThenBy(l => l.B.Ordinal).ToArray(),
-            accesses.OrderBy(a => a.Land.Value).ThenBy(a => a.Water.Kind).ThenBy(a => a.Water.Ordinal).ToArray(), usesSpillThermal);
+            accesses.OrderBy(a => a.Land.Value).ThenBy(a => a.Water.Kind).ThenBy(a => a.Water.Ordinal).ToArray(), usesSpillThermal, isCanonicalRiverPotential);
     }
 }
