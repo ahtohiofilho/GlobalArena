@@ -225,6 +225,65 @@ public sealed class FoundationSpillMixedFreightPreview
             links, seller, includeHydrology);
     }
 
+    /// <summary>Detached frozen graph with candidate resource surcharges.
+    /// Preserve base graph, actual external tariffs, title and topology.
+    /// No market clearing or authority to publish closed-cycle prices.</summary>
+    public FoundationSpillMixedFreightPreview WithResourceCongestion(
+        FoundationCanonicalRiverCapacityPreview potential,
+        IEnumerable<FoundationLogisticsResourceQuote> quotes)
+    {
+        ArgumentNullException.ThrowIfNull(potential);
+        ArgumentNullException.ThrowIfNull(quotes);
+        if (potential.PotentialTopology.SourceIdentity != Topology.SourceIdentity ||
+            potential.PotentialTopology.FineParameters != Topology.FineParameters)
+            throw new InvalidOperationException("Resource quotes require the same signed world.");
+        var reaches = potential.Reaches.ToDictionary(r => r.FromHalf.Edge.Value);
+        var byKey = quotes.ToDictionary(q => q.Profile.Resource);
+        var used = new HashSet<FoundationLogisticsResourceKey>();
+        var result = new FoundationSpillMixedLink[Links.Count];
+        for (int i = 0; i < Links.Count; i++)
+        {
+            var link = Links[i];
+            ulong ab = 0, ba = 0;
+            foreach (var key in FoundationLogisticsResourceLoadPreview.ResourcesForLink(link, reaches))
+            {
+                if (!byKey.TryGetValue(key, out var q))
+                    throw new ArgumentException("Missing resource quote.", nameof(quotes));
+                used.Add(key);
+                if (key.Kind == FoundationLogisticsResourceKind.RiverHalfReach)
+                {
+                    var r = reaches[key.Primary];
+                    if (q.Profile.ForwardFreeHalfMicro != r.DirectionalRate.DownstreamUnitCostMicro ||
+                        q.Profile.ReverseFreeHalfMicro != r.DirectionalRate.UpstreamUnitCostMicro ||
+                        q.Profile.NaturalReferenceCargoMicro != r.NaturalReferenceCargoMicro)
+                        throw new InvalidOperationException("River quote does not match natural half-reach.");
+                    bool leaving = link.A.Kind == FoundationMixedLocationKind.RiverEdge &&
+                        link.A.Ordinal == key.Primary;
+                    bool downstream = leaving
+                        ? key.Secondary == r.ToHalf.Endpoint.Value
+                        : key.Secondary == r.FromHalf.Endpoint.Value;
+                    ab = checked(ab + (downstream ? q.ForwardNextSurchargeHalfMicro : q.ReverseNextSurchargeHalfMicro));
+                    ba = checked(ba + (downstream ? q.ReverseNextSurchargeHalfMicro : q.ForwardNextSurchargeHalfMicro));
+                }
+                else
+                {
+                    if (q.Profile.ForwardFreeHalfMicro != link.AtoBHalfMicro ||
+                        q.Profile.ReverseFreeHalfMicro != link.BtoAHalfMicro ||
+                        q.Profile.NaturalReferenceCargoMicro != link.ReferenceCargoMicro)
+                        throw new InvalidOperationException("Quote does not match frozen crossing.");
+                    ab = checked(ab + q.ForwardNextSurchargeHalfMicro);
+                    ba = checked(ba + q.ReverseNextSurchargeHalfMicro);
+                }
+            }
+            result[i] = link with { AtoBHalfMicro = checked(link.AtoBHalfMicro + ab),
+                BtoAHalfMicro = checked(link.BtoAHalfMicro + ba) };
+        }
+        if (used.Count != byKey.Count)
+            throw new ArgumentException("Foreign resource quotes.", nameof(quotes));
+        return new(Topology, Thermal, Directional, Locations.ToArray(), result,
+            QuotedSeller, IncludesHydrology);
+    }
+
     public FoundationSpillMixedRoute? FindRoute(FoundationMixedLocation origin,
         FoundationMixedLocation destination, bool groundOnly = false)
     {
