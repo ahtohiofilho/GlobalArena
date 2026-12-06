@@ -11,3 +11,7 @@ User reaffirmed both congestion and usage-based route consolidation for the appr
 ## 2026-12-06 — terminology and ferry/bridge trade-off
 
 Use **usage-based route consolidation** (consolidação de rotas por uso) for the reduction of natural resistance through prior actual usage; do not canonize informal operator metaphors as technical nomenclature. Preserve intent, translate into precise domain terms. Congestion is essential to the low-capital/low-throughput ferry versus high-capital/high-throughput implicit bridge trade-off. Compare both terminal bottlenecks and capital-sensitive throughput at equal demand without prescribing a preferred route. Do not activate congestion or consolidation in R245C. Actual river port investment and authoritative closed per-access load remain integration prerequisites.
+
+## 2026-12-06 — revised longitudinal scope
+
+Supersedes the earlier exclusion of longitudinal river congestion: all visible canonical rivers are potentially navigable subject to thermal conditions, and longitudinal river capacity/congestion is to be derived from flow. Open ocean remains exempt from congestion and usage-based consolidation; rivers remain exempt from usage-based consolidation longitudinally. Preserve independent terminal bottlenecks, frozen audited load and the four terrestrial consolidation comparative arms. Maritime origin-port autonomy is a separate candidate; see [R246 design and gates](GA-NEXT-R246-NAVAL-LOGISTICS-DESIGN.md). Earlier sections record historical decisions, not current scope. No authoritative activation.
