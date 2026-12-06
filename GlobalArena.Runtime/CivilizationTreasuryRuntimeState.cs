@@ -53,6 +53,11 @@ public sealed record CivilizationSettledFreightQuote(
 /// Subsequent cash CREDIT must be wired to a verified closed sales journal:
 /// this class deliberately has no free "mint money" method.
 /// </summary>
+// Canonical sparse storage of the shared resource load encoding. Kind
+// values 1..4 correspond to ground, maritime access, river bank, river half.
+internal sealed record CivilizationSettledLogisticsResourceCargo(
+    byte Kind, ulong Primary, ulong Secondary, ulong CargoMicro);
+
 public sealed record CivilizationObservedMarketPrice(
     PhysicalTacticalTileId Node, CommodityId Commodity, ulong PriceMicro, ulong ObservedCycleOrdinal);
 
@@ -74,6 +79,10 @@ public sealed class CivilizationTreasuryRuntimeState
     // means the opt-in market has closed without a sale observation.
     internal IReadOnlyList<CivilizationObservedMarketPrice>? LocalPriceHistory { get; }
 
+    // Null means the optional ledger has never been deployed. Non-null,
+    // including empty, is the last consecutive closed cycle's cargo only.
+    internal IReadOnlyList<CivilizationSettledLogisticsResourceCargo>? LastSettledLogisticsCargo { get; }
+
     public bool HasClosedEconomicCycle =>
         LastSettledEconomicCycleOrdinal > 0UL;
 
@@ -92,7 +101,8 @@ public sealed class CivilizationTreasuryRuntimeState
         CivilizationCashAccount[] accounts, ulong ordinal,
         string cargoUnitCode, CivilizationSettledFreightQuote[] quotes,
         IReadOnlyList<CivilizationObservedMarketPrice>? localPrices = null,
-        ulong? navalSettlementOrdinal = null)
+        ulong? navalSettlementOrdinal = null,
+        IReadOnlyList<CivilizationSettledLogisticsResourceCargo>? logisticsCargo = null)
     {
         IsInitialized = source.IsInitialized;
         Accounts = Array.AsReadOnly(accounts);
@@ -100,6 +110,7 @@ public sealed class CivilizationTreasuryRuntimeState
         LastSettledCargoUnitCode = cargoUnitCode;
         LastSettledFreightQuotes = Array.AsReadOnly(quotes);
         LocalPriceHistory = localPrices ?? source.LocalPriceHistory;
+        LastSettledLogisticsCargo = logisticsCargo ?? source.LastSettledLogisticsCargo;
         LastNavalSettlementCycleOrdinal = navalSettlementOrdinal ?? source.LastNavalSettlementCycleOrdinal;
     }
 
@@ -209,7 +220,8 @@ public sealed class CivilizationTreasuryRuntimeState
         string cargoUnitCode,
         IReadOnlyDictionary<CivilizationId, BigInteger> creditsScaled,
         IEnumerable<CivilizationSettledFreightQuote> nextFreightQuotes,
-        IEnumerable<CivilizationObservedMarketPrice>? observedPrices = null)
+        IEnumerable<CivilizationObservedMarketPrice>? observedPrices = null,
+        IEnumerable<CivilizationSettledLogisticsResourceCargo>? logisticsCargo = null)
     {
         ArgumentNullException.ThrowIfNull(creditsScaled);
         ArgumentNullException.ThrowIfNull(nextFreightQuotes);
@@ -262,7 +274,25 @@ public sealed class CivilizationTreasuryRuntimeState
                 .ThenBy(p => p.Node.FineGoldbergParameters.N)
                 .ThenBy(p => p.Node.FineStrategicCellId.Value).ThenBy(p => p.Commodity.Value).ToArray());
         }
+        if (LastSettledLogisticsCargo is not null && logisticsCargo is null)
+            throw new InvalidOperationException("Cannot disable deployed logistics cargo history.");
+        if (logisticsCargo is not null && LastSettledLogisticsCargo is null && economicCycleOrdinal != 1UL)
+            throw new InvalidOperationException("Logistics cargo history must begin at the first close.");
+        if (logisticsCargo is not null && HasClosedEconomicCycle && LastSettledCargoUnitCode != cargoUnitCode)
+            throw new InvalidOperationException("Logistics cargo history cannot change cargo unit.");
+        IReadOnlyList<CivilizationSettledLogisticsResourceCargo>? resourceHistory = null;
+        if (logisticsCargo is not null)
+        {
+            var rows = logisticsCargo.ToArray();
+            if (rows.Any(r => r is null || r.Kind < 1 || r.Kind > 4 || r.Primary == 0 ||
+                    r.CargoMicro == 0 || (r.Kind == 1 ? r.Secondary != 0 : r.Secondary == 0)) ||
+                rows.Select(r => (r.Kind, r.Primary, r.Secondary)).Distinct().Count() != rows.Length)
+                throw new InvalidOperationException("Invalid or duplicate closed resource cargo.");
+            resourceHistory = Array.AsReadOnly(rows.OrderBy(r => r.Kind).ThenBy(r => r.Primary)
+                .ThenBy(r => r.Secondary).ToArray());
+        }
         return new CivilizationTreasuryRuntimeState(
-            this, next, economicCycleOrdinal, cargoUnitCode, quotes, history);
+            this, next, economicCycleOrdinal, cargoUnitCode, quotes, history,
+            logisticsCargo: resourceHistory);
     }
 }

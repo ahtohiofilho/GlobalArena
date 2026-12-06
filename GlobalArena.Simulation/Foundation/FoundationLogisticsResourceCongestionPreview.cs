@@ -118,8 +118,9 @@ public static class FoundationLogisticsResourceCongestionPreview
 
     /// <summary>One candidate update per finite resource, including unused
     /// resources so previous surcharge decays. Prior state must describe
-    /// exactly the same resource set; profile changes invalidate only their
-    /// own carried surcharge per the historical rule. Inputs must be scoped
+    /// exactly the same resource set. Preserve the previous monetary
+    /// surcharge across capital/profile changes and relax toward the new
+    /// target; do not erase congestion on investment. Inputs must be scoped
     /// by caller to one signed world, one common cargo unit and one cycle.</summary>
     public static IReadOnlyList<FoundationLogisticsResourceQuote> Next(
         IEnumerable<FoundationLogisticsResourceProfile> profiles,
@@ -157,8 +158,7 @@ public static class FoundationLogisticsResourceCongestionPreview
                     p.NaturalReferenceCargoMicro, p.ActivatedCapitalMoneyMicro,
                     p.ReferenceConstructionMoneyMicro ?? throw new ArgumentException("Missing capital reference."));
             var prior = old?.GetValueOrDefault(p.Resource);
-            bool carry = prior is not null && prior.Profile == p &&
-                prior.EffectiveReferenceCargoMicro == capacity;
+            bool carry = prior is not null;
             ulong load = cargo.GetValueOrDefault(p.Resource);
             ulong Update(ulong free, ulong priorSurcharge) =>
                 FoundationCapitalSensitiveCongestionPreview.NextSurcharge(

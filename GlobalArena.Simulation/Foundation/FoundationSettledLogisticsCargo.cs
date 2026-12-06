@@ -32,6 +32,20 @@ internal sealed class FoundationSettledLogisticsCargo
         Rows = Array.AsReadOnly(sorted);
     }
 
+    // Internal read-side adapter for the simulation's next-cycle policy
+    // and regression tests. Runtime's money-credit capability remains
+    // restricted to the simulation assembly. No client-facing API.
+    internal static IReadOnlyList<FoundationLogisticsResourceLoad>? ReadPersistedRows(
+        CivilizationTreasuryRuntimeState treasury)
+    {
+        ArgumentNullException.ThrowIfNull(treasury);
+        var rows = treasury.LastSettledLogisticsCargo;
+        return rows is null ? null : Array.AsReadOnly(rows.Select(r =>
+            new FoundationLogisticsResourceLoad(
+                new FoundationLogisticsResourceKey((FoundationLogisticsResourceKind)r.Kind,
+                    r.Primary, r.Secondary), r.CargoMicro)).ToArray());
+    }
+
     internal bool Identical(FoundationSettledLogisticsCargo other) =>
         Cycle == other.Cycle && Binding == other.Binding &&
         CargoUnitCode == other.CargoUnitCode && Rows.SequenceEqual(other.Rows);

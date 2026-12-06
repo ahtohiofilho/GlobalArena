@@ -8,7 +8,11 @@ namespace GlobalArena.Simulation.Foundation;
 /// The same signed world and the same settlement policy must be used in
 /// both derivation and independent replay. No new freight coefficients.</summary>
 public sealed record FoundationMixedTemporalSettlementConfiguration(
-    WorldGenerationResult World, FoundationGameplayEconomicConfiguration Gameplay);
+    WorldGenerationResult World, FoundationGameplayEconomicConfiguration Gameplay)
+{
+    // Explicit research opt-in. No quote activation or balance defaults.
+    public bool RetainLogisticsCargoHistory { get; init; }
+}
 
 internal sealed record FoundationMixedTemporalFinancialResult(
     FoundationPhysicalEconomicAccountingProposal Accounting,
