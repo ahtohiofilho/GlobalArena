@@ -1,0 +1,15 @@
+# R246C2 — Exact detached coastal multimodal routing
+
+Base #981, all 3 workflows successful. Preserve both experimental autonomy laws and actual origin service capability. This increment is restricted to ground plus coastal maritime legs; longitudinal river connections and river/sea mouths are NOT in this solver. Transverse river resistance already in the ground link remains intact. No economic coefficient or actual game mode selected.
+
+## Search and legal transfer
+
+For a fixed maritime origin and destination, the shortest uniform sea-only distance minimizes the nondecreasing nonlinear leg cost (integer quantization can tie). Contract each such leg into a directed positive arc between the two land terminal cells, including both physical terminal charges and real external tariffs. Ground arcs are existing signed directional links. Dijkstra on this implicit graph is exact for its specified ground/coastal service domain. No arc resets the service at an arbitrary sea node; passing a port without landing changes nothing. A new sea leg entails real arrival on land and departure from land, with both terminal charges. No return-to-same-land macro arc needed with positive charges and unrestricted fresh departure from that land. Different legs may revisit a water tile, with separately paid transfers; legacy flat route auditor rejects repeated positions and is NOT reused for settlement.
+
+## Workload
+
+Store one sea-origin BFS predecessor/distance tree. Separate scalar candidate prices from path reconstruction; reconstruct only winning maritime witnesses, validate their prices. Lazy expansion at settled coastal land nodes examines all eligible destination terminals; does not construct a dense graph or all-pairs witness cache. This does not eliminate worst-case quadratic pair examinations and repeated sea BFS. Expose settled ground nodes, pair examinations and sea searches (including witness reconstruction); profile actual opening market workload before integration. No arbitrary shortlist, global all-pairs precomputation or performance claim. Public entry uses all real coastal accesses; internal restricted roster only supports controlled oracle tests.
+
+## Evidence
+
+Extend existing signed snapshot test: compare restricted four-or-fewer real terminal closure against independent Floyd-Warshall with exact ground-only paths and direct maritime prices; scalar quote parity, cost and continuity of winning physical witnesses, deterministic repeat; one full coastal-roster route must be no dearer than restricted/direct candidate. This is not an independent oracle of the entire multimodal domain. No additional workflow; retain this test class in focused suite. River half-edge/mouth handling, legal river-origin service, actual terminal access and transfer eligibility, nonlinear monetary audit and repeated-water evidence need dedicated treatment before settlement. Current cost arithmetic, port titles, tariffs, congestion and consolidation unchanged. No market activation, no merge. CI pending.

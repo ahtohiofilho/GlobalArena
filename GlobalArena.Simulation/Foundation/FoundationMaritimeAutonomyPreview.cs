@@ -59,6 +59,7 @@ public sealed class FoundationMaritimeLegIndex
     private readonly ulong _seaReference, _autonomy;
     private readonly FoundationMaritimeAutonomyLaw _law;
     private Dictionary<ulong, (ulong Parent, FoundationSpillMixedLink Link)> _previous = new();
+    private Dictionary<ulong, ulong> _distances = new();
     private ulong? _origin;
     public int SearchCount { get; private set; }
     public int LastVisitedSeaTiles { get; private set; }
@@ -114,32 +115,52 @@ public sealed class FoundationMaritimeLegIndex
     {
         if (_origin == origin) return;
         _previous = new();
-        var seen = new HashSet<ulong> { origin };
+        _distances = new() { [origin] = 0UL };
         var queue = new Queue<ulong>();
         queue.Enqueue(origin);
         while (queue.TryDequeue(out ulong at))
         {
             foreach (var (next, link) in _adj[at])
             {
-                if (!seen.Add(next)) continue;
+                if (!_distances.TryAdd(next, checked(_distances[at] + 2UL))) continue;
                 _previous.Add(next, (at, link));
                 queue.Enqueue(next);
             }
         }
         _origin = origin;
         SearchCount = checked(SearchCount + 1);
-        LastVisitedSeaTiles = seen.Count;
+        LastVisitedSeaTiles = _distances.Count;
     }
 
-    public FoundationMaritimeLegQuote? Quote(FoundationAquaticBankAccess origin, FoundationAquaticBankAccess destination)
+    private (ulong Distance, ulong Capability, ulong Departure, ulong Arrival,
+        ulong DepartureTariff, ulong ArrivalTariff, ulong Sea)? Price(
+        FoundationAquaticBankAccess origin, FoundationAquaticBankAccess destination)
     {
         if (origin.Land == destination.Land || !_ports.TryGetValue(origin, out var departure) ||
             !_ports.TryGetValue(destination, out var arrival))
             throw new ArgumentException("Distinct real coastal land terminals required.");
         EnsureOrigin(origin.Water.Ordinal);
+        if (!_distances.TryGetValue(destination.Water.Ordinal, out ulong distance)) return null;
+        ulong capability = _capabilities[origin];
+        return (distance, capability,
+            departure.A.Kind == FoundationMixedLocationKind.GroundTile ? departure.AtoBHalfMicro : departure.BtoAHalfMicro,
+            arrival.A.Kind == FoundationMixedLocationKind.SeaTile ? arrival.AtoBHalfMicro : arrival.BtoAHalfMicro,
+            departure.SellerTariffHalfMicro, arrival.SellerTariffHalfMicro,
+            FoundationMaritimeAutonomyPreview.Quote(_seaReference, distance, _autonomy, capability, _law));
+    }
+
+    // Scalar only: no witness allocation for losing candidate arcs.
+    internal ulong? PriceHalfMicro(FoundationAquaticBankAccess origin, FoundationAquaticBankAccess destination)
+    {
+        if (Price(origin, destination) is not { } p) return null;
+        return checked(p.Departure + p.Arrival + p.DepartureTariff + p.ArrivalTariff + p.Sea);
+    }
+
+    public FoundationMaritimeLegQuote? Quote(FoundationAquaticBankAccess origin, FoundationAquaticBankAccess destination)
+    {
+        if (Price(origin, destination) is not { } p) return null;
         var path = new List<FoundationSpillMixedLink>();
         ulong at = destination.Water.Ordinal;
-        if (at != origin.Water.Ordinal && !_previous.ContainsKey(at)) return null;
         while (at != origin.Water.Ordinal)
         {
             var step = _previous[at];
@@ -147,13 +168,8 @@ public sealed class FoundationMaritimeLegIndex
             at = step.Parent;
         }
         path.Reverse();
-        ulong distance = checked((ulong)path.Count * 2UL);
-        ulong capability = _capabilities[origin];
-        var quote = new FoundationMaritimeLegQuote(origin, destination, distance, capability,
-            departure.A.Kind == FoundationMixedLocationKind.GroundTile ? departure.AtoBHalfMicro : departure.BtoAHalfMicro,
-            arrival.A.Kind == FoundationMixedLocationKind.SeaTile ? arrival.AtoBHalfMicro : arrival.BtoAHalfMicro,
-            departure.SellerTariffHalfMicro, arrival.SellerTariffHalfMicro,
-            FoundationMaritimeAutonomyPreview.Quote(_seaReference, distance, _autonomy, capability, _law),
+        var quote = new FoundationMaritimeLegQuote(origin, destination, p.Distance, p.Capability,
+            p.Departure, p.Arrival, p.DepartureTariff, p.ArrivalTariff, p.Sea,
             Array.AsReadOnly(path.ToArray()));
         _ = quote.TotalHalfMicro;
         return quote;
