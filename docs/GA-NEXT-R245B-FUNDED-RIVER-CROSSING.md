@@ -1,0 +1,5 @@
+# R245B — Funded transversal crossing acceptance
+
+R245A #959 63b2f54: 16 successful workflows; focused 341/341; 788 noncanonical flow edges, 526 canonical, 8406 unchanged, 1314 lower hypothetical capital returns; zero-capital mixed graph unchanged.
+
+One focused paired regression uses an existing real navigable edge on the signed seed 20261012, same opening worker relocated to a real bank solely for test setup, same treasury, same 1.6 monetary-unit funded intent and actual worker schedule over two closes. No synthetic river, route, fare or added market demand. Verify funding debit plus actual sale credits, work before and after completion, absence of premature capital, activated capital and mixed freight quote, replay for each close, equal natural quotes, higher post-investment cost with width. Test profile capital supplied at opening is a controlled fixture, not a production grant. No new workflow, no changes to gameplay, UI, coefficients or activation defaults. The test is not a claim that market deliveries must use this crossing. Local manual QA remains pending.
