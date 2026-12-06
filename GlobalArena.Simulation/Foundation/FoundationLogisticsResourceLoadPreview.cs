@@ -33,6 +33,29 @@ public static class FoundationLogisticsResourceLoadPreview
             potential.PotentialTopology.FineParameters != graph.Topology.FineParameters)
             throw new InvalidOperationException("Resource projection requires the same signed world.");
         var reaches = potential.Reaches.ToDictionary(r => r.FromHalf.Edge.Value);
+        return ProjectCore(graph, directedLoads, id =>
+            (reaches[id].FromHalf.Endpoint, reaches[id].ToHalf.Endpoint));
+    }
+
+    // Trusted caller already audited the seller-specific deliveries against
+    // graphs from the same opening. Reuse the graph's hydrology, not a new
+    // world generation, and do not infer physical loads from participant UI.
+    internal static IReadOnlyList<FoundationLogisticsResourceLoad> ProjectAuditedGraph(
+        FoundationSpillMixedFreightPreview graph,
+        IEnumerable<FoundationMixedDirectedCargoLoad> directedLoads)
+    {
+        var endpoints = graph.Thermal.Readings
+            .Where(r => r.Kind == FoundationFineRiverKind.NavigableCandidate)
+            .ToDictionary(r => r.Hydraulic.Edge.Flow.Edge.Value,
+                r => (r.Hydraulic.Edge.Flow.From, r.Hydraulic.Edge.Flow.To));
+        return ProjectCore(graph, directedLoads, id => endpoints[id]);
+    }
+
+    private static IReadOnlyList<FoundationLogisticsResourceLoad> ProjectCore(
+        FoundationSpillMixedFreightPreview graph,
+        IEnumerable<FoundationMixedDirectedCargoLoad> directedLoads,
+        Func<ulong, (StrategicVertexId From, StrategicVertexId To)> endpoints)
+    {
         var links = new Dictionary<(FoundationMixedLocation, FoundationMixedLocation), FoundationSpillMixedLink>();
         foreach (var link in graph.Links)
         {
@@ -47,7 +70,7 @@ public static class FoundationLogisticsResourceLoadPreview
             if (row is null || !row.Commodity.IsValid || row.CargoMicro == 0 ||
                 !links.TryGetValue((row.From, row.To), out var link) || row.Kind != link.Kind)
                 throw new ArgumentException("Invalid directed cargo or unknown frozen link.", nameof(directedLoads));
-            foreach (var key in ResourcesForLink(link, reaches))
+            foreach (var key in ResourcesForLink(link, endpoints))
                 Add(key, row.CargoMicro);
         }
         return Array.AsReadOnly(totals.OrderBy(x => x.Key.Kind)
@@ -58,7 +81,12 @@ public static class FoundationLogisticsResourceLoadPreview
     // The same physical decomposition is used by load and quote projections.
     internal static IEnumerable<FoundationLogisticsResourceKey> ResourcesForLink(
         FoundationSpillMixedLink link,
-        IReadOnlyDictionary<ulong, FoundationCanonicalRiverCapacityReading> reaches)
+        IReadOnlyDictionary<ulong, FoundationCanonicalRiverCapacityReading> reaches) =>
+        ResourcesForLink(link, id => (reaches[id].FromHalf.Endpoint, reaches[id].ToHalf.Endpoint));
+
+    private static IEnumerable<FoundationLogisticsResourceKey> ResourcesForLink(
+        FoundationSpillMixedLink link,
+        Func<ulong, (StrategicVertexId From, StrategicVertexId To)> endpoints)
     {
         switch (link.Kind)
         {
@@ -82,20 +110,20 @@ public static class FoundationLogisticsResourceLoadPreview
                 bool ar = link.A.Kind == FoundationMixedLocationKind.RiverEdge;
                 bool br = link.B.Kind == FoundationMixedLocationKind.RiverEdge;
                 if (!ar && !br) break;
-                var a = ar ? reaches[link.A.Ordinal] : null;
-                var b = br ? reaches[link.B.Ordinal] : null;
+                var a = ar ? endpoints(link.A.Ordinal) : default;
+                var b = br ? endpoints(link.B.Ordinal) : default;
                 StrategicVertexId junction;
-                if (a is not null && b is not null)
-                    junction = new[] { a.FromHalf.Endpoint, a.ToHalf.Endpoint }
-                        .Intersect(new[] { b.FromHalf.Endpoint, b.ToHalf.Endpoint }).Single();
+                if (ar && br)
+                    junction = new[] { a.From, a.To }
+                        .Intersect(new[] { b.From, b.To }).Single();
                 else
-                    junction = (a ?? b)!.ToHalf.Endpoint;
-                if (a is not null)
+                    junction = ar ? a.To : b.To;
+                if (ar)
                     yield return new(FoundationLogisticsResourceKind.RiverHalfReach,
-                        a.FromHalf.Edge.Value, junction.Value);
-                if (b is not null)
+                        link.A.Ordinal, junction.Value);
+                if (br)
                     yield return new(FoundationLogisticsResourceKind.RiverHalfReach,
-                        b.FromHalf.Edge.Value, junction.Value);
+                        link.B.Ordinal, junction.Value);
                 break;
             default:
                 throw new InvalidOperationException("Unknown freight link kind.");

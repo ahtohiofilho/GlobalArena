@@ -14,7 +14,8 @@ internal sealed record FoundationMixedTemporalFinancialResult(
     FoundationPhysicalEconomicAccountingProposal Accounting,
     FoundationSettledSellerCargo SellerCargo,
     IReadOnlyDictionary<CivilizationId, IReadOnlyList<FoundationPhysicalTradeEdgeLoad>> ParticipantCrossings,
-    IReadOnlyDictionary<CivilizationId, IReadOnlyList<FoundationMixedTradeGeometrySegment>> ParticipantGeometry);
+    IReadOnlyDictionary<CivilizationId, IReadOnlyList<FoundationMixedTradeGeometrySegment>> ParticipantGeometry,
+    FoundationSettledLogisticsCargo LogisticsCargo);
 
 internal static class FoundationMixedTemporalFinancialBridge
 {
@@ -96,6 +97,10 @@ internal static class FoundationMixedTemporalFinancialBridge
                         s.TotalCargoMicro,new(id,kind,actual.InfrastructureOwner),
                         s.ByCommodity.Select(c => new FoundationPhysicalEdgeCommodityLoad(c.Commodity,c.CargoMicro)).ToArray());
                 }).OrderBy(e => e.Edge.FineStrategicEdgeId.Value).ToArray()));
-        return new(result, sellerCargo, crossings, geometry);
+        var logisticsCargo = new FoundationSettledLogisticsCargo(ordinal,
+            freightSource.WorldBinding ?? throw new InvalidOperationException("Missing signed world."),
+            policy.Cargo.CargoUnitCode, arm.AuditedResourceLoads ??
+                throw new InvalidOperationException("Missing mixed resource audit."));
+        return new(result, sellerCargo, crossings, geometry, logisticsCargo);
     }
 }
