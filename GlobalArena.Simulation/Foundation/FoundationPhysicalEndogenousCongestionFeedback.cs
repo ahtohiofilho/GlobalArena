@@ -89,15 +89,28 @@ public static class FoundationPhysicalEndogenousCongestionFeedback
 
     internal static ulong CalculateCongestedRate(
         ulong freePhysicalCostMicro, ulong cargoLoadMicro,
-        ulong referenceLoadMicro)
+        ulong referenceLoadMicro) =>
+        CalculateCongestedRate(freePhysicalCostMicro, cargoLoadMicro,
+            referenceLoadMicro, BigInteger.One, BigInteger.One);
+
+    // A single quartic evaluator for legacy and capital-sensitive profiles.
+    // Sensitivity is a nonnegative rational fraction of the legacy surcharge.
+    internal static ulong CalculateCongestedRate(
+        ulong freePhysicalCostMicro, ulong cargoLoadMicro,
+        ulong referenceLoadMicro, BigInteger sensitivityNumerator,
+        BigInteger sensitivityDenominator)
     {
+        if (sensitivityDenominator <= BigInteger.Zero ||
+            sensitivityNumerator < BigInteger.Zero ||
+            sensitivityNumerator > sensitivityDenominator)
+            throw new ArgumentOutOfRangeException(nameof(sensitivityNumerator));
         if (freePhysicalCostMicro > 0UL &&
             referenceLoadMicro == UnboundedNaturalCargoCapacity)
             return freePhysicalCostMicro;
         if (freePhysicalCostMicro == 0UL || referenceLoadMicro == 0UL)
             throw new ArgumentOutOfRangeException(nameof(referenceLoadMicro),
                 "Both base physical rate and reference carrying scale must be positive.");
-        if (cargoLoadMicro == 0UL)
+        if (cargoLoadMicro == 0UL || sensitivityNumerator.IsZero)
             return freePhysicalCostMicro;
 
         // BigInteger avoids unsigned intermediate overflow for large worlds,
@@ -108,8 +121,9 @@ public static class FoundationPhysicalEndogenousCongestionFeedback
         // charged one micro-unit for EVERY positive load, even if the true
         // quartic cost was less than one trillionth of a micro-unit.
         // This is a numerical rule, not a minimum congestion toll.
-        BigInteger surcharge = (new BigInteger(freePhysicalCostMicro) * load4
-            + cap4 / 2) / cap4;
+        BigInteger divisor = cap4 * sensitivityDenominator;
+        BigInteger surcharge = (new BigInteger(freePhysicalCostMicro) * load4 *
+            sensitivityNumerator + divisor / 2) / divisor;
         BigInteger total = new BigInteger(freePhysicalCostMicro) + surcharge;
         if (total > ulong.MaxValue)
             throw new OverflowException(
