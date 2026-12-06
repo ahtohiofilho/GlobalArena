@@ -47,49 +47,58 @@ public static class FoundationLogisticsResourceLoadPreview
             if (row is null || !row.Commodity.IsValid || row.CargoMicro == 0 ||
                 !links.TryGetValue((row.From, row.To), out var link) || row.Kind != link.Kind)
                 throw new ArgumentException("Invalid directed cargo or unknown frozen link.", nameof(directedLoads));
-            switch (link.Kind)
-            {
-                case FoundationMixedFreightLinkKind.Ground:
-                    if (link.GroundEdge is not { } ground)
-                        throw new InvalidOperationException("Ground crossing lacks physical identity.");
-                    Add(new(FoundationLogisticsResourceKind.GroundCrossing, ground.Value), row.CargoMicro);
-                    break;
-                case FoundationMixedFreightLinkKind.PortAccess:
-                    if (link.PortAccess is not { } port)
-                        throw new InvalidOperationException("Port lacks bank identity.");
-                    var kind = port.Water.Kind switch
-                    {
-                        FoundationAquaticLocationKind.SeaTile => FoundationLogisticsResourceKind.MaritimeAccess,
-                        FoundationAquaticLocationKind.RiverEdge => FoundationLogisticsResourceKind.RiverBankAccess,
-                        _ => throw new InvalidOperationException("Unknown port water kind.")
-                    };
-                    Add(new(kind, port.Land.Value, port.Water.Ordinal), row.CargoMicro);
-                    break;
-                case FoundationMixedFreightLinkKind.Aquatic:
-                    bool ar = link.A.Kind == FoundationMixedLocationKind.RiverEdge;
-                    bool br = link.B.Kind == FoundationMixedLocationKind.RiverEdge;
-                    if (!ar && !br) break;
-                    var a = ar ? reaches[link.A.Ordinal] : null;
-                    var b = br ? reaches[link.B.Ordinal] : null;
-                    StrategicVertexId junction;
-                    if (a is not null && b is not null)
-                        junction = new[] { a.FromHalf.Endpoint, a.ToHalf.Endpoint }
-                            .Intersect(new[] { b.FromHalf.Endpoint, b.ToHalf.Endpoint }).Single();
-                    else
-                        junction = (a ?? b)!.ToHalf.Endpoint;
-                    if (a is not null)
-                        Add(new(FoundationLogisticsResourceKind.RiverHalfReach,
-                            a.FromHalf.Edge.Value, junction.Value), row.CargoMicro);
-                    if (b is not null)
-                        Add(new(FoundationLogisticsResourceKind.RiverHalfReach,
-                            b.FromHalf.Edge.Value, junction.Value), row.CargoMicro);
-                    break;
-                default:
-                    throw new InvalidOperationException("Unknown freight link kind.");
-            }
+            foreach (var key in ResourcesForLink(link, reaches))
+                Add(key, row.CargoMicro);
         }
         return Array.AsReadOnly(totals.OrderBy(x => x.Key.Kind)
             .ThenBy(x => x.Key.Primary).ThenBy(x => x.Key.Secondary)
             .Select(x => new FoundationLogisticsResourceLoad(x.Key, x.Value)).ToArray());
+    }
+
+    // The same physical decomposition is used by load and quote projections.
+    internal static IEnumerable<FoundationLogisticsResourceKey> ResourcesForLink(
+        FoundationSpillMixedLink link,
+        IReadOnlyDictionary<ulong, FoundationCanonicalRiverCapacityReading> reaches)
+    {
+        switch (link.Kind)
+        {
+            case FoundationMixedFreightLinkKind.Ground:
+                if (link.GroundEdge is not { } ground)
+                    throw new InvalidOperationException("Ground crossing lacks physical identity.");
+                yield return new(FoundationLogisticsResourceKind.GroundCrossing, ground.Value);
+                break;
+            case FoundationMixedFreightLinkKind.PortAccess:
+                if (link.PortAccess is not { } port)
+                    throw new InvalidOperationException("Port lacks bank identity.");
+                var kind = port.Water.Kind switch
+                {
+                    FoundationAquaticLocationKind.SeaTile => FoundationLogisticsResourceKind.MaritimeAccess,
+                    FoundationAquaticLocationKind.RiverEdge => FoundationLogisticsResourceKind.RiverBankAccess,
+                    _ => throw new InvalidOperationException("Unknown port water kind.")
+                };
+                yield return new(kind, port.Land.Value, port.Water.Ordinal);
+                break;
+            case FoundationMixedFreightLinkKind.Aquatic:
+                bool ar = link.A.Kind == FoundationMixedLocationKind.RiverEdge;
+                bool br = link.B.Kind == FoundationMixedLocationKind.RiverEdge;
+                if (!ar && !br) break;
+                var a = ar ? reaches[link.A.Ordinal] : null;
+                var b = br ? reaches[link.B.Ordinal] : null;
+                StrategicVertexId junction;
+                if (a is not null && b is not null)
+                    junction = new[] { a.FromHalf.Endpoint, a.ToHalf.Endpoint }
+                        .Intersect(new[] { b.FromHalf.Endpoint, b.ToHalf.Endpoint }).Single();
+                else
+                    junction = (a ?? b)!.ToHalf.Endpoint;
+                if (a is not null)
+                    yield return new(FoundationLogisticsResourceKind.RiverHalfReach,
+                        a.FromHalf.Edge.Value, junction.Value);
+                if (b is not null)
+                    yield return new(FoundationLogisticsResourceKind.RiverHalfReach,
+                        b.FromHalf.Edge.Value, junction.Value);
+                break;
+            default:
+                throw new InvalidOperationException("Unknown freight link kind.");
+        }
     }
 }
