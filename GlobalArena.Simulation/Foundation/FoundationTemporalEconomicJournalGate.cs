@@ -524,13 +524,13 @@ public static class FoundationTemporalEconomicJournalGate
             c => c.CashCreditScaled);
         var observed = retainLocalPriceHistory ? ev.AuditedLocalPrices!.Prices.Select(p =>
             new CivilizationObservedMarketPrice(p.Node, p.Commodity, p.PriceMicro, ordinal)) : null;
-        var resourceHistory = mixedSettlement?.RetainLogisticsCargoHistory == true
+        var resourceHistory = (mixedSettlement?.RetainLogisticsCargoHistory == true || mixedSettlement?.CongestionResearch is not null)
             ? (ev.AuditedLogisticsCargo ?? throw new InvalidOperationException("Missing audited resource cargo."))
                 .Rows.Select(r => new CivilizationSettledLogisticsResourceCargo(
                     (byte)r.Resource.Kind, r.Resource.Primary, r.Resource.Secondary, r.CargoMicro))
             : null;
         var state = staged.RecordAuditedEconomicCycle(
-            ordinal, policy.Cargo.CargoUnitCode, amounts, nextFreight, observed, resourceHistory);
+            ordinal, policy.Cargo.CargoUnitCode, amounts, nextFreight, observed, resourceHistory, mixed?.CongestionMemory);
         if (beginning.HumanEfficiency is { } efficiency)
         {
             if (!ReferenceEquals(staged.HumanEfficiency, efficiency) ||

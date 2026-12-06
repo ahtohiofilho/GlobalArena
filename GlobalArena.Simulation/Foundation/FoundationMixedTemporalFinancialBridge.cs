@@ -12,6 +12,7 @@ public sealed record FoundationMixedTemporalSettlementConfiguration(
 {
     // Explicit research opt-in. No quote activation or balance defaults.
     public bool RetainLogisticsCargoHistory { get; init; }
+    public FoundationLogisticsCongestionResearchPolicy? CongestionResearch { get; init; }
 }
 
 internal sealed record FoundationMixedTemporalFinancialResult(
@@ -19,7 +20,8 @@ internal sealed record FoundationMixedTemporalFinancialResult(
     FoundationSettledSellerCargo SellerCargo,
     IReadOnlyDictionary<CivilizationId, IReadOnlyList<FoundationPhysicalTradeEdgeLoad>> ParticipantCrossings,
     IReadOnlyDictionary<CivilizationId, IReadOnlyList<FoundationMixedTradeGeometrySegment>> ParticipantGeometry,
-    FoundationSettledLogisticsCargo LogisticsCargo);
+    FoundationSettledLogisticsCargo LogisticsCargo,
+    CivilizationLogisticsCongestionMemory? CongestionMemory);
 
 internal static class FoundationMixedTemporalFinancialBridge
 {
@@ -34,7 +36,7 @@ internal static class FoundationMixedTemporalFinancialBridge
             throw new InvalidOperationException("Mixed journal requires its exact signed freight and settlement policy.");
         var market = FoundationTemporalNativeMarketInputs.FromTemporal(beginning, calendar, policy.Demand, installed);
         var arm = FoundationRiverShadowMarket.EvaluateMixedInputs(freightSource, configuration.World,
-            incidence, fine, configuration.Gameplay, market);
+            incidence, fine, configuration.Gameplay, market, configuration.CongestionResearch);
         var sales = arm.Sales;
         var roster = beginning.Civilizations.Civilizations.OrderBy(c => c.Value).ToArray();
         var lines = sales.Select(s => new FoundationPhysicalEconomicAccountingLine(s.Ordinal,
@@ -105,6 +107,10 @@ internal static class FoundationMixedTemporalFinancialBridge
             freightSource.WorldBinding ?? throw new InvalidOperationException("Missing signed world."),
             policy.Cargo.CargoUnitCode, arm.AuditedResourceLoads ??
                 throw new InvalidOperationException("Missing mixed resource audit."));
-        return new(result, sellerCargo, crossings, geometry, logisticsCargo);
+        var congestion = configuration.CongestionResearch is { } research
+            ? FoundationSettledLogisticsCongestion.Next(beginning, logisticsCargo, research,
+                arm.AuditedResourceProfiles ?? throw new InvalidOperationException("Missing audited resource profiles."))
+            : null;
+        return new(result, sellerCargo, crossings, geometry, logisticsCargo, congestion);
     }
 }

@@ -655,7 +655,8 @@ public sealed class WorldState
             verifiedCivilizationCreditsScaled,
         IEnumerable<CivilizationSettledFreightQuote> nextFreightQuotes,
         IEnumerable<CivilizationObservedMarketPrice>? observedPrices = null,
-        IEnumerable<CivilizationSettledLogisticsResourceCargo>? logisticsCargo = null)
+        IEnumerable<CivilizationSettledLogisticsResourceCargo>? logisticsCargo = null,
+        CivilizationLogisticsCongestionMemory? congestionMemory = null)
     {
         if (WorldBinding is null || !Treasury.IsInitialized ||
             !Transport.HasMonetaryConstructionCosts ||
@@ -664,7 +665,7 @@ public sealed class WorldState
                 "Economic settlement needs a real bound market and treasury.");
         var settled = Treasury.CloseVerifiedEconomicCycle(
             ordinal, cargoUnitCode, verifiedCivilizationCreditsScaled,
-            nextFreightQuotes, observedPrices, logisticsCargo);
+            nextFreightQuotes, observedPrices, logisticsCargo, congestionMemory);
         return new WorldState(
             Revision, WorldBinding, Civilizations, Territory, Diplomacy,
             Economy, Population, Warfare, Workers, Transport, settled, CityResidences, EdgeTravels, Constructions, WorkerOrders, ProductiveInfrastructure, PurchasedDemography, HumanEfficiency);
@@ -1221,7 +1222,8 @@ public sealed class WorldState
         }
         else if (treasury.LastSettledFreightQuotes.Count != 0 ||
                  treasury.LastSettledCargoUnitCode is not null ||
-                 treasury.LastSettledLogisticsCargo is not null)
+                 treasury.LastSettledLogisticsCargo is not null ||
+                 treasury.LogisticsCongestionMemory is not null)
             throw new InvalidOperationException(
                 "Unsettled worlds cannot carry invented freight history.");
 

@@ -74,11 +74,37 @@ public static class FoundationLogisticsResourceCongestionPreview
         if (potential.PotentialTopology.SourceIdentity != graph.Topology.SourceIdentity ||
             potential.PotentialTopology.FineParameters != graph.Topology.FineParameters)
             throw new InvalidOperationException("Resource profiles require a matching signed world.");
+        return BuildProfilesCore(potential.Reaches, graph, sensitivity, snapshot);
+    }
+
+    // Use the already-generated operational directional readings, avoiding
+    // a second hydrology/topology generation during a real economic close.
+    internal static IReadOnlyList<FoundationLogisticsResourceProfile> ProfilesFromAuditedGraph(
+        FoundationSpillMixedFreightPreview graph, WorldState snapshot,
+        FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo)
+    {
+        _ = FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(referenceFlow, referenceFlow, referenceCargo);
+        var reaches = graph.Directional.Readings.Select(r =>
+        {
+            var f = r.River.Hydraulic.Edge.Flow;
+            return new FoundationCanonicalRiverCapacityReading(r.River,
+                FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(f.FlowRaw, referenceFlow, referenceCargo),
+                r.Rate, new(f.Edge, f.From), new(f.Edge, f.To));
+        });
+        return BuildProfilesCore(reaches, graph, sensitivity, snapshot);
+    }
+
+    private static IReadOnlyList<FoundationLogisticsResourceProfile> BuildProfilesCore(
+        IEnumerable<FoundationCanonicalRiverCapacityReading> readings,
+        FoundationSpillMixedFreightPreview graph,
+        FoundationLogisticsSensitivityReferences sensitivity, WorldState? snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(sensitivity);
         var inventory = snapshot?.Transport.Edges.ToDictionary(e => e.Edge);
         foreach (uint alpha in new[] { sensitivity.GroundMicro, sensitivity.PortMicro, sensitivity.RiverMicro })
             if (alpha > FoundationCapitalSensitiveCongestionPreview.SensitivityScale)
                 throw new ArgumentOutOfRangeException(nameof(sensitivity));
-        var reaches = potential.Reaches.ToDictionary(r => r.FromHalf.Edge.Value);
+        var reaches = readings.ToDictionary(r => r.FromHalf.Edge.Value);
         var profiles = new Dictionary<FoundationLogisticsResourceKey, FoundationLogisticsResourceProfile>();
         foreach (var link in graph.Links)
         foreach (var key in FoundationLogisticsResourceLoadPreview.ResourcesForLink(link, reaches))
@@ -139,6 +165,29 @@ public static class FoundationLogisticsResourceCongestionPreview
         var old = previous?.ToDictionary(p => p.Profile.Resource);
         if (old is not null && (old.Count != rows.Count || old.Keys.Any(k => !rows.ContainsKey(k))))
             throw new ArgumentException("Previous resource coverage differs.", nameof(previous));
+        return NextCore(rows, cargo, smoothingDenominator,
+            old?.ToDictionary(x => x.Key, x => (x.Value.ForwardNextSurchargeHalfMicro,
+                x.Value.ReverseNextSurchargeHalfMicro)));
+    }
+
+    internal static IReadOnlyList<FoundationLogisticsResourceQuote> NextSparse(
+        IEnumerable<FoundationLogisticsResourceProfile> profiles,
+        IEnumerable<FoundationLogisticsResourceLoad> loads, uint smoothingDenominator,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)> previous)
+    {
+        var rows = profiles.ToDictionary(p => p.Resource);
+        var cargo = loads.ToDictionary(l => l.Resource, l => l.CargoMicro);
+        if (smoothingDenominator == 0 || cargo.Keys.Any(k => !rows.ContainsKey(k)) ||
+            previous.Keys.Any(k => !rows.ContainsKey(k)))
+            throw new InvalidOperationException("Unknown resource or invalid smoothing in canonical candidate update.");
+        return NextCore(rows, cargo, smoothingDenominator, previous);
+    }
+
+    private static IReadOnlyList<FoundationLogisticsResourceQuote> NextCore(
+        IReadOnlyDictionary<FoundationLogisticsResourceKey, FoundationLogisticsResourceProfile> rows,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey, ulong> cargo, uint smoothingDenominator,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)>? previous)
+    {
         var next = new List<FoundationLogisticsResourceQuote>(rows.Count);
         foreach (var p in rows.Values.OrderBy(x => x.Resource.Kind)
             .ThenBy(x => x.Resource.Primary).ThenBy(x => x.Resource.Secondary))
@@ -157,16 +206,15 @@ public static class FoundationLogisticsResourceCongestionPreview
                 FoundationLogisticsCapitalComparisonPreview.ProjectUniversalFiniteReferenceCargo(
                     p.NaturalReferenceCargoMicro, p.ActivatedCapitalMoneyMicro,
                     p.ReferenceConstructionMoneyMicro ?? throw new ArgumentException("Missing capital reference."));
-            var prior = old?.GetValueOrDefault(p.Resource);
-            bool carry = prior is not null;
+            var prior = previous?.GetValueOrDefault(p.Resource) ?? (0UL, 0UL);
             ulong load = cargo.GetValueOrDefault(p.Resource);
             ulong Update(ulong free, ulong priorSurcharge) =>
                 FoundationCapitalSensitiveCongestionPreview.NextSurcharge(
                     free, priorSurcharge, load, capacity, p.PrimitiveSensitivityMicro,
                     smoothingDenominator, p.ActivatedCapitalMoneyMicro, p.ReferenceConstructionMoneyMicro);
             next.Add(new(p, capacity, load,
-                Update(p.ForwardFreeHalfMicro, carry ? prior!.ForwardNextSurchargeHalfMicro : 0UL),
-                Update(p.ReverseFreeHalfMicro, carry ? prior!.ReverseNextSurchargeHalfMicro : 0UL)));
+                Update(p.ForwardFreeHalfMicro, prior.Item1),
+                Update(p.ReverseFreeHalfMicro, prior.Item2)));
         }
         return Array.AsReadOnly(next.ToArray());
     }

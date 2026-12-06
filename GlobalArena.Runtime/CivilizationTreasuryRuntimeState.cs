@@ -58,6 +58,16 @@ public sealed record CivilizationSettledFreightQuote(
 internal sealed record CivilizationSettledLogisticsResourceCargo(
     byte Kind, ulong Primary, ulong Secondary, ulong CargoMicro);
 
+// Candidate congestion memory, in half-money-micro units. Sparse zero rows
+// are implicit; the signed policy cannot be changed during a running trial.
+internal sealed record CivilizationLogisticsCongestionPolicy(
+    uint GroundMicro, uint PortMicro, uint RiverMicro, long RiverReferenceFlowRaw,
+    ulong RiverReferenceCargoMicro, uint SmoothingDenominator);
+internal sealed record CivilizationLogisticsSurcharge(
+    byte Kind, ulong Primary, ulong Secondary, ulong Forward, ulong Reverse);
+internal sealed record CivilizationLogisticsCongestionMemory(
+    CivilizationLogisticsCongestionPolicy Policy, IReadOnlyList<CivilizationLogisticsSurcharge> Rows);
+
 public sealed record CivilizationObservedMarketPrice(
     PhysicalTacticalTileId Node, CommodityId Commodity, ulong PriceMicro, ulong ObservedCycleOrdinal);
 
@@ -83,6 +93,8 @@ public sealed class CivilizationTreasuryRuntimeState
     // including empty, is the last consecutive closed cycle's cargo only.
     internal IReadOnlyList<CivilizationSettledLogisticsResourceCargo>? LastSettledLogisticsCargo { get; }
 
+    internal CivilizationLogisticsCongestionMemory? LogisticsCongestionMemory { get; }
+
     public bool HasClosedEconomicCycle =>
         LastSettledEconomicCycleOrdinal > 0UL;
 
@@ -102,7 +114,8 @@ public sealed class CivilizationTreasuryRuntimeState
         string cargoUnitCode, CivilizationSettledFreightQuote[] quotes,
         IReadOnlyList<CivilizationObservedMarketPrice>? localPrices = null,
         ulong? navalSettlementOrdinal = null,
-        IReadOnlyList<CivilizationSettledLogisticsResourceCargo>? logisticsCargo = null)
+        IReadOnlyList<CivilizationSettledLogisticsResourceCargo>? logisticsCargo = null,
+        CivilizationLogisticsCongestionMemory? congestionMemory = null)
     {
         IsInitialized = source.IsInitialized;
         Accounts = Array.AsReadOnly(accounts);
@@ -111,6 +124,7 @@ public sealed class CivilizationTreasuryRuntimeState
         LastSettledFreightQuotes = Array.AsReadOnly(quotes);
         LocalPriceHistory = localPrices ?? source.LocalPriceHistory;
         LastSettledLogisticsCargo = logisticsCargo ?? source.LastSettledLogisticsCargo;
+        LogisticsCongestionMemory = congestionMemory ?? source.LogisticsCongestionMemory;
         LastNavalSettlementCycleOrdinal = navalSettlementOrdinal ?? source.LastNavalSettlementCycleOrdinal;
     }
 
@@ -221,7 +235,8 @@ public sealed class CivilizationTreasuryRuntimeState
         IReadOnlyDictionary<CivilizationId, BigInteger> creditsScaled,
         IEnumerable<CivilizationSettledFreightQuote> nextFreightQuotes,
         IEnumerable<CivilizationObservedMarketPrice>? observedPrices = null,
-        IEnumerable<CivilizationSettledLogisticsResourceCargo>? logisticsCargo = null)
+        IEnumerable<CivilizationSettledLogisticsResourceCargo>? logisticsCargo = null,
+        CivilizationLogisticsCongestionMemory? congestionMemory = null)
     {
         ArgumentNullException.ThrowIfNull(creditsScaled);
         ArgumentNullException.ThrowIfNull(nextFreightQuotes);
@@ -291,8 +306,28 @@ public sealed class CivilizationTreasuryRuntimeState
             resourceHistory = Array.AsReadOnly(rows.OrderBy(r => r.Kind).ThenBy(r => r.Primary)
                 .ThenBy(r => r.Secondary).ToArray());
         }
+        if (LogisticsCongestionMemory is not null &&
+            (congestionMemory is null || congestionMemory.Policy != LogisticsCongestionMemory.Policy))
+            throw new InvalidOperationException("Cannot disable or change deployed congestion research policy.");
+        if (congestionMemory is not null)
+        {
+            if (resourceHistory is null || (LogisticsCongestionMemory is null && economicCycleOrdinal != 1UL))
+                throw new InvalidOperationException("Congestion memory requires consecutive cargo history from first close.");
+            var p = congestionMemory.Policy;
+            var rows = congestionMemory.Rows.ToArray();
+            if (p.GroundMicro > 1_000_000 || p.PortMicro > 1_000_000 || p.RiverMicro > 1_000_000 ||
+                p.RiverReferenceFlowRaw <= 0 || p.RiverReferenceCargoMicro == 0 ||
+                p.RiverReferenceCargoMicro == ulong.MaxValue || p.SmoothingDenominator == 0 ||
+                rows.Any(r => r is null || r.Kind < 1 || r.Kind > 4 || r.Primary == 0 ||
+                    (r.Kind == 1 ? r.Secondary != 0 : r.Secondary == 0) ||
+                    (r.Forward == 0 && r.Reverse == 0) || (r.Kind != 4 && r.Forward != r.Reverse)) ||
+                rows.Select(r => (r.Kind, r.Primary, r.Secondary)).Distinct().Count() != rows.Length)
+                throw new InvalidOperationException("Invalid canonical candidate congestion memory.");
+            congestionMemory = new(p, Array.AsReadOnly(rows.OrderBy(r => r.Kind)
+                .ThenBy(r => r.Primary).ThenBy(r => r.Secondary).ToArray()));
+        }
         return new CivilizationTreasuryRuntimeState(
             this, next, economicCycleOrdinal, cargoUnitCode, quotes, history,
-            logisticsCargo: resourceHistory);
+            logisticsCargo: resourceHistory, congestionMemory: congestionMemory);
     }
 }
