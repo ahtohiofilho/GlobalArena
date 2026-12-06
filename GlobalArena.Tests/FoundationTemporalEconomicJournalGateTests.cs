@@ -6275,10 +6275,11 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void R219AExplicitCropUsesArrivalRemainderAndCanonicalMarketReplay(bool mixedFreight, bool retainResourceHistory)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public void R219AExplicitCropUsesArrivalRemainderAndCanonicalMarketReplay(bool mixedFreight, bool retainResourceHistory, bool retainCongestion)
     {
         var (world, worker, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -6321,7 +6322,9 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), policy,
             fine, signature, persistentMoneyMicroPerWholeWork: 1_000_000UL, agriculture: agriculture,
             mixedSettlement: mixedFreight ? new(demo.Session.GeneratedWorld, gameplay)
-                { RetainLogisticsCargoHistory = retainResourceHistory } : null);
+                { RetainLogisticsCargoHistory = retainResourceHistory,
+                  CongestionResearch = retainCongestion ? new(new(50_000U, 1_000_000U, 500_000U),
+                      1_000_000L, 500_000UL, 4U) : null } : null);
         var context = new SimulationContext(new TurnNumber(1UL), new SimulationSeed(712UL));
         var commands = new ISimulationCommand[]
         {
@@ -6440,7 +6443,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             }
             Console.WriteLine($"GA_NEXT_R244H_PERSISTENT_PASS goods={sale.ProducedGoodsMicro} food={intake.Count} construction=true replay=true");
         }
-        Assert.Equal(retainResourceHistory ? CanonicalWorldStateHasher.SettledLogisticsCargoFormatVersion : 22U,
+        Assert.Equal(retainCongestion ? CanonicalWorldStateHasher.LogisticsCongestionMemoryFormatVersion :
+            retainResourceHistory ? CanonicalWorldStateHasher.SettledLogisticsCargoFormatVersion : 22U,
             hash.Compute(next).FormatVersion);
         if (retainResourceHistory)
         {
@@ -6450,6 +6454,14 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             var debit = next.Treasury.DebitConstruction(worker.Owner, 1UL);
             Assert.Equal(stored.ToArray(),
                 FoundationSettledLogisticsCargo.ReadPersistedRows(debit)!.ToArray());
+
+            var memory = FoundationSettledLogisticsCongestion.Read(next.Treasury);
+            Assert.Equal(retainCongestion, memory is not null);
+            if (retainCongestion)
+            {
+                Assert.All(memory!, row => Assert.True(row.Value.Forward != 0 || row.Value.Reverse != 0));
+                Assert.Equal(memory!.ToArray(), FoundationSettledLogisticsCongestion.Read(debit)!.ToArray());
+            }
 
             // Exercise a real consecutive close rather than invoke the
             // runtime's privileged economic credit method from the tests.
@@ -6461,8 +6473,9 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.Equal(2UL, secondState.Treasury.LastSettledEconomicCycleOrdinal);
             Assert.Equal(secondSale.AuditedLogisticsCargo!.Rows.ToArray(),
                 FoundationSettledLogisticsCargo.ReadPersistedRows(secondState.Treasury)!.ToArray());
-            Assert.Equal(CanonicalWorldStateHasher.SettledLogisticsCargoFormatVersion,
-                hash.Compute(secondState).FormatVersion);
+            Assert.Equal(retainCongestion ? CanonicalWorldStateHasher.LogisticsCongestionMemoryFormatVersion :
+                CanonicalWorldStateHasher.SettledLogisticsCargoFormatVersion, hash.Compute(secondState).FormatVersion);
+            Assert.Equal(retainCongestion, FoundationSettledLogisticsCongestion.Read(secondState.Treasury) is not null);
             Assert.Equal(hash.Compute(secondState),
                 hash.Compute(phase.ReplayPersistentJournal(next, second.EventLog, secondContext)));
         }

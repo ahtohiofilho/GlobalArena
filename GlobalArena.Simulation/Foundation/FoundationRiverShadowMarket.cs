@@ -20,6 +20,7 @@ public sealed record FoundationRiverShadowArm(bool IncludesHydrology,
 {
     // Only populated by the actual mixed journal allocation entry.
     internal IReadOnlyList<FoundationLogisticsResourceLoad>? AuditedResourceLoads { get; init; }
+    internal IReadOnlyList<FoundationLogisticsResourceProfile>? AuditedResourceProfiles { get; init; }
 }
 
 public sealed record FoundationRiverShadowComparison(FoundationRiverShadowArm Baseline,
@@ -198,7 +199,8 @@ public static class FoundationRiverShadowMarket
     internal static FoundationRiverShadowArm EvaluateMixedInputs(WorldState freightSource,
         WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
         FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
-        FoundationPhysicalCommodityMarketInputs market)
+        FoundationPhysicalCommodityMarketInputs market,
+        FoundationLogisticsCongestionResearchPolicy? congestion = null)
     {
         var cargo = policy.Settlement.Cargo;
         var taxes = policy.Settlement.TaxRates.ToDictionary(t => t.Civilization, t => t.GrossRevenueBasisPoints);
@@ -221,7 +223,20 @@ public static class FoundationRiverShadowMarket
             FoundationLogisticsResourceLoadPreview.ProjectAuditedGraph(
                 graphs.OrderBy(g => g.Key.Value).First().Value,
                 arm.RouteAudits.SelectMany(a => a.Loads));
-        return arm with { AuditedResourceLoads = loads };
+        IReadOnlyList<FoundationLogisticsResourceProfile>? profiles = null;
+        if (congestion is not null)
+        {
+            // Even an empty production cycle must decay prior surcharges.
+            var graph = graphs.Count == 0
+                ? FoundationSpillMixedFreightPreview.FromSnapshot(freightSource, world, incidence,
+                    geography, policy.OperatingTransport, policy.MonetaryConstruction,
+                    freightSource.Civilizations.Civilizations.OrderBy(c => c.Value).First())
+                : graphs.OrderBy(g => g.Key.Value).First().Value;
+            profiles = FoundationLogisticsResourceCongestionPreview.ProfilesFromAuditedGraph(
+                graph, freightSource, congestion.Sensitivity,
+                congestion.RiverReferenceFlowRaw, congestion.RiverReferenceCargoMicro);
+        }
+        return arm with { AuditedResourceLoads = loads, AuditedResourceProfiles = profiles };
     }
 
     private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,

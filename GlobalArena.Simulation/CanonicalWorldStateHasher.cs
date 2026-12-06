@@ -54,6 +54,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint ProductiveHumanEfficiencyFormatVersion = 37U;
     public const uint InheritedHumanEfficiencyFormatVersion = 38U;
     public const uint SettledLogisticsCargoFormatVersion = 39U;
+    public const uint LogisticsCongestionMemoryFormatVersion = 40U;
 
     private static readonly byte[] Magic =
     {
@@ -126,6 +127,8 @@ public sealed class CanonicalWorldStateHasher
         var baseWireVersion = wireVersion;
         if (worldState.Treasury.LastSettledLogisticsCargo is not null)
             wireVersion = SettledLogisticsCargoFormatVersion;
+        if (worldState.Treasury.LogisticsCongestionMemory is not null)
+            wireVersion = LogisticsCongestionMemoryFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -852,6 +855,26 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt64(hash, row.Primary);
                 AppendUInt64(hash, row.Secondary);
                 AppendUInt64(hash, row.CargoMicro);
+            }
+        }
+
+        if (worldState.Treasury.LogisticsCongestionMemory is { } congestion)
+        {
+            AppendUInt32(hash, 64U);
+            AppendUInt32(hash, congestion.Policy.GroundMicro);
+            AppendUInt32(hash, congestion.Policy.PortMicro);
+            AppendUInt32(hash, congestion.Policy.RiverMicro);
+            AppendUInt64(hash, checked((ulong)congestion.Policy.RiverReferenceFlowRaw));
+            AppendUInt64(hash, congestion.Policy.RiverReferenceCargoMicro);
+            AppendUInt32(hash, congestion.Policy.SmoothingDenominator);
+            AppendUInt32(hash, checked((uint)congestion.Rows.Count));
+            foreach (var row in congestion.Rows)
+            {
+                AppendUInt32(hash, row.Kind);
+                AppendUInt64(hash, row.Primary);
+                AppendUInt64(hash, row.Secondary);
+                AppendUInt64(hash, row.Forward);
+                AppendUInt64(hash, row.Reverse);
             }
         }
 

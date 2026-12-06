@@ -1,0 +1,8 @@
+# R246B7 — Opt-in canonical candidate congestion memory
+
+Base #974 at 732af8b, CI 39/39 successful. Explicit research policy supplies modal alpha, river Q/K references and smoothing; no production defaults. After actual mixed close, use its already validated graph and actual aggregated audited loads, existing universal capacity/quarter-power update and prior sparse monetary surcharges. No second allocation or hydrology generation (empty supply needs one base graph for decay). Opening freight source determines capital used by the candidate update; no mid-cycle repricing. Every unused finite resource decays; omit zero pairs only. Carry across capital change, reject unknown prior keys, changed parameters, skipped history or later enablement. Keep policy and sparse rows in treasury, preserve through debits; wire version 40 with section 64, prior versions unchanged when disabled. No public write or read authority. This is candidate memory only; commercial graph still fixed freight. The next activation gate must consider next-opening capital and topology, port inventory, thermal eligibility, privacy and performance. No save/network compatibility claim.
+
+Extend existing real two-close mixed replay test with one opt-in arm; verify hash version, sparse memory and debit preservation. No assertion that this census produces nonzero congestion; no long-horizon stability claim. CI pending, no new workflow, no merge.
+
+## R246B7A — CI repair
+Initial head 2017f62: 39/39 workflows failed. Focused CI and Godot logs report CS0103 in NextCore: stale nameof(profiles) after extracting the shared helper. Replace it with nameof(rows), the actual parameter. No change to numerical logic, validation predicates, persistence, tests, pricing, or permissions. New CI pending.
