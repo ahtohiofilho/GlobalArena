@@ -237,7 +237,35 @@ public sealed class FoundationSpillMixedFreightPreview
         if (potential.PotentialTopology.SourceIdentity != Topology.SourceIdentity ||
             potential.PotentialTopology.FineParameters != Topology.FineParameters)
             throw new InvalidOperationException("Resource quotes require the same signed world.");
-        var reaches = potential.Reaches.ToDictionary(r => r.FromHalf.Edge.Value);
+        return WithResourceCongestionCore(potential.Reaches.ToDictionary(r => r.FromHalf.Edge.Value), quotes);
+    }
+
+    // Opening canonical memory is sparse. Reuse directional reassembly
+    // with current free-flow profiles and prior absolute monetary surcharges.
+    internal FoundationSpillMixedFreightPreview WithOpeningCongestion(
+        IReadOnlyList<FoundationLogisticsResourceProfile> profiles,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)> sparse,
+        long referenceFlow, ulong referenceCargo)
+    {
+        if (sparse.Count == 0) return this;
+        var keys = profiles.Select(p => p.Resource).ToHashSet();
+        if (sparse.Keys.Any(k => !keys.Contains(k)))
+            throw new InvalidOperationException("Opening congestion contains an unknown resource.");
+        var quotes = profiles.Select(p =>
+        {
+            var surcharge = sparse.GetValueOrDefault(p.Resource);
+            // Capacity and observed cargo are not consumed by reassembly.
+            return new FoundationLogisticsResourceQuote(p, p.NaturalReferenceCargoMicro,
+                0UL, surcharge.Forward, surcharge.Reverse);
+        });
+        return WithResourceCongestionCore(
+            FoundationLogisticsResourceCongestionPreview.OperationalReaches(this, referenceFlow, referenceCargo), quotes);
+    }
+
+    private FoundationSpillMixedFreightPreview WithResourceCongestionCore(
+        IReadOnlyDictionary<ulong, FoundationCanonicalRiverCapacityReading> reaches,
+        IEnumerable<FoundationLogisticsResourceQuote> quotes)
+    {
         var byKey = quotes.ToDictionary(q => q.Profile.Resource);
         var used = new HashSet<FoundationLogisticsResourceKey>();
         var result = new FoundationSpillMixedLink[Links.Count];

@@ -83,15 +83,21 @@ public static class FoundationLogisticsResourceCongestionPreview
         FoundationSpillMixedFreightPreview graph, WorldState snapshot,
         FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo)
     {
+        return BuildProfilesCore(OperationalReaches(graph, referenceFlow, referenceCargo).Values,
+            graph, sensitivity, snapshot);
+    }
+
+    internal static IReadOnlyDictionary<ulong, FoundationCanonicalRiverCapacityReading> OperationalReaches(
+        FoundationSpillMixedFreightPreview graph, long referenceFlow, ulong referenceCargo)
+    {
         _ = FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(referenceFlow, referenceFlow, referenceCargo);
-        var reaches = graph.Directional.Readings.Select(r =>
+        return graph.Directional.Readings.Select(r =>
         {
             var f = r.River.Hydraulic.Edge.Flow;
             return new FoundationCanonicalRiverCapacityReading(r.River,
                 FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(f.FlowRaw, referenceFlow, referenceCargo),
                 r.Rate, new(f.Edge, f.From), new(f.Edge, f.To));
-        });
-        return BuildProfilesCore(reaches, graph, sensitivity, snapshot);
+        }).ToDictionary(r => r.FromHalf.Edge.Value);
     }
 
     private static IReadOnlyList<FoundationLogisticsResourceProfile> BuildProfilesCore(

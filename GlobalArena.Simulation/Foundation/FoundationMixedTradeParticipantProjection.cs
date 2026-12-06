@@ -24,7 +24,8 @@ internal static class FoundationMixedTradeParticipantProjection
         WorldState freightSource, WorldGenerationResult world,
         PhysicalTacticalIncidenceMap incidence, FoundationFineFirstPhysicalGeography fine,
         FoundationGameplayEconomicConfiguration policy,
-        IEnumerable<FoundationMixedTradeDelivery> deliveries, uint crossingMultiplier = 4U)
+        IEnumerable<FoundationMixedTradeDelivery> deliveries, uint crossingMultiplier = 4U,
+        IReadOnlyDictionary<CivilizationId, FoundationSpillMixedFreightPreview>? auditedOpeningGraphs = null)
     {
         ArgumentNullException.ThrowIfNull(freightSource);
         ArgumentNullException.ThrowIfNull(policy);
@@ -48,9 +49,14 @@ internal static class FoundationMixedTradeParticipantProjection
         {
             // Derive the seller's graph from the actual signed freight
             // snapshot; do not trust a caller-provided graph or its tolls.
-            var graph = FoundationSpillMixedFreightPreview.FromSnapshot(freightSource,
-                world, incidence, fine, policy.OperatingTransport, policy.MonetaryConstruction,
-                seller.Key, crossingMultiplier);
+            var graph = auditedOpeningGraphs is null
+                ? FoundationSpillMixedFreightPreview.FromSnapshot(freightSource,
+                    world, incidence, fine, policy.OperatingTransport, policy.MonetaryConstruction,
+                    seller.Key, crossingMultiplier)
+                : auditedOpeningGraphs[seller.Key];
+            if (graph.QuotedSeller != seller.Key ||
+                graph.Topology.FineParameters != incidence.Refinement.FineParameters)
+                throw new InvalidOperationException("Participant projection requires the audited seller graph.");
             var audit = FoundationMixedRouteAuditor.Audit(graph, cargo.CargoUnitCode,
                 seller.Select(r => new FoundationMixedDeliveryEvidence(r.Ordinal, r.Commodity,
                     cargo.CargoMicro(r.Commodity, r.GoodsMicro), cargo.CargoUnitCode,
