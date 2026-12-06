@@ -21,6 +21,7 @@ public sealed record FoundationRiverShadowArm(bool IncludesHydrology,
     // Only populated by the actual mixed journal allocation entry.
     internal IReadOnlyList<FoundationLogisticsResourceLoad>? AuditedResourceLoads { get; init; }
     internal IReadOnlyList<FoundationLogisticsResourceProfile>? AuditedResourceProfiles { get; init; }
+    internal IReadOnlyDictionary<ulong, ulong>? AuditedGroundCapacities { get; init; }
     internal IReadOnlyDictionary<CivilizationId, FoundationSpillMixedFreightPreview>? AuditedOpeningGraphs { get; init; }
 }
 
@@ -213,6 +214,7 @@ public static class FoundationRiverShadowMarket
             .ToDictionary(s => s, s => FoundationSpillMixedFreightPreview.FromSnapshot(
                 freightSource, world, incidence, geography, policy.OperatingTransport, policy.MonetaryConstruction, s));
         IReadOnlyList<FoundationLogisticsResourceProfile>? profiles = null;
+        IReadOnlyDictionary<ulong, ulong>? groundCapacities = null;
         if (congestion is not null)
         {
             // Even an empty production cycle must decay prior surcharges.
@@ -224,17 +226,47 @@ public static class FoundationRiverShadowMarket
             profiles = FoundationLogisticsResourceCongestionPreview.ProfilesFromAuditedGraph(
                 graph, freightSource, congestion.Sensitivity,
                 congestion.RiverReferenceFlowRaw, congestion.RiverReferenceCargoMicro);
+            if (congestion.GroundConsolidation is not null)
+            {
+                // Only actual land-to-land ground links, including transverse
+                // river crossings; exclude ice travel, ports and navigation.
+                groundCapacities = graph.Links.Where(l =>
+                    l.Kind == FoundationMixedFreightLinkKind.Ground &&
+                    l.A.Kind == FoundationMixedLocationKind.GroundTile &&
+                    l.B.Kind == FoundationMixedLocationKind.GroundTile &&
+                    geography.SurfaceAtIndex(checked((int)l.A.Ordinal - 1)) == FoundationFineSurfaceKind.Land &&
+                    geography.SurfaceAtIndex(checked((int)l.B.Ordinal - 1)) == FoundationFineSurfaceKind.Land)
+                    .ToDictionary(l => l.GroundEdge!.Value.Value, l => l.ReferenceCargoMicro);
+            }
         }
         if (congestion is not null)
         {
             _ = FoundationSettledLogisticsCongestion.RequireOpeningPolicy(freightSource.Treasury, congestion);
-            if (congestion.ApplyToMarket &&
-                FoundationSettledLogisticsCongestion.Read(freightSource.Treasury) is { Count: > 0 } sparse)
+            var sparse = (congestion.ApplyToMarket
+                ? FoundationSettledLogisticsCongestion.Read(freightSource.Treasury) : null) ??
+                new Dictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)>();
+            Dictionary<ulong, ulong>? virginAdditions = null;
+            if (congestion.GroundConsolidation is { } ground)
             {
-                // Profiles are from the free-flow graph; the allocator
-                // and auditor use the same frozen repriced graph.
+                var prior = FoundationSettledLogisticsCongestion.ReadGround(freightSource.Treasury) ??
+                    new Dictionary<ulong, uint>();
+                if (prior.Keys.Any(k => !groundCapacities!.ContainsKey(k)))
+                    throw new InvalidOperationException("Unknown opening consolidation resource.");
+                virginAdditions = profiles!.Where(p =>
+                    p.Resource.Kind == FoundationLogisticsResourceKind.GroundCrossing &&
+                    groundCapacities!.ContainsKey(p.Resource.Primary))
+                    .ToDictionary(p => p.Resource.Primary, p => checked(
+                        FoundationGroundUseConsolidationPreview.Quote(p.ForwardFreeHalfMicro,
+                            ground.VirginPenaltyMicro, prior.GetValueOrDefault(p.Resource.Primary,
+                                FoundationGroundUseConsolidationPreview.ShareScale)) - p.ForwardFreeHalfMicro));
+            }
+            if (sparse.Count > 0 || virginAdditions is not null)
+            {
+                // Same original free-flow graph and one additive repricing.
+                // No feedback of virgin penalty into the congestion formula.
                 graphs = graphs.ToDictionary(g => g.Key, g => g.Value.WithOpeningCongestion(
-                    profiles!, sparse, congestion.RiverReferenceFlowRaw, congestion.RiverReferenceCargoMicro));
+                    profiles!, sparse, congestion.RiverReferenceFlowRaw, congestion.RiverReferenceCargoMicro,
+                    virginAdditions));
             }
         }
         var arm = Allocate(market, cargo, taxes, graphs, true, policy.Settlement.UseBoundedSafeProgressiveRoutes);
@@ -250,7 +282,9 @@ public static class FoundationRiverShadowMarket
                 graphs.OrderBy(g => g.Key.Value).First().Value,
                 arm.RouteAudits.SelectMany(a => a.Loads));
         return arm with { AuditedResourceLoads = loads, AuditedResourceProfiles = profiles,
-            AuditedOpeningGraphs = congestion?.ApplyToMarket == true ? graphs : null };
+            AuditedGroundCapacities = groundCapacities,
+            AuditedOpeningGraphs = congestion?.ApplyToMarket == true ||
+                congestion?.GroundConsolidation is not null ? graphs : null };
     }
 
     private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,

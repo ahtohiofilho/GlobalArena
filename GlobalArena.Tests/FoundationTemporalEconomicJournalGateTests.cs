@@ -6278,12 +6278,13 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     }
 
     [Theory]
-    [InlineData(false, false, false, false)]
-    [InlineData(true, false, false, false)]
-    [InlineData(true, true, false, false)]
-    [InlineData(true, true, true, false)]
-    [InlineData(true, true, true, true)]
-    public void R219AExplicitCropUsesArrivalRemainderAndCanonicalMarketReplay(bool mixedFreight, bool retainResourceHistory, bool retainCongestion, bool applyCongestion)
+    [InlineData(false, false, false, false, false)]
+    [InlineData(true, false, false, false, false)]
+    [InlineData(true, true, false, false, false)]
+    [InlineData(true, true, true, false, false)]
+    [InlineData(true, true, true, true, false)]
+    [InlineData(true, true, true, true, true)]
+    public void R219AExplicitCropUsesArrivalRemainderAndCanonicalMarketReplay(bool mixedFreight, bool retainResourceHistory, bool retainCongestion, bool applyCongestion, bool applyConsolidation)
     {
         var (world, worker, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -6328,7 +6329,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             mixedSettlement: mixedFreight ? new(demo.Session.GeneratedWorld, gameplay)
                 { RetainLogisticsCargoHistory = retainResourceHistory,
                   CongestionResearch = retainCongestion ? new(new(50_000U, 1_000_000U, 500_000U),
-                      1_000_000L, 500_000UL, 4U, ApplyToMarket: apply) : null } : null);
+                      1_000_000L, 500_000UL, 4U, ApplyToMarket: apply,
+                      GroundConsolidation: applyConsolidation ? new(250_000U, 2U) : null) : null } : null);
         var phase = CreatePhase(applyCongestion);
         var context = new SimulationContext(new TurnNumber(1UL), new SimulationSeed(712UL));
         var commands = new ISimulationCommand[]
@@ -6448,7 +6450,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             }
             Console.WriteLine($"GA_NEXT_R244H_PERSISTENT_PASS goods={sale.ProducedGoodsMicro} food={intake.Count} construction=true replay=true");
         }
-        Assert.Equal(applyCongestion ? CanonicalWorldStateHasher.ActiveLogisticsCongestionFormatVersion :
+        Assert.Equal(applyConsolidation ? CanonicalWorldStateHasher.GroundConsolidationFormatVersion :
+                applyCongestion ? CanonicalWorldStateHasher.ActiveLogisticsCongestionFormatVersion :
                 retainCongestion ? CanonicalWorldStateHasher.LogisticsCongestionMemoryFormatVersion :
             retainResourceHistory ? CanonicalWorldStateHasher.SettledLogisticsCargoFormatVersion : 22U,
             hash.Compute(next).FormatVersion);
@@ -6479,17 +6482,60 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.Equal(2UL, secondState.Treasury.LastSettledEconomicCycleOrdinal);
             Assert.Equal(secondSale.AuditedLogisticsCargo!.Rows.ToArray(),
                 FoundationSettledLogisticsCargo.ReadPersistedRows(secondState.Treasury)!.ToArray());
-            Assert.Equal(applyCongestion ? CanonicalWorldStateHasher.ActiveLogisticsCongestionFormatVersion :
+            Assert.Equal(applyConsolidation ? CanonicalWorldStateHasher.GroundConsolidationFormatVersion :
+                applyCongestion ? CanonicalWorldStateHasher.ActiveLogisticsCongestionFormatVersion :
                 retainCongestion ? CanonicalWorldStateHasher.LogisticsCongestionMemoryFormatVersion :
                 CanonicalWorldStateHasher.SettledLogisticsCargoFormatVersion, hash.Compute(secondState).FormatVersion);
             Assert.Equal(retainCongestion, FoundationSettledLogisticsCongestion.Read(secondState.Treasury) is not null);
             Assert.Equal(hash.Compute(secondState),
                 hash.Compute(phase.ReplayPersistentJournal(next, second.EventLog, secondContext)));
 
+            if (applyConsolidation)
+            {
+                // Rebuild eligibility from signed land surfaces and the
+                // actual opening transport inventory, not participant UI.
+                void VerifyGround(WorldState before, WorldState after,
+                    FoundationTemporalSalesSettledEvent ev)
+                {
+                    var prior = FoundationSettledLogisticsCongestion.ReadGround(before.Treasury) ??
+                        new Dictionary<ulong, uint>();
+                    var capacity = before.Transport.Edges.ToDictionary(
+                        e => e.Edge.FineStrategicEdgeId.Value, e => e.CargoMicroAtReferenceLoad);
+                    bool Eligible(ulong id)
+                    {
+                        var e = incidence.FineTopology.Edges[checked((int)id - 1)];
+                        return e.IncidentCellIds.All(n =>
+                            fine.SurfaceAtIndex(checked((int)n.Value - 1)) == FoundationFineSurfaceKind.Land);
+                    }
+                    var used = ev.AuditedLogisticsCargo!.Rows.Where(r =>
+                        r.Resource.Kind == FoundationLogisticsResourceKind.GroundCrossing &&
+                        Eligible(r.Resource.Primary)).ToDictionary(r => r.Resource.Primary, r => r.CargoMicro);
+                    var expectedRows = prior.Keys.Union(used.Keys).OrderBy(k => k)
+                        .Select(k => new KeyValuePair<ulong, uint>(k,
+                            FoundationGroundUseConsolidationPreview.NextResidualShare(
+                                prior.GetValueOrDefault(k, FoundationGroundUseConsolidationPreview.ShareScale),
+                                used.GetValueOrDefault(k), capacity[k], 2U)))
+                        .Where(r => r.Value != FoundationGroundUseConsolidationPreview.ShareScale).ToArray();
+                    var actual = FoundationSettledLogisticsCongestion.ReadGround(after.Treasury);
+                    Assert.NotNull(actual);
+                    Assert.Equal(expectedRows, actual!.OrderBy(r => r.Key).ToArray());
+                    Assert.Equal(ev.GrossSalesScaled, ev.PhysicalFreightScaled + ev.TotalCivilizationCreditsScaled);
+                }
+                VerifyGround(beginning, next, sale);
+                VerifyGround(next, secondState, secondSale);
+                Assert.Equal(FoundationSettledLogisticsCongestion.ReadGround(next.Treasury)!.OrderBy(r => r.Key).ToArray(),
+                    FoundationSettledLogisticsCongestion.ReadGround(debit)!.OrderBy(r => r.Key).ToArray());
+            }
+            else
+            {
+                Assert.Null(FoundationSettledLogisticsCongestion.ReadGround(next.Treasury));
+                Assert.Null(FoundationSettledLogisticsCongestion.ReadGround(secondState.Treasury));
+            }
+
             // Matched real-close A/B only in the existing active arm. Reuse
             // its first two closes and replay; no new workflow or fabricated
             // route/cargo. Compare the same signed opening and commands.
-            if (applyCongestion)
+            if (applyCongestion && !applyConsolidation)
             {
                 var controlPhase = CreatePhase(false);
                 var control = controlPhase.Resolve(new TurnResolutionInput(beginning, commands, context), beginning);

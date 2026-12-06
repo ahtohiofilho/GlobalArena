@@ -245,9 +245,10 @@ public sealed class FoundationSpillMixedFreightPreview
     internal FoundationSpillMixedFreightPreview WithOpeningCongestion(
         IReadOnlyList<FoundationLogisticsResourceProfile> profiles,
         IReadOnlyDictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)> sparse,
-        long referenceFlow, ulong referenceCargo)
+        long referenceFlow, ulong referenceCargo,
+        IReadOnlyDictionary<ulong, ulong>? virginAdditions = null)
     {
-        if (sparse.Count == 0) return this;
+        if (sparse.Count == 0 && (virginAdditions is null || virginAdditions.Count == 0)) return this;
         var keys = profiles.Select(p => p.Resource).ToHashSet();
         if (sparse.Keys.Any(k => !keys.Contains(k)))
             throw new InvalidOperationException("Opening congestion contains an unknown resource.");
@@ -255,8 +256,10 @@ public sealed class FoundationSpillMixedFreightPreview
         {
             var surcharge = sparse.GetValueOrDefault(p.Resource);
             // Capacity and observed cargo are not consumed by reassembly.
+            ulong virgin = p.Resource.Kind == FoundationLogisticsResourceKind.GroundCrossing
+                ? virginAdditions?.GetValueOrDefault(p.Resource.Primary) ?? 0UL : 0UL;
             return new FoundationLogisticsResourceQuote(p, p.NaturalReferenceCargoMicro,
-                0UL, surcharge.Forward, surcharge.Reverse);
+                0UL, checked(surcharge.Forward + virgin), checked(surcharge.Reverse + virgin));
         });
         return WithResourceCongestionCore(
             FoundationLogisticsResourceCongestionPreview.OperationalReaches(this, referenceFlow, referenceCargo), quotes);
