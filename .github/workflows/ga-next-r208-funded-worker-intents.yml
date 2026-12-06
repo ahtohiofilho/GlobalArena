@@ -1,6 +1,9 @@
 name: GA-Next R208 Funded Worker Intents
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Simulation/Foundation/FoundationFundedWorkerIntentJournal.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationConstructionFundingTurnPhase.cs'

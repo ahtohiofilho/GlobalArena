@@ -1,6 +1,9 @@
 name: GA-Next R240N53 Progressive Scarcity
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationRootNutritionFixedPoint.cs'

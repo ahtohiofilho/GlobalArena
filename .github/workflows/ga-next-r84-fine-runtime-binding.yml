@@ -2,6 +2,9 @@ name: GA-Next R84 — signed fine-world runtime binding
 
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Runtime/RuntimeWorldBinding.cs'
       - 'GlobalArena.Runtime/WorldState.cs'

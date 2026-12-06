@@ -2,6 +2,9 @@ name: GA-Next R206 Worker Order Queue
 
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Runtime/FoundationWorkerOrderQueue.cs'
       - 'GlobalArena.Tests/FoundationWorkerOrderQueueTests.cs'

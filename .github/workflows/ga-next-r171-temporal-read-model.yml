@@ -2,6 +2,9 @@ name: GA-Next R171 Temporal Close Read Model
 
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Simulation/Foundation/FoundationViewerTemporalEconomicCloseProjector.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationTacticalHumanAiTurnHost.cs'

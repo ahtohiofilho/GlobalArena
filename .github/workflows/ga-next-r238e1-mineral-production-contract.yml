@@ -1,6 +1,9 @@
 name: GA-Next R238E1 Mineral Production Contract
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Simulation/Foundation/FoundationInventoryDemandProjector.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationTemporalNativeMarketInputs.cs'

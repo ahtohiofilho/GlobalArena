@@ -2,6 +2,9 @@ name: GA-Next R207 Persistent Order Journal
 
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Runtime/WorldState.cs'
       - 'GlobalArena.Runtime/FoundationWorkerOrderQueue.cs'

@@ -2,6 +2,9 @@ name: GA-Next R167 Persisted Physical Edge Travel
 
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Runtime/FoundationEdgeTravelRuntimeState.cs'
       - 'GlobalArena.Runtime/WorldState.cs'

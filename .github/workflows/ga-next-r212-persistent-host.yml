@@ -1,6 +1,9 @@
 name: GA-Next R212 Persistent Host
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Runtime/WorldState.cs'
       - 'GlobalArena.Runtime/FoundationWorkerOrderQueue.cs'

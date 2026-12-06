@@ -1,6 +1,9 @@
 name: GA-Next R240N62 Demographic Bootstrap
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs'
       - 'GlobalArena.Simulation/Foundation/FoundationPersistentDemographicClose.cs'

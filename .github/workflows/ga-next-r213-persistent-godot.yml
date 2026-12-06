@@ -1,6 +1,9 @@
 name: GA-Next R213 Persistent Godot UI
 on:
   pull_request:
+    branches:
+      - main
+      - 'integration/**'
     paths:
       - 'GlobalArena.World/**'
       - 'tools/GlobalArena.Godot/**'
