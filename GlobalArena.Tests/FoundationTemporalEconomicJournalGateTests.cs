@@ -6275,11 +6275,12 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     }
 
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(true, true, false)]
-    [InlineData(true, true, true)]
-    public void R219AExplicitCropUsesArrivalRemainderAndCanonicalMarketReplay(bool mixedFreight, bool retainResourceHistory, bool retainCongestion)
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, true, true, true)]
+    public void R219AExplicitCropUsesArrivalRemainderAndCanonicalMarketReplay(bool mixedFreight, bool retainResourceHistory, bool retainCongestion, bool applyCongestion)
     {
         var (world, worker, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -6324,7 +6325,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             mixedSettlement: mixedFreight ? new(demo.Session.GeneratedWorld, gameplay)
                 { RetainLogisticsCargoHistory = retainResourceHistory,
                   CongestionResearch = retainCongestion ? new(new(50_000U, 1_000_000U, 500_000U),
-                      1_000_000L, 500_000UL, 4U) : null } : null);
+                      1_000_000L, 500_000UL, 4U, ApplyToMarket: applyCongestion) : null } : null);
         var context = new SimulationContext(new TurnNumber(1UL), new SimulationSeed(712UL));
         var commands = new ISimulationCommand[]
         {
@@ -6443,7 +6444,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             }
             Console.WriteLine($"GA_NEXT_R244H_PERSISTENT_PASS goods={sale.ProducedGoodsMicro} food={intake.Count} construction=true replay=true");
         }
-        Assert.Equal(retainCongestion ? CanonicalWorldStateHasher.LogisticsCongestionMemoryFormatVersion :
+        Assert.Equal(applyCongestion ? CanonicalWorldStateHasher.ActiveLogisticsCongestionFormatVersion :
+                retainCongestion ? CanonicalWorldStateHasher.LogisticsCongestionMemoryFormatVersion :
             retainResourceHistory ? CanonicalWorldStateHasher.SettledLogisticsCargoFormatVersion : 22U,
             hash.Compute(next).FormatVersion);
         if (retainResourceHistory)
@@ -6473,7 +6475,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.Equal(2UL, secondState.Treasury.LastSettledEconomicCycleOrdinal);
             Assert.Equal(secondSale.AuditedLogisticsCargo!.Rows.ToArray(),
                 FoundationSettledLogisticsCargo.ReadPersistedRows(secondState.Treasury)!.ToArray());
-            Assert.Equal(retainCongestion ? CanonicalWorldStateHasher.LogisticsCongestionMemoryFormatVersion :
+            Assert.Equal(applyCongestion ? CanonicalWorldStateHasher.ActiveLogisticsCongestionFormatVersion :
+                retainCongestion ? CanonicalWorldStateHasher.LogisticsCongestionMemoryFormatVersion :
                 CanonicalWorldStateHasher.SettledLogisticsCargoFormatVersion, hash.Compute(secondState).FormatVersion);
             Assert.Equal(retainCongestion, FoundationSettledLogisticsCongestion.Read(secondState.Treasury) is not null);
             Assert.Equal(hash.Compute(secondState),

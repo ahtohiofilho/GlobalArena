@@ -72,7 +72,8 @@ internal static class FoundationMixedTemporalFinancialBridge
         var geometry = FoundationMixedTradeParticipantProjection.FromDeliveries(freightSource,
             configuration.World, incidence, fine, configuration.Gameplay, sales.Select(s =>
                 new FoundationMixedTradeDelivery(s.Ordinal, s.Seller, s.Buyer, s.Source, s.Destination,
-                    s.Commodity, s.GoodsMicro, s.Route)));
+                    s.Commodity, s.GoodsMicro, s.Route)),
+            auditedOpeningGraphs: arm.AuditedOpeningGraphs);
         var sellerCargo = FoundationSettledSellerCargo.FromMixedAudits(ordinal, freightSource, incidence, arm.RouteAudits);
         // Existing city/connection and investment readers retain real
         // center-to-center crossings only. A river bank, junction or mouth

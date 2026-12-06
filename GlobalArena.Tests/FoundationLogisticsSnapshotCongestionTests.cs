@@ -76,6 +76,17 @@ public sealed class FoundationLogisticsSnapshotCongestionTests
             Assert.True(q.ForwardNextSurchargeHalfMicro > 0);
         }
         var repriced = current.Graph.WithResourceCongestion(potential, quotes);
+        var sparse = quotes.Where(q => q.ForwardNextSurchargeHalfMicro != 0 || q.ReverseNextSurchargeHalfMicro != 0)
+            .ToDictionary(q => q.Profile.Resource, q => (q.ForwardNextSurchargeHalfMicro, q.ReverseNextSurchargeHalfMicro));
+        Assert.NotEmpty(sparse);
+        var active = current.Graph.WithOpeningCongestion(current.Profiles, sparse, 1_000_000L, 500_000UL);
+        Assert.Equal(repriced.Links.ToArray(), active.Links.ToArray());
+        Assert.Same(current.Graph, current.Graph.WithOpeningCongestion(current.Profiles,
+            new Dictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)>(), 1_000_000L, 500_000UL));
+        var activeGround = active.Links.Single(l => l.InventoryEdge == groundId);
+        var freeGround = current.Graph.Links.Single(l => l.InventoryEdge == groundId);
+        Assert.True(activeGround.AtoBHalfMicro > freeGround.AtoBHalfMicro);
+        Assert.Equal(freeGround.SellerTariffHalfMicro, activeGround.SellerTariffHalfMicro);
         Assert.Equal(current.Graph.QuotedSeller, repriced.QuotedSeller);
         Assert.Equal(current.Graph.Locations.ToArray(), repriced.Locations.ToArray());
         for (int i = 0; i < repriced.Links.Count; i++)

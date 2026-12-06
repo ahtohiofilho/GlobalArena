@@ -62,7 +62,7 @@ internal sealed record CivilizationSettledLogisticsResourceCargo(
 // are implicit; the signed policy cannot be changed during a running trial.
 internal sealed record CivilizationLogisticsCongestionPolicy(
     uint GroundMicro, uint PortMicro, uint RiverMicro, long RiverReferenceFlowRaw,
-    ulong RiverReferenceCargoMicro, uint SmoothingDenominator);
+    ulong RiverReferenceCargoMicro, uint SmoothingDenominator, bool ApplyToMarket = false);
 internal sealed record CivilizationLogisticsSurcharge(
     byte Kind, ulong Primary, ulong Secondary, ulong Forward, ulong Reverse);
 internal sealed record CivilizationLogisticsCongestionMemory(

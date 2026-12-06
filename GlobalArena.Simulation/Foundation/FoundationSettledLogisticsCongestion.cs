@@ -2,11 +2,11 @@ using GlobalArena.Runtime;
 
 namespace GlobalArena.Simulation.Foundation;
 
-/// <summary>Explicit candidate calibration, no defaults, never applied
-/// to the commercial graph by this checkpoint.</summary>
+/// <summary>Explicit experimental calibration and optional market activation.
+/// The mode is immutable from the first close; no gameplay defaults.</summary>
 public sealed record FoundationLogisticsCongestionResearchPolicy(
     FoundationLogisticsSensitivityReferences Sensitivity, long RiverReferenceFlowRaw,
-    ulong RiverReferenceCargoMicro, uint SmoothingDenominator);
+    ulong RiverReferenceCargoMicro, uint SmoothingDenominator, bool ApplyToMarket = false);
 
 internal static class FoundationSettledLogisticsCongestion
 {
@@ -19,12 +19,7 @@ internal static class FoundationSettledLogisticsCongestion
             (opening.Treasury.HasClosedEconomicCycle &&
                 opening.Treasury.LastSettledCargoUnitCode != cargo.CargoUnitCode))
             throw new InvalidOperationException("Candidate congestion requires consecutive signed close evidence.");
-        var p = new CivilizationLogisticsCongestionPolicy(policy.Sensitivity.GroundMicro,
-            policy.Sensitivity.PortMicro, policy.Sensitivity.RiverMicro, policy.RiverReferenceFlowRaw,
-            policy.RiverReferenceCargoMicro, policy.SmoothingDenominator);
-        var prior = opening.Treasury.LogisticsCongestionMemory;
-        if ((prior is null && cargo.Cycle != 1) || (prior is not null && prior.Policy != p))
-            throw new InvalidOperationException("Missing preceding congestion memory or changed research policy.");
+        var p = RequireOpeningPolicy(opening.Treasury, policy);
         var sparse = Read(opening.Treasury) ??
             new Dictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)>();
         var quotes = FoundationLogisticsResourceCongestionPreview.NextSparse(profiles, cargo.Rows,
@@ -34,6 +29,19 @@ internal static class FoundationSettledLogisticsCongestion
                 q.Profile.Resource.Primary, q.Profile.Resource.Secondary,
                 q.ForwardNextSurchargeHalfMicro, q.ReverseNextSurchargeHalfMicro)).ToArray();
         return new(p, Array.AsReadOnly(rows));
+    }
+
+    internal static CivilizationLogisticsCongestionPolicy RequireOpeningPolicy(
+        CivilizationTreasuryRuntimeState treasury, FoundationLogisticsCongestionResearchPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy.Sensitivity);
+        var p = new CivilizationLogisticsCongestionPolicy(policy.Sensitivity.GroundMicro,
+            policy.Sensitivity.PortMicro, policy.Sensitivity.RiverMicro, policy.RiverReferenceFlowRaw,
+            policy.RiverReferenceCargoMicro, policy.SmoothingDenominator, policy.ApplyToMarket);
+        var prior = treasury.LogisticsCongestionMemory;
+        if ((prior is null && treasury.HasClosedEconomicCycle) || (prior is not null && prior.Policy != p))
+            throw new InvalidOperationException("Missing preceding congestion memory or changed research policy.");
+        return p;
     }
 
     internal static IReadOnlyDictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)>? Read(

@@ -55,6 +55,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint InheritedHumanEfficiencyFormatVersion = 38U;
     public const uint SettledLogisticsCargoFormatVersion = 39U;
     public const uint LogisticsCongestionMemoryFormatVersion = 40U;
+    public const uint ActiveLogisticsCongestionFormatVersion = 41U;
 
     private static readonly byte[] Magic =
     {
@@ -128,7 +129,8 @@ public sealed class CanonicalWorldStateHasher
         if (worldState.Treasury.LastSettledLogisticsCargo is not null)
             wireVersion = SettledLogisticsCargoFormatVersion;
         if (worldState.Treasury.LogisticsCongestionMemory is not null)
-            wireVersion = LogisticsCongestionMemoryFormatVersion;
+            wireVersion = worldState.Treasury.LogisticsCongestionMemory.Policy.ApplyToMarket
+                ? ActiveLogisticsCongestionFormatVersion : LogisticsCongestionMemoryFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -876,6 +878,12 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt64(hash, row.Forward);
                 AppendUInt64(hash, row.Reverse);
             }
+        }
+
+        if (worldState.Treasury.LogisticsCongestionMemory?.Policy.ApplyToMarket == true)
+        {
+            AppendUInt32(hash, 65U);
+            AppendUInt32(hash, 1U);
         }
 
         var digest =
