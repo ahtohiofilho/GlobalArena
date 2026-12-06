@@ -6444,25 +6444,29 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             hash.Compute(next).FormatVersion);
         if (retainResourceHistory)
         {
-            var stored = next.Treasury.LastSettledLogisticsCargo!;
+            var stored = FoundationSettledLogisticsCargo.ReadPersistedRows(next.Treasury);
             Assert.NotNull(stored);
-            Assert.Equal(sale.AuditedLogisticsCargo!.Rows.Select(r =>
-                new CivilizationSettledLogisticsResourceCargo((byte)r.Resource.Kind,
-                    r.Resource.Primary, r.Resource.Secondary, r.CargoMicro)), stored);
+            Assert.Equal(sale.AuditedLogisticsCargo!.Rows.ToArray(), stored!.ToArray());
             var debit = next.Treasury.DebitConstruction(worker.Owner, 1UL);
-            Assert.Same(stored, debit.LastSettledLogisticsCargo);
-            var credits = next.Civilizations.Civilizations.ToDictionary(c => c, _ => System.Numerics.BigInteger.Zero);
-            Assert.Throws<InvalidOperationException>(() => next.RecordAuditedEconomicCycle(
-                2UL, policy.Cargo.CargoUnitCode, credits, next.Treasury.LastSettledFreightQuotes));
-            var empty = next.RecordAuditedEconomicCycle(2UL, policy.Cargo.CargoUnitCode, credits,
-                next.Treasury.LastSettledFreightQuotes, logisticsCargo: Array.Empty<CivilizationSettledLogisticsResourceCargo>());
-            Assert.Empty(empty.Treasury.LastSettledLogisticsCargo!);
-            var same = next.RecordAuditedEconomicCycle(2UL, policy.Cargo.CargoUnitCode, credits,
-                next.Treasury.LastSettledFreightQuotes, logisticsCargo: stored.Reverse());
-            Assert.Equal(stored.ToArray(), same.Treasury.LastSettledLogisticsCargo!.ToArray());
-            if (stored.Count > 0) Assert.NotEqual(hash.Compute(empty), hash.Compute(same));
+            Assert.Equal(stored.ToArray(),
+                FoundationSettledLogisticsCargo.ReadPersistedRows(debit)!.ToArray());
+
+            // Exercise a real consecutive close rather than invoke the
+            // runtime's privileged economic credit method from the tests.
+            var secondContext = new SimulationContext(new TurnNumber(2UL), new SimulationSeed(713UL));
+            var second = phase.Resolve(new TurnResolutionInput(next,
+                Array.Empty<ISimulationCommand>(), secondContext), next);
+            var secondSale = Assert.Single(second.Events.OfType<FoundationTemporalSalesSettledEvent>());
+            var secondState = second.ResultingWorldState;
+            Assert.Equal(2UL, secondState.Treasury.LastSettledEconomicCycleOrdinal);
+            Assert.Equal(secondSale.AuditedLogisticsCargo!.Rows.ToArray(),
+                FoundationSettledLogisticsCargo.ReadPersistedRows(secondState.Treasury)!.ToArray());
+            Assert.Equal(CanonicalWorldStateHasher.SettledLogisticsCargoFormatVersion,
+                hash.Compute(secondState).FormatVersion);
+            Assert.Equal(hash.Compute(secondState),
+                hash.Compute(phase.ReplayPersistentJournal(next, second.EventLog, secondContext)));
         }
-        else Assert.Null(next.Treasury.LastSettledLogisticsCargo);
+        else Assert.Null(FoundationSettledLogisticsCargo.ReadPersistedRows(next.Treasury));
         Assert.Equal(hash.Compute(next), hash.Compute(phase.ReplayPersistentJournal(beginning, resolved.EventLog, context)));
         var water = Enumerable.Range(0, fine.FineElevationRaw.Count).First(i => fine.SurfaceAtIndex(i) != FoundationFineSurfaceKind.Land);
         var waterTile = new PhysicalTacticalTileId(fine.FineParameters, new StrategicCellId((ulong)water + 1UL));
