@@ -76,8 +76,12 @@ public sealed class FoundationLogisticsResourceCongestionTests
         var next = Assert.Single(FoundationLogisticsResourceCongestionPreview.Next(
             new[] { improved }, loads, 4, first));
         Assert.Equal(200UL, next.EffectiveReferenceCargoMicro);
-        Assert.Equal(Assert.Single(FoundationLogisticsResourceCongestionPreview.Next(
-            new[] { improved }, loads, 4)), next);
+        var fresh = Assert.Single(FoundationLogisticsResourceCongestionPreview.Next(
+            new[] { improved }, loads, 4));
+        Assert.True(next.ForwardNextSurchargeHalfMicro > fresh.ForwardNextSurchargeHalfMicro);
+        Assert.Equal(FoundationCapitalSensitiveCongestionPreview.NextSurcharge(
+            50_000, first[0].ForwardNextSurchargeHalfMicro, 100, 200, 50_000, 4, 300, 100),
+            next.ForwardNextSurchargeHalfMicro);
         Assert.True(next.ForwardNextRateHalfMicro < first[0].ForwardNextRateHalfMicro);
         Assert.Throws<ArgumentException>(() => FoundationLogisticsResourceCongestionPreview.Next(
             new[] { natural }, new[] { new FoundationLogisticsResourceLoad(key with { Primary = 2 }, 100) }, 4));

@@ -53,6 +53,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint HumanEfficiencyFormatVersion = 36U;
     public const uint ProductiveHumanEfficiencyFormatVersion = 37U;
     public const uint InheritedHumanEfficiencyFormatVersion = 38U;
+    public const uint SettledLogisticsCargoFormatVersion = 39U;
 
     private static readonly byte[] Magic =
     {
@@ -122,6 +123,9 @@ public sealed class CanonicalWorldStateHasher
             worldState.EdgeTravels.NavalCargoMicroPerWorker.HasValue ? NavalCargoQuoteFormatVersion :
             worldState.EdgeTravels.PriorWork is not null ? NavalPriorWorkFormatVersion :
             worldState.EdgeTravels.NavalVoyages is null ? version : NavalVoyageFormatVersion;
+        var baseWireVersion = wireVersion;
+        if (worldState.Treasury.LastSettledLogisticsCargo is not null)
+            wireVersion = SettledLogisticsCargoFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -834,6 +838,20 @@ public sealed class CanonicalWorldStateHasher
                     AppendUInt64(hash, row.Origin.Value);
                     AppendNonnegativeBigInteger(hash, row.EfficiencyMicro);
                 }
+            }
+        }
+
+        if (worldState.Treasury.LastSettledLogisticsCargo is { } logistics)
+        {
+            AppendUInt32(hash, 63U);
+            AppendUInt32(hash, baseWireVersion);
+            AppendUInt32(hash, checked((uint)logistics.Count));
+            foreach (var row in logistics)
+            {
+                AppendUInt32(hash, row.Kind);
+                AppendUInt64(hash, row.Primary);
+                AppendUInt64(hash, row.Secondary);
+                AppendUInt64(hash, row.CargoMicro);
             }
         }
 

@@ -6275,9 +6275,10 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void R219AExplicitCropUsesArrivalRemainderAndCanonicalMarketReplay(bool mixedFreight)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void R219AExplicitCropUsesArrivalRemainderAndCanonicalMarketReplay(bool mixedFreight, bool retainResourceHistory)
     {
         var (world, worker, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -6319,7 +6320,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         var phase = new FoundationTemporalCollectiveTurnPhase(demo.Session.GeneratedWorld, incidence,
             new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), policy,
             fine, signature, persistentMoneyMicroPerWholeWork: 1_000_000UL, agriculture: agriculture,
-            mixedSettlement: mixedFreight ? new(demo.Session.GeneratedWorld, gameplay) : null);
+            mixedSettlement: mixedFreight ? new(demo.Session.GeneratedWorld, gameplay)
+                { RetainLogisticsCargoHistory = retainResourceHistory } : null);
         var context = new SimulationContext(new TurnNumber(1UL), new SimulationSeed(712UL));
         var commands = new ISimulationCommand[]
         {
@@ -6438,7 +6440,29 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             }
             Console.WriteLine($"GA_NEXT_R244H_PERSISTENT_PASS goods={sale.ProducedGoodsMicro} food={intake.Count} construction=true replay=true");
         }
-        Assert.Equal(22U, hash.Compute(next).FormatVersion);
+        Assert.Equal(retainResourceHistory ? CanonicalWorldStateHasher.SettledLogisticsCargoFormatVersion : 22U,
+            hash.Compute(next).FormatVersion);
+        if (retainResourceHistory)
+        {
+            var stored = next.Treasury.LastSettledLogisticsCargo!;
+            Assert.NotNull(stored);
+            Assert.Equal(sale.AuditedLogisticsCargo!.Rows.Select(r =>
+                new CivilizationSettledLogisticsResourceCargo((byte)r.Resource.Kind,
+                    r.Resource.Primary, r.Resource.Secondary, r.CargoMicro)), stored);
+            var debit = next.Treasury.DebitConstruction(worker.Owner, 1UL);
+            Assert.Same(stored, debit.LastSettledLogisticsCargo);
+            var credits = next.Civilizations.Civilizations.ToDictionary(c => c, _ => System.Numerics.BigInteger.Zero);
+            Assert.Throws<InvalidOperationException>(() => next.RecordAuditedEconomicCycle(
+                2UL, policy.Cargo.CargoUnitCode, credits, next.Treasury.LastSettledFreightQuotes));
+            var empty = next.RecordAuditedEconomicCycle(2UL, policy.Cargo.CargoUnitCode, credits,
+                next.Treasury.LastSettledFreightQuotes, logisticsCargo: Array.Empty<CivilizationSettledLogisticsResourceCargo>());
+            Assert.Empty(empty.Treasury.LastSettledLogisticsCargo!);
+            var same = next.RecordAuditedEconomicCycle(2UL, policy.Cargo.CargoUnitCode, credits,
+                next.Treasury.LastSettledFreightQuotes, logisticsCargo: stored.Reverse());
+            Assert.Equal(stored.ToArray(), same.Treasury.LastSettledLogisticsCargo!.ToArray());
+            if (stored.Count > 0) Assert.NotEqual(hash.Compute(empty), hash.Compute(same));
+        }
+        else Assert.Null(next.Treasury.LastSettledLogisticsCargo);
         Assert.Equal(hash.Compute(next), hash.Compute(phase.ReplayPersistentJournal(beginning, resolved.EventLog, context)));
         var water = Enumerable.Range(0, fine.FineElevationRaw.Count).First(i => fine.SurfaceAtIndex(i) != FoundationFineSurfaceKind.Land);
         var waterTile = new PhysicalTacticalTileId(fine.FineParameters, new StrategicCellId((ulong)water + 1UL));
