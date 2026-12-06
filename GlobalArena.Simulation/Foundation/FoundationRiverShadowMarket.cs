@@ -21,6 +21,13 @@ public sealed record FoundationRiverShadowArm(bool IncludesHydrology,
 public sealed record FoundationRiverShadowComparison(FoundationRiverShadowArm Baseline,
     FoundationRiverShadowArm Hydrology);
 
+public sealed record FoundationRiverCongestionShadowCycle(
+    int Cycle, FoundationRiverShadowArm Market,
+    IReadOnlyList<FoundationLogisticsResourceLoad> Loads,
+    IReadOnlyList<FoundationLogisticsResourceQuote> OpeningQuotes,
+    IReadOnlyList<FoundationLogisticsResourceQuote> NextQuotes,
+    int ChangedResourceLoads);
+
 /// <summary>R244A: paired one-census progressive research. Both arms use
 /// identical marginal water-filling, prices, taxes, cargo conversion, order
 /// and safety bound. A is the ordinary ground/coast/sea graph; B adds the
@@ -74,6 +81,84 @@ public static class FoundationRiverShadowMarket
             result.Hydrology.SoldGoodsMicro != temporal.TotalProductionMicro)
             throw new InvalidOperationException("Paired temporal research lost real production.");
         return result;
+    }
+
+    /// <summary>R246B4: fixed-census research, not real game turns.
+    /// One market allocation per cycle. Seller-specific tariffs remain
+    /// separate, while all audited cargo feeds one shared resource history.
+    /// A zero-load opening quote is the fixed-freight control. No new
+    /// routes or settlement are published; capital and census stay frozen.</summary>
+    public static IReadOnlyList<FoundationRiverCongestionShadowCycle> EvaluateLaggedCongestion(
+        WorldState snapshot, WorldGenerationResult world,
+        PhysicalTacticalIncidenceMap incidence, FoundationFineFirstPhysicalGeography geography,
+        FoundationGameplayEconomicConfiguration policy,
+        FoundationCanonicalRiverCapacityPreview potential,
+        FoundationLogisticsSensitivityReferences sensitivity,
+        int cycles, uint smoothingDenominator)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(potential);
+        if (cycles <= 0 || smoothingDenominator == 0)
+            throw new ArgumentOutOfRangeException(nameof(cycles));
+        var before = new CanonicalWorldStateHasher().Compute(snapshot);
+        var market = FoundationPhysicalCommodityDemandProjector.Project(snapshot.Workers, policy.Settlement.Demand);
+        var cargo = policy.Settlement.Cargo;
+        var taxes = policy.Settlement.TaxRates.ToDictionary(t => t.Civilization, t => t.GrossRevenueBasisPoints);
+        if (!market.Commodities.SequenceEqual(cargo.Commodities) ||
+            !taxes.Keys.ToHashSet().SetEquals(snapshot.Civilizations.Civilizations) ||
+            taxes.Values.Any(t => t > Basis))
+            throw new InvalidOperationException("Invalid common market policy.");
+        var sellers = market.SupplyLots.Select(l => l.Owner).Distinct().OrderBy(x => x.Value).ToArray();
+        if (sellers.Length == 0)
+            throw new InvalidOperationException("Congestion experiment requires actual supply.");
+        var baseGraphs = new Dictionary<CivilizationId, FoundationSpillMixedFreightPreview>();
+        IReadOnlyList<FoundationLogisticsResourceProfile>? profiles = null;
+        foreach (var seller in sellers)
+        {
+            var entry = FoundationLogisticsResourceCongestionPreview.FromSnapshot(
+                potential, snapshot, world, incidence, geography,
+                policy.OperatingTransport, policy.MonetaryConstruction, seller, sensitivity);
+            if (profiles is not null && !profiles.SequenceEqual(entry.Profiles))
+                throw new InvalidOperationException("Physical resource profiles cannot vary by seller.");
+            profiles ??= entry.Profiles;
+            baseGraphs.Add(seller, entry.Graph);
+        }
+        var shared = profiles!;
+        var empty = Array.Empty<FoundationLogisticsResourceLoad>();
+        IReadOnlyList<FoundationLogisticsResourceQuote> opening =
+            FoundationLogisticsResourceCongestionPreview.Next(shared, empty, smoothingDenominator);
+        var previousLoads = new Dictionary<FoundationLogisticsResourceKey, ulong>();
+        var result = new List<FoundationRiverCongestionShadowCycle>();
+        for (int index = 0; index < cycles; index++)
+        {
+            // Reprice only from the original graph, never from an already
+            // surcharged graph. The allocator sees a frozen quote throughout.
+            var graphs = index == 0 ? baseGraphs : baseGraphs.ToDictionary(
+                g => g.Key, g => g.Value.WithResourceCongestion(potential, opening));
+            var arm = Allocate(market, cargo, taxes, graphs, true,
+                policy.Settlement.UseBoundedSafeProgressiveRoutes);
+            if (arm.SoldGoodsMicro != market.TotalActiveCapacityMicroPerTurn ||
+                arm.GrossScaled != arm.FreightScaled + arm.TreasuryCreditScaled ||
+                arm.RouteAudits.Any(a => a.CargoUnitCode != cargo.CargoUnitCode))
+                throw new InvalidOperationException("Congestion shadow reconciliation failed.");
+            // All seller graphs were built from the same snapshot and share
+            // the same physical resource profiles. The load projector checks
+            // directed adjacency, not tariff or quote.
+            var loads = FoundationLogisticsResourceLoadPreview.Project(
+                potential, baseGraphs[sellers[0]], arm.RouteAudits.SelectMany(a => a.Loads));
+            var next = FoundationLogisticsResourceCongestionPreview.Next(
+                shared, loads, smoothingDenominator, opening);
+            var currentLoads = loads.ToDictionary(l => l.Resource, l => l.CargoMicro);
+            int changed = currentLoads.Keys.Union(previousLoads.Keys)
+                .Count(k => currentLoads.GetValueOrDefault(k) != previousLoads.GetValueOrDefault(k));
+            result.Add(new(index + 1, arm, loads, opening, next, changed));
+            previousLoads = currentLoads;
+            opening = next;
+        }
+        if (new CanonicalWorldStateHasher().Compute(snapshot) != before)
+            throw new InvalidOperationException("Congestion research modified the snapshot.");
+        return Array.AsReadOnly(result.ToArray());
     }
 
     private static FoundationRiverShadowComparison CompareInputs(WorldState snapshot,
