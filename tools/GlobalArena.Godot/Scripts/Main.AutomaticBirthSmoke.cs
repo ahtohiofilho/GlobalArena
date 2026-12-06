@@ -29,6 +29,12 @@ public partial class Main
             int aiProductiveFunding = 0, aiLogisticsFunding = 0, aiMoves = 0, tradeCloses = 0;
             bool humanFundingObserved = false, humanCapitalActivated = false;
             var founder = start.Workers.Workers.Single(w => w.Owner == human);
+            if (System.Environment.GetEnvironmentVariable("GA_NEXT_R245F_SINGLE_MOVE_AUDIT") == "1")
+            {
+                await ExerciseSingleMoveBirthContinuity(host, founder);
+                GetTree().Quit(0);
+                return;
+            }
             var ai = host.AiCivilizations.Single();
             var target = new FoundationProductiveTarget(founder.TacticalTileId!.Value, FoundationProductiveActivity.Agriculture);
             int civilizationCount = start.Civilizations.Civilizations.Count;
