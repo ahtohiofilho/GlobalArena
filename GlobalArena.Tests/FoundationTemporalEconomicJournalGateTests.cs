@@ -10,6 +10,9 @@ namespace GlobalArena.Tests;
 
 public sealed class FoundationTemporalEconomicJournalGateTests
 {
+    private readonly Xunit.Abstractions.ITestOutputHelper _output;
+    public FoundationTemporalEconomicJournalGateTests(Xunit.Abstractions.ITestOutputHelper output) => _output = output;
+
     private static FoundationBasicResourceProductionPolicy BasicResourceFixtureAt(
         FoundationFineFirstPhysicalGeography fine, PhysicalTacticalIncidenceMap incidence,
         IReadOnlyDictionary<GlobalArena.Foundation.Agriculture.CropId, CommodityId> crops,
@@ -6319,13 +6322,14 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 new(5_000UL,500_000UL),new(25_000UL,100_000UL),10_000UL),
             new FoundationMonetaryConstructionPolicy(2_000_000UL,4_000_000UL,6_000_000UL,1_000_000UL),
             policy, beginning.Civilizations.Civilizations.Select(c => (c,5_000_000UL)).ToArray());
-        var phase = new FoundationTemporalCollectiveTurnPhase(demo.Session.GeneratedWorld, incidence,
+        FoundationTemporalCollectiveTurnPhase CreatePhase(bool apply) => new(demo.Session.GeneratedWorld, incidence,
             new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), policy,
             fine, signature, persistentMoneyMicroPerWholeWork: 1_000_000UL, agriculture: agriculture,
             mixedSettlement: mixedFreight ? new(demo.Session.GeneratedWorld, gameplay)
                 { RetainLogisticsCargoHistory = retainResourceHistory,
                   CongestionResearch = retainCongestion ? new(new(50_000U, 1_000_000U, 500_000U),
-                      1_000_000L, 500_000UL, 4U, ApplyToMarket: applyCongestion) : null } : null);
+                      1_000_000L, 500_000UL, 4U, ApplyToMarket: apply) : null } : null);
+        var phase = CreatePhase(applyCongestion);
         var context = new SimulationContext(new TurnNumber(1UL), new SimulationSeed(712UL));
         var commands = new ISimulationCommand[]
         {
@@ -6481,6 +6485,80 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.Equal(retainCongestion, FoundationSettledLogisticsCongestion.Read(secondState.Treasury) is not null);
             Assert.Equal(hash.Compute(secondState),
                 hash.Compute(phase.ReplayPersistentJournal(next, second.EventLog, secondContext)));
+
+            // Matched real-close A/B only in the existing active arm. Reuse
+            // its first two closes and replay; no new workflow or fabricated
+            // route/cargo. Compare the same signed opening and commands.
+            if (applyCongestion)
+            {
+                var controlPhase = CreatePhase(false);
+                var control = controlPhase.Resolve(new TurnResolutionInput(beginning, commands, context), beginning);
+                var controlSale = Assert.Single(control.Events.OfType<FoundationTemporalSalesSettledEvent>());
+                var controlState = control.ResultingWorldState;
+                Assert.Equal(hash.Compute(controlState),
+                    hash.Compute(controlPhase.ReplayPersistentJournal(beginning, control.EventLog, context)));
+                Assert.Equal(sale.ProducedGoodsMicro, controlSale.ProducedGoodsMicro);
+                Assert.Equal(sale.PhysicalFreightScaled, controlSale.PhysicalFreightScaled);
+                Assert.Equal(sale.TotalCivilizationCreditsScaled, controlSale.TotalCivilizationCreditsScaled);
+                Assert.Equal(sale.AuditedLogisticsCargo!.Rows.ToArray(), controlSale.AuditedLogisticsCargo!.Rows.ToArray());
+
+                void Report(string arm, WorldState before, WorldState after,
+                    FoundationTemporalSalesSettledEvent ev)
+                {
+                    var previous = FoundationSettledLogisticsCongestion.Read(before.Treasury);
+                    var quotes = FoundationSettledLogisticsCongestion.Read(after.Treasury)!;
+                    var rows = ev.AuditedLogisticsCargo!.Rows;
+                    var oldLoads = FoundationSettledLogisticsCargo.ReadPersistedRows(before.Treasury) ??
+                        Array.Empty<FoundationLogisticsResourceLoad>();
+                    var oldByKey = oldLoads.ToDictionary(r => r.Resource, r => r.CargoMicro);
+                    var newByKey = rows.ToDictionary(r => r.Resource, r => r.CargoMicro);
+                    int changed = oldByKey.Keys.Union(newByKey.Keys).Count(k =>
+                        oldByKey.GetValueOrDefault(k) != newByKey.GetValueOrDefault(k));
+                    ulong MaxSurcharge(IReadOnlyDictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)>? q) =>
+                        q is null || q.Count == 0 ? 0UL : q.Values.Max(v => Math.Max(v.Forward, v.Reverse));
+                    BigInteger SumCargo(FoundationLogisticsResourceKind kind) => rows.Where(r => r.Resource.Kind == kind)
+                        .Aggregate(BigInteger.Zero, (sum, r) => sum + r.CargoMicro);
+                    Assert.Equal(ev.GrossSalesScaled, ev.PhysicalFreightScaled + ev.TotalCivilizationCreditsScaled);
+                    Assert.True(ev.SellerNetScaled.Sign >= 0);
+                    _output.WriteLine($"R246B9 arm={arm} cycle={ev.EconomicCycleOrdinal} goods={ev.ProducedGoodsMicro} " +
+                        $"gross={ev.GrossSalesScaled} freight={ev.PhysicalFreightScaled} credit={ev.TotalCivilizationCreditsScaled} " +
+                        $"resources={rows.Count} changed={changed} ground={SumCargo(FoundationLogisticsResourceKind.GroundCrossing)} " +
+                        $"coast={SumCargo(FoundationLogisticsResourceKind.MaritimeAccess)} bank={SumCargo(FoundationLogisticsResourceKind.RiverBankAccess)} " +
+                        $"river_half={SumCargo(FoundationLogisticsResourceKind.RiverHalfReach)} " +
+                        $"opening_nonzero={previous?.Count ?? 0} opening_max={MaxSurcharge(previous)} " +
+                        $"next_nonzero={quotes.Count} next_max={MaxSurcharge(quotes)} replay=true");
+                }
+                Report("control", beginning, controlState, controlSale);
+                Report("active", beginning, next, sale);
+                var controlSecond = controlPhase.Resolve(new TurnResolutionInput(controlState,
+                    Array.Empty<ISimulationCommand>(), secondContext), controlState);
+                var controlSecondState = controlSecond.ResultingWorldState;
+                Assert.Equal(hash.Compute(controlSecondState),
+                    hash.Compute(controlPhase.ReplayPersistentJournal(controlState, controlSecond.EventLog, secondContext)));
+                Report("control", controlState, controlSecondState,
+                    Assert.Single(controlSecond.Events.OfType<FoundationTemporalSalesSettledEvent>()));
+                Report("active", next, secondState, secondSale);
+                var activeState = secondState;
+                controlState = controlSecondState;
+                for (ulong cycle = 3UL; cycle <= 4UL; cycle++)
+                {
+                    var ctx = new SimulationContext(new TurnNumber(cycle), new SimulationSeed(711UL + cycle));
+                    var a = phase.Resolve(new TurnResolutionInput(activeState,
+                        Array.Empty<ISimulationCommand>(), ctx), activeState);
+                    var b = controlPhase.Resolve(new TurnResolutionInput(controlState,
+                        Array.Empty<ISimulationCommand>(), ctx), controlState);
+                    Assert.Equal(hash.Compute(a.ResultingWorldState),
+                        hash.Compute(phase.ReplayPersistentJournal(activeState, a.EventLog, ctx)));
+                    Assert.Equal(hash.Compute(b.ResultingWorldState),
+                        hash.Compute(controlPhase.ReplayPersistentJournal(controlState, b.EventLog, ctx)));
+                    Report("active", activeState, a.ResultingWorldState,
+                        Assert.Single(a.Events.OfType<FoundationTemporalSalesSettledEvent>()));
+                    Report("control", controlState, b.ResultingWorldState,
+                        Assert.Single(b.Events.OfType<FoundationTemporalSalesSettledEvent>()));
+                    activeState = a.ResultingWorldState;
+                    controlState = b.ResultingWorldState;
+                }
+            }
         }
         else Assert.Null(FoundationSettledLogisticsCargo.ReadPersistedRows(next.Treasury));
         Assert.Equal(hash.Compute(next), hash.Compute(phase.ReplayPersistentJournal(beginning, resolved.EventLog, context)));
