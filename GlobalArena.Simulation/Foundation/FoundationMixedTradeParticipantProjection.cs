@@ -10,7 +10,10 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed record FoundationMixedTradeDelivery(
     ulong Ordinal, CivilizationId Seller, CivilizationId Buyer,
     PhysicalTacticalTileId Source, PhysicalTacticalTileId Destination,
-    CommodityId Commodity, ulong GoodsMicro, FoundationSpillMixedRoute Route);
+    CommodityId Commodity, ulong GoodsMicro, FoundationSpillMixedRoute Route)
+{
+    internal FoundationCoastalRouteResult? AutonomyRoute { get; init; }
+}
 
 /// <summary>Server-only mixed presentation derivation. The verified sale
 /// phase is responsible for production, demand, prices and settlement;
@@ -25,7 +28,8 @@ internal static class FoundationMixedTradeParticipantProjection
         PhysicalTacticalIncidenceMap incidence, FoundationFineFirstPhysicalGeography fine,
         FoundationGameplayEconomicConfiguration policy,
         IEnumerable<FoundationMixedTradeDelivery> deliveries, uint crossingMultiplier = 4U,
-        IReadOnlyDictionary<CivilizationId, FoundationSpillMixedFreightPreview>? auditedOpeningGraphs = null)
+        IReadOnlyDictionary<CivilizationId, FoundationSpillMixedFreightPreview>? auditedOpeningGraphs = null,
+        IReadOnlyDictionary<CivilizationId, FoundationMaritimeLegIndex>? auditedAutonomyIndices = null)
     {
         ArgumentNullException.ThrowIfNull(freightSource);
         ArgumentNullException.ThrowIfNull(policy);
@@ -39,7 +43,8 @@ internal static class FoundationMixedTradeParticipantProjection
                 !cargo.Commodities.Contains(r.Commodity) || !r.Source.IsValid || !r.Destination.IsValid ||
                 r.Source.FineGoldbergParameters != incidence.Refinement.FineParameters ||
                 r.Destination.FineGoldbergParameters != incidence.Refinement.FineParameters) ||
-            rows.Select(r => r.Ordinal).Distinct().Count() != rows.Length)
+            rows.Select(r => r.Ordinal).Distinct().Count() != rows.Length ||
+            rows.Any(r => (r.AutonomyRoute is not null) != (auditedAutonomyIndices is not null)))
             throw new InvalidOperationException("Mixed participant projection requires real unique delivery identities.");
 
         var byOrdinal = rows.ToDictionary(r => r.Ordinal);
@@ -57,11 +62,24 @@ internal static class FoundationMixedTradeParticipantProjection
             if (graph.QuotedSeller != seller.Key ||
                 graph.Topology.FineParameters != incidence.Refinement.FineParameters)
                 throw new InvalidOperationException("Participant projection requires the audited seller graph.");
-            var audit = FoundationMixedRouteAuditor.Audit(graph, cargo.CargoUnitCode,
-                seller.Select(r => new FoundationMixedDeliveryEvidence(r.Ordinal, r.Commodity,
-                    cargo.CargoMicro(r.Commodity, r.GoodsMicro), cargo.CargoUnitCode,
-                    FoundationMixedLocation.Ground(r.Source.FineStrategicCellId),
-                    FoundationMixedLocation.Ground(r.Destination.FineStrategicCellId), r.Route)));
+            FoundationMixedRouteAuditResult audit;
+            if (auditedAutonomyIndices is not null)
+            {
+                var index = auditedAutonomyIndices[seller.Key];
+                if (!ReferenceEquals(index.Graph, graph))
+                    throw new InvalidOperationException("Participant projection must use the same frozen nonlinear graph.");
+                audit = FoundationMixedRouteAuditor.AuditAutonomy(index, cargo.CargoUnitCode,
+                    seller.Select(r => new FoundationAutonomyDeliveryEvidence(r.Ordinal, r.Commodity,
+                        cargo.CargoMicro(r.Commodity, r.GoodsMicro), cargo.CargoUnitCode,
+                        FoundationMixedLocation.Ground(r.Source.FineStrategicCellId),
+                        FoundationMixedLocation.Ground(r.Destination.FineStrategicCellId), r.AutonomyRoute!)));
+            }
+            else
+                audit = FoundationMixedRouteAuditor.Audit(graph, cargo.CargoUnitCode,
+                    seller.Select(r => new FoundationMixedDeliveryEvidence(r.Ordinal, r.Commodity,
+                        cargo.CargoMicro(r.Commodity, r.GoodsMicro), cargo.CargoUnitCode,
+                        FoundationMixedLocation.Ground(r.Source.FineStrategicCellId),
+                        FoundationMixedLocation.Ground(r.Destination.FineStrategicCellId), r.Route)));
             foreach (var participant in participants)
             {
                 // Self-trade is included exactly once. A toll owner who

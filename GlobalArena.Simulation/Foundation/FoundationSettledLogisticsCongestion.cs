@@ -3,13 +3,16 @@ using GlobalArena.Runtime;
 namespace GlobalArena.Simulation.Foundation;
 
 public sealed record FoundationGroundConsolidationResearchPolicy(uint VirginPenaltyMicro, uint RelaxationDenominator);
+public sealed record FoundationMaritimeAutonomyResearchPolicy(
+    ulong ReferenceAutonomyHalfEdges, FoundationMaritimeAutonomyLaw Law);
 
 /// <summary>Explicit experimental calibration and optional market activation.
 /// The mode is immutable from the first close; no gameplay defaults.</summary>
 public sealed record FoundationLogisticsCongestionResearchPolicy(
     FoundationLogisticsSensitivityReferences Sensitivity, long RiverReferenceFlowRaw,
     ulong RiverReferenceCargoMicro, uint SmoothingDenominator, bool ApplyToMarket = false,
-    FoundationGroundConsolidationResearchPolicy? GroundConsolidation = null);
+    FoundationGroundConsolidationResearchPolicy? GroundConsolidation = null,
+    FoundationMaritimeAutonomyResearchPolicy? MaritimeAutonomy = null);
 
 internal static class FoundationSettledLogisticsCongestion
 {
@@ -60,7 +63,11 @@ internal static class FoundationSettledLogisticsCongestion
         var p = new CivilizationLogisticsCongestionPolicy(policy.Sensitivity.GroundMicro,
             policy.Sensitivity.PortMicro, policy.Sensitivity.RiverMicro, policy.RiverReferenceFlowRaw,
             policy.RiverReferenceCargoMicro, policy.SmoothingDenominator, policy.ApplyToMarket,
-            policy.GroundConsolidation is { } ground ? new(ground.VirginPenaltyMicro, ground.RelaxationDenominator) : null);
+            policy.GroundConsolidation is { } ground ? new(ground.VirginPenaltyMicro, ground.RelaxationDenominator) : null,
+            policy.MaritimeAutonomy is { } autonomy ? new(autonomy.ReferenceAutonomyHalfEdges, (byte)autonomy.Law) : null);
+        if (policy.MaritimeAutonomy is { } a &&
+            (!policy.ApplyToMarket || a.ReferenceAutonomyHalfEdges == 0UL || !Enum.IsDefined(a.Law)))
+            throw new ArgumentOutOfRangeException(nameof(policy));
         if (policy.GroundConsolidation is { } g &&
             (g.RelaxationDenominator == 0U || g.RelaxationDenominator > uint.MaxValue /
                 FoundationGroundUseConsolidationPreview.RecoveryInertiaMultiplier))
