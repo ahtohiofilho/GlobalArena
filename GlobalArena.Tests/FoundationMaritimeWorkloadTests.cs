@@ -191,6 +191,42 @@ public sealed class FoundationMaritimeWorkloadTests
         Assert.Equal(autonomyMarket.Sales.SelectMany(s => s.Route.Links).ToArray(),
             replay.Sales.SelectMany(s => s.Route.Links).ToArray());
         Assert.Equal(autonomyMarket.AuditedResourceLoads!.ToArray(), replay.AuditedResourceLoads!.ToArray());
+        // The first real opening has no previous congestion memory, but
+        // the unconsolidated ground surcharge is active immediately.
+        var logistics = new FoundationLogisticsCongestionResearchPolicy(
+            new(50_000U, 1_000_000U, 500_000U), 1_000_000L, 500_000UL, 4U,
+            ApplyToMarket: true, GroundConsolidation: new(250_000U, 2U));
+        clock.Restart();
+        var combinedMarket = FoundationRiverShadowMarket.EvaluateAutonomyCandidate(
+            snapshot, world, incidence, fine, config, market, 20,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy, logistics);
+        clock.Stop();
+        Assert.Equal(market.TotalActiveCapacityMicroPerTurn, combinedMarket.SoldGoodsMicro);
+        Assert.Equal(combinedMarket.GrossScaled, combinedMarket.FreightScaled + combinedMarket.TreasuryCreditScaled);
+        Assert.NotEmpty(combinedMarket.AuditedGroundCapacities!);
+        Assert.NotNull(combinedMarket.AuditedOpeningGraphs);
+        foreach (var (seller, graph) in combinedMarket.AuditedOpeningGraphs!)
+        {
+            var prior = graphs[seller];
+            var expected = combinedMarket.AuditedResourceProfiles!.Where(p =>
+                p.Resource.Kind == FoundationLogisticsResourceKind.GroundCrossing &&
+                combinedMarket.AuditedGroundCapacities!.ContainsKey(p.Resource.Primary))
+                .ToDictionary(p => p.Resource.Primary, p => FoundationGroundUseConsolidationPreview.Quote(
+                    p.ForwardFreeHalfMicro, 250_000U, FoundationGroundUseConsolidationPreview.ShareScale) - p.ForwardFreeHalfMicro);
+            Assert.NotEmpty(expected);
+            Assert.Equal(prior.Links.Select(l => l with {
+                AtoBHalfMicro = checked(l.AtoBHalfMicro + (l.GroundEdge is { } a ? expected.GetValueOrDefault(a.Value) : 0UL)),
+                BtoAHalfMicro = checked(l.BtoAHalfMicro + (l.GroundEdge is { } b ? expected.GetValueOrDefault(b.Value) : 0UL))
+            }).ToArray(), graph.Links.ToArray());
+        }
+        Assert.All(combinedMarket.Sales, sale =>
+        {
+            Assert.NotNull(sale.AutonomyRoute);
+            Assert.True(sale.NetScaled.Sign >= 0);
+            Assert.Equal((System.Numerics.BigInteger)5000 * cargo.CargoMicro(sale.Commodity, sale.GoodsMicro) *
+                sale.AutonomyRoute!.CostHalfMicro, sale.FreightScaled + sale.TollScaled);
+        });
+        _output.WriteLine($"R246C8 workload=first_opening workers={snapshot.Workers.Workers.Count} sold={combinedMarket.SoldGoodsMicro} remote={combinedMarket.RemoteGoodsMicro} resources={combinedMarket.AuditedResourceLoads!.Count} eligible_ground={combinedMarket.AuditedGroundCapacities!.Count} ms={clock.Elapsed.TotalMilliseconds:F3} conserved=true opening_ground=true");
         Assert.Equal(before, new CanonicalWorldStateHasher().Compute(snapshot));
         Assert.True(reachable > 0);
         Assert.Contains(direct, x => x is { ExpandedWaterLabels: > 0 });
