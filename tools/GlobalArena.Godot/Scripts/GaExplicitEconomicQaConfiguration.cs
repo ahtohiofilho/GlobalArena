@@ -14,6 +14,10 @@ namespace GlobalArena.Godot;
 /// </summary>
 internal static class GaExplicitEconomicQaConfiguration
 {
+    // Explicit manual QA mode only. Unset preserves all historical launchers.
+    internal static string LogisticsQaMode =>
+        System.Environment.GetEnvironmentVariable("GA_NEXT_R246_LOGISTICS_QA") ?? "";
+
     private static readonly CivilizationId Red = new(1UL);
     private static readonly CivilizationId Blue = new(2UL);
     private static readonly CommodityId CommodityOne = new(1U);
@@ -389,6 +393,15 @@ internal static class GaExplicitEconomicQaConfiguration
         if ((riverConstructionWidth || continuousRiverResistance) && (!enableLocalEconomy || !enableConstructionPreview ||
             System.Environment.GetEnvironmentVariable("GA_NEXT_R244_MIXED_TRADE") != "1"))
             throw new InvalidOperationException("River width/resistance requires explicit signed mixed construction QA.");
+        string logisticsQa = LogisticsQaMode;
+        if (logisticsQa.Length != 0 &&
+            (logisticsQa is not ("linear" or "autonomy") ||
+             !automatic || !balancedEconomy || !enablePersistentOrders ||
+             !enableLocalEconomy || !enableConstructionPreview || !riverConstructionWidth ||
+             !continuousRiverResistance || NavalPreviewEnabled ||
+             System.Environment.GetEnvironmentVariable("GA_NEXT_R244_MIXED_TRADE") != "1" ||
+             System.Environment.GetEnvironmentVariable("GA_NEXT_OPERATIONAL_PREVIEW") == "1"))
+            throw new InvalidOperationException("R246 logistics QA requires the signed balanced mixed continuous-river automatic-birth profile.");
         var configuration = Profile(enableCropPreview, enableLocalEconomy, BoundedTradePreviewEnabled, unitOpening, recalibratedCoast,
             primitiveDemand: modernSingleton, mineralMarket: mineralMarket, marginalAllocation: maturingEconomy,
             balancedEconomy: balancedEconomy, sustainabilityDemandMicro: sustainabilityCandidate,
@@ -586,6 +599,13 @@ internal static class GaExplicitEconomicQaConfiguration
             demo.Session.AcceptSnapshot(snapshot.WithPhysicalEdgeTravel(snapshot.Workers,
                 snapshot.EdgeTravels.EnableNavalVoyages(QaNavalCargoMicro)));
         }
+        FoundationLogisticsCongestionResearchPolicy? logisticsResearch = logisticsQa.Length == 0 ? null :
+            new FoundationLogisticsCongestionResearchPolicy(
+                new(50_000U, 1_000_000U, 500_000U), 1_000_000L, 500_000UL, 4U,
+                ApplyToMarket: true, GroundConsolidation: new(250_000U, 2U),
+                MaritimeAutonomy: logisticsQa == "autonomy"
+                    ? new FoundationMaritimeAutonomyResearchPolicy(20UL,
+                        FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy) : null);
         var host = new FoundationTacticalHumanAiTurnHost(
             demo.Session, demo.Incidence, demo.HumanCivilizations,
             // Full-map QA only; normal and existing smoke launchers unchanged.
@@ -610,7 +630,11 @@ internal static class GaExplicitEconomicQaConfiguration
             inventoryDemandPolicy: maturingEconomy ? FoundationInventoryDemandPolicy.CreateMaturingCandidate() : null,
             automaticBirths: automatic,
             mixedSettlement: System.Environment.GetEnvironmentVariable("GA_NEXT_R244_MIXED_TRADE") == "1"
-                ? new FoundationMixedTemporalSettlementConfiguration(world,configuration) : null);
+                ? new FoundationMixedTemporalSettlementConfiguration(world,configuration)
+                    { RetainLogisticsCargoHistory = logisticsResearch is not null,
+                      CongestionResearch = logisticsResearch } : null);
+        if (logisticsResearch is not null)
+            global::Godot.GD.Print($"GA_NEXT_R246_LOGISTICS_READY mode={logisticsQa} congestion=true consolidation=true recovery_inertia=2 experimental=true");
         if (System.Environment.GetEnvironmentVariable("GA_NEXT_R245E_INTEGRATED_AUDIT") == "1")
         {
             if (!configuration.OperatingTransport.UseContinuousRiverResistance ||

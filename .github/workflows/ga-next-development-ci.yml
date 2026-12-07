@@ -126,7 +126,13 @@ jobs:
               print(f'R246B9 telemetry rows={len(rows)}; expected 8 when matched experiment runs.')
               for row in sorted(workload):
                   print(row)
-              print(f'R246C5/C6/C7/C8/C9/C10 telemetry rows={len(workload)}; expected 19 when matched workload runs.')
+              selected = os.environ.get('GA_TEST_FILTER', '')
+              expected = (15 if '.FoundationTemporalEconomicJournalGateTests.' in selected else 0) + (4 if '.FoundationMaritimeWorkloadTests.' in selected else 0)
+              print(f'R246C5/C6/C7/C8/C9/C10 telemetry rows={len(workload)}; expected {expected} for selected classes.')
+              # The dense exact workload is intentionally selected only on
+              # directly affected changes. Do not mislabel absent optional rows.
+              if len(workload) != expected:
+                  print('Telemetry coverage differs; inspect the selected test results.')
           PY
       - name: Build executable console
         run: dotnet build GlobalArena.Console/GlobalArena.Console.csproj -c Release
