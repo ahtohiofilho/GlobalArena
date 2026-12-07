@@ -1,0 +1,9 @@
+# R246C7 — Detached autonomy market candidate
+
+Base #986: four checks green, 361 focused tests, exact cost and independent audit. Matched four-query reference 23006.420 ms and 9363728368 allocated bytes; direct 26.969 ms and 1960168 bytes, additional adjacency build 80.694 ms. These are route-only measurements, not full turns.
+
+Reuse the existing mixed-market allocator, seller graph, market inputs, prices, taxes, safe destination capacities, production conservation, and resource-load projection. An explicit detached candidate uses the direct exact solver and segmented nonlinear audit on the same final frozen graph (including existing opening repricing when explicitly supplied). The legacy journal entry does not opt in. Keep the service witness on each detached sale; its flattened geometry is not additive audit evidence. No new coefficient, arbitrary search limit, policy hash, journal or viewer change; river-bank capability remains primitive until authoritative inventory exists.
+
+Extend the already-running matched census test: time full detached allocation including preparation, route quotes, allocation, audit and resource projection for legacy and direct autonomy; compare every sold route price to the already computed exact reference; reconcile freight, tolls, gross, sold goods and nonnegative returns; replay deterministic market outputs, geometry and loads and verify frozen hash. Timings include hash checks for the new detached API and exclude host/world generation. Economic outputs may differ from legacy because the sea law differs; no assertion of economic equality beyond conservation. No extra workflow or separate expensive oracle run.
+
+This is the first full frozen-market integration, not a temporal turn settlement or broad scaling result. Opening congestion/consolidation combination and larger/dispersed funded census need dedicated evidence before activation. No merge or default activation. CI pending.

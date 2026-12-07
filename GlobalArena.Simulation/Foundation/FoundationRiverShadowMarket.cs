@@ -8,7 +8,12 @@ public sealed record FoundationRiverShadowSale(ulong Ordinal, CivilizationId Sel
     CivilizationId Buyer, PhysicalWorkerOccupation Occupation, PhysicalTacticalTileId Source,
     PhysicalTacticalTileId Destination, CommodityId Commodity, ulong GoodsMicro,
     FoundationSpillMixedRoute Route, ulong PriceMicro, BigInteger GrossScaled,
-    BigInteger FreightScaled, BigInteger TollScaled, BigInteger TaxScaled, BigInteger NetScaled);
+    BigInteger FreightScaled, BigInteger TollScaled, BigInteger TaxScaled, BigInteger NetScaled)
+{
+    // Detached nonlinear candidates retain the complete priced service witness.
+    // Route.Links is a geometry projection in that mode, not additive audit evidence.
+    public FoundationCoastalRouteResult? AutonomyRoute { get; init; }
+}
 
 public sealed record FoundationRiverShadowArm(bool IncludesHydrology,
     IReadOnlyList<FoundationRiverShadowSale> Sales,
@@ -45,15 +50,20 @@ public static class FoundationRiverShadowMarket
     private const ulong Micro = FoundationPhysicalMarginalMarketDistributor.Micro;
     private const uint Basis = FoundationPhysicalEconomicAccountingProposal.BasisPoints;
 
+    private sealed record MarketRoute(FoundationSpillMixedRoute Geometry, FoundationCoastalRouteResult? Autonomy = null)
+    {
+        public ulong CostHalfMicro => Geometry.CostHalfMicro;
+    }
+
     private sealed record Buyer(FoundationPhysicalCommodityDemandLine Demand,
-        FoundationSpillMixedRoute Route, BigInteger BaseQuoteScaled,
+        MarketRoute Route, BigInteger BaseQuoteScaled,
         BigInteger CostScaled, ulong PreviousGoodsMicro, ulong CargoQuantum,
         ulong MaximumAdditionalGoodsMicro = ulong.MaxValue)
         : FoundationPhysicalMarginalMarketDistributor.IMarginalBuyer;
 
     private sealed record Allocation(ulong Ordinal, FoundationPhysicalSupplyLot Lot,
         CivilizationId Buyer, PhysicalTacticalTileId Destination, ulong Goods,
-        FoundationSpillMixedRoute Route);
+        MarketRoute Route);
 
     public static FoundationRiverShadowComparison Compare(WorldState snapshot,
         WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
@@ -202,7 +212,36 @@ public static class FoundationRiverShadowMarket
         WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
         FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
         FoundationPhysicalCommodityMarketInputs market,
-        FoundationLogisticsCongestionResearchPolicy? congestion = null)
+        FoundationLogisticsCongestionResearchPolicy? congestion = null) =>
+        EvaluateMixedInputsCore(freightSource, world, incidence, geography, policy, market,
+            congestion, null);
+
+    /// <summary>Detached complete market allocation, with no journal or treasury
+    /// publication. Uses exactly the same frozen graph and allocator as the mixed
+    /// market, but a separately audited nonlinear aquatic service price.</summary>
+    public static FoundationRiverShadowArm EvaluateAutonomyCandidate(WorldState freightSource,
+        WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
+        FoundationPhysicalCommodityMarketInputs market, ulong referenceAutonomyHalfEdges,
+        FoundationMaritimeAutonomyLaw law, FoundationLogisticsCongestionResearchPolicy? congestion = null)
+    {
+        ArgumentNullException.ThrowIfNull(freightSource);
+        _ = FoundationMaritimeAutonomyPreview.Quote(
+            policy.OperatingTransport.Sea.FreePhysicalCostMicroPerWholeCargoUnit, 0,
+            referenceAutonomyHalfEdges, FoundationMaritimeAutonomyPreview.CapabilityScale, law);
+        var hash = new CanonicalWorldStateHasher().Compute(freightSource);
+        var arm = EvaluateMixedInputsCore(freightSource, world, incidence, geography, policy, market,
+            congestion, (referenceAutonomyHalfEdges, law));
+        if (new CanonicalWorldStateHasher().Compute(freightSource) != hash)
+            throw new InvalidOperationException("Autonomy candidate changed frozen state.");
+        return arm;
+    }
+
+    private static FoundationRiverShadowArm EvaluateMixedInputsCore(WorldState freightSource,
+        WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
+        FoundationPhysicalCommodityMarketInputs market, FoundationLogisticsCongestionResearchPolicy? congestion,
+        (ulong ReferenceAutonomy, FoundationMaritimeAutonomyLaw Law)? autonomy)
     {
         var cargo = policy.Settlement.Cargo;
         var taxes = policy.Settlement.TaxRates.ToDictionary(t => t.Civilization, t => t.GrossRevenueBasisPoints);
@@ -269,7 +308,12 @@ public static class FoundationRiverShadowMarket
                     virginAdditions));
             }
         }
-        var arm = Allocate(market, cargo, taxes, graphs, true, policy.Settlement.UseBoundedSafeProgressiveRoutes);
+        var indices = autonomy is { } settings ? graphs.ToDictionary(g => g.Key,
+            g => new FoundationMaritimeLegIndex(g.Value, freightSource,
+                policy.OperatingTransport.Sea.FreePhysicalCostMicroPerWholeCargoUnit,
+                settings.ReferenceAutonomy, settings.Law, includeRiverNavigation: true)) : null;
+        var arm = Allocate(market, cargo, taxes, graphs, true,
+            policy.Settlement.UseBoundedSafeProgressiveRoutes, indices);
         if (!arm.RouteAudits.Select(a => a.Seller).ToHashSet().SetEquals(graphs.Keys) ||
             arm.RouteAudits.Count != graphs.Count ||
             arm.RouteAudits.Any(a => a.CargoUnitCode != cargo.CargoUnitCode))
@@ -290,15 +334,41 @@ public static class FoundationRiverShadowMarket
     private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,
         FoundationCommodityCargoConversionPolicy cargo, IReadOnlyDictionary<CivilizationId,uint> taxes,
         IReadOnlyDictionary<CivilizationId,FoundationSpillMixedFreightPreview> graphs, bool hydro,
-        bool useBoundedSafeRoutes = false)
+        bool useBoundedSafeRoutes = false,
+        IReadOnlyDictionary<CivilizationId, FoundationMaritimeLegIndex>? indices = null)
     {
+        var direct = indices?.ToDictionary(g => g.Key, g => new FoundationDirectAutonomyRoutePreview(g.Value));
+        MarketRoute? Find(CivilizationId seller, PhysicalTacticalTileId from, PhysicalTacticalTileId to)
+        {
+            if (direct is null)
+            {
+                var legacy = graphs[seller].FindRoute(Ground(from), Ground(to));
+                return legacy is null ? null : new MarketRoute(legacy);
+            }
+            var result = direct[seller].FindRoute(from.FineStrategicCellId, to.FineStrategicCellId);
+            if (result is null) return null;
+            var links = new List<FoundationSpillMixedLink>();
+            foreach (var step in result.Route.Steps)
+            {
+                if (step.GroundLink is { } ground) links.Add(ground);
+                else if (step.MaritimeLeg is { } leg)
+                {
+                    links.Add(indices![seller].Terminal(leg.Origin));
+                    links.AddRange(leg.AquaticWitness);
+                    links.Add(indices[seller].Terminal(leg.Destination));
+                }
+                else throw new InvalidOperationException("Missing autonomy geometry.");
+            }
+            return new MarketRoute(new FoundationSpillMixedRoute(result.Route.CostHalfMicro,
+                Array.AsReadOnly(links.ToArray())), result.Route);
+        }
         var owners = FoundationPhysicalMarginalMarketDistributor.IndexRealBuyers(market);
         var delivered = market.MarketDemand.ToDictionary(d => (d.Tile,d.Commodity), _ => 0UL);
         var ownerGoods = market.DemandByCivilization.ToDictionary(d => (d.Tile,d.Owner,d.Commodity), _ => 0UL);
         var supply = market.SupplyLots.GroupBy(l => l.Commodity)
             .ToDictionary(g => g.Key, g => g.Aggregate(0UL,(s,l) => checked(s+l.CapacityMicroPerTurn)));
         var allocations = new List<Allocation>();
-        var routes = new Dictionary<(CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId),FoundationSpillMixedRoute?>();
+        var routes = new Dictionary<(CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId),MarketRoute?>();
         FoundationMixedLocation Ground(PhysicalTacticalTileId tile) => FoundationMixedLocation.Ground(tile.FineStrategicCellId);
         var localRemaining = useBoundedSafeRoutes ? market.SupplyLots.GroupBy(l => (l.Tile,l.Commodity))
             .ToDictionary(g => g.Key, g => g.Aggregate(0UL, (sum,l) => checked(sum+l.CapacityMicroPerTurn))) : null;
@@ -315,7 +385,7 @@ public static class FoundationRiverShadowMarket
             {
                 var key = (lot.Owner,lot.Tile,d.Tile);
                 if (!routes.TryGetValue(key,out var route))
-                    routes.Add(key,route = graphs[lot.Owner].FindRoute(Ground(lot.Tile),Ground(d.Tile)));
+                    routes.Add(key,route = Find(lot.Owner,lot.Tile,d.Tile));
                 if (route is null) continue;
                 // Both arms use double score scale, preserving odd half-rate
                 // quotes without rounding or changing the universal price.
@@ -372,10 +442,16 @@ public static class FoundationRiverShadowMarket
             }
             if (lotSold != lot.CapacityMicroPerTurn) throw new InvalidOperationException("Lot not conserved.");
         }
-        var audits = graphs.OrderBy(g => g.Key.Value).Select(g => FoundationMixedRouteAuditor.Audit(
-            g.Value,cargo.CargoUnitCode,allocations.Where(a => a.Lot.Owner == g.Key).Select(a =>
-                new FoundationMixedDeliveryEvidence(a.Ordinal,a.Lot.Commodity,cargo.CargoMicro(a.Lot.Commodity,a.Goods),
-                    cargo.CargoUnitCode,Ground(a.Lot.Tile),Ground(a.Destination),a.Route)))).ToArray();
+        var audits = graphs.OrderBy(g => g.Key.Value).Select(g => indices is null
+            ? FoundationMixedRouteAuditor.Audit(g.Value,cargo.CargoUnitCode,
+                allocations.Where(a => a.Lot.Owner == g.Key).Select(a =>
+                    new FoundationMixedDeliveryEvidence(a.Ordinal,a.Lot.Commodity,cargo.CargoMicro(a.Lot.Commodity,a.Goods),
+                        cargo.CargoUnitCode,Ground(a.Lot.Tile),Ground(a.Destination),a.Route.Geometry)))
+            : FoundationMixedRouteAuditor.AuditAutonomy(indices[g.Key],cargo.CargoUnitCode,
+                allocations.Where(a => a.Lot.Owner == g.Key).Select(a =>
+                    new FoundationAutonomyDeliveryEvidence(a.Ordinal,a.Lot.Commodity,cargo.CargoMicro(a.Lot.Commodity,a.Goods),
+                        cargo.CargoUnitCode,Ground(a.Lot.Tile),Ground(a.Destination),
+                        a.Route.Autonomy ?? throw new InvalidOperationException("Missing nonlinear evidence."))))).ToArray();
         var receipts = audits.SelectMany(a => a.Deliveries).ToDictionary(a => a.DeliveryOrdinal);
         var demands = market.MarketDemand.ToDictionary(d => (d.Tile,d.Commodity), d => d.DemandMicro);
         var sales = allocations.Select(a =>
@@ -389,8 +465,8 @@ public static class FoundationRiverShadowMarket
             BigInteger net = gross-r.PhysicalFreightScaled-r.ExternalTollsScaled-tax;
             if (net.Sign < 0) throw new InvalidOperationException("Negative-return candidate.");
             return new FoundationRiverShadowSale(a.Ordinal,a.Lot.Owner,a.Buyer,a.Lot.Occupation,
-                a.Lot.Tile,a.Destination,a.Lot.Commodity,a.Goods,a.Route,price,gross,
-                r.PhysicalFreightScaled,r.ExternalTollsScaled,tax,net);
+                a.Lot.Tile,a.Destination,a.Lot.Commodity,a.Goods,a.Route.Geometry,price,gross,
+                r.PhysicalFreightScaled,r.ExternalTollsScaled,tax,net) { AutonomyRoute = a.Route.Autonomy };
         }).ToArray();
         var totals = market.DemandByCivilization.Select(d => new FoundationPhysicalMarketAllocationTotal(
             d.Tile,d.Owner,d.Commodity,d.DemandMicro,ownerGoods[(d.Tile,d.Owner,d.Commodity)])).ToArray();
