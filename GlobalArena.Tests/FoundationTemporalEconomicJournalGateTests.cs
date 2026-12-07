@@ -6539,10 +6539,10 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 if (applyAutonomy)
                 {
                     Assert.Equal(autonomyPolicy, secondSale.MaritimeAutonomy);
-                    Assert.Equal(autonomyPolicy.ReferenceAutonomyHalfEdges,
-                        secondState.Treasury.LogisticsCongestionMemory!.Policy.MaritimeAutonomy!.ReferenceAutonomyHalfEdges);
-                    Assert.Equal((byte)autonomyPolicy.Law,
-                        secondState.Treasury.LogisticsCongestionMemory!.Policy.MaritimeAutonomy!.Law);
+                    Assert.Null(FoundationSettledLogisticsCongestion.ReadAutonomy(beginning.Treasury));
+                    Assert.Equal(autonomyPolicy, FoundationSettledLogisticsCongestion.ReadAutonomy(next.Treasury));
+                    Assert.Equal(autonomyPolicy, FoundationSettledLogisticsCongestion.ReadAutonomy(secondState.Treasury));
+                    Assert.Equal(autonomyPolicy, FoundationSettledLogisticsCongestion.ReadAutonomy(debit));
                     Assert.ThrowsAny<Exception>(() => CreatePhase(true, false).Resolve(
                         new TurnResolutionInput(next, Array.Empty<ISimulationCommand>(), secondContext), next));
                     foreach (var ev in new[] { sale, secondSale })

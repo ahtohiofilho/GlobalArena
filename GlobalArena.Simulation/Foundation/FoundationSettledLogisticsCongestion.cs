@@ -78,6 +78,14 @@ internal static class FoundationSettledLogisticsCongestion
         return p;
     }
 
+    // Read the persisted policy as a Foundation value, without exposing
+    // the Runtime's internal canonical memory or granting new assembly access.
+    internal static FoundationMaritimeAutonomyResearchPolicy? ReadAutonomy(CivilizationTreasuryRuntimeState treasury) =>
+        treasury.LogisticsCongestionMemory?.Policy.MaritimeAutonomy is { } autonomy
+            ? new FoundationMaritimeAutonomyResearchPolicy(autonomy.ReferenceAutonomyHalfEdges,
+                (FoundationMaritimeAutonomyLaw)autonomy.Law)
+            : null;
+
     internal static IReadOnlyDictionary<ulong, uint>? ReadGround(CivilizationTreasuryRuntimeState treasury) =>
         treasury.LogisticsCongestionMemory?.GroundResiduals?.ToDictionary(r => r.Edge, r => r.ResidualMicro);
 
