@@ -99,6 +99,24 @@ public sealed class FoundationMaritimeWorkloadTests
         clock.Stop();
         long newTicks = clock.ElapsedTicks;
         newAlloc = GC.GetAllocatedBytesForCurrentThread() - newAlloc;
+        // Measure the direct search independently, using the same frozen
+        // index inputs but no prior pair-cache or path-tree queries.
+        clock.Restart();
+        var directSolvers = indices.ToDictionary(p => p.Key,
+            p => new FoundationDirectAutonomyRoutePreview(p.Value));
+        clock.Stop();
+        long directBuild = clock.ElapsedTicks;
+        var direct = new FoundationDirectAutonomySearchResult?[keys.Length];
+        long directAlloc = GC.GetAllocatedBytesForCurrentThread();
+        clock.Restart();
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var k = keys[i];
+            direct[i] = directSolvers[k.Seller].FindRoute(k.From.FineStrategicCellId, k.To.FineStrategicCellId);
+        }
+        clock.Stop();
+        long directTicks = clock.ElapsedTicks;
+        directAlloc = GC.GetAllocatedBytesForCurrentThread() - directAlloc;
         int reachable = 0, oldAquatic = 0, newAquatic = 0;
         long pairs = 0, searches = 0, settled = 0;
         // Verify financial evidence outside timed sections.
@@ -106,6 +124,7 @@ public sealed class FoundationMaritimeWorkloadTests
         {
             var k = keys[i];
             Assert.Equal(legacy[i] is not null, modern[i] is not null);
+            Assert.Equal(modern[i]?.CostHalfMicro, direct[i]?.Route.CostHalfMicro);
             if (modern[i] is not { } route) continue;
             reachable++;
             if (legacy[i]!.Links.Any(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic ||
@@ -121,11 +140,17 @@ public sealed class FoundationMaritimeWorkloadTests
                 new[] { evidence });
             Assert.Equal((System.Numerics.BigInteger)5000 * evidence.CargoMicro * route.CostHalfMicro,
                 audit.PhysicalFreightScaled + audit.ExternalTollsScaled);
+            var optimizedAudit = FoundationMixedRouteAuditor.AuditAutonomy(indices[k.Seller],
+                cargo.CargoUnitCode, new[] { evidence with { Route = direct[i]!.Route } });
+            Assert.Equal((System.Numerics.BigInteger)5000 * evidence.CargoMicro * route.CostHalfMicro,
+                optimizedAudit.PhysicalFreightScaled + optimizedAudit.ExternalTollsScaled);
             if (k.From == k.To) Assert.Equal(0UL, route.CostHalfMicro);
         }
         Assert.Equal(before, new CanonicalWorldStateHasher().Compute(snapshot));
         Assert.True(reachable > 0);
+        Assert.Contains(direct, x => x is { ExpandedWaterLabels: > 0 });
         string Ms(long ticks) => (ticks * 1000.0 / Stopwatch.Frequency).ToString("F3", CultureInfo.InvariantCulture);
         _output.WriteLine($"R246C5 workload=census seed=20261012 fine_cells={incidence.FineTopology.Cells.Count} sellers={sellers.Length} workers={snapshot.Workers.Workers.Count} queries={keys.Length} remote_queries={keys.Count(k => k.From != k.To)} reachable={reachable} terminals={indices[sellers[0]].Ports.Count} old_aquatic={oldAquatic} new_aquatic={newAquatic} legacy_build_ms={Ms(oldBuild)} new_build_ms={Ms(newBuild)} legacy_route_ms={Ms(oldTicks)} new_route_ms={Ms(newTicks)} legacy_alloc_bytes={oldAlloc} new_alloc_bytes={newAlloc} pairs={pairs} searches_reachable={searches} ground_settled_reachable={settled} max_retained_labels_at_query_end={maxRetained} total_origin_searches={indices.Values.Sum(x => (long)x.SearchCount)} audit=true");
+        _output.WriteLine($"R246C6 workload=census queries={keys.Length} remote_queries={keys.Count(k => k.From != k.To)} reference_route_ms={Ms(newTicks)} direct_additional_build_ms={Ms(directBuild)} direct_route_ms={Ms(directTicks)} reference_alloc_bytes={newAlloc} direct_alloc_bytes={directAlloc} water_labels_expanded={direct.Sum(x => x?.ExpandedWaterLabels ?? 0)} physical_arcs_examined={direct.Sum(x => x?.ExaminedPhysicalArcs ?? 0)} accepted_labels={direct.Sum(x => x?.AcceptedLabels ?? 0)} sea_quotes_cached={direct.Sum(x => (long)(x?.CachedSeaQuotes ?? 0))} exact_cost=true audit=true");
     }
 }

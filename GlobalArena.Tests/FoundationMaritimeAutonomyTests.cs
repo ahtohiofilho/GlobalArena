@@ -403,6 +403,23 @@ public sealed class FoundationMaritimeAutonomyTests
                 { CostHalfMicro = checked(forwardEvidence.Route.CostHalfMicro + 1UL) } } }));
         Assert.Throws<ArgumentException>(() => FoundationMixedRouteAuditor.AuditAutonomy(
             funded, unit, new[] { forwardEvidence, forwardEvidence }));
+        // Funded asymmetric capability and real river/ferry fixture,
+        // including restricted-roster reference equality.
+        var directFunded = Assert.IsType<FoundationDirectAutonomySearchResult>(
+            new FoundationDirectAutonomyRoutePreview(funded).FindRoute(origin.Land, destination.Land));
+        Assert.Equal(complete.CostHalfMicro, directFunded.Route.CostHalfMicro);
+        var directFundedAudit = FoundationMixedRouteAuditor.AuditAutonomy(funded, unit,
+            new[] { Evidence(6, origin.Land, destination.Land, directFunded.Route) });
+        Assert.Equal(Money(complete.CostHalfMicro),
+            directFundedAudit.PhysicalFreightScaled + directFundedAudit.ExternalTollsScaled);
+        var directMixed = Assert.IsType<FoundationDirectAutonomySearchResult>(
+            new FoundationDirectAutonomyRoutePreview(aquatic, new[] { bankOrigin, bankDestination })
+                .FindRoute(bankOrigin.Land, bankDestination.Land));
+        Assert.Equal(mixedRoute.CostHalfMicro, directMixed.Route.CostHalfMicro);
+        var directMixedAudit = FoundationMixedRouteAuditor.AuditAutonomy(aquatic, unit,
+            new[] { Evidence(7, bankOrigin.Land, bankDestination.Land, directMixed.Route) });
+        Assert.Equal(Money(mixedRoute.CostHalfMicro),
+            directMixedAudit.PhysicalFreightScaled + directMixedAudit.ExternalTollsScaled);
         Assert.Equal(before, hasher.Compute(snapshot));
     }
 }
