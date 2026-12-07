@@ -62,10 +62,12 @@ internal sealed record CivilizationSettledLogisticsResourceCargo(
 // are implicit; the signed policy cannot be changed during a running trial.
 internal sealed record CivilizationGroundConsolidationPolicy(uint VirginPenaltyMicro, uint RelaxationDenominator);
 internal sealed record CivilizationGroundResidual(ulong Edge, uint ResidualMicro);
+internal sealed record CivilizationMaritimeAutonomyPolicy(ulong ReferenceAutonomyHalfEdges, byte Law);
 internal sealed record CivilizationLogisticsCongestionPolicy(
     uint GroundMicro, uint PortMicro, uint RiverMicro, long RiverReferenceFlowRaw,
     ulong RiverReferenceCargoMicro, uint SmoothingDenominator, bool ApplyToMarket = false,
-    CivilizationGroundConsolidationPolicy? GroundConsolidation = null);
+    CivilizationGroundConsolidationPolicy? GroundConsolidation = null,
+    CivilizationMaritimeAutonomyPolicy? MaritimeAutonomy = null);
 internal sealed record CivilizationLogisticsSurcharge(
     byte Kind, ulong Primary, ulong Secondary, ulong Forward, ulong Reverse);
 internal sealed record CivilizationLogisticsCongestionMemory(
@@ -327,6 +329,10 @@ public sealed class CivilizationTreasuryRuntimeState
                     (r.Forward == 0 && r.Reverse == 0) || (r.Kind != 4 && r.Forward != r.Reverse)) ||
                 rows.Select(r => (r.Kind, r.Primary, r.Secondary)).Distinct().Count() != rows.Length)
                 throw new InvalidOperationException("Invalid canonical candidate congestion memory.");
+            if (p.MaritimeAutonomy is { } autonomy &&
+                (!p.ApplyToMarket || autonomy.ReferenceAutonomyHalfEdges == 0UL ||
+                    autonomy.Law is not (1 or 2)))
+                throw new InvalidOperationException("Invalid canonical maritime autonomy policy.");
             var residuals = congestionMemory.GroundResiduals?.ToArray();
             if ((p.GroundConsolidation is null) != (residuals is null) ||
                 (p.GroundConsolidation is { } ground &&

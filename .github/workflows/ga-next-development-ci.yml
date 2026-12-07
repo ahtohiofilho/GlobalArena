@@ -119,14 +119,14 @@ jobs:
                       for line in (element.text or '').splitlines():
                           if line.strip().startswith('R246B9 arm='):
                               rows.add(line.strip())
-                          if line.strip().startswith(('R246C5 workload=', 'R246C6 workload=', 'R246C7 workload=', 'R246C8 workload=')):
+                          if line.strip().startswith(('R246C5 workload=', 'R246C6 workload=', 'R246C7 workload=', 'R246C8 workload=', 'R246C9 workload=')):
                               workload.add(line.strip())
               for row in sorted(rows, key=lambda r: (int(r.split('cycle=')[1].split()[0]), r)):
                   print(row)
               print(f'R246B9 telemetry rows={len(rows)}; expected 8 when matched experiment runs.')
               for row in sorted(workload):
                   print(row)
-              print(f'R246C5/C6/C7/C8 telemetry rows={len(workload)}; expected 5 when matched workload runs.')
+              print(f'R246C5/C6/C7/C8/C9 telemetry rows={len(workload)}; expected 7 when matched workload runs.')
           PY
       - name: Build executable console
         run: dotnet build GlobalArena.Console/GlobalArena.Console.csproj -c Release

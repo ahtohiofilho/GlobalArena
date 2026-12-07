@@ -57,6 +57,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint LogisticsCongestionMemoryFormatVersion = 40U;
     public const uint ActiveLogisticsCongestionFormatVersion = 41U;
     public const uint GroundConsolidationFormatVersion = 42U;
+    public const uint MaritimeAutonomyFormatVersion = 43U;
 
     private static readonly byte[] Magic =
     {
@@ -134,6 +135,8 @@ public sealed class CanonicalWorldStateHasher
                 ? ActiveLogisticsCongestionFormatVersion : LogisticsCongestionMemoryFormatVersion;
         if (worldState.Treasury.LogisticsCongestionMemory?.Policy.GroundConsolidation is not null)
             wireVersion = GroundConsolidationFormatVersion;
+        if (worldState.Treasury.LogisticsCongestionMemory?.Policy.MaritimeAutonomy is not null)
+            wireVersion = MaritimeAutonomyFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -902,6 +905,13 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt64(hash, row.Edge);
                 AppendUInt32(hash, row.ResidualMicro);
             }
+        }
+
+        if (worldState.Treasury.LogisticsCongestionMemory?.Policy.MaritimeAutonomy is { } autonomy)
+        {
+            AppendUInt32(hash, 67U);
+            AppendUInt64(hash, autonomy.ReferenceAutonomyHalfEdges);
+            AppendUInt32(hash, autonomy.Law);
         }
 
         var digest =

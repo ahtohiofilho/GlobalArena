@@ -35,8 +35,12 @@ internal static class FoundationMixedTemporalFinancialBridge
             beginning.WorldBinding != freightSource.WorldBinding)
             throw new InvalidOperationException("Mixed journal requires its exact signed freight and settlement policy.");
         var market = FoundationTemporalNativeMarketInputs.FromTemporal(beginning, calendar, policy.Demand, installed);
-        var arm = FoundationRiverShadowMarket.EvaluateMixedInputs(freightSource, configuration.World,
-            incidence, fine, configuration.Gameplay, market, configuration.CongestionResearch);
+        var arm = configuration.CongestionResearch?.MaritimeAutonomy is { } autonomy
+            ? FoundationRiverShadowMarket.EvaluateAutonomyCandidate(freightSource, configuration.World,
+                incidence, fine, configuration.Gameplay, market, autonomy.ReferenceAutonomyHalfEdges,
+                autonomy.Law, configuration.CongestionResearch)
+            : FoundationRiverShadowMarket.EvaluateMixedInputs(freightSource, configuration.World,
+                incidence, fine, configuration.Gameplay, market, configuration.CongestionResearch);
         var sales = arm.Sales;
         var roster = beginning.Civilizations.Civilizations.OrderBy(c => c.Value).ToArray();
         var lines = sales.Select(s => new FoundationPhysicalEconomicAccountingLine(s.Ordinal,
@@ -72,8 +76,9 @@ internal static class FoundationMixedTemporalFinancialBridge
         var geometry = FoundationMixedTradeParticipantProjection.FromDeliveries(freightSource,
             configuration.World, incidence, fine, configuration.Gameplay, sales.Select(s =>
                 new FoundationMixedTradeDelivery(s.Ordinal, s.Seller, s.Buyer, s.Source, s.Destination,
-                    s.Commodity, s.GoodsMicro, s.Route)),
-            auditedOpeningGraphs: arm.AuditedOpeningGraphs);
+                    s.Commodity, s.GoodsMicro, s.Route) { AutonomyRoute = s.AutonomyRoute }),
+            auditedOpeningGraphs: arm.AuditedOpeningGraphs,
+            auditedAutonomyIndices: arm.AuditedAutonomyIndices);
         var sellerCargo = FoundationSettledSellerCargo.FromMixedAudits(ordinal, freightSource, incidence, arm.RouteAudits);
         // Existing city/connection and investment readers retain real
         // center-to-center crossings only. A river bank, junction or mouth

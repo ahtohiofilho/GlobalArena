@@ -28,6 +28,7 @@ public sealed record FoundationRiverShadowArm(bool IncludesHydrology,
     internal IReadOnlyList<FoundationLogisticsResourceProfile>? AuditedResourceProfiles { get; init; }
     internal IReadOnlyDictionary<ulong, ulong>? AuditedGroundCapacities { get; init; }
     internal IReadOnlyDictionary<CivilizationId, FoundationSpillMixedFreightPreview>? AuditedOpeningGraphs { get; init; }
+    internal IReadOnlyDictionary<CivilizationId, FoundationMaritimeLegIndex>? AuditedAutonomyIndices { get; init; }
 }
 
 public sealed record FoundationRiverShadowComparison(FoundationRiverShadowArm Baseline,
@@ -212,9 +213,13 @@ public static class FoundationRiverShadowMarket
         WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
         FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
         FoundationPhysicalCommodityMarketInputs market,
-        FoundationLogisticsCongestionResearchPolicy? congestion = null) =>
-        EvaluateMixedInputsCore(freightSource, world, incidence, geography, policy, market,
+        FoundationLogisticsCongestionResearchPolicy? congestion = null)
+    {
+        if (congestion?.MaritimeAutonomy is not null)
+            throw new InvalidOperationException("Configured autonomy requires nonlinear market evidence.");
+        return EvaluateMixedInputsCore(freightSource, world, incidence, geography, policy, market,
             congestion, null);
+    }
 
     /// <summary>Detached complete market allocation, with no journal or treasury
     /// publication. Uses exactly the same frozen graph and allocator as the mixed
@@ -226,6 +231,9 @@ public static class FoundationRiverShadowMarket
         FoundationMaritimeAutonomyLaw law, FoundationLogisticsCongestionResearchPolicy? congestion = null)
     {
         ArgumentNullException.ThrowIfNull(freightSource);
+        if (congestion?.MaritimeAutonomy is { } configured &&
+            (configured.ReferenceAutonomyHalfEdges != referenceAutonomyHalfEdges || configured.Law != law))
+            throw new InvalidOperationException("Autonomy candidate differs from configured policy.");
         _ = FoundationMaritimeAutonomyPreview.Quote(
             policy.OperatingTransport.Sea.FreePhysicalCostMicroPerWholeCargoUnit, 0,
             referenceAutonomyHalfEdges, FoundationMaritimeAutonomyPreview.CapabilityScale, law);
@@ -327,8 +335,9 @@ public static class FoundationRiverShadowMarket
                 arm.RouteAudits.SelectMany(a => a.Loads));
         return arm with { AuditedResourceLoads = loads, AuditedResourceProfiles = profiles,
             AuditedGroundCapacities = groundCapacities,
-            AuditedOpeningGraphs = congestion?.ApplyToMarket == true ||
-                congestion?.GroundConsolidation is not null ? graphs : null };
+            AuditedOpeningGraphs = indices is not null || congestion?.ApplyToMarket == true ||
+                congestion?.GroundConsolidation is not null ? graphs : null,
+            AuditedAutonomyIndices = indices };
     }
 
     private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,
