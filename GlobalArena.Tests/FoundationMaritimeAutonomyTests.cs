@@ -439,8 +439,8 @@ public sealed class FoundationMaritimeAutonomyTests
         var stressed = new[] { groundProfile, portProfile, bankProfile, riverProfile };
         var stressLoads = stressed.Select(p => new FoundationLogisticsResourceLoad(p.Resource,
             checked(2UL * p.NaturalReferenceCargoMicro))).ToArray();
-        var opening = FoundationLogisticsResourceCongestionPreview.Next(profiles, stressLoads, 4);
-        var sparse = opening.Where(p => p.ForwardNextSurchargeHalfMicro != 0 || p.ReverseNextSurchargeHalfMicro != 0)
+        var stressQuotes = FoundationLogisticsResourceCongestionPreview.Next(profiles, stressLoads, 4);
+        var sparse = stressQuotes.Where(p => p.ForwardNextSurchargeHalfMicro != 0 || p.ReverseNextSurchargeHalfMicro != 0)
             .ToDictionary(p => p.Profile.Resource, p => (p.ForwardNextSurchargeHalfMicro, p.ReverseNextSurchargeHalfMicro));
         Assert.All(stressed, p => Assert.True(sparse[p.Resource].ForwardNextSurchargeHalfMicro > 0));
         ulong virgin = FoundationGroundUseConsolidationPreview.Quote(groundProfile.ForwardFreeHalfMicro,
