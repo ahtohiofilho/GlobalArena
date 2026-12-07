@@ -114,9 +114,12 @@ jobs:
               root = ET.parse(path).getroot()
               rows = set()
               workload = set()
+              river_calibration = set()
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
+                          if line.strip().startswith('R246D1 '):
+                              river_calibration.add(line.strip())
                           if line.strip().startswith('R246B9 arm='):
                               rows.add(line.strip())
                           if line.strip().startswith(('R246C5 workload=', 'R246C6 workload=', 'R246C7 workload=', 'R246C8 workload=', 'R246C9 workload=', 'R246C10 workload=')):
@@ -124,6 +127,9 @@ jobs:
               for row in sorted(rows, key=lambda r: (int(r.split('cycle=')[1].split()[0]), r)):
                   print(row)
               print(f'R246B9 telemetry rows={len(rows)}; expected 8 when matched experiment runs.')
+              for row in sorted(river_calibration):
+                  print(row)
+              print(f'R246D1 diagnostic rows={len(river_calibration)}; expected 6 when selected.')
               for row in sorted(workload):
                   print(row)
               selected = os.environ.get('GA_TEST_FILTER', '')
