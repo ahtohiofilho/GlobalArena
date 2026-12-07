@@ -220,6 +220,105 @@ public sealed class FoundationMaritimeAutonomyTests
         Assert.True(complete.CostHalfMicro <= forward.TotalHalfMicro);
         Assert.Equal(0UL, new FoundationCoastalMultimodalRoutePreview(funded)
             .FindRoute(origin.Land, origin.Land)!.CostHalfMicro);
+        // Real operational river/sea graph, not the broader potential
+        // topology. Use a bank-to-coast mouth if one actually exists;
+        // otherwise verify the river ferry without inventing a mouth.
+        var aquatic = FoundationMaritimeLegIndex.FromSnapshot(snapshot, world, incidence, fine,
+            operating, monetary, red, 20, FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,
+            includeRiverNavigation: true);
+        Assert.True(aquatic.IncludesRiverNavigation);
+        var banks = aquatic.Ports.Where(p => p.Water.Kind == FoundationAquaticLocationKind.RiverEdge).ToArray();
+        Assert.NotEmpty(banks);
+        var mouthPairs = (from l in aquatic.Graph.Links
+            where l.Kind == FoundationMixedFreightLinkKind.Aquatic &&
+                l.A.Kind != l.B.Kind
+            let river = l.A.Kind == FoundationMixedLocationKind.RiverEdge ? l.A : l.B
+            let water = l.A.Kind == FoundationMixedLocationKind.SeaTile ? l.A : l.B
+            from bank in banks
+            where bank.Water.Ordinal == river.Ordinal
+            from coast in aquatic.Ports
+            where coast.Water.Kind == FoundationAquaticLocationKind.SeaTile &&
+                coast.Water.Ordinal == water.Ordinal && coast.Land != bank.Land
+            select (Bank: bank, Coast: coast)).ToArray();
+        var bankOrigin = mouthPairs.Length > 0 ? mouthPairs[0].Bank : banks[0];
+        var bankDestination = mouthPairs.Length > 0 ? mouthPairs[0].Coast :
+            banks.First(p => p.Water == bankOrigin.Water && p.Land != bankOrigin.Land);
+        var mixed = Assert.IsType<FoundationMaritimeLegQuote>(aquatic.Quote(bankOrigin, bankDestination));
+        Assert.Equal(FoundationMaritimeAutonomyPreview.CapabilityScale, mixed.OriginCapabilityMicro);
+        Assert.Equal(mixed.TotalHalfMicro, aquatic.PriceHalfMicro(bankOrigin, bankDestination)!.Value);
+
+        // Independently reconstruct the two physical components from the
+        // actual directed witness; a mouth contributes one sea half edge.
+        FoundationMixedLocation Water(FoundationAquaticLocation p) => FoundationMixedLocation.Water(p);
+        var waterAt = Water(bankOrigin.Water);
+        ulong seaDistance = 0, riverCost = 0;
+        var waterVisited = new HashSet<FoundationMixedLocation> { waterAt };
+        ulong SeaPrice(ulong d) => FoundationMaritimeAutonomyPreview.Quote(25_000, d, 20,
+            mixed.OriginCapabilityMicro, FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy);
+        foreach (var l in mixed.AquaticWitness)
+        {
+            Assert.Contains(l, aquatic.Graph.Links);
+            Assert.Equal(FoundationMixedFreightLinkKind.Aquatic, l.Kind);
+            Assert.True(l.A == waterAt || l.B == waterAt);
+            bool ab = l.A == waterAt;
+            var next = ab ? l.B : l.A;
+            Assert.True(waterVisited.Add(next));
+            ulong d = (waterAt.Kind == FoundationMixedLocationKind.SeaTile ? 1UL : 0UL) +
+                (next.Kind == FoundationMixedLocationKind.SeaTile ? 1UL : 0UL);
+            seaDistance = checked(seaDistance + d);
+            riverCost = checked(riverCost + (ab ? l.AtoBHalfMicro : l.BtoAHalfMicro) - d * 25_000UL);
+            waterAt = next;
+        }
+        Assert.Equal(Water(bankDestination.Water), waterAt);
+        Assert.Equal(seaDistance, mixed.DistanceHalfEdges);
+        Assert.Equal(riverCost, mixed.RiverPhysicalHalfMicro);
+        Assert.Equal(SeaPrice(seaDistance), mixed.SeaPhysicalHalfMicro);
+        if (mouthPairs.Length > 0)
+        {
+            Assert.True(seaDistance > 0);
+            Assert.True(riverCost > 0);
+        }
+        else Assert.Equal(0UL, mixed.SeaPhysicalHalfMicro);
+
+        // Independent exact state-expanded Dijkstra: retain distance as
+        // part of the state, NO componentwise Pareto pruning. A known
+        // feasible quote is a safe monetary upper bound, not a range cap.
+        // Stops at first destination with the global minimum.
+        ulong upper = checked(mixed.SeaPhysicalHalfMicro + mixed.RiverPhysicalHalfMicro);
+        var aquaticLinks = aquatic.Graph.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic)
+            .SelectMany(l => new[] { (From: l.A, To: l.B, Cost: l.AtoBHalfMicro),
+                (From: l.B, To: l.A, Cost: l.BtoAHalfMicro) })
+            .GroupBy(l => l.From).ToDictionary(g => g.Key, g => g.ToArray());
+        var opening = (Node: Water(bankOrigin.Water), Distance: 0UL);
+        var exactCosts = new Dictionary<(FoundationMixedLocation Node, ulong Distance), ulong> { [opening] = 0UL };
+        var q = new PriorityQueue<(FoundationMixedLocation Node, ulong Distance), ulong>();
+        q.Enqueue(opening, 0UL);
+        ulong? optimum = null;
+        while (q.TryDequeue(out var state, out ulong cost))
+        {
+            if (exactCosts[state] != cost) continue;
+            if (state.Node == Water(bankDestination.Water)) { optimum = cost; break; }
+            if (!aquaticLinks.TryGetValue(state.Node, out var neighbors)) continue;
+            foreach (var l in neighbors)
+            {
+                ulong d = (l.From.Kind == FoundationMixedLocationKind.SeaTile ? 1UL : 0UL) +
+                    (l.To.Kind == FoundationMixedLocationKind.SeaTile ? 1UL : 0UL);
+                ulong nd = checked(state.Distance + d);
+                ulong candidate = checked(cost + l.Cost - d * 25_000UL +
+                    SeaPrice(nd) - SeaPrice(state.Distance));
+                if (candidate > upper) continue;
+                var key = (Node: l.To, Distance: nd);
+                if (exactCosts.TryGetValue(key, out ulong old) && old <= candidate) continue;
+                exactCosts[key] = candidate;
+                q.Enqueue(key, candidate);
+            }
+        }
+        Assert.Equal((ulong?)upper, optimum);
+        var mixedRoute = Assert.IsType<FoundationCoastalRouteResult>(
+            new FoundationCoastalMultimodalRoutePreview(aquatic, new[] { bankOrigin, bankDestination })
+                .FindRoute(bankOrigin.Land, bankDestination.Land));
+        Assert.True(mixedRoute.CostHalfMicro <= mixed.TotalHalfMicro);
+        Assert.True(aquatic.LastAquaticLabelCount > 0);
         Assert.Equal(before, hasher.Compute(snapshot));
     }
 }
