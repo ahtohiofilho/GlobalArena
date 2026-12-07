@@ -605,7 +605,8 @@ internal static class GaExplicitEconomicQaConfiguration
                 ApplyToMarket: true, GroundConsolidation: new(250_000U, 2U),
                 MaritimeAutonomy: logisticsQa == "autonomy"
                     ? new FoundationMaritimeAutonomyResearchPolicy(20UL,
-                        FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy) : null);
+                        FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy) : null,
+                ExcludeLongitudinalRiverCongestion: true);
         var host = new FoundationTacticalHumanAiTurnHost(
             demo.Session, demo.Incidence, demo.HumanCivilizations,
             // Full-map QA only; normal and existing smoke launchers unchanged.
@@ -634,7 +635,7 @@ internal static class GaExplicitEconomicQaConfiguration
                     { RetainLogisticsCargoHistory = logisticsResearch is not null,
                       CongestionResearch = logisticsResearch } : null);
         if (logisticsResearch is not null)
-            global::Godot.GD.Print($"GA_NEXT_R246_LOGISTICS_READY mode={logisticsQa} congestion=true consolidation=true recovery_inertia=2 experimental=true");
+            global::Godot.GD.Print($"GA_NEXT_R246_LOGISTICS_READY mode={logisticsQa} congestion=true river_longitudinal_congestion=false consolidation=true recovery_inertia=2 experimental=true");
         if (System.Environment.GetEnvironmentVariable("GA_NEXT_R245E_INTEGRATED_AUDIT") == "1")
         {
             if (!configuration.OperatingTransport.UseContinuousRiverResistance ||

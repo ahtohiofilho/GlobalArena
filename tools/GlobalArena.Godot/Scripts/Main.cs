@@ -838,9 +838,7 @@ public partial class Main : Control
                     string logisticsQa = GaExplicitEconomicQaConfiguration.LogisticsQaMode;
                     if (logisticsQa.Length != 0)
                     {
-                        uint expected = logisticsQa == "autonomy"
-                            ? GlobalArena.Simulation.CanonicalWorldStateHasher.MaritimeAutonomyFormatVersion
-                            : GlobalArena.Simulation.CanonicalWorldStateHasher.GroundConsolidationFormatVersion;
+                        uint expected = GlobalArena.Simulation.CanonicalWorldStateHasher.LongitudinalCongestionExclusionFormatVersion;
                         if (receipt.Hash.FormatVersion != expected || !receipt.ReplayMatched ||
                             settlement.SoldAndConsumedGoodsMicro != settlement.ProducedGoodsMicro)
                             throw new InvalidOperationException("R246 QA close did not preserve its signed logistics policy and settlement.");

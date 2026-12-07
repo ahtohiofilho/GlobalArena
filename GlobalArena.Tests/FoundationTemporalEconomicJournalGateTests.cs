@@ -6278,14 +6278,15 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     }
 
     [Theory]
-    [InlineData(false, false, false, false, false, false)]
-    [InlineData(true, false, false, false, false, false)]
-    [InlineData(true, true, false, false, false, false)]
-    [InlineData(true, true, true, false, false, false)]
-    [InlineData(true, true, true, true, false, false)]
-    [InlineData(true, true, true, true, true, false)]
-    [InlineData(true, true, true, true, true, true)]
-    public void R219AExplicitCropUsesArrivalRemainderAndCanonicalMarketReplay(bool mixedFreight, bool retainResourceHistory, bool retainCongestion, bool applyCongestion, bool applyConsolidation, bool applyAutonomy)
+    [InlineData(false, false, false, false, false, false, false)]
+    [InlineData(true, false, false, false, false, false, false)]
+    [InlineData(true, true, false, false, false, false, false)]
+    [InlineData(true, true, true, false, false, false, false)]
+    [InlineData(true, true, true, true, false, false, false)]
+    [InlineData(true, true, true, true, true, false, false)]
+    [InlineData(true, true, true, true, true, true, false)]
+    [InlineData(true, true, true, true, true, true, true)]
+    public void R219AExplicitCropUsesArrivalRemainderAndCanonicalMarketReplay(bool mixedFreight, bool retainResourceHistory, bool retainCongestion, bool applyCongestion, bool applyConsolidation, bool applyAutonomy, bool excludeLongitudinal)
     {
         var (world, worker, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -6326,7 +6327,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             policy, beginning.Civilizations.Civilizations.Select(c => (c,5_000_000UL)).ToArray());
         var autonomyPolicy = new FoundationMaritimeAutonomyResearchPolicy(20,
             FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy);
-        FoundationTemporalCollectiveTurnPhase CreatePhase(bool apply, bool? autonomyOverride = null) => new(demo.Session.GeneratedWorld, incidence,
+        FoundationTemporalCollectiveTurnPhase CreatePhase(bool apply, bool? autonomyOverride = null, bool? exclusionOverride = null) => new(demo.Session.GeneratedWorld, incidence,
             new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), policy,
             fine, signature, persistentMoneyMicroPerWholeWork: 1_000_000UL, agriculture: agriculture,
             mixedSettlement: mixedFreight ? new(demo.Session.GeneratedWorld, gameplay)
@@ -6334,7 +6335,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                   CongestionResearch = retainCongestion ? new(new(50_000U, 1_000_000U, 500_000U),
                       1_000_000L, 500_000UL, 4U, ApplyToMarket: apply,
                       GroundConsolidation: applyConsolidation ? new(250_000U, 2U) : null,
-                      MaritimeAutonomy: (autonomyOverride ?? applyAutonomy) ? autonomyPolicy : null) : null } : null);
+                      MaritimeAutonomy: (autonomyOverride ?? applyAutonomy) ? autonomyPolicy : null,
+                       ExcludeLongitudinalRiverCongestion: exclusionOverride ?? excludeLongitudinal) : null } : null);
         var phase = CreatePhase(applyCongestion);
         var context = new SimulationContext(new TurnNumber(1UL), new SimulationSeed(712UL));
         var commands = new ISimulationCommand[]
@@ -6465,7 +6467,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             }
             Console.WriteLine($"GA_NEXT_R244H_PERSISTENT_PASS goods={sale.ProducedGoodsMicro} food={intake.Count} construction=true replay=true");
         }
-        Assert.Equal(applyAutonomy ? CanonicalWorldStateHasher.MaritimeAutonomyFormatVersion :
+        Assert.Equal(excludeLongitudinal ? CanonicalWorldStateHasher.LongitudinalCongestionExclusionFormatVersion :
+                applyAutonomy ? CanonicalWorldStateHasher.MaritimeAutonomyFormatVersion :
                 applyConsolidation ? CanonicalWorldStateHasher.GroundConsolidationFormatVersion :
                 applyCongestion ? CanonicalWorldStateHasher.ActiveLogisticsCongestionFormatVersion :
                 retainCongestion ? CanonicalWorldStateHasher.LogisticsCongestionMemoryFormatVersion :
@@ -6502,7 +6505,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.Equal(2UL, secondState.Treasury.LastSettledEconomicCycleOrdinal);
             Assert.Equal(secondSale.AuditedLogisticsCargo!.Rows.ToArray(),
                 FoundationSettledLogisticsCargo.ReadPersistedRows(secondState.Treasury)!.ToArray());
-            Assert.Equal(applyAutonomy ? CanonicalWorldStateHasher.MaritimeAutonomyFormatVersion :
+            Assert.Equal(excludeLongitudinal ? CanonicalWorldStateHasher.LongitudinalCongestionExclusionFormatVersion :
+                applyAutonomy ? CanonicalWorldStateHasher.MaritimeAutonomyFormatVersion :
                 applyConsolidation ? CanonicalWorldStateHasher.GroundConsolidationFormatVersion :
                 applyCongestion ? CanonicalWorldStateHasher.ActiveLogisticsCongestionFormatVersion :
                 retainCongestion ? CanonicalWorldStateHasher.LogisticsCongestionMemoryFormatVersion :
@@ -6510,6 +6514,21 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.Equal(retainCongestion, FoundationSettledLogisticsCongestion.Read(secondState.Treasury) is not null);
             Assert.Equal(hash.Compute(secondState),
                 hash.Compute(phase.ReplayPersistentJournal(next, second.EventLog, secondContext)));
+
+            if (excludeLongitudinal)
+            {
+                foreach (var state in new[] { next, secondState })
+                {
+                    Assert.DoesNotContain(FoundationSettledLogisticsCargo.ReadPersistedRows(state.Treasury)!,
+                        x => x.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach);
+                    Assert.DoesNotContain(FoundationSettledLogisticsCongestion.Read(state.Treasury)!,
+                        x => x.Key.Kind == FoundationLogisticsResourceKind.RiverHalfReach);
+                }
+                Assert.ThrowsAny<Exception>(() => CreatePhase(true, true, false).Resolve(
+                    new TurnResolutionInput(next, Array.Empty<ISimulationCommand>(), secondContext), next));
+                Assert.Equal(secondSale.GrossSalesScaled, secondSale.PhysicalFreightScaled + secondSale.TotalCivilizationCreditsScaled);
+                return; // historical matched telemetry remains unchanged
+            }
 
             if (applyConsolidation)
             {
@@ -6599,7 +6618,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     Assert.Equal(applyAutonomy ? autonomyPolicy : null, closeEvent.MaritimeAutonomy);
                     Assert.Equal(applyAutonomy ? autonomyPolicy : null,
                         FoundationSettledLogisticsCongestion.ReadAutonomy(closedState.Treasury));
-                    Assert.Equal(applyAutonomy ? CanonicalWorldStateHasher.MaritimeAutonomyFormatVersion :
+                    Assert.Equal(excludeLongitudinal ? CanonicalWorldStateHasher.LongitudinalCongestionExclusionFormatVersion :
+                applyAutonomy ? CanonicalWorldStateHasher.MaritimeAutonomyFormatVersion :
                         CanonicalWorldStateHasher.GroundConsolidationFormatVersion, hash.Compute(closedState).FormatVersion);
                     Assert.Equal(closeEvent.GrossSalesScaled,
                         closeEvent.PhysicalFreightScaled + closeEvent.TotalCivilizationCreditsScaled);

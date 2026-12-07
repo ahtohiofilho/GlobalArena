@@ -219,6 +219,30 @@ public sealed class FoundationRiverCorridorCalibrationTests
                 $"fixed={checked(combined.Access + combined.River)} best={best.CostHalfMicro} no_river={noRiver.CostHalfMicro} " +
                 $"best_river={(best.Steps.Any(s => s.MaritimeLeg is { } m && m.RiverPhysicalHalfMicro > 0) ? 1 : 0)}");
 
+            // No longitudinal resources, not a zero coefficient.
+            var simplifiedProfiles = FoundationLogisticsResourceCongestionPreview.ProfilesFromAuditedGraph(
+                graph, snapshot, sensitivity, referenceFlow, referenceCargo, includeRiverHalfReaches: false);
+            Assert.Equal(opening.Profiles.Where(p => p.Resource.Kind != FoundationLogisticsResourceKind.RiverHalfReach).ToArray(),
+                simplifiedProfiles.ToArray());
+            var simplifiedLoads = cargo == 0 ? Array.Empty<FoundationLogisticsResourceLoad>() :
+                FoundationLogisticsResourceLoadPreview.ProjectAuditedGraph(graph, Directed(cargo), false).ToArray();
+            Assert.Equal(loads.Where(r => r.Resource.Kind != FoundationLogisticsResourceKind.RiverHalfReach).ToArray(), simplifiedLoads);
+            var simplifiedNext = FoundationLogisticsResourceCongestionPreview.Next(simplifiedProfiles, simplifiedLoads, 4);
+            Assert.Equal(next.Where(q => q.Profile.Resource.Kind != FoundationLogisticsResourceKind.RiverHalfReach).ToArray(),
+                simplifiedNext.ToArray());
+            var simplifiedSparse = simplifiedNext.Where(q => q.ForwardNextSurchargeHalfMicro != 0 || q.ReverseNextSurchargeHalfMicro != 0)
+                .ToDictionary(q => q.Profile.Resource, q => (q.ForwardNextSurchargeHalfMicro, q.ReverseNextSurchargeHalfMicro));
+            var simplifiedGraph = graph.WithOpeningCongestion(simplifiedProfiles, simplifiedSparse,
+                referenceFlow, referenceCargo, virgin, includeRiverHalfReaches: false);
+            Assert.Equal(Arm(k => k == FoundationLogisticsResourceKind.RiverBankAccess).Links.ToArray(), simplifiedGraph.Links.ToArray());
+            var simplifiedFixed = Fixed(simplifiedGraph);
+            Assert.Equal(fixedFree.River, simplifiedFixed.River);
+            Assert.Equal(combined.Access, simplifiedFixed.Access);
+            var simplifiedBest = Solve(simplifiedGraph, true);
+            Assert.True(simplifiedBest.CostHalfMicro <= best.CostHalfMicro);
+            Assert.Equal(noRiver.CostHalfMicro, Solve(simplifiedGraph, false).CostHalfMicro);
+            _output.WriteLine($"R246D3 cargo={cargo} river_add=0 access_add={simplifiedFixed.Access - fixedFree.Access} fixed={checked(simplifiedFixed.Access + simplifiedFixed.River)} best={simplifiedBest.CostHalfMicro} no_river={noRiver.CostHalfMicro} profiles={simplifiedProfiles.Count} omitted_profiles={opening.Profiles.Count - simplifiedProfiles.Count}");
+
             // Matched counterfactual: same history (zero), cargo and actual
             // physical witness. Only river reference capacity is changed.
             ulong lastRiver = combined.River, lastBest = best.CostHalfMicro;

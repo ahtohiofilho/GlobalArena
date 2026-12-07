@@ -67,7 +67,8 @@ internal sealed record CivilizationLogisticsCongestionPolicy(
     uint GroundMicro, uint PortMicro, uint RiverMicro, long RiverReferenceFlowRaw,
     ulong RiverReferenceCargoMicro, uint SmoothingDenominator, bool ApplyToMarket = false,
     CivilizationGroundConsolidationPolicy? GroundConsolidation = null,
-    CivilizationMaritimeAutonomyPolicy? MaritimeAutonomy = null);
+    CivilizationMaritimeAutonomyPolicy? MaritimeAutonomy = null,
+    bool ExcludeLongitudinalRiverCongestion = false);
 internal sealed record CivilizationLogisticsSurcharge(
     byte Kind, ulong Primary, ulong Secondary, ulong Forward, ulong Reverse);
 internal sealed record CivilizationLogisticsCongestionMemory(
@@ -329,6 +330,9 @@ public sealed class CivilizationTreasuryRuntimeState
                     (r.Forward == 0 && r.Reverse == 0) || (r.Kind != 4 && r.Forward != r.Reverse)) ||
                 rows.Select(r => (r.Kind, r.Primary, r.Secondary)).Distinct().Count() != rows.Length)
                 throw new InvalidOperationException("Invalid canonical candidate congestion memory.");
+            if (p.ExcludeLongitudinalRiverCongestion &&
+                (rows.Any(r => r.Kind == 4) || resourceHistory.Any(r => r.Kind == 4)))
+                throw new InvalidOperationException("Excluded longitudinal river resource in canonical congestion memory.");
             if (p.MaritimeAutonomy is { } autonomy &&
                 (!p.ApplyToMarket || autonomy.ReferenceAutonomyHalfEdges == 0UL ||
                     autonomy.Law is not (1 or 2)))

@@ -272,7 +272,8 @@ public static class FoundationRiverShadowMarket
                 : graphs.OrderBy(g => g.Key.Value).First().Value;
             profiles = FoundationLogisticsResourceCongestionPreview.ProfilesFromAuditedGraph(
                 graph, freightSource, congestion.Sensitivity,
-                congestion.RiverReferenceFlowRaw, congestion.RiverReferenceCargoMicro);
+                congestion.RiverReferenceFlowRaw, congestion.RiverReferenceCargoMicro,
+                includeRiverHalfReaches: !congestion.ExcludeLongitudinalRiverCongestion);
             if (congestion.GroundConsolidation is not null)
             {
                 // Only actual land-to-land ground links, including transverse
@@ -313,7 +314,7 @@ public static class FoundationRiverShadowMarket
                 // No feedback of virgin penalty into the congestion formula.
                 graphs = graphs.ToDictionary(g => g.Key, g => g.Value.WithOpeningCongestion(
                     profiles!, sparse, congestion.RiverReferenceFlowRaw, congestion.RiverReferenceCargoMicro,
-                    virginAdditions));
+                    virginAdditions, includeRiverHalfReaches: !congestion.ExcludeLongitudinalRiverCongestion));
             }
         }
         var indices = autonomy is { } settings ? graphs.ToDictionary(g => g.Key,
@@ -332,7 +333,8 @@ public static class FoundationRiverShadowMarket
         var loads = graphs.Count == 0 ? Array.Empty<FoundationLogisticsResourceLoad>() :
             FoundationLogisticsResourceLoadPreview.ProjectAuditedGraph(
                 graphs.OrderBy(g => g.Key.Value).First().Value,
-                arm.RouteAudits.SelectMany(a => a.Loads));
+                arm.RouteAudits.SelectMany(a => a.Loads),
+                includeRiverHalfReaches: congestion?.ExcludeLongitudinalRiverCongestion != true);
         return arm with { AuditedResourceLoads = loads, AuditedResourceProfiles = profiles,
             AuditedGroundCapacities = groundCapacities,
             AuditedOpeningGraphs = indices is not null || congestion?.ApplyToMarket == true ||

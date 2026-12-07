@@ -42,8 +42,10 @@ public static class FoundationLogisticsResourceLoadPreview
     // world generation, and do not infer physical loads from participant UI.
     internal static IReadOnlyList<FoundationLogisticsResourceLoad> ProjectAuditedGraph(
         FoundationSpillMixedFreightPreview graph,
-        IEnumerable<FoundationMixedDirectedCargoLoad> directedLoads)
+        IEnumerable<FoundationMixedDirectedCargoLoad> directedLoads, bool includeRiverHalfReaches = true)
     {
+        if (!includeRiverHalfReaches)
+            return ProjectCore(graph, directedLoads, _ => throw new InvalidOperationException("Longitudinal congestion excluded."), false);
         var endpoints = graph.Thermal.Readings
             .Where(r => r.Kind == FoundationFineRiverKind.NavigableCandidate)
             .ToDictionary(r => r.Hydraulic.Edge.Flow.Edge.Value,
@@ -54,7 +56,7 @@ public static class FoundationLogisticsResourceLoadPreview
     private static IReadOnlyList<FoundationLogisticsResourceLoad> ProjectCore(
         FoundationSpillMixedFreightPreview graph,
         IEnumerable<FoundationMixedDirectedCargoLoad> directedLoads,
-        Func<ulong, (StrategicVertexId From, StrategicVertexId To)> endpoints)
+        Func<ulong, (StrategicVertexId From, StrategicVertexId To)> endpoints, bool includeRiverHalfReaches = true)
     {
         var links = new Dictionary<(FoundationMixedLocation, FoundationMixedLocation), FoundationSpillMixedLink>();
         foreach (var link in graph.Links)
@@ -70,7 +72,7 @@ public static class FoundationLogisticsResourceLoadPreview
             if (row is null || !row.Commodity.IsValid || row.CargoMicro == 0 ||
                 !links.TryGetValue((row.From, row.To), out var link) || row.Kind != link.Kind)
                 throw new ArgumentException("Invalid directed cargo or unknown frozen link.", nameof(directedLoads));
-            foreach (var key in ResourcesForLink(link, endpoints))
+            foreach (var key in ResourcesForLink(link, endpoints, includeRiverHalfReaches))
                 Add(key, row.CargoMicro);
         }
         return Array.AsReadOnly(totals.OrderBy(x => x.Key.Kind)
@@ -81,12 +83,12 @@ public static class FoundationLogisticsResourceLoadPreview
     // The same physical decomposition is used by load and quote projections.
     internal static IEnumerable<FoundationLogisticsResourceKey> ResourcesForLink(
         FoundationSpillMixedLink link,
-        IReadOnlyDictionary<ulong, FoundationCanonicalRiverCapacityReading> reaches) =>
-        ResourcesForLink(link, id => (reaches[id].FromHalf.Endpoint, reaches[id].ToHalf.Endpoint));
+        IReadOnlyDictionary<ulong, FoundationCanonicalRiverCapacityReading> reaches, bool includeRiverHalfReaches = true) =>
+        ResourcesForLink(link, id => (reaches[id].FromHalf.Endpoint, reaches[id].ToHalf.Endpoint), includeRiverHalfReaches);
 
     private static IEnumerable<FoundationLogisticsResourceKey> ResourcesForLink(
         FoundationSpillMixedLink link,
-        Func<ulong, (StrategicVertexId From, StrategicVertexId To)> endpoints)
+        Func<ulong, (StrategicVertexId From, StrategicVertexId To)> endpoints, bool includeRiverHalfReaches)
     {
         switch (link.Kind)
         {
@@ -107,6 +109,7 @@ public static class FoundationLogisticsResourceLoadPreview
                 yield return new(kind, port.Land.Value, port.Water.Ordinal);
                 break;
             case FoundationMixedFreightLinkKind.Aquatic:
+                if (!includeRiverHalfReaches) break;
                 bool ar = link.A.Kind == FoundationMixedLocationKind.RiverEdge;
                 bool br = link.B.Kind == FoundationMixedLocationKind.RiverEdge;
                 if (!ar && !br) break;
