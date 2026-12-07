@@ -6523,6 +6523,25 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 }
                 VerifyGround(beginning, next, sale);
                 VerifyGround(next, secondState, secondSale);
+                // Use a real signed closed opening, not fabricated treasury
+                // history. The candidate projects a frozen census, not the
+                // preceding temporal production or a new authoritative close.
+                var openingHash = hash.Compute(secondState);
+                var frozenMarket = FoundationPhysicalCommodityDemandProjector.Project(secondState.Workers, policy.Demand);
+                var logistics = new FoundationLogisticsCongestionResearchPolicy(
+                    new(50_000U, 1_000_000U, 500_000U), 1_000_000L, 500_000UL, 4U,
+                    ApplyToMarket: true, GroundConsolidation: new(250_000U, 2U));
+                var candidate = FoundationRiverShadowMarket.EvaluateAutonomyCandidate(
+                    secondState, demo.Session.GeneratedWorld, incidence, fine, gameplay, frozenMarket, 20,
+                    FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy, logistics);
+                Assert.Equal(frozenMarket.TotalActiveCapacityMicroPerTurn, candidate.SoldGoodsMicro);
+                Assert.Equal(candidate.GrossScaled, candidate.FreightScaled + candidate.TreasuryCreditScaled);
+                Assert.All(candidate.Sales, s => { Assert.NotNull(s.AutonomyRoute); Assert.True(s.NetScaled.Sign >= 0); });
+                var openingSparse = FoundationSettledLogisticsCongestion.Read(secondState.Treasury)!;
+                var openingResidual = FoundationSettledLogisticsCongestion.ReadGround(secondState.Treasury)!;
+                Assert.Equal(openingHash, hash.Compute(secondState));
+                Assert.Equal(2UL, secondState.Treasury.LastSettledEconomicCycleOrdinal);
+                _output.WriteLine($"R246C8 workload=closed_opening cycle=2 sold={candidate.SoldGoodsMicro} remote={candidate.RemoteGoodsMicro} opening_nonzero={openingSparse.Count} residual_rows={openingResidual.Count} resources={candidate.AuditedResourceLoads!.Count} conserved=true frozen=true");
                 Assert.Equal(FoundationSettledLogisticsCongestion.ReadGround(next.Treasury)!.OrderBy(r => r.Key).ToArray(),
                     FoundationSettledLogisticsCongestion.ReadGround(debit)!.OrderBy(r => r.Key).ToArray());
             }

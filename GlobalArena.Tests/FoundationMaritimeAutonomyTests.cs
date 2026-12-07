@@ -420,6 +420,68 @@ public sealed class FoundationMaritimeAutonomyTests
             new[] { Evidence(7, bankOrigin.Land, bankDestination.Land, directMixed.Route) });
         Assert.Equal(Money(mixedRoute.CostHalfMicro),
             directMixedAudit.PhysicalFreightScaled + directMixedAudit.ExternalTollsScaled);
+        // Controlled positive loads are a stress fixture, not observed trade.
+        // Use the actual invested inventory and real resource identities.
+        var investedHash = hasher.Compute(invested);
+        var combined = FoundationMaritimeLegIndex.FromSnapshot(invested, world, incidence, fine,
+            operating, monetary, red, 20, FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,
+            includeRiverNavigation: true);
+        var profiles = FoundationLogisticsResourceCongestionPreview.ProfilesFromAuditedGraph(
+            combined.Graph, invested, new(50_000U, 1_000_000U, 500_000U), 1_000_000L, 500_000UL);
+        var groundProfile = profiles.First(p => p.Resource.Kind == FoundationLogisticsResourceKind.GroundCrossing &&
+            combined.Graph.Links.Any(l => l.GroundEdge?.Value == p.Resource.Primary &&
+                fine.SurfaceAtIndex(checked((int)l.A.Ordinal - 1)) == FoundationFineSurfaceKind.Land &&
+                fine.SurfaceAtIndex(checked((int)l.B.Ordinal - 1)) == FoundationFineSurfaceKind.Land));
+        var portProfile = profiles.Single(p => p.Resource == new FoundationLogisticsResourceKey(
+            FoundationLogisticsResourceKind.MaritimeAccess, origin.Land.Value, origin.Water.Ordinal));
+        var bankProfile = profiles.First(p => p.Resource.Kind == FoundationLogisticsResourceKind.RiverBankAccess);
+        var riverProfile = profiles.First(p => p.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach);
+        var stressed = new[] { groundProfile, portProfile, bankProfile, riverProfile };
+        var stressLoads = stressed.Select(p => new FoundationLogisticsResourceLoad(p.Resource,
+            checked(2UL * p.NaturalReferenceCargoMicro))).ToArray();
+        var opening = FoundationLogisticsResourceCongestionPreview.Next(profiles, stressLoads, 4);
+        var sparse = opening.Where(p => p.ForwardNextSurchargeHalfMicro != 0 || p.ReverseNextSurchargeHalfMicro != 0)
+            .ToDictionary(p => p.Profile.Resource, p => (p.ForwardNextSurchargeHalfMicro, p.ReverseNextSurchargeHalfMicro));
+        Assert.All(stressed, p => Assert.True(sparse[p.Resource].ForwardNextSurchargeHalfMicro > 0));
+        ulong virgin = FoundationGroundUseConsolidationPreview.Quote(groundProfile.ForwardFreeHalfMicro,
+            250_000U, 500_000U) - groundProfile.ForwardFreeHalfMicro;
+        Assert.True(virgin > 0);
+        var repriced = combined.Graph.WithOpeningCongestion(profiles, sparse, 1_000_000L, 500_000UL,
+            new Dictionary<ulong, ulong> { [groundProfile.Resource.Primary] = virgin });
+        var oldGround = combined.Graph.Links.Single(l => l.GroundEdge?.Value == groundProfile.Resource.Primary);
+        var newGround = repriced.Links.Single(l => l.GroundEdge?.Value == groundProfile.Resource.Primary);
+        Assert.Equal(checked(oldGround.AtoBHalfMicro + sparse[groundProfile.Resource].ForwardNextSurchargeHalfMicro + virgin),
+            newGround.AtoBHalfMicro);
+        Assert.Equal(oldGround.SellerTariffHalfMicro, newGround.SellerTariffHalfMicro);
+        Assert.Equal(combined.Graph.Links.Where(l => l.A.Kind == FoundationMixedLocationKind.SeaTile &&
+            l.B.Kind == FoundationMixedLocationKind.SeaTile).ToArray(),
+            repriced.Links.Where(l => l.A.Kind == FoundationMixedLocationKind.SeaTile &&
+            l.B.Kind == FoundationMixedLocationKind.SeaTile).ToArray());
+
+        var pricedSea = new FoundationMaritimeLegIndex(repriced, invested, 25_000UL, 20,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy, false);
+        var seaLeg = Assert.IsType<FoundationMaritimeLegQuote>(pricedSea.Quote(origin, destination));
+        Assert.Equal(forward.OriginCapabilityMicro, seaLeg.OriginCapabilityMicro);
+        Assert.Equal(forward.DistanceHalfEdges, seaLeg.DistanceHalfEdges);
+        Assert.Equal(forward.SeaPhysicalHalfMicro, seaLeg.SeaPhysicalHalfMicro);
+        Assert.Equal(checked(forward.DeparturePhysicalHalfMicro +
+            sparse[portProfile.Resource].ForwardNextSurchargeHalfMicro), seaLeg.DeparturePhysicalHalfMicro);
+        Assert.Equal(forward.DepartureTariffHalfMicro, seaLeg.DepartureTariffHalfMicro);
+        var seaAudit = FoundationMixedRouteAuditor.AuditAutonomy(pricedSea, unit,
+            new[] { Evidence(8, origin.Land, destination.Land, Single(seaLeg)) });
+        Assert.Equal(Money(seaLeg.TotalHalfMicro), seaAudit.PhysicalFreightScaled + seaAudit.ExternalTollsScaled);
+        var pricedMixed = new FoundationMaritimeLegIndex(repriced, invested, 25_000UL, 20,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy, true);
+        var selected = new[] { bankOrigin, bankDestination };
+        var reference = Assert.IsType<FoundationCoastalRouteResult>(
+            new FoundationCoastalMultimodalRoutePreview(pricedMixed, selected).FindRoute(bankOrigin.Land, bankDestination.Land));
+        var optimized = Assert.IsType<FoundationDirectAutonomySearchResult>(
+            new FoundationDirectAutonomyRoutePreview(pricedMixed, selected).FindRoute(bankOrigin.Land, bankDestination.Land));
+        Assert.Equal(reference.CostHalfMicro, optimized.Route.CostHalfMicro);
+        var stressedAudit = FoundationMixedRouteAuditor.AuditAutonomy(pricedMixed, unit,
+            new[] { Evidence(9, bankOrigin.Land, bankDestination.Land, optimized.Route) });
+        Assert.Equal(Money(reference.CostHalfMicro), stressedAudit.PhysicalFreightScaled + stressedAudit.ExternalTollsScaled);
+        Assert.Equal(investedHash, hasher.Compute(invested));
         Assert.Equal(before, hasher.Compute(snapshot));
     }
 }
