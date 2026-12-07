@@ -81,10 +81,13 @@ public static class FoundationLogisticsResourceCongestionPreview
     // a second hydrology/topology generation during a real economic close.
     internal static IReadOnlyList<FoundationLogisticsResourceProfile> ProfilesFromAuditedGraph(
         FoundationSpillMixedFreightPreview graph, WorldState snapshot,
-        FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo)
+        FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo,
+        bool includeRiverHalfReaches = true)
     {
-        return BuildProfilesCore(OperationalReaches(graph, referenceFlow, referenceCargo).Values,
-            graph, sensitivity, snapshot);
+        IEnumerable<FoundationCanonicalRiverCapacityReading> readings = includeRiverHalfReaches
+            ? OperationalReaches(graph, referenceFlow, referenceCargo).Values
+            : Array.Empty<FoundationCanonicalRiverCapacityReading>();
+        return BuildProfilesCore(readings, graph, sensitivity, snapshot, includeRiverHalfReaches);
     }
 
     internal static IReadOnlyDictionary<ulong, FoundationCanonicalRiverCapacityReading> OperationalReaches(
@@ -103,7 +106,7 @@ public static class FoundationLogisticsResourceCongestionPreview
     private static IReadOnlyList<FoundationLogisticsResourceProfile> BuildProfilesCore(
         IEnumerable<FoundationCanonicalRiverCapacityReading> readings,
         FoundationSpillMixedFreightPreview graph,
-        FoundationLogisticsSensitivityReferences sensitivity, WorldState? snapshot)
+        FoundationLogisticsSensitivityReferences sensitivity, WorldState? snapshot, bool includeRiverHalfReaches = true)
     {
         ArgumentNullException.ThrowIfNull(sensitivity);
         var inventory = snapshot?.Transport.Edges.ToDictionary(e => e.Edge);
@@ -113,7 +116,7 @@ public static class FoundationLogisticsResourceCongestionPreview
         var reaches = readings.ToDictionary(r => r.FromHalf.Edge.Value);
         var profiles = new Dictionary<FoundationLogisticsResourceKey, FoundationLogisticsResourceProfile>();
         foreach (var link in graph.Links)
-        foreach (var key in FoundationLogisticsResourceLoadPreview.ResourcesForLink(link, reaches))
+        foreach (var key in FoundationLogisticsResourceLoadPreview.ResourcesForLink(link, reaches, includeRiverHalfReaches))
         {
             FoundationLogisticsResourceProfile row;
             if (key.Kind == FoundationLogisticsResourceKind.RiverHalfReach)

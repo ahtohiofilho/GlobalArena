@@ -246,7 +246,7 @@ public sealed class FoundationSpillMixedFreightPreview
         IReadOnlyList<FoundationLogisticsResourceProfile> profiles,
         IReadOnlyDictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)> sparse,
         long referenceFlow, ulong referenceCargo,
-        IReadOnlyDictionary<ulong, ulong>? virginAdditions = null)
+        IReadOnlyDictionary<ulong, ulong>? virginAdditions = null, bool includeRiverHalfReaches = true)
     {
         if (sparse.Count == 0 && (virginAdditions is null || virginAdditions.Count == 0)) return this;
         var keys = profiles.Select(p => p.Resource).ToHashSet();
@@ -261,13 +261,15 @@ public sealed class FoundationSpillMixedFreightPreview
             return new FoundationLogisticsResourceQuote(p, p.NaturalReferenceCargoMicro,
                 0UL, checked(surcharge.Forward + virgin), checked(surcharge.Reverse + virgin));
         });
-        return WithResourceCongestionCore(
-            FoundationLogisticsResourceCongestionPreview.OperationalReaches(this, referenceFlow, referenceCargo), quotes);
+        var reaches = includeRiverHalfReaches
+            ? FoundationLogisticsResourceCongestionPreview.OperationalReaches(this, referenceFlow, referenceCargo)
+            : new Dictionary<ulong, FoundationCanonicalRiverCapacityReading>();
+        return WithResourceCongestionCore(reaches, quotes, includeRiverHalfReaches);
     }
 
     private FoundationSpillMixedFreightPreview WithResourceCongestionCore(
         IReadOnlyDictionary<ulong, FoundationCanonicalRiverCapacityReading> reaches,
-        IEnumerable<FoundationLogisticsResourceQuote> quotes)
+        IEnumerable<FoundationLogisticsResourceQuote> quotes, bool includeRiverHalfReaches = true)
     {
         var byKey = quotes.ToDictionary(q => q.Profile.Resource);
         var used = new HashSet<FoundationLogisticsResourceKey>();
@@ -276,7 +278,7 @@ public sealed class FoundationSpillMixedFreightPreview
         {
             var link = Links[i];
             ulong ab = 0, ba = 0;
-            foreach (var key in FoundationLogisticsResourceLoadPreview.ResourcesForLink(link, reaches))
+            foreach (var key in FoundationLogisticsResourceLoadPreview.ResourcesForLink(link, reaches, includeRiverHalfReaches))
             {
                 if (!byKey.TryGetValue(key, out var q))
                     throw new ArgumentException("Missing resource quote.", nameof(quotes));

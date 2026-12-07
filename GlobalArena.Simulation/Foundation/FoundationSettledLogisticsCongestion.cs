@@ -12,7 +12,8 @@ public sealed record FoundationLogisticsCongestionResearchPolicy(
     FoundationLogisticsSensitivityReferences Sensitivity, long RiverReferenceFlowRaw,
     ulong RiverReferenceCargoMicro, uint SmoothingDenominator, bool ApplyToMarket = false,
     FoundationGroundConsolidationResearchPolicy? GroundConsolidation = null,
-    FoundationMaritimeAutonomyResearchPolicy? MaritimeAutonomy = null);
+    FoundationMaritimeAutonomyResearchPolicy? MaritimeAutonomy = null,
+    bool ExcludeLongitudinalRiverCongestion = false);
 
 internal static class FoundationSettledLogisticsCongestion
 {
@@ -29,6 +30,11 @@ internal static class FoundationSettledLogisticsCongestion
         var p = RequireOpeningPolicy(opening.Treasury, policy);
         var sparse = Read(opening.Treasury) ??
             new Dictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)>();
+        if (policy.ExcludeLongitudinalRiverCongestion &&
+            (profiles.Any(r => r.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach) ||
+             cargo.Rows.Any(r => r.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach) ||
+             sparse.Keys.Any(r => r.Kind == FoundationLogisticsResourceKind.RiverHalfReach)))
+            throw new InvalidOperationException("Excluded longitudinal congestion resource reached settlement.");
         var quotes = FoundationLogisticsResourceCongestionPreview.NextSparse(profiles, cargo.Rows,
             policy.SmoothingDenominator, sparse);
         var rows = quotes.Where(q => q.ForwardNextSurchargeHalfMicro != 0 || q.ReverseNextSurchargeHalfMicro != 0)
@@ -64,7 +70,8 @@ internal static class FoundationSettledLogisticsCongestion
             policy.Sensitivity.PortMicro, policy.Sensitivity.RiverMicro, policy.RiverReferenceFlowRaw,
             policy.RiverReferenceCargoMicro, policy.SmoothingDenominator, policy.ApplyToMarket,
             policy.GroundConsolidation is { } ground ? new(ground.VirginPenaltyMicro, ground.RelaxationDenominator) : null,
-            policy.MaritimeAutonomy is { } autonomy ? new(autonomy.ReferenceAutonomyHalfEdges, (byte)autonomy.Law) : null);
+            policy.MaritimeAutonomy is { } autonomy ? new(autonomy.ReferenceAutonomyHalfEdges, (byte)autonomy.Law) : null,
+            policy.ExcludeLongitudinalRiverCongestion);
         if (policy.MaritimeAutonomy is { } a &&
             (!policy.ApplyToMarket || a.ReferenceAutonomyHalfEdges == 0UL || !Enum.IsDefined(a.Law)))
             throw new ArgumentOutOfRangeException(nameof(policy));
