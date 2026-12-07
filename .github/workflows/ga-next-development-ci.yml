@@ -101,7 +101,7 @@ jobs:
           else
             dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --no-build --filter "$GA_TEST_FILTER" --logger 'console;verbosity=normal' --logger 'trx;LogFileName=focused.trx' --results-directory "$RUNNER_TEMP/ga-focused"
           fi
-      - name: Report R246B9 calibration telemetry from test output
+      - name: Report logistics calibration and workload telemetry
         if: always()
         shell: bash
         run: |
@@ -113,14 +113,20 @@ jobs:
           else:
               root = ET.parse(path).getroot()
               rows = set()
+              workload = set()
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
                           if line.strip().startswith('R246B9 arm='):
                               rows.add(line.strip())
+                          if line.strip().startswith('R246C5 workload='):
+                              workload.add(line.strip())
               for row in sorted(rows, key=lambda r: (int(r.split('cycle=')[1].split()[0]), r)):
                   print(row)
               print(f'R246B9 telemetry rows={len(rows)}; expected 8 when matched experiment runs.')
+              for row in sorted(workload):
+                  print(row)
+              print(f'R246C5 telemetry rows={len(workload)}; expected 1 when workload experiment runs.')
           PY
       - name: Build executable console
         run: dotnet build GlobalArena.Console/GlobalArena.Console.csproj -c Release

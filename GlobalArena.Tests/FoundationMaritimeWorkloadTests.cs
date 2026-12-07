@@ -1,0 +1,131 @@
+using System.Diagnostics;
+using System.Globalization;
+using GlobalArena.Kernel;
+using GlobalArena.Runtime;
+using GlobalArena.Simulation;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+using Xunit.Abstractions;
+
+namespace GlobalArena.Tests;
+
+public sealed class FoundationMaritimeWorkloadTests
+{
+    private readonly ITestOutputHelper _output;
+    public FoundationMaritimeWorkloadTests(ITestOutputHelper output) => _output = output;
+
+    [Fact]
+    public void CensusRouteWorkloadComparesLegacyAndContinuousAquaticSearch()
+    {
+        var red = new CivilizationId(1UL);
+        var blue = new CivilizationId(2UL);
+        var grain = new CommodityId(1U);
+        var wood = new CommodityId(2U);
+        var host = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL), WorldGenerationVersion.Initial,
+                new GoldbergParameters(3, 0)), workersPerCivilization: 3);
+        var world = host.Session.GeneratedWorld;
+        var incidence = host.Incidence;
+        var fine = FoundationFineFirstPhysicalGeography.Generate(world, incidence);
+        var identity = FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, fine);
+        var operating = new FoundationNaturalTransportSeedingPolicy(
+            new(1_000UL, 1_000_000UL), new(5_000UL, 500_000UL),
+            new(25_000UL, ulong.MaxValue), 10_000UL);
+        var money = new FoundationMonetaryConstructionPolicy(
+            2_000_000UL, 4_000_000UL, 6_000_000UL, 1_000_000UL);
+        var demand = new FoundationActivityCommodityDemandPolicy(
+            new[] { grain, wood },
+            Enum.GetValues<FoundationPhysicalDemandProfile>()
+                .SelectMany(p => new[] { grain, wood }.Select(c =>
+                    new FoundationActivityCommodityDemandCoefficient(p, c, 1_000_000UL))));
+        var cargo = new FoundationCommodityCargoConversionPolicy("r246b4-test-cargo",
+            new[] { new FoundationCommodityCargoConversion(grain, 1_000_000UL),
+                    new FoundationCommodityCargoConversion(wood, 1_000_000UL) });
+        var config = new FoundationGameplayEconomicConfiguration(operating, money,
+            new FoundationAuthoritativeEconomicSettlementPolicy(demand, cargo,
+                new[] { new FoundationPhysicalEconomicTaxRate(red, 1_000U),
+                        new FoundationPhysicalEconomicTaxRate(blue, 500U) }, maxProducerPasses: 64),
+            new[] { (red, 0UL), (blue, 0UL) });
+        var snapshot = FoundationFineFirstEconomicCycleGate.OpenNewEconomy(
+            host.Snapshot, world, incidence, fine, identity, config);
+        var before = new CanonicalWorldStateHasher().Compute(snapshot);
+        var market = FoundationPhysicalCommodityDemandProjector.Project(snapshot.Workers, demand);
+        // Same first-occurrence route cache keys as the actual allocator.
+        var keys = market.SupplyLots.SelectMany(lot => market.MarketDemand
+            .Where(d => d.Commodity == lot.Commodity)
+            .Select(d => (Seller: lot.Owner, From: lot.Tile, To: d.Tile))).Distinct().ToArray();
+        Assert.NotEmpty(keys);
+        Assert.Contains(keys, k => k.From != k.To);
+        var sellers = keys.Select(k => k.Seller).Distinct().OrderBy(c => c.Value).ToArray();
+        var clock = Stopwatch.StartNew();
+        var graphs = sellers.ToDictionary(s => s, s => FoundationSpillMixedFreightPreview.FromSnapshot(
+            snapshot, world, incidence, fine, operating, money, s));
+        clock.Stop();
+        long oldBuild = clock.ElapsedTicks;
+        clock.Restart();
+        var indices = sellers.ToDictionary(s => s, s => FoundationMaritimeLegIndex.FromSnapshot(
+            snapshot, world, incidence, fine, operating, money, s, 20,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy, includeRiverNavigation: true));
+        var solvers = indices.ToDictionary(p => p.Key, p => new FoundationCoastalMultimodalRoutePreview(p.Value));
+        clock.Stop();
+        long newBuild = clock.ElapsedTicks;
+        foreach (var seller in sellers)
+        {
+            Assert.Equal(graphs[seller].Links.ToArray(), indices[seller].Graph.Links.ToArray());
+            Assert.Equal(graphs[seller].Locations.ToArray(), indices[seller].Graph.Locations.ToArray());
+        }
+        var legacy = new FoundationSpillMixedRoute?[keys.Length];
+        var modern = new FoundationCoastalRouteResult?[keys.Length];
+        long oldAlloc = GC.GetAllocatedBytesForCurrentThread();
+        clock.Restart();
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var k = keys[i];
+            legacy[i] = graphs[k.Seller].FindRoute(FoundationMixedLocation.Ground(k.From.FineStrategicCellId),
+                FoundationMixedLocation.Ground(k.To.FineStrategicCellId));
+        }
+        clock.Stop();
+        long oldTicks = clock.ElapsedTicks;
+        oldAlloc = GC.GetAllocatedBytesForCurrentThread() - oldAlloc;
+        long newAlloc = GC.GetAllocatedBytesForCurrentThread();
+        clock.Restart();
+        int maxRetained = 0;
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var k = keys[i];
+            modern[i] = solvers[k.Seller].FindRoute(k.From.FineStrategicCellId, k.To.FineStrategicCellId);
+            maxRetained = Math.Max(maxRetained, indices[k.Seller].LastAquaticLabelCount);
+        }
+        clock.Stop();
+        long newTicks = clock.ElapsedTicks;
+        newAlloc = GC.GetAllocatedBytesForCurrentThread() - newAlloc;
+        int reachable = 0, oldAquatic = 0, newAquatic = 0;
+        long pairs = 0, searches = 0, settled = 0;
+        // Verify financial evidence outside timed sections.
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var k = keys[i];
+            Assert.Equal(legacy[i] is not null, modern[i] is not null);
+            if (modern[i] is not { } route) continue;
+            reachable++;
+            if (legacy[i]!.Links.Any(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic ||
+                l.Kind == FoundationMixedFreightLinkKind.PortAccess)) oldAquatic++;
+            if (route.Steps.Any(s => s.MaritimeLeg is not null)) newAquatic++;
+            pairs = checked(pairs + route.MaritimePairsExamined);
+            searches = checked(searches + route.SeaSearches);
+            settled = checked(settled + route.SettledGroundNodes);
+            var evidence = new FoundationAutonomyDeliveryEvidence((ulong)i + 1UL, grain, 1_000_000UL,
+                cargo.CargoUnitCode, FoundationMixedLocation.Ground(k.From.FineStrategicCellId),
+                FoundationMixedLocation.Ground(k.To.FineStrategicCellId), route);
+            var audit = FoundationMixedRouteAuditor.AuditAutonomy(indices[k.Seller], cargo.CargoUnitCode,
+                new[] { evidence });
+            Assert.Equal((System.Numerics.BigInteger)5000 * evidence.CargoMicro * route.CostHalfMicro,
+                audit.PhysicalFreightScaled + audit.ExternalTollsScaled);
+            if (k.From == k.To) Assert.Equal(0UL, route.CostHalfMicro);
+        }
+        Assert.Equal(before, new CanonicalWorldStateHasher().Compute(snapshot));
+        Assert.True(reachable > 0);
+        string Ms(long ticks) => (ticks * 1000.0 / Stopwatch.Frequency).ToString("F3", CultureInfo.InvariantCulture);
+        _output.WriteLine($"R246C5 workload=census seed=20261012 fine_cells={incidence.FineTopology.Cells.Count} sellers={sellers.Length} workers={snapshot.Workers.Workers.Count} queries={keys.Length} remote_queries={keys.Count(k => k.From != k.To)} reachable={reachable} terminals={indices[sellers[0]].Ports.Count} old_aquatic={oldAquatic} new_aquatic={newAquatic} legacy_build_ms={Ms(oldBuild)} new_build_ms={Ms(newBuild)} legacy_route_ms={Ms(oldTicks)} new_route_ms={Ms(newTicks)} legacy_alloc_bytes={oldAlloc} new_alloc_bytes={newAlloc} pairs={pairs} searches_reachable={searches} ground_settled_reachable={settled} max_retained_labels_at_query_end={maxRetained} total_origin_searches={indices.Values.Sum(x => (long)x.SearchCount)} audit=true");
+    }
+}
