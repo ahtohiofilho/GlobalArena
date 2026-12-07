@@ -6346,7 +6346,11 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     FoundationPersistentOrderEditKind.Insert, Index: 1,
                     OrderKind: FoundationWorkerOrderKind.Occupation, Occupation: PhysicalWorkerOccupation.Agriculture, Crop: 4))
         };
+        long firstAllocationStart = GC.GetAllocatedBytesForCurrentThread();
+        var firstResolutionClock = System.Diagnostics.Stopwatch.StartNew();
         var resolved = phase.Resolve(new TurnResolutionInput(beginning, commands, context), beginning);
+        firstResolutionClock.Stop();
+        long firstResolutionBytes = GC.GetAllocatedBytesForCurrentThread() - firstAllocationStart;
         var next = resolved.ResultingWorldState;
         var sale = Assert.Single(resolved.Events.OfType<FoundationTemporalSalesSettledEvent>());
         var timeline = Assert.Single(resolved.Events.OfType<FoundationPersistentWorkerTurnEvent>());
@@ -6487,8 +6491,12 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             // Exercise a real consecutive close rather than invoke the
             // runtime's privileged economic credit method from the tests.
             var secondContext = new SimulationContext(new TurnNumber(2UL), new SimulationSeed(713UL));
+            long secondAllocationStart = GC.GetAllocatedBytesForCurrentThread();
+            var secondResolutionClock = System.Diagnostics.Stopwatch.StartNew();
             var second = phase.Resolve(new TurnResolutionInput(next,
                 Array.Empty<ISimulationCommand>(), secondContext), next);
+            secondResolutionClock.Stop();
+            long secondResolutionBytes = GC.GetAllocatedBytesForCurrentThread() - secondAllocationStart;
             var secondSale = Assert.Single(second.Events.OfType<FoundationTemporalSalesSettledEvent>());
             var secondState = second.ResultingWorldState;
             Assert.Equal(2UL, secondState.Treasury.LastSettledEconomicCycleOrdinal);
@@ -6576,6 +6584,88 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 }
                 Assert.Equal(FoundationSettledLogisticsCongestion.ReadGround(next.Treasury)!.OrderBy(r => r.Key).ToArray(),
                     FoundationSettledLogisticsCongestion.ReadGround(debit)!.OrderBy(r => r.Key).ToArray());
+
+                // Matched longitudinal screen: both arms share the signed
+                // opening, construction/crop commands and per-cycle seeds.
+                // After the first close each retains its own real history.
+                // Do not impose equal economic outcomes or traffic.
+                void ReportLongitudinal(WorldState openingState, WorldState closedState,
+                    FoundationTemporalSalesSettledEvent closeEvent, FoundationPersistentWorkerTurnEvent workerTimeline,
+                    double resolveMs, long resolveBytes)
+                {
+                    Assert.Equal(checked(openingState.Treasury.LastSettledEconomicCycleOrdinal + 1UL),
+                        closeEvent.EconomicCycleOrdinal);
+                    Assert.Equal(closeEvent.EconomicCycleOrdinal, closedState.Treasury.LastSettledEconomicCycleOrdinal);
+                    Assert.Equal(applyAutonomy ? autonomyPolicy : null, closeEvent.MaritimeAutonomy);
+                    Assert.Equal(applyAutonomy ? autonomyPolicy : null,
+                        FoundationSettledLogisticsCongestion.ReadAutonomy(closedState.Treasury));
+                    Assert.Equal(applyAutonomy ? CanonicalWorldStateHasher.MaritimeAutonomyFormatVersion :
+                        CanonicalWorldStateHasher.GroundConsolidationFormatVersion, hash.Compute(closedState).FormatVersion);
+                    Assert.Equal(closeEvent.GrossSalesScaled,
+                        closeEvent.PhysicalFreightScaled + closeEvent.TotalCivilizationCreditsScaled);
+                    Assert.True(closeEvent.SellerNetScaled.Sign >= 0);
+                    Assert.Equal(closeEvent.ProducedGoodsMicro, closeEvent.FoodIntake!
+                        .Aggregate(0UL, (sum, row) => checked(sum + row.ConsumedMicro)));
+                    var resourceRows = closeEvent.AuditedLogisticsCargo!.Rows;
+                    Assert.Equal(resourceRows.ToArray(),
+                        FoundationSettledLogisticsCargo.ReadPersistedRows(closedState.Treasury)!.ToArray());
+                    Assert.All(resourceRows, row => Assert.True(row.CargoMicro > 0UL));
+                    var openingLoads = FoundationSettledLogisticsCargo.ReadPersistedRows(openingState.Treasury) ??
+                        Array.Empty<FoundationLogisticsResourceLoad>();
+                    var oldLoads = openingLoads.ToDictionary(row => row.Resource, row => row.CargoMicro);
+                    var newLoads = resourceRows.ToDictionary(row => row.Resource, row => row.CargoMicro);
+                    int changed = oldLoads.Keys.Union(newLoads.Keys).Count(key =>
+                        oldLoads.GetValueOrDefault(key) != newLoads.GetValueOrDefault(key));
+                    var nextQuotes = FoundationSettledLogisticsCongestion.Read(closedState.Treasury)!;
+                    var nextResiduals = FoundationSettledLogisticsCongestion.ReadGround(closedState.Treasury)!;
+                    Assert.NotNull(nextQuotes);
+                    Assert.NotNull(nextResiduals);
+                    Assert.All(nextResiduals, row => Assert.True(row.Value < FoundationGroundUseConsolidationPreview.ShareScale));
+                    BigInteger ResourceCargo(FoundationLogisticsResourceKind kind) =>
+                        resourceRows.Where(row => row.Resource.Kind == kind)
+                            .Aggregate(BigInteger.Zero, (sum, row) => sum + row.CargoMicro);
+                    ulong maxSurcharge = nextQuotes.Count == 0 ? 0UL :
+                        nextQuotes.Values.Max(v => Math.Max(v.Forward, v.Reverse));
+                    int occupiedSites = workerTimeline.Slices.Select(s => s.Node).Distinct().Count();
+                    string armName = applyAutonomy ? "autonomy" : "linear";
+                    _output.WriteLine(FormattableString.Invariant(
+                        $"R246C10 workload=longitudinal arm={armName} cycle={closeEvent.EconomicCycleOrdinal} workers={openingState.Workers.Workers.Count} occupied_sites={occupiedSites} goods={closeEvent.ProducedGoodsMicro} gross={closeEvent.GrossSalesScaled} freight={closeEvent.PhysicalFreightScaled} credit={closeEvent.TotalCivilizationCreditsScaled} resources={resourceRows.Count} changed={changed} ground={ResourceCargo(FoundationLogisticsResourceKind.GroundCrossing)} coast={ResourceCargo(FoundationLogisticsResourceKind.MaritimeAccess)} bank={ResourceCargo(FoundationLogisticsResourceKind.RiverBankAccess)} river_half={ResourceCargo(FoundationLogisticsResourceKind.RiverHalfReach)} next_nonzero={nextQuotes.Count} next_max={maxSurcharge} residual_rows={nextResiduals.Count} resolve_ms={resolveMs:F3} resolve_alloc_bytes={resolveBytes} conserved=true replay=true"));
+                }
+
+                // The first close in the linear arm has not otherwise
+                // replayed in this fixture; verify it before reporting.
+                if (!applyAutonomy)
+                    Assert.Equal(hash.Compute(next),
+                        hash.Compute(phase.ReplayPersistentJournal(beginning, resolved.EventLog, context)));
+                ReportLongitudinal(beginning, next, sale, timeline,
+                    firstResolutionClock.Elapsed.TotalMilliseconds, firstResolutionBytes);
+                ReportLongitudinal(next, secondState, secondSale,
+                    Assert.Single(second.Events.OfType<FoundationPersistentWorkerTurnEvent>()),
+                    secondResolutionClock.Elapsed.TotalMilliseconds, secondResolutionBytes);
+
+                var longitudinalState = secondState;
+                for (ulong cycle = 3UL; cycle <= 6UL; cycle++)
+                {
+                    var cycleContext = new SimulationContext(new TurnNumber(cycle), new SimulationSeed(711UL + cycle));
+                    var openingHashForCycle = hash.Compute(longitudinalState);
+                    long cycleAllocationStart = GC.GetAllocatedBytesForCurrentThread();
+                    var cycleClock = System.Diagnostics.Stopwatch.StartNew();
+                    var cycleResult = phase.Resolve(new TurnResolutionInput(longitudinalState,
+                        Array.Empty<ISimulationCommand>(), cycleContext), longitudinalState);
+                    cycleClock.Stop();
+                    long cycleBytes = GC.GetAllocatedBytesForCurrentThread() - cycleAllocationStart;
+                    var cycleState = cycleResult.ResultingWorldState;
+                    var cycleSale = Assert.Single(cycleResult.Events.OfType<FoundationTemporalSalesSettledEvent>());
+                    var cycleTimeline = Assert.Single(cycleResult.Events.OfType<FoundationPersistentWorkerTurnEvent>());
+                    Assert.Equal(cycle, cycleSale.EconomicCycleOrdinal);
+                    Assert.Equal(hash.Compute(cycleState),
+                        hash.Compute(phase.ReplayPersistentJournal(longitudinalState, cycleResult.EventLog, cycleContext)));
+                    Assert.Equal(openingHashForCycle, hash.Compute(longitudinalState));
+                    VerifyGround(longitudinalState, cycleState, cycleSale);
+                    ReportLongitudinal(longitudinalState, cycleState, cycleSale, cycleTimeline,
+                        cycleClock.Elapsed.TotalMilliseconds, cycleBytes);
+                    longitudinalState = cycleState;
+                }
             }
             else
             {

@@ -1,0 +1,9 @@
+# R246C10 — Matched longitudinal temporal logistics
+
+Base #989 corrected CI passed all four jobs and 361 focused tests. Nonlinear temporal settlement conserved 4257217 and 4643044 goods micro in closes 1 and 2, with 50 and 53 finite logistics resources and exact replay.
+
+Extend the existing two consolidation arms of the signed R219A construction/crop fixture to six consecutive authoritative closes. Both arms use the same opening, initial commands, deterministic seeds and all congestion/consolidation parameters. Linear versus nonlinear autonomy is the only policy distinction. Each arm carries its own actual settlement memory; no copy of the other arm's outcomes, traffic or prices. No expected equality of economic outcomes. First two closes reused; only four additional closes per arm, no additional test class or workflow.
+
+For each close, require consecutive ordinals, exact journal replay, immutable opening, monetary conservation, food attribution of all production, persistent audited resource rows, unchanged signed policy, and exact ground residual recurrence (existing independent eligibility and arithmetic test). Record production, gross, freight, credits, workers, occupied temporal sites, resource loads by modality, changes from previous close, sparse congestion and residual counts, maximum surcharge and measured resolution time/current-thread cumulative allocation. Timings cover phase.Resolve (not external replay, setup or reporting), not Godot rendering, AI or peak memory. Timing data diagnostic only; no hardware-dependent assertions.
+
+Six closes with the existing small fixture are a short longitudinal screen, not proof of convergence, late-game scale, growing population or full player experience. The accelerated demographic stress policy remains intact; production pacing is a separate undecided calibration. No runtime or coefficient changes, default activation or merge. CI pending.
