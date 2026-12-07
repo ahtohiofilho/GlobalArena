@@ -835,6 +835,17 @@ public partial class Main : Control
                         $"sold_micro={settlement.SoldAndConsumedGoodsMicro} " +
                         $"produced_micro={settlement.ProducedGoodsMicro} " +
                         "source=authoritative_journal privacy=participant");
+                    string logisticsQa = GaExplicitEconomicQaConfiguration.LogisticsQaMode;
+                    if (logisticsQa.Length != 0)
+                    {
+                        uint expected = logisticsQa == "autonomy"
+                            ? GlobalArena.Simulation.CanonicalWorldStateHasher.MaritimeAutonomyFormatVersion
+                            : GlobalArena.Simulation.CanonicalWorldStateHasher.GroundConsolidationFormatVersion;
+                        if (receipt.Hash.FormatVersion != expected || !receipt.ReplayMatched ||
+                            settlement.SoldAndConsumedGoodsMicro != settlement.ProducedGoodsMicro)
+                            throw new InvalidOperationException("R246 QA close did not preserve its signed logistics policy and settlement.");
+                        GD.Print($"GA_NEXT_R246_LOGISTICS_CLOSE mode={logisticsQa} cycle={settlement.EconomicCycleOrdinal} hash_v={receipt.Hash.FormatVersion} sold_micro={settlement.SoldAndConsumedGoodsMicro} visible_edges={view.UsedEdges.Count} replay=true");
+                    }
                 }
                 if (GaExplicitEconomicQaConfiguration.NavalPreviewEnabled && receipt.PersistentTimeline is { } navalTimeline)
                 {
