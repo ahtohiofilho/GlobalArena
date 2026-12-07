@@ -142,6 +142,27 @@ public sealed class FoundationRiverCorridorCalibrationTests
             return Assert.IsType<FoundationDirectAutonomySearchResult>(
                 new FoundationDirectAutonomyRoutePreview(index).FindRoute(pair.Origin.Land, pair.Destination.Land)).Route;
         }
+        // Scale the common flow reference cargo, not the rounded capacity
+        // of individual reaches. Only longitudinal capacities may change.
+        var scales = new[] { 10UL, 100UL }.Select(multiplier =>
+        {
+            ulong scaledCargo = checked(referenceCargo * multiplier);
+            var reaches = FoundationLogisticsResourceCongestionPreview.OperationalReaches(
+                graph, referenceFlow, scaledCargo);
+            var profiles = opening.Profiles.Select(p =>
+                p.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach
+                    ? p with { NaturalReferenceCargoMicro = reaches[p.Resource.Primary].NaturalReferenceCargoMicro }
+                    : p).ToArray();
+            foreach (var (original, scaled) in opening.Profiles.Zip(profiles))
+            {
+                Assert.Equal(original, scaled with { NaturalReferenceCargoMicro = original.NaturalReferenceCargoMicro });
+                if (original.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach)
+                    Assert.True(scaled.NaturalReferenceCargoMicro >= original.NaturalReferenceCargoMicro);
+                else Assert.Equal(original, scaled);
+            }
+            return (Multiplier: multiplier, ReferenceCargo: scaledCargo, Profiles: profiles);
+        }).ToArray();
+
         var fixedFree = Fixed(graph);
         Assert.True(fixedFree.Access > 0 && fixedFree.River > 0);
         var baselineAll = Solve(graph, true);
@@ -197,6 +218,56 @@ public sealed class FoundationRiverCorridorCalibrationTests
                 $"river_max_capacity={(halfQuotes.Length == 0 ? 0UL : halfQuotes.Max(q => q.EffectiveReferenceCargoMicro))} " +
                 $"fixed={checked(combined.Access + combined.River)} best={best.CostHalfMicro} no_river={noRiver.CostHalfMicro} " +
                 $"best_river={(best.Steps.Any(s => s.MaritimeLeg is { } m && m.RiverPhysicalHalfMicro > 0) ? 1 : 0)}");
+
+            // Matched counterfactual: same history (zero), cargo and actual
+            // physical witness. Only river reference capacity is changed.
+            ulong lastRiver = combined.River, lastBest = best.CostHalfMicro;
+            foreach (var scale in scales)
+            {
+                var scaledNext = FoundationLogisticsResourceCongestionPreview.Next(scale.Profiles, loads, 4);
+                var originalByKey = next.ToDictionary(q => q.Profile.Resource);
+                foreach (var q in scaledNext)
+                {
+                    var original = originalByKey[q.Profile.Resource];
+                    Assert.Equal(original.ObservedCargoMicro, q.ObservedCargoMicro);
+                    if (q.Profile.Resource.Kind != FoundationLogisticsResourceKind.RiverHalfReach)
+                        Assert.Equal(original, q);
+                    else
+                    {
+                        Assert.True(q.ForwardNextSurchargeHalfMicro <= original.ForwardNextSurchargeHalfMicro);
+                        Assert.True(q.ReverseNextSurchargeHalfMicro <= original.ReverseNextSurchargeHalfMicro);
+                    }
+                }
+                var sparse = scaledNext.Where(q =>
+                        q.ForwardNextSurchargeHalfMicro != 0 || q.ReverseNextSurchargeHalfMicro != 0)
+                    .ToDictionary(q => q.Profile.Resource, q =>
+                        (q.ForwardNextSurchargeHalfMicro, q.ReverseNextSurchargeHalfMicro));
+                var scaledGraph = graph.WithOpeningCongestion(scale.Profiles, sparse,
+                    referenceFlow, scale.ReferenceCargo, virgin);
+                var fixedScaled = Fixed(scaledGraph);
+                Assert.Equal(combined.Access, fixedScaled.Access);
+                Assert.True(fixedFree.River <= fixedScaled.River && fixedScaled.River <= lastRiver);
+                var scaledBest = Solve(scaledGraph, true);
+                var scaledWithout = Solve(scaledGraph, false);
+                Assert.Equal(noRiver.CostHalfMicro, scaledWithout.CostHalfMicro);
+                Assert.True(scaledBest.CostHalfMicro <= lastBest);
+                Assert.True(scaledBest.CostHalfMicro <= checked(fixedScaled.Access + fixedScaled.River));
+                if (cargo == 0)
+                {
+                    Assert.Equal(combined, fixedScaled);
+                    Assert.Equal(best.CostHalfMicro, scaledBest.CostHalfMicro);
+                }
+                var scaledHalves = scaledNext.Where(q => q.ObservedCargoMicro > 0 &&
+                    q.Profile.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach).ToArray();
+                _output.WriteLine($"R246D2 cargo={cargo} scale={scale.Multiplier} ref_cargo={scale.ReferenceCargo} " +
+                    $"access_add={fixedScaled.Access - fixedFree.Access} river_add={fixedScaled.River - fixedFree.River} " +
+                    $"river_min_capacity={(scaledHalves.Length == 0 ? 0UL : scaledHalves.Min(q => q.EffectiveReferenceCargoMicro))} " +
+                    $"river_max_capacity={(scaledHalves.Length == 0 ? 0UL : scaledHalves.Max(q => q.EffectiveReferenceCargoMicro))} " +
+                    $"fixed={checked(fixedScaled.Access + fixedScaled.River)} best={scaledBest.CostHalfMicro} no_river={scaledWithout.CostHalfMicro} " +
+                    $"best_river={(scaledBest.Steps.Any(s => s.MaritimeLeg is { } m && m.RiverPhysicalHalfMicro > 0) ? 1 : 0)}");
+                lastRiver = fixedScaled.River;
+                lastBest = scaledBest.CostHalfMicro;
+            }
         }
         Assert.Equal(before, new CanonicalWorldStateHasher().Compute(snapshot));
     }
