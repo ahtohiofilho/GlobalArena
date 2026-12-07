@@ -319,6 +319,90 @@ public sealed class FoundationMaritimeAutonomyTests
                 .FindRoute(bankOrigin.Land, bankDestination.Land));
         Assert.True(mixedRoute.CostHalfMicro <= mixed.TotalHalfMicro);
         Assert.True(aquatic.LastAquaticLabelCount > 0);
+        // The auditor independently reprices each continuous service
+        // from frozen terminal capital and the ordered physical witness.
+        const string unit = "r246c4-audit";
+        const ulong cargo = 2_000_000UL;
+        var commodity = new CommodityId(1U);
+        System.Numerics.BigInteger Money(ulong rate) =>
+            (System.Numerics.BigInteger)5000 * cargo * rate;
+        FoundationCoastalRouteResult Single(FoundationMaritimeLegQuote leg) =>
+            new(leg.TotalHalfMicro, new[] { new FoundationCoastalRouteStep(
+                leg.Origin.Land.Value, leg.Destination.Land.Value, leg.TotalHalfMicro, null, leg) },
+                0, 0, 0);
+        FoundationAutonomyDeliveryEvidence Evidence(ulong id, StrategicCellId from, StrategicCellId to,
+            FoundationCoastalRouteResult route) => new(id, commodity, cargo, unit,
+                FoundationMixedLocation.Ground(from), FoundationMixedLocation.Ground(to), route);
+        var forwardEvidence = Evidence(1, origin.Land, destination.Land, Single(forward));
+        var audited = FoundationMixedRouteAuditor.AuditAutonomy(funded, unit, new[] { forwardEvidence });
+        Assert.Equal(Money(forward.PhysicalHalfMicro), audited.PhysicalFreightScaled);
+        Assert.Equal(Money(forward.TariffHalfMicro), audited.ExternalTollsScaled);
+        Assert.Equal(cargo, audited.DeliveredCargoMicro);
+        Assert.Equal(checked(cargo * ((ulong)forward.AquaticWitness.Count + 2UL)), audited.TraversalCargoMicro);
+        var receipt = Assert.Single(audited.Deliveries);
+        Assert.Equal(forward.PhysicalHalfMicro, receipt.Steps.Aggregate(0UL,
+            (sum, step) => checked(sum + step.PhysicalHalfMicro)));
+        Assert.Equal(forward.SeaPhysicalHalfMicro, receipt.Steps.Where(x =>
+            x.Kind == FoundationMixedFreightLinkKind.Aquatic).Aggregate(0UL,
+            (sum, step) => checked(sum + step.PhysicalHalfMicro)));
+        Assert.Equal(audited.ExternalTollsScaled, audited.OwnerTolls.Aggregate(
+            System.Numerics.BigInteger.Zero, (sum, row) => sum + row.IncomeScaled));
+        if (forward.DepartureTariffHalfMicro != 0UL)
+            Assert.Equal(blue, Assert.Single(audited.OwnerTolls).Owner);
+
+        var auditedWinning = FoundationMixedRouteAuditor.AuditAutonomy(funded, unit,
+            new[] { Evidence(2, origin.Land, destination.Land, complete) });
+        Assert.Equal(Money(complete.CostHalfMicro),
+            auditedWinning.PhysicalFreightScaled + auditedWinning.ExternalTollsScaled);
+        var auditedMixed = FoundationMixedRouteAuditor.AuditAutonomy(aquatic, unit,
+            new[] { Evidence(3, bankOrigin.Land, bankDestination.Land, Single(mixed)) });
+        Assert.Equal(Money(mixed.PhysicalHalfMicro), auditedMixed.PhysicalFreightScaled);
+        Assert.Equal(Money(mixed.TariffHalfMicro), auditedMixed.ExternalTollsScaled);
+
+        // A paid landing and departure at the SAME middle terminal visits
+        // its water position again. Both physical operations count; unlike
+        // the legacy flat route, a legitimate repeated water position is
+        // not rejected merely because two independent services touch it.
+        var onwardPort = funded.Ports.First(p => p.Land != origin.Land &&
+            p.Land != destination.Land && oracle.ContainsKey(p.Water.Ordinal));
+        var onward = Assert.IsType<FoundationMaritimeLegQuote>(funded.Quote(destination, onwardPort));
+        var transfer = new FoundationCoastalRouteResult(
+            checked(forward.TotalHalfMicro + onward.TotalHalfMicro),
+            Single(forward).Steps.Concat(Single(onward).Steps).ToArray(), 0, 0, 0);
+        var transferAudit = FoundationMixedRouteAuditor.AuditAutonomy(funded, unit,
+            new[] { Evidence(4, origin.Land, onwardPort.Land, transfer) });
+        Assert.Equal(Money(checked(forward.PhysicalHalfMicro + onward.PhysicalHalfMicro)),
+            transferAudit.PhysicalFreightScaled);
+        Assert.Equal(Money(checked(forward.TariffHalfMicro + onward.TariffHalfMicro)),
+            transferAudit.ExternalTollsScaled);
+        var transferReceipt = Assert.Single(transferAudit.Deliveries);
+        Assert.Equal(4, transferReceipt.Steps.Count(x => x.Kind == FoundationMixedFreightLinkKind.PortAccess));
+        Assert.Equal(2, transferReceipt.Steps.Count(x => x.PortAccess == destination));
+        Assert.Equal(checked(cargo * ((ulong)forward.AquaticWitness.Count + (ulong)onward.AquaticWitness.Count + 4UL)),
+            transferAudit.TraversalCargoMicro);
+        Assert.Equal(cargo, transferAudit.DeliveredCargoMicro);
+        var shared = FoundationLogisticsResourceLoadPreview.ProjectAuditedGraph(funded.Graph, transferAudit.Loads);
+        var middle = new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,
+            destination.Land.Value, destination.Water.Ordinal);
+        Assert.Equal(2UL * cargo, shared.Single(x => x.Resource == middle).CargoMicro);
+
+        // Tamper with the quoted distance, service capability, terminal
+        // charge or overall amount without changing the frozen graph.
+        foreach (var bad in new[]
+        {
+            forward with { DistanceHalfEdges = checked(forward.DistanceHalfEdges + 1UL) },
+            forward with { OriginCapabilityMicro = FoundationMaritimeAutonomyPreview.CapabilityScale },
+            forward with { SeaPhysicalHalfMicro = checked(forward.SeaPhysicalHalfMicro + 1UL) },
+            forward with { DeparturePhysicalHalfMicro = checked(forward.DeparturePhysicalHalfMicro + 1UL) },
+            forward with { SeaWitness = Array.Empty<FoundationSpillMixedLink>() }
+        })
+            Assert.Throws<InvalidOperationException>(() => FoundationMixedRouteAuditor.AuditAutonomy(
+                funded, unit, new[] { Evidence(5, origin.Land, destination.Land, Single(bad)) }));
+        Assert.Throws<InvalidOperationException>(() => FoundationMixedRouteAuditor.AuditAutonomy(
+            funded, unit, new[] { forwardEvidence with { Route = forwardEvidence.Route with
+                { CostHalfMicro = checked(forwardEvidence.Route.CostHalfMicro + 1UL) } } }));
+        Assert.Throws<ArgumentException>(() => FoundationMixedRouteAuditor.AuditAutonomy(
+            funded, unit, new[] { forwardEvidence, forwardEvidence }));
         Assert.Equal(before, hasher.Compute(snapshot));
     }
 }

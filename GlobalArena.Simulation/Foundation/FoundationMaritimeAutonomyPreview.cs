@@ -122,6 +122,15 @@ public sealed class FoundationMaritimeLegIndex
             referenceAutonomyHalfEdges, law, includeRiverNavigation);
     }
 
+    // Read-only frozen pricing inputs for independent witness audit.
+    internal FoundationSpillMixedLink Terminal(FoundationAquaticBankAccess access) =>
+        _ports.TryGetValue(access, out var link) ? link :
+            throw new InvalidOperationException("Unknown service terminal.");
+    internal ulong OriginCapability(FoundationAquaticBankAccess access) => _capabilities[access];
+    internal ulong SeaReference => _seaReference;
+    internal ulong SeaQuote(ulong distance, ulong capability) =>
+        FoundationMaritimeAutonomyPreview.Quote(_seaReference, distance, _autonomy, capability, _law);
+
     private void EnsureOrigin(ulong origin)
     {
         if (_origin == origin) return;
