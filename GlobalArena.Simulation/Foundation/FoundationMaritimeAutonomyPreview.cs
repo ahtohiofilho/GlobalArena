@@ -72,7 +72,7 @@ public sealed class FoundationMaritimeLegIndex
     public IReadOnlyList<FoundationAquaticBankAccess> Ports { get; }
     internal FoundationSpillMixedFreightPreview Graph { get; }
 
-    private FoundationMaritimeLegIndex(FoundationSpillMixedFreightPreview graph, WorldState snapshot,
+    internal FoundationMaritimeLegIndex(FoundationSpillMixedFreightPreview graph, WorldState snapshot,
         ulong seaReference, ulong autonomy, FoundationMaritimeAutonomyLaw law, bool includeRiverNavigation)
     {
         _ = FoundationMaritimeAutonomyPreview.Quote(seaReference, 0, autonomy,

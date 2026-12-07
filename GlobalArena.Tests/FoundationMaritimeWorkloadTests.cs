@@ -146,11 +146,57 @@ public sealed class FoundationMaritimeWorkloadTests
                 optimizedAudit.PhysicalFreightScaled + optimizedAudit.ExternalTollsScaled);
             if (k.From == k.To) Assert.Equal(0UL, route.CostHalfMicro);
         }
+        // One full detached market arm, including graph preparation, actual
+        // allocation, independent nonlinear audit and resource projection.
+        // Reference route prices are already available for every cache key.
+        long legacyMarketAlloc = GC.GetAllocatedBytesForCurrentThread();
+        clock.Restart();
+        var legacyMarket = FoundationRiverShadowMarket.EvaluateMixedInputs(
+            snapshot, world, incidence, fine, config, market);
+        clock.Stop();
+        long legacyMarketTicks = clock.ElapsedTicks;
+        legacyMarketAlloc = GC.GetAllocatedBytesForCurrentThread() - legacyMarketAlloc;
+        long autonomyMarketAlloc = GC.GetAllocatedBytesForCurrentThread();
+        clock.Restart();
+        var autonomyMarket = FoundationRiverShadowMarket.EvaluateAutonomyCandidate(
+            snapshot, world, incidence, fine, config, market, 20,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy);
+        clock.Stop();
+        long autonomyMarketTicks = clock.ElapsedTicks;
+        autonomyMarketAlloc = GC.GetAllocatedBytesForCurrentThread() - autonomyMarketAlloc;
+        Assert.Equal(market.TotalActiveCapacityMicroPerTurn, autonomyMarket.SoldGoodsMicro);
+        Assert.Equal(legacyMarket.SoldGoodsMicro, autonomyMarket.SoldGoodsMicro);
+        Assert.Equal(autonomyMarket.GrossScaled, autonomyMarket.FreightScaled + autonomyMarket.TreasuryCreditScaled);
+        Assert.NotEmpty(autonomyMarket.Sales);
+        foreach (var sale in autonomyMarket.Sales)
+        {
+            int key = Array.IndexOf(keys, (sale.Seller, sale.Source, sale.Destination));
+            Assert.True(key >= 0);
+            var witness = Assert.IsType<FoundationCoastalRouteResult>(sale.AutonomyRoute);
+            Assert.Equal(modern[key]!.CostHalfMicro, witness.CostHalfMicro);
+            Assert.Equal(witness.CostHalfMicro, sale.Route.CostHalfMicro);
+            Assert.Equal((System.Numerics.BigInteger)5000 * cargo.CargoMicro(sale.Commodity, sale.GoodsMicro) *
+                witness.CostHalfMicro, sale.FreightScaled + sale.TollScaled);
+            Assert.True(sale.NetScaled.Sign >= 0);
+        }
+        Assert.All(legacyMarket.Sales, sale => Assert.Null(sale.AutonomyRoute));
+        var replay = FoundationRiverShadowMarket.EvaluateAutonomyCandidate(
+            snapshot, world, incidence, fine, config, market, 20,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy);
+        Assert.Equal(autonomyMarket.MarketTotals.ToArray(), replay.MarketTotals.ToArray());
+        Assert.Equal(autonomyMarket.Sales.Select(s => (s.Ordinal,s.Seller,s.Buyer,s.Source,s.Destination,
+            s.Commodity,s.GoodsMicro,s.PriceMicro,s.FreightScaled,s.TollScaled,s.TaxScaled,s.NetScaled)).ToArray(),
+            replay.Sales.Select(s => (s.Ordinal,s.Seller,s.Buyer,s.Source,s.Destination,
+            s.Commodity,s.GoodsMicro,s.PriceMicro,s.FreightScaled,s.TollScaled,s.TaxScaled,s.NetScaled)).ToArray());
+        Assert.Equal(autonomyMarket.Sales.SelectMany(s => s.Route.Links).ToArray(),
+            replay.Sales.SelectMany(s => s.Route.Links).ToArray());
+        Assert.Equal(autonomyMarket.AuditedResourceLoads!.ToArray(), replay.AuditedResourceLoads!.ToArray());
         Assert.Equal(before, new CanonicalWorldStateHasher().Compute(snapshot));
         Assert.True(reachable > 0);
         Assert.Contains(direct, x => x is { ExpandedWaterLabels: > 0 });
         string Ms(long ticks) => (ticks * 1000.0 / Stopwatch.Frequency).ToString("F3", CultureInfo.InvariantCulture);
         _output.WriteLine($"R246C5 workload=census seed=20261012 fine_cells={incidence.FineTopology.Cells.Count} sellers={sellers.Length} workers={snapshot.Workers.Workers.Count} queries={keys.Length} remote_queries={keys.Count(k => k.From != k.To)} reachable={reachable} terminals={indices[sellers[0]].Ports.Count} old_aquatic={oldAquatic} new_aquatic={newAquatic} legacy_build_ms={Ms(oldBuild)} new_build_ms={Ms(newBuild)} legacy_route_ms={Ms(oldTicks)} new_route_ms={Ms(newTicks)} legacy_alloc_bytes={oldAlloc} new_alloc_bytes={newAlloc} pairs={pairs} searches_reachable={searches} ground_settled_reachable={settled} max_retained_labels_at_query_end={maxRetained} total_origin_searches={indices.Values.Sum(x => (long)x.SearchCount)} audit=true");
+        _output.WriteLine($"R246C7 workload=frozen_market workers={snapshot.Workers.Workers.Count} queries={keys.Length} sold={autonomyMarket.SoldGoodsMicro} legacy_remote={legacyMarket.RemoteGoodsMicro} autonomy_remote={autonomyMarket.RemoteGoodsMicro} legacy_ms={Ms(legacyMarketTicks)} autonomy_ms={Ms(autonomyMarketTicks)} legacy_alloc_bytes={legacyMarketAlloc} autonomy_alloc_bytes={autonomyMarketAlloc} conserved=true replay=true");
         _output.WriteLine($"R246C6 workload=census queries={keys.Length} remote_queries={keys.Count(k => k.From != k.To)} reference_route_ms={Ms(newTicks)} direct_additional_build_ms={Ms(directBuild)} direct_route_ms={Ms(directTicks)} reference_alloc_bytes={newAlloc} direct_alloc_bytes={directAlloc} water_labels_expanded={direct.Sum(x => x?.ExpandedWaterLabels ?? 0)} physical_arcs_examined={direct.Sum(x => x?.ExaminedPhysicalArcs ?? 0)} accepted_labels={direct.Sum(x => x?.AcceptedLabels ?? 0)} sea_quotes_cached={direct.Sum(x => (long)(x?.CachedSeaQuotes ?? 0))} exact_cost=true audit=true");
     }
 }
