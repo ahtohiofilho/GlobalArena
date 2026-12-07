@@ -16,8 +16,8 @@ public sealed record FoundationCoastalRouteResult(ulong CostHalfMicro,
 /// <summary>Detached exact ground/coastal routing under a frozen snapshot.
 /// Dijkstra on real ground links and complete maritime legs. A new sea
 /// service requires arrival on land and a paid departure from land. Passing
-/// a coastal sea tile never resets autonomy. No river navigation in this
-/// increment; transverse ground resistance is retained. No global all-pairs
+/// a coastal sea tile never resets autonomy. Optional river navigation
+/// is provided by the same aquatic leg index; transverse resistance is retained. No global all-pairs
 /// cache; price candidate legs lazily and reconstruct only winning witnesses.</summary>
 public sealed class FoundationCoastalMultimodalRoutePreview
 {
@@ -30,12 +30,12 @@ public sealed class FoundationCoastalMultimodalRoutePreview
         : this(index, index.Ports) { }
 
     // Explicit restricted terminal roster for independent small oracle tests.
-    // The public entry always uses the complete real coastal roster.
+    // The public entry always uses the complete real eligible aquatic roster.
     internal FoundationCoastalMultimodalRoutePreview(FoundationMaritimeLegIndex index,
         IEnumerable<FoundationAquaticBankAccess> terminals)
     {
         _index = index ?? throw new ArgumentNullException(nameof(index));
-        _ports = terminals.Distinct().OrderBy(p => p.Land.Value).ThenBy(p => p.Water.Ordinal).ToArray();
+        _ports = terminals.Distinct().OrderBy(p => p.Land.Value).ThenBy(p => p.Water.Kind).ThenBy(p => p.Water.Ordinal).ToArray();
         if (_ports.Any(p => !index.Ports.Contains(p)))
             throw new ArgumentException("Unknown terminal.", nameof(terminals));
         _departures = _ports.GroupBy(p => p.Land.Value).ToDictionary(g => g.Key, g => g.ToArray());
