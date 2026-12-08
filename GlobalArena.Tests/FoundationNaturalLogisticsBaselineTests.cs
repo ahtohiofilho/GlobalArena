@@ -958,7 +958,9 @@ public sealed class FoundationNaturalLogisticsBaselineTests
         }
         var marketWorkers = snapshot.Workers.Workers.Select(w =>
         {
-            var original = w.TacticalTileId.FineStrategicCellId;
+            var originalTile = w.TacticalTileId ?? throw new InvalidOperationException(
+                "Primitive market fixture requires an explicitly deployed founder.");
+            var original = originalTile.FineStrategicCellId;
             var site = NearestLand(original);
             var tile = new PhysicalTacticalTileId(incidence.Refinement.FineParameters,site);
             var regions = incidence.TileIncidences[checked((int)site.Value-1)].IncidentCoarseCellIds;
