@@ -441,6 +441,17 @@ public sealed class FoundationMaritimeAutonomyTests
                 }
                 Same(one, batch[target]);
                 Same(one, reversedBatch[target]);
+                if (one is not null)
+                {
+                    ulong cost = one.Route.CostHalfMicro;
+                    var exactLimit = new Dictionary<StrategicCellId, ulong> { [target] = cost };
+                    Same(one, solver.FindRoutes(source, new[] { target }, exactLimit)[target]);
+                    if (cost > 0)
+                    {
+                        exactLimit[target] = cost - 1;
+                        Assert.Null(solver.FindRoutes(source, new[] { target }, exactLimit)[target]);
+                    }
+                }
             }
             Assert.Empty(solver.FindRoutes(source, Array.Empty<StrategicCellId>()));
         }
