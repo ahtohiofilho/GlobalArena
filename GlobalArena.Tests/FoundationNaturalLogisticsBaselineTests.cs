@@ -657,6 +657,25 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                         arcs += found.ExaminedPhysicalArcs;
                     }
                     if (repetition == 0) continue;
+                    // R247J: compare the old linear roster membership check
+                    // with the exact dictionary lookup, on the same frozen index.
+                    // Exclude this isolated micro-measurement from R247I timings.
+                    var membershipRoster = perfIndex.Ports.ToHashSet();
+                    double membershipLegacyMs = 0, membershipIndexedMs = 0;
+                    for (int membershipSlot = 0; membershipSlot < 2; membershipSlot++)
+                    {
+                        bool membershipLegacy = (membershipSlot+repetition)%2 == 0;
+                        var membershipWatch = Stopwatch.StartNew();
+                        bool membershipUnknown = membershipLegacy
+                            ? membershipRoster.Any(terminal => !perfIndex.Ports.Contains(terminal))
+                            : membershipRoster.Any(terminal => !perfIndex.ContainsTerminal(terminal));
+                        membershipWatch.Stop();
+                        Assert.False(membershipUnknown);
+                        if (membershipLegacy) membershipLegacyMs = membershipWatch.Elapsed.TotalMilliseconds;
+                        else membershipIndexedMs = membershipWatch.Elapsed.TotalMilliseconds;
+                    }
+                    _output.WriteLine($"R247J seed={seed} arm={perfArm} rep={repetition} terminals={membershipRoster.Count} " +
+                        $"linear_ms={F(membershipLegacyMs)} indexed_ms={F(membershipIndexedMs)}");
                     perfRows.Add((perfArm,prepareMs,batchMs,prepareBytes,batchBytes));
                     _output.WriteLine($"R247I seed={seed} arm={perfArm} rep={repetition} slot={slot} " +
                         $"destinations={perfDestinations.Length} prepare_ms={F(prepareMs)} batch_ms={F(batchMs)} " +

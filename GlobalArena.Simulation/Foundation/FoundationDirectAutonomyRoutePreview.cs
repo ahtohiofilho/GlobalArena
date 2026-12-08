@@ -27,7 +27,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
     {
         _index = index ?? throw new ArgumentNullException(nameof(index));
         var allowed = terminals.ToHashSet();
-        if (allowed.Any(p => !index.Ports.Contains(p)))
+        if (allowed.Any(p => !index.ContainsTerminal(p)))
             throw new ArgumentException("Unknown service terminal.", nameof(terminals));
         _adj = index.Graph.Locations.ToDictionary(n => n, _ => new List<Arc>());
         void Add(FoundationMixedLocation from, FoundationMixedLocation to, FoundationSpillMixedLink l, ulong rate)
