@@ -47,6 +47,38 @@ public sealed class FoundationRiverDirectionalFreightPreview
         return new(Rate(d + h), Rate(d - h));
     }
 
+    // Explicit research law: excess cost tends toward zero as effective
+    // flow grows, and diverges at zero. Existing hydraulic suitability
+    // inputs (flow, head and thermal availability) are reused as exact
+    // rational factors. No new flow threshold or cartographic dependency.
+    internal static ulong ProceduralExcess(FoundationRiverThermalReading row, ulong seaReference)
+    {
+        long flow = row.Hydraulic.Edge.Flow.FlowRaw;
+        if (flow <= 0 || row.AvailabilityMicro <= 0 || seaReference == 0)
+            throw new ArgumentOutOfRangeException(nameof(row));
+        BigInteger n = (BigInteger)seaReference * FoundationSpillNavigation.NavigationReferenceFlowRaw *
+            FoundationFineRiverThermalNavigation.Scale *
+            (800_000 + (BigInteger)3 * row.Hydraulic.HeadDropSumRaw);
+        BigInteger d = (BigInteger)flow * row.AvailabilityMicro * 800_000;
+        return checked((ulong)((n + d - 1) / d));
+    }
+
+    internal static FoundationRiverDirectionalFreightPreview GenerateProceduralResearch(
+        FoundationFineRiverThermalNavigation thermal, ulong stillWaterUnitCostMicro)
+    {
+        var readings = thermal.Readings
+            .Where(r => r.Hydraulic.Edge.Flow.FlowRaw > 0 && r.AvailabilityMicro > 0)
+            .Select(r =>
+            {
+                var current = Quote(stillWaterUnitCostMicro, r.Hydraulic.HeadDropSumRaw);
+                ulong extra = ProceduralExcess(r, stillWaterUnitCostMicro);
+                return new FoundationRiverDirectionalReading(r, new(
+                    checked(current.DownstreamUnitCostMicro + extra),
+                    checked(current.UpstreamUnitCostMicro + extra)));
+            }).ToArray();
+        return new(thermal.SourceIdentity, stillWaterUnitCostMicro, readings);
+    }
+
     public static FoundationRiverDirectionalFreightPreview Generate(
         FoundationFineRiverThermalNavigation thermal, ulong stillWaterUnitCostMicro)
     {
