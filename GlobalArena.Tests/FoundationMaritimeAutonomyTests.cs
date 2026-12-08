@@ -435,7 +435,7 @@ public sealed class FoundationMaritimeAutonomyTests
                         var b = actual.Route.Steps[i].MaritimeLeg;
                         if (a is null) { Assert.Null(b); continue; }
                         Assert.NotNull(b);
-                        Assert.Equal(a with { AquaticWitness = b!.AquaticWitness }, b);
+                        Assert.Equal(a with { SeaWitness = b!.SeaWitness }, b);
                         Assert.Equal(a.AquaticWitness.ToArray(), b.AquaticWitness.ToArray());
                     }
                 }
