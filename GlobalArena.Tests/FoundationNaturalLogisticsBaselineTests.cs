@@ -1,4 +1,5 @@
 using System.Globalization;
+using GlobalArena.Kernel;
 using GlobalArena.Runtime;
 using GlobalArena.Simulation;
 using GlobalArena.Simulation.Foundation;
@@ -22,6 +23,11 @@ public sealed class FoundationNaturalLogisticsBaselineTests
     private static readonly FoundationNaturalLogisticsCostPreview Candidate =
         new(100_000UL, 250_000UL, 100_000UL, 400_000UL, 400_000UL);
 
+    // Competing joint vector, not a final calibration. Higher asymptotic
+    // drainage resistance and relief; lower basal level to offset them.
+    private static readonly FoundationNaturalLogisticsCostPreview Progressive =
+        new(80_000UL, 300_000UL, 100_000UL, 600_000UL, 400_000UL, true);
+
     [Fact]
     public void JointCandidateIsSymmetricContinuousAndSeparatesTransferFromCrossing()
     {
@@ -43,6 +49,12 @@ public sealed class FoundationNaturalLogisticsBaselineTests
         Assert.InRange(Candidate.Transverse(1_000_001) - Candidate.Transverse(999_999), 0UL, 1UL);
         Assert.Throws<ArgumentOutOfRangeException>(() => Candidate.Transverse(-1));
         Assert.Throws<ArgumentOutOfRangeException>(() => Candidate.Access(0, -1, 0));
+        Assert.Equal(0UL, Progressive.Transverse(0));
+        Assert.Equal(300_000UL, Progressive.Transverse(1_000_000));
+        Assert.Equal(960_000UL, Progressive.Transverse(4_000_000));
+        Assert.True(Progressive.Transverse(10_000) < Candidate.Transverse(10_000));
+        Assert.True(Progressive.Transverse(long.MaxValue) > Progressive.Transverse(4_000_000));
+        Assert.InRange(Progressive.Transverse(1_000_001) - Progressive.Transverse(999_999), 0UL, 2UL);
     }
 
     [Theory]
@@ -155,7 +167,8 @@ public sealed class FoundationNaturalLogisticsBaselineTests
         }
         // River shore elevation is approximated by the mean of both land
         // centers; coast by the sea level. Neither is measured bank grade.
-        ulong TrialAccess(FoundationAquaticBankAccess access)
+        ulong TrialAccess(FoundationAquaticBankAccess access,
+            FoundationNaturalLogisticsCostPreview? model = null)
         {
             int landIndex = checked((int)access.Land.Value - 1);
             long height = fine.FineElevationRaw[landIndex];
@@ -168,7 +181,7 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                 delta = Math.Abs(fine.FineElevationRaw[a] - fine.FineElevationRaw[b]) / 2;
             }
             else delta = Math.Max(0L, height - fine.SeaLevelRaw);
-            return Candidate.Access(fine.FineTemperatureRaw[landIndex], fine.FineMoistureRaw[landIndex], delta);
+            return (model ?? Candidate).Access(fine.FineTemperatureRaw[landIndex], fine.FineMoistureRaw[landIndex], delta);
         }
         foreach (var group in ports.GroupBy(x => x.PortAccess!.Value.Water.Kind))
         {
@@ -199,6 +212,123 @@ public sealed class FoundationNaturalLogisticsBaselineTests
             _output.WriteLine($"R247A seed={seed} G={m} access=longitudinal_river n={rivers.Count} " +
                 $"down_mean={F(rivers.Average(x => (double)x.Rate.DownstreamUnitCostMicro))} " +
                 $"up_mean={F(rivers.Average(x => (double)x.Rate.UpstreamUnitCostMicro))}");
+        // Price a second joint vector against precisely the same edges.
+        ulong TrialGround(StrategicEdgeId id, FoundationNaturalLogisticsCostPreview model)
+        {
+            var edge = incidence.FineTopology.Edges[checked((int)id.Value - 1)];
+            int a = checked((int)edge.IncidentCellIds[0].Value - 1);
+            int b = checked((int)edge.IncidentCellIds[1].Value - 1);
+            return model.Ground(fine.FineTemperatureRaw[a], fine.FineMoistureRaw[a],
+                fine.FineTemperatureRaw[b], fine.FineMoistureRaw[b],
+                Math.Abs(fine.FineElevationRaw[a] - fine.FineElevationRaw[b]), groundById[id.Value].Flow);
+        }
+        var progressiveRates = graph.Links.Where(x => x.GroundEdge.HasValue)
+            .ToDictionary(x => x.GroundEdge!.Value.Value, x => TrialGround(x.GroundEdge!.Value, Progressive));
+        void Compare(string cohort, IEnumerable<Ground> source)
+        {
+            var rows = source.ToArray();
+            if (rows.Length == 0) return;
+            var rates = rows.Select(x => progressiveRates[x.Id]).OrderBy(x => x).ToArray();
+            _output.WriteLine($"R247C seed={seed} group={cohort} n={rows.Length} " +
+                $"current={F(rows.Average(x => (double)x.Active))} smooth={F(rows.Average(x => (double)x.Candidate))} " +
+                $"progressive={F(rates.Average(x => (double)x))} p50={rates[(rates.Length-1)/2]} p90={rates[(rates.Length-1)*9/10]}");
+        }
+        Compare("all", ground);
+        Compare("ice", ground.Where(x => x.Ice));
+        foreach (var cohort in ground.GroupBy(x => x.RiverKind)) Compare(cohort.Key, cohort);
+        foreach (var group in ports.GroupBy(x => x.PortAccess!.Value.Water.Kind))
+            _output.WriteLine($"R247C seed={seed} access={group.Key} n={group.Count()} " +
+                $"progressive={F(group.Average(x => (double)TrialAccess(x.PortAccess!.Value, Progressive)))}");
+        int progressiveFerries = ports.Where(x => x.PortAccess!.Value.Water.Kind == FoundationAquaticLocationKind.RiverEdge)
+            .GroupBy(x => x.PortAccess!.Value.Water.Ordinal)
+            .Count(g => g.Aggregate(0UL, (total, x) => checked(total + TrialAccess(x.PortAccess!.Value, Progressive))) <
+                progressiveRates[g.Key]);
+        _output.WriteLine($"R247C seed={seed} ferry_pairs={pairs} current={oldFerryCheaper} smooth={newFerryCheaper} progressive={progressiveFerries}");
+
+        // Signed, unfunded seller graph, not an altered economic snapshot.
+        var identity = FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, fine);
+        var snapshot = host.Snapshot.PromoteFineFirstBeforeTransport(world, incidence, fine, identity)
+            .DeployInitialFineFirstPhysicalTransport(
+                FoundationPhysicalNaturalTransportSeeder.PreviewFineFirst(world, incidence, fine, operating, money).Transport,
+                world, incidence, fine, identity)
+            .DeployInitialTreasury(CivilizationTreasuryRuntimeState.CreateOpening(
+                host.Snapshot.Civilizations.Civilizations.Select(c => (c, 0UL))));
+        var signedHash = new CanonicalWorldStateHasher().Compute(snapshot);
+        var current = FoundationSpillMixedFreightPreview.FromSnapshot(snapshot, world, incidence, fine,
+            operating, money, snapshot.Civilizations.Civilizations.First());
+        var smooth = current.WithPrimitiveNaturalResearchRates(id => groundById[id.Value].Candidate,
+            access => TrialAccess(access));
+        var progressive = current.WithPrimitiveNaturalResearchRates(id => progressiveRates[id.Value],
+            access => TrialAccess(access, Progressive));
+        foreach (var candidate in new[] { smooth, progressive })
+        {
+            Assert.Equal(current.Locations.ToArray(), candidate.Locations.ToArray());
+            Assert.Equal(current.Links.Count, candidate.Links.Count);
+            foreach (var (a, b) in current.Links.Zip(candidate.Links))
+                Assert.Equal(a, b with { AtoBHalfMicro = a.AtoBHalfMicro, BtoAHalfMicro = a.BtoAHalfMicro });
+            Assert.Equal(current.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic).ToArray(),
+                candidate.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic).ToArray());
+        }
+        // Select endpoints by topology/flow, not by cost or winner.
+        var riverBanks = ports.Select(x => x.PortAccess!.Value)
+            .Where(x => x.Water.Kind == FoundationAquaticLocationKind.RiverEdge)
+            .GroupBy(x => x.Water.Ordinal).ToDictionary(g => g.Key, g => g.OrderBy(x => x.Land.Value).ToArray());
+        var endpoints = new List<(string Kind, StrategicCellId From, StrategicCellId To)>();
+        if (riverBanks.Count > 0)
+        {
+            var largest = riverBanks.OrderByDescending(g => groundById[g.Key].Flow).ThenBy(g => g.Key).First().Value;
+            endpoints.Add(("largest_crossing", largest[0].Land, largest[1].Land));
+            var riverAdj = current.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic &&
+                l.A.Kind == FoundationMixedLocationKind.RiverEdge && l.B.Kind == FoundationMixedLocationKind.RiverEdge)
+                .SelectMany(l => new[] { (From:l.A.Ordinal, To:l.B.Ordinal), (From:l.B.Ordinal, To:l.A.Ordinal) })
+                .GroupBy(l => l.From).ToDictionary(g => g.Key, g => g.Select(l => l.To).OrderBy(x => x).ToArray());
+            foreach (var origin in riverBanks.Keys.OrderBy(x => x))
+            {
+                var distance = new Dictionary<ulong, int> { [origin] = 0 };
+                var queue = new Queue<ulong>(); queue.Enqueue(origin);
+                while (queue.TryDequeue(out ulong at))
+                    if (riverAdj.TryGetValue(at, out var neighbors))
+                        foreach (ulong next in neighbors)
+                            if (distance.TryAdd(next, distance[at] + 1)) queue.Enqueue(next);
+                var destination = distance.Where(x => x.Value >= 2 && riverBanks.ContainsKey(x.Key) &&
+                    riverBanks[x.Key][0].Land != riverBanks[origin][0].Land)
+                    .OrderByDescending(x => x.Value).ThenBy(x => x.Key).FirstOrDefault();
+                if (destination.Value < 2) continue;
+                endpoints.Add(("river_corridor", riverBanks[origin][0].Land, riverBanks[destination.Key][0].Land));
+                break;
+            }
+        }
+        Assert.NotEmpty(endpoints);
+        foreach (var (name, candidate) in new[] { ("current", current), ("smooth", smooth), ("progressive", progressive) })
+        {
+            var index = new FoundationMaritimeLegIndex(candidate, snapshot, 25_000UL, 20UL,
+                FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy, true);
+            var withoutRiver = new FoundationMaritimeLegIndex(candidate, snapshot, 25_000UL, 20UL,
+                FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy, false);
+            var solver = new FoundationDirectAutonomyRoutePreview(index);
+            var fallbackSolver = new FoundationDirectAutonomyRoutePreview(withoutRiver);
+            foreach (var (kind, from, to) in endpoints)
+            foreach (var (a, b) in new[] { (from, to), (to, from) })
+            {
+                var route = Assert.IsType<FoundationDirectAutonomySearchResult>(solver.FindRoute(a,b)).Route;
+                var fallback = fallbackSolver.FindRoute(a,b);
+                if (fallback is not null) Assert.True(route.CostHalfMicro <= fallback.Route.CostHalfMicro);
+                var audit = FoundationMixedRouteAuditor.AuditAutonomy(index, "r247c-cargo",
+                    new[] { new FoundationAutonomyDeliveryEvidence(1UL, new CommodityId(1U), 1_000_000UL,
+                        "r247c-cargo", FoundationMixedLocation.Ground(a), FoundationMixedLocation.Ground(b), route) });
+                Assert.Equal(1_000_000UL, audit.DeliveredCargoMicro);
+                Assert.Equal(0, audit.ExternalTollsScaled.Sign);
+                var receipt = Assert.Single(audit.Deliveries);
+                int riverSteps = receipt.Steps.Count(s => s.From.Kind == FoundationMixedLocationKind.RiverEdge ||
+                    s.To.Kind == FoundationMixedLocationKind.RiverEdge);
+                int seaSteps = receipt.Steps.Count(s => s.From.Kind == FoundationMixedLocationKind.SeaTile ||
+                    s.To.Kind == FoundationMixedLocationKind.SeaTile);
+                _output.WriteLine($"R247C seed={seed} route={kind} arm={name} from={a.Value} to={b.Value} " +
+                    $"cost_half={route.CostHalfMicro} no_river_half={fallback?.Route.CostHalfMicro.ToString() ?? "unreachable"} " +
+                    $"river_steps={riverSteps} sea_steps={seaSteps} ground_steps={receipt.Steps.Count(s => s.GroundEdge.HasValue)}");
+            }
+        }
+        Assert.Equal(signedHash, new CanonicalWorldStateHasher().Compute(snapshot));
         Assert.Equal(hash, new CanonicalWorldStateHasher().Compute(host.Snapshot));
     }
 }

@@ -317,6 +317,29 @@ public sealed class FoundationSpillMixedFreightPreview
             QuotedSeller, IncludesHydrology);
     }
 
+    // Detached primitive research only. The caller supplies natural
+    // whole-cargo rates, never replaces topology, water quotes or tariffs.
+    // No call from authoritative settlement or funded transport projection.
+    internal FoundationSpillMixedFreightPreview WithPrimitiveNaturalResearchRates(
+        Func<StrategicEdgeId, ulong> groundRate,
+        Func<FoundationAquaticBankAccess, ulong> accessRate)
+    {
+        ArgumentNullException.ThrowIfNull(groundRate);
+        ArgumentNullException.ThrowIfNull(accessRate);
+        if (Links.Any(l => l.InfrastructureOwner.HasValue || l.SellerTariffHalfMicro != 0))
+            throw new InvalidOperationException("Primitive diagnostic cannot replace titled rates.");
+        var links = Links.Select(l =>
+        {
+            if (l.GroundEdge is null && l.PortAccess is null) return l;
+            ulong rate = l.GroundEdge is { } edge ? groundRate(edge) : accessRate(l.PortAccess!.Value);
+            if (rate == 0) throw new InvalidOperationException("Natural research rates must be positive.");
+            ulong half = checked(2UL * rate);
+            return l with { AtoBHalfMicro = half, BtoAHalfMicro = half };
+        }).ToArray();
+        return new(Topology, Thermal, Directional, Locations.ToArray(), links,
+            QuotedSeller, IncludesHydrology);
+    }
+
     public FoundationSpillMixedRoute? FindRoute(FoundationMixedLocation origin,
         FoundationMixedLocation destination, bool groundOnly = false)
     {

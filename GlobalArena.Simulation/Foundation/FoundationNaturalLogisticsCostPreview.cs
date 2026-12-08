@@ -7,7 +7,7 @@ namespace GlobalArena.Simulation.Foundation;
 /// Inputs are normalized signed fine geography, not physical Celsius or km.</summary>
 public sealed record FoundationNaturalLogisticsCostPreview(
     ulong LandBaseMicro, ulong ReliefMicro, ulong ClimateMicro,
-    ulong DrainageMicro, ulong TransferMicro)
+    ulong DrainageMicro, ulong TransferMicro, bool ProgressiveDrainage = false)
 {
     private const long Scale = 1_000_000L;
 
@@ -47,6 +47,16 @@ public sealed record FoundationNaturalLogisticsCostPreview(
         if (flow < 0) throw new ArgumentOutOfRangeException(nameof(flow));
         BigInteger a = DrainageMicro;
         BigInteger reference = Scale;
+        if (ProgressiveDrainage)
+        {
+            // k * sqrt(q) * q/(1+q), q = flow/reference.
+            // One exact integer square root: low flow ~q^1.5,
+            // high flow ~sqrt(q); no discrete river classes.
+            BigInteger q = flow;
+            BigInteger sum = reference + q;
+            return checked((ulong)FoundationInfrastructureCapitalResponse.IntegerSquareRoot(
+                a * a * q * q * q / (reference * sum * sum)));
+        }
         return checked((ulong)(FoundationInfrastructureCapitalResponse.IntegerSquareRoot(
             a * a * (reference + flow) / reference) - a));
     }
