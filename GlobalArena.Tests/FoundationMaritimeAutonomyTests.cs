@@ -405,6 +405,15 @@ public sealed class FoundationMaritimeAutonomyTests
             funded, unit, new[] { forwardEvidence, forwardEvidence }));
         // Funded asymmetric capability and real river/ferry fixture,
         // including restricted-roster reference equality.
+        // The ordered public roster and dictionary-backed membership must
+        // admit exactly the same terminals, including restricted rosters.
+        foreach (var membershipIndex in new[] { funded, aquatic })
+        {
+            Assert.All(membershipIndex.Ports, terminal => Assert.True(membershipIndex.ContainsTerminal(terminal)));
+            Assert.False(membershipIndex.ContainsTerminal(default));
+            Assert.Throws<ArgumentException>(() =>
+                new FoundationDirectAutonomyRoutePreview(membershipIndex, new[] { default(FoundationAquaticBankAccess) }));
+        }
         var directFunded = Assert.IsType<FoundationDirectAutonomySearchResult>(
             new FoundationDirectAutonomyRoutePreview(funded).FindRoute(origin.Land, destination.Land));
         Assert.Equal(complete.CostHalfMicro, directFunded.Route.CostHalfMicro);

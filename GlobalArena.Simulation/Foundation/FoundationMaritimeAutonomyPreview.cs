@@ -126,6 +126,8 @@ public sealed class FoundationMaritimeLegIndex
     internal FoundationSpillMixedLink Terminal(FoundationAquaticBankAccess access) =>
         _ports.TryGetValue(access, out var link) ? link :
             throw new InvalidOperationException("Unknown service terminal.");
+    // Same membership as Ports, without scanning the ordered public roster.
+    internal bool ContainsTerminal(FoundationAquaticBankAccess access) => _ports.ContainsKey(access);
     internal ulong OriginCapability(FoundationAquaticBankAccess access) => _capabilities[access];
     internal ulong SeaReference => _seaReference;
     internal ulong SeaQuote(ulong distance, ulong capability) =>

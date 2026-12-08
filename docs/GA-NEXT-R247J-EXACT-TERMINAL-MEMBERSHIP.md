@@ -1,0 +1,7 @@
+# R247J — exact terminal membership optimization
+
+R247I #1009 passed 366 tests and both workflows after correcting a local identifier collision. Across seeds 20261012/13/14, median preparation A/B ms: 63.043/159.368, 30.215/49.327, 14.304/30.661; batch A/B ms: 0.928/1.486, 0.689/0.609, 0.522/2.710. Preparation allocations grow about 30–35%; wall times are noisy. Do not infer production latency from these small CI batches.
+
+Source inspection identifies redundant linear membership checks in the direct solver constructor: each distinct requested terminal is checked against the public ordered read-only Ports list. The same keys already exist in the frozen index's _ports dictionary. Replace only this predicate with dictionary ContainsKey (same value equality). Keep public roster, restricted-terminal semantics, graph adjacency, ordering, prices, tie breaks, hashes and policy unchanged. No cross-turn cache, no new routing heuristic, no coefficient adjustments.
+
+Extend existing funded and aquatic tests to verify actual membership and reject an invalid default terminal; existing restricted-roster and exact witness tests remain. Reuse R247I measurements and add isolated same-index alternating legacy/indexed membership checks after timed routing and audit; no timing assertions. Report both checks and terminal count. These are isolated micro-measurements, not an end-to-end speedup claim. No new workflow. CI is first execution. Do not merge or activate procedural topology; next gate should assess overhead and integration path.
