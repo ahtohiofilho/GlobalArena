@@ -1,0 +1,74 @@
+using System.Numerics;
+
+namespace GlobalArena.Simulation.Foundation;
+
+/// <summary>Detached candidate. Explicit coefficients only; no gameplay
+/// default, world mutation, eligibility decision or policy serialization.
+/// Inputs are normalized signed fine geography, not physical Celsius or km.</summary>
+public sealed record FoundationNaturalLogisticsCostPreview(
+    ulong LandBaseMicro, ulong ReliefMicro, ulong ClimateMicro,
+    ulong DrainageMicro, ulong TransferMicro)
+{
+    private const long Scale = 1_000_000L;
+
+    private void Validate()
+    {
+        if (LandBaseMicro < 2UL || TransferMicro == 0UL)
+            throw new ArgumentOutOfRangeException(nameof(LandBaseMicro),
+                "Positive land and transfer costs are required.");
+    }
+
+    // Local climate proxy: extremes of thermal index and lack of moisture.
+    // Excess moisture is not independently penalized: drainage already
+    // represents accumulated runoff. This is not a physical biome model.
+    private ulong Climate(long temperature, long moisture)
+    {
+        if (temperature < -Scale || temperature > Scale ||
+            moisture < 0 || moisture > Scale)
+            throw new ArgumentOutOfRangeException(nameof(temperature));
+        BigInteger dry = Scale - moisture;
+        BigInteger t = temperature;
+        return checked((ulong)((BigInteger)ClimateMicro * (t * t + dry * dry) /
+            ((BigInteger)Scale * Scale)));
+    }
+
+    private ulong Relief(long heightDelta)
+    {
+        if (heightDelta < 0 || heightDelta > 2 * Scale)
+            throw new ArgumentOutOfRangeException(nameof(heightDelta));
+        return checked((ulong)((BigInteger)ReliefMicro * heightDelta / Scale));
+    }
+
+    /// <summary>sqrt(1+Q/Qref)-1: linear near zero, square-root at high
+    /// flow; no river category or breakpoint. Round once in money-micro.
+    /// Avoid amplifying tiny runoff with the infinite slope of sqrt(Q).</summary>
+    public ulong Transverse(long flow)
+    {
+        if (flow < 0) throw new ArgumentOutOfRangeException(nameof(flow));
+        BigInteger a = DrainageMicro;
+        BigInteger reference = Scale;
+        return checked((ulong)(FoundationInfrastructureCapitalResponse.IntegerSquareRoot(
+            a * a * (reference + flow) / reference) - a));
+    }
+
+    public ulong Ground(long temperatureA, long moistureA, long temperatureB,
+        long moistureB, long heightDelta, long flow)
+    {
+        Validate();
+        ulong a = Climate(temperatureA, moistureA), b = Climate(temperatureB, moistureB);
+        return checked(LandBaseMicro + Relief(heightDelta) +
+            (ulong)(((UInt128)a + b) / 2) + Transverse(flow));
+    }
+
+    /// <summary>Same terrestrial approach over half a logical edge, plus
+    /// common modal transfer. Approach relief is the elevation difference
+    /// from land center to assumed shoreline; no transverse river charge.
+    /// Sea and river use exactly this same function. Actual shore geometry
+    /// and possible water-side accessibility remain separate hypotheses.</summary>
+    public ulong Access(long temperature, long moisture, long approachHeightDelta)
+    {
+        Validate();
+        return checked(LandBaseMicro / 2 + Relief(approachHeightDelta) +
+            Climate(temperature, moisture) / 2 + TransferMicro);
+    }
+}
