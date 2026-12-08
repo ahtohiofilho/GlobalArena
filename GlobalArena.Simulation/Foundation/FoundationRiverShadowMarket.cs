@@ -258,12 +258,17 @@ public static class FoundationRiverShadowMarket
             taxes.Values.Any(t => t > Basis))
             throw new InvalidOperationException("Invalid mixed market policy.");
         var graphs = market.SupplyLots.Select(l => l.Owner).Distinct().OrderBy(c => c.Value)
-            .ToDictionary(s => s, s => FoundationSpillMixedFreightPreview.FromSnapshot(
-                freightSource, world, incidence, geography, policy.OperatingTransport, policy.MonetaryConstruction, s));
+            .ToDictionary(s => s, s =>
+            {
+                using var measurement = FoundationTurnProfiler.Measure("market_graph_build");
+                return FoundationSpillMixedFreightPreview.FromSnapshot(
+                    freightSource, world, incidence, geography, policy.OperatingTransport, policy.MonetaryConstruction, s);
+            });
         IReadOnlyList<FoundationLogisticsResourceProfile>? profiles = null;
         IReadOnlyDictionary<ulong, ulong>? groundCapacities = null;
         if (congestion is not null)
         {
+            using var measurement = FoundationTurnProfiler.Measure("market_congestion_profiles");
             // Even an empty production cycle must decay prior surcharges.
             var graph = graphs.Count == 0
                 ? FoundationSpillMixedFreightPreview.FromSnapshot(freightSource, world, incidence,
@@ -289,6 +294,7 @@ public static class FoundationRiverShadowMarket
         }
         if (congestion is not null)
         {
+            using var measurement = FoundationTurnProfiler.Measure("market_logistics_repricing");
             _ = FoundationSettledLogisticsCongestion.RequireOpeningPolicy(freightSource.Treasury, congestion);
             var sparse = (congestion.ApplyToMarket
                 ? FoundationSettledLogisticsCongestion.Read(freightSource.Treasury) : null) ??
@@ -317,10 +323,13 @@ public static class FoundationRiverShadowMarket
                     virginAdditions, includeRiverHalfReaches: !congestion.ExcludeLongitudinalRiverCongestion));
             }
         }
-        var indices = autonomy is { } settings ? graphs.ToDictionary(g => g.Key,
-            g => new FoundationMaritimeLegIndex(g.Value, freightSource,
+        var indices = autonomy is { } settings ? graphs.ToDictionary(g => g.Key, g =>
+        {
+            using var measurement = FoundationTurnProfiler.Measure("market_autonomy_index");
+            return new FoundationMaritimeLegIndex(g.Value, freightSource,
                 policy.OperatingTransport.Sea.FreePhysicalCostMicroPerWholeCargoUnit,
-                settings.ReferenceAutonomy, settings.Law, includeRiverNavigation: true)) : null;
+                settings.ReferenceAutonomy, settings.Law, includeRiverNavigation: true);
+        }) : null;
         var arm = Allocate(market, cargo, taxes, graphs, true,
             policy.Settlement.UseBoundedSafeProgressiveRoutes, indices);
         if (!arm.RouteAudits.Select(a => a.Seller).ToHashSet().SetEquals(graphs.Keys) ||
@@ -330,6 +339,7 @@ public static class FoundationRiverShadowMarket
         // Each seller's deliveries were already validated by Allocate.
         // Physical adjacency is common across these snapshot graphs; only
         // seller-specific tariffs differ. Project each traversal exactly once.
+        using var resourceMeasurement = FoundationTurnProfiler.Measure("market_resource_projection");
         var loads = graphs.Count == 0 ? Array.Empty<FoundationLogisticsResourceLoad>() :
             FoundationLogisticsResourceLoadPreview.ProjectAuditedGraph(
                 graphs.OrderBy(g => g.Key.Value).First().Value,
@@ -348,9 +358,11 @@ public static class FoundationRiverShadowMarket
         bool useBoundedSafeRoutes = false,
         IReadOnlyDictionary<CivilizationId, FoundationMaritimeLegIndex>? indices = null)
     {
+        using var allocationMeasurement = FoundationTurnProfiler.Measure("market_allocate_total");
         var direct = indices?.ToDictionary(g => g.Key, g => new FoundationDirectAutonomyRoutePreview(g.Value));
         MarketRoute? Find(CivilizationId seller, PhysicalTacticalTileId from, PhysicalTacticalTileId to)
         {
+            using var measurement = FoundationTurnProfiler.Measure("market_route_search");
             if (direct is null)
             {
                 var legacy = graphs[seller].FindRoute(Ground(from), Ground(to));
@@ -388,6 +400,7 @@ public static class FoundationRiverShadowMarket
             throw new InvalidOperationException("Bounded mixed market requires positive local demand at each supply site.");
         foreach (var lot in market.SupplyLots)
         {
+            using var lotMeasurement = FoundationTurnProfiler.Measure("market_lot_total");
             if (localRemaining is not null) localRemaining[(lot.Tile,lot.Commodity)] -= lot.CapacityMicroPerTurn;
             var buyers = new List<Buyer>();
             ulong cargoPerGood = cargo.CargoMicro(lot.Commodity, Micro);
@@ -422,7 +435,9 @@ public static class FoundationRiverShadowMarket
                     route,new BigInteger(FoundationPhysicalUniversalMarketPricing.UnitQuoteMicroPerWholeCommodityUnit)*Micro*2,
                     cost,delivered[(d.Tile,d.Commodity)],quantum,additional));
             }
-            var quanta = FoundationPhysicalMarginalMarketDistributor.DistributeOneLot(buyers,lot.CapacityMicroPerTurn);
+            ulong[] quanta;
+            using (FoundationTurnProfiler.Measure("market_lot_distribute"))
+                quanta = FoundationPhysicalMarginalMarketDistributor.DistributeOneLot(buyers,lot.CapacityMicroPerTurn);
             ulong lotSold = 0;
             for (int i=0;i<buyers.Count;i++)
             {
@@ -453,7 +468,10 @@ public static class FoundationRiverShadowMarket
             }
             if (lotSold != lot.CapacityMicroPerTurn) throw new InvalidOperationException("Lot not conserved.");
         }
-        var audits = graphs.OrderBy(g => g.Key.Value).Select(g => indices is null
+        var audits = graphs.OrderBy(g => g.Key.Value).Select(g =>
+        {
+            using var measurement = FoundationTurnProfiler.Measure("market_route_audit");
+            return indices is null
             ? FoundationMixedRouteAuditor.Audit(g.Value,cargo.CargoUnitCode,
                 allocations.Where(a => a.Lot.Owner == g.Key).Select(a =>
                     new FoundationMixedDeliveryEvidence(a.Ordinal,a.Lot.Commodity,cargo.CargoMicro(a.Lot.Commodity,a.Goods),
@@ -462,7 +480,9 @@ public static class FoundationRiverShadowMarket
                 allocations.Where(a => a.Lot.Owner == g.Key).Select(a =>
                     new FoundationAutonomyDeliveryEvidence(a.Ordinal,a.Lot.Commodity,cargo.CargoMicro(a.Lot.Commodity,a.Goods),
                         cargo.CargoUnitCode,Ground(a.Lot.Tile),Ground(a.Destination),
-                        a.Route.Autonomy ?? throw new InvalidOperationException("Missing nonlinear evidence."))))).ToArray();
+                        a.Route.Autonomy ?? throw new InvalidOperationException("Missing nonlinear evidence."))));
+        }).ToArray();
+        using var accountingMeasurement = FoundationTurnProfiler.Measure("market_accounting");
         var receipts = audits.SelectMany(a => a.Deliveries).ToDictionary(a => a.DeliveryOrdinal);
         var demands = market.MarketDemand.ToDictionary(d => (d.Tile,d.Commodity), d => d.DemandMicro);
         var sales = allocations.Select(a =>
