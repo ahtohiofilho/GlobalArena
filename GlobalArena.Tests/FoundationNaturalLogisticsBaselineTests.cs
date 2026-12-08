@@ -974,8 +974,8 @@ public sealed class FoundationNaturalLogisticsBaselineTests
         var marketHash = new CanonicalWorldStateHasher().Compute(marketSnapshot);
         var census = FoundationPhysicalCommodityDemandProjector.Project(marketSnapshot.Workers,demand);
         Assert.Equal(snapshot.Workers.Workers.Count,marketSnapshot.Workers.Workers.Count);
-        Assert.All(census.SupplyLots,lot => Assert.True(validLand.Contains(lot.Tile.FineStrategicCellId)));
-        Assert.All(census.MarketDemand,row => Assert.True(validLand.Contains(row.Tile.FineStrategicCellId)));
+        Assert.All(census.SupplyLots,lot => Assert.Contains(lot.Tile.FineStrategicCellId,validLand));
+        Assert.All(census.MarketDemand,row => Assert.Contains(row.Tile.FineStrategicCellId,validLand));
         Assert.Equal(snapshot.Civilizations.Civilizations.Count(),census.SupplyLots.Select(l => l.Owner).Distinct().Count());
         Assert.True(census.TotalActiveCapacityMicroPerTurn > 0);
         var comparison = FoundationRiverShadowMarket.ComparePrimitiveProceduralResearch(marketSnapshot,world,incidence,fine,
