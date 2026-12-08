@@ -910,6 +910,97 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                 }
             }
         }
+        // R247K: reuse the signed primitive census. No placement chosen
+        // to force trade and no imposed cargo history. A lack of river sales
+        // is legitimate evidence, not a failure or a tuning instruction.
+        var grain = new CommodityId(1U);
+        var wood = new CommodityId(2U);
+        var demand = new FoundationActivityCommodityDemandPolicy(new[] {grain,wood},
+            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(p =>
+                new[] {grain,wood}.Select(c => new FoundationActivityCommodityDemandCoefficient(p,c,1_000_000UL))));
+        var cargoPolicy = new FoundationCommodityCargoConversionPolicy("r247k-cargo",
+            new[] {new FoundationCommodityCargoConversion(grain,1_000_000UL),
+                new FoundationCommodityCargoConversion(wood,1_000_000UL)});
+        var openingBalances = snapshot.Civilizations.Civilizations.Select(c => (c,0UL)).ToArray();
+        var config = new FoundationGameplayEconomicConfiguration(operating,money,
+            new FoundationAuthoritativeEconomicSettlementPolicy(demand,cargoPolicy,
+                snapshot.Civilizations.Civilizations.Select(c => new FoundationPhysicalEconomicTaxRate(c,500U)).ToArray(),
+                maxProducerPasses:64),openingBalances);
+        // The legacy demo chooses an interior tile without consulting
+        // terrain and starts the AI founder traveling. Prepare a separate
+        // fixed-census fixture, without changing the signed geography or
+        // the original host/snapshot. Preserve valid founder positions.
+        // For invalid positions, find nearest real land by unweighted
+        // topology (ID-ordered BFS), never by river presence or freight.
+        var validLand = incidence.FineTopology.Cells.Where(c =>
+            fine.SurfaceAtIndex(checked((int)c.Id.Value-1)) == FoundationFineSurfaceKind.Land &&
+            fine.CanTraverseOnFoot(checked((int)c.Id.Value-1)))
+            .Select(c => c.Id).ToHashSet();
+        Assert.NotEmpty(validLand);
+        var fineNeighbors = incidence.FineTopology.Edges
+            .SelectMany(e => new[] {
+                (From:e.IncidentCellIds[0],To:e.IncidentCellIds[1]),
+                (From:e.IncidentCellIds[1],To:e.IncidentCellIds[0]) })
+            .GroupBy(e => e.From).ToDictionary(g => g.Key,g => g.Select(e => e.To)
+                .Distinct().OrderBy(c => c.Value).ToArray());
+        StrategicCellId NearestLand(StrategicCellId start)
+        {
+            var visited = new HashSet<StrategicCellId> { start };
+            var pending = new Queue<StrategicCellId>();
+            pending.Enqueue(start);
+            while (pending.TryDequeue(out var cell))
+            {
+                if (validLand.Contains(cell)) return cell;
+                foreach (var adjacent in fineNeighbors[cell])
+                    if (visited.Add(adjacent)) pending.Enqueue(adjacent);
+            }
+            throw new InvalidOperationException("No traversable land for primitive market fixture.");
+        }
+        var marketWorkers = snapshot.Workers.Workers.Select(w =>
+        {
+            var originalTile = w.TacticalTileId ?? throw new InvalidOperationException(
+                "Primitive market fixture requires an explicitly deployed founder.");
+            var original = originalTile.FineStrategicCellId;
+            var site = NearestLand(original);
+            var tile = new PhysicalTacticalTileId(incidence.Refinement.FineParameters,site);
+            var regions = incidence.TileIncidences[checked((int)site.Value-1)].IncidentCoarseCellIds;
+            var region = regions.Contains(w.CellId) ? w.CellId : regions[0];
+            _output.WriteLine($"R247K seed={seed} worker={w.Id.Value} original={original.Value} site={site.Value} " +
+                $"relocated={site!=original} original_activity={w.Activity}");
+            return w.WithTacticalAssignment(tile,region,PhysicalWorkerActivity.Producing,
+                PhysicalWorkerOccupation.Agriculture);
+        }).ToArray();
+        var marketSnapshot = snapshot.WithWorkers(new PhysicalWorkerRuntimeState(marketWorkers,true,true));
+        var marketHash = new CanonicalWorldStateHasher().Compute(marketSnapshot);
+        var census = FoundationPhysicalCommodityDemandProjector.Project(marketSnapshot.Workers,demand);
+        Assert.Equal(snapshot.Workers.Workers.Count,marketSnapshot.Workers.Workers.Count);
+        Assert.All(census.SupplyLots,lot => Assert.Contains(lot.Tile.FineStrategicCellId,validLand));
+        Assert.All(census.MarketDemand,row => Assert.Contains(row.Tile.FineStrategicCellId,validLand));
+        Assert.Equal(snapshot.Civilizations.Civilizations.Count(),census.SupplyLots.Select(l => l.Owner).Distinct().Count());
+        Assert.True(census.TotalActiveCapacityMicroPerTurn > 0);
+        var comparison = FoundationRiverShadowMarket.ComparePrimitiveProceduralResearch(marketSnapshot,world,incidence,fine,
+            config,census,id => progressiveRates[id.Value],access => TrialAccess(access,Progressive),20UL,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy);
+        foreach (var (marketArm,marketResult) in new[] {("A_cut",comparison.Baseline),("B_natural",comparison.Hydrology)})
+        {
+            Assert.Equal(census.TotalActiveCapacityMicroPerTurn,marketResult.SoldGoodsMicro);
+            Assert.Equal(marketResult.GrossScaled,marketResult.FreightScaled+marketResult.TreasuryCreditScaled);
+            Assert.All(marketResult.Sales,s => Assert.True(s.NetScaled.Sign >= 0));
+            var beyondSales = marketResult.Sales.Where(s => s.Route.Links.Any(l =>
+                (l.A.Kind == FoundationMixedLocationKind.RiverEdge && !oldIds.Contains(l.A.Ordinal)) ||
+                (l.B.Kind == FoundationMixedLocationKind.RiverEdge && !oldIds.Contains(l.B.Ordinal)))).ToArray();
+            var invisibleSales = beyondSales.Where(s => s.Route.Links.Any(l =>
+                (l.A.Kind == FoundationMixedLocationKind.RiverEdge && raw[l.A.Ordinal].River.Kind == FoundationFineRiverKind.NotCanonized) ||
+                (l.B.Kind == FoundationMixedLocationKind.RiverEdge && raw[l.B.Ordinal].River.Kind == FoundationFineRiverKind.NotCanonized))).ToArray();
+            if (marketArm == "A_cut") Assert.Empty(beyondSales);
+            var auditedLoads = Assert.IsAssignableFrom<IReadOnlyList<FoundationLogisticsResourceLoad>>(marketResult.AuditedResourceLoads);
+            _output.WriteLine($"R247K seed={seed} arm={marketArm} supply_lots={census.SupplyLots.Count} " +
+                $"sales={marketResult.Sales.Count} sold={marketResult.SoldGoodsMicro} remote={marketResult.RemoteGoodsMicro} river={marketResult.RiverGoodsMicro} " +
+                $"beyond_sales={beyondSales.Length} invisible_sales={invisibleSales.Length} resources={auditedLoads.Count} " +
+                $"river_halves={auditedLoads.Count(l => l.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach)} " +
+                $"gross={marketResult.GrossScaled} freight={marketResult.FreightScaled} net={marketResult.NetScaled} credit={marketResult.TreasuryCreditScaled}");
+        }
+        Assert.Equal(marketHash, new CanonicalWorldStateHasher().Compute(marketSnapshot));
         Assert.Equal(signedHash, new CanonicalWorldStateHasher().Compute(snapshot));
         Assert.Equal(hash, new CanonicalWorldStateHasher().Compute(host.Snapshot));
     }

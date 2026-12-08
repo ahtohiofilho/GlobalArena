@@ -245,6 +245,60 @@ public static class FoundationRiverShadowMarket
         return arm;
     }
 
+    /// <summary>R247K detached matched primitive census. The two arms
+    /// share the research natural rates and market inputs; only longitudinal
+    /// river eligibility and associated water quotes differ. Never publishes
+    /// an authoritative market, and rejects titled primitive graphs.</summary>
+    internal static FoundationRiverShadowComparison ComparePrimitiveProceduralResearch(
+        WorldState snapshot, WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
+        FoundationPhysicalCommodityMarketInputs market, Func<StrategicEdgeId,ulong> groundRate,
+        Func<FoundationAquaticBankAccess,ulong> shoreRate, ulong referenceAutonomyHalfEdges,
+        FoundationMaritimeAutonomyLaw law)
+    {
+        var hash = new CanonicalWorldStateHasher().Compute(snapshot);
+        var cargo = policy.Settlement.Cargo;
+        var taxes = policy.Settlement.TaxRates.ToDictionary(t => t.Civilization,t => t.GrossRevenueBasisPoints);
+        if (!market.Commodities.SequenceEqual(cargo.Commodities) ||
+            !taxes.Keys.ToHashSet().SetEquals(snapshot.Civilizations.Civilizations) ||
+            taxes.Values.Any(t => t > Basis))
+            throw new InvalidOperationException("Invalid matched primitive market policy.");
+        var sellers = market.SupplyLots.Select(l => l.Owner).Distinct().OrderBy(c => c.Value).ToArray();
+        if (sellers.Length == 0) throw new InvalidOperationException("Primitive market research requires actual supply.");
+        var control = sellers.ToDictionary(s => s, s =>
+            FoundationSpillMixedFreightPreview.FromSnapshot(snapshot,world,incidence,geography,
+                policy.OperatingTransport,policy.MonetaryConstruction,s)
+                .WithPrimitiveNaturalResearchRates(groundRate,shoreRate));
+        var procedural = control.ToDictionary(g => g.Key,g =>
+            g.Value.WithProceduralNavigationResearch(world,incidence,geography,
+                policy.OperatingTransport,policy.MonetaryConstruction,shoreRate));
+        FoundationRiverShadowArm Run(Dictionary<CivilizationId,FoundationSpillMixedFreightPreview> graphs,
+            bool expanded)
+        {
+            var indices = graphs.ToDictionary(g => g.Key,g => new FoundationMaritimeLegIndex(
+                g.Value,snapshot,policy.OperatingTransport.Sea.FreePhysicalCostMicroPerWholeCargoUnit,
+                referenceAutonomyHalfEdges,law,true));
+            var arm = Allocate(market,cargo,taxes,graphs,true,policy.Settlement.UseBoundedSafeProgressiveRoutes,indices);
+            if (arm.RouteAudits.Count != graphs.Count ||
+                !arm.RouteAudits.Select(a => a.Seller).ToHashSet().SetEquals(graphs.Keys) ||
+                arm.RouteAudits.Any(a => a.CargoUnitCode != cargo.CargoUnitCode))
+                throw new InvalidOperationException("Incomplete primitive seller audit.");
+            var directed = arm.RouteAudits.SelectMany(a => a.Loads);
+            var representative = graphs[sellers[0]];
+            var loads = expanded
+                ? FoundationLogisticsResourceLoadPreview.ProjectProceduralResearch(representative,directed)
+                : FoundationLogisticsResourceLoadPreview.ProjectAuditedGraph(representative,directed);
+            return arm with { AuditedResourceLoads = loads };
+        }
+        var a = Run(control,false);
+        var b = Run(procedural,true);
+        if (a.SoldGoodsMicro != market.TotalActiveCapacityMicroPerTurn ||
+            b.SoldGoodsMicro != a.SoldGoodsMicro ||
+            new CanonicalWorldStateHasher().Compute(snapshot) != hash)
+            throw new InvalidOperationException("Primitive market lost output or changed signed state.");
+        return new(a,b);
+    }
+
     private static FoundationRiverShadowArm EvaluateMixedInputsCore(WorldState freightSource,
         WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
         FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
