@@ -633,16 +633,16 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                     long batchBytes = GC.GetAllocatedBytesForCurrentThread()-perfBefore;
                     double batchMs = perfWatch.Elapsed.TotalMilliseconds;
                     long labels = 0, arcs = 0;
-                    foreach (var land in perfDestinations)
+                    foreach (var perfDestination in perfDestinations)
                     {
-                        var found = Assert.IsType<FoundationDirectAutonomySearchResult>(perfRoutes[land]);
+                        var found = Assert.IsType<FoundationDirectAutonomySearchResult>(perfRoutes[perfDestination]);
                         var audit = FoundationMixedRouteAuditor.AuditAutonomy(perfIndex,"r247i-cargo",
                             new[] {new FoundationAutonomyDeliveryEvidence(1UL,new CommodityId(1U),250_000UL,
                                 "r247i-cargo",FoundationMixedLocation.Ground(mouthBank.Land),
-                                FoundationMixedLocation.Ground(land),found.Route)});
+                                FoundationMixedLocation.Ground(perfDestination),found.Route)});
                         Assert.Equal(250_000UL,audit.DeliveredCargoMicro);
                         var witness = Assert.Single(audit.Deliveries).Steps.Select(s => (s.From,s.To)).ToArray();
-                        var key = (perfArm,land);
+                        var key = (perfArm,perfDestination);
                         if (repetition == 0)
                         {
                             referenceCosts.Add(key,found.Route.CostHalfMicro);
