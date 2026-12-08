@@ -81,7 +81,7 @@ public sealed class FoundationRiverLaggedCongestionShadowTests
         // Reuse the signed census; compare complete detached nonlinear
         // allocations, not only costs. No additional world or CI workflow.
         var inputs = FoundationPhysicalCommodityDemandProjector.Project(snapshot.Workers, demand);
-        FoundationRiverShadowArm Run(FoundationAutonomyMarketSearchMode mode)
+        FoundationRiverShadowArm Run(FoundationAutonomyMarketSearchMode mode, int round = 0)
         {
             using var profile = FoundationTurnProfiler.Begin(true)!;
             long bytes = GC.GetAllocatedBytesForCurrentThread();
@@ -92,7 +92,7 @@ public sealed class FoundationRiverLaggedCongestionShadowTests
             watch.Stop();
             long allocated = GC.GetAllocatedBytesForCurrentThread() - bytes;
             var route = profile.Read().Single(p => p.Phase == "market_route_search");
-            _output.WriteLine($"R246D6 mode={mode} ms={watch.Elapsed.TotalMilliseconds:F3} bytes={allocated} searches={route.Calls} route_us={route.ElapsedMicroseconds} route_bytes={route.AllocatedBytes} sold={arm.SoldGoodsMicro}");
+            _output.WriteLine($"R246D6 round={round} mode={mode} ms={watch.Elapsed.TotalMilliseconds:F3} bytes={allocated} searches={route.Calls} route_us={route.ElapsedMicroseconds} route_bytes={route.AllocatedBytes} sold={arm.SoldGoodsMicro}");
             return arm;
         }
         var independent = Run(FoundationAutonomyMarketSearchMode.Independent);
@@ -133,6 +133,13 @@ public sealed class FoundationRiverLaggedCongestionShadowTests
         }
         SameMarket(shared);
         SameMarket(pruned);
+        // First A/B/C above is warm-up; rotate order across three measured
+        // rounds on exactly the same immutable census and signed policy.
+        var modes = new[] { FoundationAutonomyMarketSearchMode.Independent,
+            FoundationAutonomyMarketSearchMode.Shared, FoundationAutonomyMarketSearchMode.SharedPruned };
+        for (int round = 1; round <= 3; round++)
+            for (int offset = 0; offset < modes.Length; offset++)
+                SameMarket(Run(modes[(round - 1 + offset) % modes.Length], round));
         Assert.Equal(hash, new CanonicalWorldStateHasher().Compute(snapshot));
     }
 }

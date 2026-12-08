@@ -1,0 +1,59 @@
+name: GA-Next R246D6 — isolated matched benchmark
+on:
+  push:
+    branches:
+      - qa/ga-next-r246d6-matched-benchmark-20261208
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Capture platform
+        run: dotnet --info > benchmark-platform.txt
+      - name: Run only the matched census contract
+        run: dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release --filter 'FullyQualifiedName~FoundationRiverLaggedCongestionShadowTests.FrozenCensusUsesOneSharedAuditedHistoryAndConservesEveryCycle' --logger 'console;verbosity=normal' --logger 'trx;LogFileName=benchmark.trx' --results-directory benchmark-results
+      - name: Extract all measured rows and report medians
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, statistics, xml.etree.ElementTree as ET
+          root = ET.parse('benchmark-results/benchmark.trx').getroot()
+          rows = set()
+          for e in root.iter():
+              if e.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
+                  rows.update(line.strip() for line in (e.text or '').splitlines() if line.strip().startswith('R246D6 round='))
+          data = {}
+          report = []
+          for row in sorted(rows):
+              print(row)
+              report.append(row)
+              fields = dict(p.split('=', 1) for p in row.split()[1:])
+              key = (int(fields['round']), fields['mode'])
+              assert key not in data, key
+              data[key] = fields
+          modes = ('Independent', 'Shared', 'SharedPruned')
+          assert set(data) == {(r, m) for r in range(4) for m in modes}, 'Missing/duplicate benchmark rows'
+          for mode in modes:
+              line = 'R246D6 median mode=' + mode + ' ' + ' '.join(
+                  f'{metric}={statistics.median(float(data[r, mode][metric]) for r in (1, 2, 3)):.3f}'
+                  for metric in ('ms', 'bytes', 'searches', 'route_us', 'route_bytes'))
+              print(line)
+              report.append(line)
+          pathlib.Path('benchmark-report.txt').write_text('\n'.join(report) + '\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r246d6-matched-benchmark
+          path: |
+            benchmark-platform.txt
+            benchmark-results/*.trx
+            benchmark-report.txt
+          retention-days: 14
