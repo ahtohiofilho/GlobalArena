@@ -411,11 +411,11 @@ public sealed class FoundationMaritimeAutonomyTests
         // Shared frontier must preserve single-target prefix, exact cost and
         // physical witness, independent of requested target ordering.
         void VerifyBatch(FoundationDirectAutonomyRoutePreview solver, StrategicCellId source,
-            StrategicCellId[] destinations)
+            StrategicCellId[] requestedTargets)
         {
-            var distinct = destinations.Distinct().ToArray();
-            var batch = solver.FindRoutes(source, destinations);
-            var reverse = solver.FindRoutes(source, destinations.Reverse());
+            var distinct = requestedTargets.Distinct().ToArray();
+            var batch = solver.FindRoutes(source, requestedTargets);
+            var reversedBatch = solver.FindRoutes(source, requestedTargets.Reverse());
             Assert.Equal(distinct.Length, batch.Count);
             foreach (var target in distinct)
             {
@@ -440,7 +440,7 @@ public sealed class FoundationMaritimeAutonomyTests
                     }
                 }
                 Same(one, batch[target]);
-                Same(one, reverse[target]);
+                Same(one, reversedBatch[target]);
             }
             Assert.Empty(solver.FindRoutes(source, Array.Empty<StrategicCellId>()));
         }
