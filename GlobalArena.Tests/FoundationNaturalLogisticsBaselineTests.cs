@@ -910,6 +910,46 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                 }
             }
         }
+        // R247K: reuse the signed primitive census. No placement chosen
+        // to force trade and no imposed cargo history. A lack of river sales
+        // is legitimate evidence, not a failure or a tuning instruction.
+        var grain = new CommodityId(1U);
+        var wood = new CommodityId(2U);
+        var demand = new FoundationActivityCommodityDemandPolicy(new[] {grain,wood},
+            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(p =>
+                new[] {grain,wood}.Select(c => new FoundationActivityCommodityDemandCoefficient(p,c,1_000_000UL))));
+        var cargoPolicy = new FoundationCommodityCargoConversionPolicy("r247k-cargo",
+            new[] {new FoundationCommodityCargoConversion(grain,1_000_000UL),
+                new FoundationCommodityCargoConversion(wood,1_000_000UL)});
+        var openingBalances = snapshot.Civilizations.Civilizations.Select(c => (c,0UL)).ToArray();
+        var config = new FoundationGameplayEconomicConfiguration(operating,money,
+            new FoundationAuthoritativeEconomicSettlementPolicy(demand,cargoPolicy,
+                snapshot.Civilizations.Civilizations.Select(c => new FoundationPhysicalEconomicTaxRate(c,500U)).ToArray(),
+                maxProducerPasses:64),openingBalances);
+        var census = FoundationPhysicalCommodityDemandProjector.Project(snapshot.Workers,demand);
+        Assert.True(census.TotalActiveCapacityMicroPerTurn > 0);
+        var comparison = FoundationRiverShadowMarket.ComparePrimitiveProceduralResearch(snapshot,world,incidence,fine,
+            config,census,id => progressiveRates[id.Value],access => TrialAccess(access,Progressive),20UL,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy);
+        foreach (var (marketArm,marketResult) in new[] {("A_cut",comparison.Baseline),("B_natural",comparison.Hydrology)})
+        {
+            Assert.Equal(census.TotalActiveCapacityMicroPerTurn,marketResult.SoldGoodsMicro);
+            Assert.Equal(marketResult.GrossScaled,marketResult.FreightScaled+marketResult.TreasuryCreditScaled);
+            Assert.All(marketResult.Sales,s => Assert.True(s.NetScaled.Sign >= 0));
+            var beyondSales = marketResult.Sales.Where(s => s.Route.Links.Any(l =>
+                (l.A.Kind == FoundationMixedLocationKind.RiverEdge && !oldIds.Contains(l.A.Ordinal)) ||
+                (l.B.Kind == FoundationMixedLocationKind.RiverEdge && !oldIds.Contains(l.B.Ordinal)))).ToArray();
+            var invisibleSales = beyondSales.Where(s => s.Route.Links.Any(l =>
+                (l.A.Kind == FoundationMixedLocationKind.RiverEdge && raw[l.A.Ordinal].River.Kind == FoundationFineRiverKind.NotCanonized) ||
+                (l.B.Kind == FoundationMixedLocationKind.RiverEdge && raw[l.B.Ordinal].River.Kind == FoundationFineRiverKind.NotCanonized))).ToArray();
+            if (marketArm == "A_cut") Assert.Empty(beyondSales);
+            var auditedLoads = Assert.IsAssignableFrom<IReadOnlyList<FoundationLogisticsResourceLoad>>(marketResult.AuditedResourceLoads);
+            _output.WriteLine($"R247K seed={seed} arm={marketArm} supply_lots={census.SupplyLots.Count} " +
+                $"sales={marketResult.Sales.Count} sold={marketResult.SoldGoodsMicro} remote={marketResult.RemoteGoodsMicro} river={marketResult.RiverGoodsMicro} " +
+                $"beyond_sales={beyondSales.Length} invisible_sales={invisibleSales.Length} resources={auditedLoads.Count} " +
+                $"river_halves={auditedLoads.Count(l => l.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach)} " +
+                $"gross={marketResult.GrossScaled} freight={marketResult.FreightScaled} net={marketResult.NetScaled} credit={marketResult.TreasuryCreditScaled}");
+        }
         Assert.Equal(signedHash, new CanonicalWorldStateHasher().Compute(snapshot));
         Assert.Equal(hash, new CanonicalWorldStateHasher().Compute(host.Snapshot));
     }
