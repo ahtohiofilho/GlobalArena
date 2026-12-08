@@ -603,6 +603,13 @@ public sealed class FoundationNaturalLogisticsBaselineTests
             Assert.NotEmpty(selected);
             _output.WriteLine($"R247F seed={seed} corridor_reaches={corridor.Length} mouths={mouths.Length} " +
                 $"first_old_cut={cut} first_invisible={invisible} destinations={selected.Length} origin={mouthBank.Land.Value}");
+            // R247G: topology-only bounded subset, nearest old cut (prefer
+            // at/above it) and farthest distinct sampled destination.
+            var directionalPositions = new[] {
+                selected.OrderBy(x => x.Position < cut ? 1 : 0)
+                    .ThenBy(x => Math.Abs(x.Position-cut)).First().Position,
+                selected.Max(x => x.Position)
+            }.ToHashSet();
             foreach (var (name,g) in new[] { ("A_cut",progressive), ("B_natural",procedural) })
             {
                 var watch = Stopwatch.StartNew();
@@ -650,6 +657,93 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                         $"min_flow={(used.Length==0?0:used.Min(id => raw[id].River.Hydraulic.Edge.Flow.FlowRaw))} " +
                         $"last_river={(used.Length==0?0:used[^1])} ground_steps={receipt.Steps.Count(x=>x.GroundEdge.HasValue)} " +
                         $"water_labels={result.ExpandedWaterLabels} arcs={result.ExaminedPhysicalArcs}");
+                    if (!directionalPositions.Contains(position)) continue;
+                    // OD direction, not a claim that every physical arc follows
+                    // the current. Reverse quote uses the exact same terminals.
+                    var reverse = Assert.IsType<FoundationDirectAutonomySearchResult>(
+                        solver.FindRoute(target.Land,mouthBank.Land));
+                    void DirectionalCase(string direction, StrategicCellId origin, StrategicCellId destination,
+                        FoundationAquaticBankAccess embark, FoundationAquaticBankAccess disembark,
+                        FoundationDirectAutonomySearchResult baseline)
+                    {
+                        FoundationMixedRouteAuditResult Audit(FoundationMaritimeLegIndex index,
+                            FoundationDirectAutonomySearchResult route, ulong cargo)
+                        {
+                            var evidence = FoundationMixedRouteAuditor.AuditAutonomy(index,"r247g-cargo",
+                                new[] { new FoundationAutonomyDeliveryEvidence(1UL,new CommodityId(1U),cargo,
+                                    "r247g-cargo",FoundationMixedLocation.Ground(origin),
+                                    FoundationMixedLocation.Ground(destination),route.Route) });
+                            Assert.Equal(cargo,evidence.DeliveredCargoMicro);
+                            return evidence;
+                        }
+                        void Report(string scenario, ulong cargo, FoundationDirectAutonomySearchResult route,
+                            FoundationMixedRouteAuditResult evidence, int halves, int changed)
+                        {
+                            var witness = Assert.Single(evidence.Deliveries);
+                            var reaches = witness.Steps.SelectMany(s => new[] {s.From,s.To})
+                                .Where(s => s.Kind == FoundationMixedLocationKind.RiverEdge)
+                                .Select(s => s.Ordinal).Distinct().ToArray();
+                            _output.WriteLine($"R247G seed={seed} pos={position} arm={name} od={direction} " +
+                                $"scenario={scenario} cargo={cargo} cost={route.Route.CostHalfMicro} " +
+                                $"river_reaches={reaches.Length} beyond_old_cut={reaches.Count(id => !oldIds.Contains(id))} " +
+                                $"invisible={reaches.Count(id => raw[id].River.Kind == FoundationFineRiverKind.NotCanonized)} " +
+                                $"min_flow={(reaches.Length==0?0:reaches.Min(id => raw[id].River.Hydraulic.Edge.Flow.FlowRaw))} " +
+                                $"last_river={(reaches.Length==0?0:reaches[^1])} ground_steps={witness.Steps.Count(s => s.GroundEdge.HasValue)} " +
+                                $"loaded_halves={halves} changed_halves={changed} " +
+                                $"water_labels={route.ExpandedWaterLabels} arcs={route.ExaminedPhysicalArcs}");
+                        }
+                        var groundQuote = g.FindRoute(FoundationMixedLocation.Ground(origin),
+                            FoundationMixedLocation.Ground(destination),groundOnly:true);
+                        if (groundQuote is not null) Assert.True(baseline.Route.CostHalfMicro <= groundQuote.CostHalfMicro);
+                        var aquaticQuote = idx.Ports.Contains(embark) && idx.Ports.Contains(disembark)
+                            ? idx.Quote(embark,disembark) : null;
+                        if (aquaticQuote is not null) Assert.True(baseline.Route.CostHalfMicro <= aquaticQuote.TotalHalfMicro);
+                        _output.WriteLine($"R247G seed={seed} pos={position} arm={name} od={direction} " +
+                            $"ground={groundQuote?.CostHalfMicro.ToString() ?? "unreachable"} " +
+                            $"single_service={aquaticQuote?.TotalHalfMicro.ToString() ?? "unavailable"}");
+                        var baseAudit = Audit(idx,baseline,250_000UL);
+                        Report("unloaded",0UL,baseline,baseAudit,0,0);
+                        if (name != "B_natural") return;
+                        // Independent lagged histories from the same winning
+                        // baseline, not serial iterations or forced river loads.
+                        foreach (ulong cargo in new[] {250_000UL,1_000_000UL})
+                        {
+                            var loadAudit = cargo == 250_000UL ? baseAudit : Audit(idx,baseline,cargo);
+                            var projected = FoundationLogisticsResourceLoadPreview.ProjectProceduralResearch(procedural,loadAudit.Loads)
+                                .Where(l => l.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach).ToArray();
+                            if (projected.Length == 0)
+                            {
+                                Report("no_longitudinal_load",cargo,baseline,loadAudit,0,0);
+                                continue;
+                            }
+                            var keys = projected.Select(l => l.Resource).ToHashSet();
+                            try
+                            {
+                                var next = FoundationLogisticsResourceCongestionPreview.Next(
+                                    profiles.Where(p => keys.Contains(p.Resource)),projected,4);
+                                var sparse = next.Where(q => q.ForwardNextSurchargeHalfMicro != 0 || q.ReverseNextSurchargeHalfMicro != 0)
+                                    .ToDictionary(q => q.Profile.Resource,q => (q.ForwardNextSurchargeHalfMicro,q.ReverseNextSurchargeHalfMicro));
+                                var loaded = procedural.WithOpeningCongestion(profiles,sparse,1_000_000L,500_000UL);
+                                var loadedIndex = new FoundationMaritimeLegIndex(loaded,snapshot,25_000UL,20UL,
+                                    FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,true);
+                                var rerouted = Assert.IsType<FoundationDirectAutonomySearchResult>(
+                                    new FoundationDirectAutonomyRoutePreview(loadedIndex).FindRoute(origin,destination));
+                                Assert.True(rerouted.Route.CostHalfMicro >= baseline.Route.CostHalfMicro);
+                                var loadedGround = loaded.FindRoute(FoundationMixedLocation.Ground(origin),
+                                    FoundationMixedLocation.Ground(destination),groundOnly:true);
+                                if (loadedGround is not null) Assert.True(rerouted.Route.CostHalfMicro <= loadedGround.CostHalfMicro);
+                                Report("lagged",cargo,rerouted,Audit(loadedIndex,rerouted,cargo),projected.Length,sparse.Count);
+                            }
+                            catch (OverflowException)
+                            {
+                                _output.WriteLine($"R247G seed={seed} pos={position} arm={name} od={direction} " +
+                                    $"scenario=unrepresentable cargo={cargo}");
+                            }
+                        }
+                    }
+                    DirectionalCase("mouth_to_head",mouthBank.Land,target.Land,mouthBank,target,result);
+                    DirectionalCase("head_to_mouth",target.Land,mouthBank.Land,target,mouthBank,reverse);
+
                 }
             }
         }

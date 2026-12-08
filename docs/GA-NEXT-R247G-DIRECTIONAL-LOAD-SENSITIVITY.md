@@ -1,0 +1,9 @@
+# R247G — directional corridor and lagged longitudinal load sensitivity
+
+R247F #1006: three worlds, 27 destinations, three winning B routes extend beyond the old cut, two include noncanonized reaches (same corridor). This is diagnostic evidence, not market equilibrium or a representative distribution. R247F selection, quotes and active policy remain untouched.
+
+Reuse the same corridor and exact terminal pairs. Bound R247G to two distinct already sampled destinations per seed, nearest the old cut preferring the upstream side if present, and farthest sampled destination. Report both OD directions in A and B; these labels do not imply every physical arc follows the current. Compare ground-only and cheapest single uninterrupted aquatic service in each direction. Audit the actual winning route and disclose used river reaches, old-cut crossings, invisible reaches, minimum flow and ground steps. 
+
+In B only, project independent 0.25 and 1.0 whole cargo unit deliveries onto the actual unloaded winner's longitudinal river-half resources (existing R247E profile, exponent 4 and opening update). Do not load rejected alternatives, ports, ground or sea resources; do not iterate or carry load between scenarios. No river winner means no longitudinal load and an explicit report, not a forced route. Reprice and solve freely again, audit the new winner, assert it cannot beat the unchanged unloaded optimum or exceed the available ground-only fallback. Report unrepresentable numeric cases explicitly. Loads are exogenous lagged histories, not an instantaneous per-shipment quote or an equilibrium. No guaranteed crossover or required river use.
+
+Reuse the existing focused test and workflow telemetry; no new workflow, no active graph change, no coefficient tuning, no merge. CI is the first execution of this increment.
