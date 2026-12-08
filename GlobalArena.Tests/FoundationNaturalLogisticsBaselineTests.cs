@@ -222,6 +222,8 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                 fine.FineTemperatureRaw[b], fine.FineMoistureRaw[b],
                 Math.Abs(fine.FineElevationRaw[a] - fine.FineElevationRaw[b]), groundById[id.Value].Flow);
         }
+        _output.WriteLine($"R247D seed={seed} coarse_m={m} fine_m={incidence.Refinement.FineParameters.M} " +
+            $"fine_cells={incidence.FineTopology.Cells.Count} fine_edges={incidence.FineTopology.Edges.Count}");
         var progressiveRates = graph.Links.Where(x => x.GroundEdge.HasValue)
             .ToDictionary(x => x.GroundEdge!.Value.Value, x => TrialGround(x.GroundEdge!.Value, Progressive));
         void Compare(string cohort, IEnumerable<Ground> source)
@@ -244,6 +246,63 @@ public sealed class FoundationNaturalLogisticsBaselineTests
             .Count(g => g.Aggregate(0UL, (total, x) => checked(total + TrialAccess(x.PortAccess!.Value, Progressive))) <
                 progressiveRates[g.Key]);
         _output.WriteLine($"R247C seed={seed} ferry_pairs={pairs} current={oldFerryCheaper} smooth={newFerryCheaper} progressive={progressiveFerries}");
+
+        // Counterfactual equal TOTAL monetary capital and equal cargo on
+        // each alternative. Direct crossing receives all capital; ferry
+        // divides it between the two access resources. Water distance is
+        // zero for a same-reach ferry. No fictional funded snapshot.
+        var bankPairs = ports.Where(x => x.PortAccess!.Value.Water.Kind == FoundationAquaticLocationKind.RiverEdge)
+            .GroupBy(x => x.PortAccess!.Value.Water.Ordinal)
+            .Select(g => (Crossing: groundById[g.Key], Banks: g.Select(x => x.PortAccess!.Value).ToArray()))
+            .ToArray();
+        Assert.Equal(pairs, bankPairs.Length);
+        ulong Quote(ulong natural, ulong capital, ulong reference, ulong capacity, uint sensitivity, ulong cargo)
+        {
+            ulong free = FoundationInfrastructureCapitalResponse.ProjectUnitCost(natural, capital, reference);
+            ulong effectiveCapacity = FoundationLogisticsCapitalComparisonPreview.ProjectUniversalFiniteReferenceCargo(
+                capacity, capital, reference);
+            ulong target = FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(
+                free, cargo, effectiveCapacity, sensitivity, capital, reference);
+            Assert.True(target >= free);
+            if (capital == 0) Assert.Equal(natural, free);
+            if (cargo == 0) Assert.Equal(free, target);
+            return target;
+        }
+        foreach (var arm in new[] { "current", "smooth", "progressive" })
+        foreach (ulong capital in new[] { 0UL, 4_000_000UL, 36_000_000UL })
+        foreach (ulong cargo in new[] { 0UL, 250_000UL, 500_000UL, 1_000_000UL, 2_000_000UL })
+        {
+            // Compare currently supported ground funding versus a natural
+            // ferry, and a separate hypothetical equally funded ferry.
+            int naturalWins = 0, equalWins = 0;
+            double crossingSum = 0, naturalFerrySum = 0, equalFerrySum = 0;
+            foreach (var pair in bankPairs)
+            {
+                ulong natural = arm == "current" ? pair.Crossing.Active :
+                    arm == "smooth" ? pair.Crossing.Candidate : progressiveRates[pair.Crossing.Id];
+                ulong crossingRate = Quote(natural, capital, pair.Crossing.Construction,
+                    operating.Land.CargoMicroAtReferenceLoad, 50_000U, cargo);
+                ulong BankRate(FoundationAquaticBankAccess bank) => arm == "current"
+                    ? operating.Coast.FreePhysicalCostMicroPerWholeCargoUnit
+                    : TrialAccess(bank, arm == "smooth" ? Candidate : Progressive);
+                ulong ferry = pair.Banks.Aggregate(0UL, (total, bank) => checked(total +
+                    Quote(BankRate(bank), 0UL, 4_000_000UL,
+                        operating.Coast.CargoMicroAtReferenceLoad, 1_000_000U, cargo)));
+                ulong equallyFunded = pair.Banks.Aggregate(0UL, (total, bank) => checked(total +
+                    Quote(BankRate(bank), capital / 2, 4_000_000UL,
+                        operating.Coast.CargoMicroAtReferenceLoad, 1_000_000U, cargo)));
+                if (capital == 0) Assert.Equal(ferry, equallyFunded);
+                if (ferry < crossingRate) naturalWins++;
+                if (equallyFunded < crossingRate) equalWins++;
+                crossingSum += crossingRate; naturalFerrySum += ferry; equalFerrySum += equallyFunded;
+            }
+            if (capital == 0 && cargo == 0)
+                Assert.Equal(arm == "current" ? oldFerryCheaper : arm == "smooth" ? newFerryCheaper : progressiveFerries,
+                    naturalWins);
+            _output.WriteLine($"R247D seed={seed} arm={arm} capital={capital} cargo={cargo} pairs={pairs} " +
+                $"cross_mean={F(crossingSum / pairs)} natural_ferry_mean={F(naturalFerrySum / pairs)} " +
+                $"equal_ferry_mean={F(equalFerrySum / pairs)} natural_ferry_wins={naturalWins} equal_ferry_wins={equalWins}");
+        }
 
         // Signed, unfunded seller graph, not an altered economic snapshot.
         var identity = FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, fine);
@@ -298,6 +357,51 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                 break;
             }
         }
+        // Ocean counterpart to the same-reach ferry: two beaches on a
+        // common sea tile, zero longitudinal sea distance. Compare every
+        // real adjacent land pair, then audit one adjacent and one two-step
+        // terrestrial detour (if present), selected by topology alone.
+        var groundPairs = current.Links.Where(l => l.GroundEdge.HasValue)
+            .ToDictionary(l => (Math.Min(l.A.Ordinal,l.B.Ordinal), Math.Max(l.A.Ordinal,l.B.Ordinal)),
+                l => l.GroundEdge!.Value.Value);
+        var groundAdj = current.Links.Where(l => l.GroundEdge.HasValue)
+            .SelectMany(l => new[] { (From:l.A.Ordinal, To:l.B.Ordinal), (From:l.B.Ordinal, To:l.A.Ordinal) })
+            .GroupBy(x => x.From).ToDictionary(g => g.Key, g => g.Select(x => x.To).ToHashSet());
+        int coastPairs = 0, currentShortcuts = 0, smoothShortcuts = 0, progressiveShortcuts = 0;
+        bool addedAdjacent = false, addedDetour = false;
+        foreach (var seaTile in ports.Select(l => l.PortAccess!.Value)
+            .Where(p => p.Water.Kind == FoundationAquaticLocationKind.SeaTile)
+            .GroupBy(p => p.Water.Ordinal).OrderBy(g => g.Key))
+        {
+            var beaches = seaTile.OrderBy(p => p.Land.Value).ToArray();
+            for (int i = 0; i < beaches.Length; i++)
+            for (int j = i + 1; j < beaches.Length; j++)
+            {
+                var a = beaches[i]; var b = beaches[j];
+                var key = (a.Land.Value, b.Land.Value);
+                if (groundPairs.TryGetValue(key, out ulong edgeId))
+                {
+                    coastPairs++;
+                    if (2UL * operating.Coast.FreePhysicalCostMicroPerWholeCargoUnit < groundById[edgeId].Active) currentShortcuts++;
+                    if (checked(TrialAccess(a) + TrialAccess(b)) < groundById[edgeId].Candidate) smoothShortcuts++;
+                    if (checked(TrialAccess(a, Progressive) + TrialAccess(b, Progressive)) < progressiveRates[edgeId]) progressiveShortcuts++;
+                    if (!addedAdjacent)
+                    {
+                        endpoints.Add(("ocean_adjacent", a.Land, b.Land));
+                        addedAdjacent = true;
+                    }
+                }
+                else if (!addedDetour && groundAdj.TryGetValue(a.Land.Value, out var aa) &&
+                    groundAdj.TryGetValue(b.Land.Value, out var bb) && aa.Overlaps(bb))
+                {
+                    endpoints.Add(("ocean_two_ground_steps", a.Land, b.Land));
+                    addedDetour = true;
+                }
+            }
+        }
+        Assert.True(coastPairs > 0);
+        _output.WriteLine($"R247D seed={seed} ocean_adjacent_pairs={coastPairs} current_shortcuts={currentShortcuts} " +
+            $"smooth_shortcuts={smoothShortcuts} progressive_shortcuts={progressiveShortcuts} two_step_case={addedDetour}");
         Assert.NotEmpty(endpoints);
         foreach (var (name, candidate) in new[] { ("current", current), ("smooth", smooth), ("progressive", progressive) })
         {
@@ -312,6 +416,9 @@ public sealed class FoundationNaturalLogisticsBaselineTests
             {
                 var route = Assert.IsType<FoundationDirectAutonomySearchResult>(solver.FindRoute(a,b)).Route;
                 var fallback = fallbackSolver.FindRoute(a,b);
+                var groundFallback = candidate.FindRoute(FoundationMixedLocation.Ground(a),
+                    FoundationMixedLocation.Ground(b), groundOnly: true);
+                if (groundFallback is not null) Assert.True(route.CostHalfMicro <= groundFallback.CostHalfMicro);
                 if (fallback is not null) Assert.True(route.CostHalfMicro <= fallback.Route.CostHalfMicro);
                 var audit = FoundationMixedRouteAuditor.AuditAutonomy(index, "r247c-cargo",
                     new[] { new FoundationAutonomyDeliveryEvidence(1UL, new CommodityId(1U), 1_000_000UL,
@@ -326,6 +433,10 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                 _output.WriteLine($"R247C seed={seed} route={kind} arm={name} from={a.Value} to={b.Value} " +
                     $"cost_half={route.CostHalfMicro} no_river_half={fallback?.Route.CostHalfMicro.ToString() ?? "unreachable"} " +
                     $"river_steps={riverSteps} sea_steps={seaSteps} ground_steps={receipt.Steps.Count(s => s.GroundEdge.HasValue)}");
+                if (kind.StartsWith("ocean_", StringComparison.Ordinal))
+                    _output.WriteLine($"R247D seed={seed} route={kind} arm={name} from={a.Value} to={b.Value} " +
+                        $"best_half={route.CostHalfMicro} ground_only_half={groundFallback?.CostHalfMicro.ToString() ?? "unreachable"} " +
+                        $"river_steps={riverSteps} sea_steps={seaSteps} ground_steps={receipt.Steps.Count(s => s.GroundEdge.HasValue)}");
             }
         }
         Assert.Equal(signedHash, new CanonicalWorldStateHasher().Compute(snapshot));
