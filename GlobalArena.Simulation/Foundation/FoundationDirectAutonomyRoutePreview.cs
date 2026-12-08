@@ -72,7 +72,8 @@ public sealed class FoundationDirectAutonomyRoutePreview
     // Settling a requested ground label produces exactly the same prefix and
     // witness as stopping the existing single-destination search there.
     public IReadOnlyDictionary<StrategicCellId, FoundationDirectAutonomySearchResult?> FindRoutes(
-        StrategicCellId origin, IEnumerable<StrategicCellId> destinations)
+        StrategicCellId origin, IEnumerable<StrategicCellId> destinations,
+        IReadOnlyDictionary<StrategicCellId, ulong>? maximumCosts = null)
     {
         ArgumentNullException.ThrowIfNull(destinations);
         var start = FoundationMixedLocation.Ground(origin);
@@ -81,6 +82,11 @@ public sealed class FoundationDirectAutonomyRoutePreview
             throw new ArgumentException("Unknown ground endpoint.");
         var results = targets.Values.ToDictionary(d => d, _ => (FoundationDirectAutonomySearchResult?)null);
         if (targets.Count == 0) return results;
+        // Every continuation has nondecreasing total cost. The optional
+        // inclusive bound is economic, not a physical range limit.
+        ulong Limit(StrategicCellId target) => maximumCosts is null
+            ? ulong.MaxValue : maximumCosts[target];
+        ulong remainingMaximum = targets.Values.Max(Limit);
         var ground = new Dictionary<FoundationMixedLocation, Label>();
         var water = new Dictionary<FoundationMixedLocation, List<Label>>();
         var prices = new Dictionary<(ulong Distance, ulong Capability), ulong>();
@@ -126,6 +132,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
         Insert(start,0,0,0,null,null);
         while (queue.TryDequeue(out var label, out _))
         {
+            if (label.Total > remainingMaximum) break;
             bool land = label.At.Kind == FoundationMixedLocationKind.GroundTile;
             if (land)
             {
@@ -133,8 +140,12 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 expandedGround = checked(expandedGround + 1);
                 if (targets.Remove(label.At, out var destination))
                 {
-                    results[destination] = BuildResult(label);
+                    ulong limit = Limit(destination);
+                    if (label.Total <= limit) results[destination] = BuildResult(label);
                     if (targets.Count == 0) break;
+                    if (limit == remainingMaximum)
+                        remainingMaximum = targets.Values.Max(Limit);
+                    if (label.Total > remainingMaximum) break;
                 }
             }
             else

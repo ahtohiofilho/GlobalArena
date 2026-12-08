@@ -4,6 +4,9 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
+/// <summary>Detached comparison only; normal journal callers retain Shared.</summary>
+public enum FoundationAutonomyMarketSearchMode { Independent, Shared, SharedPruned }
+
 public sealed record FoundationRiverShadowSale(ulong Ordinal, CivilizationId Seller,
     CivilizationId Buyer, PhysicalWorkerOccupation Occupation, PhysicalTacticalTileId Source,
     PhysicalTacticalTileId Destination, CommodityId Commodity, ulong GoodsMicro,
@@ -228,9 +231,11 @@ public static class FoundationRiverShadowMarket
         WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
         FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
         FoundationPhysicalCommodityMarketInputs market, ulong referenceAutonomyHalfEdges,
-        FoundationMaritimeAutonomyLaw law, FoundationLogisticsCongestionResearchPolicy? congestion = null)
+        FoundationMaritimeAutonomyLaw law, FoundationLogisticsCongestionResearchPolicy? congestion = null,
+        FoundationAutonomyMarketSearchMode searchMode = FoundationAutonomyMarketSearchMode.Shared)
     {
         ArgumentNullException.ThrowIfNull(freightSource);
+        if (!Enum.IsDefined(searchMode)) throw new ArgumentOutOfRangeException(nameof(searchMode));
         if (congestion?.MaritimeAutonomy is { } configured &&
             (configured.ReferenceAutonomyHalfEdges != referenceAutonomyHalfEdges || configured.Law != law))
             throw new InvalidOperationException("Autonomy candidate differs from configured policy.");
@@ -239,7 +244,7 @@ public static class FoundationRiverShadowMarket
             referenceAutonomyHalfEdges, FoundationMaritimeAutonomyPreview.CapabilityScale, law);
         var hash = new CanonicalWorldStateHasher().Compute(freightSource);
         var arm = EvaluateMixedInputsCore(freightSource, world, incidence, geography, policy, market,
-            congestion, (referenceAutonomyHalfEdges, law));
+            congestion, (referenceAutonomyHalfEdges, law), searchMode);
         if (new CanonicalWorldStateHasher().Compute(freightSource) != hash)
             throw new InvalidOperationException("Autonomy candidate changed frozen state.");
         return arm;
@@ -249,7 +254,8 @@ public static class FoundationRiverShadowMarket
         WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
         FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
         FoundationPhysicalCommodityMarketInputs market, FoundationLogisticsCongestionResearchPolicy? congestion,
-        (ulong ReferenceAutonomy, FoundationMaritimeAutonomyLaw Law)? autonomy)
+        (ulong ReferenceAutonomy, FoundationMaritimeAutonomyLaw Law)? autonomy,
+        FoundationAutonomyMarketSearchMode searchMode = FoundationAutonomyMarketSearchMode.Shared)
     {
         var cargo = policy.Settlement.Cargo;
         var taxes = policy.Settlement.TaxRates.ToDictionary(t => t.Civilization, t => t.GrossRevenueBasisPoints);
@@ -331,7 +337,7 @@ public static class FoundationRiverShadowMarket
                 settings.ReferenceAutonomy, settings.Law, includeRiverNavigation: true);
         }) : null;
         var arm = Allocate(market, cargo, taxes, graphs, true,
-            policy.Settlement.UseBoundedSafeProgressiveRoutes, indices);
+            policy.Settlement.UseBoundedSafeProgressiveRoutes, indices, searchMode);
         if (!arm.RouteAudits.Select(a => a.Seller).ToHashSet().SetEquals(graphs.Keys) ||
             arm.RouteAudits.Count != graphs.Count ||
             arm.RouteAudits.Any(a => a.CargoUnitCode != cargo.CargoUnitCode))
@@ -356,7 +362,8 @@ public static class FoundationRiverShadowMarket
         FoundationCommodityCargoConversionPolicy cargo, IReadOnlyDictionary<CivilizationId,uint> taxes,
         IReadOnlyDictionary<CivilizationId,FoundationSpillMixedFreightPreview> graphs, bool hydro,
         bool useBoundedSafeRoutes = false,
-        IReadOnlyDictionary<CivilizationId, FoundationMaritimeLegIndex>? indices = null)
+        IReadOnlyDictionary<CivilizationId, FoundationMaritimeLegIndex>? indices = null,
+        FoundationAutonomyMarketSearchMode searchMode = FoundationAutonomyMarketSearchMode.Shared)
     {
         using var allocationMeasurement = FoundationTurnProfiler.Measure("market_allocate_total");
         var direct = indices?.ToDictionary(g => g.Key, g => new FoundationDirectAutonomyRoutePreview(g.Value));
@@ -392,12 +399,39 @@ public static class FoundationRiverShadowMarket
         var allocations = new List<Allocation>();
         var routes = new Dictionary<(CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId),MarketRoute?>();
         var demandByCommodity = market.MarketDemand.ToLookup(d => d.Commodity);
-        // Exactly the union of endpoint queries previously made by all lots
-        // at this seller/origin. No candidate pruning or cross-turn cache.
-        var targetsByOrigin = direct is null ? null : market.SupplyLots
-            .GroupBy(l => (l.Owner, l.Tile))
-            .ToDictionary(g => g.Key, g => g.Select(l => l.Commodity).Distinct()
-                .SelectMany(c => demandByCommodity[c]).Select(d => d.Tile).Distinct().ToArray());
+        // Exactly the union of the endpoint queries of all lots at this
+        // seller/origin. Independent is the detached pairwise reference.
+        var commoditiesByOrigin = direct is null || searchMode == FoundationAutonomyMarketSearchMode.Independent
+            ? null : market.SupplyLots.GroupBy(l => (l.Owner, l.Tile))
+                .ToDictionary(g => g.Key, g => g.Select(l => l.Commodity).Distinct().ToArray());
+        var targetsByOrigin = commoditiesByOrigin?.ToDictionary(g => g.Key,
+            g => g.Value.SelectMany(c => demandByCommodity[c]).Select(d => d.Tile).Distinct().ToArray());
+
+        // Existing admissibility law, inverted with the same integer floor.
+        // For bounded allocation, even ONE quantum must fit before any
+        // prior deliveries/local reservations/locked caps: ignoring them
+        // only loosens the bound. For the other arm use its exact full
+        // supply denominator. Take the maximum across all origin goods.
+        IReadOnlyDictionary<StrategicCellId, ulong> MaximumCosts(CivilizationId owner, PhysicalTacticalTileId source)
+        {
+            var limits = new Dictionary<StrategicCellId, ulong>();
+            foreach (var commodity in commoditiesByOrigin![(owner, source)])
+            {
+                ulong perGood = cargo.CargoMicro(commodity, Micro);
+                ulong quantum = Micro / FoundationPhysicalMarginalMarketDistributor.Gcd(Micro, perGood);
+                ulong denominator = useBoundedSafeRoutes ? quantum : supply[commodity];
+                foreach (var demand in demandByCommodity[commodity])
+                {
+                    var price = FoundationPhysicalMarginalIntegratedUtility.IntegerSqrt(
+                        new BigInteger(demand.DemandMicro) * Micro * Micro / denominator);
+                    var maximum = price * Micro * 2 * (Basis - taxes[owner]) / (new BigInteger(perGood) * Basis);
+                    ulong limit = maximum >= ulong.MaxValue ? ulong.MaxValue : (ulong)maximum;
+                    var target = demand.Tile.FineStrategicCellId;
+                    limits[target] = Math.Max(limits.GetValueOrDefault(target), limit);
+                }
+            }
+            return limits;
+        }
         FoundationMixedLocation Ground(PhysicalTacticalTileId tile) => FoundationMixedLocation.Ground(tile.FineStrategicCellId);
         var localRemaining = useBoundedSafeRoutes ? market.SupplyLots.GroupBy(l => (l.Tile,l.Commodity))
             .ToDictionary(g => g.Key, g => g.Aggregate(0UL, (sum,l) => checked(sum+l.CapacityMicroPerTurn))) : null;
@@ -418,12 +452,20 @@ public static class FoundationRiverShadowMarket
                 {
                     if (direct is null)
                         routes.Add(key, route = FindLinear(lot.Owner, lot.Tile, d.Tile));
+                    else if (searchMode == FoundationAutonomyMarketSearchMode.Independent)
+                    {
+                        using var measurement = FoundationTurnProfiler.Measure("market_route_search");
+                        routes.Add(key, route = Materialize(lot.Owner, direct[lot.Owner].FindRoute(
+                            lot.Tile.FineStrategicCellId, d.Tile.FineStrategicCellId)));
+                    }
                     else
                     {
                         using var measurement = FoundationTurnProfiler.Measure("market_route_search");
                         var targets = targetsByOrigin![(lot.Owner, lot.Tile)];
+                        var limits = searchMode == FoundationAutonomyMarketSearchMode.SharedPruned
+                            ? MaximumCosts(lot.Owner, lot.Tile) : null;
                         var found = direct[lot.Owner].FindRoutes(lot.Tile.FineStrategicCellId,
-                            targets.Select(t => t.FineStrategicCellId));
+                            targets.Select(t => t.FineStrategicCellId), limits);
                         foreach (var target in targets)
                             routes.Add((lot.Owner, lot.Tile, target),
                                 Materialize(lot.Owner, found[target.FineStrategicCellId]));
