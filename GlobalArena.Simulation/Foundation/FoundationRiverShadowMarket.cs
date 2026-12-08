@@ -360,15 +360,14 @@ public static class FoundationRiverShadowMarket
     {
         using var allocationMeasurement = FoundationTurnProfiler.Measure("market_allocate_total");
         var direct = indices?.ToDictionary(g => g.Key, g => new FoundationDirectAutonomyRoutePreview(g.Value));
-        MarketRoute? Find(CivilizationId seller, PhysicalTacticalTileId from, PhysicalTacticalTileId to)
+        MarketRoute? FindLinear(CivilizationId seller, PhysicalTacticalTileId from, PhysicalTacticalTileId to)
         {
             using var measurement = FoundationTurnProfiler.Measure("market_route_search");
-            if (direct is null)
-            {
-                var legacy = graphs[seller].FindRoute(Ground(from), Ground(to));
-                return legacy is null ? null : new MarketRoute(legacy);
-            }
-            var result = direct[seller].FindRoute(from.FineStrategicCellId, to.FineStrategicCellId);
+            var legacy = graphs[seller].FindRoute(Ground(from), Ground(to));
+            return legacy is null ? null : new MarketRoute(legacy);
+        }
+        MarketRoute? Materialize(CivilizationId seller, FoundationDirectAutonomySearchResult? result)
+        {
             if (result is null) return null;
             var links = new List<FoundationSpillMixedLink>();
             foreach (var step in result.Route.Steps)
@@ -392,6 +391,13 @@ public static class FoundationRiverShadowMarket
             .ToDictionary(g => g.Key, g => g.Aggregate(0UL,(s,l) => checked(s+l.CapacityMicroPerTurn)));
         var allocations = new List<Allocation>();
         var routes = new Dictionary<(CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId),MarketRoute?>();
+        var demandByCommodity = market.MarketDemand.ToLookup(d => d.Commodity);
+        // Exactly the union of endpoint queries previously made by all lots
+        // at this seller/origin. No candidate pruning or cross-turn cache.
+        var targetsByOrigin = direct is null ? null : market.SupplyLots
+            .GroupBy(l => (l.Owner, l.Tile))
+            .ToDictionary(g => g.Key, g => g.Select(l => l.Commodity).Distinct()
+                .SelectMany(c => demandByCommodity[c]).Select(d => d.Tile).Distinct().ToArray());
         FoundationMixedLocation Ground(PhysicalTacticalTileId tile) => FoundationMixedLocation.Ground(tile.FineStrategicCellId);
         var localRemaining = useBoundedSafeRoutes ? market.SupplyLots.GroupBy(l => (l.Tile,l.Commodity))
             .ToDictionary(g => g.Key, g => g.Aggregate(0UL, (sum,l) => checked(sum+l.CapacityMicroPerTurn))) : null;
@@ -405,11 +411,25 @@ public static class FoundationRiverShadowMarket
             var buyers = new List<Buyer>();
             ulong cargoPerGood = cargo.CargoMicro(lot.Commodity, Micro);
             ulong quantum = Micro / FoundationPhysicalMarginalMarketDistributor.Gcd(Micro,cargoPerGood);
-            foreach (var d in market.MarketDemand.Where(d => d.Commodity == lot.Commodity))
+            foreach (var d in demandByCommodity[lot.Commodity])
             {
                 var key = (lot.Owner,lot.Tile,d.Tile);
                 if (!routes.TryGetValue(key,out var route))
-                    routes.Add(key,route = Find(lot.Owner,lot.Tile,d.Tile));
+                {
+                    if (direct is null)
+                        routes.Add(key, route = FindLinear(lot.Owner, lot.Tile, d.Tile));
+                    else
+                    {
+                        using var measurement = FoundationTurnProfiler.Measure("market_route_search");
+                        var targets = targetsByOrigin![(lot.Owner, lot.Tile)];
+                        var found = direct[lot.Owner].FindRoutes(lot.Tile.FineStrategicCellId,
+                            targets.Select(t => t.FineStrategicCellId));
+                        foreach (var target in targets)
+                            routes.Add((lot.Owner, lot.Tile, target),
+                                Materialize(lot.Owner, found[target.FineStrategicCellId]));
+                        route = routes[key];
+                    }
+                }
                 if (route is null) continue;
                 // Both arms use double score scale, preserving odd half-rate
                 // quotes without rounding or changing the universal price.

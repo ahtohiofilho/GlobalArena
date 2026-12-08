@@ -65,12 +65,22 @@ public sealed class FoundationDirectAutonomyRoutePreview
             });
     }
 
-    public FoundationDirectAutonomySearchResult? FindRoute(StrategicCellId origin, StrategicCellId destination)
+    public FoundationDirectAutonomySearchResult? FindRoute(StrategicCellId origin, StrategicCellId destination) =>
+        FindRoutes(origin, new[] { destination })[destination];
+
+    // A single destination-independent frontier for a frozen seller graph.
+    // Settling a requested ground label produces exactly the same prefix and
+    // witness as stopping the existing single-destination search there.
+    public IReadOnlyDictionary<StrategicCellId, FoundationDirectAutonomySearchResult?> FindRoutes(
+        StrategicCellId origin, IEnumerable<StrategicCellId> destinations)
     {
+        ArgumentNullException.ThrowIfNull(destinations);
         var start = FoundationMixedLocation.Ground(origin);
-        var end = FoundationMixedLocation.Ground(destination);
-        if (!_adj.ContainsKey(start) || !_adj.ContainsKey(end))
+        var targets = destinations.Distinct().ToDictionary(d => FoundationMixedLocation.Ground(d), d => d);
+        if (!_adj.ContainsKey(start) || targets.Keys.Any(d => !_adj.ContainsKey(d)))
             throw new ArgumentException("Unknown ground endpoint.");
+        var results = targets.Values.ToDictionary(d => d, _ => (FoundationDirectAutonomySearchResult?)null);
+        if (targets.Count == 0) return results;
         var ground = new Dictionary<FoundationMixedLocation, Label>();
         var water = new Dictionary<FoundationMixedLocation, List<Label>>();
         var prices = new Dictionary<(ulong Distance, ulong Capability), ulong>();
@@ -114,7 +124,6 @@ public sealed class FoundationDirectAutonomyRoutePreview
             queue.Enqueue(label, (total,(byte)at.Kind,at.Ordinal,checked(++accepted)));
         }
         Insert(start,0,0,0,null,null);
-        Label? winner = null;
         while (queue.TryDequeue(out var label, out _))
         {
             bool land = label.At.Kind == FoundationMixedLocationKind.GroundTile;
@@ -122,7 +131,11 @@ public sealed class FoundationDirectAutonomyRoutePreview
             {
                 if (!ReferenceEquals(ground[label.At],label)) continue;
                 expandedGround = checked(expandedGround + 1);
-                if (label.At == end) { winner = label; break; }
+                if (targets.Remove(label.At, out var destination))
+                {
+                    results[destination] = BuildResult(label);
+                    if (targets.Count == 0) break;
+                }
             }
             else
             {
@@ -141,50 +154,53 @@ public sealed class FoundationDirectAutonomyRoutePreview
                         checked(label.Distance + arc.SeaDistance), label.Capability, label, arc);
             }
         }
-        if (winner is null) return null;
+        return results;
 
-        // Reconstruct only the winning physical walk, grouping each paid
-        // water service exactly as the independent nonlinear auditor expects.
-        var chain = new List<Label>();
-        for (var at = winner; at.Parent is not null; at = at.Parent) chain.Add(at);
-        chain.Reverse();
-        var steps = new List<FoundationCoastalRouteStep>();
-        for (int i = 0; i < chain.Count;)
+        // Reconstruct only requested settled walks, keeping the original
+        // deterministic witness and independent nonlinear audit contract.
+        FoundationDirectAutonomySearchResult BuildResult(Label winner)
         {
-            var first = chain[i++];
-            var departure = first.Via!;
-            var from = first.Parent!.At.Ordinal;
-            if (departure.Link.Kind == FoundationMixedFreightLinkKind.Ground)
+            var chain = new List<Label>();
+            for (var at = winner; at.Parent is not null; at = at.Parent) chain.Add(at);
+            chain.Reverse();
+            var steps = new List<FoundationCoastalRouteStep>();
+            for (int i = 0; i < chain.Count;)
             {
-                steps.Add(new(from, first.At.Ordinal, departure.Additive, departure.Link, null));
-                continue;
+                var first = chain[i++];
+                var departure = first.Via!;
+                var from = first.Parent!.At.Ordinal;
+                if (departure.Link.Kind == FoundationMixedFreightLinkKind.Ground)
+                {
+                    steps.Add(new(from, first.At.Ordinal, departure.Additive, departure.Link, null));
+                    continue;
+                }
+                if (departure.Link.Kind != FoundationMixedFreightLinkKind.PortAccess)
+                    throw new InvalidOperationException("Missing paid departure.");
+                var witness = new List<FoundationSpillMixedLink>();
+                ulong river = 0;
+                var last = first;
+                while (i < chain.Count && chain[i].Via!.Link.Kind == FoundationMixedFreightLinkKind.Aquatic)
+                {
+                    last = chain[i++];
+                    witness.Add(last.Via!.Link);
+                    river = checked(river + last.Via.Additive);
+                }
+                if (i >= chain.Count || chain[i].Via!.Link.Kind != FoundationMixedFreightLinkKind.PortAccess)
+                    throw new InvalidOperationException("Missing paid arrival.");
+                var arrived = chain[i++];
+                var arrival = arrived.Via!;
+                var leg = new FoundationMaritimeLegQuote(departure.Link.PortAccess!.Value,
+                    arrival.Link.PortAccess!.Value, last.Distance, last.Capability,
+                    checked(departure.Additive - departure.Link.SellerTariffHalfMicro),
+                    checked(arrival.Additive - arrival.Link.SellerTariffHalfMicro),
+                    departure.Link.SellerTariffHalfMicro, arrival.Link.SellerTariffHalfMicro,
+                    Sea(last.Distance,last.Capability), Array.AsReadOnly(witness.ToArray()), river);
+                steps.Add(new(from, arrived.At.Ordinal, leg.TotalHalfMicro, null, leg));
             }
-            if (departure.Link.Kind != FoundationMixedFreightLinkKind.PortAccess)
-                throw new InvalidOperationException("Missing paid departure.");
-            var witness = new List<FoundationSpillMixedLink>();
-            ulong river = 0;
-            var last = first;
-            while (i < chain.Count && chain[i].Via!.Link.Kind == FoundationMixedFreightLinkKind.Aquatic)
-            {
-                last = chain[i++];
-                witness.Add(last.Via!.Link);
-                river = checked(river + last.Via.Additive);
-            }
-            if (i >= chain.Count || chain[i].Via!.Link.Kind != FoundationMixedFreightLinkKind.PortAccess)
-                throw new InvalidOperationException("Missing paid arrival.");
-            var arrived = chain[i++];
-            var arrival = arrived.Via!;
-            var leg = new FoundationMaritimeLegQuote(departure.Link.PortAccess!.Value,
-                arrival.Link.PortAccess!.Value, last.Distance, last.Capability,
-                checked(departure.Additive - departure.Link.SellerTariffHalfMicro),
-                checked(arrival.Additive - arrival.Link.SellerTariffHalfMicro),
-                departure.Link.SellerTariffHalfMicro, arrival.Link.SellerTariffHalfMicro,
-                Sea(last.Distance,last.Capability), Array.AsReadOnly(witness.ToArray()), river);
-            steps.Add(new(from, arrived.At.Ordinal, leg.TotalHalfMicro, null, leg));
+            if (steps.Aggregate(0UL, (sum,s) => checked(sum + s.CostHalfMicro)) != winner.Total)
+                throw new InvalidOperationException("Direct search did not reconcile.");
+            return new(new(winner.Total, Array.AsReadOnly(steps.ToArray()), expandedGround, 0, 0),
+                expandedWater, arcs, accepted, prices.Count);
         }
-        if (steps.Aggregate(0UL, (sum,s) => checked(sum + s.CostHalfMicro)) != winner.Total)
-            throw new InvalidOperationException("Direct search did not reconcile.");
-        return new(new(winner.Total, Array.AsReadOnly(steps.ToArray()), expandedGround, 0, 0),
-            expandedWater, arcs, accepted, prices.Count);
     }
 }

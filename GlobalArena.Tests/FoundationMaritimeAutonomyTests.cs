@@ -408,6 +408,44 @@ public sealed class FoundationMaritimeAutonomyTests
         var directFunded = Assert.IsType<FoundationDirectAutonomySearchResult>(
             new FoundationDirectAutonomyRoutePreview(funded).FindRoute(origin.Land, destination.Land));
         Assert.Equal(complete.CostHalfMicro, directFunded.Route.CostHalfMicro);
+        // Shared frontier must preserve single-target prefix, exact cost and
+        // physical witness, independent of requested target ordering.
+        void VerifyBatch(FoundationDirectAutonomyRoutePreview solver, StrategicCellId source,
+            StrategicCellId[] requestedTargets)
+        {
+            var distinct = requestedTargets.Distinct().ToArray();
+            var batch = solver.FindRoutes(source, requestedTargets);
+            var reversedBatch = solver.FindRoutes(source, requestedTargets.Reverse());
+            Assert.Equal(distinct.Length, batch.Count);
+            foreach (var target in distinct)
+            {
+                var one = solver.FindRoute(source, target);
+                void Same(FoundationDirectAutonomySearchResult? expected, FoundationDirectAutonomySearchResult? actual)
+                {
+                    if (expected is null) { Assert.Null(actual); return; }
+                    Assert.NotNull(actual);
+                    Assert.Equal(expected.Route.CostHalfMicro, actual!.Route.CostHalfMicro);
+                    Assert.Equal(expected.ExaminedPhysicalArcs, actual.ExaminedPhysicalArcs);
+                    Assert.Equal(expected.AcceptedLabels, actual.AcceptedLabels);
+                    Assert.Equal(expected.Route.Steps.Select(x => (x.FromLand, x.ToLand, x.CostHalfMicro, x.GroundLink)),
+                        actual.Route.Steps.Select(x => (x.FromLand, x.ToLand, x.CostHalfMicro, x.GroundLink)));
+                    for (int i = 0; i < expected.Route.Steps.Count; i++)
+                    {
+                        var a = expected.Route.Steps[i].MaritimeLeg;
+                        var b = actual.Route.Steps[i].MaritimeLeg;
+                        if (a is null) { Assert.Null(b); continue; }
+                        Assert.NotNull(b);
+                        Assert.Equal(a with { SeaWitness = b!.SeaWitness }, b);
+                        Assert.Equal(a.AquaticWitness.ToArray(), b.AquaticWitness.ToArray());
+                    }
+                }
+                Same(one, batch[target]);
+                Same(one, reversedBatch[target]);
+            }
+            Assert.Empty(solver.FindRoutes(source, Array.Empty<StrategicCellId>()));
+        }
+        VerifyBatch(new FoundationDirectAutonomyRoutePreview(funded), origin.Land,
+            roster.Select(p => p.Land).Append(origin.Land).Append(destination.Land).ToArray());
         var directFundedAudit = FoundationMixedRouteAuditor.AuditAutonomy(funded, unit,
             new[] { Evidence(6, origin.Land, destination.Land, directFunded.Route) });
         Assert.Equal(Money(complete.CostHalfMicro),
@@ -416,6 +454,8 @@ public sealed class FoundationMaritimeAutonomyTests
             new FoundationDirectAutonomyRoutePreview(aquatic, new[] { bankOrigin, bankDestination })
                 .FindRoute(bankOrigin.Land, bankDestination.Land));
         Assert.Equal(mixedRoute.CostHalfMicro, directMixed.Route.CostHalfMicro);
+        VerifyBatch(new FoundationDirectAutonomyRoutePreview(aquatic, new[] { bankOrigin, bankDestination }),
+            bankOrigin.Land, new[] { bankOrigin.Land, bankDestination.Land, bankOrigin.Land });
         var directMixedAudit = FoundationMixedRouteAuditor.AuditAutonomy(aquatic, unit,
             new[] { Evidence(7, bankOrigin.Land, bankDestination.Land, directMixed.Route) });
         Assert.Equal(Money(mixedRoute.CostHalfMicro),
