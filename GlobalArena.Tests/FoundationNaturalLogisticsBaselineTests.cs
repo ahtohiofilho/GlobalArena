@@ -540,6 +540,119 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                 _output.WriteLine($"R247E seed={seed} route={kind} arm=C_longitudinal unrepresentable=true");
             }
         }
+        // R247F: a mouth-to-headwater corridor is a more meaningful
+        // opportunity for longitudinal navigation than an adjacent pair
+        // straddling the old eligibility boundary. Select by topology only.
+        // No price or preferred route is used to pick the sample.
+        var upstream = raw.Values.GroupBy(r => r.River.Hydraulic.Edge.Flow.To)
+            .ToDictionary(g => g.Key, g => g.Select(r => r.River.Hydraulic.Edge.Flow.Edge.Value)
+                .OrderBy(id => id).ToArray());
+        var mouths = procedural.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic &&
+            ((l.A.Kind == FoundationMixedLocationKind.SeaTile && l.B.Kind == FoundationMixedLocationKind.RiverEdge) ||
+             (l.B.Kind == FoundationMixedLocationKind.SeaTile && l.A.Kind == FoundationMixedLocationKind.RiverEdge)))
+            .Select(l => l.A.Kind == FoundationMixedLocationKind.RiverEdge ? l.A.Ordinal : l.B.Ordinal)
+            .Where(oldIds.Contains).Distinct().OrderBy(id => id).ToArray();
+        ulong[] corridor = Array.Empty<ulong>();
+        foreach (ulong mouth in mouths)
+        {
+            var queue = new Queue<ulong>();
+            var depth = new Dictionary<ulong,int> { [mouth] = 0 };
+            var previous = new Dictionary<ulong,ulong>();
+            queue.Enqueue(mouth);
+            while (queue.TryDequeue(out ulong at))
+            {
+                if (!upstream.TryGetValue(raw[at].River.Hydraulic.Edge.Flow.From, out var next)) continue;
+                foreach (ulong id in next)
+                {
+                    if (!depth.TryAdd(id, depth[at] + 1)) continue;
+                    previous.Add(id,at);
+                    queue.Enqueue(id);
+                }
+            }
+            var head = depth.Where(x => !oldIds.Contains(x.Key) &&
+                raw[x.Key].River.Kind == FoundationFineRiverKind.NotCanonized)
+                .OrderByDescending(x => x.Value).ThenBy(x => x.Key).FirstOrDefault();
+            if (head.Value + 1 <= corridor.Length || head.Value == 0) continue;
+            var walk = new List<ulong> { head.Key };
+            while (walk[^1] != mouth) walk.Add(previous[walk[^1]]);
+            walk.Reverse();
+            corridor = walk.ToArray();
+        }
+        if (corridor.Length < 2)
+            _output.WriteLine($"R247F seed={seed} corridor=unavailable mouths={mouths.Length}");
+        else
+        {
+            var banksByReach = procedural.Topology.BankAccesses
+                .Where(a => a.Water.Kind == FoundationAquaticLocationKind.RiverEdge)
+                .GroupBy(a => a.Water.Ordinal).ToDictionary(g => g.Key, g => g.OrderBy(a => a.Land.Value).ToArray());
+            var mouthBank = banksByReach[corridor[0]][0];
+            int cut = Array.FindIndex(corridor, id => !oldIds.Contains(id));
+            int invisible = Array.FindIndex(corridor, id => raw[id].River.Kind == FoundationFineRiverKind.NotCanonized);
+            Assert.True(cut > 0 && invisible >= cut);
+            // At most twelve equally spaced locations plus both sides of
+            // each historical classification boundary. Diagnostic sample,
+            // not a threshold or range limit in the solver.
+            var positions = Enumerable.Range(1, Math.Min(12,corridor.Length-1))
+                .Select(i => i * (corridor.Length-1) / Math.Min(12,corridor.Length-1))
+                .Concat(new[] { cut-1,cut,invisible-1,invisible })
+                .Where(i => i > 0).Distinct().OrderBy(i => i);
+            var selected = positions.Select(i => (Position:i, Access:banksByReach[corridor[i]]
+                    .Where(a => a.Land != mouthBank.Land).Select(a => (FoundationAquaticBankAccess?)a).FirstOrDefault()))
+                .Where(x => x.Access.HasValue).Select(x => (x.Position, Access:x.Access!.Value))
+                .GroupBy(x => x.Access.Land).Select(g => g.First()).ToArray();
+            Assert.NotEmpty(selected);
+            _output.WriteLine($"R247F seed={seed} corridor_reaches={corridor.Length} mouths={mouths.Length} " +
+                $"first_old_cut={cut} first_invisible={invisible} destinations={selected.Length} origin={mouthBank.Land.Value}");
+            foreach (var (name,g) in new[] { ("A_cut",progressive), ("B_natural",procedural) })
+            {
+                var watch = Stopwatch.StartNew();
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                var idx = new FoundationMaritimeLegIndex(g,snapshot,25_000UL,20UL,
+                    FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,true);
+                var solver = new FoundationDirectAutonomyRoutePreview(idx);
+                watch.Stop();
+                _output.WriteLine($"R247F seed={seed} arm={name} phase=prepare ms={F(watch.Elapsed.TotalMilliseconds)} " +
+                    $"bytes={GC.GetAllocatedBytesForCurrentThread()-before}");
+                watch.Restart(); before = GC.GetAllocatedBytesForCurrentThread();
+                var routes = solver.FindRoutes(mouthBank.Land,selected.Select(x => x.Access.Land));
+                watch.Stop();
+                _output.WriteLine($"R247F seed={seed} arm={name} phase=batch ms={F(watch.Elapsed.TotalMilliseconds)} " +
+                    $"bytes={GC.GetAllocatedBytesForCurrentThread()-before}");
+                foreach (var (position, target) in selected)
+                {
+                    var result = Assert.IsType<FoundationDirectAutonomySearchResult>(routes[target.Land]);
+                    var audit = FoundationMixedRouteAuditor.AuditAutonomy(idx,"r247f-cargo",
+                        new[] { new FoundationAutonomyDeliveryEvidence(1UL,new CommodityId(1U),250_000UL,
+                            "r247f-cargo",FoundationMixedLocation.Ground(mouthBank.Land),
+                            FoundationMixedLocation.Ground(target.Land),result.Route) });
+                    Assert.Equal(250_000UL,audit.DeliveredCargoMicro);
+                    var receipt = Assert.Single(audit.Deliveries);
+                    var used = receipt.Steps.SelectMany(x => new[] {x.From,x.To})
+                        .Where(x => x.Kind == FoundationMixedLocationKind.RiverEdge)
+                        .Select(x => x.Ordinal).Distinct().ToArray();
+                    var groundOnly = g.FindRoute(FoundationMixedLocation.Ground(mouthBank.Land),
+                        FoundationMixedLocation.Ground(target.Land),groundOnly:true);
+                    if (groundOnly is not null) Assert.True(result.Route.CostHalfMicro <= groundOnly.CostHalfMicro);
+                    // Cheapest single uninterrupted aquatic service between
+                    // these exact terminals; it may take another water path.
+                    // Do not pretend that the designated river walk wins.
+                    var service = idx.Ports.Contains(mouthBank) && idx.Ports.Contains(target)
+                        ? idx.Quote(mouthBank,target) : null;
+                    if (service is not null)
+                        Assert.True(result.Route.CostHalfMicro <= service.TotalHalfMicro);
+                    _output.WriteLine($"R247F seed={seed} arm={name} pos={position} dest={target.Land.Value} " +
+                        $"target_flow={raw[target.Water.Ordinal].River.Hydraulic.Edge.Flow.FlowRaw} " +
+                        $"target_kind={raw[target.Water.Ordinal].River.Kind} best={result.Route.CostHalfMicro} " +
+                        $"ground={groundOnly?.CostHalfMicro.ToString() ?? "unreachable"} " +
+                        $"single_service={service?.TotalHalfMicro.ToString() ?? "unavailable"} " +
+                        $"river_reaches={used.Length} beyond_old_cut={used.Count(id => !oldIds.Contains(id))} " +
+                        $"invisible={used.Count(id => raw[id].River.Kind == FoundationFineRiverKind.NotCanonized)} " +
+                        $"min_flow={(used.Length==0?0:used.Min(id => raw[id].River.Hydraulic.Edge.Flow.FlowRaw))} " +
+                        $"last_river={(used.Length==0?0:used[^1])} ground_steps={receipt.Steps.Count(x=>x.GroundEdge.HasValue)} " +
+                        $"water_labels={result.ExpandedWaterLabels} arcs={result.ExaminedPhysicalArcs}");
+                }
+            }
+        }
         Assert.Equal(signedHash, new CanonicalWorldStateHasher().Compute(snapshot));
         Assert.Equal(hash, new CanonicalWorldStateHasher().Compute(host.Snapshot));
     }
