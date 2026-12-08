@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Diagnostics;
 using GlobalArena.Kernel;
 using GlobalArena.Runtime;
 using GlobalArena.Simulation;
@@ -437,6 +438,106 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                     _output.WriteLine($"R247D seed={seed} route={kind} arm={name} from={a.Value} to={b.Value} " +
                         $"best_half={route.CostHalfMicro} ground_only_half={groundFallback?.CostHalfMicro.ToString() ?? "unreachable"} " +
                         $"river_steps={riverSteps} sea_steps={seaSteps} ground_steps={receipt.Steps.Count(s => s.GroundEdge.HasValue)}");
+            }
+        }
+        // R247E: keep R247C ground and ocean exactly fixed, expand
+        // only the drainage graph. Test actual route decisions, including
+        // endpoints immediately beyond the old navigability cut.
+        var timer = Stopwatch.StartNew();
+        long bytesBefore = GC.GetAllocatedBytesForCurrentThread();
+        var procedural = progressive.WithProceduralNavigationResearch(world, incidence, fine,
+            operating, money, a => TrialAccess(a, Progressive));
+        long buildBytes = GC.GetAllocatedBytesForCurrentThread() - bytesBefore;
+        timer.Stop();
+        var raw = procedural.Directional.Readings.ToDictionary(r => r.River.Hydraulic.Edge.Flow.Edge.Value);
+        Assert.Equal(graph.Thermal.Readings.Count(r => r.Hydraulic.Edge.Flow.FlowRaw > 0 && r.AvailabilityMicro > 0), raw.Count);
+        Assert.Equal(progressive.Links.Where(l => l.A.Kind != FoundationMixedLocationKind.RiverEdge &&
+            l.B.Kind != FoundationMixedLocationKind.RiverEdge).ToArray(),
+            procedural.Links.Where(l => l.A.Kind != FoundationMixedLocationKind.RiverEdge &&
+            l.B.Kind != FoundationMixedLocationKind.RiverEdge).ToArray());
+        int implicitCount = raw.Values.Count(r => r.River.Kind == FoundationFineRiverKind.NotCanonized);
+        Assert.True(implicitCount > 0);
+        _output.WriteLine($"R247E seed={seed} old_nodes={progressive.Locations.Count} new_nodes={procedural.Locations.Count} " +
+            $"old_links={progressive.Links.Count} new_links={procedural.Links.Count} implicit={implicitCount} " +
+            $"build_ms={F(timer.Elapsed.TotalMilliseconds)} build_bytes={buildBytes}");
+        foreach (var reading in raw.Values.GroupBy(r => r.River.Kind))
+            _output.WriteLine($"R247E seed={seed} kind={reading.Key} n={reading.Count()} " +
+                $"down_min={reading.Min(r => r.Rate.DownstreamUnitCostMicro)} down_max={reading.Max(r => r.Rate.DownstreamUnitCostMicro)}");
+        var oldIds = progressive.Directional.Readings.Select(r => r.River.Hydraulic.Edge.Flow.Edge.Value).ToHashSet();
+        var boundaries = procedural.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic &&
+            l.A.Kind == FoundationMixedLocationKind.RiverEdge && l.B.Kind == FoundationMixedLocationKind.RiverEdge &&
+            oldIds.Contains(l.A.Ordinal) != oldIds.Contains(l.B.Ordinal)).ToArray();
+        Assert.NotEmpty(boundaries);
+        var boundary = boundaries.OrderBy(l => l.A.Ordinal).ThenBy(l => l.B.Ordinal).First();
+        var oldReach = oldIds.Contains(boundary.A.Ordinal) ? boundary.A.Ordinal : boundary.B.Ordinal;
+        var newReach = oldIds.Contains(boundary.A.Ordinal) ? boundary.B.Ordinal : boundary.A.Ordinal;
+        StrategicCellId Bank(ulong reach) => procedural.Topology.BankAccesses
+            .Where(a => a.Water.Kind == FoundationAquaticLocationKind.RiverEdge && a.Water.Ordinal == reach)
+            .OrderBy(a => a.Land.Value).First().Land;
+        var oldBank = Bank(oldReach);
+        var newBank = procedural.Topology.BankAccesses
+            .Where(a => a.Water.Kind == FoundationAquaticLocationKind.RiverEdge && a.Water.Ordinal == newReach &&
+                a.Land != oldBank).OrderBy(a => a.Land.Value).First().Land;
+        endpoints.Add(("old_cut", oldBank, newBank));
+        // Existing bank/ground congestion remains unchanged (zero history).
+        // C adds only one lagged longitudinal update from the actual B
+        // witness, for a small identical exogenous delivery. No load on
+        // rejected alternatives and no equilibrium claim.
+        var profiles = FoundationLogisticsResourceCongestionPreview.ProfilesFromAuditedGraph(
+            procedural, snapshot, new(50_000U, 1_000_000U, 500_000U),
+            1_000_000L, 500_000UL, true);
+        foreach (var (kind, a, b) in endpoints)
+        {
+            FoundationDirectAutonomySearchResult Solve(FoundationSpillMixedFreightPreview g, string arm,
+                out FoundationMixedRouteAuditResult audit)
+            {
+                var watch = Stopwatch.StartNew();
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                var index = new FoundationMaritimeLegIndex(g, snapshot, 25_000UL, 20UL,
+                    FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy, true);
+                var result = Assert.IsType<FoundationDirectAutonomySearchResult>(
+                    new FoundationDirectAutonomyRoutePreview(index).FindRoute(a,b));
+                watch.Stop();
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                audit = FoundationMixedRouteAuditor.AuditAutonomy(index, "r247e-cargo",
+                    new[] { new FoundationAutonomyDeliveryEvidence(1UL, new CommodityId(1U), 250_000UL,
+                        "r247e-cargo", FoundationMixedLocation.Ground(a), FoundationMixedLocation.Ground(b), result.Route) });
+                Assert.Equal(250_000UL, audit.DeliveredCargoMicro);
+                var steps = Assert.Single(audit.Deliveries).Steps;
+                var used = steps.SelectMany(x => new[] { x.From, x.To })
+                    .Where(x => x.Kind == FoundationMixedLocationKind.RiverEdge)
+                    .Select(x => x.Ordinal).Distinct().ToArray();
+                _output.WriteLine($"R247E seed={seed} route={kind} arm={arm} cost={result.Route.CostHalfMicro} " +
+                    $"river_reaches={used.Length} beyond_old_cut={used.Count(id => !oldIds.Contains(id))} " +
+                    $"invisible={used.Count(id => raw[id].River.Kind == FoundationFineRiverKind.NotCanonized)} " +
+                    $"min_flow={(used.Length == 0 ? 0 : used.Min(id => raw[id].River.Hydraulic.Edge.Flow.FlowRaw))} " +
+                    $"water_labels={result.ExpandedWaterLabels} arcs={result.ExaminedPhysicalArcs} " +
+                    $"ms={F(watch.Elapsed.TotalMilliseconds)} bytes={allocated}");
+                return result;
+            }
+            var control = Solve(progressive, "A_cut", out _);
+            var natural = Solve(procedural, "B_natural", out var receipt);
+            var imposed = FoundationLogisticsResourceLoadPreview.ProjectProceduralResearch(procedural, receipt.Loads)
+                .Where(l => l.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach).ToArray();
+            // Restrict to river-half profiles with observed cargo before
+            // computing the target; retain all other graph rates.
+            var usedKeys = imposed.Select(x => x.Resource).ToHashSet();
+            try
+            {
+                var next = FoundationLogisticsResourceCongestionPreview.Next(
+                    profiles.Where(p => usedKeys.Contains(p.Resource)), imposed, 4);
+                var sparse = next.Where(q => q.ForwardNextSurchargeHalfMicro != 0 || q.ReverseNextSurchargeHalfMicro != 0)
+                    .ToDictionary(q => q.Profile.Resource, q => (q.ForwardNextSurchargeHalfMicro, q.ReverseNextSurchargeHalfMicro));
+                var loaded = procedural.WithOpeningCongestion(profiles, sparse, 1_000_000L, 500_000UL);
+                var congested = Solve(loaded, "C_longitudinal", out _);
+                Assert.True(congested.Route.CostHalfMicro >= natural.Route.CostHalfMicro);
+                _output.WriteLine($"R247E seed={seed} route={kind} loaded_halves={imposed.Length} changed_halves={sparse.Count}");
+            }
+            catch (OverflowException)
+            {
+                // Do not silently saturate an unrepresentable experimental
+                // quote. Such a row is an explicit failed numeric hypothesis.
+                _output.WriteLine($"R247E seed={seed} route={kind} arm=C_longitudinal unrepresentable=true");
             }
         }
         Assert.Equal(signedHash, new CanonicalWorldStateHasher().Compute(snapshot));

@@ -53,6 +53,16 @@ public static class FoundationLogisticsResourceLoadPreview
         return ProjectCore(graph, directedLoads, id => endpoints[id]);
     }
 
+    // R247E detached graph declares its own positive-flow directional
+    // readings; do not reinstate the old navigation cut when auditing loads.
+    internal static IReadOnlyList<FoundationLogisticsResourceLoad> ProjectProceduralResearch(
+        FoundationSpillMixedFreightPreview graph, IEnumerable<FoundationMixedDirectedCargoLoad> directedLoads)
+    {
+        var endpoints = graph.Directional.Readings.ToDictionary(r => r.River.Hydraulic.Edge.Flow.Edge.Value,
+            r => (r.River.Hydraulic.Edge.Flow.From, r.River.Hydraulic.Edge.Flow.To));
+        return ProjectCore(graph, directedLoads, id => endpoints[id]);
+    }
+
     private static IReadOnlyList<FoundationLogisticsResourceLoad> ProjectCore(
         FoundationSpillMixedFreightPreview graph,
         IEnumerable<FoundationMixedDirectedCargoLoad> directedLoads,

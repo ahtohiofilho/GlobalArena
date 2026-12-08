@@ -62,12 +62,24 @@ public sealed class FoundationSpillMixedFreightPreview
         FoundationNaturalTransportSeedingPolicy operatingPolicy,
         FoundationMonetaryConstructionPolicy monetaryPolicy, uint crossingMultiplier = 4U)
     {
+        return GenerateCore(world, incidence, geography, operatingPolicy, monetaryPolicy, crossingMultiplier, false);
+    }
+
+    private static FoundationSpillMixedFreightPreview GenerateCore(WorldGenerationResult world,
+        PhysicalTacticalIncidenceMap incidence, FoundationFineFirstPhysicalGeography geography,
+        FoundationNaturalTransportSeedingPolicy operatingPolicy,
+        FoundationMonetaryConstructionPolicy monetaryPolicy, uint crossingMultiplier, bool procedural)
+    {
         var thermal = FoundationFineRiverThermalNavigation.Generate(world, incidence, geography);
-        var topology = FoundationFineAquaticTopology.GenerateSpillThermal(world, incidence, geography);
+        var topology = procedural
+            ? FoundationFineAquaticTopology.GenerateProceduralNavigationResearch(world, incidence, geography)
+            : FoundationFineAquaticTopology.GenerateSpillThermal(world, incidence, geography);
         if (thermal.SourceIdentity != topology.SourceIdentity || !topology.UsesSpillThermal)
             throw new InvalidOperationException("Mismatched spill topology.");
         ulong seaRate = operatingPolicy.Sea.FreePhysicalCostMicroPerWholeCargoUnit;
-        var directional = FoundationRiverDirectionalFreightPreview.Generate(thermal, seaRate);
+        var directional = procedural
+            ? FoundationRiverDirectionalFreightPreview.GenerateProceduralResearch(thermal, seaRate)
+            : FoundationRiverDirectionalFreightPreview.Generate(thermal, seaRate);
         var rates = directional.Readings.ToDictionary(r => r.River.Hydraulic.Edge.Flow.Edge.Value);
         var barrier = thermal.Readings.Where(r => r.Kind != FoundationFineRiverKind.NotCanonized)
             .Select(r => r.Hydraulic.Edge.Flow.Edge).ToHashSet();
@@ -315,6 +327,42 @@ public sealed class FoundationSpillMixedFreightPreview
             throw new ArgumentException("Foreign resource quotes.", nameof(quotes));
         return new(Topology, Thermal, Directional, Locations.ToArray(), result,
             QuotedSeller, IncludesHydrology);
+    }
+
+    // Research expansion on the already signed, primitive seller graph.
+    // Preserve ground and ocean rates and real coastal inventory identity;
+    // only river nodes, links and water-service costs are experimental.
+    internal FoundationSpillMixedFreightPreview WithProceduralNavigationResearch(
+        WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography,
+        FoundationNaturalTransportSeedingPolicy operating, FoundationMonetaryConstructionPolicy monetary,
+        Func<FoundationAquaticBankAccess, ulong> shoreRate)
+    {
+        if (QuotedSeller is null || Links.Any(l => l.InfrastructureOwner.HasValue || l.SellerTariffHalfMicro != 0))
+            throw new InvalidOperationException("Procedural screen needs an unfunded seller graph.");
+        var expanded = GenerateCore(world, incidence, geography, operating, monetary, 4U, true);
+        if (expanded.Topology.SourceIdentity != Topology.SourceIdentity ||
+            expanded.Topology.FineParameters != Topology.FineParameters)
+            throw new InvalidOperationException("Foreign research geography.");
+        bool River(FoundationSpillMixedLink l) => l.A.Kind == FoundationMixedLocationKind.RiverEdge ||
+            l.B.Kind == FoundationMixedLocationKind.RiverEdge;
+        var fixedLinks = Links.Where(l => !River(l)).ToDictionary(l => (l.A,l.B));
+        var readings = expanded.Directional.Readings.ToDictionary(r => r.River.Hydraulic.Edge.Flow.Edge.Value);
+        var newLinks = expanded.Links.Select(l =>
+        {
+            if (!River(l)) return fixedLinks[(l.A,l.B)];
+            if (l.PortAccess is not { } p) return l;
+            // The local shore price is unchanged. Charge a separate
+            // symmetric water-service deployment premium on the bank arc:
+            // half the excess whole-reach cost at each end. Otherwise a
+            // same-midpoint ferry would bypass every longitudinal charge.
+            ulong service = FoundationRiverDirectionalFreightPreview.ProceduralExcess(
+                readings[p.Water.Ordinal].River, operating.Sea.FreePhysicalCostMicroPerWholeCargoUnit);
+            ulong half = checked(2UL * shoreRate(p) + service);
+            return l with { AtoBHalfMicro = half, BtoAHalfMicro = half };
+        }).ToArray();
+        return new(expanded.Topology, expanded.Thermal, expanded.Directional,
+            expanded.Locations.ToArray(), newLinks, QuotedSeller, true);
     }
 
     // Detached primitive research only. The caller supplies natural

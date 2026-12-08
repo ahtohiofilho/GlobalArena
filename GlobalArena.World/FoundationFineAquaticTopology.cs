@@ -79,6 +79,21 @@ public sealed class FoundationFineAquaticTopology
                 .Select(r => r.Hydraulic.Edge.Flow), true, true);
     }
 
+    /// <summary>Detached R247E research: all positive liquid drainage with
+    /// nonzero representable thermal availability. No cartographic or
+    /// navigability threshold. Zero availability is not open water.
+    /// The normal operational and potential topology remain unchanged.</summary>
+    public static FoundationFineAquaticTopology GenerateProceduralNavigationResearch(
+        WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography)
+    {
+        var thermal = FoundationFineRiverThermalNavigation.Generate(world, incidence, geography);
+        return Build(incidence, geography, thermal.SourceIdentity,
+            FoundationFineRiverThresholds.R243GProvisionalG18,
+            thermal.Readings.Where(r => r.Hydraulic.Edge.Flow.FlowRaw > 0 && r.AvailabilityMicro > 0)
+                .Select(r => r.Hydraulic.Edge.Flow), true);
+    }
+
     // Only the world assembly may bind an already generated profile. The
     // public entry derives the signed thermal source itself.
     internal static FoundationFineAquaticTopology FromSpillThermal(PhysicalTacticalIncidenceMap incidence,
