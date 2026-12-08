@@ -222,6 +222,8 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                 fine.FineTemperatureRaw[b], fine.FineMoistureRaw[b],
                 Math.Abs(fine.FineElevationRaw[a] - fine.FineElevationRaw[b]), groundById[id.Value].Flow);
         }
+        _output.WriteLine($"R247D seed={seed} coarse_m={m} fine_m={incidence.Refinement.FineParameters.M} " +
+            $"fine_cells={incidence.FineTopology.Cells.Count} fine_edges={incidence.FineTopology.Edges.Count}");
         var progressiveRates = graph.Links.Where(x => x.GroundEdge.HasValue)
             .ToDictionary(x => x.GroundEdge!.Value.Value, x => TrialGround(x.GroundEdge!.Value, Progressive));
         void Compare(string cohort, IEnumerable<Ground> source)
@@ -244,6 +246,63 @@ public sealed class FoundationNaturalLogisticsBaselineTests
             .Count(g => g.Aggregate(0UL, (total, x) => checked(total + TrialAccess(x.PortAccess!.Value, Progressive))) <
                 progressiveRates[g.Key]);
         _output.WriteLine($"R247C seed={seed} ferry_pairs={pairs} current={oldFerryCheaper} smooth={newFerryCheaper} progressive={progressiveFerries}");
+
+        // Counterfactual equal TOTAL monetary capital and equal cargo on
+        // each alternative. Direct crossing receives all capital; ferry
+        // divides it between the two access resources. Water distance is
+        // zero for a same-reach ferry. No fictional funded snapshot.
+        var bankPairs = ports.Where(x => x.PortAccess!.Value.Water.Kind == FoundationAquaticLocationKind.RiverEdge)
+            .GroupBy(x => x.PortAccess!.Value.Water.Ordinal)
+            .Select(g => (Crossing: groundById[g.Key], Banks: g.Select(x => x.PortAccess!.Value).ToArray()))
+            .ToArray();
+        Assert.Equal(pairs, bankPairs.Length);
+        ulong Quote(ulong natural, ulong capital, ulong reference, ulong capacity, uint sensitivity, ulong cargo)
+        {
+            ulong free = FoundationInfrastructureCapitalResponse.ProjectUnitCost(natural, capital, reference);
+            ulong effectiveCapacity = FoundationLogisticsCapitalComparisonPreview.ProjectUniversalFiniteReferenceCargo(
+                capacity, capital, reference);
+            ulong target = FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(
+                free, cargo, effectiveCapacity, sensitivity, capital, reference);
+            Assert.True(target >= free);
+            if (capital == 0) Assert.Equal(natural, free);
+            if (cargo == 0) Assert.Equal(free, target);
+            return target;
+        }
+        foreach (var arm in new[] { "current", "smooth", "progressive" })
+        foreach (ulong capital in new[] { 0UL, 4_000_000UL, 36_000_000UL })
+        foreach (ulong cargo in new[] { 0UL, 250_000UL, 500_000UL, 1_000_000UL, 2_000_000UL })
+        {
+            // Compare currently supported ground funding versus a natural
+            // ferry, and a separate hypothetical equally funded ferry.
+            int naturalWins = 0, equalWins = 0;
+            double crossingSum = 0, naturalFerrySum = 0, equalFerrySum = 0;
+            foreach (var pair in bankPairs)
+            {
+                ulong natural = arm == "current" ? pair.Crossing.Active :
+                    arm == "smooth" ? pair.Crossing.Candidate : progressiveRates[pair.Crossing.Id];
+                ulong land = Quote(natural, capital, pair.Crossing.Construction,
+                    operating.Land.CargoMicroAtReferenceLoad, 50_000U, cargo);
+                ulong BankRate(FoundationAquaticBankAccess bank) => arm == "current"
+                    ? operating.Coast.FreePhysicalCostMicroPerWholeCargoUnit
+                    : TrialAccess(bank, arm == "smooth" ? Candidate : Progressive);
+                ulong ferry = pair.Banks.Aggregate(0UL, (total, bank) => checked(total +
+                    Quote(BankRate(bank), 0UL, 4_000_000UL,
+                        operating.Coast.CargoMicroAtReferenceLoad, 1_000_000U, cargo)));
+                ulong equallyFunded = pair.Banks.Aggregate(0UL, (total, bank) => checked(total +
+                    Quote(BankRate(bank), capital / 2, 4_000_000UL,
+                        operating.Coast.CargoMicroAtReferenceLoad, 1_000_000U, cargo)));
+                if (capital == 0) Assert.Equal(ferry, equallyFunded);
+                if (ferry < land) naturalWins++;
+                if (equallyFunded < land) equalWins++;
+                crossingSum += land; naturalFerrySum += ferry; equalFerrySum += equallyFunded;
+            }
+            if (capital == 0 && cargo == 0)
+                Assert.Equal(arm == "current" ? oldFerryCheaper : arm == "smooth" ? newFerryCheaper : progressiveFerries,
+                    naturalWins);
+            _output.WriteLine($"R247D seed={seed} arm={arm} capital={capital} cargo={cargo} pairs={pairs} " +
+                $"cross_mean={F(crossingSum / pairs)} natural_ferry_mean={F(naturalFerrySum / pairs)} " +
+                $"equal_ferry_mean={F(equalFerrySum / pairs)} natural_ferry_wins={naturalWins} equal_ferry_wins={equalWins}");
+        }
 
         // Signed, unfunded seller graph, not an altered economic snapshot.
         var identity = FoundationFineFirstWorldgenCanonicalSignature.Compute(world, incidence, fine);
