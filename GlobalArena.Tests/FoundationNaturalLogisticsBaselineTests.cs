@@ -603,6 +603,78 @@ public sealed class FoundationNaturalLogisticsBaselineTests
             Assert.NotEmpty(selected);
             _output.WriteLine($"R247F seed={seed} corridor_reaches={corridor.Length} mouths={mouths.Length} " +
                 $"first_old_cut={cut} first_invisible={invisible} destinations={selected.Length} origin={mouthBank.Land.Value}");
+            // R247I: bounded paired performance diagnostic on the same
+            // topology-selected OD workload. Fresh index and solver per run,
+            // one warm-up per arm, then three alternating paired repetitions.
+            // Audit and determinism checks are outside measured intervals.
+            var perfDestinations = selected.Select(x => x.Access.Land).ToArray();
+            var perfArms = new[] { ("A_cut",progressive), ("B_natural",procedural) };
+            var referenceCosts = new Dictionary<(string Arm, StrategicCellId Land),ulong>();
+            var referenceWitnesses = new Dictionary<(string Arm, StrategicCellId Land),
+                (FoundationMixedLocation From, FoundationMixedLocation To)[]>();
+            var perfRows = new List<(string Arm,double PrepareMs,double BatchMs,long PrepareBytes,long BatchBytes)>();
+            for (int repetition = 0; repetition <= 3; repetition++)
+            {
+                for (int slot = 0; slot < perfArms.Length; slot++)
+                {
+                    var (perfArm,perfGraph) = perfArms[(slot+repetition)%perfArms.Length];
+                    var perfWatch = Stopwatch.StartNew();
+                    long perfBefore = GC.GetAllocatedBytesForCurrentThread();
+                    var perfIndex = new FoundationMaritimeLegIndex(perfGraph,snapshot,25_000UL,20UL,
+                        FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,true);
+                    var perfSolver = new FoundationDirectAutonomyRoutePreview(perfIndex);
+                    perfWatch.Stop();
+                    long prepareBytes = GC.GetAllocatedBytesForCurrentThread()-perfBefore;
+                    double prepareMs = perfWatch.Elapsed.TotalMilliseconds;
+                    perfWatch.Restart();
+                    perfBefore = GC.GetAllocatedBytesForCurrentThread();
+                    var perfRoutes = perfSolver.FindRoutes(mouthBank.Land,perfDestinations);
+                    perfWatch.Stop();
+                    long batchBytes = GC.GetAllocatedBytesForCurrentThread()-perfBefore;
+                    double batchMs = perfWatch.Elapsed.TotalMilliseconds;
+                    long labels = 0, arcs = 0;
+                    foreach (var land in perfDestinations)
+                    {
+                        var found = Assert.IsType<FoundationDirectAutonomySearchResult>(perfRoutes[land]);
+                        var audit = FoundationMixedRouteAuditor.AuditAutonomy(perfIndex,"r247i-cargo",
+                            new[] {new FoundationAutonomyDeliveryEvidence(1UL,new CommodityId(1U),250_000UL,
+                                "r247i-cargo",FoundationMixedLocation.Ground(mouthBank.Land),
+                                FoundationMixedLocation.Ground(land),found.Route)});
+                        Assert.Equal(250_000UL,audit.DeliveredCargoMicro);
+                        var witness = Assert.Single(audit.Deliveries).Steps.Select(s => (s.From,s.To)).ToArray();
+                        var key = (perfArm,land);
+                        if (repetition == 0)
+                        {
+                            referenceCosts.Add(key,found.Route.CostHalfMicro);
+                            referenceWitnesses.Add(key,witness);
+                        }
+                        else
+                        {
+                            Assert.Equal(referenceCosts[key],found.Route.CostHalfMicro);
+                            Assert.Equal(referenceWitnesses[key],witness);
+                        }
+                        labels += found.ExpandedWaterLabels;
+                        arcs += found.ExaminedPhysicalArcs;
+                    }
+                    if (repetition == 0) continue;
+                    perfRows.Add((perfArm,prepareMs,batchMs,prepareBytes,batchBytes));
+                    _output.WriteLine($"R247I seed={seed} arm={perfArm} rep={repetition} slot={slot} " +
+                        $"destinations={perfDestinations.Length} prepare_ms={F(prepareMs)} batch_ms={F(batchMs)} " +
+                        $"prepare_bytes={prepareBytes} batch_bytes={batchBytes} " +
+                        $"water_labels_sum={labels} arcs_sum={arcs}");
+                }
+            }
+            foreach (var perfGroup in perfRows.GroupBy(x => x.Arm))
+            {
+                Assert.Equal(3,perfGroup.Count());
+                _output.WriteLine($"R247I seed={seed} arm={perfGroup.Key} summary=median " +
+                    $"destinations={perfDestinations.Length} nodes={(perfGroup.Key=="A_cut"?progressive:procedural).Locations.Count} " +
+                    $"links={(perfGroup.Key=="A_cut"?progressive:procedural).Links.Count} " +
+                    $"prepare_ms={F(perfGroup.Select(x => x.PrepareMs).OrderBy(x => x).ElementAt(1))} " +
+                    $"batch_ms={F(perfGroup.Select(x => x.BatchMs).OrderBy(x => x).ElementAt(1))} " +
+                    $"prepare_bytes={perfGroup.Select(x => x.PrepareBytes).OrderBy(x => x).ElementAt(1)} " +
+                    $"batch_bytes={perfGroup.Select(x => x.BatchBytes).OrderBy(x => x).ElementAt(1)}");
+            }
             // R247G: topology-only bounded subset, nearest old cut (prefer
             // at/above it) and farthest distinct sampled destination.
             var directionalPositions = new[] {
