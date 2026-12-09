@@ -3,6 +3,8 @@ using GlobalArena.Runtime;
 namespace GlobalArena.Simulation.Foundation;
 
 public sealed record FoundationGroundConsolidationResearchPolicy(uint VirginPenaltyMicro, uint RelaxationDenominator);
+public sealed record FoundationUniversalConsolidationResearchPolicy(uint VirginPenaltyMicro,
+    uint RelaxationDenominator, ulong SeaLearningCargoMicro);
 public sealed record FoundationMaritimeAutonomyResearchPolicy(
     ulong ReferenceAutonomyHalfEdges, FoundationMaritimeAutonomyLaw Law);
 
@@ -13,14 +15,17 @@ public sealed record FoundationLogisticsCongestionResearchPolicy(
     ulong RiverReferenceCargoMicro, uint SmoothingDenominator, bool ApplyToMarket = false,
     FoundationGroundConsolidationResearchPolicy? GroundConsolidation = null,
     FoundationMaritimeAutonomyResearchPolicy? MaritimeAutonomy = null,
-    bool ExcludeLongitudinalRiverCongestion = false);
+    bool ExcludeLongitudinalRiverCongestion = false,
+    FoundationUniversalConsolidationResearchPolicy? UniversalConsolidation = null);
 
 internal static class FoundationSettledLogisticsCongestion
 {
     internal static CivilizationLogisticsCongestionMemory Next(WorldState opening,
         FoundationSettledLogisticsCargo cargo, FoundationLogisticsCongestionResearchPolicy policy,
         IReadOnlyList<FoundationLogisticsResourceProfile> profiles,
-        IReadOnlyDictionary<ulong, ulong>? groundCapacities = null)
+        IReadOnlyDictionary<ulong, ulong>? groundCapacities = null,
+        IReadOnlyDictionary<FoundationUseConsolidationKey,ulong>? universalReferences = null,
+        IReadOnlyDictionary<FoundationUseConsolidationKey,ulong>? universalLoads = null)
     {
         if (opening.WorldBinding != cargo.Binding ||
             cargo.Cycle != checked(opening.Treasury.LastSettledEconomicCycleOrdinal + 1UL) ||
@@ -59,7 +64,20 @@ internal static class FoundationSettledLogisticsCongestion
                 .Where(r => r.ResidualMicro != FoundationGroundUseConsolidationPreview.ShareScale).ToArray();
             residuals = Array.AsReadOnly(updated);
         }
-        return new(p, Array.AsReadOnly(rows), residuals);
+        IReadOnlyList<CivilizationUniversalResidual>? universal = null;
+        if (policy.UniversalConsolidation is { } u)
+        {
+            if (universalReferences is null || universalLoads is null)
+                throw new InvalidOperationException("Missing audited universal consolidation evidence.");
+            var prior = ReadUniversal(opening.Treasury) ?? new Dictionary<FoundationUseConsolidationKey,uint>();
+            var next = FoundationUniversalUseConsolidationPreview.Next(universalReferences,
+                universalLoads,prior,u.RelaxationDenominator);
+            universal = Array.AsReadOnly(next.Select(kv => new CivilizationUniversalResidual(
+                (byte)kv.Key.Kind,kv.Key.Primary,kv.Key.Secondary,kv.Value)).ToArray());
+        }
+        else if (universalReferences is not null || universalLoads is not null)
+            throw new InvalidOperationException("Unexpected universal consolidation evidence.");
+        return new(p, Array.AsReadOnly(rows), residuals, universal);
     }
 
     internal static CivilizationLogisticsCongestionPolicy RequireOpeningPolicy(
@@ -71,13 +89,21 @@ internal static class FoundationSettledLogisticsCongestion
             policy.RiverReferenceCargoMicro, policy.SmoothingDenominator, policy.ApplyToMarket,
             policy.GroundConsolidation is { } ground ? new(ground.VirginPenaltyMicro, ground.RelaxationDenominator) : null,
             policy.MaritimeAutonomy is { } autonomy ? new(autonomy.ReferenceAutonomyHalfEdges, (byte)autonomy.Law) : null,
-            policy.ExcludeLongitudinalRiverCongestion);
+            policy.ExcludeLongitudinalRiverCongestion,
+            policy.UniversalConsolidation is { } u ? new(u.VirginPenaltyMicro,u.RelaxationDenominator,u.SeaLearningCargoMicro) : null);
         if (policy.MaritimeAutonomy is { } a &&
             (!policy.ApplyToMarket || a.ReferenceAutonomyHalfEdges == 0UL || !Enum.IsDefined(a.Law)))
             throw new ArgumentOutOfRangeException(nameof(policy));
         if (policy.GroundConsolidation is { } g &&
             (g.RelaxationDenominator == 0U || g.RelaxationDenominator > uint.MaxValue /
                 FoundationGroundUseConsolidationPreview.RecoveryInertiaMultiplier))
+            throw new ArgumentOutOfRangeException(nameof(policy));
+        if (policy.UniversalConsolidation is { } universal &&
+            (!policy.ApplyToMarket || policy.MaritimeAutonomy is null || policy.GroundConsolidation is not null ||
+             policy.ExcludeLongitudinalRiverCongestion || universal.VirginPenaltyMicro == 0U ||
+             universal.VirginPenaltyMicro > 1_000_000U || universal.RelaxationDenominator == 0U ||
+             universal.RelaxationDenominator > uint.MaxValue / 2U || universal.SeaLearningCargoMicro == 0UL ||
+             universal.SeaLearningCargoMicro == ulong.MaxValue))
             throw new ArgumentOutOfRangeException(nameof(policy));
         var prior = treasury.LogisticsCongestionMemory;
         if ((prior is null && treasury.HasClosedEconomicCycle) || (prior is not null && prior.Policy != p))
@@ -92,6 +118,12 @@ internal static class FoundationSettledLogisticsCongestion
             ? new FoundationMaritimeAutonomyResearchPolicy(autonomy.ReferenceAutonomyHalfEdges,
                 (FoundationMaritimeAutonomyLaw)autonomy.Law)
             : null;
+
+    internal static IReadOnlyDictionary<FoundationUseConsolidationKey,uint>? ReadUniversal(
+        CivilizationTreasuryRuntimeState treasury) =>
+        treasury.LogisticsCongestionMemory?.UniversalResiduals?.ToDictionary(r =>
+            new FoundationUseConsolidationKey((FoundationUseConsolidationKind)r.Kind,r.Primary,r.Secondary),
+            r => r.ResidualMicro);
 
     internal static IReadOnlyDictionary<ulong, uint>? ReadGround(CivilizationTreasuryRuntimeState treasury) =>
         treasury.LogisticsCongestionMemory?.GroundResiduals?.ToDictionary(r => r.Edge, r => r.ResidualMicro);

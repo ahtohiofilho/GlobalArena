@@ -116,7 +116,7 @@ internal static class FoundationMixedTemporalFinancialBridge
         var congestion = configuration.CongestionResearch is { } research
             ? FoundationSettledLogisticsCongestion.Next(beginning, logisticsCargo, research,
                 arm.AuditedResourceProfiles ?? throw new InvalidOperationException("Missing audited resource profiles."),
-                arm.AuditedGroundCapacities)
+                arm.AuditedGroundCapacities,arm.AuditedUniversalReferences,arm.AuditedUniversalLoads)
             : null;
         return new(result, sellerCargo, crossings, geometry, logisticsCargo, congestion);
     }
