@@ -74,7 +74,8 @@ internal sealed record CivilizationLogisticsCongestionPolicy(
     bool ExcludeLongitudinalRiverCongestion = false,
     CivilizationUniversalConsolidationPolicy? UniversalConsolidation = null,
     bool ProceduralRiverNavigation = false,
-    bool ProgressiveNaturalCosts = false);
+    bool ProgressiveNaturalCosts = false,
+    bool ReducedTransferCosts = false);
 internal sealed record CivilizationLogisticsSurcharge(
     byte Kind, ulong Primary, ulong Secondary, ulong Forward, ulong Reverse);
 internal sealed record CivilizationLogisticsCongestionMemory(
@@ -355,6 +356,8 @@ public sealed class CivilizationTreasuryRuntimeState
                 throw new InvalidOperationException("Procedural navigation requires universal logistics policy.");
             if (p.ProgressiveNaturalCosts && !p.ProceduralRiverNavigation)
                 throw new InvalidOperationException("Progressive natural costs require procedural navigation.");
+            if (p.ReducedTransferCosts && !p.ProgressiveNaturalCosts)
+                throw new InvalidOperationException("Reduced transfer requires progressive natural costs.");
             var universal = congestionMemory.UniversalResiduals?.ToArray();
             if ((p.UniversalConsolidation is null) != (universal is null) ||
                 (p.UniversalConsolidation is { } u &&

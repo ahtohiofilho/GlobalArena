@@ -6278,18 +6278,19 @@ public sealed class FoundationTemporalEconomicJournalGateTests
     }
 
     [Theory]
-    [InlineData(false, false, false, false, false, false, false, false, false, false)]
-    [InlineData(true, false, false, false, false, false, false, false, false, false)]
-    [InlineData(true, true, false, false, false, false, false, false, false, false)]
-    [InlineData(true, true, true, false, false, false, false, false, false, false)]
-    [InlineData(true, true, true, true, false, false, false, false, false, false)]
-    [InlineData(true, true, true, true, true, false, false, false, false, false)]
-    [InlineData(true, true, true, true, true, true, false, false, false, false)]
-    [InlineData(true, true, true, true, true, true, true, false, false, false)]
-    [InlineData(true, true, true, true, false, true, false, true, false, false)]
-    [InlineData(true, true, true, true, false, true, false, true, true, false)]
-    [InlineData(true, true, true, true, false, true, false, true, true, true)]
-    public void R219AExplicitCropUsesArrivalRemainderAndCanonicalMarketReplay(bool mixedFreight, bool retainResourceHistory, bool retainCongestion, bool applyCongestion, bool applyConsolidation, bool applyAutonomy, bool excludeLongitudinal, bool applyUniversal, bool proceduralRiver, bool progressiveCosts)
+    [InlineData(false, false, false, false, false, false, false, false, false, false, false)]
+    [InlineData(true, false, false, false, false, false, false, false, false, false, false)]
+    [InlineData(true, true, false, false, false, false, false, false, false, false, false)]
+    [InlineData(true, true, true, false, false, false, false, false, false, false, false)]
+    [InlineData(true, true, true, true, false, false, false, false, false, false, false)]
+    [InlineData(true, true, true, true, true, false, false, false, false, false, false)]
+    [InlineData(true, true, true, true, true, true, false, false, false, false, false)]
+    [InlineData(true, true, true, true, true, true, true, false, false, false, false)]
+    [InlineData(true, true, true, true, false, true, false, true, false, false, false)]
+    [InlineData(true, true, true, true, false, true, false, true, true, false, false)]
+    [InlineData(true, true, true, true, false, true, false, true, true, true, false)]
+    [InlineData(true, true, true, true, false, true, false, true, true, true, true)]
+    public void R219AExplicitCropUsesArrivalRemainderAndCanonicalMarketReplay(bool mixedFreight, bool retainResourceHistory, bool retainCongestion, bool applyCongestion, bool applyConsolidation, bool applyAutonomy, bool excludeLongitudinal, bool applyUniversal, bool proceduralRiver, bool progressiveCosts, bool reducedTransfer)
     {
         var (world, worker, _, _, incidence, fine) = Fixture();
         var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
@@ -6332,7 +6333,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy);
         var universalPolicy = new FoundationUniversalConsolidationResearchPolicy(250_000U,2U,500_000UL);
         FoundationTemporalCollectiveTurnPhase CreatePhase(bool apply, bool? autonomyOverride = null, bool? exclusionOverride = null,
-            bool? universalOverride = null, bool? proceduralOverride = null, bool? progressiveOverride = null) => new(demo.Session.GeneratedWorld, incidence,
+            bool? universalOverride = null, bool? proceduralOverride = null, bool? progressiveOverride = null, bool? transferOverride = null) => new(demo.Session.GeneratedWorld, incidence,
             new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), policy,
             fine, signature, persistentMoneyMicroPerWholeWork: 1_000_000UL, agriculture: agriculture,
             mixedSettlement: mixedFreight ? new(demo.Session.GeneratedWorld, gameplay)
@@ -6344,7 +6345,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                        ExcludeLongitudinalRiverCongestion: exclusionOverride ?? excludeLongitudinal,
                        UniversalConsolidation: (universalOverride ?? applyUniversal) ? universalPolicy : null,
                        ProceduralRiverNavigation: proceduralOverride ?? proceduralRiver,
-                       ProgressiveNaturalCosts: progressiveOverride ?? progressiveCosts) : null } : null);
+                       ProgressiveNaturalCosts: progressiveOverride ?? progressiveCosts,
+                       ReducedTransferCosts: transferOverride ?? reducedTransfer) : null } : null);
         var phase = CreatePhase(applyCongestion);
         var context = new SimulationContext(new TurnNumber(1UL), new SimulationSeed(712UL));
         var commands = new ISimulationCommand[]
@@ -6418,6 +6420,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
         Assert.Equal(applyUniversal ? universalPolicy : null,sale.UniversalConsolidation);
         Assert.Equal(proceduralRiver,sale.ProceduralRiverNavigation);
         Assert.Equal(progressiveCosts,sale.ProgressiveNaturalCosts);
+        Assert.Equal(reducedTransfer,sale.ReducedTransferCosts);
         if (applyAutonomy)
         {
             Assert.Equal(hash.Compute(next), hash.Compute(phase.ReplayPersistentJournal(beginning, resolved.EventLog, context)));
@@ -6478,7 +6481,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             }
             Console.WriteLine($"GA_NEXT_R244H_PERSISTENT_PASS goods={sale.ProducedGoodsMicro} food={intake.Count} construction=true replay=true");
         }
-        Assert.Equal(progressiveCosts ? CanonicalWorldStateHasher.ProgressiveNaturalCostsFormatVersion :
+        Assert.Equal(reducedTransfer ? CanonicalWorldStateHasher.ReducedTransferCostsFormatVersion :
+                 progressiveCosts ? CanonicalWorldStateHasher.ProgressiveNaturalCostsFormatVersion :
                 proceduralRiver ? CanonicalWorldStateHasher.ProceduralRiverNavigationFormatVersion :
                 applyUniversal ? CanonicalWorldStateHasher.UniversalConsolidationFormatVersion :
                 excludeLongitudinal ? CanonicalWorldStateHasher.LongitudinalCongestionExclusionFormatVersion :
@@ -6519,7 +6523,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             Assert.Equal(2UL, secondState.Treasury.LastSettledEconomicCycleOrdinal);
             Assert.Equal(secondSale.AuditedLogisticsCargo!.Rows.ToArray(),
                 FoundationSettledLogisticsCargo.ReadPersistedRows(secondState.Treasury)!.ToArray());
-            Assert.Equal(progressiveCosts ? CanonicalWorldStateHasher.ProgressiveNaturalCostsFormatVersion :
+            Assert.Equal(reducedTransfer ? CanonicalWorldStateHasher.ReducedTransferCostsFormatVersion :
+                 progressiveCosts ? CanonicalWorldStateHasher.ProgressiveNaturalCostsFormatVersion :
                 proceduralRiver ? CanonicalWorldStateHasher.ProceduralRiverNavigationFormatVersion :
                 applyUniversal ? CanonicalWorldStateHasher.UniversalConsolidationFormatVersion :
                 excludeLongitudinal ? CanonicalWorldStateHasher.LongitudinalCongestionExclusionFormatVersion :
@@ -6550,7 +6555,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                 // references; ocean rows remain distinct from finite cargo.
                 var signedGraph = FoundationSpillMixedFreightPreview.FromSnapshot(beginning,
                     demo.Session.GeneratedWorld,incidence,fine,gameplay.OperatingTransport,gameplay.MonetaryConstruction,
-                    beginning.Civilizations.Civilizations.First(),proceduralRiverNavigation:proceduralRiver,progressiveNaturalCosts:progressiveCosts);
+                    beginning.Civilizations.Civilizations.First(),proceduralRiverNavigation:proceduralRiver,progressiveNaturalCosts:progressiveCosts,reducedTransferCosts:reducedTransfer);
                 if (proceduralRiver)
                 {
                     Assert.True(secondSale.ProceduralRiverNavigation);
@@ -6568,6 +6573,14 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     Assert.ThrowsAny<Exception>(() => CreatePhase(true,progressiveOverride:false)
                         .Resolve(new TurnResolutionInput(next,Array.Empty<ISimulationCommand>(),secondContext),next));
                 }
+                if (reducedTransfer)
+                {
+                    Assert.True(secondSale.ReducedTransferCosts);
+                    Assert.ThrowsAny<Exception>(() => CreatePhase(true,transferOverride:false)
+                        .ReplayPersistentJournal(beginning,resolved.EventLog,context));
+                    Assert.ThrowsAny<Exception>(() => CreatePhase(true,transferOverride:false)
+                        .Resolve(new TurnResolutionInput(next,Array.Empty<ISimulationCommand>(),secondContext),next));
+                }
                 var profiles = FoundationLogisticsResourceCongestionPreview.ProfilesFromAuditedGraph(signedGraph,beginning,
                     new(50_000U,1_000_000U,500_000U),1_000_000L,500_000UL);
                 var refs = FoundationUniversalUseConsolidationPreview.References(signedGraph,profiles,500_000UL);
@@ -6583,7 +6596,7 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                             previous.GetValueOrDefault(key,1_000_000U),used.GetValueOrDefault(key),refs[key],2U),
                             current.GetValueOrDefault(key,1_000_000U));
                     Assert.Equal(ev.GrossSalesScaled,ev.PhysicalFreightScaled+ev.TotalCivilizationCreditsScaled);
-                    _output.WriteLine($"{(progressiveCosts ? "R247U" : proceduralRiver ? "R247T" : "R247S")} cycle={ev.EconomicCycleOrdinal} goods={ev.ProducedGoodsMicro} " +
+                    _output.WriteLine($"{(reducedTransfer ? "R247Y" : progressiveCosts ? "R247U" : proceduralRiver ? "R247T" : "R247S")} cycle={ev.EconomicCycleOrdinal} goods={ev.ProducedGoodsMicro} " +
                         $"memory={current.Count} sea={current.Keys.Count(k => k.Kind == FoundationUseConsolidationKind.OpenSeaEdge)} " +
                         $"mouth={current.Keys.Count(k => k.Kind == FoundationUseConsolidationKind.MouthSeaHalf)} replay=true");
                 }
@@ -6695,7 +6708,8 @@ public sealed class FoundationTemporalEconomicJournalGateTests
                     Assert.Equal(applyAutonomy ? autonomyPolicy : null, closeEvent.MaritimeAutonomy);
                     Assert.Equal(applyAutonomy ? autonomyPolicy : null,
                         FoundationSettledLogisticsCongestion.ReadAutonomy(closedState.Treasury));
-                    Assert.Equal(progressiveCosts ? CanonicalWorldStateHasher.ProgressiveNaturalCostsFormatVersion :
+                    Assert.Equal(reducedTransfer ? CanonicalWorldStateHasher.ReducedTransferCostsFormatVersion :
+                 progressiveCosts ? CanonicalWorldStateHasher.ProgressiveNaturalCostsFormatVersion :
                 proceduralRiver ? CanonicalWorldStateHasher.ProceduralRiverNavigationFormatVersion :
                 applyUniversal ? CanonicalWorldStateHasher.UniversalConsolidationFormatVersion :
                 excludeLongitudinal ? CanonicalWorldStateHasher.LongitudinalCongestionExclusionFormatVersion :
