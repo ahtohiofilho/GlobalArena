@@ -17,6 +17,8 @@ internal static class GaExplicitEconomicQaConfiguration
     // Explicit manual QA mode only. Unset preserves all historical launchers.
     internal static string LogisticsQaMode =>
         System.Environment.GetEnvironmentVariable("GA_NEXT_R246_LOGISTICS_QA") ?? "";
+    internal static bool IntegratedLogisticsSmokeEnabled =>
+        System.Environment.GetEnvironmentVariable("GA_NEXT_R247V_LOGISTICS_SMOKE") == "1";
 
     private static readonly CivilizationId Red = new(1UL);
     private static readonly CivilizationId Blue = new(2UL);
@@ -395,13 +397,16 @@ internal static class GaExplicitEconomicQaConfiguration
             throw new InvalidOperationException("River width/resistance requires explicit signed mixed construction QA.");
         string logisticsQa = LogisticsQaMode;
         if (logisticsQa.Length != 0 &&
-            (logisticsQa is not ("linear" or "autonomy") ||
+            (logisticsQa is not ("linear" or "autonomy" or "integrated") ||
              !automatic || !balancedEconomy || !enablePersistentOrders ||
              !enableLocalEconomy || !enableConstructionPreview || !riverConstructionWidth ||
              !continuousRiverResistance || NavalPreviewEnabled ||
              System.Environment.GetEnvironmentVariable("GA_NEXT_R244_MIXED_TRADE") != "1" ||
              System.Environment.GetEnvironmentVariable("GA_NEXT_OPERATIONAL_PREVIEW") == "1"))
             throw new InvalidOperationException("R246 logistics QA requires the signed balanced mixed continuous-river automatic-birth profile.");
+        bool integratedLogistics = logisticsQa == "integrated";
+        if (IntegratedLogisticsSmokeEnabled && (!integratedLogistics || AutomaticBirthSmokeEnabled))
+            throw new InvalidOperationException("R247V smoke requires the isolated integrated logistics profile.");
         var configuration = Profile(enableCropPreview, enableLocalEconomy, BoundedTradePreviewEnabled, unitOpening, recalibratedCoast,
             primitiveDemand: modernSingleton, mineralMarket: mineralMarket, marginalAllocation: maturingEconomy,
             balancedEconomy: balancedEconomy, sustainabilityDemandMicro: sustainabilityCandidate,
@@ -602,11 +607,14 @@ internal static class GaExplicitEconomicQaConfiguration
         FoundationLogisticsCongestionResearchPolicy? logisticsResearch = logisticsQa.Length == 0 ? null :
             new FoundationLogisticsCongestionResearchPolicy(
                 new(50_000U, 1_000_000U, 500_000U), 1_000_000L, 500_000UL, 4U,
-                ApplyToMarket: true, GroundConsolidation: new(250_000U, 2U),
-                MaritimeAutonomy: logisticsQa == "autonomy"
+                ApplyToMarket: true, GroundConsolidation: integratedLogistics ? null : new(250_000U, 2U),
+                MaritimeAutonomy: logisticsQa is "autonomy" or "integrated"
                     ? new FoundationMaritimeAutonomyResearchPolicy(20UL,
                         FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy) : null,
-                ExcludeLongitudinalRiverCongestion: true);
+                ExcludeLongitudinalRiverCongestion: !integratedLogistics,
+                UniversalConsolidation: integratedLogistics ? new(250_000U, 2U, 500_000UL) : null,
+                ProceduralRiverNavigation: integratedLogistics,
+                ProgressiveNaturalCosts: integratedLogistics);
         var host = new FoundationTacticalHumanAiTurnHost(
             demo.Session, demo.Incidence, demo.HumanCivilizations,
             // Full-map QA only; normal and existing smoke launchers unchanged.
@@ -635,7 +643,9 @@ internal static class GaExplicitEconomicQaConfiguration
                     { RetainLogisticsCargoHistory = logisticsResearch is not null,
                       CongestionResearch = logisticsResearch } : null);
         if (logisticsResearch is not null)
-            global::Godot.GD.Print($"GA_NEXT_R246_LOGISTICS_READY mode={logisticsQa} congestion=true river_longitudinal_congestion=false consolidation=true recovery_inertia=2 experimental=true");
+            global::Godot.GD.Print($"GA_NEXT_R246_LOGISTICS_READY mode={logisticsQa} congestion=true river_longitudinal_congestion={(integratedLogistics ? "true" : "false")} consolidation=true recovery_inertia=2 experimental=true");
+        if (integratedLogistics)
+            global::Godot.GD.Print("GA_NEXT_R247V_LOGISTICS_READY mode=integrated universal=true procedural=true progressive=true hash_v=47 experimental=true");
         if (System.Environment.GetEnvironmentVariable("GA_NEXT_R245E_INTEGRATED_AUDIT") == "1")
         {
             if (!configuration.OperatingTransport.UseContinuousRiverResistance ||

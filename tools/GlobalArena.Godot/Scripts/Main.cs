@@ -838,7 +838,14 @@ public partial class Main : Control
                     string logisticsQa = GaExplicitEconomicQaConfiguration.LogisticsQaMode;
                     if (logisticsQa.Length != 0)
                     {
-                        uint expected = GlobalArena.Simulation.CanonicalWorldStateHasher.LongitudinalCongestionExclusionFormatVersion;
+                        bool integrated = logisticsQa == "integrated";
+                        uint expected = integrated
+                            ? GlobalArena.Simulation.CanonicalWorldStateHasher.ProgressiveNaturalCostsFormatVersion
+                            : GlobalArena.Simulation.CanonicalWorldStateHasher.LongitudinalCongestionExclusionFormatVersion;
+                        if (integrated && (receipt.TemporalEconomicSettlement is not { } temporal ||
+                            temporal.UniversalConsolidation is null || !temporal.ProceduralRiverNavigation ||
+                            !temporal.ProgressiveNaturalCosts))
+                            throw new InvalidOperationException("R247V QA close lost integrated policy evidence.");
                         if (receipt.Hash.FormatVersion != expected || !receipt.ReplayMatched ||
                             settlement.SoldAndConsumedGoodsMicro != settlement.ProducedGoodsMicro)
                             throw new InvalidOperationException("R246 QA close did not preserve its signed logistics policy and settlement.");
@@ -857,6 +864,8 @@ public partial class Main : Control
                     _lastDemographicPreviewReceipt = receipt;
                 if (GaExplicitEconomicQaConfiguration.IntegratedProductiveSmokeEnabled)
                     _integratedProductiveReceipt = receipt;
+                if (GaExplicitEconomicQaConfiguration.IntegratedLogisticsSmokeEnabled)
+                    _integratedLogisticsReceipt = receipt;
                 if (GaExplicitEconomicQaConfiguration.AutomaticBirthSmokeEnabled)
                     _automaticBirthReceipt = receipt;
                 if (GaExplicitEconomicQaConfiguration.IndependentEconomySmokeEnabled)
@@ -2627,7 +2636,9 @@ public partial class Main : Control
                 $"worker={first.Id.Value} coarse_preview_focus={first.CellId.Value} " +
                 $"physical_worker_location_authoritative={(_tacticalHost is not null).ToString().ToLowerInvariant()} " +
                 "tactical_visible=true");
-            if (GaExplicitEconomicQaConfiguration.AutomaticBirthSmokeEnabled)
+            if (GaExplicitEconomicQaConfiguration.IntegratedLogisticsSmokeEnabled)
+                _ = ExerciseIntegratedLogisticsSmoke();
+            else if (GaExplicitEconomicQaConfiguration.AutomaticBirthSmokeEnabled)
                 _ = ExerciseAutomaticBirthSmoke();
             else if (GaExplicitEconomicQaConfiguration.IndependentEconomySmokeEnabled)
                 _ = ExerciseIndependentEconomySmoke();

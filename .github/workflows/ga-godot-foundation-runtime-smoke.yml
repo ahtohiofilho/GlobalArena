@@ -536,6 +536,39 @@ jobs:
             test -s "$GA_NEXT_R23110_ATLAS_SCREENSHOT_DIR/$stage.png"
           done
           if grep -E 'GA_NEXT_R213_PERSISTENT_UI_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/atlas-trade.log"; then exit 1; fi
+      - name: R247V integrated logistics real host and two journal closes
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW: '1'
+          GA_NEXT_INTERACTIVE_ECONOMY_PREVIEW: '1'
+          GA_NEXT_QA_LOCAL_SITE_MARKERS: '1'
+          GA_NEXT_CONSTRUCTION_PREVIEW: '1'
+          GA_NEXT_PERSISTENT_ORDERS: '1'
+          GA_NEXT_CROP_PREVIEW: '1'
+          GA_NEXT_LOCAL_ECONOMY_PREVIEW: '1'
+          GA_NEXT_R235_PRODUCTIVE_PREVIEW: '1'
+          GA_NEXT_R233E_AUTONOMOUS_AI: '1'
+          GA_NEXT_R238_MATURITY_PREVIEW: '1'
+          GA_NEXT_R238_BALANCED_PREVIEW: '1'
+          GA_NEXT_R239_AUTOMATIC_BIRTHS: '1'
+          GA_NEXT_R244_MIXED_TRADE: '1'
+          GA_NEXT_R245A_RIVER_CONSTRUCTION_WIDTH: '1'
+          GA_NEXT_R245C_CONTINUOUS_RIVER_RESISTANCE: '1'
+          GA_NEXT_R246_LOGISTICS_QA: 'integrated'
+          GA_NEXT_R247V_LOGISTICS_SMOKE: '1'
+        run: |
+          set -euo pipefail
+          xvfb-run -a -s "-screen 0 1600x1000x24" \
+            timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility \
+            2>&1 | tee "$RUNNER_TEMP/ga-godot/r247v-logistics.log"
+          grep -q 'GA_NEXT_R247V_LOGISTICS_READY mode=integrated' "$RUNNER_TEMP/ga-godot/r247v-logistics.log"
+          for cycle in 1 2; do
+            grep -q "GA_NEXT_R247V_CLOSE cycle=$cycle hash_v=47 replay=true publication=true" "$RUNNER_TEMP/ga-godot/r247v-logistics.log"
+          done
+          grep -q 'GA_NEXT_R247V_SMOKE_PASS closes=2 hash_v=47 replay=true' "$RUNNER_TEMP/ga-godot/r247v-logistics.log"
+          if grep -E 'GA_NEXT_R247V_SMOKE_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/r247v-logistics.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -543,6 +576,7 @@ jobs:
           name: ga-godot-472-mono-scene-smoke
           path: |
             ${{ runner.temp }}/ga-godot/atlas-trade.log
+            ${{ runner.temp }}/ga-godot/r247v-logistics.log
             ${{ runner.temp }}/ga-godot/atlas-trade/*.png
             ${{ runner.temp }}/ga-godot/version.log
             ${{ runner.temp }}/ga-godot/import.log
