@@ -517,6 +517,34 @@ public sealed class FoundationNaturalLogisticsBaselineTests
             }
             var control = Solve(progressive, "A_cut", out _);
             var natural = Solve(procedural, "B_natural", out var receipt);
+            if (kind == "old_cut")
+            {
+                // R247L: actual audited winner, not imposed route usage.
+                // Use 0.5 cargo as an explicit ocean learning fixture,
+                // independent of (unbounded) ocean congestion capacity.
+                var learning = FoundationUniversalUseConsolidationPreview.References(procedural,profiles,500_000UL);
+                var actual = FoundationUniversalUseConsolidationPreview.Project(procedural,receipt.Loads);
+                var noMemory = new Dictionary<FoundationUseConsolidationKey,uint>();
+                var memory = FoundationUniversalUseConsolidationPreview.Next(learning,actual,noMemory,2);
+                Assert.All(memory.Keys,k => Assert.Contains(k,actual.Keys));
+                Assert.All(memory.Values,p => Assert.InRange(p,0U,999_999U));
+                _output.WriteLine($"R247L seed={seed} audited_resources={actual.Count} memory_rows={memory.Count} " +
+                    $"sea_memory={memory.Keys.Count(k => k.Kind == FoundationUseConsolidationKind.OpenSeaEdge)} " +
+                    $"river_memory={memory.Keys.Count(k => k.Kind == FoundationUseConsolidationKind.RiverHalfReach)}");
+                // Explicit projection-only stress fixture, not market evidence:
+                // opposite traffic on a genuine ocean edge must share one key.
+                var seaLink = procedural.Links.First(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic &&
+                    l.A.Kind == FoundationMixedLocationKind.SeaTile && l.B.Kind == FoundationMixedLocationKind.SeaTile);
+                var oceanLoad = FoundationUniversalUseConsolidationPreview.Project(procedural,new[] {
+                    new FoundationMixedDirectedCargoLoad(seaLink.A,seaLink.B,seaLink.Kind,new CommodityId(1U),250_000UL),
+                    new FoundationMixedDirectedCargoLoad(seaLink.B,seaLink.A,seaLink.Kind,new CommodityId(2U),250_000UL) });
+                var ocean = Assert.Single(oceanLoad);
+                Assert.Equal(FoundationUseConsolidationKind.OpenSeaEdge,ocean.Key.Kind);
+                Assert.Equal(500_000UL,ocean.Value);
+                Assert.Equal(500_000UL,learning[ocean.Key]);
+                var oceanMemory = FoundationUniversalUseConsolidationPreview.Next(learning,oceanLoad,noMemory,2);
+                Assert.Equal(750_000U,oceanMemory[ocean.Key]);
+            }
             var imposed = FoundationLogisticsResourceLoadPreview.ProjectProceduralResearch(procedural, receipt.Loads)
                 .Where(l => l.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach).ToArray();
             // Restrict to river-half profiles with observed cargo before
