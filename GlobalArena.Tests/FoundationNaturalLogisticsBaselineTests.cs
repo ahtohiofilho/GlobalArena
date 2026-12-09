@@ -924,6 +924,93 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                     }
                     DirectionalCase("mouth_to_head",mouthBank.Land,target.Land,mouthBank,target,result);
                     DirectionalCase("head_to_mouth",target.Land,mouthBank.Land,target,mouthBank,reverse);
+                    // R247O: one bounded lagged routing stress case, using
+                    // the previously identified switch-sensitive corridor.
+                    // Cargo is exogenous; actual winning paths are not.
+                    // No market allocation or route-benefit assertion.
+                    if (seed == 20261014UL && name == "B_natural" &&
+                        position == selected.Max(x => x.Position))
+                    {
+                        var stressReferences = FoundationUniversalUseConsolidationPreview.References(
+                            procedural,profiles,500_000UL);
+                        foreach (var (stressArm,stressPenalty) in new[] {("congestion",0U),("combined",250_000U)})
+                        {
+                            IReadOnlyDictionary<FoundationUseConsolidationKey,uint> stressMemory =
+                                new Dictionary<FoundationUseConsolidationKey,uint>();
+                            IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)> stressCongestion =
+                                new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>();
+                            IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> stressPreviousLoads =
+                                new Dictionary<FoundationUseConsolidationKey,ulong>();
+                            (FoundationMixedLocation From,FoundationMixedLocation To)[]? stressPreviousPath = null;
+                            int stressSwitches = 0, stressReturns = 0;
+                            var stressPaths = new List<(FoundationMixedLocation From,FoundationMixedLocation To)[]>();
+                            var stressTotalCost = System.Numerics.BigInteger.Zero;
+                            var stressTotalChurn = System.Numerics.BigInteger.Zero;
+                            const ulong stressCargo = 1_000_000UL;
+                            const string stressUnit = "r247o-cargo";
+                            for (int stressCycle = 1; stressCycle <= 8; stressCycle++)
+                            {
+                                var stressGraph = procedural.WithUniversalConsolidationResearch(
+                                    profiles,stressMemory,stressCongestion,stressPenalty,1_000_000L,500_000UL);
+                                var stressIndex = new FoundationMaritimeLegIndex(stressGraph,snapshot,25_000UL,20UL,
+                                    FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,true,allowSeaConsolidation:true);
+                                var stressWinner = Assert.IsType<FoundationDirectAutonomySearchResult>(
+                                    new FoundationDirectAutonomyRoutePreview(stressIndex).FindRoute(mouthBank.Land,target.Land));
+                                var stressAudit = FoundationMixedRouteAuditor.AuditAutonomy(stressIndex,stressUnit,
+                                    new[] {new FoundationAutonomyDeliveryEvidence(1UL,new CommodityId(1U),stressCargo,
+                                        stressUnit,FoundationMixedLocation.Ground(mouthBank.Land),
+                                        FoundationMixedLocation.Ground(target.Land),stressWinner.Route)});
+                                Assert.Equal(stressCargo,stressAudit.DeliveredCargoMicro);
+                                var stressReceipt = Assert.Single(stressAudit.Deliveries);
+                                var stressPath = stressReceipt.Steps.Select(s => (s.From,s.To)).ToArray();
+                                bool stressChanged = stressPreviousPath is not null &&
+                                    !stressPreviousPath.SequenceEqual(stressPath);
+                                int stressPathId = stressPaths.FindIndex(p => p.SequenceEqual(stressPath));
+                                if (stressChanged)
+                                {
+                                    stressSwitches++;
+                                    if (stressPathId >= 0) stressReturns++;
+                                }
+                                if (stressPathId < 0)
+                                {
+                                    stressPathId = stressPaths.Count;
+                                    stressPaths.Add(stressPath);
+                                }
+                                var stressFinite = FoundationLogisticsResourceLoadPreview.ProjectProceduralResearch(
+                                    procedural,stressAudit.Loads);
+                                var stressActual = FoundationUniversalUseConsolidationPreview.Project(
+                                    procedural,stressAudit.Loads);
+                                var stressNextCongestion = FoundationLogisticsResourceCongestionPreview.NextSparse(
+                                    profiles,stressFinite,4,stressCongestion)
+                                    .Where(q => q.ForwardNextSurchargeHalfMicro != 0 || q.ReverseNextSurchargeHalfMicro != 0)
+                                    .ToDictionary(q => q.Profile.Resource,q => (q.ForwardNextSurchargeHalfMicro,q.ReverseNextSurchargeHalfMicro));
+                                var stressNextMemory = stressPenalty == 0 ? stressMemory :
+                                    FoundationUniversalUseConsolidationPreview.Next(stressReferences,stressActual,stressMemory,2);
+                                var stressChurn = stressPreviousLoads.Keys.Union(stressActual.Keys)
+                                    .Aggregate(System.Numerics.BigInteger.Zero,(sum,key) => sum +
+                                        System.Numerics.BigInteger.Abs(new System.Numerics.BigInteger(
+                                            stressActual.GetValueOrDefault(key))-stressPreviousLoads.GetValueOrDefault(key)));
+                                if (stressCycle > 1) stressTotalChurn += stressChurn;
+                                stressTotalCost += stressWinner.Route.CostHalfMicro;
+                                var stressReaches = stressPath.SelectMany(p => new[] {p.From,p.To})
+                                    .Where(n => n.Kind == FoundationMixedLocationKind.RiverEdge)
+                                    .Select(n => n.Ordinal).Distinct().ToArray();
+                                Assert.All(stressNextMemory.Values,p => Assert.InRange(p,0U,999_999U));
+                                if (stressPenalty == 0) Assert.Empty(stressNextMemory);
+                                _output.WriteLine($"R247O seed={seed} pos={position} arm={stressArm} cycle={stressCycle} " +
+                                    $"cost={stressWinner.Route.CostHalfMicro} path={stressPathId+1} changed={stressChanged} " +
+                                    $"river_reaches={stressReaches.Length} ground_steps={stressReceipt.Steps.Count(s => s.GroundEdge.HasValue)} " +
+                                    $"churn={stressChurn} memory={stressNextMemory.Count} congestion={stressNextCongestion.Count}");
+                                stressPreviousPath = stressPath;
+                                stressPreviousLoads = stressActual;
+                                stressMemory = stressNextMemory;
+                                stressCongestion = stressNextCongestion;
+                            }
+                            _output.WriteLine($"R247O seed={seed} pos={position} arm={stressArm} summary=8cycles " +
+                                $"switches={stressSwitches} returns={stressReturns} distinct_paths={stressPaths.Count} " +
+                                $"total_cost={stressTotalCost} transition_churn={stressTotalChurn}");
+                        }
+                    }
                     // R247H: one pair per seed, chosen by topology before
                     // pricing. Compare identical aggregate cargo in one or
                     // both directions; audit both winners together before
