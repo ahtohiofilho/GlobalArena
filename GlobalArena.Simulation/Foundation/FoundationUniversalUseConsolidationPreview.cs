@@ -7,7 +7,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal enum FoundationUseConsolidationKind : byte
 {
     GroundCrossing = 1, MaritimeAccess = 2, RiverBankAccess = 3,
-    RiverHalfReach = 4, OpenSeaEdge = 5
+    RiverHalfReach = 4, OpenSeaEdge = 5, MouthSeaHalf = 6
 }
 
 internal readonly record struct FoundationUseConsolidationKey(
@@ -25,7 +25,7 @@ internal static class FoundationUniversalUseConsolidationPreview
             FoundationUseConsolidationKind.MaritimeAccess or
             FoundationUseConsolidationKind.RiverBankAccess => Scale,
             FoundationUseConsolidationKind.RiverHalfReach => 400_000U,
-            FoundationUseConsolidationKind.OpenSeaEdge => 100_000U,
+            FoundationUseConsolidationKind.OpenSeaEdge or FoundationUseConsolidationKind.MouthSeaHalf => 100_000U,
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
         return checked((uint)(((ulong)groundPenaltyMicro * relative + Scale / 2) / Scale));
@@ -52,6 +52,20 @@ internal static class FoundationUniversalUseConsolidationPreview
     internal static FoundationUseConsolidationKey Sea(FoundationMixedLocation a, FoundationMixedLocation b) =>
         new(FoundationUseConsolidationKind.OpenSeaEdge,Math.Min(a.Ordinal,b.Ordinal),Math.Max(a.Ordinal,b.Ordinal));
 
+    // A mouth has one river half and one ocean half. Its ocean key is
+    // typed and orientation independent (river edge, sea tile).
+    internal static bool Mouth(FoundationMixedLocation a, FoundationMixedLocation b) =>
+        (a.Kind == FoundationMixedLocationKind.RiverEdge && b.Kind == FoundationMixedLocationKind.SeaTile) ||
+        (b.Kind == FoundationMixedLocationKind.RiverEdge && a.Kind == FoundationMixedLocationKind.SeaTile);
+
+    internal static FoundationUseConsolidationKey MouthSea(FoundationMixedLocation a, FoundationMixedLocation b)
+    {
+        if (!Mouth(a,b)) throw new ArgumentException("Expected river-sea mouth.");
+        return new(FoundationUseConsolidationKind.MouthSeaHalf,
+            a.Kind == FoundationMixedLocationKind.RiverEdge ? a.Ordinal : b.Ordinal,
+            a.Kind == FoundationMixedLocationKind.SeaTile ? a.Ordinal : b.Ordinal);
+    }
+
     // Finite references are natural (not capital-expanded capacity).
     // Ocean learning cargo is explicitly supplied, never an ocean capacity.
     internal static IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> References(
@@ -60,25 +74,29 @@ internal static class FoundationUniversalUseConsolidationPreview
     {
         ValidateReference(seaLearningCargoMicro);
         var result = finite.ToDictionary(p => Finite(p.Resource),p => p.NaturalReferenceCargoMicro);
-        foreach (var link in graph.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic && OpenSea(l.A,l.B)))
-            result.Add(Sea(link.A,link.B),seaLearningCargoMicro);
+        foreach (var link in graph.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic))
+        {
+            if (OpenSea(link.A,link.B)) result.Add(Sea(link.A,link.B),seaLearningCargoMicro);
+            else if (Mouth(link.A,link.B)) result.Add(MouthSea(link.A,link.B),seaLearningCargoMicro);
+        }
         foreach (ulong reference in result.Values) ValidateReference(reference);
         return result;
     }
 
     // Reuse the existing validated river/ground/port decomposition.
     // Every traversal is validated before adding ocean-only memory cargo.
-    // River-sea mouth links contribute their river half; no separate sea
-    // half memory at this boundary in this initial detached diagnostic.
+    // A river-sea link contributes one finite river half and one separate
+    // non-capacity-limited sea half. Both see the same traversed cargo.
     internal static IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> Project(
         FoundationSpillMixedFreightPreview graph, IEnumerable<FoundationMixedDirectedCargoLoad> directedLoads)
     {
         var rows = directedLoads.ToArray();
         var result = FoundationLogisticsResourceLoadPreview.ProjectProceduralResearch(graph,rows)
             .ToDictionary(l => Finite(l.Resource),l => l.CargoMicro);
-        foreach (var row in rows.Where(r => r.Kind == FoundationMixedFreightLinkKind.Aquatic && OpenSea(r.From,r.To)))
+        foreach (var row in rows.Where(r => r.Kind == FoundationMixedFreightLinkKind.Aquatic &&
+            (OpenSea(r.From,r.To) || Mouth(r.From,r.To))))
         {
-            var key = Sea(row.From,row.To);
+            var key = OpenSea(row.From,row.To) ? Sea(row.From,row.To) : MouthSea(row.From,row.To);
             result[key] = checked(result.GetValueOrDefault(key)+row.CargoMicro);
         }
         return result;

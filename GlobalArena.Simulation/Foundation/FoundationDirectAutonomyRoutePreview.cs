@@ -183,9 +183,10 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 {
                     last = chain[i++];
                     witness.Add(last.Via!.Link);
-                    if (last.Via.SeaDistance == 2UL)
-                        seaConsolidation = checked(seaConsolidation + last.Via.Additive);
-                    else river = checked(river + last.Via.Additive);
+                    ulong seaCharge = last.Via.SeaDistance == 2UL
+                        ? last.Via.Additive : last.Via.Link.MouthSeaConsolidationHalfMicro;
+                    seaConsolidation = checked(seaConsolidation + seaCharge);
+                    river = checked(river + last.Via.Additive - seaCharge);
                 }
                 if (i >= chain.Count || chain[i].Via!.Link.Kind != FoundationMixedFreightLinkKind.PortAccess)
                     throw new InvalidOperationException("Missing paid arrival.");

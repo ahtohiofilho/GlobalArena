@@ -561,6 +561,88 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                 Assert.Equal(50_938UL,SameEdge(familiar).AtoBHalfMicro);
                 var pricedIndex = new FoundationMaritimeLegIndex(virgin,snapshot,25_000UL,20UL,
                     FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,true,allowSeaConsolidation:true);
+                // R247Q: verify the real mouth resource in both directions.
+                // This is an explicit load projection, not a forced market path.
+                var mouthLink = procedural.Links.FirstOrDefault(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic &&
+                    FoundationUniversalUseConsolidationPreview.Mouth(l.A,l.B));
+                if (mouthLink is not null)
+                {
+                    var mouthKey = FoundationUniversalUseConsolidationPreview.MouthSea(mouthLink.A,mouthLink.B);
+                    Assert.Equal(mouthKey,FoundationUniversalUseConsolidationPreview.MouthSea(mouthLink.B,mouthLink.A));
+                    var mouthLoads = new[] {
+                        new FoundationMixedDirectedCargoLoad(mouthLink.A,mouthLink.B,mouthLink.Kind,new CommodityId(1U),250_000UL),
+                        new FoundationMixedDirectedCargoLoad(mouthLink.B,mouthLink.A,mouthLink.Kind,new CommodityId(2U),250_000UL) };
+                    var finiteMouth = Assert.Single(FoundationLogisticsResourceLoadPreview.ProjectProceduralResearch(procedural,mouthLoads));
+                    Assert.Equal(FoundationLogisticsResourceKind.RiverHalfReach,finiteMouth.Resource.Kind);
+                    Assert.Equal(500_000UL,finiteMouth.CargoMicro);
+                    var sharedMouth = FoundationUniversalUseConsolidationPreview.Project(procedural,mouthLoads);
+                    Assert.Equal(2,sharedMouth.Count);
+                    Assert.Equal(500_000UL,sharedMouth[mouthKey]);
+                    Assert.Equal(500_000UL,sharedMouth[FoundationUniversalUseConsolidationPreview.Finite(finiteMouth.Resource)]);
+                    Assert.Equal(500_000UL,learning[mouthKey]);
+                    var mouthMemory = FoundationUniversalUseConsolidationPreview.Next(learning,
+                        new Dictionary<FoundationUseConsolidationKey,ulong> { [mouthKey] = sharedMouth[mouthKey] },noMemory,2);
+                    Assert.Equal(750_000U,mouthMemory[mouthKey]);
+                    var learnedMouth = procedural.WithUniversalConsolidationResearch(profiles,mouthMemory,zeroCongestion,250_000U,
+                        1_000_000L,500_000UL);
+                    FoundationSpillMixedLink MouthEdge(FoundationSpillMixedFreightPreview graph) =>
+                        graph.Links.Single(l => l.A == mouthLink.A && l.B == mouthLink.B);
+                    var virginMouth = MouthEdge(virgin);
+                    var familiarMouth = MouthEdge(learnedMouth);
+                    Assert.Equal(625UL,virginMouth.MouthSeaConsolidationHalfMicro);
+                    Assert.Equal(469UL,familiarMouth.MouthSeaConsolidationHalfMicro);
+                    Assert.Equal(156UL,virginMouth.AtoBHalfMicro-familiarMouth.AtoBHalfMicro);
+                    Assert.Equal(156UL,virginMouth.BtoAHalfMicro-familiarMouth.BtoAHalfMicro);
+                    Assert.Equal(0UL,MouthEdge(unchanged).MouthSeaConsolidationHalfMicro);
+                    var mouthPairs = virgin.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic &&
+                        FoundationUniversalUseConsolidationPreview.Mouth(l.A,l.B))
+                        .SelectMany(l => pricedIndex.Ports.Where(p => FoundationMixedLocation.Water(p.Water) == l.A)
+                            .SelectMany(p => pricedIndex.Ports.Where(q => FoundationMixedLocation.Water(q.Water) == l.B &&
+                                q.Land != p.Land).Select(q => (From:p,To:q)))).Take(1).ToArray();
+                    foreach (var pair in mouthPairs)
+                    {
+                        foreach (var (from,to) in new[] {(pair.From,pair.To),(pair.To,pair.From)})
+                        {
+                            var leg = Assert.IsType<FoundationMaritimeLegQuote>(pricedIndex.Quote(from,to));
+                            Assert.Contains(leg.AquaticWitness,l => FoundationUniversalUseConsolidationPreview.Mouth(l.A,l.B));
+                            ulong distance = 0, memoryCharge = 0, riverCost = 0;
+                            var at = FoundationMixedLocation.Water(from.Water);
+                            foreach (var link in leg.AquaticWitness)
+                            {
+                                var next = link.A == at ? link.B : link.A;
+                                ulong rate = link.A == at ? link.AtoBHalfMicro : link.BtoAHalfMicro;
+                                ulong halves = (at.Kind == FoundationMixedLocationKind.SeaTile ? 1UL : 0UL) +
+                                    (next.Kind == FoundationMixedLocationKind.SeaTile ? 1UL : 0UL);
+                                ulong extra = rate-halves*25_000UL;
+                                ulong seaPart = halves == 2UL ? extra : link.MouthSeaConsolidationHalfMicro;
+                                memoryCharge += seaPart;
+                                riverCost += extra-seaPart;
+                                distance += halves;
+                                at = next;
+                            }
+                            Assert.Equal(distance,leg.DistanceHalfEdges);
+                            Assert.Equal(memoryCharge,leg.SeaConsolidationHalfMicro);
+                            Assert.Equal(riverCost,leg.RiverPhysicalHalfMicro);
+                            var route = new FoundationCoastalRouteResult(leg.TotalHalfMicro,
+                                new[] {new FoundationCoastalRouteStep(from.Land.Value,to.Land.Value,leg.TotalHalfMicro,null,leg)},0,0,0);
+                            var audited = FoundationMixedRouteAuditor.AuditAutonomy(pricedIndex,"r247q-cargo",
+                                new[] {new FoundationAutonomyDeliveryEvidence(1UL,new CommodityId(1U),250_000UL,
+                                    "r247q-cargo",FoundationMixedLocation.Ground(from.Land),FoundationMixedLocation.Ground(to.Land),route)});
+                            Assert.Equal(250_000UL,audited.DeliveredCargoMicro);
+                            var exact = Assert.IsType<FoundationDirectAutonomySearchResult>(
+                                new FoundationDirectAutonomyRoutePreview(pricedIndex,new[] {from,to}).FindRoute(from.Land,to.Land));
+                            var oracle = Assert.IsType<FoundationCoastalRouteResult>(
+                                new FoundationCoastalMultimodalRoutePreview(pricedIndex,new[] {from,to}).FindRoute(from.Land,to.Land));
+                            Assert.Equal(oracle.CostHalfMicro,exact.Route.CostHalfMicro);
+                            Assert.Equal(250_000UL,FoundationMixedRouteAuditor.AuditAutonomy(pricedIndex,"r247q-cargo",
+                                new[] {new FoundationAutonomyDeliveryEvidence(1UL,new CommodityId(1U),250_000UL,
+                                    "r247q-cargo",FoundationMixedLocation.Ground(from.Land),FoundationMixedLocation.Ground(to.Land),exact.Route)}).DeliveredCargoMicro);
+                            _output.WriteLine($"R247Q seed={seed} mouth_distance={distance} sea_memory={memoryCharge} river_cost={riverCost} exact={exact.Route.CostHalfMicro}");
+                        }
+                    }
+                    _output.WriteLine($"R247Q seed={seed} mouth_virgin={virginMouth.MouthSeaConsolidationHalfMicro} " +
+                        $"mouth_learned={familiarMouth.MouthSeaConsolidationHalfMicro} pairs={mouthPairs.Length} finite_resources=1 memory_resources=2");
+                }
                 var pricedSolver = new FoundationDirectAutonomyRoutePreview(pricedIndex);
                 var priced = Assert.IsType<FoundationDirectAutonomySearchResult>(pricedSolver.FindRoute(a,b));
                 Assert.True(priced.Route.CostHalfMicro >= natural.Route.CostHalfMicro);
@@ -586,6 +668,8 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                     ulong seaMemory = leg.AquaticWitness.Where(l =>
                         l.A.Kind == FoundationMixedLocationKind.SeaTile && l.B.Kind == FoundationMixedLocationKind.SeaTile)
                         .Aggregate(0UL,(sum,l) => checked(sum+l.AtoBHalfMicro-50_000UL));
+                    seaMemory = leg.AquaticWitness.Aggregate(seaMemory,
+                        (sum,l) => checked(sum+l.MouthSeaConsolidationHalfMicro));
                     Assert.Equal(seaMemory,leg.SeaConsolidationHalfMicro);
                     var witnessRoute = new FoundationCoastalRouteResult(leg.TotalHalfMicro,
                         new[] {new FoundationCoastalRouteStep(pair.From.Land.Value,pair.To.Land.Value,
