@@ -3,6 +3,21 @@ namespace GlobalArena.World;
 public static class PhysicalTacticalIncidenceMapper
 {
     /// <summary>
+    /// R249B research-only view of the generator's actual lattice anchors.
+    /// Does not change incidence, geography or canonical state. The result
+    /// is the immutable lineage mapping, not a graph-centrality estimate.
+    /// </summary>
+    public static IReadOnlyDictionary<StrategicCellId, StrategicCellId> DiagnoseCanonicalAnchors(
+        GoldbergScaledRefinement refinement)
+    {
+        ArgumentNullException.ThrowIfNull(refinement);
+        if (!IsOfficialClassIScaleSix(refinement))
+            throw new NotSupportedException("Anchor audit requires the established Class I scale-six refinement.");
+        return GoldbergStrategicTopologyGenerator
+            .GenerateClassIScaledRefinementLineage(refinement).FineAnchorByCoarseCellId;
+    }
+
+    /// <summary>
     /// R106 research-only audit. It uses the same authoritative Class I
     /// seed lineage and nearest-owner partition as Materialize, but DOES NOT
     /// certify or materialize an alternative economic/tactical incidence.
