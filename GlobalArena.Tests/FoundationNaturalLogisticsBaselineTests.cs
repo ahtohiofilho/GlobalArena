@@ -570,9 +570,9 @@ public sealed class FoundationNaturalLogisticsBaselineTests
             Assert.True(newLink.AtoBHalfMicro < oldLink.AtoBHalfMicro);
             Assert.Equal(newLink.AtoBHalfMicro,newLink.BtoAHalfMicro);
             var primitiveReduced = reduced.Links.Single(l=>l.PortAccess == access);
-            if (oldLink.InventoryEdge is { } inventory)
+            if (oldLink.InventoryEdge is { } reducedInventoryEdge)
             {
-                var asset = bothFunded.Transport.Edges.Single(e=>e.Edge==inventory);
+                var asset = bothFunded.Transport.Edges.Single(e=>e.Edge==reducedInventoryEdge);
                 ulong investment = asset.CommittedInvestmentMoneyMicro ?? 0UL;
                 ulong expected = investment==0UL ? primitiveReduced.AtoBHalfMicro :
                     checked(2UL*FoundationInfrastructureCapitalResponse.ProjectUnitCost(primitiveReduced.AtoBHalfMicro/2UL,
