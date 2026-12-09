@@ -41,6 +41,15 @@ public sealed record FoundationRiverCongestionShadowCycle(
     IReadOnlyList<FoundationLogisticsResourceQuote> NextQuotes,
     int ChangedResourceLoads);
 
+internal sealed record FoundationConsolidationShadowCycle(
+    int Cycle, FoundationRiverShadowArm Market,
+    IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> Loads,
+    IReadOnlyDictionary<FoundationUseConsolidationKey,uint> OpeningMemory,
+    IReadOnlyDictionary<FoundationUseConsolidationKey,uint> NextMemory,
+    IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)> OpeningCongestion,
+    IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)> NextCongestion,
+    int ChangedResources, BigInteger AbsoluteCargoChange);
+
 /// <summary>R244A: paired one-census progressive research. Both arms use
 /// identical marginal water-filling, prices, taxes, cargo conversion, order
 /// and safety bound. A is the ordinary ground/coast/sea graph; B adds the
@@ -297,6 +306,89 @@ public static class FoundationRiverShadowMarket
             new CanonicalWorldStateHasher().Compute(snapshot) != hash)
             throw new InvalidOperationException("Primitive market lost output or changed signed state.");
         return new(a,b);
+    }
+
+    // R247N: same frozen primitive census and base graph for each cycle.
+    // The two independent arms differ only by consolidation activation.
+    // Closing loads are actual allocated and audited traversals; they can
+    // affect only the next opening, not the current market.
+    internal static IReadOnlyList<FoundationConsolidationShadowCycle> EvaluatePrimitiveConsolidationResearch(
+        WorldState snapshot, WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
+        FoundationPhysicalCommodityMarketInputs market, Func<StrategicEdgeId,ulong> groundRate,
+        Func<FoundationAquaticBankAccess,ulong> shoreRate, ulong referenceAutonomyHalfEdges,
+        FoundationMaritimeAutonomyLaw law, FoundationLogisticsSensitivityReferences sensitivity,
+        long referenceFlow, ulong referenceCargo, ulong seaLearningCargo, int cycles,
+        uint congestionDenominator, uint consolidationDenominator, uint groundPenaltyMicro)
+    {
+        if (cycles <= 0 || congestionDenominator == 0 || consolidationDenominator == 0)
+            throw new ArgumentOutOfRangeException(nameof(cycles));
+        var before = new CanonicalWorldStateHasher().Compute(snapshot);
+        var cargo = policy.Settlement.Cargo;
+        var taxes = policy.Settlement.TaxRates.ToDictionary(t => t.Civilization,t => t.GrossRevenueBasisPoints);
+        if (!market.Commodities.SequenceEqual(cargo.Commodities) ||
+            !taxes.Keys.ToHashSet().SetEquals(snapshot.Civilizations.Civilizations) || taxes.Values.Any(t => t > Basis))
+            throw new InvalidOperationException("Invalid temporal research policy.");
+        var sellers = market.SupplyLots.Select(l => l.Owner).Distinct().OrderBy(c => c.Value).ToArray();
+        if (sellers.Length == 0) throw new InvalidOperationException("Temporal research requires actual supply.");
+        var baseGraphs = sellers.ToDictionary(s => s,s =>
+            FoundationSpillMixedFreightPreview.FromSnapshot(snapshot,world,incidence,geography,
+                policy.OperatingTransport,policy.MonetaryConstruction,s)
+                .WithPrimitiveNaturalResearchRates(groundRate,shoreRate)
+                .WithProceduralNavigationResearch(world,incidence,geography,
+                    policy.OperatingTransport,policy.MonetaryConstruction,shoreRate));
+        var representative = baseGraphs[sellers[0]];
+        var profiles = FoundationLogisticsResourceCongestionPreview.ProfilesFromAuditedGraph(
+            representative,snapshot,sensitivity,referenceFlow,referenceCargo);
+        foreach (var graph in baseGraphs.Values)
+            if (!profiles.SequenceEqual(FoundationLogisticsResourceCongestionPreview.ProfilesFromAuditedGraph(
+                graph,snapshot,sensitivity,referenceFlow,referenceCargo)))
+                throw new InvalidOperationException("Research resource profiles differ by seller.");
+        var references = FoundationUniversalUseConsolidationPreview.References(representative,profiles,seaLearningCargo);
+        IReadOnlyDictionary<FoundationUseConsolidationKey,uint> memory =
+            new Dictionary<FoundationUseConsolidationKey,uint>();
+        IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)> opening =
+            new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>();
+        IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> previousLoads =
+            new Dictionary<FoundationUseConsolidationKey,ulong>();
+        var result = new List<FoundationConsolidationShadowCycle>();
+        for (int cycle = 1; cycle <= cycles; cycle++)
+        {
+            var graphs = baseGraphs.ToDictionary(g => g.Key,g =>
+                g.Value.WithUniversalConsolidationResearch(profiles,memory,opening,groundPenaltyMicro,referenceFlow,referenceCargo));
+            var indices = graphs.ToDictionary(g => g.Key,g => new FoundationMaritimeLegIndex(g.Value,snapshot,
+                policy.OperatingTransport.Sea.FreePhysicalCostMicroPerWholeCargoUnit,
+                referenceAutonomyHalfEdges,law,true,allowSeaConsolidation:true));
+            var arm = Allocate(market,cargo,taxes,graphs,true,policy.Settlement.UseBoundedSafeProgressiveRoutes,indices);
+            if (arm.SoldGoodsMicro != market.TotalActiveCapacityMicroPerTurn ||
+                arm.GrossScaled != arm.FreightScaled+arm.TreasuryCreditScaled ||
+                arm.RouteAudits.Count != graphs.Count ||
+                !arm.RouteAudits.Select(a => a.Seller).ToHashSet().SetEquals(graphs.Keys) ||
+                arm.RouteAudits.Any(a => a.CargoUnitCode != cargo.CargoUnitCode))
+                throw new InvalidOperationException("Temporal market reconciliation failed.");
+            var directed = arm.RouteAudits.SelectMany(a => a.Loads).ToArray();
+            var finite = FoundationLogisticsResourceLoadPreview.ProjectProceduralResearch(representative,directed);
+            var actual = FoundationUniversalUseConsolidationPreview.Project(representative,directed);
+            var next = FoundationLogisticsResourceCongestionPreview.NextSparse(profiles,finite,congestionDenominator,opening)
+                .Where(q => q.ForwardNextSurchargeHalfMicro != 0 || q.ReverseNextSurchargeHalfMicro != 0)
+                .ToDictionary(q => q.Profile.Resource,q => (q.ForwardNextSurchargeHalfMicro,q.ReverseNextSurchargeHalfMicro));
+            // Disabled control has no memory publication; both arms still
+            // project the same kinds of actual traversal for churn metrics.
+            var nextMemory = groundPenaltyMicro == 0 ? memory :
+                FoundationUniversalUseConsolidationPreview.Next(references,actual,memory,consolidationDenominator);
+            var changed = previousLoads.Keys.Union(actual.Keys)
+                .Where(k => previousLoads.GetValueOrDefault(k) != actual.GetValueOrDefault(k)).ToArray();
+            var churn = changed.Aggregate(BigInteger.Zero,(sum,k) => sum +
+                BigInteger.Abs(new BigInteger(actual.GetValueOrDefault(k))-previousLoads.GetValueOrDefault(k)));
+            result.Add(new(cycle,arm with { AuditedResourceLoads = finite },actual,memory,nextMemory,
+                opening,next,changed.Length,churn));
+            memory = nextMemory;
+            opening = next;
+            previousLoads = actual;
+        }
+        if (new CanonicalWorldStateHasher().Compute(snapshot) != before)
+            throw new InvalidOperationException("Temporal research changed signed state.");
+        return Array.AsReadOnly(result.ToArray());
     }
 
     private static FoundationRiverShadowArm EvaluateMixedInputsCore(WorldState freightSource,
