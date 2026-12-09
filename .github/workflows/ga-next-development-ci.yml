@@ -76,6 +76,7 @@ jobs:
               'FoundationLogisticsSnapshotCongestionTests',
               'FoundationRiverLaggedCongestionShadowTests',
               'FoundationMaritimeAutonomyTests',
+              'FoundationNaturalLogisticsBaselineTests',
           })
           base, head = os.environ.get('BASE_SHA'), os.environ.get('HEAD_SHA')
           if base and head:
@@ -118,7 +119,7 @@ jobs:
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
-                          if line.strip().startswith(('R246D1 ', 'R246D2 ', 'R246D3 ', 'R247A ', 'R247B ', 'R247C ', 'R247D ', 'R247E ', 'R247F ', 'R247G ', 'R247H ', 'R247I ', 'R247J ', 'R247K ', 'R247L ', 'R247M ', 'R247N ', 'R247O ', 'R247P ', 'R247Q ', 'R247R ', 'R247S ')):
+                          if line.strip().startswith(('R246D1 ', 'R246D2 ', 'R246D3 ', 'R247A ', 'R247B ', 'R247C ', 'R247D ', 'R247E ', 'R247F ', 'R247G ', 'R247H ', 'R247I ', 'R247J ', 'R247K ', 'R247L ', 'R247M ', 'R247N ', 'R247O ', 'R247P ', 'R247Q ', 'R247R ', 'R247S ', 'R247T ')):
                               river_calibration.add(line.strip())
                           if line.strip().startswith('R246B9 arm='):
                               rows.add(line.strip())

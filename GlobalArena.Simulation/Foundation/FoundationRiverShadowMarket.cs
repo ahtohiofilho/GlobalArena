@@ -451,7 +451,8 @@ public static class FoundationRiverShadowMarket
             {
                 using var measurement = FoundationTurnProfiler.Measure("market_graph_build");
                 return FoundationSpillMixedFreightPreview.FromSnapshot(
-                    freightSource, world, incidence, geography, policy.OperatingTransport, policy.MonetaryConstruction, s);
+                    freightSource, world, incidence, geography, policy.OperatingTransport, policy.MonetaryConstruction, s,
+                    proceduralRiverNavigation: congestion?.ProceduralRiverNavigation == true);
             });
         IReadOnlyList<FoundationLogisticsResourceProfile>? profiles = null;
         IReadOnlyDictionary<ulong, ulong>? groundCapacities = null;
@@ -464,7 +465,8 @@ public static class FoundationRiverShadowMarket
             var graph = graphs.Count == 0
                 ? FoundationSpillMixedFreightPreview.FromSnapshot(freightSource, world, incidence,
                     geography, policy.OperatingTransport, policy.MonetaryConstruction,
-                    freightSource.Civilizations.Civilizations.OrderBy(c => c.Value).First())
+                    freightSource.Civilizations.Civilizations.OrderBy(c => c.Value).First(),
+                    proceduralRiverNavigation: congestion.ProceduralRiverNavigation)
                 : graphs.OrderBy(g => g.Key.Value).First().Value;
             profiles = FoundationLogisticsResourceCongestionPreview.ProfilesFromAuditedGraph(
                 graph, freightSource, congestion.Sensitivity,
@@ -548,7 +550,10 @@ public static class FoundationRiverShadowMarket
         // seller-specific tariffs differ. Project each traversal exactly once.
         using var resourceMeasurement = FoundationTurnProfiler.Measure("market_resource_projection");
         var loads = graphs.Count == 0 ? Array.Empty<FoundationLogisticsResourceLoad>() :
-            FoundationLogisticsResourceLoadPreview.ProjectAuditedGraph(
+            congestion?.ProceduralRiverNavigation == true
+            ? FoundationLogisticsResourceLoadPreview.ProjectProceduralResearch(
+                graphs.OrderBy(g => g.Key.Value).First().Value,arm.RouteAudits.SelectMany(a => a.Loads))
+            : FoundationLogisticsResourceLoadPreview.ProjectAuditedGraph(
                 graphs.OrderBy(g => g.Key.Value).First().Value,
                 arm.RouteAudits.SelectMany(a => a.Loads),
                 includeRiverHalfReaches: congestion?.ExcludeLongitudinalRiverCongestion != true);

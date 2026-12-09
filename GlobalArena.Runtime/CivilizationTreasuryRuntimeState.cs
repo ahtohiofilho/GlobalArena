@@ -72,7 +72,8 @@ internal sealed record CivilizationLogisticsCongestionPolicy(
     CivilizationGroundConsolidationPolicy? GroundConsolidation = null,
     CivilizationMaritimeAutonomyPolicy? MaritimeAutonomy = null,
     bool ExcludeLongitudinalRiverCongestion = false,
-    CivilizationUniversalConsolidationPolicy? UniversalConsolidation = null);
+    CivilizationUniversalConsolidationPolicy? UniversalConsolidation = null,
+    bool ProceduralRiverNavigation = false);
 internal sealed record CivilizationLogisticsSurcharge(
     byte Kind, ulong Primary, ulong Secondary, ulong Forward, ulong Reverse);
 internal sealed record CivilizationLogisticsCongestionMemory(
@@ -349,6 +350,8 @@ public sealed class CivilizationTreasuryRuntimeState
                      residuals!.Any(r => r is null || r.Edge == 0UL || r.ResidualMicro >= 1_000_000U) ||
                      residuals!.Select(r => r.Edge).Distinct().Count() != residuals!.Length)))
                 throw new InvalidOperationException("Invalid canonical ground consolidation memory.");
+            if (p.ProceduralRiverNavigation && p.UniversalConsolidation is null)
+                throw new InvalidOperationException("Procedural navigation requires universal logistics policy.");
             var universal = congestionMemory.UniversalResiduals?.ToArray();
             if ((p.UniversalConsolidation is null) != (universal is null) ||
                 (p.UniversalConsolidation is { } u &&
