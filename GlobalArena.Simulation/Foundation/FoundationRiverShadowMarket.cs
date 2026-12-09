@@ -319,7 +319,10 @@ public static class FoundationRiverShadowMarket
         Func<FoundationAquaticBankAccess,ulong> shoreRate, ulong referenceAutonomyHalfEdges,
         FoundationMaritimeAutonomyLaw law, FoundationLogisticsSensitivityReferences sensitivity,
         long referenceFlow, ulong referenceCargo, ulong seaLearningCargo, int cycles,
-        uint congestionDenominator, uint consolidationDenominator, uint groundPenaltyMicro)
+        uint congestionDenominator, uint consolidationDenominator, uint groundPenaltyMicro,
+        IReadOnlyDictionary<FoundationUseConsolidationKey,uint>? initialMemory = null,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>? initialCongestion = null,
+        IReadOnlyDictionary<FoundationUseConsolidationKey,ulong>? initialLoads = null)
     {
         if (cycles <= 0 || congestionDenominator == 0 || consolidationDenominator == 0)
             throw new ArgumentOutOfRangeException(nameof(cycles));
@@ -330,14 +333,17 @@ public static class FoundationRiverShadowMarket
             !taxes.Keys.ToHashSet().SetEquals(snapshot.Civilizations.Civilizations) || taxes.Values.Any(t => t > Basis))
             throw new InvalidOperationException("Invalid temporal research policy.");
         var sellers = market.SupplyLots.Select(l => l.Owner).Distinct().OrderBy(c => c.Value).ToArray();
-        if (sellers.Length == 0) throw new InvalidOperationException("Temporal research requires actual supply.");
-        var baseGraphs = sellers.ToDictionary(s => s,s =>
+        FoundationSpillMixedFreightPreview Build(CivilizationId seller) =>
             FoundationSpillMixedFreightPreview.FromSnapshot(snapshot,world,incidence,geography,
-                policy.OperatingTransport,policy.MonetaryConstruction,s)
+                policy.OperatingTransport,policy.MonetaryConstruction,seller)
                 .WithPrimitiveNaturalResearchRates(groundRate,shoreRate)
                 .WithProceduralNavigationResearch(world,incidence,geography,
-                    policy.OperatingTransport,policy.MonetaryConstruction,shoreRate));
-        var representative = baseGraphs[sellers[0]];
+                    policy.OperatingTransport,policy.MonetaryConstruction,shoreRate);
+        var baseGraphs = sellers.ToDictionary(s => s,Build);
+        // A production-free turn still has physical resources and must age history.
+        var representative = sellers.Length == 0
+            ? Build(snapshot.Civilizations.Civilizations.OrderBy(c => c.Value).First())
+            : baseGraphs[sellers[0]];
         var profiles = FoundationLogisticsResourceCongestionPreview.ProfilesFromAuditedGraph(
             representative,snapshot,sensitivity,referenceFlow,referenceCargo);
         foreach (var graph in baseGraphs.Values)
@@ -346,11 +352,21 @@ public static class FoundationRiverShadowMarket
                 throw new InvalidOperationException("Research resource profiles differ by seller.");
         var references = FoundationUniversalUseConsolidationPreview.References(representative,profiles,seaLearningCargo);
         IReadOnlyDictionary<FoundationUseConsolidationKey,uint> memory =
-            new Dictionary<FoundationUseConsolidationKey,uint>();
+            new Dictionary<FoundationUseConsolidationKey,uint>(initialMemory ??
+                new Dictionary<FoundationUseConsolidationKey,uint>());
         IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)> opening =
-            new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>();
+            new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>(initialCongestion ??
+                new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>());
         IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> previousLoads =
-            new Dictionary<FoundationUseConsolidationKey,ulong>();
+            new Dictionary<FoundationUseConsolidationKey,ulong>(initialLoads ??
+                new Dictionary<FoundationUseConsolidationKey,ulong>());
+        var finiteKeys = profiles.Select(p => p.Resource).ToHashSet();
+        if (memory.Keys.Any(k => !references.ContainsKey(k)) ||
+            memory.Values.Any(p => p >= FoundationGroundUseConsolidationPreview.ShareScale) ||
+            (groundPenaltyMicro == 0 && memory.Count != 0) ||
+            opening.Keys.Any(k => !finiteKeys.Contains(k)) ||
+            previousLoads.Keys.Any(k => !references.ContainsKey(k)))
+            throw new ArgumentException("Invalid detached opening logistics history.");
         var result = new List<FoundationConsolidationShadowCycle>();
         for (int cycle = 1; cycle <= cycles; cycle++)
         {
@@ -389,6 +405,31 @@ public static class FoundationRiverShadowMarket
         if (new CanonicalWorldStateHasher().Compute(snapshot) != before)
             throw new InvalidOperationException("Temporal research changed signed state.");
         return Array.AsReadOnly(result.ToArray());
+    }
+
+    // R247P: one native worker-time market close. Explicit prior history
+    // permits a new temporal input each turn; no canonical publication.
+    internal static FoundationConsolidationShadowCycle EvaluateTemporalConsolidationResearch(
+        WorldState snapshot, WorldGenerationResult world, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography geography, FoundationGameplayEconomicConfiguration policy,
+        FoundationTemporalEconomicTurnInputs temporal, Func<StrategicEdgeId,ulong> groundRate,
+        Func<FoundationAquaticBankAccess,ulong> shoreRate, ulong referenceAutonomyHalfEdges,
+        FoundationMaritimeAutonomyLaw law, FoundationLogisticsSensitivityReferences sensitivity,
+        long referenceFlow, ulong referenceCargo, ulong seaLearningCargo,
+        uint congestionDenominator, uint consolidationDenominator, uint groundPenaltyMicro,
+        FoundationConsolidationShadowCycle? prior = null,
+        FoundationInventoryDemandProjector? inventory = null)
+    {
+        var demand = inventory is null ? Array.Empty<FoundationPhysicalPresenceDemand>() : inventory.Project(snapshot);
+        var market = FoundationTemporalNativeMarketInputs.FromTemporal(snapshot,temporal,
+            policy.Settlement.Demand,demand);
+        var closed = EvaluatePrimitiveConsolidationResearch(snapshot,world,incidence,geography,policy,
+            market,groundRate,shoreRate,referenceAutonomyHalfEdges,law,sensitivity,referenceFlow,
+            referenceCargo,seaLearningCargo,1,congestionDenominator,consolidationDenominator,
+            groundPenaltyMicro,prior?.NextMemory,prior?.NextCongestion,prior?.Loads).Single();
+        if (closed.Market.SoldGoodsMicro != temporal.TotalProductionMicro)
+            throw new InvalidOperationException("Detached temporal close lost native production.");
+        return closed with { Cycle = checked((prior?.Cycle ?? 0) + 1) };
     }
 
     private static FoundationRiverShadowArm EvaluateMixedInputsCore(WorldState freightSource,

@@ -1,0 +1,7 @@
+# R247P — detached native temporal logistics bridge
+
+R247O #1015: 366 passing tests, 3 green checks. Both arms changed routes seven times in eight cycles with no returns. Congestion-only cumulative cost 33975662, combined 41232276; transition churn 188000000 vs 212000000. No stability improvement established; no coefficient change justified by this bounded fixed-cargo stress.
+
+Replace fixed-census-only integration with a detached single-close entry consuming FoundationTemporalEconomicTurnInputs via the existing native market projection, optionally including existing inventory demand. Explicit prior close feeds opening memory, congestion and churn; no repricing of an already repriced graph. Use audited sales and keep all existing coefficients. Empty production must age history without inventing sales. Reject foreign history keys and invalid memory values. Primitive unfunded graphs only, not an authoritative turn or save schema; caller must keep world and research policy consistent across closes.
+
+Reuse R247N's two-founder fixture with explicit worker-time slices: full, half, zero, full effort. Verify worker presence, sale conservation, monetary reconciliation, closing/opening continuity and nonincreasing idle congestion/nondecreasing residual memory. No forced route or remote sale; timeline is a fixture, not a real scheduler run. No new workflow, no merge. CI is first execution. Mouth sea-half memory and ice eligibility remain separate unresolved gates before authoritative activation; manual QA and actual journal integration follow.
