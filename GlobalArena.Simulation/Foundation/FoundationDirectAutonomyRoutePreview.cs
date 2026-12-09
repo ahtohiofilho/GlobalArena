@@ -177,13 +177,15 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 if (departure.Link.Kind != FoundationMixedFreightLinkKind.PortAccess)
                     throw new InvalidOperationException("Missing paid departure.");
                 var witness = new List<FoundationSpillMixedLink>();
-                ulong river = 0;
+                ulong river = 0, seaConsolidation = 0;
                 var last = first;
                 while (i < chain.Count && chain[i].Via!.Link.Kind == FoundationMixedFreightLinkKind.Aquatic)
                 {
                     last = chain[i++];
                     witness.Add(last.Via!.Link);
-                    river = checked(river + last.Via.Additive);
+                    if (last.Via.SeaDistance == 2UL)
+                        seaConsolidation = checked(seaConsolidation + last.Via.Additive);
+                    else river = checked(river + last.Via.Additive);
                 }
                 if (i >= chain.Count || chain[i].Via!.Link.Kind != FoundationMixedFreightLinkKind.PortAccess)
                     throw new InvalidOperationException("Missing paid arrival.");
@@ -194,7 +196,8 @@ public sealed class FoundationDirectAutonomyRoutePreview
                     checked(departure.Additive - departure.Link.SellerTariffHalfMicro),
                     checked(arrival.Additive - arrival.Link.SellerTariffHalfMicro),
                     departure.Link.SellerTariffHalfMicro, arrival.Link.SellerTariffHalfMicro,
-                    Sea(last.Distance,last.Capability), Array.AsReadOnly(witness.ToArray()), river);
+                    Sea(last.Distance,last.Capability), Array.AsReadOnly(witness.ToArray()), river) {
+                        SeaConsolidationHalfMicro = seaConsolidation };
                 steps.Add(new(from, arrived.At.Ordinal, leg.TotalHalfMicro, null, leg));
             }
             if (steps.Aggregate(0UL, (sum,s) => checked(sum + s.CostHalfMicro)) != winner.Total)

@@ -138,7 +138,7 @@ public static class FoundationMixedRouteAuditor
                 steps.Add(departure);
                 at = departure.To;
                 ulong capability = index.OriginCapability(leg.Origin);
-                ulong distance = 0, sea = 0, river = 0;
+                ulong distance = 0, sea = 0, river = 0, seaConsolidation = 0;
                 var visitedWater = new HashSet<FoundationMixedLocation> { at };
                 foreach (var link in leg.AquaticWitness)
                 {
@@ -157,7 +157,8 @@ public static class FoundationMixedRouteAuditor
                     ulong nextSea = index.SeaQuote(distance, capability);
                     steps.Add(step with { PhysicalHalfMicro = checked(riverStep + nextSea - sea) });
                     sea = nextSea;
-                    river = checked(river + riverStep);
+                    if (d == 2UL) seaConsolidation = checked(seaConsolidation + riverStep);
+                    else river = checked(river + riverStep);
                     at = step.To;
                 }
                 if (at != FoundationMixedLocation.Water(leg.Destination.Water))
@@ -167,6 +168,7 @@ public static class FoundationMixedRouteAuditor
                 at = arrival.To;
                 if (leg.OriginCapabilityMicro != capability || leg.DistanceHalfEdges != distance ||
                     leg.SeaPhysicalHalfMicro != sea || leg.RiverPhysicalHalfMicro != river ||
+                    leg.SeaConsolidationHalfMicro != seaConsolidation ||
                     leg.DeparturePhysicalHalfMicro != departure.PhysicalHalfMicro ||
                     leg.ArrivalPhysicalHalfMicro != arrival.PhysicalHalfMicro ||
                     leg.DepartureTariffHalfMicro != departure.TariffHalfMicro ||

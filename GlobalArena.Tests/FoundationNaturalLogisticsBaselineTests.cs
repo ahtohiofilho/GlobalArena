@@ -544,6 +544,68 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                 Assert.Equal(500_000UL,learning[ocean.Key]);
                 var oceanMemory = FoundationUniversalUseConsolidationPreview.Next(learning,oceanLoad,noMemory,2);
                 Assert.Equal(750_000U,oceanMemory[ocean.Key]);
+                // Compare virgin and zero-amplitude prices on the same
+                // graph; then apply one real learned ocean edge. No
+                // nonlinear sea quote or geometric distance is changed.
+                var zeroCongestion = new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>();
+                var unchanged = procedural.WithUniversalConsolidationResearch(profiles,noMemory,zeroCongestion,0U,
+                    1_000_000L,500_000UL);
+                Assert.Equal(procedural.Links.ToArray(),unchanged.Links.ToArray());
+                var virgin = procedural.WithUniversalConsolidationResearch(profiles,noMemory,zeroCongestion,250_000U,
+                    1_000_000L,500_000UL);
+                var familiar = procedural.WithUniversalConsolidationResearch(profiles,oceanMemory,zeroCongestion,250_000U,
+                    1_000_000L,500_000UL);
+                FoundationSpillMixedLink SameEdge(FoundationSpillMixedFreightPreview graph) =>
+                    graph.Links.Single(l => l.A == seaLink.A && l.B == seaLink.B);
+                Assert.Equal(51_250UL,SameEdge(virgin).AtoBHalfMicro);
+                Assert.Equal(50_938UL,SameEdge(familiar).AtoBHalfMicro);
+                var pricedIndex = new FoundationMaritimeLegIndex(virgin,snapshot,25_000UL,20UL,
+                    FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,true,allowSeaConsolidation:true);
+                var pricedSolver = new FoundationDirectAutonomyRoutePreview(pricedIndex);
+                var priced = Assert.IsType<FoundationDirectAutonomySearchResult>(pricedSolver.FindRoute(a,b));
+                Assert.True(priced.Route.CostHalfMicro >= natural.Route.CostHalfMicro);
+                const string pricedUnit = "r247m-cargo";
+                FoundationMixedRouteAuditResult AuditPriced(StrategicCellId from,StrategicCellId to,FoundationCoastalRouteResult route) =>
+                    FoundationMixedRouteAuditor.AuditAutonomy(pricedIndex,pricedUnit,
+                        new[] {new FoundationAutonomyDeliveryEvidence(1UL,new CommodityId(1U),250_000UL,
+                            pricedUnit,FoundationMixedLocation.Ground(from),FoundationMixedLocation.Ground(to),route)});
+                Assert.Equal(250_000UL,AuditPriced(a,b,priced.Route).DeliveredCargoMicro);
+                // Genuine coastal terminal pair incident to a sea edge,
+                // selected without route cost. Restricted terminal oracle
+                // checks the exact frontier against complete-leg pricing.
+                var coastalPairs = virgin.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic &&
+                    l.A.Kind == FoundationMixedLocationKind.SeaTile && l.B.Kind == FoundationMixedLocationKind.SeaTile)
+                    .SelectMany(l => pricedIndex.Ports.Where(p => p.Water.Kind == FoundationAquaticLocationKind.SeaTile &&
+                        p.Water.Ordinal == l.A.Ordinal).SelectMany(p => pricedIndex.Ports.Where(q =>
+                            q.Water.Kind == FoundationAquaticLocationKind.SeaTile && q.Water.Ordinal == l.B.Ordinal &&
+                            q.Land != p.Land).Select(q => (From:p,To:q)))).Take(1).ToArray();
+                foreach (var pair in coastalPairs)
+                {
+                    var leg = Assert.IsType<FoundationMaritimeLegQuote>(pricedIndex.Quote(pair.From,pair.To));
+                    Assert.Equal(leg.TotalHalfMicro,pricedIndex.PriceHalfMicro(pair.From,pair.To)!.Value);
+                    ulong seaMemory = leg.AquaticWitness.Where(l =>
+                        l.A.Kind == FoundationMixedLocationKind.SeaTile && l.B.Kind == FoundationMixedLocationKind.SeaTile)
+                        .Aggregate(0UL,(sum,l) => checked(sum+l.AtoBHalfMicro-50_000UL));
+                    Assert.Equal(seaMemory,leg.SeaConsolidationHalfMicro);
+                    var witnessRoute = new FoundationCoastalRouteResult(leg.TotalHalfMicro,
+                        new[] {new FoundationCoastalRouteStep(pair.From.Land.Value,pair.To.Land.Value,
+                            leg.TotalHalfMicro,null,leg)},0,0,0);
+                    Assert.Equal(250_000UL,AuditPriced(pair.From.Land,pair.To.Land,witnessRoute).DeliveredCargoMicro);
+                    var directQuote = Assert.IsType<FoundationDirectAutonomySearchResult>(
+                        new FoundationDirectAutonomyRoutePreview(pricedIndex,new[] {pair.From,pair.To})
+                            .FindRoute(pair.From.Land,pair.To.Land));
+                    var oracle = Assert.IsType<FoundationCoastalRouteResult>(
+                        new FoundationCoastalMultimodalRoutePreview(pricedIndex,new[] {pair.From,pair.To})
+                            .FindRoute(pair.From.Land,pair.To.Land));
+                    Assert.Equal(oracle.CostHalfMicro,directQuote.Route.CostHalfMicro);
+                    Assert.Equal(250_000UL,AuditPriced(pair.From.Land,pair.To.Land,directQuote.Route).DeliveredCargoMicro);
+                    _output.WriteLine($"R247M seed={seed} sea_distance={leg.DistanceHalfEdges} sea_autonomy={leg.SeaPhysicalHalfMicro} " +
+                        $"sea_memory={seaMemory} river_cost={leg.RiverPhysicalHalfMicro} direct={directQuote.Route.CostHalfMicro}");
+                }
+                _output.WriteLine($"R247M seed={seed} virgin_edge={SameEdge(virgin).AtoBHalfMicro} " +
+                    $"learned_edge={SameEdge(familiar).AtoBHalfMicro} original_route={natural.Route.CostHalfMicro} " +
+                    $"priced_route={priced.Route.CostHalfMicro} coastal_pairs={coastalPairs.Length}");
+
             }
             var imposed = FoundationLogisticsResourceLoadPreview.ProjectProceduralResearch(procedural, receipt.Loads)
                 .Where(l => l.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach).ToArray();

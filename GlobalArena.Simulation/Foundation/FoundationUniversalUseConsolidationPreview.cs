@@ -36,7 +36,7 @@ internal static class FoundationUniversalUseConsolidationPreview
         FoundationGroundUseConsolidationPreview.Quote(baseFreeCost,
             PenaltyMicro(kind,groundPenaltyMicro),residualShareMicro);
 
-    private static FoundationUseConsolidationKey Finite(FoundationLogisticsResourceKey key) =>
+    internal static FoundationUseConsolidationKey Finite(FoundationLogisticsResourceKey key) =>
         new(key.Kind switch
         {
             FoundationLogisticsResourceKind.GroundCrossing => FoundationUseConsolidationKind.GroundCrossing,
@@ -46,10 +46,10 @@ internal static class FoundationUniversalUseConsolidationPreview
             _ => throw new ArgumentOutOfRangeException(nameof(key))
         },key.Primary,key.Secondary);
 
-    private static bool OpenSea(FoundationMixedLocation a, FoundationMixedLocation b) =>
+    internal static bool OpenSea(FoundationMixedLocation a, FoundationMixedLocation b) =>
         a.Kind == FoundationMixedLocationKind.SeaTile && b.Kind == FoundationMixedLocationKind.SeaTile;
 
-    private static FoundationUseConsolidationKey Sea(FoundationMixedLocation a, FoundationMixedLocation b) =>
+    internal static FoundationUseConsolidationKey Sea(FoundationMixedLocation a, FoundationMixedLocation b) =>
         new(FoundationUseConsolidationKind.OpenSeaEdge,Math.Min(a.Ordinal,b.Ordinal),Math.Max(a.Ordinal,b.Ordinal));
 
     // Finite references are natural (not capital-expanded capacity).

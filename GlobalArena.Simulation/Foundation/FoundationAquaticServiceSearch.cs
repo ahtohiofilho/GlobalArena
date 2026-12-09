@@ -9,7 +9,12 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed class FoundationAquaticServiceSearch
 {
     internal sealed record Label(FoundationAquaticLocation At, ulong DistanceHalfEdges,
-        ulong RiverHalfMicro, ulong TotalHalfMicro, Label? Parent, FoundationSpillMixedLink? Link);
+        ulong RiverHalfMicro, ulong TotalHalfMicro, Label? Parent, FoundationSpillMixedLink? Link)
+    {
+        // RiverHalfMicro is the existing additive frontier dimension.
+        // Track the ocean-only part separately for witness accounting.
+        internal ulong SeaConsolidationHalfMicro { get; init; }
+    }
     private sealed record Arc(FoundationAquaticLocation To, ulong Distance, ulong River, FoundationSpillMixedLink Link);
     private readonly Dictionary<FoundationAquaticLocation, List<Arc>> _adj;
     private readonly ulong _seaReference, _autonomy;
@@ -19,7 +24,7 @@ internal sealed class FoundationAquaticServiceSearch
     internal int LastLabelCount { get; private set; }
 
     internal FoundationAquaticServiceSearch(FoundationSpillMixedFreightPreview graph,
-        ulong seaReference, ulong autonomy, FoundationMaritimeAutonomyLaw law)
+        ulong seaReference, ulong autonomy, FoundationMaritimeAutonomyLaw law, bool allowSeaConsolidation = false)
     {
         _seaReference = seaReference; _autonomy = autonomy; _law = law;
         FoundationAquaticLocation Water(FoundationMixedLocation n) => n.Kind switch
@@ -37,7 +42,8 @@ internal sealed class FoundationAquaticServiceSearch
                 (b.Kind == FoundationAquaticLocationKind.SeaTile ? 1UL : 0UL);
             ulong oldSea = checked(d * seaReference);
             if (l.SellerTariffHalfMicro != 0UL || l.AtoBHalfMicro < oldSea || l.BtoAHalfMicro < oldSea ||
-                (d == 2UL && (l.AtoBHalfMicro != oldSea || l.BtoAHalfMicro != oldSea)) ||
+                (d == 2UL && ((!allowSeaConsolidation && (l.AtoBHalfMicro != oldSea || l.BtoAHalfMicro != oldSea)) ||
+                    l.AtoBHalfMicro != l.BtoAHalfMicro)) ||
                 (d < 2UL && (l.AtoBHalfMicro == oldSea || l.BtoAHalfMicro == oldSea)))
                 throw new InvalidOperationException("Invalid frozen aquatic cost decomposition.");
             _adj[a].Add(new(b, d, l.AtoBHalfMicro - oldSea, l));
@@ -84,7 +90,10 @@ internal sealed class FoundationAquaticServiceSearch
                     x.DistanceHalfEdges <= distance && x.RiverHalfMicro <= river)) continue;
                 ulong cost = checked(river + FoundationMaritimeAutonomyPreview.Quote(
                     _seaReference, distance, _autonomy, capability, _law));
-                Insert(new(arc.To, distance, river, cost, label, arc.Link));
+                Insert(new Label(arc.To, distance, river, cost, label, arc.Link) {
+                    SeaConsolidationHalfMicro = checked(label.SeaConsolidationHalfMicro +
+                        (arc.Distance == 2UL ? arc.River : 0UL))
+                });
             }
         }
         LastLabelCount = _labels.Values.Sum(x => x.Count);

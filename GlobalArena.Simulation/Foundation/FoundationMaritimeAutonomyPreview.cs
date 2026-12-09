@@ -44,7 +44,9 @@ public sealed record FoundationMaritimeLegQuote(
     ulong SeaPhysicalHalfMicro, IReadOnlyList<FoundationSpillMixedLink> SeaWitness,
     ulong RiverPhysicalHalfMicro = 0UL)
 {
-    public ulong PhysicalHalfMicro => checked(DeparturePhysicalHalfMicro + SeaPhysicalHalfMicro + RiverPhysicalHalfMicro + ArrivalPhysicalHalfMicro);
+    public ulong SeaConsolidationHalfMicro { get; init; }
+    public ulong PhysicalHalfMicro => checked(DeparturePhysicalHalfMicro + SeaPhysicalHalfMicro + RiverPhysicalHalfMicro +
+        SeaConsolidationHalfMicro + ArrivalPhysicalHalfMicro);
     // Legacy SeaWitness name retained; in river-enabled mode it contains the entire aquatic path.
     public IReadOnlyList<FoundationSpillMixedLink> AquaticWitness => SeaWitness;
     public ulong TariffHalfMicro => checked(DepartureTariffHalfMicro + ArrivalTariffHalfMicro);
@@ -73,8 +75,11 @@ public sealed class FoundationMaritimeLegIndex
     internal FoundationSpillMixedFreightPreview Graph { get; }
 
     internal FoundationMaritimeLegIndex(FoundationSpillMixedFreightPreview graph, WorldState snapshot,
-        ulong seaReference, ulong autonomy, FoundationMaritimeAutonomyLaw law, bool includeRiverNavigation)
+        ulong seaReference, ulong autonomy, FoundationMaritimeAutonomyLaw law, bool includeRiverNavigation,
+        bool allowSeaConsolidation = false)
     {
+        if (allowSeaConsolidation && !includeRiverNavigation)
+            throw new ArgumentException("Nonuniform sea costs require the exact aquatic frontier.");
         _ = FoundationMaritimeAutonomyPreview.Quote(seaReference, 0, autonomy,
             FoundationMaritimeAutonomyPreview.CapabilityScale, law);
         Graph = graph;
@@ -99,7 +104,8 @@ public sealed class FoundationMaritimeLegIndex
         foreach (var link in graph.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic &&
             l.A.Kind == FoundationMixedLocationKind.SeaTile && l.B.Kind == FoundationMixedLocationKind.SeaTile))
         {
-            if (link.SellerTariffHalfMicro != 0UL || link.AtoBHalfMicro != checked(2UL * seaReference) ||
+            if (link.SellerTariffHalfMicro != 0UL || link.AtoBHalfMicro < checked(2UL * seaReference) ||
+                (!allowSeaConsolidation && link.AtoBHalfMicro != checked(2UL * seaReference)) ||
                 link.BtoAHalfMicro != link.AtoBHalfMicro)
                 throw new InvalidOperationException("Expected uniform uncharged open-sea adjacency.");
             _adj[link.A.Ordinal].Add((link.B.Ordinal, link));
@@ -107,7 +113,7 @@ public sealed class FoundationMaritimeLegIndex
         }
         foreach (var neighbors in _adj.Values) neighbors.Sort((a,b) => a.To.CompareTo(b.To));
         if (includeRiverNavigation)
-            _aquatic = new FoundationAquaticServiceSearch(graph, seaReference, autonomy, law);
+            _aquatic = new FoundationAquaticServiceSearch(graph, seaReference, autonomy, law,allowSeaConsolidation);
     }
 
     public static FoundationMaritimeLegIndex FromSnapshot(WorldState snapshot, WorldGenerationResult world,
@@ -155,20 +161,21 @@ public sealed class FoundationMaritimeLegIndex
     }
 
     private (ulong Distance, ulong Capability, ulong Departure, ulong Arrival,
-        ulong DepartureTariff, ulong ArrivalTariff, ulong Sea, ulong River)? Price(
+        ulong DepartureTariff, ulong ArrivalTariff, ulong Sea, ulong River, ulong SeaConsolidation)? Price(
         FoundationAquaticBankAccess origin, FoundationAquaticBankAccess destination)
     {
         if (origin.Land == destination.Land || !_ports.TryGetValue(origin, out var departure) ||
             !_ports.TryGetValue(destination, out var arrival))
             throw new ArgumentException("Distinct real aquatic land terminals required.");
         ulong capability = _capabilities[origin];
-        ulong distance, river = 0UL;
+        ulong distance, river = 0UL, seaConsolidation = 0UL;
         if (_aquatic is not null)
         {
             if (_aquatic.EnsureOrigin(origin.Water, capability)) SearchCount = checked(SearchCount + 1);
             if (_aquatic.Best(destination.Water) is not { } best) return null;
             distance = best.DistanceHalfEdges;
-            river = best.RiverHalfMicro;
+            seaConsolidation = best.SeaConsolidationHalfMicro;
+            river = checked(best.RiverHalfMicro-seaConsolidation);
         }
         else
         {
@@ -179,14 +186,14 @@ public sealed class FoundationMaritimeLegIndex
             departure.A.Kind == FoundationMixedLocationKind.GroundTile ? departure.AtoBHalfMicro : departure.BtoAHalfMicro,
             arrival.A.Kind == FoundationMixedLocationKind.SeaTile ? arrival.AtoBHalfMicro : arrival.BtoAHalfMicro,
             departure.SellerTariffHalfMicro, arrival.SellerTariffHalfMicro,
-            FoundationMaritimeAutonomyPreview.Quote(_seaReference, distance, _autonomy, capability, _law), river);
+            FoundationMaritimeAutonomyPreview.Quote(_seaReference, distance, _autonomy, capability, _law), river,seaConsolidation);
     }
 
     // Scalar only: no witness allocation for losing candidate arcs.
     internal ulong? PriceHalfMicro(FoundationAquaticBankAccess origin, FoundationAquaticBankAccess destination)
     {
         if (Price(origin, destination) is not { } p) return null;
-        return checked(p.Departure + p.Arrival + p.DepartureTariff + p.ArrivalTariff + p.Sea + p.River);
+        return checked(p.Departure + p.Arrival + p.DepartureTariff + p.ArrivalTariff + p.Sea + p.River + p.SeaConsolidation);
     }
 
     public FoundationMaritimeLegQuote? Quote(FoundationAquaticBankAccess origin, FoundationAquaticBankAccess destination)
@@ -210,7 +217,7 @@ public sealed class FoundationMaritimeLegIndex
         }
         var quote = new FoundationMaritimeLegQuote(origin, destination, p.Distance, p.Capability,
             p.Departure, p.Arrival, p.DepartureTariff, p.ArrivalTariff, p.Sea,
-            path, p.River);
+            path, p.River) { SeaConsolidationHalfMicro = p.SeaConsolidation };
         _ = quote.TotalHalfMicro;
         return quote;
     }

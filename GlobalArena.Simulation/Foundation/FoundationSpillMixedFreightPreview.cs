@@ -279,6 +279,45 @@ public sealed class FoundationSpillMixedFreightPreview
         return WithResourceCongestionCore(reaches, quotes, includeRiverHalfReaches);
     }
 
+    // Detached research only. All additions are calculated from the
+    // original free-flow graph; congestion and familiarity do not compound.
+    // The sea reference and geometric half-edge distance remain unchanged.
+    internal FoundationSpillMixedFreightPreview WithUniversalConsolidationResearch(
+        IReadOnlyList<FoundationLogisticsResourceProfile> profiles,
+        IReadOnlyDictionary<FoundationUseConsolidationKey,uint> memory,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)> congestion,
+        uint groundPenaltyMicro, long referenceFlow, ulong referenceCargo)
+    {
+        var references = FoundationUniversalUseConsolidationPreview.References(this,profiles,1UL);
+        if (memory.Keys.Any(k => !references.ContainsKey(k)) ||
+            memory.Values.Any(p => p > FoundationGroundUseConsolidationPreview.ShareScale))
+            throw new ArgumentException("Invalid opening consolidation memory.",nameof(memory));
+        var additions = profiles.ToDictionary(p => p.Resource,p =>
+        {
+            var key = FoundationUniversalUseConsolidationPreview.Finite(p.Resource);
+            uint residual = memory.GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale);
+            var prior = congestion.GetValueOrDefault(p.Resource);
+            ulong Add(ulong free,ulong surcharge) => checked(surcharge +
+                FoundationUniversalUseConsolidationPreview.Quote(key.Kind,free,groundPenaltyMicro,residual)-free);
+            return (Forward:Add(p.ForwardFreeHalfMicro,prior.Forward),Reverse:Add(p.ReverseFreeHalfMicro,prior.Reverse));
+        });
+        if (congestion.Keys.Any(k => !additions.ContainsKey(k)))
+            throw new ArgumentException("Unknown opening congestion resource.",nameof(congestion));
+        var finite = WithOpeningCongestion(profiles,additions,referenceFlow,referenceCargo);
+        var links = finite.Links.Select(l =>
+        {
+            if (l.Kind != FoundationMixedFreightLinkKind.Aquatic ||
+                !FoundationUniversalUseConsolidationPreview.OpenSea(l.A,l.B)) return l;
+            var key = FoundationUniversalUseConsolidationPreview.Sea(l.A,l.B);
+            uint residual = memory.GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale);
+            return l with {
+                AtoBHalfMicro = FoundationUniversalUseConsolidationPreview.Quote(key.Kind,l.AtoBHalfMicro,groundPenaltyMicro,residual),
+                BtoAHalfMicro = FoundationUniversalUseConsolidationPreview.Quote(key.Kind,l.BtoAHalfMicro,groundPenaltyMicro,residual)
+            };
+        }).ToArray();
+        return new(Topology,Thermal,Directional,Locations.ToArray(),links,QuotedSeller,IncludesHydrology);
+    }
+
     private FoundationSpillMixedFreightPreview WithResourceCongestionCore(
         IReadOnlyDictionary<ulong, FoundationCanonicalRiverCapacityReading> reaches,
         IEnumerable<FoundationLogisticsResourceQuote> quotes, bool includeRiverHalfReaches = true)
