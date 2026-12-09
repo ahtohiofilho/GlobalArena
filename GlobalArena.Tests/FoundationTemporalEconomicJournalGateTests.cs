@@ -7272,6 +7272,94 @@ public sealed class FoundationTemporalEconomicJournalGateTests
             hash.Compute(phase.ReplayPersistentJournal(beginning, result.EventLog, context)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void R248BMixedCapitalProjectsShareOneWorkerCalendar(bool productiveFirst)
+    {
+        var (world, worker, _, _, incidence, fine) = Fixture();
+        var demo = FoundationConcentratedWorkforceScenario.CreatePreview(
+            new WorldGenerationRequest(new WorldSeed(20261012UL),
+                WorldGenerationVersion.Initial, new GoldbergParameters(3, 0)), workersPerCivilization: 3);
+        var signature = FoundationFineFirstWorldgenCanonicalSignature.Compute(demo.Session.GeneratedWorld, incidence, fine);
+        var tile = worker.TacticalTileId!.Value;
+        var crossing = incidence.FineTopology.Edges.First(e =>
+            e.IncidentCellIds.Contains(tile.FineStrategicCellId) &&
+            fine.CrossingAtIndices((int)e.IncidentCellIds[0].Value - 1,
+                (int)e.IncidentCellIds[1].Value - 1) == FoundationFineTransportCrossingKind.Ground);
+        var edge = new PhysicalTacticalEdgeId(incidence.Refinement.FineParameters, crossing.Id);
+        // Use a real signed fine-first monetary world for collective admission.
+        var bound = demo.Session.Snapshot.PromoteFineFirstBeforeTransport(
+            demo.Session.GeneratedWorld, incidence, fine, signature)
+            .DeployInitialFineFirstPhysicalTransport(world.Transport, demo.Session.GeneratedWorld,
+                incidence, fine, signature);
+        var beginning = FoundationPersistedEdgeTravelTransitions.DeployEmpty(
+            bound.DeployInitialTreasury(CivilizationTreasuryRuntimeState.CreateOpening(
+                bound.Civilizations.Civilizations.Select(c => (c, 5_000_000UL)))))
+            .WithConstructions(new FoundationConstructionRuntimeState(Array.Empty<FoundationConstructionProject>()))
+            .DeployInitialWorkerOrders().DeployInitialProductiveInfrastructure(ProductiveReferences());
+        var crops = Enum.GetValues<GlobalArena.Foundation.Agriculture.CropId>()
+            .ToDictionary(c => c, c => new CommodityId((uint)c));
+        var agriculture = new FoundationAgriculturalProductionPolicy(fine, incidence, crops, 2_000_000UL);
+        var demand = new FoundationActivityCommodityDemandPolicy(crops.Values.ToArray(),
+            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(profile => crops.Values.Select(c =>
+                new FoundationActivityCommodityDemandCoefficient(profile, c, 1_000_000UL))));
+        var policy = new FoundationAuthoritativeEconomicSettlementPolicy(demand,
+            new FoundationCommodityCargoConversionPolicy("crop-test", crops.Values.Select(c =>
+                new FoundationCommodityCargoConversion(c, 1_000_000UL))),
+            beginning.Civilizations.Civilizations.Select(c => new FoundationPhysicalEconomicTaxRate(c, 0U)),
+            maxProducerPasses: 64);
+        var target = new FoundationProductiveTarget(tile, FoundationProductiveActivity.Agriculture);
+        var phase = new FoundationTemporalCollectiveTurnPhase(demo.Session.GeneratedWorld, incidence,
+            new FoundationGroundEdgeTravelTimePolicy(1_400_000UL), policy,
+            fine, signature, persistentMoneyMicroPerWholeWork: 1_000_000UL, agriculture: agriculture);
+        var context = new SimulationContext(new TurnNumber(1UL), new SimulationSeed(712UL));
+        var commands = new ISimulationCommand[]
+        {
+            new FoundationPersistentOrderEditCommand(new CommandId(context.Turn, 1UL),
+                new FoundationPersistentOrderEdit(worker.Owner, worker.Id,
+                    FoundationPersistentOrderEditKind.SetBaseActivity, BaseActivity:
+                    new FoundationWorkerBaseActivity(FoundationWorkerBaseMode.Manual, PhysicalWorkerOccupation.Agriculture, 4))),
+            new FoundationFundedWorkerIntentCommand(new CommandId(context.Turn, 2UL), worker.Owner,
+                edge, 300_000UL, new[] { new FoundationFundedWorkerInsertion(worker.Id, 0) }),
+            new FoundationProductiveFundingCommand(new CommandId(context.Turn, 3UL), worker.Owner,
+                target, 500_000UL) { Assignments = new[] { new FoundationFundedWorkerInsertion(worker.Id, productiveFirst ? 0 : 1) } }
+        };
+        var result = phase.Resolve(new TurnResolutionInput(beginning, commands, context), beginning);
+        var timeline = Assert.Single(result.Events.OfType<FoundationPersistentWorkerTurnEvent>());
+        var slices = timeline.Slices.Where(x => x.Worker == worker.Id).ToArray();
+        Assert.Equal(3, slices.Length);
+        var roadSlice = slices[productiveFirst ? 1 : 0];
+        var farmSlice = slices[productiveFirst ? 0 : 1];
+        Assert.Equal(300_000U, roadSlice.DurationMicro);
+        Assert.Equal(1UL, roadSlice.ProjectId);
+        Assert.Null(roadSlice.ProductiveProjectId);
+        Assert.Equal(500_000U, farmSlice.DurationMicro);
+        Assert.Equal(1UL, farmSlice.ProductiveProjectId);
+        Assert.Null(farmSlice.ProjectId);
+        Assert.Equal(200_000U, slices[2].DurationMicro);
+        Assert.Equal((byte)4, slices[2].Crop);
+        Assert.Equal(1_000_000L, slices.Sum(s => (long)s.DurationMicro));
+        var next = result.ResultingWorldState;
+        var road = Assert.Single(next.Constructions.Projects);
+        var farm = Assert.Single(next.ProductiveInfrastructure.Projects);
+        Assert.Equal(road.Id, farm.Id);
+        Assert.True(road.IsActivated);
+        Assert.True(farm.IsActivated);
+        Assert.Equal(300_000UL, road.CompletedWorkMicro);
+        Assert.Equal(500_000UL, farm.CompletedWorkMicro);
+        Assert.Equal(500_000UL, next.ProductiveInfrastructure.Read(target).ActivatedCapitalMoneyMicro);
+        Assert.Equal(0UL, next.ProductiveInfrastructure.Read(target).PendingCapitalMoneyMicro);
+        Assert.Equal(300_000UL, next.Transport.Edges.Single(e => e.Edge == edge).CommittedInvestmentMoneyMicro.GetValueOrDefault());
+        Assert.Equal(beginning.Treasury.Get(worker.Owner).TotalInfrastructureInvestmentScaled +
+            GlobalArenaMoneyScale.FromMoneyMicro(800_000UL),
+            next.Treasury.Get(worker.Owner).TotalInfrastructureInvestmentScaled);
+        Assert.Empty(next.WorkerOrders.Queues.Single(q => q.Worker == worker.Id).Orders);
+        var hash = new CanonicalWorldStateHasher();
+        Assert.Equal(hash.Compute(result.ResultingWorldState),
+            hash.Compute(phase.ReplayPersistentJournal(beginning, result.EventLog, context)));
+    }
+
     [Fact]
     public void R2232ManualBaseLogisticsUsesOnlyResidualTimeAndReplays()
     {
