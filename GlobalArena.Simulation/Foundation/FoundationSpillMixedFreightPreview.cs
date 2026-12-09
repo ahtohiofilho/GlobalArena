@@ -513,6 +513,28 @@ public sealed class FoundationSpillMixedFreightPreview
             QuotedSeller, IncludesHydrology);
     }
 
+    // Detached R247X screen: only on a primitive, unpriced seller graph
+    // generated with the R247U progressive vector. Reduce its common
+    // transfer component, not the whole port rate or deployment excess.
+    // Zero transfer is a diagnostic control, never a gameplay policy.
+    internal FoundationSpillMixedFreightPreview WithPrimitiveTransferReductionResearch(ulong reductionMicro)
+    {
+        if (QuotedSeller is null || reductionMicro > 400_000UL ||
+            Links.Any(l => l.InfrastructureOwner.HasValue || l.SellerTariffHalfMicro != 0 ||
+                l.MouthSeaConsolidationHalfMicro != 0))
+            throw new InvalidOperationException("Expected primitive progressive research graph.");
+        ulong delta = checked(2UL * reductionMicro);
+        var links = Links.Select(l =>
+        {
+            if (l.Kind != FoundationMixedFreightLinkKind.PortAccess) return l;
+            if (l.AtoBHalfMicro != l.BtoAHalfMicro || l.AtoBHalfMicro <= delta)
+                throw new InvalidOperationException("Invalid primitive bank reduction.");
+            return l with { AtoBHalfMicro = l.AtoBHalfMicro - delta,
+                BtoAHalfMicro = l.BtoAHalfMicro - delta };
+        }).ToArray();
+        return new(Topology, Thermal, Directional, Locations.ToArray(), links, QuotedSeller, IncludesHydrology);
+    }
+
     public FoundationSpillMixedRoute? FindRoute(FoundationMixedLocation origin,
         FoundationMixedLocation destination, bool groundOnly = false)
     {
