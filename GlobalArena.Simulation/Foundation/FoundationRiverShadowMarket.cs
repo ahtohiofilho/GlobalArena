@@ -27,6 +27,8 @@ public sealed record FoundationRiverShadowArm(bool IncludesHydrology,
     internal IReadOnlyList<FoundationLogisticsResourceLoad>? AuditedResourceLoads { get; init; }
     internal IReadOnlyList<FoundationLogisticsResourceProfile>? AuditedResourceProfiles { get; init; }
     internal IReadOnlyDictionary<ulong, ulong>? AuditedGroundCapacities { get; init; }
+    internal IReadOnlyDictionary<FoundationUseConsolidationKey,ulong>? AuditedUniversalReferences { get; init; }
+    internal IReadOnlyDictionary<FoundationUseConsolidationKey,ulong>? AuditedUniversalLoads { get; init; }
     internal IReadOnlyDictionary<CivilizationId, FoundationSpillMixedFreightPreview>? AuditedOpeningGraphs { get; init; }
     internal IReadOnlyDictionary<CivilizationId, FoundationMaritimeLegIndex>? AuditedAutonomyIndices { get; init; }
 }
@@ -453,6 +455,8 @@ public static class FoundationRiverShadowMarket
             });
         IReadOnlyList<FoundationLogisticsResourceProfile>? profiles = null;
         IReadOnlyDictionary<ulong, ulong>? groundCapacities = null;
+        FoundationSpillMixedFreightPreview? universalBase = null;
+        IReadOnlyDictionary<FoundationUseConsolidationKey,ulong>? universalReferences = null;
         if (congestion is not null)
         {
             using var measurement = FoundationTurnProfiler.Measure("market_congestion_profiles");
@@ -466,6 +470,11 @@ public static class FoundationRiverShadowMarket
                 graph, freightSource, congestion.Sensitivity,
                 congestion.RiverReferenceFlowRaw, congestion.RiverReferenceCargoMicro,
                 includeRiverHalfReaches: !congestion.ExcludeLongitudinalRiverCongestion);
+            if (congestion.UniversalConsolidation is { } u)
+            {
+                universalBase = graph;
+                universalReferences = FoundationUniversalUseConsolidationPreview.References(graph,profiles,u.SeaLearningCargoMicro);
+            }
             if (congestion.GroundConsolidation is not null)
             {
                 // Only actual land-to-land ground links, including transverse
@@ -501,7 +510,17 @@ public static class FoundationRiverShadowMarket
                             ground.VirginPenaltyMicro, prior.GetValueOrDefault(p.Resource.Primary,
                                 FoundationGroundUseConsolidationPreview.ShareScale)) - p.ForwardFreeHalfMicro));
             }
-            if (sparse.Count > 0 || virginAdditions is not null)
+            if (congestion.UniversalConsolidation is { } universal)
+            {
+                var prior = FoundationSettledLogisticsCongestion.ReadUniversal(freightSource.Treasury) ??
+                    new Dictionary<FoundationUseConsolidationKey,uint>();
+                if (prior.Keys.Any(k => !universalReferences!.ContainsKey(k)))
+                    throw new InvalidOperationException("Unknown opening universal consolidation resource.");
+                graphs = graphs.ToDictionary(g => g.Key,g => g.Value.WithUniversalConsolidationResearch(
+                    profiles!,prior,sparse,universal.VirginPenaltyMicro,congestion.RiverReferenceFlowRaw,
+                    congestion.RiverReferenceCargoMicro));
+            }
+            else if (sparse.Count > 0 || virginAdditions is not null)
             {
                 // Same original free-flow graph and one additive repricing.
                 // No feedback of virgin penalty into the congestion formula.
@@ -515,7 +534,8 @@ public static class FoundationRiverShadowMarket
             using var measurement = FoundationTurnProfiler.Measure("market_autonomy_index");
             return new FoundationMaritimeLegIndex(g.Value, freightSource,
                 policy.OperatingTransport.Sea.FreePhysicalCostMicroPerWholeCargoUnit,
-                settings.ReferenceAutonomy, settings.Law, includeRiverNavigation: true);
+                settings.ReferenceAutonomy, settings.Law, includeRiverNavigation: true,
+                allowSeaConsolidation: congestion?.UniversalConsolidation is not null);
         }) : null;
         var arm = Allocate(market, cargo, taxes, graphs, true,
             policy.Settlement.UseBoundedSafeProgressiveRoutes, indices);
@@ -534,6 +554,9 @@ public static class FoundationRiverShadowMarket
                 includeRiverHalfReaches: congestion?.ExcludeLongitudinalRiverCongestion != true);
         return arm with { AuditedResourceLoads = loads, AuditedResourceProfiles = profiles,
             AuditedGroundCapacities = groundCapacities,
+            AuditedUniversalReferences = universalReferences,
+            AuditedUniversalLoads = universalBase is null ? null :
+                FoundationUniversalUseConsolidationPreview.Project(universalBase,arm.RouteAudits.SelectMany(a => a.Loads)),
             AuditedOpeningGraphs = indices is not null || congestion?.ApplyToMarket == true ||
                 congestion?.GroundConsolidation is not null ? graphs : null,
             AuditedAutonomyIndices = indices };

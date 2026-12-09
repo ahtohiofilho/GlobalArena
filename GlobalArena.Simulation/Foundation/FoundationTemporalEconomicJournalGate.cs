@@ -24,6 +24,7 @@ public sealed class FoundationTemporalSalesSettledEvent : ISimulationEvent
     public bool UsedSafeProgressiveRoutes { get; }
     public bool UsedBoundedSafeProgressiveRoutes { get; }
     public FoundationMaritimeAutonomyResearchPolicy? MaritimeAutonomy { get; }
+    public FoundationUniversalConsolidationResearchPolicy? UniversalConsolidation { get; }
     public IReadOnlyList<FoundationWorkerFoodIntake>? FoodIntake { get; }
     public IReadOnlyList<FoundationOperationalFreightShadowEdge>? OperationalQuotes { get; }
     public BigInteger GrossSalesScaled { get; }
@@ -113,7 +114,8 @@ public sealed class FoundationTemporalSalesSettledEvent : ISimulationEvent
         IReadOnlyList<FoundationOperationalFreightShadowEdge>? operationalQuotes = null,
         bool usedProgressiveDistribution = false, bool usedSafeProgressiveRoutes = false,
         bool usedBoundedSafeProgressiveRoutes = false,
-        FoundationMaritimeAutonomyResearchPolicy? maritimeAutonomy = null)
+        FoundationMaritimeAutonomyResearchPolicy? maritimeAutonomy = null,
+        FoundationUniversalConsolidationResearchPolicy? universalConsolidation = null)
     {
         ArgumentNullException.ThrowIfNull(credits);
         var lines = credits.OrderBy(c => c.Civilization.Value).ToArray();
@@ -149,6 +151,12 @@ public sealed class FoundationTemporalSalesSettledEvent : ISimulationEvent
             (!usedProgressiveDistribution || autonomy.ReferenceAutonomyHalfEdges == 0UL || !Enum.IsDefined(autonomy.Law)))
             throw new ArgumentException("Invalid temporal autonomy evidence.");
         MaritimeAutonomy = maritimeAutonomy;
+        if (universalConsolidation is { } u &&
+            (maritimeAutonomy is null || u.VirginPenaltyMicro == 0U || u.VirginPenaltyMicro > 1_000_000U ||
+             u.RelaxationDenominator == 0U || u.RelaxationDenominator > uint.MaxValue / 2U ||
+             u.SeaLearningCargoMicro == 0UL || u.SeaLearningCargoMicro == ulong.MaxValue))
+            throw new ArgumentException("Invalid temporal universal consolidation evidence.");
+        UniversalConsolidation = universalConsolidation;
         FoodIntake = foodIntake is null ? null : Array.AsReadOnly(foodIntake.ToArray());
         OperationalQuotes = operationalQuotes is null ? null : Array.AsReadOnly(operationalQuotes.ToArray());
         GrossSalesScaled = gross;
@@ -459,7 +467,8 @@ public static class FoundationTemporalEconomicJournalGate
             agriculture is null ? null : FoundationSettledFoodIntake.AttributeAccounting(beginning, calendar, accounting.Lines, agriculture.Commodities),
             financial?.OperationalQuotes, mixed is not null || policy.UseTemporalProgressiveDistribution,
             mixed is not null || policy.RequireSafeProgressiveRoutes, policy.UseBoundedSafeProgressiveRoutes,
-            mixedSettlement?.CongestionResearch?.MaritimeAutonomy);
+            mixedSettlement?.CongestionResearch?.MaritimeAutonomy,
+            mixedSettlement?.CongestionResearch?.UniversalConsolidation);
         if (System.Environment.GetEnvironmentVariable("GA_NEXT_R240N1_ROOT_AUDIT") == "1" &&
             System.Environment.GetEnvironmentVariable("GA_NEXT_R239C_SMOKE") == "1")
             FoundationSettledFoodIntake.ObserveRootNutrition(ordinal, beginning,
@@ -591,6 +600,7 @@ public static class FoundationTemporalEconomicJournalGate
             received.UsedSafeProgressiveRoutes != expected.UsedSafeProgressiveRoutes ||
             received.UsedBoundedSafeProgressiveRoutes != expected.UsedBoundedSafeProgressiveRoutes ||
             received.MaritimeAutonomy != expected.MaritimeAutonomy ||
+            received.UniversalConsolidation != expected.UniversalConsolidation ||
             received.GrossSalesScaled != expected.GrossSalesScaled ||
             received.PhysicalFreightScaled != expected.PhysicalFreightScaled ||
             received.SellerNetScaled != expected.SellerNetScaled ||

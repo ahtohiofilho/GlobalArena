@@ -59,6 +59,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint GroundConsolidationFormatVersion = 42U;
     public const uint MaritimeAutonomyFormatVersion = 43U;
     public const uint LongitudinalCongestionExclusionFormatVersion = 44U;
+    public const uint UniversalConsolidationFormatVersion = 45U;
 
     private static readonly byte[] Magic =
     {
@@ -140,6 +141,8 @@ public sealed class CanonicalWorldStateHasher
             wireVersion = MaritimeAutonomyFormatVersion;
         if (worldState.Treasury.LogisticsCongestionMemory?.Policy.ExcludeLongitudinalRiverCongestion == true)
             wireVersion = LongitudinalCongestionExclusionFormatVersion;
+        if (worldState.Treasury.LogisticsCongestionMemory?.Policy.UniversalConsolidation is not null)
+            wireVersion = UniversalConsolidationFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -921,6 +924,24 @@ public sealed class CanonicalWorldStateHasher
         {
             AppendUInt32(hash, 68U);
             AppendUInt32(hash, 1U);
+        }
+
+        if (worldState.Treasury.LogisticsCongestionMemory is { } universalMemory &&
+            universalMemory.Policy.UniversalConsolidation is { } universalPolicy)
+        {
+            AppendUInt32(hash, 69U);
+            AppendUInt32(hash, universalPolicy.VirginPenaltyMicro);
+            AppendUInt32(hash, universalPolicy.RelaxationDenominator);
+            AppendUInt64(hash, universalPolicy.SeaLearningCargoMicro);
+            var residuals = universalMemory.UniversalResiduals!;
+            AppendUInt32(hash, checked((uint)residuals.Count));
+            foreach (var row in residuals)
+            {
+                AppendUInt32(hash, row.Kind);
+                AppendUInt64(hash, row.Primary);
+                AppendUInt64(hash, row.Secondary);
+                AppendUInt32(hash, row.ResidualMicro);
+            }
         }
 
         var digest =

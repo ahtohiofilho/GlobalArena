@@ -62,18 +62,23 @@ internal sealed record CivilizationSettledLogisticsResourceCargo(
 // are implicit; the signed policy cannot be changed during a running trial.
 internal sealed record CivilizationGroundConsolidationPolicy(uint VirginPenaltyMicro, uint RelaxationDenominator);
 internal sealed record CivilizationGroundResidual(ulong Edge, uint ResidualMicro);
+internal sealed record CivilizationUniversalConsolidationPolicy(uint VirginPenaltyMicro,
+    uint RelaxationDenominator, ulong SeaLearningCargoMicro);
+internal sealed record CivilizationUniversalResidual(byte Kind, ulong Primary, ulong Secondary, uint ResidualMicro);
 internal sealed record CivilizationMaritimeAutonomyPolicy(ulong ReferenceAutonomyHalfEdges, byte Law);
 internal sealed record CivilizationLogisticsCongestionPolicy(
     uint GroundMicro, uint PortMicro, uint RiverMicro, long RiverReferenceFlowRaw,
     ulong RiverReferenceCargoMicro, uint SmoothingDenominator, bool ApplyToMarket = false,
     CivilizationGroundConsolidationPolicy? GroundConsolidation = null,
     CivilizationMaritimeAutonomyPolicy? MaritimeAutonomy = null,
-    bool ExcludeLongitudinalRiverCongestion = false);
+    bool ExcludeLongitudinalRiverCongestion = false,
+    CivilizationUniversalConsolidationPolicy? UniversalConsolidation = null);
 internal sealed record CivilizationLogisticsSurcharge(
     byte Kind, ulong Primary, ulong Secondary, ulong Forward, ulong Reverse);
 internal sealed record CivilizationLogisticsCongestionMemory(
     CivilizationLogisticsCongestionPolicy Policy, IReadOnlyList<CivilizationLogisticsSurcharge> Rows,
-    IReadOnlyList<CivilizationGroundResidual>? GroundResiduals = null);
+    IReadOnlyList<CivilizationGroundResidual>? GroundResiduals = null,
+    IReadOnlyList<CivilizationUniversalResidual>? UniversalResiduals = null);
 
 public sealed record CivilizationObservedMarketPrice(
     PhysicalTacticalTileId Node, CommodityId Commodity, ulong PriceMicro, ulong ObservedCycleOrdinal);
@@ -344,9 +349,24 @@ public sealed class CivilizationTreasuryRuntimeState
                      residuals!.Any(r => r is null || r.Edge == 0UL || r.ResidualMicro >= 1_000_000U) ||
                      residuals!.Select(r => r.Edge).Distinct().Count() != residuals!.Length)))
                 throw new InvalidOperationException("Invalid canonical ground consolidation memory.");
+            var universal = congestionMemory.UniversalResiduals?.ToArray();
+            if ((p.UniversalConsolidation is null) != (universal is null) ||
+                (p.UniversalConsolidation is { } u &&
+                    (!p.ApplyToMarket || p.MaritimeAutonomy is null || p.GroundConsolidation is not null ||
+                     p.ExcludeLongitudinalRiverCongestion || u.VirginPenaltyMicro == 0U ||
+                     u.VirginPenaltyMicro > 1_000_000U || u.RelaxationDenominator == 0U ||
+                     u.RelaxationDenominator > uint.MaxValue / 2U || u.SeaLearningCargoMicro == 0UL ||
+                     u.SeaLearningCargoMicro == ulong.MaxValue ||
+                     universal!.Any(r => r is null || r.Kind < 1 || r.Kind > 6 || r.Primary == 0UL ||
+                        (r.Kind == 1 ? r.Secondary != 0UL : r.Secondary == 0UL) ||
+                        (r.Kind == 5 && r.Primary >= r.Secondary) || r.ResidualMicro >= 1_000_000U) ||
+                     universal!.Select(r => (r.Kind,r.Primary,r.Secondary)).Distinct().Count() != universal!.Length)))
+                throw new InvalidOperationException("Invalid canonical universal consolidation memory.");
             congestionMemory = new(p, Array.AsReadOnly(rows.OrderBy(r => r.Kind)
                 .ThenBy(r => r.Primary).ThenBy(r => r.Secondary).ToArray()),
-                residuals is null ? null : Array.AsReadOnly(residuals.OrderBy(r => r.Edge).ToArray()));
+                residuals is null ? null : Array.AsReadOnly(residuals.OrderBy(r => r.Edge).ToArray()),
+                universal is null ? null : Array.AsReadOnly(universal.OrderBy(r => r.Kind)
+                    .ThenBy(r => r.Primary).ThenBy(r => r.Secondary).ToArray()));
         }
         return new CivilizationTreasuryRuntimeState(
             this, next, economicCycleOrdinal, cargoUnitCode, quotes, history,
