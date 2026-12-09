@@ -838,13 +838,16 @@ public partial class Main : Control
                     string logisticsQa = GaExplicitEconomicQaConfiguration.LogisticsQaMode;
                     if (logisticsQa.Length != 0)
                     {
-                        bool integrated = logisticsQa == "integrated";
-                        uint expected = integrated
+                        bool reducedTransfer = logisticsQa == "integratedreduced";
+                        bool integrated = logisticsQa == "integrated" || reducedTransfer;
+                        uint expected = reducedTransfer
+                            ? GlobalArena.Simulation.CanonicalWorldStateHasher.ReducedTransferCostsFormatVersion
+                            : integrated
                             ? GlobalArena.Simulation.CanonicalWorldStateHasher.ProgressiveNaturalCostsFormatVersion
                             : GlobalArena.Simulation.CanonicalWorldStateHasher.LongitudinalCongestionExclusionFormatVersion;
                         if (integrated && (receipt.TemporalEconomicSettlement is not { } temporal ||
                             temporal.UniversalConsolidation is null || !temporal.ProceduralRiverNavigation ||
-                            !temporal.ProgressiveNaturalCosts))
+                            !temporal.ProgressiveNaturalCosts || temporal.ReducedTransferCosts != reducedTransfer))
                             throw new InvalidOperationException("R247V QA close lost integrated policy evidence.");
                         if (receipt.Hash.FormatVersion != expected || !receipt.ReplayMatched ||
                             settlement.SoldAndConsumedGoodsMicro != settlement.ProducedGoodsMicro)

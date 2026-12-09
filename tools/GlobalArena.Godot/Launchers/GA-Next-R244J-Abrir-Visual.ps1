@@ -3,7 +3,7 @@ param(
     [switch]$BoundedTrade,
     [switch]$RiverConstructionWidth,
     [switch]$ContinuousRiverResistance,
-    [ValidateSet("Off", "Linear", "Autonomy", "Integrated")]
+    [ValidateSet("Off", "Linear", "Autonomy", "Integrated", "IntegratedReduced")]
     [string]$LogisticsMode = "Off"
 )
 $ErrorActionPreference = "Stop"

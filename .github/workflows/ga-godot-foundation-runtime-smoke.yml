@@ -536,7 +536,7 @@ jobs:
             test -s "$GA_NEXT_R23110_ATLAS_SCREENSHOT_DIR/$stage.png"
           done
           if grep -E 'GA_NEXT_R213_PERSISTENT_UI_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/atlas-trade.log"; then exit 1; fi
-      - name: R247V integrated logistics real host and two journal closes
+      - name: R247V/R247Z integrated logistics real host and paired journal closes
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -569,6 +569,15 @@ jobs:
           done
           grep -q 'GA_NEXT_R247V_SMOKE_PASS closes=2 hash_v=47 replay=true' "$RUNNER_TEMP/ga-godot/r247v-logistics.log"
           if grep -E 'GA_NEXT_R247V_SMOKE_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/r247v-logistics.log"; then exit 1; fi
+          GA_NEXT_R246_LOGISTICS_QA=integratedreduced xvfb-run -a -s "-screen 0 1600x1000x24" \
+            timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility \
+            2>&1 | tee "$RUNNER_TEMP/ga-godot/r247z-logistics.log"
+          grep -q 'GA_NEXT_R247Z_LOGISTICS_READY mode=integratedreduced universal=true procedural=true progressive=true transfer_micro=200000 hash_v=48' "$RUNNER_TEMP/ga-godot/r247z-logistics.log"
+          for cycle in 1 2; do
+            grep -q "GA_NEXT_R247Z_CLOSE cycle=$cycle hash_v=48 replay=true publication=true" "$RUNNER_TEMP/ga-godot/r247z-logistics.log"
+          done
+          grep -q 'GA_NEXT_R247Z_SMOKE_PASS closes=2 hash_v=48 replay=true' "$RUNNER_TEMP/ga-godot/r247z-logistics.log"
+          if grep -E 'GA_NEXT_R247V_SMOKE_FAIL|GA_NEXT_R247Z_SMOKE_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/r247z-logistics.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -577,6 +586,7 @@ jobs:
           path: |
             ${{ runner.temp }}/ga-godot/atlas-trade.log
             ${{ runner.temp }}/ga-godot/r247v-logistics.log
+            ${{ runner.temp }}/ga-godot/r247z-logistics.log
             ${{ runner.temp }}/ga-godot/atlas-trade/*.png
             ${{ runner.temp }}/ga-godot/version.log
             ${{ runner.temp }}/ga-godot/import.log
