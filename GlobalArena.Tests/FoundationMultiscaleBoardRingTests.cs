@@ -11,6 +11,8 @@ public sealed class FoundationMultiscaleBoardRingTests
     {
         var map = PhysicalTacticalIncidenceMapper.Materialize(new GoldbergScaledRefinement(
             new GoldbergParameters(resolution, 0), new GoldbergParameters(resolution * 6, 0)));
+        var anchors = PhysicalTacticalIncidenceMapper.DiagnoseCanonicalAnchors(map.Refinement);
+        Assert.Equal(map.CoarseTopology.Cells.Count, anchors.Count);
         var fine = map.FineTopology.Cells.ToDictionary(c => c.Id);
         var incidence = map.TileIncidences.ToDictionary(r => r.PhysicalTacticalTileId.FineStrategicCellId);
         var boards = map.CoarseTopology.Cells.ToDictionary(c => c.Id,
@@ -37,6 +39,7 @@ public sealed class FoundationMultiscaleBoardRingTests
         var signatures = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var centers = new HashSet<StrategicCellId>();
         int literalRims = 0, disconnectedShared = 0, ambiguousCenters = 0;
+        int anchorNotMedian = 0, selectedMedianKindMismatch = 0, selectedMedianNotAnchor = 0;
         foreach (var parent in map.CoarseTopology.Cells)
         {
             var board = boards[parent.Id];
@@ -46,13 +49,17 @@ public sealed class FoundationMultiscaleBoardRingTests
                 Assert.Equal(board.Count, distances.Count);
                 return (Id: id, Score: distances.Values.Sum(), Distances: distances);
             }).OrderBy(c => c.Score).ThenBy(c => c.Id.Value).ToArray();
-            var center = candidates[0];
-            // A graph median is a diagnostic, not a replacement for the
-            // generator's canonical lattice anchor or a gameplay identity.
-            if (candidates.Count(c => c.Score == center.Score) > 1) ambiguousCenters++;
-            Assert.True(centers.Add(center.Id));
-            Assert.Single(incidence[center.Id].IncidentCoarseCellIds);
-            Assert.Equal(parent.Kind, fine[center.Id].Kind);
+            var median = candidates[0];
+            if (candidates.Count(c => c.Score == median.Score) > 1) ambiguousCenters++;
+            var anchor = anchors[parent.Id];
+            Assert.Contains(anchor, board);
+            var center = candidates.Single(c => c.Id == anchor);
+            if (center.Score != median.Score) anchorNotMedian++;
+            if (median.Id != anchor) selectedMedianNotAnchor++;
+            if (fine[median.Id].Kind != parent.Kind) selectedMedianKindMismatch++;
+            Assert.True(centers.Add(anchor));
+            Assert.Equal(parent.Id, Assert.Single(incidence[anchor].IncidentCoarseCellIds));
+            Assert.Equal(parent.Kind, fine[anchor].Kind);
             var shared = board.Where(id => incidence[id].IncidentCoarseCellIds.Count > 1).ToHashSet();
             Assert.NotEmpty(shared);
             var outer = center.Distances.Values.Max();
@@ -70,7 +77,7 @@ public sealed class FoundationMultiscaleBoardRingTests
         Assert.Equal(map.CoarseTopology.Cells.Count, centers.Count);
         foreach (var row in signatures)
             Console.WriteLine($"R249B G{resolution} {row.Key} boards={row.Value}");
-        Console.WriteLine($"R249B G{resolution} boards={centers.Count} literal_outer_rims={literalRims} disconnected_shared_rims={disconnectedShared} ambiguous_graph_medians={ambiguousCenters}");
+        Console.WriteLine($"R249B G{resolution} boards={centers.Count} literal_outer_rims={literalRims} disconnected_shared_rims={disconnectedShared} ambiguous_graph_medians={ambiguousCenters} anchor_not_median={anchorNotMedian} selected_median_not_anchor={selectedMedianNotAnchor} selected_median_kind_mismatch={selectedMedianKindMismatch}");
         // Literal shared rings are an empirical question. Do not assert
         // that the nearest-anchor incidence already implements them.
     }
