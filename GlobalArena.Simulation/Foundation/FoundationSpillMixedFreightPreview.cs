@@ -184,8 +184,11 @@ public sealed class FoundationSpillMixedFreightPreview
         FoundationFineFirstPhysicalGeography geography,
         FoundationNaturalTransportSeedingPolicy operatingPolicy,
         FoundationMonetaryConstructionPolicy monetaryPolicy, CivilizationId seller,
-        uint crossingMultiplier = 4U, bool includeHydrology = true, bool proceduralRiverNavigation = false)
+        uint crossingMultiplier = 4U, bool includeHydrology = true, bool proceduralRiverNavigation = false,
+        bool progressiveNaturalCosts = false)
     {
+        if (progressiveNaturalCosts && !proceduralRiverNavigation)
+            throw new ArgumentException("Progressive natural costs require procedural navigation.",nameof(progressiveNaturalCosts));
         if (proceduralRiverNavigation && !includeHydrology)
             throw new ArgumentException("Procedural navigation requires hydrology.",nameof(proceduralRiverNavigation));
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -219,7 +222,7 @@ public sealed class FoundationSpillMixedFreightPreview
             .Select(r => r.Hydraulic.Edge.Flow.Edge).ToHashSet();
         var riverPolicy = new FoundationExperimentalRiverFreightPolicy(
             FoundationFineRiverThresholds.R243GProvisionalG18, crossingMultiplier);
-        var flow = operatingPolicy.UseContinuousRiverResistance
+        var flow = (operatingPolicy.UseContinuousRiverResistance || progressiveNaturalCosts)
             ? baseGraph.Thermal.Readings.ToDictionary(r => r.Hydraulic.Edge.Flow.Edge, r => r.Hydraulic.Edge.Flow.FlowRaw)
             : null;
         var coastal = incidence.FineTopology.Edges
@@ -227,6 +230,34 @@ public sealed class FoundationSpillMixedFreightPreview
                 checked((int)e.IncidentCellIds[1].Value - 1)) == FoundationFineTransportCrossingKind.Port)
             .ToDictionary(e => (Math.Min(e.IncidentCellIds[0].Value,e.IncidentCellIds[1].Value),
                 Math.Max(e.IncidentCellIds[0].Value,e.IncidentCellIds[1].Value)), e => e.Id);
+        // The exact R247C joint vector: a signed opt-in, not a new
+        // default or a modification of the deployed inventory.
+        FoundationNaturalLogisticsCostPreview? progressive = progressiveNaturalCosts
+            ? new(80_000UL, 300_000UL, 100_000UL, 600_000UL, 400_000UL, true) : null;
+        ulong GroundNatural(StrategicEdgeId id)
+        {
+            var e = incidence.FineTopology.Edges[checked((int)id.Value - 1)];
+            int a = checked((int)e.IncidentCellIds[0].Value - 1);
+            int b = checked((int)e.IncidentCellIds[1].Value - 1);
+            return progressive!.Ground(geography.FineTemperatureRaw[a], geography.FineMoistureRaw[a],
+                geography.FineTemperatureRaw[b], geography.FineMoistureRaw[b],
+                Math.Abs(geography.FineElevationRaw[a] - geography.FineElevationRaw[b]),
+                flow!.GetValueOrDefault(id));
+        }
+        ulong AccessNatural(FoundationAquaticBankAccess access)
+        {
+            int a = checked((int)access.Land.Value - 1);
+            long delta;
+            if (access.Water.Kind == FoundationAquaticLocationKind.RiverEdge)
+            {
+                var e = incidence.FineTopology.Edges[checked((int)access.Water.Ordinal - 1)];
+                int x = checked((int)e.IncidentCellIds[0].Value - 1);
+                int y = checked((int)e.IncidentCellIds[1].Value - 1);
+                delta = Math.Abs(geography.FineElevationRaw[x] - geography.FineElevationRaw[y]) / 2;
+            }
+            else delta = Math.Max(0L, geography.FineElevationRaw[a] - geography.SeaLevelRaw);
+            return progressive!.Access(geography.FineTemperatureRaw[a], geography.FineMoistureRaw[a], delta);
+        }
         var links = baseGraph.Links.Where(l => includeHydrology ||
             (l.A.Kind != FoundationMixedLocationKind.RiverEdge && l.B.Kind != FoundationMixedLocationKind.RiverEdge)).Select(l =>
         {
@@ -243,14 +274,28 @@ public sealed class FoundationSpillMixedFreightPreview
                 {
                     ulong excess = FoundationRiverDirectionalFreightPreview.ProceduralExcess(
                         riverReadings![bank.Water.Ordinal].River,operatingPolicy.Sea.FreePhysicalCostMicroPerWholeCargoUnit);
-                    return l with { AtoBHalfMicro = checked(l.AtoBHalfMicro+excess),
-                        BtoAHalfMicro = checked(l.BtoAHalfMicro+excess) };
+                    ulong naturalHalf = progressive is null ? l.AtoBHalfMicro : checked(2UL * AccessNatural(bank));
+                    ulong half = checked(naturalHalf + excess);
+                    return l with { AtoBHalfMicro = half, BtoAHalfMicro = half };
                 }
                 return l;
             }
             var row = costs[id.Value];
             ulong rate = row.PhysicalCostMicroPerWholeCargoUnit;
-            if (includeHydrology && l.GroundEdge.HasValue)
+            if (progressive is not null)
+            {
+                // Apply the existing capital response exactly once to the
+                // complete progressive natural rate. The drainage term is
+                // already included; no legacy transverse multiplier.
+                ulong naturalRate = l.GroundEdge.HasValue
+                    ? GroundNatural(id.Value) : AccessNatural(l.PortAccess!.Value);
+                var asset = scales[id.Value];
+                ulong investment = asset.CommittedInvestmentMoneyMicro ?? 0UL;
+                rate = investment == 0UL ? naturalRate :
+                    FoundationInfrastructureCapitalResponse.ProjectUnitCost(naturalRate,
+                        investment, asset.NaturalConstructionCostMoneyMicro!.Value);
+            }
+            else if (includeHydrology && l.GroundEdge.HasValue)
             {
                 if (flow is not null)
                     rate = FoundationRiverTransverseResistance.Apply(rate, flow.GetValueOrDefault(id.Value), crossingMultiplier);

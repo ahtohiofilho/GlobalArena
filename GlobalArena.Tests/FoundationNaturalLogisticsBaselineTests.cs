@@ -504,6 +504,52 @@ public sealed class FoundationNaturalLogisticsBaselineTests
         Assert.Equal(FoundationLogisticsResourceKind.RiverBankAccess,bankResource.Resource.Kind);
         Assert.Equal(500_000UL,bankResource.CargoMicro);
         _output.WriteLine($"R247T seed={seed} implicit_reaches={implicitCount} bank={hiddenPort.Water.Ordinal} premium={bankPremium} geometry=true funded_quotes=true");
+        var authoritativeProgressive = FoundationSpillMixedFreightPreview.FromSnapshot(snapshot,world,incidence,fine,
+            operating,money,current.QuotedSeller!.Value,proceduralRiverNavigation:true,progressiveNaturalCosts:true);
+        Assert.Throws<ArgumentException>(() => FoundationSpillMixedFreightPreview.FromSnapshot(snapshot,world,incidence,fine,
+            operating,money,current.QuotedSeller!.Value,progressiveNaturalCosts:true));
+        Assert.Equal(authoritativeExpanded.Locations.ToArray(),authoritativeProgressive.Locations.ToArray());
+        Assert.Equal(authoritativeExpanded.Directional.Readings.ToArray(),authoritativeProgressive.Directional.Readings.ToArray());
+        Assert.Equal(authoritativeExpanded.Links.Count,authoritativeProgressive.Links.Count);
+        for (int i = 0; i < authoritativeExpanded.Links.Count; i++)
+        {
+            var oldLink = authoritativeExpanded.Links[i];
+            var newLink = authoritativeProgressive.Links[i];
+            Assert.Equal(oldLink,newLink with { AtoBHalfMicro = oldLink.AtoBHalfMicro, BtoAHalfMicro = oldLink.BtoAHalfMicro });
+            if (newLink.GroundEdge is { } land)
+                Assert.Equal(checked(2UL * TrialGround(land,Progressive)),newLink.AtoBHalfMicro);
+            else if (newLink.PortAccess is { } access)
+            {
+                ulong excess = access.Water.Kind == FoundationAquaticLocationKind.RiverEdge
+                    ? FoundationRiverDirectionalFreightPreview.ProceduralExcess(raw[access.Water.Ordinal].River,
+                        operating.Sea.FreePhysicalCostMicroPerWholeCargoUnit) : 0UL;
+                Assert.Equal(checked(2UL * TrialAccess(access,Progressive) + excess),newLink.AtoBHalfMicro);
+            }
+            else Assert.Equal(oldLink,newLink);
+            if (newLink.GroundEdge.HasValue || newLink.PortAccess.HasValue)
+                Assert.Equal(newLink.AtoBHalfMicro,newLink.BtoAHalfMicro);
+        }
+        var coastEdge = authoritativeExpanded.Links.First(l => l.InventoryEdge.HasValue &&
+            l.PortAccess is { } coastAccess && coastAccess.Water.Kind == FoundationAquaticLocationKind.SeaTile);
+        ulong coastSpend = checked(3UL * funded.Transport.Edges.Single(e =>
+            e.Edge == coastEdge.InventoryEdge!.Value).NaturalConstructionCostMoneyMicro!.Value);
+        var bothFunded = funded.RecordMonetaryInfrastructureInvestment(investor,coastEdge.InventoryEdge!.Value,coastSpend);
+        var fundedProgressive = FoundationSpillMixedFreightPreview.FromSnapshot(bothFunded,world,incidence,fine,
+            operating,money,current.QuotedSeller!.Value,proceduralRiverNavigation:true,progressiveNaturalCosts:true);
+        foreach (var fundedLink in new[] { fundedEdge, coastEdge })
+        {
+            var asset = bothFunded.Transport.Edges.Single(e => e.Edge == fundedLink.InventoryEdge!.Value);
+            var actual = fundedProgressive.Links.Single(l => l.InventoryEdge == fundedLink.InventoryEdge);
+            var primitive = authoritativeProgressive.Links.Single(l => l.InventoryEdge == fundedLink.InventoryEdge);
+            ulong expectedRate = FoundationInfrastructureCapitalResponse.ProjectUnitCost(primitive.AtoBHalfMicro / 2UL,
+                asset.CommittedInvestmentMoneyMicro!.Value,asset.NaturalConstructionCostMoneyMicro!.Value);
+            Assert.Equal(checked(2UL * expectedRate),actual.AtoBHalfMicro);
+            Assert.True(actual.AtoBHalfMicro < primitive.AtoBHalfMicro);
+            Assert.Equal(investor,actual.InfrastructureOwner);
+            Assert.Equal(checked(2UL * asset.ExternalTariffMicroPerWholeCargoUnit),actual.SellerTariffHalfMicro);
+            Assert.Equal(asset.CargoMicroAtReferenceLoad,actual.ReferenceCargoMicro);
+        }
+        _output.WriteLine($"R247U seed={seed} links={authoritativeProgressive.Links.Count} funded_ground=true funded_coast=true untouched_water=true");
         var oldIds = progressive.Directional.Readings.Select(r => r.River.Hydraulic.Edge.Flow.Edge.Value).ToHashSet();
         var boundaries = procedural.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic &&
             l.A.Kind == FoundationMixedLocationKind.RiverEdge && l.B.Kind == FoundationMixedLocationKind.RiverEdge &&

@@ -61,6 +61,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint LongitudinalCongestionExclusionFormatVersion = 44U;
     public const uint UniversalConsolidationFormatVersion = 45U;
     public const uint ProceduralRiverNavigationFormatVersion = 46U;
+    public const uint ProgressiveNaturalCostsFormatVersion = 47U;
 
     private static readonly byte[] Magic =
     {
@@ -146,6 +147,8 @@ public sealed class CanonicalWorldStateHasher
             wireVersion = UniversalConsolidationFormatVersion;
         if (worldState.Treasury.LogisticsCongestionMemory?.Policy.ProceduralRiverNavigation == true)
             wireVersion = ProceduralRiverNavigationFormatVersion;
+        if (worldState.Treasury.LogisticsCongestionMemory?.Policy.ProgressiveNaturalCosts == true)
+            wireVersion = ProgressiveNaturalCostsFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -951,6 +954,12 @@ public sealed class CanonicalWorldStateHasher
         {
             AppendUInt32(hash, 70U);
             AppendUInt32(hash, 1U);
+        }
+
+        if (worldState.Treasury.LogisticsCongestionMemory?.Policy.ProgressiveNaturalCosts == true)
+        {
+            AppendUInt32(hash, 71U);
+            AppendUInt32(hash, 1U); // R247C progressive vector, immutable for v47.
         }
 
         var digest =

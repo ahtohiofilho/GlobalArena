@@ -452,7 +452,8 @@ public static class FoundationRiverShadowMarket
                 using var measurement = FoundationTurnProfiler.Measure("market_graph_build");
                 return FoundationSpillMixedFreightPreview.FromSnapshot(
                     freightSource, world, incidence, geography, policy.OperatingTransport, policy.MonetaryConstruction, s,
-                    proceduralRiverNavigation: congestion?.ProceduralRiverNavigation == true);
+                    proceduralRiverNavigation: congestion?.ProceduralRiverNavigation == true,
+                    progressiveNaturalCosts: congestion?.ProgressiveNaturalCosts == true);
             });
         IReadOnlyList<FoundationLogisticsResourceProfile>? profiles = null;
         IReadOnlyDictionary<ulong, ulong>? groundCapacities = null;
@@ -466,7 +467,8 @@ public static class FoundationRiverShadowMarket
                 ? FoundationSpillMixedFreightPreview.FromSnapshot(freightSource, world, incidence,
                     geography, policy.OperatingTransport, policy.MonetaryConstruction,
                     freightSource.Civilizations.Civilizations.OrderBy(c => c.Value).First(),
-                    proceduralRiverNavigation: congestion.ProceduralRiverNavigation)
+                    proceduralRiverNavigation: congestion.ProceduralRiverNavigation,
+                    progressiveNaturalCosts: congestion.ProgressiveNaturalCosts)
                 : graphs.OrderBy(g => g.Key.Value).First().Value;
             profiles = FoundationLogisticsResourceCongestionPreview.ProfilesFromAuditedGraph(
                 graph, freightSource, congestion.Sensitivity,
