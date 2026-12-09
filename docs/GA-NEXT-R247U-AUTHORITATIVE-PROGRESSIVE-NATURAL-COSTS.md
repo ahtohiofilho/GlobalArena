@@ -1,0 +1,7 @@
+# R247U — opt-in progressive natural operating costs in the signed market
+
+R247T #1020 passed all four checks and three workflows. R247U connects the existing R247C joint exploratory vector (80000 land, 300000 relief, 100000 climate, 600000 drainage, 400000 transfer, progressive drainage) to actual opening signed mixed freight. It is an immutable opt-in requiring procedural river navigation and hence universal consolidation. Hash envelope v47 and journal evidence distinguish the opt-in; no legacy hash or default host change.
+
+Use the same R247C normalized fine climate, elevation and continuous transverse flow, with the same shore approach for maritime and river banks. No second legacy transverse multiplier. Apply the existing integer capital response to the complete natural operating rate using actual committed money and construction reference, retaining title, real tariffs, reference capacity, and inventory. River banks remain untitled and retain the existing deployment excess. Longitudinal river and open sea quotes remain unchanged. No changes to movement, construction quotes, consolidation, congestion, autonomy or saves. The progressive vector remains a calibration candidate, not a final default.
+
+Test the existing three seeded worlds against the detached curve formulas, preserve topology and water quotes, test genuinely funded land and coastal inventory, and extend the real two-close journal and replay contract with the new opt-in. CI first execution; no merge, no default host activation, no forced route or manual viewer claim.
