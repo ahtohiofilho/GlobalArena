@@ -1,0 +1,7 @@
+# R247Q — mouth sea-half consolidation
+
+R247P #1016: 366 tests and three workflows passed. Native temporal production/sales were 2000000/1000000/0/2000000; remote 637418/370936/0/647822. No river sales. History survived and aged in the zero-production cycle. No calibration change.
+
+Complete the detached river-sea decomposition. A mouth has one finite directional river half and one non-capacity-limited ocean half. Use a typed direction-independent memory key (river edge, sea tile); both halves receive actual traversed cargo. The ocean half uses the same 10% relative amplitude (2.5% of its own sea free-flow reference) and learning cargo as open sea; no ocean congestion, no extra geometry, no change to autonomy distance, no new coefficient. Keep the finite river half and its independent congestion intact. The symmetric additive mouth sea charge is explicitly tracked in the frozen link, and separated from river cost by both exact searches and the route auditor. No charge in disabled control.
+
+Use existing seeded test and workflow. Verify shared bidirectional memory projection and independent finite river resource, virgin 625 and learned 469 half-micro at reference 25000; compare quote/route audit and direct/complete search for available real mouth terminal pairs. No forced market sales; pair availability reported, not a general market claim. Preserve old sea edge decomposition and all signed-state contracts. No authoritative activation, save change, merge or new workflow. CI first execution. Ice eligibility remains a separate gate.

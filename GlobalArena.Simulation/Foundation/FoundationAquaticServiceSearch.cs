@@ -44,7 +44,9 @@ internal sealed class FoundationAquaticServiceSearch
             if (l.SellerTariffHalfMicro != 0UL || l.AtoBHalfMicro < oldSea || l.BtoAHalfMicro < oldSea ||
                 (d == 2UL && ((!allowSeaConsolidation && (l.AtoBHalfMicro != oldSea || l.BtoAHalfMicro != oldSea)) ||
                     l.AtoBHalfMicro != l.BtoAHalfMicro)) ||
-                (d < 2UL && (l.AtoBHalfMicro == oldSea || l.BtoAHalfMicro == oldSea)))
+                (l.MouthSeaConsolidationHalfMicro != 0 && (!allowSeaConsolidation || d != 1UL)) ||
+                (d < 2UL && (l.AtoBHalfMicro - oldSea <= l.MouthSeaConsolidationHalfMicro ||
+                    l.BtoAHalfMicro - oldSea <= l.MouthSeaConsolidationHalfMicro)))
                 throw new InvalidOperationException("Invalid frozen aquatic cost decomposition.");
             _adj[a].Add(new(b, d, l.AtoBHalfMicro - oldSea, l));
             _adj[b].Add(new(a, d, l.BtoAHalfMicro - oldSea, l));
@@ -92,7 +94,7 @@ internal sealed class FoundationAquaticServiceSearch
                     _seaReference, distance, _autonomy, capability, _law));
                 Insert(new Label(arc.To, distance, river, cost, label, arc.Link) {
                     SeaConsolidationHalfMicro = checked(label.SeaConsolidationHalfMicro +
-                        (arc.Distance == 2UL ? arc.River : 0UL))
+                        (arc.Distance == 2UL ? arc.River : arc.Link.MouthSeaConsolidationHalfMicro))
                 });
             }
         }

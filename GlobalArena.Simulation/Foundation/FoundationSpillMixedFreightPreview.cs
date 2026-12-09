@@ -11,7 +11,12 @@ public sealed record FoundationSpillMixedLink(
     ulong AtoBHalfMicro, ulong BtoAHalfMicro, ulong ReferenceCargoMicro,
     StrategicEdgeId? GroundEdge = null, FoundationAquaticBankAccess? PortAccess = null,
     PhysicalTacticalEdgeId? InventoryEdge = null, CivilizationId? InfrastructureOwner = null,
-    ulong SellerTariffHalfMicro = 0UL);
+    ulong SellerTariffHalfMicro = 0UL)
+{
+    // Detached symmetric additive sea-memory charge on a mixed mouth link.
+    // Open sea retains its existing rate-minus-distance decomposition.
+    internal ulong MouthSeaConsolidationHalfMicro { get; init; }
+}
 
 public sealed record FoundationSpillMixedRoute(ulong CostHalfMicro, IReadOnlyList<FoundationSpillMixedLink> Links)
 {
@@ -306,8 +311,18 @@ public sealed class FoundationSpillMixedFreightPreview
         var finite = WithOpeningCongestion(profiles,additions,referenceFlow,referenceCargo);
         var links = finite.Links.Select(l =>
         {
-            if (l.Kind != FoundationMixedFreightLinkKind.Aquatic ||
-                !FoundationUniversalUseConsolidationPreview.OpenSea(l.A,l.B)) return l;
+            if (l.Kind != FoundationMixedFreightLinkKind.Aquatic) return l;
+            if (FoundationUniversalUseConsolidationPreview.Mouth(l.A,l.B))
+            {
+                var mouthKey = FoundationUniversalUseConsolidationPreview.MouthSea(l.A,l.B);
+                uint mouthResidual = memory.GetValueOrDefault(mouthKey,FoundationGroundUseConsolidationPreview.ShareScale);
+                ulong seaHalf = Directional.StillWaterUnitCostMicro;
+                ulong charge = checked(FoundationUniversalUseConsolidationPreview.Quote(
+                    mouthKey.Kind,seaHalf,groundPenaltyMicro,mouthResidual)-seaHalf);
+                return l with { AtoBHalfMicro = checked(l.AtoBHalfMicro+charge),
+                    BtoAHalfMicro = checked(l.BtoAHalfMicro+charge), MouthSeaConsolidationHalfMicro = charge };
+            }
+            if (!FoundationUniversalUseConsolidationPreview.OpenSea(l.A,l.B)) return l;
             var key = FoundationUniversalUseConsolidationPreview.Sea(l.A,l.B);
             uint residual = memory.GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale);
             return l with {

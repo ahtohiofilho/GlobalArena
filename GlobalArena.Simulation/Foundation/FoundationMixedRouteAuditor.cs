@@ -157,8 +157,11 @@ public static class FoundationMixedRouteAuditor
                     ulong nextSea = index.SeaQuote(distance, capability);
                     steps.Add(step with { PhysicalHalfMicro = checked(riverStep + nextSea - sea) });
                     sea = nextSea;
-                    if (d == 2UL) seaConsolidation = checked(seaConsolidation + riverStep);
-                    else river = checked(river + riverStep);
+                    ulong seaCharge = d == 2UL ? riverStep : link.MouthSeaConsolidationHalfMicro;
+                    if (link.MouthSeaConsolidationHalfMicro != 0 && d != 1UL)
+                        throw new InvalidOperationException("Mouth memory requires one sea half.");
+                    seaConsolidation = checked(seaConsolidation + seaCharge);
+                    river = checked(river + riverStep - seaCharge);
                     at = step.To;
                 }
                 if (at != FoundationMixedLocation.Water(leg.Destination.Water))
