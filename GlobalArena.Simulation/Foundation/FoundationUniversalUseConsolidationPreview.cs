@@ -1,0 +1,116 @@
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// Separate identities from the congestion ledger: open ocean has memory,
+// but no finite congestion resource. No canonical state or price activation.
+internal enum FoundationUseConsolidationKind : byte
+{
+    GroundCrossing = 1, MaritimeAccess = 2, RiverBankAccess = 3,
+    RiverHalfReach = 4, OpenSeaEdge = 5
+}
+
+internal readonly record struct FoundationUseConsolidationKey(
+    FoundationUseConsolidationKind Kind, ulong Primary, ulong Secondary = 0);
+
+internal static class FoundationUniversalUseConsolidationPreview
+{
+    private const uint Scale = FoundationGroundUseConsolidationPreview.ShareScale;
+
+    internal static uint PenaltyMicro(FoundationUseConsolidationKind kind, uint groundPenaltyMicro)
+    {
+        uint relative = kind switch
+        {
+            FoundationUseConsolidationKind.GroundCrossing or
+            FoundationUseConsolidationKind.MaritimeAccess or
+            FoundationUseConsolidationKind.RiverBankAccess => Scale,
+            FoundationUseConsolidationKind.RiverHalfReach => 400_000U,
+            FoundationUseConsolidationKind.OpenSeaEdge => 100_000U,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+        return checked((uint)(((ulong)groundPenaltyMicro * relative + Scale / 2) / Scale));
+    }
+
+    internal static ulong Quote(FoundationUseConsolidationKind kind, ulong baseFreeCost,
+        uint groundPenaltyMicro, uint residualShareMicro) =>
+        FoundationGroundUseConsolidationPreview.Quote(baseFreeCost,
+            PenaltyMicro(kind,groundPenaltyMicro),residualShareMicro);
+
+    private static FoundationUseConsolidationKey Finite(FoundationLogisticsResourceKey key) =>
+        new(key.Kind switch
+        {
+            FoundationLogisticsResourceKind.GroundCrossing => FoundationUseConsolidationKind.GroundCrossing,
+            FoundationLogisticsResourceKind.MaritimeAccess => FoundationUseConsolidationKind.MaritimeAccess,
+            FoundationLogisticsResourceKind.RiverBankAccess => FoundationUseConsolidationKind.RiverBankAccess,
+            FoundationLogisticsResourceKind.RiverHalfReach => FoundationUseConsolidationKind.RiverHalfReach,
+            _ => throw new ArgumentOutOfRangeException(nameof(key))
+        },key.Primary,key.Secondary);
+
+    private static bool OpenSea(FoundationMixedLocation a, FoundationMixedLocation b) =>
+        a.Kind == FoundationMixedLocationKind.SeaTile && b.Kind == FoundationMixedLocationKind.SeaTile;
+
+    private static FoundationUseConsolidationKey Sea(FoundationMixedLocation a, FoundationMixedLocation b) =>
+        new(FoundationUseConsolidationKind.OpenSeaEdge,Math.Min(a.Ordinal,b.Ordinal),Math.Max(a.Ordinal,b.Ordinal));
+
+    // Finite references are natural (not capital-expanded capacity).
+    // Ocean learning cargo is explicitly supplied, never an ocean capacity.
+    internal static IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> References(
+        FoundationSpillMixedFreightPreview graph, IEnumerable<FoundationLogisticsResourceProfile> finite,
+        ulong seaLearningCargoMicro)
+    {
+        ValidateReference(seaLearningCargoMicro);
+        var result = finite.ToDictionary(p => Finite(p.Resource),p => p.NaturalReferenceCargoMicro);
+        foreach (var link in graph.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic && OpenSea(l.A,l.B)))
+            result.Add(Sea(link.A,link.B),seaLearningCargoMicro);
+        foreach (ulong reference in result.Values) ValidateReference(reference);
+        return result;
+    }
+
+    // Reuse the existing validated river/ground/port decomposition.
+    // Every traversal is validated before adding ocean-only memory cargo.
+    // River-sea mouth links contribute their river half; no separate sea
+    // half memory at this boundary in this initial detached diagnostic.
+    internal static IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> Project(
+        FoundationSpillMixedFreightPreview graph, IEnumerable<FoundationMixedDirectedCargoLoad> directedLoads)
+    {
+        var rows = directedLoads.ToArray();
+        var result = FoundationLogisticsResourceLoadPreview.ProjectProceduralResearch(graph,rows)
+            .ToDictionary(l => Finite(l.Resource),l => l.CargoMicro);
+        foreach (var row in rows.Where(r => r.Kind == FoundationMixedFreightLinkKind.Aquatic && OpenSea(r.From,r.To)))
+        {
+            var key = Sea(row.From,row.To);
+            result[key] = checked(result.GetValueOrDefault(key)+row.CargoMicro);
+        }
+        return result;
+    }
+
+    // Missing prior rows mean fully unfamiliar; process prior and actual
+    // used keys only. Idle recovery removes fully recovered rows.
+    // Same temporal law and 2x recovery denominator as ground.
+    internal static IReadOnlyDictionary<FoundationUseConsolidationKey,uint> Next(
+        IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> references,
+        IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> observed,
+        IReadOnlyDictionary<FoundationUseConsolidationKey,uint> prior,
+        uint relaxationDenominator)
+    {
+        if (relaxationDenominator == 0 || relaxationDenominator > uint.MaxValue / 2)
+            throw new ArgumentOutOfRangeException(nameof(relaxationDenominator));
+        var result = new Dictionary<FoundationUseConsolidationKey,uint>();
+        foreach (var key in prior.Keys.Union(observed.Keys).OrderBy(k => k.Kind).ThenBy(k => k.Primary).ThenBy(k => k.Secondary))
+        {
+            if (!references.TryGetValue(key,out ulong reference))
+                throw new ArgumentException("Unknown consolidation resource.");
+            ValidateReference(reference);
+            uint residual = FoundationGroundUseConsolidationPreview.NextResidualShare(
+                prior.GetValueOrDefault(key,Scale),observed.GetValueOrDefault(key),reference,relaxationDenominator);
+            if (residual != Scale) result.Add(key,residual);
+        }
+        return result;
+    }
+
+    private static void ValidateReference(ulong reference)
+    {
+        if (reference == 0 || reference == ulong.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(reference),"Learning reference must be finite and positive.");
+    }
+}

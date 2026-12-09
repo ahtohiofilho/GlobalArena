@@ -94,4 +94,40 @@ public sealed class FoundationGroundUseConsolidationTests
         Assert.Equal(ulong.MaxValue, FoundationGroundUseConsolidationPreview.Quote(ulong.MaxValue, 0, 1_000_000));
         Assert.Throws<OverflowException>(() => FoundationGroundUseConsolidationPreview.Quote(ulong.MaxValue, 250_000, 1_000_000));
     }
+
+    [Fact]
+    public void UniversalAmplitudesReuseTheSameTemporalLaw()
+    {
+        var cases = new[] {
+            (FoundationUseConsolidationKind.GroundCrossing,250_000U,125_000UL),
+            (FoundationUseConsolidationKind.MaritimeAccess,250_000U,125_000UL),
+            (FoundationUseConsolidationKind.RiverBankAccess,250_000U,125_000UL),
+            (FoundationUseConsolidationKind.RiverHalfReach,100_000U,110_000UL),
+            (FoundationUseConsolidationKind.OpenSeaEdge,25_000U,102_500UL)
+        };
+        foreach (var (kind,penalty,cost) in cases)
+        {
+            Assert.Equal(penalty,FoundationUniversalUseConsolidationPreview.PenaltyMicro(kind,250_000U));
+            Assert.Equal(cost,FoundationUniversalUseConsolidationPreview.Quote(kind,100_000UL,250_000U,1_000_000U));
+            Assert.Equal(100_000UL,FoundationUniversalUseConsolidationPreview.Quote(kind,100_000UL,250_000U,0U));
+        }
+        var refs = cases.Select(c => new FoundationUseConsolidationKey(c.Item1,1UL,
+            c.Item1 == FoundationUseConsolidationKind.GroundCrossing ? 0UL : 2UL))
+            .ToDictionary(k => k,_ => 100UL);
+        var observed = refs.Keys.ToDictionary(k => k,_ => 100UL);
+        var empty = new Dictionary<FoundationUseConsolidationKey,uint>();
+        var idle = new Dictionary<FoundationUseConsolidationKey,ulong>();
+        var used = FoundationUniversalUseConsolidationPreview.Next(refs,observed,empty,2);
+        Assert.Equal(refs.Count,used.Count);
+        Assert.All(used.Values,p => Assert.Equal(750_000U,p));
+        var recovered = FoundationUniversalUseConsolidationPreview.Next(refs,idle,used,2);
+        Assert.All(recovered.Values,p => Assert.Equal(812_500U,p));
+        for (int i = 0; i < 80; i++)
+            recovered = FoundationUniversalUseConsolidationPreview.Next(refs,idle,recovered,2);
+        Assert.Empty(recovered);
+        Assert.Empty(FoundationUniversalUseConsolidationPreview.Next(refs,idle,empty,2));
+        Assert.Throws<ArgumentException>(() => FoundationUniversalUseConsolidationPreview.Next(
+            refs,new Dictionary<FoundationUseConsolidationKey,ulong> {
+                [new(FoundationUseConsolidationKind.OpenSeaEdge,5,6)] = 1UL },empty,2));
+    }
 }
