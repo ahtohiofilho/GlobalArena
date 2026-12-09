@@ -66,6 +66,13 @@ internal static class FoundationUniversalUseConsolidationPreview
             a.Kind == FoundationMixedLocationKind.SeaTile ? a.Ordinal : b.Ordinal);
     }
 
+    // Keep finite congestion on firm-ice ground crossings, but exclude
+    // natural familiarity there (same surface rule as settled ground memory).
+    private static HashSet<FoundationLogisticsResourceKey> IceCrossings(FoundationSpillMixedFreightPreview graph) =>
+        graph.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Ground && l.TouchesFirmSeaIce)
+            .Select(l => new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
+                l.GroundEdge!.Value.Value)).ToHashSet();
+
     // Finite references are natural (not capital-expanded capacity).
     // Ocean learning cargo is explicitly supplied, never an ocean capacity.
     internal static IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> References(
@@ -73,7 +80,9 @@ internal static class FoundationUniversalUseConsolidationPreview
         ulong seaLearningCargoMicro)
     {
         ValidateReference(seaLearningCargoMicro);
-        var result = finite.ToDictionary(p => Finite(p.Resource),p => p.NaturalReferenceCargoMicro);
+        var ice = IceCrossings(graph);
+        var result = finite.Where(p => !ice.Contains(p.Resource))
+            .ToDictionary(p => Finite(p.Resource),p => p.NaturalReferenceCargoMicro);
         foreach (var link in graph.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic))
         {
             if (OpenSea(link.A,link.B)) result.Add(Sea(link.A,link.B),seaLearningCargoMicro);
@@ -91,8 +100,9 @@ internal static class FoundationUniversalUseConsolidationPreview
         FoundationSpillMixedFreightPreview graph, IEnumerable<FoundationMixedDirectedCargoLoad> directedLoads)
     {
         var rows = directedLoads.ToArray();
+        var ice = IceCrossings(graph);
         var result = FoundationLogisticsResourceLoadPreview.ProjectProceduralResearch(graph,rows)
-            .ToDictionary(l => Finite(l.Resource),l => l.CargoMicro);
+            .Where(l => !ice.Contains(l.Resource)).ToDictionary(l => Finite(l.Resource),l => l.CargoMicro);
         foreach (var row in rows.Where(r => r.Kind == FoundationMixedFreightLinkKind.Aquatic &&
             (OpenSea(r.From,r.To) || Mouth(r.From,r.To))))
         {

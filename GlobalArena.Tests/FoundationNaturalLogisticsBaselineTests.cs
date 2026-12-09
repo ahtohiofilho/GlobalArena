@@ -559,6 +559,53 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                     graph.Links.Single(l => l.A == seaLink.A && l.B == seaLink.B);
                 Assert.Equal(51_250UL,SameEdge(virgin).AtoBHalfMicro);
                 Assert.Equal(50_938UL,SameEdge(familiar).AtoBHalfMicro);
+                // R247R: confirm signed surface eligibility throughout the graph,
+                // with a real ground-only ice witness and independent congestion.
+                FoundationFineSurfaceKind Surface(FoundationMixedLocation n) =>
+                    fine.SurfaceAtIndex(checked((int)n.Ordinal-1));
+                var iceLinks = procedural.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Ground &&
+                    (Surface(l.A) == FoundationFineSurfaceKind.FirmSeaIce || Surface(l.B) == FoundationFineSurfaceKind.FirmSeaIce)).ToArray();
+                Assert.NotEmpty(iceLinks);
+                Assert.Equal(iceLinks.Length,procedural.Links.Count(l => l.TouchesFirmSeaIce));
+                var virginByEnds = virgin.Links.ToDictionary(l => (l.A,l.B));
+                foreach (var ice in iceLinks)
+                {
+                    Assert.True(ice.TouchesFirmSeaIce);
+                    var key = new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,ice.GroundEdge!.Value.Value);
+                    Assert.Contains(profiles,p => p.Resource == key);
+                    Assert.False(learning.ContainsKey(FoundationUniversalUseConsolidationPreview.Finite(key)));
+                    Assert.Equal(ice,virginByEnds[(ice.A,ice.B)]);
+                }
+                var landLink = procedural.Links.First(l => l.Kind == FoundationMixedFreightLinkKind.Ground &&
+                    Surface(l.A) == FoundationFineSurfaceKind.Land && Surface(l.B) == FoundationFineSurfaceKind.Land);
+                Assert.False(landLink.TouchesFirmSeaIce);
+                Assert.True(learning.ContainsKey(new(FoundationUseConsolidationKind.GroundCrossing,landLink.GroundEdge!.Value.Value)));
+                Assert.True(virginByEnds[(landLink.A,landLink.B)].AtoBHalfMicro > landLink.AtoBHalfMicro);
+                Assert.All(procedural.Locations.Where(n => n.Kind == FoundationMixedLocationKind.SeaTile),
+                    n => Assert.Equal(FoundationFineSurfaceKind.OpenWater,Surface(n)));
+                Assert.All(procedural.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.PortAccess),
+                    l => Assert.Equal(FoundationFineSurfaceKind.Land,Surface(l.A.Kind == FoundationMixedLocationKind.GroundTile ? l.A : l.B)));
+                var sampleIce = iceLinks[0];
+                var iceKey = new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,sampleIce.GroundEdge!.Value.Value);
+                var iceRows = new[] {
+                    new FoundationMixedDirectedCargoLoad(sampleIce.A,sampleIce.B,sampleIce.Kind,new CommodityId(1U),500_000UL) };
+                var iceFinite = Assert.Single(FoundationLogisticsResourceLoadPreview.ProjectProceduralResearch(procedural,iceRows));
+                Assert.Equal(iceKey,iceFinite.Resource);
+                Assert.Equal(500_000UL,iceFinite.CargoMicro);
+                Assert.Empty(FoundationUniversalUseConsolidationPreview.Project(procedural,iceRows));
+                var icePrior = new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)> { [iceKey] = (123UL,123UL) };
+                var iceCongested = procedural.WithUniversalConsolidationResearch(profiles,noMemory,icePrior,250_000U,1_000_000L,500_000UL);
+                var pricedIce = iceCongested.Links.Single(l => l.A == sampleIce.A && l.B == sampleIce.B);
+                Assert.Equal(sampleIce.AtoBHalfMicro+123UL,pricedIce.AtoBHalfMicro);
+                Assert.Equal(sampleIce.BtoAHalfMicro+123UL,pricedIce.BtoAHalfMicro);
+                Assert.Throws<ArgumentException>(() => procedural.WithUniversalConsolidationResearch(profiles,
+                    new Dictionary<FoundationUseConsolidationKey,uint> { [FoundationUniversalUseConsolidationPreview.Finite(iceKey)] = 750_000U },
+                    zeroCongestion,250_000U,1_000_000L,500_000UL));
+                var iceRoute = Assert.IsType<FoundationSpillMixedRoute>(procedural.FindRoute(sampleIce.A,sampleIce.B,groundOnly:true));
+                Assert.NotEmpty(iceRoute.Links);
+                Assert.All(iceRoute.Links,l => Assert.Equal(FoundationMixedFreightLinkKind.Ground,l.Kind));
+                _output.WriteLine($"R247R seed={seed} ice_crossings={iceLinks.Length} ice_memory=0 finite_cargo={iceFinite.CargoMicro} " +
+                    $"ice_base={sampleIce.AtoBHalfMicro} ice_congested={pricedIce.AtoBHalfMicro} ground_path={iceRoute.Links.Count}");
                 var pricedIndex = new FoundationMaritimeLegIndex(virgin,snapshot,25_000UL,20UL,
                     FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,true,allowSeaConsolidation:true);
                 // R247Q: verify the real mouth resource in both directions.

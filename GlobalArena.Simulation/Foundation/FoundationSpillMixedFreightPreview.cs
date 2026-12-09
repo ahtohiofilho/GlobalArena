@@ -16,6 +16,10 @@ public sealed record FoundationSpillMixedLink(
     // Detached symmetric additive sea-memory charge on a mixed mouth link.
     // Open sea retains its existing rate-minus-distance decomposition.
     internal ulong MouthSeaConsolidationHalfMicro { get; init; }
+
+    // Derived from the signed surface classification. Firm ice remains
+    // ground freight but does not accumulate natural terrestrial familiarity.
+    internal bool TouchesFirmSeaIce { get; init; }
 }
 
 public sealed record FoundationSpillMixedRoute(ulong CostHalfMicro, IReadOnlyList<FoundationSpillMixedLink> Links)
@@ -115,7 +119,11 @@ public sealed class FoundationSpillMixedFreightPreview
             else if (barrier.Contains(e.Id)) rate = riverPolicy.Apply(rate);
             ulong twice = checked(2UL * rate);
             links.Add(new(FoundationMixedLocation.Ground(a), FoundationMixedLocation.Ground(b),
-                FoundationMixedFreightLinkKind.Ground, twice, twice, row.CargoMicroAtReferenceLoad, GroundEdge: e.Id));
+                FoundationMixedFreightLinkKind.Ground, twice, twice, row.CargoMicroAtReferenceLoad, GroundEdge: e.Id)
+            {
+                TouchesFirmSeaIce = geography.SurfaceAtIndex(checked((int)a.Value - 1)) == FoundationFineSurfaceKind.FirmSeaIce ||
+                    geography.SurfaceAtIndex(checked((int)b.Value - 1)) == FoundationFineSurfaceKind.FirmSeaIce
+            });
         }
         foreach (var p in ports.Ports)
         {
@@ -302,7 +310,7 @@ public sealed class FoundationSpillMixedFreightPreview
             var key = FoundationUniversalUseConsolidationPreview.Finite(p.Resource);
             uint residual = memory.GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale);
             var prior = congestion.GetValueOrDefault(p.Resource);
-            ulong Add(ulong free,ulong surcharge) => checked(surcharge +
+            ulong Add(ulong free,ulong surcharge) => !references.ContainsKey(key) ? surcharge : checked(surcharge +
                 FoundationUniversalUseConsolidationPreview.Quote(key.Kind,free,groundPenaltyMicro,residual)-free);
             return (Forward:Add(p.ForwardFreeHalfMicro,prior.Forward),Reverse:Add(p.ReverseFreeHalfMicro,prior.Reverse));
         });
