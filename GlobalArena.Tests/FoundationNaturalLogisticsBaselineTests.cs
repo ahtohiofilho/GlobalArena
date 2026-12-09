@@ -1090,6 +1090,67 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                 $"river_halves={auditedLoads.Count(l => l.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach)} " +
                 $"gross={marketResult.GrossScaled} freight={marketResult.FreightScaled} net={marketResult.NetScaled} credit={marketResult.TreasuryCreditScaled}");
         }
+        // R247N: bounded temporal stress fixture on the last of the
+        // existing seeds. Complementary production at two real sites
+        // chosen from topology alone, not winner costs. Keep census fixed;
+        // neither delivery, route nor remote trade is imposed.
+        if (seed == 20261014UL)
+        {
+            var riverPair = procedural.Topology.BankAccesses.Where(x =>
+                x.Water.Kind == FoundationAquaticLocationKind.RiverEdge && validLand.Contains(x.Land))
+                .GroupBy(x => x.Water.Ordinal).OrderBy(g => g.Key)
+                .Select(g => g.Select(x => x.Land).Distinct().OrderBy(x => x.Value).ToArray())
+                .First(g => g.Length >= 2);
+            var firstSite = riverPair[0];
+            var secondSite = riverPair[1];
+            var pairedWorkers = marketSnapshot.Workers.Workers.Select((w,i) =>
+            {
+                var site = i == 0 ? firstSite : secondSite;
+                var tile = new PhysicalTacticalTileId(incidence.Refinement.FineParameters,site);
+                var region = incidence.TileIncidences[checked((int)site.Value-1)].IncidentCoarseCellIds[0];
+                return new PhysicalWorkerRuntimeRecord(w.Id,w.Owner,region,i == 0 ? grain : wood,
+                    w.OutputMicroPerTurn,PhysicalWorkerActivity.Producing,w.DemandMultiplierMicro,tile,
+                    i == 0 ? PhysicalWorkerOccupation.Agriculture : PhysicalWorkerOccupation.Forestry);
+            }).ToArray();
+            var pairedSnapshot = marketSnapshot.WithWorkers(new PhysicalWorkerRuntimeState(pairedWorkers,true,true));
+            var pairedHash = new CanonicalWorldStateHasher().Compute(pairedSnapshot);
+            var pairedInputs = FoundationPhysicalCommodityDemandProjector.Project(pairedSnapshot.Workers,demand);
+            Assert.Equal(2,pairedInputs.SupplyLots.Count);
+            foreach (var (temporalArm,penalty) in new[] {("congestion",0U),("combined",250_000U)})
+            {
+                var history = FoundationRiverShadowMarket.EvaluatePrimitiveConsolidationResearch(
+                    pairedSnapshot,world,incidence,fine,config,pairedInputs,id => progressiveRates[id.Value],
+                    access => TrialAccess(access,Progressive),20UL,FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,
+                    new(50_000U,1_000_000U,500_000U),1_000_000L,500_000UL,500_000UL,6,4,2,penalty);
+                Assert.Equal(6,history.Count);
+                Assert.Empty(history[0].OpeningMemory);
+                Assert.Empty(history[0].OpeningCongestion);
+                for (int cycleIndex = 0; cycleIndex < history.Count; cycleIndex++)
+                {
+                    var closed = history[cycleIndex];
+                    Assert.Equal(pairedInputs.TotalActiveCapacityMicroPerTurn,closed.Market.SoldGoodsMicro);
+                    Assert.Equal(closed.Market.GrossScaled,closed.Market.FreightScaled+closed.Market.TreasuryCreditScaled);
+                    Assert.All(closed.Market.Sales,s => Assert.True(s.NetScaled.Sign >= 0));
+                    if (penalty == 0) Assert.Empty(closed.NextMemory);
+                    if (cycleIndex > 0)
+                    {
+                        var priorCycle = history[cycleIndex-1];
+                        Assert.Equal(priorCycle.NextMemory.ToArray(),closed.OpeningMemory.ToArray());
+                        Assert.Equal(priorCycle.NextCongestion.ToArray(),closed.OpeningCongestion.ToArray());
+                    }
+                    Assert.All(closed.NextMemory.Values,p => Assert.InRange(p,0U,999_999U));
+                    _output.WriteLine($"R247N seed={seed} arm={temporalArm} cycle={closed.Cycle} " +
+                        $"sites={firstSite.Value}/{secondSite.Value} sold={closed.Market.SoldGoodsMicro} " +
+                        $"remote={closed.Market.RemoteGoodsMicro} river={closed.Market.RiverGoodsMicro} " +
+                        $"freight={closed.Market.FreightScaled} net={closed.Market.NetScaled} " +
+                        $"resources={closed.Loads.Count} changed={closed.ChangedResources} churn={closed.AbsoluteCargoChange} " +
+                        $"memory={closed.NextMemory.Count} congestion={closed.NextCongestion.Count} " +
+                        $"sea_memory={closed.NextMemory.Keys.Count(k => k.Kind == FoundationUseConsolidationKind.OpenSeaEdge)} " +
+                        $"river_memory={closed.NextMemory.Keys.Count(k => k.Kind == FoundationUseConsolidationKind.RiverHalfReach)}");
+                }
+            }
+            Assert.Equal(pairedHash,new CanonicalWorldStateHasher().Compute(pairedSnapshot));
+        }
         Assert.Equal(marketHash, new CanonicalWorldStateHasher().Compute(marketSnapshot));
         Assert.Equal(signedHash, new CanonicalWorldStateHasher().Compute(snapshot));
         Assert.Equal(hash, new CanonicalWorldStateHasher().Compute(host.Snapshot));
