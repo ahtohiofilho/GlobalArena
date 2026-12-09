@@ -31,10 +31,11 @@ public partial class Main
                     sale.UniversalConsolidation is not { VirginPenaltyMicro: 250_000U, RelaxationDenominator: 2U, SeaLearningCargoMicro: 500_000UL } ||
                     !sale.ProceduralRiverNavigation || !sale.ProgressiveNaturalCosts ||
                     sale.GrossSalesScaled != sale.PhysicalFreightScaled + sale.TotalCivilizationCreditsScaled ||
-                    sale.AuditedLogisticsCargo is null || view.EconomicCycleOrdinal != cycle ||
+                    !sale.UsesMixedFreight || host.Snapshot.Treasury.LastSettledCargoUnitCode != sale.CargoUnitCode ||
+                    view.EconomicCycleOrdinal != cycle ||
                     view.PublishedHash != receipt.Hash || view.MixedSegments is null)
                     throw new InvalidOperationException("R247V integrated close/replay/publication mismatch.");
-                GD.Print($"GA_NEXT_R247V_CLOSE cycle={cycle} hash_v=47 replay=true publication=true goods={sale.ProducedGoodsMicro} resources={sale.AuditedLogisticsCargo.Rows.Count}");
+                GD.Print($"GA_NEXT_R247V_CLOSE cycle={cycle} hash_v=47 replay=true publication=true goods={sale.ProducedGoodsMicro} participant_segments={view.MixedSegments.Count}");
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             }
             GD.Print("GA_NEXT_R247V_SMOKE_PASS closes=2 hash_v=47 replay=true");
