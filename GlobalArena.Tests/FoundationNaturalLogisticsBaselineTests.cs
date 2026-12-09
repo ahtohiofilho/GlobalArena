@@ -516,8 +516,8 @@ public sealed class FoundationNaturalLogisticsBaselineTests
             var oldLink = authoritativeExpanded.Links[i];
             var newLink = authoritativeProgressive.Links[i];
             Assert.Equal(oldLink,newLink with { AtoBHalfMicro = oldLink.AtoBHalfMicro, BtoAHalfMicro = oldLink.BtoAHalfMicro });
-            if (newLink.GroundEdge is { } land)
-                Assert.Equal(checked(2UL * TrialGround(land,Progressive)),newLink.AtoBHalfMicro);
+            if (newLink.GroundEdge is { } groundEdgeId)
+                Assert.Equal(checked(2UL * TrialGround(groundEdgeId,Progressive)),newLink.AtoBHalfMicro);
             else if (newLink.PortAccess is { } access)
             {
                 ulong excess = access.Water.Kind == FoundationAquaticLocationKind.RiverEdge
