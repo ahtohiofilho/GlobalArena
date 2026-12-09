@@ -60,6 +60,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint MaritimeAutonomyFormatVersion = 43U;
     public const uint LongitudinalCongestionExclusionFormatVersion = 44U;
     public const uint UniversalConsolidationFormatVersion = 45U;
+    public const uint ProceduralRiverNavigationFormatVersion = 46U;
 
     private static readonly byte[] Magic =
     {
@@ -143,6 +144,8 @@ public sealed class CanonicalWorldStateHasher
             wireVersion = LongitudinalCongestionExclusionFormatVersion;
         if (worldState.Treasury.LogisticsCongestionMemory?.Policy.UniversalConsolidation is not null)
             wireVersion = UniversalConsolidationFormatVersion;
+        if (worldState.Treasury.LogisticsCongestionMemory?.Policy.ProceduralRiverNavigation == true)
+            wireVersion = ProceduralRiverNavigationFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -942,6 +945,12 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt64(hash, row.Secondary);
                 AppendUInt32(hash, row.ResidualMicro);
             }
+        }
+
+        if (worldState.Treasury.LogisticsCongestionMemory?.Policy.ProceduralRiverNavigation == true)
+        {
+            AppendUInt32(hash, 70U);
+            AppendUInt32(hash, 1U);
         }
 
         var digest =

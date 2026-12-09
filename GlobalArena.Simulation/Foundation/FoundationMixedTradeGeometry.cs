@@ -47,8 +47,10 @@ public static class FoundationMixedTradeGeometry
         }
         var edges = incidence.FineTopology.Edges.ToDictionary(e => e.Id.Value);
         var cells = incidence.FineTopology.Cells.Select(c => c.Id.Value).ToHashSet();
-        var rivers = graph.Thermal.Readings.Where(r => r.Kind == FoundationFineRiverKind.NavigableCandidate)
-            .ToDictionary(r => r.Hydraulic.Edge.Flow.Edge.Value, r => r.Hydraulic.Edge.Flow);
+        // Use the actual frozen graph's eligible reaches, not the visual
+        // classification. Old graphs have the same directional readings.
+        var rivers = graph.Directional.Readings
+            .ToDictionary(r => r.River.Hydraulic.Edge.Flow.Edge.Value, r => r.River.Hydraulic.Edge.Flow);
         var quantities = new Dictionary<(FoundationMixedTradeAnchor A, FoundationMixedTradeAnchor B, CommodityId Item), ulong>();
         FoundationMixedTradeAnchor Anchor(FoundationMixedLocation n)
         {

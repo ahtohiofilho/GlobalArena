@@ -184,8 +184,10 @@ public sealed class FoundationSpillMixedFreightPreview
         FoundationFineFirstPhysicalGeography geography,
         FoundationNaturalTransportSeedingPolicy operatingPolicy,
         FoundationMonetaryConstructionPolicy monetaryPolicy, CivilizationId seller,
-        uint crossingMultiplier = 4U, bool includeHydrology = true)
+        uint crossingMultiplier = 4U, bool includeHydrology = true, bool proceduralRiverNavigation = false)
     {
+        if (proceduralRiverNavigation && !includeHydrology)
+            throw new ArgumentException("Procedural navigation requires hydrology.",nameof(proceduralRiverNavigation));
         ArgumentNullException.ThrowIfNull(snapshot);
         var binding = snapshot.WorldBinding ?? throw new InvalidOperationException("Missing signed world.");
         var identity = binding.HasMineralWorldIdentity
@@ -210,7 +212,9 @@ public sealed class FoundationSpillMixedFreightPreview
                 r.CargoMicroAtReferenceLoad != n.CargoMicroAtReferenceLoad)
                 throw new InvalidOperationException("Snapshot natural transport differs from the explicit baseline policy.");
         }
-        var baseGraph = Generate(world, incidence, geography, operatingPolicy, monetaryPolicy, crossingMultiplier);
+        var baseGraph = GenerateCore(world, incidence, geography, operatingPolicy, monetaryPolicy, crossingMultiplier, proceduralRiverNavigation);
+        var riverReadings = proceduralRiverNavigation ? baseGraph.Directional.Readings.ToDictionary(
+            r => r.River.Hydraulic.Edge.Flow.Edge.Value) : null;
         var barrier = baseGraph.Thermal.Readings.Where(r => r.Kind != FoundationFineRiverKind.NotCanonized)
             .Select(r => r.Hydraulic.Edge.Flow.Edge).ToHashSet();
         var riverPolicy = new FoundationExperimentalRiverFreightPolicy(
@@ -229,7 +233,21 @@ public sealed class FoundationSpillMixedFreightPreview
             StrategicEdgeId? id = l.GroundEdge;
             if (l.PortAccess is { } p && p.Water.Kind == FoundationAquaticLocationKind.SeaTile)
                 id = coastal[(Math.Min(p.Land.Value,p.Water.Ordinal), Math.Max(p.Land.Value,p.Water.Ordinal))];
-            if (!id.HasValue) return l;
+            if (!id.HasValue)
+            {
+                // River-bank service remains natural and untitled; the
+                // same deployment excess as the detached procedural graph
+                // prevents a zero-distance ferry bypass of low-flow costs.
+                if (proceduralRiverNavigation && l.PortAccess is { } bank &&
+                    bank.Water.Kind == FoundationAquaticLocationKind.RiverEdge)
+                {
+                    ulong excess = FoundationRiverDirectionalFreightPreview.ProceduralExcess(
+                        riverReadings![bank.Water.Ordinal].River,operatingPolicy.Sea.FreePhysicalCostMicroPerWholeCargoUnit);
+                    return l with { AtoBHalfMicro = checked(l.AtoBHalfMicro+excess),
+                        BtoAHalfMicro = checked(l.BtoAHalfMicro+excess) };
+                }
+                return l;
+            }
             var row = costs[id.Value];
             ulong rate = row.PhysicalCostMicroPerWholeCargoUnit;
             if (includeHydrology && l.GroundEdge.HasValue)

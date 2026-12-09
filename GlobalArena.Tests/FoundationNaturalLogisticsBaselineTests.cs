@@ -463,6 +463,47 @@ public sealed class FoundationNaturalLogisticsBaselineTests
         foreach (var reading in raw.Values.GroupBy(r => r.River.Kind))
             _output.WriteLine($"R247E seed={seed} kind={reading.Key} n={reading.Count()} " +
                 $"down_min={reading.Min(r => r.Rate.DownstreamUnitCostMicro)} down_max={reading.Max(r => r.Rate.DownstreamUnitCostMicro)}");
+        // R247T: authoritative base-rate expansion (no primitive research
+        // curves). Nonriver signed quotes must survive, including real title.
+        var authoritativeExpanded = FoundationSpillMixedFreightPreview.FromSnapshot(snapshot,world,incidence,fine,
+            operating,money, current.QuotedSeller!.Value,proceduralRiverNavigation:true);
+        bool RiverLink(FoundationSpillMixedLink link) =>
+            link.A.Kind == FoundationMixedLocationKind.RiverEdge || link.B.Kind == FoundationMixedLocationKind.RiverEdge;
+        Assert.Equal(current.Links.Where(l => !RiverLink(l)).ToArray(),
+            authoritativeExpanded.Links.Where(l => !RiverLink(l)).ToArray());
+        Assert.Equal(procedural.Directional.Readings.Select(x => (x.River.Hydraulic.Edge.Flow.Edge,x.Rate)).ToArray(),
+            authoritativeExpanded.Directional.Readings.Select(x => (x.River.Hydraulic.Edge.Flow.Edge,x.Rate)).ToArray());
+        var fundedEdge = current.Links.First(l => l.GroundEdge.HasValue && l.InventoryEdge.HasValue);
+        var investor = snapshot.Civilizations.Civilizations.First(c => c != current.QuotedSeller!.Value);
+        var fundedOpening = host.Snapshot.PromoteFineFirstBeforeTransport(world,incidence,fine,identity)
+            .DeployInitialFineFirstPhysicalTransport(
+                FoundationPhysicalNaturalTransportSeeder.PreviewFineFirst(world,incidence,fine,operating,money).Transport,
+                world,incidence,fine,identity)
+            .DeployInitialTreasury(CivilizationTreasuryRuntimeState.CreateOpening(
+                snapshot.Civilizations.Civilizations.Select(c => (c,1_000_000_000_000UL))));
+        ulong spend = checked(3UL*fundedOpening.Transport.Edges.Single(e =>
+            e.Edge == fundedEdge.InventoryEdge!.Value).NaturalConstructionCostMoneyMicro!.Value);
+        var funded = fundedOpening.RecordMonetaryInfrastructureInvestment(investor,fundedEdge.InventoryEdge!.Value,spend);
+        var fundedLegacy = FoundationSpillMixedFreightPreview.FromSnapshot(funded,world,incidence,fine,operating,money,current.QuotedSeller!.Value);
+        var fundedExpanded = FoundationSpillMixedFreightPreview.FromSnapshot(funded,world,incidence,fine,operating,money,current.QuotedSeller!.Value,
+            proceduralRiverNavigation:true);
+        Assert.Equal(fundedLegacy.Links.Where(l => !RiverLink(l)).ToArray(),
+            fundedExpanded.Links.Where(l => !RiverLink(l)).ToArray());
+        Assert.Equal(investor,fundedExpanded.Links.Single(l => l.InventoryEdge == fundedEdge.InventoryEdge).InfrastructureOwner);
+        var invisibleBank = authoritativeExpanded.Links.First(l => l.PortAccess is { } port &&
+            port.Water.Kind == FoundationAquaticLocationKind.RiverEdge && raw[port.Water.Ordinal].River.Kind == FoundationFineRiverKind.NotCanonized);
+        var hiddenPort = invisibleBank.PortAccess!.Value;
+        ulong bankPremium = FoundationRiverDirectionalFreightPreview.ProceduralExcess(raw[hiddenPort.Water.Ordinal].River,
+            operating.Sea.FreePhysicalCostMicroPerWholeCargoUnit);
+        Assert.Equal(checked(2UL*operating.Coast.FreePhysicalCostMicroPerWholeCargoUnit+bankPremium),invisibleBank.AtoBHalfMicro);
+        var bankRows = new[] {new FoundationMixedDirectedCargoLoad(invisibleBank.A,invisibleBank.B,invisibleBank.Kind,new CommodityId(1U),500_000UL)};
+        var bankGeometry = Assert.Single(FoundationMixedTradeGeometry.Project(authoritativeExpanded,incidence,bankRows));
+        Assert.Equal(500_000UL,bankGeometry.TotalCargoMicro);
+        Assert.Contains(new[] {bankGeometry.A,bankGeometry.B},a => a.Kind == FoundationMixedTradeAnchorKind.RiverMidpoint && a.Ordinal == hiddenPort.Water.Ordinal);
+        var bankResource = Assert.Single(FoundationLogisticsResourceLoadPreview.ProjectProceduralResearch(authoritativeExpanded,bankRows));
+        Assert.Equal(FoundationLogisticsResourceKind.RiverBankAccess,bankResource.Resource.Kind);
+        Assert.Equal(500_000UL,bankResource.CargoMicro);
+        _output.WriteLine($"R247T seed={seed} implicit_reaches={implicitCount} bank={hiddenPort.Water.Ordinal} premium={bankPremium} geometry=true funded_quotes=true");
         var oldIds = progressive.Directional.Readings.Select(r => r.River.Hydraulic.Edge.Flow.Edge.Value).ToHashSet();
         var boundaries = procedural.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic &&
             l.A.Kind == FoundationMixedLocationKind.RiverEdge && l.B.Kind == FoundationMixedLocationKind.RiverEdge &&
