@@ -549,6 +549,39 @@ public sealed class FoundationNaturalLogisticsBaselineTests
             Assert.Equal(checked(2UL * asset.ExternalTariffMicroPerWholeCargoUnit),actual.SellerTariffHalfMicro);
             Assert.Equal(asset.CargoMicroAtReferenceLoad,actual.ReferenceCargoMicro);
         }
+        var reduced = FoundationSpillMixedFreightPreview.FromSnapshot(snapshot,world,incidence,fine,
+            operating,money,current.QuotedSeller!.Value,proceduralRiverNavigation:true,progressiveNaturalCosts:true,reducedTransferCosts:true);
+        Assert.Throws<ArgumentException>(() => FoundationSpillMixedFreightPreview.FromSnapshot(snapshot,world,incidence,fine,
+            operating,money,current.QuotedSeller!.Value,reducedTransferCosts:true));
+        Assert.Equal(authoritativeProgressive.Locations.ToArray(),reduced.Locations.ToArray());
+        Assert.Equal(authoritativeProgressive.Directional.Readings.ToArray(),reduced.Directional.Readings.ToArray());
+        Assert.Equal(authoritativeProgressive.WithPrimitiveTransferReductionResearch(200_000UL).Links.ToArray(),reduced.Links.ToArray());
+        var fundedReduced = FoundationSpillMixedFreightPreview.FromSnapshot(bothFunded,world,incidence,fine,
+            operating,money,current.QuotedSeller!.Value,proceduralRiverNavigation:true,progressiveNaturalCosts:true,reducedTransferCosts:true);
+        Assert.Equal(fundedProgressive.Links.Count,fundedReduced.Links.Count);
+        foreach (var (oldLink,newLink) in fundedProgressive.Links.Zip(fundedReduced.Links))
+        {
+            if (oldLink.PortAccess is not { } access)
+            {
+                Assert.Equal(oldLink,newLink);
+                continue;
+            }
+            Assert.Equal(oldLink,newLink with { AtoBHalfMicro=oldLink.AtoBHalfMicro,BtoAHalfMicro=oldLink.BtoAHalfMicro });
+            Assert.True(newLink.AtoBHalfMicro < oldLink.AtoBHalfMicro);
+            Assert.Equal(newLink.AtoBHalfMicro,newLink.BtoAHalfMicro);
+            var primitiveReduced = reduced.Links.Single(l=>l.PortAccess == access);
+            if (oldLink.InventoryEdge is { } reducedInventoryEdge)
+            {
+                var asset = bothFunded.Transport.Edges.Single(e=>e.Edge==reducedInventoryEdge);
+                ulong investment = asset.CommittedInvestmentMoneyMicro ?? 0UL;
+                ulong expected = investment==0UL ? primitiveReduced.AtoBHalfMicro :
+                    checked(2UL*FoundationInfrastructureCapitalResponse.ProjectUnitCost(primitiveReduced.AtoBHalfMicro/2UL,
+                        investment,asset.NaturalConstructionCostMoneyMicro!.Value));
+                Assert.Equal(expected,newLink.AtoBHalfMicro);
+            }
+            else Assert.Equal(primitiveReduced,newLink);
+        }
+        _output.WriteLine($"R247Y seed={seed} transfer=200000 matched_detached=true funded_coast=true preserved_ground_water=true");
         _output.WriteLine($"R247U seed={seed} links={authoritativeProgressive.Links.Count} funded_ground=true funded_coast=true untouched_water=true");
         var oldIds = progressive.Directional.Readings.Select(r => r.River.Hydraulic.Edge.Flow.Edge.Value).ToHashSet();
         var boundaries = procedural.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic &&

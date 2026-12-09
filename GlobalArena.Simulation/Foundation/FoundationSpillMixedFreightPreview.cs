@@ -185,8 +185,10 @@ public sealed class FoundationSpillMixedFreightPreview
         FoundationNaturalTransportSeedingPolicy operatingPolicy,
         FoundationMonetaryConstructionPolicy monetaryPolicy, CivilizationId seller,
         uint crossingMultiplier = 4U, bool includeHydrology = true, bool proceduralRiverNavigation = false,
-        bool progressiveNaturalCosts = false)
+        bool progressiveNaturalCosts = false, bool reducedTransferCosts = false)
     {
+        if (reducedTransferCosts && !progressiveNaturalCosts)
+            throw new ArgumentException("Reduced transfer requires progressive natural costs.",nameof(reducedTransferCosts));
         if (progressiveNaturalCosts && !proceduralRiverNavigation)
             throw new ArgumentException("Progressive natural costs require procedural navigation.",nameof(progressiveNaturalCosts));
         if (proceduralRiverNavigation && !includeHydrology)
@@ -233,7 +235,8 @@ public sealed class FoundationSpillMixedFreightPreview
         // The exact R247C joint vector: a signed opt-in, not a new
         // default or a modification of the deployed inventory.
         FoundationNaturalLogisticsCostPreview? progressive = progressiveNaturalCosts
-            ? new(80_000UL, 300_000UL, 100_000UL, 600_000UL, 400_000UL, true) : null;
+            ? new(80_000UL, 300_000UL, 100_000UL, 600_000UL,
+                reducedTransferCosts ? 200_000UL : 400_000UL, true) : null;
         ulong GroundNatural(StrategicEdgeId id)
         {
             var e = incidence.FineTopology.Edges[checked((int)id.Value - 1)];

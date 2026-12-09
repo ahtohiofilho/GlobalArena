@@ -18,7 +18,8 @@ public sealed record FoundationLogisticsCongestionResearchPolicy(
     bool ExcludeLongitudinalRiverCongestion = false,
     FoundationUniversalConsolidationResearchPolicy? UniversalConsolidation = null,
     bool ProceduralRiverNavigation = false,
-    bool ProgressiveNaturalCosts = false);
+    bool ProgressiveNaturalCosts = false,
+    bool ReducedTransferCosts = false);
 
 internal static class FoundationSettledLogisticsCongestion
 {
@@ -93,7 +94,7 @@ internal static class FoundationSettledLogisticsCongestion
             policy.MaritimeAutonomy is { } autonomy ? new(autonomy.ReferenceAutonomyHalfEdges, (byte)autonomy.Law) : null,
             policy.ExcludeLongitudinalRiverCongestion,
             policy.UniversalConsolidation is { } u ? new(u.VirginPenaltyMicro,u.RelaxationDenominator,u.SeaLearningCargoMicro) : null,
-            policy.ProceduralRiverNavigation, policy.ProgressiveNaturalCosts);
+            policy.ProceduralRiverNavigation, policy.ProgressiveNaturalCosts, policy.ReducedTransferCosts);
         if (policy.MaritimeAutonomy is { } a &&
             (!policy.ApplyToMarket || a.ReferenceAutonomyHalfEdges == 0UL || !Enum.IsDefined(a.Law)))
             throw new ArgumentOutOfRangeException(nameof(policy));
@@ -112,6 +113,8 @@ internal static class FoundationSettledLogisticsCongestion
             throw new ArgumentException("Procedural river navigation requires universal logistics policy.",nameof(policy));
         if (policy.ProgressiveNaturalCosts && !policy.ProceduralRiverNavigation)
             throw new ArgumentException("Progressive natural costs require procedural navigation.",nameof(policy));
+        if (policy.ReducedTransferCosts && !policy.ProgressiveNaturalCosts)
+            throw new ArgumentException("Reduced transfer requires progressive natural costs.",nameof(policy));
         var prior = treasury.LogisticsCongestionMemory;
         if ((prior is null && treasury.HasClosedEconomicCycle) || (prior is not null && prior.Policy != p))
             throw new InvalidOperationException("Missing preceding congestion memory or changed research policy.");
