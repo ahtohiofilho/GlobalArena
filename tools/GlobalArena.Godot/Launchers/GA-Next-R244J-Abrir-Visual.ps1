@@ -3,7 +3,7 @@ param(
     [switch]$BoundedTrade,
     [switch]$RiverConstructionWidth,
     [switch]$ContinuousRiverResistance,
-    [ValidateSet("Off", "Linear", "Autonomy")]
+    [ValidateSet("Off", "Linear", "Autonomy", "Integrated")]
     [string]$LogisticsMode = "Off"
 )
 $ErrorActionPreference = "Stop"
@@ -39,7 +39,7 @@ try {
     if ($LogisticsMode -ne "Off") {
         $env:GA_NEXT_R246_LOGISTICS_QA = $LogisticsMode.ToLowerInvariant()
         $env:GA_NEXT_R232_TURN_PROFILE = "1"
-        Write-Host "R246 experimental logistics mode: $LogisticsMode (growth unchanged)"
+        Write-Host "Experimental logistics mode: $LogisticsMode (growth unchanged)"
     }
     dotnet build $Project -c Debug -p:Optimize=false
     if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)." }
