@@ -1,0 +1,32 @@
+# R248A — logistics acceptance and universal capital contract review
+
+## Accepted logistics baseline
+
+R247Z PR #1027 commit c39271093342f72c21599800d3c7a000e78fa329: all four CI workflows green, real Godot two closes per v47 and v48 profile, replay and publication verified. Operator manual acceptance 2026-12-09 recorded in PR comment 7548529401: apparent river route, river/ocean alternative, eventual terrestrial preference, no serious visual anomaly. No audited causality or exhaustive balance claim. Accepted experimental reference 0.2000/v48; 0.4000/v47 retained. Do not reopen calibration absent new evidence. Deferred cyan binary river presentation debt #1028, not a gameplay rule. No merge or promotion of defaults; this stack remains the accepted development baseline.
+
+## Scope authority
+
+Roadmap #906 R2 and its operator clarification 2026-12-08 (comment 7523826675) govern this opening. GA is military strategy supported by geoeconomics. Preserve 20 primary goods, add electricity only as item 21 on a distinct network. Six generator families: thermal, nuclear, hydro, solar, wind, geothermal. Four preliminary military industrial families: infantry, heavy land armaments, naval, aeronautical. Chemistry, metallurgy, mechanics, electronics, storage and computing remain implicit in R2. Maintenance demand from installed assets, not compulsory recipes or physical stocks. No forced eras or changes to money. Original conceptual documents named by #906 were not available in the repository tree inspected; use the recorded R2 scope, reconcile originals before resolving discrepancies. External controllers #1024 deferred.
+
+## Read-only source census
+
+| Contract | Current implementation at baseline | Extension seam / gap |
+|---|---|---|
+| Target identity | Runtime/FoundationProductiveInfrastructureRuntimeState.cs: node + Agriculture/Forestry/Mining + optional mineral; Runtime/FoundationConstructionRuntimeState.cs: physical edge | New installation identity distinct from commodity, crop, mineral and edge. Do not extend existing enums until reference enumeration and replay compatibility are addressed. |
+| Project lifecycle | Separate edge and productive project records; funded money, required work, completed work, activation. Productive ledger enforces exclusive reserved owner, one pending project per target; both distinguish completed vs activated. | Share lifecycle invariants, not necessarily one physical ledger. New types must bind target, owner, funding and commissioning without colliding local project IDs. |
+| Funding | Simulation/Foundation/FoundationConstructionFundingTurnPhase.cs: both edge and productive admission use FoundationConstructionWorkPolicy.RequiredWorkMicro; authoritative state funding and revision; no authority from detached ledger. | Reuse funding/work semantics and verify temporal worker budget, residual effort, rejected/duplicate commands, no early benefit or double debit. |
+| Capital response | Simulation/Foundation/FoundationInfrastructureCapitalResponse.cs: M=sqrt(s^2+I/K), productive reference output multiplied, logistics reference cost divided; deterministic integer arithmetic, s strictly positive. | Evaluate whether installation capacity should be zero without built capital, unlike primitive extraction. Do not assign positive free power generation merely to reuse formula; define separate capacity contract first. |
+| Market identity | Simulation/Foundation/FoundationMineralCommodityCatalog.cs IDs 9–20; existing IDs 1–8 unchanged. FoundationIndependentCommodityDemand.CreateBalancedCandidate enforces exactly 1–20. | Electricity must not enter ordinary cargo routing or inherit worker basal demand accidentally. Separate explicit policy and verify existing 20 demand magnitudes remain unchanged. |
+| Inventory demand | Simulation/Foundation/FoundationInventoryDemandProjector.cs: 17 sources, explicit nonempty profiles, commodity 1–20, nonfood cross-sector maturity constraints; coefficients independent of K. | New installation maintenance rows require explicit domain extension; retain owner/locality and single attribution; no implicit 21st good in legacy policy. |
+| Maintenance | Simulation/Foundation/FoundationAssetMaintenance.cs: worker/productive target/edge exactly one identity; rational shares conserve actual settled bucket. FoundationRealizedMaintenance.cs: observation only, no cash debit/degradation. | Extend attribution only after defining installation identity; do not mistake existing shadow accounting for implemented physical maintenance effects. |
+| Replay | Existing signed economic settlement and logistics memory v48 | Any new authoritative state requires explicit schema/version and journal evidence; old hashes and default profiles stay unchanged. |
+
+## Proposed next gates (not gameplay specification)
+
+1. R248B: compare current edge/productive funding, labor and commissioning invariants with a focused cross-ledger contract test. Prefer shared behavior over large refactor; baseline hash preserved.
+2. Decide installation model: site/ownership, zero-capital semantics, capital vs capacity/quality, construction and demand accounting, without mandatory industry chains or global technology index. Determine whether energy and military facilities share lifecycle but have distinct outputs.
+3. Implement a detached, deterministic installation lifecycle/production reference experiment with explicit coefficients only after the preceding design decision. No new authoritative commodity yet.
+4. Electricity identity and separate transmission/access/capacity network; define balancing, demand formation, availability and settlement before integration. Hydroelectric geography must reuse existing signed hydrology; no new independent worldgen.
+5. Integrate a minimal generator vertical slice (family selection and coefficients open), validate old market + electricity and no forced chronology; expand the other families. Military production/capability later, consistent with #906 and strategic gameplay focus.
+
+Unresolved: exact installation size and placement constraints, network units and loss model, electricity demand functions, commissioning response, maintenance consequences, military outputs and UI. No coefficients invented. No code, tests or workflows changed by this review. The accepted baseline's CI is evidence for the previous implementation only; this document is not a newly executed runtime audit. Keep scope narrow and inspect original conceptual sources if made available.
