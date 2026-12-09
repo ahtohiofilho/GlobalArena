@@ -1236,6 +1236,59 @@ public sealed class FoundationNaturalLogisticsBaselineTests
                         $"river_memory={closed.NextMemory.Keys.Count(k => k.Kind == FoundationUseConsolidationKind.RiverHalfReach)}");
                 }
             }
+            // R247P: actual worker-time production inputs, not census capacities.
+            // Explicit test timeline (no authoritative scheduler/journal close).
+            FoundationTemporalEconomicTurnInputs Temporal(uint effort)
+            {
+                var timeline = new List<FoundationPersistentWorkerSlice>();
+                foreach (var worker in pairedWorkers)
+                {
+                    var tile = worker.TacticalTileId!.Value;
+                    if (effort > 0)
+                        timeline.Add(new(worker.Id,tile,0U,effort,PhysicalWorkerActivity.Producing,
+                            worker.Occupation!.Value,null));
+                    if (effort < 1_000_000U)
+                        timeline.Add(new(worker.Id,tile,effort,1_000_000U-effort,PhysicalWorkerActivity.Other,
+                            worker.Occupation!.Value,null));
+                }
+                return FoundationTemporalEconomicTurnProjector.ProjectPersistent(pairedSnapshot,timeline,demand);
+            }
+            FoundationConsolidationShadowCycle? priorCloseR247P = null;
+            foreach (uint effort in new[] {1_000_000U,500_000U,0U,1_000_000U})
+            {
+                var temporal = Temporal(effort);
+                var closed = FoundationRiverShadowMarket.EvaluateTemporalConsolidationResearch(
+                    pairedSnapshot,world,incidence,fine,config,temporal,id => progressiveRates[id.Value],
+                    access => TrialAccess(access,Progressive),20UL,FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,
+                    new(50_000U,1_000_000U,500_000U),1_000_000L,500_000UL,500_000UL,4,2,250_000U,priorCloseR247P);
+                Assert.Equal((priorCloseR247P?.Cycle ?? 0)+1,closed.Cycle);
+                Assert.Equal(temporal.TotalProductionMicro,closed.Market.SoldGoodsMicro);
+                Assert.Equal((ulong)pairedWorkers.Length*1_000_000UL,temporal.TotalPresenceMicro);
+                Assert.Equal(closed.Market.GrossScaled,closed.Market.FreightScaled+closed.Market.TreasuryCreditScaled);
+                Assert.False(temporal.IsCommitted);
+                if (priorCloseR247P is not null)
+                {
+                    Assert.Equal(priorCloseR247P.NextMemory.ToArray(),closed.OpeningMemory.ToArray());
+                    Assert.Equal(priorCloseR247P.NextCongestion.ToArray(),closed.OpeningCongestion.ToArray());
+                }
+                if (effort == 0)
+                {
+                    Assert.Empty(closed.Market.Sales);
+                    Assert.Empty(closed.Loads);
+                    Assert.All(closed.NextMemory,kv => Assert.True(kv.Value >= closed.OpeningMemory[kv.Key]));
+                    Assert.All(closed.NextCongestion,kv =>
+                    {
+                        var openingQuote = closed.OpeningCongestion[kv.Key];
+                        Assert.True(kv.Value.Forward <= openingQuote.Forward);
+                        Assert.True(kv.Value.Reverse <= openingQuote.Reverse);
+                    });
+                }
+                _output.WriteLine($"R247P seed={seed} cycle={closed.Cycle} effort={effort} " +
+                    $"produced={temporal.TotalProductionMicro} sold={closed.Market.SoldGoodsMicro} " +
+                    $"remote={closed.Market.RemoteGoodsMicro} river={closed.Market.RiverGoodsMicro} " +
+                    $"memory={closed.NextMemory.Count} congestion={closed.NextCongestion.Count} churn={closed.AbsoluteCargoChange}");
+                priorCloseR247P = closed;
+            }
             Assert.Equal(pairedHash,new CanonicalWorldStateHasher().Compute(pairedSnapshot));
         }
         Assert.Equal(marketHash, new CanonicalWorldStateHasher().Compute(marketSnapshot));
