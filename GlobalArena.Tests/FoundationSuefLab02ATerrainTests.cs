@@ -44,6 +44,38 @@ public sealed class FoundationSuefLab02ATerrainTests
                     tile.SurfaceCandidate == FoundationFineSurfaceKind.FirmSeaIce);
         }
         Assert.InRange(land, 1, world.Tiles.Count - 1);
+
+        // Compare with LAB-02C's relief-only rule using the same physical
+        // fields. Do not regenerate the world or impose a mountain quota.
+        bool IsMountain(SuefFineTerrainCandidate.Tile t) =>
+            t.TerrainCandidate is SuefTerrainKind.RockyMountain or SuefTerrainKind.FrozenMountain;
+        bool IsHighland(SuefFineTerrainCandidate.Tile t) =>
+            t.TerrainCandidate is SuefTerrainKind.AridHighland or SuefTerrainKind.VegetatedHighland or SuefTerrainKind.FrozenHighland;
+        int oldMountain = 0, oldLowlandMountain = 0, mountain = 0, highland = 0;
+        int isolated = 0, chainLike = 0, clustered = 0, touchesHighland = 0;
+        foreach (var t in world.Tiles)
+        {
+            long height = t.ElevationRaw - world.SeaLevelRaw;
+            bool previouslyMountain = height > 0 && t.ReliefRaw >= SuefTerrainClassifier.MountainReliefRaw;
+            bool elevated = height >= SuefTerrainClassifier.HighlandHeightRaw;
+            if (previouslyMountain) oldMountain++;
+            if (previouslyMountain && !elevated) oldLowlandMountain++;
+            Assert.Equal(previouslyMountain && elevated, IsMountain(t));
+            if (IsHighland(t)) highland++;
+            if (!IsMountain(t)) continue;
+            mountain++;
+            var neighbors = physical.Cells[checked((int)t.Id.FineStrategicCellId.Value - 1)]
+                .AdjacentCellIds.Select(id => world.Tiles[checked((int)id.Value - 1)]).ToArray();
+            int mountainNeighbors = neighbors.Count(IsMountain);
+            if (mountainNeighbors == 0) isolated++;
+            else if (mountainNeighbors <= 2) chainLike++;
+            else clustered++;
+            if (neighbors.Any(IsHighland)) touchesHighland++;
+        }
+        Assert.Equal(oldMountain - oldLowlandMountain, mountain);
+        Assert.Equal(mountain, isolated + chainLike + clustered);
+        Console.WriteLine($"LAB02D G{resolution} seed={world.Seed} land={land} mountains_before={oldMountain} excluded_lowland={oldLowlandMountain} mountains_after={mountain} highlands={highland} isolated={isolated} one_or_two_mountain_neighbors={chainLike} three_or_more_mountain_neighbors={clustered} touches_highland={touchesHighland}");
+
         foreach (var edge in physical.Edges)
         {
             var a = world.Tiles[checked((int)edge.IncidentCellIds[0].Value - 1)];
@@ -81,11 +113,11 @@ public sealed class FoundationSuefLab02ATerrainTests
             sizes.Add(count);
         }
         Assert.Equal(world.Tiles.Count, patches.Values.Sum(s => s.Sum()));
-        Console.WriteLine($"LAB02C G{resolution} seed={world.Seed} tiles={world.Tiles.Count} land={land} sea_level={world.SeaLevelRaw} coastal_edges={coast} same_terrain_edges={sameTerrainEdges}/{physical.Edges.Count} firm_ice={world.Tiles.Count(t => t.SurfaceCandidate == FoundationFineSurfaceKind.FirmSeaIce)} generation_ms={generationMs}");
+        Console.WriteLine($"LAB02D G{resolution} seed={world.Seed} tiles={world.Tiles.Count} land={land} sea_level={world.SeaLevelRaw} coastal_edges={coast} same_terrain_edges={sameTerrainEdges}/{physical.Edges.Count} firm_ice={world.Tiles.Count(t => t.SurfaceCandidate == FoundationFineSurfaceKind.FirmSeaIce)} generation_ms={generationMs}");
         foreach (var pair in patches.OrderBy(p => p.Key))
         {
             var sizes = pair.Value.Order().ToArray();
-            Console.WriteLine($"LAB02C G{resolution} terrain={pair.Key} tiles={sizes.Sum()} patches={sizes.Length} singletons={sizes.Count(x => x == 1)} median_patch={sizes[sizes.Length / 2]} max_patch={sizes[^1]}");
+            Console.WriteLine($"LAB02D G{resolution} terrain={pair.Key} tiles={sizes.Sum()} patches={sizes.Length} singletons={sizes.Count(x => x == 1)} median_patch={sizes[sizes.Length / 2]} max_patch={sizes[^1]}");
         }
     }
 }
