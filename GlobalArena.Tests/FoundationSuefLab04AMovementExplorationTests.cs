@@ -122,8 +122,35 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Contains(crossing[^1], boards[to]);
         Assert.DoesNotContain(crossing[^1], boards[from]);
         var scout = new SuefMovementExplorationCandidate(surface, Id(crossing[0]));
+        var sourceAnchor = Id(crossing[0]);
+        var destinationAnchor = Id(crossing[^1]);
+        Assert.Null(scout.DeriveKnownRegionalConnection(regions, from, to, sourceAnchor, destinationAnchor));
+        // Knowing the next tile does not by itself count as reaching it.
         foreach (var c in crossing.Skip(1))
+        {
+            Assert.Null(scout.DeriveKnownRegionalConnection(regions, from, to, sourceAnchor, destinationAnchor));
             Assert.Equal(SuefExplorationStepResult.Moved, scout.TryStep(Id(c)));
+        }
+        var knownBeforeLink = scout.KnownTiles.ToArray();
+        long effortBeforeLink = scout.EffortSpent;
+        var link = scout.DeriveKnownRegionalConnection(regions, from, to, sourceAnchor, destinationAnchor);
+        Assert.NotNull(link);
+        Assert.Equal(from, link.FromRegion);
+        Assert.Equal(to, link.ToRegion);
+        Assert.Equal(sourceAnchor, link.PhysicalRoute[0]);
+        Assert.Equal(destinationAnchor, link.PhysicalRoute[^1]);
+        Assert.All(link.PhysicalRoute, c => Assert.Contains(c, knownBeforeLink));
+        Assert.Equal(RouteEffort(scout, link.PhysicalRoute), link.Effort);
+        Assert.Equal(RouteEffort(scout, scout.PlanKnownRoute(sourceAnchor)), link.Effort);
+        var reverse = scout.DeriveKnownRegionalConnection(regions, to, from, destinationAnchor, sourceAnchor);
+        Assert.NotNull(reverse);
+        Assert.Equal(link.Effort, reverse.Effort);
+        Assert.Equal(link.PhysicalRoute.Reverse().ToArray(), reverse.PhysicalRoute.ToArray());
+        Assert.Null(scout.DeriveKnownRegionalConnection(regions, from, to, destinationAnchor, sourceAnchor));
+        Assert.Null(scout.DeriveKnownRegionalConnection(regions, from, from, sourceAnchor, destinationAnchor));
+        Assert.Equal(knownBeforeLink, scout.KnownTiles.ToArray());
+        Assert.Equal(effortBeforeLink, scout.EffortSpent);
+        Console.WriteLine($"LAB05A regions={from.Value}->{to.Value} anchors={sourceAnchor.FineStrategicCellId.Value}->{destinationAnchor.FineStrategicCellId.Value} edges={link.PhysicalRoute.Count - 1} effort={link.Effort}");
         Assert.Equal(Id(crossing[^1]), scout.Position);
         Assert.Equal(crossing.Length - 1, scout.StepCount);
         Assert.Equal(scout.KnownTiles.Count, scout.KnownTiles.Distinct().Count());
