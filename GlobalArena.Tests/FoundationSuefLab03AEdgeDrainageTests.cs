@@ -389,6 +389,7 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
         Console.WriteLine($"{ledgerPrefix} lakes={ledger.Lakes.Count} inlets={ledger.Lakes.Sum(l => l.Inlets)} outlets={ledger.Lakes.Sum(l => l.Outlets)} multiple_outlets={ledger.Lakes.Count(l => l.Outlets > 1)} gross_in={ledger.Lakes.Sum(l => l.IncomingRaw)} local={ledger.Lakes.Sum(l => l.LocalRunoffRaw)} gross_out={ledger.Lakes.Sum(l => l.OutgoingRaw)} same_lake_reentry={ledger.ExitLinks.Count(l => l.NextLake == l.FromLake)} next_lake={ledger.ExitLinks.Count(l => l.NextLake.HasValue && l.NextLake != l.FromLake)} unresolved={ledger.UnresolvedContractedNodes}");
         foreach (var l in ledger.Lakes)
             Console.WriteLine($"{ledgerPrefix} lake={l.Lake.Value} vertices={l.VertexCount} inlets={l.Inlets} outlets={l.Outlets} in={l.IncomingRaw} local={l.LocalRunoffRaw} out={l.OutgoingRaw}");
+        AuditConservativeFlow(drainage, profile, lakeVertices, ledger);
         Assert.Equal(before, world.Tiles.Select(t => t.TerrainCandidate).ToArray());
         Assert.True(flowBefore.SequenceEqual(drainage.Edges));
         string prefix = $"LAB03E G{topology.Parameters.M} seed={world.Seed} loss={profile.BaseLossPerTileRaw}";
@@ -403,6 +404,84 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
         foreach (var g in result.Geometry.Where(g => g.RefinedTerrain != g.Previous.OriginalTerrain)
             .GroupBy(g => g.Previous.OriginalTerrain).OrderBy(g => g.Key))
             Console.WriteLine($"{prefix} terrain={g.Key} converted={g.Count()} residual={world.Tiles.Count(t => t.TerrainCandidate == g.Key) - g.Count()}");
+    }
+
+
+    private static void AuditConservativeFlow(SuefEdgeDrainageCandidate drainage,
+        SuefRetentionProjectionProfile profile, HashSet<StrategicVertexId> lakeVertices,
+        SuefLakeFlowLedger ledger)
+    {
+        var zero = SuefConservativeFlowCandidate.Generate(drainage,
+            new Dictionary<StrategicVertexId, long>());
+        Assert.Equal(0L, zero.TotalAppliedLossRaw);
+        Assert.Equal(drainage.CoastalRunoffRaw, zero.CoastalRunoffRaw);
+        Assert.True(drainage.Edges.Select(e => e.Flow).SequenceEqual(zero.Edges));
+        Assert.Equal(drainage.TotalLiquidRunoffRaw, zero.Vertices.Sum(v => v.LocalRaw));
+        var localDemand = zero.Vertices.Where(v => lakeVertices.Contains(v.Vertex))
+            .ToDictionary(v => v.Vertex, v => v.LocalRaw);
+        Assert.Equal(lakeVertices.Count, localDemand.Count);
+        Assert.Equal(ledger.Lakes.Sum(l => l.LocalRunoffRaw), localDemand.Values.Sum());
+        var local = SuefConservativeFlowCandidate.Generate(drainage, localDemand);
+        var full = SuefConservativeFlowCandidate.Generate(drainage,
+            lakeVertices.ToDictionary(v => v, _ => long.MaxValue));
+        Assert.Equal(localDemand.Values.Sum(), local.TotalAppliedLossRaw);
+        Assert.True(zero.CoastalRunoffRaw >= local.CoastalRunoffRaw);
+        Assert.True(local.CoastalRunoffRaw >= full.CoastalRunoffRaw);
+        Assert.True(local.TotalAppliedLossRaw <= full.TotalAppliedLossRaw);
+        var previous = zero;
+        foreach (var candidate in new[] { zero, local, full })
+        {
+            Assert.Equal(drainage.TotalLiquidRunoffRaw,
+                candidate.CoastalRunoffRaw + candidate.TotalAppliedLossRaw);
+            Assert.Equal(candidate.TotalAppliedLossRaw, candidate.Vertices.Sum(v => v.AppliedLossRaw));
+            Assert.Equal(candidate.CoastalRunoffRaw,
+                candidate.Vertices.Where(v => v.IsCoastalTerminal).Sum(v => v.RemainingRaw));
+            Assert.Equal(zero.Vertices.Count, candidate.Vertices.Count);
+            Assert.Equal(zero.Edges.Count, candidate.Edges.Count);
+            var incoming = candidate.Edges.GroupBy(e => e.To)
+                .ToDictionary(g => g.Key, g => g.Sum(e => e.FlowRaw));
+            var outgoing = candidate.Edges.ToDictionary(e => e.From);
+            foreach (var v in candidate.Vertices)
+            {
+                Assert.Equal(incoming.GetValueOrDefault(v.Vertex), v.IncomingRaw);
+                Assert.Equal(v.LocalRaw + v.IncomingRaw, v.AppliedLossRaw + v.RemainingRaw);
+                Assert.InRange(v.AppliedLossRaw, 0L, v.RequestedLossRaw);
+                Assert.True(v.RemainingRaw >= 0);
+                if (!lakeVertices.Contains(v.Vertex)) Assert.Equal(0L, v.AppliedLossRaw);
+                if (v.IsCoastalTerminal) Assert.False(outgoing.ContainsKey(v.Vertex));
+                else Assert.Equal(v.RemainingRaw, outgoing[v.Vertex].FlowRaw);
+                if (ReferenceEquals(candidate, full) && lakeVertices.Contains(v.Vertex))
+                    Assert.Equal(0L, v.RemainingRaw);
+            }
+            for (int i = 0; i < candidate.Edges.Count; i++)
+            {
+                var edge = candidate.Edges[i];
+                var prior = previous.Edges[i];
+                Assert.Equal(prior.Edge, edge.Edge);
+                Assert.Equal(prior.From, edge.From);
+                Assert.Equal(prior.To, edge.To);
+                Assert.InRange(edge.FlowRaw, 0L, prior.FlowRaw);
+            }
+            previous = candidate;
+        }
+        var world = drainage.World;
+        if (world.PhysicalTopology.Parameters.M == 48 && world.Seed == 20261012UL &&
+            profile.BaseLossPerTileRaw == 500_000)
+        {
+            var replay = SuefConservativeFlowCandidate.Generate(drainage, localDemand);
+            Assert.True(local.Edges.SequenceEqual(replay.Edges));
+            Assert.True(local.Vertices.SequenceEqual(replay.Vertices));
+            var inland = drainage.Edges.First().Flow.From;
+            Assert.Throws<ArgumentOutOfRangeException>(() => SuefConservativeFlowCandidate.Generate(
+                drainage, new Dictionary<StrategicVertexId, long> { [inland] = -1L }));
+            var coast = zero.Vertices.First(v => v.IsCoastalTerminal).Vertex;
+            Assert.Throws<ArgumentOutOfRangeException>(() => SuefConservativeFlowCandidate.Generate(
+                drainage, new Dictionary<StrategicVertexId, long> { [coast] = 1L }));
+        }
+        string prefix = $"LAB03G G{world.PhysicalTopology.Parameters.M} seed={world.Seed} loss_profile={profile.BaseLossPerTileRaw}";
+        Console.WriteLine($"{prefix} total={drainage.TotalLiquidRunoffRaw} lake_vertices={lakeVertices.Count} zero_coast={zero.CoastalRunoffRaw} local_loss={local.TotalAppliedLossRaw} local_coast={local.CoastalRunoffRaw} full_loss={full.TotalAppliedLossRaw} full_coast={full.CoastalRunoffRaw} contraction_unresolved={ledger.UnresolvedContractedNodes}");
+        foreach (long cutoff in new long[] { 500_000, 1_000_000, 2_000_000, 4_000_000, 8_000_000 })
+            Console.WriteLine($"{prefix} cutoff={cutoff} zero_edges={zero.Edges.Count(e => e.FlowRaw >= cutoff)} local_edges={local.Edges.Count(e => e.FlowRaw >= cutoff)} full_edges={full.Edges.Count(e => e.FlowRaw >= cutoff)}");
     }
 
 }
