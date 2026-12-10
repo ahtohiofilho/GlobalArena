@@ -22,7 +22,7 @@ public enum SuefTerrainKind : byte
 }
 
 /// <summary>
-/// Pure tactical classification. The thresholds are explicit LAB-02C
+/// Generation-time classification only, not a tactical rules API. The thresholds are explicit LAB-02C/02D
 /// starting hypotheses, not physical metres or calibrated gameplay values.
 /// Economic consumers retain the original continuous fields.
 /// </summary>
@@ -52,8 +52,11 @@ public static class SuefTerrainClassifier
         bool arid = moisture == ExperimentalRandomMoisturePatchGenerator.MoistureBand.Arid;
         bool forest = moisture == ExperimentalRandomMoisturePatchGenerator.MoistureBand.Humid;
 
-        // Local relief, not absolute height, defines an extreme obstacle.
-        if (reliefRaw >= MountainReliefRaw)
+        // LAB-02D: mountains are extreme relief within elevated terrain,
+        // not an independent roughness biome competing with lowlands.
+        // No requirement that neighboring classified tiles be highlands:
+        // a mountain chain may reach a coast or a low valley.
+        if (heightAboveSeaRaw >= HighlandHeightRaw && reliefRaw >= MountainReliefRaw)
             return frozen ? SuefTerrainKind.FrozenMountain : SuefTerrainKind.RockyMountain;
 
         // Wetland requires a hydrological witness; moisture alone is not
