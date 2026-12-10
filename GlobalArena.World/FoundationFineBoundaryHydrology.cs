@@ -34,11 +34,20 @@ public sealed class FoundationFineBoundaryHydrology
     {
         ArgumentNullException.ThrowIfNull(hydrology);
         var fields = hydrology.Fields;
-        var topology = fields.SurfaceGraph.StrategicTopology;
+        var raw = GenerateRaw(fields.Elevation, fields.LandWater, fields.WaterAvailability);
+        return new FoundationFineBoundaryHydrology(hydrology.SourceIdentity, raw.Vertices, raw.Edges);
+    }
+
+    // Shared raw algorithm: no strategic incidence or world signature required.
+    internal static (FoundationBoundaryHydrologyVertex[] Vertices, FoundationBoundaryHydrologyEdge[] Edges)
+        GenerateRaw(StrategicScalarField elevation, StrategicLandWaterMap landWater,
+            StrategicScalarField availability)
+    {
+        var topology = elevation.SurfaceGraph.StrategicTopology;
         int V(StrategicVertexId id) => checked((int)id.Value - 1);
         int E(StrategicEdgeId id) => checked((int)id.Value - 1);
         int C(StrategicCellId id) => checked((int)id.Value - 1);
-        bool Land(StrategicCellId id) => fields.LandWater.GetKind(C(id)) == StrategicLandWaterKind.Land;
+        bool Land(StrategicCellId id) => landWater.GetKind(C(id)) == StrategicLandWaterKind.Land;
         int n = topology.Vertices.Count;
         var heights = new long[n];
         var landCounts = new int[n];
@@ -52,7 +61,7 @@ public sealed class FoundationFineBoundaryHydrology
         foreach (var vertex in topology.Vertices)
         {
             int i = V(vertex.Id);
-            heights[i] = vertex.IncidentCellIds.Sum(id => fields.Elevation.GetRawValue(C(id)));
+            heights[i] = vertex.IncidentCellIds.Sum(id => elevation.GetRawValue(C(id)));
             landCounts[i] = vertex.IncidentCellIds.Count(Land);
             kinds[i] = landCounts[i] == 0 ? FoundationBoundaryHydrologyVertexKind.Marine :
                 landCounts[i] < 3 ? FoundationBoundaryHydrologyVertexKind.CoastalOutlet :
@@ -65,7 +74,7 @@ public sealed class FoundationFineBoundaryHydrology
         foreach (var cell in topology.Cells)
         {
             if (!Land(cell.Id)) continue;
-            long water = fields.WaterAvailability.GetRawValue(C(cell.Id));
+            long water = availability.GetRawValue(C(cell.Id));
             var edges = cell.IncidentEdgeIds;
             long quotient = water / edges.Count, remainder = water % edges.Count;
             for (int j = 0; j < edges.Count; j++)
@@ -112,7 +121,6 @@ public sealed class FoundationFineBoundaryHydrology
         var vertices = Enumerable.Range(0, n).Select(i => new FoundationBoundaryHydrologyVertex(
             topology.Vertices[i].Id, kinds[i], heights[i], local[i], accumulated[i],
             next[i] < 0 ? null : topology.Vertices[next[i]].Id)).ToArray();
-        return new FoundationFineBoundaryHydrology(hydrology.SourceIdentity, vertices,
-            directed.OrderBy(e => e.Edge.Value).ToArray());
+        return (vertices, directed.OrderBy(e => e.Edge.Value).ToArray());
     }
 }

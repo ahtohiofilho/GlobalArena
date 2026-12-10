@@ -36,9 +36,18 @@ public sealed class FoundationFineSpillBasinDrainage
     public static FoundationFineSpillBasinDrainage Generate(FoundationFineHydrology hydrology)
     {
         ArgumentNullException.ThrowIfNull(hydrology);
-        var spill = FoundationFineSpillDrainage.Generate(hydrology);
         var fields = hydrology.Fields;
-        var topology = fields.SurfaceGraph.StrategicTopology;
+        var raw = GenerateRaw(fields.Elevation, fields.LandWater, fields.WaterAvailability);
+        return new(hydrology.SourceIdentity, raw.Basins, raw.Edges, raw.CoastalRunoff, raw.SpillLevels);
+    }
+
+    internal static (FoundationSpillBasinComponent[] Basins, FoundationSpillEdgeReading[] Edges,
+        long CoastalRunoff, IReadOnlyDictionary<StrategicVertexId, long> SpillLevels)
+        GenerateRaw(StrategicScalarField elevation, StrategicLandWaterMap landWater,
+            StrategicScalarField availability)
+    {
+        var spill = FoundationFineSpillDrainage.GenerateRaw(elevation, landWater, availability);
+        var topology = elevation.SurfaceGraph.StrategicTopology;
         int V(StrategicVertexId id) => checked((int)id.Value - 1);
         int E(StrategicEdgeId id) => checked((int)id.Value - 1);
         int C(StrategicCellId id) => checked((int)id.Value - 1);
@@ -48,10 +57,10 @@ public sealed class FoundationFineSpillBasinDrainage
             .Select(_ => new List<(int To, int Edge, long Sill)>()).ToArray();
         foreach (var edge in topology.Edges)
         {
-            if (!edge.IncidentCellIds.All(c => fields.LandWater.GetKind(C(c)) == StrategicLandWaterKind.Land))
+            if (!edge.IncidentCellIds.All(c => landWater.GetKind(C(c)) == StrategicLandWaterKind.Land))
                 continue;
             int a = V(edge.IncidentVertexIds[0]), b = V(edge.IncidentVertexIds[1]);
-            long sill = edge.IncidentCellIds.Sum(c => fields.Elevation.GetRawValue(C(c)));
+            long sill = edge.IncidentCellIds.Sum(c => elevation.GetRawValue(C(c)));
             neighbors[a].Add((b, E(edge.Id), sill));
             neighbors[b].Add((a, E(edge.Id), sill));
         }
@@ -116,8 +125,8 @@ public sealed class FoundationFineSpillBasinDrainage
             if (oriented.Count != members.Count)
                 throw new InvalidOperationException("Incomplete basin outlet tree.");
             var tiles = members.SelectMany(i => topology.Vertices[i].IncidentCellIds).Distinct()
-                .Where(c => fields.LandWater.GetKind(C(c)) == StrategicLandWaterKind.Land &&
-                    checked(2L * fields.Elevation.GetRawValue(C(c))) < level &&
+                .Where(c => landWater.GetKind(C(c)) == StrategicLandWaterKind.Land &&
+                    checked(2L * elevation.GetRawValue(C(c))) < level &&
                     topology.Cells[C(c)].IncidentVertexIds.All(v => memberSet.Contains(V(v))))
                 .OrderBy(c => c.Value).ToArray();
             basins.Add(new(topology.Vertices[start].Id, level,
@@ -158,7 +167,7 @@ public sealed class FoundationFineSpillBasinDrainage
         }
         if (processed != by.Count || coastal != spill.Vertices.Sum(v => v.LocalRunoffRaw))
             throw new InvalidOperationException("Basin drainage cycle or runoff imbalance.");
-        return new(spill.SourceIdentity, basins.ToArray(), flows.OrderBy(e => e.Flow.Edge.Value).ToArray(), coastal,
+        return (basins.ToArray(), flows.OrderBy(e => e.Flow.Edge.Value).ToArray(), coastal,
             new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicVertexId, long>(
                 spill.Vertices.ToDictionary(v => v.Vertex, v => v.SpillLevelSumRaw)));
     }
