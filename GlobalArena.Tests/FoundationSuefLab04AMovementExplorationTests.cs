@@ -48,6 +48,9 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(SuefExplorationStepResult.Unknown, unit.TryStep(Id(unknown)));
         Assert.Equal(Id(start), unit.Position);
         Assert.Equal(0, unit.StepCount);
+        Assert.Equal(0L, unit.EffortSpent);
+        Assert.Null(unit.KnownCrossingAt(unit.Position, Id(unknown)));
+        Assert.Null(unit.KnownStepEffort(unit.Position, Id(lake)));
         var before = unit.KnownTiles.ToArray();
         Assert.Empty(unit.PlanKnownRoute(Id(lake)));
         Assert.Equal(before, unit.KnownTiles.ToArray());
@@ -63,6 +66,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             Assert.NotNull(unit.KnownTerrainAt(Id(c)));
             Assert.Equal(SuefExplorationStepResult.Moved, unit.TryStep(Id(c)));
         }
+        AuditMinimumEffort(unit, surface, topology);
         var known = unit.KnownTiles.ToHashSet();
         var returnRoute = unit.PlanKnownRoute(Id(start));
         Assert.NotEmpty(returnRoute);
@@ -72,8 +76,11 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         for (int i = 1; i < returnRoute.Count; i++)
             Assert.Contains(returnRoute[i].FineStrategicCellId, Adjacent(returnRoute[i-1].FineStrategicCellId));
         Assert.Equal(SuefExplorationStepResult.NotAdjacent, unit.TryStep(Id(start)));
+        long expectedReturn = RouteEffort(unit, returnRoute);
+        long beforeReturn = unit.EffortSpent;
         foreach (var c in returnRoute.Skip(1))
             Assert.Equal(SuefExplorationStepResult.Moved, unit.TryStep(c));
+        Assert.Equal(expectedReturn, unit.EffortSpent - beforeReturn);
         Assert.Equal(Id(start), unit.Position);
 
         // Use actual positive-area regional memberships, not synthetic
@@ -120,8 +127,145 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(Id(crossing[^1]), scout.Position);
         Assert.Equal(crossing.Length - 1, scout.StepCount);
         Assert.Equal(scout.KnownTiles.Count, scout.KnownTiles.Distinct().Count());
+        AuditMinimumEffort(scout, surface, topology);
         AuditFog(scout, topology, 4_000_000);
+        AuditRiverCrossing(surface, topology);
         Console.WriteLine($"LAB04A G8/G48 seed={world.Seed} lake={lake.Value} detour_steps={around.Length-1} from_region={from.Value} to_region={to.Value} crossing_steps={scout.StepCount} explored={scout.KnownTiles.Count}");
+    }
+
+    [Fact]
+    public void TerrainAndRiverEffortIsFiniteSymmetricAndIndependentOfRawGeography()
+    {
+        var kinds = Enum.GetValues<SuefTerrainKind>();
+        Assert.Equal(16, kinds.Length);
+        Assert.Equal(1, SuefTacticalMovementRules.EntryEffort(SuefTerrainKind.GrasslandPlain));
+        Assert.Equal(2, SuefTacticalMovementRules.EntryEffort(SuefTerrainKind.ForestPlain));
+        Assert.Equal(3, SuefTacticalMovementRules.EntryEffort(SuefTerrainKind.Wetland));
+        Assert.Equal(4, SuefTacticalMovementRules.EntryEffort(SuefTerrainKind.RockyMountain));
+        foreach (var a in kinds)
+        foreach (var b in kinds)
+        {
+            int? normal = SuefTacticalMovementRules.StepEffort(a, b, SuefTacticalCrossingKind.Ordinary);
+            int? river = SuefTacticalMovementRules.StepEffort(a, b, SuefTacticalCrossingKind.River);
+            bool water = a is SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater ||
+                         b is SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater;
+            if (water) { Assert.Null(normal); Assert.Null(river); continue; }
+            Assert.InRange(normal!.Value, 1, 4);
+            Assert.Equal(normal.Value + 1, river!.Value);
+            Assert.Equal(normal, SuefTacticalMovementRules.StepEffort(b, a, SuefTacticalCrossingKind.Ordinary));
+            Assert.Equal(river, SuefTacticalMovementRules.StepEffort(b, a, SuefTacticalCrossingKind.River));
+            Assert.Equal(Math.Max(SuefTacticalMovementRules.EntryEffort(a)!.Value,
+                SuefTacticalMovementRules.EntryEffort(b)!.Value), normal.Value);
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(() => SuefTacticalMovementRules.EntryEffort(default));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SuefTacticalMovementRules.StepEffort(
+            SuefTerrainKind.AridPlain, SuefTerrainKind.AridPlain, (SuefTacticalCrossingKind)255));
+    }
+
+    private static long RouteEffort(SuefMovementExplorationCandidate unit,
+        IReadOnlyList<PhysicalTacticalTileId> route)
+    {
+        long total = 0;
+        for (int i = 1; i < route.Count; i++)
+            total += unit.KnownStepEffort(route[i - 1], route[i])!.Value;
+        return total;
+    }
+
+    private static void AuditMinimumEffort(SuefMovementExplorationCandidate unit,
+        SuefRetentionIntegratedCandidate surface, StrategicTopology topology)
+    {
+        var known = unit.KnownTiles.ToDictionary(c => c.FineStrategicCellId);
+        var rivers = surface.MaterializedRivers(unit.RiverCutoffRaw).Select(r => r.Residual.Edge).ToHashSet();
+        var connections = new List<(StrategicCellId A, StrategicCellId B, int Cost)>();
+        // Independent oracle: enumerate each known physical edge exactly once.
+        // Validate known-crossing semantics even for impassable water.
+        foreach (var edge in topology.Edges)
+        {
+            var a = edge.IncidentCellIds[0];
+            var b = edge.IncidentCellIds[1];
+            if (!known.ContainsKey(a) || !known.ContainsKey(b)) continue;
+            bool visible = edge.IncidentVertexIds.All(v =>
+                topology.Vertices[checked((int)v.Value - 1)].IncidentCellIds.All(known.ContainsKey));
+            if (!visible)
+            {
+                Assert.Null(unit.KnownCrossingAt(known[a], known[b]));
+                Assert.Null(unit.KnownStepEffort(known[a], known[b]));
+                continue;
+            }
+            var kind = rivers.Contains(edge.Id) ? SuefTacticalCrossingKind.River : SuefTacticalCrossingKind.Ordinary;
+            Assert.Equal(kind, unit.KnownCrossingAt(known[a], known[b]));
+            var cost = SuefTacticalMovementRules.StepEffort(surface.TerrainAt(a), surface.TerrainAt(b), kind);
+            Assert.Equal(cost, unit.KnownStepEffort(known[a], known[b]));
+            Assert.Equal(cost, unit.KnownStepEffort(known[b], known[a]));
+            if (cost.HasValue) connections.Add((a, b, cost.Value));
+        }
+        // Bellman relaxation, independent of the production candidate's heap.
+        var distance = known.Keys.ToDictionary(c => c, _ => long.MaxValue);
+        distance[unit.Position.FineStrategicCellId] = 0;
+        for (int round = 0; round < known.Count; round++)
+        {
+            bool changed = false;
+            foreach (var (a, b, cost) in connections)
+            {
+                if (distance[a] != long.MaxValue && distance[a] + cost < distance[b])
+                { distance[b] = distance[a] + cost; changed = true; }
+                if (distance[b] != long.MaxValue && distance[b] + cost < distance[a])
+                { distance[a] = distance[b] + cost; changed = true; }
+            }
+            if (!changed) break;
+        }
+        var before = unit.KnownTiles.ToArray();
+        var position = unit.Position;
+        long effort = unit.EffortSpent;
+        int steps = unit.StepCount;
+        foreach (var (id, tile) in known)
+        {
+            var route = unit.PlanKnownRoute(tile);
+            Assert.Equal(route.ToArray(), unit.PlanKnownRoute(tile).ToArray());
+            if (distance[id] == long.MaxValue) Assert.Empty(route);
+            else
+            {
+                Assert.NotEmpty(route);
+                Assert.Equal(position, route[0]);
+                Assert.Equal(tile, route[^1]);
+                Assert.All(route, c => Assert.Contains(c.FineStrategicCellId, known.Keys));
+                Assert.Equal(distance[id], RouteEffort(unit, route));
+            }
+        }
+        Assert.Equal(before, unit.KnownTiles.ToArray());
+        Assert.Equal(position, unit.Position);
+        Assert.Equal(effort, unit.EffortSpent);
+        Assert.Equal(steps, unit.StepCount);
+    }
+
+    private static void AuditRiverCrossing(SuefRetentionIntegratedCandidate surface, StrategicTopology topology)
+    {
+        const long cutoff = 4_000_000;
+        var river = surface.MaterializedRivers(cutoff).First();
+        var banks = topology.Edges[checked((int)river.Residual.Edge.Value - 1)].IncidentCellIds;
+        var a = new PhysicalTacticalTileId(topology.Parameters, banks[0]);
+        var b = new PhysicalTacticalTileId(topology.Parameters, banks[1]);
+        var scout = new SuefMovementExplorationCandidate(surface, a, cutoff);
+        Assert.Equal(SuefTacticalCrossingKind.River, scout.KnownCrossingAt(a, b));
+        int dry = SuefTacticalMovementRules.StepEffort(surface.TerrainAt(banks[0]),
+            surface.TerrainAt(banks[1]), SuefTacticalCrossingKind.Ordinary)!.Value;
+        Assert.Equal(dry + 1, scout.KnownStepEffort(a, b));
+        Assert.Equal(SuefExplorationStepResult.Moved, scout.TryStep(b));
+        Assert.Equal((long)dry + 1, scout.EffortSpent);
+        Assert.Equal(SuefExplorationStepResult.Moved, scout.TryStep(a));
+        Assert.Equal(2L * (dry + 1), scout.EffortSpent);
+        Assert.Equal(2, scout.StepCount);
+        AuditMinimumEffort(scout, surface, topology);
+        AuditFog(scout, topology, cutoff);
+        Assert.Throws<ArgumentException>(() => scout.RenderForReview(4, cutoff + 1));
+        // Same physical edge, alternative experimental cutoff: ordinary.
+        // The classifier, not discharge magnitude, determines tactical cost.
+        var control = new SuefMovementExplorationCandidate(surface, a, long.MaxValue);
+        Assert.Equal(SuefTacticalCrossingKind.Ordinary, control.KnownCrossingAt(a, b));
+        Assert.Equal(dry, control.KnownStepEffort(a, b));
+        Assert.Equal(SuefExplorationStepResult.Moved, control.TryStep(b));
+        Assert.Equal((long)dry, control.EffortSpent);
+        Console.WriteLine($"LAB04B river={river.Residual.Edge.Value} from={banks[0].Value} to={banks[1].Value} dry_effort={dry} river_effort={dry+1} roundtrip_effort={scout.EffortSpent}");
     }
 
     private static StrategicCellId[] FindPath(IEnumerable<StrategicCellId> starts,
@@ -172,6 +316,8 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             g => Assert.Contains((ulong)g.Attribute("data-glyph-tile")!, known));
         Assert.All(root.Elements(ns + "line"), line =>
         {
+            Assert.Null(line.Attribute("data-flow"));
+            Assert.Equal("River", (string?)line.Attribute("data-crossing"));
             var edge = topology.Edges[checked((int)(ulong)line.Attribute("data-river-edge")! - 1)];
             Assert.All(edge.IncidentCellIds, c => Assert.Contains(c.Value, known));
             Assert.All(edge.IncidentVertexIds, v => Assert.All(
