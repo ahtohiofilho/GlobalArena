@@ -391,6 +391,7 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
             Console.WriteLine($"{ledgerPrefix} lake={l.Lake.Value} vertices={l.VertexCount} inlets={l.Inlets} outlets={l.Outlets} in={l.IncomingRaw} local={l.LocalRunoffRaw} out={l.OutgoingRaw}");
         AuditConservativeFlow(drainage, profile, lakeVertices, ledger);
         AuditLakeLoss(drainage, profile, result);
+        if (profile.BaseLossPerTileRaw == 500_000) AuditIntegratedPreview(drainage, profile, result);
         Assert.Equal(before, world.Tiles.Select(t => t.TerrainCandidate).ToArray());
         Assert.True(flowBefore.SequenceEqual(drainage.Edges));
         string prefix = $"LAB03E G{topology.Parameters.M} seed={world.Seed} loss={profile.BaseLossPerTileRaw}";
@@ -570,6 +571,106 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
             Assert.True(cases[2].Flow.Vertices.SequenceEqual(replay.Flow.Vertices));
             Assert.True(cases[2].Flow.Edges.SequenceEqual(replay.Flow.Edges));
         }
+    }
+
+
+    private static void AuditIntegratedPreview(SuefEdgeDrainageCandidate drainage,
+        SuefRetentionProjectionProfile profile, SuefRetentionTopologyAudit prior)
+    {
+        var world = drainage.World;
+        var topology = world.PhysicalTopology;
+        var candidate = SuefRetentionIntegratedCandidate.Generate(drainage, profile, 500_000);
+        Assert.True(prior.Geometry.SequenceEqual(candidate.Geometry.Geometry));
+        Assert.Equal(drainage.TotalLiquidRunoffRaw,
+            candidate.Loss.Flow.TotalAppliedLossRaw + candidate.Loss.Flow.CoastalRunoffRaw);
+        Assert.True(candidate.UnmetLossRaw >= 0);
+        var changes = prior.Geometry.Where(g => g.RefinedTerrain != g.Previous.OriginalTerrain)
+            .ToDictionary(g => g.Previous.Tile.FineStrategicCellId, g => g.RefinedTerrain);
+        Assert.Equal(changes.Count, candidate.ChangedTerrain.Count);
+        Assert.All(changes, p => Assert.Equal(p.Value, candidate.ChangedTerrain[p.Key]));
+        var lakeTiles = changes.Where(p => SuefRetentionTopologyAudit.IsLake(p.Value))
+            .Select(p => p.Key).ToHashSet();
+        var lakeCorners = lakeTiles.SelectMany(c => topology.Cells[checked((int)c.Value - 1)].IncidentVertexIds).ToHashSet();
+        var original = drainage.Edges.ToDictionary(e => e.Flow.Edge, e => e.Flow);
+        Assert.Equal(original.Count, candidate.Edges.Count);
+        foreach (var row in candidate.Edges)
+        {
+            var f = row.Residual;
+            var edge = topology.Edges[checked((int)f.Edge.Value - 1)];
+            int banks = edge.IncidentCellIds.Count(lakeTiles.Contains);
+            Assert.Equal(banks == 0, row.IsRiver);
+            Assert.Equal(original[f.Edge].From, f.From);
+            Assert.Equal(original[f.Edge].To, f.To);
+            Assert.InRange(f.FlowRaw, 0L, original[f.Edge].FlowRaw);
+            if (banks == 1) Assert.Equal(SuefRetentionEdgeRole.Shore, row.Role);
+            else if (banks == 2) Assert.Equal(SuefRetentionEdgeRole.Submerged, row.Role);
+            else
+            {
+                bool from = lakeCorners.Contains(f.From), to = lakeCorners.Contains(f.To);
+                var expected = from && to ? SuefRetentionEdgeRole.LakeToLakeContact :
+                    from ? SuefRetentionEdgeRole.LakeOutlet : to ? SuefRetentionEdgeRole.LakeInlet :
+                    SuefRetentionEdgeRole.TerrestrialRiver;
+                Assert.Equal(expected, row.Role);
+            }
+        }
+        // Compare identical raw thresholds and tile-count normalized controls.
+        // G48 is a comparison denominator here, not the production resolution.
+        const int referenceTiles = 10 * 48 * 48 + 2;
+        string prefix = $"LAB03I G{topology.Parameters.M} seed={world.Seed}";
+        foreach (long baseline in new long[] { 2_000_000, 4_000_000, 8_000_000 })
+        {
+            long scaled = SuefRetentionIntegratedCandidate.ScaleCutoff(baseline, referenceTiles, topology.Cells.Count);
+            var raw = candidate.MaterializedRivers(baseline);
+            var normalized = candidate.MaterializedRivers(scaled);
+            Assert.Equal(candidate.Edges.Count(e => e.IsRiver && e.Residual.FlowRaw >= scaled), normalized.Count);
+            Assert.All(normalized, e => Assert.True(e.IsRiver && e.Residual.FlowRaw >= scaled));
+            Console.WriteLine($"{prefix} reference_cutoff={baseline} scaled_cutoff={scaled} raw_rivers={raw.Count} scaled_rivers={normalized.Count} inlet={normalized.Count(e => e.Role == SuefRetentionEdgeRole.LakeInlet)} outlet={normalized.Count(e => e.Role == SuefRetentionEdgeRole.LakeOutlet)} both={normalized.Count(e => e.Role == SuefRetentionEdgeRole.LakeToLakeContact)} unmet={candidate.UnmetLossRaw}");
+        }
+        if (prior.Lakes.Count == 0) return;
+        var focus = prior.Lakes.OrderByDescending(l => l.TileCount).ThenBy(l => l.Id.Value).First().Id;
+        const int radius = 4;
+        long cutoff = SuefRetentionIntegratedCandidate.ScaleCutoff(4_000_000, referenceTiles, topology.Cells.Count);
+        string svg = candidate.Render(focus, radius, cutoff);
+        Assert.Equal(svg, candidate.Render(focus, radius, cutoff));
+        var root = XDocument.Parse(svg).Root!;
+        var baseRoot = XDocument.Parse(SuefTerrainPreview.Render(world, focus, radius, drainage, cutoff)).Root!;
+        XNamespace ns = "http://www.w3.org/2000/svg";
+        var polygons = root.Elements(ns + "polygon").ToDictionary(p => (ulong)p.Attribute("data-tile-id")!);
+        Assert.Equal(baseRoot.Elements(ns + "polygon").Count(), polygons.Count);
+        foreach (var p in baseRoot.Elements(ns + "polygon"))
+        {
+            ulong id = (ulong)p.Attribute("data-tile-id")!;
+            var actual = polygons[id];
+            var tile = world.Tiles[checked((int)id - 1)];
+            var terrain = changes.GetValueOrDefault(tile.Id.FineStrategicCellId, tile.TerrainCandidate);
+            Assert.Equal((string?)p.Attribute("points"), (string?)actual.Attribute("points"));
+            Assert.Equal(terrain.ToString(), (string?)actual.Attribute("data-terrain"));
+            Assert.Equal(SuefTerrainClassifier.Surface(terrain).ToString(), (string?)actual.Attribute("data-surface"));
+            if (terrain == tile.TerrainCandidate) Assert.Equal(p.ToString(), actual.ToString());
+            else Assert.Equal(tile.TerrainCandidate.ToString(), (string?)actual.Attribute("data-original-terrain"));
+        }
+        var expectedRivers = candidate.MaterializedRivers(cutoff).Where(e =>
+            topology.Edges[checked((int)e.Residual.Edge.Value - 1)].IncidentCellIds.Any(c => polygons.ContainsKey(c.Value)))
+            .ToDictionary(e => e.Residual.Edge.Value);
+        var lines = root.Elements(ns + "line").ToArray();
+        Assert.Equal(expectedRivers.Keys.Order().ToArray(),
+            lines.Select(l => (ulong)l.Attribute("data-river-edge")!).Order().ToArray());
+        var originalLines = baseRoot.Elements(ns + "line").ToDictionary(l => (ulong)l.Attribute("data-river-edge")!);
+        foreach (var line in lines)
+        {
+            ulong id = (ulong)line.Attribute("data-river-edge")!;
+            var expected = expectedRivers[id];
+            Assert.Equal(expected.Residual.FlowRaw, (long)line.Attribute("data-flow")!);
+            Assert.Equal(expected.Role.ToString(), (string?)line.Attribute("data-river-role"));
+            foreach (string key in new[] { "x1", "y1", "x2", "y2" })
+                Assert.Equal((string?)originalLines[id].Attribute(key), (string?)line.Attribute(key));
+        }
+        // Compact recoverable SVG evidence in CI logs, no workflow change.
+        var bytes = System.Text.Encoding.UTF8.GetBytes(svg);
+        using var buffer = new System.IO.MemoryStream();
+        using (var gzip = new System.IO.Compression.GZipStream(buffer, System.IO.Compression.CompressionLevel.Optimal, true))
+            gzip.Write(bytes, 0, bytes.Length);
+        Console.WriteLine($"{prefix} preview_focus={focus.Value} radius={radius} cutoff={cutoff} svg_gzip_base64={Convert.ToBase64String(buffer.ToArray())}");
     }
 
 }
