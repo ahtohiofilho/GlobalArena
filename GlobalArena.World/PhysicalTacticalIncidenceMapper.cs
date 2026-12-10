@@ -24,7 +24,18 @@ public static class PhysicalTacticalIncidenceMapper
     /// In particular, the established scale-six gate stays unchanged.
     /// </summary>
     public static PhysicalTacticalIncidenceCandidateDiagnostics DiagnoseCandidate(
-        GoldbergScaledRefinement refinement)
+        GoldbergScaledRefinement refinement) =>
+        DiagnoseCandidateWithFineTopology(refinement).Diagnostics;
+
+    /// <summary>
+    /// LAB-01: exposes the actual immutable fine topology used by the
+    /// existing research-only incidence audit, so its physical identity
+    /// can be compared across regional aggregations. No authorization of
+    /// alternative scales or mutation of the materialization contract.
+    /// </summary>
+    public static (StrategicTopology FineTopology,
+        PhysicalTacticalIncidenceCandidateDiagnostics Diagnostics)
+        DiagnoseCandidateWithFineTopology(GoldbergScaledRefinement refinement)
     {
         ArgumentNullException.ThrowIfNull(refinement);
         var lineage = GoldbergStrategicTopologyGenerator
@@ -64,7 +75,7 @@ public static class PhysicalTacticalIncidenceMapper
         var expectedVertices = lineage.CoarseTopology.Vertices
             .Select(vertex => CreateCoarseSignature(vertex.IncidentCellIds))
             .ToHashSet(StringComparer.Ordinal);
-        return new PhysicalTacticalIncidenceCandidateDiagnostics(
+        var diagnostics = new PhysicalTacticalIncidenceCandidateDiagnostics(
             refinement.CoarseParameters, refinement.FineParameters,
             lineage.CoarseTopology.Cells.Count, lineage.FineTopology.Cells.Count,
             interior, edgeShared, vertexShared, unsupported,
@@ -72,6 +83,7 @@ public static class PhysicalTacticalIncidenceMapper
             observedVertices.Count(signature => expectedVertices.Contains(signature)),
             expectedEdges.Count, expectedVertices.Count,
             observedEdges.Count, observedVertices.Count);
+        return (lineage.FineTopology, diagnostics);
     }
 
     /// <summary>
