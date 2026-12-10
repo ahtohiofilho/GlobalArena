@@ -66,8 +66,9 @@ public sealed class SuefMovementExplorationCandidate
         if (!Neighbors(Position.FineStrategicCellId).Contains(id))
             return SuefExplorationStepResult.NotAdjacent;
         if (!IsLand(id)) return SuefExplorationStepResult.WaterBlocked;
+        int steps = checked(StepCount + 1);
         Position = target;
-        StepCount = checked(StepCount + 1);
+        StepCount = steps;
         Reveal();
         return SuefExplorationStepResult.Moved;
     }
@@ -134,8 +135,12 @@ public sealed class SuefMovementExplorationCandidate
         {
             ulong id = (ulong)line.Attribute("data-river-edge")!;
             var edge = _topology.Edges[checked((int)id - 1)];
-            if (!edge.IncidentCellIds.All(c => knownIds.Contains(c.Value))) line.Remove();
+            if (!edge.IncidentCellIds.All(c => knownIds.Contains(c.Value)) ||
+                !edge.IncidentVertexIds.All(v => _topology.Vertices[checked((int)v.Value - 1)]
+                    .IncidentCellIds.All(c => knownIds.Contains(c.Value)))) line.Remove();
         }
+        root.Elements(ns + "text").Single(t => (string?)t.Attribute("y") == "32").Value =
+            FormattableString.Invariant($"Physical exploration | G({_topology.Parameters.M},{_topology.Parameters.N})");
         // Do not expose counts derived from hidden rivers.
         root.Elements(ns + "text").Single(t => (string?)t.Attribute("y") == "52").Value =
             FormattableString.Invariant($"LAB-04A | steps {StepCount} | explored {_known.Count}");
