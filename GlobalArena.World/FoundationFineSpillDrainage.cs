@@ -33,15 +33,23 @@ public sealed class FoundationFineSpillDrainage
     public static FoundationFineSpillDrainage Generate(FoundationFineHydrology hydrology)
     {
         ArgumentNullException.ThrowIfNull(hydrology);
-        var raw = FoundationFineBoundaryHydrology.Generate(hydrology);
         var fields = hydrology.Fields;
-        var topology = fields.SurfaceGraph.StrategicTopology;
+        var raw = GenerateRaw(fields.Elevation, fields.LandWater, fields.WaterAvailability);
+        return new(hydrology.SourceIdentity, raw.Vertices, raw.Edges);
+    }
+
+    internal static (FoundationSpillVertexReading[] Vertices, FoundationSpillEdgeReading[] Edges)
+        GenerateRaw(StrategicScalarField elevation, StrategicLandWaterMap landWater,
+            StrategicScalarField availability)
+    {
+        var raw = FoundationFineBoundaryHydrology.GenerateRaw(elevation, landWater, availability);
+        var topology = elevation.SurfaceGraph.StrategicTopology;
         int V(StrategicVertexId id) => checked((int)id.Value - 1);
         int E(StrategicEdgeId id) => checked((int)id.Value - 1);
         int C(StrategicCellId id) => checked((int)id.Value - 1);
-        bool Land(StrategicCellId id) => fields.LandWater.GetKind(C(id)) == StrategicLandWaterKind.Land;
+        bool Land(StrategicCellId id) => landWater.GetKind(C(id)) == StrategicLandWaterKind.Land;
         int n = topology.Vertices.Count;
-        long coast = checked(2L * fields.LandWater.SeaLevel.RawValue);
+        long coast = checked(2L * landWater.SeaLevel.RawValue);
         var sill = new long[topology.Edges.Count];
         var eligible = new bool[sill.Length];
         foreach (var edge in topology.Edges)
@@ -49,7 +57,7 @@ public sealed class FoundationFineSpillDrainage
             if (!edge.IncidentCellIds.All(Land)) continue;
             int index = E(edge.Id);
             eligible[index] = true;
-            sill[index] = edge.IncidentCellIds.Sum(id => fields.Elevation.GetRawValue(C(id)));
+            sill[index] = edge.IncidentCellIds.Sum(id => elevation.GetRawValue(C(id)));
         }
         var floor = new long[n];
         var levels = Enumerable.Repeat(long.MaxValue, n).ToArray();
@@ -117,6 +125,6 @@ public sealed class FoundationFineSpillDrainage
             return new FoundationSpillVertexReading(v.Vertex, floor[i], levels[i], rank[i],
                 parent[i] < 0 ? null : topology.Vertices[parent[i]].Id, v.LocalRunoffRaw, accumulation[i]);
         }).ToArray();
-        return new(raw.SourceIdentity, readings, flows.OrderBy(e => e.Flow.Edge.Value).ToArray());
+        return (readings, flows.OrderBy(e => e.Flow.Edge.Value).ToArray());
     }
 }
