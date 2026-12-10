@@ -79,7 +79,10 @@ public static class SuefTerrainClassifier
     {
         SuefTerrainKind.OpenWater => FoundationFineSurfaceKind.OpenWater,
         SuefTerrainKind.FrozenWater => FoundationFineSurfaceKind.FirmSeaIce,
-        >= SuefTerrainKind.AridPlain and <= SuefTerrainKind.Wetland => FoundationFineSurfaceKind.Land,
+        SuefTerrainKind.AridPlain or SuefTerrainKind.GrasslandPlain or SuefTerrainKind.ForestPlain or SuefTerrainKind.FrozenPlain or
+        SuefTerrainKind.AridHill or SuefTerrainKind.GrasslandHill or SuefTerrainKind.ForestHill or SuefTerrainKind.FrozenHill or
+        SuefTerrainKind.AridHighland or SuefTerrainKind.VegetatedHighland or SuefTerrainKind.FrozenHighland or
+        SuefTerrainKind.RockyMountain or SuefTerrainKind.FrozenMountain or SuefTerrainKind.Wetland => FoundationFineSurfaceKind.Land,
         _ => throw new ArgumentOutOfRangeException(nameof(terrain))
     };
 }
