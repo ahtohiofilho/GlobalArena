@@ -188,6 +188,7 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
             Assert.Equal(basin.SpillLevelSumRaw - 2L * tile.ElevationRaw, row.PotentialDepthSumRaw);
             Assert.Equal(flows[basin.OutletEdge], row.BasinOutletFlowRaw);
         }
+        AuditProjection(drainage, rows);
         Assert.Equal(terrainBefore, world.Tiles.Select(t => t.TerrainCandidate).ToArray());
         int land = world.Tiles.Count(t => t.SurfaceCandidate == FoundationFineSurfaceKind.Land);
         var grouped = rows.ToLookup(r => r.OriginalTerrain);
@@ -201,6 +202,79 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
             int half = exposed.Count(r => r.AtLeastHalfCorners);
             Assert.InRange(exposed.Length, 0, original);
             Console.WriteLine($"{prefix} terrain={group.Key} original={original} exposed={exposed.Length} half_or_more={half} whole={wholeCount} residual_if_whole={original - wholeCount} residual_if_half={original - half}");
+        }
+    }
+
+
+    [Fact]
+    public void RetentionClassificationRespectsDiscreteGeometryAndFrozenLand()
+    {
+        var reading = new SuefRetentionTileReading(default, SuefTerrainKind.ForestPlain,
+            default, 6, 6, 100_000, 1_000_000);
+        Assert.Equal(SuefTerrainKind.ForestPlain, SuefRetentionProjection.Classify(reading, 0, 0, 50_000));
+        Assert.Equal(SuefTerrainKind.Wetland, SuefRetentionProjection.Classify(reading, 0, 49_999, 50_000));
+        Assert.Equal(SuefTerrainKind.OpenWater, SuefRetentionProjection.Classify(reading, 0, 50_000, 50_000));
+        Assert.Equal(SuefTerrainKind.Wetland, SuefRetentionProjection.Classify(reading with { CoveredCorners = 3 }, 0, 100_000, 50_000));
+        Assert.Equal(SuefTerrainKind.ForestPlain, SuefRetentionProjection.Classify(reading with { CoveredCorners = 2 }, 0, 100_000, 50_000));
+        var frozen = reading with { OriginalTerrain = SuefTerrainKind.FrozenPlain };
+        Assert.Equal(SuefTerrainKind.FrozenPlain, SuefRetentionProjection.Classify(frozen, -800_000, 49_999, 50_000));
+        Assert.Equal(SuefTerrainKind.FrozenWater, SuefRetentionProjection.Classify(frozen, -800_000, 50_000, 50_000));
+    }
+
+    private static void AuditProjection(SuefEdgeDrainageCandidate drainage, IReadOnlyList<SuefRetentionTileReading> audit)
+    {
+        var world = drainage.World;
+        var byTile = audit.ToDictionary(r => r.Tile);
+        var originals = world.Tiles.GroupBy(t => t.TerrainCandidate).ToDictionary(g => g.Key, g => g.Count());
+        var previous = (SuefRetentionProjection?)null;
+        foreach (long loss in new long[] { 250_000, 500_000, 1_000_000 })
+        {
+            var profile = new SuefRetentionProjectionProfile(loss, 50_000);
+            var result = SuefRetentionProjection.Generate(drainage, profile);
+            var replay = SuefRetentionProjection.Generate(drainage, profile);
+            Assert.True(result.Basins.SequenceEqual(replay.Basins));
+            Assert.True(result.Proposals.SequenceEqual(replay.Proposals));
+            Assert.Equal(result.Proposals.Count, result.Proposals.Select(p => p.Tile).Distinct().Count());
+            Assert.True(result.Basins.Sum(b => b.LocalSupplyRaw) <= drainage.TotalLiquidRunoffRaw);
+            var basins = result.Basins.ToDictionary(b => b.Basin);
+            foreach (var b in result.Basins)
+            {
+                Assert.True(b.LocalSupplyRaw >= 0);
+                Assert.True(b.LossProxyRaw > 0);
+                Assert.InRange(b.CandidateLevelSumRaw, b.FloorSumRaw, b.SpillLevelSumRaw);
+            }
+            if (previous is not null)
+            {
+                var old = previous.Basins.ToDictionary(b => b.Basin);
+                Assert.All(result.Basins, b => Assert.True(b.CandidateLevelSumRaw <= old[b.Basin].CandidateLevelSumRaw));
+                Assert.True(result.Proposals.Count <= previous.Proposals.Count);
+            }
+            previous = result;
+            foreach (var p in result.Proposals)
+            {
+                var r = byTile[p.Tile];
+                Assert.True(r.AtLeastHalfCorners);
+                Assert.Equal(r.OriginalTerrain, p.OriginalTerrain);
+                Assert.Equal(r.Basin, p.Basin);
+                Assert.True(p.CandidateDepthSumRaw > 0);
+                Assert.True(p.CandidateDepthSumRaw <= r.PotentialDepthSumRaw);
+                var t = world.Tiles[checked((int)p.Tile.FineStrategicCellId.Value - 1)];
+                Assert.Equal(basins[p.Basin].CandidateLevelSumRaw - 2L * t.ElevationRaw, p.CandidateDepthSumRaw);
+                if (p.ProposedTerrain is SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater)
+                    Assert.True(r.WholeTile);
+                else Assert.Equal(SuefTerrainKind.Wetland, p.ProposedTerrain);
+            }
+            string prefix = $"LAB03D G{world.PhysicalTopology.Parameters.M} seed={world.Seed} loss={loss} min_depth=50000";
+            int land = world.Tiles.Count(t => t.SurfaceCandidate == FoundationFineSurfaceKind.Land);
+            int lakes = result.Proposals.Count(p => p.ProposedTerrain is SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater);
+            Console.WriteLine($"{prefix} land={land} projected_lake_tiles={lakes} projected_wetlands={result.Proposals.Count - lakes} local_supply={result.Basins.Sum(b => b.LocalSupplyRaw)} eligible_basins={result.Basins.Count}");
+            foreach (var g in result.Proposals.GroupBy(p => p.OriginalTerrain).OrderBy(g => g.Key))
+            {
+                int original = originals[g.Key];
+                int removed = g.Count();
+                Assert.InRange(removed, 1, original);
+                Console.WriteLine($"{prefix} terrain={g.Key} original={original} to_lake={g.Count(p => p.ProposedTerrain is SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater)} to_wetland={g.Count(p => p.ProposedTerrain == SuefTerrainKind.Wetland)} residual={original - removed}");
+            }
         }
     }
 
