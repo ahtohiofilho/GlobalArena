@@ -80,19 +80,20 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         // ownership or nearest-center assignments. Find two adjacent
         // regional boards near the lake and a terrestrial crossing.
         var regions = GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(8, 0));
-        var fineGeometry = StrategicSphericalGeometryGenerator.Generate(topology);
-        var coarseGeometry = StrategicSphericalGeometryGenerator.Generate(regions);
-        var point = fineGeometry.GetCell(start).Center;
-        var centerRegion = regions.Cells.OrderByDescending(c =>
-        {
-            var q = coarseGeometry.GetCell(c.Id).Center;
-            return point.X*q.X + point.Y*q.Y + point.Z*q.Z;
-        }).ThenBy(c => c.Id.Value).First();
-        var selected = centerRegion.AdjacentCellIds.Append(centerRegion.Id).ToArray();
-        var boards = SuefGeometricIncidenceProbe.BoardTiles(topology, regions, selected);
+        // Use the existing public incidence diagnostic, not internal geometry
+        // or a nearest-center approximation. Prefer boards incident to the
+        // lake-detour start and their neighbors; other boards remain valid
+        // crossing witnesses if this particular coast has no land crossing.
+        var boards = SuefGeometricIncidenceProbe.BoardTiles(topology, regions,
+            regions.Cells.Select(c => c.Id).ToArray());
+        var incident = regions.Cells.Where(c => boards[c.Id].Contains(start)).ToArray();
+        Assert.NotEmpty(incident);
+        var nearby = incident.SelectMany(c => c.AdjacentCellIds.Append(c.Id)).ToHashSet();
+        var selected = regions.Cells.Select(c => c.Id)
+            .OrderByDescending(nearby.Contains).ThenBy(c => c.Value).ToArray();
         StrategicCellId[] crossing = Array.Empty<StrategicCellId>();
         StrategicCellId from = default, to = default;
-        foreach (var a in selected.OrderBy(c => c.Value))
+        foreach (var a in selected)
         {
             foreach (var b in regions.Cells[checked((int)a.Value - 1)].AdjacentCellIds
                 .Where(boards.ContainsKey).OrderBy(c => c.Value))
