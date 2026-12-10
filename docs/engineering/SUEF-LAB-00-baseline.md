@@ -50,3 +50,10 @@ Assinaturas iguais no aquecimento e nas cinco amostras de cada caso, respectivam
 Resultado PASS_M36_WORLDGEN_BENCHMARK_HARNESS; BLOCKING_BUDGET_PASS=True; 3 casos bloqueantes aprovados. Stress G24 ultrapassa ambos orçamentos de alocação, não bloqueantes; tempos e correção aprovados. Alocações cumulativas, não pico de memória viva. Não extrapolar para G48/G96 nem interpretar como benchmark de turnos integrados.
 
 Worktree local confirmada. LAB-00: baseline topológico/worldgen registrado; métricas integradas de turno, rotas, população, produção, preços e memória viva ainda pendentes, obrigatórias antes da comparação econômica LAB-08/09, não bloqueiam pesquisa geométrica isolada LAB-01. Esta exceção de sequenciamento não equivale à homologação integrada. PR documental não dispara workflows pelos filtros de paths existentes; não modificar CI para forçar execução.
+
+
+## Atualização de governança — LAB-02D (2026-12-10)
+
+As hipóteses abertas do LAB-00 são históricas. A decisão posterior é preservar um catálogo tático finito: condições discretas equivalentes de tiles e arestas, mantendo iguais unidade, infraestrutura e estado, não podem gerar diferenças naturais de movimentação ou combate por parâmetros contínuos ocultos. Economia e hidrologia continuam autorizadas a utilizar seus campos físicos contínuos. Exceções exigem revisão explícita de design; contratos comportamentais serão exigidos quando as regras táticas forem introduzidas.
+
+Hipótese principal aprovada para LAB-03: rios nas arestas da malha física, não nas fronteiras regionais. O catálogo permanece com 16 candidatos; montanhas são extremos procedurais de terras altas. Ver [LAB-02D](SUEF-LAB-02D-highland-extremes.md) para escopo, decisões ainda abertas e gates. Sem ativação de produção.
