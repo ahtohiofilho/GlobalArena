@@ -7,23 +7,30 @@ public enum SuefExplorationStepResult : byte
     Moved, InvalidTile, NotAdjacent, Unknown, WaterBlocked
 }
 
-/// <summary>LAB-04A: one experimental land scout on the integrated candidate.
-/// One neighboring physical tile per step. No region ownership, time costs,
+/// <summary>LAB-04B: one experimental land scout on the integrated candidate.
+/// One neighboring physical tile per step, with finite categorical effort. No region ownership, turn costs,
 /// combat, persistence, naval travel, or authoritative game state.</summary>
 public sealed class SuefMovementExplorationCandidate
 {
     private readonly SuefRetentionIntegratedCandidate _surface;
     private readonly StrategicTopology _topology;
     private readonly HashSet<StrategicCellId> _known = new();
+    private readonly HashSet<StrategicEdgeId> _rivers;
     public PhysicalTacticalTileId Position { get; private set; }
     public int StepCount { get; private set; }
+    public long EffortSpent { get; private set; }
+    public long RiverCutoffRaw { get; }
 
     public SuefMovementExplorationCandidate(SuefRetentionIntegratedCandidate surface,
-        PhysicalTacticalTileId start)
+        PhysicalTacticalTileId start, long? riverCutoffRaw = null)
     {
         ArgumentNullException.ThrowIfNull(surface);
         _surface = surface;
         _topology = surface.Source.World.PhysicalTopology;
+        // Reuse the LAB-03I review reference, not a final canonical cutoff.
+        RiverCutoffRaw = riverCutoffRaw ?? SuefRetentionIntegratedCandidate.ScaleCutoff(
+            4_000_000, 10 * 48 * 48 + 2, _topology.Cells.Count);
+        _rivers = surface.MaterializedRivers(RiverCutoffRaw).Select(r => r.Residual.Edge).ToHashSet();
         if (!IsLocal(start) || !IsLand(start.FineStrategicCellId))
             throw new ArgumentException("The scout must start on a local terrestrial tile.", nameof(start));
         Position = start;
@@ -40,7 +47,7 @@ public sealed class SuefMovementExplorationCandidate
     private PhysicalTacticalTileId Id(StrategicCellId id) => new(_topology.Parameters, id);
 
     // Only the discrete terrain/surface contract participates in movement.
-    // All terrestrial categories are walkable in this first smoke experiment.
+    // All terrestrial categories remain walkable; their effort is categorical.
     private bool IsLand(StrategicCellId id) =>
         _surface.SurfaceAt(id) == FoundationFineSurfaceKind.Land;
 
@@ -58,6 +65,42 @@ public sealed class SuefMovementExplorationCandidate
         IsLocal(id) && _known.Contains(id.FineStrategicCellId)
             ? _surface.TerrainAt(id.FineStrategicCellId) : null;
 
+    private bool EdgeKnown(StrategicEdgeId edgeId)
+    {
+        var edge = _topology.Edges[checked((int)edgeId.Value - 1)];
+        return edge.IncidentCellIds.All(_known.Contains) &&
+            edge.IncidentVertexIds.All(v => _topology.Vertices[checked((int)v.Value - 1)]
+                .IncidentCellIds.All(_known.Contains));
+    }
+
+    // Same discovery predicate as the visible river layer: never infer an
+    // ordinary crossing from the absence of a revealed river.
+    public SuefTacticalCrossingKind? KnownCrossingAt(PhysicalTacticalTileId from,
+        PhysicalTacticalTileId to)
+    {
+        if (!IsLocal(from) || !IsLocal(to)) return null;
+        var a = from.FineStrategicCellId;
+        var b = to.FineStrategicCellId;
+        if (!_known.Contains(a) || !_known.Contains(b) || !Neighbors(a).Contains(b))
+            return null;
+        foreach (var edgeId in _topology.Cells[checked((int)a.Value - 1)].IncidentEdgeIds)
+        {
+            var edge = _topology.Edges[checked((int)edgeId.Value - 1)];
+            if (!edge.IncidentCellIds.Contains(b)) continue;
+            if (!EdgeKnown(edgeId)) return null;
+            return _rivers.Contains(edgeId) ? SuefTacticalCrossingKind.River : SuefTacticalCrossingKind.Ordinary;
+        }
+        throw new InvalidOperationException("Adjacent physical tiles must share an edge.");
+    }
+
+    public int? KnownStepEffort(PhysicalTacticalTileId from, PhysicalTacticalTileId to)
+    {
+        var crossing = KnownCrossingAt(from, to);
+        if (!crossing.HasValue) return null;
+        return SuefTacticalMovementRules.StepEffort(_surface.TerrainAt(from.FineStrategicCellId),
+            _surface.TerrainAt(to.FineStrategicCellId), crossing.Value);
+    }
+
     public SuefExplorationStepResult TryStep(PhysicalTacticalTileId target)
     {
         if (!IsLocal(target)) return SuefExplorationStepResult.InvalidTile;
@@ -66,14 +109,18 @@ public sealed class SuefMovementExplorationCandidate
         if (!Neighbors(Position.FineStrategicCellId).Contains(id))
             return SuefExplorationStepResult.NotAdjacent;
         if (!IsLand(id)) return SuefExplorationStepResult.WaterBlocked;
+        var effort = KnownStepEffort(Position, target);
+        if (!effort.HasValue) return SuefExplorationStepResult.Unknown;
         int steps = checked(StepCount + 1);
+        long spent = checked(EffortSpent + effort.Value);
         Position = target;
         StepCount = steps;
+        EffortSpent = spent;
         Reveal();
         return SuefExplorationStepResult.Moved;
     }
 
-    /// <summary>Shortest step-count path through previously explored land.
+    /// <summary>Minimum categorical effort through known tiles and crossings.
     /// Includes current position; empty if target is unknown or unreachable.
     /// Does not inspect terrain on unknown tiles or mutate exploration.</summary>
     public IReadOnlyList<PhysicalTacticalTileId> PlanKnownRoute(PhysicalTacticalTileId target)
@@ -83,10 +130,12 @@ public sealed class SuefMovementExplorationCandidate
         var start = Position.FineStrategicCellId;
         if (!_known.Contains(goal) || !IsLand(goal)) return Array.Empty<PhysicalTacticalTileId>();
         var prev = new Dictionary<StrategicCellId, StrategicCellId> { [start] = start };
-        var queue = new Queue<StrategicCellId>();
-        queue.Enqueue(start);
-        while (queue.TryDequeue(out var at))
+        var distance = new Dictionary<StrategicCellId, long> { [start] = 0 };
+        var queue = new PriorityQueue<StrategicCellId, (long Effort, ulong Id)>();
+        queue.Enqueue(start, (0, start.Value));
+        while (queue.TryDequeue(out var at, out var priority))
         {
+            if (distance[at] != priority.Effort) continue;
             if (at == goal)
             {
                 var route = new List<PhysicalTacticalTileId> { Id(at) };
@@ -100,9 +149,13 @@ public sealed class SuefMovementExplorationCandidate
             }
             foreach (var next in Neighbors(at).OrderBy(id => id.Value))
             {
-                if (!_known.Contains(next) || prev.ContainsKey(next) || !IsLand(next)) continue;
-                prev.Add(next, at);
-                queue.Enqueue(next);
+                var effort = KnownStepEffort(Id(at), Id(next));
+                if (!effort.HasValue) continue;
+                long total = checked(priority.Effort + effort.Value);
+                if (distance.TryGetValue(next, out long prior) && prior <= total) continue;
+                distance[next] = total;
+                prev[next] = at;
+                queue.Enqueue(next, (total, next.Value));
             }
         }
         return Array.Empty<PhysicalTacticalTileId>();
@@ -113,8 +166,10 @@ public sealed class SuefMovementExplorationCandidate
     /// metadata are removed, not merely covered with another graphic.</summary>
     public string RenderForReview(int radius, long riverCutoffRaw)
     {
+        if (riverCutoffRaw != RiverCutoffRaw)
+            throw new ArgumentException("Review must use the same river mask as movement.", nameof(riverCutoffRaw));
         var document = XDocument.Parse(_surface.RenderForReview(
-            Position.FineStrategicCellId, radius, riverCutoffRaw));
+            Position.FineStrategicCellId, radius, RiverCutoffRaw));
         var root = document.Root!;
         XNamespace ns = root.Name.Namespace;
         var polygons = root.Elements(ns + "polygon").ToArray();
@@ -134,16 +189,16 @@ public sealed class SuefMovementExplorationCandidate
         foreach (var line in root.Elements(ns + "line").ToArray())
         {
             ulong id = (ulong)line.Attribute("data-river-edge")!;
-            var edge = _topology.Edges[checked((int)id - 1)];
-            if (!edge.IncidentCellIds.All(c => knownIds.Contains(c.Value)) ||
-                !edge.IncidentVertexIds.All(v => _topology.Vertices[checked((int)v.Value - 1)]
-                    .IncidentCellIds.All(c => knownIds.Contains(c.Value)))) line.Remove();
+            var edgeId = _topology.Edges[checked((int)id - 1)].Id;
+            if (!EdgeKnown(edgeId)) { line.Remove(); continue; }
+            line.Attribute("data-flow")?.Remove();
+            line.SetAttributeValue("data-crossing", SuefTacticalCrossingKind.River.ToString());
         }
         root.Elements(ns + "text").Single(t => (string?)t.Attribute("y") == "32").Value =
             FormattableString.Invariant($"Physical exploration | G({_topology.Parameters.M},{_topology.Parameters.N})");
         // Do not expose counts derived from hidden rivers.
         root.Elements(ns + "text").Single(t => (string?)t.Attribute("y") == "52").Value =
-            FormattableString.Invariant($"LAB-04A | steps {StepCount} | explored {_known.Count}");
+            FormattableString.Invariant($"LAB-04B | steps {StepCount} | effort {EffortSpent} | explored {_known.Count}");
         root.Elements(ns + "circle").Single().SetAttributeValue("data-scout-tile", Position.FineStrategicCellId.Value);
         root.Elements(ns + "circle").Single().SetAttributeValue("fill", "#f7d878");
         return document.ToString(SaveOptions.DisableFormatting);
