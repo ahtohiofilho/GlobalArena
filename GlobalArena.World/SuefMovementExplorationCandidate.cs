@@ -7,6 +7,11 @@ public enum SuefExplorationStepResult : byte
     Moved, InvalidTile, NotAdjacent, Unknown, WaterBlocked
 }
 
+/// <summary>One undirected regional connection witness, not a market edge.
+public sealed record SuefRegionalConnectionCandidate(
+    StrategicCellId FromRegion, StrategicCellId ToRegion,
+    IReadOnlyList<PhysicalTacticalTileId> PhysicalRoute, long Effort);
+
 /// <summary>LAB-04B: one experimental land scout on the integrated candidate.
 /// One neighboring physical tile per step, with finite categorical effort. No region ownership, turn costs,
 /// combat, persistence, naval travel, or authoritative game state.</summary>
@@ -15,6 +20,7 @@ public sealed class SuefMovementExplorationCandidate
     private readonly SuefRetentionIntegratedCandidate _surface;
     private readonly StrategicTopology _topology;
     private readonly HashSet<StrategicCellId> _known = new();
+    private readonly HashSet<StrategicCellId> _visited = new();
     private readonly HashSet<StrategicEdgeId> _rivers;
     public PhysicalTacticalTileId Position { get; private set; }
     public int StepCount { get; private set; }
@@ -54,6 +60,7 @@ public sealed class SuefMovementExplorationCandidate
     private void Reveal()
     {
         var at = Position.FineStrategicCellId;
+        _visited.Add(at);
         _known.Add(at);
         _known.UnionWith(Neighbors(at));
     }
@@ -123,12 +130,17 @@ public sealed class SuefMovementExplorationCandidate
     /// <summary>Minimum categorical effort through known tiles and crossings.
     /// Includes current position; empty if target is unknown or unreachable.
     /// Does not inspect terrain on unknown tiles or mutate exploration.</summary>
-    public IReadOnlyList<PhysicalTacticalTileId> PlanKnownRoute(PhysicalTacticalTileId target)
+    public IReadOnlyList<PhysicalTacticalTileId> PlanKnownRoute(PhysicalTacticalTileId target) =>
+        PlanKnownRoute(Position, target);
+
+    private IReadOnlyList<PhysicalTacticalTileId> PlanKnownRoute(
+        PhysicalTacticalTileId origin, PhysicalTacticalTileId target)
     {
-        if (!IsLocal(target)) return Array.Empty<PhysicalTacticalTileId>();
+        if (!IsLocal(origin) || !IsLocal(target)) return Array.Empty<PhysicalTacticalTileId>();
         var goal = target.FineStrategicCellId;
-        var start = Position.FineStrategicCellId;
-        if (!_known.Contains(goal) || !IsLand(goal)) return Array.Empty<PhysicalTacticalTileId>();
+        var start = origin.FineStrategicCellId;
+        if (!_known.Contains(start) || !_known.Contains(goal) || !IsLand(start) || !IsLand(goal))
+            return Array.Empty<PhysicalTacticalTileId>();
         var prev = new Dictionary<StrategicCellId, StrategicCellId> { [start] = start };
         var distance = new Dictionary<StrategicCellId, long> { [start] = 0 };
         var queue = new PriorityQueue<StrategicCellId, (long Effort, ulong Id)>();
@@ -159,6 +171,46 @@ public sealed class SuefMovementExplorationCandidate
             }
         }
         return Array.Empty<PhysicalTacticalTileId>();
+    }
+
+    /// <summary>LAB-05A: an experimental connection between explicitly reached
+    /// terrestrial anchors of two adjacent regional boards. Neither regional
+    /// center nor board membership constrains the physical route. An anchor
+    /// shared by the selected pair is not a sufficient witness in this test.
+    /// No authoritative discovery, market edge, freight cost or infrastructure.</summary>
+    public SuefRegionalConnectionCandidate? DeriveKnownRegionalConnection(
+        StrategicTopology regions, StrategicCellId fromRegion, StrategicCellId toRegion,
+        PhysicalTacticalTileId fromAnchor, PhysicalTacticalTileId toAnchor)
+    {
+        ArgumentNullException.ThrowIfNull(regions);
+        if (!IsLocal(fromAnchor) || !IsLocal(toAnchor) ||
+            !_visited.Contains(fromAnchor.FineStrategicCellId) ||
+            !_visited.Contains(toAnchor.FineStrategicCellId) ||
+            fromAnchor == toAnchor)
+            return null;
+        if (!fromRegion.IsValid || !toRegion.IsValid ||
+            fromRegion.Value > (ulong)regions.Cells.Count ||
+            toRegion.Value > (ulong)regions.Cells.Count ||
+            !regions.Cells[checked((int)fromRegion.Value - 1)].AdjacentCellIds.Contains(toRegion))
+            return null;
+        var boards = SuefGeometricIncidenceProbe.BoardTiles(_topology, regions,
+            new[] { fromRegion, toRegion });
+        var a = fromAnchor.FineStrategicCellId;
+        var b = toAnchor.FineStrategicCellId;
+        if (!boards[fromRegion].Contains(a) || boards[toRegion].Contains(a) ||
+            !boards[toRegion].Contains(b) || boards[fromRegion].Contains(b))
+            return null;
+        // Canonical endpoint ordering also resolves equal-effort tie breaks
+        // identically when the caller requests the reverse direction.
+        bool reverse = fromRegion.Value > toRegion.Value;
+        var route = reverse ? PlanKnownRoute(toAnchor, fromAnchor) :
+            PlanKnownRoute(fromAnchor, toAnchor);
+        if (route.Count == 0) return null;
+        long effort = 0;
+        for (int i = 1; i < route.Count; i++)
+            effort = checked(effort + KnownStepEffort(route[i - 1], route[i])!.Value);
+        return new(fromRegion, toRegion,
+            reverse ? Array.AsReadOnly(route.Reverse().ToArray()) : route, effort);
     }
 
     /// <summary>Diagnostic local view with actual polygon geometry, fog and

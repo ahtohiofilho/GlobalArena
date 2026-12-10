@@ -1,0 +1,19 @@
+# LAB-05A — Reached physical anchors and derived regional connection (2026-12-10)
+
+Base #1055, e18220829c4df929f7613509c8f57e41c156d016. Focused CI job 149216202114: 111/111, 58.87s tests, 24 selected classes, zero extensive economic cases. All four checks green. Actual G8/G48 seed 20261013: lake 476, two-step detour, regional crossing 1->3, 13 known tiles; actual river edge 53, ordinary effort 2, river effort 3, round trip 6.
+
+## Gate A disposition and future viewer contract
+
+Operator reviewed three actual diagnostic previews and rejected the flat diagram/glyph-first style as final product language. The requested direction is stylized 2D with apparent depth: distinguish plain/hill/highland/mountain by discrete shapes, reserve palette primarily for humidity, use vegetation and snow/ice textures or graphic coverage, keep rivers on physical edges. No realistic solar illumination, cast-shadow simulation or mandatory 3D unit models. Units remain compatible with 2D sprites. Boundaries, routes, selection and information belong to overlays rather than new terrain categories. Graphics may not create a continuous tactical altitude or slope modifier, change physical tile identities, shift shared-edge incidence or alter passability. Use the existing categorical terrain contract as presentation input. Exact shapes, perspective, palette, assets and implementation remain open; ensure all sixteen categories, including mountains, are distinguishable in the eventual viewer. The yellow circle in the diagnostic is the scout, not an aridity marker. The old SVG remains diagnostic only.
+
+Proceed with isolated LAB-05 research without treating this as final visual or interactive homologation. Gate A technical evidence is green; player-facing implementation/review remains outstanding. No Godot or art changes now.
+
+## First connection witness
+
+Use explicit terrestrial physical endpoints reached by this scout, not merely exposed by its one-ring reveal. The endpoints must belong to the two adjacent regional boards respectively, and be exclusive relative to the selected pair; shared/triple anchor eligibility remains open. Board references use LAB-01 positive-area geometry, never ownership or duplicate physical state. No mandatory regional center, no center-to-center shortcut and no new worldgen. Derive a least-effort path over all known traversable tiles and known edges using LAB-04B rules, even when an alternate path leaves the selected boards; the result is an endpoint witness, not proof of an exclusive two-board corridor. Canonical ordering of the region IDs fixes the reverse tie break. A missing path or unreached endpoint yields no witness; no hidden terrain is read. The result is read-only and has physical tile sequence and provisional tactical effort, not economic cost or a persistent edge.
+
+Anchors are explicitly supplied for this experiment, not automatically chosen. Node placement, unlocking policy for other units/civilizations, multi-anchor optimization, direct corridor versus detour semantics, naval connectivity and cache/performance policy remain open. Recomputing geometric board references on request is a research implementation only. No production graph, infrastructure, freight pricing, consolidation or congestion changes.
+
+## Validation
+
+Extend the existing real G48 crossing fixture; no extra world generation. Verify no connection before the destination is physically reached (even when revealed), exact endpoints, known-only path, parity with the existing independently audited minimum-effort planner, reversed route and equal effort, invalid regional association and no movement or exploration mutation. Previous lake, river and fog contracts remain. CI policy unchanged; full integration regression before activation and integrated baseline before LAB-08. No local C# compilation, CI pending, draft, no merge.
