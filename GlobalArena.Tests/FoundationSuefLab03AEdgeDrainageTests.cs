@@ -588,6 +588,18 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
             .ToDictionary(g => g.Previous.Tile.FineStrategicCellId, g => g.RefinedTerrain);
         Assert.Equal(changes.Count, candidate.ChangedTerrain.Count);
         Assert.All(changes, p => Assert.Equal(p.Value, candidate.ChangedTerrain[p.Key]));
+        // One proposed categorical terrain per physical tile; no elevation
+        // modifier or alternate tactical terrain authority.
+        foreach (var cell in topology.Cells)
+        {
+            var tile = world.Tiles[checked((int)cell.Id.Value - 1)];
+            var expected = changes.GetValueOrDefault(cell.Id, tile.TerrainCandidate);
+            Assert.Equal(expected, candidate.TerrainAt(cell.Id));
+            Assert.Equal(SuefTerrainClassifier.Surface(expected), candidate.SurfaceAt(cell.Id));
+            Assert.Equal(changes.ContainsKey(cell.Id) && SuefRetentionTopologyAudit.IsLake(expected),
+                candidate.IsProposedLake(cell.Id));
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(() => candidate.TerrainAt(default));
         var lakeTiles = changes.Where(p => SuefRetentionTopologyAudit.IsLake(p.Value))
             .Select(p => p.Key).ToHashSet();
         var lakeCorners = lakeTiles.SelectMany(c => topology.Cells[checked((int)c.Value - 1)].IncidentVertexIds).ToHashSet();
@@ -665,6 +677,33 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
             foreach (string key in new[] { "x1", "y1", "x2", "y2" })
                 Assert.Equal((string?)originalLines[id].Attribute(key), (string?)line.Attribute(key));
         }
+        string review = candidate.RenderForReview(focus, radius, cutoff);
+        if (topology.Parameters.M == 48 && world.Seed == 20261012UL)
+            Assert.Equal(review, candidate.RenderForReview(focus, radius, cutoff));
+        var reviewRoot = XDocument.Parse(review).Root!;
+        var overlay = Assert.Single(reviewRoot.Elements(ns + "g"));
+        Assert.Equal("1", (string?)overlay.Attribute("data-terrain-glyphs"));
+        var groups = overlay.Elements(ns + "g").ToDictionary(g => (ulong)g.Attribute("data-glyph-tile")!);
+        foreach (var p in polygons)
+        {
+            var kind = Enum.Parse<SuefTerrainKind>((string)p.Value.Attribute("data-terrain")!);
+            bool expectedGlyph = kind is SuefTerrainKind.ForestPlain or SuefTerrainKind.ForestHill
+                or SuefTerrainKind.AridHill or SuefTerrainKind.GrasslandHill or SuefTerrainKind.FrozenHill
+                or SuefTerrainKind.AridHighland or SuefTerrainKind.VegetatedHighland or SuefTerrainKind.FrozenHighland
+                or SuefTerrainKind.RockyMountain or SuefTerrainKind.FrozenMountain or SuefTerrainKind.Wetland;
+            Assert.Equal(expectedGlyph, groups.ContainsKey(p.Key));
+            if (expectedGlyph)
+            {
+                Assert.Equal(kind.ToString(), (string?)groups[p.Key].Attribute("data-glyph-kind"));
+                Assert.NotEmpty(groups[p.Key].Elements(ns + "path"));
+            }
+        }
+        Assert.True(reviewRoot.Elements().TakeWhile(e => e != overlay).Any(e => e.Name == ns + "polygon"));
+        Assert.DoesNotContain(reviewRoot.Elements().TakeWhile(e => e != overlay), e => e.Name == ns + "line");
+        overlay.Remove();
+        Assert.Equal(root.ToString(SaveOptions.DisableFormatting),
+            reviewRoot.ToString(SaveOptions.DisableFormatting));
+        svg = review;
         // Compact recoverable SVG evidence in CI logs, no workflow change.
         var bytes = System.Text.Encoding.UTF8.GetBytes(svg);
         using var buffer = new System.IO.MemoryStream();
