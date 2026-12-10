@@ -264,6 +264,7 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
                     Assert.True(r.WholeTile);
                 else Assert.Equal(SuefTerrainKind.Wetland, p.ProposedTerrain);
             }
+            AuditTopology(drainage, profile, result);
             string prefix = $"LAB03D G{world.PhysicalTopology.Parameters.M} seed={world.Seed} loss={loss} min_depth=50000";
             int land = world.Tiles.Count(t => t.SurfaceCandidate == FoundationFineSurfaceKind.Land);
             int lakes = result.Proposals.Count(p => p.ProposedTerrain is SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater);
@@ -276,6 +277,95 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
                 Console.WriteLine($"{prefix} terrain={g.Key} original={original} to_lake={g.Count(p => p.ProposedTerrain is SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater)} to_wetland={g.Count(p => p.ProposedTerrain == SuefTerrainKind.Wetland)} residual={original - removed}");
             }
         }
+    }
+
+
+    private static void AuditTopology(SuefEdgeDrainageCandidate drainage,
+        SuefRetentionProjectionProfile profile, SuefRetentionProjection projection)
+    {
+        var world = drainage.World;
+        var topology = world.PhysicalTopology;
+        var before = world.Tiles.Select(t => t.TerrainCandidate).ToArray();
+        var flowBefore = drainage.Edges.ToArray();
+        var result = SuefRetentionTopologyAudit.Generate(drainage, profile);
+        var replay = SuefRetentionTopologyAudit.Generate(drainage, profile);
+        Assert.True(result.Geometry.SequenceEqual(replay.Geometry));
+        Assert.True(result.Edges.SequenceEqual(replay.Edges));
+        Assert.True(result.Lakes.SequenceEqual(replay.Lakes));
+        Assert.True(projection.Proposals.SequenceEqual(result.Geometry.Select(g => g.Previous)));
+        var lakeIds = result.Geometry.Where(g => SuefRetentionTopologyAudit.IsLake(g.RefinedTerrain))
+            .Select(g => g.Previous.Tile.FineStrategicCellId).ToHashSet();
+        var levels = projection.Basins.ToDictionary(b => b.Basin, b => b.CandidateLevelSumRaw);
+        var members = drainage.Basins.ToDictionary(b => b.Id, b => b.Vertices.ToHashSet());
+        foreach (var g in result.Geometry)
+        {
+            var p = g.Previous;
+            var corners = topology.Cells[checked((int)p.Tile.FineStrategicCellId.Value - 1)].IncidentVertexIds;
+            Assert.InRange(g.ConnectedCorners, 0, g.SpillCorners);
+            Assert.Equal(g.SpillCorners, corners.Count(members[p.Basin].Contains));
+            Assert.True(g.RefinedTerrain == p.OriginalTerrain ||
+                g.RefinedTerrain == p.ProposedTerrain ||
+                (SuefRetentionTopologyAudit.IsLake(p.ProposedTerrain) && g.RefinedTerrain == SuefTerrainKind.Wetland));
+            if (SuefRetentionTopologyAudit.IsLake(g.RefinedTerrain))
+            {
+                Assert.Equal(corners.Count, g.ConnectedCorners);
+                // Independent reachability from the first corner across the
+                // actual physical graph, not the drainage predecessor tree.
+                var reached = new HashSet<StrategicVertexId> { corners[0] };
+                var queue = new Queue<StrategicVertexId>();
+                queue.Enqueue(corners[0]);
+                while (queue.TryDequeue(out var at))
+                    foreach (var id in topology.Vertices[checked((int)at.Value - 1)].IncidentEdgeIds)
+                    {
+                        var edge = topology.Edges[checked((int)id.Value - 1)];
+                        if (!edge.IncidentVertexIds.All(members[p.Basin].Contains)) continue;
+                        var banks = edge.IncidentCellIds.Select(c => world.Tiles[checked((int)c.Value - 1)]).ToArray();
+                        if (banks.Any(t => t.SurfaceCandidate != FoundationFineSurfaceKind.Land) ||
+                            banks.Sum(t => t.ElevationRaw) >= levels[p.Basin]) continue;
+                        var next = edge.IncidentVertexIds.Single(v => v != at);
+                        if (reached.Add(next)) queue.Enqueue(next);
+                    }
+                Assert.All(corners, c => Assert.Contains(c, reached));
+            }
+            if (g.RefinedTerrain == SuefTerrainKind.Wetland && g.RefinedTerrain != p.OriginalTerrain)
+                Assert.True(2 * g.ConnectedCorners >= corners.Count);
+        }
+        Assert.Equal(lakeIds.Count, result.Lakes.Sum(l => l.TileCount));
+        Assert.All(result.Lakes, l =>
+        {
+            Assert.True(l.TileCount > 0);
+            Assert.InRange(l.BasinCount, 1, l.TileCount);
+            Assert.Contains(l.Id, lakeIds);
+        });
+        Assert.Equal(result.Edges.Count, drainage.Edges.Count);
+        var raw = drainage.Edges.ToDictionary(e => e.Flow.Edge);
+        foreach (var e in result.Edges)
+        {
+            var f = raw[e.Edge].Flow;
+            var edge = topology.Edges[checked((int)e.Edge.Value - 1)];
+            Assert.InRange(e.NewWaterBanks, 0, 2);
+            Assert.Equal(edge.IncidentCellIds.Count(lakeIds.Contains), e.NewWaterBanks);
+            Assert.Equal(f.FlowRaw, e.OriginalFlowRaw);
+            bool Touches(StrategicVertexId v) => topology.Vertices[checked((int)v.Value - 1)]
+                .IncidentCellIds.Any(lakeIds.Contains);
+            Assert.Equal(Touches(f.From), e.FromTouchesNewWater);
+            Assert.Equal(Touches(f.To), e.ToTouchesNewWater);
+            if (e.NewWaterBanks > 0) Assert.True(e.FromTouchesNewWater && e.ToTouchesNewWater);
+        }
+        Assert.Equal(before, world.Tiles.Select(t => t.TerrainCandidate).ToArray());
+        Assert.True(flowBefore.SequenceEqual(drainage.Edges));
+        string prefix = $"LAB03E G{topology.Parameters.M} seed={world.Seed} loss={profile.BaseLossPerTileRaw}";
+        int wetlands = result.Geometry.Count(g => g.RefinedTerrain == SuefTerrainKind.Wetland &&
+            g.RefinedTerrain != g.Previous.OriginalTerrain);
+        Console.WriteLine($"{prefix} previous={projection.Proposals.Count} refined_lake_tiles={lakeIds.Count} refined_wetlands={wetlands} changed={result.Geometry.Count(g => g.RefinedTerrain != g.Previous.ProposedTerrain)} lake_components={result.Lakes.Count} largest_lake={result.Lakes.Select(l => l.TileCount).DefaultIfEmpty(0).Max()} cross_basin={result.Lakes.Count(l => l.BasinCount > 1)} coastal_contact={result.Lakes.Count(l => l.TouchesOriginalWater)}");
+        foreach (long cutoff in new long[] { 500_000, 1_000_000, 2_000_000, 4_000_000, 8_000_000 })
+        {
+            var selected = result.Edges.Where(e => e.OriginalFlowRaw >= cutoff).ToArray();
+            Console.WriteLine($"{prefix} cutoff={cutoff} edges={selected.Length} two_land={selected.Count(e => e.NewWaterBanks == 0)} shore={selected.Count(e => e.NewWaterBanks == 1)} submerged={selected.Count(e => e.NewWaterBanks == 2)} enters={selected.Count(e => e.NewWaterBanks == 0 && !e.FromTouchesNewWater && e.ToTouchesNewWater)} exits={selected.Count(e => e.NewWaterBanks == 0 && e.FromTouchesNewWater && !e.ToTouchesNewWater)} both_contacts={selected.Count(e => e.NewWaterBanks == 0 && e.FromTouchesNewWater && e.ToTouchesNewWater)}");
+        }
+        foreach (var g in result.Geometry.Where(g => g.RefinedTerrain != g.Previous.OriginalTerrain)
+            .GroupBy(g => g.Previous.OriginalTerrain).OrderBy(g => g.Key))
+            Console.WriteLine($"{prefix} terrain={g.Key} converted={g.Count()} residual={world.Tiles.Count(t => t.TerrainCandidate == g.Key) - g.Count()}");
     }
 
 }
