@@ -352,6 +352,43 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
             Assert.Equal(Touches(f.To), e.ToTouchesNewWater);
             if (e.NewWaterBanks > 0) Assert.True(e.FromTouchesNewWater && e.ToTouchesNewWater);
         }
+        var ledger = SuefLakeFlowLedger.Generate(drainage, profile);
+        Assert.True(result.Lakes.Select(l => l.Id).SequenceEqual(ledger.Lakes.Select(l => l.Lake)));
+        Assert.Equal(ledger.Lakes.Sum(l => l.Outlets), ledger.ExitLinks.Count);
+        Assert.Equal(ledger.ExitLinks.Count, ledger.ExitLinks.Select(l => l.Exit).Distinct().Count());
+        Assert.True(ledger.Lakes.Sum(l => l.LocalRunoffRaw) <= drainage.TotalLiquidRunoffRaw);
+        Assert.InRange(ledger.UnresolvedContractedNodes, 0, ledger.Lakes.Count);
+        var lakeVertices = lakeIds.SelectMany(id => topology.Cells[checked((int)id.Value - 1)].IncidentVertexIds).ToHashSet();
+        Assert.Equal(lakeVertices.Count, ledger.Lakes.Sum(l => l.VertexCount));
+        var ids = ledger.Lakes.Select(l => l.Lake).ToHashSet();
+        Assert.All(ledger.Lakes, l =>
+        {
+            Assert.True(l.VertexCount > 0);
+            Assert.True(l.Outlets > 0);
+            Assert.True(l.IncomingRaw >= 0 && l.LocalRunoffRaw >= 0 && l.OutgoingRaw >= 0);
+            Assert.Equal(l.IncomingRaw + l.LocalRunoffRaw, l.OutgoingRaw);
+        });
+        var byExit = ledger.ExitLinks.ToDictionary(l => l.Exit);
+        foreach (var edge in result.Edges.Where(e => e.FromTouchesNewWater && !e.ToTouchesNewWater))
+            Assert.Contains(edge.Edge, byExit.Keys);
+        foreach (var link in ledger.ExitLinks)
+        {
+            Assert.Contains(link.FromLake, ids);
+            if (link.NextLake.HasValue) Assert.Contains(link.NextLake.Value, ids);
+            var f = raw[link.Exit].Flow;
+            Assert.Contains(f.From, lakeVertices);
+        }
+        if (topology.Parameters.M == 48 && world.Seed == 20261012UL && profile.BaseLossPerTileRaw == 500_000)
+        {
+            var ledgerReplay = SuefLakeFlowLedger.Generate(drainage, profile);
+            Assert.True(ledger.Lakes.SequenceEqual(ledgerReplay.Lakes));
+            Assert.True(ledger.ExitLinks.SequenceEqual(ledgerReplay.ExitLinks));
+            Assert.Equal(ledger.UnresolvedContractedNodes, ledgerReplay.UnresolvedContractedNodes);
+        }
+        string ledgerPrefix = $"LAB03F G{topology.Parameters.M} seed={world.Seed} loss={profile.BaseLossPerTileRaw}";
+        Console.WriteLine($"{ledgerPrefix} lakes={ledger.Lakes.Count} inlets={ledger.Lakes.Sum(l => l.Inlets)} outlets={ledger.Lakes.Sum(l => l.Outlets)} multiple_outlets={ledger.Lakes.Count(l => l.Outlets > 1)} gross_in={ledger.Lakes.Sum(l => l.IncomingRaw)} local={ledger.Lakes.Sum(l => l.LocalRunoffRaw)} gross_out={ledger.Lakes.Sum(l => l.OutgoingRaw)} same_lake_reentry={ledger.ExitLinks.Count(l => l.NextLake == l.FromLake)} next_lake={ledger.ExitLinks.Count(l => l.NextLake.HasValue && l.NextLake != l.FromLake)} unresolved={ledger.UnresolvedContractedNodes}");
+        foreach (var l in ledger.Lakes)
+            Console.WriteLine($"{ledgerPrefix} lake={l.Lake.Value} vertices={l.VertexCount} inlets={l.Inlets} outlets={l.Outlets} in={l.IncomingRaw} local={l.LocalRunoffRaw} out={l.OutgoingRaw}");
         Assert.Equal(before, world.Tiles.Select(t => t.TerrainCandidate).ToArray());
         Assert.True(flowBefore.SequenceEqual(drainage.Edges));
         string prefix = $"LAB03E G{topology.Parameters.M} seed={world.Seed} loss={profile.BaseLossPerTileRaw}";
