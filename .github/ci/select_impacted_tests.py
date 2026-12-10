@@ -46,7 +46,7 @@ TOKEN = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 # catches ordinary references, nameof, using aliases and literal type names.
 TYPE = re.compile(r"\b(?:record(?:\s+(?:class|struct))?|class|struct|interface|enum)\s+@?([A-Za-z_]\w*)\b([^;{}]*)")
 DELEGATE = re.compile(r"\bdelegate\s+[^;{}()]+?\s+@?([A-Za-z_]\w*)\s*(?:<[^;{}()]*>)?\s*\(")
-UNSAFE = re.compile(r"\bglobal\s+using\b|\[\s*(?:assembly|module)\s*:|\bthis\s+(?:(?:ref|in|scoped)\s+)*[A-Za-z_]\w*|\bdynamic\b|\b(?:Activator\s*\.\s*CreateInstance|Assembly\s*\.\s*Load|GetTypes\s*\()")
+UNSAFE = re.compile(r"\bglobal\s+using\b|\[\s*(?:assembly|module)\s*:|\bthis\s+(?:(?:ref|in|scoped)\s+)*[A-Za-z_]\w*|\bextension\s*\(|\bdynamic\b|\b(?:Activator\s*\.\s*CreateInstance|Assembly\s*\.\s*Load|GetTypes\s*\()")
 # Mask conventional comments/literals only for declaration/special-construct
 # recognition. Raw text is still used for reference tokens. A lexical
 # approximation can overselect or miss implicit runtime relationships.
@@ -268,6 +268,8 @@ def self_test():
     assert pick([source], src=orphan)[0] == "full"
     unsafe = dict(data); unsafe[source] = "public class NovelMovement { void M(dynamic x) {} }"
     assert pick([source], src=unsafe)[0] == "full"
+    ext = dict(data); ext[source] = "public static class NovelMovement { extension(RouteHelper r) { } }"
+    assert pick([source], src=ext)[0] == "full"
     # Implementations may be reached through their interface only.
     poly = dict(data); poly[source] = "public class NovelMovement : IRoute {}"
     poly["GlobalArena.World/IRoute.cs"] = "public interface IRoute {}"
