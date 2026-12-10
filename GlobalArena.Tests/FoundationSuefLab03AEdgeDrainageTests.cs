@@ -698,7 +698,7 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
                 Assert.NotEmpty(groups[p.Key].Elements(ns + "path"));
             }
         }
-        Assert.True(reviewRoot.Elements().TakeWhile(e => e != overlay).Any(e => e.Name == ns + "polygon"));
+        Assert.Contains(reviewRoot.Elements().TakeWhile(e => e != overlay), e => e.Name == ns + "polygon");
         Assert.DoesNotContain(reviewRoot.Elements().TakeWhile(e => e != overlay), e => e.Name == ns + "line");
         overlay.Remove();
         Assert.Equal(root.ToString(SaveOptions.DisableFormatting),
