@@ -17,9 +17,25 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             topology.Cells[checked((int)c.Value - 1)].AdjacentCellIds;
         PhysicalTacticalTileId Id(StrategicCellId c) => new(topology.Parameters, c);
 
-        var lake = surface.ChangedTerrain.Keys.OrderBy(c => c.Value)
-            .First(c => surface.IsProposedLake(c) && Adjacent(c).Any(Land));
-        var start = Adjacent(lake).Where(Land).OrderBy(c => c.Value).First();
+        // Select a fixture witness with a real detour, not just the first
+        // lake polygon (which could have only one terrestrial neighbor).
+        StrategicCellId lake = default, start = default;
+        StrategicCellId[] around = Array.Empty<StrategicCellId>();
+        foreach (var candidate in surface.ChangedTerrain.Keys.OrderBy(c => c.Value))
+        {
+            if (!surface.IsProposedLake(candidate)) continue;
+            var shores = Adjacent(candidate).Where(Land).OrderBy(c => c.Value).ToArray();
+            foreach (var shore in shores)
+            {
+                var targets = shores.Where(c => c != shore && !Adjacent(shore).Contains(c)).ToHashSet();
+                if (targets.Count == 0) continue;
+                around = FindPath(new[] { shore }, targets.Contains, Adjacent, Land);
+                if (around.Length == 0) continue;
+                lake = candidate; start = shore; break;
+            }
+            if (around.Length > 0) break;
+        }
+        Assert.NotEmpty(around);
         var unit = new SuefMovementExplorationCandidate(surface, Id(start));
         Assert.Equal(Adjacent(start).Append(start).Select(Id).OrderBy(c => c.FineStrategicCellId.Value),
             unit.KnownTiles);
@@ -39,9 +55,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
 
         // Fixture oracle finds a terrestrial path around the lake; only
         // the next adjacent revealed tile is issued as a scout command.
-        var around = FindPath(new[] { start },
-            c => c != start && Adjacent(lake).Contains(c) && !Adjacent(start).Contains(c),
-            Adjacent, Land);
+        // The witness was selected above using the fixture oracle.
         Assert.NotEmpty(around);
         Assert.True(around.Length >= 3);
         foreach (var c in around.Skip(1))
