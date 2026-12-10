@@ -169,7 +169,7 @@ public sealed class SuefRetentionIntegratedCandidate
                 new XAttribute("data-glyph-tile", id),
                 new XAttribute("data-glyph-kind", terrain),
                 new XAttribute("transform", FormattableString.Invariant(
-                    $"translate({cx:F4} {cy:F4}) scale({inset / 12:F5})")));
+                    $"translate({cx:F4} {cy:F4}) scale({inset / 14:F5})")));
             foreach (var glyph in glyphs)
                 group.Add(new XElement(ns + "path",
                     new XAttribute("d", glyph.Path),
