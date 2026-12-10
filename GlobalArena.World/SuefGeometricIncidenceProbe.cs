@@ -32,6 +32,39 @@ public static class SuefGeometricIncidenceProbe
     public static OverlayAudit Audit(StrategicTopology physical, StrategicTopology regions) =>
         Analyze(physical, regions, true).Audit!;
 
+    /// <summary>LAB-04 board references for selected regions, using the same
+    /// positive-area overlap predicate as the LAB-01 audit. No ownership
+    /// assignment, state duplication or movement rule is introduced.</summary>
+    public static IReadOnlyDictionary<StrategicCellId, IReadOnlyList<StrategicCellId>> BoardTiles(
+        StrategicTopology physical, StrategicTopology regions, IReadOnlyList<StrategicCellId> selected)
+    {
+        ArgumentNullException.ThrowIfNull(physical);
+        ArgumentNullException.ThrowIfNull(regions);
+        ArgumentNullException.ThrowIfNull(selected);
+        if (physical.Cells.Count <= regions.Cells.Count)
+            throw new ArgumentException("The physical mesh must be finer than the regional mesh.");
+        var fine = Polygons(StrategicSphericalGeometryGenerator.Generate(physical));
+        var coarse = Polygons(StrategicSphericalGeometryGenerator.Generate(regions));
+        double maxFineRadius = fine.Max(p => p.ChordRadius);
+        var boards = new Dictionary<StrategicCellId, IReadOnlyList<StrategicCellId>>();
+        foreach (var id in selected.Distinct().OrderBy(id => id.Value))
+        {
+            if (!id.IsValid || id.Value > (ulong)coarse.Length)
+                throw new ArgumentOutOfRangeException(nameof(selected));
+            var region = coarse[checked((int)id.Value - 1)];
+            double maxDistance = region.ChordRadius + maxFineRadius + Epsilon;
+            var members = new List<StrategicCellId>();
+            for (int t = 0; t < fine.Length; t++)
+            {
+                if (DistanceSquared(region.Center, fine[t].Center) > maxDistance * maxDistance ||
+                    !PositiveOverlap(region, fine[t])) continue;
+                members.Add(physical.Cells[t].Id);
+            }
+            boards.Add(id, Array.AsReadOnly(members.ToArray()));
+        }
+        return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId, IReadOnlyList<StrategicCellId>>(boards);
+    }
+
     private static (Observation Summary, OverlayAudit? Audit) Analyze(
         StrategicTopology physical, StrategicTopology regions, bool audit)
     {
