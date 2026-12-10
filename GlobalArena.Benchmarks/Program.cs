@@ -1,5 +1,10 @@
 using GlobalArena.Benchmarks;
 
+if (args.Contains("--suef-river-preview", StringComparer.Ordinal))
+{
+    return SuefRiverPreviewHarness.Run(args);
+}
+
 if (args.Contains("--suef-terrain-preview", StringComparer.Ordinal))
 {
     return SuefTerrainPreviewHarness.Run(args);
