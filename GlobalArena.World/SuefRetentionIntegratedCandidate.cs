@@ -64,6 +64,23 @@ public sealed class SuefRetentionIntegratedCandidate
             _ => throw new ArgumentOutOfRangeException(nameof(edge))
         };
 
+    // Query the proposed discrete surface in this candidate's physical world.
+    // Original raw geography remains available only via Source; consumers
+    // must not infer a second terrain category from elevation or relief.
+    public SuefTerrainKind TerrainAt(StrategicCellId id)
+    {
+        if (!id.IsValid || id.Value > (ulong)Source.World.Tiles.Count)
+            throw new ArgumentOutOfRangeException(nameof(id));
+        return ChangedTerrain.GetValueOrDefault(id,
+            Source.World.Tiles[checked((int)id.Value - 1)].TerrainCandidate);
+    }
+
+    public FoundationFineSurfaceKind SurfaceAt(StrategicCellId id) =>
+        SuefTerrainClassifier.Surface(TerrainAt(id));
+
+    public bool IsProposedLake(StrategicCellId id) =>
+        SuefRetentionTopologyAudit.IsLake(TerrainAt(id)) && ChangedTerrain.ContainsKey(id);
+
     public IReadOnlyList<SuefIntegratedRiverReading> MaterializedRivers(long cutoffRaw)
     {
         if (cutoffRaw <= 0) throw new ArgumentOutOfRangeException(nameof(cutoffRaw));
@@ -111,6 +128,61 @@ public sealed class SuefRetentionIntegratedCandidate
         }
         var heading = root.Elements(ns + "text").Single(t => (string?)t.Attribute("y") == "52");
         heading.Value = FormattableString.Invariant($"LAB-03I | residual rivers | cutoff {cutoffRaw} | visible {root.Elements(ns + "line").Count()}");
+        return document.ToString(SaveOptions.DisableFormatting);
+    }
+
+    /// <summary>Review-only glyphs derive exclusively from the final discrete
+    /// terrain category. They do not change the existing projection, tile
+    /// boundaries, river incidence, elevation or movement rules.</summary>
+    public string RenderForReview(StrategicCellId focus, int radius, long cutoffRaw)
+    {
+        var document = XDocument.Parse(Render(focus, radius, cutoffRaw));
+        var root = document.Root!;
+        XNamespace ns = root.Name.Namespace;
+        var polygons = root.Elements(ns + "polygon").ToArray();
+        var overlay = new XElement(ns + "g", new XAttribute("data-terrain-glyphs", "1"),
+            new XAttribute("pointer-events", "none"));
+        foreach (var polygon in polygons)
+        {
+            ulong id = (ulong)polygon.Attribute("data-tile-id")!;
+            var terrain = Enum.Parse<SuefTerrainKind>((string)polygon.Attribute("data-terrain")!);
+            var glyphs = SuefRetentionReviewGlyphs.For(terrain);
+            if (glyphs.Count == 0) continue;
+            var points = ((string)polygon.Attribute("points")!)
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Select(p => p.Split(','))
+                .Select(p => (X: double.Parse(p[0], CultureInfo.InvariantCulture),
+                    Y: double.Parse(p[1], CultureInfo.InvariantCulture))).ToArray();
+            double cx = points.Average(p => p.X), cy = points.Average(p => p.Y);
+            // Use the nearest boundary-line distance as an inradius proxy;
+            // even distorted pentagons keep symbols away from river edges.
+            double inset = double.PositiveInfinity;
+            for (int i = 0; i < points.Length; i++)
+            {
+                var a = points[i]; var b = points[(i + 1) % points.Length];
+                double dx = b.X - a.X, dy = b.Y - a.Y;
+                inset = Math.Min(inset, Math.Abs(dx * (a.Y - cy) - dy * (a.X - cx)) /
+                    Math.Sqrt(dx * dx + dy * dy));
+            }
+            if (!double.IsFinite(inset) || inset <= 0) continue;
+            var group = new XElement(ns + "g",
+                new XAttribute("data-glyph-tile", id),
+                new XAttribute("data-glyph-kind", terrain),
+                new XAttribute("transform", FormattableString.Invariant(
+                    $"translate({cx:F4} {cy:F4}) scale({inset / 12:F5})")));
+            foreach (var glyph in glyphs)
+                group.Add(new XElement(ns + "path",
+                    new XAttribute("d", glyph.Path),
+                    new XAttribute("fill", glyph.Fill),
+                    new XAttribute("stroke", glyph.Stroke),
+                    new XAttribute("stroke-width", "1.1"),
+                    new XAttribute("stroke-linejoin", "round"),
+                    new XAttribute("stroke-linecap", "round")));
+            overlay.Add(group);
+        }
+        // Insert after polygons and before river lines; river graphics retain
+        // priority over all terrain markings.
+        polygons.Last().AddAfterSelf(overlay);
         return document.ToString(SaveOptions.DisableFormatting);
     }
 }
