@@ -1,5 +1,10 @@
 using GlobalArena.Benchmarks;
 
+if (args.Contains("--suef-terrain-preview", StringComparer.Ordinal))
+{
+    return SuefTerrainPreviewHarness.Run(args);
+}
+
 if (args.Any(argument =>
     string.Equals(argument, "--fine-economic-sequence", StringComparison.Ordinal)))
 {
