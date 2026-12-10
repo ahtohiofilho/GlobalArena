@@ -7,7 +7,7 @@ public enum SuefExplorationStepResult : byte
     Moved, InvalidTile, NotAdjacent, Unknown, WaterBlocked
 }
 
-/// <summary>One undirected regional connection witness, not a market edge.
+/// <summary>One undirected regional connection witness, not a market edge.</summary>
 public sealed record SuefRegionalConnectionCandidate(
     StrategicCellId FromRegion, StrategicCellId ToRegion,
     IReadOnlyList<PhysicalTacticalTileId> PhysicalRoute, long Effort);
