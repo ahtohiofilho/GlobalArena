@@ -173,6 +173,11 @@ jobs:
                   if p.parts and p.parts[0] == 'GlobalArena.Tests' and p.name.endswith('Tests.cs') and pathlib.Path(path).is_file():
                       if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', p.stem):
                           names.add(p.stem)
+          # Keep both validated lab contract classes on every descendant
+          # where they exist, even when an integration or policy edit is broad.
+          for contract in (lab_test, movement_test):
+              if pathlib.Path('GlobalArena.Tests', contract + '.cs').is_file():
+                  names.add(contract)
           if mode != 'broad-focused':
               names.remove(economic_sweep)
               names.add(lab_test)
