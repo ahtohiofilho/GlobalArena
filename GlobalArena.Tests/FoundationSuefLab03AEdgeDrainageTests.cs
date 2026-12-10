@@ -390,6 +390,7 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
         foreach (var l in ledger.Lakes)
             Console.WriteLine($"{ledgerPrefix} lake={l.Lake.Value} vertices={l.VertexCount} inlets={l.Inlets} outlets={l.Outlets} in={l.IncomingRaw} local={l.LocalRunoffRaw} out={l.OutgoingRaw}");
         AuditConservativeFlow(drainage, profile, lakeVertices, ledger);
+        AuditLakeLoss(drainage, profile, result);
         Assert.Equal(before, world.Tiles.Select(t => t.TerrainCandidate).ToArray());
         Assert.True(flowBefore.SequenceEqual(drainage.Edges));
         string prefix = $"LAB03E G{topology.Parameters.M} seed={world.Seed} loss={profile.BaseLossPerTileRaw}";
@@ -482,6 +483,93 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
         Console.WriteLine($"{prefix} total={drainage.TotalLiquidRunoffRaw} lake_vertices={lakeVertices.Count} zero_coast={zero.CoastalRunoffRaw} local_loss={local.TotalAppliedLossRaw} local_coast={local.CoastalRunoffRaw} full_loss={full.TotalAppliedLossRaw} full_coast={full.CoastalRunoffRaw} contraction_unresolved={ledger.UnresolvedContractedNodes}");
         foreach (long cutoff in new long[] { 500_000, 1_000_000, 2_000_000, 4_000_000, 8_000_000 })
             Console.WriteLine($"{prefix} cutoff={cutoff} zero_edges={zero.Edges.Count(e => e.FlowRaw >= cutoff)} local_edges={local.Edges.Count(e => e.FlowRaw >= cutoff)} full_edges={full.Edges.Count(e => e.FlowRaw >= cutoff)}");
+    }
+
+
+    [Fact]
+    public void LakeDemandIsThermallyMonotonicAndExcludesFrozenWater()
+    {
+        long previous = -1;
+        for (long t = -1_000_000; t <= 1_000_000; t += 100_000)
+        {
+            long demand = SuefLakeLossCandidate.TileDemand(SuefTerrainKind.OpenWater, t, 500_000);
+            Assert.InRange(demand, 0L, 500_000L);
+            Assert.True(demand >= previous);
+            Assert.Equal(0L, SuefLakeLossCandidate.TileDemand(SuefTerrainKind.FrozenWater, t, 500_000));
+            Assert.Equal(0L, SuefLakeLossCandidate.TileDemand(SuefTerrainKind.Wetland, t, 500_000));
+            Assert.Equal(0L, SuefLakeLossCandidate.TileDemand(SuefTerrainKind.OpenWater, t, 0));
+            previous = demand;
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            SuefLakeLossCandidate.TileDemand(SuefTerrainKind.OpenWater, 0, -1));
+    }
+
+    private static void AuditLakeLoss(SuefEdgeDrainageCandidate drainage,
+        SuefRetentionProjectionProfile profile, SuefRetentionTopologyAudit geometry)
+    {
+        var world = drainage.World;
+        var topology = world.PhysicalTopology;
+        var expected = geometry.Geometry.Where(g => SuefRetentionTopologyAudit.IsLake(g.RefinedTerrain))
+            .ToDictionary(g => g.Previous.Tile, g => g.RefinedTerrain);
+        long[] rates = { 0, 250_000, 500_000, 1_000_000 };
+        var cases = SuefLakeLossCandidate.Generate(drainage, profile, rates);
+        Assert.True(rates.SequenceEqual(cases.Select(c => c.CoefficientRaw)));
+        Assert.True(drainage.Edges.Select(e => e.Flow).SequenceEqual(cases[0].Flow.Edges));
+        var prior = cases[0];
+        foreach (var candidate in cases)
+        {
+            Assert.Equal(expected.Count, candidate.Tiles.Count);
+            Assert.Equal(expected.Count, candidate.Tiles.Select(t => t.Tile).Distinct().Count());
+            var requests = new Dictionary<StrategicVertexId, long>();
+            foreach (var row in candidate.Tiles)
+            {
+                Assert.Equal(expected[row.Tile], row.Terrain);
+                int i = checked((int)row.Tile.FineStrategicCellId.Value - 1);
+                Assert.Equal(world.Tiles[i].TemperatureRaw, row.TemperatureRaw);
+                Assert.InRange(row.RequestedLossRaw, 0L, candidate.CoefficientRaw);
+                if (row.Terrain == SuefTerrainKind.FrozenWater)
+                    Assert.Equal(0L, row.RequestedLossRaw);
+                var corners = topology.Cells[i].IncidentVertexIds.OrderBy(v => v.Value).ToArray();
+                for (int j = 0; j < corners.Length; j++)
+                {
+                    long share = row.RequestedLossRaw / corners.Length +
+                        (j < row.RequestedLossRaw % corners.Length ? 1L : 0L);
+                    if (share > 0) requests[corners[j]] = checked(requests.GetValueOrDefault(corners[j]) + share);
+                }
+            }
+            Assert.Equal(requests.Count, candidate.Requests.Count);
+            Assert.All(requests, p => Assert.Equal(p.Value, candidate.Requests[p.Key]));
+            Assert.Equal(candidate.Tiles.Sum(t => t.RequestedLossRaw), candidate.TotalRequestedLossRaw);
+            Assert.Equal(requests.Values.Sum(), candidate.TotalRequestedLossRaw);
+            Assert.InRange(candidate.Flow.TotalAppliedLossRaw, 0L, candidate.TotalRequestedLossRaw);
+            Assert.Equal(drainage.TotalLiquidRunoffRaw,
+                candidate.Flow.CoastalRunoffRaw + candidate.Flow.TotalAppliedLossRaw);
+            Assert.True(candidate.TotalRequestedLossRaw >= prior.TotalRequestedLossRaw);
+            Assert.True(candidate.Flow.TotalAppliedLossRaw >= prior.Flow.TotalAppliedLossRaw);
+            Assert.All(prior.Requests, p => Assert.True(candidate.Requests.GetValueOrDefault(p.Key) >= p.Value));
+            Assert.Equal(prior.Flow.Edges.Count, candidate.Flow.Edges.Count);
+            for (int i = 0; i < candidate.Flow.Edges.Count; i++)
+            {
+                var edge = candidate.Flow.Edges[i];
+                Assert.Equal(prior.Flow.Edges[i].Edge, edge.Edge);
+                Assert.InRange(edge.FlowRaw, 0L, prior.Flow.Edges[i].FlowRaw);
+            }
+            Assert.All(candidate.Flow.Vertices, v =>
+                Assert.Equal(candidate.Requests.GetValueOrDefault(v.Vertex), v.RequestedLossRaw));
+            string prefix = $"LAB03H G{topology.Parameters.M} seed={world.Seed} geometry={profile.BaseLossPerTileRaw} rate={candidate.CoefficientRaw}";
+            Console.WriteLine($"{prefix} total={drainage.TotalLiquidRunoffRaw} open_tiles={candidate.Tiles.Count(t => t.Terrain == SuefTerrainKind.OpenWater)} frozen_tiles={candidate.Tiles.Count(t => t.Terrain == SuefTerrainKind.FrozenWater)} requested={candidate.TotalRequestedLossRaw} applied={candidate.Flow.TotalAppliedLossRaw} unmet={candidate.TotalRequestedLossRaw - candidate.Flow.TotalAppliedLossRaw} coastal={candidate.Flow.CoastalRunoffRaw} capped_vertices={candidate.Flow.Vertices.Count(v => v.AppliedLossRaw < v.RequestedLossRaw)}");
+            foreach (long cutoff in new long[] { 500_000, 1_000_000, 2_000_000, 4_000_000, 8_000_000 })
+                Console.WriteLine($"{prefix} cutoff={cutoff} edges={candidate.Flow.Edges.Count(e => e.FlowRaw >= cutoff)}");
+            prior = candidate;
+        }
+        if (topology.Parameters.M == 48 && world.Seed == 20261012UL &&
+            profile.BaseLossPerTileRaw == 500_000)
+        {
+            var replay = SuefLakeLossCandidate.Generate(drainage, profile, new long[] { 500_000 }).Single();
+            Assert.True(cases[2].Tiles.SequenceEqual(replay.Tiles));
+            Assert.True(cases[2].Flow.Vertices.SequenceEqual(replay.Flow.Vertices));
+            Assert.True(cases[2].Flow.Edges.SequenceEqual(replay.Flow.Edges));
+        }
     }
 
 }
