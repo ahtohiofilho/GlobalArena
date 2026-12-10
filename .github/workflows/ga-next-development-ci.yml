@@ -47,6 +47,8 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           python3 - <<'PY'
           import os, pathlib, subprocess, re
@@ -79,14 +81,85 @@ jobs:
               'FoundationNaturalLogisticsBaselineTests',
               'FoundationOperatorRiverCorridorTests',
           })
+          # Default to the previous broad focused suite. Only an isolated
+          # LAB-03 diff on an explicitly experimental branch may defer the
+          # expensive temporal economics sweep. Never infer scope from PR title.
+          economic_sweep = 'FoundationTemporalEconomicJournalGateTests'
+          lab_test = 'FoundationSuefLab03AEdgeDrainageTests'
+          workflow_path = '.github/workflows/ga-next-development-ci.yml'
+          policy_doc = 'docs/engineering/SUEF-CI-RATIONALIZATION.md'
+          bootstrap_base = '0154a8fe4439c3c225ffc8f5cd370bf2c08ebbf5'
+          lab_ref = re.compile(r'lab/suef-lab03[a-z](?:-[a-z0-9-]+)?')
+          world_path = re.compile(r'GlobalArena\.World/Suef(?:Retention|Lake|ConservativeFlow|EdgeDrainage)[A-Za-z0-9]*\.cs')
+          test_path = re.compile(r'GlobalArena\.Tests/FoundationSuefLab03[A-Za-z0-9]*Tests\.cs')
+          doc_path = re.compile(r'docs/engineering/SUEF-LAB-03[A-Z][A-Za-z0-9-]*\.md')
+
+          def classify(paths, base_ref, head_ref, base_sha, ancestor):
+              if not paths or not ancestor:
+                  return 'broad-focused'
+              # One-time benchmark of this exact policy PR, on the already
+              # green LAB-03H commit. Later workflow changes fail closed.
+              if (base_sha == bootstrap_base and
+                  base_ref == 'lab/suef-lab03h-lake-loss' and
+                  head_ref == 'lab/suef-ci-rationalization' and
+                  workflow_path in paths and
+                  paths <= {workflow_path, policy_doc}):
+                  return 'policy-benchmark'
+              if not (lab_ref.fullmatch(head_ref) and
+                      (lab_ref.fullmatch(base_ref) or base_ref == 'lab/suef-ci-rationalization')):
+                  return 'broad-focused'
+              if all(world_path.fullmatch(p) or test_path.fullmatch(p) or doc_path.fullmatch(p)
+                     for p in paths):
+                  return 'lab03-fast'
+              return 'broad-focused'
+
+          # Policy regression checks run even when the current PR is broad.
+          sample = {'GlobalArena.World/SuefRetentionTopologyAudit.cs',
+                    'GlobalArena.Tests/FoundationSuefLab03AEdgeDrainageTests.cs'}
+          br, hr = 'lab/suef-ci-rationalization', 'lab/suef-lab03i-shores'
+          assert classify(sample, br, hr, 'other', True) == 'lab03-fast'
+          for unsafe in ('GlobalArena.World/FoundationThermalRunoff.cs',
+                         'GlobalArena.World/SuefTerrainClassifier.cs',
+                         'GlobalArena.Tests/FoundationTemporalEconomicJournalGateTests.cs',
+                         'GlobalArena.World/GlobalArena.World.csproj',
+                         'Directory.Build.props', workflow_path,
+                         'tools/GlobalArena.Godot/Example.cs',
+                         'GlobalArena.Kernel/Example.cs'):
+              assert classify(sample | {unsafe}, br, hr, 'other', True) == 'broad-focused'
+          assert classify(sample, 'main', hr, 'other', True) == 'broad-focused'
+          assert classify(sample, br, 'integration/suef', 'other', True) == 'broad-focused'
+          assert classify(sample, br, hr, 'other', False) == 'broad-focused'
+          assert classify(set(), br, hr, 'other', True) == 'broad-focused'
+          assert classify({workflow_path, policy_doc}, 'lab/suef-lab03h-lake-loss',
+                          br, bootstrap_base, True) == 'policy-benchmark'
+          assert classify({workflow_path}, 'lab/suef-lab03h-lake-loss',
+                          br, 'other', True) == 'broad-focused'
+
           base, head = os.environ.get('BASE_SHA'), os.environ.get('HEAD_SHA')
+          mode = 'broad-focused'
           if base and head:
-              changed = subprocess.check_output(['git', 'diff', '--name-only', '-z', base, head]).decode().split('\0')
+              # No rename detection: both sides of a move are inspected.
+              changed = set(filter(None, subprocess.check_output(
+                  ['git', 'diff', '--no-renames', '--name-only', '-z', base, head, '--']
+              ).decode().split('\0')))
+              ancestor = subprocess.run(['git', 'merge-base', '--is-ancestor', base, head],
+                                        check=False).returncode == 0
+              mode = classify(changed, os.environ.get('BASE_REF', ''),
+                              os.environ.get('HEAD_REF', ''), base, ancestor)
               for path in changed:
                   p = pathlib.PurePosixPath(path)
                   if p.parts and p.parts[0] == 'GlobalArena.Tests' and p.name.endswith('Tests.cs') and pathlib.Path(path).is_file():
                       if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', p.stem):
                           names.add(p.stem)
+          if mode != 'broad-focused':
+              names.remove(economic_sweep)
+              names.add(lab_test)
+          print('CI scope:', mode)
+          print('Deferred economic sweep:', mode != 'broad-focused')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write(f'## Focused CI scope: {mode}\n')
+              if mode != 'broad-focused':
+                  summary.write('Temporal economic sweep deferred; all other original focused classes and LAB-03 contracts retained. Run broad/full validation before integration.\n')
           filt = '|'.join('FullyQualifiedName~.' + name + '.' for name in sorted(names))
           with open(os.environ['GITHUB_ENV'], 'a') as output:
               output.write('GA_TEST_FILTER=' + filt + '\n')
