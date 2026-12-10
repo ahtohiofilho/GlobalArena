@@ -19,7 +19,21 @@ public static class SuefGeometricIncidenceProbe
         SphericalPoint3 Center, SphericalPoint3[] Corners,
         SphericalPoint3[] InwardNormals, double ChordRadius);
 
-    public static Observation Compare(StrategicTopology physical, StrategicTopology regions)
+    public sealed record OverlayAudit(
+        Observation Summary, int EmptyBoards, int DisconnectedBoards,
+        int MinBoardTiles, int MaxBoardTiles, long BoardReferences,
+        int InteriorVertices, int BoundaryVertices, int UnclassifiedVertices,
+        int MissingTripleAtInterior, int MissingTripleAtBoundary,
+        int InteriorMembershipMismatch, int VertexCoverageMismatch);
+
+    public static Observation Compare(StrategicTopology physical, StrategicTopology regions) =>
+        Analyze(physical, regions, false).Summary;
+
+    public static OverlayAudit Audit(StrategicTopology physical, StrategicTopology regions) =>
+        Analyze(physical, regions, true).Audit!;
+
+    private static (Observation Summary, OverlayAudit? Audit) Analyze(
+        StrategicTopology physical, StrategicTopology regions, bool audit)
     {
         ArgumentNullException.ThrowIfNull(physical);
         ArgumentNullException.ThrowIfNull(regions);
@@ -27,7 +41,8 @@ public static class SuefGeometricIncidenceProbe
             throw new ArgumentException("The physical mesh must be finer than the regional mesh.");
 
         var fine = Polygons(StrategicSphericalGeometryGenerator.Generate(physical));
-        var coarse = Polygons(StrategicSphericalGeometryGenerator.Generate(regions));
+        var regionalGeometry = StrategicSphericalGeometryGenerator.Generate(regions);
+        var coarse = Polygons(regionalGeometry);
         var memberships = new List<ulong>?[fine.Length];
         double maxFineRadius = fine.Max(p => p.ChordRadius);
         long candidatePairs = 0;
@@ -79,11 +94,96 @@ public static class SuefGeometricIncidenceProbe
                     pairs.Add((ids[a], ids[b]));
         }
 
-        return new Observation(coarse.Length, fine.Length, exclusive, twice, thrice,
+        var summary = new Observation(coarse.Length, fine.Length, exclusive, twice, thrice,
             uncovered, other, pairs.Count(expectedPairs.Contains), expectedPairs.Count,
             triples.Count(expectedTriples.Contains), expectedTriples.Count,
             pairs.Count(p => !expectedPairs.Contains(p)),
             triples.Count(t => !expectedTriples.Contains(t)), candidatePairs);
+        return (summary, audit ? AuditMemberships(summary, physical, regions,
+            regionalGeometry, fine, memberships, triples) : null);
+    }
+
+    private static OverlayAudit AuditMemberships(Observation summary,
+        StrategicTopology physical, StrategicTopology regions,
+        StrategicSphericalGeometry regionalGeometry, Polygon[] fine,
+        List<ulong>?[] memberships, HashSet<(ulong, ulong, ulong)> triples)
+    {
+        // Board membership is an ephemeral set of references to the ONE
+        // physical graph. No per-board terrain or mutable state is created.
+        var boards = Enumerable.Range(0, regions.Cells.Count)
+            .Select(_ => new HashSet<int>()).ToArray();
+        for (int t = 0; t < memberships.Length; t++)
+            if (memberships[t] is { } ids)
+                foreach (ulong id in ids)
+                    boards[checked((int)id - 1)].Add(t);
+        int empty = 0, disconnected = 0;
+        foreach (var board in boards)
+        {
+            if (board.Count == 0) { empty++; continue; }
+            int start = board.Min();
+            var seen = new HashSet<int> { start };
+            var queue = new Queue<int>();
+            queue.Enqueue(start);
+            while (queue.Count > 0)
+                foreach (var adjacent in physical.Cells[queue.Dequeue()].AdjacentCellIds)
+                {
+                    int next = checked((int)adjacent.Value - 1);
+                    if (board.Contains(next) && seen.Add(next)) queue.Enqueue(next);
+                }
+            if (seen.Count != board.Count) disconnected++;
+        }
+
+        // Independent point-location witness: for EACH coarse vertex, find
+        // all fine polygons containing that spherical point in their closure,
+        // using only fine geometry, not the computed region memberships.
+        // Boundary cases must be distinguished from strict interiors.
+        int interior = 0, boundary = 0, unknown = 0;
+        int missingInterior = 0, missingBoundary = 0;
+        int interiorMismatch = 0, coverageMismatch = 0;
+        double radius = fine.Max(p => p.ChordRadius) + Epsilon;
+        double radiusSquared = radius * radius;
+        foreach (var vertex in regions.Vertices)
+        {
+            var point = regionalGeometry.GetVertex(vertex.Id).Position;
+            var expected = vertex.IncidentCellIds.Select(x => x.Value).Order().ToArray();
+            var signature = (expected[0], expected[1], expected[2]);
+            var touching = new List<int>(3);
+            var strict = new List<int>(1);
+            for (int t = 0; t < fine.Length; t++)
+            {
+                var polygon = fine[t];
+                if (DistanceSquared(point, polygon.Center) > radiusSquared) continue;
+                double min = double.PositiveInfinity;
+                foreach (var normal in polygon.InwardNormals)
+                    min = Math.Min(min, Dot(normal, point));
+                if (min < -Epsilon) continue;
+                touching.Add(t);
+                if (min > Epsilon) strict.Add(t);
+            }
+            if (strict.Count == 1 && touching.Count == 1)
+            {
+                interior++;
+                if (!triples.Contains(signature)) missingInterior++;
+                var ids = memberships[strict[0]];
+                if (ids is null || !expected.All(ids.Contains)) interiorMismatch++;
+            }
+            else if (strict.Count == 0 && touching.Count >= 1)
+            {
+                boundary++;
+                if (!triples.Contains(signature)) missingBoundary++;
+            }
+            else unknown++;
+
+            var observed = new HashSet<ulong>();
+            foreach (int t in touching)
+                if (memberships[t] is { } ids) observed.UnionWith(ids);
+            if (!expected.All(observed.Contains)) coverageMismatch++;
+        }
+
+        return new OverlayAudit(summary, empty, disconnected,
+            boards.Min(b => b.Count), boards.Max(b => b.Count),
+            boards.Sum(b => (long)b.Count), interior, boundary, unknown,
+            missingInterior, missingBoundary, interiorMismatch, coverageMismatch);
     }
 
     private static Polygon[] Polygons(StrategicSphericalGeometry geometry) =>
