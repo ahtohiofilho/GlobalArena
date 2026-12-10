@@ -35,7 +35,9 @@ public sealed class FoundationSuefLab02ATerrainTests
             Assert.Equal(new PhysicalTacticalTileId(physical.Parameters, physical.Cells[i].Id), tile.Id);
             bool isLand = tile.ElevationRaw > world.SeaLevelRaw;
             Assert.Equal(isLand, tile.SurfaceCandidate == FoundationFineSurfaceKind.Land);
-            Assert.Equal(!isLand, tile.TerrainCandidate == ExperimentalProceduralBiomeClassifier.Biome.Ocean);
+            Assert.Equal(!isLand, (tile.TerrainCandidate is SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater));
+            Assert.Equal(SuefTerrainClassifier.Surface(tile.TerrainCandidate), tile.SurfaceCandidate);
+            Assert.NotEqual(SuefTerrainKind.Wetland, tile.TerrainCandidate);
             if (isLand) land++;
             if (!isLand)
                 Assert.Equal(tile.TemperatureRaw <= FoundationFineFirstPhysicalGeography.FirmSeaIceTemperatureRaw,
@@ -53,7 +55,7 @@ public sealed class FoundationSuefLab02ATerrainTests
         // One flood fill over the fine graph. Report patch extent in tiles,
         // not in terrestrial kilometers; no fixed design target yet.
         var seen = new bool[world.Tiles.Count];
-        var patches = new Dictionary<ExperimentalProceduralBiomeClassifier.Biome, List<int>>();
+        var patches = new Dictionary<SuefTerrainKind, List<int>>();
         for (int start = 0; start < seen.Length; start++)
         {
             if (seen[start]) continue;
@@ -79,11 +81,11 @@ public sealed class FoundationSuefLab02ATerrainTests
             sizes.Add(count);
         }
         Assert.Equal(world.Tiles.Count, patches.Values.Sum(s => s.Sum()));
-        Console.WriteLine($"LAB02A G{resolution} seed={world.Seed} tiles={world.Tiles.Count} land={land} sea_level={world.SeaLevelRaw} coastal_edges={coast} same_terrain_edges={sameTerrainEdges}/{physical.Edges.Count} firm_ice={world.Tiles.Count(t => t.SurfaceCandidate == FoundationFineSurfaceKind.FirmSeaIce)} generation_ms={generationMs}");
+        Console.WriteLine($"LAB02C G{resolution} seed={world.Seed} tiles={world.Tiles.Count} land={land} sea_level={world.SeaLevelRaw} coastal_edges={coast} same_terrain_edges={sameTerrainEdges}/{physical.Edges.Count} firm_ice={world.Tiles.Count(t => t.SurfaceCandidate == FoundationFineSurfaceKind.FirmSeaIce)} generation_ms={generationMs}");
         foreach (var pair in patches.OrderBy(p => p.Key))
         {
             var sizes = pair.Value.Order().ToArray();
-            Console.WriteLine($"LAB02A G{resolution} terrain={pair.Key} tiles={sizes.Sum()} patches={sizes.Length} singletons={sizes.Count(x => x == 1)} median_patch={sizes[sizes.Length / 2]} max_patch={sizes[^1]}");
+            Console.WriteLine($"LAB02C G{resolution} terrain={pair.Key} tiles={sizes.Sum()} patches={sizes.Length} singletons={sizes.Count(x => x == 1)} median_patch={sizes[sizes.Length / 2]} max_patch={sizes[^1]}");
         }
     }
 }

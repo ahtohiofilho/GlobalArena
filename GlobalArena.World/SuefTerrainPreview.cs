@@ -45,8 +45,8 @@ public static class SuefTerrainPreview
             throw new InvalidOperationException("Invalid preview extent.");
 
         var svg = new StringBuilder();
-        svg.AppendLine("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"960\" height=\"1050\" viewBox=\"0 0 960 1050\">");
-        svg.AppendLine("<rect width=\"960\" height=\"1050\" fill=\"#14212c\"/>");
+        svg.AppendLine("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"960\" height=\"1120\" viewBox=\"0 0 960 1120\">");
+        svg.AppendLine("<rect width=\"960\" height=\"1120\" fill=\"#14212c\"/>");
         svg.AppendLine(FormattableString.Invariant($"<text x=\"24\" y=\"32\" fill=\"white\" font-size=\"20\">G({topology.Parameters.M},{topology.Parameters.N}) | seed {world.Seed} | focus {focus.Value} | radius {radius} | {seen.Count} tiles</text>"));
         foreach (var polygon in polygons)
         {
@@ -58,35 +58,58 @@ public static class SuefTerrainPreview
                     .Append(',').Append((480 - 420 * point.Y / span).ToString("F4", CultureInfo.InvariantCulture))
                     .Append(' ');
             }
-            svg.Append("\" fill=\"").Append(Color(tile))
+            svg.Append("\" fill=\"").Append(Color(tile.TerrainCandidate))
                 .AppendLine("\" stroke=\"#253743\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/>");
         }
         svg.AppendLine("<circle cx=\"480\" cy=\"480\" r=\"6\" fill=\"none\" stroke=\"white\" stroke-width=\"2\"/>");
-        var legend = new (string Name, string Color)[] {
-            ("Ocean", "#487ca7"), ("Desert", "#d5b476"), ("Steppe", "#a9a56a"),
-            ("Prairie", "#9fbd79"), ("Forest", "#3d744b"), ("Hills", "#a38a68"),
-            ("Mountains", "#9b9ca1"), ("Firm sea ice", "#d9edf2") };
+        var legend = Enum.GetValues<SuefTerrainKind>();
         for (int i = 0; i < legend.Length; i++)
         {
             int x = 24 + (i % 4) * 234, y = 955 + (i / 4) * 33;
-            svg.AppendLine(FormattableString.Invariant($"<rect x=\"{x}\" y=\"{y}\" width=\"18\" height=\"18\" fill=\"{legend[i].Color}\"/><text x=\"{x+27}\" y=\"{y+15}\" fill=\"white\" font-size=\"17\">{legend[i].Name}</text>"));
+            svg.AppendLine(FormattableString.Invariant($"<rect x=\"{x}\" y=\"{y}\" width=\"18\" height=\"18\" fill=\"{Color(legend[i])}\"/><text x=\"{x+27}\" y=\"{y+15}\" fill=\"white\" font-size=\"17\">{Label(legend[i])}</text>"));
         }
         return svg.AppendLine("</svg>").ToString();
     }
 
-    private static string Color(SuefFineTerrainCandidate.Tile tile)
+    private static string Label(SuefTerrainKind kind) => kind switch
     {
-        if (tile.SurfaceCandidate == FoundationFineSurfaceKind.FirmSeaIce) return "#d9edf2";
-        return tile.TerrainCandidate switch
-        {
-            ExperimentalProceduralBiomeClassifier.Biome.Ocean => "#487ca7",
-            ExperimentalProceduralBiomeClassifier.Biome.Desert => "#d5b476",
-            ExperimentalProceduralBiomeClassifier.Biome.Steppe => "#a9a56a",
-            ExperimentalProceduralBiomeClassifier.Biome.Prairie => "#9fbd79",
-            ExperimentalProceduralBiomeClassifier.Biome.Forest => "#3d744b",
-            ExperimentalProceduralBiomeClassifier.Biome.Hills => "#a38a68",
-            ExperimentalProceduralBiomeClassifier.Biome.Mountains => "#9b9ca1",
-            _ => throw new InvalidOperationException("Unknown reference terrain.")
-        };
-    }
+        SuefTerrainKind.AridPlain => "Arid plain",
+        SuefTerrainKind.GrasslandPlain => "Grassland plain",
+        SuefTerrainKind.ForestPlain => "Forest plain",
+        SuefTerrainKind.FrozenPlain => "Frozen plain",
+        SuefTerrainKind.AridHill => "Arid hill",
+        SuefTerrainKind.GrasslandHill => "Grassland hill",
+        SuefTerrainKind.ForestHill => "Forest hill",
+        SuefTerrainKind.FrozenHill => "Frozen hill",
+        SuefTerrainKind.AridHighland => "Arid highland",
+        SuefTerrainKind.VegetatedHighland => "Vegetated highland",
+        SuefTerrainKind.FrozenHighland => "Frozen highland",
+        SuefTerrainKind.RockyMountain => "Rocky mountain",
+        SuefTerrainKind.FrozenMountain => "Frozen mountain",
+        SuefTerrainKind.Wetland => "Wetland",
+        SuefTerrainKind.OpenWater => "Open water",
+        SuefTerrainKind.FrozenWater => "Frozen water",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+
+    private static string Color(SuefTerrainKind kind) => kind switch
+    {
+        SuefTerrainKind.AridPlain => "#d5b476",
+        SuefTerrainKind.GrasslandPlain => "#b6cf83",
+        SuefTerrainKind.ForestPlain => "#4a9563",
+        SuefTerrainKind.FrozenPlain => "#e0e9dd",
+        SuefTerrainKind.AridHill => "#b78a48",
+        SuefTerrainKind.GrasslandHill => "#8c9e5a",
+        SuefTerrainKind.ForestHill => "#286042",
+        SuefTerrainKind.FrozenHill => "#bfcac8",
+        SuefTerrainKind.AridHighland => "#9d714e",
+        SuefTerrainKind.VegetatedHighland => "#6e7950",
+        SuefTerrainKind.FrozenHighland => "#9fadb5",
+        SuefTerrainKind.RockyMountain => "#71696a",
+        SuefTerrainKind.FrozenMountain => "#f4f4fa",
+        SuefTerrainKind.Wetland => "#638d82",
+        SuefTerrainKind.OpenWater => "#487ca7",
+        SuefTerrainKind.FrozenWater => "#badfeb",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
 }

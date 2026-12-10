@@ -1,17 +1,15 @@
 namespace GlobalArena.World;
 
 /// <summary>
-/// LAB-02A: a read-only physical terrain candidate. Generate from the fine
-/// graph and seed only, without regional geometry, ownership or economic
-/// inputs. Existing V2 fields and classifications are comparison references,
-/// not the final tactical terrain taxonomy or movement rules.
+/// LAB-02C: one discrete tactical terrain per physical tile, generated only
+/// from the fine graph and seed. Raw fields remain available for future
+/// hydrology and economic consumers; no production activation.
 /// </summary>
 public sealed class SuefFineTerrainCandidate
 {
     public sealed record Tile(PhysicalTacticalTileId Id, long ElevationRaw,
-        long MoistureRaw, long TemperatureRaw,
-        ExperimentalProceduralBiomeClassifier.Biome TerrainCandidate,
-        FoundationFineSurfaceKind SurfaceCandidate);
+        long MoistureRaw, long TemperatureRaw, long ReliefRaw,
+        SuefTerrainKind TerrainCandidate, FoundationFineSurfaceKind SurfaceCandidate);
 
     public StrategicTopology PhysicalTopology { get; }
     public ulong Seed { get; }
@@ -34,25 +32,36 @@ public sealed class SuefFineTerrainCandidate
         var geometry = StrategicSphericalGeometryGenerator.Generate(physical);
         var reference = WorldGenerationV2PhysicalComposition.Generate(
             geometry, seed, landTargetPercent);
+        var moistureThresholds = ExperimentalPlanetMoistureQuartiles.Calculate(reference.Moisture);
         var tiles = new Tile[physical.Cells.Count];
         for (int i = 0; i < tiles.Length; i++)
         {
             long height = reference.Elevation[i];
             long thermal = reference.Temperature[i];
-            // The established fine-first physical surface uses strict >
-            // for land, unlike V2's visual biome classifier at equality.
-            // Keep the geological/surface interpretation internally
-            // consistent in this lab only; do not change either legacy API.
-            bool land = height > reference.SeaLevel;
-            var terrain = land ? reference.Biomes[i].UnderlyingBiome
-                : ExperimentalProceduralBiomeClassifier.Biome.Ocean;
-            var surface = land ? FoundationFineSurfaceKind.Land
-                : thermal <= FoundationFineFirstPhysicalGeography.FirmSeaIceTemperatureRaw
-                    ? FoundationFineSurfaceKind.FirmSeaIce
-                    : FoundationFineSurfaceKind.OpenWater;
+            long relief = 0;
+            // Range of heights in the local land neighborhood (one graph
+            // step). Ignore underwater depths so a coastline alone does not
+            // create mountains. No regional or angular-scale normalization.
+            if (height > reference.SeaLevel)
+            {
+                long low = height, high = height;
+                foreach (var id in physical.Cells[i].AdjacentCellIds)
+                {
+                    long other = reference.Elevation[checked((int)id.Value - 1)];
+                    if (other <= reference.SeaLevel) continue;
+                    low = Math.Min(low, other);
+                    high = Math.Max(high, other);
+                }
+                relief = high - low;
+            }
+            var moisture = ExperimentalPlanetMoistureQuartiles.Classify(
+                reference.Moisture[i], moistureThresholds);
+            var terrain = SuefTerrainClassifier.Classify(height - reference.SeaLevel,
+                relief, thermal, moisture);
             tiles[i] = new Tile(
                 new PhysicalTacticalTileId(physical.Parameters, physical.Cells[i].Id),
-                height, reference.Moisture[i], thermal, terrain, surface);
+                height, reference.Moisture[i], thermal, relief, terrain,
+                SuefTerrainClassifier.Surface(terrain));
         }
         return new SuefFineTerrainCandidate(physical, seed, reference.SeaLevel, tiles);
     }

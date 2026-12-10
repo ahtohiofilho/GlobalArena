@@ -8,7 +8,7 @@ public static class SuefTerrainPreviewHarness
     {
         int option = Array.IndexOf(args, "--suef-terrain-preview");
         string directory = option + 1 < args.Length
-            ? args[option + 1] : Path.Combine("artifacts", "suef-lab02b");
+            ? args[option + 1] : Path.Combine("artifacts", "suef-lab02c");
         Directory.CreateDirectory(directory);
         foreach (int resolution in new[] { 48, 96 })
         {
@@ -16,12 +16,14 @@ public static class SuefTerrainPreviewHarness
                 new GoldbergParameters(resolution, 0));
             var world = SuefFineTerrainCandidate.Generate(physical, 20261012UL);
             var samples = new (string Name, Func<SuefFineTerrainCandidate.Tile, bool> Match)[] {
-                ("coast", t => t.SurfaceCandidate == FoundationFineSurfaceKind.Land &&
+                ("land-water-boundary", t => t.SurfaceCandidate == FoundationFineSurfaceKind.Land &&
                     physical.Cells[checked((int)t.Id.FineStrategicCellId.Value - 1)]
                         .AdjacentCellIds.Any(id => world.Tiles[checked((int)id.Value - 1)]
                             .SurfaceCandidate != FoundationFineSurfaceKind.Land)),
-                ("forest", t => t.TerrainCandidate == ExperimentalProceduralBiomeClassifier.Biome.Forest),
-                ("hills", t => t.TerrainCandidate == ExperimentalProceduralBiomeClassifier.Biome.Hills)
+                ("forest", t => t.TerrainCandidate is SuefTerrainKind.ForestPlain or SuefTerrainKind.ForestHill),
+                ("hills", t => t.TerrainCandidate is SuefTerrainKind.AridHill or SuefTerrainKind.GrasslandHill or SuefTerrainKind.ForestHill or SuefTerrainKind.FrozenHill),
+                ("highlands", t => t.TerrainCandidate is SuefTerrainKind.AridHighland or SuefTerrainKind.VegetatedHighland or SuefTerrainKind.FrozenHighland),
+                ("mountains", t => t.TerrainCandidate is SuefTerrainKind.RockyMountain or SuefTerrainKind.FrozenMountain)
             };
             foreach (var sample in samples)
             {
