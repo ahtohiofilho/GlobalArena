@@ -8,9 +8,14 @@ namespace GlobalArena.World;
 public static class SuefTerrainPreview
 {
     public static string Render(SuefFineTerrainCandidate world,
-        StrategicCellId focus, int radius = 5)
+        StrategicCellId focus, int radius = 5,
+        SuefEdgeDrainageCandidate? drainage = null, long minimumFlowRaw = 0)
     {
         ArgumentNullException.ThrowIfNull(world);
+        if (drainage is not null && (!ReferenceEquals(drainage.World, world) || minimumFlowRaw <= 0))
+            throw new ArgumentException("River preview requires the same physical world and a positive cutoff.", nameof(drainage));
+        if (drainage is null && minimumFlowRaw != 0)
+            throw new ArgumentException("A cutoff requires physical drainage.", nameof(minimumFlowRaw));
         var topology = world.PhysicalTopology;
         if (!focus.IsValid || focus.Value > (ulong)topology.Cells.Count)
             throw new ArgumentOutOfRangeException(nameof(focus));
@@ -60,6 +65,23 @@ public static class SuefTerrainPreview
             }
             svg.Append("\" fill=\"").Append(Color(tile.TerrainCandidate))
                 .AppendLine("\" stroke=\"#253743\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/>");
+        }
+        if (drainage is not null)
+        {
+            int visibleRivers = 0;
+            foreach (var row in drainage.Edges)
+            {
+                if (row.Flow.FlowRaw < minimumFlowRaw) continue;
+                var edge = topology.Edges[checked((int)row.Flow.Edge.Value - 1)];
+                if (!edge.IncidentCellIds.Any(seen.Contains)) continue;
+                var a = TacticalSurfaceProjection.Project(camera, geometry.GetVertex(row.Flow.From).Position);
+                var b = TacticalSurfaceProjection.Project(camera, geometry.GetVertex(row.Flow.To).Position);
+                // At least one selected bank owns the complete edge boundary.
+                // Use exactly the same projection and fit as its tile polygon.
+                svg.AppendLine(FormattableString.Invariant($"<line data-river-edge=\"{row.Flow.Edge.Value}\" data-from=\"{row.Flow.From.Value}\" data-to=\"{row.Flow.To.Value}\" data-flow=\"{row.Flow.FlowRaw}\" x1=\"{480 + 420 * a.X / span:F4}\" y1=\"{480 - 420 * a.Y / span:F4}\" x2=\"{480 + 420 * b.X / span:F4}\" y2=\"{480 - 420 * b.Y / span:F4}\" stroke=\"#48c5f5\" stroke-width=\"4\" stroke-linecap=\"round\"/>"));
+                visibleRivers++;
+            }
+            svg.AppendLine(FormattableString.Invariant($"<text x=\"24\" y=\"52\" fill=\"#48c5f5\" font-size=\"16\">River edges | cutoff {minimumFlowRaw} | visible {visibleRivers} | uniform diagnostic width</text>"));
         }
         svg.AppendLine("<circle cx=\"480\" cy=\"480\" r=\"6\" fill=\"none\" stroke=\"white\" stroke-width=\"2\"/>");
         var legend = Enum.GetValues<SuefTerrainKind>();
