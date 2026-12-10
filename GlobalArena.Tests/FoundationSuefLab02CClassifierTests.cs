@@ -45,8 +45,21 @@ public sealed class FoundationSuefLab02CClassifierTests
             SuefTerrainClassifier.Classify(900_000, 0, 0, Band.Humid));
         Assert.Equal(SuefTerrainKind.AridHighland,
             SuefTerrainClassifier.Classify(900_000, 0, 0, Band.Arid));
-        Assert.Equal(SuefTerrainKind.RockyMountain,
+        Assert.Equal(SuefTerrainKind.ForestHill,
             SuefTerrainClassifier.Classify(100_000, SuefTerrainClassifier.MountainReliefRaw, 0, Band.Humid));
+        Assert.Equal(SuefTerrainKind.ForestHill,
+            SuefTerrainClassifier.Classify(SuefTerrainClassifier.HighlandHeightRaw - 1,
+                SuefTerrainClassifier.MountainReliefRaw, 0, Band.Humid));
+        Assert.Equal(SuefTerrainKind.RockyMountain,
+            SuefTerrainClassifier.Classify(SuefTerrainClassifier.HighlandHeightRaw,
+                SuefTerrainClassifier.MountainReliefRaw, 0, Band.Humid));
+        Assert.Equal(SuefTerrainKind.VegetatedHighland,
+            SuefTerrainClassifier.Classify(SuefTerrainClassifier.HighlandHeightRaw,
+                SuefTerrainClassifier.MountainReliefRaw - 1, 0, Band.Humid));
+        Assert.Equal(SuefTerrainKind.FrozenHill,
+            SuefTerrainClassifier.Classify(100_000, 300_000, -800_000, Band.Arid));
+        Assert.Equal(SuefTerrainKind.FrozenMountain,
+            SuefTerrainClassifier.Classify(400_000, 300_000, -800_000, Band.Arid));
         Assert.Equal(SuefTerrainKind.GrasslandPlain,
             SuefTerrainClassifier.Classify(SuefTerrainClassifier.HighlandHeightRaw - 1,
                 SuefTerrainClassifier.HillReliefRaw - 1, 0, Band.Fertile));
