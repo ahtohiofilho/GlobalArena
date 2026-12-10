@@ -65,6 +65,7 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
             Console.WriteLine($"LAB03A G{resolution} cutoff={cutoff} edges={materialized.Count} mouths={mouths} sources={sources} confluences={confluences}");
         }
         Console.WriteLine($"LAB03A G{resolution} seed={world.Seed} raw_edges={drainage.Edges.Count} basins={drainage.Basins.Count} potential_whole_tiles={drainage.Basins.SelectMany(b => b.PotentialWholeTiles).Distinct().Count()} liquid={drainage.TotalLiquidRunoffRaw} coastal={drainage.CoastalRunoffRaw}");
+        AuditRetention(drainage);
     }
 
     [Fact]
@@ -126,6 +127,81 @@ public sealed class FoundationSuefLab03AEdgeDrainageTests
         var empty = XDocument.Parse(SuefTerrainPreview.Render(world, focus, 1,
             drainage, checked(largest.Flow.FlowRaw + 1))).Root!;
         Assert.Empty(empty.Elements(ns + "line"));
+    }
+
+
+    [Theory]
+    [InlineData(48, 20261013UL)]
+    [InlineData(96, 20261013UL)]
+    public void AuditRetentionOnIndependentSeed(int resolution, ulong seed)
+    {
+        var topology = GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(resolution, 0));
+        AuditRetention(SuefEdgeDrainageCandidate.Generate(SuefFineTerrainCandidate.Generate(topology, seed)));
+    }
+
+    private static void AuditRetention(SuefEdgeDrainageCandidate drainage)
+    {
+        var world = drainage.World;
+        var terrainBefore = world.Tiles.Select(t => t.TerrainCandidate).ToArray();
+        var rows = SuefRetentionAudit.Generate(drainage);
+        Assert.True(rows.SequenceEqual(SuefRetentionAudit.Generate(drainage)));
+        Assert.Equal(rows.Count, rows.Select(r => r.Tile).Distinct().Count());
+        var whole = drainage.Basins.SelectMany(b => b.PotentialWholeTiles).Distinct()
+            .Select(id => id.Value).Order().ToArray();
+        Assert.Equal(whole, rows.Where(r => r.WholeTile)
+            .Select(r => r.Tile.FineStrategicCellId.Value).Order().ToArray());
+        var basins = drainage.Basins.ToDictionary(b => b.Id);
+        var membership = basins.ToDictionary(p => p.Key, p => p.Value.Vertices.ToHashSet());
+        var basinByCorner = drainage.Basins.SelectMany(b => b.Vertices.Select(v => (Vertex: v, Basin: b)))
+            .ToDictionary(p => p.Vertex, p => p.Basin);
+        var byTile = rows.ToDictionary(r => r.Tile);
+        for (int i = 0; i < world.Tiles.Count; i++)
+        {
+            var t = world.Tiles[i];
+            var expected = world.PhysicalTopology.Cells[i].IncidentVertexIds
+                .Where(v => basinByCorner.ContainsKey(v))
+                .Select(v => basinByCorner[v])
+                .Where(b => t.SurfaceCandidate == FoundationFineSurfaceKind.Land &&
+                    b.SpillLevelSumRaw > 2L * t.ElevationRaw)
+                .GroupBy(b => b.Id)
+                .OrderByDescending(g => g.Count())
+                .ThenByDescending(g => g.First().SpillLevelSumRaw)
+                .ThenBy(g => g.Key.Value).FirstOrDefault();
+            Assert.Equal(expected is not null, byTile.ContainsKey(t.Id));
+            if (expected is not null)
+                Assert.Equal(expected.Key, byTile[t.Id].Basin);
+        }
+        var flows = drainage.Edges.ToDictionary(e => e.Flow.Edge, e => e.Flow.FlowRaw);
+        foreach (var row in rows)
+        {
+            int i = checked((int)row.Tile.FineStrategicCellId.Value - 1);
+            var tile = world.Tiles[i];
+            var basin = basins[row.Basin];
+            var corners = world.PhysicalTopology.Cells[i].IncidentVertexIds;
+            Assert.Equal(tile.Id, row.Tile);
+            Assert.Equal(tile.TerrainCandidate, row.OriginalTerrain);
+            Assert.Equal(FoundationFineSurfaceKind.Land, tile.SurfaceCandidate);
+            Assert.Equal(corners.Count, row.TotalCorners);
+            Assert.Equal(corners.Count(membership[row.Basin].Contains), row.CoveredCorners);
+            Assert.InRange(row.CoveredCorners, 1, row.TotalCorners);
+            Assert.True(row.PotentialDepthSumRaw > 0);
+            Assert.Equal(basin.SpillLevelSumRaw - 2L * tile.ElevationRaw, row.PotentialDepthSumRaw);
+            Assert.Equal(flows[basin.OutletEdge], row.BasinOutletFlowRaw);
+        }
+        Assert.Equal(terrainBefore, world.Tiles.Select(t => t.TerrainCandidate).ToArray());
+        int land = world.Tiles.Count(t => t.SurfaceCandidate == FoundationFineSurfaceKind.Land);
+        var grouped = rows.ToLookup(r => r.OriginalTerrain);
+        string prefix = $"LAB03C G{world.PhysicalTopology.Parameters.M} seed={world.Seed}";
+        Console.WriteLine($"{prefix} land={land} exposed={rows.Count} half_or_more={rows.Count(r => r.AtLeastHalfCorners)} whole={whole.Length} partial_half={rows.Count(r => r.AtLeastHalfCorners && !r.WholeTile)} zero_outlet_flow={rows.Count(r => r.BasinOutletFlowRaw == 0)}");
+        foreach (var group in world.Tiles.Where(t => t.SurfaceCandidate == FoundationFineSurfaceKind.Land).GroupBy(t => t.TerrainCandidate).OrderBy(g => g.Key))
+        {
+            var exposed = grouped[group.Key].ToArray();
+            int original = group.Count();
+            int wholeCount = exposed.Count(r => r.WholeTile);
+            int half = exposed.Count(r => r.AtLeastHalfCorners);
+            Assert.InRange(exposed.Length, 0, original);
+            Console.WriteLine($"{prefix} terrain={group.Key} original={original} exposed={exposed.Length} half_or_more={half} whole={wholeCount} residual_if_whole={original - wholeCount} residual_if_half={original - half}");
+        }
     }
 
 }
