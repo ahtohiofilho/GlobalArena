@@ -387,7 +387,8 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         const long cutoff = 4_000_000;
         var graph = new SuefAquaticContinuityProbe(surface, cutoff);
         const ulong seaRate = 100_000UL;
-        var freight = new SuefPreparedAquaticFreight(surface, seaRate);
+        var admission = new SuefKnownAquaticAdmission(surface, seaRate);
+        var freight = admission.WaterFreight;
         var rivers = surface.MaterializedRivers(cutoff).Where(r =>
             topology.Edges[checked((int)r.Residual.Edge.Value - 1)].IncidentCellIds.All(
                 x => surface.SurfaceAt(x) == FoundationFineSurfaceKind.Land)).ToArray();
@@ -491,7 +492,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         // two known river banks, not the unknown distant port.
                         var localScout = new SuefMovementExplorationCandidate(surface,
                             new PhysicalTacticalTileId(topology.Parameters, entry.Land), cutoff);
-                        var preparedLand = new SuefPreparedLandTopology(surface);
+                        var preparedLand = admission.LandTopology;
                         var crossingId = new PhysicalTacticalEdgeId(topology.Parameters, edge.Id);
                         var inventory = PhysicalTransportInfrastructureRuntimeState.CreateInitial(new[]
                         {
@@ -611,6 +612,53 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.Equal(0UL,marketAfter.RiverGoodsMicro);
                         Assert.All(marketAfter.Sales.Where(s=>s.Source!=s.Destination),
                             s=>Assert.Equal(FoundationMixedFreightLinkKind.Ground,Assert.Single(s.Route.Links).Kind));
+                        // LAB08K: derive water adjacency from the existing
+                        // scout's revealed physical cells, not the supplied
+                        // LAB06E itinerary. Terminal eligibility stays explicit.
+                        var knownServices = admission.Capture(localScout,new[] { inPort,otherPort });
+                        Assert.Equal(2,knownServices.Ports.Count);
+                        Assert.Contains(here,knownServices.Water);
+                        var knownSet=localScout.KnownTiles.Select(t=>t.FineStrategicCellId).ToHashSet();
+                        foreach(var wet in knownServices.Water)
+                        {
+                            if(wet.Kind==FoundationAquaticLocationKind.SeaTile)
+                                Assert.Contains(new StrategicCellId(wet.Ordinal),knownSet);
+                            else
+                            {
+                                var wetEdge=topology.Edges[checked((int)wet.Ordinal-1)];
+                                Assert.All(wetEdge.IncidentCellIds,c=>Assert.Contains(c,knownSet));
+                                Assert.All(wetEdge.IncidentVertexIds.SelectMany(v=>topology.Vertices[
+                                    checked((int)v.Value-1)].IncidentCellIds),c=>Assert.Contains(c,knownSet));
+                            }
+                        }
+                        Assert.All(knownServices.Links,l=>
+                        {
+                            Assert.Contains(l.A,knownServices.Water);
+                            Assert.Contains(l.B,knownServices.Water);
+                        });
+                        var derivedGraph=new SuefFrozenMixedFreight(frozenLand,freight,knownServices.Ports,knownServices.Links);
+                        var derivedMarket=AllocateOn(derivedGraph);
+                        Assert.Equal(marketBefore.SoldGoodsMicro,derivedMarket.SoldGoodsMicro);
+                        Assert.Equal(marketBefore.RiverGoodsMicro,derivedMarket.RiverGoodsMicro);
+                        Assert.Equal(marketBefore.GrossScaled,derivedMarket.GrossScaled);
+                        Assert.Equal(marketBefore.FreightScaled,derivedMarket.FreightScaled);
+                        var unlicensed=admission.Capture(localScout,Array.Empty<FoundationAquaticPortQuote>());
+                        Assert.Empty(unlicensed.Ports);
+                        Assert.Equal(knownServices.Links.ToArray(),unlicensed.Links.ToArray());
+                        var landOnly=new SuefFrozenMixedFreight(frozenLand,freight,unlicensed.Ports,unlicensed.Links);
+                        Assert.Equal(3_000_000UL,landOnly.FindRoutes(origin,new[] { opposite })[opposite]!.CostHalfMicro);
+                        var farLand=topology.Cells.First(c=>surface.SurfaceAt(c.Id)==FoundationFineSurfaceKind.Land &&
+                            c.Id!=entry.Land && c.Id!=otherPort.Access.Land &&
+                            !c.AdjacentCellIds.Contains(entry.Land) && !c.AdjacentCellIds.Contains(otherPort.Access.Land));
+                        var distantScout=new SuefMovementExplorationCandidate(surface,
+                            new PhysicalTacticalTileId(topology.Parameters,farLand.Id),cutoff);
+                        var hiddenServices=admission.Capture(distantScout,new[] { inPort,otherPort });
+                        Assert.Empty(hiddenServices.Ports);
+                        Assert.DoesNotContain(here,hiddenServices.Water);
+                        Assert.Equal(knownServices.Ports.ToArray(),
+                            admission.Capture(localScout,new[] { otherPort,inPort }).Ports.ToArray());
+                        Assert.Equal(0,localScout.StepCount);
+                        Console.WriteLine($"LAB08K known_cells={knownSet.Count} water={knownServices.Water.Count} links={knownServices.Links.Count} admitted_ports={knownServices.Ports.Count} hidden_ports={hiddenServices.Ports.Count} ferry_goods={derivedMarket.RiverGoodsMicro}");
                         Console.WriteLine($"LAB08J sold={marketBefore.SoldGoodsMicro} ferry_goods={marketBefore.RiverGoodsMicro} ground_goods={marketAfter.RemoteGoodsMicro} exact_accounting=true native_allocator=true");
                         Console.WriteLine($"LAB08I shared_bank={riverBank.ObservedCargoMicro} river_half={riverHalf.ObservedCargoMicro} finite={history.Quotes.Count} learning={history.Memory.Count} next_ground_half={nextRoute.CostHalfMicro}");
                         Console.WriteLine($"LAB08H ferry_half={found[opposite]!.CostHalfMicro} ground_half={overland.CostHalfMicro} ocean_half={found[ocean]!.CostHalfMicro} indexed_locations={mixed.LocationCount} ground_tiles={topology.Cells.Count}");
@@ -634,6 +682,11 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var belowMask = surface.Edges.Where(r => r.IsRiver && r.Residual.FlowRaw > 0 && r.Residual.FlowRaw < cutoff)
             .Select(r => r.Residual.Edge).FirstOrDefault(id => freight.QuoteReach(id).HasValue);
         Assert.True(belowMask.IsValid);
+        var belowBank=topology.Edges[checked((int)belowMask.Value-1)].IncidentCellIds[0];
+        var belowScout=new SuefMovementExplorationCandidate(surface,
+            new PhysicalTacticalTileId(topology.Parameters,belowBank),cutoff);
+        var belowKnowledge=admission.Capture(belowScout,Array.Empty<FoundationAquaticPortQuote>());
+        Assert.Contains(River(belowMask),belowKnowledge.Water);
         Assert.Null(freight.QuoteWaterLink(River(first), Water(frozen.Id)));
         Assert.Null(freight.QuoteWaterLink(River(first), River(distant.Residual.Edge)));
         Console.WriteLine($"LAB08G below_visual_mask_quoted={belowMask.Value}");
