@@ -17,7 +17,7 @@ internal sealed record SuefTimedCloseWitness(
     FoundationAuthoritativeEconomicSettlementPolicy Settlement,
     SuefEconomicCyclePolicy CyclePolicy,SuefBoundNaturalLogistics Provider,
     IReadOnlyList<SuefFounderStep> Commands,
-    IReadOnlyList<SuefTerrestrialFundingOrder> Funding,
+    IReadOnlyList<SuefEdgeFundingOrder> Funding,
     IReadOnlyList<FoundationConstructionWorkerAssignment> Construction,
     IReadOnlyList<FoundationPersistentWorkerSlice> Timeline,
     IReadOnlyList<SuefCalendarMotionEvent> MotionEvents,
@@ -50,7 +50,7 @@ internal sealed class SuefTimedEconomicClose
     internal static SuefTimedEconomicClose Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
         SuefPhysicalCalendarPolicy time,SuefBoundNaturalLogistics provider,
         FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,
-        SuefFirstEconomicPublication? previous=null,IEnumerable<SuefTerrestrialFundingOrder>? funding=null,
+        SuefFirstEconomicPublication? previous=null,IEnumerable<SuefEdgeFundingOrder>? funding=null,
         IEnumerable<FoundationConstructionWorkerAssignment>? construction=null)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -67,7 +67,7 @@ internal sealed class SuefTimedEconomicClose
         var taxes=settlement.TaxRates.ToDictionary(r=>r.Civilization,r=>r.GrossRevenueBasisPoints);
         if (!ReferenceEquals(policy.Cargo,settlement.Cargo) || !roster.ToHashSet().SetEquals(taxes.Keys))
             throw new ArgumentException("Exact tax roster and cargo policy required.");
-        var orders=funding?.ToArray() ?? Array.Empty<SuefTerrestrialFundingOrder>();
+        var orders=funding?.ToArray() ?? Array.Empty<SuefEdgeFundingOrder>();
         var assignments=construction?.ToArray() ?? Array.Empty<FoundationConstructionWorkerAssignment>();
         var physical=SuefPhysicalCalendar.Evaluate(session,commands,time,settlement.Demand,orders,provider,assignments);
         var opening=physical.CaptureSettlementLogistics(provider,previous);

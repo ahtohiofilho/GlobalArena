@@ -78,7 +78,7 @@ internal sealed class SuefPhysicalCalendar
 
     internal static SuefPhysicalCalendar Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
         SuefPhysicalCalendarPolicy policy,FoundationActivityCommodityDemandPolicy demand,
-        IReadOnlyList<SuefTerrestrialFundingOrder>? funding=null,SuefBoundNaturalLogistics? fundingProvider=null,
+        IReadOnlyList<SuefEdgeFundingOrder>? funding=null,SuefBoundNaturalLogistics? fundingProvider=null,
         IReadOnlyList<FoundationConstructionWorkerAssignment>? construction=null)
     {
         ArgumentNullException.ThrowIfNull(session);

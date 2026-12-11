@@ -4,7 +4,7 @@ using Session=GlobalArena.Runtime.WorldState.SuefGenesisExploration;
 
 namespace GlobalArena.Simulation.Foundation;
 
-/// <summary>Terrestrial construction after each worker's movement prefix.
+/// <summary>Ground and coastal construction after each worker's movement prefix.
 /// Use existing neutral work and progress law; share simultaneous completion
 /// equally, with deterministic micro-unit rounding. Completed projects
 /// commission in the verified runtime transition; no additional debit,
@@ -28,7 +28,7 @@ internal static class SuefTerrestrialConstructionCalendar
                 cursor[worker.Id]>=whole || worker.TacticalTileId is not { } tile ||
                 !projects.TryGetValue(assignment.ProjectId,out var project) ||
                 project.IsComplete || project.IsActivated || worker.Owner!=project.Investor ||
-                !fork.KnownLand(worker.Owner).Crossings.Any(c=>c.Edge==project.Edge&&(c.A==tile||c.B==tile)))
+                !fork.IsKnownConstructionSite(worker.Owner,project.Edge,tile))
                 throw new InvalidOperationException("Construction needs one owned unfinished incident project and available worker time.");
         }
         foreach(var group in assignments.GroupBy(a=>a.ProjectId).OrderBy(g=>g.Key))

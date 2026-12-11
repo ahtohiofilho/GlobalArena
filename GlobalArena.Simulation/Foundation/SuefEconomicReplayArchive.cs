@@ -14,7 +14,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefEconomicReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFE1");
-    internal const uint FormatVersion=6U; // commissioned terrestrial capital semantics
+    internal const uint FormatVersion=7U; // commissioned coastal capital semantics
     private const int MaxRows=1_000_000;
     private const int MaxOpeningBytes=128*1024*1024;
 
@@ -26,7 +26,7 @@ internal static class SuefEconomicReplayArchive
         cycle.RequireValid();
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        w.Write("GA-SUEF-ECONOMIC-POLICY-V6"); w.Write(time.EffortUnitsPerTurn);
+        w.Write("GA-SUEF-ECONOMIC-POLICY-V7"); w.Write(time.EffortUnitsPerTurn);
         var p=provider.Policy; var o=p.Operating; var c=p.Construction;
         w.Write(o.LandBaseMicro); w.Write(o.ReliefMicro); w.Write(o.ClimateMicro);
         w.Write(o.DrainageMicro); w.Write(o.TransferMicro); w.Write(o.ProgressiveDrainage);
@@ -126,7 +126,7 @@ internal static class SuefEconomicReplayArchive
                     steps[j]=new(new CivilizationId(r.ReadUInt64()),new PhysicalWorkerId(r.ReadUInt64()),
                         Tile(r.ReadUInt64()),Tile(r.ReadUInt64()));
                 int f=r.ReadInt32(); RequireCount(f); total=checked(total+f); RequireCount(total);
-                var funding=new SuefTerrestrialFundingOrder[f];
+                var funding=new SuefEdgeFundingOrder[f];
                 for(int j=0;j<f;j++)
                     funding[j]=new(new CivilizationId(r.ReadUInt64()),
                         new PhysicalTacticalEdgeId(geography.PhysicalIdentity.PhysicalParameters,new StrategicEdgeId(r.ReadUInt64())),r.ReadUInt64());

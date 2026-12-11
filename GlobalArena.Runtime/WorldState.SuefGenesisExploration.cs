@@ -96,15 +96,41 @@ public sealed partial class WorldState
         // Internal, geography-bound reservation only. No activated stock
         // or arbitrary cash input. Simulation derives the work quote from
         // the explicitly configured native construction policy.
-        internal void ReserveVerifiedTerrestrialConstruction(CivilizationId investor,
+        // Ground crossings use the established strict vertex knowledge
+        // predicate. Coastal terminals require known land and open water,
+        // and only the land endpoint can supply construction labor.
+        internal bool IsKnownConstructionSite(CivilizationId owner,PhysicalTacticalEdgeId edge,
+            PhysicalTacticalTileId? workerTile=null)
+        {
+            var surface=_geography.Surface;
+            var topology=surface.Source.World.PhysicalTopology;
+            if (edge.FineGoldbergParameters!=topology.Parameters ||
+                edge.FineStrategicEdgeId.Value==0UL ||
+                edge.FineStrategicEdgeId.Value>(ulong)topology.Edges.Count) return false;
+            var ends=topology.Edges[checked((int)edge.FineStrategicEdgeId.Value-1)].IncidentCellIds;
+            var a=ends[0]; var b=ends[1];
+            var sa=surface.SurfaceAt(a); var sb=surface.SurfaceAt(b);
+            if (sa==FoundationFineSurfaceKind.Land && sb==FoundationFineSurfaceKind.Land)
+                return KnownLand(owner).Crossings.Any(c=>c.Edge==edge&&
+                    (!workerTile.HasValue||c.A==workerTile.Value||c.B==workerTile.Value));
+            if (!((sa==FoundationFineSurfaceKind.Land&&sb==FoundationFineSurfaceKind.OpenWater)||
+                  (sb==FoundationFineSurfaceKind.Land&&sa==FoundationFineSurfaceKind.OpenWater))) return false;
+            var land=new PhysicalTacticalTileId(topology.Parameters,sa==FoundationFineSurfaceKind.Land?a:b);
+            var water=new PhysicalTacticalTileId(topology.Parameters,sa==FoundationFineSurfaceKind.Land?b:a);
+            if (workerTile.HasValue && workerTile.Value!=land) return false;
+            var known=Knowledge(owner).KnownTiles;
+            return known.Contains(land)&&known.Contains(water);
+        }
+
+        internal void ReserveVerifiedEdgeConstruction(CivilizationId investor,
             PhysicalTacticalEdgeId edge,ulong moneyMicro,ulong requiredWorkMicro)
         {
             if (!Current.Treasury.HasClosedEconomicCycle || Current.Transport.IsInitialized ||
                 moneyMicro==0UL || requiredWorkMicro==0UL ||
                 !Current.Civilizations.Civilizations.Contains(investor) ||
-                !KnownLand(investor).Crossings.Any(c=>c.Edge==edge) ||
+                !IsKnownConstructionSite(investor,edge) ||
                 Current.Constructions.Projects.Any(p=>p.Edge==edge&&(!p.IsActivated||p.Investor!=investor)))
-                throw new InvalidOperationException("SUEF funding needs earned cash, known terrestrial edge and free project slot.");
+                throw new InvalidOperationException("SUEF funding needs earned cash, known ground or coastal edge and free project slot.");
             _=Current.Constructions.Projects.Where(p=>p.Edge==edge)
                 .Aggregate(moneyMicro,(sum,p)=>checked(sum+p.FundedMoneyMicro));
             var id=Current.Constructions.Projects.Count==0?1UL:
