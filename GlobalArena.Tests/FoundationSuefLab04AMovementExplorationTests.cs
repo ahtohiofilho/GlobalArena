@@ -296,7 +296,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                     var exclusive = mid.Except(first).Except(last).ToHashSet();
                     if (!p.Concat(q).Concat(returnPath).Any(x => x != centers[region.Id] && exclusive.Contains(x)))
                         continue;
-                    var result = MeasureRegionalTriple(surface, topology, regions, centers,
+                    var result = MeasureRegionalTriple(surface, topology, regions, centers, boards,
                         left, region.Id, right, p, q, returnPath, exclusive, samples);
                     samples++;
                     if (result.MultiEffort < result.CenterEffort) improvements++;
@@ -325,6 +325,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         MeasureRegionalTriple(SuefRetentionIntegratedCandidate surface,
         StrategicTopology topology, StrategicTopology regions,
         IReadOnlyDictionary<StrategicCellId, StrategicCellId> centers,
+        IReadOnlyDictionary<StrategicCellId, IReadOnlyList<StrategicCellId>> boards,
         StrategicCellId a, StrategicCellId b, StrategicCellId c,
         StrategicCellId[] ab, StrategicCellId[] bc, StrategicCellId[] ca,
         HashSet<StrategicCellId> middle, int sample)
@@ -420,6 +421,17 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.NotEmpty(physical);
         long lowerBound = RouteEffort(scout, physical);
         Assert.True(lowerBound <= multi.Effort);
+        // Same fixture and same board references. Build a known graph once
+        // per measured pair and compute two shortest-path trees, one from
+        // each fixed endpoint. No repeated geometry or pairwise connectors.
+        // Scope is symmetric, static categorical effort only.
+        if (sample == 0)
+            _ = MeasurePreparedAnchorComparison(scout, topology, boards, origin, center,
+                destination, alternatives, before, single.Effort, multi.Effort);
+        var prepared = MeasurePreparedAnchorComparison(scout, topology, boards, origin, center,
+            destination, alternatives, before, single.Effort, multi.Effort);
+        Console.WriteLine(FormattableString.Invariant(
+            $"LAB05F sample={sample} known={before.Length} anchors={alternatives.Length} graph_edges={prepared.Edges} searches=2 settled={prepared.Settled} center_effort={single.Effort} multi_effort={multi.Effort} selected_anchor={prepared.Anchor.FineStrategicCellId.Value} prepared_ms={prepared.Ms:F3} prepared_bytes={prepared.Bytes}"));
         Console.WriteLine(FormattableString.Invariant(
             $"LAB05E sample={sample} regions={a.Value}/{b.Value}/{c.Value} known={before.Length} middle_anchors={alternatives.Length} physical={lowerBound} center_effort={single.Effort} multi_effort={multi.Effort} center_links={single.Links} multi_links={multi.Links} center_connectors={single.ConnectorCalls} multi_connectors={multi.ConnectorCalls} same_anchor_combinations={multi.SameAnchorCalls} center_ms={single.Ms:F3} multi_ms={multi.Ms:F3} center_bytes={single.Bytes} multi_bytes={multi.Bytes}"));
         Assert.Equal(before, scout.KnownTiles.ToArray());
@@ -427,6 +439,114 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(position, scout.Position);
         return (single.Effort, multi.Effort, single.Ms, multi.Ms, single.Bytes,
             multi.Bytes, multi.ConnectorCalls, multi.SameAnchorCalls);
+    }
+
+    private static (int Edges, int Settled, PhysicalTacticalTileId Anchor, double Ms, long Bytes)
+        MeasurePreparedAnchorComparison(SuefMovementExplorationCandidate scout,
+        StrategicTopology topology,
+        IReadOnlyDictionary<StrategicCellId, IReadOnlyList<StrategicCellId>> boards,
+        SuefRegionalAnchorCandidate origin, SuefRegionalAnchorCandidate center,
+        SuefRegionalAnchorCandidate destination, IReadOnlyList<SuefRegionalAnchorCandidate> alternatives,
+        IReadOnlyList<PhysicalTacticalTileId> known, long expectedCenter, long expectedMulti)
+    {
+        // Prepared board references came from the same physical topology.
+        // Validate the exact pair-exclusive memberships used by LAB-05A.
+        var left = boards[origin.Region].ToHashSet();
+        var middle = boards[center.Region].ToHashSet();
+        var right = boards[destination.Region].ToHashSet();
+        Assert.Contains(origin.Tile.FineStrategicCellId, left);
+        Assert.DoesNotContain(origin.Tile.FineStrategicCellId, middle);
+        Assert.Contains(destination.Tile.FineStrategicCellId, right);
+        Assert.DoesNotContain(destination.Tile.FineStrategicCellId, middle);
+        foreach (var anchor in alternatives)
+        {
+            Assert.Equal(center.Region, anchor.Region);
+            Assert.Contains(anchor.Tile.FineStrategicCellId, middle);
+            Assert.DoesNotContain(anchor.Tile.FineStrategicCellId, left);
+            Assert.DoesNotContain(anchor.Tile.FineStrategicCellId, right);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var nodes = known.ToHashSet();
+        var graph = nodes.ToDictionary(tile => tile,
+            _ => new List<(PhysicalTacticalTileId To, int Cost)>());
+        int edges = 0;
+        foreach (var tile in known)
+        foreach (var next in topology.Cells[checked((int)tile.FineStrategicCellId.Value - 1)].AdjacentCellIds)
+        {
+            var id = new PhysicalTacticalTileId(topology.Parameters, next);
+            if (!nodes.Contains(id) || next.Value <= tile.FineStrategicCellId.Value) continue;
+            var cost = scout.KnownStepEffort(tile, id);
+            var reverse = scout.KnownStepEffort(id, tile);
+            Assert.Equal(cost, reverse);
+            if (!cost.HasValue) continue;
+            graph[tile].Add((id, cost.Value));
+            graph[id].Add((tile, cost.Value));
+            edges++;
+        }
+        int settled = 0;
+        (Dictionary<PhysicalTacticalTileId, long> Distance,
+            Dictionary<PhysicalTacticalTileId, PhysicalTacticalTileId> Previous)
+            Search(PhysicalTacticalTileId source)
+        {
+            var distances = new Dictionary<PhysicalTacticalTileId, long> { [source] = 0 };
+            var previous = new Dictionary<PhysicalTacticalTileId, PhysicalTacticalTileId> { [source] = source };
+            var queue = new PriorityQueue<PhysicalTacticalTileId, (long Effort, ulong Id)>();
+            queue.Enqueue(source, (0, source.FineStrategicCellId.Value));
+            while (queue.TryDequeue(out var tile, out var priority))
+            {
+                if (distances[tile] != priority.Effort) continue;
+                settled++;
+                foreach (var edge in graph[tile].OrderBy(e => e.To.FineStrategicCellId.Value))
+                {
+                    long effort = checked(priority.Effort + edge.Cost);
+                    if (distances.TryGetValue(edge.To, out long old) && old <= effort) continue;
+                    distances[edge.To] = effort;
+                    previous[edge.To] = tile;
+                    queue.Enqueue(edge.To, (effort, edge.To.FineStrategicCellId.Value));
+                }
+            }
+            return (distances, previous);
+        }
+        var from = Search(origin.Tile);
+        var to = Search(destination.Tile);
+        long Cost(PhysicalTacticalTileId tile) =>
+            checked(from.Distance[tile] + to.Distance[tile]);
+        long centerCost = Cost(center.Tile);
+        var best = alternatives.Select(a => a.Tile).OrderBy(Cost)
+            .ThenBy(t => t.FineStrategicCellId.Value).First();
+        long multiCost = Cost(best);
+        PhysicalTacticalTileId[] Compose(PhysicalTacticalTileId via)
+        {
+            var path = new List<PhysicalTacticalTileId> { via };
+            while (path[^1] != origin.Tile) path.Add(from.Previous[path[^1]]);
+            path.Reverse();
+            var at = via;
+            while (at != destination.Tile)
+            {
+                at = to.Previous[at];
+                path.Add(at);
+            }
+            return path.ToArray();
+        }
+        var centerPath = Compose(center.Tile);
+        var multiPath = Compose(best);
+        sw.Stop();
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        // Assertions on the actual paths, outside timing. Verify both
+        // terminal identity and edge-by-edge parity against the reference.
+        Assert.Equal(expectedCenter, centerCost);
+        Assert.Equal(expectedMulti, multiCost);
+        Assert.Equal(origin.Tile, centerPath[0]);
+        Assert.Equal(destination.Tile, centerPath[^1]);
+        Assert.Contains(center.Tile, centerPath);
+        Assert.Equal(origin.Tile, multiPath[0]);
+        Assert.Equal(destination.Tile, multiPath[^1]);
+        Assert.Contains(best, multiPath);
+        Assert.All(centerPath.Concat(multiPath), tile => Assert.Contains(tile, nodes));
+        Assert.Equal(centerCost, RouteEffort(scout, centerPath));
+        Assert.Equal(multiCost, RouteEffort(scout, multiPath));
+        return (edges, settled, best, sw.Elapsed.TotalMilliseconds, bytes);
     }
 
     private static void AuditMultipleAnchors(SuefMovementExplorationCandidate scout,
