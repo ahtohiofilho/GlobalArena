@@ -18,15 +18,28 @@ jobs:
     steps:
       - name: Checkout report candidate
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Select workflow impact
+        id: impact
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 .github/ci/select_impacted_tests.py --workflow-gate
       - name: Setup .NET 10
+        if: steps.impact.outputs.run == 'true'
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
       - name: Build research executable
+        if: steps.impact.outputs.run == 'true'
         run: dotnet build GlobalArena.Console/GlobalArena.Console.csproj --configuration Release
       - name: Produce canonical fine-first depth report
+        if: steps.impact.outputs.run == 'true'
         run: dotnet run --no-build --configuration Release --project GlobalArena.Console/GlobalArena.Console.csproj -- --foundation-crossing-depth-report | tee r118-fine-depth.txt
       - name: Publish report
+        if: steps.impact.outputs.run == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: r118-fine-first-depth
