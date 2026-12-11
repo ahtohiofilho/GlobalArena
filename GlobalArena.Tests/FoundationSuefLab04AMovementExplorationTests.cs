@@ -292,6 +292,58 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(genesisHasher.Compute(loop09N.Current),genesisHasher.Compute(loaded09O.Current));
         Assert.Equal(loop09N.AcceptedSteps.ToArray(),loaded09O.AcceptedSteps.ToArray());
         Console.WriteLine($"LAB09O archive_bytes={bytes09O.Length} replay_equal=true resume_equal=true");
+        // LAB09P: actual coastal witness and a distant independent owner.
+        bool Open09P(StrategicCellId c)=>surface.SurfaceAt(c)==FoundationFineSurfaceKind.OpenWater;
+        var coast09P=topology.Cells.Select(c=>c.Id).First(c=>Land(c)&&Adjacent(c).Any(Open09P));
+        var coastRegion09P=boards.First(p=>p.Value.Contains(coast09P)).Key;
+        var inland09P=topology.Cells.Select(c=>c.Id).First(c=>Land(c)&&
+            c!=coast09P&&!Adjacent(c).Contains(coast09P)&&
+            !Adjacent(c).Any(n=>Adjacent(coast09P).Contains(n)));
+        var inlandRegion09P=boards.First(p=>p.Value.Contains(inland09P)).Key;
+        var founders09P=new PhysicalWorkerRuntimeState(new[]{
+            Worker09L(1UL,founderOwner,coastRegion09P,coast09P),
+            Worker09L(2UL,otherOwner09L,inlandRegion09P,inland09P)},true,true);
+        var session09P=SuefGenesisExploration.Create(preparedWorld,roster09L,founders09P);
+        var policy09P=new SuefNaturalOpeningPolicy(
+            new FoundationNaturalLogisticsCostPreview(250_000UL,0UL,0UL,0UL,125_000UL),
+            new FoundationMonetaryConstructionPolicy(100UL,200UL,100UL,0UL),
+            1_000_000UL,1_000_000UL,25_000UL,
+            new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
+            1_000_000L,1_000_000UL,500_000UL);
+        var provider09P=new SuefBoundNaturalLogistics(preparedWorld,policy09P);
+        var opening09P=provider09P.Capture(session09P);
+        Assert.Equal(genesisHasher.Compute(session09P.Current),opening09P.StateHash);
+        Assert.Equal(2,opening09P.Land.Count);
+        foreach(var owner09P in roster09L.Civilizations)
+        {
+            var actual09P=session09P.KnownLand(owner09P);
+            Assert.Equal(actual09P.Land.ToArray(),opening09P.Land[owner09P].KnownLand.ToArray());
+            Assert.Equal(actual09P.Crossings.Count,opening09P.Land[owner09P].QuotedCrossingCount);
+            Assert.All(opening09P.Land[owner09P].MixedGroundLinks,l=>Assert.Equal(500_000UL,l.AtoBHalfMicro));
+            var mixed09P=opening09P.Aquatic[owner09P].Freeze(opening09P.Land[owner09P],null,0U);
+            Assert.DoesNotContain(mixed09P.Links,l=>l.PortAccess.HasValue);
+        }
+        var expectedCoasts09P=Adjacent(coast09P).Where(Open09P)
+            .Select(c=>new FoundationAquaticBankAccess(coast09P,FoundationAquaticLocation.Sea(c))).ToArray();
+        var scales09P=opening09P.Aquatic[founderOwner].RepriceScales(null,0U);
+        Assert.NotEmpty(expectedCoasts09P);
+        Assert.All(expectedCoasts09P,c=>Assert.Contains(scales09P,s=>s.Access==c));
+        Assert.All(scales09P,s=>Assert.Equal(500_000UL,s.PhysicalHalfMicro));
+        Assert.DoesNotContain(opening09P.Aquatic[otherOwner09L].RepriceScales(null,0U),
+            s=>s.Access.Land==coast09P);
+        Assert.DoesNotContain(Id(coast09P),opening09P.Land[otherOwner09L].KnownLand);
+        Assert.False(session09P.Current.Transport.IsInitialized);
+        Assert.False(session09P.Current.Treasury.IsInitialized);
+        Assert.Throws<ArgumentException>(()=>provider09P.Capture(
+            SuefGenesisExploration.Create(alternateWorld,founderRoster,Founders(alternateRegion,Id(start)))));
+        var beforeLogistics09P=provider09P.Capture(session09L);
+        var restoredLogistics09P=provider09P.Capture(replay09L);
+        Assert.Equal(beforeLogistics09P.StateHash,restoredLogistics09P.StateHash);
+        Assert.Equal(beforeLogistics09P.Land[founderOwner].MixedGroundLinks.ToArray(),
+            restoredLogistics09P.Land[founderOwner].MixedGroundLinks.ToArray());
+        Assert.Equal(beforeLogistics09P.Aquatic[founderOwner].RepriceScales(null,0U).ToArray(),
+            restoredLogistics09P.Aquatic[founderOwner].RepriceScales(null,0U).ToArray());
+        Console.WriteLine($"LAB09P sellers={opening09P.Land.Count} coastal_stops={scales09P.Count} ports=0 replay_equal=true");
         var incident = regions.Cells.Where(c => boards[c.Id].Contains(start)).ToArray();
         Assert.NotEmpty(incident);
         var nearby = incident.SelectMany(c => c.AdjacentCellIds.Append(c.Id)).ToHashSet();
