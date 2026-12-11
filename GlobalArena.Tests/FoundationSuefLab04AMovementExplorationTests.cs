@@ -160,6 +160,148 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Console.WriteLine($"LAB04A G8/G48 seed={world.Seed} lake={lake.Value} detour_steps={around.Length-1} from_region={from.Value} to_region={to.Value} crossing_steps={scout.StepCount} explored={scout.KnownTiles.Count}");
         AuditMultipleAnchors(scout, topology, regions, boards, from, to,
             sourceAnchor, destinationAnchor, Land, Adjacent);
+        AuditRegionalAlternativeComparison(surface, topology, regions, boards, Land, Adjacent);
+    }
+
+    private static void AuditRegionalAlternativeComparison(
+        SuefRetentionIntegratedCandidate surface, StrategicTopology topology, StrategicTopology regions,
+        IReadOnlyDictionary<StrategicCellId, IReadOnlyList<StrategicCellId>> boards,
+        Func<StrategicCellId, bool> land, Func<StrategicCellId, IReadOnlyList<StrategicCellId>> adjacent)
+    {
+        // Control: nearest fine-cell centroid to the coarse centroid among
+        // the actual board members. No relocation of wet centers onto land.
+        var fine = StrategicSphericalGeometryGenerator.Generate(topology);
+        var coarse = StrategicSphericalGeometryGenerator.Generate(regions);
+        var centers = boards.ToDictionary(p => p.Key, p =>
+        {
+            var center = coarse.GetCell(p.Key).Center;
+            return p.Value.OrderByDescending(c =>
+            {
+                var v = fine.GetCell(c).Center;
+                return center.X * v.X + center.Y * v.Y + center.Z * v.Z;
+            }).ThenBy(c => c.Value).First();
+        });
+        StrategicCellId a = default, b = default, c = default;
+        StrategicCellId[] ab = Array.Empty<StrategicCellId>(), bc = Array.Empty<StrategicCellId>(),
+            ca = Array.Empty<StrategicCellId>();
+        HashSet<StrategicCellId> middle = new();
+        bool found = false;
+        foreach (var region in regions.Cells)
+        {
+            if (!land(centers[region.Id])) continue;
+            var neighbors = region.AdjacentCellIds.Where(r => land(centers[r]))
+                .OrderBy(r => r.Value).ToArray();
+            foreach (var left in neighbors)
+            {
+                foreach (var right in neighbors.Where(r => r.Value > left.Value &&
+                    !regions.Cells[checked((int)left.Value - 1)].AdjacentCellIds.Contains(r)))
+                {
+                    var first = boards[left].ToHashSet();
+                    var last = boards[right].ToHashSet();
+                    var mid = boards[region.Id].ToHashSet();
+                    if (mid.Contains(centers[left]) || mid.Contains(centers[right]) ||
+                        first.Contains(centers[region.Id]) || last.Contains(centers[region.Id]))
+                        continue;
+                    var union = first.Concat(mid).Concat(last).ToHashSet();
+                    bool Allowed(StrategicCellId tile) => union.Contains(tile) && land(tile);
+                    var p = FindPath(new[] { centers[left] }, x => x == centers[region.Id], adjacent, Allowed);
+                    var q = FindPath(new[] { centers[region.Id] }, x => x == centers[right], adjacent, Allowed);
+                    var r = FindPath(new[] { centers[right] }, x => x == centers[left], adjacent, Allowed);
+                    if (p.Length == 0 || q.Length == 0 || r.Length == 0) continue;
+                    var exclusive = mid.Except(first).Except(last).ToHashSet();
+                    if (!p.Concat(q).Concat(r).Any(x => x != centers[region.Id] && exclusive.Contains(x)))
+                        continue;
+                    a = left; b = region.Id; c = right; ab = p; bc = q; ca = r;
+                    middle = exclusive; found = true; break;
+                }
+                if (found) break;
+            }
+            if (found) break;
+        }
+        Assert.True(found, "Expected a connected three-region terrestrial center fixture with a second middle anchor.");
+        PhysicalTacticalTileId Id(StrategicCellId tile) => new(topology.Parameters, tile);
+        var scout = new SuefMovementExplorationCandidate(surface, Id(centers[a]));
+        // Identical discovery for both arms. Fixture chooses the walk, not
+        // the route solver. All three centers are actually visited.
+        foreach (var tile in ab.Skip(1).Concat(bc.Skip(1)).Concat(ca.Skip(1)))
+            Assert.Equal(SuefExplorationStepResult.Moved, scout.TryStep(Id(tile)));
+        var origin = new SuefRegionalAnchorCandidate(a, Id(centers[a]));
+        var destination = new SuefRegionalAnchorCandidate(c, Id(centers[c]));
+        var center = new SuefRegionalAnchorCandidate(b, Id(centers[b]));
+        var alternatives = ab.Concat(bc).Concat(ca).Where(middle.Contains).Distinct()
+            .OrderBy(x => x.Value).Select(x => new SuefRegionalAnchorCandidate(b, Id(x))).ToArray();
+        Assert.Contains(center, alternatives);
+        Assert.True(alternatives.Length > 1);
+        var control = new[] { origin, center, destination };
+        var expanded = alternatives.Append(origin).Append(destination).ToArray();
+        var before = scout.KnownTiles.ToArray();
+        long spent = scout.EffortSpent;
+        var position = scout.Position;
+
+        // Measure complete query cost (including geometry and all candidate
+        // routing). No wall-clock assertions on shared CI hardware.
+        (long Effort, int Links, int ConnectorCalls, double Ms, long Bytes) Measure(
+            SuefRegionalAnchorCandidate[] anchors)
+        {
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var links = scout.DeriveKnownRegionalConnections(regions, anchors);
+            var incoming = links.Where(l => l.FromRegion == a && l.ToRegion == b ||
+                l.FromRegion == b && l.ToRegion == a).Select(l =>
+                l.FromRegion == a ? l.PhysicalRoute.ToArray() : l.PhysicalRoute.Reverse().ToArray()).ToArray();
+            var outgoing = links.Where(l => l.FromRegion == b && l.ToRegion == c ||
+                l.FromRegion == c && l.ToRegion == b).Select(l =>
+                l.FromRegion == b ? l.PhysicalRoute.ToArray() : l.PhysicalRoute.Reverse().ToArray()).ToArray();
+            Assert.NotEmpty(incoming);
+            Assert.NotEmpty(outgoing);
+            long best = long.MaxValue;
+            int calls = 0;
+            foreach (var p in incoming)
+            foreach (var q in outgoing)
+            {
+                Assert.Equal(origin.Tile, p[0]);
+                Assert.Equal(destination.Tile, q[^1]);
+                var connector = scout.PlanKnownAnchorConnector(p[^1], q[0]);
+                calls++;
+                if (connector.Count == 0) continue;
+                Assert.Equal(p[^1], connector[0]);
+                Assert.Equal(q[0], connector[^1]);
+                var joined = p.Concat(connector.Skip(1)).Concat(q.Skip(1)).ToArray();
+                Assert.All(joined, tile => Assert.Contains(tile, before));
+                long cost = RouteEffort(scout, joined);
+                Assert.Equal(RouteEffort(scout, p) + RouteEffort(scout, connector) +
+                    RouteEffort(scout, q), cost);
+                best = Math.Min(best, cost);
+            }
+            sw.Stop();
+            Assert.NotEqual(long.MaxValue, best);
+            return (best, links.Count, calls, sw.Elapsed.TotalMilliseconds,
+                GC.GetAllocatedBytesForCurrentThread() - allocated);
+        }
+
+        // Warm both arms before paired observations. Results are exploratory
+        // single-thread allocations and timings, not production budgets.
+        var warmCenter = Measure(control);
+        var warmMulti = Measure(expanded);
+        Assert.Equal(2, warmCenter.Links);
+        Assert.True(warmMulti.Links > warmCenter.Links);
+        Assert.True(warmMulti.Effort <= warmCenter.Effort);
+        var physical = scout.PlanKnownAnchorConnector(origin.Tile, destination.Tile);
+        Assert.NotEmpty(physical);
+        long lowerBound = RouteEffort(scout, physical);
+        Assert.True(lowerBound <= warmMulti.Effort);
+        for (int i = 0; i < 3; i++)
+        {
+            var single = Measure(control);
+            var multi = Measure(expanded);
+            Assert.Equal(warmCenter.Effort, single.Effort);
+            Assert.Equal(warmMulti.Effort, multi.Effort);
+            Console.WriteLine(FormattableString.Invariant(
+                $"LAB05C sample={i} regions={a.Value}/{b.Value}/{c.Value} known={before.Length} middle_anchors={alternatives.Length} physical={lowerBound} center_effort={single.Effort} multi_effort={multi.Effort} center_links={single.Links} multi_links={multi.Links} center_connectors={single.ConnectorCalls} multi_connectors={multi.ConnectorCalls} center_ms={single.Ms:F3} multi_ms={multi.Ms:F3} center_bytes={single.Bytes} multi_bytes={multi.Bytes}"));
+        }
+        Assert.Equal(before, scout.KnownTiles.ToArray());
+        Assert.Equal(spent, scout.EffortSpent);
+        Assert.Equal(position, scout.Position);
     }
 
     private static void AuditMultipleAnchors(SuefMovementExplorationCandidate scout,
