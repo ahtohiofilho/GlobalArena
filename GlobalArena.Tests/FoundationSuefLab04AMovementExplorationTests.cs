@@ -1139,6 +1139,65 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                             { Route=ScaleRoute(scaledLeg with { CoastalScales=new[]{forgedStop,forgedStop} }) }));
                         Assert.Throws<ArgumentException>(()=>primitiveVoyage.PreviewCoastalScales(new[]{
                             foreignScale with { Seller=otherOwner }}));
+                        // LAB08X: one shared finite profile for a paid
+                        // coastal transfer and a stationary stop on that edge.
+                        var coastalQuote=coastNatural with { HypotheticalOwner=otherOwner,
+                            HypotheticalActivatedCapitalMicro=300UL };
+                        var combinedHistoryScope=new SuefAquaticResourceScope(freight,
+                            new[]{inPort,outPort,coastalQuote},allowed,
+                            new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
+                            1_000_000L,1_000_000UL,500_000UL,
+                            new Dictionary<FoundationAquaticBankAccess,FoundationSpillMixedLink>
+                                { [coastNatural.Access]=paidLink },seller,coastalScales:new[]{foreignScale});
+                        var sharedScaleOpening=combinedHistoryScope.FreezeCoastalScales(voyageLand,autonomyReference,autonomyLaw);
+                        var transferCapability=FoundationMaritimeAutonomyPreview.Capability(300UL,100UL);
+                        var transferLeg=new FoundationMaritimeLegQuote(coastNatural.Access,outPort.Access,2UL,
+                            transferCapability,paidLink.AtoBHalfMicro,primitiveLeg.ArrivalPhysicalHalfMicro,
+                            paidLink.SellerTariffHalfMicro,primitiveLeg.ArrivalTariffHalfMicro,
+                            primitiveVoyage.SeaQuote(2UL,transferCapability),new[]{primitiveLeg.AquaticWitness.Last()});
+                        var transferEvidence=autonomyEvidence with { DeliveryOrdinal=2UL,CargoMicro=2_000_000UL,
+                            Route=ScaleRoute(transferLeg) };
+                        var combinedHistory=combinedHistoryScope.NextCoastalScales(sharedScaleOpening,
+                            conversion.CargoUnitCode,new[]{scaleEvidence,transferEvidence},4U,2U);
+                        var sharedCoastalLoad=Assert.Single(combinedHistory.Quotes,q=>q.Profile.Resource==foreignScale.Resource);
+                        Assert.Equal(3_000_000UL,sharedCoastalLoad.ObservedCargoMicro);
+                        Assert.Equal(4,combinedHistory.Quotes.Count);
+                        Assert.True(sharedCoastalLoad.ForwardNextSurchargeHalfMicro>0UL);
+                        var coastMemoryKey=FoundationUniversalUseConsolidationPreview.Finite(foreignScale.Resource);
+                        Assert.True(combinedHistory.Memory[coastMemoryKey]<FoundationGroundUseConsolidationPreview.ShareScale);
+                        var sharedScaleNext=combinedHistoryScope.FreezeCoastalScales(voyageLand,autonomyReference,
+                            autonomyLaw,combinedHistory,250_000U);
+                        var nextScale=sharedScaleNext.Read(foreignScale.Access)!;
+                        var nextTransfer=sharedScaleNext.Autonomy.Terminal(foreignScale.Access);
+                        Assert.Equal(nextTransfer.AtoBHalfMicro,nextScale.PhysicalHalfMicro);
+                        Assert.Equal(nextTransfer.BtoAHalfMicro,nextScale.PhysicalHalfMicro);
+                        Assert.Equal(foreignScale.TariffHalfMicro,nextScale.TariffHalfMicro);
+                        Assert.Equal(checked(FoundationUniversalUseConsolidationPreview.Quote(coastMemoryKey.Kind,
+                            foreignScale.PhysicalHalfMicro,250_000U,combinedHistory.Memory[coastMemoryKey])+
+                            sharedCoastalLoad.ForwardNextSurchargeHalfMicro),nextScale.PhysicalHalfMicro);
+                        var idleScaleHistory=combinedHistoryScope.NextCoastalScales(sharedScaleNext,conversion.CargoUnitCode,
+                            Array.Empty<FoundationAutonomyDeliveryEvidence>(),4U,2U);
+                        var idleCoast=Assert.Single(idleScaleHistory.Quotes,q=>q.Profile.Resource==foreignScale.Resource);
+                        Assert.Equal(0UL,idleCoast.ObservedCargoMicro);
+                        Assert.True(idleCoast.ForwardNextSurchargeHalfMicro<sharedCoastalLoad.ForwardNextSurchargeHalfMicro);
+                        Assert.True(idleScaleHistory.Memory.GetValueOrDefault(coastMemoryKey,FoundationGroundUseConsolidationPreview.ShareScale)>
+                            combinedHistory.Memory[coastMemoryKey]);
+                        Assert.Throws<ArgumentException>(()=>combinedHistoryScope.NextCoastalScales(paidScaleOpening,
+                            conversion.CargoUnitCode,new[]{scaleEvidence},4U,2U));
+                        var beachHistoryScope=new SuefAquaticResourceScope(freight,new[]{inPort,outPort},allowed,
+                            new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
+                            1_000_000L,1_000_000UL,500_000UL,seller:seller,coastalScales:new[]{desertScale});
+                        var beachHistoryOpening=beachHistoryScope.FreezeCoastalScales(voyageLand,autonomyReference,autonomyLaw);
+                        Assert.DoesNotContain(beachHistoryOpening.Autonomy.Graph.Links,l=>l.PortAccess==desertScale.Access);
+                        var beachLeg=scaledLeg with { CoastalScales=new[]{new FoundationCoastalScaleWitness(1,
+                            desertScale.Access,desertScale.PhysicalHalfMicro,desertScale.TariffHalfMicro)} };
+                        var beachHistory=beachHistoryScope.NextCoastalScales(beachHistoryOpening,conversion.CargoUnitCode,
+                            new[]{scaleEvidence with { Route=ScaleRoute(beachLeg) }},4U,2U);
+                        Assert.Equal(1_000_000UL,Assert.Single(beachHistory.Quotes,q=>q.Profile.Resource==desertScale.Resource).ObservedCargoMicro);
+                        var beachNext=beachHistoryScope.FreezeCoastalScales(voyageLand,autonomyReference,autonomyLaw,beachHistory,250_000U);
+                        Assert.DoesNotContain(beachNext.Autonomy.Graph.Links,l=>l.PortAccess==desertScale.Access);
+                        Assert.Equal(0UL,beachNext.Read(desertScale.Access)!.TariffHalfMicro);
+                        Console.WriteLine($"LAB08X shared_coast_load={sharedCoastalLoad.ObservedCargoMicro} stop_only_load=1000000 shared_surcharge={sharedCoastalLoad.ForwardNextSurchargeHalfMicro} next_rate={nextScale.PhysicalHalfMicro}");
                         Console.WriteLine($"LAB08W scale_cargo={auditedScale.CoastalScaleCargoMicro} traversal_cargo={auditedScale.TraversalCargoMicro} owner_credit={auditedScale.ExternalTollsScaled}");
                         var tamperedLeg=fundedLeg with { OriginCapabilityMicro=primitiveLeg.OriginCapabilityMicro };
                         var tamperedStep=Assert.Single(fundedResult.Steps) with { MaritimeLeg=tamperedLeg };
