@@ -161,6 +161,97 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         AuditMultipleAnchors(scout, topology, regions, boards, from, to,
             sourceAnchor, destinationAnchor, Land, Adjacent);
         AuditRegionalAlternativeComparison(surface, topology, regions, boards, Land, Adjacent);
+        AuditMixedRegionalSurface(surface, topology, regions, boards, Land, Adjacent);
+    }
+
+    private static void AuditMixedRegionalSurface(
+        SuefRetentionIntegratedCandidate surface, StrategicTopology topology, StrategicTopology regions,
+        IReadOnlyDictionary<StrategicCellId, IReadOnlyList<StrategicCellId>> boards,
+        Func<StrategicCellId, bool> land, Func<StrategicCellId, IReadOnlyList<StrategicCellId>> adjacent)
+    {
+        PhysicalTacticalTileId Id(StrategicCellId tile) => new(topology.Parameters, tile);
+        // Board member count is a diagnostic proxy only: shared memberships
+        // are not area weights, and non-land includes lake and frozen water.
+        var landCounts = boards.ToDictionary(p => p.Key, p => p.Value.Count(land));
+        bool LandMajority(StrategicCellId r) => 2 * landCounts[r] > boards[r].Count;
+        bool AquaticMajority(StrategicCellId r) => 2 * landCounts[r] < boards[r].Count;
+        var centers = SuefGeometricIncidenceProbe.BoardCenterTiles(topology, regions, boards);
+        int mixed = boards.Count(p => landCounts[p.Key] > 0 && landCounts[p.Key] < p.Value.Count);
+        Assert.True(mixed > 0);
+        // Positive case: actual land continuity into a predominantly aquatic
+        // board whose geometric center itself is water. Search the real map,
+        // not a synthetic relabeling. No strategic label enters movement.
+        bool connected = false;
+        foreach (var region in regions.Cells.Where(r => AquaticMajority(r.Id) &&
+            landCounts[r.Id] > 0 && !land(centers[r.Id])))
+        {
+            var right = boards[region.Id].ToHashSet();
+            foreach (var neighbor in region.AdjacentCellIds.Where(LandMajority).OrderBy(r => r.Value))
+            {
+                var left = boards[neighbor].ToHashSet();
+                var union = left.Concat(right).ToHashSet();
+                var path = FindPath(left.Except(right).Where(land),
+                    tile => right.Contains(tile) && !left.Contains(tile),
+                    adjacent, tile => union.Contains(tile) && land(tile));
+                if (path.Length == 0) continue;
+                var scout = new SuefMovementExplorationCandidate(surface, Id(path[0]));
+                foreach (var tile in path.Skip(1))
+                    Assert.Equal(SuefExplorationStepResult.Moved, scout.TryStep(Id(tile)));
+                var link = scout.DeriveKnownRegionalConnection(regions, neighbor, region.Id,
+                    Id(path[0]), Id(path[^1]));
+                Assert.NotNull(link);
+                Assert.All(link.PhysicalRoute, tile => Assert.True(land(tile.FineStrategicCellId)));
+                Assert.Equal(RouteEffort(scout, link.PhysicalRoute), link.Effort);
+                Assert.Null(scout.DeriveKnownRegionalConnection(regions, neighbor, region.Id,
+                    Id(path[0]), Id(centers[region.Id])));
+                Assert.Throws<ArgumentException>(() =>
+                    new SuefMovementExplorationCandidate(surface, Id(centers[region.Id])));
+                Console.WriteLine($"LAB05D aquatic_board={region.Id.Value} land_refs={landCounts[region.Id]}/{right.Count} neighbor={neighbor.Value} wet_center={centers[region.Id].Value} land_anchor={path[^1].Value} edges={link.PhysicalRoute.Count - 1} effort={link.Effort}");
+                connected = true; break;
+            }
+            if (connected) break;
+        }
+        Assert.True(connected, "Expected a terrestrial connection into a mixed aquatic-majority board with wet center.");
+
+        // Negative case: global physical land components, independent of
+        // region membership and scout knowledge. Do not confuse lack of
+        // exploration or a blocked local corridor with global disconnection.
+        var component = new Dictionary<StrategicCellId, StrategicCellId>();
+        foreach (var cell in topology.Cells.Where(x => land(x.Id)))
+        {
+            if (!component.TryAdd(cell.Id, cell.Id)) continue;
+            var queue = new Queue<StrategicCellId>();
+            queue.Enqueue(cell.Id);
+            while (queue.TryDequeue(out var current))
+                foreach (var next in adjacent(current))
+                    if (land(next) && component.TryAdd(next, cell.Id)) queue.Enqueue(next);
+        }
+        int disconnectedPairs = 0;
+        foreach (var region in regions.Cells.Where(r => LandMajority(r.Id)))
+        foreach (var neighbor in region.AdjacentCellIds.Where(r => r.Value > region.Id.Value && LandMajority(r)))
+        {
+            var left = boards[region.Id].ToHashSet();
+            var right = boards[neighbor].ToHashSet();
+            var source = left.Except(right).Where(land).OrderBy(x => x.Value).ToArray();
+            var target = right.Except(left).Where(land).OrderBy(x => x.Value).ToArray();
+            if (source.Length == 0 || target.Length == 0) continue;
+            var a = source[0];
+            var b = target.FirstOrDefault(x => component[x] != component[a]);
+            if (!b.IsValid) continue;
+            disconnectedPairs++;
+            if (disconnectedPairs != 1) continue;
+            // This pair of endpoints has no terrestrial path anywhere,
+            // even if every physical tile were known. Other endpoints in
+            // the same regions may be connected; do not generalize.
+            Assert.Empty(FindPath(new[] { a }, x => x == b, adjacent, land));
+            var scout = new SuefMovementExplorationCandidate(surface, Id(a));
+            Assert.Empty(scout.PlanKnownRoute(Id(b)));
+            Assert.Null(scout.DeriveKnownRegionalConnection(regions, region.Id, neighbor, Id(a), Id(b)));
+            Console.WriteLine($"LAB05D disconnected_land_endpoints={a.Value}/{b.Value} land_boards={region.Id.Value}/{neighbor.Value} components={component[a].Value}/{component[b].Value}");
+        }
+        Console.WriteLine($"LAB05D mixed_boards={mixed} disconnected_land_majority_endpoint_pairs={disconnectedPairs}");
+        // Absence of a negative witness in this seed is reported, not
+        // treated as validation of the negative scenario.
     }
 
     private static void AuditRegionalAlternativeComparison(
@@ -170,17 +261,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
     {
         // Control: nearest fine-cell centroid to the coarse centroid among
         // the actual board members. No relocation of wet centers onto land.
-        var fine = StrategicSphericalGeometryGenerator.Generate(topology);
-        var coarse = StrategicSphericalGeometryGenerator.Generate(regions);
-        var centers = boards.ToDictionary(p => p.Key, p =>
-        {
-            var center = coarse.GetCell(p.Key).Center;
-            return p.Value.OrderByDescending(tileId =>
-            {
-                var v = fine.GetCell(tileId).Center;
-                return center.X * v.X + center.Y * v.Y + center.Z * v.Z;
-            }).ThenBy(tileId => tileId.Value).First();
-        });
+        var centers = SuefGeometricIncidenceProbe.BoardCenterTiles(topology, regions, boards);
         StrategicCellId a = default, b = default, c = default;
         StrategicCellId[] ab = Array.Empty<StrategicCellId>(), bc = Array.Empty<StrategicCellId>(),
             ca = Array.Empty<StrategicCellId>();
