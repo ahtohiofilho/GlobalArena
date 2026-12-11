@@ -1,0 +1,132 @@
+using GlobalArena.Runtime;
+using GlobalArena.World;
+using Session = GlobalArena.Runtime.WorldState.SuefGenesisExploration;
+
+namespace GlobalArena.Simulation.Foundation;
+
+/// <summary>Explicit laboratory natural freight references. No default
+/// balance, legacy transport deployment or gameplay policy serialization.</summary>
+internal sealed record SuefNaturalOpeningPolicy(
+    FoundationNaturalLogisticsCostPreview Operating,
+    FoundationMonetaryConstructionPolicy Construction,
+    ulong GroundCargo,ulong CoastCargo,ulong SeaRate,
+    FoundationLogisticsSensitivityReferences Sensitivity,
+    long RiverReferenceFlow,ulong RiverReferenceCargo,ulong SeaLearningCargo);
+
+/// <summary>Prepare natural land and coast stock from exact SUEF geography,
+/// never caller-provided edge rows. Capture all sellers from one canonical
+/// exploration session. Knowledge alone cannot authorize embarkation.
+/// This opening is a read adapter at genesis, not a monetary runtime ledger.</summary>
+internal sealed class SuefBoundNaturalLogistics
+{
+    private readonly SuefPreparedWorldGeography _geography;
+    private readonly SuefNaturalOpeningPolicy _policy;
+    private readonly SuefKnownAquaticAdmission _admission;
+    private readonly PhysicalTransportInfrastructureRuntimeState _natural;
+    private readonly SuefPreparedLandFreight _ground;
+
+    internal SuefBoundNaturalLogistics(SuefPreparedWorldGeography geography,SuefNaturalOpeningPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(geography);
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(policy.Operating);
+        ArgumentNullException.ThrowIfNull(policy.Construction);
+        ArgumentNullException.ThrowIfNull(policy.Sensitivity);
+        if (policy.GroundCargo is 0UL or ulong.MaxValue ||
+            policy.CoastCargo is 0UL or ulong.MaxValue || policy.SeaRate==0UL ||
+            policy.SeaLearningCargo is 0UL or ulong.MaxValue ||
+            policy.RiverReferenceFlow<=0 || policy.RiverReferenceCargo is 0UL or ulong.MaxValue)
+            throw new ArgumentException("Positive finite natural references required.",nameof(policy));
+        _geography=geography; _policy=policy;
+        var surface=geography.Surface;
+        var world=surface.Source.World;
+        var topology=world.PhysicalTopology;
+        _admission=new(surface,policy.SeaRate);
+        if (_admission.LandTopology.Identity!=geography.PhysicalIdentity)
+            throw new InvalidOperationException("Prepared logistics geography mismatch.");
+        var flows=surface.Edges.ToDictionary(e=>e.Residual.Edge,e=>e.Residual.FlowRaw);
+        var rows=new List<PhysicalTransportEdgeRuntimeRecord>();
+        foreach(var edge in topology.Edges)
+        {
+            var a=edge.IncidentCellIds[0]; var b=edge.IncidentCellIds[1];
+            var sa=surface.SurfaceAt(a); var sb=surface.SurfaceAt(b);
+            var ta=world.Tiles[checked((int)a.Value-1)];
+            var tb=world.Tiles[checked((int)b.Value-1)];
+            long delta=Math.Abs(ta.ElevationRaw-tb.ElevationRaw);
+            ulong rate,cargo,construction;
+            if (sa==FoundationFineSurfaceKind.Land && sb==FoundationFineSurfaceKind.Land)
+            {
+                // Drainage is a sparse directed network, not all physical edges.
+                // Ordinary crossings outside it have zero transverse runoff.
+                long flow=flows.GetValueOrDefault(edge.Id);
+                rate=policy.Operating.Ground(ta.TemperatureRaw,ta.MoistureRaw,
+                    tb.TemperatureRaw,tb.MoistureRaw,delta,flow);
+                cargo=policy.GroundCargo;
+                UInt128 squared=(UInt128)(ulong)delta*(ulong)delta;
+                construction=checked((ulong)((UInt128)policy.Construction.LandBaseCostMoneyMicro+
+                    (UInt128)policy.Construction.LandHeightSquaredCostMoneyMicro*squared/1_000_000UL/1_000_000UL));
+                construction=checked(construction+policy.Construction.RiverConstructionSurchargeMoneyMicro(flow));
+            }
+            else if ((sa==FoundationFineSurfaceKind.Land && sb==FoundationFineSurfaceKind.OpenWater) ||
+                     (sb==FoundationFineSurfaceKind.Land && sa==FoundationFineSurfaceKind.OpenWater))
+            {
+                var land=sa==FoundationFineSurfaceKind.Land?ta:tb;
+                // Existing half-edge approach hypothesis, not a new shore
+                // geometry model. No transverse river penalty on transfer.
+                rate=policy.Operating.Access(land.TemperatureRaw,land.MoistureRaw,delta/2);
+                cargo=policy.CoastCargo;
+                construction=policy.Construction.CoastBaseCostMoneyMicro;
+            }
+            else continue; // sea graph belongs to the aquatic provider; frozen water blocked
+            rows.Add(new(new PhysicalTacticalEdgeId(topology.Parameters,edge.Id),
+                PhysicalTransportOwnershipKind.NoInfrastructure,null,rate,cargo,0UL,construction));
+        }
+        // This is a terrestrial/coastal quote inventory, NOT the complete
+        // legacy all-crossings ledger. An empty natural domain is unsupported.
+        _natural=PhysicalTransportInfrastructureRuntimeState.CreateInitial(rows);
+        _ground=new(_admission.LandTopology,_natural);
+    }
+
+    internal sealed class Opening
+    {
+        internal WorldStateHash StateHash { get; }
+        internal IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight> Land { get; }
+        internal IReadOnlyDictionary<CivilizationId,SuefAquaticResourceScope> Aquatic { get; }
+        internal SuefAquaticResourceScope.Shared Shared { get; }
+        internal Opening(WorldStateHash hash,Dictionary<CivilizationId,SuefFrozenLandFreight> land,
+            Dictionary<CivilizationId,SuefAquaticResourceScope> aquatic,uint sensitivity)
+        {
+            StateHash=hash;
+            Land=new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight>(land);
+            Aquatic=new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,SuefAquaticResourceScope>(aquatic);
+            Shared=new(aquatic,land,sensitivity);
+        }
+    }
+
+    internal Opening Capture(Session session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var state=session.Current;
+        if (state.WorldBinding!=RuntimeWorldBinding.FromSuef(_geography) ||
+            state.SuefExploration is null || state.Revision!=0UL ||
+            state.Transport.IsInitialized || state.Treasury.IsInitialized)
+            throw new ArgumentException("Exact pre-economic SUEF session required.",nameof(session));
+        var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();
+        var aquatic=new Dictionary<CivilizationId,SuefAquaticResourceScope>();
+        var zeroCapital=new Dictionary<PhysicalTacticalEdgeId,ulong>();
+        foreach(var owner in state.Civilizations.Civilizations)
+        {
+            var revealed=session.Knowledge(owner);
+            // Exact surface reference and canonical observation comparison
+            // are checked by the existing session and prepared providers.
+            var territory=new SuefCivilizationTerritorySnapshot(owner,revealed);
+            land.Add(owner,territory.FreezeLand(_ground));
+            var prior=new SuefPriorAquaticWork(_admission,owner,1UL,null,null,new[]{owner});
+            aquatic.Add(owner,prior.CaptureCompleteCoastalScope(territory,_natural,zeroCapital,null,
+                _policy.Sensitivity,_policy.RiverReferenceFlow,_policy.RiverReferenceCargo,_policy.SeaLearningCargo));
+        }
+        if (!ReferenceEquals(state,session.Current))
+            throw new InvalidOperationException("Session changed during logistics capture.");
+        return new(new CanonicalWorldStateHasher().Compute(state),land,aquatic,_policy.Sensitivity.GroundMicro);
+    }
+}
