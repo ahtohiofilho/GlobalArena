@@ -292,6 +292,19 @@ public sealed class SuefPriorAquaticWork
         => CapturePaidAquaticScope(territory,CaptureKnownCoastalStock(territory,inventory,activatedCapital),
             inventory,riverBanks,sensitivity,referenceFlow,referenceCargo,seaLearningCargo,includeCoastalScales:true);
 
+    /// <summary>Shared transport opening for both land and coast. Native
+    /// committed transport investment is activated stock, not escrowed
+    /// funding. River-bank capital remains a separate physical asset.</summary>
+    internal SuefAquaticResourceScope CaptureCompleteCoastalScope(
+        SuefCivilizationTerritorySnapshot territory,SuefTransportCapitalOpening capital,
+        SuefRiverBankInventory? riverBanks,FoundationLogisticsSensitivityReferences sensitivity,
+        long referenceFlow,ulong referenceCargo,ulong seaLearningCargo)
+    {
+        ArgumentNullException.ThrowIfNull(capital);
+        return CaptureCompleteCoastalScope(territory,capital.Inventory,capital.ActivatedCapital,
+            riverBanks,sensitivity,referenceFlow,referenceCargo,seaLearningCargo);
+    }
+
     /// <summary>Opening river-bank rights are derived from the frozen bank
     /// inventory. No substitution of terrestrial or coastal inventory IDs.
     /// This rights-only projection does not execute foreign tariffs; use
