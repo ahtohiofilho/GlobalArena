@@ -20,12 +20,14 @@ internal sealed class SuefAquaticResourceScope
     private readonly SuefRiverBankInventory? _riverBanks;
     private readonly ulong _seaReference;
     private readonly Dictionary<FoundationAquaticBankAccess,ulong> _capabilities=new();
+    private readonly Dictionary<FoundationAquaticBankAccess,SuefCoastalScaleQuote> _scales=new();
 
     internal SuefAquaticResourceScope(SuefPreparedAquaticFreight provider,
         IEnumerable<FoundationAquaticPortQuote> ports, IEnumerable<SuefAdmittedWaterLink> water,
         FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo, ulong seaLearningCargo,
         IReadOnlyDictionary<FoundationAquaticBankAccess,FoundationSpillMixedLink>? paidPorts=null,
-        CivilizationId? seller=null, SuefRiverBankInventory? riverBanks=null)
+        CivilizationId? seller=null, SuefRiverBankInventory? riverBanks=null,
+        IEnumerable<SuefCoastalScaleQuote>? coastalScales=null)
     {
         _identity = provider.Identity;
         _seaReference=provider.SeaReference;
@@ -88,6 +90,28 @@ internal sealed class SuefAquaticResourceScope
                 sensitivity.PortMicro,p.HypotheticalActivatedCapitalMicro,p.ReferenceConstructionMoneyMicro),true) });
         }
         if (remainingPaid.Count!=0) throw new ArgumentException("Paid terminal absent from physical scope.");
+        var portLinks=_services.Where(x=>x.Link.PortAccess.HasValue).ToDictionary(x=>x.Link.PortAccess!.Value,x=>x.Link);
+        foreach(var stop in coastalScales ?? Enumerable.Empty<SuefCoastalScaleQuote>())
+        {
+            if (stop is null || seller is not { IsValid:true } || stop.Seller!=seller.Value || stop.Geography!=_identity ||
+                stop.Access.Water.Kind!=FoundationAquaticLocationKind.SeaTile ||
+                stop.Resource!=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,
+                    stop.Access.Land.Value,stop.Access.Water.Ordinal) || !stop.InventoryEdge.IsValid ||
+                stop.PhysicalHalfMicro==0UL || stop.ReferenceConstructionMoneyMicro==0UL ||
+                stop.ReferenceCargoMicro==0UL || stop.ReferenceCargoMicro==ulong.MaxValue ||
+                stop.InfrastructureOwner==seller || (stop.TariffHalfMicro!=0UL)!=(stop.InfrastructureOwner is { IsValid:true }) ||
+                !_scales.TryAdd(stop.Access,stop))
+                throw new ArgumentException("Invalid or duplicate admitted coastal scale.",nameof(coastalScales));
+            if (portLinks.TryGetValue(stop.Access,out var port) &&
+                (port.AtoBHalfMicro!=stop.PhysicalHalfMicro || port.BtoAHalfMicro!=stop.PhysicalHalfMicro ||
+                 port.SellerTariffHalfMicro!=stop.TariffHalfMicro || port.InfrastructureOwner!=stop.InfrastructureOwner ||
+                 (port.InventoryEdge.HasValue && port.InventoryEdge!=stop.InventoryEdge)))
+                throw new ArgumentException("Scale and transfer disagree on shared coastal price or title.",nameof(coastalScales));
+            // Reuse the exact existing finite profile. Register a stop-only
+            // coast without inventing a traversable port link.
+            _=Finite(new(stop.Resource,stop.PhysicalHalfMicro,stop.PhysicalHalfMicro,stop.ReferenceCargoMicro,
+                sensitivity.PortMicro,stop.ActivatedCapitalMicro,stop.ReferenceConstructionMoneyMicro),true);
+        }
         foreach (var pair in water)
         {
             var link = provider.QuoteWaterLink(pair.A,pair.B) ?? throw new ArgumentException("Unquoted water adjacency.");
@@ -133,29 +157,50 @@ internal sealed class SuefAquaticResourceScope
         }
     }
 
-    private FoundationSpillMixedLink[] Reprice(SuefAquaticHistory? prior,uint penalty)
+    private void RequireHistory(SuefAquaticHistory? prior)
     {
         if (prior is not null && !ReferenceEquals(prior.Scope,this))
             throw new ArgumentException("History belongs to another prepared resource scope.");
+    }
+
+    private static ulong Rate(SuefAquaticRatePart part,bool ab,SuefAquaticHistory? prior,uint penalty,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceQuote>? quotes)
+    {
+        ulong free=ab?part.FreeAB:part.FreeBA;
+        uint residual=prior?.Memory.GetValueOrDefault(part.MemoryKey,FoundationGroundUseConsolidationPreview.ShareScale)
+            ?? FoundationGroundUseConsolidationPreview.ShareScale;
+        ulong surcharge=0;
+        if (part.Profile is { } p && quotes is not null && quotes.TryGetValue(p.Resource,out var q))
+            surcharge=ab==part.ForwardAB?q.ForwardNextSurchargeHalfMicro:q.ReverseNextSurchargeHalfMicro;
+        return checked(FoundationUniversalUseConsolidationPreview.Quote(part.MemoryKey.Kind,free,penalty,residual)+surcharge);
+    }
+
+    internal IReadOnlyList<SuefCoastalScaleQuote> RepriceScales(SuefAquaticHistory? prior,uint penalty)
+    {
+        RequireHistory(prior);
+        var quotes=prior?.Quotes.ToDictionary(q=>q.Profile.Resource);
+        return Array.AsReadOnly(_scales.Values.OrderBy(p=>p.Access.Land.Value).ThenBy(p=>p.Access.Water.Ordinal)
+            .Select(p=>
+            {
+                var profile=_profiles[p.Resource];
+                var part=new SuefAquaticRatePart(FoundationUniversalUseConsolidationPreview.Finite(p.Resource),
+                    profile,profile.ForwardFreeHalfMicro,profile.ReverseFreeHalfMicro,true);
+                return p with { PhysicalHalfMicro=Rate(part,true,prior,penalty,quotes) };
+            }).ToArray());
+    }
+
+    private FoundationSpillMixedLink[] Reprice(SuefAquaticHistory? prior,uint penalty)
+    {
+        RequireHistory(prior);
         var quotes=prior?.Quotes.ToDictionary(q=>q.Profile.Resource);
         return _services.Select(s =>
         {
-            ulong Rate(SuefAquaticRatePart part,bool ab)
-            {
-                ulong free=ab?part.FreeAB:part.FreeBA;
-                uint residual=prior?.Memory.GetValueOrDefault(part.MemoryKey,FoundationGroundUseConsolidationPreview.ShareScale)
-                    ?? FoundationGroundUseConsolidationPreview.ShareScale;
-                ulong surcharge=0;
-                if (part.Profile is { } p && quotes is not null && quotes.TryGetValue(p.Resource,out var q))
-                    surcharge=ab==part.ForwardAB?q.ForwardNextSurchargeHalfMicro:q.ReverseNextSurchargeHalfMicro;
-                return checked(FoundationUniversalUseConsolidationPreview.Quote(part.MemoryKey.Kind,free,penalty,residual)+surcharge);
-            }
             // The native nonlinear auditor separates the mouth's ocean
             // learning surcharge from its directional river component.
             ulong mouthMemory=s.Parts.Where(p=>p.MemoryKey.Kind==FoundationUseConsolidationKind.MouthSeaHalf)
-                .Aggregate(0UL,(sum,p)=>checked(sum+Rate(p,true)-p.FreeAB));
-            return s.Link with { AtoBHalfMicro=s.Parts.Aggregate(0UL,(sum,p)=>checked(sum+Rate(p,true))),
-                BtoAHalfMicro=s.Parts.Aggregate(0UL,(sum,p)=>checked(sum+Rate(p,false))),
+                .Aggregate(0UL,(sum,p)=>checked(sum+Rate(p,true,prior,penalty,quotes)-p.FreeAB));
+            return s.Link with { AtoBHalfMicro=s.Parts.Aggregate(0UL,(sum,p)=>checked(sum+Rate(p,true,prior,penalty,quotes))),
+                BtoAHalfMicro=s.Parts.Aggregate(0UL,(sum,p)=>checked(sum+Rate(p,false,prior,penalty,quotes))),
                 MouthSeaConsolidationHalfMicro=mouthMemory };
         }).ToArray();
     }
@@ -177,6 +222,26 @@ internal sealed class SuefAquaticResourceScope
             FoundationMaritimeAutonomyPreview.CapabilityScale,law);
         var graph=Freeze(land,prior,penalty);
         return new SuefAutonomyOpening(this,prior,penalty,graph,_capabilities,_seaReference,referenceAutonomyHalfEdges,law);
+    }
+
+    /// <summary>Freeze registered stop and transfer prices on the same
+    /// lagged physical scope. Stop-only resources never become port links.</summary>
+    internal SuefCoastalScaleOpening FreezeCoastalScales(SuefFrozenLandFreight land,
+        ulong referenceAutonomyHalfEdges,FoundationMaritimeAutonomyLaw law,
+        SuefAquaticHistory? prior=null,uint penalty=0U)
+        => new(FreezeAutonomy(land,referenceAutonomyHalfEdges,law,prior,penalty),
+            RepriceScales(prior,penalty),historyBound:true);
+
+    internal SuefAquaticHistory NextCoastalScales(SuefCoastalScaleOpening opening,string cargoUnitCode,
+        IEnumerable<FoundationAutonomyDeliveryEvidence> deliveries,uint congestionRelaxation,uint learningRelaxation)
+    {
+        ArgumentNullException.ThrowIfNull(opening);
+        var autonomy=opening.Autonomy;
+        if (!ReferenceEquals(autonomy.Scope,this) || !opening.HistoryBound)
+            throw new ArgumentException("Coastal scale opening is not bound to this resource scope.",nameof(opening));
+        RequireOpening(autonomy.Graph,autonomy.Prior,autonomy.Penalty);
+        var audit=FoundationMixedRouteAuditor.AuditSuefCoastalScales(opening,cargoUnitCode,deliveries);
+        return ProjectNext(audit.Loads,autonomy.Prior,congestionRelaxation,learningRelaxation,audit.CoastalScaleLoads);
     }
 
     /// <summary>Project hypothetical cargo from selected, cost-audited graph
@@ -236,7 +301,8 @@ internal sealed class SuefAquaticResourceScope
     }
 
     private SuefAquaticHistory ProjectNext(IEnumerable<FoundationMixedDirectedCargoLoad> traffic,
-        SuefAquaticHistory? prior,uint congestionRelaxation,uint learningRelaxation)
+        SuefAquaticHistory? prior,uint congestionRelaxation,uint learningRelaxation,
+        IEnumerable<FoundationCoastalScaleCargoLoad>? coastalLoads=null)
     {
         var loads=new Dictionary<FoundationLogisticsResourceKey,ulong>();
         var observed=new Dictionary<FoundationUseConsolidationKey,ulong>();
@@ -249,6 +315,16 @@ internal sealed class SuefAquaticResourceScope
                 if(part.Profile is { } p)
                     loads[p.Resource]=checked(loads.GetValueOrDefault(p.Resource)+row.CargoMicro);
             }
+        }
+        foreach(var row in coastalLoads ?? Enumerable.Empty<FoundationCoastalScaleCargoLoad>())
+        {
+            if (!_scales.TryGetValue(row.Access,out var stop) || row.CargoMicro==0UL)
+                throw new InvalidOperationException("Unknown or empty audited coastal load.");
+            // Provisional one-operation full cargo equivalent; add once to
+            // the same key as port transfers, not to two directed traversals.
+            loads[stop.Resource]=checked(loads.GetValueOrDefault(stop.Resource)+row.CargoMicro);
+            var key=FoundationUniversalUseConsolidationPreview.Finite(stop.Resource);
+            observed[key]=checked(observed.GetValueOrDefault(key)+row.CargoMicro);
         }
         var next=FoundationLogisticsResourceCongestionPreview.Next(_profiles.Values,
             loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,prior?.Quotes);
@@ -325,23 +401,28 @@ internal sealed class SuefAutonomyOpening
 
 /// <summary>Detached initial-price stop preview bound to one seller and
 /// frozen graph. Audit uses the same immutable roster, never route-supplied
-/// prices or titles. Not yet an allocator or resource history input.</summary>
+/// prices or titles. Only registered openings participate in shared history; no allocator yet.</summary>
 internal sealed class SuefCoastalScaleOpening
 {
     private readonly Dictionary<FoundationAquaticBankAccess,SuefCoastalScaleQuote> _scales;
     private readonly FoundationDirectAutonomyRoutePreview _search;
     internal SuefAutonomyOpening Autonomy { get; }
+    internal bool HistoryBound { get; }
 
-    internal SuefCoastalScaleOpening(SuefAutonomyOpening autonomy,IEnumerable<SuefCoastalScaleQuote> scales)
+    internal SuefCoastalScaleOpening(SuefAutonomyOpening autonomy,IEnumerable<SuefCoastalScaleQuote> scales,
+        bool historyBound=false)
     {
         ArgumentNullException.ThrowIfNull(autonomy);
         ArgumentNullException.ThrowIfNull(scales);
         Autonomy=autonomy;
         var rows=scales.ToArray();
-        if (autonomy.Prior is not null || autonomy.Penalty!=0U ||
+        if ((!historyBound && (autonomy.Prior is not null || autonomy.Penalty!=0U)) ||
             rows.Any(p=>p is null || p.Seller!=autonomy.Graph.Seller ||
                 p.Geography!=autonomy.Graph.Identity || p.InfrastructureOwner==autonomy.Graph.Seller))
-            throw new ArgumentException("Initial coastal quote must belong to this seller and physical preparation.",nameof(scales));
+            throw new ArgumentException("Coastal quote must belong to this seller and physical preparation.",nameof(scales));
+        if (historyBound && !rows.SequenceEqual(autonomy.Scope.RepriceScales(autonomy.Prior,autonomy.Penalty)))
+            throw new ArgumentException("Coastal prices must match registered resource history.",nameof(scales));
+        HistoryBound=historyBound;
         _search=autonomy.CreateScaleSearch(rows);
         _scales=rows.ToDictionary(p=>p.Access);
     }
