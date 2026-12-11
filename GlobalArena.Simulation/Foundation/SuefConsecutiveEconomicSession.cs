@@ -12,6 +12,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed class SuefConsecutiveEconomicSession
 {
     private Session _physical;
+    private readonly Session _opening;
     private SuefEconomicCycle? _previous;
     private readonly SuefPhysicalCalendarPolicy _time;
     private readonly SuefBoundNaturalLogistics _provider;
@@ -35,8 +36,15 @@ internal sealed class SuefConsecutiveEconomicSession
             time.EffortUnitsPerTurn==0U || !ReferenceEquals(settlement.Cargo,policy.Cargo))
             throw new ArgumentException("Consecutive session requires unused genesis and fixed policies.");
         policy.RequireValid();
-        _physical=genesis.Fork(); _time=time; _provider=provider; _settlement=settlement; _policy=policy;
+        _opening=genesis.Fork(); _physical=_opening.Fork();
+        _time=time; _provider=provider; _settlement=settlement; _policy=policy;
     }
+
+    internal void WriteOpening(Stream destination) =>
+        SuefExplorationReplayArchive.Write(destination,_opening);
+
+    internal byte[] PolicyDigest() =>
+        SuefEconomicReplayArchive.PolicyDigest(_time,_provider,_settlement,_policy);
 
     internal SuefFirstEconomicPublication Advance(IEnumerable<SuefFounderStep> commands)
     {

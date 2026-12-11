@@ -618,6 +618,45 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Same(thirdClose09S.State,consecutive09S.Current);
         Assert.Equal(3,consecutive09S.Accepted.Count);
         Console.WriteLine($"LAB09S-C ordinal={consecutive09S.Current.Revision} cumulative_cash_exact=true replay_equal=true stale_rejected=true");
+        // LAB09S-D: durable replay commands, exact policy fingerprint, each
+        // published hash, deterministic re-encoding and resumed next close.
+        using var econArchive09SD=new MemoryStream();
+        SuefEconomicReplayArchive.Write(econArchive09SD,consecutive09S);
+        byte[] econBytes09SD=econArchive09SD.ToArray();
+        SuefConsecutiveEconomicSession Read09SD(byte[] bytes,SuefPhysicalCalendarPolicy speed)
+        {
+            using var input=new MemoryStream(bytes,writable:false);
+            return SuefEconomicReplayArchive.Read(input,preparedWorld,speed,
+                provider09P,settlement09Q,cyclePolicy09Q);
+        }
+        var restored09SD=Read09SD(econBytes09SD,halfPolicy09R);
+        Assert.Equal(genesisHasher.Compute(consecutive09S.Current),genesisHasher.Compute(restored09SD.Current));
+        Assert.Equal(consecutive09S.Current.Treasury.Accounts.ToArray(),restored09SD.Current.Treasury.Accounts.ToArray());
+        Assert.Equal(consecutive09S.Accepted.Select(p=>p.Hash).ToArray(),restored09SD.Accepted.Select(p=>p.Hash).ToArray());
+        using var rewritten09SD=new MemoryStream();
+        SuefEconomicReplayArchive.Write(rewritten09SD,restored09SD);
+        Assert.Equal(econBytes09SD,rewritten09SD.ToArray());
+        Assert.Throws<InvalidDataException>(()=>Read09SD(econBytes09SD,new SuefPhysicalCalendarPolicy(effort09R)));
+        Assert.Throws<InvalidDataException>(()=>Read09SD(econBytes09SD[..^1],halfPolicy09R));
+        Assert.Throws<InvalidDataException>(()=>Read09SD(econBytes09SD.Append((byte)0).ToArray(),halfPolicy09R));
+        // Change the first turn commitment, reject before later replay.
+        var damaged09SD=(byte[])econBytes09SD.Clone();
+        int genesisLength09SD=System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(damaged09SD.AsSpan(44,4));
+        int firstDigest09SD=checked(48+genesisLength09SD+4+4+32+4);
+        damaged09SD[firstDigest09SD]^=1;
+        Assert.Throws<InvalidDataException>(()=>Read09SD(damaged09SD,halfPolicy09R));
+        var resumed09SD=restored09SD.Advance(Array.Empty<SuefFounderStep>());
+        var continuous09SD=consecutive09S.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(continuous09SD.Hash,resumed09SD.Hash);
+        Assert.Equal(4UL,restored09SD.Current.Revision);
+        var unused09SD=new SuefConsecutiveEconomicSession(session09R,halfPolicy09R,
+            provider09P,settlement09Q,cyclePolicy09Q);
+        using var unusedArchive09SD=new MemoryStream();
+        SuefEconomicReplayArchive.Write(unusedArchive09SD,unused09SD);
+        Assert.Equal(0UL,Read09SD(unusedArchive09SD.ToArray(),halfPolicy09R).Current.Revision);
+        Assert.Throws<InvalidDataException>(()=>Read09SD(unusedArchive09SD.ToArray(),new SuefPhysicalCalendarPolicy(effort09R)));
+        Console.WriteLine($"LAB09S-D bytes={econBytes09SD.Length} resumed={restored09SD.Current.Revision} archive_equal=true tamper_rejected=true");
+
 
 
 
