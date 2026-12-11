@@ -13,7 +13,7 @@ internal sealed class SuefConsecutiveEconomicSession
 {
     private Session _physical;
     private readonly Session _opening;
-    private SuefEconomicCycle? _previous;
+    private SuefFirstEconomicPublication? _previous;
     private readonly SuefPhysicalCalendarPolicy _time;
     private readonly SuefBoundNaturalLogistics _provider;
     private readonly FoundationAuthoritativeEconomicSettlementPolicy _settlement;
@@ -63,7 +63,7 @@ internal sealed class SuefConsecutiveEconomicSession
         var next=verified.Physical.ForkPublished(publication.State);
         // No state, journal or prior checkpoint mutation before all checks.
         _accepted.Add(publication);
-        _physical=next; _previous=verified.Economic;
+        _physical=next; _previous=publication;
         return publication;
     }
 }

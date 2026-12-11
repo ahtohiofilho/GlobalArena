@@ -773,6 +773,62 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             mixedRestored10B.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine($"LAB10B events={events10B.Count} simultaneous_arrivals=2 permutation_equal=true carried_and_new=true replay_equal=true");
 
+        // LAB10C-A: actual full-turn coastal work, not a fabricated port
+        // candidate or caller-supplied interval. Own-only eligibility.
+        var coast10C=topology.Cells.Select(c=>c.Id).First(c=>Land(c)&&Adjacent(c).Any(Open09P)&&Adjacent(c).Any(Land));
+        var neighbor10C=Adjacent(coast10C).First(Land);
+        var region10C=boards.First(p=>p.Value.Contains(coast10C)).Key;
+        var worker10C=moving09R.WithTacticalLocationAndActivity(Id(coast10C),region10C,PhysicalWorkerActivity.Producing);
+        var foreign10C=Worker09L(2UL,otherOwner09L,region10C,coast10C);
+        var founders10C=new PhysicalWorkerRuntimeState(new[]{worker10C,foreign10C},true,true);
+        var initial10C=SuefGenesisExploration.Create(preparedWorld,roster09L,founders10C);
+        var move10C=new SuefFounderStep(founderOwner,first09L,Id(coast10C),Id(neighbor10C));
+        var effort10C=new SuefMovementExplorationCandidate(surface,Id(coast10C)).KnownStepEffort(Id(coast10C),Id(neighbor10C))!.Value;
+        var speed10C=new SuefPhysicalCalendarPolicy(checked((uint)(2*effort10C)));
+        var portSession10C=new SuefConsecutiveEconomicSession(initial10C,speed10C,provider09P,settlement09Q,cyclePolicy09Q);
+        var firstPorts10C=portSession10C.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Empty(firstPorts10C.Witness.AdmittedTerminals);
+        var ownWork10C=Assert.Single(firstPorts10C.Witness.ClosedWork);
+        Assert.Equal(founderOwner,ownWork10C.Owner);
+        Assert.Equal(Id(coast10C),ownWork10C.Node);
+        Assert.Equal(0U,ownWork10C.StartMicro);
+        Assert.Equal(1_000_000U,ownWork10C.DurationMicro);
+        var naturalBeaches10C=provider09P.Capture(initial10C).Aquatic[founderOwner].RepriceScales(null,0U);
+        Assert.Contains(naturalBeaches10C,s=>s.Access.Land==coast10C);
+        var secondPorts10C=portSession10C.Advance(new[]{move10C});
+        var active10C=secondPorts10C.Witness.AdmittedTerminals;
+        Assert.Equal(Adjacent(coast10C).Count(Open09P),active10C.Count);
+        Assert.All(active10C,p=>
+        {
+            Assert.Equal(founderOwner,p.Seller);
+            Assert.Equal(coast10C,p.Access.Land);
+            Assert.Equal(FoundationAquaticLocationKind.SeaTile,p.Access.Water.Kind);
+        });
+        var partialWork10C=Assert.Single(secondPorts10C.Witness.ClosedWork);
+        Assert.Equal(Id(neighbor10C),partialWork10C.Node);
+        Assert.Equal(500_000U,partialWork10C.StartMicro);
+        Assert.Equal(500_000U,partialWork10C.DurationMicro);
+        var thirdPorts10C=portSession10C.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Empty(thirdPorts10C.Witness.AdmittedTerminals);
+        Assert.Equal(1_000_000U,Assert.Single(thirdPorts10C.Witness.ClosedWork).DurationMicro);
+        Assert.Same(initial10C.Genesis,initial10C.Current);
+        var tampered10C=firstPorts10C.Witness with { ClosedWork=Array.Empty<FoundationPriorNodeWork>() };
+        Assert.Throws<InvalidOperationException>(()=>SuefTimedEconomicClose.ReplayAndVerify(initial10C,tampered10C));
+        var replayPorts10C=new SuefConsecutiveEconomicSession(initial10C,speed10C,provider09P,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(firstPorts10C.Hash,replayPorts10C.AdvanceVerified(firstPorts10C.Witness).Hash);
+        Assert.Throws<InvalidOperationException>(()=>replayPorts10C.AdvanceVerified(secondPorts10C.Witness with
+            { AdmittedTerminals=Array.Empty<SuefAdmittedNaturalTerminal>() }));
+        Assert.Same(replayPorts10C.Accepted[0].State,replayPorts10C.Current);
+        Assert.Equal(secondPorts10C.Hash,replayPorts10C.AdvanceVerified(secondPorts10C.Witness).Hash);
+        using var portsArchive10C=new MemoryStream();
+        SuefEconomicReplayArchive.Write(portsArchive10C,portSession10C);
+        var restoredPorts10C=Read09SD(portsArchive10C.ToArray(),speed10C);
+        Assert.Equal(thirdPorts10C.Hash,genesisHasher.Compute(restoredPorts10C.Current));
+        Assert.Equal(portSession10C.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            restoredPorts10C.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Console.WriteLine($"LAB10C-A prior_full_ports={active10C.Count} first=0 partial_next=0 foreign=0 replay_equal=true");
+
+
 
 
 

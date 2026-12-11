@@ -104,10 +104,16 @@ internal sealed class SuefBoundNaturalLogistics
         }
     }
 
-    internal Opening Capture(Session session)
+    internal Opening Capture(Session session,WorldState? beginning=null,SuefFirstEconomicPublication? previous=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         var state=session.Current;
+        beginning ??=state;
+        if (beginning.WorldBinding!=state.WorldBinding || beginning.Revision!=state.Revision ||
+            (previous is null ? beginning.Revision!=0UL :
+                previous.State.Revision!=beginning.Revision ||
+                previous.Hash!=new CanonicalWorldStateHasher().Compute(beginning)))
+            throw new InvalidOperationException("Natural terminal work requires exact preceding publication.");
         if (state.WorldBinding!=RuntimeWorldBinding.FromSuef(_geography) ||
             state.SuefExploration is null || state.Revision!=state.Treasury.LastSettledEconomicCycleOrdinal ||
             state.Transport.IsInitialized)
@@ -122,8 +128,11 @@ internal sealed class SuefBoundNaturalLogistics
             // are checked by the existing session and prepared providers.
             var territory=new SuefCivilizationTerritorySnapshot(owner,revealed);
             land.Add(owner,territory.FreezeLand(_ground));
-            // Natural-only scope: no prior-work entitlement is fabricated at any ordinal.
-            var prior=new SuefPriorAquaticWork(_admission,owner,1UL,null,null,new[]{owner});
+            // Own-only prior work until authoritative diplomatic access is
+            // integrated. Knowledge gained this turn can expose geometry,
+            // never create prior work or grant title.
+            var prior=new SuefPriorAquaticWork(_admission,owner,checked(state.Revision+1UL),
+                previous?.State.Revision,previous?.Witness.ClosedWork,new[]{owner});
             aquatic.Add(owner,prior.CaptureCompleteCoastalScope(territory,_natural,zeroCapital,null,
                 _policy.Sensitivity,_policy.RiverReferenceFlow,_policy.RiverReferenceCargo,_policy.SeaLearningCargo));
         }
