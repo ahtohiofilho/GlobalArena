@@ -35,12 +35,18 @@ public sealed class SuefKnownAquaticAdmission
     public SuefKnownAquaticServices Capture(SuefMovementExplorationCandidate scout,
         IEnumerable<FoundationAquaticPortQuote> eligiblePorts)
     {
-        ArgumentNullException.ThrowIfNull(scout);
+        return CaptureTerritory(SuefRevealedTerritorySnapshot.FromScout(scout),eligiblePorts);
+    }
+
+    public SuefKnownAquaticServices CaptureTerritory(SuefRevealedTerritorySnapshot territory,
+        IEnumerable<FoundationAquaticPortQuote> eligiblePorts)
+    {
+        ArgumentNullException.ThrowIfNull(territory);
         ArgumentNullException.ThrowIfNull(eligiblePorts);
-        // Also enforces exact surface-instance provenance of the scout.
-        var land=LandTopology.Capture(scout);
+        // Both modes use the same frozen knowledge and surface provenance.
+        var land=LandTopology.CaptureTerritory(territory);
         var landIds=land.Land.Select(t=>t.FineStrategicCellId).ToHashSet();
-        var known=scout.KnownTiles.Select(t=>t.FineStrategicCellId).ToHashSet();
+        var known=territory.KnownTiles.Select(t=>t.FineStrategicCellId).ToHashSet();
         StrategicCell Cell(StrategicCellId id)=>_topology.Cells[checked((int)id.Value-1)];
         StrategicEdge Edge(StrategicEdgeId id)=>_topology.Edges[checked((int)id.Value-1)];
         StrategicVertex Vertex(StrategicVertexId id)=>_topology.Vertices[checked((int)id.Value-1)];

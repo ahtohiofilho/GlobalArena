@@ -50,10 +50,16 @@ public sealed class SuefPreparedLandTopology
     public (IReadOnlyList<PhysicalTacticalTileId> Land, IReadOnlyList<SuefPreparedLandCrossing> Crossings)
         Capture(SuefMovementExplorationCandidate scout)
     {
-        ArgumentNullException.ThrowIfNull(scout);
-        if (!ReferenceEquals(scout.PhysicalSurface, _surface))
-            throw new ArgumentException("Scout belongs to another physical surface.", nameof(scout));
-        var known = scout.KnownTiles.Select(t => t.FineStrategicCellId).ToHashSet();
+        return CaptureTerritory(SuefRevealedTerritorySnapshot.FromScout(scout));
+    }
+
+    public (IReadOnlyList<PhysicalTacticalTileId> Land, IReadOnlyList<SuefPreparedLandCrossing> Crossings)
+        CaptureTerritory(SuefRevealedTerritorySnapshot territory)
+    {
+        ArgumentNullException.ThrowIfNull(territory);
+        if (!ReferenceEquals(territory.PhysicalSurface, _surface))
+            throw new ArgumentException("Territory belongs to another physical surface.", nameof(territory));
+        var known = territory.KnownTiles.Select(t => t.FineStrategicCellId).ToHashSet();
         var land = known.Where(c => _land[checked((int)c.Value - 1)])
             .OrderBy(c => c.Value).Select(c => new PhysicalTacticalTileId(_topology.Parameters, c)).ToArray();
         var candidates = land.SelectMany(t => _topology.Cells[checked((int)t.FineStrategicCellId.Value - 1)].IncidentEdgeIds)
