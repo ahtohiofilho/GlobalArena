@@ -281,7 +281,62 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(666_666UL, after);
         Assert.Equal(4, snapshot.Projects.Count);
         Assert.False(snapshot.Projects.Single(p => p.Id == 4UL).IsActivated);
+        AuditPhysicalRouteFreight(footprintProvider, scout, route, ab, bc, investor, stock);
         Console.WriteLine($"LAB06B activated_ab={stock[ab]} activated_bc={stock[bc]} pending_ab={pending.FundedMoneyMicro} residual_work={finished.UnusedEffortMicro} reference_cost={before} projected_cost={after}");
+    }
+
+    private static void AuditPhysicalRouteFreight(
+        SuefPhysicalInfrastructureCandidate footprintProvider, SuefMovementExplorationCandidate scout,
+        PhysicalTacticalTileId[] route, PhysicalTacticalEdgeId ab, PhysicalTacticalEdgeId bc,
+        CivilizationId investor, IReadOnlyDictionary<PhysicalTacticalEdgeId, ulong> activated)
+    {
+        // Actual LAB crossing IDs, explicit economic test vector. This
+        // two-row standalone inventory is NOT deployed to a WorldState.
+        // The existing project subtotal is input only to build the fixture;
+        // never add it again to the committed transport stock.
+        var natural = PhysicalTransportInfrastructureRuntimeState.CreateInitial(new[]
+        {
+            new PhysicalTransportEdgeRuntimeRecord(ab, PhysicalTransportOwnershipKind.NoInfrastructure,
+                null, 1_000_000UL, 1_000_000UL, 0UL, 100UL),
+            new PhysicalTransportEdgeRuntimeRecord(bc, PhysicalTransportOwnershipKind.NoInfrastructure,
+                null, 2_000_000UL, 500_000UL, 0UL, 100UL)
+        });
+        var first = natural.RecordMoneyInvestment(investor, ab, activated[ab]);
+        var both = first.RecordMoneyInvestment(investor, bc, activated[bc]);
+        SuefPhysicalRouteFreightObservation Read(PhysicalTransportInfrastructureRuntimeState inventory,
+            IReadOnlyList<PhysicalTacticalTileId> tiles) =>
+            SuefPhysicalRouteFreightProbe.Observe(footprintProvider, scout, tiles, inventory);
+        var baseline = Read(natural, route);
+        var one = Read(first, route);
+        var result = Read(both, route);
+        Assert.Equal(3_000_000UL, baseline.FreeCostMicro);
+        Assert.Equal(500_000UL, baseline.LegacyBottleneckCargoMicro);
+        Assert.Equal(500_000UL, baseline.UniversalBottleneckCargoMicro);
+        Assert.Equal(2_666_666UL, one.FreeCostMicro);
+        Assert.Equal(baseline.LegacyBottleneckCargoMicro, one.LegacyBottleneckCargoMicro);
+        Assert.Equal(baseline.UniversalBottleneckCargoMicro, one.UniversalBottleneckCargoMicro);
+        Assert.Equal(2_299_659UL, result.FreeCostMicro);
+        Assert.Equal(645_284UL, result.LegacyBottleneckCargoMicro);
+        Assert.Equal(612_372UL, result.UniversalBottleneckCargoMicro);
+        Assert.Equal(2, result.Crossings.Count);
+        Assert.Equal(ab, result.Crossings[0]);
+        Assert.Equal(bc, result.Crossings[1]);
+        var reverse = Read(both, route.Reverse().ToArray());
+        Assert.Equal(result.FreeCostMicro, reverse.FreeCostMicro);
+        Assert.Equal(result.LegacyBottleneckCargoMicro, reverse.LegacyBottleneckCargoMicro);
+        Assert.Equal(result.UniversalBottleneckCargoMicro, reverse.UniversalBottleneckCargoMicro);
+        Assert.Equal(result.Crossings.Reverse().ToArray(), reverse.Crossings.ToArray());
+        var loop = Read(both, new[] { route[0], route[1], route[0], route[1], route[2] });
+        Assert.Equal(result.FreeCostMicro + 2UL * 666_666UL, loop.FreeCostMicro);
+        Assert.Equal(4, loop.Crossings.Count);
+        Assert.Equal(125UL, both.Edges.Single(e => e.Edge == ab).CommittedInvestmentMoneyMicro!.Value);
+        Assert.Equal(50UL, both.Edges.Single(e => e.Edge == bc).CommittedInvestmentMoneyMicro!.Value);
+        Assert.Throws<ArgumentException>(() => Read(PhysicalTransportInfrastructureRuntimeState.Uninitialized, route));
+        var missing = PhysicalTransportInfrastructureRuntimeState.CreateInitial(new[] { natural.Edges.Single(e => e.Edge == ab) });
+        Assert.Throws<ArgumentException>(() => Read(missing, route));
+        Assert.Throws<ArgumentException>(() => Read(both, new[] { route[0], route[0] }));
+        Assert.Equal(0L, footprintProvider.TotalCompletedCapital);
+        Console.WriteLine($"LAB06C natural_cost={baseline.FreeCostMicro} one_edge_cost={one.FreeCostMicro} both_cost={result.FreeCostMicro} natural_bottleneck={baseline.LegacyBottleneckCargoMicro} legacy_bottleneck={result.LegacyBottleneckCargoMicro} universal_bottleneck={result.UniversalBottleneckCargoMicro} loop_cost={loop.FreeCostMicro}");
     }
 
     private static void AuditMixedRegionalSurface(
