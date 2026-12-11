@@ -1495,6 +1495,68 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.False(ordinaryCoastHistory.Memory.ContainsKey(
                             FoundationUniversalUseConsolidationPreview.Finite(desertScale.Resource)));
                         Console.WriteLine($"LAB08Z real_short_remote={ordinaryCoastMarket.RemoteGoodsMicro} ordinary_stop_cargo=0");
+                        // LAB09D: one integrated allocation, native
+                        // financial reconciliation and shared physical
+                        // close, including idle owners of paid resources.
+                        var closeOwnScale=Assert.Single(secondWork.CaptureCoastalScales(secondVoyageSnapshot,
+                            new[]{cheapStock},cheapInventory));
+                        var closeSecondScope=new SuefAquaticResourceScope(freight,new[]{inPort,outPort},allowed,
+                            new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
+                            1_000_000L,1_000_000UL,500_000UL,seller:otherOwner,coastalScales:new[]{closeOwnScale});
+                        var closeScope=new SuefAquaticResourceScope.Shared(
+                            new Dictionary<CivilizationId,SuefAquaticResourceScope>
+                                {[seller]=scaleMarketScope,[otherOwner]=closeSecondScope});
+                        var closeOpening=closeScope.Freeze(landsForHistory,1UL,autonomyLaw);
+                        var roster=new[]{seller,otherOwner};
+                        SuefEconomicCloseResult Close(SuefAquaticResourceScope.Shared.Opening openingClose,
+                            FoundationPhysicalCommodityMarketInputs input)=>
+                            SuefEconomicClose.Evaluate(openingClose,input,conversion,taxes,roster,
+                                input.TotalActiveCapacityMicroPerTurn,4U,2U);
+                        var close=Close(closeOpening,scaleInputs);
+                        Assert.False(close.Accounting.IsCommitted);
+                        Assert.Equal(withScaleMarket.GrossScaled,close.Accounting.GrossSalesScaled);
+                        Assert.Equal(withScaleMarket.FreightScaled,close.Accounting.PhysicalFreightScaled);
+                        Assert.Equal(withScaleMarket.TollScaled,close.Accounting.ExternalTollsScaled);
+                        Assert.Equal(withScaleMarket.TaxScaled,close.Accounting.RevenueTaxScaled);
+                        Assert.Equal(withScaleMarket.NetScaled,close.Accounting.NetSellerReceiptsScaled);
+                        Assert.Equal(2,close.Market.RouteAudits.Count);
+                        Assert.Empty(Assert.Single(close.Market.RouteAudits,a=>a.Seller==otherOwner).Deliveries);
+                        var idleOwnerAccount=Assert.Single(close.Accounting.Accounts,a=>a.Civilization==otherOwner);
+                        Assert.Equal(System.Numerics.BigInteger.Zero,idleOwnerAccount.SalesGrossScaled);
+                        Assert.Equal(withScaleMarket.TollScaled,idleOwnerAccount.TollIncomeScaled);
+                        Assert.Equal(marketScaleHistory.Quotes.ToArray(),close.NextAquaticHistory.Quotes.ToArray());
+                        var twoSellerInputs=new FoundationPhysicalCommodityMarketInputs(
+                            scaleInputs.DemandByCivilization.ToArray(),scaleInputs.MarketDemand.ToArray(),
+                            scaleInputs.SupplyLots.Select(l=>l.Tile==voyageDestinationTile?l with { Owner=otherOwner }:l).ToArray(),
+                            new[]{item},4,256_000_000UL,2_000_000UL);
+                        var twoClose=Close(closeOpening,twoSellerInputs);
+                        Assert.Equal(2_000_000UL,twoClose.Market.SoldGoodsMicro);
+                        Assert.All(twoClose.Market.RouteAudits,a=>Assert.NotEmpty(a.Deliveries));
+                        var paidCloseAudit=Assert.Single(twoClose.Market.RouteAudits,a=>a.Seller==seller);
+                        var ownCloseAudit=Assert.Single(twoClose.Market.RouteAudits,a=>a.Seller==otherOwner);
+                        Assert.True(paidCloseAudit.CoastalScaleCargoMicro>0UL);
+                        Assert.True(ownCloseAudit.CoastalScaleCargoMicro>0UL);
+                        Assert.Equal(0,ownCloseAudit.ExternalTollsScaled.Sign);
+                        Assert.Equal(twoClose.Market.TollScaled,paidCloseAudit.ExternalTollsScaled);
+                        Assert.Equal(twoClose.Market.TollScaled,
+                            Assert.Single(twoClose.Accounting.Accounts,a=>a.Civilization==otherOwner).TollIncomeScaled);
+                        var bothActualCargo=checked(paidCloseAudit.CoastalScaleCargoMicro+ownCloseAudit.CoastalScaleCargoMicro);
+                        Assert.Equal(bothActualCargo,Assert.Single(twoClose.NextAquaticHistory.Quotes,
+                            q=>q.Profile.Resource==cheapScale.Resource).ObservedCargoMicro);
+                        var closedNext=closeScope.Freeze(landsForHistory,1UL,autonomyLaw,twoClose.NextAquaticHistory,250_000U);
+                        var idleInputs=new FoundationPhysicalCommodityMarketInputs(scaleInputs.DemandByCivilization.ToArray(),
+                            scaleInputs.MarketDemand.ToArray(),Array.Empty<FoundationPhysicalSupplyLot>(),
+                            new[]{item},4,256_000_000UL,0UL);
+                        var idleClose=Close(closedNext,idleInputs);
+                        Assert.Equal(0UL,idleClose.Market.SoldGoodsMicro);
+                        Assert.Empty(idleClose.Accounting.Lines);
+                        Assert.All(idleClose.Accounting.Accounts,a=>Assert.Equal(0,a.TollIncomeScaled.Sign));
+                        Assert.All(idleClose.NextAquaticHistory.Quotes,q=>Assert.Equal(0UL,q.ObservedCargoMicro));
+                        Assert.Throws<ArgumentException>(()=>SuefEconomicClose.Evaluate(closeOpening,scaleInputs,
+                            conversion,taxes,roster,1UL,4U,2U));
+                        Assert.Throws<ArgumentException>(()=>SuefEconomicClose.Evaluate(closeOpening,scaleInputs,
+                            conversion,taxes,new[]{seller},2_000_000UL,4U,2U));
+                        Console.WriteLine($"LAB09D sold={twoClose.Market.SoldGoodsMicro} paid_stop_cargo={paidCloseAudit.CoastalScaleCargoMicro} own_stop_cargo={ownCloseAudit.CoastalScaleCargoMicro} shared_stop_cargo={bothActualCargo} idle_sold={idleClose.Market.SoldGoodsMicro}");
                         Console.WriteLine($"LAB08Y continuous_remote={noScaleMarket.RemoteGoodsMicro} scale_remote={withScaleMarket.RemoteGoodsMicro} stop_cargo={actualStopLoad.CargoMicro} next_remote={nextScaleMarket.RemoteGoodsMicro}");
                         Console.WriteLine($"LAB08X shared_coast_load={sharedCoastalLoad.ObservedCargoMicro} stop_only_load=1000000 shared_surcharge={sharedCoastalLoad.ForwardNextSurchargeHalfMicro} next_rate={nextScale.PhysicalHalfMicro}");
                         Console.WriteLine($"LAB08W scale_cargo={auditedScale.CoastalScaleCargoMicro} traversal_cargo={auditedScale.TraversalCargoMicro} owner_credit={auditedScale.ExternalTollsScaled}");

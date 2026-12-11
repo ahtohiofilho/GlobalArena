@@ -25,24 +25,19 @@ internal sealed record FoundationMixedTemporalFinancialResult(
 
 internal static class FoundationMixedTemporalFinancialBridge
 {
-    internal static FoundationMixedTemporalFinancialResult Evaluate(WorldState beginning,
-        WorldState freightSource, PhysicalTacticalIncidenceMap incidence,
-        FoundationFineFirstPhysicalGeography fine, FoundationTemporalEconomicTurnInputs calendar,
-        FoundationAuthoritativeEconomicSettlementPolicy policy, FoundationMixedTemporalSettlementConfiguration configuration,
-        IReadOnlyList<FoundationPhysicalPresenceDemand> installed, ulong ordinal)
+    // Shared pre-commit accounting, used by both the native temporal
+    // bridge and the detached SUEF close. No treasury publication.
+    internal static FoundationPhysicalEconomicAccountingProposal Reconcile(
+        FoundationPhysicalCommodityMarketInputs market,FoundationRiverShadowArm arm,
+        IEnumerable<CivilizationId> civilizations,ulong expectedProductionMicro)
     {
-        if (!ReferenceEquals(policy, configuration.Gameplay.Settlement) ||
-            beginning.WorldBinding != freightSource.WorldBinding)
-            throw new InvalidOperationException("Mixed journal requires its exact signed freight and settlement policy.");
-        var market = FoundationTemporalNativeMarketInputs.FromTemporal(beginning, calendar, policy.Demand, installed);
-        var arm = configuration.CongestionResearch?.MaritimeAutonomy is { } autonomy
-            ? FoundationRiverShadowMarket.EvaluateAutonomyCandidate(freightSource, configuration.World,
-                incidence, fine, configuration.Gameplay, market, autonomy.ReferenceAutonomyHalfEdges,
-                autonomy.Law, configuration.CongestionResearch)
-            : FoundationRiverShadowMarket.EvaluateMixedInputs(freightSource, configuration.World,
-                incidence, fine, configuration.Gameplay, market, configuration.CongestionResearch);
-        var sales = arm.Sales;
-        var roster = beginning.Civilizations.Civilizations.OrderBy(c => c.Value).ToArray();
+        var roster=civilizations.OrderBy(c=>c.Value).ToArray();
+        if (roster.Length==0 || roster.Any(c=>!c.IsValid) || roster.Distinct().Count()!=roster.Length ||
+            market.SupplyLots.Any(l=>!roster.Contains(l.Owner)) ||
+            market.DemandByCivilization.Any(d=>!roster.Contains(d.Owner)) ||
+            market.TotalActiveCapacityMicroPerTurn!=expectedProductionMicro)
+            throw new InvalidOperationException("Mixed accounting requires complete civilization and production evidence.");
+        var sales=arm.Sales;
         var lines = sales.Select(s => new FoundationPhysicalEconomicAccountingLine(s.Ordinal,
             s.Seller, s.Buyer, s.Source, s.Destination, s.Commodity, s.GoodsMicro, s.PriceMicro,
             s.GrossScaled, s.FreightScaled, s.TollScaled, s.TaxScaled, s.NetScaled)).ToArray();
@@ -65,7 +60,7 @@ internal static class FoundationMixedTemporalFinancialBridge
         var sold = sales.GroupBy(s => (s.Seller, s.Source, s.Occupation, s.Commodity))
             .ToDictionary(g => g.Key, g => g.Aggregate(0UL, (sum, s) => checked(sum + s.GoodsMicro)));
         if (supplied.Count != sold.Count || supplied.Any(p => sold.GetValueOrDefault(p.Key) != p.Value) ||
-            arm.SoldGoodsMicro != calendar.TotalProductionMicro ||
+            arm.SoldGoodsMicro != expectedProductionMicro ||
             result.GrossSalesScaled != arm.GrossScaled || result.PhysicalFreightScaled != arm.FreightScaled ||
             result.ExternalTollsScaled != arm.TollScaled || result.RevenueTaxScaled != arm.TaxScaled ||
             result.NetSellerReceiptsScaled != arm.NetScaled ||
@@ -73,6 +68,28 @@ internal static class FoundationMixedTemporalFinancialBridge
             accounts.Aggregate(BigInteger.Zero, (sum, a) => sum + a.SellerNetScaled + a.RevenueTaxScaled + a.TollIncomeScaled)
                 != arm.TreasuryCreditScaled)
             throw new InvalidOperationException("Mixed financial bridge failed exact goods and cash reconciliation.");
+        return result;
+    }
+
+    internal static FoundationMixedTemporalFinancialResult Evaluate(WorldState beginning,
+        WorldState freightSource, PhysicalTacticalIncidenceMap incidence,
+        FoundationFineFirstPhysicalGeography fine, FoundationTemporalEconomicTurnInputs calendar,
+        FoundationAuthoritativeEconomicSettlementPolicy policy, FoundationMixedTemporalSettlementConfiguration configuration,
+        IReadOnlyList<FoundationPhysicalPresenceDemand> installed, ulong ordinal)
+    {
+        if (!ReferenceEquals(policy, configuration.Gameplay.Settlement) ||
+            beginning.WorldBinding != freightSource.WorldBinding)
+            throw new InvalidOperationException("Mixed journal requires its exact signed freight and settlement policy.");
+        var market = FoundationTemporalNativeMarketInputs.FromTemporal(beginning, calendar, policy.Demand, installed);
+        var arm = configuration.CongestionResearch?.MaritimeAutonomy is { } autonomy
+            ? FoundationRiverShadowMarket.EvaluateAutonomyCandidate(freightSource, configuration.World,
+                incidence, fine, configuration.Gameplay, market, autonomy.ReferenceAutonomyHalfEdges,
+                autonomy.Law, configuration.CongestionResearch)
+            : FoundationRiverShadowMarket.EvaluateMixedInputs(freightSource, configuration.World,
+                incidence, fine, configuration.Gameplay, market, configuration.CongestionResearch);
+        var sales = arm.Sales;
+        var roster = beginning.Civilizations.Civilizations.OrderBy(c => c.Value).ToArray();
+        var result = Reconcile(market,arm,roster,calendar.TotalProductionMicro);
         var geometry = FoundationMixedTradeParticipantProjection.FromDeliveries(freightSource,
             configuration.World, incidence, fine, configuration.Gameplay, sales.Select(s =>
                 new FoundationMixedTradeDelivery(s.Ordinal, s.Seller, s.Buyer, s.Source, s.Destination,
