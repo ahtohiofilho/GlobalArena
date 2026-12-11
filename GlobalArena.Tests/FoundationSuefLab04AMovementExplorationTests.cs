@@ -265,6 +265,33 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(genesisHasher.Compute(loop09N.Current),genesisHasher.Compute(loopReplay09N.Current));
         Assert.Equal(finalObservation09N.KnownTiles.ToArray(),loopReplay09N.Current.SuefExploration!.Observations.Single().KnownTiles.ToArray());
         Console.WriteLine($"LAB09N same_position=true distinct_hash=true replay_equal=true known={initialObservation09N.KnownTiles.Count}->{finalObservation09N.KnownTiles.Count}");
+        // LAB09O: persist accepted commands, not caller-provided territory.
+        Assert.Equal(new[]{move09L},session09L.AcceptedSteps.ToArray());
+        Assert.Equal(new[]{out09N,back09N},loop09N.AcceptedSteps.ToArray());
+        using var archive09O=new MemoryStream();
+        SuefExplorationReplayArchive.Write(archive09O,loop09N);
+        var bytes09O=archive09O.ToArray();
+        archive09O.Position=0;
+        var loaded09O=SuefExplorationReplayArchive.Read(archive09O,preparedWorld);
+        Assert.Equal(genesisHasher.Compute(loop09N.Genesis),genesisHasher.Compute(loaded09O.Genesis));
+        Assert.Equal(genesisHasher.Compute(loop09N.Current),genesisHasher.Compute(loaded09O.Current));
+        Assert.Equal(loop09N.AcceptedSteps.ToArray(),loaded09O.AcceptedSteps.ToArray());
+        Assert.Equal(loop09N.Knowledge(founderOwner).KnownTiles.ToArray(),loaded09O.Knowledge(founderOwner).KnownTiles.ToArray());
+        using var repeated09O=new MemoryStream();
+        SuefExplorationReplayArchive.Write(repeated09O,loaded09O);
+        Assert.Equal(bytes09O,repeated09O.ToArray());
+        Assert.Throws<InvalidDataException>(()=>SuefExplorationReplayArchive.Read(new MemoryStream(bytes09O),alternateWorld));
+        Assert.Throws<InvalidDataException>(()=>SuefExplorationReplayArchive.Read(new MemoryStream(bytes09O[..^1]),preparedWorld));
+        Assert.Throws<InvalidDataException>(()=>SuefExplorationReplayArchive.Read(new MemoryStream(bytes09O.Append((byte)0).ToArray()),preparedWorld));
+        var corrupt09O=bytes09O.ToArray();
+        corrupt09O[^1]^=1;
+        Assert.Throws<InvalidDataException>(()=>SuefExplorationReplayArchive.Read(new MemoryStream(corrupt09O),preparedWorld));
+        // Resume from the restored session, preserving the accepted prefix.
+        Assert.Equal(SuefExplorationStepResult.Moved,loaded09O.TryStep(out09N));
+        Assert.Equal(SuefExplorationStepResult.Moved,loop09N.TryStep(out09N));
+        Assert.Equal(genesisHasher.Compute(loop09N.Current),genesisHasher.Compute(loaded09O.Current));
+        Assert.Equal(loop09N.AcceptedSteps.ToArray(),loaded09O.AcceptedSteps.ToArray());
+        Console.WriteLine($"LAB09O archive_bytes={bytes09O.Length} replay_equal=true resume_equal=true");
         var incident = regions.Cells.Where(c => boards[c.Id].Contains(start)).ToArray();
         Assert.NotEmpty(incident);
         var nearby = incident.SelectMany(c => c.AdjacentCellIds.Append(c.Id)).ToHashSet();
@@ -351,6 +378,18 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var crossReplay09M=SuefGenesisExploration.Replay(preparedWorld,founderRoster,crossRoster09M,commands09M);
         Assert.Equal(genesisHasher.Compute(crossSession09M.Current),genesisHasher.Compute(crossReplay09M.Current));
         Assert.Equal(crossFounder09M,crossSession09M.Genesis.Workers.Workers.Single());
+        // Actual disk round-trip with optional natal/demographic facts.
+        var file09O=Path.GetTempFileName();
+        try
+        {
+            using(var output09O=File.Create(file09O))
+                SuefExplorationReplayArchive.Write(output09O,crossSession09M);
+            using var input09O=File.OpenRead(file09O);
+            var disk09O=SuefExplorationReplayArchive.Read(input09O,preparedWorld);
+            Assert.Equal(crossFounder09M,disk09O.Genesis.Workers.Workers.Single());
+            Assert.Equal(genesisHasher.Compute(crossSession09M.Current),genesisHasher.Compute(disk09O.Current));
+        }
+        finally { File.Delete(file09O); }
         Console.WriteLine($"LAB09M canonical_position=true replay_hash_equal=true board_crossing_steps={commands09M.Count}");
         Assert.Equal(Id(crossing[^1]), scout.Position);
         Assert.Equal(crossing.Length - 1, scout.StepCount);

@@ -22,6 +22,8 @@ public sealed partial class WorldState
         private readonly Lazy<SuefPreparedLandTopology> _land;
         private readonly SuefPreparedWorldGeography _geography;
         private readonly Lazy<Dictionary<StrategicCellId,StrategicCellId>> _primaryRegions;
+        private readonly List<SuefFounderStep> _acceptedSteps=new();
+        public IReadOnlyList<SuefFounderStep> AcceptedSteps => Array.AsReadOnly(_acceptedSteps.ToArray());
         public WorldState Genesis { get; }
         public WorldState Current { get; private set; }
 
@@ -106,6 +108,7 @@ public sealed partial class WorldState
             if (result!=SuefExplorationStepResult.Moved)
                 throw new InvalidOperationException("Known crossing was not executable.");
             _territories[step.Owner].Observe(scout);
+            _acceptedSteps.Add(step);
             Current=next;
             return result;
         }
