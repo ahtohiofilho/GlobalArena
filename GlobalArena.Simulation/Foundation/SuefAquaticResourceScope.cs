@@ -352,7 +352,11 @@ internal sealed class SuefAquaticResourceScope
         private readonly Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile> _profiles=new();
         private readonly Dictionary<FoundationUseConsolidationKey,ulong> _references=new();
 
-        internal Shared(IReadOnlyDictionary<CivilizationId,SuefAquaticResourceScope> scopes)
+        private readonly Dictionary<CivilizationId,SuefFrozenLandFreight>? _land;
+        private readonly Dictionary<CivilizationId,Dictionary<(FoundationMixedLocation,FoundationMixedLocation),FoundationLogisticsResourceKey>> _groundIndex=new();
+
+        internal Shared(IReadOnlyDictionary<CivilizationId,SuefAquaticResourceScope> scopes,
+            IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight>? land=null,uint groundSensitivity=0U)
         {
             ArgumentNullException.ThrowIfNull(scopes);
             _scopes=scopes.ToDictionary(p=>p.Key,p=>p.Value);
@@ -373,6 +377,36 @@ internal sealed class SuefAquaticResourceScope
                     if (_references.TryGetValue(p.Key,out ulong old) && old!=p.Value)
                         throw new ArgumentException("Conflicting shared learning references.",nameof(scopes));
                     _references[p.Key]=p.Value;
+                }
+            }
+            if (land is null) return;
+            if (!_scopes.Keys.ToHashSet().SetEquals(land.Keys) ||
+                groundSensitivity>FoundationCapitalSensitiveCongestionPreview.SensitivityScale ||
+                land.Any(p=>p.Value is null || p.Key!=p.Value.Seller || p.Value.Identity!=_scopes[p.Key]._identity))
+                throw new ArgumentException("Ground history requires matching seller and geography.",nameof(land));
+            _land=land.ToDictionary(p=>p.Key,p=>p.Value);
+            foreach(var pair in _land)
+            {
+                var local=pair.Value.GroundProfiles.ToDictionary(p=>p.Resource,
+                    p=>p with { PrimitiveSensitivityMicro=groundSensitivity });
+                var edges=new Dictionary<(FoundationMixedLocation,FoundationMixedLocation),FoundationLogisticsResourceKey>();
+                foreach(var link in pair.Value.MixedGroundLinks)
+                {
+                    var key=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
+                        link.GroundEdge!.Value.Value);
+                    if (!local.TryGetValue(key,out var p) || link.AtoBHalfMicro!=p.ForwardFreeHalfMicro ||
+                        link.BtoAHalfMicro!=p.ReverseFreeHalfMicro || link.SellerTariffHalfMicro!=0UL)
+                        throw new ArgumentException("Ground history requires unrepriced opening links.",nameof(land));
+                    edges.Add((link.A,link.B),key); edges.Add((link.B,link.A),key);
+                }
+                if (edges.Count!=2*local.Count) throw new ArgumentException("Incomplete ground profile coverage.",nameof(land));
+                _groundIndex.Add(pair.Key,edges);
+                foreach(var p in local)
+                {
+                    if (_profiles.TryGetValue(p.Key,out var old) && old!=p.Value)
+                        throw new ArgumentException("Conflicting shared ground profile.",nameof(land));
+                    _profiles[p.Key]=p.Value;
+                    _references[FoundationUniversalUseConsolidationPreview.Finite(p.Key)]=p.Value.NaturalReferenceCargoMicro;
                 }
             }
         }
@@ -481,8 +515,14 @@ internal sealed class SuefAquaticResourceScope
             if (!_scopes.Keys.ToHashSet().SetEquals(land.Keys) ||
                 (prior is not null && !ReferenceEquals(prior.Owner,this)))
                 throw new ArgumentException("Shared opening must use its own complete roster and history.");
+            if (_land is not null && _land.Any(p=>!ReferenceEquals(p.Value,land[p.Key])))
+                throw new ArgumentException("Integrated opening requires its registered free ground graph.",nameof(land));
+            var groundQuotes=prior?.Quotes.Where(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.GroundCrossing)
+                .ToDictionary(q=>q.Profile.Resource) ?? new Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceQuote>();
+            var groundMemory=prior?.Memory ?? new Dictionary<FoundationUseConsolidationKey,uint>();
             return new(this,prior,penalty,_scopes.ToDictionary(p=>p.Key,p=>p.Value.FreezeCoastalScales(
-                land[p.Key],referenceAutonomyHalfEdges,law,prior?.View(p.Key),penalty)));
+                _land is null ? land[p.Key] : land[p.Key].RepriceGround(groundQuotes,groundMemory,penalty),
+                referenceAutonomyHalfEdges,law,prior?.View(p.Key),penalty)));
         }
 
         internal History Next(Opening opening,string cargoUnitCode,
@@ -512,6 +552,18 @@ internal sealed class SuefAquaticResourceScope
                     throw new ArgumentException("Duplicate or invalid global delivery ordinal.");
                 var audit=FoundationMixedRouteAuditor.AuditSuefCoastalScales(service,cargoUnitCode,rows);
                 scope.Accumulate(audit.Loads,audit.CoastalScaleLoads,loads,observed);
+                if (_land is not null)
+                {
+                    var index=_groundIndex[seller];
+                    foreach(var row in audit.Loads.Where(r=>r.Kind==FoundationMixedFreightLinkKind.Ground))
+                    {
+                        if (!index.TryGetValue((row.From,row.To),out var resource))
+                            throw new InvalidOperationException("Audited ground traversal absent from registered opening.");
+                        loads[resource]=checked(loads.GetValueOrDefault(resource)+row.CargoMicro);
+                        var key=FoundationUniversalUseConsolidationPreview.Finite(resource);
+                        observed[key]=checked(observed.GetValueOrDefault(key)+row.CargoMicro);
+                    }
+                }
             }
             // The inactive part of prior history has no admissible load,
             // but must decay once using the last known profile. New active

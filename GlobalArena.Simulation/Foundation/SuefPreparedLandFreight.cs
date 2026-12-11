@@ -79,6 +79,7 @@ public sealed class SuefPreparedLandFreight
         var known = _topology.CaptureTerritory(territory);
         var graph = new Dictionary<ulong, List<FoundationPhysicalTradeRouteCandidatePlanner.GraphEdge>>();
         var mixedLinks = new List<FoundationSpillMixedLink>();
+        var profiles = new List<FoundationLogisticsResourceProfile>();
         int quoted = 0;
         foreach (var edge in known.Crossings)
         {
@@ -89,6 +90,8 @@ public sealed class SuefPreparedLandFreight
             if (free == 0) throw new InvalidOperationException("Nonpositive land rate.");
             var resource = new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
                 edge.Edge.FineStrategicEdgeId.Value);
+            profiles.Add(new(resource,free,free,row.CargoMicroAtReferenceLoad,0U,
+                row.CommittedInvestmentMoneyMicro.GetValueOrDefault(),row.NaturalConstructionCostMoneyMicro));
             var key = FoundationUniversalUseConsolidationPreview.Finite(resource);
             uint residual = memory?.GetValueOrDefault(key, FoundationGroundUseConsolidationPreview.ShareScale)
                 ?? FoundationGroundUseConsolidationPreview.ShareScale;
@@ -109,7 +112,7 @@ public sealed class SuefPreparedLandFreight
                 InventoryEdge: edge.Edge, InfrastructureOwner: row.InfrastructureOwner));
             quoted++;
         }
-        return new(_topology.Identity, seller, territory.RiverCutoffRaw, known.Land, graph, quoted, mixedLinks);
+        return new(_topology.Identity, seller, territory.RiverCutoffRaw, known.Land, graph, quoted, mixedLinks,profiles);
     }
 }
 
@@ -127,16 +130,48 @@ public sealed class SuefFrozenLandFreight
     public int QuotedCrossingCount { get; }
     internal IReadOnlyList<PhysicalTacticalTileId> KnownLand { get; }
     internal IReadOnlyList<FoundationSpillMixedLink> MixedGroundLinks { get; }
+    internal IReadOnlyList<FoundationLogisticsResourceProfile> GroundProfiles { get; }
 
     internal SuefFrozenLandFreight(SuefPhysicalGeographyIdentity identity, CivilizationId seller,
         long cutoff, IReadOnlyList<PhysicalTacticalTileId> known,
         Dictionary<ulong, List<FoundationPhysicalTradeRouteCandidatePlanner.GraphEdge>> graph, int quoted,
-        IReadOnlyList<FoundationSpillMixedLink> mixedLinks)
+        IReadOnlyList<FoundationSpillMixedLink> mixedLinks,
+        IReadOnlyList<FoundationLogisticsResourceProfile> profiles)
     {
         Identity = identity; Seller = seller; RiverCutoffRaw = cutoff;
         _known = known.ToHashSet(); _graph = graph; QuotedCrossingCount = quoted;
         KnownLand = Array.AsReadOnly(known.ToArray());
         MixedGroundLinks = Array.AsReadOnly(mixedLinks.ToArray());
+        GroundProfiles=Array.AsReadOnly(profiles.ToArray());
+    }
+
+    internal SuefFrozenLandFreight RepriceGround(
+        IReadOnlyDictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceQuote> prior,
+        IReadOnlyDictionary<FoundationUseConsolidationKey,uint> memory,uint penalty)
+    {
+        var profiles=GroundProfiles.ToDictionary(p=>p.Resource);
+        var graph=new Dictionary<ulong,List<FoundationPhysicalTradeRouteCandidatePlanner.GraphEdge>>();
+        var links=new List<FoundationSpillMixedLink>();
+        foreach(var link in MixedGroundLinks)
+        {
+            var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
+                link.GroundEdge!.Value.Value);
+            var profile=profiles[resource];
+            var key=FoundationUniversalUseConsolidationPreview.Finite(resource);
+            var surcharge=prior.GetValueOrDefault(resource)?.ForwardNextSurchargeHalfMicro ?? 0UL;
+            ulong rate=checked(FoundationUniversalUseConsolidationPreview.Quote(key.Kind,profile.ForwardFreeHalfMicro,
+                penalty,memory.GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale))+surcharge);
+            if (rate==ulong.MaxValue) throw new OverflowException("Reserved unreachable rate.");
+            var priced=link with { AtoBHalfMicro=rate,BtoAHalfMicro=rate };
+            links.Add(priced);
+            void Add(FoundationMixedLocation from,FoundationMixedLocation to)
+            {
+                if (!graph.TryGetValue(from.Ordinal,out var list)) graph.Add(from.Ordinal,list=new());
+                list.Add(new(to.Ordinal,link.InventoryEdge!.Value,rate,0UL,null));
+            }
+            Add(link.A,link.B); Add(link.B,link.A);
+        }
+        return new(Identity,Seller,RiverCutoffRaw,KnownLand,graph,QuotedCrossingCount,links,GroundProfiles);
     }
 
     public IReadOnlyDictionary<PhysicalTacticalTileId, SuefFrozenLandRoute?> FindRoutes(
