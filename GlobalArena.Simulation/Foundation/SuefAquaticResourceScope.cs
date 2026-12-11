@@ -344,8 +344,8 @@ internal sealed class SuefAquaticResourceScope
     /// <summary>Fixed-roster detached cross-seller aquatic history. Physical
     /// profiles and learning references form a union, not a sum of capacities.
     /// Each opening sees only its own scope and the corresponding prior rows.
-    /// Knowledge/capital/rights changes and canonical turn persistence are
-    /// intentionally outside this increment.</summary>
+    /// Rebase preserves physical history through roster/capital changes.
+    /// Canonical turn persistence remains outside this increment.</summary>
     internal sealed class Shared
     {
         private readonly Dictionary<CivilizationId,SuefAquaticResourceScope> _scopes;
@@ -382,17 +382,31 @@ internal sealed class SuefAquaticResourceScope
             internal Shared Owner { get; }
             internal IReadOnlyList<FoundationLogisticsResourceQuote> Quotes { get; }
             internal IReadOnlyDictionary<FoundationUseConsolidationKey,uint> Memory { get; }
+            internal IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> References { get; }
             private readonly Dictionary<CivilizationId,SuefAquaticHistory> _views;
             internal History(Shared owner,IReadOnlyList<FoundationLogisticsResourceQuote> quotes,
-                IReadOnlyDictionary<FoundationUseConsolidationKey,uint> memory)
+                IReadOnlyDictionary<FoundationUseConsolidationKey,uint> memory,
+                IReadOnlyDictionary<FoundationUseConsolidationKey,ulong>? references=null)
             {
                 Owner=owner;
-                Quotes=Array.AsReadOnly(quotes.ToArray());
+                // Retain dormant resources only while a real history remains.
+                // Active zero-load profiles are still covered by local views.
+                Quotes=Array.AsReadOnly(quotes.Where(q=>owner._profiles.ContainsKey(q.Profile.Resource) ||
+                    q.ForwardNextSurchargeHalfMicro!=0UL || q.ReverseNextSurchargeHalfMicro!=0UL ||
+                    memory.ContainsKey(FoundationUniversalUseConsolidationPreview.Finite(q.Profile.Resource)))
+                    .ToArray());
                 Memory=new System.Collections.ObjectModel.ReadOnlyDictionary<FoundationUseConsolidationKey,uint>(
                     memory.ToDictionary(p=>p.Key,p=>p.Value));
+                References=new System.Collections.ObjectModel.ReadOnlyDictionary<FoundationUseConsolidationKey,ulong>(
+                    (references ?? owner._references).Where(p=>owner._references.ContainsKey(p.Key) ||
+                        Memory.ContainsKey(p.Key)).ToDictionary(p=>p.Key,p=>p.Value));
+                var index=Quotes.ToDictionary(q=>q.Profile.Resource);
+                // Project using local keys rather than scanning the full
+                // shared union again for every civilization.
                 _views=owner._scopes.ToDictionary(p=>p.Key,p=>new SuefAquaticHistory(p.Value,
-                    Quotes.Where(q=>p.Value._profiles.ContainsKey(q.Profile.Resource)).ToArray(),
-                    Memory.Where(m=>p.Value._references.ContainsKey(m.Key)).ToDictionary(m=>m.Key,m=>m.Value)));
+                    p.Value._profiles.Keys.OrderBy(k=>k.Kind).ThenBy(k=>k.Primary).ThenBy(k=>k.Secondary)
+                        .Select(k=>index[k]).ToArray(),
+                    p.Value._references.Keys.Where(Memory.ContainsKey).ToDictionary(k=>k,k=>Memory[k])));
             }
             internal SuefAquaticHistory View(CivilizationId seller)=>_views[seller];
         }
@@ -409,6 +423,55 @@ internal sealed class SuefAquaticResourceScope
                 Owner=owner; Prior=prior; Penalty=penalty;
                 Sellers=new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,SuefCoastalScaleOpening>(sellers);
             }
+        }
+
+        /// <summary>Explicit transition of a closed physical history to a
+        /// new prepared roster. No time advances here. Current profiles
+        /// replace old capital/free rates, absolute lagged surcharge and
+        /// learning remain; dormant history is never an admitted service.
+        /// Stable natural references are required within the same geography.
+        /// This is detached evidence, not a canonical turn journal.</summary>
+        internal History Rebase(History previous)
+        {
+            ArgumentNullException.ThrowIfNull(previous);
+            var oldScope=previous.Owner._scopes.Values.First();
+            var newScope=_scopes.Values.First();
+            if (oldScope._identity!=newScope._identity || oldScope._seaReference!=newScope._seaReference)
+                throw new ArgumentException("History belongs to a different physical preparation or sea law.",nameof(previous));
+            var old=previous.Quotes.ToDictionary(q=>q.Profile.Resource);
+            foreach(var p in _profiles)
+            {
+                if (!old.TryGetValue(p.Key,out var quote)) continue;
+                var prior=quote.Profile; var current=p.Value;
+                if (prior.NaturalReferenceCargoMicro!=current.NaturalReferenceCargoMicro ||
+                    prior.ReferenceConstructionMoneyMicro!=current.ReferenceConstructionMoneyMicro ||
+                    prior.PrimitiveSensitivityMicro!=current.PrimitiveSensitivityMicro ||
+                    (prior.ActivatedCapitalMoneyMicro==current.ActivatedCapitalMoneyMicro &&
+                        (prior.ForwardFreeHalfMicro!=current.ForwardFreeHalfMicro ||
+                         prior.ReverseFreeHalfMicro!=current.ReverseFreeHalfMicro)))
+                    throw new ArgumentException("Incompatible physical profile across openings.",nameof(previous));
+            }
+            var references=previous.References.ToDictionary(p=>p.Key,p=>p.Value);
+            foreach(var p in _references)
+            {
+                if (references.TryGetValue(p.Key,out ulong reference) && reference!=p.Value)
+                    throw new ArgumentException("Incompatible learning reference across openings.",nameof(previous));
+                references[p.Key]=p.Value;
+            }
+            // Recompute effective capacity from current activated capital.
+            // Zero-load base is only a profile validation/capacity reading,
+            // not a second historical update. Copy the exact old surcharge.
+            var quotes=FoundationLogisticsResourceCongestionPreview.Next(_profiles.Values,
+                Array.Empty<FoundationLogisticsResourceLoad>(),1U).Select(q=>
+                    old.TryGetValue(q.Profile.Resource,out var prior)
+                        ? q with { ObservedCargoMicro=prior.ObservedCargoMicro,
+                            ForwardNextSurchargeHalfMicro=prior.ForwardNextSurchargeHalfMicro,
+                            ReverseNextSurchargeHalfMicro=prior.ReverseNextSurchargeHalfMicro }
+                        : q)
+                .Concat(previous.Quotes.Where(q=>!_profiles.ContainsKey(q.Profile.Resource)))
+                .OrderBy(q=>q.Profile.Resource.Kind).ThenBy(q=>q.Profile.Resource.Primary)
+                .ThenBy(q=>q.Profile.Resource.Secondary).ToArray();
+            return new(this,quotes,previous.Memory,references);
         }
 
         internal Opening Freeze(IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight> land,
@@ -450,11 +513,18 @@ internal sealed class SuefAquaticResourceScope
                 var audit=FoundationMixedRouteAuditor.AuditSuefCoastalScales(service,cargoUnitCode,rows);
                 scope.Accumulate(audit.Loads,audit.CoastalScaleLoads,loads,observed);
             }
-            var next=FoundationLogisticsResourceCongestionPreview.Next(_profiles.Values,
+            // The inactive part of prior history has no admissible load,
+            // but must decay once using the last known profile. New active
+            // rows were already rebased to zero before opening.
+            var profiles=_profiles.Values.Concat(opening.Prior?.Quotes
+                .Where(q=>!_profiles.ContainsKey(q.Profile.Resource)).Select(q=>q.Profile) ??
+                Enumerable.Empty<FoundationLogisticsResourceProfile>());
+            var references=opening.Prior?.References ?? _references;
+            var next=FoundationLogisticsResourceCongestionPreview.Next(profiles,
                 loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,opening.Prior?.Quotes);
-            var memory=FoundationUniversalUseConsolidationPreview.Next(_references,observed,
+            var memory=FoundationUniversalUseConsolidationPreview.Next(references,observed,
                 opening.Prior?.Memory ?? new Dictionary<FoundationUseConsolidationKey,uint>(),learningRelaxation);
-            return new(this,next,memory);
+            return new(this,next,memory,references);
         }
     }
 }
