@@ -2,6 +2,7 @@ using System.Xml.Linq;
 using GlobalArena.World;
 using GlobalArena.Runtime;
 using GlobalArena.Simulation.Foundation;
+using SuefGenesisExploration = GlobalArena.Runtime.WorldState.SuefGenesisExploration;
 
 namespace GlobalArena.Tests;
 
@@ -189,6 +190,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             Worker09L(3UL,otherOwner09L,farRegion09L,far09L)},true,true);
         var session09L=SuefGenesisExploration.Create(preparedWorld,roster09L,workers09L);
         var first09L=new PhysicalWorkerId(1UL);
+        Assert.Same(session09L.Genesis,session09L.Current);
         var firstKnown09L=session09L.Knowledge(founderOwner).KnownTiles.ToArray();
         var otherKnown09L=session09L.Knowledge(otherOwner09L).KnownTiles.ToArray();
         Assert.Equal(Adjacent(start).Append(start).Concat(Adjacent(far09L)).Append(far09L)
@@ -204,9 +206,16 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(SuefExplorationStepResult.WaterBlocked,
             session09L.TryStep(move09L with { Target=Id(lake) }));
         Assert.Equal(Id(start),session09L.Position(founderOwner,first09L));
+        Assert.Same(session09L.Genesis,session09L.Current);
         Assert.Equal(firstKnown09L,session09L.Knowledge(founderOwner).KnownTiles.ToArray());
         Assert.Equal(SuefExplorationStepResult.Moved,session09L.TryStep(move09L));
         Assert.Equal(Id(around[1]),session09L.Position(founderOwner,first09L));
+        var moved09M=session09L.Current.Workers.Workers.Single(w=>w.Id==first09L);
+        Assert.Equal(Id(around[1]),moved09M.TacticalTileId!.Value);
+        Assert.Contains(around[1],boards[moved09M.CellId]);
+        Assert.Equal(0UL,session09L.Current.Revision);
+        Assert.NotEqual(genesisHasher.Compute(session09L.Genesis),genesisHasher.Compute(session09L.Current));
+        Assert.Throws<InvalidOperationException>(()=>session09L.Current.WithWorkers(workers09L));
         Assert.Throws<ArgumentException>(()=>session09L.TryStep(move09L));
         Assert.Equal(otherKnown09L,session09L.Knowledge(otherOwner09L).KnownTiles.ToArray());
         Assert.Equal(firstKnown09L.Concat(Adjacent(around[1]).Append(around[1]).Select(Id))
@@ -214,6 +223,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             session09L.Knowledge(founderOwner).KnownTiles);
         var replay09L=SuefGenesisExploration.Replay(preparedWorld,roster09L,workers09L,new[]{move09L});
         Assert.Equal(session09L.Position(founderOwner,first09L),replay09L.Position(founderOwner,first09L));
+        Assert.Equal(genesisHasher.Compute(session09L.Current),genesisHasher.Compute(replay09L.Current));
         Assert.Equal(session09L.Knowledge(founderOwner).KnownTiles.ToArray(),replay09L.Knowledge(founderOwner).KnownTiles.ToArray());
         Assert.Equal(session09L.KnownLand(founderOwner).Crossings.ToArray(),replay09L.KnownLand(founderOwner).Crossings.ToArray());
         Assert.Throws<ArgumentException>(()=>SuefGenesisExploration.Replay(preparedWorld,roster09L,workers09L,
@@ -279,6 +289,35 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(knownBeforeLink, scout.KnownTiles.ToArray());
         Assert.Equal(effortBeforeLink, scout.EffortSpent);
         Console.WriteLine($"LAB05A regions={from.Value}->{to.Value} anchors={sourceAnchor.FineStrategicCellId.Value}->{destinationAnchor.FineStrategicCellId.Value} edges={link.PhysicalRoute.Count - 1} effort={link.Effort}");
+        // LAB09M: reuse the actual board crossing, preserving individual facts.
+        var crossFounder09M=new PhysicalWorkerRuntimeRecord(first09L,founderOwner,from,
+            new CommodityId(1U),1_000_000UL,PhysicalWorkerActivity.Other,900_000U,Id(crossing[0]),
+            PhysicalWorkerOccupation.Unassigned,natalNode:Id(crossing[0]),birthWaitTurns:3UL);
+        var crossRoster09M=new PhysicalWorkerRuntimeState(new[]{crossFounder09M},true,true);
+        var crossSession09M=SuefGenesisExploration.Create(preparedWorld,founderRoster,crossRoster09M);
+        var commands09M=new List<SuefFounderStep>();
+        for(int i09M=1;i09M<crossing.Length;i09M++)
+        {
+            var cmd=new SuefFounderStep(founderOwner,first09L,Id(crossing[i09M-1]),Id(crossing[i09M]));
+            var prior09M=crossSession09M.Current.Workers.Workers.Single();
+            Assert.Equal(SuefExplorationStepResult.Moved,crossSession09M.TryStep(cmd));
+            commands09M.Add(cmd);
+            var next09M=crossSession09M.Current.Workers.Workers.Single();
+            var expectedRegion09M=boards[prior09M.CellId].Contains(crossing[i09M])
+                ? prior09M.CellId : boards.Where(p=>p.Value.Contains(crossing[i09M])).OrderBy(p=>p.Key.Value).First().Key;
+            Assert.Equal(expectedRegion09M,next09M.CellId);
+            Assert.Equal(Id(crossing[i09M]),next09M.TacticalTileId!.Value);
+            Assert.Equal(crossFounder09M.NatalNode,next09M.NatalNode);
+            Assert.Equal(crossFounder09M.BirthWaitTurns,next09M.BirthWaitTurns);
+            Assert.Equal(crossFounder09M.DemandMultiplierMicro,next09M.DemandMultiplierMicro);
+            Assert.Equal(crossFounder09M.Activity,next09M.Activity);
+            Assert.Equal(crossFounder09M.Occupation,next09M.Occupation);
+        }
+        Assert.NotEqual(from,crossSession09M.Current.Workers.Workers.Single().CellId);
+        var crossReplay09M=SuefGenesisExploration.Replay(preparedWorld,founderRoster,crossRoster09M,commands09M);
+        Assert.Equal(genesisHasher.Compute(crossSession09M.Current),genesisHasher.Compute(crossReplay09M.Current));
+        Assert.Equal(crossFounder09M,crossSession09M.Genesis.Workers.Workers.Single());
+        Console.WriteLine($"LAB09M canonical_position=true replay_hash_equal=true board_crossing_steps={commands09M.Count}");
         Assert.Equal(Id(crossing[^1]), scout.Position);
         Assert.Equal(crossing.Length - 1, scout.StepCount);
         Assert.Equal(scout.KnownTiles.Count, scout.KnownTiles.Distinct().Count());

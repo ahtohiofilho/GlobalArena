@@ -3,7 +3,7 @@ using GlobalArena.Runtime.PersistentOrders;
 
 namespace GlobalArena.Runtime;
 
-public sealed class WorldState
+public sealed partial class WorldState
 {
     public ulong Revision { get; }
 
