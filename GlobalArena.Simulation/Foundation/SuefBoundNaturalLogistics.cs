@@ -22,6 +22,12 @@ internal sealed record SuefEdgeFundingOrder(CivilizationId Investor,PhysicalTact
     internal StrategicCellId? RiverBank { get; init; }
 }
 
+// Explicit directional, immutable laboratory service agreement. A grant
+// is not an alliance, territorial title, or permission to use natural work.
+// Rates are supplied per pair, never inferred from capital or imposed by default.
+internal sealed record SuefPaidTerminalGrant(CivilizationId Owner,CivilizationId Seller,
+    ulong TariffMicroPerWholeCargoUnit);
+
 /// <summary>Prepare natural land and coast stock from exact SUEF geography,
 /// never caller-provided edge rows. Capture all sellers from one canonical
 /// exploration session. Knowledge alone cannot authorize embarkation.
@@ -31,13 +37,16 @@ internal sealed class SuefBoundNaturalLogistics
     private readonly SuefPreparedWorldGeography _geography;
     private readonly SuefNaturalOpeningPolicy _policy;
     internal SuefNaturalOpeningPolicy Policy=>_policy;
+    internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
+    private readonly Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> _paidRates;
     private readonly SuefKnownAquaticAdmission _admission;
     private readonly PhysicalTransportInfrastructureRuntimeState _natural;
     private readonly SuefPreparedLandFreight _ground;
     private readonly Dictionary<PhysicalTacticalEdgeId,PhysicalTransportEdgeRuntimeRecord> _naturalRows;
     private readonly Dictionary<StrategicCellId,List<SuefRiverBankStock>> _riverBanksByLand=new();
 
-    internal SuefBoundNaturalLogistics(SuefPreparedWorldGeography geography,SuefNaturalOpeningPolicy policy)
+    internal SuefBoundNaturalLogistics(SuefPreparedWorldGeography geography,SuefNaturalOpeningPolicy policy,
+        IEnumerable<SuefPaidTerminalGrant>? paidTerminalGrants=null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -50,6 +59,13 @@ internal sealed class SuefBoundNaturalLogistics
             policy.RiverReferenceFlow<=0 || policy.RiverReferenceCargo is 0UL or ulong.MaxValue ||
             policy.ConstructionMoneyMicroPerWholeWork==0UL)
             throw new ArgumentException("Positive finite natural references required.",nameof(policy));
+        var grants=paidTerminalGrants?.ToArray() ?? Array.Empty<SuefPaidTerminalGrant>();
+        if(grants.Any(g=>g is null||!g.Owner.IsValid||!g.Seller.IsValid||g.Owner==g.Seller||
+            g.TariffMicroPerWholeCargoUnit==0UL||g.TariffMicroPerWholeCargoUnit>ulong.MaxValue/2UL)||
+            grants.Select(g=>(g.Owner,g.Seller)).Distinct().Count()!=grants.Length)
+            throw new ArgumentException("Paid terminal grants require unique directional pairs and positive representable tariffs.");
+        PaidTerminalGrants=Array.AsReadOnly(grants.OrderBy(g=>g.Owner.Value).ThenBy(g=>g.Seller.Value).ToArray());
+        _paidRates=PaidTerminalGrants.ToDictionary(g=>(g.Owner,g.Seller),g=>g.TariffMicroPerWholeCargoUnit);
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -186,6 +202,9 @@ internal sealed class SuefBoundNaturalLogistics
             state.SuefExploration is null || state.Revision!=state.Treasury.LastSettledEconomicCycleOrdinal ||
             state.Transport.IsInitialized)
             throw new ArgumentException("Exact natural-only SUEF session required.",nameof(session));
+        var roster=state.Civilizations.Civilizations.ToHashSet();
+        if(PaidTerminalGrants.Any(g=>!roster.Contains(g.Owner)||!roster.Contains(g.Seller)))
+            throw new InvalidOperationException("Paid terminal grant outside the bound civilization roster.");
         var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();
         var aquatic=new Dictionary<CivilizationId,SuefAquaticResourceScope>();
         // Use only commissioned project money, never all reserved funds.
@@ -210,11 +229,11 @@ internal sealed class SuefBoundNaturalLogistics
             // are checked by the existing session and prepared providers.
             var territory=new SuefCivilizationTerritorySnapshot(owner,revealed);
             land.Add(owner,_ground.FreezeActivatedTerritory(revealed,owner,active));
-            // Own-only prior work until authoritative diplomatic access is
-            // integrated. Knowledge gained this turn can expose geometry,
-            // never create prior work or grant title.
+            // Keep natural coverage own-only. Paid built eligibility is
+            // separate, directional and frozen for the entire session.
+            var builtOwners=PaidTerminalGrants.Where(g=>g.Seller==owner).Select(g=>g.Owner).Append(owner);
             var prior=new SuefPriorAquaticWork(_admission,owner,checked(state.Revision+1UL),
-                previous?.State.Revision,previous?.Witness.ClosedWork,new[]{owner});
+                previous?.State.Revision,previous?.Witness.ClosedWork,new[]{owner},builtOwners);
             // Index by known land, not a planet-wide per-seller scan.
             // Existing admission checks reach visibility, incidence and
             // thermal availability before granting an operational right.
@@ -223,7 +242,8 @@ internal sealed class SuefBoundNaturalLogistics
                     ? (IEnumerable<SuefRiverBankStock>)local : Array.Empty<SuefRiverBankStock>())
                 .Select(row=>activeBanks.TryGetValue(row.Stock.NaturalQuote.Access,out var capital)
                     ? row with { Stock=row.Stock with { Ownership=PhysicalTransportOwnershipKind.Owned,
-                        Owner=capital.Owner,ActivatedCapitalMicro=capital.Money } } : row));
+                        Owner=capital.Owner,ActivatedCapitalMicro=capital.Money },
+                        ExternalTariffMicroPerWholeCargoUnit=_paidRates.GetValueOrDefault((capital.Owner,owner)) } : row));
             // Freeze only known coastal assets from the same canonical
             // activated project map. No all-world copy or second stock.
             var coastAssets=new Dictionary<PhysicalTacticalEdgeId,PhysicalTransportEdgeRuntimeRecord>();
@@ -235,7 +255,8 @@ internal sealed class SuefBoundNaturalLogistics
                 var row=_naturalRows[edge];
                 if(active.TryGetValue(edge,out var capital))
                     row=row with { OwnershipKind=PhysicalTransportOwnershipKind.Owned,
-                        InfrastructureOwner=capital.Owner,CommittedInvestmentMoneyMicro=capital.Money };
+                        InfrastructureOwner=capital.Owner,CommittedInvestmentMoneyMicro=capital.Money,
+                        ExternalTariffMicroPerWholeCargoUnit=_paidRates.GetValueOrDefault((capital.Owner,owner)) };
                 coastAssets.Add(edge,row);
                 var quote=new FoundationAquaticPortQuote(access,row.FreePhysicalCostMicroPerWholeCargoUnit,
                     row.NaturalConstructionCostMoneyMicro!.Value,row.CargoMicroAtReferenceLoad);

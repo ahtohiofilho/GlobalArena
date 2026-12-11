@@ -1188,6 +1188,71 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             allBuilt10EB.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
         Console.WriteLine($"LAB10E-B reach={river10CB.Id.Value} bank_A_half={newBank10EB.ForwardFreeHalfMicro} independent_projects=3 replay_equal=true");
 
+        // LAB10F-A: explicit directional paid access, separate from natural
+        // coverage. Real funded assets, existing exact treasury publication.
+        var grant10F=new SuefPaidTerminalGrant(founderOwner,otherOwner09L,100UL);
+        var grantProvider10F=new SuefBoundNaturalLogistics(preparedWorld,
+            fundingProvider10D.Policy,new[]{grant10F});
+        Assert.Throws<ArgumentException>(()=>new SuefBoundNaturalLogistics(preparedWorld,
+            fundingProvider10D.Policy,new[]{grant10F,grant10F}));
+        Assert.Throws<ArgumentException>(()=>new SuefBoundNaturalLogistics(preparedWorld,
+            fundingProvider10D.Policy,new[]{grant10F with { TariffMicroPerWholeCargoUnit=0UL }}));
+        var coastPaid10F=new SuefConsecutiveEconomicSession(initial10C,speed10C,
+            grantProvider10F,settlement09Q,cyclePolicy09Q);
+        coastPaid10F.Advance(Array.Empty<SuefFounderStep>());
+        var coastReserved10F=coastPaid10F.Advance(Array.Empty<SuefFounderStep>(),new[]{coastOrder10E});
+        Assert.DoesNotContain(coastReserved10F.Witness.AdmittedTerminals,
+            p=>p.Seller==otherOwner09L&&p.Access==coastAccess10E);
+        var coastPaidBuilt10F=coastPaid10F.Advance(Array.Empty<SuefFounderStep>(),construction:new[]{coastAssign10E});
+        Assert.Contains(coastPaidBuilt10F.Witness.AdmittedTerminals,
+            p=>p.Seller==otherOwner09L&&p.Access==coastAccess10E);
+        Assert.Contains(coastPaidBuilt10F.Witness.AdmittedTerminals,
+            p=>p.Seller==founderOwner&&p.Access==coastAccess10E);
+        // Fixture-only relative costs make the known direct ferry cheaper
+        // than the transverse road. Not a new production balance.
+        var paidPolicy10F=fundingProvider10D.Policy with {
+            Operating=policy09P.Operating with { TransferMicro=1UL,DrainageMicro=1_000_000UL } };
+        var paidProvider10F=new SuefBoundNaturalLogistics(preparedWorld,paidPolicy10F,new[]{grant10F});
+        var foreignProducer10F=new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(2UL),otherOwner09L,regionB10CB,
+            item09Q,1_250_000UL,PhysicalWorkerActivity.Producing,900_000U,Id(bankB10CB),PhysicalWorkerOccupation.Agriculture);
+        var paidRoster10F=new PhysicalWorkerRuntimeState(new[]{workerA10CB,foreignProducer10F},true,true);
+        var paidGenesis10F=SuefGenesisExploration.Create(preparedWorld,roster09L,paidRoster10F);
+        var paidSession10F=new SuefConsecutiveEconomicSession(paidGenesis10F,speed10CB,
+            paidProvider10F,settlement09Q,cyclePolicy09Q);
+        var paidFirst10F=paidSession10F.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Empty(paidFirst10F.Witness.AdmittedTerminals);
+        var paidBuild10F=paidSession10F.Advance(Array.Empty<SuefFounderStep>(),
+            new[]{bankOrderA10EB},new[]{new FoundationConstructionWorkerAssignment(first09L,1UL)});
+        Assert.Contains(paidBuild10F.Witness.AdmittedTerminals,p=>p.Seller==otherOwner09L&&p.Access==accessA10CB);
+        Assert.Contains(paidBuild10F.Witness.AdmittedTerminals,p=>p.Seller==otherOwner09L&&p.Access==accessB10CB);
+        Assert.DoesNotContain(paidBuild10F.Witness.AdmittedTerminals,p=>p.Seller==founderOwner&&p.Access==accessB10CB);
+        Assert.True(paidBuild10F.Economic.Result.Market.TollScaled.Sign>0);
+        var ownerAccount10F=Assert.Single(paidBuild10F.Witness.Accounts,a=>a.Civilization==founderOwner);
+        var foreignAccount10F=Assert.Single(paidBuild10F.Witness.Accounts,a=>a.Civilization==otherOwner09L);
+        Assert.Equal(paidBuild10F.Economic.Result.Market.TollScaled,ownerAccount10F.TollIncomeScaled);
+        Assert.Equal(ownerAccount10F.TollIncomeScaled,foreignAccount10F.ExternalTollsPaidScaled);
+        Assert.Equal(System.Numerics.BigInteger.Zero,foreignAccount10F.TollIncomeScaled);
+        Assert.Equal(System.Numerics.BigInteger.Zero,ownerAccount10F.ExternalTollsPaidScaled);
+        Assert.Equal(paidFirst10F.State.Treasury.Get(founderOwner).CashScaled-
+            GlobalArenaMoneyScale.FromMoneyMicro(1UL)+ownerAccount10F.SellerNetScaled+
+            ownerAccount10F.RevenueTaxScaled+ownerAccount10F.TollIncomeScaled,
+            paidBuild10F.State.Treasury.Get(founderOwner).CashScaled);
+        Assert.Equal(paidFirst10F.State.Treasury.Get(otherOwner09L).CashScaled+
+            foreignAccount10F.SellerNetScaled+foreignAccount10F.RevenueTaxScaled,
+            paidBuild10F.State.Treasury.Get(otherOwner09L).CashScaled);
+        using var paidArchive10F=new MemoryStream();
+        SuefEconomicReplayArchive.Write(paidArchive10F,paidSession10F);
+        var paidRestored10F=SuefEconomicReplayArchive.Read(new MemoryStream(paidArchive10F.ToArray()),
+            preparedWorld,speed10CB,paidProvider10F,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(paidBuild10F.Hash,genesisHasher.Compute(paidRestored10F.Current));
+        var paidNext10F=paidSession10F.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(paidNext10F.Hash,paidRestored10F.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        var noGrantProvider10F=new SuefBoundNaturalLogistics(preparedWorld,paidPolicy10F);
+        Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(paidArchive10F.ToArray()),
+            preparedWorld,speed10CB,noGrantProvider10F,settlement09Q,cyclePolicy09Q));
+        Console.WriteLine($"LAB10F-A paid_owner_credit={ownerAccount10F.TollIncomeScaled} exact_treasury=true natural_rights_unchanged=true replay_equal=true");
+
+
 
 
 

@@ -60,6 +60,7 @@ public sealed class SuefPriorAquaticWork
 {
     private readonly SuefKnownAquaticAdmission _admission;
     private readonly HashSet<CivilizationId> _eligibleOwners;
+    private readonly HashSet<CivilizationId> _eligibleBuiltOwners;
     private readonly Dictionary<PhysicalTacticalTileId, FoundationPriorNodeWork[]> _work;
     public CivilizationId Civilization { get; }
     public ulong OpeningTurn { get; }
@@ -67,7 +68,7 @@ public sealed class SuefPriorAquaticWork
 
     public SuefPriorAquaticWork(SuefKnownAquaticAdmission admission, CivilizationId civilization,
         ulong openingTurn, ulong? priorWorkTurn, IEnumerable<FoundationPriorNodeWork>? priorWork,
-        IEnumerable<CivilizationId> eligibleOwners)
+        IEnumerable<CivilizationId> eligibleOwners,IEnumerable<CivilizationId>? eligibleBuiltOwners=null)
     {
         ArgumentNullException.ThrowIfNull(admission);
         ArgumentNullException.ThrowIfNull(eligibleOwners);
@@ -82,6 +83,9 @@ public sealed class SuefPriorAquaticWork
         _eligibleOwners = eligibleOwners.ToHashSet();
         if (!_eligibleOwners.Contains(civilization) || _eligibleOwners.Any(c => !c.IsValid))
             throw new ArgumentException("Valid owner scope including requester required.", nameof(eligibleOwners));
+        _eligibleBuiltOwners=eligibleBuiltOwners?.ToHashSet() ?? _eligibleOwners;
+        if(!_eligibleBuiltOwners.Contains(civilization)||_eligibleBuiltOwners.Any(c=>!c.IsValid))
+            throw new ArgumentException("Valid built owner scope including requester required.",nameof(eligibleBuiltOwners));
         var rows = priorWork?.ToArray() ?? Array.Empty<FoundationPriorNodeWork>();
         var identity = admission.LandTopology.Identity;
         if (rows.Any(w => w is null || !w.Owner.IsValid || !w.Node.IsValid ||
@@ -173,7 +177,7 @@ public sealed class SuefPriorAquaticWork
                         ? SuefAquaticTerminalRight.NaturalAllowed : SuefAquaticTerminalRight.NoNaturalCoverage,
                 PhysicalTransportOwnershipKind.UnownedInfrastructure => SuefAquaticTerminalRight.UnownedBuilt,
                 PhysicalTransportOwnershipKind.Owned when row.Owner == Civilization => SuefAquaticTerminalRight.OwnBuiltAllowed,
-                PhysicalTransportOwnershipKind.Owned when _eligibleOwners.Contains(row.Owner!.Value) =>
+                PhysicalTransportOwnershipKind.Owned when _eligibleBuiltOwners.Contains(row.Owner!.Value) =>
                     SuefAquaticTerminalRight.ForeignBuiltRequiresSettlement,
                 _ => SuefAquaticTerminalRight.ForeignBuiltExcluded
             };
