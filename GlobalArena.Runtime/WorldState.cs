@@ -1134,7 +1134,7 @@ public sealed partial class WorldState
         // Until the SUEF deployment and replay contracts exist, no legacy
         // transition may install economic or movement ledgers in genesis.
         if (worldBinding?.IsSuefWorld==true && (transportState.IsInitialized ||
-            cityState.IsInitialized || travelState.IsInitialized || Constructions.IsInitialized ||
+            cityState.IsInitialized || Constructions.IsInitialized ||
             WorkerOrders.IsInitialized || ProductiveInfrastructure.IsInitialized || PurchasedDemography.IsInitialized ||
             HumanEfficiency is not null))
             throw new InvalidOperationException("SUEF genesis does not admit legacy runtime ledgers.");
@@ -1201,11 +1201,15 @@ public sealed partial class WorldState
             if (worldBinding is null ||
                 !workers.HasAuthoritativeTacticalLocations ||
                 !workers.HasAuthoritativeOccupations ||
-                !transport.IsInitialized)
+                (!worldBinding.IsSuefWorld && !transport.IsInitialized))
                 throw new InvalidOperationException(
                     "Persistent edge travel requires a bound physical workforce and transport.");
             var people = workers.Workers.ToDictionary(w => w.Id);
             var edges = transport.Edges.Select(e => e.Edge).ToHashSet();
+            if (worldBinding.IsSuefWorld && (edgeTravels.Pending.Count==0 || edgeTravels.NavalVoyages is not null ||
+                !people.Values.Where(w=>w.Activity==PhysicalWorkerActivity.Traveling).Select(w=>w.Id)
+                    .ToHashSet().SetEquals(edgeTravels.Pending.Select(p=>p.Worker))))
+                throw new InvalidOperationException("SUEF pending land travel must cover exactly its travelers, without naval ledgers.");
             if (edgeTravels.PriorWork is { } prior)
             {
                 var fine = workers.Workers.FirstOrDefault()?.TacticalTileId?.FineGoldbergParameters;
@@ -1234,7 +1238,11 @@ public sealed partial class WorldState
                     worker.Owner != travel.Owner ||
                     worker.TacticalTileId != travel.Source ||
                     worker.Activity != PhysicalWorkerActivity.Traveling ||
-                    !edges.Contains(travel.Edge))
+                    (worldBinding.IsSuefWorld
+                        ? travel.SuefResumeActivity is null || travel.Edge.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
+                            travel.Destination.FineStrategicCellId.Value>travel.Destination.FineGoldbergParameters.StrategicCellCount ||
+                            travel.Edge.FineStrategicEdgeId.Value>travel.Edge.FineGoldbergParameters.StrategicCellCount*3UL-6UL
+                        : travel.SuefResumeActivity is not null || !edges.Contains(travel.Edge)))
                     throw new InvalidOperationException(
                         "Pending journey must agree with its living worker, source and real edge.");
             }

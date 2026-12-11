@@ -65,6 +65,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint ReducedTransferCostsFormatVersion = 48U;
     public const uint SuefExplorationFormatVersion = 49U;
     public const uint SuefFirstEconomicCloseFormatVersion = 50U;
+    public const uint SuefPendingTravelFormatVersion = 51U;
 
     private static readonly byte[] Magic =
     {
@@ -158,6 +159,8 @@ public sealed class CanonicalWorldStateHasher
             wireVersion = SuefExplorationFormatVersion;
         if (worldState.SuefEconomicCloseDigest is not null)
             wireVersion = SuefFirstEconomicCloseFormatVersion;
+        if (worldState.SuefExploration is not null && worldState.EdgeTravels.IsInitialized)
+            wireVersion = SuefPendingTravelFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -588,6 +591,8 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt64(hash, journey.Edge.FineStrategicEdgeId.Value);
                 AppendUInt64(hash, journey.RemainingMicro);
                 AppendUInt64(hash, journey.OriginalDurationMicro);
+                if (worldState.SuefExploration is not null)
+                    AppendUInt32(hash,(uint)(journey.SuefResumeActivity ?? throw new InvalidOperationException("Missing SUEF resume activity.")));
             }
         }
 

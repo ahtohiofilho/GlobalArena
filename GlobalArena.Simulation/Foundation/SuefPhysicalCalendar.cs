@@ -20,9 +20,9 @@ internal sealed record SuefPhysicalCalendarPolicy(uint EffortUnitsPerTurn)
 
 /// <summary>One uncommitted physical turn proposal derived by replaying
 /// actual movement on an independent fork. No caller duration, presence,
-/// production, final position or discovery rows. Whole completed edges only;
-/// a plan exceeding a worker's remaining turn is rejected atomically.
-/// Multi-turn travel, signed events and monetary publication are separate.</summary>
+/// production, final position or discovery rows. Incomplete crossings are
+/// canonical pending journeys and auto-continue before new movement.
+/// Only actual arrival reveals geography; no free intermediate position.</summary>
 internal sealed class SuefPhysicalCalendar
 {
     private readonly Session _endingSession;
@@ -76,8 +76,9 @@ internal sealed class SuefPhysicalCalendar
         if (policy.EffortUnitsPerTurn==0U ||
             beginning.Revision!=beginning.Treasury.LastSettledEconomicCycleOrdinal ||
             beginning.SuefExploration is null || beginning.Transport.IsInitialized ||
-            beginning.Workers.Workers.Any(w=>w.Activity==PhysicalWorkerActivity.Traveling))
-            throw new ArgumentException("Calendar requires bound SUEF with no carried journeys and explicit speed.");
+            !beginning.Workers.Workers.Where(w=>w.Activity==PhysicalWorkerActivity.Traveling).Select(w=>w.Id)
+                .ToHashSet().SetEquals(beginning.EdgeTravels.Pending.Select(p=>p.Worker)))
+            throw new ArgumentException("Calendar requires bound SUEF with exact carried journeys and explicit speed.");
         var steps=commands.ToArray();
         var fork=session.Fork();
         var hasher=new CanonicalWorldStateHasher();
@@ -87,32 +88,39 @@ internal sealed class SuefPhysicalCalendar
         var workers=beginning.Workers.Workers.ToDictionary(w=>w.Id);
         var cursor=workers.Keys.ToDictionary(id=>id,_=>0U);
         var timeline=new List<FoundationPersistentWorkerSlice>();
+        void Spend(SuefFounderStep step,ulong duration)
+        {
+            var worker=workers[step.Worker];
+            uint start=cursor[step.Worker];
+            uint spent=fork.SpendTimedCrossing(step,duration,whole-start);
+            timeline.Add(new(step.Worker,step.Origin,start,spent,
+                PhysicalWorkerActivity.Traveling,worker.Occupation!.Value,null));
+            cursor[step.Worker]=checked(start+spent);
+        }
+        // Prior incomplete travel consumes time first, even with no new
+        // commands. Frozen duration remains valid; no new target until arrival.
+        foreach(var pending in beginning.EdgeTravels.Pending)
+            Spend(new(pending.Owner,pending.Worker,pending.Source,pending.Destination),pending.OriginalDurationMicro);
         foreach(var step in steps)
         {
             if (!workers.TryGetValue(step.Worker,out var worker) || worker.Owner!=step.Owner ||
-                fork.Position(step.Owner,step.Worker)!=step.Origin)
-                throw new ArgumentException("Calendar command has foreign worker or stale origin.",nameof(commands));
-            var prior=fork.Current.SuefExploration!.Observations.Single(o=>o.Worker==step.Worker);
-            if (fork.TryStepForCalendar(step)!=SuefExplorationStepResult.Moved)
-                throw new ArgumentException("Calendar command is not a legal physical crossing.",nameof(commands));
-            var after=fork.Current.SuefExploration!.Observations.Single(o=>o.Worker==step.Worker);
-            ulong duration=policy.DurationMicro(checked(after.EffortSpent-prior.EffortSpent));
-            uint start=cursor[step.Worker];
-            if (duration>whole-start)
-                throw new ArgumentException("Completed crossing exceeds remaining worker-turn.",nameof(commands));
-            timeline.Add(new(step.Worker,step.Origin,start,checked((uint)duration),
-                PhysicalWorkerActivity.Traveling,worker.Occupation!.Value,null));
-            cursor[step.Worker]=checked(start+(uint)duration);
+                fork.Position(step.Owner,step.Worker)!=step.Origin || cursor[step.Worker]==whole ||
+                fork.Current.EdgeTravels.Pending.Any(p=>p.Worker==step.Worker))
+                throw new ArgumentException("Calendar command has foreign worker, stale origin or no available time.",nameof(commands));
+            var quote=fork.QuoteTimedStep(step);
+            Spend(step,policy.DurationMicro(quote.Effort));
         }
-        // Independent worker clocks run from zero, not one shared serial
-        // clock. Attribute transit presence to departure, exactly as native
-        // persistent calendar; resume original activity only after arrival.
+        // Independent clocks, no global serial worker time. A pending
+        // journey consumes all available time; only arrival resumes work.
         foreach(var worker in beginning.Workers.Workers)
         {
             uint spent=cursor[worker.Id];
             if (spent<whole)
-                timeline.Add(new(worker.Id,fork.Position(worker.Owner,worker.Id),spent,whole-spent,
-                    worker.Activity,worker.Occupation!.Value,null));
+            {
+                var final=fork.Current.Workers.Workers.Single(w=>w.Id==worker.Id);
+                timeline.Add(new(worker.Id,final.TacticalTileId!.Value,spent,whole-spent,
+                    final.Activity,final.Occupation!.Value,null));
+            }
         }
         var ordered=timeline.OrderBy(s=>s.Worker.Value).ThenBy(s=>s.StartMicro).ToArray();
         var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(beginning,ordered,demand);

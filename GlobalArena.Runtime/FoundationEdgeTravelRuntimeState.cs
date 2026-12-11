@@ -14,7 +14,12 @@ public sealed record FoundationPendingEdgeTravel(
     PhysicalTacticalTileId Destination,
     PhysicalTacticalEdgeId Edge,
     ulong RemainingMicro,
-    ulong OriginalDurationMicro);
+    ulong OriginalDurationMicro)
+{
+    // SUEF only: resume the actual pre-departure activity on arrival.
+    // Null retains the historical legacy record and hash encoding.
+    public PhysicalWorkerActivity? SuefResumeActivity { get; init; }
+}
 
 /// <summary>Temporary vessel contract, fixed at embarkation.</summary>
 public sealed record FoundationNavalVoyage(
@@ -63,6 +68,7 @@ public sealed class FoundationEdgeTravelRuntimeState
             !p.Edge.IsValid || p.Source == p.Destination ||
             p.RemainingMicro == 0UL || p.OriginalDurationMicro == 0UL ||
             p.RemainingMicro > p.OriginalDurationMicro ||
+            (p.SuefResumeActivity is { } activity && (!Enum.IsDefined(activity) || activity==PhysicalWorkerActivity.Traveling)) ||
             p.Source.FineGoldbergParameters != p.Destination.FineGoldbergParameters ||
             p.Edge.FineGoldbergParameters != p.Source.FineGoldbergParameters))
             throw new InvalidOperationException("Invalid unfinished physical edge journey.");
