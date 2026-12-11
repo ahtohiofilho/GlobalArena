@@ -712,6 +712,68 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(expectedGoods10A,arrival10A.Witness.Supply.Aggregate(0UL,(sum,s)=>checked(sum+s.CapacityMicroPerTurn)));
         Console.WriteLine($"LAB10A duration={duration10A} turns={turns10A} arrival_residual_goods={expectedGoods10A} pending_archive_equal=true");
 
+        // LAB10B: two actual workers share one turn clock, with independent
+        // per-worker queues. Arrival at t=.5 must precede the next departure
+        // at t=.5, even if another worker's later command was listed first.
+        var secondWorker10B=founders09P.Workers[1].WithTacticalLocationAndActivity(
+            Id(pair09N.A),pair09N.Region,founders09P.Workers[1].Activity);
+        var parallelRoster10B=new PhysicalWorkerRuntimeState(new[]{moving09R,secondWorker10B},true,true);
+        var parallel10B=SuefGenesisExploration.Create(preparedWorld,roster09L,parallelRoster10B);
+        var initial10B=parallel10B.Current;
+        var secondOut10B=new SuefFounderStep(secondWorker10B.Owner,secondWorker10B.Id,Id(pair09N.A),Id(pair09N.B));
+        var orders10B=new[]{out09N,back09N,secondOut10B};
+        var permuted10B=new[]{secondOut10B,out09N,back09N};
+        var first10B=SuefPhysicalCalendar.Evaluate(parallel10B,orders10B,halfPolicy09R,demand09Q);
+        var alternate10B=SuefPhysicalCalendar.Evaluate(parallel10B,permuted10B,halfPolicy09R,demand09Q);
+        Assert.Equal(first10B.After,alternate10B.After);
+        Assert.Equal(first10B.Timeline.ToArray(),alternate10B.Timeline.ToArray());
+        Assert.Equal(first10B.MotionEvents.ToArray(),alternate10B.MotionEvents.ToArray());
+        var events10B=first10B.MotionEvents;
+        Assert.Equal(6,events10B.Count);
+        Assert.Equal(new[]{0U,0U,500_000U,500_000U,500_000U,1_000_000U},
+            events10B.Select(e=>e.AtMicro).ToArray());
+        Assert.Equal(SuefCalendarMotionKind.Arrive,events10B[2].Kind);
+        Assert.Equal(SuefCalendarMotionKind.Arrive,events10B[3].Kind);
+        Assert.Equal(SuefCalendarMotionKind.DepartOrContinue,events10B[4].Kind);
+        Assert.Equal(back09N,events10B[4].Step);
+        Assert.Equal(back09N,events10B[5].Step);
+        Assert.Equal(new[]{first09L,secondWorker10B.Id}.OrderBy(id=>id.Value).ToArray(),
+            events10B.Skip(2).Take(2).Select(e=>e.Step.Worker).ToArray());
+        Assert.Equal(2_000_000UL,first10B.Calendar.TotalPresenceMicro);
+        Assert.Equal(0UL,first10B.Calendar.TotalProductionMicro);
+        Assert.Same(initial10B,parallel10B.Current);
+        Assert.Empty(parallel10B.AcceptedSteps);
+        var close10B=SuefTimedEconomicClose.Evaluate(parallel10B,orders10B,halfPolicy09R,
+            provider09P,settlement09Q,cyclePolicy09Q);
+        var closeAlt10B=SuefTimedEconomicClose.Evaluate(parallel10B,permuted10B,halfPolicy09R,
+            provider09P,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(SuefFirstEconomicPublication.Publish(parallel10B,close10B.Witness).Hash,
+            SuefFirstEconomicPublication.Publish(parallel10B,closeAlt10B.Witness).Hash);
+        Assert.Throws<InvalidOperationException>(()=>SuefTimedEconomicClose.ReplayAndVerify(parallel10B,
+            close10B.Witness with { MotionEvents=close10B.Witness.MotionEvents.Reverse().ToArray() }));
+        // One carried journey finishes half way through the next turn
+        // while a second worker begins a new longer crossing at time zero.
+        var mixed10B=new SuefConsecutiveEconomicSession(parallel10B,residualSpeed10A,
+            provider09P,settlement09Q,cyclePolicy09Q);
+        mixed10B.Advance(new[]{out09N});
+        var mixedClose10B=mixed10B.Advance(new[]{secondOut10B});
+        var mixedEvents10B=mixedClose10B.Witness.MotionEvents;
+        Assert.Equal(new[]{0U,0U,checked((uint)(residualDuration10A-1_000_000UL)),1_000_000U},
+            mixedEvents10B.Select(e=>e.AtMicro).ToArray());
+        Assert.Equal(SuefCalendarMotionKind.Arrive,mixedEvents10B[2].Kind);
+        Assert.Equal(first09L,mixedEvents10B[2].Step.Worker);
+        Assert.Equal(SuefCalendarMotionKind.Carry,mixedEvents10B[3].Kind);
+        Assert.Equal(secondWorker10B.Id,Assert.Single(mixedClose10B.State.EdgeTravels.Pending).Worker);
+        Assert.Equal(expectedGoods10A,Assert.Single(mixedClose10B.Witness.Supply).CapacityMicroPerTurn);
+        using var mixedArchive10B=new MemoryStream();
+        SuefEconomicReplayArchive.Write(mixedArchive10B,mixed10B);
+        var mixedRestored10B=Read09SD(mixedArchive10B.ToArray(),residualSpeed10A);
+        Assert.Equal(mixedClose10B.Hash,genesisHasher.Compute(mixedRestored10B.Current));
+        Assert.Equal(mixed10B.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            mixedRestored10B.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Console.WriteLine($"LAB10B events={events10B.Count} simultaneous_arrivals=2 permutation_equal=true carried_and_new=true replay_equal=true");
+
+
 
 
 

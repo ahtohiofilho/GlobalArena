@@ -16,6 +16,7 @@ internal sealed record SuefTimedCloseWitness(
     SuefEconomicCyclePolicy CyclePolicy,SuefBoundNaturalLogistics Provider,
     IReadOnlyList<SuefFounderStep> Commands,
     IReadOnlyList<FoundationPersistentWorkerSlice> Timeline,
+    IReadOnlyList<SuefCalendarMotionEvent> MotionEvents,
     IReadOnlyList<FoundationPhysicalCommodityDemandLine> Demand,
     IReadOnlyList<FoundationPhysicalSupplyLot> Supply,
     IReadOnlyList<FoundationPhysicalEconomicAccountingLine> Lines,
@@ -73,7 +74,7 @@ internal sealed class SuefTimedEconomicClose
         var accounting=economic.Result.Accounting;
         var witness=new SuefTimedCloseWitness(physical.Before,physical.After,
             physical.Calendar.Presence.ScheduleDigest,time,settlement,policy,provider,
-            physical.Commands,physical.Timeline,physical.Market.DemandByCivilization,
+            physical.Commands,physical.Timeline,physical.MotionEvents,physical.Market.DemandByCivilization,
             physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History);
         if (!ReferenceEquals(session.Current,physical.Beginning))
             throw new InvalidOperationException("Source changed during close.");
@@ -95,6 +96,7 @@ internal sealed class SuefTimedEconomicClose
         var actual=replay.Witness;
         if (actual.Ending!=expected.Ending || actual.ScheduleDigest!=expected.ScheduleDigest ||
             !actual.Timeline.SequenceEqual(expected.Timeline) ||
+            !actual.MotionEvents.SequenceEqual(expected.MotionEvents) ||
             !actual.Demand.SequenceEqual(expected.Demand) || !actual.Supply.SequenceEqual(expected.Supply) ||
             !actual.Lines.SequenceEqual(expected.Lines) || !actual.Accounts.SequenceEqual(expected.Accounts) ||
             !SameHistory(actual.History,expected.History))
