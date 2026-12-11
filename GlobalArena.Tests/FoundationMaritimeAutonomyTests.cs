@@ -67,6 +67,89 @@ public sealed class FoundationMaritimeAutonomyTests
     }
 
     [Fact]
+    public void CoastalScaleCalibrationRetainsEconomicThresholdAndSharedCongestionResponse()
+    {
+        // Same relative references as the G48 primitive fixture, not
+        // canonical gameplay constants. One crossing = 1m half-money,
+        // sea half-edge = 100k, autonomy reference = four half-edges.
+        const ulong seaRate=100_000UL, crossing=1_000_000UL, autonomy=4UL;
+        const ulong cargoReference=1_000_000UL;
+        var law=FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy;
+        ulong primitive=FoundationMaritimeAutonomyPreview.CapabilityScale;
+        ulong funded=2UL*primitive;
+        var origin=new StrategicCellId(1UL);
+        var destination=new StrategicCellId(2UL);
+        var beach=new StrategicCellId(3UL);
+        FoundationAquaticLocation W(ulong id)=>FoundationAquaticLocation.Sea(new StrategicCellId(id));
+        FoundationMixedLocation Water(ulong id)=>FoundationMixedLocation.Water(W(id));
+        ulong Quote(ulong d,ulong cap)=>FoundationMaritimeAutonomyPreview.Quote(seaRate,d,autonomy,cap,law);
+        var stopAccess=new FoundationAquaticBankAccess(beach,W(13UL));
+        var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,
+            beach.Value,stopAccess.Water.Ordinal);
+        var profile=new FoundationLogisticsResourceProfile(resource,crossing,crossing,cargoReference,1_000_000U);
+        ulong StopRate(ulong load)=>Assert.Single(FoundationLogisticsResourceCongestionPreview.Next(
+            new[]{profile},new[]{new FoundationLogisticsResourceLoad(resource,load)},4U)).ForwardNextRateHalfMicro;
+
+        FoundationCoastalRouteResult Search(int edges,ulong cap,ulong? stopRate)
+        {
+            var start=new FoundationAquaticBankAccess(origin,W(10UL));
+            var finish=new FoundationAquaticBankAccess(destination,W(10UL+(ulong)edges));
+            var access=new FoundationAquaticBankAccess(beach,W(10UL+(ulong)edges/2UL));
+            var locations=new[]{origin,destination,beach}.Select(FoundationMixedLocation.Ground)
+                .Concat(Enumerable.Range(10,edges+1).Select(x=>Water((ulong)x))).ToArray();
+            FoundationSpillMixedLink Port(FoundationAquaticBankAccess p)=>new(
+                FoundationMixedLocation.Ground(p.Land),FoundationMixedLocation.Water(p.Water),
+                FoundationMixedFreightLinkKind.PortAccess,crossing,crossing,cargoReference,PortAccess:p);
+            var links=new[]{Port(start),Port(finish)}.Concat(Enumerable.Range(10,edges).Select(x=>
+                new FoundationSpillMixedLink(Water((ulong)x),Water((ulong)x+1UL),
+                    FoundationMixedFreightLinkKind.Aquatic,2UL*seaRate,2UL*seaRate,cargoReference))).ToArray();
+            var stops=stopRate is { } rate ? new[]{new SuefCoastalScaleQuote(access,
+                new PhysicalTacticalEdgeId(new GoldbergParameters(3,0),new StrategicEdgeId(3UL)),
+                new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,
+                    beach.Value,access.Water.Ordinal),rate,0UL,null,cargoReference,100UL,0UL)}
+                : Array.Empty<SuefCoastalScaleQuote>();
+            return new FoundationDirectAutonomyRoutePreview(locations,links,new[]{start,finish}.ToHashSet(),
+                true,seaRate,_=>cap,Quote,stops).FindRoute(origin,destination)!.Route;
+        }
+        // Independent closed-form expectations in half-money units:
+        // continuous Q(8)=2.4m; split Q(4)+Q(4)=1.6m.
+        // continuous Q(12)=4.8m; split Q(6)+Q(6)=3m.
+        // funded continuous Q(12)=1.5m; split=1.05m.
+        var shortContinuous=Search(4,primitive,null);
+        var shortWithStop=Search(4,primitive,crossing);
+        Assert.Equal(4_400_000UL,shortContinuous.CostHalfMicro);
+        Assert.Equal(shortContinuous.CostHalfMicro,shortWithStop.CostHalfMicro);
+        Assert.Empty(Assert.Single(shortWithStop.Steps).MaritimeLeg!.CoastalScales);
+        var longContinuous=Search(6,primitive,null);
+        var longWithStop=Search(6,primitive,crossing);
+        Assert.Equal(6_800_000UL,longContinuous.CostHalfMicro);
+        Assert.Equal(6_000_000UL,longWithStop.CostHalfMicro);
+        var longLeg=Assert.Single(longWithStop.Steps).MaritimeLeg!;
+        Assert.Equal(12UL,longLeg.DistanceHalfEdges);
+        Assert.Equal(3,Assert.Single(longLeg.CoastalScales).AfterAquaticLinks);
+        var fundedContinuous=Search(6,funded,null);
+        var fundedWithStop=Search(6,funded,crossing);
+        Assert.Equal(3_500_000UL,fundedContinuous.CostHalfMicro);
+        Assert.Equal(fundedContinuous.CostHalfMicro,fundedWithStop.CostHalfMicro);
+        Assert.Empty(Assert.Single(fundedWithStop.Steps).MaritimeLeg!.CoastalScales);
+
+        // Hold actual throughput fixed at 2m. The 50% alternative maps
+        // to 1m cargo equivalent; current 100% maps to 2m. Reuse the
+        // shared congestion law, no new gameplay coefficient or function.
+        ulong halfLoadRate=StopRate(1_000_000UL), fullLoadRate=StopRate(2_000_000UL);
+        Assert.True(halfLoadRate>crossing);
+        Assert.True(fullLoadRate>halfLoadRate);
+        Assert.True(halfLoadRate<1_800_000UL);
+        Assert.True(fullLoadRate>1_800_000UL);
+        var halfPressure=Search(6,primitive,halfLoadRate);
+        var fullPressure=Search(6,primitive,fullLoadRate);
+        Assert.Single(Assert.Single(halfPressure.Steps).MaritimeLeg!.CoastalScales);
+        Assert.Equal(longContinuous.CostHalfMicro,fullPressure.CostHalfMicro);
+        Assert.Empty(Assert.Single(fullPressure.Steps).MaritimeLeg!.CoastalScales);
+        Console.WriteLine($"LAB08Z short={shortContinuous.CostHalfMicro} long_continuous={longContinuous.CostHalfMicro} long_scale={longWithStop.CostHalfMicro} funded={fundedContinuous.CostHalfMicro} half_load_rate={halfLoadRate} full_load_rate={fullLoadRate}");
+    }
+
+    [Fact]
     public void CandidateAndReducedLawPreserveCapitalResponseAndNoHardRange()
     {
         const ulong scale = FoundationMaritimeAutonomyPreview.CapabilityScale;
