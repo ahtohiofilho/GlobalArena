@@ -1,0 +1,126 @@
+using GlobalArena.World;
+
+namespace GlobalArena.Runtime;
+
+/// <summary>Ordered physical command, not a signed journal event or turn.</summary>
+public readonly record struct SuefFounderStep(CivilizationId Owner, PhysicalWorkerId Worker,
+    PhysicalTacticalTileId Origin, PhysicalTacticalTileId Target);
+
+public sealed partial class WorldState
+{
+    /// <summary>Runtime laboratory session derived only from explicit bound genesis and
+    /// accepted physical steps. No arbitrary scout, revealed snapshot or worker
+    /// replacement is admitted. Shared knowledge is scoped to founder ownership;
+    /// the existing one-ring scout rule remains provisional. Natural terrestrial
+    /// transport is a read model only, not a funded or initialized runtime ledger.
+    /// Only this nested session can construct its updated immutable WorldState;
+    /// no public arbitrary replacement or signed journal publication is added.</summary>
+    public sealed class SuefGenesisExploration
+    {
+        private readonly Dictionary<PhysicalWorkerId,(CivilizationId Owner,SuefMovementExplorationCandidate Scout)> _scouts=new();
+        private readonly Dictionary<CivilizationId,SuefRevealedTerritoryCandidate> _territories=new();
+        private readonly Lazy<SuefPreparedLandTopology> _land;
+        private readonly SuefPreparedWorldGeography _geography;
+        private readonly Lazy<Dictionary<StrategicCellId,StrategicCellId>> _primaryRegions;
+        public WorldState Genesis { get; }
+        public WorldState Current { get; private set; }
+
+        private SuefGenesisExploration(SuefPreparedWorldGeography geography,
+            CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders)
+        {
+            Genesis=WorldState.CreateSuefBound(geography,civilizations,founders);
+            Current=Genesis;
+            _geography=geography;
+            _primaryRegions=new(()=>{
+                var result=new Dictionary<StrategicCellId,StrategicCellId>();
+                foreach(var board in geography.Boards.OrderBy(p=>p.Key.Value))
+                    foreach(var tile in board.Value) result.TryAdd(tile,board.Key);
+                return result;
+            });
+            _land=new(()=>new SuefPreparedLandTopology(geography.Surface));
+            foreach(var worker in Genesis.Workers.Workers.OrderBy(w=>w.Id.Value))
+            {
+                var scout=new SuefMovementExplorationCandidate(geography.Surface,worker.TacticalTileId!.Value);
+                _scouts.Add(worker.Id,(worker.Owner,scout));
+                if (_territories.TryGetValue(worker.Owner,out var territory)) territory.Observe(scout);
+                else _territories.Add(worker.Owner,new SuefRevealedTerritoryCandidate(scout));
+            }
+        }
+
+        public static SuefGenesisExploration Create(SuefPreparedWorldGeography geography,
+            CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders) =>
+            new(geography,civilizations,founders);
+
+        public static SuefGenesisExploration Replay(SuefPreparedWorldGeography geography,
+            CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,
+            IEnumerable<SuefFounderStep> steps)
+        {
+            ArgumentNullException.ThrowIfNull(steps);
+            var replay=Create(geography,civilizations,founders);
+            foreach(var step in steps)
+                if (replay.TryStep(step)!=SuefExplorationStepResult.Moved)
+                    throw new ArgumentException("Replay contains a rejected physical step.",nameof(steps));
+            return replay;
+        }
+
+        private SuefMovementExplorationCandidate Scout(CivilizationId owner,PhysicalWorkerId worker)
+        {
+            if (!_scouts.TryGetValue(worker,out var entry) || entry.Owner!=owner)
+                throw new ArgumentException("Worker is not in the requested civilization scope.");
+            return entry.Scout;
+        }
+
+        public PhysicalTacticalTileId Position(CivilizationId owner,PhysicalWorkerId worker) =>
+            Scout(owner,worker).Position;
+
+        public SuefExplorationStepResult TryStep(SuefFounderStep step)
+        {
+            var scout=Scout(step.Owner,step.Worker);
+            if (scout.Position!=step.Origin)
+                throw new ArgumentException("Physical step origin differs from replay position.",nameof(step));
+            // Prebuild the immutable next state only for a legal known crossing.
+            // A rejected command never publishes a new worker census.
+            if (!scout.KnownStepEffort(step.Origin,step.Target).HasValue)
+                return scout.TryStep(step.Target);
+            var worker=Current.Workers.Workers.Single(w=>w.Id==step.Worker);
+            if (worker.Owner!=step.Owner || worker.TacticalTileId!=step.Origin)
+                throw new InvalidOperationException("Scout and canonical worker position diverged.");
+            var tile=step.Target.FineStrategicCellId;
+            var region=_geography.Boards[worker.CellId].Contains(tile)
+                ? worker.CellId : _primaryRegions.Value[tile];
+            // Preserve all nonlocation facts, including optional demographic
+            // fields. Region is a presentation reference, never a movement gate.
+            var moved=new PhysicalWorkerRuntimeRecord(worker.Id,worker.Owner,region,
+                worker.Commodity,worker.OutputMicroPerTurn,worker.Activity,worker.DemandMultiplierMicro,
+                step.Target,worker.Occupation,worker.NatalNode,worker.NatalCity,worker.BirthWaitTurns,
+                worker.UniformCityDemography);
+            var census=new PhysicalWorkerRuntimeState(Current.Workers.Workers.Select(w=>
+                w.Id==worker.Id?moved:w),true,true);
+            var next=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
+                Current.Warfare,census,Current.Transport,Current.Treasury,Current.CityResidences,
+                Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,
+                Current.ProductiveInfrastructure,Current.PurchasedDemography,Current.HumanEfficiency);
+            var result=scout.TryStep(step.Target);
+            if (result!=SuefExplorationStepResult.Moved)
+                throw new InvalidOperationException("Known crossing was not executable.");
+            _territories[step.Owner].Observe(scout);
+            Current=next;
+            return result;
+        }
+
+        public SuefRevealedTerritorySnapshot Knowledge(CivilizationId owner)
+        {
+            if (!_territories.TryGetValue(owner,out var territory))
+                throw new ArgumentException("Unknown civilization scope.",nameof(owner));
+            return territory.Freeze();
+        }
+
+        public (IReadOnlyList<PhysicalTacticalTileId> Land,IReadOnlyList<SuefPreparedLandCrossing> Crossings)
+            KnownLand(CivilizationId owner)
+        {
+            var known=Knowledge(owner);
+            return _land.Value.CaptureTerritory(known);
+        }
+    }
+}
