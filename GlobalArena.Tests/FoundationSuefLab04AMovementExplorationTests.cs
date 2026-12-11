@@ -240,6 +240,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.Empty(waterJoin.RiverHalves);
                         Assert.False(graph.IsPotentialVoyage(entry, new[] { here, here, Water(cell), Water(next) }, destination));
                         Assert.False(graph.IsPotentialVoyage(entry, itinerary, destination with { Water = here }));
+                        AuditSharedPhysicalLoad(surface, topology, edge, entry, itinerary, destination);
                         mixedWitness = true;
                         Console.WriteLine($"LAB06E mixed_witness river={edge.Id.Value} mouth={vertexId.Value} water={cell.Value}/{next.Value} banks={entry.Land.Value}/{destination.Land.Value}");
                         break;
@@ -259,6 +260,53 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         // A seed without a mixed witness is explicitly inconclusive, not
         // permission to invent a mouth or claim an operational voyage.
         Console.WriteLine($"LAB06E river_joins={riverJoins} ocean_mouth_contacts={mouths} lake_contacts={lakeContacts} mixed_witness={mixedWitness}");
+    }
+
+    private static void AuditSharedPhysicalLoad(SuefRetentionIntegratedCandidate surface,
+        StrategicTopology topology, StrategicEdge river, FoundationAquaticBankAccess entry,
+        FoundationAquaticLocation[] itinerary, FoundationAquaticBankAccess exit)
+    {
+        var probe = new SuefPhysicalLoadProbe(surface, 4_000_000);
+        var a = new PhysicalTacticalTileId(topology.Parameters, river.IncidentCellIds[0]);
+        var b = new PhysicalTacticalTileId(topology.Parameters, river.IncidentCellIds[1]);
+        var scout = new SuefMovementExplorationCandidate(surface, a, 4_000_000);
+        Assert.True(scout.KnownStepEffort(a, b).HasValue);
+        var otherBank = new FoundationAquaticBankAccess(b.FineStrategicCellId, entry.Water);
+        var ground = new[]
+        {
+            new SuefGroundCargoLeg(new[] { a, b }, 5UL),
+            new SuefGroundCargoLeg(new[] { b, a }, 7UL),
+            new SuefGroundCargoLeg(new[] { a, b, a }, 3UL)
+        };
+        var aquatic = new[]
+        {
+            new SuefAquaticCargoLeg(entry, itinerary, exit, 10UL),
+            new SuefAquaticCargoLeg(exit, itinerary.Reverse().ToArray(), entry, 7UL),
+            new SuefAquaticCargoLeg(entry, new[] { entry.Water }, otherBank, 4UL)
+        };
+        var result = probe.Project(scout, ground, aquatic);
+        var rows = result.ToDictionary(x => x.Resource, x => x.CargoMicro);
+        var junction = new SuefAquaticContinuityProbe(surface, 4_000_000)
+            .LinkBetween(itinerary[0], itinerary[1])!;
+        var half = Assert.Single(junction.RiverHalves);
+        Assert.Equal(5, rows.Count);
+        Assert.Equal(18UL, rows[new(FoundationLogisticsResourceKind.GroundCrossing, river.Id.Value)]);
+        Assert.Equal(21UL, rows[new(FoundationLogisticsResourceKind.RiverBankAccess, entry.Land.Value, entry.Water.Ordinal)]);
+        Assert.Equal(4UL, rows[new(FoundationLogisticsResourceKind.RiverBankAccess, otherBank.Land.Value, otherBank.Water.Ordinal)]);
+        Assert.Equal(17UL, rows[new(FoundationLogisticsResourceKind.MaritimeAccess, exit.Land.Value, exit.Water.Ordinal)]);
+        Assert.Equal(17UL, rows[new(FoundationLogisticsResourceKind.RiverHalfReach, half.Edge.Value, half.Endpoint.Value)]);
+        Assert.Equal(result.ToArray(), probe.Project(scout, ground.Reverse(), aquatic.Reverse()).ToArray());
+        Assert.Equal(a, scout.Position);
+        Assert.Equal(0L, scout.EffortSpent);
+        Assert.Throws<ArgumentException>(() => probe.Project(scout,
+            new[] { new SuefGroundCargoLeg(new[] { a, a }, 1UL) }, Array.Empty<SuefAquaticCargoLeg>()));
+        Assert.Throws<ArgumentException>(() => probe.Project(scout, ground,
+            new[] { new SuefAquaticCargoLeg(entry, new[] { entry.Water, entry.Water }, exit, 1UL) }));
+        Assert.Throws<OverflowException>(() => probe.Project(scout,
+            new[] { new SuefGroundCargoLeg(new[] { a, b }, ulong.MaxValue),
+                new SuefGroundCargoLeg(new[] { b, a }, 1UL) }, Array.Empty<SuefAquaticCargoLeg>()));
+        Assert.Equal(result.ToArray(), probe.Project(scout, ground, aquatic).ToArray());
+        Console.WriteLine($"LAB07A shared_ground=18 river_bank=21 opposite_bank=4 maritime_bank=17 mouth_half=17 finite_resources={rows.Count}");
     }
 
     private static void AuditAquaticInfrastructure(SuefRetentionIntegratedCandidate surface,
