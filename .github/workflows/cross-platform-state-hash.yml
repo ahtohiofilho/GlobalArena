@@ -13,12 +13,15 @@ on:
       - "GlobalArena.Tests/CanonicalWorldStateHasherTests.cs"
   pull_request:
     paths:
-      - ".github/workflows/cross-platform-state-hash.yml"
-      - "GlobalArena.Runtime/**"
-      - "GlobalArena.Simulation/CanonicalWorldStateHasher.cs"
-      - "GlobalArena.Simulation/WorldStateHash.cs"
-      - "GlobalArena.Simulation/IWorldStateHasher.cs"
-      - "GlobalArena.Tests/**"
+      - 'GlobalArena.*/**'
+      - 'tools/GlobalArena.Godot/**'
+      - 'Directory.Build.*'
+      - 'Directory.Packages.props'
+      - 'global.json'
+      - 'NuGet.Config'
+      - 'GlobalArena.slnx'
+      - '.github/workflows/**'
+      - '.github/ci/**'
   workflow_dispatch:
 
 permissions:
@@ -39,26 +42,40 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Read explicit workflow decision
+        id: impact
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python .github/ci/select_impacted_tests.py --workflow-gate state-hash
 
       - name: Setup .NET 10
+        if: steps.impact.outputs.run == 'true'
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
 
       - name: Capture platform
+        if: steps.impact.outputs.run == 'true'
         run: dotnet --info > platform.txt
 
       - name: Restore
+        if: steps.impact.outputs.run == 'true'
         run: dotnet restore GlobalArena.slnx
 
       - name: Build
+        if: steps.impact.outputs.run == 'true'
         run: dotnet build GlobalArena.slnx --configuration Release --no-restore
 
       - name: Run state hash validation
+        if: steps.impact.outputs.run == 'true'
         run: dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj --configuration Release --no-build --filter "FullyQualifiedName~CanonicalWorldStateHasherTests" --logger "trx;LogFileName=state-hash.trx" --results-directory artifacts
 
       - name: Upload evidence
-        if: always()
+        if: always() && steps.impact.outputs.run == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: state-hash-${{ matrix.os }}

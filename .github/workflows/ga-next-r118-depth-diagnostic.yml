@@ -3,9 +3,15 @@ name: GA-Next R118 Fine-First Depth Diagnostic
 on:
   pull_request:
     paths:
-      - "GlobalArena.Console/**"
-      - "GlobalArena.World/**"
-      - ".github/workflows/ga-next-r118-depth-diagnostic.yml"
+      - 'GlobalArena.*/**'
+      - 'tools/GlobalArena.Godot/**'
+      - 'Directory.Build.*'
+      - 'Directory.Packages.props'
+      - 'global.json'
+      - 'NuGet.Config'
+      - 'GlobalArena.slnx'
+      - '.github/workflows/**'
+      - '.github/ci/**'
   workflow_dispatch:
 
 permissions:
@@ -20,13 +26,13 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Select workflow impact
+      - name: Read explicit workflow decision
         id: impact
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 .github/ci/select_impacted_tests.py --workflow-gate
+        run: python3 .github/ci/select_impacted_tests.py --workflow-gate depth
       - name: Setup .NET 10
         if: steps.impact.outputs.run == 'true'
         uses: actions/setup-dotnet@v6

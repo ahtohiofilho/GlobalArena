@@ -13,13 +13,14 @@ public readonly record struct SuefAdmittedWaterLink(FoundationAquaticLocation A,
 /// No legacy signed graph is fabricated. Water permission is explicitly
 /// supplied by caller, pending canonical discovery and vessel eligibility.
 /// No maritime autonomy or authoritative temporal close yet. Seller-scoped
-/// coastal tariffs may be bound by the detached opening inventory adapter.</summary>
+/// terminal tariffs may be bound by the detached opening inventory adapter.</summary>
 public sealed class SuefFrozenMixedFreight
 {
     private readonly Dictionary<FoundationMixedLocation, ulong> _nodes;
     private readonly FoundationMixedLocation[] _locations;
     private readonly Dictionary<ulong,List<FoundationPhysicalTradeRouteCandidatePlanner.GraphEdge>> _adj;
     private readonly Dictionary<(ulong From, ulong To), FoundationSpillMixedLink> _witnesses = new();
+    private readonly Dictionary<FoundationAquaticBankAccess,(CivilizationId Owner,ulong Tariff)> _riverTitles=new();
     public SuefPhysicalGeographyIdentity Identity { get; }
     public CivilizationId Seller { get; }
     public IReadOnlyList<FoundationSpillMixedLink> Links { get; }
@@ -45,10 +46,10 @@ public sealed class SuefFrozenMixedFreight
     }
 
     internal SuefFrozenMixedFreight(SuefFrozenLandFreight land, SuefPhysicalGeographyIdentity identity,
-        IEnumerable<FoundationSpillMixedLink> aquaticQuotes)
+        IEnumerable<FoundationSpillMixedLink> aquaticQuotes, SuefRiverBankInventory? riverBanks=null)
     {
         ArgumentNullException.ThrowIfNull(land);
-        if (land.Identity != identity)
+        if (land.Identity != identity || (riverBanks is not null && riverBanks.Identity!=identity))
             throw new ArgumentException("Mixed providers must describe the same physical geography.");
         Identity = land.Identity; Seller = land.Seller;
         var groundNodes = land.KnownLand.Select(t => FoundationMixedLocation.Ground(t.FineStrategicCellId)).ToHashSet();
@@ -75,12 +76,7 @@ public sealed class SuefFrozenMixedFreight
         {
             if (link.A == link.B || link.AtoBHalfMicro == 0UL || link.BtoAHalfMicro == 0UL ||
                 link.AtoBHalfMicro == ulong.MaxValue || link.BtoAHalfMicro == ulong.MaxValue ||
-                (link.SellerTariffHalfMicro != 0UL &&
-                    (link.Kind != FoundationMixedFreightLinkKind.PortAccess ||
-                     link.PortAccess is not { } access || access.Water.Kind != FoundationAquaticLocationKind.SeaTile ||
-                     link.InventoryEdge is not { IsValid: true } inventory ||
-                     inventory.FineGoldbergParameters != Identity.PhysicalParameters ||
-                     link.InfrastructureOwner is not { IsValid: true } owner || owner == Seller)) ||
+                (link.SellerTariffHalfMicro != 0UL && !ValidatePaidTerminal(link,riverBanks)) ||
                 checked(link.AtoBHalfMicro+link.SellerTariffHalfMicro)==ulong.MaxValue ||
                 checked(link.BtoAHalfMicro+link.SellerTariffHalfMicro)==ulong.MaxValue)
                 throw new ArgumentException("Invalid mixed quote.");
@@ -99,6 +95,40 @@ public sealed class SuefFrozenMixedFreight
             Add(a,b,link.AtoBHalfMicro); Add(b,a,link.BtoAHalfMicro);
         }
     }
+
+    private bool ValidatePaidTerminal(FoundationSpillMixedLink link,SuefRiverBankInventory? riverBanks)
+    {
+        if (link.Kind!=FoundationMixedFreightLinkKind.PortAccess || link.GroundEdge.HasValue ||
+            link.PortAccess is not { } access ||
+            link.InfrastructureOwner is not { IsValid:true } owner || owner==Seller ||
+            !MatchesTerminal(link.A,link.B,access)) return false;
+        if (access.Water.Kind==FoundationAquaticLocationKind.SeaTile)
+            return link.InventoryEdge is { IsValid:true } edge &&
+                edge.FineGoldbergParameters==Identity.PhysicalParameters;
+        if (access.Water.Kind!=FoundationAquaticLocationKind.RiverEdge || link.InventoryEdge.HasValue ||
+            riverBanks?.Read(access) is not { } bank ||
+            bank.Stock.Ownership!=PhysicalTransportOwnershipKind.Owned || bank.Stock.Owner!=owner ||
+            checked(2UL*bank.ExternalTariffMicroPerWholeCargoUnit)!=link.SellerTariffHalfMicro)
+            return false;
+        return _riverTitles.TryAdd(access,(owner,link.SellerTariffHalfMicro));
+    }
+
+    private static bool MatchesTerminal(FoundationMixedLocation a,FoundationMixedLocation b,
+        FoundationAquaticBankAccess access)
+    {
+        var ground=FoundationMixedLocation.Ground(access.Land);
+        var water=FoundationMixedLocation.Water(access.Water);
+        return (a==ground && b==water) || (a==water && b==ground);
+    }
+
+    // Only titles checked against an independent bank roster during graph
+    // construction are admitted by the native auditor's detached entry point.
+    internal bool HasRiverBankTitle(FoundationMixedDirectedStep step) =>
+        step.Kind==FoundationMixedFreightLinkKind.PortAccess &&
+        !step.InventoryEdge.HasValue && !step.GroundEdge.HasValue &&
+        step.PortAccess is { } access && _riverTitles.TryGetValue(access,out var title) &&
+        step.InfrastructureOwner==title.Owner && step.TariffHalfMicro==title.Tariff &&
+        MatchesTerminal(step.From,step.To,access);
 
     public IReadOnlyDictionary<FoundationMixedLocation,FoundationSpillMixedRoute?> FindRoutes(
         FoundationMixedLocation source, IEnumerable<FoundationMixedLocation> targets)

@@ -3,12 +3,15 @@ name: GA Foundation Godot 4.7.2 .NET Runtime Scene Smoke
 on:
   pull_request:
     paths:
+      - 'GlobalArena.*/**'
       - 'tools/GlobalArena.Godot/**'
-      - 'GlobalArena.Simulation/CanonicalWorldStateHasher.cs'
-      - 'GlobalArena.Runtime/**'
-      - 'GlobalArena.Simulation/Foundation/**'
-      - 'docs/ga-foundation-godot-runtime-smoke.md'
-      - '.github/workflows/ga-godot-foundation-runtime-smoke.yml'
+      - 'Directory.Build.*'
+      - 'Directory.Packages.props'
+      - 'global.json'
+      - 'NuGet.Config'
+      - 'GlobalArena.slnx'
+      - '.github/workflows/**'
+      - '.github/ci/**'
   workflow_dispatch:
 
 permissions:
@@ -26,13 +29,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Select workflow impact
+      - name: Read explicit workflow decision
         id: impact
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 .github/ci/select_impacted_tests.py --workflow-gate
+        run: python3 .github/ci/select_impacted_tests.py --workflow-gate godot
       - uses: actions/setup-dotnet@v4
         if: steps.impact.outputs.run == 'true'
         with:

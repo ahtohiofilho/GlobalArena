@@ -189,8 +189,8 @@ public sealed class SuefPriorAquaticWork
 
     /// <summary>Opening river-bank rights are derived from the frozen bank
     /// inventory. No substitution of terrestrial or coastal inventory IDs.
-    /// Foreign tariffs are retained in stock but not executed until the
-    /// common monetary auditor accepts independent river-bank title.</summary>
+    /// This rights-only projection does not execute foreign tariffs; use
+    /// CapturePaidAquaticScope with the independent stock roster.</summary>
     internal SuefAquaticTerminalOpening CaptureRiverBankRights(
         SuefCivilizationTerritorySnapshot territory,SuefRiverBankInventory banks)
     {
@@ -211,20 +211,50 @@ public sealed class SuefPriorAquaticWork
         FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo,
         ulong seaLearningCargo)
     {
-        ArgumentNullException.ThrowIfNull(stock);
         ArgumentNullException.ThrowIfNull(inventory);
-        if (!inventory.IsInitialized) throw new ArgumentException("Opening inventory required.", nameof(inventory));
-        var rows = stock.ToArray();
+        return CapturePaidAquaticScope(territory,stock,inventory,null,sensitivity,referenceFlow,referenceCargo,seaLearningCargo);
+    }
+
+    /// <summary>Both types of terminal may participate in the same opening.
+    /// River stock is an independent, geography-bound asset roster. Coastal
+    /// inventory remains an exact physical crossing. Neither is a journal.</summary>
+    internal SuefAquaticResourceScope CapturePaidAquaticScope(
+        SuefCivilizationTerritorySnapshot territory, IEnumerable<SuefAquaticTerminalStock> stock,
+        PhysicalTransportInfrastructureRuntimeState? inventory, SuefRiverBankInventory? riverBanks,
+        FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo,
+        ulong seaLearningCargo)
+    {
+        ArgumentNullException.ThrowIfNull(stock);
+        if (inventory is not null && !inventory.IsInitialized)
+            throw new ArgumentException("Opening inventory required.", nameof(inventory));
+        if (riverBanks is not null && !riverBanks.BelongsTo(_admission))
+            throw new ArgumentException("Foreign river-bank preparation.",nameof(riverBanks));
+        var rows = stock.Concat(riverBanks?.Rows.Select(r=>r.Stock) ??
+            Enumerable.Empty<SuefAquaticTerminalStock>()).ToArray();
         var opening = CaptureTerminalRights(territory,rows);
         var byAccess = rows.ToDictionary(r=>r.NaturalQuote.Access);
-        var assets = inventory.Edges.ToDictionary(r=>r.Edge);
+        var assets = inventory?.Edges.ToDictionary(r=>r.Edge) ??
+            new Dictionary<PhysicalTacticalEdgeId,PhysicalTransportEdgeRuntimeRecord>();
         var ports = opening.Services.Ports.ToList();
         var paid = new Dictionary<FoundationAquaticBankAccess,FoundationSpillMixedLink>();
         foreach (var permission in opening.Rights.Where(p=>p.Right==SuefAquaticTerminalRight.ForeignBuiltRequiresSettlement))
         {
+            var row = byAccess[permission.Access];
+            if (permission.Access.Water.Kind==FoundationAquaticLocationKind.RiverEdge)
+            {
+                if (riverBanks?.Read(permission.Access) is not { } bank ||
+                    bank.Stock!=row || bank.ExternalTariffMicroPerWholeCargoUnit==0UL) continue;
+                var bankQuote=row.NaturalQuote with { HypotheticalOwner=row.Owner,
+                    HypotheticalActivatedCapitalMicro=row.ActivatedCapitalMicro };
+                var bankLink=_admission.WaterFreight.QuotePortAccess(bankQuote)
+                    ?? throw new InvalidOperationException("Known river terminal has no physical quote.");
+                paid.Add(permission.Access,bankLink with { InfrastructureOwner=row.Owner,
+                    SellerTariffHalfMicro=checked(2UL*bank.ExternalTariffMicroPerWholeCargoUnit) });
+                ports.Add(bankQuote);
+                continue;
+            }
             if (_admission.CoastalInventoryEdge(permission.Access) is not { } edge ||
                 !assets.TryGetValue(edge,out var asset)) continue;
-            var row = byAccess[permission.Access];
             var natural = row.NaturalQuote;
             if (asset.OwnershipKind!=PhysicalTransportOwnershipKind.Owned ||
                 asset.InfrastructureOwner!=row.Owner ||
@@ -243,7 +273,7 @@ public sealed class SuefPriorAquaticWork
             ports.Add(quote);
         }
         return new SuefAquaticResourceScope(_admission.WaterFreight,ports,opening.Services.Links,
-            sensitivity,referenceFlow,referenceCargo,seaLearningCargo,paid,Civilization);
+            sensitivity,referenceFlow,referenceCargo,seaLearningCargo,paid,Civilization,riverBanks);
     }
 }
 

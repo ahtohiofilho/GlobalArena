@@ -17,15 +17,19 @@ internal sealed class SuefAquaticResourceScope
     private readonly Dictionary<FoundationUseConsolidationKey,ulong> _references = new();
     private readonly SuefPhysicalGeographyIdentity _identity;
     private readonly CivilizationId? _seller;
+    private readonly SuefRiverBankInventory? _riverBanks;
 
     internal SuefAquaticResourceScope(SuefPreparedAquaticFreight provider,
         IEnumerable<FoundationAquaticPortQuote> ports, IEnumerable<SuefAdmittedWaterLink> water,
         FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo, ulong seaLearningCargo,
         IReadOnlyDictionary<FoundationAquaticBankAccess,FoundationSpillMixedLink>? paidPorts=null,
-        CivilizationId? seller=null)
+        CivilizationId? seller=null, SuefRiverBankInventory? riverBanks=null)
     {
         _identity = provider.Identity;
         _seller=seller;
+        _riverBanks=riverBanks;
+        if (riverBanks is not null && riverBanks.Identity!=_identity)
+            throw new ArgumentException("Foreign river-bank geography.",nameof(riverBanks));
         if (paidPorts is not null && seller is not { IsValid: true })
             throw new ArgumentException("Paid terminals require explicit seller scope.");
         var remainingPaid=paidPorts?.Keys.ToHashSet() ?? new HashSet<FoundationAquaticBankAccess>();
@@ -59,7 +63,13 @@ internal sealed class SuefAquaticResourceScope
             {
                 if (!remainingPaid.Remove(p.Access) || paid.SellerTariffHalfMicro==0UL ||
                     paid.InfrastructureOwner!=p.HypotheticalOwner || paid.InfrastructureOwner==seller ||
-                    paid.InventoryEdge is not { IsValid: true } ||
+                    (p.Access.Water.Kind==FoundationAquaticLocationKind.RiverEdge
+                        ? paid.InventoryEdge.HasValue || riverBanks?.Read(p.Access) is not { } bank ||
+                          bank.Stock.Owner!=p.HypotheticalOwner ||
+                          bank.Stock.ActivatedCapitalMicro!=p.HypotheticalActivatedCapitalMicro ||
+                          bank.Stock.NaturalQuote!=(p with { HypotheticalOwner=null,HypotheticalActivatedCapitalMicro=0UL }) ||
+                          checked(2UL*bank.ExternalTariffMicroPerWholeCargoUnit)!=paid.SellerTariffHalfMicro
+                        : paid.InventoryEdge is not { IsValid: true }) ||
                     (paid with { SellerTariffHalfMicro=0UL, InfrastructureOwner=null, InventoryEdge=null }) != link)
                     throw new ArgumentException("Paid terminal does not match physical quote.");
                 link=paid;
@@ -142,7 +152,7 @@ internal sealed class SuefAquaticResourceScope
     internal SuefFrozenMixedFreight Freeze(SuefFrozenLandFreight land,SuefAquaticHistory? prior,uint penalty)
     {
         if (_seller.HasValue && _seller.Value!=land.Seller) throw new ArgumentException("Foreign seller scope.");
-        return new(land,_identity,Reprice(prior,penalty));
+        return new(land,_identity,Reprice(prior,penalty),_riverBanks);
     }
 
     /// <summary>Project hypothetical cargo from selected, cost-audited graph

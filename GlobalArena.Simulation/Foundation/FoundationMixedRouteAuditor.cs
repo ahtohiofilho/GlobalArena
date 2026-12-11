@@ -63,7 +63,8 @@ public static class FoundationMixedRouteAuditor
         IEnumerable<FoundationMixedDeliveryEvidence> deliveries)
     {
         ArgumentNullException.ThrowIfNull(graph);
-        return AuditCore(graph.Seller, graph.Locations, graph.Links, cargoUnitCode, LegacyInputs(deliveries));
+        return AuditCore(graph.Seller, graph.Locations, graph.Links, cargoUnitCode, LegacyInputs(deliveries),
+            graph.HasRiverBankTitle);
     }
 
     private static IEnumerable<Input> LegacyInputs(IEnumerable<FoundationMixedDeliveryEvidence> deliveries)
@@ -212,7 +213,8 @@ public static class FoundationMixedRouteAuditor
 
     private static FoundationMixedRouteAuditResult AuditCore(CivilizationId seller,
         IReadOnlyList<FoundationMixedLocation> graphLocations, IReadOnlyList<FoundationSpillMixedLink> graphLinks,
-        string cargoUnitCode, IEnumerable<Input> deliveries)
+        string cargoUnitCode, IEnumerable<Input> deliveries,
+        Func<FoundationMixedDirectedStep,bool>? detachedRiverTitle=null)
     {
         if (string.IsNullOrWhiteSpace(cargoUnitCode) || cargoUnitCode != cargoUnitCode.Trim())
             throw new ArgumentException("A snapshot seller and explicit common cargo unit are required.");
@@ -247,7 +249,11 @@ public static class FoundationMixedRouteAuditor
                 ulong toll = step.TariffHalfMicro;
                 if (toll != 0)
                 {
-                    if (step.InventoryEdge is null || step.InfrastructureOwner is not { } owner || owner == seller)
+                    // Native signed callers still require a physical inventory
+                    // edge. Only AuditSuefCandidate supplies a separately
+                    // checked, seller-scoped river-bank title witness.
+                    if ((step.InventoryEdge is null && detachedRiverTitle?.Invoke(step)!=true) ||
+                        step.InfrastructureOwner is not { } owner || owner == seller)
                         throw new InvalidOperationException("Toll requires real third-party title.");
                     owners[owner] = owners.GetValueOrDefault(owner) + factor * delivery.Cargo * toll;
                 }
