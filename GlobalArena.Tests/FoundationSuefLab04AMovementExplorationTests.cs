@@ -491,6 +491,47 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(stationary09R.Before,stationary09R.After);
         Assert.Equal(1_250_000UL,stationary09R.Calendar.TotalProductionMicro);
         Console.WriteLine($"LAB09R effort={effort09R} travel_micro=500000 production={calendar09R.Calendar.TotalProductionMicro} full_turn_production=0 replay_equal=true");
+        // LAB09S-A: end-of-movement settlement, exact temporal goods and
+        // independently reconstructed monetary and sparse history witness.
+        var timed09S=SuefTimedEconomicClose.Evaluate(session09R,new[]{out09N},halfPolicy09R,
+            provider09P,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(calendar09R.Before,timed09S.Witness.Beginning);
+        Assert.Equal(calendar09R.After,timed09S.Witness.Ending);
+        Assert.Equal(timed09S.Physical.After,timed09S.Logistics.StateHash);
+        Assert.Equal(calendar09R.Timeline.ToArray(),timed09S.Witness.Timeline.ToArray());
+        Assert.Equal(625_000UL,timed09S.Economic.Result.Market.SoldGoodsMicro);
+        Assert.All(timed09S.Economic.Result.Market.Sales,s=>
+        {
+            Assert.Equal(Id(pair09N.B),s.Source);
+            Assert.Contains(s.Destination,timed09S.Logistics.Land[s.Seller].KnownLand);
+        });
+        Assert.Equal(timed09S.Economic.Result.Market.TreasuryCreditScaled,
+            timed09S.Witness.Accounts.Aggregate(System.Numerics.BigInteger.Zero,
+                (sum,a)=>sum+a.SellerNetScaled+a.RevenueTaxScaled+a.TollIncomeScaled));
+        Assert.Equal(timed09S.Physical.Ending.SuefExploration!.KnownByOwner(founderOwner)
+            .Where(t=>Land(t.FineStrategicCellId)).ToArray(),
+            timed09S.Logistics.Land[founderOwner].KnownLand.ToArray());
+        Assert.Same(initial09R,session09R.Current);
+        Assert.Empty(session09R.AcceptedSteps);
+        Assert.False(session09R.Current.Treasury.IsInitialized);
+        var replayClose09S=SuefTimedEconomicClose.ReplayAndVerify(session09R,timed09S.Witness);
+        Assert.Equal(timed09S.Witness.Lines.ToArray(),replayClose09S.Witness.Lines.ToArray());
+        Assert.Equal(timed09S.Witness.Accounts.ToArray(),replayClose09S.Witness.Accounts.ToArray());
+        Assert.Throws<InvalidOperationException>(()=>SuefTimedEconomicClose.ReplayAndVerify(replay09R,timed09S.Witness));
+        Assert.Throws<InvalidOperationException>(()=>SuefTimedEconomicClose.ReplayAndVerify(session09R,
+            timed09S.Witness with { TimePolicy=new SuefPhysicalCalendarPolicy(effort09R) }));
+        Assert.Throws<InvalidOperationException>(()=>SuefTimedEconomicClose.ReplayAndVerify(session09R,
+            timed09S.Witness with { Accounts=timed09S.Witness.Accounts.Select(a=>
+                a with { SellerNetScaled=a.SellerNetScaled+1 }).ToArray() }));
+        var idleClose09S=SuefTimedEconomicClose.Evaluate(session09R,new[]{out09N},
+            new SuefPhysicalCalendarPolicy(effort09R),provider09P,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(0UL,idleClose09S.Economic.Result.Market.SoldGoodsMicro);
+        Assert.Empty(idleClose09S.Witness.Lines);
+        Assert.Throws<InvalidOperationException>(()=>SuefTimedEconomicClose.ReplayAndVerify(session09R,
+            timed09S.Witness with { Supply=Array.Empty<FoundationPhysicalSupplyLot>() }));
+        Assert.Same(initial09R,session09R.Current);
+        Console.WriteLine($"LAB09S-A production={timed09S.Physical.Calendar.TotalProductionMicro} sold={timed09S.Economic.Result.Market.SoldGoodsMicro} replay_equal=true tampered_money_rejected=true");
+
 
 
         var incident = regions.Cells.Where(c => boards[c.Id].Contains(start)).ToArray();

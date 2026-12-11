@@ -1,0 +1,110 @@
+using GlobalArena.Runtime;
+using GlobalArena.World;
+using Session = GlobalArena.Runtime.WorldState.SuefGenesisExploration;
+
+namespace GlobalArena.Simulation.Foundation;
+
+/// <summary>In-memory replay witness for one timed economic close. Not an
+/// authenticated or persisted event, not a treasury credit authorization.
+/// The precise immutable policy objects remain attached to the witness.
+/// Rebuild allocation and route audits independently rather than importing
+/// a caller's money, history or discovery rows.</summary>
+internal sealed record SuefTimedCloseWitness(
+    WorldStateHash Beginning,WorldStateHash Ending,string ScheduleDigest,
+    SuefPhysicalCalendarPolicy TimePolicy,
+    FoundationAuthoritativeEconomicSettlementPolicy Settlement,
+    SuefEconomicCyclePolicy CyclePolicy,SuefBoundNaturalLogistics Provider,
+    IReadOnlyList<SuefFounderStep> Commands,
+    IReadOnlyList<FoundationPersistentWorkerSlice> Timeline,
+    IReadOnlyList<FoundationPhysicalCommodityDemandLine> Demand,
+    IReadOnlyList<FoundationPhysicalSupplyLot> Supply,
+    IReadOnlyList<FoundationPhysicalEconomicAccountingLine> Lines,
+    IReadOnlyList<FoundationPhysicalEconomicAccountTotal> Accounts,
+    SuefAquaticResourceScope.Shared.Checkpoint History);
+
+/// <summary>Bind one verified calendar to one independently audited
+/// close. Natural costs and rights remain unchanged; seller visibility
+/// is captured at end of the completed movements, for settlement only.
+/// Never retroactively use that knowledge for earlier movement admission
+/// or authorize ports by the current turn's labor. No state publication.</summary>
+internal sealed class SuefTimedEconomicClose
+{
+    internal SuefPhysicalCalendar Physical { get; }
+    internal SuefBoundNaturalLogistics.Opening Logistics { get; }
+    internal SuefEconomicCycle Economic { get; }
+    internal SuefTimedCloseWitness Witness { get; }
+
+    private SuefTimedEconomicClose(SuefPhysicalCalendar physical,SuefBoundNaturalLogistics.Opening logistics,
+        SuefEconomicCycle economic,SuefTimedCloseWitness witness)
+    {
+        Physical=physical; Logistics=logistics; Economic=economic; Witness=witness;
+    }
+
+    internal static SuefTimedEconomicClose Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
+        SuefPhysicalCalendarPolicy time,SuefBoundNaturalLogistics provider,
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(provider);
+        ArgumentNullException.ThrowIfNull(settlement);
+        ArgumentNullException.ThrowIfNull(policy);
+        policy.RequireValid();
+        var roster=session.Current.Civilizations.Civilizations;
+        var taxes=settlement.TaxRates.ToDictionary(r=>r.Civilization,r=>r.GrossRevenueBasisPoints);
+        if (!ReferenceEquals(policy.Cargo,settlement.Cargo) || !roster.ToHashSet().SetEquals(taxes.Keys))
+            throw new ArgumentException("Exact tax roster and cargo policy required.");
+        var physical=SuefPhysicalCalendar.Evaluate(session,commands,time,settlement.Demand);
+        var opening=physical.CaptureSettlementLogistics(provider);
+        // Supply and worker-backed demand locations must be known to their
+        // own civilization, even if not known to every other seller.
+        foreach(var lot in physical.Market.SupplyLots)
+            if (!opening.Land[lot.Owner].KnownLand.Contains(lot.Tile))
+                throw new InvalidOperationException("Production is outside seller settlement knowledge.");
+        foreach(var row in physical.Market.DemandByCivilization)
+            if (!opening.Land[row.Owner].KnownLand.Contains(row.Tile))
+                throw new InvalidOperationException("Demand is outside owner settlement knowledge.");
+        var economic=SuefEconomicCycle.Close(1UL,null,policy,opening.Shared,opening.Land,
+            physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro);
+        var accounting=economic.Result.Accounting;
+        var witness=new SuefTimedCloseWitness(physical.Before,physical.After,
+            physical.Calendar.Presence.ScheduleDigest,time,settlement,policy,provider,
+            physical.Commands,physical.Timeline,physical.Market.DemandByCivilization,
+            physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History);
+        if (!ReferenceEquals(session.Current,physical.Beginning))
+            throw new InvalidOperationException("Source changed during close.");
+        return new(physical,opening,economic,witness);
+    }
+
+    /// <summary>Recompute and return fresh evidence, never publish the
+    /// expected witness. Exact comparison of ordered commands/time, market
+    /// inputs, monetary lines/accounts, and sparse next-cycle history.</summary>
+    internal static SuefTimedEconomicClose ReplayAndVerify(Session session,SuefTimedCloseWitness expected)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(session);
+        if (new CanonicalWorldStateHasher().Compute(session.Current)!=expected.Beginning)
+            throw new InvalidOperationException("Close witness has a different beginning state.");
+        var replay=Evaluate(session,expected.Commands,expected.TimePolicy,expected.Provider,
+            expected.Settlement,expected.CyclePolicy);
+        var actual=replay.Witness;
+        if (actual.Ending!=expected.Ending || actual.ScheduleDigest!=expected.ScheduleDigest ||
+            !actual.Timeline.SequenceEqual(expected.Timeline) ||
+            !actual.Demand.SequenceEqual(expected.Demand) || !actual.Supply.SequenceEqual(expected.Supply) ||
+            !actual.Lines.SequenceEqual(expected.Lines) || !actual.Accounts.SequenceEqual(expected.Accounts) ||
+            !SameHistory(actual.History,expected.History))
+            throw new InvalidOperationException("Timed economic witness differs from independently reconstructed close.");
+        return replay;
+    }
+
+    private static bool SameHistory(SuefAquaticResourceScope.Shared.Checkpoint a,
+        SuefAquaticResourceScope.Shared.Checkpoint b)
+        => a.Identity==b.Identity && a.SeaReference==b.SeaReference &&
+            a.Profiles.SequenceEqual(b.Profiles) &&
+            SameMap(a.ReadSurcharges(),b.ReadSurcharges()) &&
+            SameMap(a.ReadResiduals(),b.ReadResiduals()) && SameMap(a.References,b.References);
+
+    private static bool SameMap<TKey,TValue>(IReadOnlyDictionary<TKey,TValue> a,
+        IReadOnlyDictionary<TKey,TValue> b) where TKey:notnull
+        => a.Count==b.Count && a.All(p=>b.TryGetValue(p.Key,out var value) &&
+            EqualityComparer<TValue>.Default.Equals(p.Value,value));
+}
