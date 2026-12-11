@@ -23,6 +23,7 @@ public sealed class SuefFrozenMixedFreight
     public CivilizationId Seller { get; }
     public IReadOnlyList<FoundationSpillMixedLink> Links { get; }
     public int LocationCount => _locations.Length;
+    internal IReadOnlyList<FoundationMixedLocation> Locations => Array.AsReadOnly(_locations);
 
     public SuefFrozenMixedFreight(SuefFrozenLandFreight land, SuefPreparedAquaticFreight water,
         IEnumerable<FoundationAquaticPortQuote> permittedPorts,

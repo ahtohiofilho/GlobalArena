@@ -53,14 +53,29 @@ public static class FoundationMixedRouteAuditor
         FoundationSpillMixedFreightPreview graph, string cargoUnitCode,
         IEnumerable<FoundationMixedDeliveryEvidence> deliveries)
     {
+        return AuditCore(graph, cargoUnitCode, LegacyInputs(deliveries));
+    }
+
+    // Detached SUEF candidate: same monetary and structural receipt
+    // contract, without pretending to possess a signed FineFirst graph.
+    internal static FoundationMixedRouteAuditResult AuditSuefCandidate(
+        SuefFrozenMixedFreight graph, string cargoUnitCode,
+        IEnumerable<FoundationMixedDeliveryEvidence> deliveries)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        return AuditCore(graph.Seller, graph.Locations, graph.Links, cargoUnitCode, LegacyInputs(deliveries));
+    }
+
+    private static IEnumerable<Input> LegacyInputs(IEnumerable<FoundationMixedDeliveryEvidence> deliveries)
+    {
         ArgumentNullException.ThrowIfNull(deliveries);
-        return AuditCore(graph, cargoUnitCode, deliveries.Select(d =>
+        return deliveries.Select(d =>
         {
             if (d is null || d.Route?.Links is null)
                 throw new ArgumentException("Invalid legacy delivery.");
             return new Input(d.DeliveryOrdinal, d.Commodity, d.CargoMicro, d.CargoUnitCode,
                 d.Origin, d.Destination, d.Route.CostHalfMicro, known => LegacySteps(d, known));
-        }));
+        });
     }
 
     public static FoundationMixedRouteAuditResult AuditAutonomy(
@@ -190,14 +205,22 @@ public static class FoundationMixedRouteAuditor
         FoundationSpillMixedFreightPreview graph, string cargoUnitCode, IEnumerable<Input> deliveries)
     {
         ArgumentNullException.ThrowIfNull(graph);
-        if (graph.QuotedSeller is not { } seller || string.IsNullOrWhiteSpace(cargoUnitCode) ||
-            cargoUnitCode != cargoUnitCode.Trim())
+        if (graph.QuotedSeller is not { } seller)
+            throw new ArgumentException("A snapshot seller and explicit common cargo unit are required.");
+        return AuditCore(seller, graph.Locations, graph.Links, cargoUnitCode, deliveries);
+    }
+
+    private static FoundationMixedRouteAuditResult AuditCore(CivilizationId seller,
+        IReadOnlyList<FoundationMixedLocation> graphLocations, IReadOnlyList<FoundationSpillMixedLink> graphLinks,
+        string cargoUnitCode, IEnumerable<Input> deliveries)
+    {
+        if (string.IsNullOrWhiteSpace(cargoUnitCode) || cargoUnitCode != cargoUnitCode.Trim())
             throw new ArgumentException("A snapshot seller and explicit common cargo unit are required.");
         var factor = BigInteger.DivRem(GlobalArenaMoneyScale.ExactScaledPerUnit,
             new BigInteger(2_000_000_000_000UL), out var remainder);
         if (remainder != BigInteger.Zero) throw new InvalidOperationException("Inexact money scale.");
-        var known = graph.Links.ToHashSet();
-        var locations = graph.Locations.ToHashSet();
+        var known = graphLinks.ToHashSet();
+        var locations = graphLocations.ToHashSet();
         var ids = new HashSet<ulong>();
         var receipts = new List<FoundationMixedDeliveryReceipt>();
         var loads = new Dictionary<(FoundationMixedLocation From, FoundationMixedLocation To,

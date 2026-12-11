@@ -571,11 +571,44 @@ public static class FoundationRiverShadowMarket
             AuditedAutonomyIndices = indices };
     }
 
+    /// <summary>Detached SUEF graph adapter to the native multi-lot
+    /// allocator. No signed temporal input or treasury authority implied.
+    /// The established allocation, pricing and receipt accounting remain
+    /// the single implementation for both graph families.</summary>
+    internal static FoundationRiverShadowArm EvaluateSuefCandidate(
+        FoundationPhysicalCommodityMarketInputs market, FoundationCommodityCargoConversionPolicy cargo,
+        IReadOnlyDictionary<CivilizationId,uint> taxes,
+        IReadOnlyDictionary<CivilizationId,SuefFrozenMixedFreight> graphs)
+    {
+        ArgumentNullException.ThrowIfNull(market);
+        ArgumentNullException.ThrowIfNull(cargo);
+        ArgumentNullException.ThrowIfNull(taxes);
+        ArgumentNullException.ThrowIfNull(graphs);
+        var sellers = market.SupplyLots.Select(l => l.Owner).ToHashSet();
+        if (!market.Commodities.SequenceEqual(cargo.Commodities) ||
+            !sellers.SetEquals(graphs.Keys) || sellers.Any(s => !taxes.ContainsKey(s)) ||
+            taxes.Any(p => !p.Key.IsValid || p.Value > Basis) ||
+            graphs.Any(p => p.Key != p.Value.Seller) ||
+            graphs.Values.Select(g => g.Identity).Distinct().Count() > 1)
+            throw new ArgumentException("Inconsistent detached mixed market inputs.");
+        if (graphs.Count > 0)
+        {
+            var identity = graphs.Values.First().Identity;
+            if (market.SupplyLots.Select(l => l.Tile).Concat(market.MarketDemand.Select(d => d.Tile))
+                .Any(t => !t.IsValid || t.FineGoldbergParameters != identity.PhysicalParameters ||
+                    t.FineStrategicCellId.Value > (ulong)identity.TileCount))
+                throw new ArgumentException("Market tile outside the prepared physical domain.");
+        }
+        return Allocate(market,cargo,taxes,new Dictionary<CivilizationId,FoundationSpillMixedFreightPreview>(),
+            true,useBoundedSafeRoutes:true,suef:graphs);
+    }
+
     private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,
         FoundationCommodityCargoConversionPolicy cargo, IReadOnlyDictionary<CivilizationId,uint> taxes,
         IReadOnlyDictionary<CivilizationId,FoundationSpillMixedFreightPreview> graphs, bool hydro,
         bool useBoundedSafeRoutes = false,
-        IReadOnlyDictionary<CivilizationId, FoundationMaritimeLegIndex>? indices = null)
+        IReadOnlyDictionary<CivilizationId, FoundationMaritimeLegIndex>? indices = null,
+        IReadOnlyDictionary<CivilizationId,SuefFrozenMixedFreight>? suef = null)
     {
         using var allocationMeasurement = FoundationTurnProfiler.Measure("market_allocate_total");
         var direct = indices?.ToDictionary(g => g.Key, g => new FoundationDirectAutonomyRoutePreview(g.Value));
@@ -613,7 +646,7 @@ public static class FoundationRiverShadowMarket
         var demandByCommodity = market.MarketDemand.ToLookup(d => d.Commodity);
         // Exactly the union of endpoint queries previously made by all lots
         // at this seller/origin. No candidate pruning or cross-turn cache.
-        var targetsByOrigin = direct is null ? null : market.SupplyLots
+        var targetsByOrigin = direct is null && suef is null ? null : market.SupplyLots
             .GroupBy(l => (l.Owner, l.Tile))
             .ToDictionary(g => g.Key, g => g.Select(l => l.Commodity).Distinct()
                 .SelectMany(c => demandByCommodity[c]).Select(d => d.Tile).Distinct().ToArray());
@@ -635,7 +668,19 @@ public static class FoundationRiverShadowMarket
                 var key = (lot.Owner,lot.Tile,d.Tile);
                 if (!routes.TryGetValue(key,out var route))
                 {
-                    if (direct is null)
+                    if (suef is not null)
+                    {
+                        using var measurement = FoundationTurnProfiler.Measure("market_route_search");
+                        var targets = targetsByOrigin![(lot.Owner,lot.Tile)];
+                        var found = suef[lot.Owner].FindRoutes(Ground(lot.Tile),targets.Select(Ground));
+                        foreach (var target in targets)
+                        {
+                            var quote = found[Ground(target)];
+                            routes.Add((lot.Owner,lot.Tile,target),quote is null ? null : new MarketRoute(quote));
+                        }
+                        route = routes[key];
+                    }
+                    else if (direct is null)
                         routes.Add(key, route = FindLinear(lot.Owner, lot.Tile, d.Tile));
                     else
                     {
@@ -707,14 +752,19 @@ public static class FoundationRiverShadowMarket
             }
             if (lotSold != lot.CapacityMicroPerTurn) throw new InvalidOperationException("Lot not conserved.");
         }
-        var audits = graphs.OrderBy(g => g.Key.Value).Select(g =>
+        IEnumerable<FoundationMixedDeliveryEvidence> Evidence(CivilizationId seller) =>
+            allocations.Where(a => a.Lot.Owner == seller).Select(a =>
+                new FoundationMixedDeliveryEvidence(a.Ordinal,a.Lot.Commodity,cargo.CargoMicro(a.Lot.Commodity,a.Goods),
+                    cargo.CargoUnitCode,Ground(a.Lot.Tile),Ground(a.Destination),a.Route.Geometry));
+        var audits = suef is not null ? suef.OrderBy(g => g.Key.Value).Select(g =>
+        {
+            using var measurement = FoundationTurnProfiler.Measure("market_route_audit");
+            return FoundationMixedRouteAuditor.AuditSuefCandidate(g.Value,cargo.CargoUnitCode,Evidence(g.Key));
+        }).ToArray() : graphs.OrderBy(g => g.Key.Value).Select(g =>
         {
             using var measurement = FoundationTurnProfiler.Measure("market_route_audit");
             return indices is null
-            ? FoundationMixedRouteAuditor.Audit(g.Value,cargo.CargoUnitCode,
-                allocations.Where(a => a.Lot.Owner == g.Key).Select(a =>
-                    new FoundationMixedDeliveryEvidence(a.Ordinal,a.Lot.Commodity,cargo.CargoMicro(a.Lot.Commodity,a.Goods),
-                        cargo.CargoUnitCode,Ground(a.Lot.Tile),Ground(a.Destination),a.Route.Geometry)))
+            ? FoundationMixedRouteAuditor.Audit(g.Value,cargo.CargoUnitCode,Evidence(g.Key))
             : FoundationMixedRouteAuditor.AuditAutonomy(indices[g.Key],cargo.CargoUnitCode,
                 allocations.Where(a => a.Lot.Owner == g.Key).Select(a =>
                     new FoundationAutonomyDeliveryEvidence(a.Ordinal,a.Lot.Commodity,cargo.CargoMicro(a.Lot.Commodity,a.Goods),

@@ -561,6 +561,57 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.All(idle.Quotes,q=>Assert.Equal(0UL,q.ObservedCargoMicro));
                         Assert.True(idle.Quotes.Single(q=>q.Profile.Resource==riverBank.Profile.Resource).ForwardNextSurchargeHalfMicro
                             <riverBank.ForwardNextSurchargeHalfMicro);
+                        // LAB08J: real native allocation/accounting, not the
+                        // prior one-lot probe or invented route load. Two
+                        // productive lots and two owners at each destination.
+                        var aTile = new PhysicalTacticalTileId(topology.Parameters,entry.Land);
+                        var bTile = new PhysicalTacticalTileId(topology.Parameters,otherPort.Access.Land);
+                        var item = new CommodityId(1U);
+                        var otherOwner = new CivilizationId(2UL);
+                        var sites = new[] { aTile,bTile }.OrderBy(t=>t.FineStrategicCellId.Value).ToArray();
+                        var demand = sites.SelectMany(t=>new[] { seller,otherOwner }.Select(owner=>
+                            new FoundationPhysicalCommodityDemandLine(t,owner,item,1,8_000_000UL))).ToArray();
+                        var destinations = sites.Select(t=>new FoundationPhysicalCommodityMarketDemand(t,item,2,16_000_000UL)).ToArray();
+                        var lots = sites.Select(t=>new FoundationPhysicalSupplyLot(t,seller,
+                            PhysicalWorkerOccupation.Agriculture,item,1,1_000_000UL)).ToArray();
+                        var inputs = new FoundationPhysicalCommodityMarketInputs(demand,destinations,lots,
+                            new[] { item },4,32_000_000UL,2_000_000UL);
+                        var conversion = new FoundationCommodityCargoConversionPolicy("suef-lab08j-vector",
+                            new[] { new FoundationCommodityCargoConversion(item,1_000_000UL) });
+                        var taxes = new Dictionary<CivilizationId,uint> { [seller]=100U,[otherOwner]=100U };
+                        FoundationRiverShadowArm AllocateOn(SuefFrozenMixedFreight g) =>
+                            FoundationRiverShadowMarket.EvaluateSuefCandidate(inputs,conversion,taxes,
+                                new Dictionary<CivilizationId,SuefFrozenMixedFreight> { [seller]=g });
+                        var marketBefore=AllocateOn(baseGraph);
+                        Assert.Equal(2_000_000UL,marketBefore.SoldGoodsMicro);
+                        Assert.Equal(marketBefore.GrossScaled,marketBefore.FreightScaled+marketBefore.TreasuryCreditScaled);
+                        Assert.True(marketBefore.RemoteGoodsMicro>0UL);
+                        Assert.Equal(marketBefore.RemoteGoodsMicro,marketBefore.RiverGoodsMicro);
+                        Assert.All(marketBefore.Sales.Where(s=>s.Source!=s.Destination),
+                            s=>Assert.All(s.Route.Links,l=>Assert.Equal(FoundationMixedFreightLinkKind.PortAccess,l.Kind)));
+                        foreach(var lot in lots)
+                            Assert.Equal(lot.CapacityMicroPerTurn,marketBefore.Sales.Where(s=>s.Source==lot.Tile)
+                                .Aggregate(0UL,(sum,s)=>checked(sum+s.GoodsMicro)));
+                        foreach(var group in marketBefore.Sales.GroupBy(s=>s.Destination))
+                            Assert.Single(group.Select(s=>s.PriceMicro).Distinct());
+                        Assert.Equal(2,marketBefore.Sales.Select(s=>s.Buyer).Distinct().Count());
+                        var auditBefore=Assert.Single(marketBefore.RouteAudits);
+                        Assert.Equal(2_000_000UL,auditBefore.DeliveredCargoMicro);
+                        Assert.Equal(checked(2UL*marketBefore.RemoteGoodsMicro),auditBefore.TraversalCargoMicro);
+                        var fromSales=scope.Next(baseGraph,marketBefore.Sales.Select(s=>(
+                            FoundationMixedLocation.Ground(s.Source.FineStrategicCellId),s.Route,
+                            conversion.CargoMicro(s.Commodity,s.GoodsMicro))),null,0U,4U,2U);
+                        Assert.All(fromSales.Quotes.Where(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.RiverBankAccess),
+                            q=>Assert.Equal(marketBefore.RemoteGoodsMicro,q.ObservedCargoMicro));
+                        Assert.Equal(0UL,Assert.Single(fromSales.Quotes,q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.RiverHalfReach).ObservedCargoMicro);
+                        var marketAfter=AllocateOn(nextGraph);
+                        Assert.Equal(2_000_000UL,marketAfter.SoldGoodsMicro);
+                        Assert.Equal(marketAfter.GrossScaled,marketAfter.FreightScaled+marketAfter.TreasuryCreditScaled);
+                        Assert.True(marketAfter.RemoteGoodsMicro>0UL);
+                        Assert.Equal(0UL,marketAfter.RiverGoodsMicro);
+                        Assert.All(marketAfter.Sales.Where(s=>s.Source!=s.Destination),
+                            s=>Assert.Equal(FoundationMixedFreightLinkKind.Ground,Assert.Single(s.Route.Links).Kind));
+                        Console.WriteLine($"LAB08J sold={marketBefore.SoldGoodsMicro} ferry_goods={marketBefore.RiverGoodsMicro} ground_goods={marketAfter.RemoteGoodsMicro} exact_accounting=true native_allocator=true");
                         Console.WriteLine($"LAB08I shared_bank={riverBank.ObservedCargoMicro} river_half={riverHalf.ObservedCargoMicro} finite={history.Quotes.Count} learning={history.Memory.Count} next_ground_half={nextRoute.CostHalfMicro}");
                         Console.WriteLine($"LAB08H ferry_half={found[opposite]!.CostHalfMicro} ground_half={overland.CostHalfMicro} ocean_half={found[ocean]!.CostHalfMicro} indexed_locations={mixed.LocationCount} ground_tiles={topology.Cells.Count}");
                         Console.WriteLine($"LAB08G downstream_half={voyage.CostHalfMicro} upstream_half={reverseVoyage.CostHalfMicro} ferry_half={ferry.CostHalfMicro} terminal_links=2");
