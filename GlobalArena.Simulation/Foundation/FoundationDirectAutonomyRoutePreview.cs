@@ -16,7 +16,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
     private sealed record Label(FoundationMixedLocation At, ulong Base, ulong Distance,
         ulong Capability, ulong Total, Label? Parent, Arc? Via);
 
-    private readonly FoundationMaritimeLegIndex _index;
+    private readonly Func<ulong,ulong,ulong> _seaQuote;
     private readonly Dictionary<FoundationMixedLocation, List<Arc>> _adj;
 
     public FoundationDirectAutonomyRoutePreview(FoundationMaritimeLegIndex index)
@@ -24,12 +24,30 @@ public sealed class FoundationDirectAutonomyRoutePreview
 
     internal FoundationDirectAutonomyRoutePreview(FoundationMaritimeLegIndex index,
         IEnumerable<FoundationAquaticBankAccess> terminals)
+        : this(index.Graph.Locations,index.Graph.Links,RequireTerminals(index,terminals),
+            index.IncludesRiverNavigation,index.SeaReference,index.OriginCapability,index.SeaQuote)
+    { }
+
+    private static IReadOnlySet<FoundationAquaticBankAccess> RequireTerminals(
+        FoundationMaritimeLegIndex index,IEnumerable<FoundationAquaticBankAccess> terminals)
     {
-        _index = index ?? throw new ArgumentNullException(nameof(index));
-        var allowed = terminals.ToHashSet();
-        if (allowed.Any(p => !index.ContainsTerminal(p)))
-            throw new ArgumentException("Unknown service terminal.", nameof(terminals));
-        _adj = index.Graph.Locations.ToDictionary(n => n, _ => new List<Arc>());
+        ArgumentNullException.ThrowIfNull(index);
+        var allowed=terminals.ToHashSet();
+        if (allowed.Any(p=>!index.ContainsTerminal(p)))
+            throw new ArgumentException("Unknown service terminal.",nameof(terminals));
+        return allowed;
+    }
+
+    // Same search and witness construction for a detached prepared subset.
+    // No signed native graph or new maritime cost law is fabricated.
+    internal FoundationDirectAutonomyRoutePreview(
+        IReadOnlyList<FoundationMixedLocation> locations,IReadOnlyList<FoundationSpillMixedLink> links,
+        IReadOnlySet<FoundationAquaticBankAccess> allowed,bool includesRiverNavigation,
+        ulong seaReference,Func<FoundationAquaticBankAccess,ulong> originCapability,
+        Func<ulong,ulong,ulong> seaQuote)
+    {
+        _seaQuote=seaQuote;
+        _adj=locations.ToDictionary(n=>n,_=>new List<Arc>());
         void Add(FoundationMixedLocation from, FoundationMixedLocation to, FoundationSpillMixedLink l, ulong rate)
         {
             ulong d = 0, capability = 0;
@@ -40,18 +58,18 @@ public sealed class FoundationDirectAutonomyRoutePreview
                     (to.Kind == FoundationMixedLocationKind.SeaTile ? 1UL : 0UL);
                 if (l.SellerTariffHalfMicro != 0UL)
                     throw new InvalidOperationException("Unexpected aquatic toll.");
-                additive = checked(rate - d * index.SeaReference);
+                additive = checked(rate - d * seaReference);
             }
             else if (l.Kind == FoundationMixedFreightLinkKind.PortAccess &&
                 from.Kind == FoundationMixedLocationKind.GroundTile)
-                capability = index.OriginCapability(l.PortAccess!.Value);
+                capability = originCapability(l.PortAccess!.Value);
             _adj[from].Add(new(to, l, additive, d, capability));
         }
-        foreach (var l in index.Graph.Links)
+        foreach (var l in links)
         {
             if (l.Kind == FoundationMixedFreightLinkKind.PortAccess &&
                 (l.PortAccess is not { } p || !allowed.Contains(p))) continue;
-            if (l.Kind == FoundationMixedFreightLinkKind.Aquatic && !index.IncludesRiverNavigation &&
+            if (l.Kind == FoundationMixedFreightLinkKind.Aquatic && !includesRiverNavigation &&
                 (l.A.Kind != FoundationMixedLocationKind.SeaTile || l.B.Kind != FoundationMixedLocationKind.SeaTile))
                 continue;
             Add(l.A, l.B, l, l.AtoBHalfMicro);
@@ -89,7 +107,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
             if (d == 0) return 0;
             var key = (d,f);
             if (!prices.TryGetValue(key, out ulong p))
-                prices.Add(key, p = _index.SeaQuote(d,f));
+                prices.Add(key, p = _seaQuote(d,f));
             return p;
         }
         var queue = new PriorityQueue<Label, (ulong Cost, byte Kind, ulong Node, long Order)>();

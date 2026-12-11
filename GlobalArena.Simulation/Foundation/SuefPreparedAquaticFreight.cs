@@ -16,6 +16,7 @@ public sealed class SuefPreparedAquaticFreight
     private readonly Dictionary<StrategicEdgeId, FoundationSpillEdgeReading> _original;
     private readonly ulong _seaRate;
     public SuefPhysicalGeographyIdentity Identity { get; }
+    internal ulong SeaReference => _seaRate;
 
     public SuefPreparedAquaticFreight(SuefRetentionIntegratedCandidate surface, ulong seaRate)
     {
