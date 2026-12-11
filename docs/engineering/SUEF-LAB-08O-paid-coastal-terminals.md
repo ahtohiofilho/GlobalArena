@@ -1,0 +1,7 @@
+# LAB-08O — paid foreign coastal terminals
+
+Base #1085 / 3acf017229c683c7275536be0804cf71e866401a: 111/111 focused tests, 24 classes, 64.182 seconds, state hash green.
+
+Bind eligible foreign coastal terminals to exact land/open-water inventory edges, explicit matching owned stock, activated capital no greater than the committed amount and an explicit positive external tariff. Missing inventory or zero tariff leaves the terminal deferred; mismatched stock fails closed. River bank ownership is not aliased to the transverse land crossing. Reuse native doubled monetary rates, route tree, route audit, seller toll exemption and market accounting; physical congestion/consolidation remain separate from tariff. The detached aquatic resource scope preserves the fixed seller tariff across repricing and validates seller scope. No invention of tariff calibration, actual treasury mutation, authoritative stock/diplomacy, activation or journal evidence. Existing natural and own built rights unchanged; foreign river terminals remain deferred.
+
+Existing G48 fixture: actual coast at river mouth, distinct crossing identity, positive exact tariff in both directions, real native market owner receipt and accounting, physical resource load and tariff preservation on repricing, expensive route falls back to land, missing/zero/excluded stock denied, excessive activated capital and foreign seller rejected. No new worldgen, test class, workflow or full regression approval. CI pending; draft, no merge.

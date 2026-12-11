@@ -32,6 +32,23 @@ public sealed class SuefKnownAquaticAdmission
             throw new InvalidOperationException("Physical preparation identities disagree.");
     }
 
+    /// <summary>Exact coastal crossing, not a river-bank asset identity.
+    /// Only geographically valid open-water access can bind this inventory ID.</summary>
+    internal PhysicalTacticalEdgeId? CoastalInventoryEdge(FoundationAquaticBankAccess access)
+    {
+        if (access.Water.Kind != FoundationAquaticLocationKind.SeaTile ||
+            !access.Land.IsValid || access.Land.Value > (ulong)_topology.Cells.Count ||
+            access.Water.Ordinal == 0UL || access.Water.Ordinal > (ulong)_topology.Cells.Count ||
+            _surface.SurfaceAt(access.Land) != FoundationFineSurfaceKind.Land ||
+            _surface.SurfaceAt(new StrategicCellId(access.Water.Ordinal)) != FoundationFineSurfaceKind.OpenWater)
+            return null;
+        var water = new StrategicCellId(access.Water.Ordinal);
+        foreach (var id in _topology.Cells[checked((int)access.Land.Value-1)].IncidentEdgeIds)
+            if (_topology.Edges[checked((int)id.Value-1)].IncidentCellIds.Contains(water))
+                return new PhysicalTacticalEdgeId(_topology.Parameters,id);
+        return null;
+    }
+
     public SuefKnownAquaticServices Capture(SuefMovementExplorationCandidate scout,
         IEnumerable<FoundationAquaticPortQuote> eligiblePorts)
     {

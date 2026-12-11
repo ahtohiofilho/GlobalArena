@@ -778,6 +778,60 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.Throws<ArgumentException>(()=>noPrior.CaptureTerminalRights(sharedOpening,new[] { ownStock,foreignStock }));
                         Assert.Throws<ArgumentException>(()=>noPrior.CaptureTerminalRights(sharedOpening,new[] { naturalStock with { ActivatedCapitalMicro=1UL } }));
                         Assert.Equal(ownBuilt.Rights.ToArray(),noPrior.CaptureTerminalRights(sharedOpening,new[] { otherOwnStock,ownStock }).Rights.ToArray());
+                        // LAB08O: the mouth has a real land/open-water
+                        // border distinct from the transverse river crossing.
+                        var coastNatural=inPort with { Access=new FoundationAquaticBankAccess(entry.Land,Water(cell)) };
+                        var coastEdge=admission.CoastalInventoryEdge(coastNatural.Access)!.Value;
+                        Assert.NotEqual(crossingId,coastEdge);
+                        Assert.Null(admission.CoastalInventoryEdge(inPort.Access));
+                        var coastStock=new SuefAquaticTerminalStock(coastNatural,PhysicalTransportOwnershipKind.Owned,otherOwner,300UL);
+                        PhysicalTransportInfrastructureRuntimeState CoastInventory(ulong tariff) =>
+                            PhysicalTransportInfrastructureRuntimeState.CreateInitial(new[]
+                            {
+                                new PhysicalTransportEdgeRuntimeRecord(coastEdge,PhysicalTransportOwnershipKind.Owned,
+                                    otherOwner,coastNatural.NaturalUnitCostMicro,coastNatural.ReferenceCargoMicro,tariff,
+                                    coastNatural.ReferenceConstructionMoneyMicro)
+                            }).RecordMoneyInvestment(otherOwner,coastEdge,300UL);
+                        SuefAquaticResourceScope PaidScope(SuefPriorAquaticWork work,
+                            PhysicalTransportInfrastructureRuntimeState assets, params SuefAquaticTerminalStock[] stocks) =>
+                            work.CapturePaidCoastalScope(sharedOpening,stocks,assets,
+                                new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
+                                1_000_000L,1_000_000UL,500_000UL);
+                        var paidScope=PaidScope(noPrior,CoastInventory(100_000UL),coastStock,otherOwnStock);
+                        var paidGraph=paidScope.Freeze(sharedLand,null,0U);
+                        var paidRoute=paidGraph.FindRoutes(origin,new[] { opposite })[opposite]!;
+                        Assert.Equal(200_000UL,paidRoute.ExternalTariffHalfMicro);
+                        Assert.Equal(checked(paidRoute.PhysicalHalfMicro+200_000UL),paidRoute.CostHalfMicro);
+                        var paidLink=Assert.Single(paidRoute.Links,l=>l.SellerTariffHalfMicro!=0UL);
+                        Assert.Equal(coastEdge,paidLink.InventoryEdge!.Value);
+                        Assert.Equal(otherOwner,paidLink.InfrastructureOwner!.Value);
+                        Assert.Equal(200_000UL,paidGraph.FindRoutes(opposite,new[] { origin })[origin]!.ExternalTariffHalfMicro);
+                        var paidMarket=AllocateOn(paidGraph);
+                        Assert.True(paidMarket.TollScaled.Sign>0);
+                        Assert.Equal(paidMarket.GrossScaled,paidMarket.FreightScaled+paidMarket.TreasuryCreditScaled);
+                        var paidAudit=Assert.Single(paidMarket.RouteAudits);
+                        var ownerReceipt=Assert.Single(paidAudit.OwnerTolls);
+                        Assert.Equal(otherOwner,ownerReceipt.Owner);
+                        Assert.Equal(paidMarket.TollScaled,ownerReceipt.IncomeScaled);
+                        var paidHistory=paidScope.Next(paidGraph,paidMarket.Sales.Select(s=>(
+                            FoundationMixedLocation.Ground(s.Source.FineStrategicCellId),s.Route,
+                            conversion.CargoMicro(s.Commodity,s.GoodsMicro))),null,0U,4U,2U);
+                        var coastLoad=Assert.Single(paidHistory.Quotes,q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.MaritimeAccess);
+                        Assert.Equal(paidMarket.RemoteGoodsMicro,coastLoad.ObservedCargoMicro);
+                        Assert.Equal(200_000UL,Assert.Single(paidScope.Freeze(sharedLand,paidHistory,250_000U).Links,
+                            l=>l.SellerTariffHalfMicro!=0UL).SellerTariffHalfMicro);
+                        var expensiveCoast=PaidScope(noPrior,CoastInventory(2_000_000UL),coastStock,otherOwnStock).Freeze(sharedLand,null,0U);
+                        Assert.Equal(3_000_000UL,expensiveCoast.FindRoutes(origin,new[] { opposite })[opposite]!.CostHalfMicro);
+                        var zeroCoast=PaidScope(noPrior,CoastInventory(0UL),coastStock,otherOwnStock).Freeze(sharedLand,null,0U);
+                        Assert.DoesNotContain(zeroCoast.Links,l=>l.PortAccess==coastNatural.Access);
+                        var missingCoast=PaidScope(noPrior,inventory,coastStock,otherOwnStock).Freeze(sharedLand,null,0U);
+                        Assert.DoesNotContain(missingCoast.Links,l=>l.PortAccess==coastNatural.Access);
+                        var hostileCoast=PaidScope(Work(1UL,null,null,seller),CoastInventory(100_000UL),coastStock,otherOwnStock).Freeze(sharedLand,null,0U);
+                        Assert.DoesNotContain(hostileCoast.Links,l=>l.PortAccess==coastNatural.Access);
+                        Assert.Throws<ArgumentException>(()=>PaidScope(noPrior,CoastInventory(100_000UL),
+                            coastStock with { ActivatedCapitalMicro=301UL },otherOwnStock));
+                        Assert.Throws<ArgumentException>(()=>paidScope.Freeze(otherTerritory.Freeze().FreezeLand(landProvider),null,0U));
+                        Console.WriteLine($"LAB08O coast={coastEdge.FineStrategicEdgeId.Value} tariff_half={paidRoute.ExternalTariffHalfMicro} remote_goods={paidMarket.RemoteGoodsMicro} exact_owner_credit=true");
                         Console.WriteLine($"LAB08N own_built={ownBuilt.Services.Ports.Count} foreign_deferred={foreignRight.Rights.Count(p=>p.Right==SuefAquaticTerminalRight.ForeignBuiltRequiresSettlement)} foreign_executable={foreignRight.Services.Ports.Count(p=>p.Access==inPort.Access)}");
                         Console.WriteLine($"LAB08M prior=2 opening=3 eligible_ports={activated.Ports.Count} incomplete_ports={ownOnly.Ports.Count} ferry_goods={priorMarket.RiverGoodsMicro} blocked_ferry_goods={closedMarket.RiverGoodsMicro}");
                         Console.WriteLine($"LAB08L opening={opening.Territory.KnownTiles.Count} shared={expectedKnown.Length} seller={seller} ports={sharedWater.Ports.Count} market_parity=true");
