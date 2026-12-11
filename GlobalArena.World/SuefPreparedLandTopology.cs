@@ -8,10 +8,10 @@ public readonly record struct SuefPreparedLandCrossing(
 /// Store the complete incidence once; capture only the revealed subset.</summary>
 public sealed class SuefPreparedLandTopology
 {
-    private sealed record Crossing(SuefPreparedLandCrossing Value, StrategicCellId[] Required);
+    private sealed record SuefPreparedLandCrossingEntry(SuefPreparedLandCrossing Value, StrategicCellId[] Required);
     private readonly SuefRetentionIntegratedCandidate _surface;
     private readonly StrategicTopology _topology;
-    private readonly Crossing?[] _edges;
+    private readonly SuefPreparedLandCrossingEntry?[] _edges;
     private readonly bool[] _land;
     public SuefPhysicalGeographyIdentity Identity { get; }
     public int EdgeCount => _edges.Length;
@@ -24,7 +24,7 @@ public sealed class SuefPreparedLandTopology
         _topology = surface.Source.World.PhysicalTopology;
         Identity = SuefPhysicalGeographySignature.Compute(surface);
         _land = _topology.Cells.Select(c => surface.SurfaceAt(c.Id) == FoundationFineSurfaceKind.Land).ToArray();
-        _edges = new Crossing?[_topology.Edges.Count];
+        _edges = new SuefPreparedLandCrossingEntry?[_topology.Edges.Count];
         foreach (var edge in _topology.Edges)
         {
             var a = edge.IncidentCellIds[0];
