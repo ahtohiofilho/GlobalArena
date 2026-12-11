@@ -1159,7 +1159,10 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.False(oneBank10EB.State.Constructions.Projects[2].IsActivated);
         var groundKey10EB=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,river10CB.Id.Value);
         FoundationLogisticsResourceProfile Profile10EB(SuefFirstEconomicPublication p,FoundationLogisticsResourceKey k)
-            =>Assert.Single(p.Economic.History.Profiles,x=>x.Resource==k);
+            // Checkpoints deliberately omit unused resources. The actual
+            // closing history retains all admitted profiles, including
+            // zero-load terminals, without expanding persisted memory.
+            =>Assert.Single(p.Economic.Result.NextAquaticHistory.Quotes,x=>x.Profile.Resource==k).Profile;
         var oldBank10EB=Profile10EB(riverPending10EB,keyA10CB);
         var newBank10EB=Profile10EB(oneBank10EB,keyA10CB);
         Assert.Equal(0UL,oldBank10EB.ActivatedCapitalMoneyMicro);
