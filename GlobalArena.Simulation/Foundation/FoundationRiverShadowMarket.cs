@@ -579,6 +579,22 @@ public static class FoundationRiverShadowMarket
         FoundationPhysicalCommodityMarketInputs market, FoundationCommodityCargoConversionPolicy cargo,
         IReadOnlyDictionary<CivilizationId,uint> taxes,
         IReadOnlyDictionary<CivilizationId,SuefFrozenMixedFreight> graphs)
+        => EvaluateSuefCore(market,cargo,taxes,graphs,null);
+
+    internal static FoundationRiverShadowArm EvaluateSuefAutonomy(
+        FoundationPhysicalCommodityMarketInputs market,FoundationCommodityCargoConversionPolicy cargo,
+        IReadOnlyDictionary<CivilizationId,uint> taxes,
+        IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening> openings)
+    {
+        ArgumentNullException.ThrowIfNull(openings);
+        return EvaluateSuefCore(market,cargo,taxes,openings.ToDictionary(p=>p.Key,p=>p.Value.Graph),openings);
+    }
+
+    private static FoundationRiverShadowArm EvaluateSuefCore(
+        FoundationPhysicalCommodityMarketInputs market,FoundationCommodityCargoConversionPolicy cargo,
+        IReadOnlyDictionary<CivilizationId,uint> taxes,
+        IReadOnlyDictionary<CivilizationId,SuefFrozenMixedFreight> graphs,
+        IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening>? openings)
     {
         ArgumentNullException.ThrowIfNull(market);
         ArgumentNullException.ThrowIfNull(cargo);
@@ -600,7 +616,7 @@ public static class FoundationRiverShadowMarket
                 throw new ArgumentException("Market tile outside the prepared physical domain.");
         }
         return Allocate(market,cargo,taxes,new Dictionary<CivilizationId,FoundationSpillMixedFreightPreview>(),
-            true,useBoundedSafeRoutes:true,suef:graphs);
+            true,useBoundedSafeRoutes:true,suef:graphs,suefAutonomy:openings);
     }
 
     private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,
@@ -608,7 +624,8 @@ public static class FoundationRiverShadowMarket
         IReadOnlyDictionary<CivilizationId,FoundationSpillMixedFreightPreview> graphs, bool hydro,
         bool useBoundedSafeRoutes = false,
         IReadOnlyDictionary<CivilizationId, FoundationMaritimeLegIndex>? indices = null,
-        IReadOnlyDictionary<CivilizationId,SuefFrozenMixedFreight>? suef = null)
+        IReadOnlyDictionary<CivilizationId,SuefFrozenMixedFreight>? suef = null,
+        IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening>? suefAutonomy = null)
     {
         using var allocationMeasurement = FoundationTurnProfiler.Measure("market_allocate_total");
         var direct = indices?.ToDictionary(g => g.Key, g => new FoundationDirectAutonomyRoutePreview(g.Value));
@@ -627,9 +644,9 @@ public static class FoundationRiverShadowMarket
                 if (step.GroundLink is { } ground) links.Add(ground);
                 else if (step.MaritimeLeg is { } leg)
                 {
-                    links.Add(indices![seller].Terminal(leg.Origin));
+                    links.Add(suefAutonomy is null ? indices![seller].Terminal(leg.Origin) : suefAutonomy[seller].Terminal(leg.Origin));
                     links.AddRange(leg.AquaticWitness);
-                    links.Add(indices[seller].Terminal(leg.Destination));
+                    links.Add(suefAutonomy is null ? indices![seller].Terminal(leg.Destination) : suefAutonomy[seller].Terminal(leg.Destination));
                 }
                 else throw new InvalidOperationException("Missing autonomy geometry.");
             }
@@ -668,7 +685,17 @@ public static class FoundationRiverShadowMarket
                 var key = (lot.Owner,lot.Tile,d.Tile);
                 if (!routes.TryGetValue(key,out var route))
                 {
-                    if (suef is not null)
+                    if (suefAutonomy is not null)
+                    {
+                        using var measurement=FoundationTurnProfiler.Measure("market_route_search");
+                        var targets=targetsByOrigin![(lot.Owner,lot.Tile)];
+                        var found=suefAutonomy[lot.Owner].FindRoutes(lot.Tile.FineStrategicCellId,
+                            targets.Select(t=>t.FineStrategicCellId));
+                        foreach (var target in targets)
+                            routes.Add((lot.Owner,lot.Tile,target),Materialize(lot.Owner,found[target.FineStrategicCellId]));
+                        route=routes[key];
+                    }
+                    else if (suef is not null)
                     {
                         using var measurement = FoundationTurnProfiler.Measure("market_route_search");
                         var targets = targetsByOrigin![(lot.Owner,lot.Tile)];
@@ -756,20 +783,24 @@ public static class FoundationRiverShadowMarket
             allocations.Where(a => a.Lot.Owner == seller).Select(a =>
                 new FoundationMixedDeliveryEvidence(a.Ordinal,a.Lot.Commodity,cargo.CargoMicro(a.Lot.Commodity,a.Goods),
                     cargo.CargoUnitCode,Ground(a.Lot.Tile),Ground(a.Destination),a.Route.Geometry));
+        IEnumerable<FoundationAutonomyDeliveryEvidence> AutonomyEvidence(CivilizationId seller) =>
+            allocations.Where(a=>a.Lot.Owner==seller).Select(a=>
+                new FoundationAutonomyDeliveryEvidence(a.Ordinal,a.Lot.Commodity,cargo.CargoMicro(a.Lot.Commodity,a.Goods),
+                    cargo.CargoUnitCode,Ground(a.Lot.Tile),Ground(a.Destination),
+                    a.Route.Autonomy ?? throw new InvalidOperationException("Missing nonlinear evidence.")));
         var audits = suef is not null ? suef.OrderBy(g => g.Key.Value).Select(g =>
         {
             using var measurement = FoundationTurnProfiler.Measure("market_route_audit");
-            return FoundationMixedRouteAuditor.AuditSuefCandidate(g.Value,cargo.CargoUnitCode,Evidence(g.Key));
+            return suefAutonomy is null
+                ? FoundationMixedRouteAuditor.AuditSuefCandidate(g.Value,cargo.CargoUnitCode,Evidence(g.Key))
+                : FoundationMixedRouteAuditor.AuditSuefAutonomy(suefAutonomy[g.Key],cargo.CargoUnitCode,AutonomyEvidence(g.Key));
         }).ToArray() : graphs.OrderBy(g => g.Key.Value).Select(g =>
         {
             using var measurement = FoundationTurnProfiler.Measure("market_route_audit");
             return indices is null
             ? FoundationMixedRouteAuditor.Audit(g.Value,cargo.CargoUnitCode,Evidence(g.Key))
             : FoundationMixedRouteAuditor.AuditAutonomy(indices[g.Key],cargo.CargoUnitCode,
-                allocations.Where(a => a.Lot.Owner == g.Key).Select(a =>
-                    new FoundationAutonomyDeliveryEvidence(a.Ordinal,a.Lot.Commodity,cargo.CargoMicro(a.Lot.Commodity,a.Goods),
-                        cargo.CargoUnitCode,Ground(a.Lot.Tile),Ground(a.Destination),
-                        a.Route.Autonomy ?? throw new InvalidOperationException("Missing nonlinear evidence."))));
+                AutonomyEvidence(g.Key));
         }).ToArray();
         using var accountingMeasurement = FoundationTurnProfiler.Measure("market_accounting");
         var receipts = audits.SelectMany(a => a.Deliveries).ToDictionary(a => a.DeliveryOrdinal);

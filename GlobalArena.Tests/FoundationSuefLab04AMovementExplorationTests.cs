@@ -994,6 +994,60 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.Throws<ArgumentOutOfRangeException>(()=>VoyageScope(inPort).FreezeAutonomy(voyageLand,0UL,autonomyLaw));
                         Assert.Throws<ArgumentException>(()=>paidBankScope.FreezeAutonomy(
                             otherTerritory.Freeze().FreezeLand(landProvider),autonomyReference,autonomyLaw));
+                        // LAB08S: nonlinear prices feed the real allocator
+                        // and native independent monetary receipt audit.
+                        FoundationRiverShadowArm AllocateAutonomy(FoundationPhysicalCommodityMarketInputs m,SuefAutonomyOpening o) =>
+                            FoundationRiverShadowMarket.EvaluateSuefAutonomy(m,conversion,taxes,
+                                new Dictionary<CivilizationId,SuefAutonomyOpening> { [seller]=o });
+                        var autoBankMarket=AllocateAutonomy(inputs,ferryAutonomy);
+                        Assert.Equal(bankMarket.SoldGoodsMicro,autoBankMarket.SoldGoodsMicro);
+                        Assert.Equal(bankMarket.RemoteGoodsMicro,autoBankMarket.RemoteGoodsMicro);
+                        Assert.Equal(bankMarket.FreightScaled,autoBankMarket.FreightScaled);
+                        Assert.Equal(bankMarket.TollScaled,autoBankMarket.TollScaled);
+                        Assert.Equal(bankMarket.GrossScaled,autoBankMarket.GrossScaled);
+                        Assert.Equal(bankMarket.TreasuryCreditScaled,autoBankMarket.TreasuryCreditScaled);
+                        Assert.All(autoBankMarket.Sales,s=>Assert.NotNull(s.AutonomyRoute));
+                        Assert.Equal(otherOwner,Assert.Single(Assert.Single(autoBankMarket.RouteAudits).OwnerTolls).Owner);
+                        var voyageDestinationTile=new PhysicalTacticalTileId(topology.Parameters,destination.Land);
+                        var voyageSites=new[]{aTile,voyageDestinationTile}.OrderBy(t=>t.FineStrategicCellId.Value).ToArray();
+                        var voyageInputs=new FoundationPhysicalCommodityMarketInputs(
+                            voyageSites.SelectMany(t=>new[]{seller,otherOwner}.Select(owner=>
+                                new FoundationPhysicalCommodityDemandLine(t,owner,item,1,8_000_000UL))).ToArray(),
+                            voyageSites.Select(t=>new FoundationPhysicalCommodityMarketDemand(t,item,2,16_000_000UL)).ToArray(),
+                            voyageSites.Select(t=>new FoundationPhysicalSupplyLot(t,seller,
+                                PhysicalWorkerOccupation.Agriculture,item,1,1_000_000UL)).ToArray(),
+                            new[]{item},4,32_000_000UL,2_000_000UL);
+                        var primitiveAutoMarket=AllocateAutonomy(voyageInputs,primitiveVoyage);
+                        var fundedAutoMarket=AllocateAutonomy(voyageInputs,fundedVoyage);
+                        Assert.Equal(2_000_000UL,fundedAutoMarket.SoldGoodsMicro);
+                        Assert.True(fundedAutoMarket.RemoteGoodsMicro>0UL);
+                        Assert.True(fundedAutoMarket.RemoteGoodsMicro>=primitiveAutoMarket.RemoteGoodsMicro);
+                        Assert.Equal(fundedAutoMarket.GrossScaled,fundedAutoMarket.FreightScaled+fundedAutoMarket.TreasuryCreditScaled);
+                        Assert.Equal(0,fundedAutoMarket.TollScaled.Sign);
+                        var fundedReceipts=Assert.Single(fundedAutoMarket.RouteAudits).Deliveries.ToDictionary(d=>d.DeliveryOrdinal);
+                        foreach(var sale in fundedAutoMarket.Sales)
+                        {
+                            Assert.NotNull(sale.AutonomyRoute);
+                            Assert.Equal(sale.FreightScaled,fundedReceipts[sale.Ordinal].PhysicalFreightScaled);
+                            Assert.Equal(sale.Route.CostHalfMicro,sale.AutonomyRoute!.CostHalfMicro);
+                            if(sale.Source!=sale.Destination)
+                            {
+                                var expectedVoyageRoute=sale.Source==aTile?fundedResult:fundedReverse;
+                                Assert.Equal(expectedVoyageRoute.CostHalfMicro,sale.Route.CostHalfMicro);
+                                Assert.Single(sale.AutonomyRoute.Steps);
+                            }
+                        }
+                        var autonomyEvidence=new FoundationAutonomyDeliveryEvidence(1UL,item,1_000_000UL,
+                            conversion.CargoUnitCode,origin,FoundationMixedLocation.Ground(destination.Land),fundedResult);
+                        var tamperedLeg=fundedLeg with { OriginCapabilityMicro=primitiveLeg.OriginCapabilityMicro };
+                        var tamperedStep=Assert.Single(fundedResult.Steps) with { MaritimeLeg=tamperedLeg };
+                        Assert.Throws<InvalidOperationException>(()=>FoundationMixedRouteAuditor.AuditSuefAutonomy(
+                            fundedVoyage,conversion.CargoUnitCode,new[]{autonomyEvidence with
+                                { Route=fundedResult with { Steps=new[]{tamperedStep} } }}));
+                        Assert.Throws<InvalidOperationException>(()=>FoundationMixedRouteAuditor.AuditSuefAutonomy(
+                            primitiveVoyage,conversion.CargoUnitCode,new[]{autonomyEvidence}));
+                        Assert.Null(ferryAutonomy.FindRoute(entry.Land,destination.Land));
+                        Console.WriteLine($"LAB08S sold={fundedAutoMarket.SoldGoodsMicro} primitive_remote={primitiveAutoMarket.RemoteGoodsMicro} funded_remote={fundedAutoMarket.RemoteGoodsMicro} paid_ferry_toll={autoBankMarket.TollScaled}");
                         Console.WriteLine($"LAB08R distance_half={fundedLeg.DistanceHalfEdges} primitive={primitiveResult.CostHalfMicro} funded={fundedResult.CostHalfMicro} reverse={fundedReverse.CostHalfMicro} ferry_tariff={ferryAutoLeg.TariffHalfMicro}");
                         Console.WriteLine($"LAB08Q bank={bankKeyA.Primary}/{bankKeyA.Secondary} tariff_half={bankRoute.ExternalTariffHalfMicro} owner_credit={bankMarket.TollScaled} river_goods={bankMarket.RiverGoodsMicro}");
                         Console.WriteLine($"LAB08P reach={edge.Id.Value} bank_a={bankKeyA.Primary} bank_b={bankKeyB.Primary} independent_capital=true ground_unchanged=true foreign_deferred=true");
