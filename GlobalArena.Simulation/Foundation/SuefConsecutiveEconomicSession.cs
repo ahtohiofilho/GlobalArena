@@ -47,7 +47,7 @@ internal sealed class SuefConsecutiveEconomicSession
         SuefEconomicReplayArchive.PolicyDigest(_time,_provider,_settlement,_policy);
 
     internal SuefFirstEconomicPublication Advance(IEnumerable<SuefFounderStep> commands,
-        IEnumerable<SuefTerrestrialFundingOrder>? funding=null,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
         IEnumerable<FoundationConstructionWorkerAssignment>? construction=null)
     {
         var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction);

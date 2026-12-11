@@ -340,7 +340,8 @@ public sealed class SuefPriorAquaticWork
         SuefCivilizationTerritorySnapshot territory, IEnumerable<SuefAquaticTerminalStock> stock,
         PhysicalTransportInfrastructureRuntimeState? inventory, SuefRiverBankInventory? riverBanks,
         FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo,
-        ulong seaLearningCargo,bool includeCoastalScales=false)
+        ulong seaLearningCargo,bool includeCoastalScales=false,
+        IReadOnlyDictionary<PhysicalTacticalEdgeId,PhysicalTransportEdgeRuntimeRecord>? boundCoastalAssets=null)
     {
         ArgumentNullException.ThrowIfNull(stock);
         if (inventory is not null && !inventory.IsInitialized)
@@ -351,7 +352,9 @@ public sealed class SuefPriorAquaticWork
             Enumerable.Empty<SuefAquaticTerminalStock>()).ToArray();
         var opening = CaptureTerminalRights(territory,rows);
         var byAccess = rows.ToDictionary(r=>r.NaturalQuote.Access);
-        var assets = inventory?.Edges.ToDictionary(r=>r.Edge) ??
+        if (boundCoastalAssets is not null && inventory is not null)
+            throw new ArgumentException("Choose a single coastal stock source.");
+        var assets = boundCoastalAssets ?? inventory?.Edges.ToDictionary(r=>r.Edge) ??
             new Dictionary<PhysicalTacticalEdgeId,PhysicalTransportEdgeRuntimeRecord>();
         var ports = opening.Services.Ports.ToList();
         var paid = new Dictionary<FoundationAquaticBankAccess,FoundationSpillMixedLink>();

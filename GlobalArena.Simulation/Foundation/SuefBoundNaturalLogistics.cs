@@ -17,7 +17,7 @@ internal sealed record SuefNaturalOpeningPolicy(
     internal ulong? ConstructionMoneyMicroPerWholeWork { get; init; }
 }
 
-internal sealed record SuefTerrestrialFundingOrder(CivilizationId Investor,PhysicalTacticalEdgeId Edge,ulong MoneyMicro);
+internal sealed record SuefEdgeFundingOrder(CivilizationId Investor,PhysicalTacticalEdgeId Edge,ulong MoneyMicro);
 
 /// <summary>Prepare natural land and coast stock from exact SUEF geography,
 /// never caller-provided edge rows. Capture all sellers from one canonical
@@ -31,6 +31,7 @@ internal sealed class SuefBoundNaturalLogistics
     private readonly SuefKnownAquaticAdmission _admission;
     private readonly PhysicalTransportInfrastructureRuntimeState _natural;
     private readonly SuefPreparedLandFreight _ground;
+    private readonly Dictionary<PhysicalTacticalEdgeId,PhysicalTransportEdgeRuntimeRecord> _naturalRows;
     private readonly Dictionary<StrategicCellId,List<SuefRiverBankStock>> _riverBanksByLand=new();
 
     internal SuefBoundNaturalLogistics(SuefPreparedWorldGeography geography,SuefNaturalOpeningPolicy policy)
@@ -117,16 +118,17 @@ internal sealed class SuefBoundNaturalLogistics
         // This is a terrestrial/coastal quote inventory, NOT the complete
         // legacy all-crossings ledger. An empty natural domain is unsupported.
         _natural=PhysicalTransportInfrastructureRuntimeState.CreateInitial(rows);
+        _naturalRows=_natural.Edges.ToDictionary(r=>r.Edge);
         _ground=new(_admission.LandTopology,_natural);
     }
 
-    internal void Reserve(Session fork,SuefTerrestrialFundingOrder order)
+    internal void Reserve(Session fork,SuefEdgeFundingOrder order)
     {
         ArgumentNullException.ThrowIfNull(order);
         if (fork.Current.WorldBinding!=RuntimeWorldBinding.FromSuef(_geography) ||
             _policy.ConstructionMoneyMicroPerWholeWork is not { } rate ||
-            !_admission.LandTopology.ContainsTerrestrialCrossing(order.Edge))
-            throw new InvalidOperationException("Terrestrial funding requires bound geography and explicit work policy.");
+            !_naturalRows.ContainsKey(order.Edge))
+            throw new InvalidOperationException("Edge funding requires bound geography and explicit work policy.");
         // Reject unfunded amounts before computing potentially overflowing
         // work quotes or allocating hypothetical inventory.
         if (!fork.Current.Treasury.HasClosedEconomicCycle ||
@@ -138,7 +140,7 @@ internal sealed class SuefBoundNaturalLogistics
         // hypothetical capital result. Actual funded money is only a reservation.
         _ = _natural.RecordMoneyInvestment(order.Investor,order.Edge,order.MoneyMicro);
         var required=FoundationConstructionWorkPolicy.RequiredWorkMicro(order.MoneyMicro,rate);
-        fork.ReserveVerifiedTerrestrialConstruction(order.Investor,order.Edge,order.MoneyMicro,required);
+        fork.ReserveVerifiedEdgeConstruction(order.Investor,order.Edge,order.MoneyMicro,required);
     }
 
     internal sealed class Opening
@@ -173,15 +175,14 @@ internal sealed class SuefBoundNaturalLogistics
             throw new ArgumentException("Exact natural-only SUEF session required.",nameof(session));
         var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();
         var aquatic=new Dictionary<CivilizationId,SuefAquaticResourceScope>();
-        var zeroCapital=new Dictionary<PhysicalTacticalEdgeId,ulong>();
         // Use only commissioned project money, never all reserved funds.
         // Both owners and amounts are derived from canonical verified
         // projects; no caller-selected overlays or double capital.
         var active=state.Constructions.Projects.Where(p=>p.IsActivated)
             .GroupBy(p=>p.Edge).ToDictionary(g=>g.Key,g=>(
                 Owner:g.First().Investor,Money:g.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro))));
-        if (active.Keys.Any(edge=>!_admission.LandTopology.ContainsTerrestrialCrossing(edge)))
-            throw new InvalidOperationException("Nonterrestrial project in SUEF ground capital.");
+        if (active.Keys.Any(edge=>!_naturalRows.ContainsKey(edge)))
+            throw new InvalidOperationException("Project outside the SUEF ground/coastal asset inventory.");
         foreach(var owner in state.Civilizations.Civilizations)
         {
             var revealed=session.Knowledge(owner);
@@ -200,8 +201,27 @@ internal sealed class SuefBoundNaturalLogistics
             var banks=new SuefRiverBankInventory(_admission,land[owner].KnownLand
                 .SelectMany(t=>_riverBanksByLand.TryGetValue(t.FineStrategicCellId,out var local)
                     ? (IEnumerable<SuefRiverBankStock>)local : Array.Empty<SuefRiverBankStock>()));
-            aquatic.Add(owner,prior.CaptureCompleteCoastalScope(territory,_natural,zeroCapital,banks,
-                _policy.Sensitivity,_policy.RiverReferenceFlow,_policy.RiverReferenceCargo,_policy.SeaLearningCargo));
+            // Freeze only known coastal assets from the same canonical
+            // activated project map. No all-world copy or second stock.
+            var coastAssets=new Dictionary<PhysicalTacticalEdgeId,PhysicalTransportEdgeRuntimeRecord>();
+            var coastStock=new List<SuefAquaticTerminalStock>();
+            foreach(var access in _admission.KnownCoastalAccesses(revealed))
+            {
+                var edge=_admission.CoastalInventoryEdge(access) ??
+                    throw new InvalidOperationException("Missing coastal identity.");
+                var row=_naturalRows[edge];
+                if(active.TryGetValue(edge,out var capital))
+                    row=row with { OwnershipKind=PhysicalTransportOwnershipKind.Owned,
+                        InfrastructureOwner=capital.Owner,CommittedInvestmentMoneyMicro=capital.Money };
+                coastAssets.Add(edge,row);
+                var quote=new FoundationAquaticPortQuote(access,row.FreePhysicalCostMicroPerWholeCargoUnit,
+                    row.NaturalConstructionCostMoneyMicro!.Value,row.CargoMicroAtReferenceLoad);
+                coastStock.Add(new(quote,row.OwnershipKind,row.InfrastructureOwner,
+                    row.CommittedInvestmentMoneyMicro.GetValueOrDefault()));
+            }
+            aquatic.Add(owner,prior.CapturePaidAquaticScope(territory,coastStock,null,banks,
+                _policy.Sensitivity,_policy.RiverReferenceFlow,_policy.RiverReferenceCargo,_policy.SeaLearningCargo,
+                includeCoastalScales:true,boundCoastalAssets:coastAssets));
         }
         if (!ReferenceEquals(state,session.Current))
             throw new InvalidOperationException("Session changed during logistics capture.");

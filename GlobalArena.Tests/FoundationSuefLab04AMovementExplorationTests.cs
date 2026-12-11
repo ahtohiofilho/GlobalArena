@@ -905,7 +905,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             fundingProvider10D,settlement09Q,cyclePolicy09Q);
         var edge10D=Assert.Single(session09R.KnownLand(founderOwner).Crossings,c=>
             (c.A==out09N.Origin&&c.B==out09N.Target)||(c.B==out09N.Origin&&c.A==out09N.Target)).Edge;
-        var order10D=new SuefTerrestrialFundingOrder(founderOwner,edge10D,1UL);
+        var order10D=new SuefEdgeFundingOrder(founderOwner,edge10D,1UL);
         Assert.Throws<InvalidOperationException>(()=>fundSession10D.Advance(Array.Empty<SuefFounderStep>(),new[]{order10D}));
         Assert.Equal(0UL,fundSession10D.Current.Revision);
         var first10D=fundSession10D.Advance(Array.Empty<SuefFounderStep>());
@@ -1067,6 +1067,69 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(twice10DC.Hash,restored10DB.Advance(Array.Empty<SuefFounderStep>(),new[]{reinvest10DC},
             new[]{new FoundationConstructionWorkerAssignment(first09L,2UL)}).Hash);
         Console.WriteLine($"LAB10D-C natural_half={naturalProfile10DC.ForwardFreeHalfMicro} active_half={activeProfile10DC.ForwardFreeHalfMicro} natural_capacity={naturalCapacity10DC.EffectiveReferenceCargoMicro} active_capacity={activeCapacity10DC.EffectiveReferenceCargoMicro} history_retained=true cumulative_capital=4 replay_equal=true");
+
+        // LAB10E-A: actual coast, reserve from earned cash, commission
+        // on land. Both sellers know the same coast but only the owner
+        // may use the built terminal until foreign tariff rights exist.
+        var coastAccess10E=new FoundationAquaticBankAccess(coast10C,
+            FoundationAquaticLocation.Sea(Adjacent(coast10C).First(Open09P)));
+        var coastAdmission10E=new SuefKnownAquaticAdmission(surface,policy09P.SeaRate);
+        var coastEdge10E=coastAdmission10E.CoastalInventoryEdge(coastAccess10E)!.Value;
+        var coastOrder10E=new SuefEdgeFundingOrder(founderOwner,coastEdge10E,1UL);
+        var coastAssign10E=new FoundationConstructionWorkerAssignment(first09L,1UL);
+        var coastBuild10E=new SuefConsecutiveEconomicSession(initial10C,speed10C,
+            fundingProvider10D,settlement09Q,cyclePolicy09Q);
+        var coastFirst10E=coastBuild10E.Advance(Array.Empty<SuefFounderStep>());
+        var coastPending10E=coastBuild10E.Advance(Array.Empty<SuefFounderStep>(),new[]{coastOrder10E});
+        Assert.False(Assert.Single(coastPending10E.State.Constructions.Projects).IsActivated);
+        Assert.Contains(coastPending10E.Witness.AdmittedTerminals,p=>p.Seller==founderOwner&&p.Access==coastAccess10E);
+        var coastComplete10E=coastBuild10E.Advance(Array.Empty<SuefFounderStep>(),construction:new[]{coastAssign10E});
+        Assert.True(Assert.Single(coastComplete10E.State.Constructions.Projects).IsActivated);
+        Assert.Equal(625_000UL,Assert.Single(coastComplete10E.Witness.Supply).CapacityMicroPerTurn);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),
+            coastComplete10E.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        Assert.DoesNotContain(coastComplete10E.Witness.AdmittedTerminals,p=>p.Seller==otherOwner09L&&p.Access==coastAccess10E);
+        // Inspect independently rebuilt exact openings, same natural and
+        // commissioned stock; no ground improvement or paid toll.
+        var probeFirst10E=SuefTimedEconomicClose.Evaluate(initial10C,Array.Empty<SuefFounderStep>(),speed10C,
+            fundingProvider10D,settlement09Q,cyclePolicy09Q);
+        var verifiedFirst10E=SuefTimedEconomicClose.ReplayAndVerify(initial10C,probeFirst10E.Witness);
+        var pubFirst10E=SuefFirstEconomicPublication.PublishVerified(verifiedFirst10E);
+        Assert.Equal(coastFirst10E.Hash,pubFirst10E.Hash);
+        var forkFirst10E=verifiedFirst10E.Physical.ForkPublished(pubFirst10E.State);
+        var probePending10E=SuefTimedEconomicClose.Evaluate(forkFirst10E,Array.Empty<SuefFounderStep>(),speed10C,
+            fundingProvider10D,settlement09Q,cyclePolicy09Q,pubFirst10E,new[]{coastOrder10E});
+        var verifiedPending10E=SuefTimedEconomicClose.ReplayAndVerify(forkFirst10E,probePending10E.Witness,pubFirst10E);
+        var pubPending10E=SuefFirstEconomicPublication.PublishVerified(verifiedPending10E);
+        Assert.Equal(coastPending10E.Hash,pubPending10E.Hash);
+        var forkPending10E=verifiedPending10E.Physical.ForkPublished(pubPending10E.State);
+        var probeActive10E=SuefTimedEconomicClose.Evaluate(forkPending10E,Array.Empty<SuefFounderStep>(),speed10C,
+            fundingProvider10D,settlement09Q,cyclePolicy09Q,pubPending10E,construction:new[]{coastAssign10E});
+        var oldScale10E=Assert.Single(probePending10E.Logistics.Aquatic[founderOwner].RepriceScales(null,0U),
+            s=>s.Access==coastAccess10E);
+        var newScale10E=Assert.Single(probeActive10E.Logistics.Aquatic[founderOwner].RepriceScales(null,0U),
+            s=>s.Access==coastAccess10E);
+        Assert.Equal(0UL,oldScale10E.ActivatedCapitalMicro);
+        Assert.Equal(1UL,newScale10E.ActivatedCapitalMicro);
+        Assert.True(newScale10E.PhysicalHalfMicro<oldScale10E.PhysicalHalfMicro);
+        Assert.Equal(0UL,newScale10E.TariffHalfMicro);
+        Assert.Equal(probePending10E.Logistics.Land[founderOwner].GroundProfiles.ToArray(),
+            probeActive10E.Logistics.Land[founderOwner].GroundProfiles.ToArray());
+        Assert.DoesNotContain(probeActive10E.Logistics.Aquatic[otherOwner09L].RepriceScales(null,0U),
+            s=>s.Access==coastAccess10E);
+        coastBuild10E.Advance(new[]{move10C});
+        var away10E=coastBuild10E.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Contains(away10E.Witness.AdmittedTerminals,p=>p.Seller==founderOwner&&p.Access==coastAccess10E);
+        Assert.DoesNotContain(away10E.Witness.ClosedWork,w=>w.Owner==founderOwner&&w.Node==Id(coast10C));
+        using var archive10E=new MemoryStream();
+        SuefEconomicReplayArchive.Write(archive10E,coastBuild10E);
+        var restored10E=SuefEconomicReplayArchive.Read(new MemoryStream(archive10E.ToArray()),preparedWorld,speed10C,
+            fundingProvider10D,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(away10E.Hash,genesisHasher.Compute(restored10E.Current));
+        Assert.Equal(coastBuild10E.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            restored10E.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Console.WriteLine($"LAB10E-A coast={coastEdge10E.FineStrategicEdgeId.Value} natural_half={oldScale10E.PhysicalHalfMicro} active_half={newScale10E.PhysicalHalfMicro} owner_retained=true ground_unchanged=true replay_equal=true");
+
 
 
 
