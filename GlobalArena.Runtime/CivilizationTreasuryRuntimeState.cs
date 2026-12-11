@@ -244,6 +244,33 @@ public sealed class CivilizationTreasuryRuntimeState
             LastSettledFreightQuotes.ToArray(), navalSettlementOrdinal: ordinal);
     }
 
+    private CivilizationCashAccount[] ApplyVerifiedCredits(
+        IReadOnlyDictionary<CivilizationId,BigInteger> creditsScaled) =>
+        Accounts.Select(account =>
+        {
+            BigInteger credit=creditsScaled[account.Civilization];
+            return account with
+            {
+                CashScaled=account.CashScaled+credit,
+                TotalSettledEconomicIncomeScaled=account.TotalSettledEconomicIncomeScaled+credit
+            };
+        }).ToArray();
+
+    // SUEF has shared physical resource evidence, not the legacy complete
+    // edge-quote ledger. Only its verified first-close transition may call
+    // this narrow method. Never invent legacy quotes to satisfy a schema.
+    internal CivilizationTreasuryRuntimeState CloseVerifiedSuefFirstCycle(
+        string cargoUnitCode,IReadOnlyDictionary<CivilizationId,BigInteger> creditsScaled)
+    {
+        if (!IsInitialized || HasClosedEconomicCycle || string.IsNullOrWhiteSpace(cargoUnitCode) ||
+            creditsScaled.Count!=Accounts.Count || Accounts.Any(a=>
+                !creditsScaled.TryGetValue(a.Civilization,out var credit) || credit.Sign<0 ||
+                !a.CashScaled.IsZero || !a.TotalInfrastructureInvestmentScaled.IsZero))
+            throw new InvalidOperationException("SUEF first close requires complete verified credits and zero opening grants.");
+        return new(this,ApplyVerifiedCredits(creditsScaled),1UL,cargoUnitCode,
+            Array.Empty<CivilizationSettledFreightQuote>());
+    }
+
     internal CivilizationTreasuryRuntimeState CloseVerifiedEconomicCycle(
         ulong economicCycleOrdinal,
         string cargoUnitCode,
@@ -277,16 +304,7 @@ public sealed class CivilizationTreasuryRuntimeState
         Array.Sort(quotes, (a, b) =>
             a.Edge.FineStrategicEdgeId.Value.CompareTo(
                 b.Edge.FineStrategicEdgeId.Value));
-        var next = Accounts.Select(account =>
-        {
-            BigInteger credit = creditsScaled[account.Civilization];
-            return account with
-            {
-                CashScaled = account.CashScaled + credit,
-                TotalSettledEconomicIncomeScaled =
-                    account.TotalSettledEconomicIncomeScaled + credit
-            };
-        }).ToArray();
+        var next = ApplyVerifiedCredits(creditsScaled);
         if (LocalPriceHistory is not null && observedPrices is null)
             throw new InvalidOperationException("Cannot disable a deployed local price history.");
         IReadOnlyList<CivilizationObservedMarketPrice>? history = null;

@@ -28,6 +28,9 @@ public sealed partial class WorldState
 
     public SuefExplorationRuntimeState? SuefExploration { get; }
 
+    // Non-null only for the explicitly published first SUEF economic close.
+    public string? SuefEconomicCloseDigest { get; }
+
     /// <summary>
     /// Opt-in canonical city identities and workers' HOME cities (v16).
     /// Physical worker positions remain separate from residence.
@@ -986,7 +989,8 @@ public sealed partial class WorldState
         FoundationProductiveInfrastructureRuntimeState? productiveInfrastructure = null,
         FoundationPurchasedDemographyRuntimeState? purchasedDemography = null,
         FoundationHumanEfficiencyRuntimeState? humanEfficiency = null,
-        SuefExplorationRuntimeState? suefExploration = null)
+        SuefExplorationRuntimeState? suefExploration = null,
+        string? suefEconomicCloseDigest = null)
     {
         ArgumentNullException.ThrowIfNull(
             civilizations);
@@ -1042,6 +1046,13 @@ public sealed partial class WorldState
             throw new InvalidOperationException("SUEF exploration must be preserved by an explicit verified transition.");
         suefExploration?.RequireMatches(workerState);
         SuefExploration=suefExploration;
+        SuefEconomicCloseDigest=suefEconomicCloseDigest;
+        if (suefEconomicCloseDigest is not null && (worldBinding?.IsSuefWorld!=true ||
+            !treasuryState.HasClosedEconomicCycle || revision!=1UL ||
+            suefEconomicCloseDigest.Length!=64 || !suefEconomicCloseDigest.All(Uri.IsHexDigit)))
+            throw new InvalidOperationException("Invalid SUEF first-close identity.");
+        if (worldBinding?.IsSuefWorld==true && treasuryState.IsInitialized!=(suefEconomicCloseDigest is not null))
+            throw new InvalidOperationException("SUEF treasury requires verified close identity.");
         Transport = transportState;
         Treasury = treasuryState;
         CityResidences = cityState;
@@ -1122,7 +1133,7 @@ public sealed partial class WorldState
         }
         // Until the SUEF deployment and replay contracts exist, no legacy
         // transition may install economic or movement ledgers in genesis.
-        if (worldBinding?.IsSuefWorld==true && (transportState.IsInitialized || treasuryState.IsInitialized ||
+        if (worldBinding?.IsSuefWorld==true && (transportState.IsInitialized ||
             cityState.IsInitialized || travelState.IsInitialized || Constructions.IsInitialized ||
             WorkerOrders.IsInitialized || ProductiveInfrastructure.IsInitialized || PurchasedDemography.IsInitialized ||
             HumanEfficiency is not null))
@@ -1235,7 +1246,7 @@ public sealed partial class WorldState
         if (treasury.IsInitialized)
         {
             if (worldBinding is null ||
-                !transport.HasMonetaryConstructionCosts ||
+                (worldBinding.IsSuefWorld ? transport.IsInitialized : !transport.HasMonetaryConstructionCosts) ||
                 treasury.Accounts.Count != civilizationIds.Count ||
                 treasury.Accounts.Any(account =>
                     !civilizationIds.Contains(account.Civilization) ||
@@ -1261,7 +1272,13 @@ public sealed partial class WorldState
         {
             var quotes = treasury.LastSettledFreightQuotes;
             var known = transport.Edges.Select(e => e.Edge).ToHashSet();
-            if (!transport.IsInitialized ||
+            if ((worldBinding?.IsSuefWorld==true
+                    ? transport.IsInitialized || treasury.LastSettledEconomicCycleOrdinal!=1UL ||
+                        treasury.LastSettledLogisticsCargo is not null || treasury.LogisticsCongestionMemory is not null ||
+                        treasury.LastNavalSettlementCycleOrdinal.HasValue || treasury.LocalPriceHistory is not null ||
+                        treasury.Accounts.Any(a=>a.CashScaled!=a.TotalSettledEconomicIncomeScaled ||
+                            !a.TotalInfrastructureInvestmentScaled.IsZero || !a.TotalDemographicPurchaseDebitsScaled.IsZero)
+                    : !transport.IsInitialized) ||
                 string.IsNullOrWhiteSpace(treasury.LastSettledCargoUnitCode) ||
                 quotes.Count != known.Count ||
                 quotes.Any(q => q is null || !q.Edge.IsValid ||
