@@ -64,6 +64,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint ProgressiveNaturalCostsFormatVersion = 47U;
     public const uint ReducedTransferCostsFormatVersion = 48U;
     public const uint SuefExplorationFormatVersion = 49U;
+    public const uint SuefFirstEconomicCloseFormatVersion = 50U;
 
     private static readonly byte[] Magic =
     {
@@ -155,6 +156,8 @@ public sealed class CanonicalWorldStateHasher
             wireVersion = ReducedTransferCostsFormatVersion;
         if (worldState.SuefExploration is not null)
             wireVersion = SuefExplorationFormatVersion;
+        if (worldState.SuefEconomicCloseDigest is not null)
+            wireVersion = SuefFirstEconomicCloseFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -991,6 +994,20 @@ public sealed class CanonicalWorldStateHasher
                 foreach(var tile in row.KnownTiles) AppendUInt64(hash,tile.FineStrategicCellId.Value);
                 AppendUInt32(hash,checked((uint)row.VisitedTiles.Count));
                 foreach(var tile in row.VisitedTiles) AppendUInt64(hash,tile.FineStrategicCellId.Value);
+            }
+        }
+
+        if (worldState.SuefEconomicCloseDigest is { } close)
+        {
+            AppendUInt32(hash,74U);
+            hash.AppendData(Convert.FromHexString(close));
+            // Legacy treasury cash encoding requires monetary transport.
+            // SUEF deliberately has no fabricated all-edge inventory.
+            AppendUInt32(hash,checked((uint)worldState.Treasury.Accounts.Count));
+            foreach(var account in worldState.Treasury.Accounts)
+            {
+                AppendUInt64(hash,account.Civilization.Value);
+                AppendNonnegativeBigInteger(hash,account.CashScaled);
             }
         }
 

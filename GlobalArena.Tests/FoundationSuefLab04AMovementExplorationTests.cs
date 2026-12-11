@@ -531,6 +531,57 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             timed09S.Witness with { Supply=Array.Empty<FoundationPhysicalSupplyLot>() }));
         Assert.Same(initial09R,session09R.Current);
         Console.WriteLine($"LAB09S-A production={timed09S.Physical.Calendar.TotalProductionMicro} sold={timed09S.Economic.Result.Market.SoldGoodsMicro} replay_equal=true tampered_money_rejected=true");
+        // LAB09S-B: independently replay and publish a canonical first
+        // monetary snapshot, without creating legacy freight quotes.
+        var published09S=SuefFirstEconomicPublication.Publish(session09R,timed09S.Witness);
+        Assert.Equal(1UL,published09S.State.Revision);
+        Assert.Equal(1UL,published09S.State.Treasury.LastSettledEconomicCycleOrdinal);
+        Assert.True(published09S.State.Treasury.IsInitialized);
+        Assert.False(published09S.State.Transport.IsInitialized);
+        Assert.Empty(published09S.State.Treasury.LastSettledFreightQuotes);
+        Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefFirstEconomicCloseFormatVersion,published09S.Hash.FormatVersion);
+        Assert.Equal(64,published09S.State.SuefEconomicCloseDigest!.Length);
+        Assert.Equal(timed09S.Physical.Ending.Workers.Workers.ToArray(),published09S.State.Workers.Workers.ToArray());
+        Assert.Equal(timed09S.Physical.Ending.SuefExploration!.KnownByOwner(founderOwner).ToArray(),
+            published09S.State.SuefExploration!.KnownByOwner(founderOwner).ToArray());
+        foreach(var account09S in published09S.State.Treasury.Accounts)
+        {
+            var line09S=Assert.Single(timed09S.Witness.Accounts,a=>a.Civilization==account09S.Civilization);
+            Assert.Equal(line09S.SellerNetScaled+line09S.RevenueTaxScaled+line09S.TollIncomeScaled,account09S.CashScaled);
+            Assert.Equal(account09S.CashScaled,account09S.TotalSettledEconomicIncomeScaled);
+        }
+        Assert.True(published09S.State.Treasury.Get(founderOwner).CashScaled.Sign>0);
+        Assert.NotEqual(timed09S.Physical.After,published09S.Hash);
+        var publishedReplay09S=SuefFirstEconomicPublication.Publish(session09R,timed09S.Witness);
+        Assert.Equal(published09S.Hash,publishedReplay09S.Hash);
+        Assert.Equal(published09S.State.Treasury.Accounts.ToArray(),publishedReplay09S.State.Treasury.Accounts.ToArray());
+        Assert.Throws<InvalidOperationException>(()=>published09S.State.AdvanceRevision());
+        // White-box boundary regression: Runtime grants Simulation, not Tests,
+        // access to the trusted internal credit transition. Do not widen
+        // production visibility for a test. Use otherwise valid credits so
+        // the rejection demonstrates the closed-state guard itself.
+        var publicationMethod09S=typeof(WorldState).GetMethod("PublishVerifiedSuefFirstClose",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(publicationMethod09S);
+        Assert.True(publicationMethod09S!.IsAssembly);
+        var credits09S=timed09S.Witness.Accounts.ToDictionary(a=>a.Civilization,
+            a=>a.SellerNetScaled+a.RevenueTaxScaled+a.TollIncomeScaled);
+        var duplicate09S=Assert.Throws<System.Reflection.TargetInvocationException>(()=>
+            publicationMethod09S.Invoke(published09S.State,new object[]{
+                cargo09Q.CargoUnitCode,credits09S,published09S.State.SuefEconomicCloseDigest!}));
+        Assert.IsType<InvalidOperationException>(duplicate09S.InnerException);
+        Assert.Contains("unused bound ending state",duplicate09S.InnerException!.Message);
+        Assert.Throws<InvalidOperationException>(()=>SuefFirstEconomicPublication.Publish(session09R,
+            timed09S.Witness with { Accounts=timed09S.Witness.Accounts.Select(a=>
+                a with { SellerNetScaled=a.SellerNetScaled+1 }).ToArray() }));
+        var idlePublished09S=SuefFirstEconomicPublication.Publish(session09R,idleClose09S.Witness);
+        Assert.All(idlePublished09S.State.Treasury.Accounts,a=>Assert.True(a.CashScaled.IsZero));
+        Assert.Equal(1UL,idlePublished09S.State.Treasury.LastSettledEconomicCycleOrdinal);
+        Assert.NotEqual(published09S.Hash,idlePublished09S.Hash);
+        Assert.Same(initial09R,session09R.Current);
+        Assert.False(session09R.Current.Treasury.IsInitialized);
+        Console.WriteLine($"LAB09S-B ordinal={published09S.State.Treasury.LastSettledEconomicCycleOrdinal} cash_exact=true replay_equal=true duplicate_state_rejected=true");
+
 
 
 
