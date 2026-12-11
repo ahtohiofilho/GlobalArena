@@ -31,8 +31,20 @@ public sealed class SuefPreparedLandFreight
         _stock = inventory.Edges.ToDictionary(r => r.Edge);
         if (_stock.Values.Any(r => r.Edge.FineGoldbergParameters != topology.Identity.PhysicalParameters ||
             r.Edge.FineStrategicEdgeId.Value == 0 || r.Edge.FineStrategicEdgeId.Value > (ulong)topology.EdgeCount ||
-            r.ExternalTariffMicroPerWholeCargoUnit != 0))
-            throw new ArgumentException("Foreign edge or unsupported toll.", nameof(inventory));
+            (r.ExternalTariffMicroPerWholeCargoUnit != 0 &&
+                topology.ContainsTerrestrialCrossing(r.Edge))))
+            throw new ArgumentException("Foreign edge or unsupported terrestrial toll.", nameof(inventory));
+    }
+
+    /// <summary>Use the same immutable, activation-checked inventory as
+    /// coastal stock. Committed transport capital already means activated
+    /// capital in the native construction transition; never add projects
+    /// or subtract their funding again.</summary>
+    internal static SuefPreparedLandFreight FromCapitalOpening(SuefPreparedLandTopology topology,
+        SuefTransportCapitalOpening capital)
+    {
+        ArgumentNullException.ThrowIfNull(capital);
+        return new(topology,capital.Inventory);
     }
 
     public SuefFrozenLandFreight Freeze(SuefMovementExplorationCandidate scout, CivilizationId seller) =>

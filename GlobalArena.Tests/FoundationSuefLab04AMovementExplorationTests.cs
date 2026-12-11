@@ -1611,6 +1611,87 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.Throws<ArgumentException>(()=>fullScope.Freeze(
                             new Dictionary<CivilizationId,SuefFrozenLandFreight>
                                 {[seller]=voyageOpening.FreezeLand(landProvider),[otherOwner]=secondVoyageLand},1UL,autonomyLaw));
+                        // LAB09F: native funding does not alter transport
+                        // capital. Only activation calls RecordMoneyInvestment.
+                        // Use a common mixed stock with real coastal tariffs.
+                        var commonInventory=PhysicalTransportInfrastructureRuntimeState.CreateInitial(
+                            coastalRows.Concat(inventory.Edges)).RecordMoneyInvestment(otherOwner,coastEdge,300UL);
+                        var coastProject=new FoundationConstructionProject(1UL,coastEdge,otherOwner,300UL,300UL,300UL,true);
+                        var groundProject=new FoundationConstructionProject(2UL,crossingId,seller,300UL,300UL,0UL);
+                        SuefTransportCapitalOpening Capital(PhysicalTransportInfrastructureRuntimeState assets,
+                            params FoundationConstructionProject[] projects)=>
+                            SuefTransportCapitalOpening.Capture(assets,new FoundationConstructionRuntimeState(projects));
+                        var fundedCapital=Capital(commonInventory,coastProject,groundProject);
+                        var completedGround=groundProject with { CompletedWorkMicro=300UL };
+                        var completedCapital=Capital(commonInventory,coastProject,completedGround);
+                        var activeGround=completedGround with { IsActivated=true };
+                        var activeInventory=commonInventory.RecordMoneyInvestment(seller,crossingId,300UL);
+                        var activeCapital=Capital(activeInventory,coastProject,activeGround);
+                        Assert.Equal(0UL,fundedCapital.ActivatedCapital.GetValueOrDefault(crossingId));
+                        Assert.Equal(0UL,completedCapital.ActivatedCapital.GetValueOrDefault(crossingId));
+                        Assert.Equal(300UL,activeCapital.ActivatedCapital[crossingId]);
+                        Assert.Equal(300UL,activeCapital.ActivatedCapital[coastEdge]);
+                        Assert.Throws<ArgumentException>(()=>Capital(commonInventory,coastProject,activeGround));
+                        Assert.Throws<ArgumentException>(()=>Capital(activeInventory,coastProject,
+                            activeGround with { Investor=otherOwner }));
+                        Assert.Throws<ArgumentException>(()=>Capital(activeInventory,
+                            coastProject with { FundedMoneyMicro=301UL },activeGround));
+                        Assert.Throws<ArgumentException>(()=>SuefTransportCapitalOpening.Capture(
+                            commonInventory,FoundationConstructionRuntimeState.Uninitialized));
+                        // Legacy already active investment has no project
+                        // row. Keep it rather than re-deriving total from
+                        // the project subtotal or double-counting the latter.
+                        var legacyCapital=Capital(activeInventory.RecordMoneyInvestment(seller,crossingId,100UL),
+                            coastProject,activeGround);
+                        Assert.Equal(400UL,legacyCapital.ActivatedCapital[crossingId]);
+
+                        SuefFrozenLandFreight GroundFrom(SuefTransportCapitalOpening capitalOpening)=>
+                            voyageOpening.FreezeLand(SuefPreparedLandFreight.FromCapitalOpening(preparedLand,capitalOpening));
+                        var fundedGround=GroundFrom(fundedCapital);
+                        var finishedGround=GroundFrom(completedCapital);
+                        var commissionedGround=GroundFrom(activeCapital);
+                        var fundedProfile=Assert.Single(fundedGround.GroundProfiles);
+                        var commissionedProfile=Assert.Single(commissionedGround.GroundProfiles);
+                        Assert.Equal(fundedProfile,Assert.Single(finishedGround.GroundProfiles));
+                        Assert.Equal(0UL,fundedProfile.ActivatedCapitalMoneyMicro);
+                        Assert.Equal(3_000_000UL,fundedProfile.ForwardFreeHalfMicro);
+                        Assert.Equal(300UL,commissionedProfile.ActivatedCapitalMoneyMicro);
+                        Assert.Equal(1_500_000UL,commissionedProfile.ForwardFreeHalfMicro);
+                        Assert.Equal(groundResource,commissionedProfile.Resource);
+                        Assert.Equal(3_000_000UL,Assert.Single(fundedGround.MixedGroundLinks).AtoBHalfMicro);
+                        Assert.Equal(1_500_000UL,Assert.Single(commissionedGround.MixedGroundLinks).AtoBHalfMicro);
+                        var sameCapitalCoast=noPrior.CaptureCompleteCoastalScope(voyageOpening,activeCapital,null,
+                            new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
+                            1_000_000L,1_000_000UL,500_000UL)
+                            .FreezeCoastalScales(commissionedGround,autonomyReference,autonomyLaw);
+                        Assert.Equal(foreignScale.PhysicalHalfMicro,sameCapitalCoast.Read(coastNatural.Access)!.PhysicalHalfMicro);
+                        Assert.Equal(foreignScale.TariffHalfMicro,sameCapitalCoast.Read(coastNatural.Access)!.TariffHalfMicro);
+                        Assert.Equal(1_500_000UL,Assert.Single(sameCapitalCoast.Autonomy.Graph.Links,
+                            link=>link.GroundEdge==crossingId.FineStrategicEdgeId).AtoBHalfMicro);
+
+                        // Rebase the already audited integrated history
+                        // onto activated ground profiles, with identical
+                        // aquatic scopes, to isolate the land transition.
+                        var commissionedProvider=SuefPreparedLandFreight.FromCapitalOpening(preparedLand,activeCapital);
+                        var commissionedLands=new Dictionary<CivilizationId,SuefFrozenLandFreight>
+                            {[seller]=commissionedGround,[otherOwner]=secondVoyageSnapshot.FreezeLand(commissionedProvider)};
+                        var commissionedShared=new SuefAquaticResourceScope.Shared(
+                            new Dictionary<CivilizationId,SuefAquaticResourceScope>
+                                {[seller]=scaleMarketScope,[otherOwner]=closeSecondScope},commissionedLands,50_000U);
+                        var commissionedPrior=commissionedShared.Rebase(fullGroundClose.NextAquaticHistory);
+                        var commissionedHistory=Assert.Single(commissionedPrior.Quotes,q=>q.Profile.Resource==groundResource);
+                        Assert.Equal(2_000_000UL,commissionedHistory.EffectiveReferenceCargoMicro);
+                        Assert.Equal(groundQuote.ForwardNextSurchargeHalfMicro,commissionedHistory.ForwardNextSurchargeHalfMicro);
+                        Assert.Equal(fullGroundClose.NextAquaticHistory.Memory[groundMemoryKey],commissionedPrior.Memory[groundMemoryKey]);
+                        var commissionedNext=commissionedShared.Freeze(commissionedLands,1UL,autonomyLaw,
+                            commissionedPrior,250_000U);
+                        ulong commissionedRate=checked(FoundationUniversalUseConsolidationPreview.Quote(
+                            groundMemoryKey.Kind,1_500_000UL,250_000U,commissionedPrior.Memory[groundMemoryKey])+
+                            groundQuote.ForwardNextSurchargeHalfMicro);
+                        foreach(var openingSeller in commissionedNext.Sellers.Values)
+                            Assert.Equal(commissionedRate,Assert.Single(openingSeller.Autonomy.Graph.Links,
+                                link=>link.GroundEdge==crossingId.FineStrategicEdgeId).AtoBHalfMicro);
+                        Console.WriteLine($"LAB09F funded_free={fundedProfile.ForwardFreeHalfMicro} active_free={commissionedProfile.ForwardFreeHalfMicro} active_capacity={commissionedHistory.EffectiveReferenceCargoMicro} retained_surcharge={commissionedHistory.ForwardNextSurchargeHalfMicro}");
                         Console.WriteLine($"LAB09E ground_cargo={actualGroundCargo} ground_surcharge={groundQuote.ForwardNextSurchargeHalfMicro} next_ground={expectedGroundRate} sea_cargo={fullSeaClose.Market.RemoteGoodsMicro}");
                         Console.WriteLine($"LAB09D sold={twoClose.Market.SoldGoodsMicro} paid_stop_cargo={paidCloseAudit.CoastalScaleCargoMicro} own_stop_cargo={ownCloseAudit.CoastalScaleCargoMicro} shared_stop_cargo={bothActualCargo} idle_sold={idleClose.Market.SoldGoodsMicro}");
                         Console.WriteLine($"LAB08Y continuous_remote={noScaleMarket.RemoteGoodsMicro} scale_remote={withScaleMarket.RemoteGoodsMicro} stop_cargo={actualStopLoad.CargoMicro} next_remote={nextScaleMarket.RemoteGoodsMicro}");
