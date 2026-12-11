@@ -796,8 +796,9 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var naturalBeaches10C=provider09P.Capture(initial10C).Aquatic[founderOwner].RepriceScales(null,0U);
         Assert.Contains(naturalBeaches10C,s=>s.Access.Land==coast10C);
         var secondPorts10C=portSession10C.Advance(new[]{move10C});
-        var active10C=secondPorts10C.Witness.AdmittedTerminals;
-        Assert.Equal(Adjacent(coast10C).Count(Open09P),active10C.Count);
+        var active10C=secondPorts10C.Witness.AdmittedTerminals
+            .Where(p=>p.Access.Water.Kind==FoundationAquaticLocationKind.SeaTile).ToArray();
+        Assert.Equal(Adjacent(coast10C).Count(Open09P),active10C.Length);
         Assert.All(active10C,p=>
         {
             Assert.Equal(founderOwner,p.Seller);
@@ -826,7 +827,76 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(thirdPorts10C.Hash,genesisHasher.Compute(restoredPorts10C.Current));
         Assert.Equal(portSession10C.Advance(Array.Empty<SuefFounderStep>()).Hash,
             restoredPorts10C.Advance(Array.Empty<SuefFounderStep>()).Hash);
-        Console.WriteLine($"LAB10C-A prior_full_ports={active10C.Count} first=0 partial_next=0 foreign=0 replay_equal=true");
+        Console.WriteLine($"LAB10C-A prior_full_ports={active10C.Length} first=0 partial_next=0 foreign=0 replay_equal=true");
+
+        // LAB10C-B: real thermally quotable river, independently worked
+        // banks and a foreign idle worker with the same geographic knowledge.
+        var riverFreight10CB=new SuefPreparedAquaticFreight(surface,policy09P.SeaRate);
+        var river10CB=surface.Edges.Where(e=>e.IsRiver&&e.Residual.FlowRaw>0L)
+            .Select(e=>topology.Edges[checked((int)e.Residual.Edge.Value-1)])
+            .First(e=>e.IncidentCellIds.All(Land)&&riverFreight10CB.QuoteReach(e.Id).HasValue&&
+                new SuefMovementExplorationCandidate(surface,Id(e.IncidentCellIds[0]))
+                    .KnownStepEffort(Id(e.IncidentCellIds[0]),Id(e.IncidentCellIds[1])).HasValue);
+        var bankA10CB=river10CB.IncidentCellIds[0];
+        var bankB10CB=river10CB.IncidentCellIds[1];
+        var regionA10CB=boards.First(p=>p.Value.Contains(bankA10CB)).Key;
+        var regionB10CB=boards.First(p=>p.Value.Contains(bankB10CB)).Key;
+        var workerA10CB=moving09R.WithTacticalLocationAndActivity(Id(bankA10CB),regionA10CB,PhysicalWorkerActivity.Producing);
+        var workerB10CB=new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(3UL),founderOwner,regionB10CB,
+            item09Q,1_250_000UL,PhysicalWorkerActivity.Producing,900_000U,Id(bankB10CB),PhysicalWorkerOccupation.Agriculture);
+        var foreign10CB=Worker09L(2UL,otherOwner09L,regionA10CB,bankA10CB);
+        var roster10CB=new PhysicalWorkerRuntimeState(new[]{workerA10CB,workerB10CB,foreign10CB},true,true);
+        var genesis10CB=SuefGenesisExploration.Create(preparedWorld,roster09L,roster10CB);
+        var water10CB=FoundationAquaticLocation.River(river10CB.Id);
+        var accessA10CB=new FoundationAquaticBankAccess(bankA10CB,water10CB);
+        var accessB10CB=new FoundationAquaticBankAccess(bankB10CB,water10CB);
+        var keyA10CB=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverBankAccess,bankA10CB.Value,river10CB.Id.Value);
+        var keyB10CB=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverBankAccess,bankB10CB.Value,river10CB.Id.Value);
+        Assert.NotEqual(keyA10CB,keyB10CB);
+        Assert.NotEqual(keyA10CB,new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,river10CB.Id.Value));
+        var move10CB=new SuefFounderStep(founderOwner,first09L,Id(bankA10CB),Id(bankB10CB));
+        int effort10CB=new SuefMovementExplorationCandidate(surface,move10CB.Origin).KnownStepEffort(move10CB.Origin,move10CB.Target)!.Value;
+        var speed10CB=new SuefPhysicalCalendarPolicy(checked((uint)(2*effort10CB)));
+        var session10CB=new SuefConsecutiveEconomicSession(genesis10CB,speed10CB,provider09P,settlement09Q,cyclePolicy09Q);
+        var first10CB=session10CB.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Empty(first10CB.Witness.AdmittedTerminals);
+        Assert.Equal(2,first10CB.Witness.ClosedWork.Count);
+        var second10CB=session10CB.Advance(new[]{move10CB});
+        Assert.Contains(second10CB.Witness.AdmittedTerminals,p=>p.Seller==founderOwner&&p.Access==accessA10CB);
+        Assert.Contains(second10CB.Witness.AdmittedTerminals,p=>p.Seller==founderOwner&&p.Access==accessB10CB);
+        Assert.DoesNotContain(second10CB.Witness.AdmittedTerminals,p=>p.Seller==otherOwner09L);
+        // Compare unlagged quotes from the exact preceding publication.
+        // Neither permission nor longitudinal water cost modifies ground.
+        var natural10CB=provider09P.Capture(genesis10CB);
+        var graphBefore10CB=natural10CB.Aquatic[founderOwner].Freeze(natural10CB.Land[founderOwner],null,0U);
+        var verifiedClose10CB=SuefTimedEconomicClose.Evaluate(
+            SuefPhysicalCalendar.Evaluate(genesis10CB,Array.Empty<SuefFounderStep>(),speed10CB,demand09Q)
+                .ForkPublished(first10CB.State),new[]{move10CB},speed10CB,provider09P,settlement09Q,cyclePolicy09Q,first10CB);
+        var opened10CB=verifiedClose10CB.Logistics;
+        var graphAfter10CB=opened10CB.Aquatic[founderOwner].Freeze(opened10CB.Land[founderOwner],null,0U);
+        Assert.Equal(Assert.Single(graphBefore10CB.Links,l=>l.GroundEdge==river10CB.Id),
+            Assert.Single(graphAfter10CB.Links,l=>l.GroundEdge==river10CB.Id));
+        foreach(var access10CB in new[]{accessA10CB,accessB10CB})
+        {
+            var link10CB=Assert.Single(graphAfter10CB.Links,l=>l.PortAccess==access10CB);
+            Assert.Null(link10CB.GroundEdge);
+            Assert.Null(link10CB.InventoryEdge);
+            Assert.Equal(0UL,link10CB.SellerTariffHalfMicro);
+            Assert.Equal(500_000UL,link10CB.AtoBHalfMicro);
+            Assert.Equal(link10CB.AtoBHalfMicro,link10CB.BtoAHalfMicro);
+        }
+        Assert.DoesNotContain(graphBefore10CB.Links,l=>l.PortAccess==accessA10CB||l.PortAccess==accessB10CB);
+        var third10CB=session10CB.Advance(Array.Empty<SuefFounderStep>());
+        Assert.DoesNotContain(third10CB.Witness.AdmittedTerminals,p=>p.Access==accessA10CB);
+        Assert.Contains(third10CB.Witness.AdmittedTerminals,p=>p.Seller==founderOwner&&p.Access==accessB10CB);
+        using var archive10CB=new MemoryStream();
+        SuefEconomicReplayArchive.Write(archive10CB,session10CB);
+        var restored10CB=Read09SD(archive10CB.ToArray(),speed10CB);
+        Assert.Equal(third10CB.Hash,genesisHasher.Compute(restored10CB.Current));
+        Assert.Equal(session10CB.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            restored10CB.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Console.WriteLine($"LAB10C-B reach={river10CB.Id.Value} banks=2 prior_full=true one_bank_lost=true ground_unchanged=true replay_equal=true");
+
 
 
 
