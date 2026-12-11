@@ -14,7 +14,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefEconomicReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFE1");
-    internal const uint FormatVersion=7U; // commissioned coastal capital semantics
+    internal const uint FormatVersion=8U; // independent river-bank funding identity
     private const int MaxRows=1_000_000;
     private const int MaxOpeningBytes=128*1024*1024;
 
@@ -26,7 +26,7 @@ internal static class SuefEconomicReplayArchive
         cycle.RequireValid();
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        w.Write("GA-SUEF-ECONOMIC-POLICY-V7"); w.Write(time.EffortUnitsPerTurn);
+        w.Write("GA-SUEF-ECONOMIC-POLICY-V8"); w.Write(time.EffortUnitsPerTurn);
         var p=provider.Policy; var o=p.Operating; var c=p.Construction;
         w.Write(o.LandBaseMicro); w.Write(o.ReliefMicro); w.Write(o.ClimateMicro);
         w.Write(o.DrainageMicro); w.Write(o.TransferMicro); w.Write(o.ProgressiveDrainage);
@@ -88,6 +88,7 @@ internal static class SuefEconomicReplayArchive
             foreach(var order in row.Witness.Funding)
             {
                 w.Write(order.Investor.Value); w.Write(order.Edge.FineStrategicEdgeId.Value); w.Write(order.MoneyMicro);
+                w.Write(order.RiverBank?.Value ?? 0UL);
             }
             w.Write(row.Witness.Construction.Count);
             foreach(var assignment in row.Witness.Construction)
@@ -128,8 +129,12 @@ internal static class SuefEconomicReplayArchive
                 int f=r.ReadInt32(); RequireCount(f); total=checked(total+f); RequireCount(total);
                 var funding=new SuefEdgeFundingOrder[f];
                 for(int j=0;j<f;j++)
-                    funding[j]=new(new CivilizationId(r.ReadUInt64()),
-                        new PhysicalTacticalEdgeId(geography.PhysicalIdentity.PhysicalParameters,new StrategicEdgeId(r.ReadUInt64())),r.ReadUInt64());
+                {
+                    var investor=new CivilizationId(r.ReadUInt64());
+                    var edge=new PhysicalTacticalEdgeId(geography.PhysicalIdentity.PhysicalParameters,new StrategicEdgeId(r.ReadUInt64()));
+                    ulong money=r.ReadUInt64(),bank=r.ReadUInt64();
+                    funding[j]=new(investor,edge,money) { RiverBank=bank==0UL?null:new StrategicCellId(bank) };
+                }
                 int a=r.ReadInt32(); RequireCount(a); total=checked(total+a); RequireCount(total);
                 var assignments=new FoundationConstructionWorkerAssignment[a];
                 for(int j=0;j<a;j++) assignments[j]=new(new PhysicalWorkerId(r.ReadUInt64()),r.ReadUInt64());

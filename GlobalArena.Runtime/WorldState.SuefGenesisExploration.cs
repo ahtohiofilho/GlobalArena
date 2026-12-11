@@ -100,7 +100,7 @@ public sealed partial class WorldState
         // predicate. Coastal terminals require known land and open water,
         // and only the land endpoint can supply construction labor.
         internal bool IsKnownConstructionSite(CivilizationId owner,PhysicalTacticalEdgeId edge,
-            PhysicalTacticalTileId? workerTile=null)
+            PhysicalTacticalTileId? workerTile=null,StrategicCellId? riverBank=null)
         {
             var surface=_geography.Surface;
             var topology=surface.Source.World.PhysicalTopology;
@@ -111,8 +111,16 @@ public sealed partial class WorldState
             var a=ends[0]; var b=ends[1];
             var sa=surface.SurfaceAt(a); var sb=surface.SurfaceAt(b);
             if (sa==FoundationFineSurfaceKind.Land && sb==FoundationFineSurfaceKind.Land)
+            {
+                if (riverBank is { } bank &&
+                    (!ends.Contains(bank) ||
+                     (workerTile.HasValue&&workerTile.Value.FineStrategicCellId!=bank) ||
+                     !surface.Edges.Any(e=>e.IsRiver&&e.Residual.FlowRaw>0L&&e.Residual.Edge==edge.FineStrategicEdgeId)))
+                    return false;
                 return KnownLand(owner).Crossings.Any(c=>c.Edge==edge&&
                     (!workerTile.HasValue||c.A==workerTile.Value||c.B==workerTile.Value));
+            }
+            if (riverBank.HasValue) return false;
             if (!((sa==FoundationFineSurfaceKind.Land&&sb==FoundationFineSurfaceKind.OpenWater)||
                   (sb==FoundationFineSurfaceKind.Land&&sa==FoundationFineSurfaceKind.OpenWater))) return false;
             var land=new PhysicalTacticalTileId(topology.Parameters,sa==FoundationFineSurfaceKind.Land?a:b);
@@ -123,20 +131,20 @@ public sealed partial class WorldState
         }
 
         internal void ReserveVerifiedEdgeConstruction(CivilizationId investor,
-            PhysicalTacticalEdgeId edge,ulong moneyMicro,ulong requiredWorkMicro)
+            PhysicalTacticalEdgeId edge,ulong moneyMicro,ulong requiredWorkMicro,StrategicCellId? riverBank=null)
         {
             if (!Current.Treasury.HasClosedEconomicCycle || Current.Transport.IsInitialized ||
                 moneyMicro==0UL || requiredWorkMicro==0UL ||
                 !Current.Civilizations.Civilizations.Contains(investor) ||
-                !IsKnownConstructionSite(investor,edge) ||
-                Current.Constructions.Projects.Any(p=>p.Edge==edge&&(!p.IsActivated||p.Investor!=investor)))
+                !IsKnownConstructionSite(investor,edge,riverBank:riverBank) ||
+                Current.Constructions.Projects.Any(p=>p.Edge==edge&&p.SuefRiverBank==riverBank&&(!p.IsActivated||p.Investor!=investor)))
                 throw new InvalidOperationException("SUEF funding needs earned cash, known ground or coastal edge and free project slot.");
-            _=Current.Constructions.Projects.Where(p=>p.Edge==edge)
+            _=Current.Constructions.Projects.Where(p=>p.Edge==edge&&p.SuefRiverBank==riverBank)
                 .Aggregate(moneyMicro,(sum,p)=>checked(sum+p.FundedMoneyMicro));
             var id=Current.Constructions.Projects.Count==0?1UL:
                 checked(Current.Constructions.Projects.Max(p=>p.Id)+1UL);
             var ledger=new FoundationConstructionRuntimeState(Current.Constructions.Projects.Append(
-                new FoundationConstructionProject(id,edge,investor,moneyMicro,requiredWorkMicro,0UL)));
+                new FoundationConstructionProject(id,edge,investor,moneyMicro,requiredWorkMicro,0UL) { SuefRiverBank=riverBank }));
             var treasury=Current.Treasury.DebitConstruction(investor,moneyMicro);
             Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,

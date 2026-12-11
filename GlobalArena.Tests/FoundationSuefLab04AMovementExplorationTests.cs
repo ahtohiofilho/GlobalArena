@@ -1130,6 +1130,62 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             restored10E.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine($"LAB10E-A coast={coastEdge10E.FineStrategicEdgeId.Value} natural_half={oldScale10E.PhysicalHalfMicro} active_half={newScale10E.PhysicalHalfMicro} owner_retained=true ground_unchanged=true replay_equal=true");
 
+        // LAB10E-B: three independent projects on one real reach. Complete
+        // bank A only, then bank B and ground; no capital leakage.
+        var reachEdge10EB=new PhysicalTacticalEdgeId(topology.Parameters,river10CB.Id);
+        var groundOrder10EB=new SuefEdgeFundingOrder(founderOwner,reachEdge10EB,1UL);
+        var bankOrderA10EB=groundOrder10EB with { RiverBank=bankA10CB };
+        var bankOrderB10EB=groundOrder10EB with { RiverBank=bankB10CB };
+        var riverBuild10EB=new SuefConsecutiveEconomicSession(genesis10CB,speed10CB,
+            fundingProvider10D,settlement09Q,cyclePolicy09Q);
+        riverBuild10EB.Advance(Array.Empty<SuefFounderStep>());
+        var riverPending10EB=riverBuild10EB.Advance(Array.Empty<SuefFounderStep>(),
+            new[]{groundOrder10EB,bankOrderA10EB,bankOrderB10EB});
+        Assert.Equal(3,riverPending10EB.State.Constructions.Projects.Count);
+        Assert.All(riverPending10EB.State.Constructions.Projects,p=>Assert.False(p.IsActivated));
+        Assert.Equal(bankA10CB,riverPending10EB.State.Constructions.Projects[1].SuefRiverBank!.Value);
+        Assert.Equal(bankB10CB,riverPending10EB.State.Constructions.Projects[2].SuefRiverBank!.Value);
+        Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefRiverBankConstructionFormatVersion,
+            riverPending10EB.Hash.FormatVersion);
+        Assert.Throws<InvalidOperationException>(()=>riverBuild10EB.Advance(Array.Empty<SuefFounderStep>(),
+            new[]{bankOrderA10EB}));
+        Assert.Throws<InvalidOperationException>(()=>riverBuild10EB.Advance(Array.Empty<SuefFounderStep>(),
+            construction:new[]{new FoundationConstructionWorkerAssignment(workerB10CB.Id,2UL)}));
+        Assert.Same(riverPending10EB.State,riverBuild10EB.Current);
+        var oneBank10EB=riverBuild10EB.Advance(Array.Empty<SuefFounderStep>(),
+            construction:new[]{new FoundationConstructionWorkerAssignment(first09L,2UL)});
+        Assert.True(oneBank10EB.State.Constructions.Projects[1].IsActivated);
+        Assert.False(oneBank10EB.State.Constructions.Projects[0].IsActivated);
+        Assert.False(oneBank10EB.State.Constructions.Projects[2].IsActivated);
+        var groundKey10EB=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,river10CB.Id.Value);
+        FoundationLogisticsResourceProfile Profile10EB(SuefFirstEconomicPublication p,FoundationLogisticsResourceKey k)
+            =>Assert.Single(p.Economic.History.Profiles,x=>x.Resource==k);
+        var oldBank10EB=Profile10EB(riverPending10EB,keyA10CB);
+        var newBank10EB=Profile10EB(oneBank10EB,keyA10CB);
+        Assert.Equal(0UL,oldBank10EB.ActivatedCapitalMoneyMicro);
+        Assert.Equal(1UL,newBank10EB.ActivatedCapitalMoneyMicro);
+        Assert.True(newBank10EB.ForwardFreeHalfMicro<oldBank10EB.ForwardFreeHalfMicro);
+        Assert.Equal(Profile10EB(riverPending10EB,keyB10CB),Profile10EB(oneBank10EB,keyB10CB));
+        Assert.Equal(Profile10EB(riverPending10EB,groundKey10EB),Profile10EB(oneBank10EB,groundKey10EB));
+        Assert.DoesNotContain(oneBank10EB.Witness.AdmittedTerminals,p=>p.Seller==otherOwner09L&&p.Access==accessA10CB);
+        using var riverArchive10EB=new MemoryStream();
+        SuefEconomicReplayArchive.Write(riverArchive10EB,riverBuild10EB);
+        var restoredRiver10EB=SuefEconomicReplayArchive.Read(new MemoryStream(riverArchive10EB.ToArray()),
+            preparedWorld,speed10CB,fundingProvider10D,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(oneBank10EB.Hash,genesisHasher.Compute(restoredRiver10EB.Current));
+        var finalAssignments10EB=new[]{new FoundationConstructionWorkerAssignment(first09L,1UL),
+            new FoundationConstructionWorkerAssignment(workerB10CB.Id,3UL)};
+        var allBuilt10EB=riverBuild10EB.Advance(Array.Empty<SuefFounderStep>(),construction:finalAssignments10EB);
+        Assert.Equal(allBuilt10EB.Hash,restoredRiver10EB.Advance(Array.Empty<SuefFounderStep>(),construction:finalAssignments10EB).Hash);
+        Assert.All(allBuilt10EB.State.Constructions.Projects,p=>Assert.True(p.IsActivated));
+        Assert.Equal(newBank10EB,Profile10EB(allBuilt10EB,keyA10CB));
+        Assert.Equal(1UL,Profile10EB(allBuilt10EB,keyB10CB).ActivatedCapitalMoneyMicro);
+        Assert.Equal(1UL,Profile10EB(allBuilt10EB,groundKey10EB).ActivatedCapitalMoneyMicro);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(3UL),
+            allBuilt10EB.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        Console.WriteLine($"LAB10E-B reach={river10CB.Id.Value} bank_A_half={newBank10EB.ForwardFreeHalfMicro} independent_projects=3 replay_equal=true");
+
+
 
 
 

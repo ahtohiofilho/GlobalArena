@@ -1147,9 +1147,10 @@ public sealed partial class WorldState
                 Constructions.Projects.Count==0 ||
                 Constructions.Projects.Any(p=>p.IsActivated!=p.IsComplete ||
                     p.Edge.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
+                    (p.SuefRiverBank is { } bank && bank.Value>p.Edge.FineGoldbergParameters.StrategicCellCount) ||
                     !civilizations.Civilizations.Contains(p.Investor))))
                 throw new InvalidOperationException("Invalid SUEF construction ledger.");
-            foreach(var group in Constructions.Projects.GroupBy(p=>p.Edge))
+            foreach(var group in Constructions.Projects.GroupBy(p=>(p.Edge,p.SuefRiverBank)))
             {
                 if (group.Select(p=>p.Investor).Distinct().Count()!=1)
                     throw new InvalidOperationException("SUEF terrestrial capital requires consistent title.");
@@ -1171,7 +1172,7 @@ public sealed partial class WorldState
             var edges = transportState.Edges.ToDictionary(e => e.Edge);
             var owners = civilizations.Civilizations.ToHashSet();
             foreach (var project in Constructions.Projects)
-                if (!owners.Contains(project.Investor) || !edges.TryGetValue(project.Edge, out var edge) ||
+                if (project.SuefRiverBank.HasValue || !owners.Contains(project.Investor) || !edges.TryGetValue(project.Edge, out var edge) ||
                     edge.NaturalConstructionCostMoneyMicro is not > 0UL || edge.CargoMicroAtReferenceLoad == ulong.MaxValue)
                     throw new InvalidOperationException("Construction project must reference a real financeable edge and civilization.");
         }

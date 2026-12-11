@@ -17,7 +17,10 @@ internal sealed record SuefNaturalOpeningPolicy(
     internal ulong? ConstructionMoneyMicroPerWholeWork { get; init; }
 }
 
-internal sealed record SuefEdgeFundingOrder(CivilizationId Investor,PhysicalTacticalEdgeId Edge,ulong MoneyMicro);
+internal sealed record SuefEdgeFundingOrder(CivilizationId Investor,PhysicalTacticalEdgeId Edge,ulong MoneyMicro)
+{
+    internal StrategicCellId? RiverBank { get; init; }
+}
 
 /// <summary>Prepare natural land and coast stock from exact SUEF geography,
 /// never caller-provided edge rows. Capture all sellers from one canonical
@@ -138,9 +141,19 @@ internal sealed class SuefBoundNaturalLogistics
             throw new InvalidOperationException("SUEF construction funding requires available opening cash.");
         // Reuse native financeability and title admission; discard the
         // hypothetical capital result. Actual funded money is only a reservation.
-        _ = _natural.RecordMoneyInvestment(order.Investor,order.Edge,order.MoneyMicro);
+        if (order.RiverBank is { } bank)
+        {
+            var access=new FoundationAquaticBankAccess(bank,
+                FoundationAquaticLocation.River(order.Edge.FineStrategicEdgeId));
+            if (_admission.RiverBankResource(access) is null ||
+                !_riverBanksByLand.TryGetValue(bank,out var stocks) ||
+                !stocks.Any(s=>s.Stock.NaturalQuote.Access==access) ||
+                !_admission.WaterFreight.QuoteReach(order.Edge.FineStrategicEdgeId).HasValue)
+                throw new InvalidOperationException("Funding requires a real thermally available river bank.");
+        }
+        else _ = _natural.RecordMoneyInvestment(order.Investor,order.Edge,order.MoneyMicro);
         var required=FoundationConstructionWorkPolicy.RequiredWorkMicro(order.MoneyMicro,rate);
-        fork.ReserveVerifiedEdgeConstruction(order.Investor,order.Edge,order.MoneyMicro,required);
+        fork.ReserveVerifiedEdgeConstruction(order.Investor,order.Edge,order.MoneyMicro,required,order.RiverBank);
     }
 
     internal sealed class Opening
@@ -178,11 +191,18 @@ internal sealed class SuefBoundNaturalLogistics
         // Use only commissioned project money, never all reserved funds.
         // Both owners and amounts are derived from canonical verified
         // projects; no caller-selected overlays or double capital.
-        var active=state.Constructions.Projects.Where(p=>p.IsActivated)
+        var active=state.Constructions.Projects.Where(p=>p.IsActivated&&!p.SuefRiverBank.HasValue)
             .GroupBy(p=>p.Edge).ToDictionary(g=>g.Key,g=>(
                 Owner:g.First().Investor,Money:g.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro))));
         if (active.Keys.Any(edge=>!_naturalRows.ContainsKey(edge)))
             throw new InvalidOperationException("Project outside the SUEF ground/coastal asset inventory.");
+        var activeBanks=state.Constructions.Projects.Where(p=>p.IsActivated&&p.SuefRiverBank.HasValue)
+            .GroupBy(p=>new FoundationAquaticBankAccess(p.SuefRiverBank!.Value,
+                FoundationAquaticLocation.River(p.Edge.FineStrategicEdgeId)))
+            .ToDictionary(g=>g.Key,g=>(Owner:g.First().Investor,
+                Money:g.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro))));
+        if(activeBanks.Keys.Any(a=>_admission.RiverBankResource(a) is null))
+            throw new InvalidOperationException("Invalid activated bank identity.");
         foreach(var owner in state.Civilizations.Civilizations)
         {
             var revealed=session.Knowledge(owner);
@@ -200,7 +220,10 @@ internal sealed class SuefBoundNaturalLogistics
             // thermal availability before granting an operational right.
             var banks=new SuefRiverBankInventory(_admission,land[owner].KnownLand
                 .SelectMany(t=>_riverBanksByLand.TryGetValue(t.FineStrategicCellId,out var local)
-                    ? (IEnumerable<SuefRiverBankStock>)local : Array.Empty<SuefRiverBankStock>()));
+                    ? (IEnumerable<SuefRiverBankStock>)local : Array.Empty<SuefRiverBankStock>())
+                .Select(row=>activeBanks.TryGetValue(row.Stock.NaturalQuote.Access,out var capital)
+                    ? row with { Stock=row.Stock with { Ownership=PhysicalTransportOwnershipKind.Owned,
+                        Owner=capital.Owner,ActivatedCapitalMicro=capital.Money } } : row));
             // Freeze only known coastal assets from the same canonical
             // activated project map. No all-world copy or second stock.
             var coastAssets=new Dictionary<PhysicalTacticalEdgeId,PhysicalTransportEdgeRuntimeRecord>();
