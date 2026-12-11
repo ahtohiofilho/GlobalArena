@@ -1322,6 +1322,87 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.Throws<ArgumentException>(()=>new SuefAquaticResourceScope.Shared(
                             new Dictionary<CivilizationId,SuefAquaticResourceScope>
                                 { [seller]=combinedHistoryScope,[otherOwner]=conflictingScope }));
+                        // LAB09C: revoke the first seller's entire scope
+                        // temporarily. History stays global but is not
+                        // projected into the second seller's graph.
+                        var secondOnly=new SuefAquaticResourceScope.Shared(
+                            new Dictionary<CivilizationId,SuefAquaticResourceScope>{[otherOwner]=secondScope});
+                        var secondLands=new Dictionary<CivilizationId,SuefFrozenLandFreight>{[otherOwner]=secondVoyageLand};
+                        var dormantPrior=secondOnly.Rebase(bothHistory);
+                        Assert.Equal(bothHistory.Quotes.ToArray(),dormantPrior.Quotes.ToArray());
+                        Assert.Equal(bothHistory.Memory.Count,dormantPrior.Memory.Count);
+                        var dormantOpening=secondOnly.Freeze(secondLands,autonomyReference,autonomyLaw,dormantPrior,250_000U);
+                        Assert.Single(dormantOpening.Sellers);
+                        Assert.Equal(2,dormantOpening.Sellers[otherOwner].Autonomy.Prior!.Quotes.Count);
+                        Assert.DoesNotContain(dormantOpening.Sellers[otherOwner].Autonomy.Prior!.Quotes,
+                            q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.RiverBankAccess);
+                        var dormantIdle=secondOnly.Next(dormantOpening,conversion.CargoUnitCode,
+                            new Dictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>>
+                                {[otherOwner]=Array.Empty<FoundationAutonomyDeliveryEvidence>()},4U,2U);
+                        Assert.Equal(bothIdle.Quotes.ToArray(),dormantIdle.Quotes.ToArray());
+                        Assert.Equal(bothIdle.Memory.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary),
+                            dormantIdle.Memory.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary));
+                        var restoredPrior=sharedHistoryScope.Rebase(dormantIdle);
+                        var restored=sharedHistoryScope.Freeze(landsForHistory,autonomyReference,autonomyLaw,restoredPrior,250_000U);
+                        Assert.Equal(idleCoast.ForwardNextSurchargeHalfMicro,
+                            Assert.Single(restored.Sellers[seller].Autonomy.Prior!.Quotes,q=>q.Profile.Resource==foreignScale.Resource)
+                                .ForwardNextSurchargeHalfMicro);
+                        Assert.Equal(bothIdle.Memory[coastMemoryKey],restoredPrior.Memory[coastMemoryKey]);
+
+                        // Expanded known coast roster inherits existing
+                        // physical memory and creates zero-load new rows.
+                        var expandedHistoryScope=new SuefAquaticResourceScope.Shared(
+                            new Dictionary<CivilizationId,SuefAquaticResourceScope>{[seller]=completeScope,[otherOwner]=secondScope});
+                        var expandedPrior=expandedHistoryScope.Rebase(bothHistory);
+                        var oldKeys=bothHistory.Quotes.Select(q=>q.Profile.Resource).ToHashSet();
+                        var newlyKnown=expandedPrior.Quotes.Where(q=>!oldKeys.Contains(q.Profile.Resource)).ToArray();
+                        Assert.NotEmpty(newlyKnown);
+                        Assert.All(newlyKnown,q=>
+                        {
+                            Assert.Equal(0UL,q.ObservedCargoMicro);
+                            Assert.Equal(0UL,q.ForwardNextSurchargeHalfMicro);
+                            Assert.False(expandedPrior.Memory.ContainsKey(FoundationUniversalUseConsolidationPreview.Finite(q.Profile.Resource)));
+                        });
+                        var expandedOpening=expandedHistoryScope.Freeze(landsForHistory,autonomyReference,autonomyLaw,expandedPrior,250_000U);
+                        Assert.Equal(nextScale.PhysicalHalfMicro,expandedOpening.Sellers[seller].Read(foreignScale.Access)!.PhysicalHalfMicro);
+                        Assert.Equal(2,expandedOpening.Sellers[otherOwner].Autonomy.Prior!.Quotes.Count);
+                        Assert.Equal(foreignScale.TariffHalfMicro,expandedOpening.Sellers[seller].Read(foreignScale.Access)!.TariffHalfMicro);
+
+                        // Complete more capital on the owner's known coast.
+                        // Preserve absolute prior surcharge, not old capacity
+                        // or old base rate, and do not advance time twice.
+                        var upgradedInventory=CoastInventory(100_000UL).RecordMoneyInvestment(otherOwner,coastEdge,500UL);
+                        var upgradedScale=Assert.Single(secondWork.CaptureCoastalScales(secondVoyageSnapshot,
+                            new[]{coastStock with { ActivatedCapitalMicro=800UL }},upgradedInventory));
+                        var upgradedQuote=coastalQuote with { HypotheticalActivatedCapitalMicro=800UL };
+                        var upgradedScope=new SuefAquaticResourceScope(freight,new[]{upgradedQuote,outPort},
+                            new[]{allowed.Last()},new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
+                            1_000_000L,1_000_000UL,500_000UL,seller:otherOwner,coastalScales:new[]{upgradedScale});
+                        var upgradedShared=new SuefAquaticResourceScope.Shared(
+                            new Dictionary<CivilizationId,SuefAquaticResourceScope>{[otherOwner]=upgradedScope});
+                        var upgradedPrior=upgradedShared.Rebase(bothHistory);
+                        var upgradedCoast=Assert.Single(upgradedPrior.Quotes,q=>q.Profile.Resource==foreignScale.Resource);
+                        Assert.Equal(800UL,upgradedCoast.Profile.ActivatedCapitalMoneyMicro);
+                        Assert.True(upgradedCoast.EffectiveReferenceCargoMicro>bothCoast.EffectiveReferenceCargoMicro);
+                        Assert.True(upgradedCoast.Profile.ForwardFreeHalfMicro<bothCoast.Profile.ForwardFreeHalfMicro);
+                        Assert.Equal(bothCoast.ForwardNextSurchargeHalfMicro,upgradedCoast.ForwardNextSurchargeHalfMicro);
+                        Assert.Equal(bothHistory.Memory[coastMemoryKey],upgradedPrior.Memory[coastMemoryKey]);
+                        var upgradedOpening=upgradedShared.Freeze(secondLands,autonomyReference,autonomyLaw,upgradedPrior,250_000U);
+                        Assert.Equal(checked(FoundationUniversalUseConsolidationPreview.Quote(coastMemoryKey.Kind,
+                            upgradedScale.PhysicalHalfMicro,250_000U,bothHistory.Memory[coastMemoryKey])+
+                            bothCoast.ForwardNextSurchargeHalfMicro),
+                            upgradedOpening.Sellers[otherOwner].Read(foreignScale.Access)!.PhysicalHalfMicro);
+                        Assert.Equal(FoundationMaritimeAutonomyPreview.Capability(800UL,100UL),
+                            upgradedOpening.Sellers[otherOwner].Autonomy.OriginCapability(foreignScale.Access));
+                        var upgradedIdle=upgradedShared.Next(upgradedOpening,conversion.CargoUnitCode,
+                            new Dictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>>
+                                {[otherOwner]=Array.Empty<FoundationAutonomyDeliveryEvidence>()},4U,2U);
+                        var upgradedDecay=Assert.Single(upgradedIdle.Quotes,q=>q.Profile.Resource==foreignScale.Resource);
+                        Assert.True(upgradedDecay.ForwardNextSurchargeHalfMicro<upgradedCoast.ForwardNextSurchargeHalfMicro);
+                        Assert.Equal(idleCoast.ForwardNextSurchargeHalfMicro,upgradedDecay.ForwardNextSurchargeHalfMicro);
+                        Assert.Throws<ArgumentException>(()=>new SuefAquaticResourceScope.Shared(
+                            new Dictionary<CivilizationId,SuefAquaticResourceScope>{[otherOwner]=conflictingScope}).Rebase(bothHistory));
+                        Console.WriteLine($"LAB09C new_resources={newlyKnown.Length} dormant={dormantPrior.Quotes.Count-2} old_capacity={bothCoast.EffectiveReferenceCargoMicro} activated_capacity={upgradedCoast.EffectiveReferenceCargoMicro} retained_surcharge={upgradedCoast.ForwardNextSurchargeHalfMicro}");
                         Console.WriteLine($"LAB09B sellers=2 shared_resources={bothHistory.Quotes.Count} coast_load={bothCoast.ObservedCargoMicro} shared_rate={nextScale.PhysicalHalfMicro}");
                         Console.WriteLine($"LAB09A known_coasts={expectedCoasts.Count} prior_known={earlierCoasts.Count} transfer_rights=2 scale_only={expectedCoasts.Count-2}");
                         // LAB08Y: use an explicitly favorable coastal quote
