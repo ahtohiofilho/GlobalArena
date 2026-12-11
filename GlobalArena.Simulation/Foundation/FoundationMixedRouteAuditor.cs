@@ -85,13 +85,34 @@ public static class FoundationMixedRouteAuditor
     {
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(deliveries);
-        return AuditCore(index.Graph, cargoUnitCode, deliveries.Select(d =>
+        return AuditCore(index.Graph, cargoUnitCode, AutonomyInputs(deliveries,index.Terminal,
+            index.OriginCapability,index.SeaReference,index.SeaQuote,index.IncludesRiverNavigation));
+    }
+
+    internal static FoundationMixedRouteAuditResult AuditSuefAutonomy(SuefAutonomyOpening opening,
+        string cargoUnitCode,IEnumerable<FoundationAutonomyDeliveryEvidence> deliveries)
+    {
+        ArgumentNullException.ThrowIfNull(opening);
+        var graph=opening.Graph;
+        return AuditCore(graph.Seller,graph.Locations,graph.Links,cargoUnitCode,
+            AutonomyInputs(deliveries,opening.Terminal,opening.OriginCapability,opening.SeaReference,
+                opening.SeaQuote,true),graph.HasRiverBankTitle);
+    }
+
+    private static IEnumerable<Input> AutonomyInputs(IEnumerable<FoundationAutonomyDeliveryEvidence> deliveries,
+        Func<FoundationAquaticBankAccess,FoundationSpillMixedLink> terminal,
+        Func<FoundationAquaticBankAccess,ulong> originCapability,ulong seaReference,
+        Func<ulong,ulong,ulong> seaQuote,bool includesRiverNavigation)
+    {
+        ArgumentNullException.ThrowIfNull(deliveries);
+        return deliveries.Select(d =>
         {
             if (d is null || d.Route?.Steps is null)
                 throw new ArgumentException("Invalid autonomy delivery.");
             return new Input(d.DeliveryOrdinal, d.Commodity, d.CargoMicro, d.CargoUnitCode,
-                d.Origin, d.Destination, d.Route.CostHalfMicro, known => AutonomySteps(index, d, known));
-        }));
+                d.Origin, d.Destination, d.Route.CostHalfMicro,
+                known => AutonomySteps(d,known,terminal,originCapability,seaReference,seaQuote,includesRiverNavigation));
+        });
     }
 
     private static FoundationMixedDirectedStep Directed(FoundationSpillMixedLink link,
@@ -122,8 +143,10 @@ public static class FoundationMixedRouteAuditor
     }
 
     private static IReadOnlyList<FoundationMixedDirectedStep> AutonomySteps(
-        FoundationMaritimeLegIndex index, FoundationAutonomyDeliveryEvidence delivery,
-        HashSet<FoundationSpillMixedLink> known)
+        FoundationAutonomyDeliveryEvidence delivery,HashSet<FoundationSpillMixedLink> known,
+        Func<FoundationAquaticBankAccess,FoundationSpillMixedLink> terminal,
+        Func<FoundationAquaticBankAccess,ulong> originCapability,ulong seaReference,
+        Func<ulong,ulong,ulong> seaQuote,bool includesRiverNavigation)
     {
         var at = delivery.Origin;
         var visitedLand = new HashSet<ulong> { at.Ordinal };
@@ -148,12 +171,12 @@ public static class FoundationMixedRouteAuditor
                 if (leg.Origin.Land.Value != at.Ordinal || leg.Destination.Land.Value != part.ToLand ||
                     leg.AquaticWitness is null)
                     throw new InvalidOperationException("Service terminals do not match route.");
-                var departure = Directed(index.Terminal(leg.Origin), at, known);
+                var departure = Directed(terminal(leg.Origin), at, known);
                 if (departure.To != FoundationMixedLocation.Water(leg.Origin.Water))
                     throw new InvalidOperationException("Invalid departure terminal.");
                 steps.Add(departure);
                 at = departure.To;
-                ulong capability = index.OriginCapability(leg.Origin);
+                ulong capability = originCapability(leg.Origin);
                 ulong distance = 0, sea = 0, river = 0, seaConsolidation = 0;
                 var visitedWater = new HashSet<FoundationMixedLocation> { at };
                 foreach (var link in leg.AquaticWitness)
@@ -162,15 +185,15 @@ public static class FoundationMixedRouteAuditor
                     if (step.Kind != FoundationMixedFreightLinkKind.Aquatic ||
                         step.To.Kind == FoundationMixedLocationKind.GroundTile ||
                         step.TariffHalfMicro != 0 || !visitedWater.Add(step.To) ||
-                        (!index.IncludesRiverNavigation &&
+                        (!includesRiverNavigation &&
                          (at.Kind != FoundationMixedLocationKind.SeaTile ||
                           step.To.Kind != FoundationMixedLocationKind.SeaTile)))
                         throw new InvalidOperationException("Invalid continuous aquatic witness.");
                     ulong d = (at.Kind == FoundationMixedLocationKind.SeaTile ? 1UL : 0UL) +
                         (step.To.Kind == FoundationMixedLocationKind.SeaTile ? 1UL : 0UL);
-                    ulong riverStep = checked(step.PhysicalHalfMicro - d * index.SeaReference);
+                    ulong riverStep = checked(step.PhysicalHalfMicro - d * seaReference);
                     distance = checked(distance + d);
-                    ulong nextSea = index.SeaQuote(distance, capability);
+                    ulong nextSea = seaQuote(distance, capability);
                     steps.Add(step with { PhysicalHalfMicro = checked(riverStep + nextSea - sea) });
                     sea = nextSea;
                     ulong seaCharge = d == 2UL ? riverStep : link.MouthSeaConsolidationHalfMicro;
@@ -182,7 +205,7 @@ public static class FoundationMixedRouteAuditor
                 }
                 if (at != FoundationMixedLocation.Water(leg.Destination.Water))
                     throw new InvalidOperationException("Service did not reach arrival terminal.");
-                var arrival = Directed(index.Terminal(leg.Destination), at, known);
+                var arrival = Directed(terminal(leg.Destination), at, known);
                 steps.Add(arrival);
                 at = arrival.To;
                 if (leg.OriginCapabilityMicro != capability || leg.DistanceHalfEdges != distance ||

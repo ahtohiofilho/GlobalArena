@@ -164,17 +164,15 @@ internal sealed class SuefAquaticResourceScope
     /// <summary>Detached initial-price autonomy search on precisely the same
     /// admitted resources and seller as additive freight. Capability derives
     /// from each departure terminal's activated quote, never the destination
-    /// or seller's identity. No lagged surcharge, market allocation or
-    /// nonlinear route settlement is attached by this initial LAB.</summary>
-    internal FoundationDirectAutonomyRoutePreview FreezeAutonomy(SuefFrozenLandFreight land,
+    /// or seller's identity. Initial prices only; no lagged surcharge or
+    /// authoritative settlement is attached by this LAB.</summary>
+    internal SuefAutonomyOpening FreezeAutonomy(SuefFrozenLandFreight land,
         ulong referenceAutonomyHalfEdges,FoundationMaritimeAutonomyLaw law)
     {
         _=FoundationMaritimeAutonomyPreview.Quote(_seaReference,0UL,referenceAutonomyHalfEdges,
             FoundationMaritimeAutonomyPreview.CapabilityScale,law);
         var graph=Freeze(land,null,0U);
-        return new FoundationDirectAutonomyRoutePreview(graph.Locations,graph.Links,
-            _capabilities.Keys.ToHashSet(),true,_seaReference,p=>_capabilities[p],
-            (d,f)=>FoundationMaritimeAutonomyPreview.Quote(_seaReference,d,referenceAutonomyHalfEdges,f,law));
+        return new SuefAutonomyOpening(graph,_capabilities,_seaReference,referenceAutonomyHalfEdges,law);
     }
 
     /// <summary>Project hypothetical cargo from selected, cost-audited graph
@@ -222,5 +220,57 @@ internal sealed class SuefAquaticResourceScope
         var memory=FoundationUniversalUseConsolidationPreview.Next(_references,observed,
             prior?.Memory ?? new Dictionary<FoundationUseConsolidationKey,uint>(),learningRelaxation);
         return new(this,next,memory);
+    }
+}
+
+/// <summary>One frozen seller graph, its admitted terminals and native
+/// nonlinear search. The same inputs price and independently audit each
+/// economic receipt; no caller may substitute a second graph or capability.</summary>
+internal sealed class SuefAutonomyOpening
+{
+    private readonly FoundationDirectAutonomyRoutePreview _search;
+    private readonly Dictionary<FoundationAquaticBankAccess,FoundationSpillMixedLink> _ports;
+    private readonly Dictionary<FoundationAquaticBankAccess,ulong> _capabilities;
+    private readonly HashSet<StrategicCellId> _ground;
+    private readonly ulong _autonomy;
+    private readonly FoundationMaritimeAutonomyLaw _law;
+    internal SuefFrozenMixedFreight Graph { get; }
+    internal ulong SeaReference { get; }
+    internal SuefAutonomyOpening(SuefFrozenMixedFreight graph,
+        IReadOnlyDictionary<FoundationAquaticBankAccess,ulong> capabilities,
+        ulong seaReference,ulong autonomy,FoundationMaritimeAutonomyLaw law)
+    {
+        Graph=graph;
+        SeaReference=seaReference;
+        _autonomy=autonomy; _law=law;
+        _ports=graph.Links.Where(l=>l.Kind==FoundationMixedFreightLinkKind.PortAccess)
+            .ToDictionary(l=>l.PortAccess!.Value);
+        _capabilities=capabilities.ToDictionary(p=>p.Key,p=>p.Value);
+        if (!_ports.Keys.ToHashSet().SetEquals(_capabilities.Keys) ||
+            _capabilities.Values.Any(f=>f<FoundationMaritimeAutonomyPreview.CapabilityScale))
+            throw new ArgumentException("Capability must match admitted terminals.");
+        _ground=graph.Locations.Where(n=>n.Kind==FoundationMixedLocationKind.GroundTile)
+            .Select(n=>new StrategicCellId(n.Ordinal)).ToHashSet();
+        _search=new(graph.Locations,graph.Links,_ports.Keys.ToHashSet(),true,seaReference,OriginCapability,SeaQuote);
+    }
+
+    internal FoundationSpillMixedLink Terminal(FoundationAquaticBankAccess access) =>
+        _ports.TryGetValue(access,out var port)?port:throw new InvalidOperationException("Unknown detached terminal.");
+    internal ulong OriginCapability(FoundationAquaticBankAccess access) => _capabilities[access];
+    internal ulong SeaQuote(ulong d,ulong f) =>
+        FoundationMaritimeAutonomyPreview.Quote(SeaReference,d,_autonomy,f,_law);
+
+    internal FoundationDirectAutonomySearchResult? FindRoute(StrategicCellId origin,StrategicCellId destination) =>
+        FindRoutes(origin,new[]{destination})[destination];
+
+    internal IReadOnlyDictionary<StrategicCellId,FoundationDirectAutonomySearchResult?> FindRoutes(
+        StrategicCellId origin,IEnumerable<StrategicCellId> destinations)
+    {
+        ArgumentNullException.ThrowIfNull(destinations);
+        if (!_ground.Contains(origin)) throw new ArgumentException("Unknown detached origin.",nameof(origin));
+        var targets=destinations.Distinct().ToArray();
+        var found=_search.FindRoutes(origin,targets.Where(_ground.Contains));
+        return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId,FoundationDirectAutonomySearchResult?>(
+            targets.ToDictionary(t=>t,t=>found.GetValueOrDefault(t)));
     }
 }
