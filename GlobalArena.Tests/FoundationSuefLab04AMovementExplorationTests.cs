@@ -526,6 +526,42 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                             new[] { otherPort,inPort },allowed.Reverse().Select(p => new SuefAdmittedWaterLink(p.B,p.A)));
                         Assert.Equal(mixed.Links.ToArray(),permuted.Links.ToArray());
                         Assert.Equal(found[ocean]!.Links.ToArray(),permuted.FindRoutes(origin,new[] { ocean })[ocean]!.Links.ToArray());
+                        // LAB08I: selected route witnesses feed actual shared
+                        // aquatic resources, then next opening can prefer land.
+                        var scope = new SuefAquaticResourceScope(freight,new[] { inPort,otherPort },allowed,
+                            new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
+                            1_000_000L,1_000_000UL,500_000UL);
+                        var baseGraph=scope.Freeze(frozenLand,null,0U);
+                        var baseRoutes=baseGraph.FindRoutes(origin,new[] { opposite,ocean });
+                        var history=scope.Next(baseGraph,new[]
+                        {
+                            (origin,baseRoutes[opposite]!,2_000_000UL),
+                            (opposite,baseGraph.FindRoutes(opposite,new[] { origin })[origin]!,2_000_000UL),
+                            (origin,baseRoutes[ocean]!,100_000UL)
+                        },null,0U,4U,2U);
+                        Assert.Equal(3,history.Quotes.Count);
+                        var riverBank=history.Quotes.Single(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.RiverBankAccess &&
+                            q.Profile.Resource.Primary==entry.Land.Value);
+                        Assert.Equal(4_100_000UL,riverBank.ObservedCargoMicro);
+                        var secondBank=history.Quotes.Single(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.RiverBankAccess &&
+                            q.Profile.Resource.Primary==otherPort.Access.Land.Value);
+                        Assert.Equal(4_000_000UL,secondBank.ObservedCargoMicro);
+                        var riverHalf=Assert.Single(history.Quotes,q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.RiverHalfReach);
+                        Assert.Equal(100_000UL,riverHalf.ObservedCargoMicro);
+                        Assert.Equal(5,history.Memory.Count);
+                        var nextGraph=scope.Freeze(frozenLand,history,250_000U);
+                        var nextRoute=nextGraph.FindRoutes(origin,new[] { opposite })[opposite]!;
+                        Assert.Equal(3_000_000UL,nextRoute.CostHalfMicro);
+                        Assert.Equal(FoundationMixedFreightLinkKind.Ground,Assert.Single(nextRoute.Links).Kind);
+                        var nextOcean=nextGraph.FindRoutes(origin,new[] { ocean })[ocean]!;
+                        Assert.True(nextOcean.CostHalfMicro>baseRoutes[ocean]!.CostHalfMicro);
+                        Assert.Equal(2_000_000UL,baseGraph.FindRoutes(origin,new[] { opposite })[opposite]!.CostHalfMicro);
+                        var idle=scope.Next(nextGraph,Array.Empty<(FoundationMixedLocation,FoundationSpillMixedRoute,ulong)>(),
+                            history,250_000U,4U,2U);
+                        Assert.All(idle.Quotes,q=>Assert.Equal(0UL,q.ObservedCargoMicro));
+                        Assert.True(idle.Quotes.Single(q=>q.Profile.Resource==riverBank.Profile.Resource).ForwardNextSurchargeHalfMicro
+                            <riverBank.ForwardNextSurchargeHalfMicro);
+                        Console.WriteLine($"LAB08I shared_bank={riverBank.ObservedCargoMicro} river_half={riverHalf.ObservedCargoMicro} finite={history.Quotes.Count} learning={history.Memory.Count} next_ground_half={nextRoute.CostHalfMicro}");
                         Console.WriteLine($"LAB08H ferry_half={found[opposite]!.CostHalfMicro} ground_half={overland.CostHalfMicro} ocean_half={found[ocean]!.CostHalfMicro} indexed_locations={mixed.LocationCount} ground_tiles={topology.Cells.Count}");
                         Console.WriteLine($"LAB08G downstream_half={voyage.CostHalfMicro} upstream_half={reverseVoyage.CostHalfMicro} ferry_half={ferry.CostHalfMicro} terminal_links=2");
                         mixedWitness = true;

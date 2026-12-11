@@ -27,27 +27,36 @@ public sealed class SuefFrozenMixedFreight
     public SuefFrozenMixedFreight(SuefFrozenLandFreight land, SuefPreparedAquaticFreight water,
         IEnumerable<FoundationAquaticPortQuote> permittedPorts,
         IEnumerable<SuefAdmittedWaterLink> permittedWaterLinks)
+        : this(land, water.Identity, QuoteAquatic(water, permittedPorts, permittedWaterLinks))
+    { }
+
+    private static IEnumerable<FoundationSpillMixedLink> QuoteAquatic(SuefPreparedAquaticFreight water,
+        IEnumerable<FoundationAquaticPortQuote> permittedPorts, IEnumerable<SuefAdmittedWaterLink> permittedWaterLinks)
     {
-        ArgumentNullException.ThrowIfNull(land);
         ArgumentNullException.ThrowIfNull(water);
         ArgumentNullException.ThrowIfNull(permittedPorts);
         ArgumentNullException.ThrowIfNull(permittedWaterLinks);
-        if (land.Identity != water.Identity)
+        foreach (var port in permittedPorts)
+            yield return water.QuotePortAccess(port) ?? throw new ArgumentException("Unquoted terminal.");
+        foreach (var pair in permittedWaterLinks)
+            yield return water.QuoteWaterLink(pair.A,pair.B) ?? throw new ArgumentException("Unquoted aquatic adjacency.");
+    }
+
+    internal SuefFrozenMixedFreight(SuefFrozenLandFreight land, SuefPhysicalGeographyIdentity identity,
+        IEnumerable<FoundationSpillMixedLink> aquaticQuotes)
+    {
+        ArgumentNullException.ThrowIfNull(land);
+        if (land.Identity != identity)
             throw new ArgumentException("Mixed providers must describe the same physical geography.");
         Identity = land.Identity; Seller = land.Seller;
         var groundNodes = land.KnownLand.Select(t => FoundationMixedLocation.Ground(t.FineStrategicCellId)).ToHashSet();
         var links = land.MixedGroundLinks.ToList();
-        foreach (var port in permittedPorts)
+        foreach (var quote in aquaticQuotes)
         {
-            var quote = water.QuotePortAccess(port);
-            if (quote is null || !groundNodes.Contains(quote.A))
-                throw new ArgumentException("Unquoted or unknown terminal.");
-            links.Add(quote);
-        }
-        foreach (var pair in permittedWaterLinks)
-        {
-            var quote = water.QuoteWaterLink(pair.A,pair.B);
-            if (quote is null) throw new ArgumentException("Unquoted aquatic adjacency.");
+            if (quote.Kind == FoundationMixedFreightLinkKind.PortAccess && !groundNodes.Contains(quote.A))
+                throw new ArgumentException("Unknown terminal.");
+            if (quote.Kind is not (FoundationMixedFreightLinkKind.PortAccess or FoundationMixedFreightLinkKind.Aquatic))
+                throw new ArgumentException("Expected aquatic service.");
             links.Add(quote);
         }
         static FoundationSpillMixedLink Canonical(FoundationSpillMixedLink l) =>
