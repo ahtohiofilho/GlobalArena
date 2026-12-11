@@ -10,10 +10,15 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
     [Fact]
     public void ScoutExploresPhysicalTilesAndCrossesRegionalBoardsWithoutTeleportation()
     {
+        bool gateB = Environment.GetEnvironmentVariable("GA_SUEF_GATE_B_SCALE") == "1";
+        long generationStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        long generationAllocated = GC.GetAllocatedBytesForCurrentThread();
         var topology = GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(48, 0));
         var world = SuefFineTerrainCandidate.Generate(topology, 20261013UL);
         var drainage = SuefEdgeDrainageCandidate.Generate(world);
         var surface = SuefRetentionIntegratedCandidate.Generate(drainage, new(500_000, 50_000), 500_000);
+        double generationMs = System.Diagnostics.Stopwatch.GetElapsedTime(generationStart).TotalMilliseconds;
+        long generationBytes = GC.GetAllocatedBytesForCurrentThread() - generationAllocated;
         bool Land(StrategicCellId c) => surface.SurfaceAt(c) == FoundationFineSurfaceKind.Land;
         IReadOnlyList<StrategicCellId> Adjacent(StrategicCellId c) =>
             topology.Cells[checked((int)c.Value - 1)].AdjacentCellIds;
@@ -88,6 +93,8 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         // Use actual positive-area regional memberships, not synthetic
         // ownership or nearest-center assignments. Find two adjacent
         // regional boards near the lake and a terrestrial crossing.
+        long boardStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        long boardAllocated = GC.GetAllocatedBytesForCurrentThread();
         var regions = GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(8, 0));
         // Use the existing public incidence diagnostic, not internal geometry
         // or a nearest-center approximation. Prefer boards incident to the
@@ -95,6 +102,8 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         // crossing witnesses if this particular coast has no land crossing.
         var boards = SuefGeometricIncidenceProbe.BoardTiles(topology, regions,
             regions.Cells.Select(c => c.Id).ToArray());
+        double boardMs = System.Diagnostics.Stopwatch.GetElapsedTime(boardStart).TotalMilliseconds;
+        long boardBytes = GC.GetAllocatedBytesForCurrentThread() - boardAllocated;
         var incident = regions.Cells.Where(c => boards[c.Id].Contains(start)).ToArray();
         Assert.NotEmpty(incident);
         var nearby = incident.SelectMany(c => c.AdjacentCellIds.Append(c.Id)).ToHashSet();
@@ -167,6 +176,194 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             sourceAnchor, destinationAnchor, Land, Adjacent);
         AuditRegionalAlternativeComparison(surface, topology, regions, boards, Land, Adjacent);
         AuditMixedRegionalSurface(surface, topology, regions, boards, Land, Adjacent);
+        // Explicit operator-only scale screen. Never skip the ordinary
+        // regression, and never regenerate G96 in the daily CI.
+        if (gateB)
+        {
+            Console.WriteLine($"GATEB environment={System.Runtime.InteropServices.RuntimeInformation.OSDescription} runtime={System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription} processors={Environment.ProcessorCount} seed=20261013 samples=3");
+            RunGateBScaleScreen(surface, regions, boards, generationMs, generationBytes, boardMs, boardBytes);
+            var larger = GateBMeasure(() =>
+            {
+                var fine = GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(96, 0));
+                return SuefRetentionIntegratedCandidate.Generate(
+                    SuefEdgeDrainageCandidate.Generate(SuefFineTerrainCandidate.Generate(fine, 20261013UL)),
+                    new(500_000, 50_000), 500_000);
+            });
+            var largerBoards = GateBMeasure(() =>
+            {
+                var coarse = GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(12, 0));
+                return (Regions: coarse, Boards: SuefGeometricIncidenceProbe.BoardTiles(
+                    larger.Value.Source.World.PhysicalTopology, coarse, coarse.Cells.Select(c => c.Id).ToArray()));
+            });
+            RunGateBScaleScreen(larger.Value, largerBoards.Value.Regions, largerBoards.Value.Boards,
+                larger.Ms, larger.Bytes, largerBoards.Ms, largerBoards.Bytes);
+        }
+    }
+
+    private static (T Value, double Ms, long Bytes) GateBMeasure<T>(Func<T> action)
+    {
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        long at = System.Diagnostics.Stopwatch.GetTimestamp();
+        T value = action();
+        return (value, System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds,
+            GC.GetAllocatedBytesForCurrentThread() - allocated);
+    }
+
+    // Operator-only Gate B scale screen. Full known terrestrial component
+    // is a stress fixture, not starting-player visibility or an AI policy.
+    // No new persistent or authoritative production graph.
+    private static void RunGateBScaleScreen(SuefRetentionIntegratedCandidate surface,
+        StrategicTopology regions, IReadOnlyDictionary<StrategicCellId, IReadOnlyList<StrategicCellId>> boards,
+        double generationMs, long generationBytes, double boardMs, long boardBytes)
+    {
+        var topology = surface.Source.World.PhysicalTopology;
+        string size = $"{regions.Cells.Count}/{topology.Cells.Count}";
+        bool Land(StrategicCellId tile) => surface.SurfaceAt(tile) == FoundationFineSurfaceKind.Land;
+        IReadOnlyList<StrategicCellId> Adj(StrategicCellId tile) =>
+            topology.Cells[checked((int)tile.Value - 1)].AdjacentCellIds;
+        PhysicalTacticalTileId Id(StrategicCellId tile) => new(topology.Parameters, tile);
+        var centers = GateBMeasure(() => SuefRegionalCenterProbe.BoardCenterTiles(topology, regions, boards));
+        var fixture = GateBMeasure(() =>
+        {
+            var remaining = topology.Cells.Where(c => Land(c.Id)).Select(c => c.Id).ToHashSet();
+            var largest = new List<StrategicCellId>();
+            foreach (var cell in topology.Cells)
+            {
+                if (!remaining.Remove(cell.Id)) continue;
+                var component = new List<StrategicCellId> { cell.Id };
+                for (int i = 0; i < component.Count; i++)
+                    foreach (var next in Adj(component[i]))
+                        if (remaining.Remove(next)) component.Add(next);
+                if (component.Count > largest.Count) largest = component;
+            }
+            Assert.NotEmpty(largest);
+            var unit = new SuefMovementExplorationCandidate(surface, Id(largest[0]));
+            var visited = new HashSet<StrategicCellId> { largest[0] };
+            var stack = new Stack<(StrategicCellId At, int Next)>();
+            stack.Push((largest[0], 0));
+            void Move(StrategicCellId tile)
+            {
+                if (unit.TryStep(Id(tile)) != SuefExplorationStepResult.Moved)
+                    throw new InvalidOperationException("Fixture DFS attempted an invalid physical step.");
+            }
+            while (stack.TryPop(out var frame))
+            {
+                var neighbors = Adj(frame.At);
+                if (frame.Next >= neighbors.Count)
+                {
+                    if (stack.TryPeek(out var parent)) Move(parent.At);
+                    continue;
+                }
+                stack.Push((frame.At, frame.Next + 1));
+                var next = neighbors[frame.Next];
+                if (!Land(next) || !visited.Add(next)) continue;
+                Move(next);
+                stack.Push((next, 0));
+            }
+            Assert.Equal(largest.Count, visited.Count);
+            var eligible = centers.Value.Values.Where(visited.Contains).Distinct().OrderBy(t => t.Value).ToArray();
+            Assert.True(eligible.Length >= 5, "Scale fixture needs five reached regional centers.");
+            // Fixed deterministic quantiles of reached center IDs; not a
+            // distance distribution or a production demand sample.
+            var endpoints = Enumerable.Range(0, 5)
+                .Select(i => Id(eligible[i * (eligible.Length - 1) / 4])).ToArray();
+            return (Scout: unit, Visited: visited.Count, Endpoints: endpoints);
+        });
+        var scout = fixture.Value.Scout;
+        var terminals = fixture.Value.Endpoints;
+        var known = scout.KnownTiles.ToArray();
+        var prepared = GateBMeasure(() =>
+        {
+            var graph = known.ToDictionary(tile => tile,
+                _ => new List<(PhysicalTacticalTileId To, int Cost)>());
+            foreach (var tile in known)
+            foreach (var neighbor in Adj(tile.FineStrategicCellId))
+            {
+                var next = Id(neighbor);
+                if (neighbor.Value <= tile.FineStrategicCellId.Value || !graph.ContainsKey(next)) continue;
+                var effort = scout.KnownStepEffort(tile, next);
+                if (!effort.HasValue) continue;
+                graph[tile].Add((next, effort.Value));
+                graph[next].Add((tile, effort.Value));
+            }
+            return graph;
+        });
+        var adjacency = prepared.Value;
+        var targets = terminals.Skip(1).ToArray();
+        PhysicalTacticalTileId[][] RepeatedQueries() => targets.Select(t =>
+            scout.PlanKnownAnchorConnector(terminals[0], t).ToArray()).ToArray();
+        PhysicalTacticalTileId[][] SharedTree()
+        {
+            var distance = new Dictionary<PhysicalTacticalTileId, long> { [terminals[0]] = 0 };
+            var previous = new Dictionary<PhysicalTacticalTileId, PhysicalTacticalTileId> { [terminals[0]] = terminals[0] };
+            var queue = new PriorityQueue<PhysicalTacticalTileId, (long Effort, ulong Id)>();
+            var pending = targets.ToHashSet();
+            queue.Enqueue(terminals[0], (0, terminals[0].FineStrategicCellId.Value));
+            while (queue.TryDequeue(out var tile, out var priority))
+            {
+                if (distance[tile] != priority.Effort) continue;
+                pending.Remove(tile);
+                if (pending.Count == 0) break;
+                foreach (var edge in adjacency[tile])
+                {
+                    long effort = checked(priority.Effort + edge.Cost);
+                    if (distance.TryGetValue(edge.To, out long old) && old <= effort) continue;
+                    distance[edge.To] = effort;
+                    previous[edge.To] = tile;
+                    queue.Enqueue(edge.To, (effort, edge.To.FineStrategicCellId.Value));
+                }
+            }
+            if (pending.Count != 0) throw new InvalidOperationException("Unreachable reached center.");
+            return targets.Select(target =>
+            {
+                var route = new List<PhysicalTacticalTileId> { target };
+                while (route[^1] != terminals[0]) route.Add(previous[route[^1]]);
+                route.Reverse();
+                return route.ToArray();
+            }).ToArray();
+        }
+        var probe = new SuefPhysicalLoadProbe(surface, scout.RiverCutoffRaw);
+        (int Finite, int Memory) ResourceUpdate(PhysicalTacticalTileId[][] routes)
+        {
+            var loads = probe.ProjectWithConsolidation(scout,
+                routes.Select(r => new SuefGroundCargoLeg(r, 20UL)), Array.Empty<SuefAquaticCargoLeg>());
+            var profiles = loads.Finite.Select(l => new FoundationLogisticsResourceProfile(
+                l.Resource, 100_000UL, 100_000UL, 20UL, 50_000U)).ToArray();
+            var quotes = FoundationLogisticsResourceCongestionPreview.Next(profiles, loads.Finite, 4U);
+            var references = loads.Observed.Keys.ToDictionary(k => k, _ => 20UL);
+            var memory = FoundationUniversalUseConsolidationPreview.Next(references, loads.Observed,
+                new Dictionary<FoundationUseConsolidationKey, uint>(), 2U);
+            return (quotes.Count, memory.Count);
+        }
+        // One warmup of each operation, three paired samples, no arbitrary
+        // thresholds and no allocation measurements inside the assertions.
+        _ = RepeatedQueries();
+        var warm = SharedTree();
+        _ = ResourceUpdate(warm);
+        Console.WriteLine(FormattableString.Invariant(
+            $"GATEB setup size={size} world_ms={generationMs:F3} world_bytes={generationBytes} boards_ms={boardMs:F3} boards_bytes={boardBytes} center_ms={centers.Ms:F3} center_bytes={centers.Bytes} explore_ms={fixture.Ms:F3} explore_bytes={fixture.Bytes} visited={fixture.Value.Visited} known={known.Length} graph_edges={adjacency.Values.Sum(x => x.Count) / 2} graph_ms={prepared.Ms:F3} graph_bytes={prepared.Bytes}"));
+        for (int sample = 0; sample < 3; sample++)
+        {
+            var baseline = GateBMeasure(RepeatedQueries);
+            var optimized = GateBMeasure(SharedTree);
+            long effort = 0;
+            int traversals = 0;
+            for (int i = 0; i < targets.Length; i++)
+            {
+                var route = optimized.Value[i];
+                Assert.NotEmpty(baseline.Value[i]);
+                Assert.Equal(terminals[0], route[0]);
+                Assert.Equal(targets[i], route[^1]);
+                long cost = RouteEffort(scout, route);
+                Assert.Equal(RouteEffort(scout, baseline.Value[i]), cost);
+                effort = checked(effort + cost);
+                traversals += route.Length - 1;
+            }
+            var resources = GateBMeasure(() => ResourceUpdate(optimized.Value));
+            Assert.Equal(resources.Value.Finite, resources.Value.Memory);
+            Console.WriteLine(FormattableString.Invariant(
+                $"GATEB sample={sample} size={size} routes={targets.Length} effort={effort} traversals={traversals} repeated_ms={baseline.Ms:F3} repeated_bytes={baseline.Bytes} shared_ms={optimized.Ms:F3} shared_bytes={optimized.Bytes} resources={resources.Value.Finite} update_ms={resources.Ms:F3} update_bytes={resources.Bytes}"));
+        }
     }
 
     private static void AuditAquaticContinuity(SuefRetentionIntegratedCandidate surface,
