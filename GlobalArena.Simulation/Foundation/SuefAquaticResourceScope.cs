@@ -19,6 +19,10 @@ internal sealed class SuefAquaticResourceScope
     private readonly CivilizationId? _seller;
     private readonly SuefRiverBankInventory? _riverBanks;
     private readonly ulong _seaReference;
+    private readonly FoundationLogisticsSensitivityReferences _sensitivity;
+    private readonly long _referenceFlow;
+    private readonly ulong _referenceCargo;
+    private readonly ulong _seaLearningCargo;
     private readonly Dictionary<FoundationAquaticBankAccess,ulong> _capabilities=new();
     private readonly Dictionary<FoundationAquaticBankAccess,SuefCoastalScaleQuote> _scales=new();
 
@@ -31,6 +35,10 @@ internal sealed class SuefAquaticResourceScope
     {
         _identity = provider.Identity;
         _seaReference=provider.SeaReference;
+        _sensitivity=sensitivity;
+        _referenceFlow=referenceFlow;
+        _referenceCargo=referenceCargo;
+        _seaLearningCargo=seaLearningCargo;
         _seller=seller;
         _riverBanks=riverBanks;
         if (riverBanks is not null && riverBanks.Identity!=_identity)
@@ -353,6 +361,7 @@ internal sealed class SuefAquaticResourceScope
         private readonly Dictionary<FoundationUseConsolidationKey,ulong> _references=new();
 
         private readonly Dictionary<CivilizationId,SuefFrozenLandFreight>? _land;
+        private readonly uint _groundSensitivity;
         private readonly Dictionary<CivilizationId,Dictionary<(FoundationMixedLocation,FoundationMixedLocation),FoundationLogisticsResourceKey>> _groundIndex=new();
 
         internal Shared(IReadOnlyDictionary<CivilizationId,SuefAquaticResourceScope> scopes,
@@ -385,6 +394,7 @@ internal sealed class SuefAquaticResourceScope
                 land.Any(p=>p.Value is null || p.Key!=p.Value.Seller || p.Value.Identity!=_scopes[p.Key]._identity))
                 throw new ArgumentException("Ground history requires matching seller and geography.",nameof(land));
             _land=land.ToDictionary(p=>p.Key,p=>p.Value);
+            _groundSensitivity=groundSensitivity;
             foreach(var pair in _land)
             {
                 var local=pair.Value.GroundProfiles.ToDictionary(p=>p.Resource,
@@ -582,6 +592,18 @@ internal sealed class SuefAquaticResourceScope
                 .OrderBy(q=>q.Profile.Resource.Kind).ThenBy(q=>q.Profile.Resource.Primary)
                 .ThenBy(q=>q.Profile.Resource.Secondary).ToArray();
             return new(this,quotes,previousMemory,references);
+        }
+
+        // All prepared scopes must reflect the same fixed cycle policy,
+        // including references for resources not yet discovered or used.
+        internal void RequireCyclePolicy(SuefEconomicCyclePolicy policy)
+        {
+            if (_land is null || _groundSensitivity!=policy.Sensitivity.GroundMicro ||
+                _scopes.Values.Any(s=>s._sensitivity!=policy.Sensitivity ||
+                    s._referenceFlow!=policy.RiverReferenceFlowRaw ||
+                    s._referenceCargo!=policy.RiverReferenceCargoMicro ||
+                    s._seaLearningCargo!=policy.SeaLearningCargoMicro))
+                throw new ArgumentException("Integrated resource scopes must match the fixed cycle policy.",nameof(policy));
         }
 
         internal Opening Freeze(IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight> land,
