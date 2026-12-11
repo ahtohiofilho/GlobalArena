@@ -6,8 +6,9 @@ namespace GlobalArena.Simulation.Foundation;
 
 /// <summary>Terrestrial construction after each worker's movement prefix.
 /// Use existing neutral work and progress law; share simultaneous completion
-/// equally, with deterministic micro-unit rounding. No activation, no
-/// additional money debit, no production or travel during construction.
+/// equally, with deterministic micro-unit rounding. Completed projects
+/// commission in the verified runtime transition; no additional debit,
+/// production or travel during construction.
 /// Orders are explicitly supplied each turn, not persistent worker intent.</summary>
 internal static class SuefTerrestrialConstructionCalendar
 {

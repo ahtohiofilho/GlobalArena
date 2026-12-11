@@ -1140,15 +1140,22 @@ public sealed partial class WorldState
             throw new InvalidOperationException("SUEF genesis does not admit legacy runtime ledgers.");
         if (worldBinding?.IsSuefWorld==true)
         {
-            // Funded terrestrial projects may accumulate work, but not activate. The
+            // Funded terrestrial projects are the single SUEF capital provenance. The
             // exact geography and ownership are admitted by the private
             // SUEF funding capability; legacy deployment stays disabled.
             if (Constructions.IsInitialized && (!treasuryState.HasClosedEconomicCycle ||
                 Constructions.Projects.Count==0 ||
-                Constructions.Projects.Any(p=>p.IsActivated ||
+                Constructions.Projects.Any(p=>p.IsActivated!=p.IsComplete ||
                     p.Edge.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
                     !civilizations.Civilizations.Contains(p.Investor))))
-                throw new InvalidOperationException("Invalid SUEF pending construction ledger.");
+                throw new InvalidOperationException("Invalid SUEF construction ledger.");
+            foreach(var group in Constructions.Projects.GroupBy(p=>p.Edge))
+            {
+                if (group.Select(p=>p.Investor).Distinct().Count()!=1)
+                    throw new InvalidOperationException("SUEF terrestrial capital requires consistent title.");
+                // Includes reserved money, so activation can never overflow.
+                _=group.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro));
+            }
             foreach(var account in treasuryState.Accounts)
             {
                 var reserved=Constructions.Projects.Where(p=>p.Investor==account.Civilization)
