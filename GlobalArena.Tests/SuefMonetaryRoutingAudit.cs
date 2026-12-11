@@ -211,6 +211,43 @@ internal static class SuefMonetaryRoutingAudit
                 c.AdjacentCellIds.Contains(t.FineStrategicCellId)));
         var fresh = new SuefMovementExplorationCandidate(surface, Id(far.Id), scout.RiverCutoffRaw);
         Assert.Empty(Prepare(topology, footprint, fresh, upgraded));
+        // LAB08E: one physical preparation shared by different immutable
+        // stock instances and knowledge captures. Compare the new actual
+        // provider against the already validated independent LAB08B oracle.
+        var prepared = new SuefPreparedLandTopology(surface);
+        var frozenNatural = new SuefPreparedLandFreight(prepared, natural).Freeze(scout, seller);
+        var upgradedProvider = new SuefPreparedLandFreight(prepared, upgraded);
+        var frozenUpgraded = upgradedProvider.Freeze(scout, seller);
+        Assert.Equal(prepared.Identity, frozenNatural.Identity);
+        Assert.Equal(prepared.Identity, frozenUpgraded.Identity);
+        Assert.Equal(3, frozenUpgraded.QuotedCrossingCount);
+        var targets = new[] { source, middle, target };
+        var n = frozenNatural.FindRoutes(source, targets);
+        var u = frozenUpgraded.FindRoutes(source, targets.Reverse());
+        foreach (var t in targets)
+        {
+            Assert.Equal(first.TotalRate[Index(t)], n[t]!.CostMicro);
+            Assert.Equal(second.TotalRate[Index(t)], u[t]!.CostMicro);
+            Assert.Equal(FoundationPhysicalTradeRouteCandidatePlanner.Reconstruct(source,t,second), u[t]!.Tiles.ToArray());
+        }
+        var frozenPartial = new SuefPreparedLandFreight(prepared, partial).Freeze(scout, seller);
+        Assert.Null(frozenPartial.FindRoutes(source, new[] { target })[target]);
+        var hidden = upgradedProvider.Freeze(fresh, seller);
+        Assert.Equal(0, hidden.QuotedCrossingCount);
+        Assert.Null(hidden.FindRoutes(fresh.Position, new[] { source })[source]);
+        Assert.Throws<ArgumentException>(() => hidden.FindRoutes(source, targets));
+        // Capture before a real exploration step, then prove the former
+        // snapshot cannot acquire newly revealed nodes through mutation.
+        var movable = new SuefMovementExplorationCandidate(surface, source, scout.RiverCutoffRaw);
+        var oldKnowledge = upgradedProvider.Freeze(movable, seller);
+        Assert.Equal(SuefExplorationStepResult.Moved, movable.TryStep(middle));
+        var newKnowledge = upgradedProvider.Freeze(movable, seller);
+        Assert.True(newKnowledge.KnownLandCount >= oldKnowledge.KnownLandCount);
+        Assert.Equal(oldKnowledge.KnownLandCount, prepared.Capture(
+            new SuefMovementExplorationCandidate(surface, source, scout.RiverCutoffRaw)).Land.Count);
+        Assert.Equal(1_500_000UL, frozenNatural.FindRoutes(source,new[] { target })[target]!.CostMicro);
+        Console.WriteLine($"LAB08E physical_tiles={prepared.TileCount} known_land={frozenUpgraded.KnownLandCount} quoted_crossings={frozenUpgraded.QuotedCrossingCount} hidden_crossings={hidden.QuotedCrossingCount} natural_rate={n[target]!.CostMicro} upgraded_rate={u[target]!.CostMicro}");
+
         Assert.Equal(known, scout.KnownTiles.ToArray());
         Assert.Equal(position, scout.Position);
         Assert.Equal(steps, scout.StepCount);

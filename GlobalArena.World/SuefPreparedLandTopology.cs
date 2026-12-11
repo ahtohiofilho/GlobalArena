@@ -1,0 +1,61 @@
+namespace GlobalArena.World;
+
+public readonly record struct SuefPreparedLandCrossing(
+    PhysicalTacticalEdgeId Edge, PhysicalTacticalTileId A, PhysicalTacticalTileId B);
+
+/// <summary>Immutable physical preparation, independent of regional
+/// aggregation, capital, seller and exploration. Experimental only.
+/// Store the complete incidence once; capture only the revealed subset.</summary>
+public sealed class SuefPreparedLandTopology
+{
+    private sealed record SuefPreparedLandCrossingEntry(SuefPreparedLandCrossing Value, StrategicCellId[] Required);
+    private readonly SuefRetentionIntegratedCandidate _surface;
+    private readonly StrategicTopology _topology;
+    private readonly SuefPreparedLandCrossingEntry?[] _edges;
+    private readonly bool[] _land;
+    public SuefPhysicalGeographyIdentity Identity { get; }
+    public int EdgeCount => _edges.Length;
+    public int TileCount => _land.Length;
+
+    public SuefPreparedLandTopology(SuefRetentionIntegratedCandidate surface)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        _surface = surface;
+        _topology = surface.Source.World.PhysicalTopology;
+        Identity = SuefPhysicalGeographySignature.Compute(surface);
+        _land = _topology.Cells.Select(c => surface.SurfaceAt(c.Id) == FoundationFineSurfaceKind.Land).ToArray();
+        _edges = new SuefPreparedLandCrossingEntry?[_topology.Edges.Count];
+        foreach (var edge in _topology.Edges)
+        {
+            var a = edge.IncidentCellIds[0];
+            var b = edge.IncidentCellIds[1];
+            if (!_land[checked((int)a.Value - 1)] || !_land[checked((int)b.Value - 1)]) continue;
+            var required = edge.IncidentCellIds.Concat(edge.IncidentVertexIds.SelectMany(v =>
+                _topology.Vertices[checked((int)v.Value - 1)].IncidentCellIds))
+                .Distinct().OrderBy(c => c.Value).ToArray();
+            _edges[checked((int)edge.Id.Value - 1)] = new(
+                new(new(_topology.Parameters, edge.Id), new(_topology.Parameters, a), new(_topology.Parameters, b)), required);
+        }
+    }
+
+    /// <summary>Copy knowledge into a frozen read model. The exact surface
+    /// object is required, not merely an equal seed or resolution. No
+    /// discovery is performed. Matches the scout's existing edge predicate.</summary>
+    public (IReadOnlyList<PhysicalTacticalTileId> Land, IReadOnlyList<SuefPreparedLandCrossing> Crossings)
+        Capture(SuefMovementExplorationCandidate scout)
+    {
+        ArgumentNullException.ThrowIfNull(scout);
+        if (!ReferenceEquals(scout.PhysicalSurface, _surface))
+            throw new ArgumentException("Scout belongs to another physical surface.", nameof(scout));
+        var known = scout.KnownTiles.Select(t => t.FineStrategicCellId).ToHashSet();
+        var land = known.Where(c => _land[checked((int)c.Value - 1)])
+            .OrderBy(c => c.Value).Select(c => new PhysicalTacticalTileId(_topology.Parameters, c)).ToArray();
+        var candidates = land.SelectMany(t => _topology.Cells[checked((int)t.FineStrategicCellId.Value - 1)].IncidentEdgeIds)
+            .Distinct().OrderBy(e => e.Value);
+        var crossings = new List<SuefPreparedLandCrossing>();
+        foreach (var id in candidates)
+            if (_edges[checked((int)id.Value - 1)] is { } edge && edge.Required.All(known.Contains))
+                crossings.Add(edge.Value);
+        return (Array.AsReadOnly(land), Array.AsReadOnly(crossings.ToArray()));
+    }
+}
