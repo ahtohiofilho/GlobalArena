@@ -87,6 +87,39 @@ public sealed class WorldState
             PhysicalWorkerRuntimeState.Uninitialized);
     }
 
+    /// <summary>Explicit new SUEF genesis, never a legacy migration.
+    /// Founder facts must refer to actual land and a positive-area
+    /// presentation board. Multiple founders may be supplied for tests;
+    /// no starting population policy or automatic placement is embedded.
+    /// No transport, money, exploration or movement replay is deployed.</summary>
+    public static WorldState CreateSuefBound(SuefPreparedWorldGeography geography,
+        CivilizationRuntimeState civilizations, PhysicalWorkerRuntimeState founders)
+    {
+        ArgumentNullException.ThrowIfNull(geography);
+        ArgumentNullException.ThrowIfNull(civilizations);
+        ArgumentNullException.ThrowIfNull(founders);
+        var binding=RuntimeWorldBinding.FromSuef(geography);
+        if (civilizations.Civilizations.Count==0 || !founders.IsInitialized ||
+            !founders.HasAuthoritativeTacticalLocations || !founders.HasAuthoritativeOccupations ||
+            !founders.Workers.Select(w=>w.Owner).ToHashSet().SetEquals(civilizations.Civilizations))
+            throw new ArgumentException("SUEF genesis requires a complete physical founder roster.",nameof(founders));
+        foreach(var worker in founders.Workers)
+        {
+            var tile=worker.TacticalTileId!.Value;
+            if (tile.FineGoldbergParameters!=geography.PhysicalIdentity.PhysicalParameters ||
+                tile.FineStrategicCellId.Value>(ulong)geography.PhysicalIdentity.TileCount ||
+                geography.Surface.SurfaceAt(tile.FineStrategicCellId)!=FoundationFineSurfaceKind.Land ||
+                !geography.Boards.TryGetValue(worker.CellId,out var board) ||
+                !board.Contains(tile.FineStrategicCellId) ||
+                (worker.NatalNode.HasValue && worker.NatalNode!=tile) ||
+                worker.NatalCity.HasValue || worker.UniformCityDemography)
+                throw new ArgumentException("Founder must occupy actual SUEF land in an incident presentation region.",nameof(founders));
+        }
+        return new WorldState(0UL,binding,civilizations,StrategicTerritoryRuntimeState.Empty,
+            BaselineDiplomacyRuntimeState.Empty,EconomyRuntimeState.Empty,PopulationRuntimeState.Uninitialized,
+            WarfareRuntimeState.Empty,founders);
+    }
+
     public WorldState BindToWorld(
         WorldGenerationResult generatedWorld)
     {
@@ -386,6 +419,8 @@ public sealed class WorldState
     public WorldState WithWorkers(PhysicalWorkerRuntimeState workers)
     {
         ArgumentNullException.ThrowIfNull(workers);
+        if (WorldBinding?.IsSuefWorld==true && !ReferenceEquals(workers,Workers))
+            throw new InvalidOperationException("SUEF worker mutation requires its own verified movement and workforce contract.");
         if (WorldBinding is null && workers.IsInitialized)
             throw new InvalidOperationException(
                 "Authoritative worker placement requires a bound generated world.");
@@ -1075,6 +1110,13 @@ public sealed class WorldState
                 }
             }
         }
+        // Until the SUEF deployment and replay contracts exist, no legacy
+        // transition may install economic or movement ledgers in genesis.
+        if (worldBinding?.IsSuefWorld==true && (transportState.IsInitialized || treasuryState.IsInitialized ||
+            cityState.IsInitialized || travelState.IsInitialized || Constructions.IsInitialized ||
+            WorkerOrders.IsInitialized || ProductiveInfrastructure.IsInitialized || PurchasedDemography.IsInitialized ||
+            HumanEfficiency is not null))
+            throw new InvalidOperationException("SUEF genesis does not admit legacy runtime ledgers.");
         if (Constructions.IsInitialized)
         {
             if (worldBinding is null || !treasuryState.IsInitialized || !transportState.HasMonetaryConstructionCosts)
@@ -1351,7 +1393,13 @@ public sealed class WorldState
                 if (workers.HasAuthoritativeTacticalLocations)
                 {
                     var fine = worker.TacticalTileId!.Value;
-                    if (!fine.IsValid ||
+                    if (worldBinding.IsSuefWorld)
+                    {
+                        if (!fine.IsValid || fine.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
+                            fine.FineStrategicCellId.Value>fine.FineGoldbergParameters.StrategicCellCount)
+                            throw new InvalidOperationException("SUEF worker must use its exact bound physical topology.");
+                    }
+                    else if (!fine.IsValid ||
                         fine.FineGoldbergParameters.StrategicCellCount !=
                         checked((worldBinding.StrategicCellCount - 2UL) * 36UL + 2UL))
                         throw new InvalidOperationException(
