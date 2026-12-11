@@ -25,6 +25,7 @@ internal sealed class SuefBoundNaturalLogistics
     private readonly SuefKnownAquaticAdmission _admission;
     private readonly PhysicalTransportInfrastructureRuntimeState _natural;
     private readonly SuefPreparedLandFreight _ground;
+    private readonly Dictionary<StrategicCellId,List<SuefRiverBankStock>> _riverBanksByLand=new();
 
     internal SuefBoundNaturalLogistics(SuefPreparedWorldGeography geography,SuefNaturalOpeningPolicy policy)
     {
@@ -46,6 +47,8 @@ internal sealed class SuefBoundNaturalLogistics
         if (_admission.LandTopology.Identity!=geography.PhysicalIdentity)
             throw new InvalidOperationException("Prepared logistics geography mismatch.");
         var flows=surface.Edges.ToDictionary(e=>e.Residual.Edge,e=>e.Residual.FlowRaw);
+        var rivers=surface.Edges.Where(e=>e.IsRiver && e.Residual.FlowRaw>0L)
+            .Select(e=>e.Residual.Edge).ToHashSet();
         var rows=new List<PhysicalTransportEdgeRuntimeRecord>();
         foreach(var edge in topology.Edges)
         {
@@ -67,6 +70,28 @@ internal sealed class SuefBoundNaturalLogistics
                 construction=checked((ulong)((UInt128)policy.Construction.LandBaseCostMoneyMicro+
                     (UInt128)policy.Construction.LandHeightSquaredCostMoneyMicro*squared/1_000_000UL/1_000_000UL));
                 construction=checked(construction+policy.Construction.RiverConstructionSurchargeMoneyMicro(flow));
+                // Independent natural access on EACH bank, never a copy of
+                // the transverse crossing rate, capacity, or capital.
+                // LAB06D: same supplied coastal port reference and half-edge
+                // approach hypothesis. No visual cutoff, flow-based bank
+                // surcharge or new balance coefficient.
+                if(rivers.Contains(edge.Id))
+                {
+                    void Bank(StrategicCellId bank,long temperature,long moisture)
+                    {
+                        var access=new FoundationAquaticBankAccess(bank,FoundationAquaticLocation.River(edge.Id));
+                        if (_admission.RiverBankResource(access) is null)
+                            throw new InvalidOperationException("Invalid prepared natural river bank.");
+                        var quote=new FoundationAquaticPortQuote(access,
+                            policy.Operating.Access(temperature,moisture,delta/2),
+                            policy.Construction.CoastBaseCostMoneyMicro,policy.CoastCargo);
+                        if (!_riverBanksByLand.TryGetValue(bank,out var local))
+                            _riverBanksByLand.Add(bank,local=new());
+                        local.Add(new(new(quote,PhysicalTransportOwnershipKind.NoInfrastructure)));
+                    }
+                    Bank(a,ta.TemperatureRaw,ta.MoistureRaw);
+                    Bank(b,tb.TemperatureRaw,tb.MoistureRaw);
+                }
             }
             else if ((sa==FoundationFineSurfaceKind.Land && sb==FoundationFineSurfaceKind.OpenWater) ||
                      (sb==FoundationFineSurfaceKind.Land && sa==FoundationFineSurfaceKind.OpenWater))
@@ -133,7 +158,13 @@ internal sealed class SuefBoundNaturalLogistics
             // never create prior work or grant title.
             var prior=new SuefPriorAquaticWork(_admission,owner,checked(state.Revision+1UL),
                 previous?.State.Revision,previous?.Witness.ClosedWork,new[]{owner});
-            aquatic.Add(owner,prior.CaptureCompleteCoastalScope(territory,_natural,zeroCapital,null,
+            // Index by known land, not a planet-wide per-seller scan.
+            // Existing admission checks reach visibility, incidence and
+            // thermal availability before granting an operational right.
+            var banks=new SuefRiverBankInventory(_admission,land[owner].KnownLand
+                .SelectMany(t=>_riverBanksByLand.TryGetValue(t.FineStrategicCellId,out var local)
+                    ? (IEnumerable<SuefRiverBankStock>)local : Array.Empty<SuefRiverBankStock>()));
+            aquatic.Add(owner,prior.CaptureCompleteCoastalScope(territory,_natural,zeroCapital,banks,
                 _policy.Sensitivity,_policy.RiverReferenceFlow,_policy.RiverReferenceCargo,_policy.SeaLearningCargo));
         }
         if (!ReferenceEquals(state,session.Current))
