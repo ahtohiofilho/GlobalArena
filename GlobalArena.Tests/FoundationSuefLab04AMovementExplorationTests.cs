@@ -307,6 +307,106 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                 new SuefGroundCargoLeg(new[] { b, a }, 1UL) }, Array.Empty<SuefAquaticCargoLeg>()));
         Assert.Equal(result.ToArray(), probe.Project(scout, ground, aquatic).ToArray());
         Console.WriteLine($"LAB07A shared_ground=18 river_bank=21 opposite_bank=4 maritime_bank=17 mouth_half=17 finite_resources={rows.Count}");
+        AuditPhysicalCongestion(result);
+    }
+
+    private static void AuditPhysicalCongestion(IReadOnlyList<FoundationLogisticsResourceLoad> loads)
+    {
+        // Same resource identities and aggregated loads as LAB-07A.
+        // Explicit, synthetic references in half-money-micro/cargo units:
+        // not geographical calibration or operating freight.
+        const uint relaxation = 4U;
+        var sensitivity = new FoundationLogisticsSensitivityReferences(50_000U, 1_000_000U, 500_000U);
+        var profiles = loads.Select(row => row.Resource.Kind switch
+        {
+            FoundationLogisticsResourceKind.GroundCrossing =>
+                new FoundationLogisticsResourceProfile(row.Resource, 1_000_000UL, 1_000_000UL,
+                    20UL, sensitivity.GroundMicro),
+            FoundationLogisticsResourceKind.MaritimeAccess or FoundationLogisticsResourceKind.RiverBankAccess =>
+                new FoundationLogisticsResourceProfile(row.Resource, 2_000_000UL, 2_000_000UL,
+                    20UL, sensitivity.PortMicro),
+            FoundationLogisticsResourceKind.RiverHalfReach =>
+                new FoundationLogisticsResourceProfile(row.Resource, 500_000UL, 1_000_000UL,
+                    20UL, sensitivity.RiverMicro),
+            _ => throw new InvalidOperationException("Unexpected finite resource.")
+        }).ToArray();
+        var first = FoundationLogisticsResourceCongestionPreview.Next(profiles, loads, relaxation);
+        Assert.Equal(loads.Count, first.Count);
+        foreach (var quote in first)
+        {
+            var profile = quote.Profile;
+            Assert.Equal(loads.Single(l => l.Resource == profile.Resource).CargoMicro, quote.ObservedCargoMicro);
+            Assert.Equal(20UL, quote.EffectiveReferenceCargoMicro);
+            Assert.True(quote.ForwardNextSurchargeHalfMicro > 0UL);
+            Assert.Equal(FoundationCapitalSensitiveCongestionPreview.NextSurcharge(
+                profile.ForwardFreeHalfMicro, 0UL, quote.ObservedCargoMicro, 20UL,
+                profile.PrimitiveSensitivityMicro, relaxation), quote.ForwardNextSurchargeHalfMicro);
+            Assert.Equal(FoundationCapitalSensitiveCongestionPreview.NextSurcharge(
+                profile.ReverseFreeHalfMicro, 0UL, quote.ObservedCargoMicro, 20UL,
+                profile.PrimitiveSensitivityMicro, relaxation), quote.ReverseNextSurchargeHalfMicro);
+            if (profile.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach)
+                Assert.True(quote.ReverseNextSurchargeHalfMicro > quote.ForwardNextSurchargeHalfMicro);
+            else
+                Assert.Equal(quote.ForwardNextSurchargeHalfMicro, quote.ReverseNextSurchargeHalfMicro);
+        }
+        var ground = first.Single(q => q.Profile.Resource.Kind == FoundationLogisticsResourceKind.GroundCrossing);
+        var river = first.Single(q => q.Profile.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach);
+        var port = first.Single(q => q.Profile.Resource.Kind == FoundationLogisticsResourceKind.MaritimeAccess);
+        var banks = first.Where(q => q.Profile.Resource.Kind == FoundationLogisticsResourceKind.RiverBankAccess)
+            .OrderBy(q => q.ObservedCargoMicro).ToArray();
+        Assert.Equal(2, banks.Length);
+        Assert.True(banks[0].ForwardNextSurchargeHalfMicro < banks[1].ForwardNextSurchargeHalfMicro);
+        // Equal load and identical test profile yield equal port response
+        // regardless of whether the access is fluvial or maritime.
+        var matchedPorts = loads.Select(l => l.Resource == banks[0].Profile.Resource
+            ? l with { CargoMicro = port.ObservedCargoMicro } : l).ToArray();
+        var matched = FoundationLogisticsResourceCongestionPreview.Next(profiles, matchedPorts, relaxation);
+        Assert.Equal(port.ForwardNextSurchargeHalfMicro,
+            matched.Single(q => q.Profile.Resource == banks[0].Profile.Resource).ForwardNextSurchargeHalfMicro);
+        // Omitted loads represent idle resources, not deleted resources.
+        var idle = FoundationLogisticsResourceCongestionPreview.Next(profiles,
+            Array.Empty<FoundationLogisticsResourceLoad>(), relaxation, first);
+        foreach (var quote in idle)
+        {
+            var previous = first.Single(q => q.Profile.Resource == quote.Profile.Resource);
+            Assert.Equal(0UL, quote.ObservedCargoMicro);
+            Assert.True(quote.ForwardNextSurchargeHalfMicro < previous.ForwardNextSurchargeHalfMicro);
+            Assert.Equal(FoundationCapitalSensitiveCongestionPreview.NextSurcharge(
+                quote.Profile.ForwardFreeHalfMicro, previous.ForwardNextSurchargeHalfMicro,
+                0UL, 20UL, quote.Profile.PrimitiveSensitivityMicro, relaxation),
+                quote.ForwardNextSurchargeHalfMicro);
+        }
+        // One explicit completed-capital counterfactual. Reuse the cost
+        // response and the congestion preview's existing universal capacity.
+        // Keep the old surcharge in money units, not a new zero history.
+        const ulong capital = 300UL, reference = 100UL;
+        ulong free = FoundationInfrastructureCapitalResponse.ProjectUnitCost(
+            ground.Profile.ForwardFreeHalfMicro, capital, reference);
+        var upgraded = ground.Profile with
+        {
+            ForwardFreeHalfMicro = free, ReverseFreeHalfMicro = free,
+            ActivatedCapitalMoneyMicro = capital, ReferenceConstructionMoneyMicro = reference
+        };
+        var changed = profiles.Select(p => p.Resource == upgraded.Resource ? upgraded : p).ToArray();
+        var next = FoundationLogisticsResourceCongestionPreview.Next(changed, loads, relaxation, first);
+        var improved = next.Single(q => q.Profile.Resource == upgraded.Resource);
+        var fresh = FoundationLogisticsResourceCongestionPreview.Next(changed, loads, relaxation)
+            .Single(q => q.Profile.Resource == upgraded.Resource);
+        Assert.Equal(500_000UL, free);
+        Assert.Equal(40UL, improved.EffectiveReferenceCargoMicro);
+        Assert.Equal(ground.ObservedCargoMicro, improved.ObservedCargoMicro);
+        Assert.True(improved.ForwardNextSurchargeHalfMicro > fresh.ForwardNextSurchargeHalfMicro);
+        Assert.True(improved.ForwardNextRateHalfMicro < ground.ForwardNextRateHalfMicro);
+        Assert.Equal(FoundationCapitalSensitiveCongestionPreview.NextSurcharge(
+            free, ground.ForwardNextSurchargeHalfMicro, ground.ObservedCargoMicro,
+            40UL, upgraded.PrimitiveSensitivityMicro, relaxation, capital, reference),
+            improved.ForwardNextSurchargeHalfMicro);
+        var unchanged = FoundationLogisticsResourceCongestionPreview.Next(profiles, loads, relaxation, first);
+        Assert.Equal(unchanged.Where(q => q.Profile.Resource != upgraded.Resource).ToArray(),
+            next.Where(q => q.Profile.Resource != upgraded.Resource).ToArray());
+        Assert.Equal(first.ToArray(), FoundationLogisticsResourceCongestionPreview.Next(
+            profiles.Reverse(), loads.Reverse(), relaxation).ToArray());
+        Console.WriteLine($"LAB07B resources={first.Count} ground_surcharge={ground.ForwardNextSurchargeHalfMicro} river_down={river.ForwardNextSurchargeHalfMicro} river_up={river.ReverseNextSurchargeHalfMicro} port_surcharge={port.ForwardNextSurchargeHalfMicro} idle_ground={idle.Single(q => q.Profile.Resource == upgraded.Resource).ForwardNextSurchargeHalfMicro} upgraded_capacity={improved.EffectiveReferenceCargoMicro} upgraded_rate={improved.ForwardNextRateHalfMicro} retained_surcharge={improved.ForwardNextSurchargeHalfMicro} fresh_surcharge={fresh.ForwardNextSurchargeHalfMicro}");
     }
 
     private static void AuditAquaticInfrastructure(SuefRetentionIntegratedCandidate surface,
