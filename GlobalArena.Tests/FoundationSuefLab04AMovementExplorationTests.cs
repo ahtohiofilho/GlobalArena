@@ -175,7 +175,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var landCounts = boards.ToDictionary(p => p.Key, p => p.Value.Count(land));
         bool LandMajority(StrategicCellId r) => 2 * landCounts[r] > boards[r].Count;
         bool AquaticMajority(StrategicCellId r) => 2 * landCounts[r] < boards[r].Count;
-        var centers = SuefGeometricIncidenceProbe.BoardCenterTiles(topology, regions, boards);
+        var centers = SuefRegionalCenterProbe.BoardCenterTiles(topology, regions, boards);
         int mixed = boards.Count(p => landCounts[p.Key] > 0 && landCounts[p.Key] < p.Value.Count);
         Assert.True(mixed > 0);
         // Positive case: actual land continuity into a predominantly aquatic
@@ -261,7 +261,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
     {
         // Control: nearest fine-cell centroid to the coarse centroid among
         // the actual board members. No relocation of wet centers onto land.
-        var centers = SuefGeometricIncidenceProbe.BoardCenterTiles(topology, regions, boards);
+        var centers = SuefRegionalCenterProbe.BoardCenterTiles(topology, regions, boards);
         StrategicCellId a = default, b = default, c = default;
         StrategicCellId[] ab = Array.Empty<StrategicCellId>(), bc = Array.Empty<StrategicCellId>(),
             ca = Array.Empty<StrategicCellId>();

@@ -65,27 +65,6 @@ public static class SuefGeometricIncidenceProbe
         return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId, IReadOnlyList<StrategicCellId>>(boards);
     }
 
-    /// <summary>Diagnostic center-to-center control. Select the nearest
-    /// fine-cell center among each supplied board's physical references.
-    /// Does not inspect terrain, move aquatic centers or assign ownership.</summary>
-    public static IReadOnlyDictionary<StrategicCellId, StrategicCellId> BoardCenterTiles(
-        StrategicTopology physical, StrategicTopology regions,
-        IReadOnlyDictionary<StrategicCellId, IReadOnlyList<StrategicCellId>> boards)
-    {
-        ArgumentNullException.ThrowIfNull(physical);
-        ArgumentNullException.ThrowIfNull(regions);
-        ArgumentNullException.ThrowIfNull(boards);
-        var fine = StrategicSphericalGeometryGenerator.Generate(physical);
-        var coarse = StrategicSphericalGeometryGenerator.Generate(regions);
-        var centers = boards.OrderBy(p => p.Key.Value).ToDictionary(p => p.Key, p =>
-        {
-            var center = coarse.GetCell(p.Key).Center;
-            return p.Value.OrderBy(tile => DistanceSquared(center, fine.GetCell(tile).Center))
-                .ThenBy(tile => tile.Value).First();
-        });
-        return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId, StrategicCellId>(centers);
-    }
-
     private static (Observation Summary, OverlayAudit? Audit) Analyze(
         StrategicTopology physical, StrategicTopology regions, bool audit)
     {
