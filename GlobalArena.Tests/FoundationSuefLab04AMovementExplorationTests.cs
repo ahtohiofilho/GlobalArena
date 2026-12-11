@@ -1,5 +1,7 @@
 using System.Xml.Linq;
 using GlobalArena.World;
+using GlobalArena.Runtime;
+using GlobalArena.Simulation.Foundation;
 
 namespace GlobalArena.Tests;
 
@@ -183,6 +185,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var ab = Assert.Single(ledger.KnownFootprint(scout, new[] { a, b }));
         var bc = Assert.Single(ledger.KnownFootprint(scout, new[] { b, c }));
         Assert.NotEqual(ab, bc);
+        AuditActivatedConstructionProjection(ledger, scout, route, ab, bc);
         Assert.Equal(0L, ledger.TotalCompletedCapital);
         Assert.Equal(0L, ledger.ExistingFootprintCapital(scout, route));
         var position = scout.Position;
@@ -217,6 +220,68 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(steps, scout.StepCount);
         Assert.Equal(spent, scout.EffortSpent);
         Console.WriteLine($"LAB06A physical_assets={ledger.InvestedEdgeCount} capital={ledger.TotalCompletedCapital} reverse_capital={ledger.ExistingFootprintCapital(scout, reverse)} loop_capital={ledger.ExistingFootprintCapital(scout, loop)}");
+    }
+
+    private static void AuditActivatedConstructionProjection(
+        SuefPhysicalInfrastructureCandidate footprintProvider, SuefMovementExplorationCandidate scout,
+        PhysicalTacticalTileId[] route, PhysicalTacticalEdgeId ab, PhysicalTacticalEdgeId bc)
+    {
+        // Synthetic successive snapshots of the EXISTING runtime project
+        // contract, using actual physical crossing IDs from the G48 fixture.
+        // This does not execute funding or activation events.
+        var investor = new CivilizationId(1UL);
+        var quote = FoundationConstructionWorkPolicy.Quote(100UL, 1_000_000UL);
+        var funded = new FoundationConstructionProject(1UL, ab, investor,
+            quote.FundedMoneyMicro, quote.RequiredEffortMicro, 0UL);
+        var partial = quote.Apply(40UL);
+        var finished = partial.Progress.Apply(100UL);
+        Assert.Equal(60UL, finished.UsedEffortMicro);
+        Assert.Equal(40UL, finished.UnusedEffortMicro);
+        Assert.True(finished.Progress.IsComplete);
+        var completed = funded with { CompletedWorkMicro = finished.Progress.CompletedEffortMicro };
+        var activated = completed with { IsActivated = true };
+
+        IReadOnlyDictionary<PhysicalTacticalEdgeId, ulong> Project(
+            params FoundationConstructionProject[] projects) =>
+            SuefActivatedProjectCapitalProbe.ByFootprint(
+                footprintProvider.KnownFootprint(scout, route),
+                new FoundationConstructionRuntimeState(projects));
+        Assert.Equal(0UL, Project(funded)[ab]);
+        Assert.Equal(0UL, Project(funded with { CompletedWorkMicro = partial.Progress.CompletedEffortMicro })[ab]);
+        Assert.Equal(0UL, Project(completed)[ab]);
+        Assert.Equal(100UL, Project(activated)[ab]);
+        var upgrade = new FoundationConstructionProject(2UL, ab, investor, 25UL, 25UL, 25UL, true);
+        var second = new FoundationConstructionProject(3UL, bc, investor, 50UL, 50UL, 50UL, true);
+        var pending = new FoundationConstructionProject(4UL, ab, investor, 80UL, 80UL, 0UL);
+        var snapshot = new FoundationConstructionRuntimeState(new[] { pending, second, upgrade, activated });
+        var stock = Project(pending, second, upgrade, activated);
+        Assert.Equal(125UL, stock[ab]);
+        Assert.Equal(50UL, stock[bc]);
+        Assert.Equal(2, stock.Count);
+        var reversed = SuefActivatedProjectCapitalProbe.ByFootprint(
+            footprintProvider.KnownFootprint(scout, route.Reverse().ToArray()), snapshot);
+        Assert.Equal(stock.OrderBy(x => x.Key.FineStrategicEdgeId.Value).ToArray(),
+            reversed.OrderBy(x => x.Key.FineStrategicEdgeId.Value).ToArray());
+        var repeated = SuefActivatedProjectCapitalProbe.ByFootprint(new[] { ab, bc, ab }, snapshot);
+        Assert.Equal(125UL, repeated[ab]);
+        Assert.Equal(50UL, repeated[bc]);
+        Assert.Equal(0L, footprintProvider.TotalCompletedCapital);
+        Assert.Throws<ArgumentException>(() => SuefActivatedProjectCapitalProbe.ByFootprint(
+            new[] { ab }, FoundationConstructionRuntimeState.Uninitialized));
+        Assert.Throws<ArgumentException>(() => SuefActivatedProjectCapitalProbe.ByFootprint(
+            new[] { default(PhysicalTacticalEdgeId) }, snapshot));
+        // Use the current capital response without changing it. Explicit
+        // reference numbers are a test vector, not geographic calibration.
+        const ulong referenceCost = 1_000_000UL, referenceCapital = 100UL;
+        ulong before = FoundationInfrastructureCapitalResponse.ProjectUnitCost(
+            referenceCost, Project(completed)[ab], referenceCapital);
+        ulong after = FoundationInfrastructureCapitalResponse.ProjectUnitCost(
+            referenceCost, stock[ab], referenceCapital);
+        Assert.Equal(referenceCost, before);
+        Assert.Equal(666_666UL, after);
+        Assert.Equal(4, snapshot.Projects.Count);
+        Assert.False(snapshot.Projects.Single(p => p.Id == 4UL).IsActivated);
+        Console.WriteLine($"LAB06B activated_ab={stock[ab]} activated_bc={stock[bc]} pending_ab={pending.FundedMoneyMicro} residual_work={finished.UnusedEffortMicro} reference_cost={before} projected_cost={after}");
     }
 
     private static void AuditMixedRegionalSurface(
