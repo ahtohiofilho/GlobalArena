@@ -174,13 +174,21 @@ internal sealed class SuefBoundNaturalLogistics
         var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();
         var aquatic=new Dictionary<CivilizationId,SuefAquaticResourceScope>();
         var zeroCapital=new Dictionary<PhysicalTacticalEdgeId,ulong>();
+        // Use only commissioned project money, never all reserved funds.
+        // Both owners and amounts are derived from canonical verified
+        // projects; no caller-selected overlays or double capital.
+        var active=state.Constructions.Projects.Where(p=>p.IsActivated)
+            .GroupBy(p=>p.Edge).ToDictionary(g=>g.Key,g=>(
+                Owner:g.First().Investor,Money:g.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro))));
+        if (active.Keys.Any(edge=>!_admission.LandTopology.ContainsTerrestrialCrossing(edge)))
+            throw new InvalidOperationException("Nonterrestrial project in SUEF ground capital.");
         foreach(var owner in state.Civilizations.Civilizations)
         {
             var revealed=session.Knowledge(owner);
             // Exact surface reference and canonical observation comparison
             // are checked by the existing session and prepared providers.
             var territory=new SuefCivilizationTerritorySnapshot(owner,revealed);
-            land.Add(owner,territory.FreezeLand(_ground));
+            land.Add(owner,_ground.FreezeActivatedTerritory(revealed,owner,active));
             // Own-only prior work until authoritative diplomatic access is
             // integrated. Knowledge gained this turn can expose geometry,
             // never create prior work or grant title.

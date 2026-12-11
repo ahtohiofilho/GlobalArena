@@ -977,7 +977,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(completed10DB.Hash,restored10DB.Advance(Array.Empty<SuefFounderStep>(),construction:new[]{assign10DB}).Hash);
         var projectComplete10DB=Assert.Single(completed10DB.State.Constructions.Projects);
         Assert.True(projectComplete10DB.IsComplete);
-        Assert.False(projectComplete10DB.IsActivated);
+        Assert.True(projectComplete10DB.IsActivated);
         Assert.False(completed10DB.State.Transport.IsInitialized);
         var constructionSlice10DB=Assert.Single(completed10DB.Witness.Timeline,s=>s.ProjectId==1UL);
         Assert.Equal(0U,constructionSlice10DB.StartMicro);
@@ -998,7 +998,76 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(500_000U,mobileSlice10DB.DurationMicro);
         Assert.Equal(out09N.Target,mobileSlice10DB.Node);
         Assert.Empty(mobileClose10DB.Witness.Supply);
-        Console.WriteLine($"LAB10D-B required={projectComplete10DB.RequiredWorkMicro} residual_goods=625000 arrival_work=500000 activation=false replay_equal=true");
+        Console.WriteLine($"LAB10D-B required={projectComplete10DB.RequiredWorkMicro} residual_goods=625000 arrival_work=500000 activation=true replay_equal=true");
+
+        // LAB10D-C: inspect exact settlement openings independently
+        // reconstructed from accepted commands, not injected capital.
+        var capitalFirst10DC=SuefTimedEconomicClose.Evaluate(session09R,
+            Array.Empty<SuefFounderStep>(),halfPolicy09R,fundingProvider10D,settlement09Q,cyclePolicy09Q);
+        var verifiedFirst10DC=SuefTimedEconomicClose.ReplayAndVerify(session09R,capitalFirst10DC.Witness);
+        var capitalPubFirst10DC=SuefFirstEconomicPublication.PublishVerified(verifiedFirst10DC);
+        var capitalFork10DC=verifiedFirst10DC.Physical.ForkPublished(capitalPubFirst10DC.State);
+        var capitalPartial10DC=SuefTimedEconomicClose.Evaluate(capitalFork10DC,
+            Array.Empty<SuefFounderStep>(),halfPolicy09R,fundingProvider10D,settlement09Q,cyclePolicy09Q,
+            capitalPubFirst10DC,new[]{funded10DB},new[]{assign10DB});
+        var verifiedPartial10DC=SuefTimedEconomicClose.ReplayAndVerify(capitalFork10DC,capitalPartial10DC.Witness,capitalPubFirst10DC);
+        var capitalPubPartial10DC=SuefFirstEconomicPublication.PublishVerified(verifiedPartial10DC);
+        Assert.Equal(partial10DB.Hash,capitalPubPartial10DC.Hash);
+        var capitalFork2_10DC=verifiedPartial10DC.Physical.ForkPublished(capitalPubPartial10DC.State);
+        var capitalComplete10DC=SuefTimedEconomicClose.Evaluate(capitalFork2_10DC,
+            Array.Empty<SuefFounderStep>(),halfPolicy09R,fundingProvider10D,settlement09Q,cyclePolicy09Q,
+            capitalPubPartial10DC,construction:new[]{assign10DB});
+        var key10DC=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
+            edge10D.FineStrategicEdgeId.Value);
+        FoundationLogisticsResourceProfile Profile10DC(SuefTimedEconomicClose c)=>Assert.Single(
+            c.Logistics.Land[founderOwner].GroundProfiles,p=>p.Resource==key10DC);
+        var naturalProfile10DC=Profile10DC(capitalFirst10DC);
+        Assert.Equal(naturalProfile10DC,Profile10DC(capitalPartial10DC));
+        var activeProfile10DC=Profile10DC(capitalComplete10DC);
+        Assert.Equal(3UL,activeProfile10DC.ActivatedCapitalMoneyMicro);
+        Assert.Equal(naturalProfile10DC.NaturalReferenceCargoMicro,activeProfile10DC.NaturalReferenceCargoMicro);
+        Assert.Equal(naturalProfile10DC.ReferenceConstructionMoneyMicro,activeProfile10DC.ReferenceConstructionMoneyMicro);
+        ulong reference10DC=naturalProfile10DC.ReferenceConstructionMoneyMicro!.Value;
+        Assert.Equal(2UL*FoundationInfrastructureCapitalResponse.ProjectUnitCost(
+            naturalProfile10DC.ForwardFreeHalfMicro/2UL,3UL,reference10DC),activeProfile10DC.ForwardFreeHalfMicro);
+        Assert.True(activeProfile10DC.ForwardFreeHalfMicro<naturalProfile10DC.ForwardFreeHalfMicro);
+        var naturalCapacity10DC=Assert.Single(FoundationLogisticsResourceCongestionPreview.Next(
+            new[]{naturalProfile10DC},Array.Empty<FoundationLogisticsResourceLoad>(),1U));
+        var activeCapacity10DC=Assert.Single(FoundationLogisticsResourceCongestionPreview.Next(
+            new[]{activeProfile10DC},Array.Empty<FoundationLogisticsResourceLoad>(),1U));
+        Assert.True(activeCapacity10DC.EffectiveReferenceCargoMicro>naturalCapacity10DC.EffectiveReferenceCargoMicro);
+        var verifiedComplete10DC=SuefTimedEconomicClose.ReplayAndVerify(capitalFork2_10DC,capitalComplete10DC.Witness,capitalPubPartial10DC);
+        var capitalPubComplete10DC=SuefFirstEconomicPublication.PublishVerified(verifiedComplete10DC);
+        Assert.Equal(completed10DB.Hash,capitalPubComplete10DC.Hash);
+        // The old history is rebased against the new activated profile,
+        // not discarded. Keep the exact previous residual and surcharge.
+        var rebased10DC=capitalComplete10DC.Logistics.Shared.Restore(capitalPubPartial10DC.Economic.History);
+        var rebasedQuote10DC=Assert.Single(rebased10DC.Quotes,q=>q.Profile.Resource==key10DC);
+        Assert.Equal(activeCapacity10DC.EffectiveReferenceCargoMicro,rebasedQuote10DC.EffectiveReferenceCargoMicro);
+        var previous10DC=capitalPubPartial10DC.Economic.History;
+        var priorSurcharge10DC=previous10DC.ReadSurcharges().GetValueOrDefault(key10DC);
+        Assert.Equal(priorSurcharge10DC.Forward,rebasedQuote10DC.ForwardNextSurchargeHalfMicro);
+        var memoryKey10DC=FoundationUniversalUseConsolidationPreview.Finite(key10DC);
+        Assert.Equal(previous10DC.ReadResiduals().GetValueOrDefault(memoryKey10DC),
+            rebased10DC.Memory.GetValueOrDefault(memoryKey10DC));
+        // Reinvestment by the same owner is permitted after completion.
+        // No title transfer, no duplicate active capital during reservation.
+        var reinvest10DC=order10D with { MoneyMicro=1UL };
+        var capitalFork3_10DC=verifiedComplete10DC.Physical.ForkPublished(capitalPubComplete10DC.State);
+        var reserveAgain10DC=SuefTimedEconomicClose.Evaluate(capitalFork3_10DC,
+            Array.Empty<SuefFounderStep>(),halfPolicy09R,fundingProvider10D,settlement09Q,cyclePolicy09Q,
+            capitalPubComplete10DC,new[]{reinvest10DC});
+        Assert.Equal(activeProfile10DC,Profile10DC(reserveAgain10DC));
+        var twice10DC=build10DB.Advance(Array.Empty<SuefFounderStep>(),new[]{reinvest10DC},
+            new[]{new FoundationConstructionWorkerAssignment(first09L,2UL)});
+        Assert.All(twice10DC.State.Constructions.Projects,p=>Assert.True(p.IsActivated));
+        Assert.Equal(4UL,twice10DC.State.Constructions.Projects.Aggregate(0UL,(sum,p)=>sum+p.FundedMoneyMicro));
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(4UL),
+            twice10DC.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        Assert.Equal(twice10DC.Hash,restored10DB.Advance(Array.Empty<SuefFounderStep>(),new[]{reinvest10DC},
+            new[]{new FoundationConstructionWorkerAssignment(first09L,2UL)}).Hash);
+        Console.WriteLine($"LAB10D-C natural_half={naturalProfile10DC.ForwardFreeHalfMicro} active_half={activeProfile10DC.ForwardFreeHalfMicro} natural_capacity={naturalCapacity10DC.EffectiveReferenceCargoMicro} active_capacity={activeCapacity10DC.EffectiveReferenceCargoMicro} history_retained=true cumulative_capital=4 replay_equal=true");
+
 
 
 

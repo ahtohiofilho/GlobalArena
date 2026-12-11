@@ -171,8 +171,9 @@ internal sealed class SuefPhysicalCalendar
             }
         }
         // Explicit work follows each worker's ordered movement prefix.
-        // Commissioning remains a separate gate: no intra-turn logistical
-        // change or dependence on construction completion during movement.
+        // Work completion commissions the project. The single closing
+        // market captures the finished stock, never retroactively reprices
+        // physical movement or an earlier market (none exists in this turn).
         SuefTerrestrialConstructionCalendar.Apply(fork,construction ??
             Array.Empty<FoundationConstructionWorkerAssignment>(),cursor,timeline);
         // Independent clocks, no global serial worker time. A pending

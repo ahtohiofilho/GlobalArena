@@ -53,6 +53,13 @@ public sealed class SuefPreparedLandFreight
     public SuefFrozenLandFreight FreezeTerritory(SuefRevealedTerritorySnapshot territory, CivilizationId seller) =>
         FreezeCore(territory, seller, null, null, 0U);
 
+    // Sparse derived capital view of already activated SUEF projects.
+    // The prepared natural stock is immutable; no planet-wide reindex
+    // per close and no second persistent capital balance.
+    internal SuefFrozenLandFreight FreezeActivatedTerritory(SuefRevealedTerritorySnapshot territory,
+        CivilizationId seller,IReadOnlyDictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)> active)
+        => FreezeCore(territory,seller,null,null,0U,active);
+
     /// <summary>Experimental opening history, scoped to this physical identity
     /// and explicit inventory. Histories are shared physical resources, not
     /// seller-specific traffic. Requote from unchanged free base; never compound
@@ -85,7 +92,8 @@ public sealed class SuefPreparedLandFreight
 
     private SuefFrozenLandFreight FreezeCore(SuefRevealedTerritorySnapshot territory, CivilizationId seller,
         IReadOnlyDictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)>? congestion,
-        IReadOnlyDictionary<FoundationUseConsolidationKey, uint>? memory, uint groundPenaltyMicro)
+        IReadOnlyDictionary<FoundationUseConsolidationKey, uint>? memory, uint groundPenaltyMicro,
+        IReadOnlyDictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)>? active=null)
     {
         if (!seller.IsValid) throw new ArgumentException("Valid seller required.", nameof(seller));
         var known = _topology.CaptureTerritory(territory);
@@ -96,6 +104,15 @@ public sealed class SuefPreparedLandFreight
         foreach (var edge in known.Crossings)
         {
             if (!_stock.TryGetValue(edge.Edge, out var row)) continue;
+            if (active is not null && active.TryGetValue(edge.Edge,out var capital))
+            {
+                if (row.OwnershipKind!=PhysicalTransportOwnershipKind.NoInfrastructure ||
+                    row.CommittedInvestmentMoneyMicro.GetValueOrDefault()!=0UL ||
+                    !capital.Owner.IsValid || capital.Money==0UL)
+                    throw new InvalidOperationException("SUEF capital overlay requires uninvested natural stock.");
+                row=row with { OwnershipKind=PhysicalTransportOwnershipKind.Owned,
+                    InfrastructureOwner=capital.Owner,CommittedInvestmentMoneyMicro=capital.Money };
+            }
             if (row.CargoMicroAtReferenceLoad == ulong.MaxValue)
                 throw new ArgumentException("Land crossing cannot have unbounded capacity.");
             ulong free = checked(2UL * FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(row));

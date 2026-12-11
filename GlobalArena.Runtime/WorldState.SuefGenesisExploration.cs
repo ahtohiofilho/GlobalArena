@@ -103,8 +103,10 @@ public sealed partial class WorldState
                 moneyMicro==0UL || requiredWorkMicro==0UL ||
                 !Current.Civilizations.Civilizations.Contains(investor) ||
                 !KnownLand(investor).Crossings.Any(c=>c.Edge==edge) ||
-                Current.Constructions.Projects.Any(p=>p.Edge==edge))
+                Current.Constructions.Projects.Any(p=>p.Edge==edge&&(!p.IsActivated||p.Investor!=investor)))
                 throw new InvalidOperationException("SUEF funding needs earned cash, known terrestrial edge and free project slot.");
+            _=Current.Constructions.Projects.Where(p=>p.Edge==edge)
+                .Aggregate(moneyMicro,(sum,p)=>checked(sum+p.FundedMoneyMicro));
             var id=Current.Constructions.Projects.Count==0?1UL:
                 checked(Current.Constructions.Projects.Max(p=>p.Id)+1UL);
             var ledger=new FoundationConstructionRuntimeState(Current.Constructions.Projects.Append(
@@ -117,7 +119,8 @@ public sealed partial class WorldState
                 Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
         }
 
-        // Trusted calendar progress only; never debit again, activate stock,
+        // Trusted calendar progress; completion commissions the same project,
+        // never debit again, fabricate another stock ledger,
         // change the worker census, or expose a public work injection API.
         internal void RecordVerifiedTerrestrialWork(ulong projectId,ulong workMicro)
         {
@@ -126,7 +129,8 @@ public sealed partial class WorldState
                 workMicro>project.RemainingWorkMicro || !Current.Treasury.HasClosedEconomicCycle)
                 throw new InvalidOperationException("Invalid SUEF construction progress.");
             var ledger=new FoundationConstructionRuntimeState(Current.Constructions.Projects.Select(p=>
-                p.Id==projectId?p with { CompletedWorkMicro=checked(p.CompletedWorkMicro+workMicro) }:p));
+                p.Id==projectId?p with { CompletedWorkMicro=checked(p.CompletedWorkMicro+workMicro),
+                    IsActivated=workMicro==p.RemainingWorkMicro }:p));
             Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
                 Current.Workers,Current.Transport,Current.Treasury,Current.CityResidences,Current.EdgeTravels,
