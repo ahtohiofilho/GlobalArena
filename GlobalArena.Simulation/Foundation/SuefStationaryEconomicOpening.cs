@@ -50,7 +50,8 @@ internal sealed class SuefStationaryEconomicOpening
             w.Id,w.TacticalTileId!.Value,0U,whole,w.Activity,w.Occupation!.Value,null)).ToArray();
         // Reuse the existing persistent calendar projection. Founder output
         // is the explicit opening quote, NOT a new terrain productivity law.
-        var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(state,timeline,settlement.Demand);
+        var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(state,timeline,settlement.Demand,
+            suefProduction:logistics.PrimaryProduction);
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(state,calendar,settlement.Demand);
         var preview=SuefEconomicCycle.Close(1UL,null,policy,opening.Shared,opening.Land,
             market,taxes,roster,calendar.TotalProductionMicro);

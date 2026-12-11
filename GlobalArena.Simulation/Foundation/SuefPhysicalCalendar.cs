@@ -203,7 +203,8 @@ internal sealed class SuefPhysicalCalendar
             }
         }
         var ordered=timeline.OrderBy(s=>s.Worker.Value).ThenBy(s=>s.StartMicro).ToArray();
-        var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(beginning,ordered,demand);
+        var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(beginning,ordered,demand,
+            suefProduction:fundingProvider?.PrimaryProduction);
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(beginning,calendar,demand);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");

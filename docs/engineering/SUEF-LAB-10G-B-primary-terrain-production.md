@@ -1,0 +1,9 @@
+# LAB-10G-B — primary terrain-bound production
+
+Base #1133 / f6fc4246d9203d9996d695303b25bf832729523f: five green checks, 14/14 focused xUnit, 21.2650s. Job 150376894477 validates local activity and prior-work timing, canonical state and replay.
+
+Explicit opt-in primary production projection from the actual SUEF final surface and fine adjacency. Reuse the six-crop catalog, AgriculturalGeographyProjection, existing thermal agricultural limit, forestry climate/moisture and stone altitude/slope/thermal responses. No second terrain classification, legacy topology, new coefficients, world generation or movement modifiers. Crop suitability is a distinct economic output, not a new terrain category. One immutable preparation per configured geography; copied agreement views reuse it. Distinct explicit commodity identities and positive whole-effort reference yields, exact world and complete demand coverage. Existing worker commodity determines chosen crop; wood/stone must match occupation. No production in water including retained lakes. Existing one-commodity fixtures retain explicit old quotes without opt-in.
+
+Use the native persistent temporal projection and existing market, actual slice node, duration and efficiency arithmetic; no injected market supply or worker quote mutation. Stationary and timed openings share the resolver. Mineral deposits, technical capital calibration, productive construction, crop/occupation orders, allocation and population remain separate gates. No new gameplay default. Policy digest v13 binds the opt-in mapping and reference yields; replay from genesis reconstructs actual production.
+
+G48 fixture: all six crop identities and water exclusion, actual crop/wood/stone supply, arrival residual crop output at different geography, unchanged worker quote, archive policy rejection and continuation. CI integrated SUEF plus native temporal turn tests, no Godot/depth/state-hash/full suite. No local compile; draft pending CI.

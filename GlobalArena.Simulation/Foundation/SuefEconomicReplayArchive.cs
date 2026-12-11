@@ -14,7 +14,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefEconomicReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFE1");
-    internal const uint FormatVersion=12U; // local whole-turn activity orders
+    internal const uint FormatVersion=13U; // explicit SUEF primary production policy
     private const int MaxRows=1_000_000;
     private const int MaxOpeningBytes=128*1024*1024;
 
@@ -26,7 +26,7 @@ internal static class SuefEconomicReplayArchive
         cycle.RequireValid();
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        w.Write("GA-SUEF-ECONOMIC-POLICY-V12"); w.Write(time.EffortUnitsPerTurn);
+        w.Write("GA-SUEF-ECONOMIC-POLICY-V13"); w.Write(time.EffortUnitsPerTurn);
         var p=provider.Policy; var o=p.Operating; var c=p.Construction;
         w.Write(o.LandBaseMicro); w.Write(o.ReliefMicro); w.Write(o.ClimateMicro);
         w.Write(o.DrainageMicro); w.Write(o.TransferMicro); w.Write(o.ProgressiveDrainage);
@@ -44,6 +44,15 @@ internal static class SuefEconomicReplayArchive
         w.Write(provider.PaidGroundGrants.Count);
         foreach(var grant in provider.PaidGroundGrants)
         { w.Write(grant.Owner.Value); w.Write(grant.Seller.Value); w.Write(grant.TariffMicroPerWholeCargoUnit); }
+        w.Write(provider.PrimaryProduction is not null);
+        if(provider.PrimaryProduction is { } primary)
+        {
+            w.Write(primary.References.CropYieldMicro); w.Write(primary.References.WoodYieldMicro);
+            w.Write(primary.References.StoneYieldMicro); w.Write(primary.Wood.Value); w.Write(primary.Stone.Value);
+            w.Write(primary.Crops.Count);
+            foreach(var crop in primary.Crops.OrderBy(p=>p.Key))
+            { w.Write((byte)crop.Key); w.Write(crop.Value.Value); }
+        }
         Sensitivity(p.Sensitivity); w.Write(p.RiverReferenceFlow);
         w.Write(p.RiverReferenceCargo); w.Write(p.SeaLearningCargo);
         Sensitivity(cycle.Sensitivity); w.Write(cycle.RiverReferenceFlowRaw);

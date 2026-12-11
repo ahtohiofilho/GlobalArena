@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using GlobalArena.Foundation.Agriculture;
 using GlobalArena.World;
 using GlobalArena.Runtime;
 using GlobalArena.Simulation.Foundation;
@@ -1416,6 +1417,71 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(activity10GA.Advance(Array.Empty<SuefFounderStep>(),activityOrders:new[]{stop10GA}).Hash,
             activityRestored10GA.Advance(Array.Empty<SuefFounderStep>(),activityOrders:new[]{stop10GA}).Hash);
         Console.WriteLine("LAB10G-A local_activity=true full_presence=true prior_work_boundary=true exact_replay=true");
+
+        // LAB10G-B: explicit primary commodities and geography-bound output
+        // on the actual final surface. No fabricated mineral field or capital.
+        var cropItems10GB=CropCatalog.All.ToDictionary(c=>c.Id,c=>new CommodityId((uint)c.Id+2U));
+        var wood10GB=new CommodityId(1U); var stone10GB=new CommodityId(2U);
+        var maize10GB=cropItems10GB[CropId.Maize];
+        var primary10GB=new SuefPrimaryProduction(preparedWorld,new(1_250_000UL,1_250_000UL,1_250_000UL),
+            cropItems10GB,wood10GB,stone10GB);
+        ulong CropAt10GB(StrategicCellId node)=>primary10GB.Quote(Id(node),PhysicalWorkerOccupation.Agriculture,maize10GB).WholeTurnOutput;
+        var source10GB=topology.Cells.Select(c=>c.Id).First(c=>Land(c)&&CropAt10GB(c)>0UL &&
+            primary10GB.Quote(Id(c),PhysicalWorkerOccupation.Forestry,wood10GB).WholeTurnOutput>0UL &&
+            Adjacent(c).Any(n=>Land(n)&&CropAt10GB(n)>0UL&&CropAt10GB(n)!=CropAt10GB(c)&&
+                new SuefMovementExplorationCandidate(surface,Id(c)).KnownStepEffort(Id(c),Id(n)).HasValue));
+        var target10GB=Adjacent(source10GB).First(n=>Land(n)&&CropAt10GB(n)>0UL&&CropAt10GB(n)!=CropAt10GB(source10GB)&&
+            new SuefMovementExplorationCandidate(surface,Id(source10GB)).KnownStepEffort(Id(source10GB),Id(n)).HasValue);
+        var region10GB=boards.First(p=>p.Value.Contains(source10GB)).Key;
+        var primaryRoster10GB=new PhysicalWorkerRuntimeState(new[]{
+            new PhysicalWorkerRuntimeRecord(first09L,founderOwner,region10GB,maize10GB,1UL,
+                PhysicalWorkerActivity.Producing,900_000U,Id(source10GB),PhysicalWorkerOccupation.Agriculture),
+            new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(2UL),otherOwner09L,region10GB,wood10GB,1UL,
+                PhysicalWorkerActivity.Producing,900_000U,Id(source10GB),PhysicalWorkerOccupation.Forestry),
+            new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(3UL),founderOwner,region10GB,stone10GB,1UL,
+                PhysicalWorkerActivity.Producing,900_000U,Id(source10GB),PhysicalWorkerOccupation.Mining)},true,true);
+        var primaryGenesis10GB=SuefGenesisExploration.Create(preparedWorld,roster09L,primaryRoster10GB);
+        var items10GB=cropItems10GB.Values.Append(wood10GB).Append(stone10GB).ToArray();
+        var demand10GB=new FoundationActivityCommodityDemandPolicy(items10GB,
+            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(p=>items10GB.Select(i=>
+                new FoundationActivityCommodityDemandCoefficient(p,i,1_000_000UL))));
+        var cargo10GB=new FoundationCommodityCargoConversionPolicy("suef-primary-fixture",
+            items10GB.Select(i=>new FoundationCommodityCargoConversion(i,1_000_000UL)));
+        var settlement10GB=new FoundationAuthoritativeEconomicSettlementPolicy(demand10GB,cargo10GB,tax09Q);
+        var cycle10GB=cyclePolicy09Q with { Cargo=cargo10GB };
+        var provider10GB=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,primaryProduction:primary10GB);
+        Assert.Throws<ArgumentException>(()=>primary10GB.Quote(Id(source10GB),PhysicalWorkerOccupation.Forestry,maize10GB));
+        var water10GB=topology.Cells.Select(c=>c.Id).First(c=>!Land(c));
+        Assert.All(cropItems10GB.Values,i=>Assert.Equal(0UL,primary10GB.Quote(Id(water10GB),PhysicalWorkerOccupation.Agriculture,i).WholeTurnOutput));
+        Assert.Equal(0UL,primary10GB.Quote(Id(water10GB),PhysicalWorkerOccupation.Forestry,wood10GB).WholeTurnOutput);
+        Assert.Equal(0UL,primary10GB.Quote(Id(water10GB),PhysicalWorkerOccupation.Mining,stone10GB).WholeTurnOutput);
+        Assert.All(cropItems10GB.Values,i=>Assert.Equal(i,primary10GB.Quote(Id(source10GB),PhysicalWorkerOccupation.Agriculture,i).Commodity));
+        var move10GB=new SuefFounderStep(founderOwner,first09L,Id(source10GB),Id(target10GB));
+        int effort10GB=new SuefMovementExplorationCandidate(surface,move10GB.Origin).KnownStepEffort(move10GB.Origin,move10GB.Target)!.Value;
+        var speed10GB=new SuefPhysicalCalendarPolicy(checked((uint)(2*effort10GB)));
+        var stationary10GB=SuefStationaryEconomicOpening.Evaluate(primaryGenesis10GB,provider10GB,settlement10GB,cycle10GB);
+        Assert.Equal(CropAt10GB(source10GB),Assert.Single(stationary10GB.Market.SupplyLots,l=>l.Commodity==maize10GB).CapacityMicroPerTurn);
+        Assert.Equal(primary10GB.Quote(Id(source10GB),PhysicalWorkerOccupation.Forestry,wood10GB).WholeTurnOutput,
+            Assert.Single(stationary10GB.Market.SupplyLots,l=>l.Commodity==wood10GB).CapacityMicroPerTurn);
+        Assert.Equal(primary10GB.Quote(Id(source10GB),PhysicalWorkerOccupation.Mining,stone10GB).WholeTurnOutput,
+            Assert.Single(stationary10GB.Market.SupplyLots,l=>l.Commodity==stone10GB).CapacityMicroPerTurn);
+        var primarySession10GB=new SuefConsecutiveEconomicSession(primaryGenesis10GB,speed10GB,
+            provider10GB,settlement10GB,cycle10GB);
+        var moved10GB=primarySession10GB.Advance(new[]{move10GB});
+        var cropLot10GB=Assert.Single(moved10GB.Witness.Supply,l=>l.Commodity==maize10GB);
+        Assert.Equal(Id(target10GB),cropLot10GB.Tile);
+        Assert.Equal(CropAt10GB(target10GB)/2UL,cropLot10GB.CapacityMicroPerTurn);
+        Assert.Equal(1UL,Assert.Single(moved10GB.State.Workers.Workers,w=>w.Id==first09L).OutputMicroPerTurn);
+        using var primaryArchive10GB=new MemoryStream();
+        SuefEconomicReplayArchive.Write(primaryArchive10GB,primarySession10GB);
+        var primaryRestored10GB=SuefEconomicReplayArchive.Read(new MemoryStream(primaryArchive10GB.ToArray()),
+            preparedWorld,speed10GB,provider10GB,settlement10GB,cycle10GB);
+        Assert.Equal(moved10GB.Hash,genesisHasher.Compute(primaryRestored10GB.Current));
+        Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(primaryArchive10GB.ToArray()),
+            preparedWorld,speed10GB,provider09P,settlement10GB,cycle10GB));
+        Assert.Equal(primarySession10GB.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            primaryRestored10GB.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Console.WriteLine($"LAB10G-B crop_source={CropAt10GB(source10GB)} crop_destination={CropAt10GB(target10GB)} residual={cropLot10GB.CapacityMicroPerTurn} primary_market=true replay_equal=true");
 
 
 
