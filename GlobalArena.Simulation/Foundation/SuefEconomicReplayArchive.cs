@@ -14,7 +14,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefEconomicReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFE1");
-    internal const uint FormatVersion=9U; // fixed paid terminal agreements
+    internal const uint FormatVersion=10U; // fixed paid ground and terminal agreements
     private const int MaxRows=1_000_000;
     private const int MaxOpeningBytes=128*1024*1024;
 
@@ -26,7 +26,7 @@ internal static class SuefEconomicReplayArchive
         cycle.RequireValid();
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        w.Write("GA-SUEF-ECONOMIC-POLICY-V9"); w.Write(time.EffortUnitsPerTurn);
+        w.Write("GA-SUEF-ECONOMIC-POLICY-V10"); w.Write(time.EffortUnitsPerTurn);
         var p=provider.Policy; var o=p.Operating; var c=p.Construction;
         w.Write(o.LandBaseMicro); w.Write(o.ReliefMicro); w.Write(o.ClimateMicro);
         w.Write(o.DrainageMicro); w.Write(o.TransferMicro); w.Write(o.ProgressiveDrainage);
@@ -40,6 +40,9 @@ internal static class SuefEconomicReplayArchive
         if (p.ConstructionMoneyMicroPerWholeWork.HasValue) w.Write(p.ConstructionMoneyMicroPerWholeWork.Value);
         w.Write(provider.PaidTerminalGrants.Count);
         foreach(var grant in provider.PaidTerminalGrants)
+        { w.Write(grant.Owner.Value); w.Write(grant.Seller.Value); w.Write(grant.TariffMicroPerWholeCargoUnit); }
+        w.Write(provider.PaidGroundGrants.Count);
+        foreach(var grant in provider.PaidGroundGrants)
         { w.Write(grant.Owner.Value); w.Write(grant.Seller.Value); w.Write(grant.TariffMicroPerWholeCargoUnit); }
         Sensitivity(p.Sensitivity); w.Write(p.RiverReferenceFlow);
         w.Write(p.RiverReferenceCargo); w.Write(p.SeaLearningCargo);

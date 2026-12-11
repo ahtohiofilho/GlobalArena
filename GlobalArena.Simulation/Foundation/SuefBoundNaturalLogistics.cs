@@ -28,6 +28,10 @@ internal sealed record SuefEdgeFundingOrder(CivilizationId Investor,PhysicalTact
 internal sealed record SuefPaidTerminalGrant(CivilizationId Owner,CivilizationId Seller,
     ulong TariffMicroPerWholeCargoUnit);
 
+// Ground service tariffs are independently opt-in; no terminal grant implies a road tariff.
+internal sealed record SuefPaidGroundGrant(CivilizationId Owner,CivilizationId Seller,
+    ulong TariffMicroPerWholeCargoUnit);
+
 /// <summary>Prepare natural land and coast stock from exact SUEF geography,
 /// never caller-provided edge rows. Capture all sellers from one canonical
 /// exploration session. Knowledge alone cannot authorize embarkation.
@@ -39,6 +43,8 @@ internal sealed class SuefBoundNaturalLogistics
     internal SuefNaturalOpeningPolicy Policy=>_policy;
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
     private readonly Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> _paidRates;
+    internal IReadOnlyList<SuefPaidGroundGrant> PaidGroundGrants { get; }
+    private readonly Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> _groundRates;
     private readonly SuefKnownAquaticAdmission _admission;
     private readonly PhysicalTransportInfrastructureRuntimeState _natural;
     private readonly SuefPreparedLandFreight _ground;
@@ -46,7 +52,8 @@ internal sealed class SuefBoundNaturalLogistics
     private readonly Dictionary<StrategicCellId,List<SuefRiverBankStock>> _riverBanksByLand=new();
 
     internal SuefBoundNaturalLogistics(SuefPreparedWorldGeography geography,SuefNaturalOpeningPolicy policy,
-        IEnumerable<SuefPaidTerminalGrant>? paidTerminalGrants=null)
+        IEnumerable<SuefPaidTerminalGrant>? paidTerminalGrants=null,
+        IEnumerable<SuefPaidGroundGrant>? paidGroundGrants=null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -66,6 +73,13 @@ internal sealed class SuefBoundNaturalLogistics
             throw new ArgumentException("Paid terminal grants require unique directional pairs and positive representable tariffs.");
         PaidTerminalGrants=Array.AsReadOnly(grants.OrderBy(g=>g.Owner.Value).ThenBy(g=>g.Seller.Value).ToArray());
         _paidRates=PaidTerminalGrants.ToDictionary(g=>(g.Owner,g.Seller),g=>g.TariffMicroPerWholeCargoUnit);
+        var groundGrants=paidGroundGrants?.ToArray() ?? Array.Empty<SuefPaidGroundGrant>();
+        if(groundGrants.Any(g=>g is null||!g.Owner.IsValid||!g.Seller.IsValid||g.Owner==g.Seller||
+            g.TariffMicroPerWholeCargoUnit==0UL||g.TariffMicroPerWholeCargoUnit>ulong.MaxValue/2UL)||
+            groundGrants.Select(g=>(g.Owner,g.Seller)).Distinct().Count()!=groundGrants.Length)
+            throw new ArgumentException("Paid ground grants require unique directional pairs and positive representable tariffs.");
+        PaidGroundGrants=Array.AsReadOnly(groundGrants.OrderBy(g=>g.Owner.Value).ThenBy(g=>g.Seller.Value).ToArray());
+        _groundRates=PaidGroundGrants.ToDictionary(g=>(g.Owner,g.Seller),g=>g.TariffMicroPerWholeCargoUnit);
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -203,8 +217,9 @@ internal sealed class SuefBoundNaturalLogistics
             state.Transport.IsInitialized)
             throw new ArgumentException("Exact natural-only SUEF session required.",nameof(session));
         var roster=state.Civilizations.Civilizations.ToHashSet();
-        if(PaidTerminalGrants.Any(g=>!roster.Contains(g.Owner)||!roster.Contains(g.Seller)))
-            throw new InvalidOperationException("Paid terminal grant outside the bound civilization roster.");
+        if(PaidTerminalGrants.Any(g=>!roster.Contains(g.Owner)||!roster.Contains(g.Seller))||
+            PaidGroundGrants.Any(g=>!roster.Contains(g.Owner)||!roster.Contains(g.Seller)))
+            throw new InvalidOperationException("Paid service grant outside the bound civilization roster.");
         var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();
         var aquatic=new Dictionary<CivilizationId,SuefAquaticResourceScope>();
         // Use only commissioned project money, never all reserved funds.
@@ -228,7 +243,7 @@ internal sealed class SuefBoundNaturalLogistics
             // Exact surface reference and canonical observation comparison
             // are checked by the existing session and prepared providers.
             var territory=new SuefCivilizationTerritorySnapshot(owner,revealed);
-            land.Add(owner,_ground.FreezeActivatedTerritory(revealed,owner,active));
+            land.Add(owner,_ground.FreezeActivatedTerritory(revealed,owner,active,_groundRates));
             // Keep natural coverage own-only. Paid built eligibility is
             // separate, directional and frozen for the entire session.
             var builtOwners=PaidTerminalGrants.Where(g=>g.Seller==owner).Select(g=>g.Owner).Append(owner);

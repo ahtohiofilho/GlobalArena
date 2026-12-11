@@ -57,8 +57,9 @@ public sealed class SuefPreparedLandFreight
     // The prepared natural stock is immutable; no planet-wide reindex
     // per close and no second persistent capital balance.
     internal SuefFrozenLandFreight FreezeActivatedTerritory(SuefRevealedTerritorySnapshot territory,
-        CivilizationId seller,IReadOnlyDictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)> active)
-        => FreezeCore(territory,seller,null,null,0U,active);
+        CivilizationId seller,IReadOnlyDictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)> active,
+        IReadOnlyDictionary<(CivilizationId Owner,CivilizationId Seller),ulong>? paidRates=null)
+        => FreezeCore(territory,seller,null,null,0U,active,paidRates);
 
     /// <summary>Experimental opening history, scoped to this physical identity
     /// and explicit inventory. Histories are shared physical resources, not
@@ -93,7 +94,8 @@ public sealed class SuefPreparedLandFreight
     private SuefFrozenLandFreight FreezeCore(SuefRevealedTerritorySnapshot territory, CivilizationId seller,
         IReadOnlyDictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)>? congestion,
         IReadOnlyDictionary<FoundationUseConsolidationKey, uint>? memory, uint groundPenaltyMicro,
-        IReadOnlyDictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)>? active=null)
+        IReadOnlyDictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)>? active=null,
+        IReadOnlyDictionary<(CivilizationId Owner,CivilizationId Seller),ulong>? paidRates=null)
     {
         if (!seller.IsValid) throw new ArgumentException("Valid seller required.", nameof(seller));
         var known = _topology.CaptureTerritory(territory);
@@ -127,18 +129,23 @@ public sealed class SuefPreparedLandFreight
             ulong surcharge = congestion?.GetValueOrDefault(resource).Forward ?? 0UL;
             ulong rate = checked(FoundationUniversalUseConsolidationPreview.Quote(
                 key.Kind, free, groundPenaltyMicro, residual) + surcharge);
-            if (rate == ulong.MaxValue) throw new OverflowException("Reserved unreachable rate.");
+            // Only an explicitly agreed foreign commissioned service is charged.
+            // Without an agreement the existing ground crossing remains available.
+            ulong toll=row.InfrastructureOwner is { } owner && owner!=seller &&
+                row.CommittedInvestmentMoneyMicro.GetValueOrDefault()!=0UL
+                ? checked(2UL*(paidRates?.GetValueOrDefault((owner,seller)) ?? 0UL)) : 0UL;
+            if (checked(rate+toll) == ulong.MaxValue) throw new OverflowException("Reserved unreachable rate.");
             void Add(PhysicalTacticalTileId a, PhysicalTacticalTileId b)
             {
                 ulong from = a.FineStrategicCellId.Value;
                 if (!graph.TryGetValue(from, out var list)) graph.Add(from, list = new());
-                list.Add(new(b.FineStrategicCellId.Value, edge.Edge, rate, 0UL, null));
+                list.Add(new(b.FineStrategicCellId.Value, edge.Edge, rate, toll, row.InfrastructureOwner));
             }
             Add(edge.A, edge.B); Add(edge.B, edge.A);
             mixedLinks.Add(new(FoundationMixedLocation.Ground(edge.A.FineStrategicCellId),
                 FoundationMixedLocation.Ground(edge.B.FineStrategicCellId), FoundationMixedFreightLinkKind.Ground,
                 rate, rate, row.CargoMicroAtReferenceLoad, GroundEdge: edge.Edge.FineStrategicEdgeId,
-                InventoryEdge: edge.Edge, InfrastructureOwner: row.InfrastructureOwner));
+                InventoryEdge: edge.Edge, InfrastructureOwner: row.InfrastructureOwner, SellerTariffHalfMicro:toll));
             quoted++;
         }
         return new(_topology.Identity, seller, territory.RiverCutoffRaw, known.Land, graph, quoted, mixedLinks,profiles);
@@ -190,13 +197,13 @@ public sealed class SuefFrozenLandFreight
             var surcharge=prior.GetValueOrDefault(resource)?.ForwardNextSurchargeHalfMicro ?? 0UL;
             ulong rate=checked(FoundationUniversalUseConsolidationPreview.Quote(key.Kind,profile.ForwardFreeHalfMicro,
                 penalty,memory.GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale))+surcharge);
-            if (rate==ulong.MaxValue) throw new OverflowException("Reserved unreachable rate.");
+            if (checked(rate+link.SellerTariffHalfMicro)==ulong.MaxValue) throw new OverflowException("Reserved unreachable rate.");
             var priced=link with { AtoBHalfMicro=rate,BtoAHalfMicro=rate };
             links.Add(priced);
             void Add(FoundationMixedLocation from,FoundationMixedLocation to)
             {
                 if (!graph.TryGetValue(from.Ordinal,out var list)) graph.Add(from.Ordinal,list=new());
-                list.Add(new(to.Ordinal,link.InventoryEdge!.Value,rate,0UL,null));
+                list.Add(new(to.Ordinal,link.InventoryEdge!.Value,rate,link.SellerTariffHalfMicro,link.InfrastructureOwner));
             }
             Add(link.A,link.B); Add(link.B,link.A);
         }
