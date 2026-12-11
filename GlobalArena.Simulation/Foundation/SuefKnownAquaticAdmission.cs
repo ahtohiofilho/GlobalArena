@@ -1,0 +1,102 @@
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+/// <summary>Frozen experimental aquatic admission on an already revealed
+/// physical territory. Knowledge is not a port license or ship capability.</summary>
+public sealed record SuefKnownAquaticServices(
+    IReadOnlyList<FoundationAquaticLocation> Water,
+    IReadOnlyList<FoundationAquaticPortQuote> Ports,
+    IReadOnlyList<SuefAdmittedWaterLink> Links);
+
+/// <summary>Prepare the physical providers together; derive candidates only
+/// from revealed tiles and incident geometry. A positive residual river can
+/// be known even below the visual cutoff. No discovery mutation, inferred
+/// operational permission, regional shortcut, or authoritative naval fog.
+/// The caller supplies explicitly eligible terminal quotes for this snapshot.</summary>
+public sealed class SuefKnownAquaticAdmission
+{
+    private readonly SuefRetentionIntegratedCandidate _surface;
+    private readonly StrategicTopology _topology;
+    public SuefPreparedLandTopology LandTopology { get; }
+    public SuefPreparedAquaticFreight WaterFreight { get; }
+
+    public SuefKnownAquaticAdmission(SuefRetentionIntegratedCandidate surface,ulong seaRate)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        _surface=surface;
+        _topology=surface.Source.World.PhysicalTopology;
+        LandTopology=new(surface);
+        WaterFreight=new(surface,seaRate);
+        if(LandTopology.Identity!=WaterFreight.Identity)
+            throw new InvalidOperationException("Physical preparation identities disagree.");
+    }
+
+    public SuefKnownAquaticServices Capture(SuefMovementExplorationCandidate scout,
+        IEnumerable<FoundationAquaticPortQuote> eligiblePorts)
+    {
+        ArgumentNullException.ThrowIfNull(scout);
+        ArgumentNullException.ThrowIfNull(eligiblePorts);
+        // Also enforces exact surface-instance provenance of the scout.
+        var land=LandTopology.Capture(scout);
+        var landIds=land.Land.Select(t=>t.FineStrategicCellId).ToHashSet();
+        var known=scout.KnownTiles.Select(t=>t.FineStrategicCellId).ToHashSet();
+        StrategicCell Cell(StrategicCellId id)=>_topology.Cells[checked((int)id.Value-1)];
+        StrategicEdge Edge(StrategicEdgeId id)=>_topology.Edges[checked((int)id.Value-1)];
+        StrategicVertex Vertex(StrategicVertexId id)=>_topology.Vertices[checked((int)id.Value-1)];
+        var wet=known.Where(c=>_surface.SurfaceAt(c)==FoundationFineSurfaceKind.OpenWater)
+            .Select(FoundationAquaticLocation.Sea).ToHashSet();
+        foreach(var id in landIds.SelectMany(c=>Cell(c).IncidentEdgeIds).Distinct())
+        {
+            var edge=Edge(id);
+            if(!edge.IncidentCellIds.All(landIds.Contains) ||
+                !edge.IncidentVertexIds.All(v=>Vertex(v).IncidentCellIds.All(known.Contains)))
+                continue;
+            if(WaterFreight.QuoteReach(id).HasValue)
+                wet.Add(FoundationAquaticLocation.River(id));
+        }
+
+        var ordered=wet.OrderBy(w=>w.Kind).ThenBy(w=>w.Ordinal).ToArray();
+        var pairs=new List<SuefAdmittedWaterLink>();
+        foreach(var a in ordered)
+        {
+            var candidates=new HashSet<FoundationAquaticLocation>();
+            void AtVertex(StrategicVertexId id)
+            {
+                var vertex=Vertex(id);
+                foreach(var c in vertex.IncidentCellIds) candidates.Add(FoundationAquaticLocation.Sea(c));
+                foreach(var e in vertex.IncidentEdgeIds) candidates.Add(FoundationAquaticLocation.River(e));
+            }
+            if(a.Kind==FoundationAquaticLocationKind.SeaTile)
+            {
+                var tile=Cell(new StrategicCellId(a.Ordinal));
+                foreach(var c in tile.AdjacentCellIds) candidates.Add(FoundationAquaticLocation.Sea(c));
+                foreach(var v in tile.IncidentVertexIds) AtVertex(v);
+            }
+            else
+            {
+                foreach(var v in Edge(new StrategicEdgeId(a.Ordinal)).IncidentVertexIds) AtVertex(v);
+            }
+            foreach(var b in candidates.Where(wet.Contains).OrderBy(w=>w.Kind).ThenBy(w=>w.Ordinal))
+            {
+                // Canonical unordered pair; QuoteWaterLink validates the
+                // exact physical join and both directional rate witnesses.
+                if(((int)a.Kind,a.Ordinal).CompareTo(((int)b.Kind,b.Ordinal))>=0) continue;
+                if(WaterFreight.QuoteWaterLink(a,b) is not null) pairs.Add(new(a,b));
+            }
+        }
+        var ports=new List<FoundationAquaticPortQuote>();
+        var admitted=new HashSet<FoundationAquaticBankAccess>();
+        foreach(var p in eligiblePorts)
+        {
+            ArgumentNullException.ThrowIfNull(p);
+            if(!landIds.Contains(p.Access.Land) || !wet.Contains(p.Access.Water)) continue;
+            if(WaterFreight.QuotePortAccess(p) is null || !admitted.Add(p.Access))
+                throw new ArgumentException("Invalid or duplicate known terminal.",nameof(eligiblePorts));
+            ports.Add(p);
+        }
+        return new(Array.AsReadOnly(ordered),
+            Array.AsReadOnly(ports.OrderBy(p=>p.Access.Land.Value).ThenBy(p=>p.Access.Water.Kind)
+                .ThenBy(p=>p.Access.Water.Ordinal).ToArray()),Array.AsReadOnly(pairs.ToArray()));
+    }
+}
