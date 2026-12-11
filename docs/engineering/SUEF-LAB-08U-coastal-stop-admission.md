@@ -1,0 +1,7 @@
+# LAB-08U — known coastal stop admission and initial quote
+
+Base #1091 / e2614e439420dfa96529e1b81f175a3b15563c22: 8/8 tests in 15.8278s, five reviewed classes, five checks approved. LAB08T cargo history remote 512334 -> 521309, finite 3, memory 5, sea memory half 5602.
+
+First increment of the approved explicit coastal stop design. Capture only known, geometrically exact land/sea accesses with declared and matching coastal stock and actual opening inventory. Natural NoNaturalCoverage permits a stop, not a transfer; foreign eligible built service requires positive tariff, exact asset and activated capital; hostile/unowned or missing asset excluded. Return stationary water location, same MaritimeAccess resource identity, one directional crossing price (half the unload/reload pair) and corresponding owner tariff. No capability change, fabricated crossing or transfer permission. No change to existing freight search, settlement or history in this increment. Next integrate stop transition into native nonlinear frontier and receipt/physical load contracts, then lagged quote and calibration. Do not use this quote as a complete route witness.
+
+Existing G48 fixture exercises natural deserted coast, no port permission, known/unknown territory, foreign price and title, denied/missing/zero tariff, geometry kind, duplicate and mismatched stock. Explicit CI classes: SUEF movement/exploration integration and native maritime autonomy (price convention and existing continuity). No changes to canonical state, UI, depth, no full regression. Draft, no merge; CI pending.

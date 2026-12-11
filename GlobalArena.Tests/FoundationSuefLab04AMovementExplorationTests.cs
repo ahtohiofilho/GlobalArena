@@ -831,6 +831,50 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.Throws<ArgumentException>(()=>PaidScope(noPrior,CoastInventory(100_000UL),
                             coastStock with { ActivatedCapitalMicro=301UL },otherOwnStock));
                         Assert.Throws<ArgumentException>(()=>paidScope.Freeze(otherTerritory.Freeze().FreezeLand(landProvider),null,0U));
+                        // LAB08U: stop rights are not transfer rights. A
+                        // deserted known coast can offer a stationary stop
+                        // even with no prior work, but cannot launch freight.
+                        var naturalCoastStock=new SuefAquaticTerminalStock(coastNatural,
+                            PhysicalTransportOwnershipKind.NoInfrastructure);
+                        var naturalCoastInventory=PhysicalTransportInfrastructureRuntimeState.CreateInitial(new[]
+                        {
+                            new PhysicalTransportEdgeRuntimeRecord(coastEdge,PhysicalTransportOwnershipKind.NoInfrastructure,
+                                null,coastNatural.NaturalUnitCostMicro,coastNatural.ReferenceCargoMicro,0UL,
+                                coastNatural.ReferenceConstructionMoneyMicro)
+                        });
+                        Assert.Empty(noPrior.CaptureTerminalRights(sharedOpening,new[]{naturalCoastStock}).Services.Ports);
+                        var desertScale=Assert.Single(noPrior.CaptureCoastalScales(sharedOpening,
+                            new[]{naturalCoastStock},naturalCoastInventory));
+                        Assert.Equal(FoundationMixedLocation.Water(coastNatural.Access.Water),desertScale.At);
+                        Assert.Equal(coastEdge,desertScale.InventoryEdge);
+                        Assert.Equal(new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,
+                            coastNatural.Access.Land.Value,coastNatural.Access.Water.Ordinal),desertScale.Resource);
+                        Assert.Equal(freight.QuotePortAccess(coastNatural)!.AtoBHalfMicro,desertScale.TotalHalfMicro);
+                        Assert.Equal(0UL,desertScale.TariffHalfMicro);
+                        Assert.Null(desertScale.InfrastructureOwner);
+                        var foreignScale=Assert.Single(noPrior.CaptureCoastalScales(sharedOpening,
+                            new[]{coastStock},CoastInventory(100_000UL)));
+                        Assert.Equal(desertScale.At,foreignScale.At);
+                        Assert.Equal(desertScale.Resource,foreignScale.Resource);
+                        Assert.Equal(paidLink.AtoBHalfMicro,foreignScale.PhysicalHalfMicro);
+                        Assert.Equal(paidLink.SellerTariffHalfMicro,foreignScale.TariffHalfMicro);
+                        Assert.Equal(otherOwner,foreignScale.InfrastructureOwner!.Value);
+                        Assert.Equal(300UL,foreignScale.ActivatedCapitalMicro);
+                        Assert.True(foreignScale.PhysicalHalfMicro<desertScale.PhysicalHalfMicro);
+                        Assert.Empty(noPrior.CaptureCoastalScales(opening,new[]{naturalCoastStock},naturalCoastInventory));
+                        Assert.Empty(noPrior.CaptureCoastalScales(sharedOpening,new[]{coastStock},CoastInventory(0UL)));
+                        Assert.Empty(noPrior.CaptureCoastalScales(sharedOpening,new[]{coastStock},inventory));
+                        Assert.Empty(Work(1UL,null,null,seller).CaptureCoastalScales(sharedOpening,
+                            new[]{coastStock},CoastInventory(100_000UL)));
+                        Assert.Throws<ArgumentException>(()=>noPrior.CaptureCoastalScales(sharedOpening,
+                            new[]{naturalCoastStock},CoastInventory(100_000UL)));
+                        Assert.Throws<ArgumentException>(()=>noPrior.CaptureCoastalScales(sharedOpening,
+                            new[]{naturalStock},naturalCoastInventory));
+                        Assert.Throws<ArgumentException>(()=>noPrior.CaptureCoastalScales(sharedOpening,
+                            new[]{coastStock with { ActivatedCapitalMicro=301UL }},CoastInventory(100_000UL)));
+                        Assert.Throws<ArgumentException>(()=>noPrior.CaptureCoastalScales(sharedOpening,
+                            new[]{naturalCoastStock,naturalCoastStock},naturalCoastInventory));
+                        Console.WriteLine($"LAB08U coast={coastEdge.FineStrategicEdgeId.Value} desert_half={desertScale.TotalHalfMicro} paid_half={foreignScale.TotalHalfMicro} no_transfer_license=true");
                         // LAB08P: each bank of the same physical reach
                         // owns independent capital and title; the transverse
                         // ground inventory remains untouched.
