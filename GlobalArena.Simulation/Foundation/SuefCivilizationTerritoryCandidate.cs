@@ -226,7 +226,7 @@ public sealed class SuefPriorAquaticWork
                 asset.CargoMicroAtReferenceLoad!=natural.ReferenceCargoMicro ||
                 asset.NaturalConstructionCostMoneyMicro!=natural.ReferenceConstructionMoneyMicro ||
                 row.ActivatedCapitalMicro>asset.CommittedInvestmentMoneyMicro.GetValueOrDefault())
-                throw new ArgumentException("Coastal stop stock does not match opening inventory.",nameof(inventory));
+                throw new ArgumentException("Coastal stop stock does not match opening inventory.",nameof(assets));
             ulong tariff=0;
             if (permission.Right==SuefAquaticTerminalRight.ForeignBuiltRequiresSettlement)
             {
