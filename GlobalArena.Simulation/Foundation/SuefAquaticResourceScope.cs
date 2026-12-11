@@ -1,0 +1,172 @@
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+/// <summary>Detached aquatic resource scope for an explicitly admitted graph.
+/// Uses existing finite profiles, directional surcharge and universal memory.
+/// No authoritative settlement, vessel permission, or cross-turn cache.</summary>
+internal sealed class SuefAquaticResourceScope
+{
+    private sealed record SuefAquaticRatePart(FoundationUseConsolidationKey MemoryKey,
+        FoundationLogisticsResourceProfile? Profile, ulong FreeAB, ulong FreeBA, bool ForwardAB);
+    private sealed record SuefAquaticQuotedService(FoundationSpillMixedLink Link, SuefAquaticRatePart[] Parts);
+    private readonly List<SuefAquaticQuotedService> _services = new();
+    private readonly Dictionary<(FoundationMixedLocation From,FoundationMixedLocation To),SuefAquaticQuotedService> _serviceIndex = new();
+    private readonly Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile> _profiles = new();
+    private readonly Dictionary<FoundationUseConsolidationKey,ulong> _references = new();
+    private readonly SuefPhysicalGeographyIdentity _identity;
+
+    internal SuefAquaticResourceScope(SuefPreparedAquaticFreight provider,
+        IEnumerable<FoundationAquaticPortQuote> ports, IEnumerable<SuefAdmittedWaterLink> water,
+        FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo, ulong seaLearningCargo)
+    {
+        _identity = provider.Identity;
+        if (seaLearningCargo == 0UL || seaLearningCargo == ulong.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(seaLearningCargo));
+        _ = FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(referenceFlow,referenceFlow,referenceCargo);
+        SuefAquaticRatePart Finite(FoundationLogisticsResourceProfile p, bool forward)
+        {
+            if (_profiles.TryGetValue(p.Resource,out var old) && old != p)
+                throw new ArgumentException("Conflicting finite resource profiles.");
+            _profiles[p.Resource] = p;
+            var key = FoundationUniversalUseConsolidationPreview.Finite(p.Resource);
+            _references[key] = p.NaturalReferenceCargoMicro;
+            return new(key,p,forward ? p.ForwardFreeHalfMicro : p.ReverseFreeHalfMicro,
+                forward ? p.ReverseFreeHalfMicro : p.ForwardFreeHalfMicro,forward);
+        }
+        void Add(FoundationSpillMixedLink link, SuefAquaticRatePart[] parts)
+        {
+            if (parts.Aggregate(0UL,(sum,p) => checked(sum+p.FreeAB)) != link.AtoBHalfMicro ||
+                parts.Aggregate(0UL,(sum,p) => checked(sum+p.FreeBA)) != link.BtoAHalfMicro)
+                throw new InvalidOperationException("Physical resource split disagrees with free quote.");
+            var service = new SuefAquaticQuotedService(link,parts);
+            if (!_serviceIndex.TryAdd((link.A,link.B),service) || !_serviceIndex.TryAdd((link.B,link.A),service))
+                throw new ArgumentException("Duplicate aquatic service.");
+            _services.Add(service);
+        }
+        foreach (var p in ports)
+        {
+            var link = provider.QuotePortAccess(p) ?? throw new ArgumentException("Unquoted port.");
+            var key = new FoundationLogisticsResourceKey(
+                p.Access.Water.Kind == FoundationAquaticLocationKind.RiverEdge
+                    ? FoundationLogisticsResourceKind.RiverBankAccess : FoundationLogisticsResourceKind.MaritimeAccess,
+                p.Access.Land.Value,p.Access.Water.Ordinal);
+            Add(link,new[] { Finite(new(key,link.AtoBHalfMicro,link.BtoAHalfMicro,p.ReferenceCargoMicro,
+                sensitivity.PortMicro,p.HypotheticalActivatedCapitalMicro,p.ReferenceConstructionMoneyMicro),true) });
+        }
+        foreach (var pair in water)
+        {
+            var link = provider.QuoteWaterLink(pair.A,pair.B) ?? throw new ArgumentException("Unquoted water adjacency.");
+            var join = provider.ObserveJoin(pair.A,pair.B)!;
+            var parts = new List<SuefAquaticRatePart>();
+            foreach (var half in join.RiverHalves)
+            {
+                var rate = provider.QuoteReach(half.Edge)!.Value;
+                bool leaving = pair.A.Kind == FoundationAquaticLocationKind.RiverEdge && pair.A.Ordinal == half.Edge.Value;
+                bool forward = provider.DownstreamAt(half.Edge,half.Endpoint,leaving);
+                var key = new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverHalfReach,
+                    half.Edge.Value,half.Endpoint.Value);
+                ulong capacity = FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(
+                    provider.ResidualFlow(half.Edge),referenceFlow,referenceCargo);
+                parts.Add(Finite(new(key,rate.DownstreamUnitCostMicro,rate.UpstreamUnitCostMicro,capacity,sensitivity.RiverMicro),forward));
+            }
+            if (join.OpenWaterBorder.HasValue || pair.A.Kind != pair.B.Kind)
+            {
+                var key = join.OpenWaterBorder.HasValue
+                    ? FoundationUniversalUseConsolidationPreview.Sea(link.A,link.B)
+                    : FoundationUniversalUseConsolidationPreview.MouthSea(link.A,link.B);
+                _references[key] = seaLearningCargo;
+                ulong ab = checked(link.AtoBHalfMicro - parts.Aggregate(0UL,(sum,p)=>checked(sum+p.FreeAB)));
+                ulong ba = checked(link.BtoAHalfMicro - parts.Aggregate(0UL,(sum,p)=>checked(sum+p.FreeBA)));
+                if (ab == 0UL || ab != ba) throw new InvalidOperationException("Invalid open-water component.");
+                parts.Add(new(key,null,ab,ba,true));
+            }
+            Add(link,parts.ToArray());
+        }
+    }
+
+    internal sealed class SuefAquaticHistory
+    {
+        internal SuefAquaticResourceScope Scope { get; }
+        internal IReadOnlyList<FoundationLogisticsResourceQuote> Quotes { get; }
+        internal IReadOnlyDictionary<FoundationUseConsolidationKey,uint> Memory { get; }
+        internal SuefAquaticHistory(SuefAquaticResourceScope scope,IReadOnlyList<FoundationLogisticsResourceQuote> quotes,
+            IReadOnlyDictionary<FoundationUseConsolidationKey,uint> memory)
+        {
+            Scope=scope; Quotes=Array.AsReadOnly(quotes.ToArray());
+            Memory=new System.Collections.ObjectModel.ReadOnlyDictionary<FoundationUseConsolidationKey,uint>(
+                memory.ToDictionary(p=>p.Key,p=>p.Value));
+        }
+    }
+
+    private FoundationSpillMixedLink[] Reprice(SuefAquaticHistory? prior,uint penalty)
+    {
+        if (prior is not null && !ReferenceEquals(prior.Scope,this))
+            throw new ArgumentException("History belongs to another prepared resource scope.");
+        var quotes=prior?.Quotes.ToDictionary(q=>q.Profile.Resource);
+        return _services.Select(s =>
+        {
+            ulong Rate(SuefAquaticRatePart part,bool ab)
+            {
+                ulong free=ab?part.FreeAB:part.FreeBA;
+                uint residual=prior?.Memory.GetValueOrDefault(part.MemoryKey,FoundationGroundUseConsolidationPreview.ShareScale)
+                    ?? FoundationGroundUseConsolidationPreview.ShareScale;
+                ulong surcharge=0;
+                if (part.Profile is { } p && quotes is not null && quotes.TryGetValue(p.Resource,out var q))
+                    surcharge=ab==part.ForwardAB?q.ForwardNextSurchargeHalfMicro:q.ReverseNextSurchargeHalfMicro;
+                return checked(FoundationUniversalUseConsolidationPreview.Quote(part.MemoryKey.Kind,free,penalty,residual)+surcharge);
+            }
+            return s.Link with { AtoBHalfMicro=s.Parts.Aggregate(0UL,(sum,p)=>checked(sum+Rate(p,true))),
+                BtoAHalfMicro=s.Parts.Aggregate(0UL,(sum,p)=>checked(sum+Rate(p,false))) };
+        }).ToArray();
+    }
+
+    internal SuefFrozenMixedFreight Freeze(SuefFrozenLandFreight land,SuefAquaticHistory? prior,uint penalty) =>
+        new(land,_identity,Reprice(prior,penalty));
+
+    /// <summary>Project hypothetical cargo from selected, cost-audited graph
+    /// witnesses. Ground crossings remain the separate terrestrial ledger.
+    /// Both directions consume the same physical resource once per traversal.</summary>
+    internal SuefAquaticHistory Next(SuefFrozenMixedFreight graph,
+        IEnumerable<(FoundationMixedLocation Origin, FoundationSpillMixedRoute Route,ulong Cargo)> traffic,
+        SuefAquaticHistory? prior,uint penalty,uint congestionRelaxation,uint learningRelaxation)
+    {
+        if (graph.Identity != _identity) throw new ArgumentException("Foreign graph.");
+        var quoted=Reprice(prior,penalty);
+        bool Same(FoundationSpillMixedLink a,FoundationSpillMixedLink b) =>
+            a==b || a==(b with { A=b.B,B=b.A,AtoBHalfMicro=b.BtoAHalfMicro,BtoAHalfMicro=b.AtoBHalfMicro });
+        var graphLinks=graph.Links.ToHashSet();
+        var admitted=graph.Links.Where(l=>l.Kind!=FoundationMixedFreightLinkKind.Ground)
+            .SelectMany(l=>new[] { (Key:(l.A,l.B),Link:l),(Key:(l.B,l.A),Link:l) })
+            .ToDictionary(p=>p.Key,p=>p.Link);
+        if (admitted.Count!=2*quoted.Length || quoted.Any(q=>!admitted.TryGetValue((q.A,q.B),out var l) || !Same(l,q)))
+            throw new ArgumentException("Graph does not match opening aquatic quotes.");
+        var loads=new Dictionary<FoundationLogisticsResourceKey,ulong>();
+        var observed=new Dictionary<FoundationUseConsolidationKey,ulong>();
+        foreach(var row in traffic)
+        {
+            if (row.Cargo==0UL) throw new ArgumentException("Positive cargo required.");
+            var at=row.Origin; ulong cost=0;
+            foreach(var link in row.Route.Links)
+            {
+                if (!graphLinks.Contains(link) || (at!=link.A && at!=link.B))
+                    throw new ArgumentException("Unquoted or disconnected route witness.");
+                bool ab=at==link.A; at=ab?link.B:link.A;
+                cost=checked(cost+(ab?link.AtoBHalfMicro:link.BtoAHalfMicro));
+                if (link.Kind==FoundationMixedFreightLinkKind.Ground) continue;
+                foreach(var part in _serviceIndex[(link.A,link.B)].Parts)
+                {
+                    observed[part.MemoryKey]=checked(observed.GetValueOrDefault(part.MemoryKey)+row.Cargo);
+                    if(part.Profile is { } p)
+                        loads[p.Resource]=checked(loads.GetValueOrDefault(p.Resource)+row.Cargo);
+                }
+            }
+            if(cost!=row.Route.CostHalfMicro) throw new ArgumentException("Route cost mismatch.");
+        }
+        var next=FoundationLogisticsResourceCongestionPreview.Next(_profiles.Values,
+            loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,prior?.Quotes);
+        var memory=FoundationUniversalUseConsolidationPreview.Next(_references,observed,
+            prior?.Memory ?? new Dictionary<FoundationUseConsolidationKey,uint>(),learningRelaxation);
+        return new(this,next,memory);
+    }
+}

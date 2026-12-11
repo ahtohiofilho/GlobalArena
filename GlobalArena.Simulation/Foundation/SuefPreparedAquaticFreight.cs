@@ -32,6 +32,17 @@ public sealed class SuefPreparedAquaticFreight
         _original = surface.Source.Edges.ToDictionary(r => r.Flow.Edge);
     }
 
+    internal long ResidualFlow(StrategicEdgeId id) => _flows[id].FlowRaw;
+    internal bool DownstreamAt(StrategicEdgeId id, StrategicVertexId endpoint, bool leaving)
+    {
+        var flow = _flows[id];
+        if (endpoint != flow.From && endpoint != flow.To)
+            throw new ArgumentException("Foreign river endpoint.");
+        return leaving ? endpoint == flow.To : endpoint == flow.From;
+    }
+    internal SuefAquaticJoinObservation? ObserveJoin(FoundationAquaticLocation a, FoundationAquaticLocation b) =>
+        _continuity.LinkBetween(a,b);
+
     public FoundationRiverDirectionalRate? QuoteReach(StrategicEdgeId id)
     {
         if (!_flows.TryGetValue(id, out var flow)) return null;
