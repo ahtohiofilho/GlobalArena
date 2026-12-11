@@ -1,0 +1,116 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+
+namespace GlobalArena.World;
+
+/// <summary>Detached physical identity only, independent of regional
+/// aggregation. Not RuntimeWorldBinding, a save version or a signed
+/// economic snapshot. Version 1 binds the actual LAB terrain and runoff
+/// fields, topology, retention profile and final surface.</summary>
+public sealed record SuefPhysicalGeographyIdentity(
+    int FormatVersion, string Sha256Hex, GoldbergParameters PhysicalParameters,
+    ulong Seed, int TileCount);
+
+public static class SuefPhysicalGeographySignature
+{
+    public const int CurrentFormatVersion = 1;
+
+    /// <summary>Compute once per immutable physical surface. Do not call
+    /// per seller, route or economic close. Regional membership, dynamic
+    /// knowledge, capital, mineral projection and logistics policy need
+    /// separate binding; they are not implied by this digest.</summary>
+    public static SuefPhysicalGeographyIdentity Compute(SuefRetentionIntegratedCandidate surface)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        var drainage = surface.Source;
+        var world = drainage.World;
+        var topology = world.PhysicalTopology;
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void U(ulong value)
+        {
+            Span<byte> bytes = stackalloc byte[8];
+            BinaryPrimitives.WriteUInt64BigEndian(bytes, value);
+            hash.AppendData(bytes);
+        }
+        void S(long value) => U(unchecked((ulong)value));
+        // Distinct domain from every existing worldgen/runtime format.
+        U(0x5355454650485931UL); // SUEFPHY1
+        U(CurrentFormatVersion);
+        U(world.Seed);
+        S(topology.Parameters.M); S(topology.Parameters.N);
+        S(world.SeaLevelRaw);
+        S(surface.GeometryProfile.BaseLossPerTileRaw);
+        S(surface.GeometryProfile.MinimumLakeDepthSumRaw);
+        S(surface.Loss.CoefficientRaw);
+        S(topology.Cells.Count); S(topology.Edges.Count); S(topology.Vertices.Count);
+        if (world.Tiles.Count != topology.Cells.Count)
+            throw new InvalidOperationException("Incomplete physical field.");
+        for (int i = 0; i < topology.Cells.Count; i++)
+        {
+            var cell = topology.Cells[i];
+            var tile = world.Tiles[i];
+            if (cell.Id.Value != (ulong)i + 1UL ||
+                tile.Id != new PhysicalTacticalTileId(topology.Parameters, cell.Id))
+                throw new InvalidOperationException("Noncanonical physical tile identity.");
+            U(cell.Id.Value);
+            // Preserve actual incidence ordering: integer runoff remainders
+            // may depend on the order, not just the unordered membership.
+            S(cell.AdjacentCellIds.Count);
+            foreach (var id in cell.AdjacentCellIds) U(id.Value);
+            S(cell.IncidentEdgeIds.Count);
+            foreach (var id in cell.IncidentEdgeIds) U(id.Value);
+            S(cell.IncidentVertexIds.Count);
+            foreach (var id in cell.IncidentVertexIds) U(id.Value);
+            S(tile.ElevationRaw); S(tile.MoistureRaw);
+            S(tile.TemperatureRaw); S(tile.ReliefRaw);
+            U((ulong)tile.TerrainCandidate); U((ulong)tile.SurfaceCandidate);
+            U((ulong)surface.TerrainAt(cell.Id)); U((ulong)surface.SurfaceAt(cell.Id));
+        }
+        foreach (var edge in topology.Edges)
+        {
+            U(edge.Id.Value);
+            S(edge.IncidentCellIds.Count);
+            foreach (var id in edge.IncidentCellIds) U(id.Value);
+            S(edge.IncidentVertexIds.Count);
+            foreach (var id in edge.IncidentVertexIds) U(id.Value);
+        }
+        foreach (var vertex in topology.Vertices)
+        {
+            U(vertex.Id.Value);
+            S(vertex.IncidentCellIds.Count);
+            foreach (var id in vertex.IncidentCellIds) U(id.Value);
+        }
+        S(drainage.SpillLevelsSumRaw.Count);
+        foreach (var row in drainage.SpillLevelsSumRaw.OrderBy(p => p.Key.Value))
+        {
+            U(row.Key.Value); S(row.Value);
+        }
+        S(drainage.Edges.Count);
+        foreach (var row in drainage.Edges.OrderBy(e => e.Flow.Edge.Value))
+        {
+            U(row.Flow.Edge.Value); U(row.Flow.From.Value);
+            U(row.Flow.To.Value); S(row.Flow.FlowRaw);
+        }
+        S(surface.Edges.Count);
+        foreach (var row in surface.Edges.OrderBy(e => e.Residual.Edge.Value))
+        {
+            U(row.Residual.Edge.Value); U(row.Residual.From.Value);
+            U(row.Residual.To.Value); S(row.Residual.FlowRaw); U((ulong)row.Role);
+        }
+        S(drainage.TotalLiquidRunoffRaw); S(drainage.CoastalRunoffRaw);
+        S(surface.Loss.TotalRequestedLossRaw); S(surface.Loss.Flow.TotalAppliedLossRaw);
+        S(surface.Loss.Flow.CoastalRunoffRaw);
+        string digest = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+        return new(CurrentFormatVersion, digest, topology.Parameters, world.Seed, world.Tiles.Count);
+    }
+
+    /// <summary>Explicit verification boundary, not a per-query check.
+    /// Does not confer runtime or replay authority.</summary>
+    public static void RequireExact(SuefPhysicalGeographyIdentity proposed,
+        SuefRetentionIntegratedCandidate surface)
+    {
+        ArgumentNullException.ThrowIfNull(proposed);
+        if (proposed != Compute(surface))
+            throw new InvalidOperationException("Foreign or altered SUEF physical identity.");
+    }
+}
