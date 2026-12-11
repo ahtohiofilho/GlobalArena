@@ -1369,6 +1369,54 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             dynamicRestored10FC.Advance(Array.Empty<SuefFounderStep>(),serviceOrders:new[]{groundCommand10FC}).Hash);
         Console.WriteLine("LAB10F-C directional_orders=true revocation=true exact_replay=true inactive_policy_committed=true");
 
+        // LAB10G-A: canonical local activity without changing a worker's
+        // profession or explicit opening output quote. No travel/production
+        // overlap or fabricated commodity on a new profession.
+        var stop10GA=new SuefLocalActivityOrder(founderOwner,first09L,Id(coast10C),PhysicalWorkerActivity.Other);
+        var resume10GA=stop10GA with { Activity=PhysicalWorkerActivity.Producing };
+        var activity10GA=new SuefConsecutiveEconomicSession(initial10C,speed10C,
+            provider09P,settlement09Q,cyclePolicy09Q);
+        var idle10GA=activity10GA.Advance(Array.Empty<SuefFounderStep>(),activityOrders:new[]{stop10GA});
+        Assert.Empty(idle10GA.Witness.Supply);
+        Assert.Empty(idle10GA.Witness.ClosedWork);
+        Assert.Equal(2_000_000UL,idle10GA.Witness.Timeline.Aggregate(0UL,(sum,s)=>sum+s.DurationMicro));
+        var idleWorker10GA=Assert.Single(idle10GA.State.Workers.Workers,w=>w.Id==first09L);
+        Assert.Equal(PhysicalWorkerActivity.Other,idleWorker10GA.Activity);
+        Assert.Equal(worker10C.Occupation,idleWorker10GA.Occupation);
+        Assert.Equal(worker10C.Commodity,idleWorker10GA.Commodity);
+        Assert.Equal(worker10C.OutputMicroPerTurn,idleWorker10GA.OutputMicroPerTurn);
+        Assert.Equal(worker10C.TacticalTileId,idleWorker10GA.TacticalTileId);
+        Assert.Throws<ArgumentException>(()=>activity10GA.Advance(new[]{move10C},activityOrders:new[]{resume10GA}));
+        Assert.Throws<ArgumentException>(()=>activity10GA.Advance(Array.Empty<SuefFounderStep>(),
+            activityOrders:new[]{resume10GA,resume10GA}));
+        Assert.Throws<ArgumentException>(()=>activity10GA.Advance(Array.Empty<SuefFounderStep>(),
+            activityOrders:new[]{resume10GA with { Owner=otherOwner09L }}));
+        Assert.Throws<ArgumentException>(()=>activity10GA.Advance(Array.Empty<SuefFounderStep>(),
+            activityOrders:new[]{resume10GA with { Node=Id(neighbor10C) }}));
+        Assert.Same(idle10GA.State,activity10GA.Current);
+        var resumed10GA=activity10GA.Advance(Array.Empty<SuefFounderStep>(),activityOrders:new[]{resume10GA});
+        Assert.Equal(1_250_000UL,Assert.Single(resumed10GA.Witness.Supply).CapacityMicroPerTurn);
+        Assert.Empty(resumed10GA.Witness.AdmittedTerminals);
+        Assert.Single(resumed10GA.Witness.ClosedWork);
+        var next10GA=activity10GA.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Contains(next10GA.Witness.AdmittedTerminals,p=>p.Seller==founderOwner&&p.Access.Land==coast10C);
+        Assert.Equal(idle10GA.State.SuefExploration!.KnownByOwner(founderOwner).ToArray(),
+            next10GA.State.SuefExploration!.KnownByOwner(founderOwner).ToArray());
+        var activityMirror10GA=new SuefConsecutiveEconomicSession(initial10C,speed10C,
+            provider09P,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(idle10GA.Hash,activityMirror10GA.AdvanceVerified(idle10GA.Witness).Hash);
+        Assert.Throws<InvalidOperationException>(()=>activityMirror10GA.AdvanceVerified(resumed10GA.Witness with
+            { ActivityOrders=Array.Empty<SuefLocalActivityOrder>() }));
+        Assert.Equal(resumed10GA.Hash,activityMirror10GA.AdvanceVerified(resumed10GA.Witness).Hash);
+        using var activityArchive10GA=new MemoryStream();
+        SuefEconomicReplayArchive.Write(activityArchive10GA,activity10GA);
+        var activityRestored10GA=SuefEconomicReplayArchive.Read(new MemoryStream(activityArchive10GA.ToArray()),
+            preparedWorld,speed10C,provider09P,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(next10GA.Hash,genesisHasher.Compute(activityRestored10GA.Current));
+        Assert.Equal(activity10GA.Advance(Array.Empty<SuefFounderStep>(),activityOrders:new[]{stop10GA}).Hash,
+            activityRestored10GA.Advance(Array.Empty<SuefFounderStep>(),activityOrders:new[]{stop10GA}).Hash);
+        Console.WriteLine("LAB10G-A local_activity=true full_presence=true prior_work_boundary=true exact_replay=true");
+
 
 
 

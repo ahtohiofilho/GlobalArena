@@ -18,6 +18,10 @@ internal sealed record SuefPhysicalCalendarPolicy(uint EffortUnitsPerTurn)
     }
 }
 
+// Local whole-turn activity change. No caller-provided production quote.
+internal sealed record SuefLocalActivityOrder(CivilizationId Owner,PhysicalWorkerId Worker,
+    PhysicalTacticalTileId Node,PhysicalWorkerActivity Activity);
+
 internal enum SuefCalendarMotionKind : byte { Arrive, Carry, DepartOrContinue }
 
 /// <summary>Derived chronological movement evidence, not a caller event
@@ -79,7 +83,8 @@ internal sealed class SuefPhysicalCalendar
     internal static SuefPhysicalCalendar Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
         SuefPhysicalCalendarPolicy policy,FoundationActivityCommodityDemandPolicy demand,
         IReadOnlyList<SuefEdgeFundingOrder>? funding=null,SuefBoundNaturalLogistics? fundingProvider=null,
-        IReadOnlyList<FoundationConstructionWorkerAssignment>? construction=null)
+        IReadOnlyList<FoundationConstructionWorkerAssignment>? construction=null,
+        IReadOnlyList<SuefLocalActivityOrder>? activityOrders=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -104,6 +109,15 @@ internal sealed class SuefPhysicalCalendar
             if (fundingProvider is null) throw new ArgumentException("Funding needs a bound provider.");
             foreach(var order in funding) fundingProvider.Reserve(fork,order);
         }
+        // Match the native local-event whole-turn boundary: local activity
+        // cannot share a worker's turn with travel or explicit construction.
+        var local=activityOrders ?? Array.Empty<SuefLocalActivityOrder>();
+        if(local.Any(o=>o is null) || local.Select(o=>o.Worker).Distinct().Count()!=local.Count ||
+            local.Any(o=>steps.Any(s=>s.Worker==o.Worker) ||
+                (construction?.Any(a=>a.Worker==o.Worker) ?? false)))
+            throw new ArgumentException("Conflicting local activity orders.",nameof(activityOrders));
+        foreach(var order in local.OrderBy(o=>o.Worker.Value))
+            fork.ApplyVerifiedLocalActivity(order.Owner,order.Worker,order.Node,order.Activity);
         const uint whole=FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro;
         var workers=beginning.Workers.Workers.ToDictionary(w=>w.Id);
         var cursor=workers.Keys.ToDictionary(id=>id,_=>0U);

@@ -51,7 +51,7 @@ internal sealed class SuefFirstEconomicPublication
     {
         using var stream=new MemoryStream();
         using var writer=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        writer.Write("GA-SUEF-CLOSE-V3");
+        writer.Write("GA-SUEF-CLOSE-V4");
         writer.Write(witness.Beginning.ToString()); writer.Write(witness.Ending.ToString());
         writer.Write(witness.ScheduleDigest); writer.Write(witness.TimePolicy.EffortUnitsPerTurn);
         writer.Write(witness.CyclePolicy.Cargo.CargoUnitCode);
@@ -63,6 +63,10 @@ internal sealed class SuefFirstEconomicPublication
         foreach(var order in witness.ServiceOrders)
         { writer.Write((byte)order.Kind); writer.Write(order.Owner.Value); writer.Write(order.Seller.Value);
           writer.Write(order.TariffMicroPerWholeCargoUnit); }
+        writer.Write(witness.ActivityOrders.Count);
+        foreach(var order in witness.ActivityOrders)
+        { writer.Write(order.Owner.Value); writer.Write(order.Worker.Value);
+          writer.Write(order.Node.FineStrategicCellId.Value); writer.Write((uint)order.Activity); }
         writer.Write(witness.ClosedWork.Count);
         foreach(var work in witness.ClosedWork)
         {
