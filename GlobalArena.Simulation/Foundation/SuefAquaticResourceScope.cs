@@ -409,7 +409,9 @@ internal sealed class SuefAquaticResourceScope
                     var key=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
                         link.GroundEdge!.Value.Value);
                     if (!local.TryGetValue(key,out var p) || link.AtoBHalfMicro!=p.ForwardFreeHalfMicro ||
-                        link.BtoAHalfMicro!=p.ReverseFreeHalfMicro || link.SellerTariffHalfMicro!=0UL)
+                        link.BtoAHalfMicro!=p.ReverseFreeHalfMicro ||
+                        (link.SellerTariffHalfMicro!=0UL && (p.ActivatedCapitalMoneyMicro==0UL ||
+                            link.InfrastructureOwner is not { IsValid:true } owner || owner==pair.Key)))
                         throw new ArgumentException("Ground history requires unrepriced opening links.",nameof(land));
                     edges.Add((link.A,link.B),key); edges.Add((link.B,link.A),key);
                 }

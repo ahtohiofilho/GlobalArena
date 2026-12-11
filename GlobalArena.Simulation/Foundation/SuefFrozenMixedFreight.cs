@@ -83,7 +83,7 @@ public sealed class SuefFrozenMixedFreight
         {
             if (link.A == link.B || link.AtoBHalfMicro == 0UL || link.BtoAHalfMicro == 0UL ||
                 link.AtoBHalfMicro == ulong.MaxValue || link.BtoAHalfMicro == ulong.MaxValue ||
-                (link.SellerTariffHalfMicro != 0UL && !ValidatePaidTerminal(link,riverBanks)) ||
+                (link.SellerTariffHalfMicro != 0UL && !ValidatePaidService(link,riverBanks)) ||
                 checked(link.AtoBHalfMicro+link.SellerTariffHalfMicro)==ulong.MaxValue ||
                 checked(link.BtoAHalfMicro+link.SellerTariffHalfMicro)==ulong.MaxValue)
                 throw new ArgumentException("Invalid mixed quote.");
@@ -103,8 +103,16 @@ public sealed class SuefFrozenMixedFreight
         }
     }
 
-    private bool ValidatePaidTerminal(FoundationSpillMixedLink link,SuefRiverBankInventory? riverBanks)
+    private bool ValidatePaidService(FoundationSpillMixedLink link,SuefRiverBankInventory? riverBanks)
     {
+        // Ground links originate exclusively from the frozen land provider.
+        // Retain the canonical crossing identity in the existing audit receipt.
+        if (link.Kind==FoundationMixedFreightLinkKind.Ground)
+            return link.A.Kind==FoundationMixedLocationKind.GroundTile && link.B.Kind==FoundationMixedLocationKind.GroundTile &&
+                !link.PortAccess.HasValue && link.GroundEdge.HasValue &&
+                link.InventoryEdge is { IsValid:true } ground && ground.FineGoldbergParameters==Identity.PhysicalParameters &&
+                ground.FineStrategicEdgeId==link.GroundEdge.Value &&
+                link.InfrastructureOwner is { IsValid:true } groundOwner && groundOwner!=Seller;
         if (link.Kind!=FoundationMixedFreightLinkKind.PortAccess || link.GroundEdge.HasValue ||
             link.PortAccess is not { } access ||
             link.InfrastructureOwner is not { IsValid:true } owner || owner==Seller ||

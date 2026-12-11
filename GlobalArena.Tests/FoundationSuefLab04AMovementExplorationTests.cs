@@ -1252,6 +1252,69 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             preparedWorld,speed10CB,noGrantProvider10F,settlement09Q,cyclePolicy09Q));
         Console.WriteLine($"LAB10F-A paid_owner_credit={ownerAccount10F.TollIncomeScaled} exact_treasury=true natural_rights_unchanged=true replay_equal=true");
 
+        // LAB10F-B: independent ground agreements, real commissioned
+        // crossing, no terminal grant or paid natural traversal. Fixture
+        // rates favor the direct crossing, not a production calibration.
+        var groundGrant10FB=new SuefPaidGroundGrant(founderOwner,otherOwner09L,10UL);
+        var groundPolicy10FB=fundingProvider10D.Policy with {
+            GroundCargo=100_000_000UL,
+            Operating=policy09P.Operating with { LandBaseMicro=1_000UL,ReliefMicro=0UL,
+                ClimateMicro=0UL,DrainageMicro=0UL,TransferMicro=1_000_000UL } };
+        var groundProvider10FB=new SuefBoundNaturalLogistics(preparedWorld,groundPolicy10FB,
+            paidGroundGrants:new[]{groundGrant10FB});
+        Assert.Throws<ArgumentException>(()=>new SuefBoundNaturalLogistics(preparedWorld,groundPolicy10FB,
+            paidGroundGrants:new[]{groundGrant10FB,groundGrant10FB}));
+        Assert.Throws<ArgumentException>(()=>new SuefBoundNaturalLogistics(preparedWorld,groundPolicy10FB,
+            paidGroundGrants:new[]{groundGrant10FB with { Seller=founderOwner }}));
+        Assert.Throws<ArgumentException>(()=>new SuefBoundNaturalLogistics(preparedWorld,groundPolicy10FB,
+            paidGroundGrants:new[]{groundGrant10FB with { TariffMicroPerWholeCargoUnit=0UL }}));
+        var groundInitial10FB=groundProvider10FB.Capture(paidGenesis10F);
+        Assert.All(groundInitial10FB.Land.Values.SelectMany(l=>l.MixedGroundLinks),
+            l=>Assert.Equal(0UL,l.SellerTariffHalfMicro));
+        var groundSession10FB=new SuefConsecutiveEconomicSession(paidGenesis10F,speed10CB,
+            groundProvider10FB,settlement09Q,cyclePolicy09Q);
+        var groundFirst10FB=groundSession10FB.Advance(Array.Empty<SuefFounderStep>());
+        var groundReserved10FB=groundSession10FB.Advance(Array.Empty<SuefFounderStep>(),new[]{groundOrder10EB});
+        Assert.False(Assert.Single(groundReserved10FB.State.Constructions.Projects).IsActivated);
+        Assert.Equal(System.Numerics.BigInteger.Zero,groundReserved10FB.Economic.Result.Market.TollScaled);
+        var groundBuilt10FB=groundSession10FB.Advance(Array.Empty<SuefFounderStep>(),
+            construction:new[]{new FoundationConstructionWorkerAssignment(first09L,1UL)});
+        Assert.True(Assert.Single(groundBuilt10FB.State.Constructions.Projects).IsActivated);
+        Assert.True(groundBuilt10FB.Economic.Result.Market.TollScaled.Sign>0);
+        var groundOwner10FB=Assert.Single(groundBuilt10FB.Witness.Accounts,a=>a.Civilization==founderOwner);
+        var groundSeller10FB=Assert.Single(groundBuilt10FB.Witness.Accounts,a=>a.Civilization==otherOwner09L);
+        Assert.Equal(groundBuilt10FB.Economic.Result.Market.TollScaled,groundOwner10FB.TollIncomeScaled);
+        Assert.Equal(groundOwner10FB.TollIncomeScaled,groundSeller10FB.ExternalTollsPaidScaled);
+        Assert.Equal(System.Numerics.BigInteger.Zero,groundOwner10FB.ExternalTollsPaidScaled);
+        Assert.Equal(System.Numerics.BigInteger.Zero,groundSeller10FB.TollIncomeScaled);
+        Assert.Equal(groundReserved10FB.State.Treasury.Get(founderOwner).CashScaled+
+            groundOwner10FB.SellerNetScaled+groundOwner10FB.RevenueTaxScaled+groundOwner10FB.TollIncomeScaled,
+            groundBuilt10FB.State.Treasury.Get(founderOwner).CashScaled);
+        Assert.Equal(groundReserved10FB.State.Treasury.Get(otherOwner09L).CashScaled+
+            groundSeller10FB.SellerNetScaled+groundSeller10FB.RevenueTaxScaled,
+            groundBuilt10FB.State.Treasury.Get(otherOwner09L).CashScaled);
+        // Rebuild the same physical opening with and without the grant:
+        // physical profile remains shared; only the foreign seller's tariff differs.
+        var groundNoGrant10FB=new SuefBoundNaturalLogistics(preparedWorld,groundPolicy10FB);
+        var groundControl10FB=new SuefConsecutiveEconomicSession(paidGenesis10F,speed10CB,
+            groundNoGrant10FB,settlement09Q,cyclePolicy09Q);
+        groundControl10FB.Advance(Array.Empty<SuefFounderStep>());
+        groundControl10FB.Advance(Array.Empty<SuefFounderStep>(),new[]{groundOrder10EB});
+        var groundFree10FB=groundControl10FB.Advance(Array.Empty<SuefFounderStep>(),
+            construction:new[]{new FoundationConstructionWorkerAssignment(first09L,1UL)});
+        Assert.Equal(System.Numerics.BigInteger.Zero,groundFree10FB.Economic.Result.Market.TollScaled);
+        Assert.Equal(Profile10EB(groundFree10FB,groundKey10EB),Profile10EB(groundBuilt10FB,groundKey10EB));
+        using var groundArchive10FB=new MemoryStream();
+        SuefEconomicReplayArchive.Write(groundArchive10FB,groundSession10FB);
+        var groundRestored10FB=SuefEconomicReplayArchive.Read(new MemoryStream(groundArchive10FB.ToArray()),
+            preparedWorld,speed10CB,groundProvider10FB,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(groundBuilt10FB.Hash,genesisHasher.Compute(groundRestored10FB.Current));
+        Assert.Equal(groundSession10FB.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            groundRestored10FB.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(groundArchive10FB.ToArray()),
+            preparedWorld,speed10CB,groundNoGrant10FB,settlement09Q,cyclePolicy09Q));
+        Console.WriteLine($"LAB10F-B paid_ground_credit={groundOwner10FB.TollIncomeScaled} exact_treasury=true shared_physical_profile=true replay_equal=true");
+
 
 
 
