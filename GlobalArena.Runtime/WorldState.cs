@@ -1048,9 +1048,9 @@ public sealed partial class WorldState
         SuefExploration=suefExploration;
         SuefEconomicCloseDigest=suefEconomicCloseDigest;
         if (suefEconomicCloseDigest is not null && (worldBinding?.IsSuefWorld!=true ||
-            !treasuryState.HasClosedEconomicCycle || revision!=1UL ||
+            !treasuryState.HasClosedEconomicCycle || revision!=treasuryState.LastSettledEconomicCycleOrdinal ||
             suefEconomicCloseDigest.Length!=64 || !suefEconomicCloseDigest.All(Uri.IsHexDigit)))
-            throw new InvalidOperationException("Invalid SUEF first-close identity.");
+            throw new InvalidOperationException("Invalid SUEF economic close identity.");
         if (worldBinding?.IsSuefWorld==true && treasuryState.IsInitialized!=(suefEconomicCloseDigest is not null))
             throw new InvalidOperationException("SUEF treasury requires verified close identity.");
         Transport = transportState;
@@ -1273,7 +1273,7 @@ public sealed partial class WorldState
             var quotes = treasury.LastSettledFreightQuotes;
             var known = transport.Edges.Select(e => e.Edge).ToHashSet();
             if ((worldBinding?.IsSuefWorld==true
-                    ? transport.IsInitialized || treasury.LastSettledEconomicCycleOrdinal!=1UL ||
+                    ? transport.IsInitialized ||
                         treasury.LastSettledLogisticsCargo is not null || treasury.LogisticsCongestionMemory is not null ||
                         treasury.LastNavalSettlementCycleOrdinal.HasValue || treasury.LocalPriceHistory is not null ||
                         treasury.Accounts.Any(a=>a.CashScaled!=a.TotalSettledEconomicIncomeScaled ||

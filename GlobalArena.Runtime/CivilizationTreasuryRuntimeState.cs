@@ -271,6 +271,20 @@ public sealed class CivilizationTreasuryRuntimeState
             Array.Empty<CivilizationSettledFreightQuote>());
     }
 
+    internal CivilizationTreasuryRuntimeState CloseVerifiedSuefNextCycle(
+        ulong ordinal,string cargoUnitCode,IReadOnlyDictionary<CivilizationId,BigInteger> creditsScaled)
+    {
+        if (!IsInitialized || !HasClosedEconomicCycle ||
+            ordinal!=checked(LastSettledEconomicCycleOrdinal+1UL) ||
+            cargoUnitCode!=LastSettledCargoUnitCode || LastSettledFreightQuotes.Count!=0 ||
+            creditsScaled.Count!=Accounts.Count || Accounts.Any(a=>
+                !creditsScaled.TryGetValue(a.Civilization,out var credit) || credit.Sign<0 ||
+                a.CashScaled!=a.TotalSettledEconomicIncomeScaled || !a.TotalInfrastructureInvestmentScaled.IsZero))
+            throw new InvalidOperationException("SUEF next close requires consecutive verified credits and unchanged cargo.");
+        return new(this,ApplyVerifiedCredits(creditsScaled),ordinal,cargoUnitCode,
+            Array.Empty<CivilizationSettledFreightQuote>());
+    }
+
     internal CivilizationTreasuryRuntimeState CloseVerifiedEconomicCycle(
         ulong economicCycleOrdinal,
         string cargoUnitCode,
