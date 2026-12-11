@@ -158,6 +158,80 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         AuditFog(scout, topology, 4_000_000);
         AuditRiverCrossing(surface, topology);
         Console.WriteLine($"LAB04A G8/G48 seed={world.Seed} lake={lake.Value} detour_steps={around.Length-1} from_region={from.Value} to_region={to.Value} crossing_steps={scout.StepCount} explored={scout.KnownTiles.Count}");
+        AuditMultipleAnchors(scout, topology, regions, boards, from, to,
+            sourceAnchor, destinationAnchor, Land, Adjacent);
+    }
+
+    private static void AuditMultipleAnchors(SuefMovementExplorationCandidate scout,
+        StrategicTopology topology, StrategicTopology regions,
+        IReadOnlyDictionary<StrategicCellId, IReadOnlyList<StrategicCellId>> boards,
+        StrategicCellId from, StrategicCellId to, PhysicalTacticalTileId a,
+        PhysicalTacticalTileId b, Func<StrategicCellId, bool> land,
+        Func<StrategicCellId, IReadOnlyList<StrategicCellId>> adjacent)
+    {
+        PhysicalTacticalTileId Id(StrategicCellId c) => new(topology.Parameters, c);
+        // Select a second reached anchor without assuming a regional center.
+        // Try either side of the actual crossing; keep pair-exclusive anchors.
+        var visited = scout.PlanKnownAnchorConnector(a, b);
+        Assert.NotEmpty(visited);
+        var left = boards[from].ToHashSet();
+        var right = boards[to].ToHashSet();
+        var union = left.Concat(right).ToHashSet();
+        var path = FindPath(new[] { b.FineStrategicCellId },
+            c => c != a.FineStrategicCellId && c != b.FineStrategicCellId &&
+                left.Contains(c) != right.Contains(c),
+            adjacent, c => union.Contains(c) && land(c));
+        Assert.NotEmpty(path);
+        Assert.True(path.Length > 1);
+        var extra = Id(path[^1]);
+        var extraRegion = left.Contains(path[^1]) ? from : to;
+        var anchors = new[] { new SuefRegionalAnchorCandidate(from, a),
+            new SuefRegionalAnchorCandidate(to, b),
+            new SuefRegionalAnchorCandidate(extraRegion, extra) };
+        // A tile not physically reached must not appear in a regional witness,
+        // even if the scout knows it. The selected crossing has only one
+        // pair-exclusive endpoint per side along its interior.
+        Assert.Empty(scout.PlanKnownAnchorConnector(b, extra));
+        Assert.Single(scout.DeriveKnownRegionalConnections(regions, anchors));
+        foreach (var c in path.Skip(1))
+            Assert.Equal(SuefExplorationStepResult.Moved, scout.TryStep(Id(c)));
+        var known = scout.KnownTiles.ToArray();
+        var position = scout.Position;
+        var effort = scout.EffortSpent;
+        var steps = scout.StepCount;
+        var links = scout.DeriveKnownRegionalConnections(regions,
+            anchors.Concat(anchors).Append(new(default, extra)).Append(new(extraRegion, default)));
+        var replay = scout.DeriveKnownRegionalConnections(regions, anchors.Reverse());
+        Assert.Collection(links, _ => { }, _ => { });
+        Assert.Equal(links.Select(l => (l.FromRegion, l.ToRegion, l.Effort,
+            l.PhysicalRoute[0], l.PhysicalRoute[^1])),
+            replay.Select(l => (l.FromRegion, l.ToRegion, l.Effort,
+            l.PhysicalRoute[0], l.PhysicalRoute[^1])));
+        for (int i = 0; i < links.Count; i++)
+        {
+            var link = links[i];
+            Assert.True(link.FromRegion.Value < link.ToRegion.Value);
+            Assert.Equal(link.PhysicalRoute.ToArray(), replay[i].PhysicalRoute.ToArray());
+            Assert.All(link.PhysicalRoute, c => Assert.Contains(c, known));
+            Assert.Equal(RouteEffort(scout, link.PhysicalRoute), link.Effort);
+            var direct = scout.DeriveKnownRegionalConnection(regions, link.FromRegion,
+                link.ToRegion, link.PhysicalRoute[0], link.PhysicalRoute[^1]);
+            Assert.NotNull(direct);
+            Assert.Equal(direct.PhysicalRoute.ToArray(), link.PhysicalRoute.ToArray());
+            Assert.Equal(direct.Effort, link.Effort);
+        }
+        var original = extraRegion == from ? a : b;
+        var connector = scout.PlanKnownAnchorConnector(original, extra);
+        Assert.Equal(original, connector[0]);
+        Assert.Equal(extra, connector[^1]);
+        Assert.True(RouteEffort(scout, connector) > 0);
+        Assert.Equal(original, Assert.Single(scout.PlanKnownAnchorConnector(original, original)));
+        Assert.Empty(scout.PlanKnownAnchorConnector(original, default));
+        Assert.Equal(position, scout.Position);
+        Assert.Equal(steps, scout.StepCount);
+        Assert.Equal(effort, scout.EffortSpent);
+        Assert.Equal(known, scout.KnownTiles.ToArray());
+        Console.WriteLine($"LAB05B pair={from.Value}/{to.Value} alternate_region={extraRegion.Value} anchors={original.FineStrategicCellId.Value}/{extra.FineStrategicCellId.Value} links={links.Count} connector_effort={RouteEffort(scout, connector)}");
     }
 
     [Fact]
