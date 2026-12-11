@@ -1106,9 +1106,9 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var probeActive10E=SuefTimedEconomicClose.Evaluate(forkPending10E,Array.Empty<SuefFounderStep>(),speed10C,
             fundingProvider10D,settlement09Q,cyclePolicy09Q,pubPending10E,construction:new[]{coastAssign10E});
         var oldScale10E=Assert.Single(probePending10E.Logistics.Aquatic[founderOwner].RepriceScales(null,0U),
-            s=>s.At==coastAccess10E);
+            s=>s.Access==coastAccess10E);
         var newScale10E=Assert.Single(probeActive10E.Logistics.Aquatic[founderOwner].RepriceScales(null,0U),
-            s=>s.At==coastAccess10E);
+            s=>s.Access==coastAccess10E);
         Assert.Equal(0UL,oldScale10E.ActivatedCapitalMicro);
         Assert.Equal(1UL,newScale10E.ActivatedCapitalMicro);
         Assert.True(newScale10E.PhysicalHalfMicro<oldScale10E.PhysicalHalfMicro);
@@ -1116,7 +1116,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(probePending10E.Logistics.Land[founderOwner].GroundProfiles.ToArray(),
             probeActive10E.Logistics.Land[founderOwner].GroundProfiles.ToArray());
         Assert.DoesNotContain(probeActive10E.Logistics.Aquatic[otherOwner09L].RepriceScales(null,0U),
-            s=>s.At==coastAccess10E);
+            s=>s.Access==coastAccess10E);
         coastBuild10E.Advance(new[]{move10C});
         var away10E=coastBuild10E.Advance(Array.Empty<SuefFounderStep>());
         Assert.Contains(away10E.Witness.AdmittedTerminals,p=>p.Seller==founderOwner&&p.Access==coastAccess10E);
