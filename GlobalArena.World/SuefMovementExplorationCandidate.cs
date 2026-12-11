@@ -7,6 +7,10 @@ public enum SuefExplorationStepResult : byte
     Moved, InvalidTile, NotAdjacent, Unknown, WaterBlocked
 }
 
+/// <summary>Explicit regional reference to a reached physical anchor, not ownership.</summary>
+public readonly record struct SuefRegionalAnchorCandidate(
+    StrategicCellId Region, PhysicalTacticalTileId Tile);
+
 /// <summary>One undirected regional connection witness, not a market edge.</summary>
 public sealed record SuefRegionalConnectionCandidate(
     StrategicCellId FromRegion, StrategicCellId ToRegion,
@@ -195,6 +199,14 @@ public sealed class SuefMovementExplorationCandidate
             return null;
         var boards = SuefGeometricIncidenceProbe.BoardTiles(_topology, regions,
             new[] { fromRegion, toRegion });
+        return DeriveWithBoards(boards, fromRegion, toRegion, fromAnchor, toAnchor);
+    }
+
+    private SuefRegionalConnectionCandidate? DeriveWithBoards(
+        IReadOnlyDictionary<StrategicCellId, IReadOnlyList<StrategicCellId>> boards,
+        StrategicCellId fromRegion, StrategicCellId toRegion,
+        PhysicalTacticalTileId fromAnchor, PhysicalTacticalTileId toAnchor)
+    {
         var a = fromAnchor.FineStrategicCellId;
         var b = toAnchor.FineStrategicCellId;
         if (!boards[fromRegion].Contains(a) || boards[toRegion].Contains(a) ||
@@ -211,6 +223,51 @@ public sealed class SuefMovementExplorationCandidate
             effort = checked(effort + KnownStepEffort(route[i - 1], route[i])!.Value);
         return new(fromRegion, toRegion,
             reverse ? Array.AsReadOnly(route.Reverse().ToArray()) : route, effort);
+    }
+
+    /// <summary>LAB-05B: enumerate distinct physically anchored witnesses,
+    /// without collapsing different endpoints into a single regional edge.
+    /// Only explicitly supplied, reached anchors are eligible. No automatic
+    /// placement, ownership, economic edge selection or persistence.</summary>
+    public IReadOnlyList<SuefRegionalConnectionCandidate> DeriveKnownRegionalConnections(
+        StrategicTopology regions, IEnumerable<SuefRegionalAnchorCandidate> anchors)
+    {
+        ArgumentNullException.ThrowIfNull(regions);
+        ArgumentNullException.ThrowIfNull(anchors);
+        var eligible = anchors.Distinct()
+            .Where(a => a.Region.IsValid && a.Region.Value <= (ulong)regions.Cells.Count &&
+                IsLocal(a.Tile) && _visited.Contains(a.Tile.FineStrategicCellId))
+            .OrderBy(a => a.Region.Value).ThenBy(a => a.Tile.FineStrategicCellId.Value)
+            .GroupBy(a => a.Region).ToDictionary(g => g.Key, g => g.ToArray());
+        if (eligible.Count < 2) return Array.Empty<SuefRegionalConnectionCandidate>();
+        var boards = SuefGeometricIncidenceProbe.BoardTiles(_topology, regions,
+            eligible.Keys.OrderBy(r => r.Value).ToArray());
+        var links = new List<SuefRegionalConnectionCandidate>();
+        foreach (var from in eligible.Keys.OrderBy(r => r.Value))
+        foreach (var to in regions.Cells[checked((int)from.Value - 1)].AdjacentCellIds
+            .Where(r => r.Value > from.Value && eligible.ContainsKey(r)).OrderBy(r => r.Value))
+        foreach (var a in eligible[from])
+        foreach (var b in eligible[to])
+        {
+            if (a.Tile == b.Tile) continue;
+            var link = DeriveWithBoards(boards, from, to, a.Tile, b.Tile);
+            if (link is not null) links.Add(link);
+        }
+        return Array.AsReadOnly(links.ToArray());
+    }
+
+    /// <summary>Physical connector between two reached anchors. Regional
+    /// labels alone never establish continuity; different endpoints require
+    /// a known traversable path and its own effort. Same tile costs zero.
+    /// This is not a regional or economic routing engine.</summary>
+    public IReadOnlyList<PhysicalTacticalTileId> PlanKnownAnchorConnector(
+        PhysicalTacticalTileId from, PhysicalTacticalTileId to)
+    {
+        if (!IsLocal(from) || !IsLocal(to) ||
+            !_visited.Contains(from.FineStrategicCellId) ||
+            !_visited.Contains(to.FineStrategicCellId))
+            return Array.Empty<PhysicalTacticalTileId>();
+        return PlanKnownRoute(from, to);
     }
 
     /// <summary>Diagnostic local view with actual polygon geometry, fog and
