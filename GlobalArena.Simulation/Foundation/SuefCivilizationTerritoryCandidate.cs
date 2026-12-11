@@ -204,10 +204,16 @@ public sealed class SuefPriorAquaticWork
             r.NaturalQuote.Access.Water.Kind!=FoundationAquaticLocationKind.SeaTile))
             throw new ArgumentException("Coastal stop requires a sea-land access.",nameof(coastalStock));
         var rights=CaptureTerminalRights(territory,rows);
-        var byAccess=rows.ToDictionary(r=>r.NaturalQuote.Access);
-        var assets=inventory.Edges.ToDictionary(r=>r.Edge);
+        return QuoteCoastalScales(rights,rows.ToDictionary(r=>r.NaturalQuote.Access),
+            inventory.Edges.ToDictionary(r=>r.Edge));
+    }
+
+    private IReadOnlyList<SuefCoastalScaleQuote> QuoteCoastalScales(SuefAquaticTerminalOpening rights,
+        IReadOnlyDictionary<FoundationAquaticBankAccess,SuefAquaticTerminalStock> byAccess,
+        IReadOnlyDictionary<PhysicalTacticalEdgeId,PhysicalTransportEdgeRuntimeRecord> assets)
+    {
         var result=new List<SuefCoastalScaleQuote>();
-        foreach(var permission in rights.Rights)
+        foreach(var permission in rights.Rights.Where(p=>p.Access.Water.Kind==FoundationAquaticLocationKind.SeaTile))
         {
             if (permission.Right is SuefAquaticTerminalRight.UnownedBuilt or
                 SuefAquaticTerminalRight.ForeignBuiltExcluded) continue;
@@ -244,6 +250,48 @@ public sealed class SuefPriorAquaticWork
         return Array.AsReadOnly(result.ToArray());
     }
 
+    /// <summary>Complete known coastal roster from real opening inventory.
+    /// Missing known rows are an error, not an inferred natural beach.
+    /// Funded edges require explicit activated capital (including zero).
+    /// Unknown inventory rows are never converted to discovered services.</summary>
+    internal IReadOnlyList<SuefAquaticTerminalStock> CaptureKnownCoastalStock(
+        SuefCivilizationTerritorySnapshot territory,PhysicalTransportInfrastructureRuntimeState inventory,
+        IReadOnlyDictionary<PhysicalTacticalEdgeId,ulong> activatedCapital)
+    {
+        ArgumentNullException.ThrowIfNull(territory);
+        ArgumentNullException.ThrowIfNull(inventory);
+        ArgumentNullException.ThrowIfNull(activatedCapital);
+        if (territory.Civilization!=Civilization || !inventory.IsInitialized)
+            throw new ArgumentException("Matching seller and opening inventory required.");
+        var assets=inventory.Edges.ToDictionary(r=>r.Edge);
+        var result=new List<SuefAquaticTerminalStock>();
+        foreach(var access in _admission.KnownCoastalAccesses(territory.Territory))
+        {
+            if (_admission.CoastalInventoryEdge(access) is not { } edge ||
+                !assets.TryGetValue(edge,out var asset))
+                throw new ArgumentException("Missing known coastal inventory.",nameof(inventory));
+            if (asset.NaturalConstructionCostMoneyMicro is not >0UL ||
+                asset.CargoMicroAtReferenceLoad==ulong.MaxValue)
+                throw new ArgumentException("Coastal inventory requires positive finite construction and cargo references.",nameof(inventory));
+            ulong committed=asset.CommittedInvestmentMoneyMicro.GetValueOrDefault();
+            bool hasActivated=activatedCapital.TryGetValue(edge,out ulong active);
+            if ((committed>0UL && !hasActivated) || active>committed ||
+                (asset.OwnershipKind==PhysicalTransportOwnershipKind.NoInfrastructure && active!=0UL))
+                throw new ArgumentException("Explicit activated capital must not exceed funding.",nameof(activatedCapital));
+            var natural=new FoundationAquaticPortQuote(access,asset.FreePhysicalCostMicroPerWholeCargoUnit,
+                asset.NaturalConstructionCostMoneyMicro.Value,asset.CargoMicroAtReferenceLoad);
+            result.Add(new(natural,asset.OwnershipKind,asset.InfrastructureOwner,active));
+        }
+        return Array.AsReadOnly(result.ToArray());
+    }
+
+    internal SuefAquaticResourceScope CaptureCompleteCoastalScope(
+        SuefCivilizationTerritorySnapshot territory,PhysicalTransportInfrastructureRuntimeState inventory,
+        IReadOnlyDictionary<PhysicalTacticalEdgeId,ulong> activatedCapital,SuefRiverBankInventory? riverBanks,
+        FoundationLogisticsSensitivityReferences sensitivity,long referenceFlow,ulong referenceCargo,ulong seaLearningCargo)
+        => CapturePaidAquaticScope(territory,CaptureKnownCoastalStock(territory,inventory,activatedCapital),
+            inventory,riverBanks,sensitivity,referenceFlow,referenceCargo,seaLearningCargo,includeCoastalScales:true);
+
     /// <summary>Opening river-bank rights are derived from the frozen bank
     /// inventory. No substitution of terrestrial or coastal inventory IDs.
     /// This rights-only projection does not execute foreign tariffs; use
@@ -279,7 +327,7 @@ public sealed class SuefPriorAquaticWork
         SuefCivilizationTerritorySnapshot territory, IEnumerable<SuefAquaticTerminalStock> stock,
         PhysicalTransportInfrastructureRuntimeState? inventory, SuefRiverBankInventory? riverBanks,
         FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo,
-        ulong seaLearningCargo)
+        ulong seaLearningCargo,bool includeCoastalScales=false)
     {
         ArgumentNullException.ThrowIfNull(stock);
         if (inventory is not null && !inventory.IsInitialized)
@@ -329,8 +377,9 @@ public sealed class SuefPriorAquaticWork
                 SellerTariffHalfMicro=checked(2UL*asset.ExternalTariffMicroPerWholeCargoUnit) });
             ports.Add(quote);
         }
+        var scales=includeCoastalScales?QuoteCoastalScales(opening,byAccess,assets):null;
         return new SuefAquaticResourceScope(_admission.WaterFreight,ports,opening.Services.Links,
-            sensitivity,referenceFlow,referenceCargo,seaLearningCargo,paid,Civilization,riverBanks);
+            sensitivity,referenceFlow,referenceCargo,seaLearningCargo,paid,Civilization,riverBanks,scales);
     }
 }
 

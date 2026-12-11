@@ -208,7 +208,7 @@ internal sealed class SuefAquaticResourceScope
     internal SuefFrozenMixedFreight Freeze(SuefFrozenLandFreight land,SuefAquaticHistory? prior,uint penalty)
     {
         if (_seller.HasValue && _seller.Value!=land.Seller) throw new ArgumentException("Foreign seller scope.");
-        return new(land,_identity,Reprice(prior,penalty),_riverBanks);
+        return new(land,_identity,Reprice(prior,penalty),_riverBanks,_scales.Values.Select(p=>p.At));
     }
 
     /// <summary>Detached nonlinear opening over the same admitted resources,
