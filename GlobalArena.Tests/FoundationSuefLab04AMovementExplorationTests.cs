@@ -1691,6 +1691,64 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         foreach(var openingSeller in commissionedNext.Sellers.Values)
                             Assert.Equal(commissionedRate,Assert.Single(openingSeller.Autonomy.Graph.Links,
                                 link=>link.GroundEdge==crossingId.FineStrategicEdgeId).AtoBHalfMicro);
+                        // LAB09G: a checkpoint contains only nontrivial
+                        // physical memory, no seller graphs or old cargo.
+                        var checkpoint=fullGroundClose.NextAquaticHistory.CaptureCheckpoint();
+                        Assert.Equal(fullGroundClose.NextAquaticHistory.Quotes.Count(q=>
+                            q.ForwardNextSurchargeHalfMicro!=0UL || q.ReverseNextSurchargeHalfMicro!=0UL),checkpoint.Rows.Count);
+                        Assert.Equal(fullGroundClose.NextAquaticHistory.Memory.Count,checkpoint.Residuals.Count);
+                        var savedGround=Assert.Single(checkpoint.Rows,r=>r.Kind==(byte)groundResource.Kind &&
+                            r.Primary==groundResource.Primary && r.Secondary==groundResource.Secondary);
+                        Assert.Equal(groundQuote.ForwardNextSurchargeHalfMicro,savedGround.Forward);
+                        Assert.Equal(fullGroundClose.NextAquaticHistory.Memory[groundMemoryKey],
+                            Assert.Single(checkpoint.Residuals,r=>r.Kind==(byte)groundMemoryKey.Kind &&
+                                r.Primary==groundMemoryKey.Primary && r.Secondary==groundMemoryKey.Secondary).ResidualMicro);
+                        Assert.True(checkpoint.Profiles.Count<fullGroundClose.NextAquaticHistory.Quotes.Count);
+                        var rebuiltScope=new SuefAquaticResourceScope.Shared(
+                            new Dictionary<CivilizationId,SuefAquaticResourceScope>
+                                {[otherOwner]=closeSecondScope,[seller]=scaleMarketScope},commissionedLands,50_000U);
+                        var rebuiltPrior=rebuiltScope.Restore(checkpoint);
+                        var rebuiltGround=Assert.Single(rebuiltPrior.Quotes,q=>q.Profile.Resource==groundResource);
+                        Assert.Equal(0UL,rebuiltGround.ObservedCargoMicro);
+                        Assert.Equal(commissionedHistory.Profile,rebuiltGround.Profile);
+                        Assert.Equal(commissionedHistory.EffectiveReferenceCargoMicro,rebuiltGround.EffectiveReferenceCargoMicro);
+                        Assert.Equal(commissionedHistory.ForwardNextSurchargeHalfMicro,rebuiltGround.ForwardNextSurchargeHalfMicro);
+                        var rebuiltOpening=rebuiltScope.Freeze(commissionedLands,1UL,autonomyLaw,rebuiltPrior,250_000U);
+                        foreach(var civ in roster)
+                            Assert.Equal(commissionedNext.Sellers[civ].Autonomy.Graph.Links.ToArray(),
+                                rebuiltOpening.Sellers[civ].Autonomy.Graph.Links.ToArray());
+                        var directAfterRestore=Close(commissionedNext,groundInputs);
+                        var restoredAfterRestore=Close(rebuiltOpening,groundInputs);
+                        Assert.Equal(directAfterRestore.Accounting.GrossSalesScaled,restoredAfterRestore.Accounting.GrossSalesScaled);
+                        Assert.Equal(directAfterRestore.Accounting.PhysicalFreightScaled,restoredAfterRestore.Accounting.PhysicalFreightScaled);
+                        Assert.Equal(directAfterRestore.NextAquaticHistory.Quotes.ToArray(),restoredAfterRestore.NextAquaticHistory.Quotes.ToArray());
+                        var directCheckpoint=directAfterRestore.NextAquaticHistory.CaptureCheckpoint();
+                        var restoredCheckpoint=restoredAfterRestore.NextAquaticHistory.CaptureCheckpoint();
+                        Assert.Equal(directCheckpoint.Rows.ToArray(),restoredCheckpoint.Rows.ToArray());
+                        Assert.Equal(directCheckpoint.Residuals.ToArray(),restoredCheckpoint.Residuals.ToArray());
+                        // Dormant resources remain physical memory, not
+                        // transfer rights. Restore into a smaller roster,
+                        // recover once, then restore back to the full one.
+                        var dormantCheckpoint=bothHistory.CaptureCheckpoint();
+                        var restoredDormant=secondOnly.Restore(dormantCheckpoint);
+                        var restoredDormantOpening=secondOnly.Freeze(secondLands,autonomyReference,autonomyLaw,
+                            restoredDormant,250_000U);
+                        Assert.Equal(dormantOpening.Sellers[otherOwner].Autonomy.Graph.Links.ToArray(),
+                            restoredDormantOpening.Sellers[otherOwner].Autonomy.Graph.Links.ToArray());
+                        var dormantFromCheckpoint=secondOnly.Next(restoredDormantOpening,conversion.CargoUnitCode,
+                            new Dictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>>
+                                {[otherOwner]=Array.Empty<FoundationAutonomyDeliveryEvidence>()},4U,2U);
+                        Assert.Equal(dormantIdle.Quotes.ToArray(),dormantFromCheckpoint.Quotes.ToArray());
+                        var reappeared=sharedHistoryScope.Restore(dormantFromCheckpoint.CaptureCheckpoint());
+                        var reappearedOpening=sharedHistoryScope.Freeze(landsForHistory,autonomyReference,autonomyLaw,
+                            reappeared,250_000U);
+                        foreach(var civ in roster)
+                            Assert.Equal(restored.Sellers[civ].Autonomy.Graph.Links.ToArray(),
+                                reappearedOpening.Sellers[civ].Autonomy.Graph.Links.ToArray());
+                        Assert.Throws<ArgumentException>(()=>new SuefAquaticResourceScope.Shared(
+                            new Dictionary<CivilizationId,SuefAquaticResourceScope>{[otherOwner]=conflictingScope})
+                            .Restore(dormantCheckpoint));
+                        Console.WriteLine($"LAB09G sparse_surcharges={checkpoint.Rows.Count} sparse_residuals={checkpoint.Residuals.Count} active_profiles={fullGroundClose.NextAquaticHistory.Quotes.Count} dormant_surcharges={dormantCheckpoint.Rows.Count} replay_equal=true");
                         Console.WriteLine($"LAB09F funded_free={fundedProfile.ForwardFreeHalfMicro} active_free={commissionedProfile.ForwardFreeHalfMicro} active_capacity={commissionedHistory.EffectiveReferenceCargoMicro} retained_surcharge={commissionedHistory.ForwardNextSurchargeHalfMicro}");
                         Console.WriteLine($"LAB09E ground_cargo={actualGroundCargo} ground_surcharge={groundQuote.ForwardNextSurchargeHalfMicro} next_ground={expectedGroundRate} sea_cargo={fullSeaClose.Market.RemoteGoodsMicro}");
                         Console.WriteLine($"LAB09D sold={twoClose.Market.SoldGoodsMicro} paid_stop_cargo={paidCloseAudit.CoastalScaleCargoMicro} own_stop_cargo={ownCloseAudit.CoastalScaleCargoMicro} shared_stop_cargo={bothActualCargo} idle_sold={idleClose.Market.SoldGoodsMicro}");

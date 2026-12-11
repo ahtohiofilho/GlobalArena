@@ -411,6 +411,44 @@ internal sealed class SuefAquaticResourceScope
             }
         }
 
+        /// <summary>Detached sparse checkpoint, independent of seller graph
+        /// object identity. Reuse native persisted surcharge/residual row
+        /// types. Retain physical profile/reference metadata only for keys
+        /// with nonzero history, so dormant resources can recover without
+        /// being admitted. This is not a treasury state or save-file schema.</summary>
+        internal sealed class Checkpoint
+        {
+            internal SuefPhysicalGeographyIdentity Identity { get; }
+            internal ulong SeaReference { get; }
+            internal IReadOnlyList<CivilizationLogisticsSurcharge> Rows { get; }
+            internal IReadOnlyList<CivilizationUniversalResidual> Residuals { get; }
+            internal IReadOnlyList<FoundationLogisticsResourceProfile> Profiles { get; }
+            internal IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> References { get; }
+
+            internal Checkpoint(History history)
+            {
+                var scope=history.Owner._scopes.Values.First();
+                Identity=scope._identity; SeaReference=scope._seaReference;
+                Rows=Array.AsReadOnly(history.Quotes.Where(q=>q.ForwardNextSurchargeHalfMicro!=0UL ||
+                    q.ReverseNextSurchargeHalfMicro!=0UL).OrderBy(q=>q.Profile.Resource.Kind)
+                    .ThenBy(q=>q.Profile.Resource.Primary).ThenBy(q=>q.Profile.Resource.Secondary)
+                    .Select(q=>new CivilizationLogisticsSurcharge((byte)q.Profile.Resource.Kind,
+                        q.Profile.Resource.Primary,q.Profile.Resource.Secondary,
+                        q.ForwardNextSurchargeHalfMicro,q.ReverseNextSurchargeHalfMicro)).ToArray());
+                Residuals=Array.AsReadOnly(history.Memory.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary)
+                    .ThenBy(p=>p.Key.Secondary).Select(p=>new CivilizationUniversalResidual(
+                        (byte)p.Key.Kind,p.Key.Primary,p.Key.Secondary,p.Value)).ToArray());
+                Profiles=Array.AsReadOnly(history.Quotes.Where(q=>q.ForwardNextSurchargeHalfMicro!=0UL ||
+                    q.ReverseNextSurchargeHalfMicro!=0UL ||
+                    history.Memory.ContainsKey(FoundationUniversalUseConsolidationPreview.Finite(q.Profile.Resource)))
+                    .Select(q=>q.Profile).OrderBy(p=>p.Resource.Kind).ThenBy(p=>p.Resource.Primary)
+                    .ThenBy(p=>p.Resource.Secondary).ToArray());
+                References=new System.Collections.ObjectModel.ReadOnlyDictionary<FoundationUseConsolidationKey,ulong>(
+                    history.Memory.Keys.OrderBy(k=>k.Kind).ThenBy(k=>k.Primary).ThenBy(k=>k.Secondary)
+                        .ToDictionary(k=>k,k=>history.References[k]));
+            }
+        }
+
         internal sealed class History
         {
             internal Shared Owner { get; }
@@ -443,6 +481,7 @@ internal sealed class SuefAquaticResourceScope
                     p.Value._references.Keys.Where(Memory.ContainsKey).ToDictionary(k=>k,k=>Memory[k])));
             }
             internal SuefAquaticHistory View(CivilizationId seller)=>_views[seller];
+            internal Checkpoint CaptureCheckpoint()=>new(this);
         }
 
         internal sealed class Opening
@@ -469,10 +508,39 @@ internal sealed class SuefAquaticResourceScope
         {
             ArgumentNullException.ThrowIfNull(previous);
             var oldScope=previous.Owner._scopes.Values.First();
+            return RebasePhysical(oldScope._identity,oldScope._seaReference,previous.Quotes,
+                previous.Memory,previous.References);
+        }
+
+        /// <summary>Rebuild opening history from sparse physical memory.
+        /// Previous observed cargo is not a pricing input, and is not
+        /// serialized in this memory checkpoint. The next actual close
+        /// computes it again. Never reconstruct rights or known territory
+        /// from memory rows. No decay or calendar advance on restore.</summary>
+        internal History Restore(Checkpoint checkpoint)
+        {
+            ArgumentNullException.ThrowIfNull(checkpoint);
+            var surcharge=checkpoint.Rows.ToDictionary(r=>new FoundationLogisticsResourceKey(
+                (FoundationLogisticsResourceKind)r.Kind,r.Primary,r.Secondary));
+            var memory=checkpoint.Residuals.ToDictionary(r=>new FoundationUseConsolidationKey(
+                (FoundationUseConsolidationKind)r.Kind,r.Primary,r.Secondary),r=>r.ResidualMicro);
+            var old=FoundationLogisticsResourceCongestionPreview.Next(checkpoint.Profiles,
+                Array.Empty<FoundationLogisticsResourceLoad>(),1U).Select(q=>
+                    surcharge.TryGetValue(q.Profile.Resource,out var r)
+                        ? q with { ForwardNextSurchargeHalfMicro=r.Forward,ReverseNextSurchargeHalfMicro=r.Reverse }
+                        : q).ToArray();
+            return RebasePhysical(checkpoint.Identity,checkpoint.SeaReference,old,memory,checkpoint.References);
+        }
+
+        private History RebasePhysical(SuefPhysicalGeographyIdentity identity,ulong seaReference,
+            IReadOnlyList<FoundationLogisticsResourceQuote> previousQuotes,
+            IReadOnlyDictionary<FoundationUseConsolidationKey,uint> previousMemory,
+            IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> previousReferences)
+        {
             var newScope=_scopes.Values.First();
-            if (oldScope._identity!=newScope._identity || oldScope._seaReference!=newScope._seaReference)
-                throw new ArgumentException("History belongs to a different physical preparation or sea law.",nameof(previous));
-            var old=previous.Quotes.ToDictionary(q=>q.Profile.Resource);
+            if (identity!=newScope._identity || seaReference!=newScope._seaReference)
+                throw new ArgumentException("History belongs to a different physical preparation or sea law.");
+            var old=previousQuotes.ToDictionary(q=>q.Profile.Resource);
             foreach(var p in _profiles)
             {
                 if (!old.TryGetValue(p.Key,out var quote)) continue;
@@ -483,13 +551,13 @@ internal sealed class SuefAquaticResourceScope
                     (prior.ActivatedCapitalMoneyMicro==current.ActivatedCapitalMoneyMicro &&
                         (prior.ForwardFreeHalfMicro!=current.ForwardFreeHalfMicro ||
                          prior.ReverseFreeHalfMicro!=current.ReverseFreeHalfMicro)))
-                    throw new ArgumentException("Incompatible physical profile across openings.",nameof(previous));
+                    throw new ArgumentException("Incompatible physical profile across openings.");
             }
-            var references=previous.References.ToDictionary(p=>p.Key,p=>p.Value);
+            var references=previousReferences.ToDictionary(p=>p.Key,p=>p.Value);
             foreach(var p in _references)
             {
                 if (references.TryGetValue(p.Key,out ulong reference) && reference!=p.Value)
-                    throw new ArgumentException("Incompatible learning reference across openings.",nameof(previous));
+                    throw new ArgumentException("Incompatible learning reference across openings.");
                 references[p.Key]=p.Value;
             }
             // Recompute effective capacity from current activated capital.
@@ -502,10 +570,10 @@ internal sealed class SuefAquaticResourceScope
                             ForwardNextSurchargeHalfMicro=prior.ForwardNextSurchargeHalfMicro,
                             ReverseNextSurchargeHalfMicro=prior.ReverseNextSurchargeHalfMicro }
                         : q)
-                .Concat(previous.Quotes.Where(q=>!_profiles.ContainsKey(q.Profile.Resource)))
+                .Concat(previousQuotes.Where(q=>!_profiles.ContainsKey(q.Profile.Resource)))
                 .OrderBy(q=>q.Profile.Resource.Kind).ThenBy(q=>q.Profile.Resource.Primary)
                 .ThenBy(q=>q.Profile.Resource.Secondary).ToArray();
-            return new(this,quotes,previous.Memory,references);
+            return new(this,quotes,previousMemory,references);
         }
 
         internal Opening Freeze(IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight> land,
