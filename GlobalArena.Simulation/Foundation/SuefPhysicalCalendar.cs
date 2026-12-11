@@ -18,6 +18,13 @@ internal sealed record SuefPhysicalCalendarPolicy(uint EffortUnitsPerTurn)
     }
 }
 
+internal enum SuefCalendarMotionKind : byte { Arrive, Carry, DepartOrContinue }
+
+/// <summary>Derived chronological movement evidence, not a caller event
+/// or a separately mutable clock. At equal time finish all arrivals/carries
+/// before departures, with worker identity as the deterministic tie-break.</summary>
+internal sealed record SuefCalendarMotionEvent(uint AtMicro,SuefFounderStep Step,SuefCalendarMotionKind Kind);
+
 /// <summary>One uncommitted physical turn proposal derived by replaying
 /// actual movement on an independent fork. No caller duration, presence,
 /// production, final position or discovery rows. Incomplete crossings are
@@ -32,11 +39,13 @@ internal sealed class SuefPhysicalCalendar
     internal WorldStateHash After { get; }
     internal IReadOnlyList<SuefFounderStep> Commands { get; }
     internal IReadOnlyList<FoundationPersistentWorkerSlice> Timeline { get; }
+    internal IReadOnlyList<SuefCalendarMotionEvent> MotionEvents { get; }
     internal FoundationTemporalEconomicTurnInputs Calendar { get; }
     internal FoundationPhysicalCommodityMarketInputs Market { get; }
 
     private SuefPhysicalCalendar(WorldState beginning,Session ending,SuefFounderStep[] commands,
-        FoundationPersistentWorkerSlice[] timeline,FoundationTemporalEconomicTurnInputs calendar,
+        FoundationPersistentWorkerSlice[] timeline,SuefCalendarMotionEvent[] motionEvents,
+        FoundationTemporalEconomicTurnInputs calendar,
         FoundationPhysicalCommodityMarketInputs market)
     {
         _endingSession=ending;
@@ -45,6 +54,7 @@ internal sealed class SuefPhysicalCalendar
         Before=hasher.Compute(beginning); After=hasher.Compute(Ending);
         Commands=Array.AsReadOnly(commands);
         Timeline=Array.AsReadOnly(timeline);
+        MotionEvents=Array.AsReadOnly(motionEvents);
         Calendar=calendar; Market=market;
     }
 
@@ -88,27 +98,67 @@ internal sealed class SuefPhysicalCalendar
         var workers=beginning.Workers.Workers.ToDictionary(w=>w.Id);
         var cursor=workers.Keys.ToDictionary(id=>id,_=>0U);
         var timeline=new List<FoundationPersistentWorkerSlice>();
-        void Spend(SuefFounderStep step,ulong duration)
-        {
-            var worker=workers[step.Worker];
-            uint start=cursor[step.Worker];
-            uint spent=fork.SpendTimedCrossing(step,duration,whole-start);
-            timeline.Add(new(step.Worker,step.Origin,start,spent,
-                PhysicalWorkerActivity.Traveling,worker.Occupation!.Value,null));
-            cursor[step.Worker]=checked(start+spent);
-        }
-        // Prior incomplete travel consumes time first, even with no new
-        // commands. Frozen duration remains valid; no new target until arrival.
-        foreach(var pending in beginning.EdgeTravels.Pending)
-            Spend(new(pending.Owner,pending.Worker,pending.Source,pending.Destination),pending.OriginalDurationMicro);
+        // Commands are ordered within each worker, not across workers.
+        // Scheduling has no effect on other workers' individual budgets.
+        var commandsByWorker=workers.Keys.ToDictionary(id=>id,_=>new Queue<SuefFounderStep>());
         foreach(var step in steps)
         {
-            if (!workers.TryGetValue(step.Worker,out var worker) || worker.Owner!=step.Owner ||
-                fork.Position(step.Owner,step.Worker)!=step.Origin || cursor[step.Worker]==whole ||
-                fork.Current.EdgeTravels.Pending.Any(p=>p.Worker==step.Worker))
-                throw new ArgumentException("Calendar command has foreign worker, stale origin or no available time.",nameof(commands));
-            var quote=fork.QuoteTimedStep(step);
-            Spend(step,policy.DurationMicro(quote.Effort));
+            if (!workers.TryGetValue(step.Worker,out var worker) || worker.Owner!=step.Owner)
+                throw new ArgumentException("Calendar command has foreign worker.",nameof(commands));
+            commandsByWorker[step.Worker].Enqueue(step);
+        }
+        var events=new List<SuefCalendarMotionEvent>();
+        var queue=new PriorityQueue<(SuefFounderStep Step,ulong Duration,uint Start,bool Finish),
+            (uint Time,int Phase,ulong Worker)>();
+        void EnqueueDeparture(SuefFounderStep step,uint time) =>
+            queue.Enqueue((step,0UL,time,false),(time,1,step.Worker.Value));
+        void ScheduleNext(PhysicalWorkerId worker)
+        {
+            if (commandsByWorker[worker].Count==0) return;
+            if (cursor[worker]==whole || fork.Current.EdgeTravels.Pending.Any(p=>p.Worker==worker))
+                throw new ArgumentException("Calendar command has no available time or replaces pending travel.",nameof(commands));
+            EnqueueDeparture(commandsByWorker[worker].Dequeue(),cursor[worker]);
+        }
+        // At time zero, carried journeys take precedence in their own
+        // queues. Do not advance them ahead of other workers' earlier events.
+        foreach(var worker in beginning.Workers.Workers)
+        {
+            var pending=beginning.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==worker.Id);
+            if (pending is not null)
+                EnqueueDeparture(new(pending.Owner,pending.Worker,pending.Source,pending.Destination),0U);
+            else ScheduleNext(worker.Id);
+        }
+        while(queue.TryDequeue(out var action,out var priority))
+        {
+            var step=action.Step;
+            if (fork.Position(step.Owner,step.Worker)!=step.Origin)
+                throw new ArgumentException("Calendar command has stale origin.",nameof(commands));
+            if (!action.Finish)
+            {
+                var quote=fork.QuoteTimedStep(step); // own scout only, at departure time
+                var pending=fork.Current.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==step.Worker);
+                ulong duration=pending?.OriginalDurationMicro ?? policy.DurationMicro(quote.Effort);
+                ulong remaining=pending?.RemainingMicro ?? duration;
+                uint spent=checked((uint)Math.Min(remaining,(ulong)(whole-action.Start)));
+                if (spent==0U) throw new InvalidOperationException("Scheduled crossing has no time.");
+                uint finish=checked(action.Start+spent);
+                events.Add(new(action.Start,step,SuefCalendarMotionKind.DepartOrContinue));
+                // The private fork is changed at arrival or end-of-turn
+                // carry only. There is no premature discovery during transit.
+                queue.Enqueue((step,duration,action.Start,true),(finish,0,step.Worker.Value));
+            }
+            else
+            {
+                uint spent=fork.SpendTimedCrossing(step,action.Duration,whole-action.Start);
+                if (checked(action.Start+spent)!=priority.Time)
+                    throw new InvalidOperationException("Scheduled crossing duration changed.");
+                timeline.Add(new(step.Worker,step.Origin,action.Start,spent,
+                    PhysicalWorkerActivity.Traveling,workers[step.Worker].Occupation!.Value,null));
+                cursor[step.Worker]=priority.Time;
+                bool carried=fork.Current.EdgeTravels.Pending.Any(p=>p.Worker==step.Worker);
+                events.Add(new(priority.Time,step,carried?SuefCalendarMotionKind.Carry:SuefCalendarMotionKind.Arrive));
+                ScheduleNext(step.Worker);
+            }
         }
         // Independent clocks, no global serial worker time. A pending
         // journey consumes all available time; only arrival resumes work.
@@ -127,6 +177,6 @@ internal sealed class SuefPhysicalCalendar
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(beginning,calendar,demand);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");
-        return new(beginning,fork,steps,ordered,calendar,market);
+        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market);
     }
 }
