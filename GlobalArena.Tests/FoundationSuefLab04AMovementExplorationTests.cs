@@ -1751,6 +1751,48 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.Throws<ArgumentException>(()=>new SuefAquaticResourceScope.Shared(
                             new Dictionary<CivilizationId,SuefAquaticResourceScope>{[otherOwner]=conflictingScope})
                             .Restore(dormantCheckpoint));
+                        // LAB09H: derive the next opening only from an
+                        // actual preceding close and fixed logistics policy.
+                        var cyclePolicy=new SuefEconomicCyclePolicy(conversion,
+                            new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
+                            1_000_000L,1_000_000UL,500_000UL,1UL,autonomyLaw,250_000U,4U,2U);
+                        SuefEconomicCycle RunCycle(ulong ordinal,SuefEconomicCycle? preceding,
+                            SuefEconomicCyclePolicy policyCycle,SuefAquaticResourceScope.Shared scopeCycle,
+                            IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight> landCycle,
+                            FoundationPhysicalCommodityMarketInputs inputCycle)=>
+                            SuefEconomicCycle.Close(ordinal,preceding,policyCycle,scopeCycle,landCycle,inputCycle,
+                                taxes,roster,inputCycle.TotalActiveCapacityMicroPerTurn);
+                        var cycleOne=RunCycle(1UL,null,cyclePolicy,fullScope,landsForHistory,groundInputs);
+                        var manualOne=Close(fullScope.Freeze(landsForHistory,1UL,autonomyLaw,penalty:250_000U),groundInputs);
+                        Assert.Equal(manualOne.Accounting.GrossSalesScaled,cycleOne.Result.Accounting.GrossSalesScaled);
+                        Assert.Equal(manualOne.NextAquaticHistory.Quotes.ToArray(),cycleOne.Result.NextAquaticHistory.Quotes.ToArray());
+                        var cycleTwo=RunCycle(2UL,cycleOne,cyclePolicy,commissionedShared,commissionedLands,groundInputs);
+                        var manualTwoPrior=commissionedShared.Rebase(manualOne.NextAquaticHistory);
+                        var manualTwo=Close(commissionedShared.Freeze(commissionedLands,1UL,autonomyLaw,manualTwoPrior,250_000U),groundInputs);
+                        Assert.Equal(manualTwo.Accounting.GrossSalesScaled,cycleTwo.Result.Accounting.GrossSalesScaled);
+                        Assert.Equal(manualTwo.Accounting.PhysicalFreightScaled,cycleTwo.Result.Accounting.PhysicalFreightScaled);
+                        Assert.Equal(manualTwo.NextAquaticHistory.Quotes.ToArray(),cycleTwo.Result.NextAquaticHistory.Quotes.ToArray());
+                        var replayTwo=RunCycle(2UL,cycleOne,cyclePolicy,rebuiltScope,commissionedLands,groundInputs);
+                        Assert.Equal(cycleTwo.Result.Accounting.Lines.ToArray(),replayTwo.Result.Accounting.Lines.ToArray());
+                        Assert.Equal(cycleTwo.Result.NextAquaticHistory.Quotes.ToArray(),replayTwo.Result.NextAquaticHistory.Quotes.ToArray());
+                        Assert.Equal(cycleTwo.History.ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary)
+                            .ThenBy(p=>p.Key.Secondary).ToArray(),replayTwo.History.ReadResiduals().OrderBy(p=>p.Key.Kind)
+                            .ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
+                        var cycleThree=RunCycle(3UL,cycleTwo,cyclePolicy,commissionedShared,commissionedLands,idleInputs);
+                        Assert.Equal(3UL,cycleThree.Ordinal);
+                        Assert.Equal(0UL,cycleThree.Result.Market.SoldGoodsMicro);
+                        Assert.All(cycleThree.Result.NextAquaticHistory.Quotes,q=>Assert.Equal(0UL,q.ObservedCargoMicro));
+                        Assert.Throws<ArgumentException>(()=>RunCycle(2UL,null,cyclePolicy,fullScope,landsForHistory,groundInputs));
+                        Assert.Throws<ArgumentException>(()=>RunCycle(3UL,cycleOne,cyclePolicy,fullScope,landsForHistory,groundInputs));
+                        Assert.Throws<ArgumentException>(()=>RunCycle(1UL,cycleOne,cyclePolicy,fullScope,landsForHistory,groundInputs));
+                        Assert.Throws<ArgumentException>(()=>RunCycle(2UL,cycleOne,cyclePolicy with { PenaltyMicro=0U },
+                            fullScope,landsForHistory,groundInputs));
+                        Assert.Throws<ArgumentException>(()=>RunCycle(2UL,cycleOne,cyclePolicy with { CongestionRelaxation=5U },
+                            fullScope,landsForHistory,groundInputs));
+                        Assert.Throws<ArgumentException>(()=>RunCycle(1UL,null,cyclePolicy with { SeaLearningCargoMicro=600_000UL },
+                            fullScope,landsForHistory,groundInputs));
+                        Assert.Throws<ArgumentException>(()=>RunCycle(1UL,null,cyclePolicy,closeScope,landsForHistory,groundInputs));
+                        Console.WriteLine($"LAB09H consecutive={cycleThree.Ordinal} replay_equal=true idle_sold={cycleThree.Result.Market.SoldGoodsMicro}");
                         Console.WriteLine($"LAB09G sparse_surcharges={savedSurcharges.Count} sparse_residuals={savedResiduals.Count} active_profiles={fullGroundClose.NextAquaticHistory.Quotes.Count} dormant_surcharges={dormantCheckpoint.ReadSurcharges().Count} replay_equal=true");
                         Console.WriteLine($"LAB09F funded_free={fundedProfile.ForwardFreeHalfMicro} active_free={commissionedProfile.ForwardFreeHalfMicro} active_capacity={commissionedHistory.EffectiveReferenceCargoMicro} retained_surcharge={commissionedHistory.ForwardNextSurchargeHalfMicro}");
                         Console.WriteLine($"LAB09E ground_cargo={actualGroundCargo} ground_surcharge={groundQuote.ForwardNextSurchargeHalfMicro} next_ground={expectedGroundRate} sea_cargo={fullSeaClose.Market.RemoteGoodsMicro}");
