@@ -262,15 +262,19 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         // Control: nearest fine-cell centroid to the coarse centroid among
         // the actual board members. No relocation of wet centers onto land.
         var centers = SuefRegionalCenterProbe.BoardCenterTiles(topology, regions, boards);
-        StrategicCellId a = default, b = default, c = default;
-        StrategicCellId[] ab = Array.Empty<StrategicCellId>(), bc = Array.Empty<StrategicCellId>(),
-            ca = Array.Empty<StrategicCellId>();
-        HashSet<StrategicCellId> middle = new();
-        bool found = false;
+        // Deterministic outcome-independent sample with distinct regions.
+        const int sampleBudget = 6;
+        var usedRegions = new HashSet<StrategicCellId>();
+        int samples = 0, improvements = 0;
+        long centerTotal = 0, multiTotal = 0;
+        double centerMs = 0, multiMs = 0;
+        long centerBytes = 0, multiBytes = 0;
+        int fullCombinations = 0, sameAnchorCombinations = 0;
         foreach (var region in regions.Cells)
         {
-            if (!land(centers[region.Id])) continue;
-            var neighbors = region.AdjacentCellIds.Where(r => land(centers[r]))
+            if (usedRegions.Contains(region.Id) || !land(centers[region.Id])) continue;
+            bool found = false;
+            var neighbors = region.AdjacentCellIds.Where(r => !usedRegions.Contains(r) && land(centers[r]))
                 .OrderBy(r => r.Value).ToArray();
             foreach (var left in neighbors)
             {
@@ -292,14 +296,39 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                     var exclusive = mid.Except(first).Except(last).ToHashSet();
                     if (!p.Concat(q).Concat(returnPath).Any(x => x != centers[region.Id] && exclusive.Contains(x)))
                         continue;
-                    a = left; b = region.Id; c = right; ab = p; bc = q; ca = returnPath;
-                    middle = exclusive; found = true; break;
+                    var result = MeasureRegionalTriple(surface, topology, regions, centers,
+                        left, region.Id, right, p, q, returnPath, exclusive, samples);
+                    samples++;
+                    if (result.MultiEffort < result.CenterEffort) improvements++;
+                    centerTotal += result.CenterEffort;
+                    multiTotal += result.MultiEffort;
+                    centerMs += result.CenterMs;
+                    multiMs += result.MultiMs;
+                    centerBytes += result.CenterBytes;
+                    multiBytes += result.MultiBytes;
+                    fullCombinations += result.FullCombinations;
+                    sameAnchorCombinations += result.SameAnchorCombinations;
+                    usedRegions.UnionWith(new[] { left, region.Id, right });
+                    found = true; break;
                 }
                 if (found) break;
             }
-            if (found) break;
+            if (samples >= sampleBudget) break;
         }
-        Assert.True(found, "Expected a connected three-region terrestrial center fixture with a second middle anchor.");
+        Assert.True(samples > 1, "Expected more than one disjoint connected terrestrial triple.");
+        Console.WriteLine(FormattableString.Invariant(
+            $"LAB05E summary samples={samples} improved={improvements} center_total={centerTotal} multi_total={multiTotal} center_ms_sum={centerMs:F3} multi_ms_sum={multiMs:F3} center_bytes={centerBytes} multi_bytes={multiBytes} full_combinations={fullCombinations} same_anchor_combinations={sameAnchorCombinations}"));
+    }
+
+    private static (long CenterEffort, long MultiEffort, double CenterMs, double MultiMs,
+        long CenterBytes, long MultiBytes, int FullCombinations, int SameAnchorCombinations)
+        MeasureRegionalTriple(SuefRetentionIntegratedCandidate surface,
+        StrategicTopology topology, StrategicTopology regions,
+        IReadOnlyDictionary<StrategicCellId, StrategicCellId> centers,
+        StrategicCellId a, StrategicCellId b, StrategicCellId c,
+        StrategicCellId[] ab, StrategicCellId[] bc, StrategicCellId[] ca,
+        HashSet<StrategicCellId> middle, int sample)
+    {
         PhysicalTacticalTileId Id(StrategicCellId tile) => new(topology.Parameters, tile);
         var scout = new SuefMovementExplorationCandidate(surface, Id(centers[a]));
         // Identical discovery for both arms. Fixture chooses the walk, not
@@ -321,7 +350,8 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
 
         // Measure complete query cost (including geometry and all candidate
         // routing). No wall-clock assertions on shared CI hardware.
-        (long Effort, int Links, int ConnectorCalls, double Ms, long Bytes) Measure(
+        (long Effort, int Links, int ConnectorCalls, double Ms, long Bytes,
+            int SameAnchorCalls) Measure(
             SuefRegionalAnchorCandidate[] anchors)
         {
             long allocated = GC.GetAllocatedBytesForCurrentThread();
@@ -355,34 +385,48 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                 best = Math.Min(best, cost);
             }
             sw.Stop();
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
             Assert.NotEqual(long.MaxValue, best);
-            return (best, links.Count, calls, sw.Elapsed.TotalMilliseconds,
-                GC.GetAllocatedBytesForCurrentThread() - allocated);
+            // Full shortest-path witnesses to identical middle anchors in
+            // the same graph: triangle inequality rules out improvements
+            // from switching anchors. This is only a composition audit.
+            var outgoingCosts = outgoing.ToDictionary(q => q[0], q => RouteEffort(scout, q));
+            Assert.Equal(incoming.Length, outgoingCosts.Count);
+            long sameBest = long.MaxValue;
+            int sameCalls = 0;
+            foreach (var p in incoming)
+            {
+                Assert.True(outgoingCosts.TryGetValue(p[^1], out long cost));
+                sameBest = Math.Min(sameBest, checked(RouteEffort(scout, p) + cost));
+                sameCalls++;
+            }
+            Assert.Equal(best, sameBest);
+            return (best, links.Count, calls, sw.Elapsed.TotalMilliseconds, bytes, sameCalls);
         }
 
-        // Warm both arms before paired observations. Results are exploratory
-        // single-thread allocations and timings, not production budgets.
-        var warmCenter = Measure(control);
-        var warmMulti = Measure(expanded);
-        Assert.Equal(2, warmCenter.Links);
-        Assert.True(warmMulti.Links > warmCenter.Links);
-        Assert.True(warmMulti.Effort <= warmCenter.Effort);
+        // One warm-up pair for the first fixture only; one observation
+        // per triple thereafter. No timing threshold on shared CI hardware.
+        if (sample == 0)
+        {
+            _ = Measure(control);
+            _ = Measure(expanded);
+        }
+        var single = Measure(control);
+        var multi = Measure(expanded);
+        Assert.Equal(2, single.Links);
+        Assert.True(multi.Links > single.Links);
+        Assert.True(multi.Effort <= single.Effort);
         var physical = scout.PlanKnownAnchorConnector(origin.Tile, destination.Tile);
         Assert.NotEmpty(physical);
         long lowerBound = RouteEffort(scout, physical);
-        Assert.True(lowerBound <= warmMulti.Effort);
-        for (int i = 0; i < 3; i++)
-        {
-            var single = Measure(control);
-            var multi = Measure(expanded);
-            Assert.Equal(warmCenter.Effort, single.Effort);
-            Assert.Equal(warmMulti.Effort, multi.Effort);
-            Console.WriteLine(FormattableString.Invariant(
-                $"LAB05C sample={i} regions={a.Value}/{b.Value}/{c.Value} known={before.Length} middle_anchors={alternatives.Length} physical={lowerBound} center_effort={single.Effort} multi_effort={multi.Effort} center_links={single.Links} multi_links={multi.Links} center_connectors={single.ConnectorCalls} multi_connectors={multi.ConnectorCalls} center_ms={single.Ms:F3} multi_ms={multi.Ms:F3} center_bytes={single.Bytes} multi_bytes={multi.Bytes}"));
-        }
+        Assert.True(lowerBound <= multi.Effort);
+        Console.WriteLine(FormattableString.Invariant(
+            $"LAB05E sample={sample} regions={a.Value}/{b.Value}/{c.Value} known={before.Length} middle_anchors={alternatives.Length} physical={lowerBound} center_effort={single.Effort} multi_effort={multi.Effort} center_links={single.Links} multi_links={multi.Links} center_connectors={single.ConnectorCalls} multi_connectors={multi.ConnectorCalls} same_anchor_combinations={multi.SameAnchorCalls} center_ms={single.Ms:F3} multi_ms={multi.Ms:F3} center_bytes={single.Bytes} multi_bytes={multi.Bytes}"));
         Assert.Equal(before, scout.KnownTiles.ToArray());
         Assert.Equal(spent, scout.EffortSpent);
         Assert.Equal(position, scout.Position);
+        return (single.Effort, multi.Effort, single.Ms, multi.Ms, single.Bytes,
+            multi.Bytes, multi.ConnectorCalls, multi.SameAnchorCalls);
     }
 
     private static void AuditMultipleAnchors(SuefMovementExplorationCandidate scout,
