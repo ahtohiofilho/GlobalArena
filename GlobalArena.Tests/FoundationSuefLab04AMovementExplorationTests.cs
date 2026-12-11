@@ -386,6 +386,8 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
     {
         const long cutoff = 4_000_000;
         var graph = new SuefAquaticContinuityProbe(surface, cutoff);
+        const ulong seaRate = 100_000UL;
+        var freight = new SuefPreparedAquaticFreight(surface, seaRate);
         var rivers = surface.MaterializedRivers(cutoff).Where(r =>
             topology.Edges[checked((int)r.Residual.Edge.Value - 1)].IncidentCellIds.All(
                 x => surface.SurfaceAt(x) == FoundationFineSurfaceKind.Land)).ToArray();
@@ -416,6 +418,16 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                     var reverse = graph.LinkBetween(River(other), here);
                     Assert.NotNull(reverse);
                     Assert.Equal(join.RiverHalves.ToArray(), reverse.RiverHalves.ToArray());
+                    var monetary = freight.QuoteWaterLink(here, River(other));
+                    if (monetary is not null)
+                    {
+                        var r1 = freight.QuoteReach(edge.Id)!.Value;
+                        var r2 = freight.QuoteReach(other)!.Value;
+                        var f2 = byEdge[other].Residual;
+                        Assert.Equal(checked((vertexId == flow.To ? r1.DownstreamUnitCostMicro : r1.UpstreamUnitCostMicro) +
+                            (vertexId == f2.From ? r2.DownstreamUnitCostMicro : r2.UpstreamUnitCostMicro)), monetary.AtoBHalfMicro);
+                        Assert.Equal(monetary.AtoBHalfMicro, freight.QuoteWaterLink(River(other), here)!.BtoAHalfMicro);
+                    }
                     riverJoins++;
                 }
                 foreach (var cell in vertex.IncidentCellIds.Where(c =>
@@ -453,6 +465,29 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.False(graph.IsPotentialVoyage(entry, new[] { here, here, Water(cell), Water(next) }, destination));
                         Assert.False(graph.IsPotentialVoyage(entry, itinerary, destination with { Water = here }));
                         AuditSharedPhysicalLoad(surface, topology, edge, entry, itinerary, destination);
+                        // LAB08G: natural directed costs on the same actual
+                        // river/mouth/sea witness, exact two terminal charges.
+                        var inPort = new FoundationAquaticPortQuote(entry, 500_000UL, 100UL, 1_000_000UL);
+                        var outPort = new FoundationAquaticPortQuote(destination, 500_000UL, 100UL, 1_000_000UL);
+                        var voyage = freight.QuoteVoyage(inPort, itinerary, outPort);
+                        var reverseVoyage = freight.QuoteVoyage(outPort, itinerary.Reverse().ToArray(), inPort);
+                        Assert.NotNull(voyage);
+                        Assert.NotNull(reverseVoyage);
+                        var rate = freight.QuoteReach(edge.Id)!.Value;
+                        Assert.Equal(4, voyage.Links.Count);
+                        Assert.Equal(checked(2_000_000UL + rate.DownstreamUnitCostMicro + 3UL * seaRate), voyage.CostHalfMicro);
+                        Assert.Equal(checked(2_000_000UL + rate.UpstreamUnitCostMicro + 3UL * seaRate), reverseVoyage.CostHalfMicro);
+                        Assert.True(reverseVoyage.CostHalfMicro >= voyage.CostHalfMicro);
+                        var betterPort = inPort with { HypotheticalActivatedCapitalMicro = 300UL };
+                        Assert.Equal(voyage.CostHalfMicro - 500_000UL,
+                            freight.QuoteVoyage(betterPort, itinerary, outPort)!.CostHalfMicro);
+                        var otherPort = inPort with { Access = new FoundationAquaticBankAccess(edge.IncidentCellIds[1], here) };
+                        var ferry = freight.QuoteVoyage(inPort, new[] { here }, otherPort);
+                        Assert.NotNull(ferry);
+                        Assert.Equal(2, ferry.Links.Count);
+                        Assert.Equal(2_000_000UL, ferry.CostHalfMicro);
+                        Assert.Null(freight.QuoteVoyage(inPort, new[] { here, here, Water(cell), Water(next) }, outPort));
+                        Console.WriteLine($"LAB08G downstream_half={voyage.CostHalfMicro} upstream_half={reverseVoyage.CostHalfMicro} ferry_half={ferry.CostHalfMicro} terminal_links=2");
                         mixedWitness = true;
                         Console.WriteLine($"LAB06E mixed_witness river={edge.Id.Value} mouth={vertexId.Value} water={cell.Value}/{next.Value} banks={entry.Land.Value}/{destination.Land.Value}");
                         break;
@@ -469,6 +504,12 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.False(graph.IsPotentialAccess(new(frozen.Id, Water(frozen.Id))));
         Assert.Null(graph.LinkBetween(default, River(first)));
         Assert.True(riverJoins > 0);
+        var belowMask = surface.Edges.Where(r => r.IsRiver && r.Residual.FlowRaw > 0 && r.Residual.FlowRaw < cutoff)
+            .Select(r => r.Residual.Edge).FirstOrDefault(id => freight.QuoteReach(id).HasValue);
+        Assert.True(belowMask.IsValid);
+        Assert.Null(freight.QuoteWaterLink(River(first), Water(frozen.Id)));
+        Assert.Null(freight.QuoteWaterLink(River(first), River(distant.Residual.Edge)));
+        Console.WriteLine($"LAB08G below_visual_mask_quoted={belowMask.Value}");
         // A seed without a mixed witness is explicitly inconclusive, not
         // permission to invent a mouth or claim an operational voyage.
         Console.WriteLine($"LAB06E river_joins={riverJoins} ocean_mouth_contacts={mouths} lake_contacts={lakeContacts} mixed_witness={mixedWitness}");
