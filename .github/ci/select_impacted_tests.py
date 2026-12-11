@@ -52,6 +52,81 @@ UNSAFE = re.compile(r"\bglobal\s+using\b|\[\s*(?:assembly|module)\s*:|\bthis\s+(
 # approximation can overselect or miss implicit runtime relationships.
 MASK = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|"""[\s\S]*?"""|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
 SAFE_CLASS = re.compile(r"[A-Za-z_]\w*(?:[.+][A-Za-z_]\w*)+")
+
+# Narrow, audited detached boundary. New files are NOT automatically exempt.
+DETACHED = {
+    "GlobalArena.World/SuefPreparedLandTopology.cs",
+    "GlobalArena.World/SuefRevealedTerritoryCandidate.cs",
+    "GlobalArena.Simulation/Foundation/SuefPreparedLandFreight.cs",
+    "GlobalArena.Simulation/Foundation/SuefKnownAquaticAdmission.cs",
+    "GlobalArena.Simulation/Foundation/SuefCivilizationTerritoryCandidate.cs",
+    "GlobalArena.Simulation/Foundation/SuefFrozenMixedFreight.cs",
+    "GlobalArena.Simulation/Foundation/SuefAquaticResourceScope.cs",
+}
+DETACHED_TESTS = {
+    "GlobalArena.Tests/FoundationSuefLab04AMovementExplorationTests.cs",
+    "GlobalArena.Tests/SuefMonetaryRoutingAudit.cs",
+    "GlobalArena.Tests/SuefTerrestrialMarketBoundaryProbe.cs",
+}
+BRIDGES = {
+    "GlobalArena.Simulation/Foundation/FoundationMixedRouteAuditor.cs":
+        "ae330e932034715d24f7404753531330931fcc62",
+    "GlobalArena.Simulation/Foundation/FoundationRiverShadowMarket.cs":
+        "26f9caa560b1767cd93d48e92941a57788269360",
+}
+GATED_WORKFLOWS = {
+    ".github/workflows/ga-godot-foundation-runtime-smoke.yml",
+    ".github/workflows/ga-next-r118-depth-diagnostic.yml",
+}
+GATE_CONDITION = "steps.impact.outputs.run == 'true'"
+GATE_STEP = "      - name: Select workflow impact\n        id: impact\n        shell: bash\n        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n          HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n        run: python3 .github/ci/select_impacted_tests.py --workflow-gate"
+
+def gated_workflow(source):
+    """Exact transformation; do not exempt edits to runtime commands."""
+    i = source.index("    steps:\n")
+    head, lines = source[:i], source[i:].split("\n")
+    out, checkout = [], False
+    for line in lines:
+        if not checkout:
+            out.append(line)
+            if "uses: actions/checkout@" in line:
+                out.extend(["        with:", "          fetch-depth: 0", GATE_STEP])
+                checkout = True
+        elif line.startswith("      - "):
+            out.append(line)
+            if "Keep actual runtime evidence" not in line:
+                out.append("        if: " + GATE_CONDITION)
+        elif line == "        if: always()":
+            out.append("        if: always() && " + GATE_CONDITION)
+        else:
+            out.append(line)
+    if not checkout:
+        raise ValueError("checkout missing")
+    return head + "\n".join(out)
+
+def detached_scope(sources, old, changed, operational, bridge_blobs):
+    """Require explicit scope, unchanged reviewed bridges and no external consumer."""
+    application = changed - operational - {p for p in changed if is_doc(p)}
+    if not application or not application <= DETACHED | DETACHED_TESTS:
+        return False, "not an exclusively audited detached change"
+    if any(bridge_blobs.get(p) != sha for p, sha in BRIDGES.items()):
+        return False, "reviewed native bridge changed or missing"
+    names = {"EvaluateSuefCandidate", "AuditSuefCandidate"}
+    for path in DETACHED:
+        if path not in sources:
+            return False, "missing audited detached source: " + path
+        for source in (sources[path], old.get(path, sources[path])):
+            n, bases, unsafe = declarations(source)
+            if not n or unsafe or any(not x.startswith("Suef") for x in n):
+                return False, "unsupported detached declaration: " + path
+            names.update(n)
+    for path, source in sources.items():
+        if path in DETACHED or path in BRIDGES or is_test(path):
+            continue
+        if names.intersection(TOKEN.findall(source)):
+            return False, "new external reference to detached types: " + path
+    return True, "audited detached boundary; unchanged native bridges"
+
 def declarations(source):
     code = MASK.sub(" ", source)
     names, bases = set(DELEGATE.findall(code)), set()
@@ -86,7 +161,7 @@ def workflow_shell(source):
         'if [[ "$GA_SUITE" == "full" || "' + '$' + '{GA_IMPACT_FULL:-0}" == "1" ]]; then',
         'if [[ "$GA_SUITE" == "full" ]]; then')
 
-def choose(sources, old, changed, discovered, workflow_safe=False):
+def choose(sources, old, changed, discovered, workflow_safe=False, gate_safe=(), bridge_blobs=None):
     """Return mode, class->reason set, or full-suite reason.
     sources/old are path->text; old contains pre-change versions only."""
     reasons = collections.defaultdict(set)
@@ -99,7 +174,7 @@ def choose(sources, old, changed, discovered, workflow_safe=False):
     # Missing historic floor is not silently ignored.
     if CORE - set(by_short):
         return "full", {}, "historic regression floor not discovered"
-    operational = {POLICY}
+    operational = {POLICY} | set(gate_safe)
     if workflow_safe:
         operational.add(WORKFLOW)
     code_changes = {p for p in changed if p.endswith(".cs") and p in (sources.keys() | old.keys())}
@@ -108,6 +183,7 @@ def choose(sources, old, changed, discovered, workflow_safe=False):
         return "full", {}, "unclassified/configuration paths: " + ", ".join(sorted(unknown))
     if not code_changes:
         return "impact", reasons, "selector/documentation only; no application source changed"
+    detached, detached_reason = detached_scope(sources, old, changed, operational, bridge_blobs or {})
     index, owners, parsed = collections.defaultdict(set), collections.defaultdict(set), {}
     for path in sorted(sources.keys() | old.keys()):
         versions = [v for v in (sources.get(path), old.get(path)) if v is not None]
@@ -156,12 +232,14 @@ def choose(sources, old, changed, discovered, workflow_safe=False):
                 for name in bases:
                     neighbors.update(owners[name])
             for neighbor in sorted(p for p in neighbors - visited if not is_test(path) or is_test(p)):
+                if detached and path in DETACHED and neighbor in BRIDGES:
+                    continue
                 if neighbor not in parents:
                     parents[neighbor] = path
                     pending.append(neighbor)
         if not reached:
             return "full", {}, "no discovered test dependency for " + origin
-    return "impact", reasons, "source identifier dependency closure"
+    return "impact", reasons, "source identifier dependency closure" + ("; " + detached_reason if detached else "")
 
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT).decode("utf-8-sig")
@@ -191,6 +269,43 @@ def discover():
         raise ValueError("no tests discovered")
     return classes
 
+def checked_changes(base, head):
+    for commit in (base, head):
+        if subprocess.run(["git", "merge-base", "--is-ancestor", commit, "HEAD"], cwd=ROOT).returncode:
+            raise ValueError("checkout does not contain both PR endpoints")
+    changed = set(filter(None, git("diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--").split("\0")))
+    before, after = tracked(base), tracked("HEAD")
+    safe = False
+    if WORKFLOW in changed and WORKFLOW in before and WORKFLOW in after:
+        a, b = workflow_shell(git("show", base + ":" + WORKFLOW)), workflow_shell((ROOT / WORKFLOW).read_text())
+        safe = a is not None and a == b
+    gate_safe = set()
+    for path in changed & GATED_WORKFLOWS & before & after:
+        if gated_workflow(git("show", base + ":" + path)) == (ROOT / path).read_text():
+            gate_safe.add(path)
+    sources = {p: (ROOT / p).read_text(encoding="utf-8-sig") for p in after if p.endswith(".cs")}
+    old = {p: git("show", base + ":" + p) for p in changed & before if p.endswith(".cs")}
+    blobs = {p: git("rev-parse", "HEAD:" + p).strip() for p in BRIDGES if p in after}
+    return sources, old, changed, safe, gate_safe, blobs
+
+def workflow_gate():
+    base, head = os.environ.get("BASE_SHA"), os.environ.get("HEAD_SHA")
+    run, reason = True, "manual dispatch or no PR endpoints"
+    if base and head:
+        try:
+            sources, old, changed, safe, gate_safe, blobs = checked_changes(base, head)
+            operational = {POLICY} | gate_safe | ({WORKFLOW} if safe else set())
+            detached, reason = detached_scope(sources, old, changed, operational, blobs)
+            run = not detached
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            reason = "cannot prove narrow scope: " + str(exc)
+    message = ("RUN" if run else "SKIP expensive execution") + ": " + reason
+    print(message)
+    with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+        f.write("run=" + str(run).lower() + "\n")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+        f.write("## Workflow impact: " + message + "\n")
+
 def run():
     if os.environ.get("GA_SUITE") == "full":
         return "full", {}, "explicit full regression"
@@ -202,20 +317,8 @@ def run():
         if (CORE | {ECONOMIC}) - {class_short(c) for c in selected}:
             return "full", {}, "manual regression floor not discovered"
         return "manual-focused", selected, "explicit focused dispatch"
-    # Analyze the actual checkout (including PR merge result), not a
-    # potentially different branch tip. Fail closed for missing ancestry.
-    for commit in (base, head):
-        if subprocess.run(["git", "merge-base", "--is-ancestor", commit, "HEAD"], cwd=ROOT).returncode:
-            return "full", {}, "checkout does not contain both PR endpoints"
-    changed = set(filter(None, git("diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--").split("\0")))
-    before, after = tracked(base), tracked("HEAD")
-    safe = False
-    if WORKFLOW in changed and WORKFLOW in before and WORKFLOW in after:
-        a, b = workflow_shell(git("show", base + ":" + WORKFLOW)), workflow_shell((ROOT / WORKFLOW).read_text())
-        safe = a is not None and a == b
-    sources = {p: (ROOT / p).read_text(encoding="utf-8-sig") for p in after if p.endswith(".cs")}
-    old = {p: git("show", base + ":" + p) for p in changed & before if p.endswith(".cs")}
-    return choose(sources, old, changed, found, safe)
+    sources, old, changed, safe, gate_safe, blobs = checked_changes(base, head)
+    return choose(sources, old, changed, found, safe, gate_safe, blobs)
 
 FULL_APPROVAL_TRAILER = "GA-CI-Full: approved"
 
@@ -319,11 +422,34 @@ def self_test():
     assert not full_run_authorized("focused", "mentions GA-CI-Full: approved in prose")
     assert full_run_authorized("focused", "Reviewed scope\n\nGA-CI-Full: approved")
     assert full_run_authorized("full")
+    # Known native bridges may be pruned only with verified evidence.
+    fixture = {p: "public class SuefType" + str(i) + " {}" for i,p in enumerate(sorted(DETACHED))}
+    detached_path = sorted(DETACHED)[0]
+    bridge = sorted(BRIDGES)[0]
+    fixture[bridge] = "public class NativeBridge { SuefType0 x; }"
+    assert detached_scope(fixture, {}, {detached_path}, set(), BRIDGES)[0]
+    assert not detached_scope(fixture, {}, {detached_path}, set(), {})[0]
+    assert not detached_scope(fixture, {}, {detached_path, bridge}, set(), BRIDGES)[0]
+    assert not detached_scope(fixture, {}, {detached_path, "Directory.Build.props"}, set(), BRIDGES)[0]
+    fixture["GlobalArena.Console/Program.cs"] = "var x = new SuefType0();"
+    assert not detached_scope(fixture, {}, {detached_path}, set(), BRIDGES)[0]
+    fixture.pop("GlobalArena.Console/Program.cs")
+    fixture.update(data)
+    fixture[test] = "public class NovelTests { SuefType0 x; }"
+    fixture["GlobalArena.Console/Program.cs"] = "var x = new NativeBridge();"
+    m, s, _ = choose(fixture, {}, {detached_path}, found, bridge_blobs=BRIDGES)
+    assert m == "impact" and novel_cls in s and econ_cls not in s
+    assert choose(fixture, {}, {detached_path}, found)[0] == "full"
+    sample = "    steps:\n      - uses: actions/checkout@v4\n      - name: Work\n        run: echo ok\n"
+    assert "fetch-depth: 0" in gated_workflow(sample)
+    assert "if: " + GATE_CONDITION in gated_workflow(sample)
     print("Impact selector self-tests passed")
 
 if __name__ == "__main__":
     self_test()
-    if "--self-test" not in sys.argv:
+    if "--workflow-gate" in sys.argv:
+        workflow_gate()
+    elif "--self-test" not in sys.argv:
         try:
             result = run()
         except (OSError, ValueError, subprocess.SubprocessError) as exc:

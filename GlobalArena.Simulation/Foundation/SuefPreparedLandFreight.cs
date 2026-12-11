@@ -36,7 +36,10 @@ public sealed class SuefPreparedLandFreight
     }
 
     public SuefFrozenLandFreight Freeze(SuefMovementExplorationCandidate scout, CivilizationId seller) =>
-        FreezeCore(scout, seller, null, null, 0U);
+        FreezeTerritory(SuefRevealedTerritorySnapshot.FromScout(scout), seller);
+
+    public SuefFrozenLandFreight FreezeTerritory(SuefRevealedTerritorySnapshot territory, CivilizationId seller) =>
+        FreezeCore(territory, seller, null, null, 0U);
 
     /// <summary>Experimental opening history, scoped to this physical identity
     /// and explicit inventory. Histories are shared physical resources, not
@@ -65,15 +68,15 @@ public sealed class SuefPreparedLandFreight
             memory.Any(p => p.Key.Kind != FoundationUseConsolidationKind.GroundCrossing ||
                 !Valid(p.Key.Primary, p.Key.Secondary) || p.Value > FoundationGroundUseConsolidationPreview.ShareScale))
             throw new ArgumentException("Invalid or foreign ground opening resource.");
-        return FreezeCore(scout, seller, congestion, memory, groundPenaltyMicro);
+        return FreezeCore(SuefRevealedTerritorySnapshot.FromScout(scout), seller, congestion, memory, groundPenaltyMicro);
     }
 
-    private SuefFrozenLandFreight FreezeCore(SuefMovementExplorationCandidate scout, CivilizationId seller,
+    private SuefFrozenLandFreight FreezeCore(SuefRevealedTerritorySnapshot territory, CivilizationId seller,
         IReadOnlyDictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)>? congestion,
         IReadOnlyDictionary<FoundationUseConsolidationKey, uint>? memory, uint groundPenaltyMicro)
     {
         if (!seller.IsValid) throw new ArgumentException("Valid seller required.", nameof(seller));
-        var known = _topology.Capture(scout);
+        var known = _topology.CaptureTerritory(territory);
         var graph = new Dictionary<ulong, List<FoundationPhysicalTradeRouteCandidatePlanner.GraphEdge>>();
         var mixedLinks = new List<FoundationSpillMixedLink>();
         int quoted = 0;
@@ -106,7 +109,7 @@ public sealed class SuefPreparedLandFreight
                 InventoryEdge: edge.Edge, InfrastructureOwner: row.InfrastructureOwner));
             quoted++;
         }
-        return new(_topology.Identity, seller, scout.RiverCutoffRaw, known.Land, graph, quoted, mixedLinks);
+        return new(_topology.Identity, seller, territory.RiverCutoffRaw, known.Land, graph, quoted, mixedLinks);
     }
 }
 

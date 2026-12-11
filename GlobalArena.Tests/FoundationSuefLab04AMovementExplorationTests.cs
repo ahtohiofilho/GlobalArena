@@ -658,6 +658,47 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.Equal(knownServices.Ports.ToArray(),
                             admission.Capture(localScout,new[] { otherPort,inPort }).Ports.ToArray());
                         Assert.Equal(0,localScout.StepCount);
+                        // LAB08L: independent scopes, monotonic union, frozen
+                        // openings and identical terrestrial/aquatic knowledge.
+                        var sharedTerritory = new SuefCivilizationTerritoryCandidate(seller,distantScout);
+                        var otherTerritory = new SuefCivilizationTerritoryCandidate(otherOwner,distantScout);
+                        var opening = sharedTerritory.Freeze();
+                        var landProvider = new SuefPreparedLandFreight(preparedLand,inventory);
+                        var openingLand = opening.FreezeLand(landProvider);
+                        Assert.Empty(opening.CaptureAquatic(admission,new[] { inPort,otherPort }).Ports);
+                        Assert.Throws<ArgumentException>(() => sharedTerritory.Observe(otherOwner,localScout));
+                        Assert.Equal(opening.Territory.KnownTiles.ToArray(),
+                            sharedTerritory.Freeze().Territory.KnownTiles.ToArray());
+                        sharedTerritory.Observe(seller,localScout);
+                        sharedTerritory.Observe(seller,localScout);
+                        var sharedOpening = sharedTerritory.Freeze();
+                        var expectedKnown = distantScout.KnownTiles.Concat(localScout.KnownTiles)
+                            .Distinct().OrderBy(t=>t.FineStrategicCellId.Value).ToArray();
+                        Assert.Equal(expectedKnown,sharedOpening.Territory.KnownTiles.ToArray());
+                        var reverseTerritory = new SuefCivilizationTerritoryCandidate(seller,localScout);
+                        reverseTerritory.Observe(seller,distantScout);
+                        Assert.Equal(expectedKnown,reverseTerritory.Freeze().Territory.KnownTiles.ToArray());
+                        Assert.Equal(distantScout.KnownTiles.ToArray(),opening.Territory.KnownTiles.ToArray());
+                        Assert.Equal(distantScout.KnownTiles.ToArray(),otherTerritory.Freeze().Territory.KnownTiles.ToArray());
+                        var sharedLand = sharedOpening.FreezeLand(landProvider);
+                        Assert.Equal(seller,sharedLand.Seller);
+                        Assert.True(sharedLand.KnownLandCount>openingLand.KnownLandCount);
+                        Assert.Equal(0UL,sharedLand.FindRoutes(aTile,new[] { aTile })[aTile]!.CostHalfMicro);
+                        Assert.Throws<ArgumentException>(() => openingLand.FindRoutes(aTile,new[] { aTile }));
+                        var sharedWater = sharedOpening.CaptureAquatic(admission,new[] { inPort,otherPort });
+                        Assert.Equal(knownServices.Ports.ToArray(),sharedWater.Ports.ToArray());
+                        Assert.Empty(sharedOpening.CaptureAquatic(admission,Array.Empty<FoundationAquaticPortQuote>()).Ports);
+                        Assert.Empty(otherTerritory.Freeze().CaptureAquatic(admission,new[] { inPort,otherPort }).Ports);
+                        Assert.Empty(opening.CaptureAquatic(admission,new[] { inPort,otherPort }).Ports);
+                        var sharedGraph = new SuefFrozenMixedFreight(sharedLand,freight,sharedWater.Ports,sharedWater.Links);
+                        var sharedMarket = AllocateOn(sharedGraph);
+                        Assert.Equal(derivedMarket.SoldGoodsMicro,sharedMarket.SoldGoodsMicro);
+                        Assert.Equal(derivedMarket.RiverGoodsMicro,sharedMarket.RiverGoodsMicro);
+                        Assert.Equal(derivedMarket.GrossScaled,sharedMarket.GrossScaled);
+                        Assert.Equal(derivedMarket.FreightScaled,sharedMarket.FreightScaled);
+                        Assert.Equal(0,localScout.StepCount);
+                        Assert.Equal(0,distantScout.StepCount);
+                        Console.WriteLine($"LAB08L opening={opening.Territory.KnownTiles.Count} shared={expectedKnown.Length} seller={seller} ports={sharedWater.Ports.Count} market_parity=true");
                         Console.WriteLine($"LAB08K known_cells={knownSet.Count} water={knownServices.Water.Count} links={knownServices.Links.Count} admitted_ports={knownServices.Ports.Count} hidden_ports={hiddenServices.Ports.Count} ferry_goods={derivedMarket.RiverGoodsMicro}");
                         Console.WriteLine($"LAB08J sold={marketBefore.SoldGoodsMicro} ferry_goods={marketBefore.RiverGoodsMicro} ground_goods={marketAfter.RemoteGoodsMicro} exact_accounting=true native_allocator=true");
                         Console.WriteLine($"LAB08I shared_bank={riverBank.ObservedCargoMicro} river_half={riverHalf.ObservedCargoMicro} finite={history.Quotes.Count} learning={history.Memory.Count} next_ground_half={nextRoute.CostHalfMicro}");

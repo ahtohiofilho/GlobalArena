@@ -24,16 +24,29 @@ jobs:
       GA_FOUNDATION_GODOT_SMOKE: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Select workflow impact
+        id: impact
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 .github/ci/select_impacted_tests.py --workflow-gate
       - uses: actions/setup-dotnet@v4
+        if: steps.impact.outputs.run == 'true'
         with:
           dotnet-version: '10.0.x'
       - name: Compile the real Godot CSharp client with gameplay domain
+        if: steps.impact.outputs.run == 'true'
         run: dotnet build tools/GlobalArena.Godot/GlobalArena.Godot.csproj -c Debug
       - name: R105 ensure physical workforce receives the exact startup refinement
+        if: steps.impact.outputs.run == 'true'
         run: |
           dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj -c Release \
             --filter 'FullyQualifiedName~FoundationConcentratedWorkforceTests.ExplicitFineRefinementIsUsedByRealWorkerAndEconomicHost|FullyQualifiedName~FoundationConcentratedWorkforceTests.MismatchedExplicitRefinementFailsBeforeWorkersOrEconomy'
       - name: Obtain official Godot 4.7.2-stable .NET Linux runtime
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -49,12 +62,14 @@ jobs:
           "$GODOT_BIN" --headless --version | tee "$RUNNER_TEMP/ga-godot/version.log"
           grep -q '4.7.2' "$RUNNER_TEMP/ga-godot/version.log"
       - name: Import real Godot project resources and Mono assemblies
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
           timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --editor --import --quit \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/import.log"
       - name: Run actual Main.tscn and Godot GUI callbacks under headless runtime
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -72,6 +87,7 @@ jobs:
             exit 1
           fi
       - name: Run separate tactical-first workspace Main.tscn smoke (M / TAB / ESC / E)
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -93,6 +109,7 @@ jobs:
             exit 1
           fi
       - name: Run Godot v10 canonical worker markers and fine Human+AI E2E headless
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -107,6 +124,7 @@ jobs:
             exit 1
           fi
       - name: Run Godot v11 authoritative three-occupation badge E2E headless
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -121,6 +139,7 @@ jobs:
             exit 1
           fi
       - name: Run six-per-civilization three-activity Godot E2E headless
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -136,6 +155,7 @@ jobs:
           grep -q 'GA_NEXT_CONCENTRATED_WORKFORCE_COMMIT_PASS' "$RUNNER_TEMP/ga-godot/concentrated-workforce.log"
           if grep -E 'GA_NEXT_CONCENTRATED_WORKFORCE_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/concentrated-workforce.log"; then exit 1; fi
       - name: Regression — click-only inhabited tile → role → worker; mouse motion does nothing
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -147,6 +167,7 @@ jobs:
           grep -q 'GA_NEXT_TILE_CLICK_HIERARCHY_INPUT_PASS' "$RUNNER_TEMP/ga-godot/tile-click-menu.log"
           if grep -E 'GA_NEXT_TILE_CLICK_HYPOTHESIS_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/tile-click-menu.log"; then exit 1; fi
       - name: 'Native worker board — three role slots, drag callback, pending, X and E headless'
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -162,6 +183,7 @@ jobs:
           grep -q 'GA_NEXT_WORKER_BOARD_E2E_PASS' "$RUNNER_TEMP/ga-godot/worker-board.log"
           if grep -E 'GA_NEXT_WORKER_BOARD_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/worker-board.log"; then exit 1; fi
       - name: QA-only v15 monetary closing in actual Godot scene (headless E keys)
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -174,6 +196,7 @@ jobs:
           grep -q 'GA_NEXT_V15_SETTLED_TRADE_READY cycle=2' "$RUNNER_TEMP/ga-godot/settled-trade-headless.log"
           if grep -E 'GA_NEXT_V15_GODOT_SETTLED_TRADE_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/settled-trade-headless.log"; then exit 1; fi
       - name: Interactive economy evaluation — real v13 scene, no auto turns, no closing smoke
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -189,6 +212,7 @@ jobs:
             exit 1
           fi
       - name: R134 actual cartographic sites - polygon centroids and two locality focus changes
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -206,6 +230,7 @@ jobs:
           grep -q 'GA_NEXT_R184_DRAG_COVERAGE_PASS' "$RUNNER_TEMP/ga-godot/r134-cartographic-sites.log"
           if grep -E 'GA_NEXT_R134_CARTOGRAPHIC_SITES_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/r134-cartographic-sites.log"; then exit 1; fi
       - name: R181 actual Godot city tabs and immediate-link screenshots
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -233,6 +258,7 @@ jobs:
           done
           if grep -E 'GA_NEXT_R134_CARTOGRAPHIC_SITES_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/r181-city.log"; then exit 1; fi
       - name: R87 signed G18 headless visual-authority and actual economic turn acceptance
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -253,6 +279,7 @@ jobs:
           grep -q 'GA_NEXT_R87_G18_GODOT_ACCEPTANCE_PASS' "$RUNNER_TEMP/ga-godot/r87-g18-headless.log"
           if grep -E 'GA_NEXT_R87_G18_GODOT_ACCEPTANCE_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/r87-g18-headless.log"; then exit 1; fi
       - name: R102 alternate G2 to G12 signed bootstrap in actual Godot
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -267,6 +294,7 @@ jobs:
           grep -q 'GA_NEXT_R103_G12_ECONOMIC_TWO_CYCLES_PASS' "$RUNNER_TEMP/ga-godot/r102-g2-g12-bootstrap.log"
           if grep -E 'GA_NEXT_R102_ALTERNATE_GOLDBERG_BOOTSTRAP_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/r102-g2-g12-bootstrap.log"; then exit 1; fi
       - name: R87 G18 interactive evaluation has no autoplay and stays open
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -281,6 +309,7 @@ jobs:
           grep -q 'GA_NEXT_R243W_TACTICAL_RIVERS_READY resident_rivers=' "$RUNNER_TEMP/ga-godot/r87-g18-interactive.log"
           if grep -E 'GA_NEXT_R87_G18_GODOT_ACCEPTANCE_PASS|GA_NEXT_R87_G18_GODOT_ACCEPTANCE_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/r87-g18-interactive.log"; then exit 1; fi
       - name: R45 continuous tactical navigation (two focus handoffs in one held drag)
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -293,10 +322,12 @@ jobs:
           grep -q 'GA_NEXT_CONTINUOUS_NAVIGATION_PASS' "$RUNNER_TEMP/ga-godot/continuous-nav.log"
           if grep -E 'GA_NEXT_CONTINUOUS_NAVIGATION_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/continuous-nav.log"; then exit 1; fi
       - name: Install virtual display and software OpenGL for a real rendered frame
+        if: steps.impact.outputs.run == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri libgl1
       - name: Re-run actual Godot window with Xvfb and capture render evidence
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -318,6 +349,7 @@ jobs:
           test -s "$GA_FOUNDATION_GODOT_SCREENSHOT_DIR/03_after_batch_move.png"
           test -s "$GA_FOUNDATION_GODOT_SCREENSHOT_DIR/04_after_shortcut.png"
       - name: Render actual tactical startup, planet and operations windows under Xvfb
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -343,6 +375,7 @@ jobs:
             test -s "$GA_NEXT_WORKSPACE_SCREENSHOT_DIR/$stage.png"
           done
       - name: Render real v10 worker markers, orders and collective turn under Xvfb
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -363,6 +396,7 @@ jobs:
             test -s "$GA_NEXT_TACTICAL_V10_SCREENSHOT_DIR/$stage.png"
           done
       - name: Render actual v11 agricultural forest and mining workforce under Xvfb
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -383,6 +417,7 @@ jobs:
             test -s "$GA_NEXT_TACTICAL_V11_SCREENSHOT_DIR/$stage.png"
           done
       - name: Render three counted worker professions per civilization under Xvfb
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -405,6 +440,7 @@ jobs:
             test -s "$GA_NEXT_CONCENTRATED_SCREENSHOT_DIR/$stage.png"
           done
       - name: Regression — screenshot real persistent click-only activity menu
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -423,6 +459,7 @@ jobs:
             test -s "$GA_NEXT_TILE_CLICK_SCREENSHOT_DIR/$stage.png"
           done
       - name: Capture real worker board slots and pending visual over Xvfb
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -443,6 +480,7 @@ jobs:
             test -s "$GA_NEXT_WORKER_BOARD_SCREENSHOT_DIR/$stage.png"
           done
       - name: Render QA-only v15 settled trade routes after two E-key turns
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -461,6 +499,7 @@ jobs:
             test -s "$GA_NEXT_SETTLED_TRADE_SCREENSHOT_DIR/$stage.png"
           done
       - name: R87 photograph real signed G18 terrain and commerce under Xvfb
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -488,6 +527,7 @@ jobs:
             test -s "$GA_NEXT_R87_SCREENSHOT_DIR/$stage.png"
           done
       - name: R179 render two real temporal economic closes in Godot (G18)
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -507,6 +547,7 @@ jobs:
             test -s "$GA_NEXT_R179_SCREENSHOT_DIR/$stage.png"
           done
       - name: R231.10 verify real M-atlas pixels in uniform-city gameplay
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -537,6 +578,7 @@ jobs:
           done
           if grep -E 'GA_NEXT_R213_PERSISTENT_UI_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/atlas-trade.log"; then exit 1; fi
       - name: R247V/R247Z integrated logistics real host and paired journal closes
+        if: steps.impact.outputs.run == 'true'
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -579,7 +621,7 @@ jobs:
           grep -q 'GA_NEXT_R247Z_SMOKE_PASS closes=2 hash_v=48 replay=true' "$RUNNER_TEMP/ga-godot/r247z-logistics.log"
           if grep -E 'GA_NEXT_R247V_SMOKE_FAIL|GA_NEXT_R247Z_SMOKE_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/r247z-logistics.log"; then exit 1; fi
       - name: Keep actual runtime evidence
-        if: always()
+        if: always() && steps.impact.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ga-godot-472-mono-scene-smoke
