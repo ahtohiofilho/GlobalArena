@@ -26,6 +26,8 @@ public sealed partial class WorldState
 
     public PhysicalWorkerRuntimeState Workers { get; }
 
+    public SuefExplorationRuntimeState? SuefExploration { get; }
+
     /// <summary>
     /// Opt-in canonical city identities and workers' HOME cities (v16).
     /// Physical worker positions remain separate from residence.
@@ -117,7 +119,7 @@ public sealed partial class WorldState
         }
         return new WorldState(0UL,binding,civilizations,StrategicTerritoryRuntimeState.Empty,
             BaselineDiplomacyRuntimeState.Empty,EconomyRuntimeState.Empty,PopulationRuntimeState.Uninitialized,
-            WarfareRuntimeState.Empty,founders);
+            WarfareRuntimeState.Empty,founders,suefExploration:SuefExplorationRuntimeState.Create(geography,founders));
     }
 
     public WorldState BindToWorld(
@@ -419,8 +421,11 @@ public sealed partial class WorldState
     public WorldState WithWorkers(PhysicalWorkerRuntimeState workers)
     {
         ArgumentNullException.ThrowIfNull(workers);
-        if (WorldBinding?.IsSuefWorld==true && !ReferenceEquals(workers,Workers))
+        if (WorldBinding?.IsSuefWorld==true)
+        {
+            if (ReferenceEquals(workers,Workers)) return this;
             throw new InvalidOperationException("SUEF worker mutation requires its own verified movement and workforce contract.");
+        }
         if (WorldBinding is null && workers.IsInitialized)
             throw new InvalidOperationException(
                 "Authoritative worker placement requires a bound generated world.");
@@ -980,7 +985,8 @@ public sealed partial class WorldState
         FoundationWorkerOrderQueueSet? workerOrders = null,
         FoundationProductiveInfrastructureRuntimeState? productiveInfrastructure = null,
         FoundationPurchasedDemographyRuntimeState? purchasedDemography = null,
-        FoundationHumanEfficiencyRuntimeState? humanEfficiency = null)
+        FoundationHumanEfficiencyRuntimeState? humanEfficiency = null,
+        SuefExplorationRuntimeState? suefExploration = null)
     {
         ArgumentNullException.ThrowIfNull(
             civilizations);
@@ -1032,6 +1038,10 @@ public sealed partial class WorldState
         Population = population;
         Warfare = warfare;
         Workers = workerState;
+        if ((worldBinding?.IsSuefWorld==true) != (suefExploration is not null))
+            throw new InvalidOperationException("SUEF exploration must be preserved by an explicit verified transition.");
+        suefExploration?.RequireMatches(workerState);
+        SuefExploration=suefExploration;
         Transport = transportState;
         Treasury = treasuryState;
         CityResidences = cityState;

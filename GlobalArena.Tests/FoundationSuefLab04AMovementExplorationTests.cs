@@ -191,12 +191,19 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var session09L=SuefGenesisExploration.Create(preparedWorld,roster09L,workers09L);
         var first09L=new PhysicalWorkerId(1UL);
         Assert.Same(session09L.Genesis,session09L.Current);
+        Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefExplorationFormatVersion,
+            genesisHasher.Compute(session09L.Genesis).FormatVersion);
+        Assert.Equal(3,session09L.Genesis.SuefExploration!.Observations.Count);
+        Assert.Same(session09L.Genesis,session09L.Genesis.WithWorkers(session09L.Genesis.Workers));
+        Assert.Throws<InvalidOperationException>(()=>session09L.Genesis.AdvanceRevision());
         var firstKnown09L=session09L.Knowledge(founderOwner).KnownTiles.ToArray();
         var otherKnown09L=session09L.Knowledge(otherOwner09L).KnownTiles.ToArray();
         Assert.Equal(Adjacent(start).Append(start).Concat(Adjacent(far09L)).Append(far09L)
             .Distinct().OrderBy(c=>c.Value).Select(Id),firstKnown09L);
         Assert.Equal(Adjacent(far09L).Append(far09L).OrderBy(c=>c.Value).Select(Id),otherKnown09L);
         Assert.DoesNotContain(Id(start),otherKnown09L);
+        Assert.Equal(firstKnown09L,session09L.Genesis.SuefExploration!.KnownByOwner(founderOwner).ToArray());
+        Assert.Equal(otherKnown09L,session09L.Genesis.SuefExploration.KnownByOwner(otherOwner09L).ToArray());
         var graph09L=session09L.KnownLand(founderOwner);
         Assert.Contains(Id(start),graph09L.Land);
         Assert.DoesNotContain(Id(lake),graph09L.Land);
@@ -231,6 +238,33 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(Id(start),session09L.Genesis.Workers.Workers.Single(w=>w.Id==first09L).TacticalTileId!.Value);
         Assert.False(session09L.Genesis.Transport.IsInitialized);
         Console.WriteLine($"LAB09L owners=2 founders=3 replay_equal=true known_land={graph09L.Land.Count} known_crossings={graph09L.Crossings.Count}");
+        // LAB09N: same canonical worker facts and presentation region after
+        // returning to origin, but a strictly larger revealed set.
+        var pair09N=boards.OrderBy(p=>p.Key.Value)
+            .SelectMany(p=>p.Value.Where(Land).SelectMany(a=>Adjacent(a)
+                .Where(b=>Land(b)&&p.Value.Contains(b)&&Adjacent(b).Any(c=>c!=a&&!Adjacent(a).Contains(c)))
+                .Select(b=>(Region:p.Key,A:a,B:b)))).First();
+        var loopRoster09N=Founders(pair09N.Region,Id(pair09N.A));
+        var loop09N=SuefGenesisExploration.Create(preparedWorld,founderRoster,loopRoster09N);
+        var before09N=loop09N.Current;
+        var out09N=new SuefFounderStep(founderOwner,first09L,Id(pair09N.A),Id(pair09N.B));
+        var back09N=out09N with { Origin=out09N.Target,Target=out09N.Origin };
+        Assert.Equal(SuefExplorationStepResult.Moved,loop09N.TryStep(out09N));
+        Assert.Equal(SuefExplorationStepResult.Moved,loop09N.TryStep(back09N));
+        Assert.Equal(before09N.Workers.Workers.Single(),loop09N.Current.Workers.Workers.Single());
+        var initialObservation09N=before09N.SuefExploration!.Observations.Single();
+        var finalObservation09N=loop09N.Current.SuefExploration!.Observations.Single();
+        Assert.True(finalObservation09N.KnownTiles.Count>initialObservation09N.KnownTiles.Count);
+        Assert.Equal(0,initialObservation09N.StepCount);
+        Assert.Single(initialObservation09N.VisitedTiles);
+        Assert.Equal(2,finalObservation09N.StepCount);
+        Assert.Equal(2,finalObservation09N.VisitedTiles.Count);
+        Assert.True(finalObservation09N.EffortSpent>0L);
+        Assert.NotEqual(genesisHasher.Compute(before09N),genesisHasher.Compute(loop09N.Current));
+        var loopReplay09N=SuefGenesisExploration.Replay(preparedWorld,founderRoster,loopRoster09N,new[]{out09N,back09N});
+        Assert.Equal(genesisHasher.Compute(loop09N.Current),genesisHasher.Compute(loopReplay09N.Current));
+        Assert.Equal(finalObservation09N.KnownTiles.ToArray(),loopReplay09N.Current.SuefExploration!.Observations.Single().KnownTiles.ToArray());
+        Console.WriteLine($"LAB09N same_position=true distinct_hash=true replay_equal=true known={initialObservation09N.KnownTiles.Count}->{finalObservation09N.KnownTiles.Count}");
         var incident = regions.Cells.Where(c => boards[c.Id].Contains(start)).ToArray();
         Assert.NotEmpty(incident);
         var nearby = incident.SelectMany(c => c.AdjacentCellIds.Append(c.Id)).ToHashSet();

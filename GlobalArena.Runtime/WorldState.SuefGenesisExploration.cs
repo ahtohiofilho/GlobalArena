@@ -96,11 +96,12 @@ public sealed partial class WorldState
                 worker.UniformCityDemography);
             var census=new PhysicalWorkerRuntimeState(Current.Workers.Workers.Select(w=>
                 w.Id==worker.Id?moved:w),true,true);
+            var knowledge=Current.SuefExploration!.AfterStep(_geography,step,scout.KnownStepEffort(step.Origin,step.Target)!.Value);
             var next=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
                 Current.Warfare,census,Current.Transport,Current.Treasury,Current.CityResidences,
                 Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,
-                Current.ProductiveInfrastructure,Current.PurchasedDemography,Current.HumanEfficiency);
+                Current.ProductiveInfrastructure,Current.PurchasedDemography,Current.HumanEfficiency,knowledge);
             var result=scout.TryStep(step.Target);
             if (result!=SuefExplorationStepResult.Moved)
                 throw new InvalidOperationException("Known crossing was not executable.");
@@ -113,7 +114,10 @@ public sealed partial class WorldState
         {
             if (!_territories.TryGetValue(owner,out var territory))
                 throw new ArgumentException("Unknown civilization scope.",nameof(owner));
-            return territory.Freeze();
+            var observed=territory.Freeze();
+            if (!observed.KnownTiles.SequenceEqual(Current.SuefExploration!.KnownByOwner(owner)))
+                throw new InvalidOperationException("Exploration projection diverged from canonical state.");
+            return observed;
         }
 
         public (IReadOnlyList<PhysicalTacticalTileId> Land,IReadOnlyList<SuefPreparedLandCrossing> Crossings)

@@ -63,6 +63,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint ProceduralRiverNavigationFormatVersion = 46U;
     public const uint ProgressiveNaturalCostsFormatVersion = 47U;
     public const uint ReducedTransferCostsFormatVersion = 48U;
+    public const uint SuefExplorationFormatVersion = 49U;
 
     private static readonly byte[] Magic =
     {
@@ -152,6 +153,8 @@ public sealed class CanonicalWorldStateHasher
             wireVersion = ProgressiveNaturalCostsFormatVersion;
         if (worldState.Treasury.LogisticsCongestionMemory?.Policy.ReducedTransferCosts == true)
             wireVersion = ReducedTransferCostsFormatVersion;
+        if (worldState.SuefExploration is not null)
+            wireVersion = SuefExplorationFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -969,6 +972,26 @@ public sealed class CanonicalWorldStateHasher
         {
             AppendUInt32(hash, 72U);
             AppendUInt64(hash, 200_000UL); // R247Y transfer reference, immutable for v48.
+        }
+
+        if (worldState.SuefExploration is { } exploration)
+        {
+            AppendUInt32(hash, 73U);
+            AppendUInt32(hash, SuefExplorationRuntimeState.PolicyVersion);
+            AppendUInt32(hash, checked((uint)exploration.Observations.Count));
+            foreach (var row in exploration.Observations)
+            {
+                AppendUInt64(hash,row.Worker.Value);
+                AppendUInt64(hash,row.Owner.Value);
+                // Exact physical topology is already bound by the session digest.
+                AppendUInt64(hash,row.Position.FineStrategicCellId.Value);
+                AppendUInt32(hash,checked((uint)row.StepCount));
+                AppendUInt64(hash,checked((ulong)row.EffortSpent));
+                AppendUInt32(hash,checked((uint)row.KnownTiles.Count));
+                foreach(var tile in row.KnownTiles) AppendUInt64(hash,tile.FineStrategicCellId.Value);
+                AppendUInt32(hash,checked((uint)row.VisitedTiles.Count));
+                foreach(var tile in row.VisitedTiles) AppendUInt64(hash,tile.FineStrategicCellId.Value);
+            }
         }
 
         var digest =

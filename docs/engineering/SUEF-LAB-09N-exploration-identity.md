@@ -1,0 +1,11 @@
+# LAB-09N — canonical SUEF exploration identity
+
+Base #1110 / 8ece7fcd04f45a3770522a7117d2fe63fa8f72b6: five successful checks; focused job 69 seconds wall including setup/build. Draft stack; no merge.
+
+Add immutable per-worker observations to WorldState: owner, current physical tile, known and visited sets, accumulated steps and effort. Civilization knowledge is derived by union, not an independently writable control ledger. Explicit genesis derives the first ring from actual founder positions; verified movement updates only the moved observation. Canonical rows ordered by worker and tile ID; historical snapshots unchanged. The existing scout projection is checked against the canonical owner union when read. Policy v1 retains the existing one-ring and review river-mask rule. No final vision radius or new turn mechanics.
+
+Opt-in wire format 49 adds ordered observation records; legacy hashes unchanged. Exact physical topology already committed by session digest. Distinct exploration, visited sets or accumulated movement can distinguish same-position states. All other WorldState constructor callers lacking the new ledger fail closed for SUEF (including AdvanceRevision until its own contract); WithWorkers identical reference is an explicit no-op. No generic import or silent reconstruction of knowledge from current positions.
+
+Use existing G48 fixture: same worker facts after out/back movement inside a common board, increased revealed set, different hash, replay parity and immutable starting observation. Existing owner isolation and actual regional crossing remain. Four classes: FoundationSuefLab04AMovementExplorationTests, WorldStateTests, FoundationFineFirstWorldBindingTests, CanonicalWorldStateHasherTests. No extra physical generation, economy, Godot, depth, generic cross-platform hash matrix or full regression. CI pending. No local C# compilation.
+
+This is in-memory canonical state, NOT disk save/load, signed journal or checkpoint restoration. Per-worker sets and counters remain explicit; before scale deployment avoid repeated full snapshot hashing/copying, scout masks per founder and duplicate mutable discovery projections. Next establish verified replay persistence and logistics provenance.
