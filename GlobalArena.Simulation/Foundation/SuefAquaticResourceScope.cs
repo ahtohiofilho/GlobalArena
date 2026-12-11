@@ -389,11 +389,15 @@ internal sealed class SuefAutonomyOpening
 
     internal IReadOnlyDictionary<StrategicCellId,FoundationDirectAutonomySearchResult?> FindRoutes(
         StrategicCellId origin,IEnumerable<StrategicCellId> destinations)
+        => FindKnownRoutes(_search,origin,destinations);
+
+    internal IReadOnlyDictionary<StrategicCellId,FoundationDirectAutonomySearchResult?> FindKnownRoutes(
+        FoundationDirectAutonomyRoutePreview search,StrategicCellId origin,IEnumerable<StrategicCellId> destinations)
     {
         ArgumentNullException.ThrowIfNull(destinations);
         if (!_ground.Contains(origin)) throw new ArgumentException("Unknown detached origin.",nameof(origin));
         var targets=destinations.Distinct().ToArray();
-        var found=_search.FindRoutes(origin,targets.Where(_ground.Contains));
+        var found=search.FindRoutes(origin,targets.Where(_ground.Contains));
         return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId,FoundationDirectAutonomySearchResult?>(
             targets.ToDictionary(t=>t,t=>found.GetValueOrDefault(t)));
     }
@@ -401,7 +405,7 @@ internal sealed class SuefAutonomyOpening
 
 /// <summary>Detached initial-price stop preview bound to one seller and
 /// frozen graph. Audit uses the same immutable roster, never route-supplied
-/// prices or titles. Only registered openings participate in shared history; no allocator yet.</summary>
+/// prices or titles. Only registered openings participate in shared history and market.</summary>
 internal sealed class SuefCoastalScaleOpening
 {
     private readonly Dictionary<FoundationAquaticBankAccess,SuefCoastalScaleQuote> _scales;
@@ -429,7 +433,7 @@ internal sealed class SuefCoastalScaleOpening
 
     internal SuefCoastalScaleQuote? Read(FoundationAquaticBankAccess access)=>_scales.GetValueOrDefault(access);
     internal FoundationDirectAutonomySearchResult? FindRoute(StrategicCellId origin,StrategicCellId destination)
-        =>_search.FindRoute(origin,destination);
+        =>FindRoutes(origin,new[]{destination})[destination];
     internal IReadOnlyDictionary<StrategicCellId,FoundationDirectAutonomySearchResult?> FindRoutes(
-        StrategicCellId origin,IEnumerable<StrategicCellId> destinations)=>_search.FindRoutes(origin,destinations);
+        StrategicCellId origin,IEnumerable<StrategicCellId> destinations)=>Autonomy.FindKnownRoutes(_search,origin,destinations);
 }

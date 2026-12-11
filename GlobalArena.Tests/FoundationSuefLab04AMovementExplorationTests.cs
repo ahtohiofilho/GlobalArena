@@ -1197,6 +1197,78 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         var beachNext=beachHistoryScope.FreezeCoastalScales(voyageLand,autonomyReference,autonomyLaw,beachHistory,250_000U);
                         Assert.DoesNotContain(beachNext.Autonomy.Graph.Links,l=>l.PortAccess==desertScale.Access);
                         Assert.Equal(0UL,beachNext.Read(desertScale.Access)!.TariffHalfMicro);
+                        // LAB08Y: use an explicitly favorable coastal quote
+                        // on the same real G48 geometry, not a production
+                        // calibration. Short autonomy makes the stop worthwhile.
+                        var cheapNatural=coastNatural with { NaturalUnitCostMicro=50_000UL };
+                        var cheapStock=coastStock with { NaturalQuote=cheapNatural };
+                        var cheapInventory=PhysicalTransportInfrastructureRuntimeState.CreateInitial(new[]
+                        {
+                            new PhysicalTransportEdgeRuntimeRecord(coastEdge,PhysicalTransportOwnershipKind.Owned,
+                                otherOwner,cheapNatural.NaturalUnitCostMicro,cheapNatural.ReferenceCargoMicro,25_000UL,
+                                cheapNatural.ReferenceConstructionMoneyMicro)
+                        }).RecordMoneyInvestment(otherOwner,coastEdge,300UL);
+                        var cheapScale=Assert.Single(noPrior.CaptureCoastalScales(voyageOpening,new[]{cheapStock},cheapInventory));
+                        var scaleMarketScope=new SuefAquaticResourceScope(freight,new[]{inPort,outPort},allowed,
+                            new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
+                            1_000_000L,1_000_000UL,500_000UL,seller:seller,coastalScales:new[]{cheapScale});
+                        var scaleMarketOpening=scaleMarketScope.FreezeCoastalScales(voyageLand,1UL,autonomyLaw);
+                        FoundationRiverShadowArm AllocateScales(FoundationPhysicalCommodityMarketInputs input,SuefCoastalScaleOpening openingScale)=>
+                            FoundationRiverShadowMarket.EvaluateSuefCoastalScales(input,conversion,taxes,
+                                new Dictionary<CivilizationId,SuefCoastalScaleOpening>{ [seller]=openingScale });
+                        // High demand keeps both actual sale directions
+                        // economically viable at the intentionally short range.
+                        var scaleInputs=new FoundationPhysicalCommodityMarketInputs(
+                            voyageSites.SelectMany(site=>new[]{seller,otherOwner}.Select(owner=>
+                                new FoundationPhysicalCommodityDemandLine(site,owner,item,1,64_000_000UL))).ToArray(),
+                            voyageSites.Select(site=>new FoundationPhysicalCommodityMarketDemand(site,item,2,128_000_000UL)).ToArray(),
+                            voyageSites.Select(site=>new FoundationPhysicalSupplyLot(site,seller,
+                                PhysicalWorkerOccupation.Agriculture,item,1,1_000_000UL)).ToArray(),
+                            new[]{item},4,256_000_000UL,2_000_000UL);
+                        var noScaleMarket=AllocateAutonomy(scaleInputs,scaleMarketOpening.Autonomy);
+                        var withScaleMarket=AllocateScales(scaleInputs,scaleMarketOpening);
+                        Assert.Equal(2_000_000UL,withScaleMarket.SoldGoodsMicro);
+                        Assert.True(withScaleMarket.RemoteGoodsMicro>0UL);
+                        Assert.True(withScaleMarket.RemoteGoodsMicro>=noScaleMarket.RemoteGoodsMicro);
+                        Assert.Equal(withScaleMarket.GrossScaled,withScaleMarket.FreightScaled+withScaleMarket.TreasuryCreditScaled);
+                        var withScaleAudit=Assert.Single(withScaleMarket.RouteAudits);
+                        var actualStopLoad=Assert.Single(withScaleAudit.CoastalScaleLoads);
+                        Assert.Equal(cheapScale.Access,actualStopLoad.Access);
+                        Assert.Equal(withScaleMarket.RemoteGoodsMicro,actualStopLoad.CargoMicro);
+                        Assert.Equal(scaleFactor*actualStopLoad.CargoMicro*cheapScale.TariffHalfMicro,withScaleMarket.TollScaled);
+                        Assert.Equal(otherOwner,Assert.Single(withScaleAudit.OwnerTolls).Owner);
+                        Assert.Equal(withScaleMarket.TollScaled,Assert.Single(withScaleAudit.OwnerTolls).IncomeScaled);
+                        foreach(var sale in withScaleMarket.Sales.Where(x=>x.Source!=x.Destination))
+                        {
+                            var leg=Assert.Single(sale.AutonomyRoute!.Steps).MaritimeLeg!;
+                            Assert.Single(leg.CoastalScales);
+                            Assert.Equal(3UL,leg.DistanceHalfEdges);
+                            Assert.Equal(FoundationMaritimeAutonomyPreview.CapabilityScale,leg.OriginCapabilityMicro);
+                            Assert.Equal(leg.TotalHalfMicro,sale.Route.CostHalfMicro);
+                            Assert.DoesNotContain(sale.Route.Links,l=>l.PortAccess==cheapScale.Access);
+                            Assert.True(sale.Route.CostHalfMicro<scaleMarketOpening.Autonomy.FindRoute(
+                                sale.Source.FineStrategicCellId,sale.Destination.FineStrategicCellId)!.Route.CostHalfMicro);
+                        }
+                        FoundationAutonomyDeliveryEvidence[] ScaleTraffic(FoundationRiverShadowArm arm)=>
+                            arm.Sales.Select(sale=>new FoundationAutonomyDeliveryEvidence(sale.Ordinal,sale.Commodity,
+                                conversion.CargoMicro(sale.Commodity,sale.GoodsMicro),conversion.CargoUnitCode,
+                                FoundationMixedLocation.Ground(sale.Source.FineStrategicCellId),
+                                FoundationMixedLocation.Ground(sale.Destination.FineStrategicCellId),sale.AutonomyRoute!)).ToArray();
+                        var marketScaleHistory=scaleMarketScope.NextCoastalScales(scaleMarketOpening,conversion.CargoUnitCode,
+                            ScaleTraffic(withScaleMarket),4U,2U);
+                        Assert.Equal(actualStopLoad.CargoMicro,Assert.Single(marketScaleHistory.Quotes,
+                            q=>q.Profile.Resource==cheapScale.Resource).ObservedCargoMicro);
+                        var nextMarketScaleOpening=scaleMarketScope.FreezeCoastalScales(voyageLand,1UL,autonomyLaw,
+                            marketScaleHistory,250_000U);
+                        var nextScaleMarket=AllocateScales(scaleInputs,nextMarketScaleOpening);
+                        Assert.Equal(2_000_000UL,nextScaleMarket.SoldGoodsMicro);
+                        Assert.Equal(nextScaleMarket.GrossScaled,nextScaleMarket.FreightScaled+nextScaleMarket.TreasuryCreditScaled);
+                        Assert.Equal(cheapScale.TariffHalfMicro,nextMarketScaleOpening.Read(cheapScale.Access)!.TariffHalfMicro);
+                        Assert.Throws<ArgumentException>(()=>AllocateScales(scaleInputs,paidScaleOpening));
+                        var unknownScaleTarget=topology.Cells.First(c=>surface.SurfaceAt(c.Id)==FoundationFineSurfaceKind.Land &&
+                            !scaleMarketOpening.Autonomy.Graph.Locations.Contains(FoundationMixedLocation.Ground(c.Id))).Id;
+                        Assert.Null(scaleMarketOpening.FindRoutes(entry.Land,new[]{destination.Land,unknownScaleTarget})[unknownScaleTarget]);
+                        Console.WriteLine($"LAB08Y continuous_remote={noScaleMarket.RemoteGoodsMicro} scale_remote={withScaleMarket.RemoteGoodsMicro} stop_cargo={actualStopLoad.CargoMicro} next_remote={nextScaleMarket.RemoteGoodsMicro}");
                         Console.WriteLine($"LAB08X shared_coast_load={sharedCoastalLoad.ObservedCargoMicro} stop_only_load=1000000 shared_surcharge={sharedCoastalLoad.ForwardNextSurchargeHalfMicro} next_rate={nextScale.PhysicalHalfMicro}");
                         Console.WriteLine($"LAB08W scale_cargo={auditedScale.CoastalScaleCargoMicro} traversal_cargo={auditedScale.TraversalCargoMicro} owner_credit={auditedScale.ExternalTollsScaled}");
                         var tamperedLeg=fundedLeg with { OriginCapabilityMicro=primitiveLeg.OriginCapabilityMicro };

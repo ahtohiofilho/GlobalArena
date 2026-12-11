@@ -12,6 +12,8 @@ public sealed record FoundationRiverShadowSale(ulong Ordinal, CivilizationId Sel
 {
     // Detached nonlinear candidates retain the complete priced service witness.
     // Route.Links is a geometry projection in that mode, not additive audit evidence.
+    // Stationary stop tolls are present in AutonomyRoute and TollScaled,
+    // not in Route.Links or its link-only ExternalTariffHalfMicro.
     public FoundationCoastalRouteResult? AutonomyRoute { get; init; }
 }
 
@@ -590,11 +592,27 @@ public static class FoundationRiverShadowMarket
         return EvaluateSuefCore(market,cargo,taxes,openings.ToDictionary(p=>p.Key,p=>p.Value.Graph),openings);
     }
 
+    /// <summary>Only registered frozen coastal openings may enter the
+    /// allocator. Geometry remains a projection; the independent segmented
+    /// audit supplies all money and stationary operation receipts.</summary>
+    internal static FoundationRiverShadowArm EvaluateSuefCoastalScales(
+        FoundationPhysicalCommodityMarketInputs market,FoundationCommodityCargoConversionPolicy cargo,
+        IReadOnlyDictionary<CivilizationId,uint> taxes,
+        IReadOnlyDictionary<CivilizationId,SuefCoastalScaleOpening> openings)
+    {
+        ArgumentNullException.ThrowIfNull(openings);
+        if (openings.Any(p=>p.Value is null || !p.Value.HistoryBound || p.Key!=p.Value.Autonomy.Graph.Seller))
+            throw new ArgumentException("Market requires registered seller coastal openings.",nameof(openings));
+        var autonomy=openings.ToDictionary(p=>p.Key,p=>p.Value.Autonomy);
+        return EvaluateSuefCore(market,cargo,taxes,autonomy.ToDictionary(p=>p.Key,p=>p.Value.Graph),autonomy,openings);
+    }
+
     private static FoundationRiverShadowArm EvaluateSuefCore(
         FoundationPhysicalCommodityMarketInputs market,FoundationCommodityCargoConversionPolicy cargo,
         IReadOnlyDictionary<CivilizationId,uint> taxes,
         IReadOnlyDictionary<CivilizationId,SuefFrozenMixedFreight> graphs,
-        IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening>? openings)
+        IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening>? openings,
+        IReadOnlyDictionary<CivilizationId,SuefCoastalScaleOpening>? scales=null)
     {
         ArgumentNullException.ThrowIfNull(market);
         ArgumentNullException.ThrowIfNull(cargo);
@@ -616,7 +634,7 @@ public static class FoundationRiverShadowMarket
                 throw new ArgumentException("Market tile outside the prepared physical domain.");
         }
         return Allocate(market,cargo,taxes,new Dictionary<CivilizationId,FoundationSpillMixedFreightPreview>(),
-            true,useBoundedSafeRoutes:true,suef:graphs,suefAutonomy:openings);
+            true,useBoundedSafeRoutes:true,suef:graphs,suefAutonomy:openings,suefScales:scales);
     }
 
     private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,
@@ -625,7 +643,8 @@ public static class FoundationRiverShadowMarket
         bool useBoundedSafeRoutes = false,
         IReadOnlyDictionary<CivilizationId, FoundationMaritimeLegIndex>? indices = null,
         IReadOnlyDictionary<CivilizationId,SuefFrozenMixedFreight>? suef = null,
-        IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening>? suefAutonomy = null)
+        IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening>? suefAutonomy = null,
+        IReadOnlyDictionary<CivilizationId,SuefCoastalScaleOpening>? suefScales = null)
     {
         using var allocationMeasurement = FoundationTurnProfiler.Measure("market_allocate_total");
         var direct = indices?.ToDictionary(g => g.Key, g => new FoundationDirectAutonomyRoutePreview(g.Value));
@@ -689,8 +708,10 @@ public static class FoundationRiverShadowMarket
                     {
                         using var measurement=FoundationTurnProfiler.Measure("market_route_search");
                         var targets=targetsByOrigin![(lot.Owner,lot.Tile)];
-                        var found=suefAutonomy[lot.Owner].FindRoutes(lot.Tile.FineStrategicCellId,
-                            targets.Select(t=>t.FineStrategicCellId));
+                        var targetIds=targets.Select(t=>t.FineStrategicCellId);
+                        var found=suefScales is null
+                            ? suefAutonomy[lot.Owner].FindRoutes(lot.Tile.FineStrategicCellId,targetIds)
+                            : suefScales[lot.Owner].FindRoutes(lot.Tile.FineStrategicCellId,targetIds);
                         foreach (var target in targets)
                             routes.Add((lot.Owner,lot.Tile,target),Materialize(lot.Owner,found[target.FineStrategicCellId]));
                         route=routes[key];
@@ -791,6 +812,9 @@ public static class FoundationRiverShadowMarket
         var audits = suef is not null ? suef.OrderBy(g => g.Key.Value).Select(g =>
         {
             using var measurement = FoundationTurnProfiler.Measure("market_route_audit");
+            if (suefScales is not null)
+                return FoundationMixedRouteAuditor.AuditSuefCoastalScales(suefScales[g.Key],
+                    cargo.CargoUnitCode,AutonomyEvidence(g.Key));
             return suefAutonomy is null
                 ? FoundationMixedRouteAuditor.AuditSuefCandidate(g.Value,cargo.CargoUnitCode,Evidence(g.Key))
                 : FoundationMixedRouteAuditor.AuditSuefAutonomy(suefAutonomy[g.Key],cargo.CargoUnitCode,AutonomyEvidence(g.Key));
