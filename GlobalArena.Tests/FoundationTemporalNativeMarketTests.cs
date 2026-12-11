@@ -96,6 +96,10 @@ public sealed class FoundationTemporalNativeMarketTests
     {
         var (world, worker, destination, movement, incidence, fine) = Fixture();
         var before = FoundationPersistedEdgeTravelTransitions.DeployEmpty(world);
+        if (!before.Treasury.IsInitialized)
+            before=before.DeployInitialTreasury(CivilizationTreasuryRuntimeState.CreateOpening(
+                before.Civilizations.Civilizations.Select(c=>(c,1_000_000UL))));
+        var openingHash=new CanonicalWorldStateHasher().Compute(before);
         var turn = new TurnNumber(1UL);
         var phase = new FoundationEdgeTravelTurnPhase(movement,
             new FoundationGroundEdgeTravelTimePolicy(1_400_000UL));
@@ -134,6 +138,29 @@ public sealed class FoundationTemporalNativeMarketTests
         Assert.Equal(temporal.TotalProductionMicro,
             plan.AllocationAudit.TotalAllocatedGoodsMicro);
         Assert.False(temporal.IsCommitted);
+
+        // LAB09I: use actual travel-calendar input rather than invented
+        // production/demand/ordinal or a second allocation algorithm.
+        var taxes=before.Civilizations.Civilizations.Select(c=>
+            new FoundationPhysicalEconomicTaxRate(c,100U)).ToArray();
+        var settlement=new FoundationAuthoritativeEconomicSettlementPolicy(demand,cargo,taxes);
+        var source=SuefTemporalMarketSource.Capture(before,temporal,settlement);
+        Assert.Equal(before.WorldBinding,source.Binding);
+        Assert.Equal(openingHash.ToString(),source.BaselineIdentity);
+        Assert.Equal(1UL,source.Ordinal);
+        Assert.Same(cargo,source.Cargo);
+        Assert.Equal(temporal.TotalProductionMicro,source.ProductionMicro);
+        Assert.Equal(market.SupplyLots.ToArray(),source.Market.SupplyLots.ToArray());
+        Assert.Equal(market.DemandByCivilization.ToArray(),source.Market.DemandByCivilization.ToArray());
+        Assert.Equal(market.MarketDemand.ToArray(),source.Market.MarketDemand.ToArray());
+        Assert.Equal(before.Civilizations.Civilizations.ToArray(),source.Civilizations.ToArray());
+        Assert.All(source.Taxes,p=>Assert.Equal(100U,p.Value));
+        Assert.Equal(openingHash,new CanonicalWorldStateHasher().Compute(before));
+        Assert.Throws<InvalidOperationException>(()=>SuefTemporalMarketSource.Capture(
+            resolved.ResultingWorldState,temporal,settlement));
+        Assert.Throws<InvalidOperationException>(()=>SuefTemporalMarketSource.Capture(before,temporal,
+            new FoundationAuthoritativeEconomicSettlementPolicy(demand,cargo,taxes.Take(1))));
+        Console.WriteLine($"LAB09I ordinal={source.Ordinal} production={source.ProductionMicro} demand={source.Market.TotalCommodityDemandMicro} native_inputs_equal=true");
     }
 
     [Fact]

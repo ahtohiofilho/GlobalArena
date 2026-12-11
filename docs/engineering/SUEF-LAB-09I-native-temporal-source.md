@@ -1,0 +1,13 @@
+# LAB-09I — native temporal input provenance and authoritative cutover boundary
+
+Base #1105 / 70188b08206c097a8234f2f1ca97b63bf71ed70c: 9/9 tests in 11.8134 seconds, four selected classes, all five checks green. LAB09H consecutive 3, replay equal, idle sold 0.
+
+Add one read adapter that uses the existing native temporal market input projector to derive real calendar production, worker demand and optional installed-infrastructure demand from a bound monetary opening. Derive ordinal from treasury, exact tax and civilization roster from opening and settlement policy, retain the cargo policy, check unchanged cargo unit and baseline digest. No new solver, demand formula, arbitrary market lines or treasury mutation. Use existing native actual-travel test to verify exact parity of the market inputs and reject different baseline and incomplete tax roster. No extra world generation.
+
+## Authority boundary / Gate C blockers
+
+The SUEF physical geography identity is expressly a detached digest (format 1) of its own terrain, runoff and retention fields. RuntimeWorldBinding.FromFineFirst validates a different native signature and fields. Equality of seed, cell count or Goldberg parameters cannot establish equality of either geography. Do not bind experimental stock, knowledge, rights or receipts to native treasury by topology-qualified IDs alone.
+
+The native journal gate independently verifies physical events and persistent worker timeline, derives demand/production against its beginning state, chooses opening transport for construction-ledger worlds, builds and verifies settlement evidence, then commits credits and replays the journal. The detached SUEF coordinator currently lacks an authoritative worker exploration/diplomacy/river-bank inventory source and an exact physical RuntimeWorldBinding. The sparse checkpoint is in-memory only and retains dormant metadata; native treasury stores only sparse surcharge/residual rows. Need to establish physical authority and replay-derived scope first; then resolve dormant resource reconstruction, signed event, canonical hash and persistence. Do not insert a detached checkpoint or arbitrary cash credits into native journal. This adapter is deliberately not wired to a live SUEF close while the physical binding is absent. Calendar baseline checking is not itself a replay attestation.
+
+Selected CI: only FoundationTemporalNativeMarketTests, because the code adds a source adapter and extends one existing native test; no change to SUEF allocator or scope, native projectors, canonical state or event replay. No new generated world relative to existing test suite, no Godot/depth/state hash/full regression. Draft, no merge, CI pending.
