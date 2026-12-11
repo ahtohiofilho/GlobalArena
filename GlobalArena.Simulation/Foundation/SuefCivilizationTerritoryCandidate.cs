@@ -113,24 +113,95 @@ public sealed class SuefPriorAquaticWork
         // The shared provider validates exact surface provenance and
         // filters unknown geometry before examining local work.
         var known = territory.CaptureAquatic(_admission, candidates);
-        if (PriorWorkTurn != OpeningTurn - 1UL)
-            return known with { Ports = Array.Empty<FoundationAquaticPortQuote>() };
-        var eligible = new List<FoundationAquaticPortQuote>();
         var byBank = new Dictionary<StrategicCellId, bool>();
-        foreach (var port in known.Ports)
+        return known with { Ports = Array.AsReadOnly(known.Ports.Where(p =>
+            HasNaturalCoverage(p.Access.Land, byBank)).ToArray()) };
+    }
+
+    private bool HasNaturalCoverage(StrategicCellId bank, Dictionary<StrategicCellId, bool> byBank)
+    {
+        if (PriorWorkTurn != OpeningTurn - 1UL) return false;
+        if (byBank.TryGetValue(bank, out bool allowed)) return allowed;
+        var node = new PhysicalTacticalTileId(_admission.LandTopology.Identity.PhysicalParameters, bank);
+        var evidence = FoundationClosedNodeWorkProjector.Read(
+            _work.GetValueOrDefault(node) ?? Array.Empty<FoundationPriorNodeWork>(),
+            node, Civilization, _eligibleOwners);
+        allowed = evidence.HasFullCoverage && evidence.EligibleWorkMicro > 0UL;
+        byBank.Add(bank, allowed);
+        return allowed;
+    }
+
+    /// <summary>Detached opening stock declaration, not authoritative title.
+    /// Own built terminals bypass natural work coverage. Eligible foreign
+    /// built terminals have a right of use but are withheld from executable
+    /// freight until foreign remuneration and resource accounting are bound.
+    /// Unowned built or excluded foreign infrastructure cannot fall back to
+    /// natural work. Discovery and exact geography remain mandatory.</summary>
+    public SuefAquaticTerminalOpening CaptureTerminalRights(
+        SuefCivilizationTerritorySnapshot territory, IEnumerable<SuefAquaticTerminalStock> stock)
+    {
+        ArgumentNullException.ThrowIfNull(territory);
+        ArgumentNullException.ThrowIfNull(stock);
+        if (territory.Civilization != Civilization)
+            throw new ArgumentException("Foreign civilization territory.", nameof(territory));
+        var byAccess = new Dictionary<FoundationAquaticBankAccess, SuefAquaticTerminalStock>();
+        foreach (var row in stock)
         {
-            if (!byBank.TryGetValue(port.Access.Land, out bool allowed))
-            {
-                var node = new PhysicalTacticalTileId(_admission.LandTopology.Identity.PhysicalParameters,
-                    port.Access.Land);
-                var evidence = FoundationClosedNodeWorkProjector.Read(
-                    _work.GetValueOrDefault(node) ?? Array.Empty<FoundationPriorNodeWork>(),
-                    node, Civilization, _eligibleOwners);
-                allowed = evidence.HasFullCoverage && evidence.EligibleWorkMicro > 0UL;
-                byBank.Add(port.Access.Land, allowed);
-            }
-            if (allowed) eligible.Add(port);
+            if (row is null || row.NaturalQuote is null ||
+                row.NaturalQuote.HypotheticalOwner.HasValue ||
+                row.NaturalQuote.HypotheticalActivatedCapitalMicro != 0UL ||
+                !Enum.IsDefined(row.Ownership) ||
+                (row.Ownership == PhysicalTransportOwnershipKind.Owned
+                    ? row.Owner is not { IsValid: true }
+                    : row.Owner.HasValue) ||
+                (row.Ownership == PhysicalTransportOwnershipKind.NoInfrastructure &&
+                    row.ActivatedCapitalMicro != 0UL) ||
+                !byAccess.TryAdd(row.NaturalQuote.Access, row))
+                throw new ArgumentException("Invalid or duplicate opening terminal stock.", nameof(stock));
         }
-        return known with { Ports = Array.AsReadOnly(eligible.ToArray()) };
+        var known = territory.CaptureAquatic(_admission, byAccess.Values.Select(r => r.NaturalQuote));
+        var byBank = new Dictionary<StrategicCellId, bool>();
+        var rights = new List<SuefAquaticTerminalPermission>();
+        var executable = new List<FoundationAquaticPortQuote>();
+        foreach (var natural in known.Ports)
+        {
+            var row = byAccess[natural.Access];
+            var right = row.Ownership switch
+            {
+                PhysicalTransportOwnershipKind.NoInfrastructure =>
+                    HasNaturalCoverage(natural.Access.Land, byBank)
+                        ? SuefAquaticTerminalRight.NaturalAllowed : SuefAquaticTerminalRight.NoNaturalCoverage,
+                PhysicalTransportOwnershipKind.UnownedInfrastructure => SuefAquaticTerminalRight.UnownedBuilt,
+                PhysicalTransportOwnershipKind.Owned when row.Owner == Civilization => SuefAquaticTerminalRight.OwnBuiltAllowed,
+                PhysicalTransportOwnershipKind.Owned when _eligibleOwners.Contains(row.Owner!.Value) =>
+                    SuefAquaticTerminalRight.ForeignBuiltRequiresSettlement,
+                _ => SuefAquaticTerminalRight.ForeignBuiltExcluded
+            };
+            rights.Add(new(natural.Access, right));
+            if (right == SuefAquaticTerminalRight.NaturalAllowed) executable.Add(natural);
+            if (right == SuefAquaticTerminalRight.OwnBuiltAllowed)
+                executable.Add(natural with { HypotheticalOwner = row.Owner,
+                    HypotheticalActivatedCapitalMicro = row.ActivatedCapitalMicro });
+        }
+        return new(known with { Ports = Array.AsReadOnly(executable.ToArray()) },
+            Array.AsReadOnly(rights.ToArray()));
     }
 }
+
+/// <summary>Explicit opening evidence. Capital is already activated, not
+/// funding or an in-progress project. No claim of authoritative ownership.</summary>
+public sealed record SuefAquaticTerminalStock(FoundationAquaticPortQuote NaturalQuote,
+    PhysicalTransportOwnershipKind Ownership, CivilizationId? Owner = null,
+    ulong ActivatedCapitalMicro = 0UL);
+
+public enum SuefAquaticTerminalRight
+{
+    NaturalAllowed, NoNaturalCoverage, OwnBuiltAllowed, UnownedBuilt,
+    ForeignBuiltRequiresSettlement, ForeignBuiltExcluded
+}
+
+public sealed record SuefAquaticTerminalPermission(FoundationAquaticBankAccess Access,
+    SuefAquaticTerminalRight Right);
+
+public sealed record SuefAquaticTerminalOpening(SuefKnownAquaticServices Services,
+    IReadOnlyList<SuefAquaticTerminalPermission> Rights);
