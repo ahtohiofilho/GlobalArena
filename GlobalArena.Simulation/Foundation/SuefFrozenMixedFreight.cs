@@ -27,7 +27,7 @@ public sealed class SuefFrozenMixedFreight
     public SuefFrozenMixedFreight(SuefFrozenLandFreight land, SuefPreparedAquaticFreight water,
         IEnumerable<FoundationAquaticPortQuote> permittedPorts,
         IEnumerable<SuefAdmittedWaterLink> permittedWaterLinks)
-        : this(land, water.Identity, QuoteAquatic(water, permittedPorts, permittedWaterLinks))
+        : this(land, water?.Identity ?? throw new ArgumentNullException(nameof(water)), QuoteAquatic(water, permittedPorts, permittedWaterLinks))
     { }
 
     private static IEnumerable<FoundationSpillMixedLink> QuoteAquatic(SuefPreparedAquaticFreight water,

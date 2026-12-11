@@ -11,6 +11,7 @@ internal sealed class SuefAquaticResourceScope
         FoundationLogisticsResourceProfile? Profile, ulong FreeAB, ulong FreeBA, bool ForwardAB);
     private sealed record SuefAquaticQuotedService(FoundationSpillMixedLink Link, SuefAquaticRatePart[] Parts);
     private readonly List<SuefAquaticQuotedService> _services = new();
+    private readonly Dictionary<(FoundationMixedLocation From,FoundationMixedLocation To),SuefAquaticQuotedService> _serviceIndex = new();
     private readonly Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile> _profiles = new();
     private readonly Dictionary<FoundationUseConsolidationKey,ulong> _references = new();
     private readonly SuefPhysicalGeographyIdentity _identity;
@@ -38,10 +39,10 @@ internal sealed class SuefAquaticResourceScope
             if (parts.Aggregate(0UL,(sum,p) => checked(sum+p.FreeAB)) != link.AtoBHalfMicro ||
                 parts.Aggregate(0UL,(sum,p) => checked(sum+p.FreeBA)) != link.BtoAHalfMicro)
                 throw new InvalidOperationException("Physical resource split disagrees with free quote.");
-            if (_services.Any(s => s.Link.A == link.A && s.Link.B == link.B ||
-                s.Link.A == link.B && s.Link.B == link.A))
+            var service = new SuefAquaticQuotedService(link,parts);
+            if (!_serviceIndex.TryAdd((link.A,link.B),service) || !_serviceIndex.TryAdd((link.B,link.A),service))
                 throw new ArgumentException("Duplicate aquatic service.");
-            _services.Add(new(link,parts));
+            _services.Add(service);
         }
         foreach (var p in ports)
         {
@@ -133,26 +134,27 @@ internal sealed class SuefAquaticResourceScope
         if (graph.Identity != _identity) throw new ArgumentException("Foreign graph.");
         var quoted=Reprice(prior,penalty);
         bool Same(FoundationSpillMixedLink a,FoundationSpillMixedLink b) =>
-            a==b || a==b with { A=b.B,B=b.A,AtoBHalfMicro=b.BtoAHalfMicro,BtoAHalfMicro=b.AtoBHalfMicro };
-        var admitted=graph.Links.Where(l=>l.Kind!=FoundationMixedFreightLinkKind.Ground).ToArray();
-        if (admitted.Length!=quoted.Length || quoted.Any(q=>!admitted.Any(l=>Same(l,q))))
+            a==b || a==(b with { A=b.B,B=b.A,AtoBHalfMicro=b.BtoAHalfMicro,BtoAHalfMicro=b.AtoBHalfMicro });
+        var graphLinks=graph.Links.ToHashSet();
+        var admitted=graph.Links.Where(l=>l.Kind!=FoundationMixedFreightLinkKind.Ground)
+            .SelectMany(l=>new[] { (Key:(l.A,l.B),Link:l),(Key:(l.B,l.A),Link:l) })
+            .ToDictionary(p=>p.Key,p=>p.Link);
+        if (admitted.Count!=2*quoted.Length || quoted.Any(q=>!admitted.TryGetValue((q.A,q.B),out var l) || !Same(l,q)))
             throw new ArgumentException("Graph does not match opening aquatic quotes.");
         var loads=new Dictionary<FoundationLogisticsResourceKey,ulong>();
         var observed=new Dictionary<FoundationUseConsolidationKey,ulong>();
-        var services = _services.SelectMany(s=>new[] { ((s.Link.A,s.Link.B),s),((s.Link.B,s.Link.A),s) })
-            .ToDictionary(x=>x.Item1,x=>x.s);
         foreach(var row in traffic)
         {
             if (row.Cargo==0UL) throw new ArgumentException("Positive cargo required.");
             var at=row.Origin; ulong cost=0;
             foreach(var link in row.Route.Links)
             {
-                if (!graph.Links.Contains(link) || (at!=link.A && at!=link.B))
+                if (!graphLinks.Contains(link) || (at!=link.A && at!=link.B))
                     throw new ArgumentException("Unquoted or disconnected route witness.");
                 bool ab=at==link.A; at=ab?link.B:link.A;
                 cost=checked(cost+(ab?link.AtoBHalfMicro:link.BtoAHalfMicro));
                 if (link.Kind==FoundationMixedFreightLinkKind.Ground) continue;
-                foreach(var part in services[(link.A,link.B)].Parts)
+                foreach(var part in _serviceIndex[(link.A,link.B)].Parts)
                 {
                     observed[part.MemoryKey]=checked(observed.GetValueOrDefault(part.MemoryKey)+row.Cargo);
                     if(part.Profile is { } p)
