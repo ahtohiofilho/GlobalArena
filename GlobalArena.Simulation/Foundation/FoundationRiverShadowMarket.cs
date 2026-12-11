@@ -620,7 +620,8 @@ public static class FoundationRiverShadowMarket
         ArgumentNullException.ThrowIfNull(graphs);
         var sellers = market.SupplyLots.Select(l => l.Owner).ToHashSet();
         if (!market.Commodities.SequenceEqual(cargo.Commodities) ||
-            !sellers.SetEquals(graphs.Keys) || sellers.Any(s => !taxes.ContainsKey(s)) ||
+            (scales is null ? !sellers.SetEquals(graphs.Keys) : !sellers.IsSubsetOf(graphs.Keys)) ||
+            graphs.Keys.Any(s => !taxes.ContainsKey(s)) ||
             taxes.Any(p => !p.Key.IsValid || p.Value > Basis) ||
             graphs.Any(p => p.Key != p.Value.Seller) ||
             graphs.Values.Select(g => g.Identity).Distinct().Count() > 1)
