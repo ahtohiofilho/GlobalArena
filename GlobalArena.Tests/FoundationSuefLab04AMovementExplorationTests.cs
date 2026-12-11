@@ -1085,7 +1085,16 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         var bankLagMarket=AllocateAutonomy(inputs,bankLagOpening);
                         var bankLagHistory=bankLagScope.NextAutonomy(bankLagOpening,conversion.CargoUnitCode,
                             AutoTraffic(bankLagMarket),4U,2U);
-                        Assert.All(bankLagHistory.Quotes,q=>Assert.Equal(bankLagMarket.RemoteGoodsMicro,q.ObservedCargoMicro));
+                        // The admitted graph includes idle longitudinal river
+                        // resources. A same-reach ferry uses only its two banks.
+                        Assert.True(bankLagMarket.RemoteGoodsMicro>0UL);
+                        Assert.Equal(bankLagMarket.RemoteGoodsMicro,Assert.Single(bankLagHistory.Quotes,
+                            q=>q.Profile.Resource==bankKeyA).ObservedCargoMicro);
+                        Assert.Equal(bankLagMarket.RemoteGoodsMicro,Assert.Single(bankLagHistory.Quotes,
+                            q=>q.Profile.Resource==bankKeyB).ObservedCargoMicro);
+                        Assert.All(bankLagHistory.Quotes.Where(q=>q.Profile.Resource!=bankKeyA &&
+                            q.Profile.Resource!=bankKeyB),q=>Assert.Equal(0UL,q.ObservedCargoMicro));
+                        Assert.Equal(2,bankLagHistory.Quotes.Count(q=>q.ObservedCargoMicro>0UL));
                         var bankLagNext=bankLagScope.FreezeAutonomy(sharedLand,autonomyReference,autonomyLaw,bankLagHistory,250_000U);
                         Assert.Equal(200_000UL,Assert.Single(bankLagNext.Graph.Links,l=>l.SellerTariffHalfMicro!=0UL).SellerTariffHalfMicro);
                         Console.WriteLine($"LAB08T remote={lagMarket.RemoteGoodsMicro} next_remote={lagNextMarket.RemoteGoodsMicro} finite={lagHistory.Quotes.Count} memory={lagHistory.Memory.Count} sea_memory_half={lagLeg.SeaConsolidationHalfMicro}");
