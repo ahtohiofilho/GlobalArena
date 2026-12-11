@@ -159,12 +159,97 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         AuditMinimumEffort(scout, surface, topology);
         AuditFog(scout, topology, 4_000_000);
         AuditRiverCrossing(surface, topology);
+        AuditAquaticInfrastructure(surface, topology);
         Console.WriteLine($"LAB04A G8/G48 seed={world.Seed} lake={lake.Value} detour_steps={around.Length-1} from_region={from.Value} to_region={to.Value} crossing_steps={scout.StepCount} explored={scout.KnownTiles.Count}");
         AuditPhysicalInfrastructure(surface, scout, crossing.Select(Id).ToArray());
         AuditMultipleAnchors(scout, topology, regions, boards, from, to,
             sourceAnchor, destinationAnchor, Land, Adjacent);
         AuditRegionalAlternativeComparison(surface, topology, regions, boards, Land, Adjacent);
         AuditMixedRegionalSurface(surface, topology, regions, boards, Land, Adjacent);
+    }
+
+    private static void AuditAquaticInfrastructure(SuefRetentionIntegratedCandidate surface,
+        StrategicTopology topology)
+    {
+        const long cutoff = 4_000_000;
+        // Existing coastal-band policy, explicit test vectors only.
+        var operation = new FoundationNaturalTransportSeedingPolicy(
+            new(1_000_000UL, 1_000_000UL), new(2_000_000UL, 500_000UL),
+            new(100_000UL, ulong.MaxValue), 0UL);
+        var money = new FoundationMonetaryConstructionPolicy(100UL, 100UL, 100UL, 0UL);
+        var probe = new SuefAquaticInfrastructureProbe(surface, cutoff, operation, money);
+        FoundationFineSurfaceKind Surface(StrategicCellId id) => surface.SurfaceAt(id);
+        PhysicalTacticalEdgeId Id(StrategicEdgeId id) => new(topology.Parameters, id);
+        var river = surface.MaterializedRivers(cutoff).First();
+        var edge = topology.Edges[checked((int)river.Residual.Edge.Value - 1)];
+        var reading = probe.Inspect(Id(edge.Id));
+        Assert.True(reading.IsLandCrossing);
+        Assert.False(reading.IsOpenWaterCrossing);
+        Assert.Equal(2, reading.PotentialPorts.Count);
+        Assert.Equal(2, reading.RiverHalves.Count);
+        Assert.Equal(edge.IncidentCellIds.OrderBy(x => x.Value).ToArray(),
+            reading.PotentialPorts.Select(p => p.Access.Land).OrderBy(x => x.Value).ToArray());
+        Assert.All(reading.PotentialPorts, p =>
+        {
+            Assert.Equal(FoundationAquaticLocation.River(edge.Id), p.Access.Water);
+            Assert.Equal(2_000_000UL, p.EffectiveUnitCostMicro);
+            Assert.Equal(500_000UL, p.ReferenceCargoMicro);
+            Assert.Null(p.HypotheticalOwner);
+        });
+        Assert.NotEqual(reading.PotentialPorts[0].Access, reading.PotentialPorts[1].Access);
+        Assert.All(reading.RiverHalves, h => Assert.Equal(edge.Id, h.Edge));
+        Assert.Equal(edge.IncidentVertexIds.OrderBy(x => x.Value).ToArray(),
+            reading.RiverHalves.Select(h => h.Endpoint).OrderBy(x => x.Value).ToArray());
+        // Investment quote for one bank does not change the other bank or
+        // the transverse road stock. Not a funding or authorization event.
+        var hypothetical = reading.PotentialPorts[0] with
+        {
+            HypotheticalActivatedCapitalMicro = 300UL,
+            HypotheticalOwner = new CivilizationId(1UL)
+        };
+        Assert.Equal(1_000_000UL, hypothetical.EffectiveUnitCostMicro);
+        Assert.Equal(2_000_000UL, reading.PotentialPorts[1].EffectiveUnitCostMicro);
+        Assert.All(probe.Inspect(Id(edge.Id)).PotentialPorts,
+            p => Assert.Equal(0UL, p.HypotheticalActivatedCapitalMicro));
+
+        var coast = topology.Edges.First(e => e.IncidentCellIds.Any(x => Surface(x) == FoundationFineSurfaceKind.Land) &&
+            e.IncidentCellIds.Any(x => Surface(x) == FoundationFineSurfaceKind.OpenWater && !surface.IsProposedLake(x)));
+        var coastReading = probe.Inspect(Id(coast.Id));
+        var port = Assert.Single(coastReading.PotentialPorts);
+        Assert.Equal(coast.IncidentCellIds.Single(x => Surface(x) == FoundationFineSurfaceKind.Land), port.Access.Land);
+        Assert.Equal(FoundationAquaticLocation.Sea(coast.IncidentCellIds.Single(x =>
+            Surface(x) == FoundationFineSurfaceKind.OpenWater)), port.Access.Water);
+        Assert.Equal(reading.PotentialPorts[0].NaturalUnitCostMicro, port.NaturalUnitCostMicro);
+        Assert.Equal(reading.PotentialPorts[0].ReferenceConstructionMoneyMicro, port.ReferenceConstructionMoneyMicro);
+        Assert.False(coastReading.IsLandCrossing);
+        Assert.False(coastReading.IsOpenWaterCrossing);
+        Assert.Empty(coastReading.RiverHalves);
+        var open = topology.Edges.First(e => e.IncidentCellIds.All(x => Surface(x) == FoundationFineSurfaceKind.OpenWater));
+        var openReading = probe.Inspect(Id(open.Id));
+        Assert.True(openReading.IsOpenWaterCrossing);
+        Assert.False(openReading.IsLandCrossing);
+        Assert.Empty(openReading.PotentialPorts);
+        Assert.Empty(openReading.RiverHalves);
+        var ice = topology.Edges.First(e => e.IncidentCellIds.Any(x => Surface(x) == FoundationFineSurfaceKind.FirmSeaIce));
+        var iceReading = probe.Inspect(Id(ice.Id));
+        Assert.False(iceReading.IsOpenWaterCrossing);
+        Assert.False(iceReading.IsLandCrossing);
+        Assert.Empty(iceReading.PotentialPorts);
+        Assert.Empty(iceReading.RiverHalves);
+        var lake = topology.Edges.FirstOrDefault(e =>
+            e.IncidentCellIds.Any(x => surface.IsProposedLake(x) && Surface(x) == FoundationFineSurfaceKind.OpenWater) &&
+            e.IncidentCellIds.Any(x => Surface(x) == FoundationFineSurfaceKind.Land));
+        if (lake is not null)
+        {
+            var lakeReading = probe.Inspect(Id(lake.Id));
+            var lakePort = Assert.Single(lakeReading.PotentialPorts);
+            Assert.Equal(FoundationAquaticLocation.Sea(lake.IncidentCellIds.Single(x => surface.IsProposedLake(x))),
+                lakePort.Access.Water);
+            Assert.Empty(lakeReading.RiverHalves);
+        }
+        Assert.Throws<ArgumentException>(() => probe.Inspect(default));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SuefAquaticInfrastructureProbe(surface, 0, operation, money));
+        Console.WriteLine($"LAB06D river_edge={edge.Id.Value} banks={reading.PotentialPorts.Count} half_reaches={reading.RiverHalves.Count} coast={coast.Id.Value} open_water={open.Id.Value} ice={ice.Id.Value} lake_port_witness={(lake is not null)} port_cost={port.EffectiveUnitCostMicro} hypothetical_bank_cost={hypothetical.EffectiveUnitCostMicro}");
     }
 
     private static void AuditPhysicalInfrastructure(SuefRetentionIntegratedCandidate surface,
