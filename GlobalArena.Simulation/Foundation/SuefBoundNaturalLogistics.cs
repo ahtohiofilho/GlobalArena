@@ -56,7 +56,9 @@ internal sealed class SuefBoundNaturalLogistics
             ulong rate,cargo,construction;
             if (sa==FoundationFineSurfaceKind.Land && sb==FoundationFineSurfaceKind.Land)
             {
-                long flow=flows[edge.Id];
+                // Drainage is a sparse directed network, not all physical edges.
+                // Ordinary crossings outside it have zero transverse runoff.
+                long flow=flows.GetValueOrDefault(edge.Id);
                 rate=policy.Operating.Ground(ta.TemperatureRaw,ta.MoistureRaw,
                     tb.TemperatureRaw,tb.MoistureRaw,delta,flow);
                 cargo=policy.GroundCargo;

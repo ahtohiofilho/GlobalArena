@@ -305,7 +305,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             Worker09L(2UL,otherOwner09L,inlandRegion09P,inland09P)},true,true);
         var session09P=SuefGenesisExploration.Create(preparedWorld,roster09L,founders09P);
         var policy09P=new SuefNaturalOpeningPolicy(
-            new FoundationNaturalLogisticsCostPreview(250_000UL,0UL,0UL,0UL,125_000UL),
+            new FoundationNaturalLogisticsCostPreview(250_000UL,0UL,0UL,100_000UL,125_000UL),
             new FoundationMonetaryConstructionPolicy(100UL,200UL,100UL,0UL),
             1_000_000UL,1_000_000UL,25_000UL,
             new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
@@ -319,7 +319,10 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             var actual09P=session09P.KnownLand(owner09P);
             Assert.Equal(actual09P.Land.ToArray(),opening09P.Land[owner09P].KnownLand.ToArray());
             Assert.Equal(actual09P.Crossings.Count,opening09P.Land[owner09P].QuotedCrossingCount);
-            Assert.All(opening09P.Land[owner09P].MixedGroundLinks,l=>Assert.Equal(500_000UL,l.AtoBHalfMicro));
+            var flow09P=surface.Edges.ToDictionary(e=>e.Residual.Edge,e=>e.Residual.FlowRaw);
+            Assert.All(opening09P.Land[owner09P].MixedGroundLinks,l=>
+                Assert.Equal(checked(2UL*(250_000UL+policy09P.Operating.Transverse(
+                    flow09P.GetValueOrDefault(l.GroundEdge!.Value)))),l.AtoBHalfMicro));
             var mixed09P=opening09P.Aquatic[owner09P].Freeze(opening09P.Land[owner09P],null,0U);
             Assert.DoesNotContain(mixed09P.Links,l=>l.PortAccess.HasValue);
         }
@@ -343,6 +346,27 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             restoredLogistics09P.Land[founderOwner].MixedGroundLinks.ToArray());
         Assert.Equal(beforeLogistics09P.Aquatic[founderOwner].RepriceScales(null,0U).ToArray(),
             restoredLogistics09P.Aquatic[founderOwner].RepriceScales(null,0U).ToArray());
+        // Explicit sparse-drainage regression: one real ordinary crossing
+        // outside the drainage network and one with positive residual flow.
+        var residual09P=surface.Edges.ToDictionary(e=>e.Residual.Edge,e=>e.Residual.FlowRaw);
+        var groundEdges09P=topology.Edges.Where(e=>e.IncidentCellIds.All(Land)).ToArray();
+        foreach(var witness09P in new[]{
+            groundEdges09P.First(e=>!residual09P.ContainsKey(e.Id)),
+            groundEdges09P.First(e=>residual09P.GetValueOrDefault(e.Id)>0L)})
+        {
+            var origin09P=witness09P.IncidentCellIds[0];
+            var region09P=boards.First(p=>p.Value.Contains(origin09P)).Key;
+            var witnessSession09P=SuefGenesisExploration.Create(preparedWorld,founderRoster,
+                Founders(region09P,Id(origin09P)));
+            var link09P=Assert.Single(provider09P.Capture(witnessSession09P).Land[founderOwner].MixedGroundLinks,
+                l=>l.GroundEdge==witness09P.Id);
+            ulong expected09P=checked(2UL*(250_000UL+policy09P.Operating.Transverse(
+                residual09P.GetValueOrDefault(witness09P.Id))));
+            Assert.Equal(expected09P,link09P.AtoBHalfMicro);
+            Assert.Equal(expected09P,link09P.BtoAHalfMicro);
+            if(!residual09P.ContainsKey(witness09P.Id)) Assert.Equal(500_000UL,expected09P);
+            Console.WriteLine($"LAB09P sparse_flow edge={witness09P.Id.Value} recorded={residual09P.ContainsKey(witness09P.Id)} rate={expected09P}");
+        }
         Console.WriteLine($"LAB09P sellers={opening09P.Land.Count} coastal_stops={scales09P.Count} ports=0 replay_equal=true");
         var incident = regions.Cells.Where(c => boards[c.Id].Contains(start)).ToArray();
         Assert.NotEmpty(incident);
