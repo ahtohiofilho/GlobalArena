@@ -368,6 +368,67 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             Console.WriteLine($"LAB09P sparse_flow edge={witness09P.Id.Value} recorded={residual09P.ContainsKey(witness09P.Id)} rate={expected09P}");
         }
         Console.WriteLine($"LAB09P sellers={opening09P.Land.Count} coastal_stops={scales09P.Count} ports=0 replay_equal=true");
+        // LAB09Q: one actual producer and one distant nonproducer. A second
+        // preview after verified replay must have the same market and money.
+        var item09Q=new CommodityId(1U);
+        var demand09Q=new FoundationActivityCommodityDemandPolicy(new[]{item09Q},
+            Enum.GetValues<FoundationPhysicalDemandProfile>().Select(p=>
+                new FoundationActivityCommodityDemandCoefficient(p,item09Q,1_000_000UL)));
+        var cargo09Q=new FoundationCommodityCargoConversionPolicy("suef-lab09q-vector",
+            new[]{new FoundationCommodityCargoConversion(item09Q,1_000_000UL)});
+        var tax09Q=roster09L.Civilizations.Select(c=>new FoundationPhysicalEconomicTaxRate(c,100U)).ToArray();
+        var settlement09Q=new FoundationAuthoritativeEconomicSettlementPolicy(demand09Q,cargo09Q,tax09Q);
+        var cyclePolicy09Q=new SuefEconomicCyclePolicy(cargo09Q,policy09P.Sensitivity,
+            policy09P.RiverReferenceFlow,policy09P.RiverReferenceCargo,policy09P.SeaLearningCargo,
+            1UL,FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,250_000U,4U,2U);
+        var producing09Q=new PhysicalWorkerRuntimeRecord(first09L,founderOwner,coastRegion09P,
+            item09Q,1_250_000UL,PhysicalWorkerActivity.Producing,900_000U,Id(coast09P),
+            PhysicalWorkerOccupation.Agriculture);
+        var census09Q=new PhysicalWorkerRuntimeState(new[]{producing09Q,founders09P.Workers[1]},true,true);
+        var economic09Q=SuefGenesisExploration.Create(preparedWorld,roster09L,census09Q);
+        var state09Q=economic09Q.Current;
+        var result09Q=SuefStationaryEconomicOpening.Evaluate(economic09Q,provider09P,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(genesisHasher.Compute(state09Q),result09Q.StateHash);
+        Assert.Equal(result09Q.StateHash,result09Q.Logistics.StateHash);
+        Assert.Equal(2_000_000UL,result09Q.Calendar.TotalPresenceMicro);
+        Assert.Equal(1_000_000UL,result09Q.Calendar.TotalProductiveEffortMicro);
+        Assert.Equal(1_250_000UL,result09Q.Calendar.TotalProductionMicro);
+        Assert.Equal(1_900_000UL,result09Q.Market.TotalCommodityDemandMicro);
+        Assert.Equal(2,result09Q.Market.DistinctWorkers);
+        var lot09Q=Assert.Single(result09Q.Market.SupplyLots);
+        Assert.Equal(founderOwner,lot09Q.Owner);
+        Assert.Equal(Id(coast09P),lot09Q.Tile);
+        Assert.Equal(1_250_000UL,result09Q.Preview.Result.Market.SoldGoodsMicro);
+        Assert.All(result09Q.Preview.Result.Market.Sales,sale=>
+        {
+            Assert.Equal(founderOwner,sale.Seller);
+            Assert.Equal(Id(coast09P),sale.Destination);
+        });
+        Assert.Same(state09Q,economic09Q.Current);
+        Assert.Equal(0UL,economic09Q.Current.Revision);
+        Assert.False(economic09Q.Current.Treasury.IsInitialized);
+        using var archive09Q=new MemoryStream();
+        SuefExplorationReplayArchive.Write(archive09Q,economic09Q);
+        archive09Q.Position=0;
+        var loaded09Q=SuefExplorationReplayArchive.Read(archive09Q,preparedWorld);
+        var replayEconomic09Q=SuefStationaryEconomicOpening.Evaluate(loaded09Q,provider09P,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(result09Q.StateHash,replayEconomic09Q.StateHash);
+        Assert.Equal(result09Q.Market.DemandByCivilization.ToArray(),replayEconomic09Q.Market.DemandByCivilization.ToArray());
+        Assert.Equal(result09Q.Market.SupplyLots.ToArray(),replayEconomic09Q.Market.SupplyLots.ToArray());
+        Assert.Equal(result09Q.Preview.Result.Market.GrossScaled,replayEconomic09Q.Preview.Result.Market.GrossScaled);
+        Assert.Equal(result09Q.Preview.Result.Market.NetScaled,replayEconomic09Q.Preview.Result.Market.NetScaled);
+        var idleEconomic09Q=SuefStationaryEconomicOpening.Evaluate(session09P,provider09P,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(2_000_000UL,idleEconomic09Q.Calendar.TotalPresenceMicro);
+        Assert.Equal(0UL,idleEconomic09Q.Calendar.TotalProductionMicro);
+        Assert.Empty(idleEconomic09Q.Preview.Result.Market.Sales);
+        Assert.Throws<ArgumentException>(()=>SuefStationaryEconomicOpening.Evaluate(economic09Q,provider09P,
+            new FoundationAuthoritativeEconomicSettlementPolicy(demand09Q,cargo09Q,tax09Q.Take(1)),cyclePolicy09Q));
+        var traveling09Q=producing09Q.WithTacticalLocationAndActivity(Id(coast09P),coastRegion09P,PhysicalWorkerActivity.Traveling);
+        var travelSession09Q=SuefGenesisExploration.Create(preparedWorld,roster09L,
+            new PhysicalWorkerRuntimeState(new[]{traveling09Q,founders09P.Workers[1]},true,true));
+        Assert.Throws<ArgumentException>(()=>SuefStationaryEconomicOpening.Evaluate(travelSession09Q,provider09P,settlement09Q,cyclePolicy09Q));
+        Console.WriteLine($"LAB09Q workers={result09Q.Market.DistinctWorkers} production={result09Q.Calendar.TotalProductionMicro} sold={result09Q.Preview.Result.Market.SoldGoodsMicro} idle_sold=0 replay_equal=true");
+
         var incident = regions.Cells.Where(c => boards[c.Id].Contains(start)).ToArray();
         Assert.NotEmpty(incident);
         var nearby = incident.SelectMany(c => c.AdjacentCellIds.Append(c.Id)).ToHashSet();
