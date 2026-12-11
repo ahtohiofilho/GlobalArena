@@ -66,6 +66,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint SuefExplorationFormatVersion = 49U;
     public const uint SuefFirstEconomicCloseFormatVersion = 50U;
     public const uint SuefPendingTravelFormatVersion = 51U;
+    public const uint SuefReservedConstructionFormatVersion = 52U;
 
     private static readonly byte[] Magic =
     {
@@ -161,6 +162,8 @@ public sealed class CanonicalWorldStateHasher
             wireVersion = SuefFirstEconomicCloseFormatVersion;
         if (worldState.SuefExploration is not null && worldState.EdgeTravels.IsInitialized)
             wireVersion = SuefPendingTravelFormatVersion;
+        if (worldState.SuefExploration is not null && worldState.Constructions.IsInitialized)
+            wireVersion = SuefReservedConstructionFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -1013,6 +1016,11 @@ public sealed class CanonicalWorldStateHasher
             {
                 AppendUInt64(hash,account.Civilization.Value);
                 AppendNonnegativeBigInteger(hash,account.CashScaled);
+                if (worldState.Constructions.IsInitialized)
+                {
+                    AppendNonnegativeBigInteger(hash,account.TotalInfrastructureInvestmentScaled);
+                    AppendNonnegativeBigInteger(hash,account.TotalSettledEconomicIncomeScaled);
+                }
             }
         }
 

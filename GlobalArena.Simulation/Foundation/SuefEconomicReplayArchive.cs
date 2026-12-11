@@ -14,7 +14,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefEconomicReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFE1");
-    internal const uint FormatVersion=3U; // bound natural river-bank admission
+    internal const uint FormatVersion=4U; // ordered terrestrial funding commands
     private const int MaxRows=1_000_000;
     private const int MaxOpeningBytes=128*1024*1024;
 
@@ -26,7 +26,7 @@ internal static class SuefEconomicReplayArchive
         cycle.RequireValid();
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        w.Write("GA-SUEF-ECONOMIC-POLICY-V3"); w.Write(time.EffortUnitsPerTurn);
+        w.Write("GA-SUEF-ECONOMIC-POLICY-V4"); w.Write(time.EffortUnitsPerTurn);
         var p=provider.Policy; var o=p.Operating; var c=p.Construction;
         w.Write(o.LandBaseMicro); w.Write(o.ReliefMicro); w.Write(o.ClimateMicro);
         w.Write(o.DrainageMicro); w.Write(o.TransferMicro); w.Write(o.ProgressiveDrainage);
@@ -36,6 +36,8 @@ internal static class SuefEconomicReplayArchive
         void Sensitivity(FoundationLogisticsSensitivityReferences s)
         { w.Write(s.GroundMicro); w.Write(s.PortMicro); w.Write(s.RiverMicro); }
         w.Write(p.GroundCargo); w.Write(p.CoastCargo); w.Write(p.SeaRate);
+        w.Write(p.ConstructionMoneyMicroPerWholeWork.HasValue);
+        if (p.ConstructionMoneyMicroPerWholeWork.HasValue) w.Write(p.ConstructionMoneyMicroPerWholeWork.Value);
         Sensitivity(p.Sensitivity); w.Write(p.RiverReferenceFlow);
         w.Write(p.RiverReferenceCargo); w.Write(p.SeaLearningCargo);
         Sensitivity(cycle.Sensitivity); w.Write(cycle.RiverReferenceFlowRaw);
@@ -69,7 +71,7 @@ internal static class SuefEconomicReplayArchive
         var accepted=session.Accepted; RequireCount(accepted.Count);
         int total=0;
         foreach(var row in accepted)
-        { total=checked(total+row.Witness.Commands.Count); RequireCount(total); }
+        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count); RequireCount(total); }
         using var w=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
         w.Write(Magic); w.Write(FormatVersion); w.Write(session.PolicyDigest());
         w.Write(checked((int)opening.Length)); w.Write(opening.ToArray());
@@ -81,6 +83,11 @@ internal static class SuefEconomicReplayArchive
             {
                 w.Write(step.Owner.Value); w.Write(step.Worker.Value);
                 w.Write(step.Origin.FineStrategicCellId.Value); w.Write(step.Target.FineStrategicCellId.Value);
+            }
+            w.Write(row.Witness.Funding.Count);
+            foreach(var order in row.Witness.Funding)
+            {
+                w.Write(order.Investor.Value); w.Write(order.Edge.FineStrategicEdgeId.Value); w.Write(order.MoneyMicro);
             }
             WriteHash(w,row.Hash);
         }
@@ -115,8 +122,13 @@ internal static class SuefEconomicReplayArchive
                 for(int j=0;j<n;j++)
                     steps[j]=new(new CivilizationId(r.ReadUInt64()),new PhysicalWorkerId(r.ReadUInt64()),
                         Tile(r.ReadUInt64()),Tile(r.ReadUInt64()));
+                int f=r.ReadInt32(); RequireCount(f); total=checked(total+f); RequireCount(total);
+                var funding=new SuefTerrestrialFundingOrder[f];
+                for(int j=0;j<f;j++)
+                    funding[j]=new(new CivilizationId(r.ReadUInt64()),
+                        new PhysicalTacticalEdgeId(geography.PhysicalIdentity.PhysicalParameters,new StrategicEdgeId(r.ReadUInt64())),r.ReadUInt64());
                 var expected=ReadHash(r);
-                if (result.Advance(steps).Hash!=expected)
+                if (result.Advance(steps,funding).Hash!=expected)
                     throw new InvalidDataException("Economic archive turn hash mismatch.");
             }
             if (new CanonicalWorldStateHasher().Compute(result.Current)!=ReadHash(r) || r.BaseStream.ReadByte()!=-1)

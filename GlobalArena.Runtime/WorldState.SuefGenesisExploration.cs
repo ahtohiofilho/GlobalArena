@@ -85,11 +85,36 @@ public sealed partial class WorldState
                 !ReferenceEquals(published.Workers,ending.Workers) ||
                 !ReferenceEquals(published.SuefExploration,ending.SuefExploration) ||
                 !ReferenceEquals(published.EdgeTravels,ending.EdgeTravels) ||
+                !ReferenceEquals(published.Constructions,ending.Constructions) ||
                 published.Revision!=checked(ending.Revision+1UL) ||
                 published.Treasury.LastSettledEconomicCycleOrdinal!=published.Revision ||
                 published.SuefEconomicCloseDigest is null)
                 throw new InvalidOperationException("Publication must match exact ending fork.");
             Current=published;
+        }
+
+        // Internal, geography-bound reservation only. No activated stock
+        // or arbitrary cash input. Simulation derives the work quote from
+        // the explicitly configured native construction policy.
+        internal void ReserveVerifiedTerrestrialConstruction(CivilizationId investor,
+            PhysicalTacticalEdgeId edge,ulong moneyMicro,ulong requiredWorkMicro)
+        {
+            if (!Current.Treasury.HasClosedEconomicCycle || Current.Transport.IsInitialized ||
+                moneyMicro==0UL || requiredWorkMicro==0UL ||
+                !Current.Civilizations.Civilizations.Contains(investor) ||
+                !KnownLand(investor).Crossings.Any(c=>c.Edge==edge) ||
+                Current.Constructions.Projects.Any(p=>p.Edge==edge))
+                throw new InvalidOperationException("SUEF funding needs earned cash, known terrestrial edge and free project slot.");
+            var id=Current.Constructions.Projects.Count==0?1UL:
+                checked(Current.Constructions.Projects.Max(p=>p.Id)+1UL);
+            var ledger=new FoundationConstructionRuntimeState(Current.Constructions.Projects.Append(
+                new FoundationConstructionProject(id,edge,investor,moneyMicro,requiredWorkMicro,0UL)));
+            var treasury=Current.Treasury.DebitConstruction(investor,moneyMicro);
+            Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
+                Current.Workers,Current.Transport,treasury,Current.CityResidences,Current.EdgeTravels,
+                ledger,Current.WorkerOrders,Current.ProductiveInfrastructure,Current.PurchasedDemography,
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
         }
 
         private SuefMovementExplorationCandidate Scout(CivilizationId owner,PhysicalWorkerId worker)

@@ -11,7 +11,13 @@ internal sealed record SuefNaturalOpeningPolicy(
     FoundationMonetaryConstructionPolicy Construction,
     ulong GroundCargo,ulong CoastCargo,ulong SeaRate,
     FoundationLogisticsSensitivityReferences Sensitivity,
-    long RiverReferenceFlow,ulong RiverReferenceCargo,ulong SeaLearningCargo);
+    long RiverReferenceFlow,ulong RiverReferenceCargo,ulong SeaLearningCargo)
+{
+    // Explicit opt-in; null keeps construction disabled. No game default.
+    internal ulong? ConstructionMoneyMicroPerWholeWork { get; init; }
+}
+
+internal sealed record SuefTerrestrialFundingOrder(CivilizationId Investor,PhysicalTacticalEdgeId Edge,ulong MoneyMicro);
 
 /// <summary>Prepare natural land and coast stock from exact SUEF geography,
 /// never caller-provided edge rows. Capture all sellers from one canonical
@@ -37,7 +43,8 @@ internal sealed class SuefBoundNaturalLogistics
         if (policy.GroundCargo is 0UL or ulong.MaxValue ||
             policy.CoastCargo is 0UL or ulong.MaxValue || policy.SeaRate==0UL ||
             policy.SeaLearningCargo is 0UL or ulong.MaxValue ||
-            policy.RiverReferenceFlow<=0 || policy.RiverReferenceCargo is 0UL or ulong.MaxValue)
+            policy.RiverReferenceFlow<=0 || policy.RiverReferenceCargo is 0UL or ulong.MaxValue ||
+            policy.ConstructionMoneyMicroPerWholeWork==0UL)
             throw new ArgumentException("Positive finite natural references required.",nameof(policy));
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
@@ -111,6 +118,27 @@ internal sealed class SuefBoundNaturalLogistics
         // legacy all-crossings ledger. An empty natural domain is unsupported.
         _natural=PhysicalTransportInfrastructureRuntimeState.CreateInitial(rows);
         _ground=new(_admission.LandTopology,_natural);
+    }
+
+    internal void Reserve(Session fork,SuefTerrestrialFundingOrder order)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        if (fork.Current.WorldBinding!=RuntimeWorldBinding.FromSuef(_geography) ||
+            _policy.ConstructionMoneyMicroPerWholeWork is not { } rate ||
+            !_admission.LandTopology.ContainsTerrestrialCrossing(order.Edge))
+            throw new InvalidOperationException("Terrestrial funding requires bound geography and explicit work policy.");
+        // Reject unfunded amounts before computing potentially overflowing
+        // work quotes or allocating hypothetical inventory.
+        if (!fork.Current.Treasury.HasClosedEconomicCycle ||
+            !fork.Current.Civilizations.Civilizations.Contains(order.Investor) ||
+            order.MoneyMicro==0UL ||
+            fork.Current.Treasury.Get(order.Investor).CashScaled<GlobalArenaMoneyScale.FromMoneyMicro(order.MoneyMicro))
+            throw new InvalidOperationException("SUEF construction funding requires available opening cash.");
+        // Reuse native financeability and title admission; discard the
+        // hypothetical capital result. Actual funded money is only a reservation.
+        _ = _natural.RecordMoneyInvestment(order.Investor,order.Edge,order.MoneyMicro);
+        var required=FoundationConstructionWorkPolicy.RequiredWorkMicro(order.MoneyMicro,rate);
+        fork.ReserveVerifiedTerrestrialConstruction(order.Investor,order.Edge,order.MoneyMicro,required);
     }
 
     internal sealed class Opening

@@ -1134,11 +1134,30 @@ public sealed partial class WorldState
         // Until the SUEF deployment and replay contracts exist, no legacy
         // transition may install economic or movement ledgers in genesis.
         if (worldBinding?.IsSuefWorld==true && (transportState.IsInitialized ||
-            cityState.IsInitialized || Constructions.IsInitialized ||
+            cityState.IsInitialized ||
             WorkerOrders.IsInitialized || ProductiveInfrastructure.IsInitialized || PurchasedDemography.IsInitialized ||
             HumanEfficiency is not null))
             throw new InvalidOperationException("SUEF genesis does not admit legacy runtime ledgers.");
-        if (Constructions.IsInitialized)
+        if (worldBinding?.IsSuefWorld==true)
+        {
+            // Pending terrestrial reservations only at this gate. The
+            // exact geography and ownership are admitted by the private
+            // SUEF funding capability; legacy deployment stays disabled.
+            if (Constructions.IsInitialized && (!treasuryState.HasClosedEconomicCycle ||
+                Constructions.Projects.Count==0 ||
+                Constructions.Projects.Any(p=>p.IsActivated || p.CompletedWorkMicro!=0UL ||
+                    p.Edge.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
+                    !civilizations.Civilizations.Contains(p.Investor))))
+                throw new InvalidOperationException("Invalid SUEF pending construction ledger.");
+            foreach(var account in treasuryState.Accounts)
+            {
+                var reserved=Constructions.Projects.Where(p=>p.Investor==account.Civilization)
+                    .Aggregate(System.Numerics.BigInteger.Zero,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
+                if (reserved!=account.TotalInfrastructureInvestmentScaled)
+                    throw new InvalidOperationException("SUEF reserved projects must reconcile to exact treasury debits.");
+            }
+        }
+        else if (Constructions.IsInitialized)
         {
             if (worldBinding is null || !treasuryState.IsInitialized || !transportState.HasMonetaryConstructionCosts)
                 throw new InvalidOperationException("Construction ledger requires a bound monetary world.");
@@ -1284,8 +1303,8 @@ public sealed partial class WorldState
                     ? transport.IsInitialized ||
                         treasury.LastSettledLogisticsCargo is not null || treasury.LogisticsCongestionMemory is not null ||
                         treasury.LastNavalSettlementCycleOrdinal.HasValue || treasury.LocalPriceHistory is not null ||
-                        treasury.Accounts.Any(a=>a.CashScaled!=a.TotalSettledEconomicIncomeScaled ||
-                            !a.TotalInfrastructureInvestmentScaled.IsZero || !a.TotalDemographicPurchaseDebitsScaled.IsZero)
+                        treasury.Accounts.Any(a=>a.CashScaled+a.TotalInfrastructureInvestmentScaled!=a.TotalSettledEconomicIncomeScaled ||
+                            !a.TotalDemographicPurchaseDebitsScaled.IsZero)
                     : !transport.IsInitialized) ||
                 string.IsNullOrWhiteSpace(treasury.LastSettledCargoUnitCode) ||
                 quotes.Count != known.Count ||
