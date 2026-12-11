@@ -642,7 +642,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         // Change the first turn commitment, reject before later replay.
         var damaged09SD=(byte[])econBytes09SD.Clone();
         int genesisLength09SD=System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(damaged09SD.AsSpan(44,4));
-        int firstDigest09SD=checked(48+genesisLength09SD+4+4+32+4);
+        int firstDigest09SD=checked(48+genesisLength09SD+4+4+32+4+4);
         damaged09SD[firstDigest09SD]^=1;
         Assert.Throws<InvalidDataException>(()=>Read09SD(damaged09SD,halfPolicy09R));
         var resumed09SD=restored09SD.Advance(Array.Empty<SuefFounderStep>());
@@ -896,6 +896,60 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(session10CB.Advance(Array.Empty<SuefFounderStep>()).Hash,
             restored10CB.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine($"LAB10C-B reach={river10CB.Id.Value} banks=2 prior_full=true one_bank_lost=true ground_unchanged=true replay_equal=true");
+
+        // LAB10D-A: fund a real known terrestrial crossing only from
+        // previously earned cash. No construction labor or activation yet.
+        var fundingProvider10D=new SuefBoundNaturalLogistics(preparedWorld,
+            policy09P with { ConstructionMoneyMicroPerWholeWork=2UL });
+        var fundSession10D=new SuefConsecutiveEconomicSession(session09R,halfPolicy09R,
+            fundingProvider10D,settlement09Q,cyclePolicy09Q);
+        var edge10D=Assert.Single(session09R.KnownLand(founderOwner).Crossings,c=>
+            (c.A==out09N.Origin&&c.B==out09N.Target)||(c.B==out09N.Origin&&c.A==out09N.Target)).Edge;
+        var order10D=new SuefTerrestrialFundingOrder(founderOwner,edge10D,1UL);
+        Assert.Throws<InvalidOperationException>(()=>fundSession10D.Advance(Array.Empty<SuefFounderStep>(),new[]{order10D}));
+        Assert.Equal(0UL,fundSession10D.Current.Revision);
+        var first10D=fundSession10D.Advance(Array.Empty<SuefFounderStep>());
+        Assert.True(first10D.State.Treasury.Get(founderOwner).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(1UL));
+        Assert.Throws<InvalidOperationException>(()=>fundSession10D.Advance(Array.Empty<SuefFounderStep>(),
+            new[]{order10D,order10D}));
+        Assert.Throws<InvalidOperationException>(()=>fundSession10D.Advance(Array.Empty<SuefFounderStep>(),
+            new[]{order10D with { MoneyMicro=ulong.MaxValue }}));
+        Assert.Same(first10D.State,fundSession10D.Current);
+        Assert.False(fundSession10D.Current.Constructions.IsInitialized);
+        var control10D=new SuefConsecutiveEconomicSession(session09R,halfPolicy09R,
+            fundingProvider10D,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(first10D.Hash,control10D.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        var controlSecond10D=control10D.Advance(Array.Empty<SuefFounderStep>());
+        var second10D=fundSession10D.Advance(Array.Empty<SuefFounderStep>(),new[]{order10D});
+        var project10D=Assert.Single(second10D.State.Constructions.Projects);
+        Assert.Equal(edge10D,project10D.Edge);
+        Assert.Equal(1UL,project10D.FundedMoneyMicro);
+        Assert.Equal(500_000UL,project10D.RequiredWorkMicro);
+        Assert.Equal(0UL,project10D.CompletedWorkMicro);
+        Assert.False(project10D.IsActivated);
+        Assert.False(second10D.State.Transport.IsInitialized);
+        Assert.Equal(controlSecond10D.Witness.Lines.ToArray(),second10D.Witness.Lines.ToArray());
+        var account10D=second10D.State.Treasury.Get(founderOwner);
+        var debit10D=GlobalArenaMoneyScale.FromMoneyMicro(1UL);
+        Assert.Equal(controlSecond10D.State.Treasury.Get(founderOwner).CashScaled-debit10D,account10D.CashScaled);
+        Assert.Equal(debit10D,account10D.TotalInfrastructureInvestmentScaled);
+        Assert.Equal(account10D.TotalSettledEconomicIncomeScaled,account10D.CashScaled+debit10D);
+        Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefReservedConstructionFormatVersion,second10D.Hash.FormatVersion);
+        Assert.NotEqual(controlSecond10D.Hash,second10D.Hash);
+        Assert.Throws<InvalidOperationException>(()=>fundSession10D.Advance(Array.Empty<SuefFounderStep>(),new[]{order10D}));
+        Assert.Same(second10D.State,fundSession10D.Current);
+        using var archive10D=new MemoryStream();
+        SuefEconomicReplayArchive.Write(archive10D,fundSession10D);
+        var restored10D=SuefEconomicReplayArchive.Read(new MemoryStream(archive10D.ToArray()),
+            preparedWorld,halfPolicy09R,fundingProvider10D,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(second10D.Hash,genesisHasher.Compute(restored10D.Current));
+        Assert.Equal(project10D,Assert.Single(restored10D.Current.Constructions.Projects));
+        Assert.Equal(fundSession10D.Advance(new[]{out09N}).Hash,restored10D.Advance(new[]{out09N}).Hash);
+        Assert.Equal(project10D,Assert.Single(fundSession10D.Current.Constructions.Projects));
+        Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(archive10D.ToArray()),
+            preparedWorld,halfPolicy09R,provider09P,settlement09Q,cyclePolicy09Q));
+        Console.WriteLine($"LAB10D-A funding={project10D.FundedMoneyMicro} required_work={project10D.RequiredWorkMicro} no_active_capital=true debit_exact=true replay_equal=true");
+
 
 
 

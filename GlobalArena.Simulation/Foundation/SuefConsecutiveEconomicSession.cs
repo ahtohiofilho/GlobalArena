@@ -46,9 +46,10 @@ internal sealed class SuefConsecutiveEconomicSession
     internal byte[] PolicyDigest() =>
         SuefEconomicReplayArchive.PolicyDigest(_time,_provider,_settlement,_policy);
 
-    internal SuefFirstEconomicPublication Advance(IEnumerable<SuefFounderStep> commands)
+    internal SuefFirstEconomicPublication Advance(IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefTerrestrialFundingOrder>? funding=null)
     {
-        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous);
+        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding);
         return AdvanceVerified(proposal.Witness);
     }
 

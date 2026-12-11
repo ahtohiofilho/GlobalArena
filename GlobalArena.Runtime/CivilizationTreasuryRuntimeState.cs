@@ -279,7 +279,7 @@ public sealed class CivilizationTreasuryRuntimeState
             cargoUnitCode!=LastSettledCargoUnitCode || LastSettledFreightQuotes.Count!=0 ||
             creditsScaled.Count!=Accounts.Count || Accounts.Any(a=>
                 !creditsScaled.TryGetValue(a.Civilization,out var credit) || credit.Sign<0 ||
-                a.CashScaled!=a.TotalSettledEconomicIncomeScaled || !a.TotalInfrastructureInvestmentScaled.IsZero))
+                a.CashScaled+a.TotalInfrastructureInvestmentScaled!=a.TotalSettledEconomicIncomeScaled))
             throw new InvalidOperationException("SUEF next close requires consecutive verified credits and unchanged cargo.");
         return new(this,ApplyVerifiedCredits(creditsScaled),ordinal,cargoUnitCode,
             Array.Empty<CivilizationSettledFreightQuote>());

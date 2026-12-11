@@ -77,7 +77,8 @@ internal sealed class SuefPhysicalCalendar
     }
 
     internal static SuefPhysicalCalendar Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
-        SuefPhysicalCalendarPolicy policy,FoundationActivityCommodityDemandPolicy demand)
+        SuefPhysicalCalendarPolicy policy,FoundationActivityCommodityDemandPolicy demand,
+        IReadOnlyList<SuefTerrestrialFundingOrder>? funding=null,SuefBoundNaturalLogistics? fundingProvider=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -95,6 +96,13 @@ internal sealed class SuefPhysicalCalendar
         var hasher=new CanonicalWorldStateHasher();
         if (hasher.Compute(fork.Current)!=hasher.Compute(beginning))
             throw new InvalidOperationException("Fork does not reconstruct opening.");
+        // Fund at time zero from opening cash, before any production or
+        // movement. Failed batches remain private and are discarded.
+        if (funding is { Count: >0 })
+        {
+            if (fundingProvider is null) throw new ArgumentException("Funding needs a bound provider.");
+            foreach(var order in funding) fundingProvider.Reserve(fork,order);
+        }
         const uint whole=FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro;
         var workers=beginning.Workers.Workers.ToDictionary(w=>w.Id);
         var cursor=workers.Keys.ToDictionary(id=>id,_=>0U);
