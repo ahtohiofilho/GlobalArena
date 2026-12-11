@@ -78,7 +78,8 @@ internal sealed class SuefPhysicalCalendar
 
     internal static SuefPhysicalCalendar Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
         SuefPhysicalCalendarPolicy policy,FoundationActivityCommodityDemandPolicy demand,
-        IReadOnlyList<SuefTerrestrialFundingOrder>? funding=null,SuefBoundNaturalLogistics? fundingProvider=null)
+        IReadOnlyList<SuefTerrestrialFundingOrder>? funding=null,SuefBoundNaturalLogistics? fundingProvider=null,
+        IReadOnlyList<FoundationConstructionWorkerAssignment>? construction=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -169,6 +170,11 @@ internal sealed class SuefPhysicalCalendar
                 ScheduleNext(step.Worker);
             }
         }
+        // Explicit work follows each worker's ordered movement prefix.
+        // Commissioning remains a separate gate: no intra-turn logistical
+        // change or dependence on construction completion during movement.
+        SuefTerrestrialConstructionCalendar.Apply(fork,construction ??
+            Array.Empty<FoundationConstructionWorkerAssignment>(),cursor,timeline);
         // Independent clocks, no global serial worker time. A pending
         // journey consumes all available time; only arrival resumes work.
         foreach(var worker in beginning.Workers.Workers)

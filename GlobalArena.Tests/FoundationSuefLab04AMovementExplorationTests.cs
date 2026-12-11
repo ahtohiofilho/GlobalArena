@@ -642,7 +642,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         // Change the first turn commitment, reject before later replay.
         var damaged09SD=(byte[])econBytes09SD.Clone();
         int genesisLength09SD=System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(damaged09SD.AsSpan(44,4));
-        int firstDigest09SD=checked(48+genesisLength09SD+4+4+32+4+4);
+        int firstDigest09SD=checked(48+genesisLength09SD+4+4+32+4+4+4);
         damaged09SD[firstDigest09SD]^=1;
         Assert.Throws<InvalidDataException>(()=>Read09SD(damaged09SD,halfPolicy09R));
         var resumed09SD=restored09SD.Advance(Array.Empty<SuefFounderStep>());
@@ -949,6 +949,57 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(archive10D.ToArray()),
             preparedWorld,halfPolicy09R,provider09P,settlement09Q,cyclePolicy09Q));
         Console.WriteLine($"LAB10D-A funding={project10D.FundedMoneyMicro} required_work={project10D.RequiredWorkMicro} no_active_capital=true debit_exact=true replay_equal=true");
+
+        // LAB10D-B: one actual producer temporarily assigned to a funded
+        // crossing, then resumes production with exactly the residual time.
+        var build10DB=new SuefConsecutiveEconomicSession(session09R,halfPolicy09R,
+            fundingProvider10D,settlement09Q,cyclePolicy09Q);
+        build10DB.Advance(Array.Empty<SuefFounderStep>());
+        var assign10DB=new FoundationConstructionWorkerAssignment(first09L,1UL);
+        var funded10DB=order10D with { MoneyMicro=3UL };
+        var partial10DB=build10DB.Advance(Array.Empty<SuefFounderStep>(),new[]{funded10DB},new[]{assign10DB});
+        var partialProject10DB=Assert.Single(partial10DB.State.Constructions.Projects);
+        Assert.Equal(1_500_000UL,partialProject10DB.RequiredWorkMicro);
+        Assert.Equal(1_000_000UL,partialProject10DB.CompletedWorkMicro);
+        Assert.Empty(partial10DB.Witness.Supply);
+        Assert.Equal(1_000_000U,Assert.Single(partial10DB.Witness.Timeline,s=>s.ProjectId==1UL).DurationMicro);
+        Assert.False(partialProject10DB.IsActivated);
+        Assert.Throws<InvalidOperationException>(()=>build10DB.Advance(Array.Empty<SuefFounderStep>(),construction:new[]{assign10DB,assign10DB}));
+        Assert.Throws<InvalidOperationException>(()=>build10DB.Advance(Array.Empty<SuefFounderStep>(),construction:
+            new[]{new FoundationConstructionWorkerAssignment(founders09P.Workers[1].Id,1UL)}));
+        Assert.Same(partial10DB.State,build10DB.Current);
+        using var archive10DB=new MemoryStream();
+        SuefEconomicReplayArchive.Write(archive10DB,build10DB);
+        var restored10DB=SuefEconomicReplayArchive.Read(new MemoryStream(archive10DB.ToArray()),
+            preparedWorld,halfPolicy09R,fundingProvider10D,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(partial10DB.Hash,genesisHasher.Compute(restored10DB.Current));
+        var completed10DB=build10DB.Advance(Array.Empty<SuefFounderStep>(),construction:new[]{assign10DB});
+        Assert.Equal(completed10DB.Hash,restored10DB.Advance(Array.Empty<SuefFounderStep>(),construction:new[]{assign10DB}).Hash);
+        var projectComplete10DB=Assert.Single(completed10DB.State.Constructions.Projects);
+        Assert.True(projectComplete10DB.IsComplete);
+        Assert.False(projectComplete10DB.IsActivated);
+        Assert.False(completed10DB.State.Transport.IsInitialized);
+        var constructionSlice10DB=Assert.Single(completed10DB.Witness.Timeline,s=>s.ProjectId==1UL);
+        Assert.Equal(0U,constructionSlice10DB.StartMicro);
+        Assert.Equal(500_000U,constructionSlice10DB.DurationMicro);
+        Assert.Equal(625_000UL,Assert.Single(completed10DB.Witness.Supply).CapacityMicroPerTurn);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(3UL),
+            completed10DB.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        Assert.Throws<InvalidOperationException>(()=>build10DB.Advance(Array.Empty<SuefFounderStep>(),construction:new[]{assign10DB}));
+        Assert.Same(completed10DB.State,build10DB.Current);
+        // Arrival then construction: only the remaining half turn can work.
+        var mobileBuild10DB=new SuefConsecutiveEconomicSession(session09R,halfPolicy09R,
+            fundingProvider10D,settlement09Q,cyclePolicy09Q);
+        mobileBuild10DB.Advance(Array.Empty<SuefFounderStep>());
+        var mobileClose10DB=mobileBuild10DB.Advance(new[]{out09N},new[]{funded10DB},new[]{assign10DB});
+        Assert.Equal(500_000UL,Assert.Single(mobileClose10DB.State.Constructions.Projects).CompletedWorkMicro);
+        var mobileSlice10DB=Assert.Single(mobileClose10DB.Witness.Timeline,s=>s.ProjectId==1UL);
+        Assert.Equal(500_000U,mobileSlice10DB.StartMicro);
+        Assert.Equal(500_000U,mobileSlice10DB.DurationMicro);
+        Assert.Equal(out09N.Target,mobileSlice10DB.Node);
+        Assert.Empty(mobileClose10DB.Witness.Supply);
+        Console.WriteLine($"LAB10D-B required={projectComplete10DB.RequiredWorkMicro} residual_goods=625000 arrival_work=500000 activation=false replay_equal=true");
+
 
 
 
