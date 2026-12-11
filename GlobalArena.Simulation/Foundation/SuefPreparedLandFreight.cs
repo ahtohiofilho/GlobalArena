@@ -3,9 +3,14 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
-/// <summary>Detached quote in existing whole-cargo-unit monetary coordinates.
+/// <summary>Detached quote in the mixed market's doubled monetary rate
+/// coordinates. Never silently round odd half-micro rates to whole micro.
 /// No settlement or authoritative world binding is implied.</summary>
-public sealed record SuefFrozenLandRoute(ulong CostMicro, IReadOnlyList<PhysicalTacticalTileId> Tiles);
+public sealed record SuefFrozenLandRoute(ulong CostHalfMicro, IReadOnlyList<PhysicalTacticalTileId> Tiles)
+{
+    public ulong CostMicro => CostHalfMicro % 2UL == 0UL ? CostHalfMicro / 2UL :
+        throw new InvalidOperationException("Fractional micro-money rate; consume CostHalfMicro.");
+}
 
 /// <summary>Prepared terrestrial freight provider. The caller explicitly
 /// supplies immutable inventory for this prepared world; its legacy row IDs
@@ -30,7 +35,42 @@ public sealed class SuefPreparedLandFreight
             throw new ArgumentException("Foreign edge or unsupported toll.", nameof(inventory));
     }
 
-    public SuefFrozenLandFreight Freeze(SuefMovementExplorationCandidate scout, CivilizationId seller)
+    public SuefFrozenLandFreight Freeze(SuefMovementExplorationCandidate scout, CivilizationId seller) =>
+        FreezeCore(scout, seller, null, null, 0U);
+
+    /// <summary>Experimental opening history, scoped to this physical identity
+    /// and explicit inventory. Histories are shared physical resources, not
+    /// seller-specific traffic. Requote from unchanged free base; never compound
+    /// congestion and consolidation or mutate a previously frozen graph.
+    /// Identity is checked, not an authoritative economic-cycle attestation.</summary>
+    internal SuefFrozenLandFreight FreezeOpening(SuefMovementExplorationCandidate scout, CivilizationId seller,
+        SuefPhysicalGeographyIdentity historyIdentity,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)> congestion,
+        IReadOnlyDictionary<FoundationUseConsolidationKey, uint> memory, uint groundPenaltyMicro)
+    {
+        ArgumentNullException.ThrowIfNull(historyIdentity);
+        ArgumentNullException.ThrowIfNull(congestion);
+        ArgumentNullException.ThrowIfNull(memory);
+        if (historyIdentity != _topology.Identity)
+            throw new ArgumentException("Foreign opening history.", nameof(historyIdentity));
+        bool Valid(ulong primary, ulong secondary)
+        {
+            if (primary == 0UL || primary > (ulong)_topology.EdgeCount || secondary != 0UL) return false;
+            var id = new PhysicalTacticalEdgeId(_topology.Identity.PhysicalParameters, new StrategicEdgeId(primary));
+            return _topology.ContainsTerrestrialCrossing(id) &&
+                _stock.TryGetValue(id, out var row) && row.CargoMicroAtReferenceLoad != ulong.MaxValue;
+        }
+        if (congestion.Any(p => p.Key.Kind != FoundationLogisticsResourceKind.GroundCrossing ||
+                !Valid(p.Key.Primary, p.Key.Secondary) || p.Value.Forward != p.Value.Reverse) ||
+            memory.Any(p => p.Key.Kind != FoundationUseConsolidationKind.GroundCrossing ||
+                !Valid(p.Key.Primary, p.Key.Secondary) || p.Value > FoundationGroundUseConsolidationPreview.ShareScale))
+            throw new ArgumentException("Invalid or foreign ground opening resource.");
+        return FreezeCore(scout, seller, congestion, memory, groundPenaltyMicro);
+    }
+
+    private SuefFrozenLandFreight FreezeCore(SuefMovementExplorationCandidate scout, CivilizationId seller,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)>? congestion,
+        IReadOnlyDictionary<FoundationUseConsolidationKey, uint>? memory, uint groundPenaltyMicro)
     {
         if (!seller.IsValid) throw new ArgumentException("Valid seller required.", nameof(seller));
         var known = _topology.Capture(scout);
@@ -41,8 +81,17 @@ public sealed class SuefPreparedLandFreight
             if (!_stock.TryGetValue(edge.Edge, out var row)) continue;
             if (row.CargoMicroAtReferenceLoad == ulong.MaxValue)
                 throw new ArgumentException("Land crossing cannot have unbounded capacity.");
-            ulong rate = FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(row);
-            if (rate == 0) throw new InvalidOperationException("Nonpositive land rate.");
+            ulong free = checked(2UL * FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(row));
+            if (free == 0) throw new InvalidOperationException("Nonpositive land rate.");
+            var resource = new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
+                edge.Edge.FineStrategicEdgeId.Value);
+            var key = FoundationUniversalUseConsolidationPreview.Finite(resource);
+            uint residual = memory?.GetValueOrDefault(key, FoundationGroundUseConsolidationPreview.ShareScale)
+                ?? FoundationGroundUseConsolidationPreview.ShareScale;
+            ulong surcharge = congestion?.GetValueOrDefault(resource).Forward ?? 0UL;
+            ulong rate = checked(FoundationUniversalUseConsolidationPreview.Quote(
+                key.Kind, free, groundPenaltyMicro, residual) + surcharge);
+            if (rate == ulong.MaxValue) throw new OverflowException("Reserved unreachable rate.");
             void Add(PhysicalTacticalTileId a, PhysicalTacticalTileId b)
             {
                 ulong from = a.FineStrategicCellId.Value;

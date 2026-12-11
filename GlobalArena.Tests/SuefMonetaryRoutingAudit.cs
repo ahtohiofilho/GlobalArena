@@ -126,6 +126,7 @@ internal static class SuefMonetaryRoutingAudit
             new FoundationCommodityCargoConversion(item, 1_000_000UL)
         });
         var loadProbe = new SuefPhysicalLoadProbe(surface, scout.RiverCutoffRaw);
+        var prepared = new SuefPreparedLandTopology(surface);
         (ulong Remote, ulong Middle, ulong Target, ulong Traversed) Evaluate(
             PhysicalTransportInfrastructureRuntimeState stock, bool improved)
         {
@@ -190,6 +191,40 @@ internal static class SuefMonetaryRoutingAudit
                 }
                 Assert.Equal(q.ForwardNextSurchargeHalfMicro, q.ReverseNextSurchargeHalfMicro);
             }
+            // LAB08F: apply the actual previous allocation's resource history
+            // to the real provider in the next detached opening quote.
+            var congestion = next.ToDictionary(q => q.Profile.Resource,
+                q => (Forward: q.ForwardNextSurchargeHalfMicro, Reverse: q.ReverseNextSurchargeHalfMicro));
+            var provider = new SuefPreparedLandFreight(prepared, stock);
+            var opening = provider.FreezeOpening(producerScout, seller, prepared.Identity,
+                congestion, learning, 250_000U);
+            var freshOpening = provider.FreezeOpening(producerScout, seller, prepared.Identity,
+                new Dictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)>(),
+                new Dictionary<FoundationUseConsolidationKey, uint>(), 250_000U);
+            var costs = next.ToDictionary(q => q.Profile.Resource, q =>
+            {
+                var k = FoundationUniversalUseConsolidationPreview.Finite(q.Profile.Resource);
+                return checked(FoundationGroundUseConsolidationPreview.Quote(q.Profile.ForwardFreeHalfMicro,
+                    250_000U, learning.GetValueOrDefault(k, FoundationGroundUseConsolidationPreview.ShareScale)) +
+                    q.ForwardNextSurchargeHalfMicro);
+            });
+            var openingRoutes = opening.FindRoutes(source, new[] { source, middle, target });
+            Assert.Equal(0UL, openingRoutes[source]!.CostHalfMicro);
+            Assert.Equal(Math.Min(costs[Key(ac)], checked(costs[Key(ab)] + costs[Key(bc)])),
+                openingRoutes[target]!.CostHalfMicro);
+            Assert.Equal(Math.Min(costs[Key(ab)], checked(costs[Key(ac)] + costs[Key(bc)])),
+                openingRoutes[middle]!.CostHalfMicro);
+            Assert.Equal(openingRoutes[target]!.CostHalfMicro,
+                openingRoutes[target]!.Tiles.Zip(openingRoutes[target]!.Tiles.Skip(1),
+                    (a,b) => costs[Key(footprint.KnownFootprint(producerScout, new[] { a,b }).Single())])
+                .Aggregate(0UL,(sum,value) => checked(sum + value)));
+            var freshRoutes = freshOpening.FindRoutes(source, new[] { target });
+            ulong priorRate = openingRoutes[target]!.CostHalfMicro;
+            congestion.Clear();
+            Assert.Equal(priorRate, opening.FindRoutes(source, new[] { target })[target]!.CostHalfMicro);
+            Assert.Equal(checked(2UL * tree.TotalRate[Index(target)]),
+                provider.Freeze(producerScout, seller).FindRoutes(source, new[] { target })[target]!.CostHalfMicro);
+            Console.WriteLine($"LAB08F improved={improved} opening_half={priorRate} unfamiliar_half={freshRoutes[target]!.CostHalfMicro} free_half={2UL * tree.TotalRate[Index(target)]} frozen=true");
             return (checked(middleCargo + targetCargo), middleCargo, targetCargo, traversed);
         }
         var beforeMarket = Evaluate(natural, false);
@@ -214,7 +249,6 @@ internal static class SuefMonetaryRoutingAudit
         // LAB08E: one physical preparation shared by different immutable
         // stock instances and knowledge captures. Compare the new actual
         // provider against the already validated independent LAB08B oracle.
-        var prepared = new SuefPreparedLandTopology(surface);
         var frozenNatural = new SuefPreparedLandFreight(prepared, natural).Freeze(scout, seller);
         var upgradedProvider = new SuefPreparedLandFreight(prepared, upgraded);
         var frozenUpgraded = upgradedProvider.Freeze(scout, seller);
@@ -230,6 +264,20 @@ internal static class SuefMonetaryRoutingAudit
             Assert.Equal(second.TotalRate[Index(t)], u[t]!.CostMicro);
             Assert.Equal(FoundationPhysicalTradeRouteCandidatePlanner.Reconstruct(source,t,second), u[t]!.Tiles.ToArray());
         }
+        // Explicit odd monetary quantum: no rounding before the market.
+        var oddKey = new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing, ac.FineStrategicEdgeId.Value);
+        var oddHistory = new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)> { [oddKey] = (1UL,1UL) };
+        var emptyMemory = new Dictionary<FoundationUseConsolidationKey,uint>();
+        var naturalProvider = new SuefPreparedLandFreight(prepared, natural);
+        var odd = naturalProvider.FreezeOpening(scout, seller, prepared.Identity, oddHistory, emptyMemory, 0U)
+            .FindRoutes(source, new[] { target })[target]!;
+        Assert.Equal(3_000_001UL, odd.CostHalfMicro);
+        Assert.Throws<InvalidOperationException>(() => { _ = odd.CostMicro; });
+        Assert.Throws<ArgumentException>(() => naturalProvider.FreezeOpening(scout, seller,
+            prepared.Identity with { Sha256Hex = new string('0',64) }, oddHistory, emptyMemory, 0U));
+        oddHistory[oddKey] = (1UL,2UL);
+        Assert.Throws<ArgumentException>(() => naturalProvider.FreezeOpening(scout, seller,
+            prepared.Identity, oddHistory, emptyMemory, 0U));
         var frozenPartial = new SuefPreparedLandFreight(prepared, partial).Freeze(scout, seller);
         Assert.Null(frozenPartial.FindRoutes(source, new[] { target })[target]);
         var hidden = upgradedProvider.Freeze(fresh, seller);
