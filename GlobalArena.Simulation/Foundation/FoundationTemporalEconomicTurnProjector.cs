@@ -144,8 +144,15 @@ public static class FoundationTemporalEconomicTurnProjector
         WorldState start, IReadOnlyList<FoundationPersistentWorkerSlice> timeline,
         FoundationActivityCommodityDemandPolicy demandPolicy, FoundationAgriculturalProductionPolicy? agriculture = null,
         FoundationMineralProductionPolicy? minerals = null, bool allowAutomaticMinerals = false,
-        WorldState? verifiedCalendarOpening = null, bool retainWorkerDemand = false)
+        WorldState? verifiedCalendarOpening = null, bool retainWorkerDemand = false,
+        SuefPrimaryProduction? suefProduction = null)
     {
+        if(suefProduction is not null)
+        {
+            if(agriculture is not null || minerals is not null || verifiedCalendarOpening is not null)
+                throw new ArgumentException("SUEF and legacy production policies cannot be combined.");
+            suefProduction.Require(start,demandPolicy);
+        }
         if (agriculture is null && timeline.Any(s => s.Crop.HasValue))
             throw new InvalidOperationException("Explicit crop production requires configured agricultural policy.");
         if (agriculture is not null && agriculture.Commodities.Any(c => !demandPolicy.Commodities.Contains(c)))
@@ -210,7 +217,9 @@ public static class FoundationTemporalEconomicTurnProjector
             {
                 var worker = people[g.Key.Worker];
                 ulong effort = g.Aggregate(0UL, (sum, s) => checked(sum + s.DurationMicro));
-                var output = ResolveOpeningOutput(start, worker, g.Key.Node, g.Key.SliceOccupation, g.Key.Crop, agriculture, g.Key.Mineral, minerals);
+                var output = suefProduction is null
+                    ? ResolveOpeningOutput(start, worker, g.Key.Node, g.Key.SliceOccupation, g.Key.Crop, agriculture, g.Key.Mineral, minerals)
+                    : suefProduction.Quote(g.Key.Node,g.Key.SliceOccupation,worker.Commodity);
                 return new FoundationTemporalPhysicalProduction(worker.Id, worker.Owner, g.Key.Node,
                     output.Commodity, checked((uint)effort),
                     ResolveProducedGoods(start, worker, output.WholeTurnOutput, effort),

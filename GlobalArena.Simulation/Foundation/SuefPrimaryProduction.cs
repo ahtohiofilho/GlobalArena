@@ -1,0 +1,99 @@
+using GlobalArena.Foundation.Agriculture;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// Explicit laboratory references, not new gameplay balance or a technology gate.
+internal sealed record SuefPrimaryProductionReferences(ulong CropYieldMicro,
+    ulong WoodYieldMicro,ulong StoneYieldMicro);
+
+// One projection from the actual SUEF surface and fine adjacency. Reuse the
+// established crop/thermal/moisture/stone functions without a legacy world
+// signature, a second terrain classification or per-worker geography build.
+internal sealed class SuefPrimaryProduction
+{
+    private readonly SuefPreparedWorldGeography _geography;
+    private readonly AgriculturalGeographyProjection _projection;
+    private readonly long _maxElevation;
+    private readonly Dictionary<CommodityId,CropId> _cropByItem;
+    internal SuefPrimaryProductionReferences References { get; }
+    internal IReadOnlyDictionary<CropId,CommodityId> Crops { get; }
+    internal CommodityId Wood { get; }
+    internal CommodityId Stone { get; }
+    internal RuntimeWorldBinding Binding { get; }
+
+    internal SuefPrimaryProduction(SuefPreparedWorldGeography geography,
+        SuefPrimaryProductionReferences references,IReadOnlyDictionary<CropId,CommodityId> crops,
+        CommodityId wood,CommodityId stone)
+    {
+        ArgumentNullException.ThrowIfNull(geography);
+        ArgumentNullException.ThrowIfNull(references);
+        ArgumentNullException.ThrowIfNull(crops);
+        if(references.CropYieldMicro==0UL || references.WoodYieldMicro==0UL ||
+            references.StoneYieldMicro==0UL || !wood.IsValid || !stone.IsValid || wood==stone ||
+            crops.Count!=CropCatalog.Count || CropCatalog.All.Any(c=>!crops.TryGetValue(c.Id,out var id)||!id.IsValid) ||
+            crops.Values.Distinct().Count()!=CropCatalog.Count || crops.Values.Contains(wood)||crops.Values.Contains(stone))
+            throw new ArgumentException("Explicit distinct primary resource mapping and positive yields required.");
+        _geography=geography; Binding=RuntimeWorldBinding.FromSuef(geography);
+        References=references; Wood=wood; Stone=stone;
+        Crops=new System.Collections.ObjectModel.ReadOnlyDictionary<CropId,CommodityId>(
+            new Dictionary<CropId,CommodityId>(crops));
+        _cropByItem=Crops.ToDictionary(p=>p.Value,p=>p.Key);
+        var surface=geography.Surface;
+        var world=surface.Source.World;
+        _maxElevation=world.Tiles.Max(t=>t.ElevationRaw);
+        var nodes=world.Tiles.Select(t=>new AgriculturalGeographicNode(
+            checked((long)t.Id.FineStrategicCellId.Value),checked((int)t.ElevationRaw),
+            checked((int)t.TemperatureRaw),checked((int)t.MoistureRaw),
+            surface.SurfaceAt(t.Id.FineStrategicCellId)==FoundationFineSurfaceKind.Land)).ToArray();
+        var offsets=new int[nodes.Length+1];
+        var neighbors=new List<int>();
+        for(int i=0;i<nodes.Length;i++)
+        {
+            neighbors.AddRange(world.PhysicalTopology.Cells[i].AdjacentCellIds
+                .Select(id=>checked((int)id.Value-1)).OrderBy(n=>n));
+            offsets[i+1]=neighbors.Count;
+        }
+        _projection=AgriculturalGeographyProjection.Build(new AgriculturalLogicalGeography(nodes,offsets,neighbors));
+    }
+
+    internal void Require(WorldState state,FoundationActivityCommodityDemandPolicy demand)
+    {
+        if(state.WorldBinding!=Binding || state.SuefExploration is null ||
+            state.ProductiveInfrastructure.IsInitialized ||
+            Crops.Values.Append(Wood).Append(Stone).Any(item=>!demand.Commodities.Contains(item)))
+            throw new InvalidOperationException("SUEF primary production requires its exact world and complete primary demand.");
+    }
+
+    internal (CommodityId Commodity,ulong WholeTurnOutput) Quote(PhysicalTacticalTileId node,
+        PhysicalWorkerOccupation occupation,CommodityId commodity)
+    {
+        var world=_geography.Surface.Source.World;
+        if(!node.IsValid || node.FineGoldbergParameters!=world.PhysicalTopology.Parameters ||
+            node.FineStrategicCellId.Value>(ulong)world.Tiles.Count)
+            throw new ArgumentException("Foreign primary production node.");
+        if(occupation==PhysicalWorkerOccupation.Agriculture && !_cropByItem.ContainsKey(commodity) ||
+            occupation==PhysicalWorkerOccupation.Forestry && commodity!=Wood ||
+            occupation==PhysicalWorkerOccupation.Mining && commodity!=Stone ||
+            occupation is not (PhysicalWorkerOccupation.Agriculture or PhysicalWorkerOccupation.Forestry or PhysicalWorkerOccupation.Mining))
+            throw new ArgumentException("Occupation and primary commodity must match the explicit mapping.");
+        if(_geography.Surface.SurfaceAt(node.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)
+            return (commodity,0UL);
+        int i=checked((int)node.FineStrategicCellId.Value-1);
+        var tile=world.Tiles[i];
+        if(occupation==PhysicalWorkerOccupation.Agriculture)
+        {
+            var score=_projection.GetSuitability(i,_cropByItem[commodity]);
+            ulong natural=checked((ulong)((UInt128)References.CropYieldMicro*(uint)score/AgriculturalSuitability.Scale));
+            return (commodity,FoundationLandClimateResponse.LimitAgriculturalOutput(natural,tile.TemperatureRaw));
+        }
+        if(occupation==PhysicalWorkerOccupation.Forestry)
+            return (commodity,FoundationLandClimateResponse.LimitForestryOutput(
+                References.WoodYieldMicro,tile.TemperatureRaw,tile.MoistureRaw));
+        long span=_maxElevation-world.SeaLevelRaw;
+        int altitude=span<=0L?0:checked((int)((tile.ElevationRaw-world.SeaLevelRaw)*FoundationLandClimateResponse.Scale/span));
+        return (commodity,FoundationLandClimateResponse.LimitStoneOutput(
+            References.StoneYieldMicro,altitude,_projection.GetSlope(i),tile.TemperatureRaw));
+    }
+}
