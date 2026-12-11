@@ -14,7 +14,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefEconomicReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFE1");
-    internal const uint FormatVersion=13U; // explicit SUEF primary production policy
+    internal const uint FormatVersion=14U; // bound optional SUEF mineral production
     private const int MaxRows=1_000_000;
     private const int MaxOpeningBytes=128*1024*1024;
 
@@ -26,7 +26,7 @@ internal static class SuefEconomicReplayArchive
         cycle.RequireValid();
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        w.Write("GA-SUEF-ECONOMIC-POLICY-V13"); w.Write(time.EffortUnitsPerTurn);
+        w.Write("GA-SUEF-ECONOMIC-POLICY-V14"); w.Write(time.EffortUnitsPerTurn);
         var p=provider.Policy; var o=p.Operating; var c=p.Construction;
         w.Write(o.LandBaseMicro); w.Write(o.ReliefMicro); w.Write(o.ClimateMicro);
         w.Write(o.DrainageMicro); w.Write(o.TransferMicro); w.Write(o.ProgressiveDrainage);
@@ -52,6 +52,9 @@ internal static class SuefEconomicReplayArchive
             w.Write(primary.Crops.Count);
             foreach(var crop in primary.Crops.OrderBy(p=>p.Key))
             { w.Write((byte)crop.Key); w.Write(crop.Value.Value); }
+            w.Write(primary.Minerals is not null);
+            if(primary.Minerals is { } minerals)
+            { w.Write(minerals.BaseWholeTurnOutputMicro); w.Write(minerals.Digest); }
         }
         Sensitivity(p.Sensitivity); w.Write(p.RiverReferenceFlow);
         w.Write(p.RiverReferenceCargo); w.Write(p.SeaLearningCargo);

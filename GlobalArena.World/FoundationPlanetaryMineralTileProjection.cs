@@ -84,6 +84,23 @@ public sealed class FoundationPlanetaryMineralTileProjection
         return BuildCore(field, topology, geometry, land);
     }
 
+    /// <summary>Project the established field onto the existing SUEF fine
+    /// polygons. Only the final integrated surface determines terrestrial
+    /// access, including retained lakes. No second world generation.</summary>
+    public static FoundationPlanetaryMineralTileProjection BuildForSuef(
+        FoundationPlanetaryMineralField field,SuefPreparedWorldGeography geography)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(geography);
+        var surface=geography.Surface;
+        var world=surface.Source.World;
+        if(field.Seed!=world.Seed) throw new ArgumentException("Foreign SUEF mineral seed.",nameof(field));
+        var topology=world.PhysicalTopology;
+        var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
+        bool[] land=topology.Cells.Select(c=>surface.SurfaceAt(c.Id)==FoundationFineSurfaceKind.Land).ToArray();
+        return BuildCore(field,topology,geometry,land);
+    }
+
     public FoundationMineralTilePotential GetGeological(int nodeIndex, FoundationMineralId mineral) =>
         _potential[Offset(nodeIndex, mineral)];
 
