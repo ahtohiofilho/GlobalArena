@@ -173,6 +173,54 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             Founders(founderRegion,new PhysicalTacticalTileId(new GoldbergParameters(24,0),new StrategicCellId(1UL)))));
         Assert.Throws<InvalidOperationException>(()=>genesis.WithWorkers(Founders(founderRegion,Id(start))));
         Console.WriteLine($"LAB09K revision={genesis.Revision} founders={genesis.Workers.Workers.Count} alternate_regions={alternateBinding.StrategicCellCount} physical={physicalIdentity.TileCount} hash_distinct=true");
+        // LAB09L: replay-scoped owner knowledge and initial natural land graph.
+        var otherOwner09L=new CivilizationId(2UL);
+        var far09L=topology.Cells.Select(c=>c.Id).First(c=>Land(c) &&
+            c!=start && !Adjacent(start).Contains(c) &&
+            !Adjacent(c).Contains(around[1]) && c!=around[1]);
+        var farRegion09L=boards.First(p=>p.Value.Contains(far09L)).Key;
+        var roster09L=new CivilizationRuntimeState(new[]{founderOwner,otherOwner09L});
+        PhysicalWorkerRuntimeRecord Worker09L(ulong id,CivilizationId owner,StrategicCellId region,StrategicCellId tile)=>
+            new(new PhysicalWorkerId(id),owner,region,new CommodityId(1U),1_000_000UL,
+                PhysicalWorkerActivity.Other,tacticalTileId:Id(tile),occupation:PhysicalWorkerOccupation.Unassigned);
+        var workers09L=new PhysicalWorkerRuntimeState(new[]{
+            Worker09L(1UL,founderOwner,founderRegion,start),
+            Worker09L(2UL,founderOwner,farRegion09L,far09L),
+            Worker09L(3UL,otherOwner09L,farRegion09L,far09L)},true,true);
+        var session09L=SuefGenesisExploration.Create(preparedWorld,roster09L,workers09L);
+        var first09L=new PhysicalWorkerId(1UL);
+        var firstKnown09L=session09L.Knowledge(founderOwner).KnownTiles.ToArray();
+        var otherKnown09L=session09L.Knowledge(otherOwner09L).KnownTiles.ToArray();
+        Assert.Equal(Adjacent(start).Append(start).Concat(Adjacent(far09L)).Append(far09L)
+            .Distinct().OrderBy(c=>c.Value).Select(Id),firstKnown09L);
+        Assert.Equal(Adjacent(far09L).Append(far09L).OrderBy(c=>c.Value).Select(Id),otherKnown09L);
+        Assert.DoesNotContain(Id(start),otherKnown09L);
+        var graph09L=session09L.KnownLand(founderOwner);
+        Assert.Contains(Id(start),graph09L.Land);
+        Assert.DoesNotContain(Id(lake),graph09L.Land);
+        Assert.All(graph09L.Crossings,e=>{Assert.Contains(e.A,graph09L.Land);Assert.Contains(e.B,graph09L.Land);});
+        var move09L=new SuefFounderStep(founderOwner,first09L,Id(start),Id(around[1]));
+        Assert.Throws<ArgumentException>(()=>session09L.TryStep(move09L with { Owner=otherOwner09L }));
+        Assert.Equal(SuefExplorationStepResult.WaterBlocked,
+            session09L.TryStep(move09L with { Target=Id(lake) }));
+        Assert.Equal(Id(start),session09L.Position(founderOwner,first09L));
+        Assert.Equal(firstKnown09L,session09L.Knowledge(founderOwner).KnownTiles.ToArray());
+        Assert.Equal(SuefExplorationStepResult.Moved,session09L.TryStep(move09L));
+        Assert.Equal(Id(around[1]),session09L.Position(founderOwner,first09L));
+        Assert.Throws<ArgumentException>(()=>session09L.TryStep(move09L));
+        Assert.Equal(otherKnown09L,session09L.Knowledge(otherOwner09L).KnownTiles.ToArray());
+        Assert.Equal(firstKnown09L.Concat(Adjacent(around[1]).Append(around[1]).Select(Id))
+            .Distinct().OrderBy(t=>t.FineStrategicCellId.Value),
+            session09L.Knowledge(founderOwner).KnownTiles);
+        var replay09L=SuefGenesisExploration.Replay(preparedWorld,roster09L,workers09L,new[]{move09L});
+        Assert.Equal(session09L.Position(founderOwner,first09L),replay09L.Position(founderOwner,first09L));
+        Assert.Equal(session09L.Knowledge(founderOwner).KnownTiles.ToArray(),replay09L.Knowledge(founderOwner).KnownTiles.ToArray());
+        Assert.Equal(session09L.KnownLand(founderOwner).Crossings.ToArray(),replay09L.KnownLand(founderOwner).Crossings.ToArray());
+        Assert.Throws<ArgumentException>(()=>SuefGenesisExploration.Replay(preparedWorld,roster09L,workers09L,
+            new[]{move09L with { Target=Id(lake) }}));
+        Assert.Equal(Id(start),session09L.Genesis.Workers.Workers.Single(w=>w.Id==first09L).TacticalTileId!.Value);
+        Assert.False(session09L.Genesis.Transport.IsInitialized);
+        Console.WriteLine($"LAB09L owners=2 founders=3 replay_equal=true known_land={graph09L.Land.Count} known_crossings={graph09L.Crossings.Count}");
         var incident = regions.Cells.Where(c => boards[c.Id].Contains(start)).ToArray();
         Assert.NotEmpty(incident);
         var nearby = incident.SelectMany(c => c.AdjacentCellIds.Append(c.Id)).ToHashSet();
