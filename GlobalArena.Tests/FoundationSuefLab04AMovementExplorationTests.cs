@@ -928,6 +928,69 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var missing = PhysicalTransportInfrastructureRuntimeState.CreateInitial(new[] { natural.Edges.Single(e => e.Edge == ab) });
         Assert.Throws<ArgumentException>(() => Read(missing, route));
         Assert.Throws<ArgumentException>(() => Read(both, new[] { route[0], route[0] }));
+        // LAB08A: identical one-lot economic vector, same actual physical
+        // witness. Only already-committed capital differs between arms.
+        var item = new CommodityId(1U);
+        var other = new CivilizationId(investor.Value == 1UL ? 2UL : 1UL);
+        var lot = new FoundationPhysicalSupplyLot(route[0], investor,
+            PhysicalWorkerOccupation.Agriculture, item, 1, 1_000_000UL);
+        var demand = new[]
+        {
+            new FoundationPhysicalCommodityDemandLine(route[0], investor, item, 1, 1_000_000UL),
+            new FoundationPhysicalCommodityDemandLine(route[^1], investor, item, 1, 8_000_000UL),
+            new FoundationPhysicalCommodityDemandLine(route[^1], other, item, 1, 8_000_000UL)
+        };
+        var cargo = new FoundationCommodityCargoConversionPolicy("suef-lab08a-vector", new[]
+        {
+            new FoundationCommodityCargoConversion(item, 1_000_000UL)
+        });
+        var witnesses = new Dictionary<PhysicalTacticalTileId, IReadOnlyList<PhysicalTacticalTileId>>
+        {
+            [route[^1]] = route
+        };
+        var naturalMarket = SuefTerrestrialMarketBoundaryProbe.AllocateWitnessedLot(
+            footprintProvider, scout, natural, lot, demand, witnesses, cargo, 0U);
+        var upgradedMarket = SuefTerrestrialMarketBoundaryProbe.AllocateWitnessedLot(
+            footprintProvider, scout, both, lot, demand, witnesses, cargo, 0U);
+        ulong Remote(IReadOnlyList<SuefTerrestrialMarketDelivery> deliveries) =>
+            deliveries.Where(d => d.Destination == route[^1]).Aggregate(0UL, (sum, d) => checked(sum + d.GoodsMicro));
+        Assert.True(Remote(naturalMarket) > 0UL);
+        Assert.True(Remote(upgradedMarket) > Remote(naturalMarket));
+        foreach (var market in new[] { naturalMarket, upgradedMarket })
+        {
+            Assert.Equal(1_000_000UL, market.Aggregate(0UL, (sum,d) => checked(sum+d.GoodsMicro)));
+            Assert.Equal(1_000_000UL, market.Aggregate(0UL, (sum,d) => checked(sum+d.CargoMicro)));
+            var local = Assert.Single(market.Where(d => d.Destination == route[0]));
+            Assert.Equal(0UL, local.FreeFreightRateMicro);
+            Assert.Single(local.PhysicalRoute);
+            var remote = market.Where(d => d.Destination == route[^1]).ToArray();
+            Assert.Equal(2, remote.Length);
+            Assert.Equal(remote[0].PriceMicro, remote[1].PriceMicro);
+            Assert.Equal(2, remote.Select(d => d.Buyer).Distinct().Count());
+            Assert.True(Math.Max(remote[0].GoodsMicro, remote[1].GoodsMicro) -
+                Math.Min(remote[0].GoodsMicro, remote[1].GoodsMicro) <= 1UL);
+            Assert.All(remote, d => Assert.Equal(route, d.PhysicalRoute.ToArray()));
+        }
+        Assert.All(upgradedMarket.Where(d => d.Destination == route[^1]),
+            d => Assert.Equal(result.FreeCostMicro, d.FreeFreightRateMicro));
+        var reversedDemand = SuefTerrestrialMarketBoundaryProbe.AllocateWitnessedLot(
+            footprintProvider, scout, both, lot, demand.Reverse(), witnesses, cargo, 0U);
+        Assert.Equal(upgradedMarket.Select(d => (d.Destination,d.Buyer,d.GoodsMicro,d.PriceMicro)).ToArray(),
+            reversedDemand.Select(d => (d.Destination,d.Buyer,d.GoodsMicro,d.PriceMicro)).ToArray());
+        var localOnly = SuefTerrestrialMarketBoundaryProbe.AllocateWitnessedLot(
+            footprintProvider, scout, both, lot, demand,
+            new Dictionary<PhysicalTacticalTileId, IReadOnlyList<PhysicalTacticalTileId>>(), cargo, 0U);
+        Assert.Equal(1_000_000UL, Assert.Single(localOnly).GoodsMicro);
+        Assert.Equal(route[0], localOnly[0].Destination);
+        Assert.Throws<ArgumentException>(() => SuefTerrestrialMarketBoundaryProbe.AllocateWitnessedLot(
+            footprintProvider, scout, both, lot, demand.Concat(new[] { demand[0] }), witnesses, cargo, 0U));
+        Assert.Throws<ArgumentException>(() => SuefTerrestrialMarketBoundaryProbe.AllocateWitnessedLot(
+            footprintProvider, scout, both, lot, demand,
+            new Dictionary<PhysicalTacticalTileId, IReadOnlyList<PhysicalTacticalTileId>>
+            { [route[^1]] = route.Reverse().ToArray() }, cargo, 0U));
+        Assert.Equal(125UL, both.Edges.Single(e => e.Edge == ab).CommittedInvestmentMoneyMicro!.Value);
+        Assert.Equal(50UL, both.Edges.Single(e => e.Edge == bc).CommittedInvestmentMoneyMicro!.Value);
+        Console.WriteLine($"LAB08A natural_remote={Remote(naturalMarket)} upgraded_remote={Remote(upgradedMarket)} total_goods=1000000 total_cargo=1000000 same_destination_price=true local_without_witness=true");
         Assert.Equal(0L, footprintProvider.TotalCompletedCapital);
         Console.WriteLine($"LAB06C natural_cost={baseline.FreeCostMicro} one_edge_cost={one.FreeCostMicro} both_cost={result.FreeCostMicro} natural_bottleneck={baseline.LegacyBottleneckCargoMicro} legacy_bottleneck={result.LegacyBottleneckCargoMicro} universal_bottleneck={result.UniversalBottleneckCargoMicro} loop_cost={loop.FreeCostMicro}");
     }
