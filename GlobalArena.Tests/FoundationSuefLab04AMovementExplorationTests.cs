@@ -656,6 +656,62 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(0UL,Read09SD(unusedArchive09SD.ToArray(),halfPolicy09R).Current.Revision);
         Assert.Throws<InvalidDataException>(()=>Read09SD(unusedArchive09SD.ToArray(),new SuefPhysicalCalendarPolicy(effort09R)));
         Console.WriteLine($"LAB09S-D bytes={econBytes09SD.Length} resumed={restored09SD.Current.Revision} archive_equal=true tamper_rejected=true");
+        // LAB10A: an actual categorical crossing takes >1 turn at an
+        // explicit slow laboratory speed. No revelation or production
+        // until arrival; archive a pending journey and resume identically.
+        var slow10A=new SuefPhysicalCalendarPolicy(1U);
+        var duration10A=slow10A.DurationMicro(effort09R);
+        Assert.True(duration10A>1_000_000UL);
+        var travel10A=new SuefConsecutiveEconomicSession(session09R,slow10A,provider09P,settlement09Q,cyclePolicy09Q);
+        var departed10A=travel10A.Advance(new[]{out09N});
+        var pending10A=Assert.Single(departed10A.State.EdgeTravels.Pending);
+        Assert.Equal(duration10A,pending10A.OriginalDurationMicro);
+        Assert.Equal(duration10A-1_000_000UL,pending10A.RemainingMicro);
+        Assert.Equal(PhysicalWorkerActivity.Producing,pending10A.SuefResumeActivity!.Value);
+        Assert.Equal(PhysicalWorkerActivity.Traveling,departed10A.State.Workers.Workers.Single(w=>w.Id==first09L).Activity);
+        Assert.Equal(Id(pair09N.A),departed10A.State.Workers.Workers.Single(w=>w.Id==first09L).TacticalTileId!.Value);
+        Assert.Equal(initial09R.SuefExploration!.KnownByOwner(founderOwner).ToArray(),
+            departed10A.State.SuefExploration!.KnownByOwner(founderOwner).ToArray());
+        Assert.Empty(departed10A.Witness.Supply);
+        Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefPendingTravelFormatVersion,departed10A.Hash.FormatVersion);
+        Assert.Throws<ArgumentException>(()=>travel10A.Advance(new[]{back09N}));
+        Assert.Same(departed10A.State,travel10A.Current);
+        using var pendingArchive10A=new MemoryStream();
+        SuefEconomicReplayArchive.Write(pendingArchive10A,travel10A);
+        var resumed10A=Read09SD(pendingArchive10A.ToArray(),slow10A);
+        Assert.Equal(departed10A.Hash,genesisHasher.Compute(resumed10A.Current));
+        Assert.Equal(pending10A,Assert.Single(resumed10A.Current.EdgeTravels.Pending));
+        ulong turns10A=(duration10A+999_999UL)/1_000_000UL;
+        for(ulong turn10A=2UL;turn10A<=turns10A;turn10A++)
+        {
+            var next10A=travel10A.Advance(Array.Empty<SuefFounderStep>());
+            Assert.Equal(next10A.Hash,resumed10A.Advance(Array.Empty<SuefFounderStep>()).Hash);
+            Assert.Empty(next10A.Witness.Supply);
+            if(turn10A<turns10A)
+            {
+                Assert.Equal(duration10A-turn10A*1_000_000UL,Assert.Single(next10A.State.EdgeTravels.Pending).RemainingMicro);
+                Assert.Equal(Id(pair09N.A),next10A.State.Workers.Workers.Single(w=>w.Id==first09L).TacticalTileId!.Value);
+            }
+        }
+        Assert.Empty(travel10A.Current.EdgeTravels.Pending);
+        Assert.Equal(Id(pair09N.B),travel10A.Current.Workers.Workers.Single(w=>w.Id==first09L).TacticalTileId!.Value);
+        Assert.Equal(PhysicalWorkerActivity.Producing,travel10A.Current.Workers.Workers.Single(w=>w.Id==first09L).Activity);
+        Assert.Equal(calendar09R.Ending.SuefExploration!.KnownByOwner(founderOwner).ToArray(),
+            travel10A.Current.SuefExploration!.KnownByOwner(founderOwner).ToArray());
+        var afterArrival10A=travel10A.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(1_250_000UL,Assert.Single(afterArrival10A.Witness.Supply).CapacityMicroPerTurn);
+        // Explicit slow policy with a non-integral duration for this fixture.
+        var residualSpeed10A=new SuefPhysicalCalendarPolicy(effort09R-1U);
+        var residualDuration10A=residualSpeed10A.DurationMicro(effort09R);
+        var residual10A=new SuefConsecutiveEconomicSession(session09R,residualSpeed10A,provider09P,settlement09Q,cyclePolicy09Q);
+        Assert.Empty(residual10A.Advance(new[]{out09N}).Witness.Supply);
+        var arrival10A=residual10A.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Empty(arrival10A.State.EdgeTravels.Pending);
+        ulong residualTime10A=2_000_000UL-residualDuration10A;
+        ulong expectedGoods10A=1_250_000UL*residualTime10A/1_000_000UL;
+        Assert.Equal(expectedGoods10A,arrival10A.Witness.Supply.Aggregate(0UL,(sum,s)=>checked(sum+s.CapacityMicroPerTurn)));
+        Console.WriteLine($"LAB10A duration={duration10A} turns={turns10A} arrival_residual_goods={expectedGoods10A} pending_archive_equal=true");
+
 
 
 

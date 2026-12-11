@@ -23,7 +23,7 @@ public static class SuefExplorationReplayArchive
         ArgumentNullException.ThrowIfNull(session);
         var genesis=session.Genesis;
         var current=session.Current;
-        if (current.Treasury.IsInitialized)
+        if (current.Treasury.IsInitialized || current.EdgeTravels.IsInitialized)
             throw new InvalidOperationException("Exploration archive cannot encode economic publications.");
         var steps=session.AcceptedSteps;
         var binding=genesis.WorldBinding!;

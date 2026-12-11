@@ -84,6 +84,7 @@ public sealed partial class WorldState
             if (!ReferenceEquals(Current,ending) || published.WorldBinding!=ending.WorldBinding ||
                 !ReferenceEquals(published.Workers,ending.Workers) ||
                 !ReferenceEquals(published.SuefExploration,ending.SuefExploration) ||
+                !ReferenceEquals(published.EdgeTravels,ending.EdgeTravels) ||
                 published.Revision!=checked(ending.Revision+1UL) ||
                 published.Treasury.LastSettledEconomicCycleOrdinal!=published.Revision ||
                 published.SuefEconomicCloseDigest is null)
@@ -103,13 +104,19 @@ public sealed partial class WorldState
 
         public SuefExplorationStepResult TryStep(SuefFounderStep step)
         {
-            if (Current.Treasury.IsInitialized)
-                throw new InvalidOperationException("Closed SUEF session requires timed movement.");
+            if (Current.Treasury.IsInitialized || Current.EdgeTravels.IsInitialized)
+                throw new InvalidOperationException("Closed or traveling SUEF session requires timed movement.");
             return TryStepForCalendar(step);
         }
 
         internal SuefExplorationStepResult TryStepForCalendar(SuefFounderStep step)
+            => CompleteStep(step,null);
+
+        private SuefExplorationStepResult CompleteStep(SuefFounderStep step,FoundationPendingEdgeTravel? finishing)
         {
+            var pending=Current.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==step.Worker);
+            if (pending!=finishing)
+                throw new InvalidOperationException("Pending crossing cannot be bypassed.");
             var scout=Scout(step.Owner,step.Worker);
             if (scout.Position!=step.Origin)
                 throw new ArgumentException("Physical step origin differs from replay position.",nameof(step));
@@ -126,16 +133,17 @@ public sealed partial class WorldState
             // Preserve all nonlocation facts, including optional demographic
             // fields. Region is a presentation reference, never a movement gate.
             var moved=new PhysicalWorkerRuntimeRecord(worker.Id,worker.Owner,region,
-                worker.Commodity,worker.OutputMicroPerTurn,worker.Activity,worker.DemandMultiplierMicro,
+                worker.Commodity,worker.OutputMicroPerTurn,finishing?.SuefResumeActivity ?? worker.Activity,worker.DemandMultiplierMicro,
                 step.Target,worker.Occupation,worker.NatalNode,worker.NatalCity,worker.BirthWaitTurns,
                 worker.UniformCityDemography);
             var census=new PhysicalWorkerRuntimeState(Current.Workers.Workers.Select(w=>
                 w.Id==worker.Id?moved:w),true,true);
             var knowledge=Current.SuefExploration!.AfterStep(_geography,step,scout.KnownStepEffort(step.Origin,step.Target)!.Value);
+            var ledger=finishing is null?Current.EdgeTravels:PendingLedger(step.Worker,null);
             var next=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
                 Current.Warfare,census,Current.Transport,Current.Treasury,Current.CityResidences,
-                Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,
+                ledger,Current.Constructions,Current.WorkerOrders,
                 Current.ProductiveInfrastructure,Current.PurchasedDemography,Current.HumanEfficiency,knowledge,Current.SuefEconomicCloseDigest);
             var result=scout.TryStep(step.Target);
             if (result!=SuefExplorationStepResult.Moved)
@@ -144,6 +152,62 @@ public sealed partial class WorldState
             _acceptedSteps.Add(step);
             Current=next;
             return result;
+        }
+
+        private FoundationEdgeTravelRuntimeState PendingLedger(PhysicalWorkerId worker,FoundationPendingEdgeTravel? next)
+        {
+            var rows=Current.EdgeTravels.Pending.Where(p=>p.Worker!=worker).ToList();
+            if(next is not null) rows.Add(next);
+            return rows.Count==0?FoundationEdgeTravelRuntimeState.Uninitialized:new FoundationEdgeTravelRuntimeState(rows);
+        }
+
+        // Pure quote: same known categorical crossing and exact physical
+        // edge as the scout, no observation or movement until arrival.
+        internal (int Effort,PhysicalTacticalEdgeId Edge) QuoteTimedStep(SuefFounderStep step)
+        {
+            var scout=Scout(step.Owner,step.Worker);
+            var effort=scout.Position==step.Origin?scout.KnownStepEffort(step.Origin,step.Target):null;
+            if (!effort.HasValue || _geography.Surface.SurfaceAt(step.Target.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)
+                throw new ArgumentException("Timed command is not a legal known land crossing.",nameof(step));
+            var topology=_geography.Surface.Source.World.PhysicalTopology;
+            var edge=topology.Cells[checked((int)step.Origin.FineStrategicCellId.Value-1)].IncidentEdgeIds
+                .Single(id=>topology.Edges[checked((int)id.Value-1)].IncidentCellIds.Contains(step.Target.FineStrategicCellId));
+            return (effort.Value,new PhysicalTacticalEdgeId(topology.Parameters,edge));
+        }
+
+        // Duration is the explicit calendar policy's frozen quote. Existing
+        // pending progress can only be consumed, never replaced or requoted.
+        internal uint SpendTimedCrossing(SuefFounderStep step,ulong duration,uint available)
+        {
+            if (duration==0UL || available==0U)
+                throw new ArgumentException("Crossing needs positive duration and remaining time.");
+            var quote=QuoteTimedStep(step);
+            var worker=Current.Workers.Workers.Single(w=>w.Id==step.Worker);
+            var prior=Current.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==step.Worker);
+            if (prior is not null && (prior.Owner!=step.Owner || prior.Source!=step.Origin ||
+                prior.Destination!=step.Target || prior.Edge!=quote.Edge || prior.OriginalDurationMicro!=duration))
+                throw new ArgumentException("Cannot replace or reprice pending crossing.");
+            if (prior is null && worker.Activity==PhysicalWorkerActivity.Traveling)
+                throw new ArgumentException("Traveling worker lacks canonical crossing.");
+            ulong remaining=prior?.RemainingMicro ?? duration;
+            uint spent=checked((uint)Math.Min(remaining,(ulong)available));
+            if (remaining==spent)
+            {
+                if(CompleteStep(step,prior)!=SuefExplorationStepResult.Moved)
+                    throw new InvalidOperationException("Known crossing did not complete.");
+                return spent;
+            }
+            var pending=new FoundationPendingEdgeTravel(step.Worker,step.Owner,step.Origin,step.Target,
+                quote.Edge,remaining-spent,duration)
+                { SuefResumeActivity=prior?.SuefResumeActivity ?? worker.Activity };
+            var traveling=worker.WithTacticalLocationAndActivity(step.Origin,worker.CellId,PhysicalWorkerActivity.Traveling);
+            var census=new PhysicalWorkerRuntimeState(Current.Workers.Workers.Select(w=>w.Id==worker.Id?traveling:w),true,true);
+            Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
+                census,Current.Transport,Current.Treasury,Current.CityResidences,PendingLedger(step.Worker,pending),
+                Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,Current.PurchasedDemography,
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
+            return spent;
         }
 
         public SuefRevealedTerritorySnapshot Knowledge(CivilizationId owner)
