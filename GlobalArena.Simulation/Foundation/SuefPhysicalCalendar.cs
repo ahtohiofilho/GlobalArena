@@ -60,9 +60,10 @@ internal sealed class SuefPhysicalCalendar
 
     // Freeze settlement visibility only after verified completed movements.
     // No access to the mutable fork escapes this calendar.
-    internal SuefBoundNaturalLogistics.Opening CaptureSettlementLogistics(SuefBoundNaturalLogistics provider)
+    internal SuefBoundNaturalLogistics.Opening CaptureSettlementLogistics(SuefBoundNaturalLogistics provider,
+        SuefFirstEconomicPublication? previous=null)
     {
-        var opening=provider.Capture(_endingSession);
+        var opening=provider.Capture(_endingSession,Beginning,previous);
         if (opening.StateHash!=After)
             throw new InvalidOperationException("Settlement logistics does not match verified ending state.");
         return opening;

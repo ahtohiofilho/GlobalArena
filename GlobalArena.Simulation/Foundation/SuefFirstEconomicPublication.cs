@@ -15,9 +15,10 @@ internal sealed class SuefFirstEconomicPublication
     internal WorldState State { get; }
     internal WorldStateHash Hash { get; }
     internal SuefTimedCloseWitness Witness { get; }
-    private SuefFirstEconomicPublication(WorldState state,SuefTimedCloseWitness witness)
+    internal SuefEconomicCycle Economic { get; }
+    private SuefFirstEconomicPublication(WorldState state,SuefTimedCloseWitness witness,SuefEconomicCycle economic)
     {
-        State=state; Witness=witness; Hash=new CanonicalWorldStateHasher().Compute(state);
+        State=state; Witness=witness; Economic=economic; Hash=new CanonicalWorldStateHasher().Compute(state);
     }
 
     internal static SuefFirstEconomicPublication Publish(Session session,SuefTimedCloseWitness expected)
@@ -40,7 +41,7 @@ internal sealed class SuefFirstEconomicPublication
         var state=verified.Economic.Ordinal==1UL
             ? ending.PublishVerifiedSuefFirstClose(code,credits,digest)
             : ending.PublishVerifiedSuefNextClose(verified.Economic.Ordinal,code,credits,digest);
-        return new(state,verified.Witness);
+        return new(state,verified.Witness,verified.Economic);
     }
 
     // Deterministic evidence commitment; no policy object identity or
@@ -50,10 +51,22 @@ internal sealed class SuefFirstEconomicPublication
     {
         using var stream=new MemoryStream();
         using var writer=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        writer.Write("GA-SUEF-FIRST-CLOSE-V1");
+        writer.Write("GA-SUEF-CLOSE-V2");
         writer.Write(witness.Beginning.ToString()); writer.Write(witness.Ending.ToString());
         writer.Write(witness.ScheduleDigest); writer.Write(witness.TimePolicy.EffortUnitsPerTurn);
         writer.Write(witness.CyclePolicy.Cargo.CargoUnitCode);
+        writer.Write(witness.ClosedWork.Count);
+        foreach(var work in witness.ClosedWork)
+        {
+            writer.Write(work.Owner.Value); writer.Write(work.Node.FineStrategicCellId.Value);
+            writer.Write(work.StartMicro); writer.Write(work.DurationMicro);
+        }
+        writer.Write(witness.AdmittedTerminals.Count);
+        foreach(var terminal in witness.AdmittedTerminals)
+        {
+            writer.Write(terminal.Seller.Value); writer.Write(terminal.Access.Land.Value);
+            writer.Write((uint)terminal.Access.Water.Kind); writer.Write(terminal.Access.Water.Ordinal);
+        }
         void Money(BigInteger n) { var bytes=n.ToByteArray(); writer.Write(bytes.Length); writer.Write(bytes); }
         writer.Write(witness.Lines.Count);
         foreach(var row in witness.Lines)

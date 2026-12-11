@@ -183,6 +183,10 @@ internal sealed class SuefAquaticResourceScope
         return checked(FoundationUniversalUseConsolidationPreview.Quote(part.MemoryKey.Kind,free,penalty,residual)+surcharge);
     }
 
+    internal IReadOnlyList<FoundationAquaticBankAccess> AdmittedPorts =>
+        Array.AsReadOnly(_capabilities.Keys.OrderBy(a=>a.Land.Value).ThenBy(a=>a.Water.Kind)
+            .ThenBy(a=>a.Water.Ordinal).ToArray());
+
     internal IReadOnlyList<SuefCoastalScaleQuote> RepriceScales(SuefAquaticHistory? prior,uint penalty)
     {
         RequireHistory(prior);

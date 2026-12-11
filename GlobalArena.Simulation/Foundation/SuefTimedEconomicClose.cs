@@ -4,6 +4,8 @@ using Session = GlobalArena.Runtime.WorldState.SuefGenesisExploration;
 
 namespace GlobalArena.Simulation.Foundation;
 
+internal sealed record SuefAdmittedNaturalTerminal(CivilizationId Seller,FoundationAquaticBankAccess Access);
+
 /// <summary>In-memory replay witness for one timed economic close. Not an
 /// authenticated or persisted event, not a treasury credit authorization.
 /// The precise immutable policy objects remain attached to the witness.
@@ -17,6 +19,8 @@ internal sealed record SuefTimedCloseWitness(
     IReadOnlyList<SuefFounderStep> Commands,
     IReadOnlyList<FoundationPersistentWorkerSlice> Timeline,
     IReadOnlyList<SuefCalendarMotionEvent> MotionEvents,
+    IReadOnlyList<FoundationPriorNodeWork> ClosedWork,
+    IReadOnlyList<SuefAdmittedNaturalTerminal> AdmittedTerminals,
     IReadOnlyList<FoundationPhysicalCommodityDemandLine> Demand,
     IReadOnlyList<FoundationPhysicalSupplyLot> Supply,
     IReadOnlyList<FoundationPhysicalEconomicAccountingLine> Lines,
@@ -44,7 +48,7 @@ internal sealed class SuefTimedEconomicClose
     internal static SuefTimedEconomicClose Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
         SuefPhysicalCalendarPolicy time,SuefBoundNaturalLogistics provider,
         FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,
-        SuefEconomicCycle? previous=null)
+        SuefFirstEconomicPublication? previous=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(provider);
@@ -52,15 +56,16 @@ internal sealed class SuefTimedEconomicClose
         ArgumentNullException.ThrowIfNull(policy);
         policy.RequireValid();
         var beginning=session.Current;
-        if (beginning.Revision!=(previous?.Ordinal ?? 0UL) ||
-            (previous is not null && beginning.Treasury.LastSettledCargoUnitCode!=policy.Cargo.CargoUnitCode))
+        if (beginning.Revision!=(previous?.Economic.Ordinal ?? 0UL) ||
+            (previous is not null && (beginning.Treasury.LastSettledCargoUnitCode!=policy.Cargo.CargoUnitCode ||
+                previous.Hash!=new CanonicalWorldStateHasher().Compute(beginning))))
             throw new InvalidOperationException("Timed close requires its preceding economic cycle.");
         var roster=beginning.Civilizations.Civilizations;
         var taxes=settlement.TaxRates.ToDictionary(r=>r.Civilization,r=>r.GrossRevenueBasisPoints);
         if (!ReferenceEquals(policy.Cargo,settlement.Cargo) || !roster.ToHashSet().SetEquals(taxes.Keys))
             throw new ArgumentException("Exact tax roster and cargo policy required.");
         var physical=SuefPhysicalCalendar.Evaluate(session,commands,time,settlement.Demand);
-        var opening=physical.CaptureSettlementLogistics(provider);
+        var opening=physical.CaptureSettlementLogistics(provider,previous);
         // Supply and worker-backed demand locations must be known to their
         // own civilization, even if not known to every other seller.
         foreach(var lot in physical.Market.SupplyLots)
@@ -69,12 +74,17 @@ internal sealed class SuefTimedEconomicClose
         foreach(var row in physical.Market.DemandByCivilization)
             if (!opening.Land[row.Owner].KnownLand.Contains(row.Tile))
                 throw new InvalidOperationException("Demand is outside owner settlement knowledge.");
-        var economic=SuefEconomicCycle.Close(checked(beginning.Revision+1UL),previous,policy,opening.Shared,opening.Land,
+        var economic=SuefEconomicCycle.Close(checked(beginning.Revision+1UL),previous?.Economic,policy,opening.Shared,opening.Land,
             physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro);
         var accounting=economic.Result.Accounting;
+        var owners=beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner);
+        var work=FoundationClosedNodeWorkProjector.Capture(physical.Timeline,owners);
+        var terminals=opening.Aquatic.OrderBy(p=>p.Key.Value)
+            .SelectMany(p=>p.Value.AdmittedPorts.Select(a=>new SuefAdmittedNaturalTerminal(p.Key,a))).ToArray();
         var witness=new SuefTimedCloseWitness(physical.Before,physical.After,
             physical.Calendar.Presence.ScheduleDigest,time,settlement,policy,provider,
-            physical.Commands,physical.Timeline,physical.MotionEvents,physical.Market.DemandByCivilization,
+            physical.Commands,physical.Timeline,physical.MotionEvents,Array.AsReadOnly(work),
+            Array.AsReadOnly(terminals),physical.Market.DemandByCivilization,
             physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History);
         if (!ReferenceEquals(session.Current,physical.Beginning))
             throw new InvalidOperationException("Source changed during close.");
@@ -85,7 +95,7 @@ internal sealed class SuefTimedEconomicClose
     /// expected witness. Exact comparison of ordered commands/time, market
     /// inputs, monetary lines/accounts, and sparse next-cycle history.</summary>
     internal static SuefTimedEconomicClose ReplayAndVerify(Session session,SuefTimedCloseWitness expected,
-        SuefEconomicCycle? previous=null)
+        SuefFirstEconomicPublication? previous=null)
     {
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(session);
@@ -97,6 +107,8 @@ internal sealed class SuefTimedEconomicClose
         if (actual.Ending!=expected.Ending || actual.ScheduleDigest!=expected.ScheduleDigest ||
             !actual.Timeline.SequenceEqual(expected.Timeline) ||
             !actual.MotionEvents.SequenceEqual(expected.MotionEvents) ||
+            !actual.ClosedWork.SequenceEqual(expected.ClosedWork) ||
+            !actual.AdmittedTerminals.SequenceEqual(expected.AdmittedTerminals) ||
             !actual.Demand.SequenceEqual(expected.Demand) || !actual.Supply.SequenceEqual(expected.Supply) ||
             !actual.Lines.SequenceEqual(expected.Lines) || !actual.Accounts.SequenceEqual(expected.Accounts) ||
             !SameHistory(actual.History,expected.History))
