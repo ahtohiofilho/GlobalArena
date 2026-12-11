@@ -18,6 +18,8 @@ internal sealed class SuefAquaticResourceScope
     private readonly SuefPhysicalGeographyIdentity _identity;
     private readonly CivilizationId? _seller;
     private readonly SuefRiverBankInventory? _riverBanks;
+    private readonly ulong _seaReference;
+    private readonly Dictionary<FoundationAquaticBankAccess,ulong> _capabilities=new();
 
     internal SuefAquaticResourceScope(SuefPreparedAquaticFreight provider,
         IEnumerable<FoundationAquaticPortQuote> ports, IEnumerable<SuefAdmittedWaterLink> water,
@@ -26,6 +28,7 @@ internal sealed class SuefAquaticResourceScope
         CivilizationId? seller=null, SuefRiverBankInventory? riverBanks=null)
     {
         _identity = provider.Identity;
+        _seaReference=provider.SeaReference;
         _seller=seller;
         _riverBanks=riverBanks;
         if (riverBanks is not null && riverBanks.Identity!=_identity)
@@ -59,6 +62,9 @@ internal sealed class SuefAquaticResourceScope
         foreach (var p in ports)
         {
             var link = provider.QuotePortAccess(p) ?? throw new ArgumentException("Unquoted port.");
+            if (!_capabilities.TryAdd(p.Access,FoundationMaritimeAutonomyPreview.Capability(
+                p.HypotheticalActivatedCapitalMicro,p.ReferenceConstructionMoneyMicro)))
+                throw new ArgumentException("Duplicate terminal capability.");
             if (paidPorts is not null && paidPorts.TryGetValue(p.Access,out var paid))
             {
                 if (!remainingPaid.Remove(p.Access) || paid.SellerTariffHalfMicro==0UL ||
@@ -153,6 +159,22 @@ internal sealed class SuefAquaticResourceScope
     {
         if (_seller.HasValue && _seller.Value!=land.Seller) throw new ArgumentException("Foreign seller scope.");
         return new(land,_identity,Reprice(prior,penalty),_riverBanks);
+    }
+
+    /// <summary>Detached initial-price autonomy search on precisely the same
+    /// admitted resources and seller as additive freight. Capability derives
+    /// from each departure terminal's activated quote, never the destination
+    /// or seller's identity. No lagged surcharge, market allocation or
+    /// nonlinear route settlement is attached by this initial LAB.</summary>
+    internal FoundationDirectAutonomyRoutePreview FreezeAutonomy(SuefFrozenLandFreight land,
+        ulong referenceAutonomyHalfEdges,FoundationMaritimeAutonomyLaw law)
+    {
+        _=FoundationMaritimeAutonomyPreview.Quote(_seaReference,0UL,referenceAutonomyHalfEdges,
+            FoundationMaritimeAutonomyPreview.CapabilityScale,law);
+        var graph=Freeze(land,null,0U);
+        return new FoundationDirectAutonomyRoutePreview(graph.Locations,graph.Links,
+            _capabilities.Keys.ToHashSet(),true,_seaReference,p=>_capabilities[p],
+            (d,f)=>FoundationMaritimeAutonomyPreview.Quote(_seaReference,d,referenceAutonomyHalfEdges,f,law));
     }
 
     /// <summary>Project hypothetical cargo from selected, cost-audited graph

@@ -940,6 +940,61 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                             paidBankGraph.Links.Where(l=>l.Kind!=FoundationMixedFreightLinkKind.Ground)));
                         Assert.Throws<ArgumentException>(()=>new SuefFrozenMixedFreight(sharedLand,freight.Identity,
                             paidBankGraph.Links.Where(l=>l.Kind!=FoundationMixedFreightLinkKind.Ground),ChangeBankTariff(1UL)));
+                        // LAB08R: the native nonlinear frontier runs on
+                        // the revealed SUEF physical subset, no signed graph.
+                        const ulong autonomyReference=4UL;
+                        const FoundationMaritimeAutonomyLaw autonomyLaw=FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy;
+                        var ferryAutonomy=paidBankScope.FreezeAutonomy(sharedLand,autonomyReference,autonomyLaw);
+                        var ferryAutoRoute=ferryAutonomy.FindRoute(entry.Land,otherPort.Access.Land)!.Route;
+                        Assert.Equal(bankRoute.CostHalfMicro,ferryAutoRoute.CostHalfMicro);
+                        var ferryAutoLeg=Assert.Single(ferryAutoRoute.Steps).MaritimeLeg!;
+                        Assert.Equal(0UL,ferryAutoLeg.DistanceHalfEdges);
+                        Assert.Equal(200_000UL,ferryAutoLeg.TariffHalfMicro);
+                        Assert.Equal(FoundationMaritimeAutonomyPreview.Capability(300UL,100UL),ferryAutoLeg.OriginCapabilityMicro);
+                        var deniedAutonomy=BankScope(Work(1UL,null,null,seller),foreignBanks).FreezeAutonomy(sharedLand,autonomyReference,autonomyLaw);
+                        Assert.Equal(3_000_000UL,deniedAutonomy.FindRoute(entry.Land,otherPort.Access.Land)!.Route.CostHalfMicro);
+                        // Reveal the distant real coastal destination before
+                        // admitting the exact previously observed voyage.
+                        var voyageScout=new SuefMovementExplorationCandidate(surface,
+                            new PhysicalTacticalTileId(topology.Parameters,destination.Land),cutoff);
+                        sharedTerritory.Observe(seller,voyageScout);
+                        var voyageOpening=sharedTerritory.Freeze();
+                        var voyageLand=voyageOpening.FreezeLand(landProvider);
+                        var voyageKnown=voyageOpening.CaptureAquatic(admission,new[] { inPort,outPort });
+                        Assert.Equal(2,voyageKnown.Ports.Count);
+                        Assert.All(allowed,p=>Assert.Contains(voyageKnown.Links,l=>
+                            (l.A==p.A&&l.B==p.B)||(l.A==p.B&&l.B==p.A)));
+                        SuefAquaticResourceScope VoyageScope(FoundationAquaticPortQuote departure) =>
+                            new(freight,new[] { departure,outPort },allowed,
+                                new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
+                                1_000_000L,1_000_000UL,500_000UL);
+                        var primitiveVoyage=VoyageScope(inPort).FreezeAutonomy(voyageLand,autonomyReference,autonomyLaw);
+                        var fundedVoyage=VoyageScope(betterPort).FreezeAutonomy(voyageLand,autonomyReference,autonomyLaw);
+                        var primitiveResult=primitiveVoyage.FindRoute(entry.Land,destination.Land)!.Route;
+                        var fundedResult=fundedVoyage.FindRoute(entry.Land,destination.Land)!.Route;
+                        var primitiveLeg=Assert.Single(primitiveResult.Steps).MaritimeLeg!;
+                        var fundedLeg=Assert.Single(fundedResult.Steps).MaritimeLeg!;
+                        Assert.Equal(3UL,primitiveLeg.DistanceHalfEdges);
+                        Assert.Equal(primitiveLeg.DistanceHalfEdges,fundedLeg.DistanceHalfEdges);
+                        Assert.Equal(rate.DownstreamUnitCostMicro,fundedLeg.RiverPhysicalHalfMicro);
+                        Assert.Equal(FoundationMaritimeAutonomyPreview.CapabilityScale,primitiveLeg.OriginCapabilityMicro);
+                        Assert.Equal(FoundationMaritimeAutonomyPreview.Capability(300UL,100UL),fundedLeg.OriginCapabilityMicro);
+                        Assert.Equal(FoundationMaritimeAutonomyPreview.Quote(seaRate,3UL,autonomyReference,
+                            fundedLeg.OriginCapabilityMicro,autonomyLaw),fundedLeg.SeaPhysicalHalfMicro);
+                        Assert.True(fundedLeg.SeaPhysicalHalfMicro<primitiveLeg.SeaPhysicalHalfMicro);
+                        Assert.True(fundedResult.CostHalfMicro<primitiveResult.CostHalfMicro);
+                        var fundedReverse=fundedVoyage.FindRoute(destination.Land,entry.Land)!.Route;
+                        var fundedReverseLeg=Assert.Single(fundedReverse.Steps).MaritimeLeg!;
+                        Assert.Equal(FoundationMaritimeAutonomyPreview.CapabilityScale,fundedReverseLeg.OriginCapabilityMicro);
+                        Assert.Equal(rate.UpstreamUnitCostMicro,fundedReverseLeg.RiverPhysicalHalfMicro);
+                        Assert.Equal(primitiveLeg.SeaPhysicalHalfMicro,fundedReverseLeg.SeaPhysicalHalfMicro);
+                        Assert.Equal(fundedResult.CostHalfMicro,fundedLeg.TotalHalfMicro);
+                        Assert.Equal(fundedResult.CostHalfMicro,fundedVoyage.FindRoutes(entry.Land,
+                            new[] { entry.Land,destination.Land })[destination.Land]!.Route.CostHalfMicro);
+                        Assert.Throws<ArgumentOutOfRangeException>(()=>VoyageScope(inPort).FreezeAutonomy(voyageLand,0UL,autonomyLaw));
+                        Assert.Throws<ArgumentException>(()=>paidBankScope.FreezeAutonomy(
+                            otherTerritory.Freeze().FreezeLand(landProvider),autonomyReference,autonomyLaw));
+                        Console.WriteLine($"LAB08R distance_half={fundedLeg.DistanceHalfEdges} primitive={primitiveResult.CostHalfMicro} funded={fundedResult.CostHalfMicro} reverse={fundedReverse.CostHalfMicro} ferry_tariff={ferryAutoLeg.TariffHalfMicro}");
                         Console.WriteLine($"LAB08Q bank={bankKeyA.Primary}/{bankKeyA.Secondary} tariff_half={bankRoute.ExternalTariffHalfMicro} owner_credit={bankMarket.TollScaled} river_goods={bankMarket.RiverGoodsMicro}");
                         Console.WriteLine($"LAB08P reach={edge.Id.Value} bank_a={bankKeyA.Primary} bank_b={bankKeyB.Primary} independent_capital=true ground_unchanged=true foreign_deferred=true");
                         Console.WriteLine($"LAB08O coast={coastEdge.FineStrategicEdgeId.Value} tariff_half={paidRoute.ExternalTariffHalfMicro} remote_goods={paidMarket.RemoteGoodsMicro} exact_owner_credit=true");
