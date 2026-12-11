@@ -130,6 +130,7 @@ def choose(sources, old, changed, discovered, workflow_safe=False):
         reasons[cls].add("discovered test has no reliable source mapping")
     for origin in sorted(code_changes):
         pending, visited, reached = collections.deque([origin]), set(), set()
+        parents = {origin: None}
         while pending:
             path = pending.popleft()
             if path in visited:
@@ -137,7 +138,10 @@ def choose(sources, old, changed, discovered, workflow_safe=False):
             visited.add(path)
             names, bases, unsafe = parsed[path]
             if not names or unsafe:
-                return "full", {}, "implicit/unsupported source relationship: " + path
+                chain = [path]
+                while parents[chain[-1]] is not None:
+                    chain.append(parents[chain[-1]])
+                return "full", {}, "implicit/unsupported source relationship: " + " -> ".join(reversed(chain))
             if is_test(path):
                 for cls in test_classes[path]:
                     reasons[cls].add(origin + (" (direct)" if path == origin else " (transitive via " + path + ")"))
@@ -151,7 +155,10 @@ def choose(sources, old, changed, discovered, workflow_safe=False):
             if not is_test(path):
                 for name in bases:
                     neighbors.update(owners[name])
-            pending.extend(sorted(p for p in neighbors - visited if not is_test(path) or is_test(p)))
+            for neighbor in sorted(p for p in neighbors - visited if not is_test(path) or is_test(p)):
+                if neighbor not in parents:
+                    parents[neighbor] = path
+                    pending.append(neighbor)
         if not reached:
             return "full", {}, "no discovered test dependency for " + origin
     return "impact", reasons, "source identifier dependency closure"
@@ -210,27 +217,53 @@ def run():
     old = {p: git("show", base + ":" + p) for p in changed & before if p.endswith(".cs")}
     return choose(sources, old, changed, found, safe)
 
+FULL_APPROVAL_TRAILER = "GA-CI-Full: approved"
+
+def full_run_authorized(suite, head_message=""):
+    """Explicit manual full dispatch or an approval on the exact PR head.
+    Never inherit an approval from an ancestor commit."""
+    return suite == "full" or FULL_APPROVAL_TRAILER in head_message.splitlines()
+
 def publish(mode, selected, why):
     filt = "|".join("FullyQualifiedName~" + c + "." for c in sorted(selected))
     if not filt or len(filt) > 48000:
         mode, why, filt = "full", why + "; empty or oversized filter", ""
+    if mode == "full":
+        message = ""
+        if os.environ.get("BASE_SHA") and os.environ.get("HEAD_SHA"):
+            try:
+                message = git("show", "-s", "--format=%B", os.environ["HEAD_SHA"])
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+        if not full_run_authorized(os.environ.get("GA_SUITE"), message):
+            mode = "review-required"
+            why += "; automatic full regression blocked: inspect impact before approving"
     print("CI scope:", mode)
     print("Selection reason:", why)
-    print("Deferred economic sweep:", mode != "full" and not any(class_short(c) == ECONOMIC for c in selected))
-    print("Selected classes:", len(selected) if mode != "full" else "all")
+    print("Deferred economic sweep:", mode == "review-required" or
+          (mode != "full" and not any(class_short(c) == ECONOMIC for c in selected)))
+    print("Selected classes:", "none (review required)" if mode == "review-required" else
+          "all" if mode == "full" else len(selected))
     lines = ["## Impact CI: " + mode, why, ""]
-    if mode != "full":
+    if mode == "review-required":
+        lines.extend(["No tests launched. This is a blocked gate, NOT a pass.",
+                      "Resolve the dependency uncertainty or explicitly approve a full run.",
+                      "Manual full dispatch remains available. For a PR full gate, use the exact head commit trailer GA-CI-Full: approved after operator approval."])
+    elif mode != "full":
         for cls, causes in sorted(selected.items()):
             line = cls + ": " + "; ".join(sorted(causes))
             print(line)
             lines.append("- " + line)
     else:
         lines.append("Full xUnit regression selected.")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+        f.write("\n".join(lines) + "\n")
+    if mode == "review-required":
+        print("::error::Full regression requires explicit scope review; no tests executed.")
+        raise SystemExit(2)
     with open(os.environ["GITHUB_ENV"], "a") as f:
         f.write("GA_IMPACT_FULL=" + ("1" if mode == "full" else "0") + "\n")
         f.write("GA_TEST_FILTER=" + filt + "\n")
-    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-        f.write("\n".join(lines) + "\n")
 
 def self_test():
     base_classes = {"GlobalArena.Tests." + n for n in CORE}
@@ -277,6 +310,15 @@ def self_test():
     assert novel_cls in pick([source], src=poly)[1]
     assert declarations("public record struct R(int X); public delegate void D();")[0] == {"R", "D"}
     assert declarations("// class Fake\npublic class Real {}")[0] == {"Real"}
+    # An unresolved transitive dependency must show its source chain.
+    uncertain = dict(data)
+    uncertain["GlobalArena.Console/Program.cs"] = "var x = new RouteHelper();"
+    mode, _, cause = pick([source], src=uncertain)
+    assert mode == "full" and source in cause and helper in cause and "GlobalArena.Console/Program.cs" in cause
+    assert not full_run_authorized("focused")
+    assert not full_run_authorized("focused", "mentions GA-CI-Full: approved in prose")
+    assert full_run_authorized("focused", "Reviewed scope\n\nGA-CI-Full: approved")
+    assert full_run_authorized("full")
     print("Impact selector self-tests passed")
 
 if __name__ == "__main__":
