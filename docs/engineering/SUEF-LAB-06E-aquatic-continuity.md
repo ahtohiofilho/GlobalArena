@@ -1,0 +1,13 @@
+# LAB-06E — Geometric continuity of potential aquatic legs (2026-12-11)
+
+Base #1064 / fe8ac5781f85d8e2aa87eb49b6e14e44b7617bfd. All three triggered workflows green. Focused job 149791240701: 111/111, 59.4724s tests, approximately 140s total, 24 classes, zero extensive economic cases. River border 53, two bank accesses and two half reaches; coast 11, open water 98, ice 263, actual lake port witness. Shared port reference and independent hypothetical bank quote reproduced.
+
+## Local continuity only
+
+Reuse existing integrated SUEF surface, tagged aquatic locations, bank identities and half reach keys. Verify an ordered water leg between actual terrestrial bank accesses; river junction requires shared physical vertex, water/water requires actual shared edge, river/open-water requires downstream vertex contact (existing coastal rule). A proposed open lake may additionally contact the upstream endpoint: explicitly provisional geometric extension after retention, not an operational hydraulic or navigation claim. No diagonal water shortcuts, ice passage or same-node self-links. River halves at each junction are explicit resource references, not load settlement. No strategic region labels.
+
+The probe's visible river domain matches LAB-06D for comparison only. It neither selects a navigability threshold nor replaces procedural low-flow research. Historical SeaTile tag also covers open lakes. No naval permissions, ships, operating ports, direction-specific costs, multimodal freight solver, terrestrial approach-route planning, fog, or ownership. Full geographical diagnostic, not exposed to players. World scope is the specific supplied integrated surface; no persistent world identity. No new graph search or full network materialization; inspect actual local incidence.
+
+## Validation and CI preflight
+
+Reuse existing G48 world. Inspect actual river junctions, reversals, half reach identity, ocean/lake contacts, frozen and disconnected rejection. Attempt deterministic river-to-ocean-to-adjacent-water leg with two distinct land bank accesses; report actual witness or explicitly inconclusive if absent. No new worldgen or fabricated mouth. One new isolated simulation diagnostic, existing LAB test class and docs only. Expected 24-class floor plus actual dependencies; no extensive economic sweep, full authorization, changes to shared kernel or CI. Existing project-path workflows may trigger. No local C# compilation. Draft, CI pending, no merge. If continuity sufficient, transition to LAB-07 physical resource load and consolidation, keeping operational multimodal integration and scale validation open.
