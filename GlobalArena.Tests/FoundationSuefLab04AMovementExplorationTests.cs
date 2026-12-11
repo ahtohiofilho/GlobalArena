@@ -1268,6 +1268,25 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         var unknownScaleTarget=topology.Cells.First(c=>surface.SurfaceAt(c.Id)==FoundationFineSurfaceKind.Land &&
                             !scaleMarketOpening.Autonomy.Graph.Locations.Contains(FoundationMixedLocation.Ground(c.Id))).Id;
                         Assert.Null(scaleMarketOpening.FindRoutes(entry.Land,new[]{destination.Land,unknownScaleTarget})[unknownScaleTarget]);
+                        // LAB08Z matched ordinary-reference G48 control:
+                        // one natural crossing is too expensive to reset
+                        // a three-half-edge voyage. No artificial traffic,
+                        // tariff, or coastal history should be created.
+                        var ordinaryCoastMarket=AllocateScales(voyageInputs,beachHistoryOpening);
+                        Assert.Equal(primitiveAutoMarket.SoldGoodsMicro,ordinaryCoastMarket.SoldGoodsMicro);
+                        Assert.Equal(primitiveAutoMarket.RemoteGoodsMicro,ordinaryCoastMarket.RemoteGoodsMicro);
+                        Assert.Equal(primitiveAutoMarket.GrossScaled,ordinaryCoastMarket.GrossScaled);
+                        Assert.Equal(primitiveAutoMarket.FreightScaled,ordinaryCoastMarket.FreightScaled);
+                        Assert.Equal(primitiveAutoMarket.TollScaled,ordinaryCoastMarket.TollScaled);
+                        Assert.Equal(primitiveAutoMarket.TreasuryCreditScaled,ordinaryCoastMarket.TreasuryCreditScaled);
+                        Assert.Empty(Assert.Single(ordinaryCoastMarket.RouteAudits).CoastalScaleLoads);
+                        var ordinaryCoastHistory=beachHistoryScope.NextCoastalScales(beachHistoryOpening,
+                            conversion.CargoUnitCode,ScaleTraffic(ordinaryCoastMarket),4U,2U);
+                        Assert.Equal(0UL,Assert.Single(ordinaryCoastHistory.Quotes,
+                            q=>q.Profile.Resource==desertScale.Resource).ObservedCargoMicro);
+                        Assert.False(ordinaryCoastHistory.Memory.ContainsKey(
+                            FoundationUniversalUseConsolidationPreview.Finite(desertScale.Resource)));
+                        Console.WriteLine($"LAB08Z real_short_remote={ordinaryCoastMarket.RemoteGoodsMicro} ordinary_stop_cargo=0");
                         Console.WriteLine($"LAB08Y continuous_remote={noScaleMarket.RemoteGoodsMicro} scale_remote={withScaleMarket.RemoteGoodsMicro} stop_cargo={actualStopLoad.CargoMicro} next_remote={nextScaleMarket.RemoteGoodsMicro}");
                         Console.WriteLine($"LAB08X shared_coast_load={sharedCoastalLoad.ObservedCargoMicro} stop_only_load=1000000 shared_surcharge={sharedCoastalLoad.ForwardNextSurchargeHalfMicro} next_rate={nextScale.PhysicalHalfMicro}");
                         Console.WriteLine($"LAB08W scale_cargo={auditedScale.CoastalScaleCargoMicro} traversal_cargo={auditedScale.TraversalCargoMicro} owner_credit={auditedScale.ExternalTollsScaled}");
