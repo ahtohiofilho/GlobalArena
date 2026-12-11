@@ -150,8 +150,13 @@ internal sealed class SuefAquaticResourceScope
                     surcharge=ab==part.ForwardAB?q.ForwardNextSurchargeHalfMicro:q.ReverseNextSurchargeHalfMicro;
                 return checked(FoundationUniversalUseConsolidationPreview.Quote(part.MemoryKey.Kind,free,penalty,residual)+surcharge);
             }
+            // The native nonlinear auditor separates the mouth's ocean
+            // learning surcharge from its directional river component.
+            ulong mouthMemory=s.Parts.Where(p=>p.MemoryKey.Kind==FoundationUseConsolidationKind.MouthSeaHalf)
+                .Aggregate(0UL,(sum,p)=>checked(sum+Rate(p,true)-p.FreeAB));
             return s.Link with { AtoBHalfMicro=s.Parts.Aggregate(0UL,(sum,p)=>checked(sum+Rate(p,true))),
-                BtoAHalfMicro=s.Parts.Aggregate(0UL,(sum,p)=>checked(sum+Rate(p,false))) };
+                BtoAHalfMicro=s.Parts.Aggregate(0UL,(sum,p)=>checked(sum+Rate(p,false))),
+                MouthSeaConsolidationHalfMicro=mouthMemory };
         }).ToArray();
     }
 
@@ -161,18 +166,17 @@ internal sealed class SuefAquaticResourceScope
         return new(land,_identity,Reprice(prior,penalty),_riverBanks);
     }
 
-    /// <summary>Detached initial-price autonomy search on precisely the same
-    /// admitted resources and seller as additive freight. Capability derives
-    /// from each departure terminal's activated quote, never the destination
-    /// or seller's identity. Initial prices only; no lagged surcharge or
-    /// authoritative settlement is attached by this LAB.</summary>
+    /// <summary>Detached nonlinear opening over the same admitted resources,
+    /// seller, lagged history and learning penalty as additive freight.
+    /// Origin capacity remains fixed by the opening capital. No authority.</summary>
     internal SuefAutonomyOpening FreezeAutonomy(SuefFrozenLandFreight land,
-        ulong referenceAutonomyHalfEdges,FoundationMaritimeAutonomyLaw law)
+        ulong referenceAutonomyHalfEdges,FoundationMaritimeAutonomyLaw law,
+        SuefAquaticHistory? prior=null,uint penalty=0U)
     {
         _=FoundationMaritimeAutonomyPreview.Quote(_seaReference,0UL,referenceAutonomyHalfEdges,
             FoundationMaritimeAutonomyPreview.CapabilityScale,law);
-        var graph=Freeze(land,null,0U);
-        return new SuefAutonomyOpening(graph,_capabilities,_seaReference,referenceAutonomyHalfEdges,law);
+        var graph=Freeze(land,prior,penalty);
+        return new SuefAutonomyOpening(this,prior,penalty,graph,_capabilities,_seaReference,referenceAutonomyHalfEdges,law);
     }
 
     /// <summary>Project hypothetical cargo from selected, cost-audited graph
@@ -182,19 +186,9 @@ internal sealed class SuefAquaticResourceScope
         IEnumerable<(FoundationMixedLocation Origin, FoundationSpillMixedRoute Route,ulong Cargo)> traffic,
         SuefAquaticHistory? prior,uint penalty,uint congestionRelaxation,uint learningRelaxation)
     {
-        if (graph.Identity != _identity || (_seller.HasValue && graph.Seller!=_seller.Value))
-            throw new ArgumentException("Foreign graph or seller scope.");
-        var quoted=Reprice(prior,penalty);
-        bool Same(FoundationSpillMixedLink a,FoundationSpillMixedLink b) =>
-            a==b || a==(b with { A=b.B,B=b.A,AtoBHalfMicro=b.BtoAHalfMicro,BtoAHalfMicro=b.AtoBHalfMicro });
+        RequireOpening(graph,prior,penalty);
         var graphLinks=graph.Links.ToHashSet();
-        var admitted=graph.Links.Where(l=>l.Kind!=FoundationMixedFreightLinkKind.Ground)
-            .SelectMany(l=>new[] { (Key:(l.A,l.B),Link:l),(Key:(l.B,l.A),Link:l) })
-            .ToDictionary(p=>p.Key,p=>p.Link);
-        if (admitted.Count!=2*quoted.Length || quoted.Any(q=>!admitted.TryGetValue((q.A,q.B),out var l) || !Same(l,q)))
-            throw new ArgumentException("Graph does not match opening aquatic quotes.");
-        var loads=new Dictionary<FoundationLogisticsResourceKey,ulong>();
-        var observed=new Dictionary<FoundationUseConsolidationKey,ulong>();
+        var traversals=new List<FoundationMixedDirectedCargoLoad>();
         foreach(var row in traffic)
         {
             if (row.Cargo==0UL) throw new ArgumentException("Positive cargo required.");
@@ -203,17 +197,58 @@ internal sealed class SuefAquaticResourceScope
             {
                 if (!graphLinks.Contains(link) || (at!=link.A && at!=link.B))
                     throw new ArgumentException("Unquoted or disconnected route witness.");
+                var from=at;
                 bool ab=at==link.A; at=ab?link.B:link.A;
                 cost=checked(cost+(ab?link.AtoBHalfMicro:link.BtoAHalfMicro)+link.SellerTariffHalfMicro);
-                if (link.Kind==FoundationMixedFreightLinkKind.Ground) continue;
-                foreach(var part in _serviceIndex[(link.A,link.B)].Parts)
-                {
-                    observed[part.MemoryKey]=checked(observed.GetValueOrDefault(part.MemoryKey)+row.Cargo);
-                    if(part.Profile is { } p)
-                        loads[p.Resource]=checked(loads.GetValueOrDefault(p.Resource)+row.Cargo);
-                }
+                // Commodity is irrelevant to the shared physical resource projection.
+                traversals.Add(new(from,at,link.Kind,default,row.Cargo));
             }
             if(cost!=row.Route.CostHalfMicro) throw new ArgumentException("Route cost mismatch.");
+        }
+        return ProjectNext(traversals,prior,congestionRelaxation,learningRelaxation);
+    }
+
+    /// <summary>Re-audit nonlinear delivery evidence before projecting physical
+    /// cargo. Never treat the market's geometry projection as additive money.</summary>
+    internal SuefAquaticHistory NextAutonomy(SuefAutonomyOpening opening,string cargoUnitCode,
+        IEnumerable<FoundationAutonomyDeliveryEvidence> deliveries,uint congestionRelaxation,uint learningRelaxation)
+    {
+        ArgumentNullException.ThrowIfNull(opening);
+        if (!ReferenceEquals(opening.Scope,this))
+            throw new ArgumentException("Foreign autonomy opening.",nameof(opening));
+        RequireOpening(opening.Graph,opening.Prior,opening.Penalty);
+        var audit=FoundationMixedRouteAuditor.AuditSuefAutonomy(opening,cargoUnitCode,deliveries);
+        return ProjectNext(audit.Loads,opening.Prior,congestionRelaxation,learningRelaxation);
+    }
+
+    private void RequireOpening(SuefFrozenMixedFreight graph,SuefAquaticHistory? prior,uint penalty)
+    {
+        if (graph.Identity != _identity || (_seller.HasValue && graph.Seller!=_seller.Value))
+            throw new ArgumentException("Foreign graph or seller scope.");
+        var quoted=Reprice(prior,penalty);
+        bool Same(FoundationSpillMixedLink a,FoundationSpillMixedLink b) =>
+            a==b || a==(b with { A=b.B,B=b.A,AtoBHalfMicro=b.BtoAHalfMicro,BtoAHalfMicro=b.AtoBHalfMicro });
+        var admitted=graph.Links.Where(l=>l.Kind!=FoundationMixedFreightLinkKind.Ground)
+            .SelectMany(l=>new[] { (Key:(l.A,l.B),Link:l),(Key:(l.B,l.A),Link:l) })
+            .ToDictionary(p=>p.Key,p=>p.Link);
+        if (admitted.Count!=2*quoted.Length || quoted.Any(q=>!admitted.TryGetValue((q.A,q.B),out var l) || !Same(l,q)))
+            throw new ArgumentException("Graph does not match opening aquatic quotes.");
+    }
+
+    private SuefAquaticHistory ProjectNext(IEnumerable<FoundationMixedDirectedCargoLoad> traffic,
+        SuefAquaticHistory? prior,uint congestionRelaxation,uint learningRelaxation)
+    {
+        var loads=new Dictionary<FoundationLogisticsResourceKey,ulong>();
+        var observed=new Dictionary<FoundationUseConsolidationKey,ulong>();
+        foreach(var row in traffic)
+        {
+            if (row.Kind==FoundationMixedFreightLinkKind.Ground) continue;
+            foreach(var part in _serviceIndex[(row.From,row.To)].Parts)
+            {
+                observed[part.MemoryKey]=checked(observed.GetValueOrDefault(part.MemoryKey)+row.CargoMicro);
+                if(part.Profile is { } p)
+                    loads[p.Resource]=checked(loads.GetValueOrDefault(p.Resource)+row.CargoMicro);
+            }
         }
         var next=FoundationLogisticsResourceCongestionPreview.Next(_profiles.Values,
             loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,prior?.Quotes);
@@ -235,11 +270,16 @@ internal sealed class SuefAutonomyOpening
     private readonly ulong _autonomy;
     private readonly FoundationMaritimeAutonomyLaw _law;
     internal SuefFrozenMixedFreight Graph { get; }
+    internal SuefAquaticResourceScope Scope { get; }
+    internal SuefAquaticResourceScope.SuefAquaticHistory? Prior { get; }
+    internal uint Penalty { get; }
     internal ulong SeaReference { get; }
-    internal SuefAutonomyOpening(SuefFrozenMixedFreight graph,
+    internal SuefAutonomyOpening(SuefAquaticResourceScope scope,
+        SuefAquaticResourceScope.SuefAquaticHistory? prior,uint penalty,SuefFrozenMixedFreight graph,
         IReadOnlyDictionary<FoundationAquaticBankAccess,ulong> capabilities,
         ulong seaReference,ulong autonomy,FoundationMaritimeAutonomyLaw law)
     {
+        Scope=scope; Prior=prior; Penalty=penalty;
         Graph=graph;
         SeaReference=seaReference;
         _autonomy=autonomy; _law=law;

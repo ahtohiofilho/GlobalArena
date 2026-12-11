@@ -1047,6 +1047,57 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.Throws<InvalidOperationException>(()=>FoundationMixedRouteAuditor.AuditSuefAutonomy(
                             primitiveVoyage,conversion.CargoUnitCode,new[]{autonomyEvidence}));
                         Assert.Null(ferryAutonomy.FindRoute(entry.Land,destination.Land));
+                        // LAB08T: actual nonlinear receipts, not additive
+                        // geometry prices, drive the next shared resource history.
+                        var lagScope=VoyageScope(betterPort);
+                        var lagInitial=lagScope.FreezeAutonomy(voyageLand,autonomyReference,autonomyLaw,null,250_000U);
+                        var lagMarket=AllocateAutonomy(voyageInputs,lagInitial);
+                        FoundationAutonomyDeliveryEvidence[] AutoTraffic(FoundationRiverShadowArm arm) =>
+                            arm.Sales.Select(s=>new FoundationAutonomyDeliveryEvidence(s.Ordinal,s.Commodity,
+                                conversion.CargoMicro(s.Commodity,s.GoodsMicro),conversion.CargoUnitCode,
+                                FoundationMixedLocation.Ground(s.Source.FineStrategicCellId),
+                                FoundationMixedLocation.Ground(s.Destination.FineStrategicCellId),s.AutonomyRoute!)).ToArray();
+                        var lagEvidence=AutoTraffic(lagMarket);
+                        var lagHistory=lagScope.NextAutonomy(lagInitial,conversion.CargoUnitCode,lagEvidence,4U,2U);
+                        Assert.True(lagMarket.RemoteGoodsMicro>0UL);
+                        Assert.Equal(3,lagHistory.Quotes.Count);
+                        Assert.All(lagHistory.Quotes,q=>Assert.Equal(lagMarket.RemoteGoodsMicro,q.ObservedCargoMicro));
+                        Assert.Equal(5,lagHistory.Memory.Count);
+                        Assert.Contains(lagHistory.Memory,p=>p.Key.Kind==FoundationUseConsolidationKind.OpenSeaEdge);
+                        Assert.Contains(lagHistory.Memory,p=>p.Key.Kind==FoundationUseConsolidationKind.MouthSeaHalf);
+                        var lagNext=lagScope.FreezeAutonomy(voyageLand,autonomyReference,autonomyLaw,lagHistory,250_000U);
+                        var lagRoute=lagNext.FindRoute(entry.Land,destination.Land)!.Route;
+                        var lagLeg=Assert.Single(lagRoute.Steps).MaritimeLeg!;
+                        Assert.Equal(fundedLeg.SeaPhysicalHalfMicro,lagLeg.SeaPhysicalHalfMicro);
+                        Assert.True(lagLeg.SeaConsolidationHalfMicro>0UL);
+                        Assert.Equal(3UL,lagLeg.DistanceHalfEdges);
+                        var lagNextMarket=AllocateAutonomy(voyageInputs,lagNext);
+                        Assert.Equal(lagNextMarket.GrossScaled,lagNextMarket.FreightScaled+lagNextMarket.TreasuryCreditScaled);
+                        var idleLag=lagScope.NextAutonomy(lagNext,conversion.CargoUnitCode,
+                            Array.Empty<FoundationAutonomyDeliveryEvidence>(),4U,2U);
+                        Assert.All(idleLag.Quotes,q=>Assert.Equal(0UL,q.ObservedCargoMicro));
+                        Assert.Throws<ArgumentException>(()=>VoyageScope(betterPort).NextAutonomy(lagInitial,
+                            conversion.CargoUnitCode,lagEvidence,4U,2U));
+                        Assert.Throws<InvalidOperationException>(()=>lagScope.NextAutonomy(lagInitial,conversion.CargoUnitCode,
+                            new[]{autonomyEvidence with { Route=fundedResult with { Steps=new[]{tamperedStep} } }},4U,2U));
+                        var bankLagScope=BankScope(noPrior,foreignBanks);
+                        var bankLagOpening=bankLagScope.FreezeAutonomy(sharedLand,autonomyReference,autonomyLaw,null,250_000U);
+                        var bankLagMarket=AllocateAutonomy(inputs,bankLagOpening);
+                        var bankLagHistory=bankLagScope.NextAutonomy(bankLagOpening,conversion.CargoUnitCode,
+                            AutoTraffic(bankLagMarket),4U,2U);
+                        // The admitted graph includes idle longitudinal river
+                        // resources. A same-reach ferry uses only its two banks.
+                        Assert.True(bankLagMarket.RemoteGoodsMicro>0UL);
+                        Assert.Equal(bankLagMarket.RemoteGoodsMicro,Assert.Single(bankLagHistory.Quotes,
+                            q=>q.Profile.Resource==bankKeyA).ObservedCargoMicro);
+                        Assert.Equal(bankLagMarket.RemoteGoodsMicro,Assert.Single(bankLagHistory.Quotes,
+                            q=>q.Profile.Resource==bankKeyB).ObservedCargoMicro);
+                        Assert.All(bankLagHistory.Quotes.Where(q=>q.Profile.Resource!=bankKeyA &&
+                            q.Profile.Resource!=bankKeyB),q=>Assert.Equal(0UL,q.ObservedCargoMicro));
+                        Assert.Equal(2,bankLagHistory.Quotes.Count(q=>q.ObservedCargoMicro>0UL));
+                        var bankLagNext=bankLagScope.FreezeAutonomy(sharedLand,autonomyReference,autonomyLaw,bankLagHistory,250_000U);
+                        Assert.Equal(200_000UL,Assert.Single(bankLagNext.Graph.Links,l=>l.SellerTariffHalfMicro!=0UL).SellerTariffHalfMicro);
+                        Console.WriteLine($"LAB08T remote={lagMarket.RemoteGoodsMicro} next_remote={lagNextMarket.RemoteGoodsMicro} finite={lagHistory.Quotes.Count} memory={lagHistory.Memory.Count} sea_memory_half={lagLeg.SeaConsolidationHalfMicro}");
                         Console.WriteLine($"LAB08S sold={fundedAutoMarket.SoldGoodsMicro} primitive_remote={primitiveAutoMarket.RemoteGoodsMicro} funded_remote={fundedAutoMarket.RemoteGoodsMicro} paid_ferry_toll={autoBankMarket.TollScaled}");
                         Console.WriteLine($"LAB08R distance_half={fundedLeg.DistanceHalfEdges} primitive={primitiveResult.CostHalfMicro} funded={fundedResult.CostHalfMicro} reverse={fundedReverse.CostHalfMicro} ferry_tariff={ferryAutoLeg.TariffHalfMicro}");
                         Console.WriteLine($"LAB08Q bank={bankKeyA.Primary}/{bankKeyA.Secondary} tariff_half={bankRoute.ExternalTariffHalfMicro} owner_credit={bankMarket.TollScaled} river_goods={bankMarket.RiverGoodsMicro}");

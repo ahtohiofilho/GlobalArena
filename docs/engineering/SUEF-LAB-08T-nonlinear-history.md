@@ -1,0 +1,7 @@
+# LAB-08T — lagged resource history with nonlinear maritime market
+
+Base #1090 / 832c2189b083c13d8dced24c2761fa8f14eb0aa9: 11/11 selected tests, 17.4660 seconds, all five checks green. Nonlinear voyage market primitive remote 466447, funded 587450, total sold 2000000, paid ferry exact owner toll.
+
+Bind frozen autonomy opening to originating resource scope, prior history and learning penalty. Reuse existing repricing and temporal memory, including explicit mouth sea surcharge metadata for native nonlinear decomposition. Audit actual nonlinear delivery evidence before projecting physical cargo; share the resource load projection with additive path, never substitute additive geometry price for a nonlinear quote. Reuse lagged finite congestion and universal learning/decay. No new tariff, autonomy or congestion law; no ocean finite capacity. Same immutable scope only, no authoritative temporal close or cross-seller aggregated world ledger yet.
+
+G48 fixture checks actual sales cargo, finite and ocean learning memory, next-opening market reconciliation, unchanged base nonlinear sea quote, separate sea consolidation, idle decay, wrong scope/forged evidence rejection and unchanged paid bank tariff. CI review: SUEF, maritime autonomy, resource congestion, resource load, river lagged congestion (5 classes); no canonical state schema, Godot or depth changes. No full regression, benchmark or new test world. Design record separately preserves naval decisions for later military work. Draft, no merge; CI pending.
