@@ -12,7 +12,8 @@ public readonly record struct SuefAdmittedWaterLink(FoundationAquaticLocation A,
 /// never reinterpret these indices as physical tiles or infrastructure.
 /// No legacy signed graph is fabricated. Water permission is explicitly
 /// supplied by caller, pending canonical discovery and vessel eligibility.
-/// No maritime autonomy, toll, or authoritative temporal close yet.</summary>
+/// No maritime autonomy or authoritative temporal close yet. Seller-scoped
+/// coastal tariffs may be bound by the detached opening inventory adapter.</summary>
 public sealed class SuefFrozenMixedFreight
 {
     private readonly Dictionary<FoundationMixedLocation, ulong> _nodes;
@@ -74,7 +75,14 @@ public sealed class SuefFrozenMixedFreight
         {
             if (link.A == link.B || link.AtoBHalfMicro == 0UL || link.BtoAHalfMicro == 0UL ||
                 link.AtoBHalfMicro == ulong.MaxValue || link.BtoAHalfMicro == ulong.MaxValue ||
-                link.SellerTariffHalfMicro != 0UL)
+                (link.SellerTariffHalfMicro != 0UL &&
+                    (link.Kind != FoundationMixedFreightLinkKind.PortAccess ||
+                     link.PortAccess is not { } access || access.Water.Kind != FoundationAquaticLocationKind.SeaTile ||
+                     link.InventoryEdge is not { IsValid: true } inventory ||
+                     inventory.FineGoldbergParameters != Identity.PhysicalParameters ||
+                     link.InfrastructureOwner is not { IsValid: true } owner || owner == Seller)) ||
+                checked(link.AtoBHalfMicro+link.SellerTariffHalfMicro)==ulong.MaxValue ||
+                checked(link.BtoAHalfMicro+link.SellerTariffHalfMicro)==ulong.MaxValue)
                 throw new ArgumentException("Invalid mixed quote.");
             ulong a = _nodes[link.A], b = _nodes[link.B];
             void Add(ulong from,ulong to,ulong rate)
@@ -86,7 +94,7 @@ public sealed class SuefFrozenMixedFreight
                 // Non-ground links have no transport-edge identity. Use
                 // default strictly inside the search adapter, never in the
                 // route witness or physical resource ledger.
-                list.Add(new(to,link.InventoryEdge.GetValueOrDefault(),rate,0UL,null));
+                list.Add(new(to,link.InventoryEdge.GetValueOrDefault(),rate,link.SellerTariffHalfMicro,link.InfrastructureOwner));
             }
             Add(a,b,link.AtoBHalfMicro); Add(b,a,link.BtoAHalfMicro);
         }
@@ -115,7 +123,7 @@ public sealed class SuefFrozenMixedFreight
                 ulong previous = tree.Previous[checked((int)at)];
                 var link = _witnesses[(previous,at)];
                 audited = checked(audited + (link.A == _locations[checked((int)previous-1)]
-                    ? link.AtoBHalfMicro : link.BtoAHalfMicro));
+                    ? link.AtoBHalfMicro : link.BtoAHalfMicro) + link.SellerTariffHalfMicro);
                 route.Add(link);
                 at = previous;
             }

@@ -1,3 +1,4 @@
+using GlobalArena.Runtime;
 using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
@@ -15,12 +16,19 @@ internal sealed class SuefAquaticResourceScope
     private readonly Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile> _profiles = new();
     private readonly Dictionary<FoundationUseConsolidationKey,ulong> _references = new();
     private readonly SuefPhysicalGeographyIdentity _identity;
+    private readonly CivilizationId? _seller;
 
     internal SuefAquaticResourceScope(SuefPreparedAquaticFreight provider,
         IEnumerable<FoundationAquaticPortQuote> ports, IEnumerable<SuefAdmittedWaterLink> water,
-        FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo, ulong seaLearningCargo)
+        FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo, ulong seaLearningCargo,
+        IReadOnlyDictionary<FoundationAquaticBankAccess,FoundationSpillMixedLink>? paidPorts=null,
+        CivilizationId? seller=null)
     {
         _identity = provider.Identity;
+        _seller=seller;
+        if (paidPorts is not null && seller is not { IsValid: true })
+            throw new ArgumentException("Paid terminals require explicit seller scope.");
+        var remainingPaid=paidPorts?.Keys.ToHashSet() ?? new HashSet<FoundationAquaticBankAccess>();
         if (seaLearningCargo == 0UL || seaLearningCargo == ulong.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(seaLearningCargo));
         _ = FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(referenceFlow,referenceFlow,referenceCargo);
@@ -47,6 +55,15 @@ internal sealed class SuefAquaticResourceScope
         foreach (var p in ports)
         {
             var link = provider.QuotePortAccess(p) ?? throw new ArgumentException("Unquoted port.");
+            if (paidPorts is not null && paidPorts.TryGetValue(p.Access,out var paid))
+            {
+                if (!remainingPaid.Remove(p.Access) || paid.SellerTariffHalfMicro==0UL ||
+                    paid.InfrastructureOwner!=p.HypotheticalOwner || paid.InfrastructureOwner==seller ||
+                    paid.InventoryEdge is not { IsValid: true } ||
+                    (paid with { SellerTariffHalfMicro=0UL, InfrastructureOwner=null, InventoryEdge=null }) != link)
+                    throw new ArgumentException("Paid terminal does not match physical quote.");
+                link=paid;
+            }
             var key = new FoundationLogisticsResourceKey(
                 p.Access.Water.Kind == FoundationAquaticLocationKind.RiverEdge
                     ? FoundationLogisticsResourceKind.RiverBankAccess : FoundationLogisticsResourceKind.MaritimeAccess,
@@ -54,6 +71,7 @@ internal sealed class SuefAquaticResourceScope
             Add(link,new[] { Finite(new(key,link.AtoBHalfMicro,link.BtoAHalfMicro,p.ReferenceCargoMicro,
                 sensitivity.PortMicro,p.HypotheticalActivatedCapitalMicro,p.ReferenceConstructionMoneyMicro),true) });
         }
+        if (remainingPaid.Count!=0) throw new ArgumentException("Paid terminal absent from physical scope.");
         foreach (var pair in water)
         {
             var link = provider.QuoteWaterLink(pair.A,pair.B) ?? throw new ArgumentException("Unquoted water adjacency.");
@@ -121,8 +139,11 @@ internal sealed class SuefAquaticResourceScope
         }).ToArray();
     }
 
-    internal SuefFrozenMixedFreight Freeze(SuefFrozenLandFreight land,SuefAquaticHistory? prior,uint penalty) =>
-        new(land,_identity,Reprice(prior,penalty));
+    internal SuefFrozenMixedFreight Freeze(SuefFrozenLandFreight land,SuefAquaticHistory? prior,uint penalty)
+    {
+        if (_seller.HasValue && _seller.Value!=land.Seller) throw new ArgumentException("Foreign seller scope.");
+        return new(land,_identity,Reprice(prior,penalty));
+    }
 
     /// <summary>Project hypothetical cargo from selected, cost-audited graph
     /// witnesses. Ground crossings remain the separate terrestrial ledger.
@@ -131,7 +152,8 @@ internal sealed class SuefAquaticResourceScope
         IEnumerable<(FoundationMixedLocation Origin, FoundationSpillMixedRoute Route,ulong Cargo)> traffic,
         SuefAquaticHistory? prior,uint penalty,uint congestionRelaxation,uint learningRelaxation)
     {
-        if (graph.Identity != _identity) throw new ArgumentException("Foreign graph.");
+        if (graph.Identity != _identity || (_seller.HasValue && graph.Seller!=_seller.Value))
+            throw new ArgumentException("Foreign graph or seller scope.");
         var quoted=Reprice(prior,penalty);
         bool Same(FoundationSpillMixedLink a,FoundationSpillMixedLink b) =>
             a==b || a==(b with { A=b.B,B=b.A,AtoBHalfMicro=b.BtoAHalfMicro,BtoAHalfMicro=b.AtoBHalfMicro });
@@ -152,7 +174,7 @@ internal sealed class SuefAquaticResourceScope
                 if (!graphLinks.Contains(link) || (at!=link.A && at!=link.B))
                     throw new ArgumentException("Unquoted or disconnected route witness.");
                 bool ab=at==link.A; at=ab?link.B:link.A;
-                cost=checked(cost+(ab?link.AtoBHalfMicro:link.BtoAHalfMicro));
+                cost=checked(cost+(ab?link.AtoBHalfMicro:link.BtoAHalfMicro)+link.SellerTariffHalfMicro);
                 if (link.Kind==FoundationMixedFreightLinkKind.Ground) continue;
                 foreach(var part in _serviceIndex[(link.A,link.B)].Parts)
                 {

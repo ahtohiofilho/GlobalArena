@@ -186,6 +186,52 @@ public sealed class SuefPriorAquaticWork
         return new(known with { Ports = Array.AsReadOnly(executable.ToArray()) },
             Array.AsReadOnly(rights.ToArray()));
     }
+
+    /// <summary>Bind eligible foreign coastal terminals to actual geometric
+    /// inventory rows and an explicit positive tariff. Caller-supplied stock,
+    /// activated capital and inventory provenance remain detached evidence.
+    /// River-bank title is not aliased to the transverse ground crossing.
+    /// Missing inventory or zero tariff leaves a foreign terminal deferred.</summary>
+    internal SuefAquaticResourceScope CapturePaidCoastalScope(
+        SuefCivilizationTerritorySnapshot territory, IEnumerable<SuefAquaticTerminalStock> stock,
+        PhysicalTransportInfrastructureRuntimeState inventory,
+        FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo,
+        ulong seaLearningCargo)
+    {
+        ArgumentNullException.ThrowIfNull(stock);
+        ArgumentNullException.ThrowIfNull(inventory);
+        if (!inventory.IsInitialized) throw new ArgumentException("Opening inventory required.", nameof(inventory));
+        var rows = stock.ToArray();
+        var opening = CaptureTerminalRights(territory,rows);
+        var byAccess = rows.ToDictionary(r=>r.NaturalQuote.Access);
+        var assets = inventory.Edges.ToDictionary(r=>r.Edge);
+        var ports = opening.Services.Ports.ToList();
+        var paid = new Dictionary<FoundationAquaticBankAccess,FoundationSpillMixedLink>();
+        foreach (var permission in opening.Rights.Where(p=>p.Right==SuefAquaticTerminalRight.ForeignBuiltRequiresSettlement))
+        {
+            if (_admission.CoastalInventoryEdge(permission.Access) is not { } edge ||
+                !assets.TryGetValue(edge,out var asset)) continue;
+            var row = byAccess[permission.Access];
+            var natural = row.NaturalQuote;
+            if (asset.OwnershipKind!=PhysicalTransportOwnershipKind.Owned ||
+                asset.InfrastructureOwner!=row.Owner ||
+                asset.FreePhysicalCostMicroPerWholeCargoUnit!=natural.NaturalUnitCostMicro ||
+                asset.CargoMicroAtReferenceLoad!=natural.ReferenceCargoMicro ||
+                asset.NaturalConstructionCostMoneyMicro!=natural.ReferenceConstructionMoneyMicro ||
+                row.ActivatedCapitalMicro>asset.CommittedInvestmentMoneyMicro.GetValueOrDefault())
+                throw new ArgumentException("Foreign coastal stock does not match opening inventory.",nameof(inventory));
+            if (asset.ExternalTariffMicroPerWholeCargoUnit==0UL) continue;
+            var quote = natural with { HypotheticalOwner=row.Owner,
+                HypotheticalActivatedCapitalMicro=row.ActivatedCapitalMicro };
+            var link = _admission.WaterFreight.QuotePortAccess(quote)
+                ?? throw new InvalidOperationException("Known coastal terminal has no physical quote.");
+            paid.Add(permission.Access,link with { InventoryEdge=edge, InfrastructureOwner=row.Owner,
+                SellerTariffHalfMicro=checked(2UL*asset.ExternalTariffMicroPerWholeCargoUnit) });
+            ports.Add(quote);
+        }
+        return new SuefAquaticResourceScope(_admission.WaterFreight,ports,opening.Services.Links,
+            sensitivity,referenceFlow,referenceCargo,seaLearningCargo,paid,Civilization);
+    }
 }
 
 /// <summary>Explicit opening evidence. Capital is already activated, not
