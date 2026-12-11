@@ -68,8 +68,28 @@ public sealed partial class WorldState
         /// <summary>Independent replay-derived branch for a laboratory
         /// proposal. No accepted command or observation in the source is
         /// mutated by the branch. Not a production checkpoint optimization.</summary>
-        public SuefGenesisExploration Fork() =>
-            Replay(_geography,Genesis.Civilizations,Genesis.Workers,_acceptedSteps);
+        public SuefGenesisExploration Fork()
+        {
+            var fork=Replay(_geography,Genesis.Civilizations,Genesis.Workers,_acceptedSteps);
+            // Replay reconstructs the private scouts; retain the exact
+            // immutable canonical opening, including preceding cash.
+            fork.Current=Current;
+            return fork;
+        }
+
+        // Only trusted Simulation can attach a freshly verified publication
+        // to the exact ending fork; no public arbitrary state replacement.
+        internal void AdoptVerifiedPublication(WorldState ending,WorldState published)
+        {
+            if (!ReferenceEquals(Current,ending) || published.WorldBinding!=ending.WorldBinding ||
+                !ReferenceEquals(published.Workers,ending.Workers) ||
+                !ReferenceEquals(published.SuefExploration,ending.SuefExploration) ||
+                published.Revision!=checked(ending.Revision+1UL) ||
+                published.Treasury.LastSettledEconomicCycleOrdinal!=published.Revision ||
+                published.SuefEconomicCloseDigest is null)
+                throw new InvalidOperationException("Publication must match exact ending fork.");
+            Current=published;
+        }
 
         private SuefMovementExplorationCandidate Scout(CivilizationId owner,PhysicalWorkerId worker)
         {
@@ -82,6 +102,13 @@ public sealed partial class WorldState
             Scout(owner,worker).Position;
 
         public SuefExplorationStepResult TryStep(SuefFounderStep step)
+        {
+            if (Current.Treasury.IsInitialized)
+                throw new InvalidOperationException("Closed SUEF session requires timed movement.");
+            return TryStepForCalendar(step);
+        }
+
+        internal SuefExplorationStepResult TryStepForCalendar(SuefFounderStep step)
         {
             var scout=Scout(step.Owner,step.Worker);
             if (scout.Position!=step.Origin)
@@ -109,7 +136,7 @@ public sealed partial class WorldState
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
                 Current.Warfare,census,Current.Transport,Current.Treasury,Current.CityResidences,
                 Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,
-                Current.ProductiveInfrastructure,Current.PurchasedDemography,Current.HumanEfficiency,knowledge);
+                Current.ProductiveInfrastructure,Current.PurchasedDemography,Current.HumanEfficiency,knowledge,Current.SuefEconomicCloseDigest);
             var result=scout.TryStep(step.Target);
             if (result!=SuefExplorationStepResult.Moved)
                 throw new InvalidOperationException("Known crossing was not executable.");

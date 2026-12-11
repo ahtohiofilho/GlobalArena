@@ -108,9 +108,9 @@ internal sealed class SuefBoundNaturalLogistics
         ArgumentNullException.ThrowIfNull(session);
         var state=session.Current;
         if (state.WorldBinding!=RuntimeWorldBinding.FromSuef(_geography) ||
-            state.SuefExploration is null || state.Revision!=0UL ||
-            state.Transport.IsInitialized || state.Treasury.IsInitialized)
-            throw new ArgumentException("Exact pre-economic SUEF session required.",nameof(session));
+            state.SuefExploration is null || state.Revision!=state.Treasury.LastSettledEconomicCycleOrdinal ||
+            state.Transport.IsInitialized)
+            throw new ArgumentException("Exact natural-only SUEF session required.",nameof(session));
         var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();
         var aquatic=new Dictionary<CivilizationId,SuefAquaticResourceScope>();
         var zeroCapital=new Dictionary<PhysicalTacticalEdgeId,ulong>();
@@ -121,6 +121,7 @@ internal sealed class SuefBoundNaturalLogistics
             // are checked by the existing session and prepared providers.
             var territory=new SuefCivilizationTerritorySnapshot(owner,revealed);
             land.Add(owner,territory.FreezeLand(_ground));
+            // Natural-only scope: no prior-work entitlement is fabricated at any ordinal.
             var prior=new SuefPriorAquaticWork(_admission,owner,1UL,null,null,new[]{owner});
             aquatic.Add(owner,prior.CaptureCompleteCoastalScope(territory,_natural,zeroCapital,null,
                 _policy.Sensitivity,_policy.RiverReferenceFlow,_policy.RiverReferenceCargo,_policy.SeaLearningCargo));

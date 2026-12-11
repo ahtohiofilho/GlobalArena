@@ -9,7 +9,7 @@ namespace GlobalArena.Simulation.Foundation;
 /// <summary>First canonical monetary snapshot. Independently reconstruct
 /// the entire witness before publishing exact cash once; repeated replay
 /// from the same opening returns the same snapshot, not another credit.
-/// This is a terminal laboratory snapshot, not a consecutive save journal.</summary>
+/// This is a laboratory snapshot, not a persisted save journal.</summary>
 internal sealed class SuefFirstEconomicPublication
 {
     internal WorldState State { get; }
@@ -23,14 +23,23 @@ internal sealed class SuefFirstEconomicPublication
     internal static SuefFirstEconomicPublication Publish(Session session,SuefTimedCloseWitness expected)
     {
         var verified=SuefTimedEconomicClose.ReplayAndVerify(session,expected);
+        return PublishVerified(verified);
+    }
+
+    internal static SuefFirstEconomicPublication PublishVerified(SuefTimedEconomicClose verified)
+    {
         var result=verified.Economic.Result;
         var credits=result.Accounting.Accounts.ToDictionary(a=>a.Civilization,
             a=>a.SellerNetScaled+a.RevenueTaxScaled+a.TollIncomeScaled);
         if (credits.Values.Any(c=>c.Sign<0) ||
             credits.Values.Aggregate(BigInteger.Zero,(sum,c)=>sum+c)!=result.Market.TreasuryCreditScaled)
             throw new InvalidOperationException("Verified credits do not reconcile.");
-        var state=verified.Physical.Ending.PublishVerifiedSuefFirstClose(
-            verified.Economic.Policy.Cargo.CargoUnitCode,credits,EvidenceDigest(verified.Witness));
+        var ending=verified.Physical.Ending;
+        var code=verified.Economic.Policy.Cargo.CargoUnitCode;
+        var digest=EvidenceDigest(verified.Witness);
+        var state=verified.Economic.Ordinal==1UL
+            ? ending.PublishVerifiedSuefFirstClose(code,credits,digest)
+            : ending.PublishVerifiedSuefNextClose(verified.Economic.Ordinal,code,credits,digest);
         return new(state,verified.Witness);
     }
 

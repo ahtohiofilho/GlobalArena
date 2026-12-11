@@ -58,6 +58,13 @@ internal sealed class SuefPhysicalCalendar
         return opening;
     }
 
+    internal Session ForkPublished(WorldState published)
+    {
+        var fork=_endingSession.Fork();
+        fork.AdoptVerifiedPublication(Ending,published);
+        return fork;
+    }
+
     internal static SuefPhysicalCalendar Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
         SuefPhysicalCalendarPolicy policy,FoundationActivityCommodityDemandPolicy demand)
     {
@@ -66,11 +73,11 @@ internal sealed class SuefPhysicalCalendar
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(demand);
         var beginning=session.Current;
-        if (policy.EffortUnitsPerTurn==0U || beginning.Revision!=0UL ||
+        if (policy.EffortUnitsPerTurn==0U ||
+            beginning.Revision!=beginning.Treasury.LastSettledEconomicCycleOrdinal ||
             beginning.SuefExploration is null || beginning.Transport.IsInitialized ||
-            beginning.Treasury.IsInitialized ||
             beginning.Workers.Workers.Any(w=>w.Activity==PhysicalWorkerActivity.Traveling))
-            throw new ArgumentException("Calendar requires pre-economic SUEF with no carried journeys and explicit speed.");
+            throw new ArgumentException("Calendar requires bound SUEF with no carried journeys and explicit speed.");
         var steps=commands.ToArray();
         var fork=session.Fork();
         var hasher=new CanonicalWorldStateHasher();
@@ -86,7 +93,7 @@ internal sealed class SuefPhysicalCalendar
                 fork.Position(step.Owner,step.Worker)!=step.Origin)
                 throw new ArgumentException("Calendar command has foreign worker or stale origin.",nameof(commands));
             var prior=fork.Current.SuefExploration!.Observations.Single(o=>o.Worker==step.Worker);
-            if (fork.TryStep(step)!=SuefExplorationStepResult.Moved)
+            if (fork.TryStepForCalendar(step)!=SuefExplorationStepResult.Moved)
                 throw new ArgumentException("Calendar command is not a legal physical crossing.",nameof(commands));
             var after=fork.Current.SuefExploration!.Observations.Single(o=>o.Worker==step.Worker);
             ulong duration=policy.DurationMicro(checked(after.EffortSpent-prior.EffortSpent));

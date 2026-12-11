@@ -581,6 +581,44 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Same(initial09R,session09R.Current);
         Assert.False(session09R.Current.Treasury.IsInitialized);
         Console.WriteLine($"LAB09S-B ordinal={published09S.State.Treasury.LastSettledEconomicCycleOrdinal} cash_exact=true replay_equal=true duplicate_state_rejected=true");
+        // LAB09S-C: move out, produce stationary, then move back. Reuse
+        // exact policies and accepted prior history; cash never resets.
+        var consecutive09S=new SuefConsecutiveEconomicSession(session09R,halfPolicy09R,
+            provider09P,settlement09Q,cyclePolicy09Q);
+        var firstClose09S=consecutive09S.Advance(new[]{out09N});
+        Assert.Equal(published09S.Hash,firstClose09S.Hash);
+        Assert.Throws<InvalidOperationException>(()=>consecutive09S.AdvanceVerified(firstClose09S.Witness));
+        Assert.Same(firstClose09S.State,consecutive09S.Current);
+        var secondClose09S=consecutive09S.Advance(Array.Empty<SuefFounderStep>());
+        var thirdClose09S=consecutive09S.Advance(new[]{back09N});
+        Assert.Equal(3UL,consecutive09S.Current.Revision);
+        Assert.Equal(3UL,consecutive09S.Current.Treasury.LastSettledEconomicCycleOrdinal);
+        Assert.Equal(3,consecutive09S.Accepted.Count);
+        Assert.Equal(Id(pair09N.A),consecutive09S.Current.Workers.Workers.Single(w=>w.Id==first09L).TacticalTileId!.Value);
+        Assert.Equal(firstClose09S.Hash,secondClose09S.Witness.Beginning);
+        Assert.Equal(secondClose09S.Hash,thirdClose09S.Witness.Beginning);
+        Assert.Equal(1_250_000UL,Assert.Single(secondClose09S.Witness.Supply).CapacityMicroPerTurn);
+        Assert.Equal(625_000UL,Assert.Single(thirdClose09S.Witness.Supply).CapacityMicroPerTurn);
+        foreach(var account09SC in consecutive09S.Current.Treasury.Accounts)
+        {
+            var expected09SC=consecutive09S.Accepted.SelectMany(p=>p.Witness.Accounts)
+                .Where(a=>a.Civilization==account09SC.Civilization)
+                .Aggregate(System.Numerics.BigInteger.Zero,
+                    (sum,a)=>sum+a.SellerNetScaled+a.RevenueTaxScaled+a.TollIncomeScaled);
+            Assert.Equal(expected09SC,account09SC.CashScaled);
+            Assert.Equal(expected09SC,account09SC.TotalSettledEconomicIncomeScaled);
+        }
+        var replaySession09SC=new SuefConsecutiveEconomicSession(session09R,halfPolicy09R,
+            provider09P,settlement09Q,cyclePolicy09Q);
+        foreach(var publication09SC in consecutive09S.Accepted)
+            Assert.Equal(publication09SC.Hash,replaySession09SC.AdvanceVerified(publication09SC.Witness).Hash);
+        Assert.Equal(consecutive09S.Current.Treasury.Accounts.ToArray(),replaySession09SC.Current.Treasury.Accounts.ToArray());
+        Assert.Same(initial09R,session09R.Current);
+        Assert.Throws<ArgumentException>(()=>consecutive09S.Advance(new[]{back09N}));
+        Assert.Same(thirdClose09S.State,consecutive09S.Current);
+        Assert.Equal(3,consecutive09S.Accepted.Count);
+        Console.WriteLine($"LAB09S-C ordinal={consecutive09S.Current.Revision} cumulative_cash_exact=true replay_equal=true stale_rejected=true");
+
 
 
 
