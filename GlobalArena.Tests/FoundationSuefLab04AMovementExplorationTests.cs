@@ -160,12 +160,105 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         AuditFog(scout, topology, 4_000_000);
         AuditRiverCrossing(surface, topology);
         AuditAquaticInfrastructure(surface, topology);
+        AuditAquaticContinuity(surface, topology);
         Console.WriteLine($"LAB04A G8/G48 seed={world.Seed} lake={lake.Value} detour_steps={around.Length-1} from_region={from.Value} to_region={to.Value} crossing_steps={scout.StepCount} explored={scout.KnownTiles.Count}");
         AuditPhysicalInfrastructure(surface, scout, crossing.Select(Id).ToArray());
         AuditMultipleAnchors(scout, topology, regions, boards, from, to,
             sourceAnchor, destinationAnchor, Land, Adjacent);
         AuditRegionalAlternativeComparison(surface, topology, regions, boards, Land, Adjacent);
         AuditMixedRegionalSurface(surface, topology, regions, boards, Land, Adjacent);
+    }
+
+    private static void AuditAquaticContinuity(SuefRetentionIntegratedCandidate surface,
+        StrategicTopology topology)
+    {
+        const long cutoff = 4_000_000;
+        var graph = new SuefAquaticContinuityProbe(surface, cutoff);
+        var rivers = surface.MaterializedRivers(cutoff).Where(r =>
+            topology.Edges[checked((int)r.Residual.Edge.Value - 1)].IncidentCellIds.All(
+                x => surface.SurfaceAt(x) == FoundationFineSurfaceKind.Land)).ToArray();
+        FoundationAquaticLocation River(StrategicEdgeId id) => FoundationAquaticLocation.River(id);
+        FoundationAquaticLocation Water(StrategicCellId id) => FoundationAquaticLocation.Sea(id);
+        var byEdge = rivers.ToDictionary(r => r.Residual.Edge);
+        int mouths = 0, lakeContacts = 0, riverJoins = 0;
+        bool mixedWitness = false;
+        foreach (var river in rivers)
+        {
+            var flow = river.Residual;
+            var edge = topology.Edges[checked((int)flow.Edge.Value - 1)];
+            var here = River(edge.Id);
+            foreach (var bank in edge.IncidentCellIds)
+                Assert.True(graph.IsPotentialAccess(new(bank, here)));
+            foreach (var vertexId in edge.IncidentVertexIds)
+            {
+                var vertex = topology.Vertices[checked((int)vertexId.Value - 1)];
+                foreach (var other in vertex.IncidentEdgeIds.Where(e => e.Value > edge.Id.Value && byEdge.ContainsKey(e)))
+                {
+                    var join = graph.LinkBetween(here, River(other));
+                    Assert.NotNull(join);
+                    Assert.Equal(vertexId, join.Junction!.Value);
+                    Assert.Equal(2, join.RiverHalves.Count);
+                    Assert.Contains(new FoundationRiverHalfReachKey(edge.Id, vertexId), join.RiverHalves);
+                    Assert.Contains(new FoundationRiverHalfReachKey(other, vertexId), join.RiverHalves);
+                    Assert.Null(join.OpenWaterBorder);
+                    var reverse = graph.LinkBetween(River(other), here);
+                    Assert.NotNull(reverse);
+                    Assert.Equal(join.RiverHalves.ToArray(), reverse.RiverHalves.ToArray());
+                    riverJoins++;
+                }
+                foreach (var cell in vertex.IncidentCellIds.Where(c =>
+                    surface.SurfaceAt(c) == FoundationFineSurfaceKind.OpenWater))
+                {
+                    bool expected = vertexId == flow.To || (vertexId == flow.From && surface.IsProposedLake(cell));
+                    var join = graph.LinkBetween(here, Water(cell));
+                    if (!expected) { Assert.Null(join); continue; }
+                    Assert.NotNull(join);
+                    Assert.Equal(vertexId, join.Junction!.Value);
+                    Assert.Equal(new FoundationRiverHalfReachKey(edge.Id, vertexId), Assert.Single(join.RiverHalves));
+                    if (surface.IsProposedLake(cell)) { lakeContacts++; continue; }
+                    mouths++;
+                    if (mixedWitness) continue;
+                    // Find a real consecutive open-water leg ending at a
+                    // bank access. No diagonal teleport or coastal label.
+                    var sea = topology.Cells[checked((int)cell.Value - 1)];
+                    foreach (var next in sea.AdjacentCellIds.Where(c =>
+                        surface.SurfaceAt(c) == FoundationFineSurfaceKind.OpenWater))
+                    {
+                        var endCell = topology.Cells[checked((int)next.Value - 1)];
+                        var exit = endCell.AdjacentCellIds.FirstOrDefault(c =>
+                            surface.SurfaceAt(c) == FoundationFineSurfaceKind.Land &&
+                            !edge.IncidentCellIds.Contains(c));
+                        if (!exit.IsValid) continue;
+                        var entry = new FoundationAquaticBankAccess(edge.IncidentCellIds[0], here);
+                        var destination = new FoundationAquaticBankAccess(exit, Water(next));
+                        var itinerary = new[] { here, Water(cell), Water(next) };
+                        Assert.True(graph.IsPotentialVoyage(entry, itinerary, destination));
+                        Assert.True(graph.IsPotentialVoyage(destination, itinerary.Reverse().ToArray(), entry));
+                        var waterJoin = graph.LinkBetween(Water(cell), Water(next));
+                        Assert.NotNull(waterJoin);
+                        Assert.NotNull(waterJoin.OpenWaterBorder);
+                        Assert.Empty(waterJoin.RiverHalves);
+                        Assert.False(graph.IsPotentialVoyage(entry, new[] { here, here, Water(cell), Water(next) }, destination));
+                        Assert.False(graph.IsPotentialVoyage(entry, itinerary, destination with { Water = here }));
+                        mixedWitness = true;
+                        Console.WriteLine($"LAB06E mixed_witness river={edge.Id.Value} mouth={vertexId.Value} water={cell.Value}/{next.Value} banks={entry.Land.Value}/{destination.Land.Value}");
+                        break;
+                    }
+                }
+            }
+        }
+        var first = rivers[0].Residual.Edge;
+        var distant = rivers.First(r => !topology.Edges[checked((int)first.Value - 1)].IncidentVertexIds
+            .Intersect(topology.Edges[checked((int)r.Residual.Edge.Value - 1)].IncidentVertexIds).Any());
+        Assert.Null(graph.LinkBetween(River(first), River(distant.Residual.Edge)));
+        var frozen = topology.Cells.First(c => surface.SurfaceAt(c.Id) == FoundationFineSurfaceKind.FirmSeaIce);
+        Assert.Null(graph.LinkBetween(River(first), Water(frozen.Id)));
+        Assert.False(graph.IsPotentialAccess(new(frozen.Id, Water(frozen.Id))));
+        Assert.Null(graph.LinkBetween(default, River(first)));
+        Assert.True(riverJoins > 0);
+        // A seed without a mixed witness is explicitly inconclusive, not
+        // permission to invent a mouth or claim an operational voyage.
+        Console.WriteLine($"LAB06E river_joins={riverJoins} ocean_mouth_contacts={mouths} lake_contacts={lakeContacts} mixed_witness={mixedWitness}");
     }
 
     private static void AuditAquaticInfrastructure(SuefRetentionIntegratedCandidate surface,
