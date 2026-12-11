@@ -1556,6 +1556,62 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                             conversion,taxes,roster,1UL,4U,2U));
                         Assert.Throws<ArgumentException>(()=>SuefEconomicClose.Evaluate(closeOpening,scaleInputs,
                             conversion,taxes,new[]{seller},2_000_000UL,4U,2U));
+                        // LAB09E: same market close projects ground and
+                        // aquatic resources through one shared physical union.
+                        var fullScope=new SuefAquaticResourceScope.Shared(
+                            new Dictionary<CivilizationId,SuefAquaticResourceScope>
+                                {[seller]=scaleMarketScope,[otherOwner]=closeSecondScope},landsForHistory,50_000U);
+                        var fullOpening=fullScope.Freeze(landsForHistory,1UL,autonomyLaw);
+                        var groundResource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
+                            crossingId.FineStrategicEdgeId.Value);
+                        var groundMemoryKey=FoundationUniversalUseConsolidationPreview.Finite(groundResource);
+                        var fullSeaClose=Close(fullOpening,twoSellerInputs);
+                        Assert.Equal(twoClose.Market.GrossScaled,fullSeaClose.Market.GrossScaled);
+                        Assert.Equal(twoClose.Market.FreightScaled,fullSeaClose.Market.FreightScaled);
+                        Assert.Equal(twoClose.NextAquaticHistory.Quotes.ToArray(),fullSeaClose.NextAquaticHistory.Quotes
+                            .Where(q=>q.Profile.Resource.Kind!=FoundationLogisticsResourceKind.GroundCrossing).ToArray());
+                        var groundSites=new[]{aTile,bTile}.OrderBy(tile=>tile.FineStrategicCellId.Value).ToArray();
+                        var groundInputs=new FoundationPhysicalCommodityMarketInputs(
+                            groundSites.SelectMany(site=>new[]{seller,otherOwner}.Select(owner=>
+                                new FoundationPhysicalCommodityDemandLine(site,owner,item,1,64_000_000UL))).ToArray(),
+                            groundSites.Select(site=>new FoundationPhysicalCommodityMarketDemand(site,item,2,128_000_000UL)).ToArray(),
+                            groundSites.Select(site=>new FoundationPhysicalSupplyLot(site,site==aTile?seller:otherOwner,
+                                PhysicalWorkerOccupation.Agriculture,item,1,1_000_000UL)).ToArray(),
+                            new[]{item},4,256_000_000UL,2_000_000UL);
+                        var fullGroundClose=Close(fullOpening,groundInputs);
+                        var actualGroundCargo=fullGroundClose.Market.RouteAudits.SelectMany(a=>a.Loads)
+                            .Where(row=>row.Kind==FoundationMixedFreightLinkKind.Ground)
+                            .Aggregate(0UL,(sum,row)=>checked(sum+row.CargoMicro));
+                        Assert.True(actualGroundCargo>0UL);
+                        Assert.All(fullGroundClose.Market.RouteAudits,a=>Assert.Contains(a.Loads,
+                            row=>row.Kind==FoundationMixedFreightLinkKind.Ground));
+                        var groundQuote=Assert.Single(fullGroundClose.NextAquaticHistory.Quotes,q=>q.Profile.Resource==groundResource);
+                        Assert.Equal(actualGroundCargo,groundQuote.ObservedCargoMicro);
+                        Assert.True(groundQuote.ForwardNextSurchargeHalfMicro>0UL);
+                        Assert.Equal(3_000_000UL,groundQuote.Profile.ForwardFreeHalfMicro);
+                        Assert.True(fullGroundClose.NextAquaticHistory.Memory[groundMemoryKey]<
+                            FoundationGroundUseConsolidationPreview.ShareScale);
+                        var integratedNext=fullScope.Freeze(landsForHistory,1UL,autonomyLaw,
+                            fullGroundClose.NextAquaticHistory,250_000U);
+                        ulong expectedGroundRate=checked(FoundationUniversalUseConsolidationPreview.Quote(
+                            groundMemoryKey.Kind,groundQuote.Profile.ForwardFreeHalfMicro,250_000U,
+                            fullGroundClose.NextAquaticHistory.Memory[groundMemoryKey])+groundQuote.ForwardNextSurchargeHalfMicro);
+                        foreach(var openingSeller in integratedNext.Sellers.Values)
+                        {
+                            var groundLink=Assert.Single(openingSeller.Autonomy.Graph.Links,
+                                link=>link.GroundEdge==crossingId.FineStrategicEdgeId);
+                            Assert.Equal(expectedGroundRate,groundLink.AtoBHalfMicro);
+                            Assert.Equal(expectedGroundRate,groundLink.BtoAHalfMicro);
+                        }
+                        var integratedIdle=Close(integratedNext,idleInputs);
+                        Assert.Equal(0UL,integratedIdle.Market.SoldGoodsMicro);
+                        var idleGround=Assert.Single(integratedIdle.NextAquaticHistory.Quotes,q=>q.Profile.Resource==groundResource);
+                        Assert.Equal(0UL,idleGround.ObservedCargoMicro);
+                        Assert.True(idleGround.ForwardNextSurchargeHalfMicro<groundQuote.ForwardNextSurchargeHalfMicro);
+                        Assert.Throws<ArgumentException>(()=>fullScope.Freeze(
+                            new Dictionary<CivilizationId,SuefFrozenLandFreight>
+                                {[seller]=voyageOpening.FreezeLand(landProvider),[otherOwner]=secondVoyageLand},1UL,autonomyLaw));
+                        Console.WriteLine($"LAB09E ground_cargo={actualGroundCargo} ground_surcharge={groundQuote.ForwardNextSurchargeHalfMicro} next_ground={expectedGroundRate} sea_cargo={fullSeaClose.Market.RemoteGoodsMicro}");
                         Console.WriteLine($"LAB09D sold={twoClose.Market.SoldGoodsMicro} paid_stop_cargo={paidCloseAudit.CoastalScaleCargoMicro} own_stop_cargo={ownCloseAudit.CoastalScaleCargoMicro} shared_stop_cargo={bothActualCargo} idle_sold={idleClose.Market.SoldGoodsMicro}");
                         Console.WriteLine($"LAB08Y continuous_remote={noScaleMarket.RemoteGoodsMicro} scale_remote={withScaleMarket.RemoteGoodsMicro} stop_cargo={actualStopLoad.CargoMicro} next_remote={nextScaleMarket.RemoteGoodsMicro}");
                         Console.WriteLine($"LAB08X shared_coast_load={sharedCoastalLoad.ObservedCargoMicro} stop_only_load=1000000 shared_surcharge={sharedCoastalLoad.ForwardNextSurchargeHalfMicro} next_rate={nextScale.PhysicalHalfMicro}");
