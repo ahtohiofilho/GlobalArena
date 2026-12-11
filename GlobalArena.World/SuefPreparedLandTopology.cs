@@ -38,6 +38,12 @@ public sealed class SuefPreparedLandTopology
         }
     }
 
+    public bool ContainsTerrestrialCrossing(PhysicalTacticalEdgeId edge) =>
+        edge.FineGoldbergParameters == _topology.Parameters &&
+        edge.FineStrategicEdgeId.Value > 0 &&
+        edge.FineStrategicEdgeId.Value <= (ulong)_edges.Length &&
+        _edges[checked((int)edge.FineStrategicEdgeId.Value - 1)] is not null;
+
     /// <summary>Copy knowledge into a frozen read model. The exact surface
     /// object is required, not merely an equal seed or resolution. No
     /// discovery is performed. Matches the scout's existing edge predicate.</summary>
