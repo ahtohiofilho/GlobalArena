@@ -420,8 +420,18 @@ internal sealed class SuefAquaticResourceScope
         {
             internal SuefPhysicalGeographyIdentity Identity { get; }
             internal ulong SeaReference { get; }
-            internal IReadOnlyList<CivilizationLogisticsSurcharge> Rows { get; }
-            internal IReadOnlyList<CivilizationUniversalResidual> Residuals { get; }
+            private IReadOnlyList<CivilizationLogisticsSurcharge> Rows { get; }
+            private IReadOnlyList<CivilizationUniversalResidual> Residuals { get; }
+
+            // Translate Runtime-private storage to existing Foundation keys.
+            // No extra persisted fields or wider Runtime visibility.
+            internal IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)> ReadSurcharges() =>
+                Rows.ToDictionary(r=>new FoundationLogisticsResourceKey(
+                    (FoundationLogisticsResourceKind)r.Kind,r.Primary,r.Secondary),r=>(r.Forward,r.Reverse));
+
+            internal IReadOnlyDictionary<FoundationUseConsolidationKey,uint> ReadResiduals() =>
+                Residuals.ToDictionary(r=>new FoundationUseConsolidationKey(
+                    (FoundationUseConsolidationKind)r.Kind,r.Primary,r.Secondary),r=>r.ResidualMicro);
             internal IReadOnlyList<FoundationLogisticsResourceProfile> Profiles { get; }
             internal IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> References { get; }
 
@@ -520,10 +530,8 @@ internal sealed class SuefAquaticResourceScope
         internal History Restore(Checkpoint checkpoint)
         {
             ArgumentNullException.ThrowIfNull(checkpoint);
-            var surcharge=checkpoint.Rows.ToDictionary(r=>new FoundationLogisticsResourceKey(
-                (FoundationLogisticsResourceKind)r.Kind,r.Primary,r.Secondary));
-            var memory=checkpoint.Residuals.ToDictionary(r=>new FoundationUseConsolidationKey(
-                (FoundationUseConsolidationKind)r.Kind,r.Primary,r.Secondary),r=>r.ResidualMicro);
+            var surcharge=checkpoint.ReadSurcharges();
+            var memory=checkpoint.ReadResiduals();
             var old=FoundationLogisticsResourceCongestionPreview.Next(checkpoint.Profiles,
                 Array.Empty<FoundationLogisticsResourceLoad>(),1U).Select(q=>
                     surcharge.TryGetValue(q.Profile.Resource,out var r)
