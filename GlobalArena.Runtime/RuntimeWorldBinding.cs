@@ -13,6 +13,8 @@ public sealed record RuntimeWorldBinding
     public bool IsFineFirstWorld =>
         WorldSignatureFormatVersion is FineFirstSignatureFormatVersion or FineFirstMineralSignatureFormatVersion;
 
+    public bool IsSuefWorld => WorldSignatureFormatVersion == SuefPreparedWorldGeography.SignatureFormatVersion;
+
     public bool HasMineralWorldIdentity =>
         WorldSignatureFormatVersion == FineFirstMineralSignatureFormatVersion;
 
@@ -111,6 +113,16 @@ public sealed record RuntimeWorldBinding
                 : FineFirstSignatureFormatVersion,
             identity.Sha256Hex,
             strategicWorld.Request.StrategicParameters.StrategicCellCount);
+    }
+
+    /// <summary>Distinct SUEF identity, produced only from prepared actual
+    /// physical and regional geography. This does not admit a WorldState
+    /// deployment or treat the legacy fine-first world as interchangeable.</summary>
+    public static RuntimeWorldBinding FromSuef(SuefPreparedWorldGeography geography)
+    {
+        ArgumentNullException.ThrowIfNull(geography);
+        return new RuntimeWorldBinding(SuefPreparedWorldGeography.SignatureFormatVersion,
+            geography.Sha256Hex,geography.RegionalTopology.Parameters.StrategicCellCount);
     }
 
     public bool Contains(

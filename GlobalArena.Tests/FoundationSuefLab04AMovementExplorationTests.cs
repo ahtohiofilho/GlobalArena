@@ -110,15 +110,34 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         // regional boards near the lake and a terrestrial crossing.
         long boardStart = System.Diagnostics.Stopwatch.GetTimestamp();
         long boardAllocated = GC.GetAllocatedBytesForCurrentThread();
-        var regions = GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(8, 0));
-        // Use the existing public incidence diagnostic, not internal geometry
-        // or a nearest-center approximation. Prefer boards incident to the
-        // lake-detour start and their neighbors; other boards remain valid
-        // crossing witnesses if this particular coast has no land crossing.
-        var boards = SuefGeometricIncidenceProbe.BoardTiles(topology, regions,
-            regions.Cells.Select(c => c.Id).ToArray());
+        // LAB09J: prepare actual full board incidence once, then reuse it
+        // for the existing routing and geometry fixture.
+        var preparedWorld=SuefPreparedWorldGeography.Prepare(surface,new GoldbergParameters(8,0));
+        var regions=preparedWorld.RegionalTopology;
+        var boards=preparedWorld.Boards;
         double boardMs = System.Diagnostics.Stopwatch.GetElapsedTime(boardStart).TotalMilliseconds;
         long boardBytes = GC.GetAllocatedBytesForCurrentThread() - boardAllocated;
+        var suefBinding=RuntimeWorldBinding.FromSuef(preparedWorld);
+        Assert.True(suefBinding.IsSuefWorld);
+        Assert.False(suefBinding.IsFineFirstWorld);
+        Assert.False(suefBinding.HasMineralWorldIdentity);
+        Assert.Equal(physicalIdentity,preparedWorld.PhysicalIdentity);
+        Assert.Equal(preparedWorld.Sha256Hex,suefBinding.WorldSignatureSha256Hex);
+        Assert.Equal((ulong)regions.Cells.Count,suefBinding.StrategicCellCount);
+        Assert.NotEqual(physicalIdentity.Sha256Hex,preparedWorld.Sha256Hex);
+        Assert.True(suefBinding.Contains(regions.Cells.Last().Id));
+        Assert.False(suefBinding.Contains(new StrategicCellId((ulong)regions.Cells.Count+1UL)));
+        Assert.Throws<ArgumentException>(()=>SuefPreparedWorldGeography.Prepare(surface,topology.Parameters));
+        Assert.Throws<ArgumentException>(()=>SuefPreparedWorldGeography.Prepare(surface,default));
+        // Smaller alternate overlay of the SAME physical world; verify
+        // independent world identity but identical physical identity.
+        var alternateWorld=SuefPreparedWorldGeography.Prepare(surface,new GoldbergParameters(2,0));
+        var alternateBinding=RuntimeWorldBinding.FromSuef(alternateWorld);
+        Assert.Equal(physicalIdentity,alternateWorld.PhysicalIdentity);
+        Assert.NotEqual(suefBinding,alternateBinding);
+        Assert.NotEqual(suefBinding.WorldSignatureSha256Hex,alternateBinding.WorldSignatureSha256Hex);
+        Assert.Equal(42UL,alternateBinding.StrategicCellCount);
+        Console.WriteLine($"LAB09J format={suefBinding.WorldSignatureFormatVersion} regions={suefBinding.StrategicCellCount} physical={physicalIdentity.TileCount} alternate_regions={alternateBinding.StrategicCellCount} distinct=true");
         var incident = regions.Cells.Where(c => boards[c.Id].Contains(start)).ToArray();
         Assert.NotEmpty(incident);
         var nearby = incident.SelectMany(c => c.AdjacentCellIds.Append(c.Id)).ToHashSet();

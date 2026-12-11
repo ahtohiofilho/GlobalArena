@@ -17,6 +17,9 @@ permissions:
 
 jobs:
   temporal-native-market:
+    # PR xUnit scope is owned by Focused Development CI. Keep the
+    # historical wider diagnostic available only on explicit dispatch.
+    if: github.event_name == 'workflow_dispatch'
     name: R169 native temporal inputs through canonical water filling / ubuntu-latest
     runs-on: ubuntu-latest
     timeout-minutes: 20
