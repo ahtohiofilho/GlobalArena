@@ -65,6 +65,12 @@ public sealed partial class WorldState
             return replay;
         }
 
+        /// <summary>Independent replay-derived branch for a laboratory
+        /// proposal. No accepted command or observation in the source is
+        /// mutated by the branch. Not a production checkpoint optimization.</summary>
+        public SuefGenesisExploration Fork() =>
+            Replay(_geography,Genesis.Civilizations,Genesis.Workers,_acceptedSteps);
+
         private SuefMovementExplorationCandidate Scout(CivilizationId owner,PhysicalWorkerId worker)
         {
             if (!_scouts.TryGetValue(worker,out var entry) || entry.Owner!=owner)

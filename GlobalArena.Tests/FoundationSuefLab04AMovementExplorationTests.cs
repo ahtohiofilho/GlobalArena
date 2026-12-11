@@ -428,6 +428,70 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             new PhysicalWorkerRuntimeState(new[]{traveling09Q,founders09P.Workers[1]},true,true));
         Assert.Throws<ArgumentException>(()=>SuefStationaryEconomicOpening.Evaluate(travelSession09Q,provider09P,settlement09Q,cyclePolicy09Q));
         Console.WriteLine($"LAB09Q workers={result09Q.Market.DistinctWorkers} production={result09Q.Calendar.TotalProductionMicro} sold={result09Q.Preview.Result.Market.SoldGoodsMicro} idle_sold=0 replay_equal=true");
+        // LAB09R: actual producer on the previously identified legal land
+        // crossing. Explicit speed makes the crossing exactly half a turn.
+        var moving09R=new PhysicalWorkerRuntimeRecord(first09L,founderOwner,pair09N.Region,
+            item09Q,1_250_000UL,PhysicalWorkerActivity.Producing,900_000U,Id(pair09N.A),
+            PhysicalWorkerOccupation.Agriculture);
+        var roster09R=new PhysicalWorkerRuntimeState(new[]{moving09R,founders09P.Workers[1]},true,true);
+        var session09R=SuefGenesisExploration.Create(preparedWorld,roster09L,roster09R);
+        var initial09R=session09R.Current;
+        var probe09R=new SuefMovementExplorationCandidate(surface,Id(pair09N.A));
+        uint effort09R=checked((uint)probe09R.KnownStepEffort(Id(pair09N.A),Id(pair09N.B))!.Value);
+        var halfPolicy09R=new SuefPhysicalCalendarPolicy(checked(2U*effort09R));
+        var calendar09R=SuefPhysicalCalendar.Evaluate(session09R,new[]{out09N},halfPolicy09R,demand09Q);
+        Assert.Same(initial09R,session09R.Current);
+        Assert.Empty(session09R.AcceptedSteps);
+        Assert.Equal(genesisHasher.Compute(initial09R),calendar09R.Before);
+        Assert.NotEqual(calendar09R.Before,calendar09R.After);
+        Assert.Equal(Id(pair09N.B),calendar09R.Ending.Workers.Workers.Single(w=>w.Id==first09L).TacticalTileId!.Value);
+        var slices09R=calendar09R.Timeline.Where(s=>s.Worker==first09L).ToArray();
+        Assert.Equal(2,slices09R.Length);
+        Assert.Equal(0U,slices09R[0].StartMicro);
+        Assert.Equal(500_000U,slices09R[0].DurationMicro);
+        Assert.Equal(PhysicalWorkerActivity.Traveling,slices09R[0].Activity);
+        Assert.Equal(Id(pair09N.A),slices09R[0].Node);
+        Assert.Equal(500_000U,slices09R[1].StartMicro);
+        Assert.Equal(500_000U,slices09R[1].DurationMicro);
+        Assert.Equal(PhysicalWorkerActivity.Producing,slices09R[1].Activity);
+        Assert.Equal(Id(pair09N.B),slices09R[1].Node);
+        Assert.Equal(2_000_000UL,calendar09R.Calendar.TotalPresenceMicro);
+        Assert.Equal(500_000UL,calendar09R.Calendar.TotalProductiveEffortMicro);
+        Assert.Equal(625_000UL,calendar09R.Calendar.TotalProductionMicro);
+        Assert.Equal(1_900_000UL,calendar09R.Market.TotalCommodityDemandMicro);
+        Assert.Equal(Id(pair09N.B),Assert.Single(calendar09R.Market.SupplyLots).Tile);
+        Assert.Equal(450_000UL,Assert.Single(calendar09R.Market.DemandByCivilization,
+            d=>d.Owner==founderOwner&&d.Tile==Id(pair09N.A)).DemandMicro);
+        Assert.Equal(450_000UL,Assert.Single(calendar09R.Market.DemandByCivilization,
+            d=>d.Owner==founderOwner&&d.Tile==Id(pair09N.B)).DemandMicro);
+        var full09R=SuefPhysicalCalendar.Evaluate(session09R,new[]{out09N},
+            new SuefPhysicalCalendarPolicy(effort09R),demand09Q);
+        Assert.Equal(0UL,full09R.Calendar.TotalProductionMicro);
+        Assert.Empty(full09R.Market.SupplyLots);
+        Assert.Single(full09R.Timeline,s=>s.Worker==first09L);
+        var loopCalendar09R=SuefPhysicalCalendar.Evaluate(session09R,new[]{out09N,back09N},halfPolicy09R,demand09Q);
+        Assert.Equal(0UL,loopCalendar09R.Calendar.TotalProductionMicro);
+        Assert.Equal(initial09R.Workers.Workers.ToArray(),loopCalendar09R.Ending.Workers.Workers.ToArray());
+        Assert.NotEqual(loopCalendar09R.Before,loopCalendar09R.After);
+        Assert.Throws<ArgumentException>(()=>SuefPhysicalCalendar.Evaluate(session09R,
+            new[]{out09N,back09N,out09N},halfPolicy09R,demand09Q));
+        Assert.Throws<ArgumentException>(()=>SuefPhysicalCalendar.Evaluate(session09R,
+            new[]{out09N with { Owner=otherOwner09L }},halfPolicy09R,demand09Q));
+        Assert.Throws<ArgumentException>(()=>SuefPhysicalCalendar.Evaluate(session09R,
+            new[]{back09N},halfPolicy09R,demand09Q));
+        Assert.Same(initial09R,session09R.Current);
+        Assert.Empty(session09R.AcceptedSteps);
+        var replay09R=SuefGenesisExploration.Replay(preparedWorld,roster09L,roster09R,new[]{out09N});
+        Assert.Equal(genesisHasher.Compute(replay09R.Current),calendar09R.After);
+        var again09R=SuefPhysicalCalendar.Evaluate(session09R,new[]{out09N},halfPolicy09R,demand09Q);
+        Assert.Equal(calendar09R.After,again09R.After);
+        Assert.Equal(calendar09R.Timeline.ToArray(),again09R.Timeline.ToArray());
+        Assert.Equal(calendar09R.Market.SupplyLots.ToArray(),again09R.Market.SupplyLots.ToArray());
+        var stationary09R=SuefPhysicalCalendar.Evaluate(session09R,Array.Empty<SuefFounderStep>(),halfPolicy09R,demand09Q);
+        Assert.Equal(stationary09R.Before,stationary09R.After);
+        Assert.Equal(1_250_000UL,stationary09R.Calendar.TotalProductionMicro);
+        Console.WriteLine($"LAB09R effort={effort09R} travel_micro=500000 production={calendar09R.Calendar.TotalProductionMicro} full_turn_production=0 replay_equal=true");
+
 
         var incident = regions.Cells.Where(c => boards[c.Id].Contains(start)).ToArray();
         Assert.NotEmpty(incident);
