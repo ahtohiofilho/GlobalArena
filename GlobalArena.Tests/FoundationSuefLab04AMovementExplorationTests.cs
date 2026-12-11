@@ -308,6 +308,76 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(result.ToArray(), probe.Project(scout, ground, aquatic).ToArray());
         Console.WriteLine($"LAB07A shared_ground=18 river_bank=21 opposite_bank=4 maritime_bank=17 mouth_half=17 finite_resources={rows.Count}");
         AuditPhysicalCongestion(result);
+        var memory = probe.ProjectWithConsolidation(scout, ground, aquatic);
+        Assert.Equal(result.ToArray(), memory.Finite.ToArray());
+        Assert.Equal(memory.Observed.ToArray(), probe.ProjectWithConsolidation(
+            scout, ground.Reverse(), aquatic.Reverse()).Observed.ToArray());
+        AuditPhysicalConsolidation(memory.Observed, result, itinerary);
+    }
+
+    private static void AuditPhysicalConsolidation(
+        IReadOnlyDictionary<FoundationUseConsolidationKey, ulong> observed,
+        IReadOnlyList<FoundationLogisticsResourceLoad> finite,
+        FoundationAquaticLocation[] itinerary)
+    {
+        const uint scale = FoundationGroundUseConsolidationPreview.ShareScale;
+        const uint groundPenalty = 250_000U, relaxation = 2U;
+        const ulong baseCost = 100_000UL, naturalCargo = 20UL;
+        Assert.Equal(7, observed.Count);
+        foreach (var row in finite)
+            Assert.Equal(row.CargoMicro, observed[FoundationUniversalUseConsolidationPreview.Finite(row.Resource)]);
+        var mouth = new FoundationUseConsolidationKey(FoundationUseConsolidationKind.MouthSeaHalf,
+            itinerary[0].Ordinal, itinerary[1].Ordinal);
+        var sea = new FoundationUseConsolidationKey(FoundationUseConsolidationKind.OpenSeaEdge,
+            Math.Min(itinerary[1].Ordinal, itinerary[2].Ordinal), Math.Max(itinerary[1].Ordinal, itinerary[2].Ordinal));
+        Assert.Equal(17UL, observed[mouth]);
+        Assert.Equal(17UL, observed[sea]);
+        var river = observed.Keys.Single(k => k.Kind == FoundationUseConsolidationKind.RiverHalfReach);
+        Assert.Equal(17UL, observed[river]);
+        var ground = observed.Keys.Single(k => k.Kind == FoundationUseConsolidationKind.GroundCrossing);
+
+        // Explicit references for this small fixture, NOT ocean capacity or
+        // calibrated geography. No second congestion resource for water.
+        var references = observed.Keys.ToDictionary(k => k, _ => naturalCargo);
+        var empty = new Dictionary<FoundationUseConsolidationKey, uint>();
+        var used = FoundationUniversalUseConsolidationPreview.Next(references, observed, empty, relaxation);
+        Assert.Equal(7, used.Count);
+        foreach (var row in observed)
+        {
+            Assert.Equal(FoundationGroundUseConsolidationPreview.NextResidualShare(
+                scale, row.Value, naturalCargo, relaxation), used[row.Key]);
+            Assert.InRange(used[row.Key], 1U, scale - 1U);
+        }
+        Assert.Equal(used[river], used[mouth]);
+        Assert.Equal(used[river], used[sea]);
+        var idle = FoundationUniversalUseConsolidationPreview.Next(references,
+            new Dictionary<FoundationUseConsolidationKey, ulong>(), used, relaxation);
+        foreach (var row in used)
+            Assert.Equal(row.Value + (scale - row.Value + 3U) / 4U, idle.GetValueOrDefault(row.Key, scale));
+        // Relative amplitudes apply to the SAME 25% ground reference,
+        // not to the full cost as independent 40% and 10% penalties.
+        foreach (var key in observed.Keys)
+        {
+            uint penalty = key.Kind switch
+            {
+                FoundationUseConsolidationKind.RiverHalfReach => 100_000U,
+                FoundationUseConsolidationKind.OpenSeaEdge or FoundationUseConsolidationKind.MouthSeaHalf => 25_000U,
+                _ => 250_000U
+            };
+            Assert.Equal(penalty, FoundationUniversalUseConsolidationPreview.PenaltyMicro(key.Kind, groundPenalty));
+            ulong virgin = FoundationUniversalUseConsolidationPreview.Quote(key.Kind, baseCost, groundPenalty, scale);
+            ulong familiar = FoundationUniversalUseConsolidationPreview.Quote(key.Kind, baseCost, groundPenalty, used[key]);
+            Assert.True(familiar < virgin);
+            Assert.Equal(baseCost, FoundationUniversalUseConsolidationPreview.Quote(key.Kind, baseCost, groundPenalty, 0U));
+        }
+        // Add the independent congestion surcharge computed on the
+        // unpenalized free rate; never multiply both penalties together.
+        ulong surcharge = FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(
+            baseCost, observed[ground], naturalCargo, 1_000_000U) - baseCost;
+        ulong memoryQuote = FoundationUniversalUseConsolidationPreview.Quote(ground.Kind, baseCost, groundPenalty, used[ground]);
+        ulong combined = checked(memoryQuote + surcharge);
+        Assert.Equal(checked(baseCost + (memoryQuote - baseCost) + surcharge), combined);
+        Console.WriteLine($"LAB07C finite={finite.Count} memory={observed.Count} sea_load={observed[sea]} mouth_load={observed[mouth]} ground_residual={used[ground]} river_residual={used[river]} sea_residual={used[sea]} idle_sea_residual={idle.GetValueOrDefault(sea, scale)} ground_quote={memoryQuote} congestion_surcharge={surcharge} combined_quote={combined}");
     }
 
     private static void AuditPhysicalCongestion(IReadOnlyList<FoundationLogisticsResourceLoad> loads)

@@ -28,7 +28,29 @@ public sealed class SuefPhysicalLoadProbe
 
     public IReadOnlyList<FoundationLogisticsResourceLoad> Project(
         SuefMovementExplorationCandidate scout, IEnumerable<SuefGroundCargoLeg> ground,
-        IEnumerable<SuefAquaticCargoLeg> aquatic)
+        IEnumerable<SuefAquaticCargoLeg> aquatic) =>
+        ProjectCore(scout, ground, aquatic, null);
+
+    // Existing finite resource identities feed the universal memory policy;
+    // open water adds learning resources only. No capacity is invented.
+    internal (IReadOnlyList<FoundationLogisticsResourceLoad> Finite,
+        IReadOnlyDictionary<FoundationUseConsolidationKey, ulong> Observed)
+        ProjectWithConsolidation(SuefMovementExplorationCandidate scout,
+            IEnumerable<SuefGroundCargoLeg> ground, IEnumerable<SuefAquaticCargoLeg> aquatic)
+    {
+        var memory = new Dictionary<FoundationUseConsolidationKey, ulong>();
+        var finite = ProjectCore(scout, ground, aquatic, memory);
+        foreach (var row in finite)
+            memory.Add(FoundationUniversalUseConsolidationPreview.Finite(row.Resource), row.CargoMicro);
+        return (finite, new System.Collections.ObjectModel.ReadOnlyDictionary<FoundationUseConsolidationKey, ulong>(
+            memory.OrderBy(p => p.Key.Kind).ThenBy(p => p.Key.Primary).ThenBy(p => p.Key.Secondary)
+                .ToDictionary(p => p.Key, p => p.Value)));
+    }
+
+    private IReadOnlyList<FoundationLogisticsResourceLoad> ProjectCore(
+        SuefMovementExplorationCandidate scout, IEnumerable<SuefGroundCargoLeg> ground,
+        IEnumerable<SuefAquaticCargoLeg> aquatic,
+        Dictionary<FoundationUseConsolidationKey, ulong>? memory)
     {
         ArgumentNullException.ThrowIfNull(scout);
         ArgumentNullException.ThrowIfNull(ground);
@@ -59,8 +81,27 @@ public sealed class SuefPhysicalLoadProbe
                 throw new ArgumentException("Invalid hypothetical aquatic cargo leg.", nameof(aquatic));
             Port(leg.Entry, leg.CargoMicro);
             for (int i = 1; i < leg.WaterLeg.Count; i++)
-                foreach (var half in _aquatic.LinkBetween(leg.WaterLeg[i - 1], leg.WaterLeg[i])!.RiverHalves)
+            {
+                var from = leg.WaterLeg[i - 1];
+                var to = leg.WaterLeg[i];
+                var join = _aquatic.LinkBetween(from, to)!;
+                foreach (var half in join.RiverHalves)
                     Add(new(FoundationLogisticsResourceKind.RiverHalfReach, half.Edge.Value, half.Endpoint.Value), leg.CargoMicro);
+                if (memory is null) continue;
+                // Same existing typed, direction-independent key convention.
+                // Geometry has already validated this exact link. Open lake
+                // tiles provisionally use the same water-memory abstraction.
+                FoundationUseConsolidationKey? key = null;
+                if (join.OpenWaterBorder.HasValue)
+                    key = new(FoundationUseConsolidationKind.OpenSeaEdge,
+                        Math.Min(from.Ordinal, to.Ordinal), Math.Max(from.Ordinal, to.Ordinal));
+                else if (from.Kind != to.Kind)
+                    key = new(FoundationUseConsolidationKind.MouthSeaHalf,
+                        from.Kind == FoundationAquaticLocationKind.RiverEdge ? from.Ordinal : to.Ordinal,
+                        from.Kind == FoundationAquaticLocationKind.SeaTile ? from.Ordinal : to.Ordinal);
+                if (key is { } k)
+                    memory[k] = checked(memory.GetValueOrDefault(k) + leg.CargoMicro);
+            }
             Port(leg.Exit, leg.CargoMicro);
         }
         return Array.AsReadOnly(totals.OrderBy(p => p.Key.Kind).ThenBy(p => p.Key.Primary)
