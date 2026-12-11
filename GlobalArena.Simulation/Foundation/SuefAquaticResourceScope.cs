@@ -296,7 +296,10 @@ internal sealed class SuefAutonomyOpening
 
     // Explicit research preview only. The ordinary market opening remains
     // continuous until stationary operations have an independent audit.
-    internal FoundationDirectAutonomyRoutePreview PreviewCoastalScales(IEnumerable<SuefCoastalScaleQuote> scales)
+    internal SuefCoastalScaleOpening PreviewCoastalScales(IEnumerable<SuefCoastalScaleQuote> scales)
+        => new(this,scales);
+
+    internal FoundationDirectAutonomyRoutePreview CreateScaleSearch(IEnumerable<SuefCoastalScaleQuote> scales)
         => new(Graph.Locations,Graph.Links,_ports.Keys.ToHashSet(),true,SeaReference,OriginCapability,SeaQuote,scales);
 
     internal FoundationSpillMixedLink Terminal(FoundationAquaticBankAccess access) =>
@@ -318,4 +321,34 @@ internal sealed class SuefAutonomyOpening
         return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId,FoundationDirectAutonomySearchResult?>(
             targets.ToDictionary(t=>t,t=>found.GetValueOrDefault(t)));
     }
+}
+
+/// <summary>Detached initial-price stop preview bound to one seller and
+/// frozen graph. Audit uses the same immutable roster, never route-supplied
+/// prices or titles. Not yet an allocator or resource history input.</summary>
+internal sealed class SuefCoastalScaleOpening
+{
+    private readonly Dictionary<FoundationAquaticBankAccess,SuefCoastalScaleQuote> _scales;
+    private readonly FoundationDirectAutonomyRoutePreview _search;
+    internal SuefAutonomyOpening Autonomy { get; }
+
+    internal SuefCoastalScaleOpening(SuefAutonomyOpening autonomy,IEnumerable<SuefCoastalScaleQuote> scales)
+    {
+        ArgumentNullException.ThrowIfNull(autonomy);
+        ArgumentNullException.ThrowIfNull(scales);
+        Autonomy=autonomy;
+        var rows=scales.ToArray();
+        if (autonomy.Prior is not null || autonomy.Penalty!=0U ||
+            rows.Any(p=>p is null || p.Seller!=autonomy.Graph.Seller ||
+                p.Geography!=autonomy.Graph.Identity || p.InfrastructureOwner==autonomy.Graph.Seller))
+            throw new ArgumentException("Initial coastal quote must belong to this seller and physical preparation.",nameof(scales));
+        _search=autonomy.CreateScaleSearch(rows);
+        _scales=rows.ToDictionary(p=>p.Access);
+    }
+
+    internal SuefCoastalScaleQuote? Read(FoundationAquaticBankAccess access)=>_scales.GetValueOrDefault(access);
+    internal FoundationDirectAutonomySearchResult? FindRoute(StrategicCellId origin,StrategicCellId destination)
+        =>_search.FindRoute(origin,destination);
+    internal IReadOnlyDictionary<StrategicCellId,FoundationDirectAutonomySearchResult?> FindRoutes(
+        StrategicCellId origin,IEnumerable<StrategicCellId> destinations)=>_search.FindRoutes(origin,destinations);
 }
