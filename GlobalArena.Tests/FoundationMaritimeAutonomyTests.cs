@@ -9,6 +9,64 @@ namespace GlobalArena.Tests;
 public sealed class FoundationMaritimeAutonomyTests
 {
     [Fact]
+    public void StationaryCoastalScaleCompetesWithoutLandShortcutOrCapabilityUpgrade()
+    {
+        // Small independent corridor: four sea links, only two paid
+        // terminals, known but isolated intermediate coastal land.
+        var origin=new StrategicCellId(1UL);
+        var destination=new StrategicCellId(2UL);
+        var beach=new StrategicCellId(3UL);
+        var rivalBeach=new StrategicCellId(4UL);
+        FoundationAquaticLocation W(ulong id)=>FoundationAquaticLocation.Sea(new StrategicCellId(id));
+        FoundationMixedLocation Water(ulong id)=>FoundationMixedLocation.Water(W(id));
+        var start=new FoundationAquaticBankAccess(origin,W(10UL));
+        var finish=new FoundationAquaticBankAccess(destination,W(14UL));
+        var scaleAccess=new FoundationAquaticBankAccess(beach,W(12UL));
+        var otherAccess=new FoundationAquaticBankAccess(rivalBeach,W(12UL));
+        var locations=new[]{origin,destination,beach,rivalBeach}.Select(FoundationMixedLocation.Ground)
+            .Concat(Enumerable.Range(10,5).Select(x=>Water((ulong)x))).ToArray();
+        FoundationSpillMixedLink Port(FoundationAquaticBankAccess p)=>new(
+            FoundationMixedLocation.Ground(p.Land),FoundationMixedLocation.Water(p.Water),
+            FoundationMixedFreightLinkKind.PortAccess,100UL,100UL,1000UL,PortAccess:p);
+        var sea=Enumerable.Range(10,4).Select(x=>new FoundationSpillMixedLink(
+            Water((ulong)x),Water((ulong)x+1UL),FoundationMixedFreightLinkKind.Aquatic,200UL,200UL,1000UL)).ToArray();
+        var links=new[]{Port(start),Port(finish)}.Concat(sea).ToArray();
+        var f=2UL*FoundationMaritimeAutonomyPreview.CapabilityScale;
+        ulong Quote(ulong d,ulong cap)=>FoundationMaritimeAutonomyPreview.Quote(100UL,d,2UL,cap,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy);
+        SuefCoastalScaleQuote Stop(FoundationAquaticBankAccess p,ulong rate,ulong tariff=0UL)=>
+            new(p,new PhysicalTacticalEdgeId(new GoldbergParameters(3,0),new StrategicEdgeId(p.Land.Value)),
+                new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,p.Land.Value,p.Water.Ordinal),
+                rate,tariff,tariff==0UL?null:new CivilizationId(2UL),1000UL,100UL,300UL);
+        var stop=Stop(scaleAccess,100UL,50UL);
+        FoundationDirectAutonomyRoutePreview Search(params SuefCoastalScaleQuote[] stops)=>
+            new(locations,links,new[]{start,finish}.ToHashSet(),true,100UL,
+                p=>p==start?f:FoundationMaritimeAutonomyPreview.CapabilityScale,Quote,stops);
+        var continuous=Search().FindRoute(origin,destination)!.Route;
+        Assert.Equal(200UL+Quote(8UL,f),continuous.CostHalfMicro);
+        var result=Search(Stop(otherAccess,200UL),stop).FindRoute(origin,destination)!.Route;
+        var leg=Assert.Single(result.Steps).MaritimeLeg!;
+        Assert.Equal(200UL+150UL+2UL*Quote(4UL,f),result.CostHalfMicro);
+        Assert.True(result.CostHalfMicro<continuous.CostHalfMicro);
+        Assert.Equal(f,leg.OriginCapabilityMicro);
+        Assert.Equal(8UL,leg.DistanceHalfEdges);
+        Assert.Equal(2UL*Quote(4UL,f),leg.SeaPhysicalHalfMicro);
+        Assert.Equal(50UL,leg.TariffHalfMicro);
+        Assert.Equal(sea,leg.AquaticWitness.ToArray());
+        Assert.Equal(new FoundationCoastalScaleWitness(2,scaleAccess,100UL,50UL),Assert.Single(leg.CoastalScales));
+        Assert.Equal(result.CostHalfMicro,leg.TotalHalfMicro);
+        Assert.Null(Search(stop).FindRoute(origin,beach));
+        Assert.Equal(result.CostHalfMicro,Search(stop).FindRoutes(origin,new[]{beach,destination})[destination]!.Route.CostHalfMicro);
+        Assert.Empty(Assert.Single(Search(Stop(scaleAccess,1000UL)).FindRoute(origin,destination)!.Route.Steps).MaritimeLeg!.CoastalScales);
+        var reverse=Assert.Single(Search(stop).FindRoute(destination,origin)!.Route.Steps).MaritimeLeg!;
+        Assert.Equal(FoundationMaritimeAutonomyPreview.CapabilityScale,reverse.OriginCapabilityMicro);
+        Assert.Single(reverse.CoastalScales);
+        Assert.Throws<ArgumentException>(()=>Search(stop,stop));
+        Assert.Throws<ArgumentException>(()=>Search(Stop(new FoundationAquaticBankAccess(beach,W(99UL)),100UL)));
+        Assert.Throws<ArgumentException>(()=>Search(Stop(scaleAccess,0UL)));
+    }
+
+    [Fact]
     public void CandidateAndReducedLawPreserveCapitalResponseAndNoHardRange()
     {
         const ulong scale = FoundationMaritimeAutonomyPreview.CapabilityScale;

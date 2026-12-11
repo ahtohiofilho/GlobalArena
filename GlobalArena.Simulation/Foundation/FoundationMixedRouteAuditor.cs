@@ -168,6 +168,10 @@ public static class FoundationMixedRouteAuditor
             else
             {
                 var leg = part.MaritimeLeg ?? throw new InvalidOperationException("Missing paid aquatic service.");
+                // Until the next detached audit increment, never accept a
+                // stationary operation as ordinary additive/continuous freight.
+                if (leg.CoastalScales is null || leg.CoastalScales.Count!=0)
+                    throw new InvalidOperationException("Coastal stop witness requires explicit audit.");
                 if (leg.Origin.Land.Value != at.Ordinal || leg.Destination.Land.Value != part.ToLand ||
                     leg.AquaticWitness is null)
                     throw new InvalidOperationException("Service terminals do not match route.");

@@ -1027,6 +1027,12 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                             fundedLeg.OriginCapabilityMicro,autonomyLaw),fundedLeg.SeaPhysicalHalfMicro);
                         Assert.True(fundedLeg.SeaPhysicalHalfMicro<primitiveLeg.SeaPhysicalHalfMicro);
                         Assert.True(fundedResult.CostHalfMicro<primitiveResult.CostHalfMicro);
+                        // Actual G48 beach admission: price competes with
+                        // uninterrupted navigation; no cheaper artificial reset.
+                        var realStopPreview=primitiveVoyage.PreviewCoastalScales(new[]{desertScale});
+                        var realStopResult=realStopPreview.FindRoute(entry.Land,destination.Land)!.Route;
+                        Assert.Equal(primitiveResult.CostHalfMicro,realStopResult.CostHalfMicro);
+                        Assert.Empty(Assert.Single(realStopResult.Steps).MaritimeLeg!.CoastalScales);
                         var fundedReverse=fundedVoyage.FindRoute(destination.Land,entry.Land)!.Route;
                         var fundedReverseLeg=Assert.Single(fundedReverse.Steps).MaritimeLeg!;
                         Assert.Equal(FoundationMaritimeAutonomyPreview.CapabilityScale,fundedReverseLeg.OriginCapabilityMicro);
