@@ -172,6 +172,29 @@ public sealed partial class WorldState
                 Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
         }
 
+        // Trusted local activity transition only: no change to occupation,
+        // commodity, output quote, discovery or physical position.
+        internal void ApplyVerifiedLocalActivity(CivilizationId owner,PhysicalWorkerId id,
+            PhysicalTacticalTileId node,PhysicalWorkerActivity activity)
+        {
+            var worker=Current.Workers.Workers.SingleOrDefault(w=>w.Id==id);
+            if(worker is null || worker.Owner!=owner || worker.TacticalTileId!=node ||
+                Scout(owner,id).Position!=node || Current.EdgeTravels.Pending.Any(p=>p.Worker==id) ||
+                worker.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
+                activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
+                activity==worker.Activity || worker.Occupation is not (PhysicalWorkerOccupation.Agriculture or
+                    PhysicalWorkerOccupation.Forestry or PhysicalWorkerOccupation.Mining) ||
+                (activity==PhysicalWorkerActivity.Producing && worker.OutputMicroPerTurn==0UL))
+                throw new ArgumentException("Local activity requires a stationary productive worker and a changed activity.");
+            var updated=worker.WithTacticalLocationAndActivity(node,worker.CellId,activity);
+            var census=new PhysicalWorkerRuntimeState(Current.Workers.Workers.Select(w=>w.Id==id?updated:w),true,true);
+            Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
+                census,Current.Transport,Current.Treasury,Current.CityResidences,Current.EdgeTravels,
+                Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,Current.PurchasedDemography,
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
+        }
+
         private SuefMovementExplorationCandidate Scout(CivilizationId owner,PhysicalWorkerId worker)
         {
             if (!_scouts.TryGetValue(worker,out var entry) || entry.Owner!=owner)
