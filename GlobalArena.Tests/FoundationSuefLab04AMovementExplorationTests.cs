@@ -1315,6 +1315,60 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             preparedWorld,speed10CB,groundNoGrant10FB,settlement09Q,cyclePolicy09Q));
         Console.WriteLine($"LAB10F-B paid_ground_credit={groundOwner10FB.TollIncomeScaled} exact_treasury=true shared_physical_profile=true replay_equal=true");
 
+        // LAB10F-C: order-driven grant/change/revoke, with canonical
+        // commitment even before a commissioned asset can collect a toll.
+        var groundCommand10FC=new SuefPaidServiceOrder(founderOwner,otherOwner09L,SuefPaidServiceKind.Ground,10UL);
+        var terminalCommand10FC=groundCommand10FC with { Kind=SuefPaidServiceKind.Terminal, TariffMicroPerWholeCargoUnit=100UL };
+        var dynamic10FC=new SuefConsecutiveEconomicSession(paidGenesis10F,speed10CB,
+            groundNoGrant10FB,settlement09Q,cyclePolicy09Q);
+        var dynamicMirror10FC=new SuefConsecutiveEconomicSession(paidGenesis10F,speed10CB,
+            groundNoGrant10FB,settlement09Q,cyclePolicy09Q);
+        var ordered10FC=dynamic10FC.Advance(Array.Empty<SuefFounderStep>(),serviceOrders:new[]{terminalCommand10FC,groundCommand10FC});
+        var reversed10FC=dynamicMirror10FC.Advance(Array.Empty<SuefFounderStep>(),serviceOrders:new[]{groundCommand10FC,terminalCommand10FC});
+        Assert.Equal(ordered10FC.Hash,reversed10FC.Hash);
+        Assert.Equal(System.Numerics.BigInteger.Zero,ordered10FC.Economic.Result.Market.TollScaled);
+        Assert.NotEqual(groundFirst10FB.Hash,ordered10FC.Hash);
+        Assert.Empty(groundNoGrant10FB.PaidGroundGrants);
+        Assert.Empty(groundNoGrant10FB.PaidTerminalGrants);
+        Assert.Equal(10UL,Assert.Single(dynamic10FC.CurrentProvider.PaidGroundGrants).TariffMicroPerWholeCargoUnit);
+        Assert.Equal(100UL,Assert.Single(dynamic10FC.CurrentProvider.PaidTerminalGrants).TariffMicroPerWholeCargoUnit);
+        var beforeReject10FC=dynamic10FC.CurrentProvider;
+        Assert.Throws<ArgumentException>(()=>dynamic10FC.Advance(Array.Empty<SuefFounderStep>(),
+            serviceOrders:new[]{groundCommand10FC,groundCommand10FC}));
+        Assert.Throws<ArgumentException>(()=>dynamic10FC.Advance(Array.Empty<SuefFounderStep>(),
+            serviceOrders:new[]{groundCommand10FC with { Seller=founderOwner }}));
+        Assert.Throws<InvalidOperationException>(()=>dynamic10FC.Advance(Array.Empty<SuefFounderStep>(),
+            serviceOrders:new[]{groundCommand10FC}));
+        Assert.Same(ordered10FC.State,dynamic10FC.Current);
+        Assert.Same(beforeReject10FC,dynamic10FC.CurrentProvider);
+        var reserved10FC=dynamic10FC.Advance(Array.Empty<SuefFounderStep>(),new[]{groundOrder10EB});
+        Assert.Equal(reserved10FC.Hash,dynamicMirror10FC.AdvanceVerified(reserved10FC.Witness).Hash);
+        Assert.Equal(System.Numerics.BigInteger.Zero,reserved10FC.Economic.Result.Market.TollScaled);
+        var built10FC=dynamic10FC.Advance(Array.Empty<SuefFounderStep>(),
+            construction:new[]{new FoundationConstructionWorkerAssignment(first09L,1UL)},
+            serviceOrders:new[]{groundCommand10FC with { TariffMicroPerWholeCargoUnit=20UL },
+                terminalCommand10FC with { TariffMicroPerWholeCargoUnit=0UL }});
+        Assert.True(built10FC.Economic.Result.Market.TollScaled.Sign>0);
+        Assert.Equal(20UL,Assert.Single(dynamic10FC.CurrentProvider.PaidGroundGrants).TariffMicroPerWholeCargoUnit);
+        Assert.Empty(dynamic10FC.CurrentProvider.PaidTerminalGrants);
+        Assert.Equal(built10FC.Hash,dynamicMirror10FC.AdvanceVerified(built10FC.Witness).Hash);
+        var revoke10FC=dynamic10FC.Advance(Array.Empty<SuefFounderStep>(),
+            serviceOrders:new[]{groundCommand10FC with { TariffMicroPerWholeCargoUnit=0UL }});
+        Assert.Equal(System.Numerics.BigInteger.Zero,revoke10FC.Economic.Result.Market.TollScaled);
+        Assert.Empty(dynamic10FC.CurrentProvider.PaidGroundGrants);
+        Assert.True(Assert.Single(revoke10FC.State.Constructions.Projects).IsActivated);
+        Assert.Equal(revoke10FC.Hash,dynamicMirror10FC.AdvanceVerified(revoke10FC.Witness).Hash);
+        using var dynamicArchive10FC=new MemoryStream();
+        SuefEconomicReplayArchive.Write(dynamicArchive10FC,dynamic10FC);
+        var dynamicRestored10FC=SuefEconomicReplayArchive.Read(new MemoryStream(dynamicArchive10FC.ToArray()),
+            preparedWorld,speed10CB,groundNoGrant10FB,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(revoke10FC.Hash,genesisHasher.Compute(dynamicRestored10FC.Current));
+        Assert.Empty(dynamicRestored10FC.CurrentProvider.PaidGroundGrants);
+        Assert.Empty(dynamicRestored10FC.CurrentProvider.PaidTerminalGrants);
+        Assert.Equal(dynamic10FC.Advance(Array.Empty<SuefFounderStep>(),serviceOrders:new[]{groundCommand10FC}).Hash,
+            dynamicRestored10FC.Advance(Array.Empty<SuefFounderStep>(),serviceOrders:new[]{groundCommand10FC}).Hash);
+        Console.WriteLine("LAB10F-C directional_orders=true revocation=true exact_replay=true inactive_policy_committed=true");
+
 
 
 

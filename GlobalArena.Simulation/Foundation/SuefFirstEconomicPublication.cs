@@ -37,7 +37,7 @@ internal sealed class SuefFirstEconomicPublication
             throw new InvalidOperationException("Verified credits do not reconcile.");
         var ending=verified.Physical.Ending;
         var code=verified.Economic.Policy.Cargo.CargoUnitCode;
-        var digest=EvidenceDigest(verified.Witness);
+        var digest=EvidenceDigest(verified.Witness,verified.EffectiveProvider);
         var state=verified.Economic.Ordinal==1UL
             ? ending.PublishVerifiedSuefFirstClose(code,credits,digest)
             : ending.PublishVerifiedSuefNextClose(verified.Economic.Ordinal,code,credits,digest);
@@ -47,14 +47,22 @@ internal sealed class SuefFirstEconomicPublication
     // Deterministic evidence commitment; no policy object identity or
     // arbitrary hash code. The verified witness is retained in memory.
     // This is not a signature or a complete persisted policy manifest.
-    private static string EvidenceDigest(SuefTimedCloseWitness witness)
+    private static string EvidenceDigest(SuefTimedCloseWitness witness,SuefBoundNaturalLogistics effectiveProvider)
     {
         using var stream=new MemoryStream();
         using var writer=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        writer.Write("GA-SUEF-CLOSE-V2");
+        writer.Write("GA-SUEF-CLOSE-V3");
         writer.Write(witness.Beginning.ToString()); writer.Write(witness.Ending.ToString());
         writer.Write(witness.ScheduleDigest); writer.Write(witness.TimePolicy.EffortUnitsPerTurn);
         writer.Write(witness.CyclePolicy.Cargo.CargoUnitCode);
+        // Commit both the resulting agreement policy (even if no route uses
+        // it) and the accepted ordered changes to the canonical close.
+        writer.Write(SuefEconomicReplayArchive.PolicyDigest(witness.TimePolicy,effectiveProvider,
+            witness.Settlement,witness.CyclePolicy));
+        writer.Write(witness.ServiceOrders.Count);
+        foreach(var order in witness.ServiceOrders)
+        { writer.Write((byte)order.Kind); writer.Write(order.Owner.Value); writer.Write(order.Seller.Value);
+          writer.Write(order.TariffMicroPerWholeCargoUnit); }
         writer.Write(witness.ClosedWork.Count);
         foreach(var work in witness.ClosedWork)
         {

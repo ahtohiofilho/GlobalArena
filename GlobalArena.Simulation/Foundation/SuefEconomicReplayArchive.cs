@@ -14,7 +14,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefEconomicReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFE1");
-    internal const uint FormatVersion=10U; // fixed paid ground and terminal agreements
+    internal const uint FormatVersion=11U; // turn-bound paid service orders
     private const int MaxRows=1_000_000;
     private const int MaxOpeningBytes=128*1024*1024;
 
@@ -26,7 +26,7 @@ internal static class SuefEconomicReplayArchive
         cycle.RequireValid();
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        w.Write("GA-SUEF-ECONOMIC-POLICY-V10"); w.Write(time.EffortUnitsPerTurn);
+        w.Write("GA-SUEF-ECONOMIC-POLICY-V11"); w.Write(time.EffortUnitsPerTurn);
         var p=provider.Policy; var o=p.Operating; var c=p.Construction;
         w.Write(o.LandBaseMicro); w.Write(o.ReliefMicro); w.Write(o.ClimateMicro);
         w.Write(o.DrainageMicro); w.Write(o.TransferMicro); w.Write(o.ProgressiveDrainage);
@@ -77,7 +77,7 @@ internal static class SuefEconomicReplayArchive
         var accepted=session.Accepted; RequireCount(accepted.Count);
         int total=0;
         foreach(var row in accepted)
-        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count+row.Witness.Construction.Count); RequireCount(total); }
+        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count+row.Witness.Construction.Count+row.Witness.ServiceOrders.Count); RequireCount(total); }
         using var w=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
         w.Write(Magic); w.Write(FormatVersion); w.Write(session.PolicyDigest());
         w.Write(checked((int)opening.Length)); w.Write(opening.ToArray());
@@ -99,6 +99,10 @@ internal static class SuefEconomicReplayArchive
             w.Write(row.Witness.Construction.Count);
             foreach(var assignment in row.Witness.Construction)
             { w.Write(assignment.Worker.Value); w.Write(assignment.ProjectId); }
+            w.Write(row.Witness.ServiceOrders.Count);
+            foreach(var order in row.Witness.ServiceOrders)
+            { w.Write((byte)order.Kind); w.Write(order.Owner.Value); w.Write(order.Seller.Value);
+              w.Write(order.TariffMicroPerWholeCargoUnit); }
             WriteHash(w,row.Hash);
         }
         WriteHash(w,new CanonicalWorldStateHasher().Compute(session.Current));
@@ -144,8 +148,15 @@ internal static class SuefEconomicReplayArchive
                 int a=r.ReadInt32(); RequireCount(a); total=checked(total+a); RequireCount(total);
                 var assignments=new FoundationConstructionWorkerAssignment[a];
                 for(int j=0;j<a;j++) assignments[j]=new(new PhysicalWorkerId(r.ReadUInt64()),r.ReadUInt64());
+                int g=r.ReadInt32(); RequireCount(g); total=checked(total+g); RequireCount(total);
+                var changes=new SuefPaidServiceOrder[g];
+                for(int j=0;j<g;j++)
+                {
+                    var kind=(SuefPaidServiceKind)r.ReadByte();
+                    changes[j]=new(new CivilizationId(r.ReadUInt64()),new CivilizationId(r.ReadUInt64()),kind,r.ReadUInt64());
+                }
                 var expected=ReadHash(r);
-                if (result.Advance(steps,funding,assignments).Hash!=expected)
+                if (result.Advance(steps,funding,assignments,changes).Hash!=expected)
                     throw new InvalidDataException("Economic archive turn hash mismatch.");
             }
             if (new CanonicalWorldStateHasher().Compute(result.Current)!=ReadHash(r) || r.BaseStream.ReadByte()!=-1)

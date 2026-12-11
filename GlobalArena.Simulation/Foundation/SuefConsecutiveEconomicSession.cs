@@ -15,7 +15,9 @@ internal sealed class SuefConsecutiveEconomicSession
     private readonly Session _opening;
     private SuefFirstEconomicPublication? _previous;
     private readonly SuefPhysicalCalendarPolicy _time;
-    private readonly SuefBoundNaturalLogistics _provider;
+    private readonly SuefBoundNaturalLogistics _openingProvider;
+    private SuefBoundNaturalLogistics _provider;
+    internal SuefBoundNaturalLogistics CurrentProvider=>_provider;
     private readonly FoundationAuthoritativeEconomicSettlementPolicy _settlement;
     private readonly SuefEconomicCyclePolicy _policy;
     private readonly List<SuefFirstEconomicPublication> _accepted=new();
@@ -37,35 +39,39 @@ internal sealed class SuefConsecutiveEconomicSession
             throw new ArgumentException("Consecutive session requires unused genesis and fixed policies.");
         policy.RequireValid();
         _opening=genesis.Fork(); _physical=_opening.Fork();
-        _time=time; _provider=provider; _settlement=settlement; _policy=policy;
+        _time=time; _openingProvider=provider; _provider=provider; _settlement=settlement; _policy=policy;
     }
 
     internal void WriteOpening(Stream destination) =>
         SuefExplorationReplayArchive.Write(destination,_opening);
 
     internal byte[] PolicyDigest() =>
-        SuefEconomicReplayArchive.PolicyDigest(_time,_provider,_settlement,_policy);
+        SuefEconomicReplayArchive.PolicyDigest(_time,_openingProvider,_settlement,_policy);
 
     internal SuefFirstEconomicPublication Advance(IEnumerable<SuefFounderStep> commands,
         IEnumerable<SuefEdgeFundingOrder>? funding=null,
-        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null)
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null)
     {
-        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction);
+        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders);
         return AdvanceVerified(proposal.Witness);
     }
 
     internal SuefFirstEconomicPublication AdvanceVerified(SuefTimedCloseWitness expected)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        if (expected.TimePolicy!=_time || !ReferenceEquals(expected.Provider,_provider) ||
-            !ReferenceEquals(expected.Settlement,_settlement) || expected.CyclePolicy!=_policy)
-            throw new ArgumentException("Economic session policy cannot change.");
-        var verified=SuefTimedEconomicClose.ReplayAndVerify(_physical,expected,_previous);
+        if (expected.TimePolicy!=_time || !ReferenceEquals(expected.Settlement,_settlement) || expected.CyclePolicy!=_policy ||
+            !SuefEconomicReplayArchive.PolicyDigest(_time,expected.Provider,_settlement,_policy).SequenceEqual(
+                SuefEconomicReplayArchive.PolicyDigest(_time,_provider,_settlement,_policy)))
+            throw new ArgumentException("Economic session opening policy mismatch.");
+        // Replay always uses the session's own prepared provider, never a
+        // caller-substituted geography or mutable agreement snapshot.
+        var verified=SuefTimedEconomicClose.ReplayAndVerify(_physical,expected with { Provider=_provider },_previous);
         var publication=SuefFirstEconomicPublication.PublishVerified(verified);
         var next=verified.Physical.ForkPublished(publication.State);
         // No state, journal or prior checkpoint mutation before all checks.
         _accepted.Add(publication);
-        _physical=next; _previous=publication;
+        _physical=next; _previous=publication; _provider=verified.EffectiveProvider;
         return publication;
     }
 }
