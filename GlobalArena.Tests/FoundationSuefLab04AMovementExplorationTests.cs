@@ -1483,6 +1483,69 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             primaryRestored10GB.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine($"LAB10G-B crop_source={CropAt10GB(source10GB)} crop_destination={CropAt10GB(target10GB)} residual={cropLot10GB.CapacityMicroPerTurn} primary_market=true replay_equal=true");
 
+        // LAB10G-C: established seed-stable mineral field on actual final
+        // SUEF polygons. Submerged geology is retained but cannot produce.
+        var minerals10GC=new SuefMineralProduction(preparedWorld,1_250_000UL);
+        var allItems10GC=items10GB.Concat(FoundationMineralCommodityCatalog.Commodities).ToArray();
+        var mineralPrimary10GC=new SuefPrimaryProduction(preparedWorld,primary10GB.References,
+            cropItems10GB,wood10GB,stone10GB,minerals10GC);
+        var mineralProvider10GC=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,primaryProduction:mineralPrimary10GC);
+        var demand10GC=new FoundationActivityCommodityDemandPolicy(allItems10GC,
+            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(p=>allItems10GC.Select(i=>
+                new FoundationActivityCommodityDemandCoefficient(p,i,1_000_000UL))));
+        var cargo10GC=new FoundationCommodityCargoConversionPolicy("suef-mineral-fixture",
+            allItems10GC.Select(i=>new FoundationCommodityCargoConversion(i,1_000_000UL)));
+        var settlement10GC=new FoundationAuthoritativeEconomicSettlementPolicy(demand10GC,cargo10GC,tax09Q);
+        var cycle10GC=cyclePolicy09Q with { Cargo=cargo10GC };
+        var deposit10GC=(from cell in topology.Cells where Land(cell.Id)
+            from mineral in FoundationMineralCommodityCatalog.Minerals
+            where minerals10GC.Quote(Id(cell.Id),mineral).WholeTurnOutput>0UL
+            select (Node:cell.Id,Mineral:mineral)).First();
+        var submerged10GC=(from cell in topology.Cells where !Land(cell.Id)
+            from mineral in FoundationMineralCommodityCatalog.Minerals
+            where minerals10GC.Geological(Id(cell.Id),mineral).AreaPico>0L
+            select (Node:cell.Id,Mineral:mineral)).First();
+        Assert.Equal(default(FoundationMineralTilePotential),
+            minerals10GC.Terrestrial(Id(submerged10GC.Node),submerged10GC.Mineral));
+        Assert.Equal(0UL,minerals10GC.Quote(Id(submerged10GC.Node),submerged10GC.Mineral).WholeTurnOutput);
+        var absent10GC=topology.Cells.Select(c=>c.Id).First(c=>Land(c)&&
+            minerals10GC.Terrestrial(Id(c),deposit10GC.Mineral).AreaPico==0L);
+        Assert.Equal(0UL,minerals10GC.Quote(Id(absent10GC),deposit10GC.Mineral).WholeTurnOutput);
+        var oreItem10GC=FoundationMineralCommodityCatalog.CommodityFor(deposit10GC.Mineral);
+        var grade10GC=minerals10GC.Terrestrial(Id(deposit10GC.Node),deposit10GC.Mineral).PeakGradeMicro;
+        ulong natural10GC=checked((ulong)((UInt128)1_250_000UL*(uint)grade10GC/FoundationPlanetaryMineralField.Scale));
+        ulong expected10GC=FoundationTechnicalProductionCatalog.For(oreItem10GC).Output(natural10GC,0UL);
+        Assert.Equal(expected10GC,minerals10GC.Quote(Id(deposit10GC.Node),deposit10GC.Mineral).WholeTurnOutput);
+        var region10GC=boards.First(p=>p.Value.Contains(deposit10GC.Node)).Key;
+        var absentRegion10GC=boards.First(p=>p.Value.Contains(absent10GC)).Key;
+        var mineralRoster10GC=new PhysicalWorkerRuntimeState(new[]{
+            new PhysicalWorkerRuntimeRecord(first09L,founderOwner,region10GC,oreItem10GC,1UL,
+                PhysicalWorkerActivity.Producing,900_000U,Id(deposit10GC.Node),PhysicalWorkerOccupation.Mining),
+            new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(2UL),otherOwner09L,absentRegion10GC,oreItem10GC,1UL,
+                PhysicalWorkerActivity.Producing,900_000U,Id(absent10GC),PhysicalWorkerOccupation.Mining)},true,true);
+        var mineralGenesis10GC=SuefGenesisExploration.Create(preparedWorld,roster09L,mineralRoster10GC);
+        Assert.Throws<InvalidOperationException>(()=>mineralPrimary10GC.Require(mineralGenesis10GC.Current,demand10GB));
+        Assert.Throws<ArgumentException>(()=>mineralPrimary10GC.Quote(Id(deposit10GC.Node),PhysicalWorkerOccupation.Agriculture,oreItem10GC));
+        var mineralSession10GC=new SuefConsecutiveEconomicSession(mineralGenesis10GC,speed10GB,
+            mineralProvider10GC,settlement10GC,cycle10GC);
+        var mineralClose10GC=mineralSession10GC.Advance(Array.Empty<SuefFounderStep>());
+        var mineralLot10GC=Assert.Single(mineralClose10GC.Witness.Supply);
+        Assert.Equal(founderOwner,mineralLot10GC.Owner);
+        Assert.Equal(oreItem10GC,mineralLot10GC.Commodity);
+        Assert.Equal(expected10GC,mineralLot10GC.CapacityMicroPerTurn);
+        Assert.Equal(2_000_000UL,mineralClose10GC.Witness.Timeline.Aggregate(0UL,(sum,s)=>sum+s.DurationMicro));
+        Assert.Contains(mineralClose10GC.Witness.Demand,d=>d.Owner==otherOwner09L&&d.Commodity==oreItem10GC);
+        using var mineralArchive10GC=new MemoryStream();
+        SuefEconomicReplayArchive.Write(mineralArchive10GC,mineralSession10GC);
+        var mineralRestored10GC=SuefEconomicReplayArchive.Read(new MemoryStream(mineralArchive10GC.ToArray()),
+            preparedWorld,speed10GB,mineralProvider10GC,settlement10GC,cycle10GC);
+        Assert.Equal(mineralClose10GC.Hash,genesisHasher.Compute(mineralRestored10GC.Current));
+        Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(mineralArchive10GC.ToArray()),
+            preparedWorld,speed10GB,provider10GB,settlement10GC,cycle10GC));
+        Assert.Equal(mineralSession10GC.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            mineralRestored10GC.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Console.WriteLine($"LAB10G-C mineral={deposit10GC.Mineral} grade={grade10GC} primitive_output={expected10GC} submerged_excluded=true absent_zero=true replay_equal=true geology_digest={minerals10GC.Digest}");
+
 
 
 

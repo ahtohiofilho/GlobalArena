@@ -22,10 +22,11 @@ internal sealed class SuefPrimaryProduction
     internal CommodityId Wood { get; }
     internal CommodityId Stone { get; }
     internal RuntimeWorldBinding Binding { get; }
+    internal SuefMineralProduction? Minerals { get; }
 
     internal SuefPrimaryProduction(SuefPreparedWorldGeography geography,
         SuefPrimaryProductionReferences references,IReadOnlyDictionary<CropId,CommodityId> crops,
-        CommodityId wood,CommodityId stone)
+        CommodityId wood,CommodityId stone,SuefMineralProduction? minerals=null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(references);
@@ -36,6 +37,10 @@ internal sealed class SuefPrimaryProduction
             crops.Values.Distinct().Count()!=CropCatalog.Count || crops.Values.Contains(wood)||crops.Values.Contains(stone))
             throw new ArgumentException("Explicit distinct primary resource mapping and positive yields required.");
         _geography=geography; Binding=RuntimeWorldBinding.FromSuef(geography);
+        if(minerals is not null && (minerals.Binding!=Binding || crops.Values.Append(wood).Append(stone)
+            .Any(item=>FoundationMineralCommodityCatalog.TryGetMineral(item,out _))))
+            throw new ArgumentException("Mineral production requires the same geography and distinct canonical items.");
+        Minerals=minerals;
         References=references; Wood=wood; Stone=stone;
         Crops=new System.Collections.ObjectModel.ReadOnlyDictionary<CropId,CommodityId>(
             new Dictionary<CropId,CommodityId>(crops));
@@ -62,7 +67,8 @@ internal sealed class SuefPrimaryProduction
     {
         if(state.WorldBinding!=Binding || state.SuefExploration is null ||
             state.ProductiveInfrastructure.IsInitialized ||
-            Crops.Values.Append(Wood).Append(Stone).Any(item=>!demand.Commodities.Contains(item)))
+            Crops.Values.Append(Wood).Append(Stone).Any(item=>!demand.Commodities.Contains(item)) ||
+            (Minerals is not null && FoundationMineralCommodityCatalog.Commodities.Any(item=>!demand.Commodities.Contains(item))))
             throw new InvalidOperationException("SUEF primary production requires its exact world and complete primary demand.");
     }
 
@@ -73,6 +79,9 @@ internal sealed class SuefPrimaryProduction
         if(!node.IsValid || node.FineGoldbergParameters!=world.PhysicalTopology.Parameters ||
             node.FineStrategicCellId.Value>(ulong)world.Tiles.Count)
             throw new ArgumentException("Foreign primary production node.");
+        if(occupation==PhysicalWorkerOccupation.Mining && Minerals is not null &&
+            FoundationMineralCommodityCatalog.TryGetMineral(commodity,out var mineral))
+            return Minerals.Quote(node,mineral);
         if(occupation==PhysicalWorkerOccupation.Agriculture && !_cropByItem.ContainsKey(commodity) ||
             occupation==PhysicalWorkerOccupation.Forestry && commodity!=Wood ||
             occupation==PhysicalWorkerOccupation.Mining && commodity!=Stone ||
