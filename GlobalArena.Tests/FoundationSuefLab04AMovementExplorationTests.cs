@@ -487,6 +487,46 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.Equal(2, ferry.Links.Count);
                         Assert.Equal(2_000_000UL, ferry.CostHalfMicro);
                         Assert.Null(freight.QuoteVoyage(inPort, new[] { here, here, Water(cell), Water(next) }, outPort));
+                        // LAB08H: graph admits explicit water links and the
+                        // two known river banks, not the unknown distant port.
+                        var localScout = new SuefMovementExplorationCandidate(surface,
+                            new PhysicalTacticalTileId(topology.Parameters, entry.Land), cutoff);
+                        var preparedLand = new SuefPreparedLandTopology(surface);
+                        var crossingId = new PhysicalTacticalEdgeId(topology.Parameters, edge.Id);
+                        var inventory = PhysicalTransportInfrastructureRuntimeState.CreateInitial(new[]
+                        {
+                            new PhysicalTransportEdgeRuntimeRecord(crossingId, PhysicalTransportOwnershipKind.NoInfrastructure,
+                                null, 1_500_000UL, 1_000_000UL, 0UL, 100UL)
+                        });
+                        var seller = new CivilizationId(1UL);
+                        var frozenLand = new SuefPreparedLandFreight(preparedLand, inventory).Freeze(localScout,seller);
+                        var allowed = itinerary.Zip(itinerary.Skip(1),(a,b) => new SuefAdmittedWaterLink(a,b)).ToArray();
+                        var origin = FoundationMixedLocation.Ground(entry.Land);
+                        var opposite = FoundationMixedLocation.Ground(otherPort.Access.Land);
+                        var ocean = FoundationMixedLocation.Water(itinerary[^1]);
+                        var mixed = new SuefFrozenMixedFreight(frozenLand,freight,new[] { inPort,otherPort },allowed);
+                        var found = mixed.FindRoutes(origin,new[] { opposite,ocean,origin });
+                        Assert.Equal(0UL,found[origin]!.CostHalfMicro);
+                        Assert.Equal(ferry.CostHalfMicro,found[opposite]!.CostHalfMicro);
+                        Assert.Equal(2,found[opposite]!.Links.Count);
+                        Assert.All(found[opposite]!.Links,l => Assert.Equal(FoundationMixedFreightLinkKind.PortAccess,l.Kind));
+                        Assert.Equal(voyage.CostHalfMicro - 1_000_000UL,found[ocean]!.CostHalfMicro);
+                        Assert.Equal(reverseVoyage.CostHalfMicro - 1_000_000UL,mixed.FindRoutes(ocean,new[] { origin })[origin]!.CostHalfMicro);
+                        var expensive = inPort with { NaturalUnitCostMicro = 1_500_000UL };
+                        var expensiveOther = otherPort with { NaturalUnitCostMicro = 1_500_000UL };
+                        var groundWins = new SuefFrozenMixedFreight(frozenLand,freight,new[] { expensive,expensiveOther },allowed);
+                        var overland = groundWins.FindRoutes(origin,new[] { opposite })[opposite]!;
+                        Assert.Equal(3_000_000UL,overland.CostHalfMicro);
+                        Assert.Equal(FoundationMixedFreightLinkKind.Ground,Assert.Single(overland.Links).Kind);
+                        var noWater = new SuefFrozenMixedFreight(frozenLand,freight,new[] { inPort },Array.Empty<SuefAdmittedWaterLink>());
+                        Assert.Null(noWater.FindRoutes(origin,new[] { ocean })[ocean]);
+                        Assert.Throws<ArgumentException>(() => new SuefFrozenMixedFreight(frozenLand,freight,
+                            new[] { inPort,inPort },allowed));
+                        var permuted = new SuefFrozenMixedFreight(frozenLand,freight,
+                            new[] { otherPort,inPort },allowed.Reverse().Select(p => new SuefAdmittedWaterLink(p.B,p.A)));
+                        Assert.Equal(mixed.Links.ToArray(),permuted.Links.ToArray());
+                        Assert.Equal(found[ocean]!.Links.ToArray(),permuted.FindRoutes(origin,new[] { ocean })[ocean]!.Links.ToArray());
+                        Console.WriteLine($"LAB08H ferry_half={found[opposite]!.CostHalfMicro} ground_half={overland.CostHalfMicro} ocean_half={found[ocean]!.CostHalfMicro} indexed_locations={mixed.LocationCount} ground_tiles={topology.Cells.Count}");
                         Console.WriteLine($"LAB08G downstream_half={voyage.CostHalfMicro} upstream_half={reverseVoyage.CostHalfMicro} ferry_half={ferry.CostHalfMicro} terminal_links=2");
                         mixedWitness = true;
                         Console.WriteLine($"LAB06E mixed_witness river={edge.Id.Value} mouth={vertexId.Value} water={cell.Value}/{next.Value} banks={entry.Land.Value}/{destination.Land.Value}");

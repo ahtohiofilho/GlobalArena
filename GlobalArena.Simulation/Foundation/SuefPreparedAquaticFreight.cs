@@ -83,6 +83,20 @@ public sealed class SuefPreparedAquaticFreight
             checked(departB.Value + arriveA.Value), ulong.MaxValue);
     }
 
+    public FoundationSpillMixedLink? QuotePortAccess(FoundationAquaticPortQuote port)
+    {
+        ArgumentNullException.ThrowIfNull(port);
+        if (!_continuity.IsPotentialAccess(port.Access)) return null;
+        if (port.Access.Water.Kind == FoundationAquaticLocationKind.RiverEdge &&
+            !QuoteReach(new StrategicEdgeId(port.Access.Water.Ordinal)).HasValue) return null;
+        if (port.NaturalUnitCostMicro == 0UL || port.ReferenceConstructionMoneyMicro == 0UL ||
+            port.ReferenceCargoMicro == 0UL || port.ReferenceCargoMicro == ulong.MaxValue)
+            throw new ArgumentException("Positive finite terminal service required.");
+        ulong cost = checked(2UL * port.EffectiveUnitCostMicro);
+        return new(FoundationMixedLocation.Ground(port.Access.Land), FoundationMixedLocation.Water(port.Access.Water),
+            FoundationMixedFreightLinkKind.PortAccess, cost, cost, port.ReferenceCargoMicro, PortAccess: port.Access);
+    }
+
     /// <summary>Quote a supplied geographical voyage with exactly two
     /// independently quoted terminal services. The port quotes are explicit
     /// hypothetical inputs, not an assertion of real invested capital.
@@ -98,26 +112,17 @@ public sealed class SuefPreparedAquaticFreight
         foreach (var endpoint in new[] { entry.Access.Water, exit.Access.Water })
             if (endpoint.Kind == FoundationAquaticLocationKind.RiverEdge &&
                 !QuoteReach(new StrategicEdgeId(endpoint.Ordinal)).HasValue) return null;
-        FoundationSpillMixedLink Port(FoundationAquaticPortQuote p, bool leaving)
-        {
-            if (p.NaturalUnitCostMicro == 0UL || p.ReferenceConstructionMoneyMicro == 0UL ||
-                p.ReferenceCargoMicro == 0UL || p.ReferenceCargoMicro == ulong.MaxValue)
-                throw new ArgumentException("Positive finite terminal service required.");
-            ulong cost = checked(2UL * p.EffectiveUnitCostMicro);
-            var land = FoundationMixedLocation.Ground(p.Access.Land);
-            var wet = FoundationMixedLocation.Water(p.Access.Water);
-            return new(leaving ? land : wet, leaving ? wet : land,
-                FoundationMixedFreightLinkKind.PortAccess, cost, cost,
-                p.ReferenceCargoMicro, PortAccess: p.Access);
-        }
-        var links = new List<FoundationSpillMixedLink> { Port(entry, true) };
+        var first = QuotePortAccess(entry);
+        var last = QuotePortAccess(exit);
+        if (first is null || last is null) return null;
+        var links = new List<FoundationSpillMixedLink> { first };
         for (int i = 1; i < water.Count; i++)
         {
             var quote = QuoteWaterLink(water[i - 1], water[i]);
             if (quote is null) return null;
             links.Add(quote);
         }
-        links.Add(Port(exit, false));
+        links.Add(last with { A = last.B, B = last.A });
         ulong total = links.Aggregate(0UL, (sum,l) => checked(sum + l.AtoBHalfMicro));
         return new(total, Array.AsReadOnly(links.ToArray()));
     }
