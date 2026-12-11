@@ -24,10 +24,13 @@ public sealed record RuntimeWorldBinding
 
     public ulong StrategicCellCount { get; }
 
+    // Bound by the SUEF session digest; null in all legacy formats.
+    public GoldbergParameters? SuefPhysicalParameters { get; }
+
     private RuntimeWorldBinding(
         int worldSignatureFormatVersion,
         string worldSignatureSha256Hex,
-        ulong strategicCellCount)
+        ulong strategicCellCount, GoldbergParameters? suefPhysicalParameters = null)
     {
         if (worldSignatureFormatVersion <= 0)
         {
@@ -69,6 +72,10 @@ public sealed record RuntimeWorldBinding
 
         StrategicCellCount =
             strategicCellCount;
+        if (IsSuefWorld ? suefPhysicalParameters is not { IsValid: true } ||
+                suefPhysicalParameters.Value.StrategicCellCount<=strategicCellCount : suefPhysicalParameters.HasValue)
+            throw new ArgumentException("Invalid SUEF physical binding.",nameof(suefPhysicalParameters));
+        SuefPhysicalParameters=suefPhysicalParameters;
     }
 
     public static RuntimeWorldBinding FromGeneratedWorld(
@@ -116,13 +123,14 @@ public sealed record RuntimeWorldBinding
     }
 
     /// <summary>Distinct SUEF identity, produced only from prepared actual
-    /// physical and regional geography. This does not admit a WorldState
-    /// deployment or treat the legacy fine-first world as interchangeable.</summary>
+    /// physical and regional geography. This does not treat the legacy
+    /// fine-first world as interchangeable.</summary>
     public static RuntimeWorldBinding FromSuef(SuefPreparedWorldGeography geography)
     {
         ArgumentNullException.ThrowIfNull(geography);
         return new RuntimeWorldBinding(SuefPreparedWorldGeography.SignatureFormatVersion,
-            geography.Sha256Hex,geography.RegionalTopology.Parameters.StrategicCellCount);
+            geography.Sha256Hex,geography.RegionalTopology.Parameters.StrategicCellCount,
+            geography.PhysicalIdentity.PhysicalParameters);
     }
 
     public bool Contains(

@@ -13,6 +13,9 @@ permissions:
   contents: read
 jobs:
   identity:
+    # Wide historical cross-platform diagnostic is explicit dispatch only;
+    # focused PR contracts are selected by the reviewed head plan.
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]

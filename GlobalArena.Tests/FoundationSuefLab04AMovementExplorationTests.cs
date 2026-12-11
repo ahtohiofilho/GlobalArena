@@ -138,6 +138,41 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.NotEqual(suefBinding.WorldSignatureSha256Hex,alternateBinding.WorldSignatureSha256Hex);
         Assert.Equal(42UL,alternateBinding.StrategicCellCount);
         Console.WriteLine($"LAB09J format={suefBinding.WorldSignatureFormatVersion} regions={suefBinding.StrategicCellCount} physical={physicalIdentity.TileCount} alternate_regions={alternateBinding.StrategicCellCount} distinct=true");
+        // LAB09K: same physical founder under independently chosen
+        // regional resolutions, including a ratio other than six.
+        var founderOwner=new CivilizationId(1UL);
+        var founderRoster=new CivilizationRuntimeState(new[]{founderOwner});
+        PhysicalWorkerRuntimeState Founders(StrategicCellId region,PhysicalTacticalTileId tile)=>
+            new(new[]{new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(1UL),founderOwner,region,
+                new CommodityId(1U),1_000_000UL,PhysicalWorkerActivity.Other,
+                tacticalTileId:tile,occupation:PhysicalWorkerOccupation.Unassigned)},true,true);
+        var founderRegion=boards.First(p=>p.Value.Contains(start)).Key;
+        var alternateRegion=alternateWorld.Boards.First(p=>p.Value.Contains(start)).Key;
+        var genesis=WorldState.CreateSuefBound(preparedWorld,founderRoster,Founders(founderRegion,Id(start)));
+        var alternateGenesis=WorldState.CreateSuefBound(alternateWorld,founderRoster,Founders(alternateRegion,Id(start)));
+        Assert.Equal(0UL,genesis.Revision);
+        Assert.Equal(suefBinding,genesis.WorldBinding);
+        Assert.Equal(topology.Parameters,genesis.WorldBinding!.SuefPhysicalParameters!.Value);
+        Assert.Equal(alternateBinding,alternateGenesis.WorldBinding);
+        Assert.Equal(Id(start),Assert.Single(genesis.Workers.Workers).TacticalTileId!.Value);
+        Assert.Equal(Id(start),Assert.Single(alternateGenesis.Workers.Workers).TacticalTileId!.Value);
+        Assert.False(genesis.Transport.IsInitialized);
+        Assert.False(genesis.Treasury.IsInitialized);
+        Assert.False(genesis.WorkerOrders.IsInitialized);
+        var genesisHasher=new GlobalArena.Simulation.CanonicalWorldStateHasher();
+        Assert.Equal(genesisHasher.Compute(genesis),genesisHasher.Compute(
+            WorldState.CreateSuefBound(preparedWorld,founderRoster,Founders(founderRegion,Id(start)))));
+        Assert.NotEqual(genesisHasher.Compute(genesis),genesisHasher.Compute(alternateGenesis));
+        var wrongRegion=boards.First(p=>!p.Value.Contains(start)).Key;
+        Assert.Throws<ArgumentException>(()=>WorldState.CreateSuefBound(preparedWorld,founderRoster,
+            Founders(wrongRegion,Id(start))));
+        var lakeRegion=boards.First(p=>p.Value.Contains(lake)).Key;
+        Assert.Throws<ArgumentException>(()=>WorldState.CreateSuefBound(preparedWorld,founderRoster,
+            Founders(lakeRegion,Id(lake))));
+        Assert.Throws<ArgumentException>(()=>WorldState.CreateSuefBound(preparedWorld,founderRoster,
+            Founders(founderRegion,new PhysicalTacticalTileId(new GoldbergParameters(24,0),new StrategicCellId(1UL)))));
+        Assert.Throws<InvalidOperationException>(()=>genesis.WithWorkers(Founders(founderRegion,Id(start))));
+        Console.WriteLine($"LAB09K revision={genesis.Revision} founders={genesis.Workers.Workers.Count} alternate_regions={alternateBinding.StrategicCellCount} physical={physicalIdentity.TileCount} hash_distinct=true");
         var incident = regions.Cells.Where(c => boards[c.Id].Contains(start)).ToArray();
         Assert.NotEmpty(incident);
         var nearby = incident.SelectMany(c => c.AdjacentCellIds.Append(c.Id)).ToHashSet();
