@@ -1089,6 +1089,57 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         }
                         var autonomyEvidence=new FoundationAutonomyDeliveryEvidence(1UL,item,1_000_000UL,
                             conversion.CargoUnitCode,origin,FoundationMixedLocation.Ground(destination.Land),fundedResult);
+                        // LAB08W: independent accounting of one actual
+                        // known paid stop on the mixed voyage. Construct a
+                        // feasible but deliberately nonoptimal witness:
+                        // audit validates its price, not route optimality.
+                        var paidScaleOpening=primitiveVoyage.PreviewCoastalScales(new[]{foreignScale});
+                        var scaledLeg=primitiveLeg with {
+                            SeaPhysicalHalfMicro=checked(primitiveVoyage.SeaQuote(1UL,primitiveLeg.OriginCapabilityMicro)+
+                                primitiveVoyage.SeaQuote(2UL,primitiveLeg.OriginCapabilityMicro)),
+                            CoastalScales=new[]{new FoundationCoastalScaleWitness(1,foreignScale.Access,
+                                foreignScale.PhysicalHalfMicro,foreignScale.TariffHalfMicro)} };
+                        FoundationCoastalRouteResult ScaleRoute(FoundationMaritimeLegQuote leg)=>
+                            primitiveResult with { CostHalfMicro=leg.TotalHalfMicro,
+                                Steps=new[]{Assert.Single(primitiveResult.Steps) with
+                                    { CostHalfMicro=leg.TotalHalfMicro,MaritimeLeg=leg }} };
+                        var scaleEvidence=autonomyEvidence with { Route=ScaleRoute(scaledLeg) };
+                        FoundationMixedRouteAuditResult ScaleAudit(FoundationAutonomyDeliveryEvidence evidence)=>
+                            FoundationMixedRouteAuditor.AuditSuefCoastalScales(paidScaleOpening,
+                                conversion.CargoUnitCode,new[]{evidence});
+                        var auditedScale=ScaleAudit(scaleEvidence);
+                        var scaleReceipt=Assert.Single(auditedScale.Deliveries);
+                        var stationary=Assert.Single(scaleReceipt.CoastalScales);
+                        Assert.Equal(2,stationary.AfterTraversalSteps);
+                        Assert.Equal(foreignScale.InventoryEdge,stationary.InventoryEdge);
+                        Assert.Equal(otherOwner,stationary.InfrastructureOwner!.Value);
+                        Assert.Equal(4,scaleReceipt.Steps.Count);
+                        Assert.All(scaleReceipt.Steps,s=>Assert.NotEqual(s.From,s.To));
+                        Assert.Equal(4_000_000UL,auditedScale.TraversalCargoMicro);
+                        Assert.Equal(1_000_000UL,auditedScale.CoastalScaleCargoMicro);
+                        var scaleLoad=Assert.Single(auditedScale.CoastalScaleLoads);
+                        Assert.Equal(foreignScale.Access,scaleLoad.Access);
+                        Assert.Equal(1_000_000UL,scaleLoad.CargoMicro);
+                        var scaleFactor=GlobalArenaMoneyScale.ExactScaledPerUnit/2_000_000_000_000UL;
+                        Assert.Equal(scaleFactor*1_000_000UL*foreignScale.TariffHalfMicro,auditedScale.ExternalTollsScaled);
+                        Assert.Equal(auditedScale.ExternalTollsScaled,Assert.Single(auditedScale.OwnerTolls).IncomeScaled);
+                        Assert.Equal(otherOwner,Assert.Single(auditedScale.OwnerTolls).Owner);
+                        Assert.Equal(scaleFactor*1_000_000UL*scaledLeg.PhysicalHalfMicro,auditedScale.PhysicalFreightScaled);
+                        Assert.Throws<InvalidOperationException>(()=>FoundationMixedRouteAuditor.AuditSuefAutonomy(
+                            primitiveVoyage,conversion.CargoUnitCode,new[]{scaleEvidence}));
+                        Assert.Throws<InvalidOperationException>(()=>FoundationMixedRouteAuditor.AuditSuefCoastalScales(
+                            realStopPreview,conversion.CargoUnitCode,new[]{scaleEvidence}));
+                        var forgedStop=Assert.Single(scaledLeg.CoastalScales);
+                        foreach(var altered in new[]{forgedStop with { AfterAquaticLinks=0 },
+                            forgedStop with { AfterAquaticLinks=2 },forgedStop with { PhysicalHalfMicro=1UL },
+                            forgedStop with { TariffHalfMicro=0UL }})
+                            Assert.Throws<InvalidOperationException>(()=>ScaleAudit(scaleEvidence with
+                                { Route=ScaleRoute(scaledLeg with { CoastalScales=new[]{altered} }) }));
+                        Assert.Throws<InvalidOperationException>(()=>ScaleAudit(scaleEvidence with
+                            { Route=ScaleRoute(scaledLeg with { CoastalScales=new[]{forgedStop,forgedStop} }) }));
+                        Assert.Throws<ArgumentException>(()=>primitiveVoyage.PreviewCoastalScales(new[]{
+                            foreignScale with { Seller=otherOwner }}));
+                        Console.WriteLine($"LAB08W scale_cargo={auditedScale.CoastalScaleCargoMicro} traversal_cargo={auditedScale.TraversalCargoMicro} owner_credit={auditedScale.ExternalTollsScaled}");
                         var tamperedLeg=fundedLeg with { OriginCapabilityMicro=primitiveLeg.OriginCapabilityMicro };
                         var tamperedStep=Assert.Single(fundedResult.Steps) with { MaritimeLeg=tamperedLeg };
                         Assert.Throws<InvalidOperationException>(()=>FoundationMixedRouteAuditor.AuditSuefAutonomy(

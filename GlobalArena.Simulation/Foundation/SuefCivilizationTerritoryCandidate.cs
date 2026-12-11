@@ -239,7 +239,7 @@ public sealed class SuefPriorAquaticWork
                     permission.Access.Water.Ordinal),
                 crossing.AtoBHalfMicro,checked(2UL*tariff),
                 tariff==0UL?null:row.Owner,quote.ReferenceCargoMicro,quote.ReferenceConstructionMoneyMicro,
-                row.ActivatedCapitalMicro));
+                row.ActivatedCapitalMicro) { Seller=Civilization,Geography=_admission.LandTopology.Identity });
         }
         return Array.AsReadOnly(result.ToArray());
     }
@@ -409,6 +409,8 @@ internal sealed record SuefCoastalScaleQuote(FoundationAquaticBankAccess Access,
     ulong PhysicalHalfMicro,ulong TariffHalfMicro,CivilizationId? InfrastructureOwner,
     ulong ReferenceCargoMicro,ulong ReferenceConstructionMoneyMicro,ulong ActivatedCapitalMicro)
 {
+    internal CivilizationId Seller { get; init; }
+    internal SuefPhysicalGeographyIdentity? Geography { get; init; }
     internal FoundationMixedLocation At=>FoundationMixedLocation.Water(Access.Water);
     internal ulong TotalHalfMicro=>checked(PhysicalHalfMicro+TariffHalfMicro);
 }
