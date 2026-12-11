@@ -21,6 +21,7 @@ internal sealed class SuefBoundNaturalLogistics
 {
     private readonly SuefPreparedWorldGeography _geography;
     private readonly SuefNaturalOpeningPolicy _policy;
+    internal SuefNaturalOpeningPolicy Policy=>_policy;
     private readonly SuefKnownAquaticAdmission _admission;
     private readonly PhysicalTransportInfrastructureRuntimeState _natural;
     private readonly SuefPreparedLandFreight _ground;

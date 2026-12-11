@@ -1,0 +1,137 @@
+using System.Security.Cryptography;
+using System.Text;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+/// <summary>Versioned laboratory economic replay archive. Keep the exact
+/// prepared geography and explicit policy configuration external; verify
+/// their identities even for zero-turn saves. Reconstruct all cash, observed
+/// geography and sparse logistics history from commands and per-turn hashes,
+/// never deserialize caller-selected balances or a prior checkpoint.
+/// Single-writer use; not an authenticated, atomic or optimized game save.</summary>
+internal static class SuefEconomicReplayArchive
+{
+    private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFE1");
+    internal const uint FormatVersion=1U;
+    private const int MaxRows=1_000_000;
+    private const int MaxOpeningBytes=128*1024*1024;
+
+    internal static byte[] PolicyDigest(SuefPhysicalCalendarPolicy time,SuefBoundNaturalLogistics provider,
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy cycle)
+    {
+        if (time.EffortUnitsPerTurn==0U || !ReferenceEquals(settlement.Cargo,cycle.Cargo))
+            throw new ArgumentException("Invalid replay policy.");
+        cycle.RequireValid();
+        using var stream=new MemoryStream();
+        using var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
+        w.Write("GA-SUEF-ECONOMIC-POLICY-V1"); w.Write(time.EffortUnitsPerTurn);
+        var p=provider.Policy; var o=p.Operating; var c=p.Construction;
+        w.Write(o.LandBaseMicro); w.Write(o.ReliefMicro); w.Write(o.ClimateMicro);
+        w.Write(o.DrainageMicro); w.Write(o.TransferMicro); w.Write(o.ProgressiveDrainage);
+        w.Write(c.LandBaseCostMoneyMicro); w.Write(c.CoastBaseCostMoneyMicro);
+        w.Write(c.SeaBaseCostMoneyMicro); w.Write(c.LandHeightSquaredCostMoneyMicro);
+        w.Write(c.IncludeRiverConstructionWidth);
+        void Sensitivity(FoundationLogisticsSensitivityReferences s)
+        { w.Write(s.GroundMicro); w.Write(s.PortMicro); w.Write(s.RiverMicro); }
+        w.Write(p.GroundCargo); w.Write(p.CoastCargo); w.Write(p.SeaRate);
+        Sensitivity(p.Sensitivity); w.Write(p.RiverReferenceFlow);
+        w.Write(p.RiverReferenceCargo); w.Write(p.SeaLearningCargo);
+        Sensitivity(cycle.Sensitivity); w.Write(cycle.RiverReferenceFlowRaw);
+        w.Write(cycle.RiverReferenceCargoMicro); w.Write(cycle.SeaLearningCargoMicro);
+        w.Write(cycle.ReferenceAutonomyHalfEdges); w.Write((uint)cycle.AutonomyLaw);
+        w.Write(cycle.PenaltyMicro); w.Write(cycle.CongestionRelaxation); w.Write(cycle.LearningRelaxation);
+        w.Write(settlement.Cargo.CargoUnitCode);
+        w.Write(settlement.Demand.Commodities.Count);
+        foreach(var item in settlement.Demand.Commodities)
+        {
+            w.Write(item.Value);
+            // Exact cargo factor per whole good, in the existing micro domain.
+            w.Write(settlement.Cargo.CargoMicro(item,1_000_000UL));
+            foreach(var profile in Enum.GetValues<FoundationPhysicalDemandProfile>())
+                w.Write(settlement.Demand.IntensityMicroPerWorker(profile,item));
+        }
+        w.Write(settlement.TaxRates.Count);
+        foreach(var tax in settlement.TaxRates)
+        { w.Write(tax.Civilization.Value); w.Write(tax.GrossRevenueBasisPoints); }
+        w.Write(settlement.MaxProducerPasses); w.Write(settlement.UseTemporalProgressiveDistribution);
+        w.Write(settlement.RequireSafeProgressiveRoutes); w.Write(settlement.UseBoundedSafeProgressiveRoutes);
+        w.Write(settlement.UseExperimentalLocalMarginalAllocation);
+        w.Flush(); return SHA256.HashData(stream.ToArray());
+    }
+
+    internal static void Write(Stream destination,SuefConsecutiveEconomicSession session)
+    {
+        ArgumentNullException.ThrowIfNull(destination); ArgumentNullException.ThrowIfNull(session);
+        using var opening=new MemoryStream(); session.WriteOpening(opening);
+        if (opening.Length>MaxOpeningBytes) throw new InvalidDataException("Opening archive too large.");
+        var accepted=session.Accepted; RequireCount(accepted.Count);
+        int total=0;
+        foreach(var row in accepted)
+        { total=checked(total+row.Witness.Commands.Count); RequireCount(total); }
+        using var w=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
+        w.Write(Magic); w.Write(FormatVersion); w.Write(session.PolicyDigest());
+        w.Write(checked((int)opening.Length)); w.Write(opening.ToArray());
+        w.Write(accepted.Count);
+        foreach(var row in accepted)
+        {
+            w.Write(row.Witness.Commands.Count);
+            foreach(var step in row.Witness.Commands)
+            {
+                w.Write(step.Owner.Value); w.Write(step.Worker.Value);
+                w.Write(step.Origin.FineStrategicCellId.Value); w.Write(step.Target.FineStrategicCellId.Value);
+            }
+            WriteHash(w,row.Hash);
+        }
+        WriteHash(w,new CanonicalWorldStateHasher().Compute(session.Current));
+    }
+
+    internal static SuefConsecutiveEconomicSession Read(Stream source,SuefPreparedWorldGeography geography,
+        SuefPhysicalCalendarPolicy time,SuefBoundNaturalLogistics provider,
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy cycle)
+    {
+        ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(geography);
+        using var r=new BinaryReader(source,Encoding.UTF8,leaveOpen:true);
+        try
+        {
+            if (!Exact(r,Magic.Length).SequenceEqual(Magic) || r.ReadUInt32()!=FormatVersion ||
+                !Exact(r,32).SequenceEqual(PolicyDigest(time,provider,settlement,cycle)))
+                throw new InvalidDataException("Economic archive format or fixed policy mismatch.");
+            int length=r.ReadInt32();
+            if (length<=0 || length>MaxOpeningBytes) throw new InvalidDataException("Invalid opening archive size.");
+            using var opening=new MemoryStream(Exact(r,length),writable:false);
+            var initial=SuefExplorationReplayArchive.Read(opening,geography);
+            // Validate exact provider geography even if there are no cycles.
+            provider.Capture(initial);
+            var result=new SuefConsecutiveEconomicSession(initial,time,provider,settlement,cycle);
+            int count=r.ReadInt32(); RequireCount(count);
+            int total=0;
+            PhysicalTacticalTileId Tile(ulong id)=>new(geography.PhysicalIdentity.PhysicalParameters,new StrategicCellId(id));
+            for(int i=0;i<count;i++)
+            {
+                int n=r.ReadInt32(); RequireCount(n); total=checked(total+n); RequireCount(total);
+                var steps=new SuefFounderStep[n];
+                for(int j=0;j<n;j++)
+                    steps[j]=new(new CivilizationId(r.ReadUInt64()),new PhysicalWorkerId(r.ReadUInt64()),
+                        Tile(r.ReadUInt64()),Tile(r.ReadUInt64()));
+                var expected=ReadHash(r);
+                if (result.Advance(steps).Hash!=expected)
+                    throw new InvalidDataException("Economic archive turn hash mismatch.");
+            }
+            if (new CanonicalWorldStateHasher().Compute(result.Current)!=ReadHash(r) || r.BaseStream.ReadByte()!=-1)
+                throw new InvalidDataException("Economic archive final hash or trailing data mismatch.");
+            return result;
+        }
+        catch(Exception ex) when (ex is EndOfStreamException or ArgumentException or InvalidOperationException or OverflowException)
+        { throw new InvalidDataException("Invalid or truncated SUEF economic archive.",ex); }
+    }
+
+    private static void RequireCount(int count)
+    { if(count<0 || count>MaxRows) throw new InvalidDataException("Economic archive row limit exceeded."); }
+    private static byte[] Exact(BinaryReader r,int length)
+    { var b=r.ReadBytes(length); if(b.Length!=length) throw new EndOfStreamException(); return b; }
+    private static void WriteHash(BinaryWriter w,WorldStateHash hash)
+    { w.Write(hash.FormatVersion); w.Write(Convert.FromHexString(hash.HexDigest)); }
+    private static WorldStateHash ReadHash(BinaryReader r)=>new(r.ReadUInt32(),Convert.ToHexString(Exact(r,32)));
+}
