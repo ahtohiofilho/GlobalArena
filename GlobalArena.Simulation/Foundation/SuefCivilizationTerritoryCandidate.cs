@@ -187,6 +187,63 @@ public sealed class SuefPriorAquaticWork
             Array.AsReadOnly(rights.ToArray()));
     }
 
+    /// <summary>Known coastal stop services, independent of full embarkation.
+    /// Natural beaches need no prior work; built services obey the existing
+    /// title rules. Exact inventory and activated capital evidence are
+    /// required. A stop is not a port license and never changes position.</summary>
+    internal IReadOnlyList<SuefCoastalScaleQuote> CaptureCoastalScales(
+        SuefCivilizationTerritorySnapshot territory,IEnumerable<SuefAquaticTerminalStock> coastalStock,
+        PhysicalTransportInfrastructureRuntimeState inventory)
+    {
+        ArgumentNullException.ThrowIfNull(coastalStock);
+        ArgumentNullException.ThrowIfNull(inventory);
+        if (!inventory.IsInitialized)
+            throw new ArgumentException("Opening coastal inventory required.",nameof(inventory));
+        var rows=coastalStock.ToArray();
+        if (rows.Any(r=>r?.NaturalQuote is null ||
+            r.NaturalQuote.Access.Water.Kind!=FoundationAquaticLocationKind.SeaTile))
+            throw new ArgumentException("Coastal stop requires a sea-land access.",nameof(coastalStock));
+        var rights=CaptureTerminalRights(territory,rows);
+        var byAccess=rows.ToDictionary(r=>r.NaturalQuote.Access);
+        var assets=inventory.Edges.ToDictionary(r=>r.Edge);
+        var result=new List<SuefCoastalScaleQuote>();
+        foreach(var permission in rights.Rights)
+        {
+            if (permission.Right is SuefAquaticTerminalRight.UnownedBuilt or
+                SuefAquaticTerminalRight.ForeignBuiltExcluded) continue;
+            var row=byAccess[permission.Access];
+            if (_admission.CoastalInventoryEdge(permission.Access) is not { } edge ||
+                !assets.TryGetValue(edge,out var asset)) continue;
+            var natural=row.NaturalQuote;
+            if (asset.OwnershipKind!=row.Ownership || asset.InfrastructureOwner!=row.Owner ||
+                asset.FreePhysicalCostMicroPerWholeCargoUnit!=natural.NaturalUnitCostMicro ||
+                asset.CargoMicroAtReferenceLoad!=natural.ReferenceCargoMicro ||
+                asset.NaturalConstructionCostMoneyMicro!=natural.ReferenceConstructionMoneyMicro ||
+                row.ActivatedCapitalMicro>asset.CommittedInvestmentMoneyMicro.GetValueOrDefault())
+                throw new ArgumentException("Coastal stop stock does not match opening inventory.",nameof(inventory));
+            ulong tariff=0;
+            if (permission.Right==SuefAquaticTerminalRight.ForeignBuiltRequiresSettlement)
+            {
+                tariff=asset.ExternalTariffMicroPerWholeCargoUnit;
+                if (tariff==0UL) continue;
+            }
+            var quote=natural with { HypotheticalOwner=row.Owner,
+                HypotheticalActivatedCapitalMicro=row.ActivatedCapitalMicro };
+            var crossing=_admission.WaterFreight.QuotePortAccess(quote)
+                ?? throw new InvalidOperationException("Known coastal stop has no physical quote.");
+            // Initial calibration: one full directional port access price,
+            // half of a complete unload/reload pair. Half-money coordinates
+            // are retained; charge once, not two fictitious traversals.
+            result.Add(new(permission.Access,edge,
+                new(FoundationLogisticsResourceKind.MaritimeAccess,permission.Access.Land.Value,
+                    permission.Access.Water.Ordinal),
+                crossing.AtoBHalfMicro,checked(2UL*tariff),
+                tariff==0UL?null:row.Owner,quote.ReferenceCargoMicro,quote.ReferenceConstructionMoneyMicro,
+                row.ActivatedCapitalMicro));
+        }
+        return Array.AsReadOnly(result.ToArray());
+    }
+
     /// <summary>Opening river-bank rights are derived from the frozen bank
     /// inventory. No substitution of terrestrial or coastal inventory IDs.
     /// This rights-only projection does not execute foreign tariffs; use
@@ -341,4 +398,17 @@ internal sealed class SuefRiverBankInventory
     internal bool BelongsTo(SuefKnownAquaticAdmission admission) => ReferenceEquals(_admission,admission);
     internal SuefRiverBankStock? Read(FoundationAquaticBankAccess access) =>
         _admission.RiverBankResource(access) is { } key ? _stock.GetValueOrDefault(key) : null;
+}
+
+/// <summary>One stationary coastal operation, not a graph traversal or a
+/// terminal license. Shared maritime access identity and one-crossing initial
+/// price reference. No vessel quality field: a stop cannot upgrade a vessel.
+/// Lagged surcharge, nonlinear reset search and audited cargo still pending.</summary>
+internal sealed record SuefCoastalScaleQuote(FoundationAquaticBankAccess Access,
+    PhysicalTacticalEdgeId InventoryEdge,FoundationLogisticsResourceKey Resource,
+    ulong PhysicalHalfMicro,ulong TariffHalfMicro,CivilizationId? InfrastructureOwner,
+    ulong ReferenceCargoMicro,ulong ReferenceConstructionMoneyMicro,ulong ActivatedCapitalMicro)
+{
+    internal FoundationMixedLocation At=>FoundationMixedLocation.Water(Access.Water);
+    internal ulong TotalHalfMicro=>checked(PhysicalHalfMicro+TariffHalfMicro);
 }
