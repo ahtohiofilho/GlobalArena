@@ -746,6 +746,39 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         var closedMarket=AllocateOn(closedGraph);
                         Assert.Equal(0UL,closedMarket.RiverGoodsMicro);
                         Assert.Equal(activated.Ports.ToArray(),prior.Capture(sharedOpening,potentialPorts.Reverse()).Ports.ToArray());
+                        // LAB08N: title and activated capital are separate
+                        // from natural work, and foreign use is not free freight.
+                        var naturalStock=new SuefAquaticTerminalStock(inPort,PhysicalTransportOwnershipKind.NoInfrastructure);
+                        var ownStock=new SuefAquaticTerminalStock(inPort,PhysicalTransportOwnershipKind.Owned,seller,300UL);
+                        var otherOwnStock=new SuefAquaticTerminalStock(otherPort,PhysicalTransportOwnershipKind.Owned,seller,300UL);
+                        var foreignStock=ownStock with { Owner=otherOwner };
+                        var unownedStock=ownStock with { Ownership=PhysicalTransportOwnershipKind.UnownedInfrastructure,Owner=null };
+                        var ownBuilt=noPrior.CaptureTerminalRights(sharedOpening,new[] { ownStock,otherOwnStock });
+                        Assert.All(ownBuilt.Rights,p=>Assert.Equal(SuefAquaticTerminalRight.OwnBuiltAllowed,p.Right));
+                        Assert.Equal(2,ownBuilt.Services.Ports.Count);
+                        var ownBuiltGraph=new SuefFrozenMixedFreight(sharedLand,freight,ownBuilt.Services.Ports,ownBuilt.Services.Links);
+                        Assert.True(ownBuiltGraph.FindRoutes(origin,new[] { opposite })[opposite]!.CostHalfMicro
+                            <priorGraph.FindRoutes(origin,new[] { opposite })[opposite]!.CostHalfMicro);
+                        var naturalDenied=noPrior.CaptureTerminalRights(sharedOpening,new[] { naturalStock,otherOwnStock });
+                        Assert.Equal(SuefAquaticTerminalRight.NoNaturalCoverage,naturalDenied.Rights.Single(p=>p.Access==inPort.Access).Right);
+                        var naturalAllowed=prior.CaptureTerminalRights(sharedOpening,new[] { naturalStock,otherOwnStock });
+                        Assert.Equal(SuefAquaticTerminalRight.NaturalAllowed,naturalAllowed.Rights.Single(p=>p.Access==inPort.Access).Right);
+                        var foreignRight=noPrior.CaptureTerminalRights(sharedOpening,new[] { foreignStock,otherOwnStock });
+                        Assert.Equal(SuefAquaticTerminalRight.ForeignBuiltRequiresSettlement,foreignRight.Rights.Single(p=>p.Access==inPort.Access).Right);
+                        Assert.Equal(otherPort.Access,Assert.Single(foreignRight.Services.Ports).Access);
+                        var foreignGraph=new SuefFrozenMixedFreight(sharedLand,freight,foreignRight.Services.Ports,foreignRight.Services.Links);
+                        Assert.Equal(3_000_000UL,foreignGraph.FindRoutes(origin,new[] { opposite })[opposite]!.CostHalfMicro);
+                        var excluded=Work(3UL,2UL,overlapRows,seller).CaptureTerminalRights(sharedOpening,new[] { foreignStock });
+                        Assert.Equal(SuefAquaticTerminalRight.ForeignBuiltExcluded,Assert.Single(excluded.Rights).Right);
+                        Assert.Empty(excluded.Services.Ports);
+                        var unowned=prior.CaptureTerminalRights(sharedOpening,new[] { unownedStock });
+                        Assert.Equal(SuefAquaticTerminalRight.UnownedBuilt,Assert.Single(unowned.Rights).Right);
+                        Assert.Empty(unowned.Services.Ports);
+                        Assert.Empty(noPrior.CaptureTerminalRights(opening,new[] { ownStock }).Rights);
+                        Assert.Throws<ArgumentException>(()=>noPrior.CaptureTerminalRights(sharedOpening,new[] { ownStock,foreignStock }));
+                        Assert.Throws<ArgumentException>(()=>noPrior.CaptureTerminalRights(sharedOpening,new[] { naturalStock with { ActivatedCapitalMicro=1UL } }));
+                        Assert.Equal(ownBuilt.Rights.ToArray(),noPrior.CaptureTerminalRights(sharedOpening,new[] { otherOwnStock,ownStock }).Rights.ToArray());
+                        Console.WriteLine($"LAB08N own_built={ownBuilt.Services.Ports.Count} foreign_deferred={foreignRight.Rights.Count(p=>p.Right==SuefAquaticTerminalRight.ForeignBuiltRequiresSettlement)} foreign_executable={foreignRight.Services.Ports.Count(p=>p.Access==inPort.Access)}");
                         Console.WriteLine($"LAB08M prior=2 opening=3 eligible_ports={activated.Ports.Count} incomplete_ports={ownOnly.Ports.Count} ferry_goods={priorMarket.RiverGoodsMicro} blocked_ferry_goods={closedMarket.RiverGoodsMicro}");
                         Console.WriteLine($"LAB08L opening={opening.Territory.KnownTiles.Count} shared={expectedKnown.Length} seller={seller} ports={sharedWater.Ports.Count} market_parity=true");
                         Console.WriteLine($"LAB08K known_cells={knownSet.Count} water={knownServices.Water.Count} links={knownServices.Links.Count} admitted_ports={knownServices.Ports.Count} hidden_ports={hiddenServices.Ports.Count} ferry_goods={derivedMarket.RiverGoodsMicro}");
