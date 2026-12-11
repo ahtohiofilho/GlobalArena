@@ -32,6 +32,13 @@ internal sealed record SuefPaidTerminalGrant(CivilizationId Owner,CivilizationId
 internal sealed record SuefPaidGroundGrant(CivilizationId Owner,CivilizationId Seller,
     ulong TariffMicroPerWholeCargoUnit);
 
+internal enum SuefPaidServiceKind : byte { Terminal=1, Ground=2 }
+
+// Owner-issued laboratory command: positive rate grants/changes; zero revokes.
+// No authenticated diplomacy, consent, alliance, or territorial policy is implied.
+internal sealed record SuefPaidServiceOrder(CivilizationId Owner,CivilizationId Seller,
+    SuefPaidServiceKind Kind,ulong TariffMicroPerWholeCargoUnit);
+
 /// <summary>Prepare natural land and coast stock from exact SUEF geography,
 /// never caller-provided edge rows. Capture all sellers from one canonical
 /// exploration session. Knowledge alone cannot authorize embarkation.
@@ -153,6 +160,47 @@ internal sealed class SuefBoundNaturalLogistics
         _natural=PhysicalTransportInfrastructureRuntimeState.CreateInitial(rows);
         _naturalRows=_natural.Edges.ToDictionary(r=>r.Edge);
         _ground=new(_admission.LandTopology,_natural);
+    }
+
+    // Copy only the immutable agreement maps. The expensive prepared
+    // geography, natural stock and bank indexes are shared read-only.
+    private SuefBoundNaturalLogistics(SuefBoundNaturalLogistics source,
+        Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> terminals,
+        Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> ground)
+    {
+        _geography=source._geography; _policy=source._policy; _admission=source._admission;
+        _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
+        _riverBanksByLand=source._riverBanksByLand;
+        _paidRates=terminals; _groundRates=ground;
+        PaidTerminalGrants=Array.AsReadOnly(terminals.OrderBy(p=>p.Key.Owner.Value).ThenBy(p=>p.Key.Seller.Value)
+            .Select(p=>new SuefPaidTerminalGrant(p.Key.Owner,p.Key.Seller,p.Value)).ToArray());
+        PaidGroundGrants=Array.AsReadOnly(ground.OrderBy(p=>p.Key.Owner.Value).ThenBy(p=>p.Key.Seller.Value)
+            .Select(p=>new SuefPaidGroundGrant(p.Key.Owner,p.Key.Seller,p.Value)).ToArray());
+    }
+
+    internal SuefBoundNaturalLogistics ApplyServiceOrders(IEnumerable<CivilizationId> civilizations,
+        IReadOnlyList<SuefPaidServiceOrder> orders)
+    {
+        if(orders.Count==0) return this;
+        var roster=civilizations.ToHashSet();
+        if(orders.Any(o=>o is null||!o.Owner.IsValid||!o.Seller.IsValid||o.Owner==o.Seller||
+            !roster.Contains(o.Owner)||!roster.Contains(o.Seller)||
+            o.Kind is not (SuefPaidServiceKind.Terminal or SuefPaidServiceKind.Ground)||
+            o.TariffMicroPerWholeCargoUnit>ulong.MaxValue/2UL)||
+            orders.Select(o=>(o.Kind,o.Owner,o.Seller)).Distinct().Count()!=orders.Count)
+            throw new ArgumentException("Unique valid directional service orders required.",nameof(orders));
+        var terminals=new Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong>(_paidRates);
+        var ground=new Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong>(_groundRates);
+        foreach(var order in orders)
+        {
+            var map=order.Kind==SuefPaidServiceKind.Terminal?terminals:ground;
+            var key=(order.Owner,order.Seller);
+            if(map.GetValueOrDefault(key)==order.TariffMicroPerWholeCargoUnit)
+                throw new InvalidOperationException("Service order does not change the current agreement.");
+            if(order.TariffMicroPerWholeCargoUnit==0UL) map.Remove(key);
+            else map[key]=order.TariffMicroPerWholeCargoUnit;
+        }
+        return new(this,terminals,ground);
     }
 
     internal void Reserve(Session fork,SuefEdgeFundingOrder order)

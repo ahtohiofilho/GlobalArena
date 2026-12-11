@@ -19,6 +19,7 @@ internal sealed record SuefTimedCloseWitness(
     IReadOnlyList<SuefFounderStep> Commands,
     IReadOnlyList<SuefEdgeFundingOrder> Funding,
     IReadOnlyList<FoundationConstructionWorkerAssignment> Construction,
+    IReadOnlyList<SuefPaidServiceOrder> ServiceOrders,
     IReadOnlyList<FoundationPersistentWorkerSlice> Timeline,
     IReadOnlyList<SuefCalendarMotionEvent> MotionEvents,
     IReadOnlyList<FoundationPriorNodeWork> ClosedWork,
@@ -40,18 +41,20 @@ internal sealed class SuefTimedEconomicClose
     internal SuefBoundNaturalLogistics.Opening Logistics { get; }
     internal SuefEconomicCycle Economic { get; }
     internal SuefTimedCloseWitness Witness { get; }
+    internal SuefBoundNaturalLogistics EffectiveProvider { get; }
 
     private SuefTimedEconomicClose(SuefPhysicalCalendar physical,SuefBoundNaturalLogistics.Opening logistics,
-        SuefEconomicCycle economic,SuefTimedCloseWitness witness)
+        SuefEconomicCycle economic,SuefTimedCloseWitness witness,SuefBoundNaturalLogistics effectiveProvider)
     {
-        Physical=physical; Logistics=logistics; Economic=economic; Witness=witness;
+        Physical=physical; Logistics=logistics; Economic=economic; Witness=witness; EffectiveProvider=effectiveProvider;
     }
 
     internal static SuefTimedEconomicClose Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
         SuefPhysicalCalendarPolicy time,SuefBoundNaturalLogistics provider,
         FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,
         SuefFirstEconomicPublication? previous=null,IEnumerable<SuefEdgeFundingOrder>? funding=null,
-        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null)
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(provider);
@@ -69,8 +72,13 @@ internal sealed class SuefTimedEconomicClose
             throw new ArgumentException("Exact tax roster and cargo policy required.");
         var orders=funding?.ToArray() ?? Array.Empty<SuefEdgeFundingOrder>();
         var assignments=construction?.ToArray() ?? Array.Empty<FoundationConstructionWorkerAssignment>();
-        var physical=SuefPhysicalCalendar.Evaluate(session,commands,time,settlement.Demand,orders,provider,assignments);
-        var opening=physical.CaptureSettlementLogistics(provider,previous);
+        var changes=serviceOrders?.ToArray() ?? Array.Empty<SuefPaidServiceOrder>();
+        var effectiveProvider=provider.ApplyServiceOrders(roster,changes);
+        // All valid orders take effect together for this settlement, not
+        // for already executed physical movement or preceding natural work.
+        var canonicalChanges=changes.OrderBy(o=>o.Kind).ThenBy(o=>o.Owner.Value).ThenBy(o=>o.Seller.Value).ToArray();
+        var physical=SuefPhysicalCalendar.Evaluate(session,commands,time,settlement.Demand,orders,effectiveProvider,assignments);
+        var opening=physical.CaptureSettlementLogistics(effectiveProvider,previous);
         // Supply and worker-backed demand locations must be known to their
         // own civilization, even if not known to every other seller.
         foreach(var lot in physical.Market.SupplyLots)
@@ -88,12 +96,13 @@ internal sealed class SuefTimedEconomicClose
             .SelectMany(p=>p.Value.AdmittedPorts.Select(a=>new SuefAdmittedNaturalTerminal(p.Key,a))).ToArray();
         var witness=new SuefTimedCloseWitness(physical.Before,physical.After,
             physical.Calendar.Presence.ScheduleDigest,time,settlement,policy,provider,
-            physical.Commands,Array.AsReadOnly(orders),Array.AsReadOnly(assignments),physical.Timeline,physical.MotionEvents,Array.AsReadOnly(work),
+            physical.Commands,Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),
+            physical.Timeline,physical.MotionEvents,Array.AsReadOnly(work),
             Array.AsReadOnly(terminals),physical.Market.DemandByCivilization,
             physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History);
         if (!ReferenceEquals(session.Current,physical.Beginning))
             throw new InvalidOperationException("Source changed during close.");
-        return new(physical,opening,economic,witness);
+        return new(physical,opening,economic,witness,effectiveProvider);
     }
 
     /// <summary>Recompute and return fresh evidence, never publish the
@@ -107,11 +116,12 @@ internal sealed class SuefTimedEconomicClose
         if (new CanonicalWorldStateHasher().Compute(session.Current)!=expected.Beginning)
             throw new InvalidOperationException("Close witness has a different beginning state.");
         var replay=Evaluate(session,expected.Commands,expected.TimePolicy,expected.Provider,
-            expected.Settlement,expected.CyclePolicy,previous,expected.Funding,expected.Construction);
+            expected.Settlement,expected.CyclePolicy,previous,expected.Funding,expected.Construction,expected.ServiceOrders);
         var actual=replay.Witness;
         if (actual.Ending!=expected.Ending || actual.ScheduleDigest!=expected.ScheduleDigest ||
             !actual.Funding.SequenceEqual(expected.Funding) ||
             !actual.Construction.SequenceEqual(expected.Construction) ||
+            !actual.ServiceOrders.SequenceEqual(expected.ServiceOrders) ||
             !actual.Timeline.SequenceEqual(expected.Timeline) ||
             !actual.MotionEvents.SequenceEqual(expected.MotionEvents) ||
             !actual.ClosedWork.SequenceEqual(expected.ClosedWork) ||
