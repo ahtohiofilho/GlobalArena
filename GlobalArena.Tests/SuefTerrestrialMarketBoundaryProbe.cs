@@ -2,7 +2,9 @@ using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 
-namespace GlobalArena.Simulation.Foundation;
+using GlobalArena.Simulation.Foundation;
+
+namespace GlobalArena.Tests;
 
 /// <summary>Detached single-lot delivery evidence, not a committed sale.
 /// Price is the existing floor square-root price at the shared physical
