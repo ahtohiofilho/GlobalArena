@@ -539,7 +539,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.True(published09S.State.Treasury.IsInitialized);
         Assert.False(published09S.State.Transport.IsInitialized);
         Assert.Empty(published09S.State.Treasury.LastSettledFreightQuotes);
-        Assert.Equal(CanonicalWorldStateHasher.SuefFirstEconomicCloseFormatVersion,published09S.Hash.FormatVersion);
+        Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefFirstEconomicCloseFormatVersion,published09S.Hash.FormatVersion);
         Assert.Equal(64,published09S.State.SuefEconomicCloseDigest!.Length);
         Assert.Equal(timed09S.Physical.Ending.Workers.Workers.ToArray(),published09S.State.Workers.Workers.ToArray());
         Assert.Equal(timed09S.Physical.Ending.SuefExploration!.KnownByOwner(founderOwner).ToArray(),
@@ -556,9 +556,21 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(published09S.Hash,publishedReplay09S.Hash);
         Assert.Equal(published09S.State.Treasury.Accounts.ToArray(),publishedReplay09S.State.Treasury.Accounts.ToArray());
         Assert.Throws<InvalidOperationException>(()=>published09S.State.AdvanceRevision());
-        Assert.Throws<InvalidOperationException>(()=>published09S.State.PublishVerifiedSuefFirstClose(
-            cargo09Q.CargoUnitCode,new Dictionary<CivilizationId,System.Numerics.BigInteger>(),
-            published09S.State.SuefEconomicCloseDigest!));
+        // White-box boundary regression: Runtime grants Simulation, not Tests,
+        // access to the trusted internal credit transition. Do not widen
+        // production visibility for a test. Use otherwise valid credits so
+        // the rejection demonstrates the closed-state guard itself.
+        var publicationMethod09S=typeof(WorldState).GetMethod("PublishVerifiedSuefFirstClose",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(publicationMethod09S);
+        Assert.True(publicationMethod09S!.IsAssembly);
+        var credits09S=timed09S.Witness.Accounts.ToDictionary(a=>a.Civilization,
+            a=>a.SellerNetScaled+a.RevenueTaxScaled+a.TollIncomeScaled);
+        var duplicate09S=Assert.Throws<System.Reflection.TargetInvocationException>(()=>
+            publicationMethod09S.Invoke(published09S.State,new object[]{
+                cargo09Q.CargoUnitCode,credits09S,published09S.State.SuefEconomicCloseDigest!}));
+        Assert.IsType<InvalidOperationException>(duplicate09S.InnerException);
+        Assert.Contains("unused bound ending state",duplicate09S.InnerException!.Message);
         Assert.Throws<InvalidOperationException>(()=>SuefFirstEconomicPublication.Publish(session09R,
             timed09S.Witness with { Accounts=timed09S.Witness.Accounts.Select(a=>
                 a with { SellerNetScaled=a.SellerNetScaled+1 }).ToArray() }));

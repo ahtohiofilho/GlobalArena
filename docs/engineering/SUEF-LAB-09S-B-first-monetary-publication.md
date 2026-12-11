@@ -7,3 +7,7 @@ Publish only a fresh independently replayed timed close. Zero explicit opening c
 This is an intentionally terminal first close, not a playable multi-turn loop. Do not activate legacy transport, construction, growth, prior work or later turns. Next: consecutive authoritative economic session, persistence of policy/time/receipt history, partial travel and synchronized ordering. Do not infer a balance from test values.
 
 Existing G48 fixture validates exact credits, preserved physical state, v50, zero-sale close, replay parity, tampered money rejection, duplicate first-close rejection. Select FoundationSuefLab04AMovementExplorationTests and CanonicalWorldStateHasherTests because runtime and hash contracts changed. No extra world generation beyond selected existing tests, Godot, depth or full regression. No local build; CI pending. Draft, no merge.
+
+## CI correction
+
+Job 150315582677 failed to compile tests (CS0103 missing hasher namespace, CS1061 inaccessible Runtime internal first-close transition). Qualify the hasher and use a targeted white-box reflection assertion of the internal transition, with otherwise valid complete credits, checking the actual closed-state guard. Explicitly assert internal visibility; no public credit API or widened friend assembly. Same two selected classes; no Runtime, solver, hash or production behavior change. CI rerun pending.
