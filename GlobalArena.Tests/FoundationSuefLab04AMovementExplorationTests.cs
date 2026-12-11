@@ -960,7 +960,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         {
             Assert.Equal(1_000_000UL, market.Aggregate(0UL, (sum,d) => checked(sum+d.GoodsMicro)));
             Assert.Equal(1_000_000UL, market.Aggregate(0UL, (sum,d) => checked(sum+d.CargoMicro)));
-            var local = Assert.Single(market.Where(d => d.Destination == route[0]));
+            var local = Assert.Single(market, d => d.Destination == route[0]);
             Assert.Equal(0UL, local.FreeFreightRateMicro);
             Assert.Single(local.PhysicalRoute);
             var remote = market.Where(d => d.Destination == route[^1]).ToArray();
