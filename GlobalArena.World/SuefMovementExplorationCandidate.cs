@@ -30,6 +30,7 @@ public sealed class SuefMovementExplorationCandidate
     public int StepCount { get; private set; }
     public long EffortSpent { get; private set; }
     public long RiverCutoffRaw { get; }
+    internal SuefRetentionIntegratedCandidate PhysicalSurface => _surface;
 
     public SuefMovementExplorationCandidate(SuefRetentionIntegratedCandidate surface,
         PhysicalTacticalTileId start, long? riverCutoffRaw = null)

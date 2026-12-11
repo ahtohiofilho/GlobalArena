@@ -158,10 +158,65 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         AuditFog(scout, topology, 4_000_000);
         AuditRiverCrossing(surface, topology);
         Console.WriteLine($"LAB04A G8/G48 seed={world.Seed} lake={lake.Value} detour_steps={around.Length-1} from_region={from.Value} to_region={to.Value} crossing_steps={scout.StepCount} explored={scout.KnownTiles.Count}");
+        AuditPhysicalInfrastructure(surface, scout, crossing.Select(Id).ToArray());
         AuditMultipleAnchors(scout, topology, regions, boards, from, to,
             sourceAnchor, destinationAnchor, Land, Adjacent);
         AuditRegionalAlternativeComparison(surface, topology, regions, boards, Land, Adjacent);
         AuditMixedRegionalSurface(surface, topology, regions, boards, Land, Adjacent);
+    }
+
+    private static void AuditPhysicalInfrastructure(SuefRetentionIntegratedCandidate surface,
+        SuefMovementExplorationCandidate scout, PhysicalTacticalTileId[] crossing)
+    {
+        Assert.True(crossing.Length >= 3);
+        var a = crossing[0];
+        var b = crossing[1];
+        var c = crossing[2];
+        var ledger = new SuefPhysicalInfrastructureCandidate(surface);
+        var route = new[] { a, b, c };
+        var reverse = route.Reverse().ToArray();
+        var loop = new[] { a, b, a, b, c };
+        var footprint = ledger.KnownFootprint(scout, route);
+        Assert.Collection(footprint, _ => { }, _ => { });
+        Assert.Equal(footprint.ToArray(), ledger.KnownFootprint(scout, reverse).ToArray());
+        Assert.Equal(footprint.ToArray(), ledger.KnownFootprint(scout, loop).ToArray());
+        var ab = Assert.Single(ledger.KnownFootprint(scout, new[] { a, b }));
+        var bc = Assert.Single(ledger.KnownFootprint(scout, new[] { b, c }));
+        Assert.NotEqual(ab, bc);
+        Assert.Equal(0L, ledger.TotalCompletedCapital);
+        Assert.Equal(0L, ledger.ExistingFootprintCapital(scout, route));
+        var position = scout.Position;
+        var known = scout.KnownTiles.ToArray();
+        int steps = scout.StepCount;
+        long spent = scout.EffortSpent;
+        long effort = RouteEffort(scout, route);
+        Assert.Equal(ab, ledger.RecordCompletedIncrement(scout, a, b, 100));
+        // Same asset reused from the reverse direction, not a second stock.
+        Assert.Equal(ab, ledger.RecordCompletedIncrement(scout, b, a, 25));
+        Assert.Equal(bc, ledger.RecordCompletedIncrement(scout, b, c, 50));
+        Assert.Equal(125L, ledger.CompletedCapitalAt(ab));
+        Assert.Equal(50L, ledger.CompletedCapitalAt(bc));
+        Assert.Equal(175L, ledger.TotalCompletedCapital);
+        Assert.Equal(2, ledger.InvestedEdgeCount);
+        Assert.Equal(125L, ledger.ExistingFootprintCapital(scout, new[] { a, b }));
+        Assert.Equal(175L, ledger.ExistingFootprintCapital(scout, route));
+        Assert.Equal(175L, ledger.ExistingFootprintCapital(scout, reverse));
+        Assert.Equal(175L, ledger.ExistingFootprintCapital(scout, loop));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ledger.RecordCompletedIncrement(scout, a, b, 0));
+        Assert.Throws<ArgumentException>(() => ledger.RecordCompletedIncrement(scout, a, default, 1));
+        Assert.Throws<ArgumentException>(() => ledger.KnownFootprint(scout, new[] { a, b, b }));
+        Assert.Throws<ArgumentException>(() => ledger.CompletedCapitalAt(default));
+        Assert.Throws<OverflowException>(() => ledger.RecordCompletedIncrement(scout, a, b, long.MaxValue));
+        Assert.Equal(175L, ledger.TotalCompletedCapital);
+        Assert.Equal(125L, ledger.CompletedCapitalAt(ab));
+        Assert.Equal(2, ledger.InvestedEdgeCount);
+        // Capital ledger alone does not activate a movement benefit.
+        Assert.Equal(effort, RouteEffort(scout, route));
+        Assert.Equal(position, scout.Position);
+        Assert.Equal(known, scout.KnownTiles.ToArray());
+        Assert.Equal(steps, scout.StepCount);
+        Assert.Equal(spent, scout.EffortSpent);
+        Console.WriteLine($"LAB06A physical_assets={ledger.InvestedEdgeCount} capital={ledger.TotalCompletedCapital} reverse_capital={ledger.ExistingFootprintCapital(scout, reverse)} loop_capital={ledger.ExistingFootprintCapital(scout, loop)}");
     }
 
     private static void AuditMixedRegionalSurface(
@@ -743,6 +798,12 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(SuefExplorationStepResult.Moved, scout.TryStep(a));
         Assert.Equal(2L * (dry + 1), scout.EffortSpent);
         Assert.Equal(2, scout.StepCount);
+        var infrastructure = new SuefPhysicalInfrastructureCandidate(surface);
+        var crossing = infrastructure.RecordCompletedIncrement(scout, a, b, 1);
+        Assert.Equal(new PhysicalTacticalEdgeId(topology.Parameters, river.Residual.Edge), crossing);
+        Assert.Equal(crossing, Assert.Single(infrastructure.KnownFootprint(scout, new[] { b, a })));
+        Assert.Equal(1L, infrastructure.TotalCompletedCapital);
+        Assert.Equal(dry + 1, scout.KnownStepEffort(a, b));
         AuditMinimumEffort(scout, surface, topology);
         AuditFog(scout, topology, cutoff);
         Assert.Throws<ArgumentException>(() => scout.RenderForReview(4, cutoff + 1));
