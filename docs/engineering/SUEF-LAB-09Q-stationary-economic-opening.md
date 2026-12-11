@@ -1,0 +1,11 @@
+# LAB-09Q — stationary SUEF economic opening
+
+Base #1113 / 3cd57d83b3d3c58f83d986137e70eb0b8a784509: five successful checks, focused job 77 seconds. No merge.
+
+Add one read-only end-to-end adapter from exact verified pre-economic SUEF session to the existing persistent temporal projector, native market input projector and detached audited economic cycle. Single stationary whole-turn slice per actual canonical worker; production only for actual productive activity and occupation, demand according to existing explicit activity policy. Existing founder output is an explicit quote, not evidence of new terrain productivity. No caller-supplied presence, production, demand, delivery or history rows. Require identical cargo instance and exact tax roster. Reject traveling workers because SUEF edge-duration/calendar evidence is not yet available. Exploration accepted steps occur before this preview, never silently converted into timed travel.
+
+Natural logistics capture and market source must cite the same canonical opening hash. Reuse shared SUEF market, accounting and congestion/consolidation derivation; ordinal 1 is a preview only. No cash credit, no turn/revision advance, no signed journal, no active infrastructure, prior work, automatic production, agriculture/mineral suitability integration or demographic policy. The preview cannot be published or chained as an authoritative close. No new economic formula or alternative solver.
+
+Reuse existing G48 coastal/distant-owner fixture; actual producer with explicit output and nonproducer, exact presence/effort/demand/supply, all goods sold locally (unknown remote destination not admitted), archive round-trip and money parity, idle workers generate demand but no sales, reject missing tax scope and travel. One selected class: FoundationSuefLab04AMovementExplorationTests. No change to existing temporal projector, market or legacy state/hash; no added world generation, Godot, depth, historical hash matrix or full regression. CI pending; no local compilation.
+
+Next gate: actual time-bearing SUEF worker events and a verified monetary opening/close. Do not conflate stationary preview with a production calendar or treasury settlement.
