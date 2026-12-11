@@ -1197,6 +1197,73 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         var beachNext=beachHistoryScope.FreezeCoastalScales(voyageLand,autonomyReference,autonomyLaw,beachHistory,250_000U);
                         Assert.DoesNotContain(beachNext.Autonomy.Graph.Links,l=>l.PortAccess==desertScale.Access);
                         Assert.Equal(0UL,beachNext.Read(desertScale.Access)!.TariffHalfMicro);
+                        // LAB09A: independent edge-scan oracle only in the
+                        // existing fixture. Production enumerates known land
+                        // adjacency, never the whole physical planet.
+                        var knownCoastTiles=voyageOpening.Territory.KnownTiles
+                            .Select(tile=>tile.FineStrategicCellId).ToHashSet();
+                        var expectedCoasts=topology.Edges.Where(e=>e.IncidentCellIds.All(knownCoastTiles.Contains) &&
+                            e.IncidentCellIds.Count(id=>surface.SurfaceAt(id)==FoundationFineSurfaceKind.Land)==1 &&
+                            e.IncidentCellIds.Count(id=>surface.SurfaceAt(id)==FoundationFineSurfaceKind.OpenWater)==1)
+                            .Select(e=>new FoundationAquaticBankAccess(
+                                e.IncidentCellIds.Single(id=>surface.SurfaceAt(id)==FoundationFineSurfaceKind.Land),
+                                Water(e.IncidentCellIds.Single(id=>surface.SurfaceAt(id)==FoundationFineSurfaceKind.OpenWater))))
+                            .ToHashSet();
+                        Assert.Contains(coastNatural.Access,expectedCoasts);
+                        Assert.Contains(outPort.Access,expectedCoasts);
+                        Assert.True(expectedCoasts.SetEquals(admission.KnownCoastalAccesses(voyageOpening.Territory)));
+                        var ownCoastEdge=admission.CoastalInventoryEdge(outPort.Access)!.Value;
+                        var coastalRows=expectedCoasts.Select(access=>
+                        {
+                            var physical=admission.CoastalInventoryEdge(access)!.Value;
+                            var owner=physical==coastEdge?otherOwner:physical==ownCoastEdge?seller:(CivilizationId?)null;
+                            return new PhysicalTransportEdgeRuntimeRecord(physical,
+                                owner.HasValue?PhysicalTransportOwnershipKind.Owned:PhysicalTransportOwnershipKind.NoInfrastructure,
+                                owner,500_000UL,1_000_000UL,physical==coastEdge?100_000UL:0UL,100UL);
+                        }).ToArray();
+                        var completeInventory=PhysicalTransportInfrastructureRuntimeState.CreateInitial(coastalRows)
+                            .RecordMoneyInvestment(otherOwner,coastEdge,300UL)
+                            .RecordMoneyInvestment(seller,ownCoastEdge,300UL);
+                        var activeCoastal=new Dictionary<PhysicalTacticalEdgeId,ulong>
+                            { [coastEdge]=300UL,[ownCoastEdge]=0UL };
+                        var completeStock=noPrior.CaptureKnownCoastalStock(voyageOpening,completeInventory,activeCoastal);
+                        Assert.True(expectedCoasts.SetEquals(completeStock.Select(p=>p.NaturalQuote.Access)));
+                        Assert.Equal(expectedCoasts.Count,completeStock.Count);
+                        Assert.Equal(0UL,Assert.Single(completeStock,p=>p.NaturalQuote.Access==outPort.Access).ActivatedCapitalMicro);
+                        Assert.Equal(300UL,Assert.Single(completeStock,p=>p.NaturalQuote.Access==coastNatural.Access).ActivatedCapitalMicro);
+                        Assert.Throws<ArgumentException>(()=>noPrior.CaptureKnownCoastalStock(voyageOpening,
+                            completeInventory,new Dictionary<PhysicalTacticalEdgeId,ulong>{[coastEdge]=300UL}));
+                        Assert.Throws<ArgumentException>(()=>noPrior.CaptureKnownCoastalStock(voyageOpening,
+                            completeInventory,new Dictionary<PhysicalTacticalEdgeId,ulong>{[coastEdge]=301UL,[ownCoastEdge]=0UL}));
+                        Assert.Throws<ArgumentException>(()=>noPrior.CaptureKnownCoastalStock(voyageOpening,
+                            PhysicalTransportInfrastructureRuntimeState.CreateInitial(coastalRows.Where(row=>row.Edge!=coastEdge)),activeCoastal));
+                        SuefAquaticResourceScope CompleteScope(SuefPriorAquaticWork work)=>
+                            work.CaptureCompleteCoastalScope(voyageOpening,completeInventory,activeCoastal,null,
+                                new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
+                                1_000_000L,1_000_000UL,500_000UL);
+                        var completeScope=CompleteScope(noPrior);
+                        var completeOpening=completeScope.FreezeCoastalScales(voyageLand,autonomyReference,autonomyLaw);
+                        Assert.True(expectedCoasts.SetEquals(completeScope.RepriceScales(null,0U).Select(p=>p.Access)));
+                        Assert.Equal(2,completeOpening.Autonomy.Graph.Links.Count(l=>l.PortAccess.HasValue));
+                        Assert.Equal(foreignScale.PhysicalHalfMicro,completeOpening.Read(coastNatural.Access)!.PhysicalHalfMicro);
+                        Assert.Equal(foreignScale.TariffHalfMicro,completeOpening.Read(coastNatural.Access)!.TariffHalfMicro);
+                        Assert.Equal(1_000_000UL,completeOpening.Read(outPort.Access)!.PhysicalHalfMicro);
+                        Assert.Equal(FoundationMaritimeAutonomyPreview.CapabilityScale,
+                            completeOpening.Autonomy.OriginCapability(outPort.Access));
+                        foreach(var natural in completeStock.Where(p=>p.Ownership==PhysicalTransportOwnershipKind.NoInfrastructure))
+                        {
+                            Assert.NotNull(completeOpening.Read(natural.NaturalQuote.Access));
+                            Assert.DoesNotContain(completeOpening.Autonomy.Graph.Links,l=>l.PortAccess==natural.NaturalQuote.Access);
+                        }
+                        var hostileComplete=CompleteScope(Work(1UL,null,null,seller))
+                            .FreezeCoastalScales(voyageLand,autonomyReference,autonomyLaw);
+                        Assert.Null(hostileComplete.Read(coastNatural.Access));
+                        Assert.DoesNotContain(hostileComplete.Autonomy.Graph.Links,l=>l.PortAccess==coastNatural.Access);
+                        var earlierCoasts=admission.KnownCoastalAccesses(sharedOpening.Territory).ToHashSet();
+                        Assert.True(earlierCoasts.IsSubsetOf(expectedCoasts));
+                        Assert.True(earlierCoasts.SetEquals(noPrior.CaptureKnownCoastalStock(sharedOpening,
+                            completeInventory,activeCoastal).Select(p=>p.NaturalQuote.Access)));
+                        Console.WriteLine($"LAB09A known_coasts={expectedCoasts.Count} prior_known={earlierCoasts.Count} transfer_rights=2 scale_only={expectedCoasts.Count-2}");
                         // LAB08Y: use an explicitly favorable coastal quote
                         // on the same real G48 geometry, not a production
                         // calibration. Short autonomy makes the stop worthwhile.

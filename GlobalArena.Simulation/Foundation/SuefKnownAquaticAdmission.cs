@@ -71,6 +71,24 @@ public sealed class SuefKnownAquaticAdmission
         return null;
     }
 
+    /// <summary>Enumerate every known land/open-water boundary exactly
+    /// once, using only incident edges of known land. No full planet scan,
+    /// fog reveal, or permission to transfer cargo.</summary>
+    internal IReadOnlyList<FoundationAquaticBankAccess> KnownCoastalAccesses(SuefRevealedTerritorySnapshot territory)
+    {
+        var land=LandTopology.CaptureTerritory(territory);
+        var known=territory.KnownTiles.Select(t=>t.FineStrategicCellId).ToHashSet();
+        var result=new List<FoundationAquaticBankAccess>();
+        foreach(var tile in land.Land)
+        {
+            var id=tile.FineStrategicCellId;
+            foreach(var neighbor in _topology.Cells[checked((int)id.Value-1)].AdjacentCellIds)
+                if(known.Contains(neighbor) && _surface.SurfaceAt(neighbor)==FoundationFineSurfaceKind.OpenWater)
+                    result.Add(new(id,FoundationAquaticLocation.Sea(neighbor)));
+        }
+        return Array.AsReadOnly(result.OrderBy(p=>p.Land.Value).ThenBy(p=>p.Water.Ordinal).ToArray());
+    }
+
     public SuefKnownAquaticServices Capture(SuefMovementExplorationCandidate scout,
         IEnumerable<FoundationAquaticPortQuote> eligiblePorts)
     {

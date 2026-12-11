@@ -46,7 +46,8 @@ public sealed class SuefFrozenMixedFreight
     }
 
     internal SuefFrozenMixedFreight(SuefFrozenLandFreight land, SuefPhysicalGeographyIdentity identity,
-        IEnumerable<FoundationSpillMixedLink> aquaticQuotes, SuefRiverBankInventory? riverBanks=null)
+        IEnumerable<FoundationSpillMixedLink> aquaticQuotes, SuefRiverBankInventory? riverBanks=null,
+        IEnumerable<FoundationMixedLocation>? stationaryWater=null)
     {
         ArgumentNullException.ThrowIfNull(land);
         if (land.Identity != identity || (riverBanks is not null && riverBanks.Identity!=identity))
@@ -68,7 +69,13 @@ public sealed class SuefFrozenMixedFreight
         var ordered = links.Select(Canonical).OrderBy(l => l.A.Kind).ThenBy(l => l.A.Ordinal)
             .ThenBy(l => l.B.Kind).ThenBy(l => l.B.Ordinal).ToArray();
         Links = Array.AsReadOnly(ordered);
-        _locations = groundNodes.Concat(ordered.SelectMany(l => new[] { l.A,l.B })).Distinct()
+        // Isolated known coastal water may have a stationary resource but
+        // no navigable adjacency. Register position only, never a route.
+        var stationary=stationaryWater?.ToArray() ?? Array.Empty<FoundationMixedLocation>();
+        if (stationary.Any(n=>n.Kind!=FoundationMixedLocationKind.SeaTile || n.Ordinal==0UL ||
+            n.Ordinal>(ulong)Identity.TileCount))
+            throw new ArgumentException("Invalid stationary water position.",nameof(stationaryWater));
+        _locations = groundNodes.Concat(ordered.SelectMany(l => new[] { l.A,l.B })).Concat(stationary).Distinct()
             .OrderBy(n => n.Kind).ThenBy(n => n.Ordinal).ToArray();
         _nodes = _locations.Select((n,i) => (n,Id:(ulong)i+1UL)).ToDictionary(x => x.n,x => x.Id);
         _adj = new();
