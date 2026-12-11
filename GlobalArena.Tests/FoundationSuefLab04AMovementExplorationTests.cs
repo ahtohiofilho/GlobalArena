@@ -779,6 +779,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var bc = Assert.Single(ledger.KnownFootprint(scout, new[] { b, c }));
         Assert.NotEqual(ab, bc);
         AuditActivatedConstructionProjection(ledger, scout, route, ab, bc);
+        SuefMonetaryRoutingAudit.Run(surface, ledger, scout);
         Assert.Equal(0L, ledger.TotalCompletedCapital);
         Assert.Equal(0L, ledger.ExistingFootprintCapital(scout, route));
         var position = scout.Position;
