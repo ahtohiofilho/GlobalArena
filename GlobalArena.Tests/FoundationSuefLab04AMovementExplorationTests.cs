@@ -1032,8 +1032,8 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                             Assert.Equal(sale.Route.CostHalfMicro,sale.AutonomyRoute!.CostHalfMicro);
                             if(sale.Source!=sale.Destination)
                             {
-                                var expected=sale.Source==aTile?fundedResult:fundedReverse;
-                                Assert.Equal(expected.CostHalfMicro,sale.Route.CostHalfMicro);
+                                var expectedVoyageRoute=sale.Source==aTile?fundedResult:fundedReverse;
+                                Assert.Equal(expectedVoyageRoute.CostHalfMicro,sale.Route.CostHalfMicro);
                                 Assert.Single(sale.AutonomyRoute.Steps);
                             }
                         }
