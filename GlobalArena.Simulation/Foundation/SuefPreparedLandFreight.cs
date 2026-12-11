@@ -75,6 +75,7 @@ public sealed class SuefPreparedLandFreight
         if (!seller.IsValid) throw new ArgumentException("Valid seller required.", nameof(seller));
         var known = _topology.Capture(scout);
         var graph = new Dictionary<ulong, List<FoundationPhysicalTradeRouteCandidatePlanner.GraphEdge>>();
+        var mixedLinks = new List<FoundationSpillMixedLink>();
         int quoted = 0;
         foreach (var edge in known.Crossings)
         {
@@ -99,9 +100,13 @@ public sealed class SuefPreparedLandFreight
                 list.Add(new(b.FineStrategicCellId.Value, edge.Edge, rate, 0UL, null));
             }
             Add(edge.A, edge.B); Add(edge.B, edge.A);
+            mixedLinks.Add(new(FoundationMixedLocation.Ground(edge.A.FineStrategicCellId),
+                FoundationMixedLocation.Ground(edge.B.FineStrategicCellId), FoundationMixedFreightLinkKind.Ground,
+                rate, rate, row.CargoMicroAtReferenceLoad, GroundEdge: edge.Edge.FineStrategicEdgeId,
+                InventoryEdge: edge.Edge, InfrastructureOwner: row.InfrastructureOwner));
             quoted++;
         }
-        return new(_topology.Identity, seller, scout.RiverCutoffRaw, known.Land, graph, quoted);
+        return new(_topology.Identity, seller, scout.RiverCutoffRaw, known.Land, graph, quoted, mixedLinks);
     }
 }
 
@@ -117,13 +122,18 @@ public sealed class SuefFrozenLandFreight
     public long RiverCutoffRaw { get; }
     public int KnownLandCount => _known.Count;
     public int QuotedCrossingCount { get; }
+    internal IReadOnlyList<PhysicalTacticalTileId> KnownLand { get; }
+    internal IReadOnlyList<FoundationSpillMixedLink> MixedGroundLinks { get; }
 
     internal SuefFrozenLandFreight(SuefPhysicalGeographyIdentity identity, CivilizationId seller,
         long cutoff, IReadOnlyList<PhysicalTacticalTileId> known,
-        Dictionary<ulong, List<FoundationPhysicalTradeRouteCandidatePlanner.GraphEdge>> graph, int quoted)
+        Dictionary<ulong, List<FoundationPhysicalTradeRouteCandidatePlanner.GraphEdge>> graph, int quoted,
+        IReadOnlyList<FoundationSpillMixedLink> mixedLinks)
     {
         Identity = identity; Seller = seller; RiverCutoffRaw = cutoff;
         _known = known.ToHashSet(); _graph = graph; QuotedCrossingCount = quoted;
+        KnownLand = Array.AsReadOnly(known.ToArray());
+        MixedGroundLinks = Array.AsReadOnly(mixedLinks.ToArray());
     }
 
     public IReadOnlyDictionary<PhysicalTacticalTileId, SuefFrozenLandRoute?> FindRoutes(

@@ -1,0 +1,118 @@
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+/// <summary>Explicitly permitted physical water adjacency. This is an input
+/// to the detached graph, not a new discovery or operating authorization.</summary>
+public readonly record struct SuefAdmittedWaterLink(FoundationAquaticLocation A, FoundationAquaticLocation B);
+
+/// <summary>Immutable directed mixed quote on an explicit accessible subset.
+/// Reuse the existing monetary route tree over dense internal node indices,
+/// never reinterpret these indices as physical tiles or infrastructure.
+/// No legacy signed graph is fabricated. Water permission is explicitly
+/// supplied by caller, pending canonical discovery and vessel eligibility.
+/// No maritime autonomy, toll, or authoritative temporal close yet.</summary>
+public sealed class SuefFrozenMixedFreight
+{
+    private readonly Dictionary<FoundationMixedLocation, ulong> _nodes;
+    private readonly FoundationMixedLocation[] _locations;
+    private readonly Dictionary<ulong,List<FoundationPhysicalTradeRouteCandidatePlanner.GraphEdge>> _adj;
+    private readonly Dictionary<(ulong From, ulong To), FoundationSpillMixedLink> _witnesses = new();
+    public SuefPhysicalGeographyIdentity Identity { get; }
+    public CivilizationId Seller { get; }
+    public IReadOnlyList<FoundationSpillMixedLink> Links { get; }
+    public int LocationCount => _locations.Length;
+
+    public SuefFrozenMixedFreight(SuefFrozenLandFreight land, SuefPreparedAquaticFreight water,
+        IEnumerable<FoundationAquaticPortQuote> permittedPorts,
+        IEnumerable<SuefAdmittedWaterLink> permittedWaterLinks)
+    {
+        ArgumentNullException.ThrowIfNull(land);
+        ArgumentNullException.ThrowIfNull(water);
+        ArgumentNullException.ThrowIfNull(permittedPorts);
+        ArgumentNullException.ThrowIfNull(permittedWaterLinks);
+        if (land.Identity != water.Identity)
+            throw new ArgumentException("Mixed providers must describe the same physical geography.");
+        Identity = land.Identity; Seller = land.Seller;
+        var groundNodes = land.KnownLand.Select(t => FoundationMixedLocation.Ground(t.FineStrategicCellId)).ToHashSet();
+        var links = land.MixedGroundLinks.ToList();
+        foreach (var port in permittedPorts)
+        {
+            var quote = water.QuotePortAccess(port);
+            if (quote is null || !groundNodes.Contains(quote.A))
+                throw new ArgumentException("Unquoted or unknown terminal.");
+            links.Add(quote);
+        }
+        foreach (var pair in permittedWaterLinks)
+        {
+            var quote = water.QuoteWaterLink(pair.A,pair.B);
+            if (quote is null) throw new ArgumentException("Unquoted aquatic adjacency.");
+            links.Add(quote);
+        }
+        static FoundationSpillMixedLink Canonical(FoundationSpillMixedLink l) =>
+            ((int)l.A.Kind, l.A.Ordinal).CompareTo(((int)l.B.Kind, l.B.Ordinal)) <= 0 ? l :
+                l with { A = l.B, B = l.A, AtoBHalfMicro = l.BtoAHalfMicro, BtoAHalfMicro = l.AtoBHalfMicro };
+        var ordered = links.Select(Canonical).OrderBy(l => l.A.Kind).ThenBy(l => l.A.Ordinal)
+            .ThenBy(l => l.B.Kind).ThenBy(l => l.B.Ordinal).ToArray();
+        Links = Array.AsReadOnly(ordered);
+        _locations = groundNodes.Concat(ordered.SelectMany(l => new[] { l.A,l.B })).Distinct()
+            .OrderBy(n => n.Kind).ThenBy(n => n.Ordinal).ToArray();
+        _nodes = _locations.Select((n,i) => (n,Id:(ulong)i+1UL)).ToDictionary(x => x.n,x => x.Id);
+        _adj = new();
+        foreach (var link in ordered)
+        {
+            if (link.A == link.B || link.AtoBHalfMicro == 0UL || link.BtoAHalfMicro == 0UL ||
+                link.AtoBHalfMicro == ulong.MaxValue || link.BtoAHalfMicro == ulong.MaxValue ||
+                link.SellerTariffHalfMicro != 0UL)
+                throw new ArgumentException("Invalid mixed quote.");
+            ulong a = _nodes[link.A], b = _nodes[link.B];
+            void Add(ulong from,ulong to,ulong rate)
+            {
+                if (!_witnesses.TryAdd((from,to),link))
+                    throw new ArgumentException("Duplicate physical adjacency.");
+                if (!_adj.TryGetValue(from,out var list)) _adj.Add(from,list = new());
+                // RouteFrom uses Other/rate only; Edge is not consulted.
+                // Non-ground links have no transport-edge identity. Use
+                // default strictly inside the search adapter, never in the
+                // route witness or physical resource ledger.
+                list.Add(new(to,link.InventoryEdge.GetValueOrDefault(),rate,0UL,null));
+            }
+            Add(a,b,link.AtoBHalfMicro); Add(b,a,link.BtoAHalfMicro);
+        }
+    }
+
+    public IReadOnlyDictionary<FoundationMixedLocation,FoundationSpillMixedRoute?> FindRoutes(
+        FoundationMixedLocation source, IEnumerable<FoundationMixedLocation> targets)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        if (!_nodes.TryGetValue(source,out ulong start))
+            throw new ArgumentException("Unknown mixed origin.",nameof(source));
+        var ordered = targets.Distinct().OrderBy(t => t.Kind).ThenBy(t => t.Ordinal).ToArray();
+        var tree = FoundationPhysicalTradeRouteCandidatePlanner.RouteFrom(start,Seller,_adj,_locations.Length);
+        var result = new Dictionary<FoundationMixedLocation,FoundationSpillMixedRoute?>();
+        foreach (var target in ordered)
+        {
+            if (!_nodes.TryGetValue(target,out ulong at) || tree.TotalRate[checked((int)at)] == ulong.MaxValue)
+            {
+                result.Add(target,null); continue;
+            }
+            ulong total = tree.TotalRate[checked((int)at)];
+            var route = new List<FoundationSpillMixedLink>();
+            ulong audited = 0UL;
+            while (at != start)
+            {
+                ulong previous = tree.Previous[checked((int)at)];
+                var link = _witnesses[(previous,at)];
+                audited = checked(audited + (link.A == _locations[checked((int)previous-1)]
+                    ? link.AtoBHalfMicro : link.BtoAHalfMicro));
+                route.Add(link);
+                at = previous;
+            }
+            if (total != audited) throw new InvalidOperationException("Mixed witness cost mismatch.");
+            route.Reverse();
+            result.Add(target,new(total,Array.AsReadOnly(route.ToArray())));
+        }
+        return new System.Collections.ObjectModel.ReadOnlyDictionary<FoundationMixedLocation,FoundationSpillMixedRoute?>(result);
+    }
+}
