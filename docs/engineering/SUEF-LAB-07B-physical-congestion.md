@@ -1,0 +1,13 @@
+# LAB-07B — Congestion on shared SUEF physical resources (2026-12-11)
+
+Base #1066 / 6b545312cfe7f1fe6dcaf43daf75fb102301ef3c. All three triggered workflows green. Focused job 149798524089: 111/111, 41.6338s tests, approximately 95s total; 24 classes, zero extensive economic cases. LAB07A actual synthetic loads: ground 18, river entry 21, opposite bank 4, maritime bank 17, mouth river half 17; five finite resources.
+
+## No new congestion implementation
+
+SUEF load adapter already returns FoundationLogisticsResourceLoad with existing keys. Feed its actual fixture output directly to FoundationLogisticsResourceCongestionPreview.Next, using explicit test profiles. No parallel implementation or new wrapper. Existing quartic, capital-sensitive sensitivity, surcharge-only relaxation and universal finite-capacity response preserved. Existing preview is not authoritative freight. Do not infer a final capacity-law choice from using its current universal response. Test references (capacity 20, sensitivity ground 50000, ports 1000000, river 500000, denominator 4, free rates in half-money-micro) are synthetic numerical inputs, NOT new production calibration. Actual geographical capacity/price seeding, thermal permission and settled cargo remain pending.
+
+Verify one quote per finite resource, shared observed cargo, symmetric terrestrial/port surcharges and directional river surcharges for explicitly asymmetric free rates. Equal load/equal profiles yield equal maritime and river-bank responses. Different bank usage remains independent. Idle resources retain history and relax toward zero; a completed-capital counterfactual uses existing free-cost response (capital 300/reference 100) and increases the existing universal capacity 20->40 without erasing prior surcharge. Other resources unchanged relative to the same next cycle without upgrade. No finite sea resource added. Preserve ordering determinism. No extra world generation, no new test case class, no full network materialization. This establishes compatibility, not integrated economic performance or actual activation.
+
+## CI preflight
+
+Only the existing LAB test class and documentation change relative to #1066. No application changes, no workflow modification, no full authorization. Expected 24-class selective floor plus genuine impacted test consumers; zero extensive economic cases. Existing full integration and economic baseline gates remain mandatory. No local C# compilation. Draft, CI pending, no merge. Next extend physical load accounting to separate consolidation memory (including open sea/mouth sea half), using approved relative 100/40/10 and 2x recovery inertia without revising policy.
