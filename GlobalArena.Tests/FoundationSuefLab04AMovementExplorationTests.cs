@@ -1263,6 +1263,66 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.True(earlierCoasts.IsSubsetOf(expectedCoasts));
                         Assert.True(earlierCoasts.SetEquals(noPrior.CaptureKnownCoastalStock(sharedOpening,
                             completeInventory,activeCoastal).Select(p=>p.NaturalQuote.Access)));
+                        // LAB09B: the same physical coast is paid by the
+                        // first seller and owned by the second. The second
+                        // seller does not inherit the distant scout's map.
+                        var secondVoyageTerritory=new SuefCivilizationTerritoryCandidate(otherOwner,localScout);
+                        secondVoyageTerritory.Observe(otherOwner,voyageScout);
+                        var secondVoyageSnapshot=secondVoyageTerritory.Freeze();
+                        var secondVoyageLand=secondVoyageSnapshot.FreezeLand(landProvider);
+                        var secondWork=new SuefPriorAquaticWork(admission,otherOwner,1UL,null,null,new[]{seller,otherOwner});
+                        var ownScale=Assert.Single(secondWork.CaptureCoastalScales(secondVoyageSnapshot,
+                            new[]{coastStock},CoastInventory(100_000UL)));
+                        Assert.Equal(0UL,ownScale.TariffHalfMicro);
+                        Assert.Equal(foreignScale.Resource,ownScale.Resource);
+                        var secondScope=new SuefAquaticResourceScope(freight,new[]{coastalQuote,outPort},
+                            new[]{allowed.Last()},new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
+                            1_000_000L,1_000_000UL,500_000UL,seller:otherOwner,coastalScales:new[]{ownScale});
+                        var sellersForHistory=new Dictionary<CivilizationId,SuefAquaticResourceScope>
+                            { [seller]=combinedHistoryScope,[otherOwner]=secondScope };
+                        var landsForHistory=new Dictionary<CivilizationId,SuefFrozenLandFreight>
+                            { [seller]=voyageLand,[otherOwner]=secondVoyageLand };
+                        var sharedHistoryScope=new SuefAquaticResourceScope.Shared(sellersForHistory);
+                        var bothOpening=sharedHistoryScope.Freeze(landsForHistory,autonomyReference,autonomyLaw);
+                        var secondLeg=transferLeg with { DepartureTariffHalfMicro=0UL };
+                        var secondEvidence=transferEvidence with { Route=ScaleRoute(secondLeg) };
+                        var bothTraffic=new Dictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>>
+                            { [seller]=new[]{scaleEvidence},[otherOwner]=new[]{secondEvidence} };
+                        var bothHistory=sharedHistoryScope.Next(bothOpening,conversion.CargoUnitCode,bothTraffic,4U,2U);
+                        var bothCoast=Assert.Single(bothHistory.Quotes,q=>q.Profile.Resource==foreignScale.Resource);
+                        Assert.Equal(3_000_000UL,bothCoast.ObservedCargoMicro);
+                        Assert.Equal(sharedCoastalLoad,bothCoast);
+                        Assert.Equal(combinedHistory.Memory[coastMemoryKey],bothHistory.Memory[coastMemoryKey]);
+                        Assert.Equal(4,bothHistory.Quotes.Count);
+                        var bothNext=sharedHistoryScope.Freeze(landsForHistory,autonomyReference,autonomyLaw,bothHistory,250_000U);
+                        Assert.Equal(nextScale.PhysicalHalfMicro,bothNext.Sellers[seller].Read(foreignScale.Access)!.PhysicalHalfMicro);
+                        Assert.Equal(nextScale.PhysicalHalfMicro,bothNext.Sellers[otherOwner].Read(foreignScale.Access)!.PhysicalHalfMicro);
+                        Assert.Equal(foreignScale.TariffHalfMicro,bothNext.Sellers[seller].Read(foreignScale.Access)!.TariffHalfMicro);
+                        Assert.Equal(0UL,bothNext.Sellers[otherOwner].Read(foreignScale.Access)!.TariffHalfMicro);
+                        Assert.DoesNotContain(bothNext.Sellers[otherOwner].Autonomy.Prior!.Quotes,
+                            q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.RiverBankAccess);
+                        var unknownSecond=topology.Cells.First(c=>surface.SurfaceAt(c.Id)==FoundationFineSurfaceKind.Land &&
+                            !bothNext.Sellers[otherOwner].Autonomy.Graph.Locations.Contains(FoundationMixedLocation.Ground(c.Id))).Id;
+                        Assert.Null(bothNext.Sellers[otherOwner].FindRoute(entry.Land,unknownSecond));
+                        Assert.Equal(2,bothNext.Sellers[otherOwner].Autonomy.Prior!.Quotes.Count);
+                        var idleBoth=new Dictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>>
+                            { [seller]=Array.Empty<FoundationAutonomyDeliveryEvidence>(),[otherOwner]=Array.Empty<FoundationAutonomyDeliveryEvidence>() };
+                        var bothIdle=sharedHistoryScope.Next(bothNext,conversion.CargoUnitCode,idleBoth,4U,2U);
+                        Assert.Equal(idleCoast,Assert.Single(bothIdle.Quotes,q=>q.Profile.Resource==foreignScale.Resource));
+                        Assert.Throws<ArgumentException>(()=>sharedHistoryScope.Next(bothOpening,conversion.CargoUnitCode,
+                            new Dictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>>{[seller]=new[]{scaleEvidence}},4U,2U));
+                        Assert.Throws<ArgumentException>(()=>sharedHistoryScope.Next(bothOpening,conversion.CargoUnitCode,
+                            new Dictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>>
+                                { [seller]=new[]{scaleEvidence},[otherOwner]=new[]{secondEvidence with { DeliveryOrdinal=1UL }} },4U,2U));
+                        Assert.Throws<ArgumentException>(()=>new SuefAquaticResourceScope.Shared(sellersForHistory)
+                            .Freeze(landsForHistory,autonomyReference,autonomyLaw,bothHistory));
+                        var conflictingScope=new SuefAquaticResourceScope(freight,new[]{coastalQuote,outPort},
+                            new[]{allowed.Last()},new FoundationLogisticsSensitivityReferences(50_000U,900_000U,500_000U),
+                            1_000_000L,1_000_000UL,500_000UL,seller:otherOwner,coastalScales:new[]{ownScale});
+                        Assert.Throws<ArgumentException>(()=>new SuefAquaticResourceScope.Shared(
+                            new Dictionary<CivilizationId,SuefAquaticResourceScope>
+                                { [seller]=combinedHistoryScope,[otherOwner]=conflictingScope }));
+                        Console.WriteLine($"LAB09B sellers=2 shared_resources={bothHistory.Quotes.Count} coast_load={bothCoast.ObservedCargoMicro} shared_rate={nextScale.PhysicalHalfMicro}");
                         Console.WriteLine($"LAB09A known_coasts={expectedCoasts.Count} prior_known={earlierCoasts.Count} transfer_rights=2 scale_only={expectedCoasts.Count-2}");
                         // LAB08Y: use an explicitly favorable coastal quote
                         // on the same real G48 geometry, not a production

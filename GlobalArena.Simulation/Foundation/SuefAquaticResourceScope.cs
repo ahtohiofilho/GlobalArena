@@ -306,6 +306,19 @@ internal sealed class SuefAquaticResourceScope
     {
         var loads=new Dictionary<FoundationLogisticsResourceKey,ulong>();
         var observed=new Dictionary<FoundationUseConsolidationKey,ulong>();
+        Accumulate(traffic,coastalLoads,loads,observed);
+        var next=FoundationLogisticsResourceCongestionPreview.Next(_profiles.Values,
+            loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,prior?.Quotes);
+        var memory=FoundationUniversalUseConsolidationPreview.Next(_references,observed,
+            prior?.Memory ?? new Dictionary<FoundationUseConsolidationKey,uint>(),learningRelaxation);
+        return new(this,next,memory);
+    }
+
+    private void Accumulate(IEnumerable<FoundationMixedDirectedCargoLoad> traffic,
+        IEnumerable<FoundationCoastalScaleCargoLoad>? coastalLoads,
+        Dictionary<FoundationLogisticsResourceKey,ulong> loads,
+        Dictionary<FoundationUseConsolidationKey,ulong> observed)
+    {
         foreach(var row in traffic)
         {
             if (row.Kind==FoundationMixedFreightLinkKind.Ground) continue;
@@ -326,11 +339,123 @@ internal sealed class SuefAquaticResourceScope
             var key=FoundationUniversalUseConsolidationPreview.Finite(stop.Resource);
             observed[key]=checked(observed.GetValueOrDefault(key)+row.CargoMicro);
         }
-        var next=FoundationLogisticsResourceCongestionPreview.Next(_profiles.Values,
-            loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,prior?.Quotes);
-        var memory=FoundationUniversalUseConsolidationPreview.Next(_references,observed,
-            prior?.Memory ?? new Dictionary<FoundationUseConsolidationKey,uint>(),learningRelaxation);
-        return new(this,next,memory);
+    }
+
+    /// <summary>Fixed-roster detached cross-seller aquatic history. Physical
+    /// profiles and learning references form a union, not a sum of capacities.
+    /// Each opening sees only its own scope and the corresponding prior rows.
+    /// Knowledge/capital/rights changes and canonical turn persistence are
+    /// intentionally outside this increment.</summary>
+    internal sealed class Shared
+    {
+        private readonly Dictionary<CivilizationId,SuefAquaticResourceScope> _scopes;
+        private readonly Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile> _profiles=new();
+        private readonly Dictionary<FoundationUseConsolidationKey,ulong> _references=new();
+
+        internal Shared(IReadOnlyDictionary<CivilizationId,SuefAquaticResourceScope> scopes)
+        {
+            ArgumentNullException.ThrowIfNull(scopes);
+            _scopes=scopes.ToDictionary(p=>p.Key,p=>p.Value);
+            if (_scopes.Count==0 || _scopes.Any(p=>!p.Key.IsValid || p.Value is null || p.Value._seller!=p.Key) ||
+                _scopes.Values.Select(p=>p._identity).Distinct().Count()!=1 ||
+                _scopes.Values.Select(p=>p._seaReference).Distinct().Count()!=1)
+                throw new ArgumentException("Shared aquatic history requires one geography and explicit distinct seller scopes.",nameof(scopes));
+            foreach(var scope in _scopes.Values)
+            {
+                foreach(var p in scope._profiles)
+                {
+                    if (_profiles.TryGetValue(p.Key,out var old) && old!=p.Value)
+                        throw new ArgumentException("Conflicting shared physical resource profiles.",nameof(scopes));
+                    _profiles[p.Key]=p.Value;
+                }
+                foreach(var p in scope._references)
+                {
+                    if (_references.TryGetValue(p.Key,out ulong old) && old!=p.Value)
+                        throw new ArgumentException("Conflicting shared learning references.",nameof(scopes));
+                    _references[p.Key]=p.Value;
+                }
+            }
+        }
+
+        internal sealed class History
+        {
+            internal Shared Owner { get; }
+            internal IReadOnlyList<FoundationLogisticsResourceQuote> Quotes { get; }
+            internal IReadOnlyDictionary<FoundationUseConsolidationKey,uint> Memory { get; }
+            private readonly Dictionary<CivilizationId,SuefAquaticHistory> _views;
+            internal History(Shared owner,IReadOnlyList<FoundationLogisticsResourceQuote> quotes,
+                IReadOnlyDictionary<FoundationUseConsolidationKey,uint> memory)
+            {
+                Owner=owner;
+                Quotes=Array.AsReadOnly(quotes.ToArray());
+                Memory=new System.Collections.ObjectModel.ReadOnlyDictionary<FoundationUseConsolidationKey,uint>(
+                    memory.ToDictionary(p=>p.Key,p=>p.Value));
+                _views=owner._scopes.ToDictionary(p=>p.Key,p=>new SuefAquaticHistory(p.Value,
+                    Quotes.Where(q=>p.Value._profiles.ContainsKey(q.Profile.Resource)).ToArray(),
+                    Memory.Where(m=>p.Value._references.ContainsKey(m.Key)).ToDictionary(m=>m.Key,m=>m.Value)));
+            }
+            internal SuefAquaticHistory View(CivilizationId seller)=>_views[seller];
+        }
+
+        internal sealed class Opening
+        {
+            internal Shared Owner { get; }
+            internal History? Prior { get; }
+            internal uint Penalty { get; }
+            internal IReadOnlyDictionary<CivilizationId,SuefCoastalScaleOpening> Sellers { get; }
+            internal Opening(Shared owner,History? prior,uint penalty,
+                Dictionary<CivilizationId,SuefCoastalScaleOpening> sellers)
+            {
+                Owner=owner; Prior=prior; Penalty=penalty;
+                Sellers=new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,SuefCoastalScaleOpening>(sellers);
+            }
+        }
+
+        internal Opening Freeze(IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight> land,
+            ulong referenceAutonomyHalfEdges,FoundationMaritimeAutonomyLaw law,History? prior=null,uint penalty=0U)
+        {
+            ArgumentNullException.ThrowIfNull(land);
+            if (!_scopes.Keys.ToHashSet().SetEquals(land.Keys) ||
+                (prior is not null && !ReferenceEquals(prior.Owner,this)))
+                throw new ArgumentException("Shared opening must use its own complete roster and history.");
+            return new(this,prior,penalty,_scopes.ToDictionary(p=>p.Key,p=>p.Value.FreezeCoastalScales(
+                land[p.Key],referenceAutonomyHalfEdges,law,prior?.View(p.Key),penalty)));
+        }
+
+        internal History Next(Opening opening,string cargoUnitCode,
+            IReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>> deliveries,
+            uint congestionRelaxation,uint learningRelaxation)
+        {
+            ArgumentNullException.ThrowIfNull(opening);
+            ArgumentNullException.ThrowIfNull(deliveries);
+            if (!ReferenceEquals(opening.Owner,this) ||
+                (opening.Prior is not null && !ReferenceEquals(opening.Prior.Owner,this)) ||
+                !_scopes.Keys.ToHashSet().SetEquals(deliveries.Keys) ||
+                !_scopes.Keys.ToHashSet().SetEquals(opening.Sellers.Keys))
+                throw new ArgumentException("Shared close requires every seller exactly once, including idle sellers.");
+            var loads=new Dictionary<FoundationLogisticsResourceKey,ulong>();
+            var observed=new Dictionary<FoundationUseConsolidationKey,ulong>();
+            var ordinals=new HashSet<ulong>();
+            foreach(var pair in _scopes.OrderBy(p=>p.Key.Value))
+            {
+                var seller=pair.Key; var scope=pair.Value; var service=opening.Sellers[seller];
+                var autonomy=service.Autonomy;
+                if (!service.HistoryBound || !ReferenceEquals(autonomy.Scope,scope) ||
+                    !ReferenceEquals(autonomy.Prior,opening.Prior?.View(seller)) || autonomy.Penalty!=opening.Penalty)
+                    throw new ArgumentException("Seller opening does not match shared prior.");
+                scope.RequireOpening(autonomy.Graph,autonomy.Prior,autonomy.Penalty);
+                var rows=deliveries[seller];
+                if (rows is null || rows.Any(row=>row is null || !ordinals.Add(row.DeliveryOrdinal)))
+                    throw new ArgumentException("Duplicate or invalid global delivery ordinal.");
+                var audit=FoundationMixedRouteAuditor.AuditSuefCoastalScales(service,cargoUnitCode,rows);
+                scope.Accumulate(audit.Loads,audit.CoastalScaleLoads,loads,observed);
+            }
+            var next=FoundationLogisticsResourceCongestionPreview.Next(_profiles.Values,
+                loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,opening.Prior?.Quotes);
+            var memory=FoundationUniversalUseConsolidationPreview.Next(_references,observed,
+                opening.Prior?.Memory ?? new Dictionary<FoundationUseConsolidationKey,uint>(),learningRelaxation);
+            return new(this,next,memory);
+        }
     }
 }
 
