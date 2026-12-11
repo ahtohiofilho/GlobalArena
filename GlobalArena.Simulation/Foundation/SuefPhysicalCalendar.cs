@@ -25,6 +25,7 @@ internal sealed record SuefPhysicalCalendarPolicy(uint EffortUnitsPerTurn)
 /// Multi-turn travel, signed events and monetary publication are separate.</summary>
 internal sealed class SuefPhysicalCalendar
 {
+    private readonly Session _endingSession;
     internal WorldState Beginning { get; }
     internal WorldState Ending { get; }
     internal WorldStateHash Before { get; }
@@ -34,16 +35,27 @@ internal sealed class SuefPhysicalCalendar
     internal FoundationTemporalEconomicTurnInputs Calendar { get; }
     internal FoundationPhysicalCommodityMarketInputs Market { get; }
 
-    private SuefPhysicalCalendar(WorldState beginning,WorldState ending,SuefFounderStep[] commands,
+    private SuefPhysicalCalendar(WorldState beginning,Session ending,SuefFounderStep[] commands,
         FoundationPersistentWorkerSlice[] timeline,FoundationTemporalEconomicTurnInputs calendar,
         FoundationPhysicalCommodityMarketInputs market)
     {
-        Beginning=beginning; Ending=ending;
+        _endingSession=ending;
+        Beginning=beginning; Ending=ending.Current;
         var hasher=new CanonicalWorldStateHasher();
-        Before=hasher.Compute(beginning); After=hasher.Compute(ending);
+        Before=hasher.Compute(beginning); After=hasher.Compute(Ending);
         Commands=Array.AsReadOnly(commands);
         Timeline=Array.AsReadOnly(timeline);
         Calendar=calendar; Market=market;
+    }
+
+    // Freeze settlement visibility only after verified completed movements.
+    // No access to the mutable fork escapes this calendar.
+    internal SuefBoundNaturalLogistics.Opening CaptureSettlementLogistics(SuefBoundNaturalLogistics provider)
+    {
+        var opening=provider.Capture(_endingSession);
+        if (opening.StateHash!=After)
+            throw new InvalidOperationException("Settlement logistics does not match verified ending state.");
+        return opening;
     }
 
     internal static SuefPhysicalCalendar Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
@@ -100,6 +112,6 @@ internal sealed class SuefPhysicalCalendar
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(beginning,calendar,demand);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");
-        return new(beginning,fork.Current,steps,ordered,calendar,market);
+        return new(beginning,fork,steps,ordered,calendar,market);
     }
 }
