@@ -104,6 +104,98 @@ internal static class SuefMonetaryRoutingAudit
             FoundationPhysicalTradeRouteCandidatePlanner.Reconstruct(source, source, second));
         Assert.Equal(second.TotalRate[Index(target)],
             SuefPhysicalRouteFreightProbe.Observe(footprint, scout, detour, upgraded).FreeCostMicro);
+        // The market must consume the selected monetary witnesses, not
+        // the manually supplied LAB08A route. Use a second scout on the
+        // same physical world, with a reached producer and known triangle.
+        var producerScout = new SuefMovementExplorationCandidate(surface, source, scout.RiverCutoffRaw);
+        Assert.Equal(SuefExplorationStepResult.Moved, producerScout.TryStep(middle));
+        Assert.Equal(SuefExplorationStepResult.Moved, producerScout.TryStep(target));
+        var item = new CommodityId(1U);
+        var buyer = new CivilizationId(2UL);
+        var lot = new FoundationPhysicalSupplyLot(source, seller,
+            PhysicalWorkerOccupation.Agriculture, item, 1, 1_000_000UL);
+        var demand = new[]
+        {
+            new FoundationPhysicalCommodityDemandLine(source, seller, item, 1, 1_000_000UL),
+            new FoundationPhysicalCommodityDemandLine(middle, buyer, item, 1, 4_000_000UL),
+            new FoundationPhysicalCommodityDemandLine(target, seller, item, 1, 8_000_000UL),
+            new FoundationPhysicalCommodityDemandLine(target, buyer, item, 1, 8_000_000UL)
+        };
+        var cargo = new FoundationCommodityCargoConversionPolicy("suef-lab08c-vector", new[]
+        {
+            new FoundationCommodityCargoConversion(item, 1_000_000UL)
+        });
+        var loadProbe = new SuefPhysicalLoadProbe(surface, scout.RiverCutoffRaw);
+        (ulong Remote, ulong Middle, ulong Target, ulong Traversed) Evaluate(
+            PhysicalTransportInfrastructureRuntimeState stock, bool improved)
+        {
+            var tree = FoundationPhysicalTradeRouteCandidatePlanner.RouteFrom(Node(source), seller,
+                Prepare(topology, footprint, producerScout, stock), topology.Cells.Count);
+            var routes = new[] { middle, target }.ToDictionary(t => t,
+                t => (IReadOnlyList<PhysicalTacticalTileId>)
+                    FoundationPhysicalTradeRouteCandidatePlanner.Reconstruct(source, t, tree));
+            Assert.Equal(improved ? detour : direct, routes[target].ToArray());
+            var deliveries = SuefTerrestrialMarketBoundaryProbe.AllocateWitnessedLot(
+                footprint, producerScout, stock, lot, demand, routes, cargo, 0U);
+            Assert.Equal(1_000_000UL, deliveries.Aggregate(0UL, (sum,d) => checked(sum + d.GoodsMicro)));
+            Assert.Equal(1_000_000UL, deliveries.Aggregate(0UL, (sum,d) => checked(sum + d.CargoMicro)));
+            Assert.All(deliveries, d => Assert.Equal(tree.TotalRate[Index(d.Destination)], d.FreeFreightRateMicro));
+            ulong CargoAt(PhysicalTacticalTileId tile) => deliveries.Where(d => d.Destination == tile)
+                .Aggregate(0UL, (sum,d) => checked(sum + d.CargoMicro));
+            ulong middleCargo = CargoAt(middle), targetCargo = CargoAt(target);
+            Assert.True(middleCargo > 0UL && targetCargo > 0UL && CargoAt(source) > 0UL);
+            var legs = deliveries.Where(d => d.PhysicalRoute.Count > 1)
+                .Select(d => new SuefGroundCargoLeg(d.PhysicalRoute, d.CargoMicro)).ToArray();
+            var projected = loadProbe.ProjectWithConsolidation(producerScout, legs, Array.Empty<SuefAquaticCargoLeg>());
+            FoundationLogisticsResourceKey Key(PhysicalTacticalEdgeId edge) =>
+                new(FoundationLogisticsResourceKind.GroundCrossing, edge.FineStrategicEdgeId.Value);
+            var loads = projected.Finite.ToDictionary(d => d.Resource, d => d.CargoMicro);
+            Assert.Equal(2, loads.Count);
+            Assert.Equal(improved ? checked(middleCargo + targetCargo) : middleCargo, loads[Key(ab)]);
+            Assert.Equal(improved ? targetCargo : 0UL, loads.GetValueOrDefault(Key(bc)));
+            Assert.Equal(improved ? 0UL : targetCargo, loads.GetValueOrDefault(Key(ac)));
+            ulong traversed = loads.Values.Aggregate(0UL, (sum,x) => checked(sum + x));
+            Assert.Equal(checked(middleCargo + (improved ? 2UL : 1UL) * targetCargo), traversed);
+            // Frozen free rates are whole-edge micro-money, whereas the
+            // existing mixed-resource profile stores doubled half-rate units.
+            // Congestion/consolidation update only after allocation.
+            var profiles = stock.Edges.Select(row =>
+            {
+                ulong rate = checked(2UL * FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(row));
+                return new FoundationLogisticsResourceProfile(Key(row.Edge), rate, rate,
+                    row.CargoMicroAtReferenceLoad, 50_000U,
+                    row.CommittedInvestmentMoneyMicro.GetValueOrDefault(), row.NaturalConstructionCostMoneyMicro);
+            }).ToArray();
+            var next = FoundationLogisticsResourceCongestionPreview.Next(profiles, projected.Finite, 4U);
+            var references = profiles.ToDictionary(p => FoundationUniversalUseConsolidationPreview.Finite(p.Resource),
+                p => p.NaturalReferenceCargoMicro);
+            var learning = FoundationUniversalUseConsolidationPreview.Next(references, projected.Observed,
+                new Dictionary<FoundationUseConsolidationKey,uint>(), 2U);
+            Assert.Equal(3, next.Count);
+            foreach (var q in next)
+            {
+                ulong load = loads.GetValueOrDefault(q.Profile.Resource);
+                Assert.Equal(load, q.ObservedCargoMicro);
+                var k = FoundationUniversalUseConsolidationPreview.Finite(q.Profile.Resource);
+                uint residual = learning.GetValueOrDefault(k, FoundationGroundUseConsolidationPreview.ShareScale);
+                if (load == 0)
+                {
+                    Assert.Equal(0UL, q.ForwardNextSurchargeHalfMicro);
+                    Assert.Equal(FoundationGroundUseConsolidationPreview.ShareScale, residual);
+                }
+                else
+                {
+                    Assert.True(residual < FoundationGroundUseConsolidationPreview.ShareScale);
+                    Assert.Equal(projected.Observed[k], load);
+                }
+                Assert.Equal(q.ForwardNextSurchargeHalfMicro, q.ReverseNextSurchargeHalfMicro);
+            }
+            return (checked(middleCargo + targetCargo), middleCargo, targetCargo, traversed);
+        }
+        var beforeMarket = Evaluate(natural, false);
+        var afterMarket = Evaluate(upgraded, true);
+        Assert.True(afterMarket.Remote > beforeMarket.Remote);
+        Console.WriteLine($"LAB08C natural_remote={beforeMarket.Remote} upgraded_remote={afterMarket.Remote} natural_traversed={beforeMarket.Traversed} upgraded_traversed={afterMarket.Traversed} allocated_goods=1000000 finite_and_learning_from_deliveries=true");
         // Same geometry, changed committed stock: build a new frozen quote
         // and tree. The old tree remains the old quote, never a current answer.
         Assert.Equal(1_500_000UL, first.TotalRate[Index(target)]);
