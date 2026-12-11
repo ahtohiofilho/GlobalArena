@@ -1,0 +1,71 @@
+using GlobalArena.Runtime;
+using GlobalArena.World;
+using Session=GlobalArena.Runtime.WorldState.SuefGenesisExploration;
+
+namespace GlobalArena.Simulation.Foundation;
+
+/// <summary>Terrestrial construction after each worker's movement prefix.
+/// Use existing neutral work and progress law; share simultaneous completion
+/// equally, with deterministic micro-unit rounding. No activation, no
+/// additional money debit, no production or travel during construction.
+/// Orders are explicitly supplied each turn, not persistent worker intent.</summary>
+internal static class SuefTerrestrialConstructionCalendar
+{
+    internal static void Apply(Session fork,IReadOnlyList<FoundationConstructionWorkerAssignment> assignments,
+        Dictionary<PhysicalWorkerId,uint> cursor,List<FoundationPersistentWorkerSlice> timeline)
+    {
+        if(assignments.Count==0) return;
+        const uint whole=FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro;
+        var people=fork.Current.Workers.Workers.ToDictionary(w=>w.Id);
+        var projects=fork.Current.Constructions.Projects.ToDictionary(p=>p.Id);
+        var seen=new HashSet<PhysicalWorkerId>();
+        foreach(var assignment in assignments)
+        {
+            if(assignment is null || !seen.Add(assignment.Worker) ||
+                !people.TryGetValue(assignment.Worker,out var worker) ||
+                worker.Activity is PhysicalWorkerActivity.Traveling or PhysicalWorkerActivity.Military ||
+                cursor[worker.Id]>=whole || worker.TacticalTileId is not { } tile ||
+                !projects.TryGetValue(assignment.ProjectId,out var project) ||
+                project.IsComplete || project.IsActivated || worker.Owner!=project.Investor ||
+                !fork.KnownLand(worker.Owner).Crossings.Any(c=>c.Edge==project.Edge&&(c.A==tile||c.B==tile)))
+                throw new InvalidOperationException("Construction needs one owned unfinished incident project and available worker time.");
+        }
+        foreach(var group in assignments.GroupBy(a=>a.ProjectId).OrderBy(g=>g.Key))
+        {
+            var project=projects[group.Key];
+            var team=group.Select(a=>a.Worker).OrderBy(w=>w.Value).ToArray();
+            var starts=team.ToDictionary(w=>w,w=>cursor[w]);
+            var spent=team.ToDictionary(w=>w,_=>0UL);
+            var boundaries=starts.Values.Append(whole).Distinct().OrderBy(t=>t).ToArray();
+            var progress=new FoundationConstructionProgress(project.FundedMoneyMicro,
+                project.RequiredWorkMicro,project.CompletedWorkMicro);
+            // Neutral individual productivity is exactly one work micro per
+            // time micro under the existing native law. No new coefficient.
+            if(FoundationConstructionWorkPolicy.NeutralIndividualProductivityMicro!=whole)
+                throw new InvalidOperationException("Explicit non-neutral construction time conversion required.");
+            ulong total=0;
+            for(int i=0;i+1<boundaries.Length&&!progress.IsComplete;i++)
+            {
+                uint from=boundaries[i],to=boundaries[i+1];
+                var active=team.Where(w=>starts[w]<=from).ToArray();
+                ulong capacity=checked((ulong)active.Length*(to-from));
+                var result=progress.Apply(capacity);
+                ulong each=result.UsedEffortMicro/(ulong)active.Length;
+                ulong remainder=result.UsedEffortMicro%(ulong)active.Length;
+                for(int j=0;j<active.Length;j++)
+                    spent[active[j]]=checked(spent[active[j]]+each+((ulong)j<remainder?1UL:0UL));
+                total=checked(total+result.UsedEffortMicro);
+                progress=result.Progress;
+            }
+            if(total>0UL) fork.RecordVerifiedTerrestrialWork(project.Id,total);
+            foreach(var id in team)
+            {
+                if(spent[id]==0UL) continue; // completed before this worker arrives
+                uint duration=checked((uint)spent[id]);
+                timeline.Add(new(id,people[id].TacticalTileId!.Value,starts[id],duration,
+                    PhysicalWorkerActivity.Other,PhysicalWorkerOccupation.Unassigned,project.Id));
+                cursor[id]=checked(starts[id]+duration);
+            }
+        }
+    }
+}

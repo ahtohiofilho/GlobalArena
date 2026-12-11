@@ -117,6 +117,23 @@ public sealed partial class WorldState
                 Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
         }
 
+        // Trusted calendar progress only; never debit again, activate stock,
+        // change the worker census, or expose a public work injection API.
+        internal void RecordVerifiedTerrestrialWork(ulong projectId,ulong workMicro)
+        {
+            var project=Current.Constructions.Projects.SingleOrDefault(p=>p.Id==projectId);
+            if (project is null || project.IsActivated || workMicro==0UL ||
+                workMicro>project.RemainingWorkMicro || !Current.Treasury.HasClosedEconomicCycle)
+                throw new InvalidOperationException("Invalid SUEF construction progress.");
+            var ledger=new FoundationConstructionRuntimeState(Current.Constructions.Projects.Select(p=>
+                p.Id==projectId?p with { CompletedWorkMicro=checked(p.CompletedWorkMicro+workMicro) }:p));
+            Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
+                Current.Workers,Current.Transport,Current.Treasury,Current.CityResidences,Current.EdgeTravels,
+                ledger,Current.WorkerOrders,Current.ProductiveInfrastructure,Current.PurchasedDemography,
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
+        }
+
         private SuefMovementExplorationCandidate Scout(CivilizationId owner,PhysicalWorkerId worker)
         {
             if (!_scouts.TryGetValue(worker,out var entry) || entry.Owner!=owner)

@@ -1140,12 +1140,12 @@ public sealed partial class WorldState
             throw new InvalidOperationException("SUEF genesis does not admit legacy runtime ledgers.");
         if (worldBinding?.IsSuefWorld==true)
         {
-            // Pending terrestrial reservations only at this gate. The
+            // Funded terrestrial projects may accumulate work, but not activate. The
             // exact geography and ownership are admitted by the private
             // SUEF funding capability; legacy deployment stays disabled.
             if (Constructions.IsInitialized && (!treasuryState.HasClosedEconomicCycle ||
                 Constructions.Projects.Count==0 ||
-                Constructions.Projects.Any(p=>p.IsActivated || p.CompletedWorkMicro!=0UL ||
+                Constructions.Projects.Any(p=>p.IsActivated ||
                     p.Edge.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
                     !civilizations.Civilizations.Contains(p.Investor))))
                 throw new InvalidOperationException("Invalid SUEF pending construction ledger.");
