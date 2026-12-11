@@ -19,6 +19,21 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var surface = SuefRetentionIntegratedCandidate.Generate(drainage, new(500_000, 50_000), 500_000);
         double generationMs = System.Diagnostics.Stopwatch.GetElapsedTime(generationStart).TotalMilliseconds;
         long generationBytes = GC.GetAllocatedBytesForCurrentThread() - generationAllocated;
+        // LAB08D: hash the already-generated physical world, not a second
+        // worldgen run and not the old FineFirst signature namespace.
+        var physicalIdentity = SuefPhysicalGeographySignature.Compute(surface);
+        Assert.Equal(SuefPhysicalGeographySignature.CurrentFormatVersion, physicalIdentity.FormatVersion);
+        Assert.Equal(topology.Parameters, physicalIdentity.PhysicalParameters);
+        Assert.Equal(world.Seed, physicalIdentity.Seed);
+        Assert.Equal(topology.Cells.Count, physicalIdentity.TileCount);
+        Assert.Matches("^[0-9a-f]{64}$", physicalIdentity.Sha256Hex);
+        SuefPhysicalGeographySignature.RequireExact(physicalIdentity, surface);
+        Assert.Throws<InvalidOperationException>(() => SuefPhysicalGeographySignature.RequireExact(
+            physicalIdentity with { FormatVersion = physicalIdentity.FormatVersion + 1 }, surface));
+        Assert.Throws<InvalidOperationException>(() => SuefPhysicalGeographySignature.RequireExact(
+            physicalIdentity with { Sha256Hex = new string('0', 64) }, surface));
+        Console.WriteLine($"LAB08D physical_format={physicalIdentity.FormatVersion} seed={physicalIdentity.Seed} tiles={physicalIdentity.TileCount} sha256={physicalIdentity.Sha256Hex}");
+
         bool Land(StrategicCellId c) => surface.SurfaceAt(c) == FoundationFineSurfaceKind.Land;
         IReadOnlyList<StrategicCellId> Adjacent(StrategicCellId c) =>
             topology.Cells[checked((int)c.Value - 1)].AdjacentCellIds;
