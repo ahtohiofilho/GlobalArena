@@ -294,6 +294,11 @@ internal sealed class SuefAutonomyOpening
         _search=new(graph.Locations,graph.Links,_ports.Keys.ToHashSet(),true,seaReference,OriginCapability,SeaQuote);
     }
 
+    // Explicit research preview only. The ordinary market opening remains
+    // continuous until stationary operations have an independent audit.
+    internal FoundationDirectAutonomyRoutePreview PreviewCoastalScales(IEnumerable<SuefCoastalScaleQuote> scales)
+        => new(Graph.Locations,Graph.Links,_ports.Keys.ToHashSet(),true,SeaReference,OriginCapability,SeaQuote,scales);
+
     internal FoundationSpillMixedLink Terminal(FoundationAquaticBankAccess access) =>
         _ports.TryGetValue(access,out var port)?port:throw new InvalidOperationException("Unknown detached terminal.");
     internal ulong OriginCapability(FoundationAquaticBankAccess access) => _capabilities[access];

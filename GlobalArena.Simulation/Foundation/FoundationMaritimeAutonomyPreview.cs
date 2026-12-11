@@ -36,6 +36,12 @@ public static class FoundationMaritimeAutonomyPreview
     }
 }
 
+/// <summary>Stationary stop after exactly this many actual aquatic links.
+/// Its access identifies a coastal resource, not a traversed land link.
+/// This witness requires separate audit before economic use.</summary>
+public sealed record FoundationCoastalScaleWitness(int AfterAquaticLinks,
+    FoundationAquaticBankAccess Access,ulong PhysicalHalfMicro,ulong TariffHalfMicro);
+
 public sealed record FoundationMaritimeLegQuote(
     FoundationAquaticBankAccess Origin, FoundationAquaticBankAccess Destination,
     ulong DistanceHalfEdges, ulong OriginCapabilityMicro,
@@ -45,11 +51,15 @@ public sealed record FoundationMaritimeLegQuote(
     ulong RiverPhysicalHalfMicro = 0UL)
 {
     public ulong SeaConsolidationHalfMicro { get; init; }
+    public IReadOnlyList<FoundationCoastalScaleWitness> CoastalScales { get; init; } =
+        Array.Empty<FoundationCoastalScaleWitness>();
     public ulong PhysicalHalfMicro => checked(DeparturePhysicalHalfMicro + SeaPhysicalHalfMicro + RiverPhysicalHalfMicro +
-        SeaConsolidationHalfMicro + ArrivalPhysicalHalfMicro);
+        SeaConsolidationHalfMicro + ArrivalPhysicalHalfMicro +
+        CoastalScales.Aggregate(0UL,(sum,p)=>checked(sum+p.PhysicalHalfMicro)));
     // Legacy SeaWitness name retained; in river-enabled mode it contains the entire aquatic path.
     public IReadOnlyList<FoundationSpillMixedLink> AquaticWitness => SeaWitness;
-    public ulong TariffHalfMicro => checked(DepartureTariffHalfMicro + ArrivalTariffHalfMicro);
+    public ulong TariffHalfMicro => checked(DepartureTariffHalfMicro + ArrivalTariffHalfMicro +
+        CoastalScales.Aggregate(0UL,(sum,p)=>checked(sum+p.TariffHalfMicro)));
     public ulong TotalHalfMicro => checked(PhysicalHalfMicro + TariffHalfMicro);
 }
 

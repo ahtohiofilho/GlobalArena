@@ -14,10 +14,11 @@ public sealed class FoundationDirectAutonomyRoutePreview
     private sealed record Arc(FoundationMixedLocation To, FoundationSpillMixedLink Link,
         ulong Additive, ulong SeaDistance, ulong Capability);
     private sealed record Label(FoundationMixedLocation At, ulong Base, ulong Distance,
-        ulong Capability, ulong Total, Label? Parent, Arc? Via);
+        ulong Capability, ulong Total, Label? Parent, Arc? Via, SuefCoastalScaleQuote? Scale);
 
     private readonly Func<ulong,ulong,ulong> _seaQuote;
     private readonly Dictionary<FoundationMixedLocation, List<Arc>> _adj;
+    private readonly Dictionary<FoundationMixedLocation,SuefCoastalScaleQuote[]> _scales;
 
     public FoundationDirectAutonomyRoutePreview(FoundationMaritimeLegIndex index)
         : this(index, index.Ports) { }
@@ -44,10 +45,21 @@ public sealed class FoundationDirectAutonomyRoutePreview
         IReadOnlyList<FoundationMixedLocation> locations,IReadOnlyList<FoundationSpillMixedLink> links,
         IReadOnlySet<FoundationAquaticBankAccess> allowed,bool includesRiverNavigation,
         ulong seaReference,Func<FoundationAquaticBankAccess,ulong> originCapability,
-        Func<ulong,ulong,ulong> seaQuote)
+        Func<ulong,ulong,ulong> seaQuote,IEnumerable<SuefCoastalScaleQuote>? coastalScales=null)
     {
         _seaQuote=seaQuote;
         _adj=locations.ToDictionary(n=>n,_=>new List<Arc>());
+        var stops=coastalScales?.ToArray() ?? Array.Empty<SuefCoastalScaleQuote>();
+        if (stops.Any(p=>p is null || p.Access.Water.Kind!=FoundationAquaticLocationKind.SeaTile ||
+            !_adj.ContainsKey(p.At) || !_adj.ContainsKey(FoundationMixedLocation.Ground(p.Access.Land)) ||
+            !p.InventoryEdge.IsValid || p.PhysicalHalfMicro==0UL ||
+            p.Resource!=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,
+                p.Access.Land.Value,p.Access.Water.Ordinal) ||
+            (p.TariffHalfMicro!=0UL)!=(p.InfrastructureOwner is { IsValid:true })) ||
+            stops.Select(p=>p.Access).Distinct().Count()!=stops.Length)
+            throw new ArgumentException("Invalid or unknown coastal stop quote.",nameof(coastalScales));
+        _scales=stops.GroupBy(p=>p.At).ToDictionary(p=>p.Key,p=>p.OrderBy(x=>x.TotalHalfMicro)
+            .ThenBy(x=>x.Access.Land.Value).ToArray());
         void Add(FoundationMixedLocation from, FoundationMixedLocation to, FoundationSpillMixedLink l, ulong rate)
         {
             ulong d = 0, capability = 0;
@@ -118,7 +130,8 @@ public sealed class FoundationDirectAutonomyRoutePreview
         // monetary cost alone would not be safe for future continuation.
         // A lower base, shorter sea distance and at least equal capability
         // dominate for every common remaining aquatic path and arrival.
-        void Insert(FoundationMixedLocation at, ulong b, ulong d, ulong f, Label? parent, Arc? via)
+        void Insert(FoundationMixedLocation at, ulong b, ulong d, ulong f, Label? parent, Arc? via,
+            SuefCoastalScaleQuote? scale=null)
         {
             List<Label>? set = null;
             if (at.Kind == FoundationMixedLocationKind.GroundTile)
@@ -137,7 +150,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 }
             }
             ulong total = checked(b + Sea(d,f));
-            var label = new Label(at,b,d,f,total,parent,via);
+            var label = new Label(at,b,d,f,total,parent,via,scale);
             if (set is null) ground[at] = label; else set.Add(label);
             queue.Enqueue(label, (total,(byte)at.Kind,at.Ordinal,checked(++accepted)));
         }
@@ -159,6 +172,15 @@ public sealed class FoundationDirectAutonomyRoutePreview
             {
                 if (!water[label.At].Any(x => ReferenceEquals(x,label))) continue;
                 expandedWater = checked(expandedWater + 1);
+            }
+            // Settle the current sea segment and pay exactly one stationary
+            // operation. Positive distance prevents consecutive free resets.
+            // All stops at this water node have identical continuation state;
+            // only the least costly admitted stop can be optimal (stable tie).
+            if (!land && label.Distance>0UL && _scales.TryGetValue(label.At,out var stopsHere))
+            {
+                var stop=stopsHere[0];
+                Insert(label.At,checked(label.Total+stop.TotalHalfMicro),0UL,label.Capability,label,null,stop);
             }
             foreach (var arc in _adj[label.At])
             {
@@ -195,28 +217,43 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 if (departure.Link.Kind != FoundationMixedFreightLinkKind.PortAccess)
                     throw new InvalidOperationException("Missing paid departure.");
                 var witness = new List<FoundationSpillMixedLink>();
-                ulong river = 0, seaConsolidation = 0;
+                ulong river = 0, seaConsolidation = 0, seaPhysical=0, totalDistance=0;
+                var coastalStops=new List<FoundationCoastalScaleWitness>();
                 var last = first;
-                while (i < chain.Count && chain[i].Via!.Link.Kind == FoundationMixedFreightLinkKind.Aquatic)
+                while (i < chain.Count && (chain[i].Scale is not null ||
+                    chain[i].Via!.Link.Kind == FoundationMixedFreightLinkKind.Aquatic))
                 {
                     last = chain[i++];
+                    if (last.Scale is { } stop)
+                    {
+                        var parent=last.Parent!;
+                        if (last.At!=parent.At || last.At!=stop.At || parent.Distance==0UL ||
+                            last.Distance!=0UL || last.Capability!=parent.Capability)
+                            throw new InvalidOperationException("Invalid stationary stop witness.");
+                        seaPhysical=checked(seaPhysical+Sea(parent.Distance,parent.Capability));
+                        coastalStops.Add(new(witness.Count,stop.Access,stop.PhysicalHalfMicro,stop.TariffHalfMicro));
+                        continue;
+                    }
                     witness.Add(last.Via!.Link);
+                    totalDistance=checked(totalDistance+last.Via.SeaDistance);
                     ulong seaCharge = last.Via.SeaDistance == 2UL
                         ? last.Via.Additive : last.Via.Link.MouthSeaConsolidationHalfMicro;
                     seaConsolidation = checked(seaConsolidation + seaCharge);
                     river = checked(river + last.Via.Additive - seaCharge);
                 }
+                seaPhysical=checked(seaPhysical+Sea(last.Distance,last.Capability));
                 if (i >= chain.Count || chain[i].Via!.Link.Kind != FoundationMixedFreightLinkKind.PortAccess)
                     throw new InvalidOperationException("Missing paid arrival.");
                 var arrived = chain[i++];
                 var arrival = arrived.Via!;
                 var leg = new FoundationMaritimeLegQuote(departure.Link.PortAccess!.Value,
-                    arrival.Link.PortAccess!.Value, last.Distance, last.Capability,
+                    arrival.Link.PortAccess!.Value, totalDistance, last.Capability,
                     checked(departure.Additive - departure.Link.SellerTariffHalfMicro),
                     checked(arrival.Additive - arrival.Link.SellerTariffHalfMicro),
                     departure.Link.SellerTariffHalfMicro, arrival.Link.SellerTariffHalfMicro,
-                    Sea(last.Distance,last.Capability), Array.AsReadOnly(witness.ToArray()), river) {
-                        SeaConsolidationHalfMicro = seaConsolidation };
+                    seaPhysical, Array.AsReadOnly(witness.ToArray()), river) {
+                        SeaConsolidationHalfMicro = seaConsolidation,
+                        CoastalScales=Array.AsReadOnly(coastalStops.ToArray()) };
                 steps.Add(new(from, arrived.At.Ordinal, leg.TotalHalfMicro, null, leg));
             }
             if (steps.Aggregate(0UL, (sum,s) => checked(sum + s.CostHalfMicro)) != winner.Total)
