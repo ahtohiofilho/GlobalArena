@@ -698,6 +698,55 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.Equal(derivedMarket.FreightScaled,sharedMarket.FreightScaled);
                         Assert.Equal(0,localScout.StepCount);
                         Assert.Equal(0,distantScout.StepCount);
+                        // LAB08M: previous closed economic work, not mere
+                        // discovery or cumulative overlapping worker effort.
+                        var potentialPorts = new[] { inPort,otherPort };
+                        var priorRows = new List<FoundationPriorNodeWork>
+                        {
+                            new(aTile,seller,0U,500_000U),
+                            new(aTile,otherOwner,500_000U,500_000U),
+                            new(bTile,seller,0U,1_000_000U)
+                        };
+                        SuefPriorAquaticWork Work(ulong turn, ulong? priorTurn,
+                            IEnumerable<FoundationPriorNodeWork>? rows, params CivilizationId[] owners) =>
+                            new(admission,seller,turn,priorTurn,rows,owners);
+                        var noPrior=Work(1UL,null,null,seller,otherOwner);
+                        Assert.Empty(noPrior.Capture(sharedOpening,potentialPorts).Ports);
+                        Assert.Empty(Work(4UL,2UL,priorRows,seller,otherOwner).Capture(sharedOpening,potentialPorts).Ports);
+                        Assert.Empty(Work(3UL,3UL,priorRows,seller,otherOwner).Capture(sharedOpening,potentialPorts).Ports);
+                        Assert.Empty(Work(3UL,4UL,priorRows,seller,otherOwner).Capture(sharedOpening,potentialPorts).Ports);
+                        var ownOnly=Work(3UL,2UL,priorRows,seller).Capture(sharedOpening,potentialPorts);
+                        Assert.Equal(otherPort,Assert.Single(ownOnly.Ports));
+                        var overlapRows=new[]
+                        {
+                            new FoundationPriorNodeWork(aTile,seller,0U,500_000U),
+                            new FoundationPriorNodeWork(aTile,otherOwner,0U,500_000U),
+                            new FoundationPriorNodeWork(bTile,seller,0U,1_000_000U)
+                        };
+                        Assert.Equal(otherPort,Assert.Single(Work(3UL,2UL,overlapRows,seller,otherOwner)
+                            .Capture(sharedOpening,potentialPorts).Ports));
+                        var prior=Work(3UL,2UL,priorRows,seller,otherOwner);
+                        priorRows.Clear();
+                        var activated=prior.Capture(sharedOpening,potentialPorts);
+                        Assert.Equal(sharedWater.Ports.ToArray(),activated.Ports.ToArray());
+                        Assert.Equal(sharedWater.Links.ToArray(),activated.Links.ToArray());
+                        Assert.Empty(prior.Capture(opening,potentialPorts).Ports);
+                        Assert.Throws<ArgumentException>(() => prior.Capture(otherTerritory.Freeze(),potentialPorts));
+                        Assert.Throws<ArgumentException>(() => prior.Capture(sharedOpening,new[] { betterPort }));
+                        Assert.Throws<ArgumentException>(() => Work(3UL,2UL,new[]
+                            { new FoundationPriorNodeWork(aTile,seller,999_999U,2U) },seller));
+                        var priorGraph=new SuefFrozenMixedFreight(sharedLand,freight,activated.Ports,activated.Links);
+                        var priorMarket=AllocateOn(priorGraph);
+                        Assert.Equal(sharedMarket.SoldGoodsMicro,priorMarket.SoldGoodsMicro);
+                        Assert.Equal(sharedMarket.RiverGoodsMicro,priorMarket.RiverGoodsMicro);
+                        Assert.Equal(sharedMarket.GrossScaled,priorMarket.GrossScaled);
+                        Assert.Equal(sharedMarket.FreightScaled,priorMarket.FreightScaled);
+                        var closedGraph=new SuefFrozenMixedFreight(sharedLand,freight,ownOnly.Ports,ownOnly.Links);
+                        Assert.Equal(3_000_000UL,closedGraph.FindRoutes(origin,new[] { opposite })[opposite]!.CostHalfMicro);
+                        var closedMarket=AllocateOn(closedGraph);
+                        Assert.Equal(0UL,closedMarket.RiverGoodsMicro);
+                        Assert.Equal(activated.Ports.ToArray(),prior.Capture(sharedOpening,potentialPorts.Reverse()).Ports.ToArray());
+                        Console.WriteLine($"LAB08M prior=2 opening=3 eligible_ports={activated.Ports.Count} incomplete_ports={ownOnly.Ports.Count} ferry_goods={priorMarket.RiverGoodsMicro} blocked_ferry_goods={closedMarket.RiverGoodsMicro}");
                         Console.WriteLine($"LAB08L opening={opening.Territory.KnownTiles.Count} shared={expectedKnown.Length} seller={seller} ports={sharedWater.Ports.Count} market_parity=true");
                         Console.WriteLine($"LAB08K known_cells={knownSet.Count} water={knownServices.Water.Count} links={knownServices.Links.Count} admitted_ports={knownServices.Ports.Count} hidden_ports={hiddenServices.Ports.Count} ferry_goods={derivedMarket.RiverGoodsMicro}");
                         Console.WriteLine($"LAB08J sold={marketBefore.SoldGoodsMicro} ferry_goods={marketBefore.RiverGoodsMicro} ground_goods={marketAfter.RemoteGoodsMicro} exact_accounting=true native_allocator=true");
