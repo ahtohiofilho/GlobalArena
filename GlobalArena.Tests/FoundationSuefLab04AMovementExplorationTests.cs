@@ -175,11 +175,11 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var centers = boards.ToDictionary(p => p.Key, p =>
         {
             var center = coarse.GetCell(p.Key).Center;
-            return p.Value.OrderByDescending(c =>
+            return p.Value.OrderByDescending(tileId =>
             {
-                var v = fine.GetCell(c).Center;
+                var v = fine.GetCell(tileId).Center;
                 return center.X * v.X + center.Y * v.Y + center.Z * v.Z;
-            }).ThenBy(c => c.Value).First();
+            }).ThenBy(tileId => tileId.Value).First();
         });
         StrategicCellId a = default, b = default, c = default;
         StrategicCellId[] ab = Array.Empty<StrategicCellId>(), bc = Array.Empty<StrategicCellId>(),
@@ -206,12 +206,12 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                     bool Allowed(StrategicCellId tile) => union.Contains(tile) && land(tile);
                     var p = FindPath(new[] { centers[left] }, x => x == centers[region.Id], adjacent, Allowed);
                     var q = FindPath(new[] { centers[region.Id] }, x => x == centers[right], adjacent, Allowed);
-                    var r = FindPath(new[] { centers[right] }, x => x == centers[left], adjacent, Allowed);
-                    if (p.Length == 0 || q.Length == 0 || r.Length == 0) continue;
+                    var returnPath = FindPath(new[] { centers[right] }, x => x == centers[left], adjacent, Allowed);
+                    if (p.Length == 0 || q.Length == 0 || returnPath.Length == 0) continue;
                     var exclusive = mid.Except(first).Except(last).ToHashSet();
-                    if (!p.Concat(q).Concat(r).Any(x => x != centers[region.Id] && exclusive.Contains(x)))
+                    if (!p.Concat(q).Concat(returnPath).Any(x => x != centers[region.Id] && exclusive.Contains(x)))
                         continue;
-                    a = left; b = region.Id; c = right; ab = p; bc = q; ca = r;
+                    a = left; b = region.Id; c = right; ab = p; bc = q; ca = returnPath;
                     middle = exclusive; found = true; break;
                 }
                 if (found) break;
