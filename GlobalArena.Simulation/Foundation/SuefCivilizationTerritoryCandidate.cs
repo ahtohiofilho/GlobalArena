@@ -187,6 +187,19 @@ public sealed class SuefPriorAquaticWork
             Array.AsReadOnly(rights.ToArray()));
     }
 
+    /// <summary>Opening river-bank rights are derived from the frozen bank
+    /// inventory. No substitution of terrestrial or coastal inventory IDs.
+    /// Foreign tariffs are retained in stock but not executed until the
+    /// common monetary auditor accepts independent river-bank title.</summary>
+    internal SuefAquaticTerminalOpening CaptureRiverBankRights(
+        SuefCivilizationTerritorySnapshot territory,SuefRiverBankInventory banks)
+    {
+        ArgumentNullException.ThrowIfNull(banks);
+        if (!banks.BelongsTo(_admission))
+            throw new ArgumentException("River-bank inventory belongs to another physical preparation.",nameof(banks));
+        return CaptureTerminalRights(territory,banks.Rows.Select(r=>r.Stock));
+    }
+
     /// <summary>Bind eligible foreign coastal terminals to actual geometric
     /// inventory rows and an explicit positive tariff. Caller-supplied stock,
     /// activated capital and inventory provenance remain detached evidence.
@@ -251,3 +264,51 @@ public sealed record SuefAquaticTerminalPermission(FoundationAquaticBankAccess A
 
 public sealed record SuefAquaticTerminalOpening(SuefKnownAquaticServices Services,
     IReadOnlyList<SuefAquaticTerminalPermission> Rights);
+
+/// <summary>Independent opening stock for ONE physical river bank.
+/// The tariff is an explicit candidate price, not settled revenue.
+/// Stock capital must already be activated by the supplying caller.</summary>
+internal sealed record SuefRiverBankStock(SuefAquaticTerminalStock Stock,
+    ulong ExternalTariffMicroPerWholeCargoUnit=0UL);
+
+/// <summary>Immutable, detached bank asset roster. Reuse the exact
+/// RiverBankAccess resource key for identity; bind it to one prepared
+/// physical geography. No funding, title transfer or authoritative ledger.</summary>
+internal sealed class SuefRiverBankInventory
+{
+    private readonly SuefKnownAquaticAdmission _admission;
+    private readonly Dictionary<FoundationLogisticsResourceKey,SuefRiverBankStock> _stock;
+    internal SuefPhysicalGeographyIdentity Identity => _admission.LandTopology.Identity;
+    internal IReadOnlyList<SuefRiverBankStock> Rows { get; }
+
+    internal SuefRiverBankInventory(SuefKnownAquaticAdmission admission,
+        IEnumerable<SuefRiverBankStock> rows)
+    {
+        ArgumentNullException.ThrowIfNull(admission);
+        ArgumentNullException.ThrowIfNull(rows);
+        _admission=admission;
+        _stock=new();
+        foreach (var row in rows)
+        {
+            if (row is null || row.Stock is not { } stock ||
+                stock.NaturalQuote is not { } quote ||
+                quote.HypotheticalOwner.HasValue || quote.HypotheticalActivatedCapitalMicro!=0UL ||
+                quote.NaturalUnitCostMicro==0UL || quote.ReferenceConstructionMoneyMicro==0UL ||
+                quote.ReferenceCargoMicro==0UL || quote.ReferenceCargoMicro==ulong.MaxValue ||
+                !Enum.IsDefined(stock.Ownership) ||
+                (stock.Ownership==PhysicalTransportOwnershipKind.Owned
+                    ? stock.Owner is not { IsValid:true }
+                    : stock.Owner.HasValue || row.ExternalTariffMicroPerWholeCargoUnit!=0UL) ||
+                (stock.Ownership==PhysicalTransportOwnershipKind.NoInfrastructure && stock.ActivatedCapitalMicro!=0UL) ||
+                admission.RiverBankResource(quote.Access) is not { } key ||
+                !_stock.TryAdd(key,row))
+                throw new ArgumentException("Invalid or duplicate river-bank opening stock.",nameof(rows));
+        }
+        Rows=Array.AsReadOnly(_stock.Values.OrderBy(r=>r.Stock.NaturalQuote.Access.Land.Value)
+            .ThenBy(r=>r.Stock.NaturalQuote.Access.Water.Ordinal).ToArray());
+    }
+
+    internal bool BelongsTo(SuefKnownAquaticAdmission admission) => ReferenceEquals(_admission,admission);
+    internal SuefRiverBankStock? Read(FoundationAquaticBankAccess access) =>
+        _admission.RiverBankResource(access) is { } key ? _stock.GetValueOrDefault(key) : null;
+}

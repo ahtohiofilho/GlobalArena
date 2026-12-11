@@ -831,6 +831,66 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                         Assert.Throws<ArgumentException>(()=>PaidScope(noPrior,CoastInventory(100_000UL),
                             coastStock with { ActivatedCapitalMicro=301UL },otherOwnStock));
                         Assert.Throws<ArgumentException>(()=>paidScope.Freeze(otherTerritory.Freeze().FreezeLand(landProvider),null,0U));
+                        // LAB08P: each bank of the same physical reach
+                        // owns independent capital and title; the transverse
+                        // ground inventory remains untouched.
+                        var bankKeyA=admission.RiverBankResource(inPort.Access)!.Value;
+                        var bankKeyB=admission.RiverBankResource(otherPort.Access)!.Value;
+                        Assert.Equal(FoundationLogisticsResourceKind.RiverBankAccess,bankKeyA.Kind);
+                        Assert.Equal(edge.Id.Value,bankKeyA.Secondary);
+                        Assert.Equal(bankKeyA.Secondary,bankKeyB.Secondary);
+                        Assert.NotEqual(bankKeyA,bankKeyB);
+                        Assert.NotEqual(new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
+                            edge.Id.Value),bankKeyA);
+                        Assert.Null(admission.RiverBankResource(coastNatural.Access));
+                        Assert.Null(admission.RiverBankResource(new FoundationAquaticBankAccess(farLand.Id,here)));
+                        var bankRows=new List<SuefRiverBankStock>
+                        {
+                            new(ownStock,100_000UL),new(otherOwnStock with { ActivatedCapitalMicro=100UL },200_000UL)
+                        };
+                        var bankInventory=new SuefRiverBankInventory(admission,bankRows);
+                        Assert.Equal(admission.LandTopology.Identity,bankInventory.Identity);
+                        var oldBankOpening=noPrior.CaptureRiverBankRights(sharedOpening,bankInventory);
+                        var ownA=oldBankOpening.Services.Ports.Single(p=>p.Access==inPort.Access);
+                        var ownB=oldBankOpening.Services.Ports.Single(p=>p.Access==otherPort.Access);
+                        Assert.Equal(300UL,ownA.HypotheticalActivatedCapitalMicro);
+                        Assert.Equal(100UL,ownB.HypotheticalActivatedCapitalMicro);
+                        bankRows[0]=bankRows[0] with { Stock=ownStock with { ActivatedCapitalMicro=800UL } };
+                        var upgradedBankInventory=new SuefRiverBankInventory(admission,bankRows);
+                        var upgradedBankOpening=noPrior.CaptureRiverBankRights(sharedOpening,upgradedBankInventory);
+                        Assert.Equal(300UL,bankInventory.Read(inPort.Access)!.Stock.ActivatedCapitalMicro);
+                        Assert.Equal(800UL,upgradedBankInventory.Read(inPort.Access)!.Stock.ActivatedCapitalMicro);
+                        Assert.Equal(bankInventory.Read(otherPort.Access),upgradedBankInventory.Read(otherPort.Access));
+                        Assert.Equal(ownB,upgradedBankOpening.Services.Ports.Single(p=>p.Access==otherPort.Access));
+                        Assert.True(upgradedBankOpening.Services.Ports.Single(p=>p.Access==inPort.Access).EffectiveUnitCostMicro
+                            <ownA.EffectiveUnitCostMicro);
+                        var bankGraph=new SuefFrozenMixedFreight(sharedLand,freight,oldBankOpening.Services.Ports,oldBankOpening.Services.Links);
+                        var upgradedBankGraph=new SuefFrozenMixedFreight(sharedLand,freight,upgradedBankOpening.Services.Ports,upgradedBankOpening.Services.Links);
+                        Assert.Equal(Assert.Single(bankGraph.Links,l=>l.Kind==FoundationMixedFreightLinkKind.Ground),
+                            Assert.Single(upgradedBankGraph.Links,l=>l.Kind==FoundationMixedFreightLinkKind.Ground));
+                        Assert.All(upgradedBankGraph.Links.Where(l=>l.Kind==FoundationMixedFreightLinkKind.PortAccess),
+                            l=>Assert.Null(l.InventoryEdge));
+                        Assert.Empty(noPrior.CaptureRiverBankRights(opening,bankInventory).Rights);
+                        var foreignBanks=new SuefRiverBankInventory(admission,new[]
+                        {
+                            new SuefRiverBankStock(foreignStock,100_000UL),
+                            new SuefRiverBankStock(otherOwnStock)
+                        });
+                        Assert.Equal(otherOwner,foreignBanks.Read(inPort.Access)!.Stock.Owner!.Value);
+                        Assert.Equal(100_000UL,foreignBanks.Read(inPort.Access)!.ExternalTariffMicroPerWholeCargoUnit);
+                        var foreignBankOpening=noPrior.CaptureRiverBankRights(sharedOpening,foreignBanks);
+                        Assert.Equal(SuefAquaticTerminalRight.ForeignBuiltRequiresSettlement,
+                            foreignBankOpening.Rights.Single(p=>p.Access==inPort.Access).Right);
+                        Assert.Equal(otherPort.Access,Assert.Single(foreignBankOpening.Services.Ports).Access);
+                        Assert.Equal(bankInventory.Rows.ToArray(),new SuefRiverBankInventory(admission,
+                            bankInventory.Rows.Reverse()).Rows.ToArray());
+                        Assert.Throws<ArgumentException>(()=>new SuefRiverBankInventory(admission,
+                            new[] { bankRows[0],bankRows[0] }));
+                        Assert.Throws<ArgumentException>(()=>new SuefRiverBankInventory(admission,
+                            new[] { new SuefRiverBankStock(coastStock) }));
+                        Assert.Throws<ArgumentException>(()=>new SuefRiverBankInventory(admission,
+                            new[] { new SuefRiverBankStock(naturalStock,1UL) }));
+                        Console.WriteLine($"LAB08P reach={edge.Id.Value} bank_a={bankKeyA.Primary} bank_b={bankKeyB.Primary} independent_capital=true ground_unchanged=true foreign_deferred=true");
                         Console.WriteLine($"LAB08O coast={coastEdge.FineStrategicEdgeId.Value} tariff_half={paidRoute.ExternalTariffHalfMicro} remote_goods={paidMarket.RemoteGoodsMicro} exact_owner_credit=true");
                         Console.WriteLine($"LAB08N own_built={ownBuilt.Services.Ports.Count} foreign_deferred={foreignRight.Rights.Count(p=>p.Right==SuefAquaticTerminalRight.ForeignBuiltRequiresSettlement)} foreign_executable={foreignRight.Services.Ports.Count(p=>p.Access==inPort.Access)}");
                         Console.WriteLine($"LAB08M prior=2 opening=3 eligible_ports={activated.Ports.Count} incomplete_ports={ownOnly.Ports.Count} ferry_goods={priorMarket.RiverGoodsMicro} blocked_ferry_goods={closedMarket.RiverGoodsMicro}");

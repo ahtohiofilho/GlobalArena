@@ -18,6 +18,7 @@ public sealed class SuefKnownAquaticAdmission
 {
     private readonly SuefRetentionIntegratedCandidate _surface;
     private readonly StrategicTopology _topology;
+    private readonly HashSet<StrategicEdgeId> _positiveRiverEdges;
     public SuefPreparedLandTopology LandTopology { get; }
     public SuefPreparedAquaticFreight WaterFreight { get; }
 
@@ -26,10 +27,31 @@ public sealed class SuefKnownAquaticAdmission
         ArgumentNullException.ThrowIfNull(surface);
         _surface=surface;
         _topology=surface.Source.World.PhysicalTopology;
+        _positiveRiverEdges=surface.Edges.Where(r=>r.IsRiver && r.Residual.FlowRaw>0L)
+            .Select(r=>r.Residual.Edge).ToHashSet();
         LandTopology=new(surface);
         WaterFreight=new(surface,seaRate);
         if(LandTopology.Identity!=WaterFreight.Identity)
             throw new InvalidOperationException("Physical preparation identities disagree.");
+    }
+
+    /// <summary>Existing physical resource identity for a river-side asset:
+    /// land cell plus river edge, not the transverse GroundCrossing. Thermal
+    /// availability and exploration constrain use, not the asset identity.</summary>
+    internal FoundationLogisticsResourceKey? RiverBankResource(FoundationAquaticBankAccess access)
+    {
+        if (access.Water.Kind!=FoundationAquaticLocationKind.RiverEdge ||
+            !access.Land.IsValid || access.Land.Value>(ulong)_topology.Cells.Count ||
+            access.Water.Ordinal==0UL || access.Water.Ordinal>(ulong)_topology.Edges.Count)
+            return null;
+        var river=new StrategicEdgeId(access.Water.Ordinal);
+        if (!_positiveRiverEdges.Contains(river)) return null;
+        var edge=_topology.Edges[checked((int)river.Value-1)];
+        if (!edge.IncidentCellIds.Contains(access.Land) ||
+            !edge.IncidentCellIds.All(c=>_surface.SurfaceAt(c)==FoundationFineSurfaceKind.Land))
+            return null;
+        return new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverBankAccess,
+            access.Land.Value,river.Value);
     }
 
     /// <summary>Exact coastal crossing, not a river-bank asset identity.
