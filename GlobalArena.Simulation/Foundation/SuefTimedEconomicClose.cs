@@ -25,6 +25,7 @@ internal sealed record SuefTimedCloseWitness(
     IReadOnlyList<FoundationProductiveWorkerAssignment> ProductiveConstruction,
     IReadOnlyList<SuefLocalOccupationOrder> OccupationOrders,
     bool ReassessActive,
+    IReadOnlyList<PhysicalTacticalTileId> LocalEventNodes,
     IReadOnlyList<FoundationPersistentWorkerSlice> Timeline,
     IReadOnlyList<SuefCalendarMotionEvent> MotionEvents,
     IReadOnlyList<FoundationPriorNodeWork> ClosedWork,
@@ -94,7 +95,8 @@ internal sealed class SuefTimedEconomicClose
         var occupationChanges=occupationOrders?.ToArray() ?? Array.Empty<SuefLocalOccupationOrder>();
         if(occupationChanges.Any(o=>o is null || !o.Worker.IsValid)) throw new ArgumentException("Invalid local occupation order.");
         var canonicalOccupation=occupationChanges.OrderBy(o=>o.Worker.Value).ToArray();
-        var physical=SuefPhysicalCalendar.Evaluate(session,commands,time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation,reassessActive);
+        var affected=effectiveProvider.AutomaticLocalEvents?SuefLocalEconomicEvents.AffectedNodes(previous):Array.Empty<PhysicalTacticalTileId>();
+        var physical=SuefPhysicalCalendar.Evaluate(session,commands,time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation,reassessActive,affected.ToHashSet());
         var opening=physical.CaptureSettlementLogistics(effectiveProvider,previous);
         // Supply and worker-backed demand locations must be known to their
         // own civilization, even if not known to every other seller.
@@ -113,7 +115,7 @@ internal sealed class SuefTimedEconomicClose
             .SelectMany(p=>p.Value.AdmittedPorts.Select(a=>new SuefAdmittedNaturalTerminal(p.Key,a))).ToArray();
         var witness=new SuefTimedCloseWitness(physical.Before,physical.After,
             physical.Calendar.Presence.ScheduleDigest,time,settlement,policy,provider,
-            physical.Commands,Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),reassessActive,
+            physical.Commands,Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),reassessActive,Array.AsReadOnly(affected),
             physical.Timeline,physical.MotionEvents,Array.AsReadOnly(work),
             Array.AsReadOnly(terminals),physical.Market.DemandByCivilization,
             physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History);
@@ -144,6 +146,7 @@ internal sealed class SuefTimedEconomicClose
             !actual.ProductiveConstruction.SequenceEqual(expected.ProductiveConstruction) ||
             !actual.OccupationOrders.SequenceEqual(expected.OccupationOrders) ||
             actual.ReassessActive!=expected.ReassessActive ||
+            !actual.LocalEventNodes.SequenceEqual(expected.LocalEventNodes) ||
             !actual.Timeline.SequenceEqual(expected.Timeline) ||
             !actual.MotionEvents.SequenceEqual(expected.MotionEvents) ||
             !actual.ClosedWork.SequenceEqual(expected.ClosedWork) ||

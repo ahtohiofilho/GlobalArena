@@ -14,7 +14,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefEconomicReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFE1");
-    internal const uint FormatVersion=19U; // explicit active reassessment trigger
+    internal const uint FormatVersion=20U; // derived local economic event policy
     private const int MaxRows=1_000_000;
     private const int MaxOpeningBytes=128*1024*1024;
 
@@ -26,7 +26,7 @@ internal static class SuefEconomicReplayArchive
         cycle.RequireValid();
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        w.Write("GA-SUEF-ECONOMIC-POLICY-V19"); w.Write(time.EffortUnitsPerTurn);
+        w.Write("GA-SUEF-ECONOMIC-POLICY-V20"); w.Write(time.EffortUnitsPerTurn);
         var p=provider.Policy; var o=p.Operating; var c=p.Construction;
         w.Write(o.LandBaseMicro); w.Write(o.ReliefMicro); w.Write(o.ClimateMicro);
         w.Write(o.DrainageMicro); w.Write(o.TransferMicro); w.Write(o.ProgressiveDrainage);
@@ -45,6 +45,7 @@ internal static class SuefEconomicReplayArchive
         foreach(var grant in provider.PaidGroundGrants)
         { w.Write(grant.Owner.Value); w.Write(grant.Seller.Value); w.Write(grant.TariffMicroPerWholeCargoUnit); }
         w.Write(provider.AutomaticIdleAllocation);
+        w.Write(provider.AutomaticLocalEvents);
         w.Write(provider.PrimaryProduction is not null);
         if(provider.PrimaryProduction is { } primary)
         {
