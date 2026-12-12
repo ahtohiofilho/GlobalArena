@@ -2323,8 +2323,48 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var fundedBudget10GH5=budgetSession10GH5.PreviewGrowthBudget(founderOwner,funding:new[]{logisticsOrder10GF5});
         Assert.Equal(freeBudget10GH5.AvailableCashScaled-GlobalArenaMoneyScale.FromMoneyMicro(1UL),fundedBudget10GH5.AvailableCashScaled);
         Assert.Same(fundedOpening10GH5.State,budgetSession10GH5.Current);
-        var purchasedWithFunding10GH5=budgetSession10GH5.Advance(Array.Empty<SuefFounderStep>(),
-            new[]{logisticsOrder10GF5},growthOrders:new[]{fundedBudget10GH5.Order(1UL)});
+        // LAB10G-H6: immutable pending purchases, exact plan binding and
+        // collective submission without another market or lottery on clicks.
+        var emptyDraft10GH6=budgetSession10GH5.PrepareGrowthDraft(founderOwner);
+        var oneDraft10GH6=emptyDraft10GH6.TryAddOne()!;
+        var twoDraft10GH6=oneDraft10GH6.TryAddOne()!;
+        Assert.Equal(0UL,emptyDraft10GH6.PendingQuantity);
+        Assert.Equal(1UL,oneDraft10GH6.PendingQuantity);
+        Assert.Equal(2UL,twoDraft10GH6.PendingQuantity);
+        Assert.Equal(new System.Numerics.BigInteger(3),twoDraft10GH6.Quote.PendingMoneyMicro);
+        Assert.Equal(1UL,twoDraft10GH6.RemoveOne().PendingQuantity);
+        Assert.Equal(0UL,twoDraft10GH6.CancelAll().PendingQuantity);
+        Assert.Same(twoDraft10GH6.Budget,twoDraft10GH6.RemoveOne().Budget);
+        Assert.Null(emptyDraft10GH6.WithQuantity(emptyDraft10GH6.Budget.MaximumPurchasableQuantity).TryAddOne());
+        var fundedDraft10GH6=oneDraft10GH6.WithPlan(funding:new[]{logisticsOrder10GF5});
+        Assert.Equal(1UL,fundedDraft10GH6.PendingQuantity);
+        Assert.Equal(fundedBudget10GH5.AvailableCashScaled,fundedDraft10GH6.Budget.AvailableCashScaled);
+        var allCash10GH6=checked((ulong)(freeBudget10GH5.AvailableCashScaled/
+            GlobalArenaMoneyScale.ExactScaledPerMoneyMicro));
+        var allFunding10GH6=logisticsOrder10GF5 with { MoneyMicro=allCash10GH6 };
+        Assert.Equal(0UL,budgetSession10GH5.PreviewGrowthBudget(founderOwner,
+            funding:new[]{allFunding10GH6}).MaximumPurchasableQuantity);
+        Assert.Throws<InvalidOperationException>(()=>oneDraft10GH6.WithPlan(funding:new[]{allFunding10GH6}));
+        Assert.Equal(1UL,oneDraft10GH6.PendingQuantity);
+        Assert.Throws<InvalidOperationException>(()=>budgetSession10GH5.AdvanceWithGrowthDrafts(
+            new[]{fundedDraft10GH6},Array.Empty<SuefFounderStep>()));
+        Assert.Throws<ArgumentException>(()=>budgetSession10GH5.AdvanceWithGrowthDrafts(
+            new[]{oneDraft10GH6,twoDraft10GH6},Array.Empty<SuefFounderStep>()));
+        Assert.Same(fundedOpening10GH5.State,budgetSession10GH5.Current);
+        Assert.True(fundedDraft10GH6.IsCurrent);
+        var otherDraft10GH6=budgetSession10GH5.PrepareGrowthDraft(otherOwner09L);
+        var purchasedWithFunding10GH5=budgetSession10GH5.AdvanceWithGrowthDrafts(
+            new[]{otherDraft10GH6,fundedDraft10GH6},Array.Empty<SuefFounderStep>(),new[]{logisticsOrder10GF5});
+        Assert.False(fundedDraft10GH6.IsCurrent);
+        Assert.Throws<InvalidOperationException>(()=>fundedDraft10GH6.TryAddOne());
+        Assert.Throws<InvalidOperationException>(()=>budgetSession10GH5.AdvanceWithGrowthDrafts(
+            new[]{fundedDraft10GH6},Array.Empty<SuefFounderStep>(),new[]{logisticsOrder10GF5}));
+        Assert.Same(purchasedWithFunding10GH5.State,budgetSession10GH5.Current);
+        Assert.Equal(0UL,budgetSession10GH5.PrepareGrowthDraft(founderOwner).PendingQuantity);
+        Assert.Equal(1UL,budgetSession10GH5.Current.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
+        Assert.Throws<ArgumentException>(()=>growth10GH4.AdvanceWithGrowthDrafts(
+            new[]{fundedDraft10GH6},Array.Empty<SuefFounderStep>()));
+        Console.WriteLine("LAB10G-H6 pending_clicks=true cancel=true plan_revalidation=true stale_rejection=true collective_submit=true");
         Assert.Equal(fundedBudget10GH5.Quote(1UL).PendingMoneyMicro,Assert.Single(purchasedWithFunding10GH5.Witness.GrowthReservations).MoneyMicro);
         var syntheticAccount10GH5=new FoundationPurchasedDemographyAccount(founderOwner,1UL,3UL);
         var syntheticBudget10GH5=new SuefGrowthPurchaseBudget(founderOwner,1UL,new SuefPurchasedGrowthPricePolicy(1UL),
