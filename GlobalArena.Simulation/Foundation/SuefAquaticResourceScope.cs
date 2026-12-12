@@ -654,7 +654,9 @@ internal sealed class SuefAquaticResourceScope
                 var rows=deliveries[seller];
                 if (rows is null || rows.Any(row=>row is null || !ordinals.Add(row.DeliveryOrdinal)))
                     throw new ArgumentException("Duplicate or invalid global delivery ordinal.");
-                var audit=FoundationMixedRouteAuditor.AuditSuefCoastalScales(service,cargoUnitCode,rows);
+                FoundationMixedRouteAuditResult audit;
+                using(FoundationTurnProfiler.Measure("suef_history_route_audit"))
+                    audit=FoundationMixedRouteAuditor.AuditSuefCoastalScales(service,cargoUnitCode,rows);
                 scope.Accumulate(audit.Loads,audit.CoastalScaleLoads,loads,observed);
                 if (_land is not null)
                 {
