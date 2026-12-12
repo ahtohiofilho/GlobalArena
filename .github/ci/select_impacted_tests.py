@@ -34,8 +34,9 @@ def parse_plan(message, base):
         raise ValueError("Missing explicit CI plan on exact PR head: " + ", ".join(f for f in FIELDS if f not in values))
     if not re.fullmatch(r"[0-9a-f]{40}", base) or values["Base"] != base:
         raise ValueError("PR base changed; review scope and issue a fresh head plan")
-    if any(values[k] not in ("run", "skip") for k in GATES.values()):
-        raise ValueError("Every optional workflow needs run or skip")
+    if values["Godot"] not in ("run", "skip", "suef") or any(
+            values[k] not in ("run", "skip") for k in ("Depth", "StateHash")):
+        raise ValueError("Optional workflows need run or skip; Godot also accepts suef")
     if values["Tests"] == "full":
         if values.get("Full") != "approved":
             raise ValueError("Full regression requires separate exact-head approval")
@@ -81,12 +82,14 @@ def discover():
 
 def publish_gate(gate):
     plan = pr_plan()
-    run = plan is None or plan[GATES[gate]] == "run"
+    scope = "run" if plan is None else plan[GATES[gate]]
+    run = scope != "skip"
     reason = "non-PR execution (manual or protected push)" if plan is None else plan["Reason"]
-    message = gate + ": " + ("RUN" if run else "SKIP expensive execution") + " — " + reason
+    message = gate + ": " + ("RUN " + scope if run else "SKIP expensive execution") + " — " + reason
     print(message)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
         f.write("run=" + str(run).lower() + "\n")
+        f.write("scope=" + scope + "\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
         f.write("## Explicit CI plan\n" + message + "\n")
 
@@ -135,6 +138,9 @@ def self_test():
     rejected(message, "b" * 40)
     rejected(message.replace("GA-CI-Godot: skip\n", ""))
     rejected(message + "\nGA-CI-Godot: run")
+    assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef"),base)["Godot"] == "suef"
+    rejected(message.replace("GA-CI-Depth: skip","GA-CI-Depth: suef"))
+    rejected(message.replace("GA-CI-Godot: skip","GA-CI-Godot: arbitrary"))
     rejected(message.replace("ExampleTests", "ExampleTests|Other"))
     rejected(message.replace("GlobalArena.Tests.ExampleTests", "full"))
     rejected(message + "\nGA-CI-Full: approved")
