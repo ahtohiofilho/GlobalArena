@@ -2753,7 +2753,15 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var host10GH17=new SuefDemographicInteractionHost(jointSession10GH17,otherOwner09L);
         Assert.True(host10GH17.TryAddOne());
         Assert.True(host10GH17.TryAddOne());
-        var close10GH17=host10GH17.Advance(new[]{request10GH17},Array.Empty<SuefFounderStep>());
+        jointSession10GH17.MeasureTurnPhases=true;
+        var measured11A=GateBMeasure(()=>host10GH17.Advance(new[]{request10GH17},Array.Empty<SuefFounderStep>()));
+        var close10GH17=measured11A.Value;
+        var phase11A=jointSession10GH17.LastTurnPhaseMetrics!;
+        Assert.NotNull(phase11A.Proposal);
+        Assert.True(phase11A.Proposal.Value.AllocatedBytes>0L);
+        Assert.True(phase11A.Verification.AllocatedBytes>0L);
+        Console.WriteLine(FormattableString.Invariant(
+            $"LAB11A existing_fixture=true total_ms={measured11A.Ms:F3} total_bytes={measured11A.Bytes} proposal_ms={phase11A.Proposal.Value.Milliseconds:F3} proposal_bytes={phase11A.Proposal.Value.AllocatedBytes} verify_ms={phase11A.Verification.Milliseconds:F3} verify_bytes={phase11A.Verification.AllocatedBytes} publish_ms={phase11A.Publication.Milliseconds:F3} publish_bytes={phase11A.Publication.AllocatedBytes}"));
         var witness10GH17=close10GH17.Publication.Witness;
         var state10GH17=close10GH17.Publication.State;
         Assert.Equal(best10GH17,Assert.Single(close10GH17.Decisions).Result.Assessment!.Preferred);
@@ -2784,6 +2792,76 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             preparedWorld,fast10GG3,jointProvider10GH17,settlement10GB,cycle10GB);
         Assert.Equal(close10GH17.Publication.Hash,genesisHasher.Compute(replay10GH17.Current));
         Console.WriteLine($"LAB10G-H17 four_real_quotes=true winner={best10GH17.Quote.Kind} exclusive_ai_action=true no_forced_investment=true human_multi_buy=true exact_debits=true replay_equal=true");
+
+        // LAB11A: explicitly requested workload measurement only. Reuse
+        // the current G48 world; no extended run in the ordinary CI gate.
+        if(Environment.GetEnvironmentVariable("GA_SUEF_PROFILE_WORKERS_PER_CIV") is { } countText11A)
+        {
+            int perCiv11A=int.Parse(countText11A,System.Globalization.CultureInfo.InvariantCulture);
+            int turns11A=int.Parse(Environment.GetEnvironmentVariable("GA_SUEF_PROFILE_TURNS")??"5",
+                System.Globalization.CultureInfo.InvariantCulture);
+            if(perCiv11A is <1 or >128 || turns11A is <2 or >20)
+                throw new ArgumentException("Profile requires 1..128 workers/civilization and 2..20 turns.");
+            var owners11A=Enumerable.Range(1,7).Select(i=>new CivilizationId((ulong)i)).ToArray();
+            var regionByTile11A=boards.OrderBy(p=>p.Key.Value).SelectMany(p=>p.Value.Select(n=>(Node:n,Region:p.Key)))
+                .GroupBy(p=>p.Node).ToDictionary(g=>g.Key,g=>g.First().Region);
+            var occupied11A=new HashSet<StrategicCellId>();
+            var people11A=new List<PhysicalWorkerRuntimeRecord>();
+            // Deterministic separated clusters with real land adjacency.
+            // One worker per occupied node, best viable output from the
+            // eight basic goods; deliberately fixed initial population.
+            var viable11A=topology.Cells.Where(c=>Land(c.Id)).Select(c=>(Node:c.Id,Best:Best10GG3(c.Id)))
+                .Where(p=>p.Best.Goods>0UL).ToDictionary(p=>p.Node,p=>p.Best);
+            foreach(var owner11A in owners11A)
+            {
+                var seed11A=viable11A.Keys.Where(n=>!occupied11A.Contains(n))
+                    .OrderBy(n=>n.Value).First();
+                var queue11A=new Queue<StrategicCellId>();
+                var visited11A=new HashSet<StrategicCellId>{seed11A};
+                queue11A.Enqueue(seed11A);
+                int placed11A=0;
+                while(queue11A.Count>0 && placed11A<perCiv11A)
+                {
+                    var n=queue11A.Dequeue();
+                    if(!viable11A.TryGetValue(n,out var best) || occupied11A.Contains(n)) continue;
+                    occupied11A.Add(n);
+                    people11A.Add(new(new PhysicalWorkerId((ulong)people11A.Count+1UL),owner11A,
+                        regionByTile11A[n],best.Item,1UL,PhysicalWorkerActivity.Producing,1_000_000U,Id(n),best.Role));
+                    placed11A++;
+                    foreach(var neighbor in Adjacent(n).OrderBy(v=>v.Value))
+                        if(visited11A.Add(neighbor) && viable11A.ContainsKey(neighbor) && !occupied11A.Contains(neighbor))
+                            queue11A.Enqueue(neighbor);
+                }
+                // Small islands may exhaust a cluster. Continue on the next
+                // unclaimed viable land node without adding artificial routes.
+                foreach(var n in viable11A.Keys.Where(n=>!occupied11A.Contains(n)).OrderBy(n=>n.Value).Take(perCiv11A-placed11A).ToArray())
+                {
+                    var best=viable11A[n]; occupied11A.Add(n);
+                    people11A.Add(new(new PhysicalWorkerId((ulong)people11A.Count+1UL),owner11A,
+                        regionByTile11A[n],best.Item,1UL,PhysicalWorkerActivity.Producing,1_000_000U,Id(n),best.Role));
+                }
+            }
+            Assert.Equal(7*perCiv11A,people11A.Count);
+            var profileGenesis11A=SuefGenesisExploration.Create(preparedWorld,new CivilizationRuntimeState(owners11A),
+                new PhysicalWorkerRuntimeState(people11A,true,true));
+            var profileSettlement11A=new FoundationAuthoritativeEconomicSettlementPolicy(demand10GB,cargo10GB,
+                owners11A.Select(o=>new FoundationPhysicalEconomicTaxRate(o,100U)).ToArray());
+            var profile11A=new SuefConsecutiveEconomicSession(profileGenesis11A,fast10GG3,jointProvider10GH17,
+                profileSettlement11A,cycle10GB) { MeasureTurnPhases=true };
+            Console.WriteLine($"LAB11A_PROFILE env_os={System.Runtime.InteropServices.RuntimeInformation.OSDescription} runtime={System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription} cpus={Environment.ProcessorCount} seed={world.Seed} tiles={topology.Cells.Count} civs=7 workers={people11A.Count} occupied={occupied11A.Count} turns={turns11A} fixed_population=true commands=none");
+            for(int turn11A=1;turn11A<=turns11A;turn11A++)
+            {
+                var measured=GateBMeasure(()=>profile11A.Advance(Array.Empty<SuefFounderStep>()));
+                var p=profile11A.LastTurnPhaseMetrics!;
+                var publication=measured.Value;
+                var profileKnownTiles11A=owners11A.SelectMany(o=>profile11A.VisibilityFor(o).KnownByScouts).Distinct().Count();
+                var sales=publication.Economic.Result.Market.Sales;
+                using var process=System.Diagnostics.Process.GetCurrentProcess();
+                Console.WriteLine(FormattableString.Invariant(
+                    $"LAB11A_PROFILE turn={turn11A} warmup={turn11A==1} total_ms={measured.Ms:F3} total_bytes={measured.Bytes} proposal_ms={p.Proposal!.Value.Milliseconds:F3} verify_ms={p.Verification.Milliseconds:F3} publish_ms={p.Publication.Milliseconds:F3} proposal_bytes={p.Proposal.Value.AllocatedBytes} verify_bytes={p.Verification.AllocatedBytes} publish_bytes={p.Publication.AllocatedBytes} known_tiles={profileKnownTiles11A} demand_rows={publication.Witness.Demand.Count} supply_lots={publication.Witness.Supply.Count} sales={sales.Count} remote_sales={sales.Count(s=>s.Source!=s.Destination)} route_hops={sales.Sum(s=>(long)s.Route.Links.Count)} sold_micro={publication.Economic.Result.Market.SoldGoodsMicro} history_quotes={publication.Economic.Result.NextAquaticHistory.Quotes.Count} working_set_bytes={process.WorkingSet64} peak_working_set_bytes={process.PeakWorkingSet64} hash={publication.Hash}"));
+                Assert.Equal((ulong)turn11A,publication.State.Revision);
+            }
+        }
 
         // Two real birth nodes, with unequal parent counts. No uniform
         // averaging by geography and no partial estimate under a tight budget.
