@@ -532,6 +532,11 @@ public partial class SuefLab : Control
             _inspector.DialogText=$"Tile: {state.Tile.FineStrategicCellId.Value}\nTerrain: {state.Terrain}\n"+
                 $"Unit visibility: {(state.UnitVisible?"Yes":"No")}\nCommercial visibility: {(state.CommercialVisible?"Yes":"No")}\n"+
                 $"Known adjacent tiles: {neighbors}\nDisclosed river edges: {rivers}\nOwn workers present: {workers}\n"+
+                "Own infrastructure (Draft / Funded / Active):\n"+
+                string.Join("\n",_map.ProductiveAssets.Where(a=>a.Target.Node==state.Tile)
+                    .Select(a=>$"{a.Target.Activity}: {a.Phase}"))+"\n"+
+                string.Join("\n",_map.EdgeAssets.Where(a=>a.PortLand.HasValue?a.PortLand==state.Tile:a.A==state.Tile||a.B==state.Tile)
+                    .Select(a=>$"{(a.RiverBank.HasValue?"River port":a.PortLand.HasValue?"Maritime port":"Ground")} {a.Edge.FineStrategicEdgeId.Value}: {a.Phase}"))+"\n"+
                 "Counts reflect the disclosed player map, not the full world.";
         }
         _inspector.PopupCentered(new Vector2I(420,260));
@@ -740,6 +745,7 @@ public partial class SuefLab : Control
         foreach(var region in view.Regions)
             _canvas.DrawPolyline(region.Append(region[0]).ToArray(),GaGraphiteTokens.SecondaryText,1f,true);
         var byTile=view.Tiles.ToDictionary(t=>t.Tile.State.Tile);
+        if(!_atlas) DrawInfrastructure(view,byTile);
         foreach(var group in _state.Workers.GroupBy(w=>w.Tile))
             if(byTile.TryGetValue(group.Key,out var tile))
             {
@@ -751,6 +757,72 @@ public partial class SuefLab : Control
         foreach(var move in _state.PendingMoves)
             if(byTile.TryGetValue(move.Origin,out var a)&&byTile.TryGetValue(move.Target,out var b))
                 _canvas.DrawLine(a.Center,b.Center,Colors.White,3f,true);
+    }
+
+    // Tactics only; no marker changes selection, hit tests, or geography.
+    // Shape distinguishes phase in addition to color, and bank markers
+    // sit inside their own land polygon, not on the opposite shore.
+    private static Color AssetColor(SuefInfrastructurePhase phase)=>new(phase switch
+    {
+        SuefInfrastructurePhase.Draft=>"#f4d58a",
+        SuefInfrastructurePhase.Funded=>"#eea34b",
+        _=>"#f4f1e8"
+    });
+
+    private void AssetMarker(Vector2 point,float radius,SuefInfrastructurePhase phase)
+    {
+        var color=AssetColor(phase);
+        _canvas.DrawCircle(point,radius+1.5f,new Color("#26323a"));
+        if(phase==SuefInfrastructurePhase.Active) _canvas.DrawCircle(point,radius,color);
+        else
+        {
+            _canvas.DrawArc(point,radius,0,Mathf.Tau,20,color,1.8f,true);
+            if(phase==SuefInfrastructurePhase.Funded)
+                _canvas.DrawLine(point-new Vector2(radius*0.65f,0),point+new Vector2(radius*0.65f,0),color,1.8f,true);
+        }
+    }
+
+    private void DrawInfrastructure(LocalView view,IReadOnlyDictionary<PhysicalTacticalTileId,ViewTile> tiles)
+    {
+        foreach(var group in _map.EdgeAssets.GroupBy(a=>(a.Edge,a.RiverBank)))
+        {
+            var asset=group.First();
+            if(!tiles.TryGetValue(asset.A,out var a) || !tiles.TryGetValue(asset.B,out var b) ||
+                !view.Vertices.TryGetValue(asset.From,out var from) || !view.Vertices.TryGetValue(asset.To,out var to)) continue;
+            var middle=(from+to)*0.5f;
+            float size=Math.Min(5f,from.DistanceTo(to)*0.11f);
+            if(size<2.5f) continue;
+            var axis=(to-from).Normalized();
+            var phases=group.Select(x=>x.Phase).Distinct().OrderBy(x=>x).ToArray();
+            if(asset.PortLand is { } bank && tiles.TryGetValue(bank,out var land))
+            {
+                var site=middle.Lerp(land.Center,0.32f);
+                for(int i=0;i<phases.Length;i++)
+                    AssetMarker(site+axis*(i-(phases.Length-1)*0.5f)*size*2.8f,size,phases[i]);
+            }
+            else
+            {
+                var start=middle.Lerp(a.Center,0.55f); var end=middle.Lerp(b.Center,0.55f);
+                if(phases.Contains(SuefInfrastructurePhase.Active))
+                {
+                    _canvas.DrawLine(start,end,new Color("#26323a"),5f,true);
+                    _canvas.DrawLine(start,end,AssetColor(SuefInfrastructurePhase.Active),2.5f,true);
+                }
+                for(int i=0;i<phases.Length;i++)
+                    AssetMarker(middle+axis*(i-(phases.Length-1)*0.5f)*size*2.8f,size,phases[i]);
+            }
+        }
+        foreach(var group in _map.ProductiveAssets.GroupBy(a=>a.Target.Node))
+        {
+            if(!tiles.TryGetValue(group.Key,out var tile)) continue;
+            float radius=tile.Polygon.Min(v=>v.DistanceTo(tile.Center));
+            float size=Math.Min(5f,radius*0.09f);
+            if(size<2.5f) continue;
+            // Aggregate by phase only on map; inspector retains activities.
+            var phases=group.Select(p=>p.Phase).Distinct().OrderBy(p=>p).ToArray();
+            for(int i=0;i<phases.Length;i++)
+                AssetMarker(tile.Center+new Vector2((i-(phases.Length-1)*0.5f)*size*2.8f,radius*0.42f),size,phases[i]);
+        }
     }
 
     private void DrawTerrainGlyphs(ViewTile tile)
@@ -993,6 +1065,8 @@ public partial class SuefLab : Control
             var fundedActivity=_fundChoices[0];
             _fundAmount.Text="1";
             _fund.EmitSignal(Button.SignalName.Pressed);
+            if(!_map.ProductiveAssets.Any(a=>a.Phase==SuefInfrastructurePhase.Draft && a.Target.Activity==fundedActivity))
+                throw new InvalidOperationException("Productive draft map projection missing.");
             if(_state.PendingProductiveFunding.Count!=1 || _state.OwnProductiveProjects.Count!=0 ||
                 _state.CashScaled!=draftCash || _player.Growth.PendingQuantity!=1UL)
                 throw new InvalidOperationException("Investment draft changed committed state or purchases.");
@@ -1054,6 +1128,8 @@ public partial class SuefLab : Control
                 funded.FundedMoneyMicro!=1UL || funded.IsActivated || funded.CompletedWorkMicro!=0UL ||
                 _state.PendingProductiveFunding.Count!=0)
                 throw new InvalidOperationException("Funded project did not publish as inactive capital.");
+            if(!_map.ProductiveAssets.Any(a=>a.Target==funded.Target && a.Phase==SuefInfrastructurePhase.Funded))
+                throw new InvalidOperationException("Funded map projection missing.");
             GD.Print("GA_SUEF_LAB14B1_FUND_PASS native=true deferred=true purchase_compatible=true inactive=true");
             GD.Print("GA_SUEF_LAB14A_PRODUCTION_PASS native=true local=true deferred=true cancel=true");
             GD.Print("GA_SUEF_LAB13E_ORDERS_PASS native=true cancel=true deferred=true cleared=true");
@@ -1113,6 +1189,11 @@ public partial class SuefLab : Control
             if(_state.Turn!=4 || !ground.IsActivated || !ground.IsComplete ||
                 ground.FundedMoneyMicro!=1UL || _state.PendingGroundFunding.Count!=0 || _state.PendingGroundWork.Count!=0)
                 throw new InvalidOperationException("Native ground project did not activate.");
+            if(!_map.ProductiveAssets.Any(a=>a.Target==activated.Target && a.Phase==SuefInfrastructurePhase.Active) ||
+                !_map.EdgeAssets.Any(a=>a.Edge==edge && !a.RiverBank.HasValue && a.Phase==SuefInfrastructurePhase.Active))
+                throw new InvalidOperationException("Activated infrastructure map projection missing.");
+            for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            GD.Print("GA_SUEF_LAB14D_MAP_PASS draft=true funded=true active=true native_geometry=true");
             GD.Print("GA_SUEF_LAB14C1_GROUND_PASS native=true same_turn=true cancel=true activated=true");
             GetTree().Quit();
         }
