@@ -40,7 +40,9 @@ public partial class SuefLab : Control
     private OptionButton _workers=null!;
     private Button _buy=null!,_remove=null!,_cancelPurchases=null!,_orders=null!,_advance=null!;
     private AcceptDialog _ordersDialog=null!,_economyDialog=null!;
-    private Button _economy=null!;
+    private Button _economy=null!,_menu=null!,_exitLab=null!;
+    private AcceptDialog _sessionMenu=null!;
+    private ConfirmationDialog _exitConfirm=null!;
     private Label _economySummary=null!;
     private VBoxContainer _economyTable=null!;
     private Control _economyChart=null!;
@@ -138,6 +140,8 @@ public partial class SuefLab : Control
         _mapMode=Add(row,"Map (M)",ToggleMap);
         Add(row,"Panels (Tab)",TogglePanels);
         _advance=Add(row,"End Turn (E)",()=>{ _player.Advance(); _moveArmed=false; });
+        _menu=Add(row,"Menu",OpenSessionMenu);
+        ComposeSessionMenu();
 
         var bodyRow=new HBoxContainer {SizeFlagsVertical=SizeFlags.ExpandFill};
         root.AddChild(bodyRow);
@@ -421,6 +425,35 @@ public partial class SuefLab : Control
             string.Join("\n",drafts.Concat(projects))+
             "\nFunding debits at End Turn. No output benefit until work is complete.\n"+
             "Work applies this turn only. Canceling a funding draft also cancels its assignments.";
+    }
+
+    private void ComposeSessionMenu()
+    {
+        _sessionMenu=new AcceptDialog {Title="Global Arena — SUEF laboratory",Exclusive=true,OkButtonText="Resume"};
+        AddChild(_sessionMenu);
+        _exitLab=_sessionMenu.AddButton("Exit laboratory",true,"exit_lab");
+        _sessionMenu.CustomAction+=action=>{
+            if(action.ToString()!="exit_lab") return;
+            _sessionMenu.Hide();
+            _exitConfirm.DialogText="Exit the laboratory? This session is in memory only. Accepted turns and pending orders will be lost. No save has been created.";
+            _exitConfirm.PopupCentered(new Vector2I(440,180));
+        };
+        _exitConfirm=new ConfirmationDialog {Title="Confirm exit",Exclusive=true,OkButtonText="Exit",CancelButtonText="Cancel"};
+        AddChild(_exitConfirm);
+        _exitConfirm.Confirmed+=()=>GetTree().Quit();
+        _exitConfirm.Canceled+=OpenSessionMenu;
+    }
+
+    private void OpenSessionMenu()
+    {
+        _sessionMenu.DialogText=$"Turn {_state.Turn} | Population {_state.Workers.Count}\n"+
+            "Session controls\n\n"+
+            "E — End Turn\nM — Tactical / strategic map\nTab — Toggle side panels\n"+
+            "G — Arm movement\nX — Cancel selected movement\nEsc — Clear map selection\n\n"+
+            "Economy: accepted turn analysis. Orders: pending actions.\n"+
+            "Resume preserves the current session and every draft.\n"+
+            "Save / load and new-game configuration are not available in this laboratory menu.";
+        _sessionMenu.PopupCentered(new Vector2I(460,320));
     }
 
     private void ComposeEconomyDialog()
@@ -1037,7 +1070,7 @@ public partial class SuefLab : Control
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _investmentDialog.Visible || _groundDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
+        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _sessionMenu.Visible || _exitConfirm.Visible || _investmentDialog.Visible || _groundDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
         if(key.Keycode==Key.E) Execute(()=>{ _player.Advance(); _moveArmed=false; });
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.G) Execute(ArmMove);
@@ -1152,6 +1185,32 @@ public partial class SuefLab : Control
             if(_player.Growth.PendingQuantity!=1UL) throw new InvalidOperationException("Purchase callback failed.");
             var draftCash=_state.CashScaled;
             var lifetimeBefore=_player.Growth.LifetimePurchases;
+            // Menu is modal and never a command boundary. Test against a
+            // real outstanding purchase draft rather than an empty opening.
+            var menuFocus=_navigation.Center(NorthAxis);
+            var menuSelection=_selected;
+            var menuReport=_player.EconomicReport();
+            _menu.EmitSignal(Button.SignalName.Pressed);
+            if(!_sessionMenu.Visible || !_sessionMenu.DialogText.Contains("Turn 1") ||
+                !_sessionMenu.DialogText.Contains("Save / load"))
+                throw new InvalidOperationException("Session menu unavailable.");
+            _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.E});
+            _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.M});
+            _exitLab.EmitSignal(Button.SignalName.Pressed);
+            if(!_exitConfirm.Visible || _sessionMenu.Visible || !_exitConfirm.DialogText.Contains("will be lost"))
+                throw new InvalidOperationException("Exit confirmation unavailable.");
+            _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.E});
+            _exitConfirm.GetCancelButton().EmitSignal(Button.SignalName.Pressed);
+            if(_exitConfirm.Visible || !_sessionMenu.Visible)
+                throw new InvalidOperationException("Cancel exit did not return to menu.");
+            _sessionMenu.GetOkButton().EmitSignal(Button.SignalName.Pressed);
+            if(_sessionMenu.Visible || _state.Turn!=1UL || _state.CashScaled!=draftCash ||
+                _player.Growth.PendingQuantity!=1UL || _player.Growth.LifetimePurchases!=lifetimeBefore ||
+                _selected!=menuSelection || _atlas ||
+                _navigation.Center(NorthAxis).DistanceSquaredTo(menuFocus)>1e-10f ||
+                !ReferenceEquals(menuReport,_player.EconomicReport()))
+                throw new InvalidOperationException("Menu changed accepted opening, drafts or navigation.");
+            GD.Print("GA_SUEF_LAB16B_MENU_PASS resume=true modal=true exit_cancel=true drafts_preserved=true");
             _orders.EmitSignal(Button.SignalName.Pressed);
             if(!_ordersDialog.Visible || !_ordersDialog.DialogText.Contains("Worker purchases: 1") ||
                 !_ordersDialog.DialogText.Contains($"Quoted purchase cost: {FormatMicro(_player.Growth.PendingMoneyMicro)}") ||
