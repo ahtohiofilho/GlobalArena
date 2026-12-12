@@ -57,11 +57,11 @@ internal static class SuefIdleLocalAllocation
                     opening,w,quote.WholeTurnOutput,1_000_000UL));
             }
         }
-        var options=primary.Crops.Values.Select(c=>(Role:PhysicalWorkerOccupation.Agriculture,Item:c))
-            .Append((PhysicalWorkerOccupation.Forestry,primary.Wood))
-            .Append((PhysicalWorkerOccupation.Mining,primary.Stone));
+        IEnumerable<(PhysicalWorkerOccupation Role,CommodityId Item)> options=primary.Crops.Values.Select(c=>(Role:PhysicalWorkerOccupation.Agriculture,Item:c))
+            .Append((Role:PhysicalWorkerOccupation.Forestry,Item:primary.Wood))
+            .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone));
         if(primary.Minerals is not null)
-            options=options.Concat(FoundationMineralCommodityCatalog.Commodities.Select(c=>(PhysicalWorkerOccupation.Mining,c)));
+            options=options.Concat(FoundationMineralCommodityCatalog.Commodities.Select(c=>(Role:PhysicalWorkerOccupation.Mining,Item:c)));
         var choices=options.OrderBy(c=>c.Role).ThenBy(c=>c.Item.Value).ToArray();
         var output=new List<SuefLocalOccupationOrder>();
         // Rotate deterministic order to avoid permanent first-ID priority.
