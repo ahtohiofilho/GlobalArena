@@ -12,12 +12,14 @@ internal sealed record SuefPlayerWorker(PhysicalWorkerId Worker,PhysicalTactical
     PhysicalWorkerActivity Activity,PhysicalWorkerOccupation? Occupation,CommodityId Commodity,
     PhysicalTacticalTileId? TravelDestination,ulong RemainingTravelMicro);
 internal sealed record SuefPlayerProductionChoice(PhysicalWorkerOccupation Occupation,CommodityId Commodity,string Name);
+internal sealed record SuefPlayerProductiveWork(PhysicalWorkerId Worker,FoundationProductiveTarget Target);
 internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInteger CashScaled,
     IReadOnlyList<SuefPlayerTile> Tiles,IReadOnlyList<SuefPlayerWorker> Workers,
     IReadOnlyList<SuefFounderStep> PendingMoves)
 {
     internal IReadOnlyList<SuefLocalOccupationOrder> PendingProduction { get; init; }=Array.Empty<SuefLocalOccupationOrder>();
     internal IReadOnlyList<SuefProductiveFundingOrder> PendingProductiveFunding { get; init; }=Array.Empty<SuefProductiveFundingOrder>();
+    internal IReadOnlyList<SuefPlayerProductiveWork> PendingProductiveWork { get; init; }=Array.Empty<SuefPlayerProductiveWork>();
     internal IReadOnlyList<FoundationProductiveConstructionProject> OwnProductiveProjects { get; init; }=Array.Empty<FoundationProductiveConstructionProject>();
 }
 
@@ -35,6 +37,7 @@ internal sealed class SuefPlayerSession
     private SuefFounderStep[] _moves=Array.Empty<SuefFounderStep>();
     private SuefLocalOccupationOrder[] _production=Array.Empty<SuefLocalOccupationOrder>();
     private SuefProductiveFundingOrder[] _productiveFunding=Array.Empty<SuefProductiveFundingOrder>();
+    private SuefPlayerProductiveWork[] _productiveWork=Array.Empty<SuefPlayerProductiveWork>();
     private SuefPlayerCartography? _cartography;
     internal CivilizationId Owner=>_demography.HumanOwner;
 
@@ -86,6 +89,7 @@ internal sealed class SuefPlayerSession
             Array.AsReadOnly(_moves)) {
                 PendingProduction=Array.AsReadOnly(_production),
                 PendingProductiveFunding=Array.AsReadOnly(_productiveFunding),
+                PendingProductiveWork=Array.AsReadOnly(_productiveWork),
                 OwnProductiveProjects=Array.AsReadOnly(_opening.ProductiveInfrastructure.Projects
                     .Where(p=>p.Investor==Owner).ToArray())
             };
@@ -115,7 +119,8 @@ internal sealed class SuefPlayerSession
         var primary=_session.CurrentProvider.PrimaryProduction;
         if(row?.TacticalTileId is not { } node || primary is null ||
             row.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
-            _opening.EdgeTravels.Pending.Any(p=>p.Worker==worker) || _moves.Any(m=>m.Worker==worker))
+            _opening.EdgeTravels.Pending.Any(p=>p.Worker==worker) || _moves.Any(m=>m.Worker==worker) ||
+            _productiveWork.Any(o=>o.Worker==worker))
             return Array.Empty<SuefPlayerProductionChoice>();
         var choices=primary.Crops.Select(c=>new SuefPlayerProductionChoice(PhysicalWorkerOccupation.Agriculture,c.Value,c.Key.ToString()))
             .Append(new(PhysicalWorkerOccupation.Forestry,primary.Wood,"Wood"))
@@ -202,12 +207,64 @@ internal sealed class SuefPlayerSession
     {
         _demography.ReplaceHumanPlan(_moves,productiveFunding:next);
         _productiveFunding=next;
+        // A canceled unfunded project cannot retain orphaned labor drafts.
+        _productiveWork=_productiveWork.Where(o=>HasProductiveProject(o.Target,next)).ToArray();
+    }
+
+    private bool HasProductiveProject(FoundationProductiveTarget target,IReadOnlyList<SuefProductiveFundingOrder> funding)
+        =>funding.Any(o=>o.Target==target) || _opening.ProductiveInfrastructure.Projects.Any(p=>
+            p.Investor==Owner && p.Target==target && !p.IsActivated && !p.IsComplete);
+
+    internal IReadOnlyList<FoundationProductiveTarget> ProductiveWorkChoices(PhysicalWorkerId worker)
+    {
+        RequireOpening();
+        var row=_opening.Workers.Workers.SingleOrDefault(w=>w.Id==worker && w.Owner==Owner);
+        if(row?.TacticalTileId is not { } node ||
+            row.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
+            _opening.EdgeTravels.Pending.Any(p=>p.Worker==worker) ||
+            _moves.Any(m=>m.Worker==worker) || _production.Any(o=>o.Worker==worker))
+            return Array.Empty<FoundationProductiveTarget>();
+        return Array.AsReadOnly(_opening.ProductiveInfrastructure.Projects.Where(p=>p.Investor==Owner &&
+                !p.IsActivated && !p.IsComplete && p.Target.Node==node).Select(p=>p.Target)
+            .Concat(_productiveFunding.Where(o=>o.Target.Node==node).Select(o=>o.Target))
+            .Distinct().OrderBy(t=>t.Activity).ThenBy(t=>t.Mineral).ToArray());
+    }
+
+    internal void QueueProductiveWork(PhysicalWorkerId worker,FoundationProductiveTarget target)
+    {
+        RequireOpening();
+        if(!ProductiveWorkChoices(worker).Contains(target))
+            throw new ArgumentException("Work requires own stationary worker and own local unfinished or drafted project.");
+        _productiveWork=_productiveWork.Where(o=>o.Worker!=worker)
+            .Append(new SuefPlayerProductiveWork(worker,target)).OrderBy(o=>o.Worker.Value).ToArray();
+    }
+
+    internal bool CancelProductiveWork(PhysicalWorkerId worker)
+    {
+        RequireOpening();
+        var next=_productiveWork.Where(o=>o.Worker!=worker).ToArray();
+        if(next.Length==_productiveWork.Length) return false;
+        _productiveWork=next;
+        return true;
+    }
+
+    private FoundationProductiveWorkerAssignment[] ResolveProductiveWork()
+    {
+        // Match native reservation order; AI funding is appended after
+        // explicit funding by AdvanceWithAiGrowth. Never expose provisional IDs.
+        var projects=_opening.ProductiveInfrastructure.Projects;
+        var ids=projects.Where(p=>p.Investor==Owner && !p.IsActivated && !p.IsComplete)
+            .ToDictionary(p=>p.Target,p=>p.Id);
+        ulong next=projects.Count==0?0UL:projects[^1].Id;
+        foreach(var order in _productiveFunding) ids.Add(order.Target,checked(++next));
+        return _productiveWork.Select(o=>new FoundationProductiveWorkerAssignment(o.Worker,ids[o.Target])).ToArray();
     }
 
     internal void QueueMove(PhysicalWorkerId worker,PhysicalTacticalTileId destination)
     {
         RequireOpening();
-        if(_production.Any(o=>o.Worker==worker)) throw new InvalidOperationException("Cancel the pending production change before moving this worker.");
+        if(_production.Any(o=>o.Worker==worker) || _productiveWork.Any(o=>o.Worker==worker))
+            throw new InvalidOperationException("Cancel the pending production or construction assignment before moving this worker.");
         var row=_opening.Workers.Workers.SingleOrDefault(w=>w.Id==worker && w.Owner==Owner);
         if(row?.TacticalTileId is not { } origin || !destination.IsValid ||
             _opening.EdgeTravels.Pending.Any(p=>p.Worker==worker))
@@ -239,11 +296,13 @@ internal sealed class SuefPlayerSession
     internal void Advance()
     {
         RequireOpening();
-        var result=_demography.Advance(_ai,_moves,productiveFunding:_productiveFunding,occupationOrders:_production);
+        var result=_demography.Advance(_ai,_moves,productiveFunding:_productiveFunding,
+            productiveConstruction:ResolveProductiveWork(),occupationOrders:_production);
         // Only after accepted publication, clear transient intent.
         _opening=result.Publication.State;
         _moves=Array.Empty<SuefFounderStep>();
         _production=Array.Empty<SuefLocalOccupationOrder>();
         _productiveFunding=Array.Empty<SuefProductiveFundingOrder>();
+        _productiveWork=Array.Empty<SuefPlayerProductiveWork>();
     }
 }

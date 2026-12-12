@@ -24,7 +24,9 @@ public partial class SuefLab : Control
     private IReadOnlyList<SuefPlayerProductionChoice> _productionChoices=Array.Empty<SuefPlayerProductionChoice>();
     private AcceptDialog _inspector=null!,_investmentDialog=null!;
     private Button _investment=null!,_fund=null!,_cancelFunding=null!,_cancelAllFunding=null!;
-    private OptionButton _fundActivity=null!;
+    private OptionButton _fundActivity=null!,_workTarget=null!;
+    private Button _queueWork=null!,_cancelWork=null!;
+    private IReadOnlyList<FoundationProductiveTarget> _workChoices=Array.Empty<FoundationProductiveTarget>();
     private LineEdit _fundAmount=null!;
     private Label _investmentReadout=null!;
     private IReadOnlyList<FoundationProductiveActivity> _fundChoices=Array.Empty<FoundationProductiveActivity>();
@@ -250,6 +252,25 @@ public partial class SuefLab : Control
         body.AddChild(_fundActivity);
         _fundAmount=new LineEdit {PlaceholderText="Amount in money micro (1,000,000 = 1 money)"};
         body.AddChild(_fundAmount);
+        body.AddChild(new Label {Text="Construction this turn"});
+        _workTarget=new OptionButton();
+        body.AddChild(_workTarget);
+        var workActions=new HBoxContainer();
+        body.AddChild(workActions);
+        _queueWork=new Button {Text="Assign worker"};
+        _cancelWork=new Button {Text="Cancel assignment"};
+        workActions.AddChild(_queueWork); workActions.AddChild(_cancelWork);
+        _queueWork.Pressed+=()=>{
+            int index=_workTarget.Selected;
+            if(index<0 || index>=_workChoices.Count) return;
+            var target=_workChoices[index];
+            Execute(()=>{_player.QueueProductiveWork(_selected,target); _moveArmed=false;});
+            RefreshInvestment();
+        };
+        _cancelWork.Pressed+=()=>{
+            Execute(()=>_player.CancelProductiveWork(_selected));
+            RefreshInvestment();
+        };
         _fund=_investmentDialog.AddButton("Queue investment",true,"fund");
         _cancelFunding=_investmentDialog.AddButton("Cancel selected draft",true,"cancel");
         _investmentDialog.CustomAction+=action=>{
@@ -290,6 +311,18 @@ public partial class SuefLab : Control
         _cancelFunding.Disabled=_fundChoices.Count==0;
         var worker=_state.Workers.FirstOrDefault(w=>w.Worker==_selected);
         if(worker is null) return;
+        _workChoices=_actorSelected?_player.ProductiveWorkChoices(_selected):Array.Empty<FoundationProductiveTarget>();
+        var assigned=_state.PendingProductiveWork.FirstOrDefault(o=>o.Worker==_selected);
+        _workTarget.Clear();
+        for(int i=0;i<_workChoices.Count;i++)
+        {
+            var choice=_workChoices[i];
+            _workTarget.AddItem(choice.Activity.ToString()+(choice==assigned?.Target?" (assigned)":""),i);
+            if(choice==assigned?.Target) _workTarget.Select(i);
+        }
+        if(_workTarget.Selected<0 && _workChoices.Count>0) _workTarget.Select(0);
+        _queueWork.Disabled=_workChoices.Count==0;
+        _cancelWork.Disabled=assigned is null;
         var drafts=_state.PendingProductiveFunding.Where(o=>o.Target.Node==worker.Tile)
             .Select(o=>$"{o.Target.Activity}: {FormatMicro(o.MoneyMicro)} pending");
         var projects=_state.OwnProductiveProjects.Where(p=>p.Target.Node==worker.Tile)
@@ -297,7 +330,7 @@ public partial class SuefLab : Control
         _investmentReadout.Text=$"Tile {worker.Tile.FineStrategicCellId.Value}\n"+
             string.Join("\n",drafts.Concat(projects))+
             "\nFunding debits at End Turn. No output benefit until work is complete.\n"+
-            "Construction assignments are not yet exposed in this lab.";
+            "Work applies this turn only. Canceling a funding draft also cancels its assignments.";
     }
 
     private void OpenOrders()
@@ -324,6 +357,8 @@ public partial class SuefLab : Control
             string.Join("\n",_state.PendingProduction.Select(o=>$"Worker {o.Worker.Value}: {o.Occupation} | Item {o.Commodity.Value}"))+"\n"+
             $"Investment orders: {_state.PendingProductiveFunding.Count}\n"+
             string.Join("\n",_state.PendingProductiveFunding.Select(o=>$"{o.Target.Activity} @ {o.Target.Node.FineStrategicCellId.Value}: {FormatMicro(o.MoneyMicro)}"))+"\n"+
+            $"Construction assignments: {_state.PendingProductiveWork.Count}\n"+
+            string.Join("\n",_state.PendingProductiveWork.Select(o=>$"Worker {o.Worker.Value}: {o.Target.Activity} @ {o.Target.Node.FineStrategicCellId.Value}"))+"\n"+
             "All orders remain drafts until End Turn.\n"+
             "Cancel a movement using the selected worker's cancel action.";
     }
@@ -375,7 +410,8 @@ public partial class SuefLab : Control
         _productionMenu.Text=pendingProduction is null?"Production":"Production *";
         _unitPortrait.Texture=worker is null?null:GaEntityArt.WorkerFor(_state.Owner.Value);
         _unitReadout.Text=worker is null?"":$"{worker.Activity} | Tile {worker.Tile.FineStrategicCellId.Value}";
-        _move.Disabled=_atlas || worker is null || worker.TravelDestination.HasValue || pendingProduction is not null;
+        _move.Disabled=_atlas || worker is null || worker.TravelDestination.HasValue || pendingProduction is not null ||
+            _state.PendingProductiveWork.Any(o=>o.Worker==_selected);
         _move.TooltipText=_moveArmed?"Move armed: right-click a known adjacent tile":"Move (G)";
         _cancelMove.Disabled=worker is null || !_state.PendingMoves.Any(m=>m.Worker==_selected);
         var tile=_selectedTile.HasValue?_state.Tiles.FirstOrDefault(t=>t.Tile==_selectedTile.Value):null;
@@ -533,7 +569,7 @@ public partial class SuefLab : Control
 
     private void ArmMove()
     {
-        if(_atlas || !_actorSelected || _state.PendingProduction.Any(o=>o.Worker==_selected) || _state.Workers.Single(w=>w.Worker==_selected).TravelDestination.HasValue) return;
+        if(_atlas || !_actorSelected || _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingProduction.Any(o=>o.Worker==_selected) || _state.Workers.Single(w=>w.Worker==_selected).TravelDestination.HasValue) return;
         _moveArmed=!_moveArmed;
     }
 
@@ -879,8 +915,15 @@ public partial class SuefLab : Control
             if(_state.PendingProductiveFunding.Count!=1 || _state.OwnProductiveProjects.Count!=0 ||
                 _state.CashScaled!=draftCash || _player.Growth.PendingQuantity!=1UL)
                 throw new InvalidOperationException("Investment draft changed committed state or purchases.");
+            _queueWork.EmitSignal(Button.SignalName.Pressed);
+            if(_state.PendingProductiveWork.Count!=1 || !_move.Disabled || _state.CashScaled!=draftCash)
+                throw new InvalidOperationException("Work draft failed or changed committed cash.");
+            _cancelWork.EmitSignal(Button.SignalName.Pressed);
+            if(_state.PendingProductiveWork.Count!=0 || _move.Disabled)
+                throw new InvalidOperationException("Work cancel failed.");
+            _queueWork.EmitSignal(Button.SignalName.Pressed);
             _cancelFunding.EmitSignal(Button.SignalName.Pressed);
-            if(_state.PendingProductiveFunding.Count!=0 || _player.Growth.PendingQuantity!=1UL)
+            if(_state.PendingProductiveWork.Count!=0 || _state.PendingProductiveFunding.Count!=0 || _player.Growth.PendingQuantity!=1UL)
                 throw new InvalidOperationException("Investment cancel failed.");
             _fund.EmitSignal(Button.SignalName.Pressed);
             if(_state.PendingProductiveFunding.Count!=1) throw new InvalidOperationException("Investment requeue failed.");
@@ -938,6 +981,29 @@ public partial class SuefLab : Control
             GD.Print("GA_SUEF_LAB13B_SHELL_PASS fixed_slots=true neutral=true map_separate=true panels=true own_metrics=true");
             GD.Print("GA_SUEF_LAB13A_NAV_PASS modes=true focus_preserved=true drag_read_only=true selection_read_only=true armed_move=true");
             GD.Print("GA_SUEF_LAB_PASS turn=2 workers=2 canonical=true scene=true");
+            // Reuse the same world and accepted opening. Exercise same-turn
+            // funding and actual work without dropping the earlier two-turn gate.
+            _investment.EmitSignal(Button.SignalName.Pressed);
+            if(_fundChoices.Count==0 || _fund.Disabled)
+                throw new InvalidOperationException("No local target for same-turn build.");
+            var newTarget=new FoundationProductiveTarget(_state.Workers.Single(w=>w.Worker==_selected).Tile,
+                _fundChoices[_fundActivity.Selected]);
+            _fundAmount.Text="1";
+            _fund.EmitSignal(Button.SignalName.Pressed);
+            var workIndex=_workChoices.ToList().IndexOf(newTarget);
+            if(workIndex<0) throw new InvalidOperationException("Draft project not available for work.");
+            _workTarget.Select(workIndex);
+            _queueWork.EmitSignal(Button.SignalName.Pressed);
+            if(_state.PendingProductiveWork.Count!=1 || _state.PendingProductiveFunding.Count!=1)
+                throw new InvalidOperationException("Same-turn funding and work not queued.");
+            _investmentDialog.Hide();
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            var activated=_state.OwnProductiveProjects.Single(p=>p.Target==newTarget);
+            if(_state.Turn!=3 || !activated.IsActivated || !activated.IsComplete ||
+                activated.FundedMoneyMicro!=1UL || _state.PendingProductiveWork.Count!=0 ||
+                _state.PendingProductiveFunding.Count!=0)
+                throw new InvalidOperationException("Native same-turn productive work did not activate.");
+            GD.Print("GA_SUEF_LAB14B2_WORK_PASS native=true same_turn=true cancel=true activated=true");
             GetTree().Quit();
         }
         catch(Exception e) { Fail(e); }
