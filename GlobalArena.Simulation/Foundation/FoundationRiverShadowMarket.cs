@@ -830,11 +830,19 @@ public static class FoundationRiverShadowMarket
         using var accountingMeasurement = FoundationTurnProfiler.Measure("market_accounting");
         var receipts = audits.SelectMany(a => a.Deliveries).ToDictionary(a => a.DeliveryOrdinal);
         var demands = market.MarketDemand.ToDictionary(d => (d.Tile,d.Commodity), d => d.DemandMicro);
+        // Final delivered quantities are immutable here. Compute the same
+        // exact integer market price once per served physical market, not
+        // once per seller/buyer allocation. Unserved markets need no price.
+        var prices = new Dictionary<(PhysicalTacticalTileId,CommodityId),ulong>();
         var sales = allocations.Select(a =>
         {
             var key = (a.Destination,a.Lot.Commodity);
-            ulong price = checked((ulong)FoundationPhysicalMarginalIntegratedUtility.IntegerSqrt(
-                new BigInteger(demands[key])*Micro*Micro/delivered[key]));
+            if(!prices.TryGetValue(key,out ulong price))
+            {
+                price = checked((ulong)FoundationPhysicalMarginalIntegratedUtility.IntegerSqrt(
+                    new BigInteger(demands[key])*Micro*Micro/delivered[key]));
+                prices.Add(key,price);
+            }
             var r = receipts[a.Ordinal];
             BigInteger gross = new BigInteger(a.Goods)*price*Basis;
             BigInteger tax = new BigInteger(a.Goods)*price*taxes[a.Lot.Owner];
@@ -859,9 +867,16 @@ public static class FoundationRiverShadowMarket
             gross != freight+credit || toll != audits.SelectMany(a=>a.OwnerTolls).Aggregate(BigInteger.Zero,(s,r)=>s+r.IncomeScaled) ||
             freight != audits.Aggregate(BigInteger.Zero,(s,r)=>s+r.PhysicalFreightScaled))
             throw new InvalidOperationException("Shadow market accounting failed.");
+        // Independently aggregate real-buyer totals once. Keep the same
+        // checked sum and per-market comparison, including zero deliveries.
+        var attributed = new Dictionary<(PhysicalTacticalTileId,CommodityId),ulong>();
+        foreach(var total in totals)
+        {
+            var key=(total.Tile,total.Commodity);
+            attributed[key]=checked(attributed.GetValueOrDefault(key)+total.AllocatedGoodsMicro);
+        }
         foreach (var d in market.MarketDemand)
-            if (totals.Where(t=>t.Tile==d.Tile && t.Commodity==d.Commodity)
-                .Aggregate(0UL,(s,t)=>checked(s+t.AllocatedGoodsMicro)) != delivered[(d.Tile,d.Commodity)])
+            if (attributed.GetValueOrDefault((d.Tile,d.Commodity)) != delivered[(d.Tile,d.Commodity)])
                 throw new InvalidOperationException("Shared market attribution mismatch.");
         ulong riverGoods=SumGoods(sales.Where(s=>s.Route.Links.Any(l=>
             l.A.Kind==FoundationMixedLocationKind.RiverEdge || l.B.Kind==FoundationMixedLocationKind.RiverEdge)));
