@@ -31,6 +31,15 @@ internal sealed class SuefConsecutiveEconomicSession
         (_visibility ??= SuefVisibilitySnapshot.Build(Current,_provider.Geography,_previous)).For(owner);
     internal IReadOnlyList<SuefFirstEconomicPublication> Accepted=>Array.AsReadOnly(_accepted.ToArray());
 
+    // Inspect only the last actual accepted close. No hypothetical parent
+    // input, counter mutation, newborn insertion or new journal event.
+    internal SuefDemographicPlan PlanLastBirths(SuefDemographicCadence cadence)
+    {
+        if(_previous is null) throw new InvalidOperationException("Birth planning requires an accepted economic close.");
+        var opening=_accepted.Count==1?_opening.Current:_accepted[^2].State;
+        return SuefDemographicPlan.Evaluate(opening,_previous,_provider.Geography,cadence);
+    }
+
     internal SuefMarginalMigrationAssessment AssessMarginalMigration(SuefFounderStep step,ulong horizonMicro,
         System.Numerics.BigInteger minimumCashScaled)=>
         SuefMarginalMigrationAssessment.Evaluate(_physical,_previous,_provider,_settlement.Demand,_time,

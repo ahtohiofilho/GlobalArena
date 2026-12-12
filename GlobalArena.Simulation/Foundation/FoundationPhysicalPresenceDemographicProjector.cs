@@ -458,6 +458,15 @@ public static class FoundationPhysicalPresenceDemographicProjector
                 fine.SurfaceAtIndex(index) == FoundationFineSurfaceKind.Land && fine.CanTraverseOnFoot(index);
         }).ToLookup(s => s.Worker);
         string key = "R239C-AUTOMATIC|" + presence.BaselineIdentity + "|" + presence.ScheduleDigest;
+        return (presence, SelectAutomaticBirths(baseline, eligible, key, turn));
+    }
+
+    // Shared exact R239C/D lottery; the caller supplies independently
+    // verified eligible land presence and a bound deterministic draw key.
+    internal static IReadOnlyList<(PhysicalWorkerId Parent, FoundationPhysicalPresenceBirth Birth)>
+        SelectAutomaticBirths(WorldState baseline, ILookup<PhysicalWorkerId,FoundationWorkerTemporalNodeSlice> eligible,
+            string key, ulong turn)
+    {
         var result = new List<(PhysicalWorkerId Parent, FoundationPhysicalPresenceBirth Birth)>();
         if (turn > AutomaticDemographicParityLastTurn)
         {
@@ -467,7 +476,7 @@ public static class FoundationPhysicalPresenceDemographicProjector
                 baseline.Civilizations.Civilizations.Count, key, turn);
             foreach (var id in parents)
                 AddBirth(opening[id], key + "|GLOBAL-NODE", checked((ulong)result.Count + 1UL));
-            return (presence, Array.AsReadOnly(result.ToArray()));
+            return Array.AsReadOnly(result.ToArray());
         }
         foreach (var group in baseline.Workers.Workers.GroupBy(w => w.Owner).OrderBy(g => g.Key.Value))
         {
@@ -485,7 +494,7 @@ public static class FoundationPhysicalPresenceDemographicProjector
             }
             AddBirth(parent, key + "|NODE", group.Key.Value);
         }
-        return (presence, Array.AsReadOnly(result.ToArray()));
+        return Array.AsReadOnly(result.ToArray());
 
         void AddBirth(PhysicalWorkerRuntimeRecord parent, string nodeDomain, ulong ordinal)
         {

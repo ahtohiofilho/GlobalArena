@@ -2130,6 +2130,52 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             autoMigrationRestored10GG3.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine("LAB10G-G3 bounded_migration=true explicit_priority=true reserve=true actual_arrival=true replay_equal=true");
 
+        // LAB10G-H1: cadence is independent of physical turn accounting
+        // and existing R239C/D individual weights. Detached planning only.
+        Assert.Throws<ArgumentOutOfRangeException>(()=>new SuefDemographicCadence(0U));
+        var every10GH1=new SuefDemographicCadence(1U);
+        var slow10GH1=new SuefDemographicCadence(12U);
+        Assert.Equal(24,Enumerable.Range(1,24).Count(t=>every10GH1.IsBirthClose((ulong)t)));
+        Assert.Equal(new[]{12,24},Enumerable.Range(1,24).Where(t=>slow10GH1.IsBirthClose((ulong)t)).ToArray());
+        Assert.Throws<ArgumentOutOfRangeException>(()=>slow10GH1.IsBirthClose(0UL));
+        var weightedRoster10GH1=new PhysicalWorkerRuntimeState(primaryRoster10GB.Workers
+            .Select(w=>w.WithBirthWaitTurns(w.Id==first09L?5UL:w.Owner==otherOwner09L?2UL:0UL)),true,true);
+        var weightedGenesis10GH1=SuefGenesisExploration.Create(preparedWorld,roster09L,weightedRoster10GH1);
+        var demographic10GH1=new SuefConsecutiveEconomicSession(weightedGenesis10GH1,speed10GB,provider10GB,settlement10GB,cycle10GB);
+        Assert.Throws<InvalidOperationException>(()=>demographic10GH1.PlanLastBirths(every10GH1));
+        var demographicClose10GH1=demographic10GH1.Advance(new[]{move10GB});
+        var skipped10GH1=demographic10GH1.PlanLastBirths(slow10GH1);
+        Assert.False(skipped10GH1.BirthOpportunity);
+        Assert.Empty(skipped10GH1.Births);
+        Assert.All(skipped10GH1.AgedWorkers,w=>Assert.Equal(
+            weightedRoster10GH1.Workers.Single(p=>p.Id==w.Id).BirthWaitTurns!.Value+1UL,w.BirthWaitTurns!.Value));
+        var due10GH1=demographic10GH1.PlanLastBirths(every10GH1);
+        Assert.True(due10GH1.BirthOpportunity);
+        Assert.False(due10GH1.GlobalPool);
+        Assert.Equal(2,due10GH1.Births.Count);
+        Assert.Equal(Id(target10GB),Assert.Single(due10GH1.Births,b=>b.Parent==first09L).Birth.NatalNode);
+        Assert.Equal(0UL,Assert.Single(due10GH1.AgedWorkers,w=>w.Id==first09L).BirthWaitTurns!.Value);
+        Assert.Equal(0UL,Assert.Single(due10GH1.AgedWorkers,w=>w.Owner==otherOwner09L).BirthWaitTurns!.Value);
+        Assert.Equal(1UL,Assert.Single(due10GH1.AgedWorkers,w=>w.Id.Value==3UL).BirthWaitTurns!.Value);
+        Assert.Same(demographicClose10GH1.State,demographic10GH1.Current);
+        Assert.Equal(3,demographic10GH1.Current.Workers.Workers.Count);
+        var zeroRoster10GH1=new PhysicalWorkerRuntimeState(primaryRoster10GB.Workers
+            .Select(w=>w.WithBirthWaitTurns(0UL)),true,true);
+        var zeroGenesis10GH1=SuefGenesisExploration.Create(preparedWorld,roster09L,zeroRoster10GH1);
+        var zeroDemographic10GH1=new SuefConsecutiveEconomicSession(zeroGenesis10GH1,speed10GB,provider10GB,settlement10GB,cycle10GB);
+        zeroDemographic10GH1.Advance(Array.Empty<SuefFounderStep>());
+        var zeroPlan10GH1=zeroDemographic10GH1.PlanLastBirths(every10GH1);
+        Assert.Empty(zeroPlan10GH1.Births);
+        Assert.All(zeroPlan10GH1.AgedWorkers,w=>Assert.Equal(1UL,w.BirthWaitTurns!.Value));
+        using var demographicArchive10GH1=new MemoryStream();
+        SuefEconomicReplayArchive.Write(demographicArchive10GH1,demographic10GH1);
+        var demographicRestored10GH1=SuefEconomicReplayArchive.Read(new MemoryStream(demographicArchive10GH1.ToArray()),
+            preparedWorld,speed10GB,provider10GB,settlement10GB,cycle10GB);
+        var restoredPlan10GH1=demographicRestored10GH1.PlanLastBirths(every10GH1);
+        Assert.Equal(due10GH1.Births.ToArray(),restoredPlan10GH1.Births.ToArray());
+        Assert.Equal(due10GH1.AgedWorkers.ToArray(),restoredPlan10GH1.AgedWorkers.ToArray());
+        Console.WriteLine("LAB10G-H1 explicit_cadence=true native_weights=true land_presence=true zero_skip=true counter_projection=true replay_equal=true");
+
 
 
 
