@@ -1,0 +1,83 @@
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+internal sealed record SuefOwnerVisibility(
+    IReadOnlyList<PhysicalTacticalTileId> KnownByScouts,
+    IReadOnlyList<PhysicalTacticalTileId> UnitVisible,
+    IReadOnlyList<PhysicalTacticalTileId> CommercialVisible,
+    IReadOnlyList<PhysicalTacticalTileId> Visible);
+
+/// <summary>Owner-scoped fog read model, not a new exploration or transport
+/// authority. Actual settled sales maintain visibility for their seller only.
+/// A new close replaces the current commercial footprint. River reaches are
+/// physical edges; both incident tiles form their exact footprint, no extra
+/// commercial sight ring. The unit one-ring remains the laboratory convention.
+/// </summary>
+internal sealed class SuefVisibilitySnapshot
+{
+    private readonly Dictionary<CivilizationId,SuefOwnerVisibility> _owners;
+    private SuefVisibilitySnapshot(Dictionary<CivilizationId,SuefOwnerVisibility> owners)=>_owners=owners;
+    internal SuefOwnerVisibility For(CivilizationId owner)=>
+        _owners.TryGetValue(owner,out var value)?value:throw new ArgumentException("Unknown civilization visibility scope.",nameof(owner));
+
+    internal static SuefVisibilitySnapshot Build(WorldState state,SuefPreparedWorldGeography geography,
+        SuefFirstEconomicPublication? previous)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(geography);
+        if(state.WorldBinding!=RuntimeWorldBinding.FromSuef(geography) || state.SuefExploration is null ||
+            (previous is null?state.Revision!=0UL:!ReferenceEquals(previous.State,state)))
+            throw new InvalidOperationException("Visibility needs the exact accepted SUEF opening or close.");
+        var topology=geography.Surface.Source.World.PhysicalTopology;
+        var units=state.Civilizations.Civilizations.ToDictionary(c=>c,_=>new HashSet<PhysicalTacticalTileId>());
+        var trade=state.Civilizations.Civilizations.ToDictionary(c=>c,_=>new HashSet<PhysicalTacticalTileId>());
+        PhysicalTacticalTileId Tile(ulong ordinal)
+        {
+            if(ordinal==0UL || ordinal>(ulong)topology.Cells.Count)
+                throw new InvalidOperationException("Visibility tile outside bound topology.");
+            return new(topology.Parameters,new StrategicCellId(ordinal));
+        }
+        foreach(var observation in state.SuefExploration.Observations)
+        {
+            var node=observation.Position;
+            var visible=units[observation.Owner];
+            visible.Add(node);
+            foreach(var neighbor in topology.Cells[checked((int)node.FineStrategicCellId.Value-1)].AdjacentCellIds)
+                visible.Add(Tile(neighbor.Value));
+        }
+        void AddLocation(HashSet<PhysicalTacticalTileId> footprint,FoundationMixedLocation location)
+        {
+            switch(location.Kind)
+            {
+                case FoundationMixedLocationKind.GroundTile:
+                case FoundationMixedLocationKind.SeaTile:
+                    footprint.Add(Tile(location.Ordinal)); break;
+                case FoundationMixedLocationKind.RiverEdge:
+                    if(location.Ordinal==0UL || location.Ordinal>(ulong)topology.Edges.Count)
+                        throw new InvalidOperationException("Visibility river outside bound topology.");
+                    foreach(var bank in topology.Edges[checked((int)location.Ordinal-1)].IncidentCellIds)
+                        footprint.Add(Tile(bank.Value));
+                    break;
+                default: throw new InvalidOperationException("Unsupported mixed visibility location.");
+            }
+        }
+        if(previous is not null)
+            foreach(var sale in previous.Economic.Result.Market.Sales)
+            {
+                if(sale.GoodsMicro==0UL) continue;
+                var footprint=trade[sale.Seller];
+                footprint.Add(sale.Source); footprint.Add(sale.Destination);
+                // Route.Links is the expanded physical geometry of the
+                // independently audited nonlinear route, including water.
+                foreach(var link in sale.Route.Links)
+                { AddLocation(footprint,link.A); AddLocation(footprint,link.B); }
+            }
+        static IReadOnlyList<PhysicalTacticalTileId> Ordered(IEnumerable<PhysicalTacticalTileId> nodes)=>
+            Array.AsReadOnly(nodes.Distinct().OrderBy(n=>n.FineStrategicCellId.Value).ToArray());
+        return new(units.ToDictionary(p=>p.Key,p=>new SuefOwnerVisibility(
+            Ordered(state.SuefExploration.Observations.Where(o=>o.Owner==p.Key).SelectMany(o=>o.KnownTiles)),
+            Ordered(p.Value),Ordered(trade[p.Key]),Ordered(p.Value.Concat(trade[p.Key])))));
+    }
+}

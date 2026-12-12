@@ -50,6 +50,7 @@ internal sealed class SuefBoundNaturalLogistics
     private readonly SuefPreparedWorldGeography _geography;
     private readonly SuefNaturalOpeningPolicy _policy;
     internal SuefNaturalOpeningPolicy Policy=>_policy;
+    internal SuefPreparedWorldGeography Geography=>_geography;
     internal SuefPrimaryProduction? PrimaryProduction { get; }
     internal bool AutomaticIdleAllocation { get; }
     internal bool AutomaticLocalEvents { get; }

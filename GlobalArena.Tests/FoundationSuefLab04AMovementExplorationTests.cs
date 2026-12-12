@@ -1807,6 +1807,69 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             eventRestored10GF3.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine("LAB10G-F3 local_events=true activation_only=true arrival_scope=true quiet_turn=true replay_equal=true");
 
+        // LAB10H-A: commercial sight belongs to the seller, not the buyer,
+        // service owner or route candidate. It expires at the next close.
+        var sightSession10H=new SuefConsecutiveEconomicSession(initial10C,speed10C,provider09P,settlement09Q,cyclePolicy09Q);
+        var initialSight10H=sightSession10H.VisibilityFor(founderOwner);
+        Assert.Empty(initialSight10H.CommercialVisible);
+        Assert.Equal(initialSight10H.UnitVisible.ToArray(),initialSight10H.Visible.ToArray());
+        var seen10H=sightSession10H.Advance(Array.Empty<SuefFounderStep>());
+        Assert.NotEmpty(seen10H.Economic.Result.Market.Sales);
+        var sight10H=sightSession10H.VisibilityFor(founderOwner);
+        Assert.NotEmpty(sight10H.CommercialVisible);
+        Assert.Same(sight10H,sightSession10H.VisibilityFor(founderOwner));
+        Assert.Empty(sightSession10H.VisibilityFor(otherOwner09L).CommercialVisible);
+        Assert.All(seen10H.Economic.Result.Market.Sales.Where(s=>s.Seller==founderOwner),s=>
+        {
+            Assert.Contains(s.Source,sight10H.CommercialVisible);
+            Assert.Contains(s.Destination,sight10H.CommercialVisible);
+        });
+        var paused10H=sightSession10H.Advance(Array.Empty<SuefFounderStep>(),activityOrders:new[]{stop10GA});
+        Assert.Empty(paused10H.Economic.Result.Market.Sales);
+        var expired10H=sightSession10H.VisibilityFor(founderOwner);
+        Assert.Empty(expired10H.CommercialVisible);
+        Assert.Equal(expired10H.UnitVisible.ToArray(),expired10H.Visible.ToArray());
+        Assert.Equal(sight10H.KnownByScouts.ToArray(),expired10H.KnownByScouts.ToArray());
+        Assert.Equal(seen10H.State.SuefExploration!.KnownByOwner(founderOwner).ToArray(),expired10H.KnownByScouts.ToArray());
+
+        // The previously verified paid river crossing has actual foreign
+        // seller cargo and a separate infrastructure owner. Project all
+        // real physical route positions, including incident river banks.
+        var riverSight10H=SuefVisibilitySnapshot.Build(paidBuild10F.State,preparedWorld,paidBuild10F);
+        var foreignSales10H=paidBuild10F.Economic.Result.Market.Sales.Where(s=>s.Seller==otherOwner09L).ToArray();
+        Assert.Contains(foreignSales10H,s=>s.Route.Links.Any(l=>l.A.Kind==FoundationMixedLocationKind.RiverEdge ||
+            l.B.Kind==FoundationMixedLocationKind.RiverEdge));
+        foreach(var civ10H in roster09L.Civilizations)
+        {
+            var expected10H=new HashSet<PhysicalTacticalTileId>();
+            foreach(var sale10H in paidBuild10F.Economic.Result.Market.Sales.Where(s=>s.Seller==civ10H))
+            {
+                expected10H.Add(sale10H.Source); expected10H.Add(sale10H.Destination);
+                foreach(var location10H in sale10H.Route.Links.SelectMany(l=>new[]{l.A,l.B}))
+                    if(location10H.Kind==FoundationMixedLocationKind.RiverEdge)
+                        foreach(var bank10H in topology.Edges[checked((int)location10H.Ordinal-1)].IncidentCellIds)
+                            expected10H.Add(Id(bank10H));
+                    else expected10H.Add(Id(new StrategicCellId(location10H.Ordinal)));
+            }
+            var actual10H=riverSight10H.For(civ10H);
+            Assert.Equal(expected10H.OrderBy(n=>n.FineStrategicCellId.Value).ToArray(),actual10H.CommercialVisible.ToArray());
+            Assert.Equal(actual10H.UnitVisible.Concat(actual10H.CommercialVisible).Distinct()
+                .OrderBy(n=>n.FineStrategicCellId.Value).ToArray(),actual10H.Visible.ToArray());
+        }
+        Assert.Throws<InvalidOperationException>(()=>SuefVisibilitySnapshot.Build(paidBuild10F.State,preparedWorld,paidFirst10F));
+        using var sightArchive10H=new MemoryStream();
+        SuefEconomicReplayArchive.Write(sightArchive10H,sightSession10H);
+        var sightRestored10H=SuefEconomicReplayArchive.Read(new MemoryStream(sightArchive10H.ToArray()),
+            preparedWorld,speed10C,provider09P,settlement09Q,cyclePolicy09Q);
+        Assert.Equal(expired10H.Visible.ToArray(),sightRestored10H.VisibilityFor(founderOwner).Visible.ToArray());
+        var renewed10H=sightSession10H.Advance(Array.Empty<SuefFounderStep>(),activityOrders:new[]{resume10GA});
+        var renewedReplay10H=sightRestored10H.Advance(Array.Empty<SuefFounderStep>(),activityOrders:new[]{resume10GA});
+        Assert.Equal(renewed10H.Hash,renewedReplay10H.Hash);
+        Assert.NotEmpty(sightSession10H.VisibilityFor(founderOwner).CommercialVisible);
+        Assert.Equal(sightSession10H.VisibilityFor(founderOwner).Visible.ToArray(),
+            sightRestored10H.VisibilityFor(founderOwner).Visible.ToArray());
+        Console.WriteLine("LAB10H-A seller_sight=true actual_route_footprint=true expiry=true scout_knowledge_unchanged=true replay_equal=true");
+
 
 
 
