@@ -2336,6 +2336,12 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(0UL,twoDraft10GH6.CancelAll().PendingQuantity);
         Assert.Same(twoDraft10GH6.Budget,twoDraft10GH6.RemoveOne().Budget);
         Assert.Null(emptyDraft10GH6.WithQuantity(emptyDraft10GH6.Budget.MaximumPurchasableQuantity).TryAddOne());
+        var fundingControl10GH11=new SuefHumanGrowthControl(budgetSession10GH5,founderOwner);
+        Assert.True(fundingControl10GH11.TryAddOne());
+        fundingControl10GH11.ReplacePlan(funding:new[]{logisticsOrder10GF5});
+        Assert.Equal(1UL,fundingControl10GH11.View.PendingQuantity);
+        Assert.Equal(fundedBudget10GH5.AvailableCashScaled-GlobalArenaMoneyScale.FromMoneyMicro(1UL),
+            fundingControl10GH11.View.RemainingCashScaled);
         var fundedDraft10GH6=oneDraft10GH6.WithPlan(funding:new[]{logisticsOrder10GF5});
         Assert.Equal(1UL,fundedDraft10GH6.PendingQuantity);
         Assert.Equal(fundedBudget10GH5.AvailableCashScaled,fundedDraft10GH6.Budget.AvailableCashScaled);
@@ -2345,6 +2351,9 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(0UL,budgetSession10GH5.PreviewGrowthBudget(founderOwner,
             funding:new[]{allFunding10GH6}).MaximumPurchasableQuantity);
         Assert.Throws<InvalidOperationException>(()=>oneDraft10GH6.WithPlan(funding:new[]{allFunding10GH6}));
+        var retainedView10GH11=fundingControl10GH11.View;
+        Assert.Throws<InvalidOperationException>(()=>fundingControl10GH11.ReplacePlan(funding:new[]{allFunding10GH6}));
+        Assert.Equal(retainedView10GH11,fundingControl10GH11.View);
         Assert.Equal(1UL,oneDraft10GH6.PendingQuantity);
         Assert.Throws<InvalidOperationException>(()=>budgetSession10GH5.AdvanceWithGrowthDrafts(
             new[]{fundedDraft10GH6},Array.Empty<SuefFounderStep>()));
@@ -2438,7 +2447,29 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Same(aiOpening10GH7.State,aiGrowth10GH7.Current);
         // LAB10G-H10: actual mixed human/AI turn. A human's batch may
         // contain multiple acquisitions while the AI uses H7's estimate.
-        var human10GH10=aiGrowth10GH7.PrepareGrowthDraft(otherOwner09L).WithQuantity(2UL);
+        // LAB10G-H11: UI-neutral controller bound to one owner/opening.
+        var control10GH11=new SuefHumanGrowthControl(aiGrowth10GH7,otherOwner09L);
+        var initialView10GH11=control10GH11.View;
+        Assert.Equal(otherOwner09L,initialView10GH11.Owner);
+        Assert.Equal(0UL,initialView10GH11.PendingQuantity);
+        Assert.True(initialView10GH11.CanAddOne);
+        Assert.False(initialView10GH11.CanRemoveOne);
+        Assert.Equal(new System.Numerics.BigInteger(1),initialView10GH11.NextPrice.ExactMoneyMicro);
+        Assert.True(control10GH11.TryAddOne());
+        Assert.True(control10GH11.TryAddOne());
+        Assert.Equal(2UL,control10GH11.View.PendingQuantity);
+        Assert.Equal(new System.Numerics.BigInteger(3),control10GH11.View.PendingMoneyMicro);
+        Assert.Equal(new System.Numerics.BigInteger(4),control10GH11.View.NextPrice.ExactMoneyMicro);
+        Assert.True(control10GH11.View.CanRemoveOne);
+        Assert.True(control10GH11.RemoveOne());
+        Assert.Equal(1UL,control10GH11.View.PendingQuantity);
+        control10GH11.CancelAll();
+        Assert.False(control10GH11.RemoveOne());
+        Assert.Equal(0UL,control10GH11.View.PendingQuantity);
+        Assert.True(control10GH11.TryAddOne());
+        Assert.True(control10GH11.TryAddOne());
+        Assert.Same(aiOpening10GH7.State,aiGrowth10GH7.Current);
+        var human10GH10=control10GH11.DraftForSubmission();
         Assert.Throws<ArgumentException>(()=>aiGrowth10GH7.AdvanceWithAiGrowth(
             new[]{founderRequest10GH9,otherRequest10GH9},new[]{human10GH10},Array.Empty<SuefFounderStep>()));
         Assert.Same(aiOpening10GH7.State,aiGrowth10GH7.Current);
@@ -2453,6 +2484,18 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(2,aiBought10GH7.Witness.GrowthReservations.Count);
         Assert.Equal(aiOpening10GH7.State.Revision+1UL,aiBought10GH7.State.Revision);
         Assert.False(human10GH10.IsCurrent);
+        Assert.False(control10GH11.IsCurrent);
+        Assert.Throws<InvalidOperationException>(()=>{ _=control10GH11.View; });
+        Assert.Throws<InvalidOperationException>(()=>control10GH11.TryAddOne());
+        Assert.Throws<InvalidOperationException>(()=>control10GH11.DraftForSubmission());
+        control10GH11.BeginNewOpening();
+        Assert.True(control10GH11.IsCurrent);
+        Assert.Equal(0UL,control10GH11.View.PendingQuantity);
+        Assert.Equal(2UL,control10GH11.View.LifetimePurchases);
+        Assert.Equal(new System.Numerics.BigInteger(4),control10GH11.View.NextPrice.ExactMoneyMicro);
+        Assert.Throws<InvalidOperationException>(()=>control10GH11.BeginNewOpening());
+        Assert.Same(aiBought10GH7.State,aiGrowth10GH7.Current);
+        Console.WriteLine("LAB10G-H11 owner_view=true click_curve=true cancel=true stale_guard=true new_opening=true no_mutation=true");
         Assert.False(batch10GH9.IsCurrent);
         Assert.Throws<InvalidOperationException>(()=>{ _=batch10GH9.PurchaseDrafts; });
         Assert.Equal(1UL,aiBought10GH7.State.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
