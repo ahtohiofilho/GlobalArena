@@ -633,6 +633,7 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-lab.log"
           grep -q 'GA_SUEF_LAB_READY turn=0 workers=1' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           grep -q 'GA_SUEF_LAB_PASS turn=2 workers=2' "$RUNNER_TEMP/ga-godot/suef-lab.log"
+          grep -q 'GA_SUEF_LAB13A_NAV_PASS modes=true focus_preserved=true drag_read_only=true selection_read_only=true armed_move=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-lab.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'
