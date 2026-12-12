@@ -22,7 +22,12 @@ public partial class SuefLab : Control
     private Button _cancelMove=null!,_unitDetails=null!,_terrainDetails=null!;
     private MenuButton _productionMenu=null!;
     private IReadOnlyList<SuefPlayerProductionChoice> _productionChoices=Array.Empty<SuefPlayerProductionChoice>();
-    private AcceptDialog _inspector=null!;
+    private AcceptDialog _inspector=null!,_investmentDialog=null!;
+    private Button _investment=null!,_fund=null!,_cancelFunding=null!,_cancelAllFunding=null!;
+    private OptionButton _fundActivity=null!;
+    private LineEdit _fundAmount=null!;
+    private Label _investmentReadout=null!;
+    private IReadOnlyList<FoundationProductiveActivity> _fundChoices=Array.Empty<FoundationProductiveActivity>();
     private TextureRect _unitPortrait=null!,_terrainPortrait=null!;
     private bool _actorSelected=true;
     private OptionButton _workers=null!;
@@ -110,9 +115,11 @@ public partial class SuefLab : Control
         AddChild(_ordersDialog);
         _remove=_ordersDialog.AddButton("Remove one purchase",true,"remove_purchase");
         _cancelPurchases=_ordersDialog.AddButton("Cancel purchases",true,"cancel_purchases");
+        _cancelAllFunding=_ordersDialog.AddButton("Cancel investments",true,"cancel_funding");
         _ordersDialog.CustomAction+=action=>{
             if(action.ToString()=="remove_purchase") Execute(()=>_player.RemoveWorkerPurchase());
             else if(action.ToString()=="cancel_purchases") Execute(_player.CancelPurchases);
+            else if(action.ToString()=="cancel_funding") Execute(_player.CancelAllProductiveFunding);
         };
         _mapMode=Add(row,"Map (M)",ToggleMap);
         Add(row,"Panels (Tab)",TogglePanels);
@@ -159,6 +166,8 @@ public partial class SuefLab : Control
         var unit=Card("GANextUnitSlot","UNIT");
         _unitCard=unit.Card;
         _unitDetails=Details(unit.Header,"Worker details",()=>OpenInspector(true));
+        _investment=Details(unit.Header,"Productive investment",OpenInvestment);
+        ComposeInvestmentDialog();
         _productionMenu=new MenuButton {Text="Production",FocusMode=FocusModeEnum.None};
         GaVisualFoundation.StyleHudAction(_productionMenu);
         unit.Header.AddChild(_productionMenu);
@@ -229,6 +238,68 @@ public partial class SuefLab : Control
         MouseFilter=MouseFilterEnum.Ignore
     };
 
+    private void ComposeInvestmentDialog()
+    {
+        _investmentDialog=new AcceptDialog {Title="Productive investment",Exclusive=true};
+        AddChild(_investmentDialog);
+        var body=new VBoxContainer {CustomMinimumSize=new Vector2(420,0)};
+        _investmentDialog.AddChild(body);
+        _investmentReadout=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
+        body.AddChild(_investmentReadout);
+        _fundActivity=new OptionButton();
+        body.AddChild(_fundActivity);
+        _fundAmount=new LineEdit {PlaceholderText="Amount in money micro (1,000,000 = 1 money)"};
+        body.AddChild(_fundAmount);
+        _fund=_investmentDialog.AddButton("Queue investment",true,"fund");
+        _cancelFunding=_investmentDialog.AddButton("Cancel selected draft",true,"cancel");
+        _investmentDialog.CustomAction+=action=>{
+            if(_fundActivity.Selected<0 || _fundActivity.Selected>=_fundChoices.Count) return;
+            var activity=_fundChoices[_fundActivity.Selected];
+            if(action.ToString()=="fund")
+            {
+                if(!ulong.TryParse(_fundAmount.Text,out var amount) || amount==0UL)
+                { _investmentReadout.Text="Enter a positive whole number of money micro."; return; }
+                Execute(()=>_player.QueueProductiveFunding(_selected,activity,amount));
+            }
+            else if(action.ToString()=="cancel") Execute(()=>_player.CancelProductiveFunding(_selected,activity));
+            RefreshInvestment();
+        };
+    }
+
+    private void OpenInvestment()
+    {
+        if(!_actorSelected) return;
+        _fundAmount.Text="";
+        RefreshInvestment();
+        _investmentDialog.PopupCentered(new Vector2I(470,300));
+    }
+
+    private void RefreshInvestment()
+    {
+        var previous=_fundActivity.Selected>=0 && _fundActivity.Selected<_fundChoices.Count?
+            (FoundationProductiveActivity?)_fundChoices[_fundActivity.Selected]:null;
+        _fundChoices=_actorSelected?_player.ProductiveFundingChoices(_selected):Array.Empty<FoundationProductiveActivity>();
+        _fundActivity.Clear();
+        for(int i=0;i<_fundChoices.Count;i++)
+        {
+            _fundActivity.AddItem(_fundChoices[i].ToString(),i);
+            if(previous==_fundChoices[i]) _fundActivity.Select(i);
+        }
+        if(_fundActivity.Selected<0 && _fundChoices.Count>0) _fundActivity.Select(0);
+        _fund.Disabled=_fundChoices.Count==0 || _state.CashScaled.Sign<=0;
+        _cancelFunding.Disabled=_fundChoices.Count==0;
+        var worker=_state.Workers.FirstOrDefault(w=>w.Worker==_selected);
+        if(worker is null) return;
+        var drafts=_state.PendingProductiveFunding.Where(o=>o.Target.Node==worker.Tile)
+            .Select(o=>$"{o.Target.Activity}: {FormatMicro(o.MoneyMicro)} pending");
+        var projects=_state.OwnProductiveProjects.Where(p=>p.Target.Node==worker.Tile)
+            .Select(p=>$"{p.Target.Activity}: {FormatMicro(p.FundedMoneyMicro)} | work {p.CompletedWorkMicro}/{p.RequiredWorkMicro}"+(p.IsActivated?" (active)":" (funded)"));
+        _investmentReadout.Text=$"Tile {worker.Tile.FineStrategicCellId.Value}\n"+
+            string.Join("\n",drafts.Concat(projects))+
+            "\nFunding debits at End Turn. No output benefit until work is complete.\n"+
+            "Construction assignments are not yet exposed in this lab.";
+    }
+
     private void OpenOrders()
     {
         RefreshOrders();
@@ -242,6 +313,7 @@ public partial class SuefLab : Control
         _orders.TooltipText="Pending worker purchases / movement / production orders";
         _remove.Disabled=!growth.CanRemoveOne;
         _cancelPurchases.Disabled=!growth.CanRemoveOne;
+        _cancelAllFunding.Disabled=_state.PendingProductiveFunding.Count==0;
         var moves=_state.PendingMoves.Count==0?"None":string.Join("\n",_state.PendingMoves.Select(m=>
             $"Worker {m.Worker.Value}: {m.Origin.FineStrategicCellId.Value} → {m.Target.FineStrategicCellId.Value}"));
         _ordersDialog.DialogText=$"Worker purchases: {growth.PendingQuantity}\n"+
@@ -250,6 +322,8 @@ public partial class SuefLab : Control
             $"Movement orders: {_state.PendingMoves.Count}\n{moves}\n\n"+
             $"Production orders: {_state.PendingProduction.Count}\n"+
             string.Join("\n",_state.PendingProduction.Select(o=>$"Worker {o.Worker.Value}: {o.Occupation} | Item {o.Commodity.Value}"))+"\n"+
+            $"Investment orders: {_state.PendingProductiveFunding.Count}\n"+
+            string.Join("\n",_state.PendingProductiveFunding.Select(o=>$"{o.Target.Activity} @ {o.Target.Node.FineStrategicCellId.Value}: {FormatMicro(o.MoneyMicro)}"))+"\n"+
             "All orders remain drafts until End Turn.\n"+
             "Cancel a movement using the selected worker's cancel action.";
     }
@@ -285,6 +359,7 @@ public partial class SuefLab : Control
         var worker=_actorSelected?_state.Workers.FirstOrDefault(w=>w.Worker==_selected):null;
         _column.Unit.Present(worker is null?null:_unitCard);
         _unitDetails.Disabled=worker is null;
+        _investment.Disabled=worker is null;
         var pendingProduction=worker is null?null:_state.PendingProduction.FirstOrDefault(o=>o.Worker==worker.Worker);
         _productionChoices=worker is null?Array.Empty<SuefPlayerProductionChoice>():_player.ProductionChoices(worker.Worker);
         var menu=_productionMenu.GetPopup();
@@ -378,7 +453,7 @@ public partial class SuefLab : Control
             new FoundationMonetaryConstructionPolicy(100UL,200UL,100UL,0UL),
             1_000_000UL,1_000_000UL,25_000UL,
             new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
-            1_000_000L,1_000_000UL,500_000UL);
+            1_000_000L,1_000_000UL,500_000UL) {ConstructionMoneyMicroPerWholeWork=1_000_000UL};
         var settlement=new FoundationAuthoritativeEconomicSettlementPolicy(demand,cargo,
             owners.Select(o=>new FoundationPhysicalEconomicTaxRate(o,100U)).ToArray());
         var cycle=new SuefEconomicCyclePolicy(cargo,logistics.Sensitivity,logistics.RiverReferenceFlow,
@@ -661,7 +736,7 @@ public partial class SuefLab : Control
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if(_player is null || _inspector.Visible || _ordersDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
+        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _investmentDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
         if(key.Keycode==Key.E) Execute(()=>{ _player.Advance(); _moveArmed=false; });
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.G) Execute(ArmMove);
@@ -795,6 +870,21 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Cancel purchases changed committed state.");
             _ordersDialog.Hide();
             _buy.EmitSignal(Button.SignalName.Pressed);
+            _investment.EmitSignal(Button.SignalName.Pressed);
+            if(!_investmentDialog.Visible || _fundChoices.Count==0 || _fund.Disabled)
+                throw new InvalidOperationException("Productive investment dialog unavailable.");
+            var fundedActivity=_fundChoices[0];
+            _fundAmount.Text="1";
+            _fund.EmitSignal(Button.SignalName.Pressed);
+            if(_state.PendingProductiveFunding.Count!=1 || _state.OwnProductiveProjects.Count!=0 ||
+                _state.CashScaled!=draftCash || _player.Growth.PendingQuantity!=1UL)
+                throw new InvalidOperationException("Investment draft changed committed state or purchases.");
+            _cancelFunding.EmitSignal(Button.SignalName.Pressed);
+            if(_state.PendingProductiveFunding.Count!=0 || _player.Growth.PendingQuantity!=1UL)
+                throw new InvalidOperationException("Investment cancel failed.");
+            _fund.EmitSignal(Button.SignalName.Pressed);
+            if(_state.PendingProductiveFunding.Count!=1) throw new InvalidOperationException("Investment requeue failed.");
+            _investmentDialog.Hide();
             // Exercise an actual native map click on a neighboring land
             // polygon. Boundary identity proves adjacency, not route cost.
             var view=Project();
@@ -835,6 +925,12 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Committed metrics did not refresh.");
             if(!_ordersDialog.DialogText.Contains("Worker purchases: 0") || !_ordersDialog.DialogText.Contains("Movement orders: 0"))
                 throw new InvalidOperationException("Published orders did not clear.");
+            var funded=_state.OwnProductiveProjects.Single();
+            if(funded.Target.Activity!=fundedActivity || funded.Target.Node!=source.Tile.State.Tile ||
+                funded.FundedMoneyMicro!=1UL || funded.IsActivated || funded.CompletedWorkMicro!=0UL ||
+                _state.PendingProductiveFunding.Count!=0)
+                throw new InvalidOperationException("Funded project did not publish as inactive capital.");
+            GD.Print("GA_SUEF_LAB14B1_FUND_PASS native=true deferred=true purchase_compatible=true inactive=true");
             GD.Print("GA_SUEF_LAB14A_PRODUCTION_PASS native=true local=true deferred=true cancel=true");
             GD.Print("GA_SUEF_LAB13E_ORDERS_PASS native=true cancel=true deferred=true cleared=true");
             GD.Print("GA_SUEF_LAB13D_INSPECT_PASS owner_projection=true read_only=true pending=true");

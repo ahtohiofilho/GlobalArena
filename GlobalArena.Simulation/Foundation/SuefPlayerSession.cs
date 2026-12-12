@@ -17,6 +17,8 @@ internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInt
     IReadOnlyList<SuefFounderStep> PendingMoves)
 {
     internal IReadOnlyList<SuefLocalOccupationOrder> PendingProduction { get; init; }=Array.Empty<SuefLocalOccupationOrder>();
+    internal IReadOnlyList<SuefProductiveFundingOrder> PendingProductiveFunding { get; init; }=Array.Empty<SuefProductiveFundingOrder>();
+    internal IReadOnlyList<FoundationProductiveConstructionProject> OwnProductiveProjects { get; init; }=Array.Empty<FoundationProductiveConstructionProject>();
 }
 
 /// <summary>UI-neutral single-human session boundary. Trusted composition
@@ -32,6 +34,7 @@ internal sealed class SuefPlayerSession
     private WorldState _opening;
     private SuefFounderStep[] _moves=Array.Empty<SuefFounderStep>();
     private SuefLocalOccupationOrder[] _production=Array.Empty<SuefLocalOccupationOrder>();
+    private SuefProductiveFundingOrder[] _productiveFunding=Array.Empty<SuefProductiveFundingOrder>();
     private SuefPlayerCartography? _cartography;
     internal CivilizationId Owner=>_demography.HumanOwner;
 
@@ -80,7 +83,12 @@ internal sealed class SuefPlayerSession
         var cash=_opening.Treasury.HasClosedEconomicCycle?
             _opening.Treasury.Get(Owner).CashScaled:BigInteger.Zero;
         return new(Owner,_opening.Revision,cash,Array.AsReadOnly(tiles),Array.AsReadOnly(workers),
-            Array.AsReadOnly(_moves)) {PendingProduction=Array.AsReadOnly(_production)};
+            Array.AsReadOnly(_moves)) {
+                PendingProduction=Array.AsReadOnly(_production),
+                PendingProductiveFunding=Array.AsReadOnly(_productiveFunding),
+                OwnProductiveProjects=Array.AsReadOnly(_opening.ProductiveInfrastructure.Projects
+                    .Where(p=>p.Investor==Owner).ToArray())
+            };
     }
 
     internal SuefPlayerMap Map(long riverCutoffRaw)
@@ -139,6 +147,63 @@ internal sealed class SuefPlayerSession
         return true;
     }
 
+    // Funding only at an actual owned resident's disclosed land node.
+    // Native preview authorizes title, known site, amount, work and budget.
+    internal IReadOnlyList<FoundationProductiveActivity> ProductiveFundingChoices(PhysicalWorkerId worker)
+    {
+        RequireOpening();
+        var row=_opening.Workers.Workers.SingleOrDefault(w=>w.Id==worker && w.Owner==Owner);
+        var provider=_session.CurrentProvider;
+        if(row?.TacticalTileId is not { } node || provider.PrimaryProduction is not { } primary ||
+            provider.Policy.ConstructionMoneyMicroPerWholeWork is null ||
+            row.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
+            _opening.EdgeTravels.Pending.Any(p=>p.Worker==worker))
+            return Array.Empty<FoundationProductiveActivity>();
+        return Array.AsReadOnly(Enum.GetValues<FoundationProductiveActivity>().Where(a=>
+        {
+            var target=new FoundationProductiveTarget(node,a);
+            if(!primary.SupportsTarget(target)) return false;
+            var ledger=_opening.ProductiveInfrastructure;
+            if(!ledger.IsInitialized) return true;
+            var reading=ledger.Read(target);
+            return reading.PendingCapitalMoneyMicro==0UL &&
+                (!reading.ReservedOwner.HasValue || reading.ReservedOwner.Value==Owner);
+        }).ToArray());
+    }
+
+    internal void QueueProductiveFunding(PhysicalWorkerId worker,FoundationProductiveActivity activity,ulong moneyMicro)
+    {
+        RequireOpening();
+        if(moneyMicro==0UL || !ProductiveFundingChoices(worker).Contains(activity))
+            throw new ArgumentException("Funding requires positive money and an available own local target.");
+        var node=_opening.Workers.Workers.Single(w=>w.Id==worker && w.Owner==Owner).TacticalTileId!.Value;
+        var target=new FoundationProductiveTarget(node,activity);
+        var next=_productiveFunding.Where(o=>o.Target!=target)
+            .Append(new SuefProductiveFundingOrder(Owner,target,moneyMicro)).ToArray();
+        ReplaceProductiveFunding(next);
+    }
+
+    internal void CancelProductiveFunding(PhysicalWorkerId worker,FoundationProductiveActivity activity)
+    {
+        RequireOpening();
+        var row=_opening.Workers.Workers.SingleOrDefault(w=>w.Id==worker && w.Owner==Owner);
+        if(row?.TacticalTileId is not { } node) throw new ArgumentException("Own worker required.");
+        var next=_productiveFunding.Where(o=>o.Target!=new FoundationProductiveTarget(node,activity)).ToArray();
+        if(next.Length!=_productiveFunding.Length) ReplaceProductiveFunding(next);
+    }
+
+    internal void CancelAllProductiveFunding()
+    {
+        RequireOpening();
+        if(_productiveFunding.Length!=0) ReplaceProductiveFunding(Array.Empty<SuefProductiveFundingOrder>());
+    }
+
+    private void ReplaceProductiveFunding(SuefProductiveFundingOrder[] next)
+    {
+        _demography.ReplaceHumanPlan(_moves,productiveFunding:next);
+        _productiveFunding=next;
+    }
+
     internal void QueueMove(PhysicalWorkerId worker,PhysicalTacticalTileId destination)
     {
         RequireOpening();
@@ -167,17 +232,18 @@ internal sealed class SuefPlayerSession
     {
         // Native calendar preview checks exact known crossing, timing and
         // birth affordability. Do not commit the edit if it rejects.
-        _demography.ReplaceHumanPlan(next);
+        _demography.ReplaceHumanPlan(next,productiveFunding:_productiveFunding);
         _moves=next;
     }
 
     internal void Advance()
     {
         RequireOpening();
-        var result=_demography.Advance(_ai,_moves,occupationOrders:_production);
+        var result=_demography.Advance(_ai,_moves,productiveFunding:_productiveFunding,occupationOrders:_production);
         // Only after accepted publication, clear transient intent.
         _opening=result.Publication.State;
         _moves=Array.Empty<SuefFounderStep>();
         _production=Array.Empty<SuefLocalOccupationOrder>();
+        _productiveFunding=Array.Empty<SuefProductiveFundingOrder>();
     }
 }
