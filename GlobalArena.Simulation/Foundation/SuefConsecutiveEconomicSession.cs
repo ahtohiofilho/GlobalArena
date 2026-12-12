@@ -70,6 +70,43 @@ internal sealed class SuefConsecutiveEconomicSession
             SuefPurchasedGrowthAdmission.EligibleParents(calendar.Ending,_provider.Geography,owner).Length);
     }
 
+    internal SuefGrowthPurchaseDraft PrepareGrowthDraft(CivilizationId owner,
+        IEnumerable<SuefFounderStep>? movement=null,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null)=>
+        SuefGrowthPurchaseDraft.Prepare(this,owner,movement,funding,productiveFunding);
+
+    // Collective host boundary: submit drafts only for this exact session and
+    // opening, and only with the same owner movement/investment inputs.
+    // Remaining commands still undergo the existing full authoritative close.
+    internal SuefFirstEconomicPublication AdvanceWithGrowthDrafts(
+        IEnumerable<SuefGrowthPurchaseDraft> drafts,IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false)
+    {
+        ArgumentNullException.ThrowIfNull(drafts);
+        ArgumentNullException.ThrowIfNull(commands);
+        var rows=drafts.ToArray();
+        if(rows.Any(d=>d is null) || rows.Select(d=>d.Owner).Distinct().Count()!=rows.Length)
+            throw new ArgumentException("Growth drafts must have unique owners.");
+        var steps=commands.ToArray();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var growth=new List<SuefGrowthPurchaseOrder>();
+        foreach(var draft in rows.OrderBy(d=>d.Owner.Value))
+        {
+            draft.RequireMatches(this,steps,ground,productive);
+            if(draft.PendingQuantity>0UL) growth.Add(draft.Budget.Order(draft.PendingQuantity));
+        }
+        return Advance(steps,ground,construction,serviceOrders,activityOrders,productive,
+            productiveConstruction,occupationOrders,reassessActive,growth);
+    }
+
     internal SuefMarginalMigrationAssessment AssessMarginalMigration(SuefFounderStep step,ulong horizonMicro,
         System.Numerics.BigInteger minimumCashScaled)=>
         SuefMarginalMigrationAssessment.Evaluate(_physical,_previous,_provider,_settlement.Demand,_time,
