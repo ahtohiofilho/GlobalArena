@@ -85,7 +85,8 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<SuefEdgeFundingOrder>? funding=null,SuefBoundNaturalLogistics? fundingProvider=null,
         IReadOnlyList<FoundationConstructionWorkerAssignment>? construction=null,
         IReadOnlyList<SuefLocalActivityOrder>? activityOrders=null,
-        IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null)
+        IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
+        IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -117,10 +118,14 @@ internal sealed class SuefPhysicalCalendar
         }
         // Match the native local-event whole-turn boundary: local activity
         // cannot share a worker's turn with travel or explicit construction.
+        var productiveWork=productiveConstruction ?? Array.Empty<FoundationProductiveWorkerAssignment>();
+        if(productiveWork.Any(a=>a is null) || productiveWork.Select(a=>a.Worker).Distinct().Count()!=productiveWork.Count ||
+            productiveWork.Any(a=>construction?.Any(b=>b is not null && b.Worker==a.Worker)==true))
+            throw new ArgumentException("Conflicting typed construction assignments.",nameof(productiveConstruction));
         var local=activityOrders ?? Array.Empty<SuefLocalActivityOrder>();
         if(local.Any(o=>o is null) || local.Select(o=>o.Worker).Distinct().Count()!=local.Count ||
             local.Any(o=>steps.Any(s=>s.Worker==o.Worker) ||
-                (construction?.Any(a=>a.Worker==o.Worker) ?? false)))
+                (construction?.Any(a=>a.Worker==o.Worker) ?? false) || productiveWork.Any(a=>a.Worker==o.Worker)))
             throw new ArgumentException("Conflicting local activity orders.",nameof(activityOrders));
         foreach(var order in local.OrderBy(o=>o.Worker.Value))
             fork.ApplyVerifiedLocalActivity(order.Owner,order.Worker,order.Node,order.Activity);
@@ -196,6 +201,7 @@ internal sealed class SuefPhysicalCalendar
         // physical movement or an earlier market (none exists in this turn).
         SuefTerrestrialConstructionCalendar.Apply(fork,construction ??
             Array.Empty<FoundationConstructionWorkerAssignment>(),cursor,timeline);
+        SuefTerrestrialConstructionCalendar.ApplyProductive(fork,productiveWork,cursor,timeline);
         // Independent clocks, no global serial worker time. A pending
         // journey consumes all available time; only arrival resumes work.
         foreach(var worker in beginning.Workers.Workers)

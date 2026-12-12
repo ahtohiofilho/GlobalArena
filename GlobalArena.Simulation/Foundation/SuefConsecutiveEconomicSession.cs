@@ -53,9 +53,10 @@ internal sealed class SuefConsecutiveEconomicSession
         IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
         IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
         IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
-        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null)
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null)
     {
-        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding);
+        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction);
         return AdvanceVerified(proposal.Witness);
     }
 

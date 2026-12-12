@@ -219,7 +219,7 @@ public static class FoundationTemporalEconomicTurnProjector
                 ulong effort = g.Aggregate(0UL, (sum, s) => checked(sum + s.DurationMicro));
                 var output = suefProduction is null
                     ? ResolveOpeningOutput(start, worker, g.Key.Node, g.Key.SliceOccupation, g.Key.Crop, agriculture, g.Key.Mineral, minerals)
-                    : suefProduction.Quote(g.Key.Node,g.Key.SliceOccupation,worker.Commodity);
+                    : suefProduction.QuoteWithCapital(start,worker.Owner,g.Key.Node,g.Key.SliceOccupation,worker.Commodity);
                 return new FoundationTemporalPhysicalProduction(worker.Id, worker.Owner, g.Key.Node,
                     output.Commodity, checked((uint)effort),
                     ResolveProducedGoods(start, worker, output.WholeTurnOutput, effort),

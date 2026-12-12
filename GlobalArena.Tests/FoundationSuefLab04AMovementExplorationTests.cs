@@ -1587,6 +1587,51 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             capitalRestored10GD.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine("LAB10G-D1 productive_reservation=true exact_debit=true output_unchanged=true mineral_pool_separate=true replay_equal=true");
 
+        // LAB10G-D2: one typed project, exact half-turn labor at the node,
+        // residual production at opening quote, next-turn owner benefit.
+        var buildSession10GD2=new SuefConsecutiveEconomicSession(mineralGenesis10GC,speed10GB,
+            fundProvider10GD,settlement10GC,cycle10GC);
+        buildSession10GD2.Advance(Array.Empty<SuefFounderStep>());
+        var beforeBuild10GD2=buildSession10GD2.Advance(Array.Empty<SuefFounderStep>(),productiveFunding:new[]{fund10GD});
+        var project10GD2=Assert.Single(beforeBuild10GD2.State.ProductiveInfrastructure.Projects);
+        Assert.Equal(500_000UL,project10GD2.RequiredWorkMicro);
+        var assign10GD2=new FoundationProductiveWorkerAssignment(first09L,project10GD2.Id);
+        Assert.Throws<ArgumentException>(()=>buildSession10GD2.Advance(Array.Empty<SuefFounderStep>(),
+            construction:new[]{new FoundationConstructionWorkerAssignment(first09L,1UL)},productiveConstruction:new[]{assign10GD2}));
+        Assert.Throws<InvalidOperationException>(()=>buildSession10GD2.Advance(Array.Empty<SuefFounderStep>(),
+            productiveConstruction:new[]{assign10GD2 with { Worker=new PhysicalWorkerId(2UL) }}));
+        Assert.Same(beforeBuild10GD2.State,buildSession10GD2.Current);
+        var built10GD2=buildSession10GD2.Advance(Array.Empty<SuefFounderStep>(),productiveConstruction:new[]{assign10GD2});
+        var completed10GD2=Assert.Single(built10GD2.State.ProductiveInfrastructure.Projects);
+        Assert.True(completed10GD2.IsActivated);
+        Assert.Equal(completed10GD2.RequiredWorkMicro,completed10GD2.CompletedWorkMicro);
+        var labor10GD2=Assert.Single(built10GD2.Witness.Timeline,s=>s.ProductiveProjectId.HasValue);
+        Assert.Equal(500_000U,labor10GD2.DurationMicro);
+        Assert.Equal(500_000U,Assert.Single(built10GD2.Witness.Timeline,s=>s.Worker==first09L&&s.Activity==PhysicalWorkerActivity.Producing).DurationMicro);
+        Assert.Equal(expected10GC/2UL,Assert.Single(built10GD2.Witness.Supply).CapacityMicroPerTurn);
+        Assert.Equal(beforeBuild10GD2.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled,
+            built10GD2.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        Assert.Equal(0UL,built10GD2.State.ProductiveInfrastructure.Read(target10GD).PendingCapitalMoneyMicro);
+        Assert.Equal(1UL,built10GD2.State.ProductiveInfrastructure.Read(target10GD).ActivatedCapitalMoneyMicro);
+        var enhanced10GD2=FoundationTechnicalProductionCatalog.For(oreItem10GC).Output(natural10GC,1UL);
+        Assert.True(enhanced10GD2>expected10GC);
+        Assert.Equal(expected10GC,mineralPrimary10GC.QuoteWithCapital(built10GD2.State,otherOwner09L,
+            Id(deposit10GC.Node),PhysicalWorkerOccupation.Mining,oreItem10GC).WholeTurnOutput);
+        Assert.Equal(mineralPrimary10GC.Quote(Id(deposit10GC.Node),PhysicalWorkerOccupation.Mining,stone10GB).WholeTurnOutput,
+            mineralPrimary10GC.QuoteWithCapital(built10GD2.State,founderOwner,Id(deposit10GC.Node),
+                PhysicalWorkerOccupation.Mining,stone10GB).WholeTurnOutput);
+        Assert.Throws<InvalidOperationException>(()=>buildSession10GD2.Advance(Array.Empty<SuefFounderStep>(),productiveConstruction:new[]{assign10GD2}));
+        var benefited10GD2=buildSession10GD2.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(enhanced10GD2,Assert.Single(benefited10GD2.Witness.Supply).CapacityMicroPerTurn);
+        using var buildArchive10GD2=new MemoryStream();
+        SuefEconomicReplayArchive.Write(buildArchive10GD2,buildSession10GD2);
+        var buildRestored10GD2=SuefEconomicReplayArchive.Read(new MemoryStream(buildArchive10GD2.ToArray()),
+            preparedWorld,speed10GB,fundProvider10GD,settlement10GC,cycle10GC);
+        Assert.Equal(benefited10GD2.Hash,genesisHasher.Compute(buildRestored10GD2.Current));
+        Assert.Equal(buildSession10GD2.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            buildRestored10GD2.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Console.WriteLine($"LAB10G-D2 productive_work={labor10GD2.DurationMicro} residual={expected10GC/2UL} next_output={enhanced10GD2} owner_only=true no_second_debit=true replay_equal=true");
+
 
 
 
