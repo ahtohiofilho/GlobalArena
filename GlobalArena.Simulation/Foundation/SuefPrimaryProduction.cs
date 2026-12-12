@@ -66,10 +66,34 @@ internal sealed class SuefPrimaryProduction
     internal void Require(WorldState state,FoundationActivityCommodityDemandPolicy demand)
     {
         if(state.WorldBinding!=Binding || state.SuefExploration is null ||
-            state.ProductiveInfrastructure.IsInitialized ||
+            (state.ProductiveInfrastructure.IsInitialized && state.ProductiveInfrastructure.Projects.Any(p=>p.IsActivated)) ||
             Crops.Values.Append(Wood).Append(Stone).Any(item=>!demand.Commodities.Contains(item)) ||
             (Minerals is not null && FoundationMineralCommodityCatalog.Commodities.Any(item=>!demand.Commodities.Contains(item))))
             throw new InvalidOperationException("SUEF primary production requires its exact world and complete primary demand.");
+    }
+
+    internal IReadOnlyList<FoundationProductiveReference> CapitalReferences()
+    {
+        // Existing technical catalog only, not a new price or yield rule.
+        if(Wood.Value!=1U || Stone.Value!=2U || Crops.Values.Select(c=>c.Value).OrderBy(v=>v)
+            .SequenceEqual(Enumerable.Range(3,6).Select(v=>(uint)v))==false)
+            throw new InvalidOperationException("Productive capital requires canonical primary commodity identities.");
+        return Array.AsReadOnly(FoundationTechnicalProductionCatalog.ProductiveReferences()
+            .Where(r=>Minerals is not null || !r.Mineral.HasValue).ToArray());
+    }
+
+    internal bool SupportsTarget(FoundationProductiveTarget target)
+    {
+        if(!target.IsValid) return false;
+        return target.Activity switch
+        {
+            FoundationProductiveActivity.Agriculture=>Crops.Values.Any(c=>Quote(target.Node,PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput>0UL),
+            FoundationProductiveActivity.Forestry=>Quote(target.Node,PhysicalWorkerOccupation.Forestry,Wood).WholeTurnOutput>0UL,
+            FoundationProductiveActivity.Mining when target.Mineral is { } mineral=>Minerals is not null &&
+                Minerals.Terrestrial(target.Node,mineral).AreaPico>0L,
+            FoundationProductiveActivity.Mining=>Quote(target.Node,PhysicalWorkerOccupation.Mining,Stone).WholeTurnOutput>0UL,
+            _=>false
+        };
     }
 
     internal (CommodityId Commodity,ulong WholeTurnOutput) Quote(PhysicalTacticalTileId node,

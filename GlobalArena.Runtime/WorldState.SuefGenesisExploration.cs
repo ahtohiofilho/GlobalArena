@@ -86,6 +86,7 @@ public sealed partial class WorldState
                 !ReferenceEquals(published.SuefExploration,ending.SuefExploration) ||
                 !ReferenceEquals(published.EdgeTravels,ending.EdgeTravels) ||
                 !ReferenceEquals(published.Constructions,ending.Constructions) ||
+                !ReferenceEquals(published.ProductiveInfrastructure,ending.ProductiveInfrastructure) ||
                 published.Revision!=checked(ending.Revision+1UL) ||
                 published.Treasury.LastSettledEconomicCycleOrdinal!=published.Revision ||
                 published.SuefEconomicCloseDigest is null)
@@ -150,6 +151,30 @@ public sealed partial class WorldState
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
                 Current.Workers,Current.Transport,treasury,Current.CityResidences,Current.EdgeTravels,
                 ledger,Current.WorkerOrders,Current.ProductiveInfrastructure,Current.PurchasedDemography,
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
+        }
+
+        // Only the verified production provider supplies references and work
+        // quote. No activation or caller-injected capital in this increment.
+        internal void ReserveVerifiedProductiveConstruction(CivilizationId investor,
+            FoundationProductiveTarget target,ulong moneyMicro,ulong requiredWorkMicro,
+            IReadOnlyList<FoundationProductiveReference> references)
+        {
+            if(!Current.Treasury.HasClosedEconomicCycle || !target.IsValid || moneyMicro==0UL || requiredWorkMicro==0UL ||
+                !Current.Civilizations.Civilizations.Contains(investor) ||
+                !Knowledge(investor).KnownTiles.Contains(target.Node) ||
+                _geography.Surface.SurfaceAt(target.Node.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)
+                throw new InvalidOperationException("Productive funding requires earned cash and a known land target.");
+            var ledger=Current.ProductiveInfrastructure.IsInitialized?Current.ProductiveInfrastructure:
+                FoundationProductiveInfrastructureRuntimeState.CreateEmpty(references);
+            if(!ledger.References.SequenceEqual(references.OrderBy(r=>r.Activity).ThenBy(r=>r.Mineral)))
+                throw new InvalidOperationException("Productive reference policy changed.");
+            ledger=ledger.Reserve(target,investor,moneyMicro,requiredWorkMicro);
+            var treasury=Current.Treasury.DebitConstruction(investor,moneyMicro);
+            Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
+                Current.Workers,Current.Transport,treasury,Current.CityResidences,Current.EdgeTravels,
+                Current.Constructions,Current.WorkerOrders,ledger,Current.PurchasedDemography,
                 Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
         }
 

@@ -68,6 +68,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint SuefPendingTravelFormatVersion = 51U;
     public const uint SuefReservedConstructionFormatVersion = 52U;
     public const uint SuefRiverBankConstructionFormatVersion = 53U;
+    public const uint SuefProductiveConstructionFormatVersion = 54U;
 
     private static readonly byte[] Magic =
     {
@@ -167,6 +168,8 @@ public sealed class CanonicalWorldStateHasher
             wireVersion = SuefReservedConstructionFormatVersion;
         if (worldState.SuefExploration is not null && worldState.Constructions.Projects.Any(p=>p.SuefRiverBank.HasValue))
             wireVersion = SuefRiverBankConstructionFormatVersion;
+        if (worldState.SuefExploration is not null && worldState.ProductiveInfrastructure.IsInitialized)
+            wireVersion = SuefProductiveConstructionFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -613,7 +616,7 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt32(hash, checked((uint)project.Edge.FineGoldbergParameters.M));
                 AppendUInt32(hash, checked((uint)project.Edge.FineGoldbergParameters.N));
                 AppendUInt64(hash, project.Edge.FineStrategicEdgeId.Value);
-                if (wireVersion==SuefRiverBankConstructionFormatVersion)
+                if (wireVersion is SuefRiverBankConstructionFormatVersion or SuefProductiveConstructionFormatVersion)
                     AppendUInt64(hash,project.SuefRiverBank?.Value ?? 0UL);
                 AppendUInt64(hash, project.Investor.Value);
                 AppendUInt64(hash, project.FundedMoneyMicro);

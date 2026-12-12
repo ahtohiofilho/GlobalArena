@@ -1546,6 +1546,47 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             mineralRestored10GC.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine($"LAB10G-C mineral={deposit10GC.Mineral} grade={grade10GC} primitive_output={expected10GC} submerged_excluded=true absent_zero=true replay_equal=true geology_digest={minerals10GC.Digest}");
 
+        // LAB10G-D1: debit and reserve productive capital using the native
+        // ledger. Pending projects cannot affect any output or ownership of
+        // other pools. Construction/activation is a distinct next gate.
+        var fundProvider10GD=new SuefBoundNaturalLogistics(preparedWorld,fundingProvider10D.Policy,
+            primaryProduction:mineralPrimary10GC);
+        var capitalSession10GD=new SuefConsecutiveEconomicSession(mineralGenesis10GC,speed10GB,
+            fundProvider10GD,settlement10GC,cycle10GC);
+        var capitalControl10GD=new SuefConsecutiveEconomicSession(mineralGenesis10GC,speed10GB,
+            fundProvider10GD,settlement10GC,cycle10GC);
+        var target10GD=new FoundationProductiveTarget(Id(deposit10GC.Node),FoundationProductiveActivity.Mining,deposit10GC.Mineral);
+        var fund10GD=new SuefProductiveFundingOrder(founderOwner,target10GD,1UL);
+        Assert.Throws<InvalidOperationException>(()=>capitalSession10GD.Advance(Array.Empty<SuefFounderStep>(),productiveFunding:new[]{fund10GD}));
+        var first10GD=capitalSession10GD.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(first10GD.Hash,capitalControl10GD.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Assert.True(first10GD.State.Treasury.Get(founderOwner).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(1UL));
+        Assert.Throws<InvalidOperationException>(()=>capitalSession10GD.Advance(Array.Empty<SuefFounderStep>(),
+            productiveFunding:new[]{fund10GD,fund10GD}));
+        Assert.Throws<InvalidOperationException>(()=>capitalSession10GD.Advance(Array.Empty<SuefFounderStep>(),
+            productiveFunding:new[]{fund10GD with { Investor=otherOwner09L,Target=new(Id(absent10GC),FoundationProductiveActivity.Mining,deposit10GC.Mineral) }}));
+        Assert.Same(first10GD.State,capitalSession10GD.Current);
+        var pending10GD=capitalSession10GD.Advance(Array.Empty<SuefFounderStep>(),productiveFunding:new[]{fund10GD});
+        var free10GD=capitalControl10GD.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(free10GD.Witness.Supply.ToArray(),pending10GD.Witness.Supply.ToArray());
+        Assert.Equal(free10GD.Witness.Accounts.ToArray(),pending10GD.Witness.Accounts.ToArray());
+        Assert.Equal(free10GD.State.Treasury.Get(founderOwner).CashScaled-GlobalArenaMoneyScale.FromMoneyMicro(1UL),
+            pending10GD.State.Treasury.Get(founderOwner).CashScaled);
+        var reading10GD=pending10GD.State.ProductiveInfrastructure.Read(target10GD);
+        Assert.Equal(1UL,reading10GD.PendingCapitalMoneyMicro);
+        Assert.Equal(0UL,reading10GD.ActivatedCapitalMoneyMicro);
+        Assert.Equal(founderOwner,reading10GD.ReservedOwner!.Value);
+        Assert.Equal(0UL,pending10GD.State.ProductiveInfrastructure.Read(new(Id(deposit10GC.Node),FoundationProductiveActivity.Mining)).PendingCapitalMoneyMicro);
+        Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefProductiveConstructionFormatVersion,pending10GD.Hash.FormatVersion);
+        using var capitalArchive10GD=new MemoryStream();
+        SuefEconomicReplayArchive.Write(capitalArchive10GD,capitalSession10GD);
+        var capitalRestored10GD=SuefEconomicReplayArchive.Read(new MemoryStream(capitalArchive10GD.ToArray()),
+            preparedWorld,speed10GB,fundProvider10GD,settlement10GC,cycle10GC);
+        Assert.Equal(pending10GD.Hash,genesisHasher.Compute(capitalRestored10GD.Current));
+        Assert.Equal(capitalSession10GD.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            capitalRestored10GD.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Console.WriteLine("LAB10G-D1 productive_reservation=true exact_debit=true output_unchanged=true mineral_pool_separate=true replay_equal=true");
+
 
 
 
