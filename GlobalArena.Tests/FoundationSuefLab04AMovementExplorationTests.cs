@@ -3077,6 +3077,54 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Empty(orePlayer15A.Snapshot().PendingProduction);
         Console.WriteLine("LAB15A opt_in=true founder_stable=true local_ore=true native_supply=true owner_scope=true");
 
+        // LAB15B: reuse the accepted mineral player and existing funded
+        // construction policy. Exact target identity survives cancel/requeue.
+        var target15B=new FoundationProductiveTarget(Id(viable15A.Node),FoundationProductiveActivity.Mining,viable15A.Mineral);
+        var choices15B=orePlayer15A.ProductiveFundingChoices(first09L);
+        Assert.Contains(target15B,choices15B);
+        Assert.Empty(orePlayer15A.ProductiveFundingChoices(new PhysicalWorkerId(2UL)));
+        var absentMineral15B=FoundationMineralCommodityCatalog.Minerals.First(m=>
+            !configuredPrimary15A.SupportsTarget(new(Id(viable15A.Node),FoundationProductiveActivity.Mining,m)));
+        var absentTarget15B=new FoundationProductiveTarget(Id(viable15A.Node),FoundationProductiveActivity.Mining,absentMineral15B);
+        Assert.DoesNotContain(absentTarget15B,choices15B);
+        Assert.Throws<ArgumentException>(()=>orePlayer15A.QueueProductiveFunding(first09L,absentTarget15B,1UL));
+        var secondTarget15B=choices15B.FirstOrDefault(c=>c!=target15B && c.Activity==FoundationProductiveActivity.Mining);
+        // The geography need not expose two ores at every deposit; use a
+        // distinct supported local activity if there is no second mining pool.
+        if(!secondTarget15B.IsValid) secondTarget15B=choices15B.First(c=>c!=target15B);
+        var opening15B=oreSession15A.Current;
+        var initialQuote15B=configuredPrimary15A.QuoteWithCapital(opening15B,founderOwner,target15B.Node,
+            PhysicalWorkerOccupation.Mining,ore15A).WholeTurnOutput;
+        var stoneQuote15B=configuredPrimary15A.QuoteWithCapital(opening15B,founderOwner,target15B.Node,
+            PhysicalWorkerOccupation.Mining,stone10GB).WholeTurnOutput;
+        orePlayer15A.QueueProductiveFunding(first09L,secondTarget15B,1UL);
+        orePlayer15A.QueueProductiveFunding(first09L,target15B,1UL);
+        orePlayer15A.QueueProductiveWork(first09L,target15B);
+        orePlayer15A.CancelProductiveFunding(first09L,secondTarget15B);
+        Assert.Equal(target15B,Assert.Single(orePlayer15A.Snapshot().PendingProductiveFunding).Target);
+        Assert.Equal(target15B,Assert.Single(orePlayer15A.Snapshot().PendingProductiveWork).Target);
+        orePlayer15A.CancelProductiveFunding(first09L,target15B);
+        Assert.Empty(orePlayer15A.Snapshot().PendingProductiveWork);
+        orePlayer15A.QueueProductiveFunding(first09L,target15B,1UL);
+        orePlayer15A.QueueProductiveWork(first09L,target15B);
+        Assert.Same(opening15B,oreSession15A.Current);
+        orePlayer15A.Advance();
+        var completed15B=Assert.Single(orePlayer15A.Snapshot().OwnProductiveProjects);
+        Assert.Equal(target15B,completed15B.Target);
+        Assert.True(completed15B.IsActivated);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),
+            oreSession15A.Current.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        Assert.Equal(1UL,oreSession15A.Current.ProductiveInfrastructure.Read(target15B).ActivatedCapitalMoneyMicro);
+        Assert.Equal(0UL,oreSession15A.Current.ProductiveInfrastructure.Read(secondTarget15B).ActivatedCapitalMoneyMicro);
+        Assert.Equal(stoneQuote15B,configuredPrimary15A.QuoteWithCapital(oreSession15A.Current,founderOwner,target15B.Node,
+            PhysicalWorkerOccupation.Mining,stone10GB).WholeTurnOutput);
+        Assert.True(configuredPrimary15A.QuoteWithCapital(oreSession15A.Current,founderOwner,target15B.Node,
+            PhysicalWorkerOccupation.Mining,ore15A).WholeTurnOutput>=initialQuote15B);
+        Assert.Contains(orePlayer15A.Map(1L).ProductiveAssets,a=>a.Target==target15B && a.Phase==SuefInfrastructurePhase.Active);
+        Assert.Empty(orePlayer15A.Snapshot().PendingProductiveFunding);
+        Assert.Empty(orePlayer15A.Snapshot().PendingProductiveWork);
+        Console.WriteLine("LAB15B mineral_target=true independent_pool=true cancel=true native_activation=true exact_debit=true");
+
         // LAB12C: reuse actual accepted player snapshots; no new turns/world.
         var mapState12C=newGame12B.Player.Snapshot();
         var map12C=newGame12B.Player.Map(1L);

@@ -169,7 +169,7 @@ internal sealed class SuefPlayerSession
 
     // Funding only at an actual owned resident's disclosed land node.
     // Native preview authorizes title, known site, amount, work and budget.
-    internal IReadOnlyList<FoundationProductiveActivity> ProductiveFundingChoices(PhysicalWorkerId worker)
+    internal IReadOnlyList<FoundationProductiveTarget> ProductiveFundingChoices(PhysicalWorkerId worker)
     {
         RequireOpening();
         var row=_opening.Workers.Workers.SingleOrDefault(w=>w.Id==worker && w.Owner==Owner);
@@ -178,10 +178,13 @@ internal sealed class SuefPlayerSession
             provider.Policy.ConstructionMoneyMicroPerWholeWork is null ||
             row.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
             _opening.EdgeTravels.Pending.Any(p=>p.Worker==worker))
-            return Array.Empty<FoundationProductiveActivity>();
-        return Array.AsReadOnly(Enum.GetValues<FoundationProductiveActivity>().Where(a=>
+            return Array.Empty<FoundationProductiveTarget>();
+        var targets=Enum.GetValues<FoundationProductiveActivity>().Select(a=>new FoundationProductiveTarget(node,a));
+        if(primary.Minerals is not null)
+            targets=targets.Concat(FoundationMineralCommodityCatalog.Minerals.Select(m=>
+                new FoundationProductiveTarget(node,FoundationProductiveActivity.Mining,m)));
+        return Array.AsReadOnly(targets.Where(target=>
         {
-            var target=new FoundationProductiveTarget(node,a);
             if(!primary.SupportsTarget(target)) return false;
             var ledger=_opening.ProductiveInfrastructure;
             if(!ledger.IsInitialized) return true;
@@ -191,24 +194,23 @@ internal sealed class SuefPlayerSession
         }).ToArray());
     }
 
-    internal void QueueProductiveFunding(PhysicalWorkerId worker,FoundationProductiveActivity activity,ulong moneyMicro)
+    internal void QueueProductiveFunding(PhysicalWorkerId worker,FoundationProductiveTarget target,ulong moneyMicro)
     {
         RequireOpening();
-        if(moneyMicro==0UL || !ProductiveFundingChoices(worker).Contains(activity))
+        if(moneyMicro==0UL || !ProductiveFundingChoices(worker).Contains(target))
             throw new ArgumentException("Funding requires positive money and an available own local target.");
-        var node=_opening.Workers.Workers.Single(w=>w.Id==worker && w.Owner==Owner).TacticalTileId!.Value;
-        var target=new FoundationProductiveTarget(node,activity);
         var next=_productiveFunding.Where(o=>o.Target!=target)
             .Append(new SuefProductiveFundingOrder(Owner,target,moneyMicro)).ToArray();
         ReplaceProductiveFunding(next);
     }
 
-    internal void CancelProductiveFunding(PhysicalWorkerId worker,FoundationProductiveActivity activity)
+    internal void CancelProductiveFunding(PhysicalWorkerId worker,FoundationProductiveTarget target)
     {
         RequireOpening();
         var row=_opening.Workers.Workers.SingleOrDefault(w=>w.Id==worker && w.Owner==Owner);
         if(row?.TacticalTileId is not { } node) throw new ArgumentException("Own worker required.");
-        var next=_productiveFunding.Where(o=>o.Target!=new FoundationProductiveTarget(node,activity)).ToArray();
+        if(target.Node!=node) throw new ArgumentException("Own local target required.");
+        var next=_productiveFunding.Where(o=>o.Target!=target).ToArray();
         if(next.Length!=_productiveFunding.Length) ReplaceProductiveFunding(next);
     }
 
