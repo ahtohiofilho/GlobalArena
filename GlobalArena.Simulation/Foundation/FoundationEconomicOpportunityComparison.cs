@@ -9,7 +9,8 @@ internal enum FoundationEconomicOpportunityKind
 {
     Expansion = 1,
     Logistics = 2,
-    ProductiveCapital = 3
+    ProductiveCapital = 3,
+    DemographicGrowth = 4
 }
 
 internal sealed record FoundationEconomicOpportunityQuote(

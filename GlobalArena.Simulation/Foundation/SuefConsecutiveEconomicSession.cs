@@ -107,6 +107,14 @@ internal sealed class SuefConsecutiveEconomicSession
             productiveConstruction,occupationOrders,reassessActive,growth);
     }
 
+    // Trusted AI planning caller supplies comparable alternative estimates,
+    // not commands or arbitrary cash. Decision is detached until submitted.
+    internal SuefAiGrowthAssessment AssessGrowthOpportunity(CivilizationId owner,
+        ulong horizonMicro,System.Numerics.BigInteger minimumCashScaled,int maxBirthNodes,
+        IEnumerable<FoundationEconomicOpportunityQuote>? alternatives=null)=>
+        SuefAiGrowthAssessment.Evaluate(this,_previous,_settlement.Demand,owner,horizonMicro,
+            minimumCashScaled,maxBirthNodes,alternatives);
+
     internal SuefMarginalMigrationAssessment AssessMarginalMigration(SuefFounderStep step,ulong horizonMicro,
         System.Numerics.BigInteger minimumCashScaled)=>
         SuefMarginalMigrationAssessment.Evaluate(_physical,_previous,_provider,_settlement.Demand,_time,
