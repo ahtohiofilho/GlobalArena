@@ -1,0 +1,7 @@
+# LAB-16B — Laboratory session menu
+
+Base #1189 / 9a7226d712d258eeb9c9a6e7f976a87cacfff638: four green workflows, focused LAB16A and actual Godot economy marker. Add top-bar Menu with current turn/population, existing shortcut reference, Resume and explicit Exit laboratory confirmation. Cancel exit returns to menu. All dialogs block operational keyboard shortcuts; no canonical commands, reset, hidden save, fabricated persistence or new-game configuration. Exit warning explicitly states accepted turns and drafts are in memory only. OS/window-manager close behavior unchanged. Existing four-turn smoke exercises modal blocking and cancel/resume with a genuine pending purchase, same accepted report identity, cash, turn, selected worker and camera preserved. No additional turn or world. UI-only changes: targeted Godot gate; focused SUEF class retained because exact-head plan requires at least one test class; depth/state-hash skipped. Layout provisional; local compile and visual homologation not performed; no merge.
+
+## CI correction
+
+Godot job 150723389152 showed that Canceled fires while ConfirmationDialog still owns the exclusive child slot. Defer reopening the session menu using Callable.CallDeferred, block operational keyboard input during the handoff, and let the same smoke exercise the real deferred transition before checking resume/draft preservation. Two process frames, no extra economic turn or test world. No kernel or CI policy changes.
