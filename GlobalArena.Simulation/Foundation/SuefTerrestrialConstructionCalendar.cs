@@ -80,8 +80,8 @@ internal static class SuefTerrestrialConstructionCalendar
                 if(spent[id]==0UL) continue;
                 uint duration=checked((uint)spent[id]);
                 timeline.Add(new(id,project.Target.Node,cursor[id],duration,
-                    PhysicalWorkerActivity.Other,PhysicalWorkerOccupation.Unassigned,null,
-                    ProductiveProjectId:project.Id));
+                    PhysicalWorkerActivity.Other,PhysicalWorkerOccupation.Unassigned,null)
+                    { ProductiveProjectId=project.Id });
                 cursor[id]=checked(cursor[id]+duration);
             }
         }
