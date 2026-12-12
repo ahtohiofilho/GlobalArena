@@ -31,6 +31,12 @@ internal sealed class SuefConsecutiveEconomicSession
         (_visibility ??= SuefVisibilitySnapshot.Build(Current,_provider.Geography,_previous)).For(owner);
     internal IReadOnlyList<SuefFirstEconomicPublication> Accepted=>Array.AsReadOnly(_accepted.ToArray());
 
+    // Consultative only; command admission remains with the physical calendar.
+    internal SuefMigrationAssessment AssessMigration(SuefFounderStep step,ulong horizonMicro,
+        System.Numerics.BigInteger minimumCashScaled)=>
+        SuefMigrationAssessment.Evaluate(_physical,_previous,_provider,_settlement.Demand,_time,
+            step,horizonMicro,minimumCashScaled);
+
     internal SuefConsecutiveEconomicSession(Session genesis,SuefPhysicalCalendarPolicy time,
         SuefBoundNaturalLogistics provider,FoundationAuthoritativeEconomicSettlementPolicy settlement,
         SuefEconomicCyclePolicy policy)

@@ -1974,6 +1974,45 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             logisticsRestored10GF5.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine("LAB10G-F5 corridor_change=true actual_commission=true service_scope=true next_opening=true replay_equal=true");
 
+        // LAB10G-G1: reuse the established economic opportunity comparison
+        // with actual accepted own receipts and the legal SUEF crossing.
+        var migration10GG=new SuefConsecutiveEconomicSession(primaryGenesis10GB,speed10GB,
+            provider10GB,settlement10GB,cycle10GB);
+        Assert.Throws<InvalidOperationException>(()=>migration10GG.AssessMigration(move10GB,10_000_000UL,0));
+        var migrationOpening10GG=migration10GG.Advance(Array.Empty<SuefFounderStep>());
+        var migrationBefore10GG=genesisHasher.Compute(migration10GG.Current);
+        var migrationAssessment10GG=migration10GG.AssessMigration(move10GB,10_000_000UL,0);
+        Assert.Equal(move10GB,migrationAssessment10GG.Step);
+        Assert.Equal(500_000UL,migrationAssessment10GG.Estimate.Edge.CrossingTimeMicro);
+        Assert.True(migrationAssessment10GG.CashReserveSatisfied);
+        Assert.False(migrationAssessment10GG.CompleteItemEvidence); // own wood price missing
+        Assert.True(migrationAssessment10GG.Estimate.SourceUnknownItems>0);
+        var migrationQuote10GG=migrationAssessment10GG.Estimate.Quote!;
+        Assert.NotNull(migrationQuote10GG);
+        Assert.Equal(System.Numerics.BigInteger.Zero,migrationQuote10GG.UpfrontMoneyScaled);
+        Assert.Equal(migrationAssessment10GG.Estimate.SourceNet!.Value,migrationQuote10GG.ForgoneNetIncomePerTurnScaled);
+        Assert.Equal(migrationAssessment10GG.Estimate.DestinationNet!.Value-migrationAssessment10GG.Estimate.SourceNet.Value,
+            migrationQuote10GG.IncrementalNetIncomePerTurnScaled);
+        Assert.Equal(migrationQuote10GG.IncrementalNetIncomePerTurnScaled*9_500_000UL-
+            migrationQuote10GG.ForgoneNetIncomePerTurnScaled*500_000UL,
+            migrationAssessment10GG.Score!.IncrementalMoneyNumerator);
+        var shortHorizon10GG=migration10GG.AssessMigration(move10GB,500_000UL,0);
+        Assert.Equal(-migrationQuote10GG.ForgoneNetIncomePerTurnScaled*500_000UL,
+            shortHorizon10GG.Score!.IncrementalMoneyNumerator);
+        Assert.False(migration10GG.AssessMigration(move10GB,10_000_000UL,
+            migration10GG.Current.Treasury.Get(founderOwner).CashScaled+1).CashReserveSatisfied);
+        Assert.Throws<ArgumentException>(()=>migration10GG.AssessMigration(move10GB with { Owner=otherOwner09L },10_000_000UL,0));
+        Assert.Throws<ArgumentException>(()=>migration10GG.AssessMigration(move10GB with { Target=Id(water10GB) },10_000_000UL,0));
+        Assert.Throws<ArgumentException>(()=>migration10GG.AssessMigration(move10GB,0UL,0));
+        Assert.Equal(migrationBefore10GG,genesisHasher.Compute(migration10GG.Current));
+        Assert.Same(migrationOpening10GG.State,migration10GG.Current);
+        using var migrationArchive10GG=new MemoryStream();
+        SuefEconomicReplayArchive.Write(migrationArchive10GG,migration10GG);
+        var migrationRestored10GG=SuefEconomicReplayArchive.Read(new MemoryStream(migrationArchive10GG.ToArray()),
+            preparedWorld,speed10GB,provider10GB,settlement10GB,cycle10GB);
+        Assert.Equal(migrationAssessment10GG,migrationRestored10GG.AssessMigration(move10GB,10_000_000UL,0));
+        Console.WriteLine("LAB10G-G1 migration_evidence=true actual_delay=true opportunity_cost=true cash_reserve=true partial_explicit=true read_only=true replay_equal=true");
+
 
 
 
