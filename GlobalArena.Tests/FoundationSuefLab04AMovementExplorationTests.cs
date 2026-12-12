@@ -1483,6 +1483,64 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             primaryRestored10GB.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine($"LAB10G-B crop_source={CropAt10GB(source10GB)} crop_destination={CropAt10GB(target10GB)} residual={cropLot10GB.CapacityMicroPerTurn} primary_market=true replay_equal=true");
 
+        // LAB14C2: the player session requires purchased growth and its
+        // bound primary catalog. Reuse G48 and the LAB10G-B economic
+        // configuration, choosing a real viable coastal production node.
+        var roles14C2=cropItems10GB.Values.Select(i=>(Role:PhysicalWorkerOccupation.Agriculture,Item:i))
+            .Append((Role:PhysicalWorkerOccupation.Forestry,Item:wood10GB))
+            .Append((Role:PhysicalWorkerOccupation.Mining,Item:stone10GB)).ToArray();
+        var coast14C2=(from c in topology.Cells
+            where Land(c.Id) && Adjacent(c.Id).Any(Open09P)
+            let best=roles14C2.Select(r=>(r.Role,r.Item,Output:primary10GB.Quote(Id(c.Id),r.Role,r.Item).WholeTurnOutput))
+                .OrderByDescending(r=>r.Output).ThenBy(r=>r.Item.Value).First()
+            where best.Output>0UL
+            select (Node:c.Id,Role:best.Role,Item:best.Item)).First();
+        var access14C2=new FoundationAquaticBankAccess(coast14C2.Node,
+            FoundationAquaticLocation.Sea(Adjacent(coast14C2.Node).First(Open09P)));
+        var coastEdge14C2=coastAdmission10E.CoastalInventoryEdge(access14C2)!.Value;
+        var coastRegion14C2=boards.First(p=>p.Value.Contains(coast14C2.Node)).Key;
+        var coastRoster14C2=new PhysicalWorkerRuntimeState(new[]{
+            new PhysicalWorkerRuntimeRecord(first09L,founderOwner,coastRegion14C2,coast14C2.Item,1UL,
+                PhysicalWorkerActivity.Producing,900_000U,Id(coast14C2.Node),coast14C2.Role),
+            primaryRoster10GB.Workers.Single(w=>w.Owner==otherOwner09L)},true,true);
+        var coastGenesis14C2=SuefGenesisExploration.Create(preparedWorld,roster09L,coastRoster14C2);
+        var coastPlayerProvider14C2=new SuefBoundNaturalLogistics(preparedWorld,
+            fundingProvider10D.Policy,primaryProduction:primary10GB,
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL));
+        var coastPlayerSession14C2=new SuefConsecutiveEconomicSession(coastGenesis14C2,speed10GB,
+            coastPlayerProvider14C2,settlement10GB,cycle10GB);
+        var coastPlayer14C2=new SuefPlayerSession(coastPlayerSession14C2,founderOwner,new[]{
+            new SuefAiGrowthRequest(otherOwner09L,1UL,0,2)});
+        var portChoice14C2=Assert.Single(coastPlayer14C2.GroundChoices(first09L),c=>c.Edge==coastEdge14C2);
+        Assert.True(portChoice14C2.IsCoastal);
+        Assert.True(portChoice14C2.CanFund);
+        Assert.False(portChoice14C2.CanWork);
+        Assert.Empty(coastPlayer14C2.GroundChoices(new PhysicalWorkerId(2UL)));
+        Assert.All(coastPlayer14C2.GroundChoices(first09L),c=>{
+            Assert.Contains(c.Neighbor,coastPlayer14C2.Snapshot().Tiles.Select(n=>n.Tile));
+            Assert.Equal(Open09P(c.Neighbor.FineStrategicCellId),c.IsCoastal);
+        });
+        coastPlayer14C2.Advance();
+        var beforePort14C2=coastPlayerSession14C2.Current;
+        coastPlayer14C2.QueueGroundFunding(first09L,coastEdge14C2,1UL);
+        coastPlayer14C2.QueueGroundWork(first09L,coastEdge14C2);
+        Assert.Same(beforePort14C2,coastPlayerSession14C2.Current);
+        coastPlayer14C2.CancelGroundFunding(coastEdge14C2);
+        Assert.Empty(coastPlayer14C2.Snapshot().PendingGroundWork);
+        Assert.Empty(coastPlayer14C2.Snapshot().PendingGroundFunding);
+        coastPlayer14C2.QueueGroundFunding(first09L,coastEdge14C2,1UL);
+        coastPlayer14C2.QueueGroundWork(first09L,coastEdge14C2);
+        coastPlayer14C2.Advance();
+        var builtPort14C2=Assert.Single(coastPlayer14C2.Snapshot().OwnGroundProjects);
+        Assert.Equal(coastEdge14C2,builtPort14C2.Edge);
+        Assert.Null(builtPort14C2.SuefRiverBank);
+        Assert.True(builtPort14C2.IsActivated);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),
+            coastPlayerSession14C2.Current.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        Assert.Empty(coastPlayer14C2.Snapshot().PendingGroundWork);
+        Assert.Empty(coastPlayer14C2.Snapshot().PendingGroundFunding);
+        Console.WriteLine("LAB14C2 native_port=true owner_scope=true cancel=true same_turn=true exact_debit=true");
+
         // LAB10G-C: established seed-stable mineral field on actual final
         // SUEF polygons. Submerged geology is retained but cannot produce.
         var minerals10GC=new SuefMineralProduction(preparedWorld,1_250_000UL);

@@ -13,7 +13,7 @@ internal sealed record SuefPlayerWorker(PhysicalWorkerId Worker,PhysicalTactical
     PhysicalTacticalTileId? TravelDestination,ulong RemainingTravelMicro);
 internal sealed record SuefPlayerProductionChoice(PhysicalWorkerOccupation Occupation,CommodityId Commodity,string Name);
 internal sealed record SuefPlayerProductiveWork(PhysicalWorkerId Worker,FoundationProductiveTarget Target);
-internal sealed record SuefPlayerGroundChoice(PhysicalTacticalEdgeId Edge,PhysicalTacticalTileId Neighbor,bool CanFund,bool CanWork);
+internal sealed record SuefPlayerGroundChoice(PhysicalTacticalEdgeId Edge,PhysicalTacticalTileId Neighbor,bool CanFund,bool CanWork,bool IsCoastal=false);
 internal sealed record SuefPlayerGroundWork(PhysicalWorkerId Worker,PhysicalTacticalEdgeId Edge);
 internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInteger CashScaled,
     IReadOnlyList<SuefPlayerTile> Tiles,IReadOnlyList<SuefPlayerWorker> Workers,
@@ -270,8 +270,8 @@ internal sealed class SuefPlayerSession
         return _productiveWork.Select(o=>new FoundationProductiveWorkerAssignment(o.Worker,ids[o.Target])).ToArray();
     }
 
-    // Land-land only. Native known-site admission; no remote edge lookup
-    // from presentation, and no inferred cost, river-bank or port eligibility.
+    // Ground and coastal assets share native edge funding and work.
+    // No remote lookup, inferred cost or river-bank admission.
     internal IReadOnlyList<SuefPlayerGroundChoice> GroundChoices(PhysicalWorkerId worker)
     {
         RequireOpening();
@@ -292,12 +292,15 @@ internal sealed class SuefPlayerSession
             var edge=new PhysicalTacticalEdgeId(topology.Parameters,id);
             var other=topology.Edges[checked((int)id.Value-1)].IncidentCellIds.Single(n=>n!=node.FineStrategicCellId);
             var neighbor=new PhysicalTacticalTileId(topology.Parameters,other);
-            if(!known.Contains(neighbor) || surface.SurfaceAt(other)!=FoundationFineSurfaceKind.Land ||
+            if(!known.Contains(neighbor)) continue;
+            var otherSurface=surface.SurfaceAt(other);
+            bool coastal=otherSurface==FoundationFineSurfaceKind.OpenWater;
+            if((otherSurface!=FoundationFineSurfaceKind.Land && !coastal) ||
                 !_session.IsKnownConstructionSite(Owner,edge,node)) continue;
             var projects=_opening.Constructions.Projects.Where(p=>p.Edge==edge && !p.SuefRiverBank.HasValue).ToArray();
             bool canFund=projects.All(p=>p.IsActivated && p.Investor==Owner);
             bool canWork=free && HasGroundProject(edge,_groundFunding);
-            if(canFund || canWork) choices.Add(new(edge,neighbor,canFund,canWork));
+            if(canFund || canWork) choices.Add(new(edge,neighbor,canFund,canWork,coastal));
         }
         return Array.AsReadOnly(choices.ToArray());
     }
@@ -309,7 +312,7 @@ internal sealed class SuefPlayerSession
     internal void QueueGroundFunding(PhysicalWorkerId worker,PhysicalTacticalEdgeId edge,ulong moneyMicro)
     {
         if(moneyMicro==0UL || !GroundChoices(worker).Any(c=>c.Edge==edge && c.CanFund))
-            throw new ArgumentException("Funding requires positive money and an available known local ground edge.");
+            throw new ArgumentException("Funding requires positive money and an available known local ground or coastal edge.");
         ReplaceGroundFunding(_groundFunding.Where(o=>o.Edge!=edge).Append(new SuefEdgeFundingOrder(Owner,edge,moneyMicro)).ToArray());
     }
 
@@ -330,7 +333,7 @@ internal sealed class SuefPlayerSession
     internal void QueueGroundWork(PhysicalWorkerId worker,PhysicalTacticalEdgeId edge)
     {
         if(!GroundChoices(worker).Any(c=>c.Edge==edge && c.CanWork))
-            throw new ArgumentException("Work requires own available worker at an incident unfinished ground project.");
+            throw new ArgumentException("Work requires own available worker at an incident unfinished ground or coastal project.");
         _groundWork=_groundWork.Where(o=>o.Worker!=worker).Append(new SuefPlayerGroundWork(worker,edge))
             .OrderBy(o=>o.Worker.Value).ToArray();
     }
