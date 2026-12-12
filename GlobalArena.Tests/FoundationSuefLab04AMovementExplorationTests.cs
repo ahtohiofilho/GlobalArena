@@ -2383,6 +2383,44 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Null(hugeHistory10GH5.Quote(0UL).NextPrice.ExactMoneyMicro);
         Console.WriteLine("LAB10G-H5 owner_budget=true exact_click_quote=true competing_funding=true no_parent_leak=true immutable=true");
 
+        // LAB10G-H7: expected return over the actual uniform birth pool,
+        // comparative capital decision, and ordinary authoritative purchase.
+        var aiGrowthProvider10GH7=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
+            primaryProduction:primary10GB,automaticIdleAllocation:true,
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL));
+        var aiGrowth10GH7=new SuefConsecutiveEconomicSession(migrationGenesis10GG3,speed10GB,
+            aiGrowthProvider10GH7,settlement10GB,cycle10GB);
+        Assert.Equal(SuefAiGrowthEvidence.NoAcceptedClose,
+            aiGrowth10GH7.AssessGrowthOpportunity(founderOwner,10_000_000UL,0,2).Evidence);
+        var aiOpening10GH7=aiGrowth10GH7.Advance(Array.Empty<SuefFounderStep>());
+        var shortAi10GH7=aiGrowth10GH7.AssessGrowthOpportunity(founderOwner,1_000_000UL,0,2);
+        Assert.Equal(SuefAiGrowthEvidence.Complete,shortAi10GH7.Evidence);
+        Assert.Null(shortAi10GH7.PurchaseDraft);
+        var longAi10GH7=aiGrowth10GH7.AssessGrowthOpportunity(founderOwner,100_000_000UL,0,2);
+        Assert.Equal(SuefAiGrowthEvidence.Complete,longAi10GH7.Evidence);
+        var nodeAi10GH7=Assert.Single(longAi10GH7.Nodes);
+        Assert.Equal(Id(migrationPair10GG3.Source),nodeAi10GH7.Node);
+        Assert.Equal(1,nodeAi10GH7.EligibleWorkers);
+        Assert.True(nodeAi10GH7.IncrementalReceiptProxyScaled.Sign>0);
+        Assert.Equal(nodeAi10GH7.IncrementalReceiptProxyScaled,longAi10GH7.GrowthQuote!.IncrementalNetIncomePerTurnScaled);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),longAi10GH7.GrowthQuote.UpfrontMoneyScaled);
+        Assert.Equal(FoundationEconomicOpportunityKind.DemographicGrowth,longAi10GH7.Preferred!.Quote.Kind);
+        Assert.NotNull(longAi10GH7.PurchaseDraft);
+        var betterCapital10GH7=longAi10GH7.GrowthQuote with {
+            Kind=FoundationEconomicOpportunityKind.ProductiveCapital,
+            IncrementalNetIncomePerTurnScaled=longAi10GH7.GrowthQuote.IncrementalNetIncomePerTurnScaled+1 };
+        var investInstead10GH7=aiGrowth10GH7.AssessGrowthOpportunity(founderOwner,100_000_000UL,0,2,new[]{betterCapital10GH7});
+        Assert.Equal(betterCapital10GH7,investInstead10GH7.Preferred!.Quote);
+        Assert.Null(investInstead10GH7.PurchaseDraft);
+        Assert.Equal(SuefAiGrowthEvidence.InsufficientCash,aiGrowth10GH7.AssessGrowthOpportunity(founderOwner,
+            100_000_000UL,aiOpening10GH7.State.Treasury.Get(founderOwner).CashScaled,2).Evidence);
+        Assert.Same(aiOpening10GH7.State,aiGrowth10GH7.Current);
+        var aiBought10GH7=aiGrowth10GH7.AdvanceWithGrowthDrafts(new[]{longAi10GH7.PurchaseDraft!},Array.Empty<SuefFounderStep>());
+        Assert.Equal(1UL,aiBought10GH7.State.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),
+            aiBought10GH7.State.Treasury.Get(founderOwner).TotalDemographicPurchaseDebitsScaled);
+        Console.WriteLine("LAB10G-H7 expected_birth_return=true common_comparator=true capital_alternative=true cash_reserve=true ordinary_purchase=true");
+
 
 
 

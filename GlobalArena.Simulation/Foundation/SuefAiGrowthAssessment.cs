@@ -1,0 +1,120 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+internal sealed record SuefAiBirthNodeEstimate(PhysicalTacticalTileId Node,int EligibleWorkers,
+    PhysicalWorkerOccupation? Occupation,CommodityId? Commodity,BigInteger IncrementalReceiptProxyScaled);
+internal enum SuefAiGrowthEvidence { Complete, NoAcceptedClose, InsufficientCash, NoEligibleParent, UnsupportedProfile, NodeBudgetExceeded }
+internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
+    IReadOnlyList<SuefAiBirthNodeEstimate> Nodes,FoundationEconomicOpportunityQuote? GrowthQuote,
+    FoundationEconomicOpportunityScore? Preferred,SuefGrowthPurchaseDraft? PurchaseDraft)
+{
+    // One incremental purchase decision at an unchanged opening. No draw,
+    // full market solve or speculative choice of birthplace. The alternative
+    // quotes must be supplied by trusted planners on the same money basis.
+    internal static SuefAiGrowthAssessment Evaluate(SuefConsecutiveEconomicSession session,
+        SuefFirstEconomicPublication? previous,FoundationActivityCommodityDemandPolicy demand,
+        CivilizationId owner,ulong horizonMicro,BigInteger minimumCashScaled,int maxBirthNodes,
+        IEnumerable<FoundationEconomicOpportunityQuote>? alternatives)
+    {
+        var opening=session.Current;
+        var provider=session.CurrentProvider;
+        if(!opening.Civilizations.Civilizations.Contains(owner) || horizonMicro==0UL ||
+            minimumCashScaled.Sign<0 || maxBirthNodes<=0)
+            throw new ArgumentException("Explicit owner, horizon, reserve and positive node budget required.");
+        var other=alternatives?.ToArray()??Array.Empty<FoundationEconomicOpportunityQuote>();
+        if(other.Any(q=>q is null || q.Kind==FoundationEconomicOpportunityKind.DemographicGrowth))
+            throw new ArgumentException("Competing quotes cannot inject a growth estimate.");
+        var price=provider.PurchasedGrowth??throw new InvalidOperationException("Purchased growth is not enabled.");
+        var primary=provider.PrimaryProduction!;
+        BigInteger cash=opening.Treasury.HasClosedEconomicCycle?opening.Treasury.Get(owner).CashScaled:BigInteger.Zero;
+        var spendable=BigInteger.Max(BigInteger.Zero,cash-minimumCashScaled);
+        SuefAiGrowthAssessment Missing(SuefAiGrowthEvidence why)=>new(why,Array.Empty<SuefAiBirthNodeEstimate>(),
+            null,FoundationEconomicOpportunityComparison.Choose(other,horizonMicro,spendable),null);
+        if(previous is null || !ReferenceEquals(previous.State,opening))
+            return Missing(SuefAiGrowthEvidence.NoAcceptedClose);
+        var account=opening.PurchasedDemography.Get(owner);
+        var money=price.QuoteBatchWithinBudget(account,1UL,spendable/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
+        if(money is null) return Missing(SuefAiGrowthEvidence.InsufficientCash);
+        if(!provider.AutomaticIdleAllocation || primary.Minerals is not null || opening.HumanEfficiency is not null ||
+            opening.EdgeTravels.Pending.Any(p=>p.Owner==owner))
+            return Missing(SuefAiGrowthEvidence.UnsupportedProfile);
+        primary.Require(opening,demand);
+        var intensity=new Dictionary<CommodityId,ulong>();
+        foreach(var item in demand.Commodities)
+        {
+            var values=Enum.GetValues<FoundationPhysicalDemandProfile>()
+                .Select(p=>demand.IntensityMicroPerWorker(p,item)).Distinct().ToArray();
+            if(values.Length!=1 || values[0]==0UL) return Missing(SuefAiGrowthEvidence.UnsupportedProfile);
+            intensity.Add(item,values[0]);
+        }
+        var pool=SuefPurchasedGrowthAdmission.EligibleParents(opening,provider.Geography,owner);
+        if(pool.Length==0) return Missing(SuefAiGrowthEvidence.NoEligibleParent);
+        var groups=pool.GroupBy(p=>p.Node).OrderBy(g=>g.Key.FineStrategicCellId.Value).ToArray();
+        if(groups.Length>maxBirthNodes) return Missing(SuefAiGrowthEvidence.NodeBudgetExceeded);
+        var nodes=groups.Select(g=>g.Key).ToHashSet();
+        var residents=opening.Workers.Workers.Where(w=>w.TacticalTileId.HasValue && nodes.Contains(w.TacticalTileId.Value))
+            .ToLookup(w=>w.TacticalTileId!.Value);
+        // Do not silently omit any possible birthplace or use foreign
+        // production forecasts. Existing idle labor is an unresolved baseline.
+        if(residents.Any(g=>g.Any(w=>w.Owner!=owner || w.Activity!=PhysicalWorkerActivity.Producing)))
+            return Missing(SuefAiGrowthEvidence.UnsupportedProfile);
+        var signals=SuefMarketSignals.From(previous.Witness.Demand,previous.Witness.Supply,previous.Witness.Lines);
+        var choices=primary.Crops.Values.Select(c=>(Role:PhysicalWorkerOccupation.Agriculture,Item:c))
+            .Append((Role:PhysicalWorkerOccupation.Forestry,Item:primary.Wood))
+            .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone))
+            .OrderBy(c=>c.Role).ThenBy(c=>c.Item.Value).ToArray();
+        var estimates=new List<SuefAiBirthNodeEstimate>();
+        foreach(var group in groups)
+        {
+            var node=group.Key;
+            var supply=new Dictionary<CommodityId,ulong>();
+            var localDemand=new Dictionary<CommodityId,ulong>();
+            foreach(var worker in residents[node])
+            {
+                foreach(var item in intensity)
+                {
+                    ulong d=checked((ulong)((UInt128)worker.DemandMultiplierMicro*item.Value/1_000_000U));
+                    localDemand[item.Key]=checked(localDemand.GetValueOrDefault(item.Key)+d);
+                }
+                var goods=primary.QuoteWithCapital(opening,owner,node,worker.Occupation!.Value,worker.Commodity).WholeTurnOutput;
+                supply[worker.Commodity]=checked(supply.GetValueOrDefault(worker.Commodity)+goods);
+            }
+            BigInteger Adjust(CommodityId item,BigInteger gross)=>
+                signals.Adjust(owner,node,item,gross)*FoundationPhysicalEconomicAccountingProposal.BasisPoints;
+            // Newborn has exactly one full unit of demand multiplier.
+            BigInteger demandGain=BigInteger.Zero;
+            foreach(var item in intensity)
+            {
+                ulong q=supply.GetValueOrDefault(item.Key),d=localDemand.GetValueOrDefault(item.Key);
+                var before=FoundationLocalBaseCalendarPlanner.LocalMarginalGross(d,0UL,0UL,q);
+                var after=FoundationLocalBaseCalendarPlanner.LocalMarginalGross(checked(d+item.Value),0UL,0UL,q);
+                demandGain+=Adjust(item.Key,after)-Adjust(item.Key,before);
+            }
+            BigInteger best=BigInteger.Zero;
+            PhysicalWorkerOccupation? role=null; CommodityId? commodity=null;
+            foreach(var choice in choices)
+            {
+                ulong added=primary.QuoteWithCapital(opening,owner,node,choice.Role,choice.Item).WholeTurnOutput;
+                if(added==0UL) continue;
+                ulong q=supply.GetValueOrDefault(choice.Item);
+                ulong d=checked(localDemand.GetValueOrDefault(choice.Item)+intensity[choice.Item]);
+                var gain=Adjust(choice.Item,FoundationLocalBaseCalendarPlanner.LocalMarginalGross(d,q,q,added));
+                if(gain>best) { best=gain; role=choice.Role; commodity=choice.Item; }
+            }
+            estimates.Add(new(node,group.Count(),role,commodity,demandGain+best));
+        }
+        // Uniform draw over workers, NOT uniform over nodes. Floor once in
+        // exact scaled money (conservative for negative fractions as well).
+        var weighted=estimates.Aggregate(BigInteger.Zero,(sum,e)=>sum+e.IncrementalReceiptProxyScaled*e.EligibleWorkers);
+        var mean=BigInteger.DivRem(weighted,pool.Length,out var remainder);
+        if(remainder.Sign<0) mean-=BigInteger.One;
+        var quote=new FoundationEconomicOpportunityQuote(FoundationEconomicOpportunityKind.DemographicGrowth,
+            owner.Value,1_000_000UL,money.Value*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro,BigInteger.Zero,mean);
+        var preferred=FoundationEconomicOpportunityComparison.Choose(other.Append(quote),horizonMicro,spendable);
+        var draft=preferred?.Quote==quote?session.PrepareGrowthDraft(owner).WithQuantity(1UL):null;
+        return new(SuefAiGrowthEvidence.Complete,Array.AsReadOnly(estimates.ToArray()),quote,preferred,draft);
+    }
+}

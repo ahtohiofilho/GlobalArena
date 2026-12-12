@@ -15,6 +15,7 @@ public sealed class FoundationEconomicOpportunityComparisonTests
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
+    [InlineData(4)]
     public void EqualEconomicEvidenceHasEqualScore(int kind)
     {
         var q = Quote((FoundationEconomicOpportunityKind)kind, delay: 1_500_000UL, cost: 7, lost: 4, gain: 10);
@@ -28,7 +29,8 @@ public sealed class FoundationEconomicOpportunityComparisonTests
         var all = new[] {
             Quote(FoundationEconomicOpportunityKind.Expansion, gain: 3),
             Quote(FoundationEconomicOpportunityKind.Logistics, gain: 3),
-            Quote(FoundationEconomicOpportunityKind.ProductiveCapital, gain: 3)
+            Quote(FoundationEconomicOpportunityKind.ProductiveCapital, gain: 3),
+            Quote(FoundationEconomicOpportunityKind.DemographicGrowth, gain: 3)
         };
         foreach (var candidate in all)
         {
