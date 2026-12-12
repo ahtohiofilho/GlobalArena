@@ -132,6 +132,11 @@ internal sealed class SuefConsecutiveEconomicSession
             AssessGrowthOpportunity(owner,horizonMicro,minimumCashScaled,maxBirthNodes,alternatives));
     }
 
+    // Host-facing batch planner. Only explicitly named AI owners are
+    // assessed. Ordinary human drafts stay outside this planning boundary.
+    internal SuefAiGrowthBatch PlanAiGrowthBatch(IEnumerable<SuefAiGrowthRequest> requests)=>
+        SuefAiGrowthBatch.Prepare(this,requests);
+
     internal SuefMarginalMigrationAssessment AssessMarginalMigration(SuefFounderStep step,ulong horizonMicro,
         System.Numerics.BigInteger minimumCashScaled)=>
         SuefMarginalMigrationAssessment.Evaluate(_physical,_previous,_provider,_settlement.Demand,_time,

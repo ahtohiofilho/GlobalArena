@@ -1,0 +1,7 @@
+# LAB-10G-H9 — AI demographic coordination
+
+Base #1155 / 3745a26c8d1da566a0228adcd87f635733601d6b: all four workflows successful; only focused kernel contracts executed (job 150584505988).
+
+Host-facing detached batch for explicitly selected AI civilizations. Validate actual unique owners and planning inputs before assessment; evaluate each on the same accepted opening in deterministic owner order using H8 triggers and H7 shared comparison. Each owner retains its own horizon, cash reserve, node budget and alternative quotes. Return read-only decisions and ordinary H6 drafts for collective submission, not a second settlement mechanism. Stale batch cannot expose executable drafts; existing H6 draft checks still apply. Human drafts may be combined at the existing submission boundary only for distinct owners and matching plans. No automatic classification or scheduling, no new gameplay caps, no new market, hash, replay format, or tuning policy. Host must avoid conflicting same-owner orders and report changed planning inputs. Repeated planning calls in the same opening are not memoized. AI remains a single marginal purchase per assessment, not a player cap.
+
+Focused existing SUEF class: batch owner order, duplicate rejection, isolated reserve, stale batch, actual ordinary purchase, real 2:1 eligible-worker distribution at two birth nodes and fail-closed node budget. No local compile or merge. Host/UI binding, automatic alternative generation, multi-buy AI, and profiling remain pending.

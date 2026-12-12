@@ -2421,7 +2421,24 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(SuefAiGrowthEvidence.InsufficientCash,aiGrowth10GH7.AssessGrowthOpportunity(founderOwner,
             100_000_000UL,aiOpening10GH7.State.Treasury.Get(founderOwner).CashScaled,2).Evidence);
         Assert.Same(aiOpening10GH7.State,aiGrowth10GH7.Current);
-        var aiBought10GH7=aiGrowth10GH7.AdvanceWithGrowthDrafts(new[]{longAi10GH7.PurchaseDraft!},Array.Empty<SuefFounderStep>());
+        // LAB10G-H9: independent AI owners share one accepted opening.
+        var founderRequest10GH9=new SuefAiGrowthRequest(founderOwner,100_000_000UL,0,2);
+        var otherRequest10GH9=new SuefAiGrowthRequest(otherOwner09L,100_000_000UL,
+            aiOpening10GH7.State.Treasury.Get(otherOwner09L).CashScaled,2);
+        Assert.Throws<ArgumentException>(()=>aiGrowth10GH7.PlanAiGrowthBatch(
+            new[]{founderRequest10GH9,founderRequest10GH9}));
+        var batch10GH9=aiGrowth10GH7.PlanAiGrowthBatch(new[]{otherRequest10GH9,founderRequest10GH9});
+        Assert.Equal(new[]{founderOwner,otherOwner09L}.OrderBy(o=>o.Value).ToArray(),
+            batch10GH9.Decisions.Select(d=>d.Owner).ToArray());
+        Assert.Equal(SuefAiGrowthEvidence.InsufficientCash,
+            Assert.Single(batch10GH9.Decisions,d=>d.Owner==otherOwner09L).Result.Assessment!.Evidence);
+        var winningDraft10GH9=Assert.Single(batch10GH9.PurchaseDrafts);
+        Assert.Equal(founderOwner,winningDraft10GH9.Owner);
+        Assert.True(batch10GH9.IsCurrent);
+        Assert.Same(aiOpening10GH7.State,aiGrowth10GH7.Current);
+        var aiBought10GH7=aiGrowth10GH7.AdvanceWithGrowthDrafts(batch10GH9.PurchaseDrafts,Array.Empty<SuefFounderStep>());
+        Assert.False(batch10GH9.IsCurrent);
+        Assert.Throws<InvalidOperationException>(()=>{ _=batch10GH9.PurchaseDrafts; });
         Assert.Equal(1UL,aiBought10GH7.State.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
         Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),
             aiBought10GH7.State.Treasury.Get(founderOwner).TotalDemographicPurchaseDebitsScaled);
@@ -2444,6 +2461,40 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.NotNull(changedPlan10GH8.Assessment);
         Assert.Same(noBuy10GH4.State,growthControl10GH4.Current);
         Console.WriteLine("LAB10G-H8 first_close=true quiet_skip=true birth_event=true planner_change=true stale_draft=true detached=true");
+
+        // Two real birth nodes, with unequal parent counts. No uniform
+        // averaging by geography and no partial estimate under a tight budget.
+        var targetRegion10GH9=boards.First(p=>p.Value.Contains(migrationPair10GG3.Target)).Key;
+        var unequalRoster10GH9=new PhysicalWorkerRuntimeState(migrationRoster10GG3.Workers.Concat(new[]{
+            new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(3UL),founderOwner,regionOwn10GG3,
+                migrationPair10GG3.Choice.Item,1UL,PhysicalWorkerActivity.Producing,900_000U,
+                Id(migrationPair10GG3.Source),migrationPair10GG3.Choice.Role),
+            new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(4UL),founderOwner,targetRegion10GH9,
+                migrationPair10GG3.Choice.Item,1UL,PhysicalWorkerActivity.Producing,900_000U,
+                Id(migrationPair10GG3.Target),migrationPair10GG3.Choice.Role)}),true,true);
+        var unequalGenesis10GH9=SuefGenesisExploration.Create(preparedWorld,roster09L,unequalRoster10GH9);
+        var unequalSession10GH9=new SuefConsecutiveEconomicSession(unequalGenesis10GH9,speed10GB,
+            aiGrowthProvider10GH7,settlement10GB,cycle10GB);
+        var unequalOpening10GH9=unequalSession10GH9.Advance(Array.Empty<SuefFounderStep>());
+        var bounded10GH9=unequalSession10GH9.AssessGrowthOpportunity(founderOwner,100_000_000UL,0,1);
+        Assert.Equal(SuefAiGrowthEvidence.NodeBudgetExceeded,bounded10GH9.Evidence);
+        Assert.Empty(bounded10GH9.Nodes);
+        Assert.Null(bounded10GH9.GrowthQuote);
+        Assert.Null(bounded10GH9.PurchaseDraft);
+        var unequal10GH9=unequalSession10GH9.AssessGrowthOpportunity(founderOwner,100_000_000UL,0,2);
+        Assert.Equal(SuefAiGrowthEvidence.Complete,unequal10GH9.Evidence);
+        Assert.Equal(2,unequal10GH9.Nodes.Count);
+        var sourceEstimate10GH9=Assert.Single(unequal10GH9.Nodes,n=>n.Node==Id(migrationPair10GG3.Source));
+        var targetEstimate10GH9=Assert.Single(unequal10GH9.Nodes,n=>n.Node==Id(migrationPair10GG3.Target));
+        Assert.Equal(2,sourceEstimate10GH9.EligibleWorkers);
+        Assert.Equal(1,targetEstimate10GH9.EligibleWorkers);
+        var numerator10GH9=2*sourceEstimate10GH9.IncrementalReceiptProxyScaled+
+            targetEstimate10GH9.IncrementalReceiptProxyScaled;
+        var expected10GH9=System.Numerics.BigInteger.DivRem(numerator10GH9,3,out var remainder10GH9);
+        if(remainder10GH9.Sign<0) expected10GH9--;
+        Assert.Equal(expected10GH9,unequal10GH9.GrowthQuote!.IncrementalNetIncomePerTurnScaled);
+        Assert.Same(unequalOpening10GH9.State,unequalSession10GH9.Current);
+        Console.WriteLine("LAB10G-H9 owner_batch=true owner_reserve=true unique_owners=true stale_batch=true weighted_nodes=true node_budget=true");
 
 
 
