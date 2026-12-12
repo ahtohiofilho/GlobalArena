@@ -14,7 +14,13 @@ public partial class SuefLab : Control
     private SuefPlayerSnapshot _state=null!;
     private SuefPlayerMap _map=null!;
     private PhysicalWorkerId _selected;
-    private Label _status=null!,_summary=null!;
+    private Label _status=null!,_treasury=null!,_population=null!,_turn=null!,_purchasePrice=null!;
+    private Label _unitReadout=null!,_terrainReadout=null!,_planetReadout=null!;
+    private Control _canvas=null!,_planetCanvas=null!;
+    private GaOperationalColumnLayout _column=null!;
+    private PanelContainer _unitCard=null!,_contextCard=null!,_planetCard=null!;
+    private Button _cancelMove=null!;
+    private bool _actorSelected=true;
     private OptionButton _workers=null!;
     private Button _buy=null!,_remove=null!,_advance=null!;
     private bool _smoke;
@@ -35,38 +41,189 @@ public partial class SuefLab : Control
         {
             _player=CreatePlayer(_smoke);
             Theme=GaVisualFoundation.BuildTheme();
-            var hud=new VBoxContainer { Position=new Vector2(12,10) };
-            AddChild(hud);
-            _summary=new Label(); hud.AddChild(_summary);
-            var bar=new HBoxContainer(); hud.AddChild(bar);
-            _workers=new OptionButton(); bar.AddChild(_workers);
-            _workers.ItemSelected+=index=>{
-                if(index>=0 && index<_state.Workers.Count)
-                { _selected=_state.Workers[(int)index].Worker; FocusSelected(); QueueRedraw(); }
-            };
-            Button Add(string label,Action action)
-            {
-                var b=new Button { Text=label }; GaVisualFoundation.StyleHudAction(b); bar.AddChild(b);
-                b.Pressed+=()=>Execute(action);
-                return b;
-            }
-            _buy=Add("+ Worker",()=>{ if(!_player.TryBuyWorker()) throw new InvalidOperationException("Purchase unavailable."); });
-            _remove=Add("- Purchase",()=>_player.RemoveWorkerPurchase());
-            _mapMode=Add("Map (M)",ToggleMap);
-            _move=Add("Move (G)",ArmMove);
-            Add("Cancel move",()=>{ _player.CancelMove(_selected); _moveArmed=false; });
-            _advance=Add("End turn (E)",()=>{ _player.Advance(); _moveArmed=false; });
-            _status=new Label { Text="Drag / wheel: navigate. M: map. G then right-click: move. Experimental SUEF." };
-            hud.AddChild(_status);
-            GaVisualFoundation.StyleHudIdentity(_summary);
-            GaVisualFoundation.StyleHudFeedback(_status);
-            Resized+=QueueRedraw;
-            MouseExited+=()=>{ _hoverTile=null; _dragging=false; QueueRedraw(); };
+            ComposeShell();
             Refresh();
             GD.Print($"GA_SUEF_LAB_READY turn={_state.Turn} workers={_state.Workers.Count} tiles={_map.Tiles.Count}");
             if(_smoke) Callable.From(RunSmoke).CallDeferred();
         }
         catch(Exception e) { Fail(e); }
+    }
+
+    // Reuse the production theme, native stable slot layout and icons.
+    // The old Main's command callbacks and legacy host are not mounted.
+    private void ComposeShell()
+    {
+        var root=new VBoxContainer { Name="SuefGraphiteRoot" };
+        root.AddThemeConstantOverride("separation",6);
+        AddChild(root);
+        root.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var top=new PanelContainer { Name="GANextGraphiteTopBar", CustomMinimumSize=new Vector2(0,44),
+            MouseFilter=MouseFilterEnum.Stop };
+        top.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudFlat(GaGraphiteTokens.Panel,GaGraphiteTokens.Border,3,4,1));
+        GaHudEffects.AttachSurface(top,GaHudPlane.Object);
+        root.AddChild(top);
+        var row=new HBoxContainer();
+        row.AddThemeConstantOverride("separation",10);
+        top.AddChild(row);
+        row.AddChild(new ColorRect { Color=GaCivilizationVisualIdentity.ColorFor(_player.Owner.Value),
+            CustomMinimumSize=new Vector2(60,36),SizeFlagsVertical=SizeFlags.ShrinkCenter,
+            MouseFilter=MouseFilterEnum.Ignore });
+        var identity=new Label {Text=GaCivilizationVisualIdentity.EnglishNameFor(_player.Owner.Value)};
+        GaVisualFoundation.StyleHudIdentity(identity);
+        row.AddChild(identity);
+        Label Metric(string title,int width)
+        {
+            var slot=new HBoxContainer {CustomMinimumSize=new Vector2(width,0),
+                SizeFlagsVertical=SizeFlags.ShrinkCenter,MouseFilter=MouseFilterEnum.Ignore};
+            slot.AddChild(new ColorRect {Color=GaGraphiteTokens.Border,CustomMinimumSize=new Vector2(1,28),
+                SizeFlagsVertical=SizeFlags.ShrinkCenter,MouseFilter=MouseFilterEnum.Ignore});
+            var body=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill,
+                MouseFilter=MouseFilterEnum.Ignore};
+            body.AddThemeConstantOverride("separation",0);
+            slot.AddChild(body); row.AddChild(slot);
+            var caption=new Label {Text=title};
+            GaVisualFoundation.StyleHudSectionTitle(caption); body.AddChild(caption);
+            var value=new Label();
+            value.AddThemeFontSizeOverride("font_size",18);
+            body.AddChild(value);
+            return value;
+        }
+        _treasury=Metric("Treasury",125); _population=Metric("Population",76);
+        _turn=Metric("Turn",60); _purchasePrice=Metric("Next worker",126);
+        row.AddChild(new Control { SizeFlagsHorizontal=SizeFlags.ExpandFill,MouseFilter=MouseFilterEnum.Ignore });
+        Button Add(Container parent,string title,Action action,string? icon=null)
+        {
+            var b=new Button { Text=title,FocusMode=FocusModeEnum.None };
+            GaVisualFoundation.StyleHudAction(b);
+            if(icon is not null) GaHudWidgets.IconButton(b,icon,title,30f);
+            parent.AddChild(b); b.Pressed+=()=>Execute(action);
+            return b;
+        }
+        _buy=Add(row,"+ Worker",()=>{ if(!_player.TryBuyWorker()) throw new InvalidOperationException("Purchase unavailable."); });
+        _remove=Add(row,"- Purchase",()=>_player.RemoveWorkerPurchase());
+        _mapMode=Add(row,"Map (M)",ToggleMap);
+        Add(row,"Panels (Tab)",TogglePanels);
+        _advance=Add(row,"End Turn (E)",()=>{ _player.Advance(); _moveArmed=false; });
+
+        var bodyRow=new HBoxContainer {SizeFlagsVertical=SizeFlags.ExpandFill};
+        root.AddChild(bodyRow);
+        _canvas=new Control {Name="SuefCanonicalMap",SizeFlagsHorizontal=SizeFlags.ExpandFill,
+            SizeFlagsVertical=SizeFlags.ExpandFill,ClipContents=true,MouseFilter=MouseFilterEnum.Stop};
+        bodyRow.AddChild(_canvas);
+        _canvas.Draw+=DrawMap;
+        _canvas.GuiInput+=_GuiInput;
+        _canvas.Resized+=RequestMapRedraw;
+        _canvas.MouseExited+=()=>{ _hoverTile=null; _dragging=false; RequestMapRedraw(); };
+
+        _column=new GaOperationalColumnLayout {CustomMinimumSize=new Vector2(304,0),
+            SizeFlagsHorizontal=SizeFlags.Fill};
+        bodyRow.AddChild(_column);
+        _column.Unit.AddNeutralActions("move","cancel","details");
+        _column.Context.AddNeutralActions("terrain","connection");
+
+        (PanelContainer Card,VBoxContainer Body) Card(string name,string heading)
+        {
+            var frame=new PanelContainer {Name=name,MouseFilter=MouseFilterEnum.Stop};
+            frame.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
+            var body=new VBoxContainer();
+            body.AddThemeConstantOverride("separation",2);
+            frame.AddChild(body);
+            var title=new Label {Text=heading}; GaVisualFoundation.StyleHudSectionTitle(title);
+            body.AddChild(title);
+            return (frame,body);
+        }
+        var unit=Card("GANextUnitSlot","UNIT");
+        _unitCard=unit.Card;
+        _workers=new OptionButton {FocusMode=FocusModeEnum.None};
+        unit.Body.AddChild(_workers);
+        _workers.ItemSelected+=index=>{
+            if(index>=0 && index<_state.Workers.Count)
+            {
+                _selected=_state.Workers[(int)index].Worker; _actorSelected=true;
+                FocusSelected(); Refresh();
+            }
+        };
+        _unitReadout=new Label(); GaVisualFoundation.StyleHudMetric(_unitReadout);
+        unit.Body.AddChild(_unitReadout);
+        var actions=new HBoxContainer {Alignment=BoxContainer.AlignmentMode.Center};
+        unit.Body.AddChild(actions);
+        _move=Add(actions,"Move (G)",ArmMove,"move");
+        _cancelMove=Add(actions,"Cancel move (X)",()=>{_player.CancelMove(_selected);_moveArmed=false;},"cancel");
+
+        var context=Card("GANextTerrainSlot","TERRAIN / CONTEXT");
+        _contextCard=context.Card;
+        _terrainReadout=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
+        GaVisualFoundation.StyleHudIdentity(_terrainReadout); context.Body.AddChild(_terrainReadout);
+
+        var planet=Card("GANextPlanetSlot","PLANET");
+        _planetCard=planet.Card;
+        _planetCanvas=new Control {SizeFlagsVertical=SizeFlags.ExpandFill,ClipContents=true,
+            MouseFilter=MouseFilterEnum.Ignore,CustomMinimumSize=new Vector2(0,72)};
+        planet.Body.AddChild(_planetCanvas);
+        _planetCanvas.Draw+=DrawPlanetInset;
+        _planetCanvas.Resized+=()=>_planetCanvas.QueueRedraw();
+        _planetReadout=new Label(); GaVisualFoundation.StyleHudMetric(_planetReadout);
+        planet.Body.AddChild(_planetReadout);
+        Add(planet.Body,"Map (M)",ToggleMap,"globe");
+        _column.Planet.Present(_planetCard);
+
+        var footer=new PanelContainer {MouseFilter=MouseFilterEnum.Stop};
+        footer.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudOperationalCardSurface());
+        root.AddChild(footer);
+        _status=new Label {Text="SUEF QA | Drag / wheel: navigate. G then right-click: move."};
+        GaVisualFoundation.StyleHudFeedback(_status); footer.AddChild(_status);
+    }
+
+    private void TogglePanels()
+    {
+        _column.Visible=!_column.Visible;
+        _hoverTile=null;
+        _dragging=false;
+        RequestMapRedraw();
+    }
+
+    private void RequestMapRedraw()
+    {
+        _canvas?.QueueRedraw();
+        _planetCanvas?.QueueRedraw();
+    }
+
+    private static string FormatMicro(System.Numerics.BigInteger micro)
+    {
+        var whole=System.Numerics.BigInteger.DivRem(micro,1_000_000,out var fraction);
+        return fraction.IsZero?whole.ToString():whole+"."+fraction.ToString("D6").TrimEnd('0');
+    }
+
+    private void RefreshSelection()
+    {
+        var worker=_actorSelected?_state.Workers.FirstOrDefault(w=>w.Worker==_selected):null;
+        _column.Unit.Present(worker is null?null:_unitCard);
+        _unitReadout.Text=worker is null?"":$"{worker.Activity} | Tile {worker.Tile.FineStrategicCellId.Value}";
+        _move.Disabled=_atlas || worker is null || worker.TravelDestination.HasValue;
+        _move.TooltipText=_moveArmed?"Move armed: right-click a known adjacent tile":"Move (G)";
+        _cancelMove.Disabled=worker is null || !_state.PendingMoves.Any(m=>m.Worker==_selected);
+        var tile=_selectedTile.HasValue?_state.Tiles.FirstOrDefault(t=>t.Tile==_selectedTile.Value):null;
+        _column.Context.Present(tile is null?null:_contextCard);
+        _terrainReadout.Text=tile is null?"":$"{tile.Terrain} | Tile {tile.Tile.FineStrategicCellId.Value}\n"+
+            (tile.UnitVisible?"Unit visibility":tile.CommercialVisible?"Commercial visibility":"Previously explored");
+        _planetReadout.Text=$"Known / visible: {_map.Tiles.Count} tiles | {_map.Regions.Count} regions";
+    }
+
+    // The inset uses exactly the same disclosed polygons and camera bearing
+    // as the main map. No hidden geography or legacy atlas mesh.
+    private void DrawPlanetInset()
+    {
+        if(_map is null || !_navigationReady) return;
+        var size=_planetCanvas.Size;
+        var origin=size*0.5f;
+        var scale=Math.Max(1f,Math.Min(size.X,size.Y)*0.45f);
+        var view=ProjectAt(origin,scale,true);
+        _planetCanvas.DrawCircle(origin,scale,GaGraphiteTokens.Recess);
+        foreach(var tile in view.Tiles)
+            _planetCanvas.DrawColoredPolygon(tile.Polygon,TileColor(tile.Tile.State));
+        foreach(var region in view.Regions)
+            _planetCanvas.DrawPolyline(region.Append(region[0]).ToArray(),GaGraphiteTokens.SecondaryText,1f,true);
+        _planetCanvas.DrawCircle(origin,3f,Colors.White);
     }
 
     private static SuefPlayerSession CreatePlayer(bool smoke)
@@ -120,7 +277,7 @@ public partial class SuefLab : Control
         }
         _state=_player.Snapshot(); _map=_player.Map(RiverCutoff);
         if(!_state.Workers.Any(w=>w.Worker==_selected))
-        { _selected=_state.Workers[0].Worker; follow=true; }
+        { _selected=_state.Workers[0].Worker; _actorSelected=false; follow=true; }
         if(follow) FocusSelected();
         if(_selectedTile.HasValue && !_map.Tiles.Any(t=>t.State.Tile==_selectedTile.Value)) _selectedTile=null;
         _workers.Clear();
@@ -133,12 +290,16 @@ public partial class SuefLab : Control
         var growth=_player.Growth;
         var price=growth.NextPrice.ExactMoneyMicro?.ToString() ??
             $"{growth.NextPrice.InitialMoneyMicro} x 2^{growth.NextPrice.Exponent}";
-        _summary.Text=$"SUEF LAB (QA) | Turn {_state.Turn} | Cash {_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro} micro | Workers {_state.Workers.Count} | Purchases {growth.PendingQuantity} | Next {price} micro";
+        _treasury.Text=FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
+        _treasury.TooltipText=$"Exact accounting scale: {_state.CashScaled}";
+        _population.Text=_state.Workers.Count.ToString();
+        _turn.Text=_state.Turn.ToString();
+        _purchasePrice.Text=growth.NextPrice.ExactMoneyMicro is { } exact?FormatMicro(exact):price;
+        _purchasePrice.TooltipText=$"Pending {growth.PendingQuantity} | Next price {price} money micro";
         _buy.Disabled=!growth.CanAddOne; _remove.Disabled=!growth.CanRemoveOne;
         _mapMode.Text=_atlas?"Tactical (M)":"Map (M)";
-        _move.Disabled=_atlas;
-        _move.Text=_moveArmed?"Move armed (G)":"Move (G)";
-        QueueRedraw();
+        RefreshSelection();
+        RequestMapRedraw();
     }
 
     private static Vector3 V(SphericalPoint3 p)=>new((float)p.X,(float)p.Y,(float)p.Z);
@@ -155,12 +316,12 @@ public partial class SuefLab : Control
         _atlas=!_atlas; _moveArmed=false; _dragging=false; _hoverTile=null;
         // No reanchor or change of selected worker; both modes use the
         // exact same geographical center and meridian.
-        QueueRedraw();
+        RequestMapRedraw();
     }
 
     private void ArmMove()
     {
-        if(_atlas) return;
+        if(_atlas || !_actorSelected || _state.Workers.Single(w=>w.Worker==_selected).TravelDestination.HasValue) return;
         _moveArmed=!_moveArmed;
     }
 
@@ -172,12 +333,17 @@ public partial class SuefLab : Control
         Vector2 Origin,float Scale);
     private LocalView Project()
     {
+        var size=_canvas.Size;
+        var extent=Math.Max(20f,Math.Min(size.X,size.Y));
+        var scale=_atlas?extent*0.45f*_atlasZoom:extent*_map.Physical.M*0.15f*_tacticalZoom;
+        return ProjectAt(size*0.5f,scale,_atlas);
+    }
+
+    private LocalView ProjectAt(Vector2 origin,float scale,bool atlas)
+    {
         var normal=_navigation.Center(NorthAxis);
         var up=_navigation.North(NorthAxis);
         var right=up.Cross(normal).Normalized();
-        var origin=new Vector2(Size.X*0.5f,(Size.Y+100f)*0.5f);
-        var extent=Math.Max(20f,Math.Min(Size.X,Size.Y-110f));
-        var scale=_atlas?extent*0.45f*_atlasZoom:extent*_map.Physical.M*0.15f*_tacticalZoom;
         Vector2 Point(SphericalPoint3 p)
         { var v=V(p); return origin+new Vector2(v.Dot(right),-v.Dot(up))*scale; }
         bool Front(SphericalPoint3 p)=>V(p).Dot(normal)>0f;
@@ -185,7 +351,7 @@ public partial class SuefLab : Control
         var tiles=_map.Tiles.Where(t=>Front(t.Center)&&t.Boundary.All(vertices.ContainsKey))
             .Select(t=>new ViewTile(t,Point(t.Center),t.Boundary.Select(id=>vertices[id]).ToArray())).ToArray();
         var regions=Array.Empty<Vector2[]>();
-        if(_atlas)
+        if(atlas)
         {
             var regionalVertices=_map.RegionalVertices.Where(v=>Front(v.Position)).ToDictionary(v=>v.Id,v=>Point(v.Position));
             regions=_map.Regions.Where(r=>Front(r.Center)&&r.Boundary.All(regionalVertices.ContainsKey))
@@ -219,41 +385,42 @@ public partial class SuefLab : Control
         _=>"#899199"
     });
 
-    public override void _Draw()
+    private static Color TileColor(SuefPlayerTile tile)
+        =>!tile.UnitVisible && !tile.CommercialVisible?Terrain(tile.Terrain).Darkened(0.45f):Terrain(tile.Terrain);
+
+    private void DrawMap()
     {
-        DrawRect(new Rect2(Vector2.Zero,Size),GaGraphiteTokens.Base);
+        _canvas.DrawRect(new Rect2(Vector2.Zero,_canvas.Size),GaGraphiteTokens.Base);
         if(_map is null || _state is null || _state.Workers.Count==0) return;
         var view=Project();
-        if(_atlas) DrawCircle(view.Origin,view.Scale,GaGraphiteTokens.Recess);
+        if(_atlas) _canvas.DrawCircle(view.Origin,view.Scale,GaGraphiteTokens.Recess);
         foreach(var tile in view.Tiles)
         {
-            var color=Terrain(tile.Tile.State.Terrain);
-            if(!tile.Tile.State.UnitVisible && !tile.Tile.State.CommercialVisible) color=color.Darkened(0.45f);
-            DrawColoredPolygon(tile.Polygon,color);
+            _canvas.DrawColoredPolygon(tile.Polygon,TileColor(tile.Tile.State));
             var outline=tile.Polygon.Append(tile.Polygon[0]).ToArray();
-            if(!_atlas) DrawPolyline(outline,new Color("#243743"),1.5f,true);
+            if(!_atlas) _canvas.DrawPolyline(outline,new Color("#243743"),1.5f,true);
             if(tile.Tile.State.Tile==_selectedTile)
-                DrawPolyline(outline,GaGraphiteTokens.Attention,2f,true);
+                _canvas.DrawPolyline(outline,GaGraphiteTokens.Attention,2f,true);
             if(tile.Tile.State.Tile==_hoverTile)
-                DrawPolyline(outline,Colors.White,2f,true);
+                _canvas.DrawPolyline(outline,Colors.White,2f,true);
         }
         foreach(var river in _map.Rivers)
             if(view.Vertices.TryGetValue(river.From,out var from)&&view.Vertices.TryGetValue(river.To,out var to))
-                DrawLine(from,to,new Color("#53c5ef"),2.5f,true);
+                _canvas.DrawLine(from,to,new Color("#53c5ef"),2.5f,true);
         foreach(var region in view.Regions)
-            DrawPolyline(region.Append(region[0]).ToArray(),GaGraphiteTokens.SecondaryText,1f,true);
+            _canvas.DrawPolyline(region.Append(region[0]).ToArray(),GaGraphiteTokens.SecondaryText,1f,true);
         var byTile=view.Tiles.ToDictionary(t=>t.Tile.State.Tile);
         foreach(var group in _state.Workers.GroupBy(w=>w.Tile))
             if(byTile.TryGetValue(group.Key,out var tile))
             {
-                DrawCircle(tile.Center,GaCartographicStyle.SiteDiameter(group.Count())+(_atlas?0f:2f),
+                _canvas.DrawCircle(tile.Center,GaCartographicStyle.SiteDiameter(group.Count())+(_atlas?0f:2f),
                     GaCivilizationVisualIdentity.ColorFor(_state.Owner.Value));
-                if(group.Any(w=>w.Worker==_selected))
-                    DrawArc(tile.Center,12f,0,Mathf.Tau,32,Colors.White,2f,true);
+                if(_actorSelected && group.Any(w=>w.Worker==_selected))
+                    _canvas.DrawArc(tile.Center,12f,0,Mathf.Tau,32,Colors.White,2f,true);
             }
         foreach(var move in _state.PendingMoves)
             if(byTile.TryGetValue(move.Origin,out var a)&&byTile.TryGetValue(move.Target,out var b))
-                DrawLine(a.Center,b.Center,Colors.White,3f,true);
+                _canvas.DrawLine(a.Center,b.Center,Colors.White,3f,true);
     }
 
     private ViewTile? Hit(Vector2 position)=>Project().Tiles.FirstOrDefault(
@@ -271,17 +438,17 @@ public partial class SuefLab : Control
                 {
                     var scale=Project().Scale;
                     _navigation.Move(NorthAxis,-motion.Relative.X/scale,motion.Relative.Y/scale);
-                    _hoverTile=null; QueueRedraw(); AcceptEvent();
+                    _hoverTile=null; RequestMapRedraw(); _canvas.AcceptEvent();
                 }
             }
             else
             {
                 var hit=Hit(motion.Position)?.Tile.State.Tile;
-                if(hit!=_hoverTile) { _hoverTile=hit; QueueRedraw(); }
+                if(hit!=_hoverTile) { _hoverTile=hit; RequestMapRedraw(); }
             }
             return;
         }
-        if(@event is not InputEventMouseButton click || click.Position.Y<100f) return;
+        if(@event is not InputEventMouseButton click) return;
         if(click.ButtonIndex==MouseButton.Left)
         {
             if(click.Pressed) { _dragging=true; _dragMoved=false; _pressPosition=click.Position; }
@@ -297,11 +464,11 @@ public partial class SuefLab : Control
                         else
                         {
                             var own=_state.Workers.FirstOrDefault(w=>w.Tile==hit.Tile.State.Tile);
-                            if(own is not null) { _selected=own.Worker; Refresh(); }
+                            if(own is not null) { _selected=own.Worker; _actorSelected=true; Refresh(); }
                         }
                     }
                 }
-                _dragging=false; QueueRedraw();
+                _dragging=false; RefreshSelection(); RequestMapRedraw();
             }
         }
         else if(click.Pressed && (click.ButtonIndex==MouseButton.WheelUp||click.ButtonIndex==MouseButton.WheelDown))
@@ -309,7 +476,7 @@ public partial class SuefLab : Control
             float factor=click.ButtonIndex==MouseButton.WheelUp?1.12f:1f/1.12f;
             if(_atlas) _atlasZoom=Mathf.Clamp(_atlasZoom*factor,0.75f,3f);
             else _tacticalZoom=Mathf.Clamp(_tacticalZoom*factor,0.4f,2.5f);
-            _hoverTile=null; QueueRedraw();
+            _hoverTile=null; RequestMapRedraw();
         }
         else if(click.Pressed && click.ButtonIndex==MouseButton.Right)
         {
@@ -318,11 +485,11 @@ public partial class SuefLab : Control
                 var hit=Hit(click.Position);
                 if(hit is not null) Execute(()=>{ _player.QueueMove(_selected,hit.Tile.State.Tile); _moveArmed=false; });
             }
-            else { RecenterAt(click.Position); QueueRedraw(); }
+            else { RecenterAt(click.Position); RequestMapRedraw(); }
         }
         else return;
         // Drag, hover, zoom and unarmed clicks never submit commands.
-        AcceptEvent();
+        _canvas.AcceptEvent();
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -331,16 +498,45 @@ public partial class SuefLab : Control
         if(key.Keycode==Key.E) Execute(()=>{ _player.Advance(); _moveArmed=false; });
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.G) Execute(ArmMove);
-        else if(key.Keycode==Key.Escape) Execute(()=>{ _moveArmed=false; _selectedTile=null; });
-        else if(key.Keycode==Key.X) Execute(()=>_player.CancelMove(_selected));
+        else if(key.Keycode==Key.Escape) Execute(()=>{ _moveArmed=false; _selectedTile=null; _actorSelected=false; });
+        else if(key.Keycode==Key.Tab) Execute(TogglePanels);
+        else if(key.Keycode==Key.X && _actorSelected) Execute(()=>_player.CancelMove(_selected));
         else return;
         GetViewport().SetInputAsHandled();
     }
 
-    private void RunSmoke()
+    private async void RunSmoke()
     {
         try
         {
+            for(int frame=0;frame<3;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            var unitRect=_column.Unit.GetGlobalRect();
+            var contextRect=_column.Context.GetGlobalRect();
+            var planetRect=_column.Planet.GetGlobalRect();
+            if(unitRect.Size.Y<GaOperationalColumnLayout.SelectionHeight ||
+                contextRect.Size.Y<GaOperationalColumnLayout.SelectionHeight ||
+                planetRect.Size.Y<GaOperationalColumnLayout.PlanetMinimumHeight ||
+                _canvas.GetGlobalRect().End.X>unitRect.Position.X+1f)
+                throw new InvalidOperationException("Map and stable column overlap or have invalid dimensions.");
+            _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.Escape});
+            for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            _column.Unit.AssertNeutralSelectionShell();
+            _column.Context.AssertNeutralSelectionShell();
+            if(_column.Unit.GetGlobalRect()!=unitRect || _column.Context.GetGlobalRect()!=contextRect ||
+                _column.Planet.GetGlobalRect()!=planetRect || !_column.Planet.IsVisibleInTree())
+                throw new InvalidOperationException("Selection changed fixed layout.");
+            var own=Project().Tiles.Single(t=>t.Tile.State.Tile==_state.Workers[0].Tile);
+            _GuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Left,Position=own.Center});
+            _GuiInput(new InputEventMouseButton {Pressed=false,ButtonIndex=MouseButton.Left,Position=own.Center});
+            if(!_actorSelected || _column.Unit.IsNeutral || _column.Context.IsNeutral || _state.PendingMoves.Count!=0)
+                throw new InvalidOperationException("Unit re-selection did not restore original slots.");
+            _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.Tab});
+            if(_column.Visible) throw new InvalidOperationException("Panel toggle failed.");
+            _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.Tab});
+            for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(!_column.Visible || _column.Unit.GetGlobalRect()!=unitRect || _column.Context.GetGlobalRect()!=contextRect ||
+                _column.Planet.GetGlobalRect()!=planetRect || _turn.Text!="0" || _population.Text!="1" || _treasury.Text!="0")
+                throw new InvalidOperationException("Restored shell or authoritative opening metrics failed.");
             if(_state.Turn!=0 || _state.Workers.Count!=1 || _buy.Disabled==false ||
                 _map.Tiles.Count==0 || Project().Tiles.Count==0)
                 throw new InvalidOperationException("Invalid initial scene.");
@@ -388,6 +584,9 @@ public partial class SuefLab : Control
                 _player.Growth.LifetimePurchases!=1UL || _player.Growth.PendingQuantity!=0UL ||
                 !_state.Workers.Any(w=>w.Worker==_selected && w.Tile==target.Tile.State.Tile))
                 throw new InvalidOperationException("Verified second close failed.");
+            if(_turn.Text!="2" || _population.Text!="2" || _treasury.Text!=FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro))
+                throw new InvalidOperationException("Committed metrics did not refresh.");
+            GD.Print("GA_SUEF_LAB13B_SHELL_PASS fixed_slots=true neutral=true map_separate=true panels=true own_metrics=true");
             GD.Print("GA_SUEF_LAB13A_NAV_PASS modes=true focus_preserved=true drag_read_only=true selection_read_only=true armed_move=true");
             GD.Print("GA_SUEF_LAB_PASS turn=2 workers=2 canonical=true scene=true");
             GetTree().Quit();
