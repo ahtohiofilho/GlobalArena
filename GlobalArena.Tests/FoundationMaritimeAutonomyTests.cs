@@ -566,6 +566,7 @@ public sealed class FoundationMaritimeAutonomyTests
             var distinct = requestedTargets.Distinct().ToArray();
             var batch = solver.FindRoutes(source, requestedTargets);
             var reversedBatch = solver.FindRoutes(source, requestedTargets.Reverse());
+            var referenceBatch = solver.FindRoutesReference(source,requestedTargets);
             Assert.Equal(distinct.Length, batch.Count);
             foreach (var target in distinct)
             {
@@ -591,6 +592,13 @@ public sealed class FoundationMaritimeAutonomyTests
                 }
                 Same(one, batch[target]);
                 Same(one, reversedBatch[target]);
+                Same(referenceBatch[target],batch[target]);
+                if(batch[target] is { } actual && referenceBatch[target] is { } reference)
+                {
+                    Assert.Equal(reference.Route.SettledGroundNodes,actual.Route.SettledGroundNodes);
+                    Assert.Equal(reference.ExpandedWaterLabels,actual.ExpandedWaterLabels);
+                    Assert.Equal(reference.CachedSeaQuotes,actual.CachedSeaQuotes);
+                }
             }
             Assert.Empty(solver.FindRoutes(source, Array.Empty<StrategicCellId>()));
         }
