@@ -1769,6 +1769,44 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             reassessRestored10GF2.Advance(Array.Empty<SuefFounderStep>(),reassessActive:true).Hash);
         Console.WriteLine("LAB10G-F2 active_reallocation=true explicit_trigger=true opportunity_cost=true manual_priority=true replay_equal=true");
 
+        // LAB10G-F3: derive sparse local triggers from accepted events,
+        // not from reservation, caller-provided dirty nodes or routine turns.
+        Assert.Empty(SuefLocalEconomicEvents.AffectedNodes(beforeBuild10GD2));
+        Assert.Equal(new[]{Id(deposit10GC.Node)},SuefLocalEconomicEvents.AffectedNodes(built10GD2));
+        Assert.Empty(SuefLocalEconomicEvents.AffectedNodes(benefited10GD2));
+        Assert.Equal(new[]{Id(source10GB),Id(target10GB)}.OrderBy(n=>n.FineStrategicCellId.Value).ToArray(),
+            SuefLocalEconomicEvents.AffectedNodes(moved10GB));
+        Assert.Empty(SuefIdleLocalAllocation.Plan(unchanged10GF2.State,primary10GB,reassessDemand10GF2,
+            new HashSet<PhysicalWorkerId>(),affectedNodes:new HashSet<PhysicalTacticalTileId>{Id(target10GB)}));
+        Assert.Throws<ArgumentException>(()=>new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
+            primaryProduction:primary10GB,automaticLocalEvents:true));
+        var eventProvider10GF3=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
+            primaryProduction:primary10GB,automaticIdleAllocation:true,automaticLocalEvents:true);
+        var eventSession10GF3=new SuefConsecutiveEconomicSession(primaryGenesis10GB,speed10GB,
+            eventProvider10GF3,reassessSettlement10GF2,cycle10GB);
+        var otherMove10GF3=move10GB with { Worker=new PhysicalWorkerId(2UL),Owner=otherOwner09L };
+        var arrived10GF3=eventSession10GF3.Advance(new[]{otherMove10GF3});
+        Assert.Empty(arrived10GF3.Witness.LocalEventNodes);
+        Assert.Equal(maize10GB,Assert.Single(arrived10GF3.State.Workers.Workers,w=>w.Id==first09L).Commodity);
+        var triggered10GF3=eventSession10GF3.Advance(Array.Empty<SuefFounderStep>());
+        Assert.False(triggered10GF3.Witness.ReassessActive);
+        Assert.Equal(new[]{Id(source10GB),Id(target10GB)}.OrderBy(n=>n.FineStrategicCellId.Value).ToArray(),
+            triggered10GF3.Witness.LocalEventNodes.ToArray());
+        Assert.Equal(wood10GB,Assert.Single(triggered10GF3.State.Workers.Workers,w=>w.Id==first09L).Commodity);
+        var quiet10GF3=eventSession10GF3.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Empty(quiet10GF3.Witness.LocalEventNodes);
+        Assert.Equal(wood10GB,Assert.Single(quiet10GF3.State.Workers.Workers,w=>w.Id==first09L).Commodity);
+        using var eventArchive10GF3=new MemoryStream();
+        SuefEconomicReplayArchive.Write(eventArchive10GF3,eventSession10GF3);
+        var eventRestored10GF3=SuefEconomicReplayArchive.Read(new MemoryStream(eventArchive10GF3.ToArray()),
+            preparedWorld,speed10GB,eventProvider10GF3,reassessSettlement10GF2,cycle10GB);
+        Assert.Equal(quiet10GF3.Hash,genesisHasher.Compute(eventRestored10GF3.Current));
+        Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(eventArchive10GF3.ToArray()),
+            preparedWorld,speed10GB,autoProvider10GF,reassessSettlement10GF2,cycle10GB));
+        Assert.Equal(eventSession10GF3.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            eventRestored10GF3.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Console.WriteLine("LAB10G-F3 local_events=true activation_only=true arrival_scope=true quiet_turn=true replay_equal=true");
+
 
 
 

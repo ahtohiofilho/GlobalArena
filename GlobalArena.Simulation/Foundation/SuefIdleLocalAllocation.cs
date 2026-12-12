@@ -11,12 +11,14 @@ internal static class SuefIdleLocalAllocation
 {
     internal static IReadOnlyList<SuefLocalOccupationOrder> Plan(WorldState opening,
         SuefPrimaryProduction primary,FoundationActivityCommodityDemandPolicy demand,
-        IReadOnlySet<PhysicalWorkerId> excluded,bool reassessActive=false)
+        IReadOnlySet<PhysicalWorkerId> excluded,bool reassessActive=false,
+        IReadOnlySet<PhysicalTacticalTileId>? affectedNodes=null)
     {
         primary.Require(opening,demand);
         var people=opening.Workers.Workers;
         var candidates=people.Where(w=>(w.Activity==PhysicalWorkerActivity.Other ||
-            (reassessActive && w.Activity==PhysicalWorkerActivity.Producing)) &&
+            ((reassessActive || (w.TacticalTileId is { } node && affectedNodes?.Contains(node)==true)) &&
+                w.Activity==PhysicalWorkerActivity.Producing)) &&
             w.TacticalTileId.HasValue && !excluded.Contains(w.Id)).OrderBy(w=>w.Id.Value).ToArray();
         if(candidates.Length==0) return Array.Empty<SuefLocalOccupationOrder>();
         // Same restriction as the existing marginal local experiment.

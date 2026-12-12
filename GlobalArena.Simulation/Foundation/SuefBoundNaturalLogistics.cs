@@ -52,6 +52,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal SuefNaturalOpeningPolicy Policy=>_policy;
     internal SuefPrimaryProduction? PrimaryProduction { get; }
     internal bool AutomaticIdleAllocation { get; }
+    internal bool AutomaticLocalEvents { get; }
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
     private readonly Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> _paidRates;
     internal IReadOnlyList<SuefPaidGroundGrant> PaidGroundGrants { get; }
@@ -65,7 +66,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal SuefBoundNaturalLogistics(SuefPreparedWorldGeography geography,SuefNaturalOpeningPolicy policy,
         IEnumerable<SuefPaidTerminalGrant>? paidTerminalGrants=null,
         IEnumerable<SuefPaidGroundGrant>? paidGroundGrants=null,
-        SuefPrimaryProduction? primaryProduction=null,bool automaticIdleAllocation=false)
+        SuefPrimaryProduction? primaryProduction=null,bool automaticIdleAllocation=false,bool automaticLocalEvents=false)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -96,7 +97,10 @@ internal sealed class SuefBoundNaturalLogistics
             throw new ArgumentException("Foreign primary production geography.",nameof(primaryProduction));
         if(automaticIdleAllocation && primaryProduction is null)
             throw new ArgumentException("Automatic allocation requires bound primary production.");
+        if(automaticLocalEvents && !automaticIdleAllocation)
+            throw new ArgumentException("Automatic local events require automatic allocation.");
         PrimaryProduction=primaryProduction; AutomaticIdleAllocation=automaticIdleAllocation;
+        AutomaticLocalEvents=automaticLocalEvents;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -180,6 +184,7 @@ internal sealed class SuefBoundNaturalLogistics
     {
         _geography=source._geography; _policy=source._policy; _admission=source._admission;
         PrimaryProduction=source.PrimaryProduction; AutomaticIdleAllocation=source.AutomaticIdleAllocation;
+        AutomaticLocalEvents=source.AutomaticLocalEvents;
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _paidRates=terminals; _groundRates=ground;
