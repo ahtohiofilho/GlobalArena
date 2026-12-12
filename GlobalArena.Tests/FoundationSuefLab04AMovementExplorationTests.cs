@@ -2791,6 +2791,24 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var replay10GH17=SuefEconomicReplayArchive.Read(new MemoryStream(archive10GH17.ToArray()),
             preparedWorld,fast10GG3,jointProvider10GH17,settlement10GB,cycle10GB);
         Assert.Equal(close10GH17.Publication.Hash,genesisHasher.Compute(replay10GH17.Current));
+        // LAB11D: independently calculate each individual sale's price
+        // from final shared demand and delivery, including all buyers.
+        // Reuse H17 close; do not introduce a new market solve.
+        var sales11D=close10GH17.Publication.Economic.Result.Market.Sales;
+        var sharedDemand11D=witness10GH17.Demand.GroupBy(d=>(d.Tile,d.Commodity))
+            .ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro)));
+        var sharedDelivered11D=sales11D.GroupBy(s=>(s.Destination,s.Commodity))
+            .ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,s)=>checked(sum+s.GoodsMicro)));
+        foreach(var sale11D in sales11D)
+        {
+            var key11D=(sale11D.Destination,sale11D.Commodity);
+            var expectedPrice11D=checked((ulong)FoundationPhysicalMarginalIntegratedUtility.IntegerSqrt(
+                new System.Numerics.BigInteger(sharedDemand11D[key11D])*1_000_000UL*1_000_000UL/sharedDelivered11D[key11D]));
+            Assert.Equal(expectedPrice11D,sale11D.PriceMicro);
+            Assert.Equal(new System.Numerics.BigInteger(sale11D.GoodsMicro)*expectedPrice11D*
+                FoundationPhysicalEconomicAccountingProposal.BasisPoints,sale11D.GrossScaled);
+        }
+        Console.WriteLine($"LAB11D exact_shared_price=true sales={sales11D.Count} served_markets={sharedDelivered11D.Count} replay_equal=true");
         Console.WriteLine($"LAB10G-H17 four_real_quotes=true winner={best10GH17.Quote.Kind} exclusive_ai_action=true no_forced_investment=true human_multi_buy=true exact_debits=true replay_equal=true");
 
         // LAB11A: explicitly requested workload measurement only. Reuse
