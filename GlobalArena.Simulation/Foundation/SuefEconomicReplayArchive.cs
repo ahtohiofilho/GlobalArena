@@ -14,7 +14,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefEconomicReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFE1");
-    internal const uint FormatVersion=22U; // derived logistics event evidence
+    internal const uint FormatVersion=23U; // bounded automatic migration policy
     private const int MaxRows=1_000_000;
     private const int MaxOpeningBytes=128*1024*1024;
 
@@ -26,7 +26,7 @@ internal static class SuefEconomicReplayArchive
         cycle.RequireValid();
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        w.Write("GA-SUEF-ECONOMIC-POLICY-V22"); w.Write(time.EffortUnitsPerTurn);
+        w.Write("GA-SUEF-ECONOMIC-POLICY-V23"); w.Write(time.EffortUnitsPerTurn);
         var p=provider.Policy; var o=p.Operating; var c=p.Construction;
         w.Write(o.LandBaseMicro); w.Write(o.ReliefMicro); w.Write(o.ClimateMicro);
         w.Write(o.DrainageMicro); w.Write(o.TransferMicro); w.Write(o.ProgressiveDrainage);
@@ -48,6 +48,9 @@ internal static class SuefEconomicReplayArchive
         w.Write(provider.AutomaticLocalEvents);
         w.Write(provider.MarketEventThresholdBasisPoints.HasValue);
         if(provider.MarketEventThresholdBasisPoints is { } threshold) w.Write(threshold);
+        w.Write(provider.AutomaticMigration is not null);
+        if(provider.AutomaticMigration is { } migration)
+        { w.Write(migration.Owner.Value); w.Write(migration.HorizonMicro); w.Write(migration.MinimumCashMoneyMicro); w.Write(migration.MaxCandidateChecks); }
         w.Write(provider.PrimaryProduction is not null);
         if(provider.PrimaryProduction is { } primary)
         {
