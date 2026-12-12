@@ -562,12 +562,15 @@ public partial class SuefLab : Control
     private static SuefPlayerSession CreatePlayer(bool smoke)
     {
         var owners=Enumerable.Range(1,7).Select(i=>new CivilizationId((ulong)i)).ToArray();
-        var items=Enumerable.Range(1,8).Select(i=>new CommodityId((uint)i)).ToArray();
+        bool minerals=!smoke && System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_MINERALS")=="1";
+        var basicItems=Enumerable.Range(1,8).Select(i=>new CommodityId((uint)i));
+        var items=(minerals?basicItems.Concat(FoundationMineralCommodityCatalog.Commodities):basicItems)
+            .OrderBy(i=>i.Value).ToArray();
         // Explicit QA profile only; no production calibration. Smoke price
         // deliberately tiny to exercise the actual purchase callback.
         var demand=new FoundationActivityCommodityDemandPolicy(items,
             Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(p=>items.Select(i=>
-                new FoundationActivityCommodityDemandCoefficient(p,i,i.Value<=2?1_000_000UL:1_250_000UL))));
+                new FoundationActivityCommodityDemandCoefficient(p,i,FoundationMineralCommodityCatalog.TryGetMineral(i,out _)?50_000UL:i.Value<=2?1_000_000UL:1_250_000UL))));
         var cargo=new FoundationCommodityCargoConversionPolicy("suef-lab12d-qa",
             items.Select(i=>new FoundationCommodityCargoConversion(i,1_000_000UL)));
         var logistics=new SuefNaturalOpeningPolicy(
@@ -583,11 +586,12 @@ public partial class SuefLab : Control
             FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,250_000U,4U,2U);
         var rules=new SuefNewGameRules(new SuefPhysicalCalendarPolicy(5U),logistics,
             new SuefPrimaryProductionReferences(1_250_000UL,1_250_000UL,1_250_000UL),
-            settlement,cycle,new SuefPurchasedGrowthPricePolicy(smoke?1UL:1_000_000UL),500U);
+            settlement,cycle,new SuefPurchasedGrowthPricePolicy(smoke?1UL:1_000_000UL),500U)
+            {MineralYieldMicro=minerals?1_250_000UL:null};
         var options=new SuefNewWorldOptions(20261013UL,new GoldbergParameters(48,0),
             new GoldbergParameters(8,0),35,new SuefRetentionProjectionProfile(500_000,50_000),500_000L);
         var ai=owners.Skip(1).Select(o=>new SuefAiGrowthRequest(o,smoke?1UL:8_000_000UL,
-            0,16,MaxMigrationChecks:smoke?0:32)).ToArray();
+            0,16,MaxMigrationChecks:smoke||minerals?0:32)).ToArray();
         return SuefNewGame.Create(options,rules,new CivilizationRuntimeState(owners),owners[0],ai).Player;
     }
 
