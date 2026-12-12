@@ -43,6 +43,7 @@ public partial class SuefLab : Control
     private Button _economy=null!,_menu=null!,_exitLab=null!;
     private AcceptDialog _sessionMenu=null!;
     private ConfirmationDialog _exitConfirm=null!;
+    private bool _returningToMenu;
     private Label _economySummary=null!;
     private VBoxContainer _economyTable=null!;
     private Control _economyChart=null!;
@@ -441,7 +442,16 @@ public partial class SuefLab : Control
         _exitConfirm=new ConfirmationDialog {Title="Confirm exit",Exclusive=true,OkButtonText="Exit",CancelButtonText="Cancel"};
         AddChild(_exitConfirm);
         _exitConfirm.Confirmed+=()=>GetTree().Quit();
-        _exitConfirm.Canceled+=OpenSessionMenu;
+        // Canceled is emitted before Godot releases the exclusive child.
+        // Defer the next popup until that signal stack has unwound.
+        _exitConfirm.Canceled+=()=>{
+            if(_returningToMenu) return;
+            _returningToMenu=true;
+            Callable.From(()=>{
+                OpenSessionMenu();
+                _returningToMenu=false;
+            }).CallDeferred();
+        };
     }
 
     private void OpenSessionMenu()
@@ -1070,7 +1080,7 @@ public partial class SuefLab : Control
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _sessionMenu.Visible || _exitConfirm.Visible || _investmentDialog.Visible || _groundDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
+        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || _investmentDialog.Visible || _groundDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
         if(key.Keycode==Key.E) Execute(()=>{ _player.Advance(); _moveArmed=false; });
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.G) Execute(ArmMove);
@@ -1201,7 +1211,9 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Exit confirmation unavailable.");
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.E});
             _exitConfirm.GetCancelButton().EmitSignal(Button.SignalName.Pressed);
-            if(_exitConfirm.Visible || !_sessionMenu.Visible)
+            _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.E});
+            for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(_returningToMenu || _exitConfirm.Visible || !_sessionMenu.Visible)
                 throw new InvalidOperationException("Cancel exit did not return to menu.");
             _sessionMenu.GetOkButton().EmitSignal(Button.SignalName.Pressed);
             if(_sessionMenu.Visible || _state.Turn!=1UL || _state.CashScaled!=draftCash ||
