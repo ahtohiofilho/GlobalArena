@@ -3139,7 +3139,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             configuredPrimary15A.QuoteWithCapital(oreSession15A.Current,founderOwner,target15B.Node,
                 PhysicalWorkerOccupation.Mining,FoundationMineralCommodityCatalog.CommodityFor(m.Mineral)).WholeTurnOutput>0UL,
             m.ExtractionViable));
-        Assert.NotEmpty(assessment15C.Tiles.Where(n=>n.Tile!=target15B.Node));
+        Assert.Contains(assessment15C.Tiles,n=>n.Tile!=target15B.Node);
         Assert.All(assessment15C.Tiles.Where(n=>n.Tile!=target15B.Node),n=>Assert.Null(n.LocalMinerals));
         Assert.All(newGame12B.Player.Snapshot().Tiles,n=>Assert.Null(n.LocalMinerals));
         var beforeMap15C=oreSession15A.Current;
