@@ -2811,6 +2811,56 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Console.WriteLine($"LAB11D exact_shared_price=true sales={sales11D.Count} served_markets={sharedDelivered11D.Count} replay_equal=true");
         Console.WriteLine($"LAB10G-H17 four_real_quotes=true winner={best10GH17.Quote.Kind} exclusive_ai_action=true no_forced_investment=true human_multi_buy=true exact_debits=true replay_equal=true");
 
+        // LAB12A: operate a genuine owner-scoped session from turn zero.
+        // Reuse the prepared geography, roster and native policy from H17.
+        var session12A=new SuefConsecutiveEconomicSession(jointGenesis10GH17,fast10GG3,
+            jointProvider10GH17,settlement10GB,cycle10GB);
+        var player12A=new SuefPlayerSession(session12A,founderOwner,new[]{
+            new SuefAiGrowthRequest(otherOwner09L,1UL,0,2)});
+        var turnZero12A=player12A.Snapshot();
+        Assert.Equal(0UL,turnZero12A.Turn);
+        Assert.Equal(System.Numerics.BigInteger.Zero,turnZero12A.CashScaled);
+        Assert.Equal(3,turnZero12A.Workers.Count);
+        Assert.DoesNotContain(turnZero12A.Workers,w=>w.Worker==new PhysicalWorkerId(2UL));
+        Assert.Equal(session12A.VisibilityFor(founderOwner).KnownByScouts,
+            turnZero12A.Tiles.Select(n=>n.Tile).ToArray());
+        Assert.All(turnZero12A.Tiles,n=>Assert.Equal(surface.TerrainAt(n.Tile.FineStrategicCellId),n.Terrain));
+        Assert.False(player12A.TryBuyWorker());
+        Assert.Throws<ArgumentException>(()=>player12A.QueueMove(new PhysicalWorkerId(2UL),Id(migrationPair10GG3.Target)));
+        Assert.Empty(player12A.Snapshot().PendingMoves);
+        player12A.Advance();
+        var opening12A=player12A.Snapshot();
+        Assert.Equal(1UL,opening12A.Turn);
+        Assert.Equal(session12A.Current.Treasury.Get(founderOwner).CashScaled,opening12A.CashScaled);
+        Assert.Equal(session12A.VisibilityFor(founderOwner).KnownByScouts
+            .Concat(session12A.VisibilityFor(founderOwner).Visible).Distinct()
+            .OrderBy(n=>n.FineStrategicCellId.Value),opening12A.Tiles.Select(n=>n.Tile));
+        Assert.True(player12A.TryBuyWorker());
+        Assert.True(player12A.TryBuyWorker());
+        var before12A=session12A.Current;
+        player12A.QueueMove(first09L,Id(migrationPair10GG3.Target));
+        Assert.Equal(Id(migrationPair10GG3.Source),Assert.Single(player12A.Snapshot().PendingMoves).Origin);
+        Assert.Throws<ArgumentException>(()=>player12A.QueueMove(first09L,Id(migrationPair10GG3.Source)));
+        Assert.Equal(Id(migrationPair10GG3.Target),Assert.Single(player12A.Snapshot().PendingMoves).Target);
+        Assert.Equal(2UL,player12A.Growth.PendingQuantity);
+        Assert.True(player12A.CancelMove(first09L));
+        Assert.False(player12A.CancelMove(first09L));
+        player12A.QueueMove(first09L,Id(migrationPair10GG3.Target));
+        Assert.Same(before12A,session12A.Current);
+        player12A.Advance();
+        var accepted12A=player12A.Snapshot();
+        Assert.Equal(2UL,accepted12A.Turn);
+        Assert.Equal(5,accepted12A.Workers.Count);
+        Assert.Equal(Id(migrationPair10GG3.Target),Assert.Single(accepted12A.Workers,w=>w.Worker==first09L).Tile);
+        Assert.Empty(accepted12A.PendingMoves);
+        Assert.Equal(0UL,player12A.Growth.PendingQuantity);
+        Assert.Equal(2UL,player12A.Growth.LifetimePurchases);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(3UL),
+            session12A.Current.Treasury.Get(founderOwner).TotalDemographicPurchaseDebitsScaled);
+        Assert.Equal(0UL,turnZero12A.Turn);
+        Assert.Equal(3,turnZero12A.Workers.Count);
+        Console.WriteLine("LAB12A turn_zero=true owner_scope=true terrain_scope=true move_draft=true invalid_edit_preserved=true human_multi_buy=true ordinary_close=true immutable_snapshot=true");
+
         // LAB11A: explicitly requested workload measurement only. Reuse
         // the current G48 world; no extended run in the ordinary CI gate.
         if(Environment.GetEnvironmentVariable("GA_SUEF_PROFILE_WORKERS_PER_CIV") is { } countText11A)
