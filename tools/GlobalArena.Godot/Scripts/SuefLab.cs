@@ -312,14 +312,14 @@ public partial class SuefLab : Control
             button.Pressed+=()=>{Execute(action); RefreshGround();};
             return button;
         }
-        PhysicalTacticalEdgeId Edge()=>_groundChoices[_groundEdge.Selected].Edge;
+        SuefPlayerGroundChoice Choice()=>_groundChoices[_groundEdge.Selected];
         _groundFund=ActionButton("Queue funding",()=>{
             if(!ulong.TryParse(_groundAmount.Text,out var amount) || amount==0UL)
                 throw new ArgumentException("Enter positive money micro.");
-            _player.QueueGroundFunding(_selected,Edge(),amount);
+            _player.QueueGroundFunding(_selected,Choice().Edge,amount,Choice().RiverBank);
         });
-        _groundCancel=ActionButton("Cancel funding draft",()=>_player.CancelGroundFunding(Edge()));
-        _groundAssign=ActionButton("Assign worker",()=>{_player.QueueGroundWork(_selected,Edge()); _moveArmed=false;});
+        _groundCancel=ActionButton("Cancel funding draft",()=>_player.CancelGroundFunding(Choice().Edge,Choice().RiverBank));
+        _groundAssign=ActionButton("Assign worker",()=>{_player.QueueGroundWork(_selected,Choice().Edge,Choice().RiverBank); _moveArmed=false;});
         _groundCancelWork=ActionButton("Cancel assignment",()=>_player.CancelGroundWork(_selected));
         _groundEdge.ItemSelected+=_=>UpdateGroundButtons();
     }
@@ -334,14 +334,15 @@ public partial class SuefLab : Control
     private void RefreshGround()
     {
         var prior=_groundEdge.Selected>=0 && _groundEdge.Selected<_groundChoices.Count?
-            (PhysicalTacticalEdgeId?)_groundChoices[_groundEdge.Selected].Edge:null;
+            _groundChoices[_groundEdge.Selected]:null;
         _groundChoices=_actorSelected?_player.GroundChoices(_selected):Array.Empty<SuefPlayerGroundChoice>();
         _groundEdge.Clear();
         for(int i=0;i<_groundChoices.Count;i++)
         {
             var choice=_groundChoices[i];
-            _groundEdge.AddItem($"{(choice.IsCoastal?"Port":"Ground")} | to tile {choice.Neighbor.FineStrategicCellId.Value} | edge {choice.Edge.FineStrategicEdgeId.Value}",i);
-            if(prior==choice.Edge) _groundEdge.Select(i);
+            var kind=choice.RiverBank.HasValue?$"River port (bank {choice.RiverBank.Value.Value})":choice.IsCoastal?"Port":"Ground";
+            _groundEdge.AddItem($"{kind} | to tile {choice.Neighbor.FineStrategicCellId.Value} | edge {choice.Edge.FineStrategicEdgeId.Value}",i);
+            if(prior?.Edge==choice.Edge && prior.RiverBank==choice.RiverBank) _groundEdge.Select(i);
         }
         if(_groundEdge.Selected<0 && _groundChoices.Count>0) _groundEdge.Select(0);
         UpdateGroundButtons();
@@ -351,14 +352,15 @@ public partial class SuefLab : Control
     {
         var choice=_groundEdge.Selected>=0 && _groundEdge.Selected<_groundChoices.Count?
             _groundChoices[_groundEdge.Selected]:null;
-        var draft=choice is null?null:_state.PendingGroundFunding.FirstOrDefault(o=>o.Edge==choice.Edge);
+        var draft=choice is null?null:_state.PendingGroundFunding.FirstOrDefault(o=>o.Edge==choice.Edge && o.RiverBank==choice.RiverBank);
         _groundFund.Disabled=choice is null || !choice.CanFund || _state.CashScaled.Sign<=0;
         _groundCancel.Disabled=draft is null;
         _groundAssign.Disabled=choice is null || !choice.CanWork;
         _groundCancelWork.Disabled=!_state.PendingGroundWork.Any(o=>o.Worker==_selected);
         var projects=choice is null?Array.Empty<FoundationConstructionProject>():
-            _state.OwnGroundProjects.Where(p=>p.Edge==choice.Edge).ToArray();
-        _groundReadout.Text="Known ground and open-water coastal connections.\n"+
+            _state.OwnGroundProjects.Where(p=>p.Edge==choice.Edge && p.SuefRiverBank==choice.RiverBank).ToArray();
+        _groundReadout.Text="Known ground, maritime and navigable river-bank connections.\n"+
+            (choice?.RiverBank is { } bank?$"River port on bank {bank.Value}.\n":"")+
             (choice?.IsCoastal==true?"Maritime port (land-sea edge).\n":"")+
             (draft is null?"":$"Draft funding: {FormatMicro(draft.MoneyMicro)}\n")+
             string.Join("\n",projects.Select(p=>$"Capital {FormatMicro(p.FundedMoneyMicro)} | work {p.CompletedWorkMicro}/{p.RequiredWorkMicro}"+(p.IsActivated?" (active)":" (funded)")))+
@@ -1085,7 +1087,7 @@ public partial class SuefLab : Control
             GD.Print("GA_SUEF_LAB14B2_WORK_PASS native=true same_turn=true cancel=true activated=true");
             _investment.EmitSignal(Button.SignalName.Pressed);
             _groundOpen.EmitSignal(Button.SignalName.Pressed);
-            int groundIndex=_groundChoices.ToList().FindIndex(c=>!c.IsCoastal && c.CanFund);
+            int groundIndex=_groundChoices.ToList().FindIndex(c=>!c.IsCoastal && !c.RiverBank.HasValue && c.CanFund);
             if(!_groundDialog.Visible || groundIndex<0)
                 throw new InvalidOperationException("Known ground funding unavailable.");
             _groundEdge.Select(groundIndex);
@@ -1107,7 +1109,7 @@ public partial class SuefLab : Control
             _groundAssign.EmitSignal(Button.SignalName.Pressed);
             _groundDialog.Hide();
             _advance.EmitSignal(Button.SignalName.Pressed);
-            var ground=_state.OwnGroundProjects.Single(p=>p.Edge==edge);
+            var ground=_state.OwnGroundProjects.Single(p=>p.Edge==edge && !p.SuefRiverBank.HasValue);
             if(_state.Turn!=4 || !ground.IsActivated || !ground.IsComplete ||
                 ground.FundedMoneyMicro!=1UL || _state.PendingGroundFunding.Count!=0 || _state.PendingGroundWork.Count!=0)
                 throw new InvalidOperationException("Native ground project did not activate.");

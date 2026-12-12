@@ -13,8 +13,8 @@ internal sealed record SuefPlayerWorker(PhysicalWorkerId Worker,PhysicalTactical
     PhysicalTacticalTileId? TravelDestination,ulong RemainingTravelMicro);
 internal sealed record SuefPlayerProductionChoice(PhysicalWorkerOccupation Occupation,CommodityId Commodity,string Name);
 internal sealed record SuefPlayerProductiveWork(PhysicalWorkerId Worker,FoundationProductiveTarget Target);
-internal sealed record SuefPlayerGroundChoice(PhysicalTacticalEdgeId Edge,PhysicalTacticalTileId Neighbor,bool CanFund,bool CanWork,bool IsCoastal=false);
-internal sealed record SuefPlayerGroundWork(PhysicalWorkerId Worker,PhysicalTacticalEdgeId Edge);
+internal sealed record SuefPlayerGroundChoice(PhysicalTacticalEdgeId Edge,PhysicalTacticalTileId Neighbor,bool CanFund,bool CanWork,bool IsCoastal=false,StrategicCellId? RiverBank=null);
+internal sealed record SuefPlayerGroundWork(PhysicalWorkerId Worker,PhysicalTacticalEdgeId Edge,StrategicCellId? RiverBank=null);
 internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInteger CashScaled,
     IReadOnlyList<SuefPlayerTile> Tiles,IReadOnlyList<SuefPlayerWorker> Workers,
     IReadOnlyList<SuefFounderStep> PendingMoves)
@@ -99,7 +99,7 @@ internal sealed class SuefPlayerSession
                 PendingProductiveWork=Array.AsReadOnly(_productiveWork),
                 PendingGroundFunding=Array.AsReadOnly(_groundFunding),
                 PendingGroundWork=Array.AsReadOnly(_groundWork),
-                OwnGroundProjects=Array.AsReadOnly(_opening.Constructions.Projects.Where(p=>p.Investor==Owner && !p.SuefRiverBank.HasValue).ToArray()),
+                OwnGroundProjects=Array.AsReadOnly(_opening.Constructions.Projects.Where(p=>p.Investor==Owner).ToArray()),
                 OwnProductiveProjects=Array.AsReadOnly(_opening.ProductiveInfrastructure.Projects
                     .Where(p=>p.Investor==Owner).ToArray())
             };
@@ -270,8 +270,8 @@ internal sealed class SuefPlayerSession
         return _productiveWork.Select(o=>new FoundationProductiveWorkerAssignment(o.Worker,ids[o.Target])).ToArray();
     }
 
-    // Ground and coastal assets share native edge funding and work.
-    // No remote lookup, inferred cost or river-bank admission.
+    // Ground, coastal and river-bank assets share the native edge ledger.
+    // The full key is (edge, optional river bank), not just the edge.
     internal IReadOnlyList<SuefPlayerGroundChoice> GroundChoices(PhysicalWorkerId worker)
     {
         RequireOpening();
@@ -297,29 +297,36 @@ internal sealed class SuefPlayerSession
             bool coastal=otherSurface==FoundationFineSurfaceKind.OpenWater;
             if((otherSurface!=FoundationFineSurfaceKind.Land && !coastal) ||
                 !_session.IsKnownConstructionSite(Owner,edge,node)) continue;
-            var projects=_opening.Constructions.Projects.Where(p=>p.Edge==edge && !p.SuefRiverBank.HasValue).ToArray();
-            bool canFund=projects.All(p=>p.IsActivated && p.Investor==Owner);
-            bool canWork=free && HasGroundProject(edge,_groundFunding);
-            if(canFund || canWork) choices.Add(new(edge,neighbor,canFund,canWork,coastal));
+            void AddChoice(StrategicCellId? bank)
+            {
+                var projects=_opening.Constructions.Projects.Where(p=>p.Edge==edge && p.SuefRiverBank==bank).ToArray();
+                bool canFund=projects.All(p=>p.IsActivated && p.Investor==Owner);
+                bool canWork=free && HasGroundProject(edge,bank,_groundFunding);
+                if(canFund || canWork) choices.Add(new(edge,neighbor,canFund,canWork,coastal,bank));
+            }
+            AddChoice(null);
+            if(!coastal && provider.HasNavigableRiverBank(edge,node.FineStrategicCellId) &&
+                _session.IsKnownConstructionSite(Owner,edge,node,node.FineStrategicCellId))
+                AddChoice(node.FineStrategicCellId);
         }
         return Array.AsReadOnly(choices.ToArray());
     }
 
-    private bool HasGroundProject(PhysicalTacticalEdgeId edge,IReadOnlyList<SuefEdgeFundingOrder> funding)
-        =>funding.Any(o=>o.Edge==edge) || _opening.Constructions.Projects.Any(p=>
-            p.Edge==edge && !p.SuefRiverBank.HasValue && p.Investor==Owner && !p.IsActivated && !p.IsComplete);
+    private bool HasGroundProject(PhysicalTacticalEdgeId edge,StrategicCellId? bank,IReadOnlyList<SuefEdgeFundingOrder> funding)
+        =>funding.Any(o=>o.Edge==edge && o.RiverBank==bank) || _opening.Constructions.Projects.Any(p=>
+            p.Edge==edge && p.SuefRiverBank==bank && p.Investor==Owner && !p.IsActivated && !p.IsComplete);
 
-    internal void QueueGroundFunding(PhysicalWorkerId worker,PhysicalTacticalEdgeId edge,ulong moneyMicro)
+    internal void QueueGroundFunding(PhysicalWorkerId worker,PhysicalTacticalEdgeId edge,ulong moneyMicro,StrategicCellId? bank=null)
     {
-        if(moneyMicro==0UL || !GroundChoices(worker).Any(c=>c.Edge==edge && c.CanFund))
+        if(moneyMicro==0UL || !GroundChoices(worker).Any(c=>c.Edge==edge && c.RiverBank==bank && c.CanFund))
             throw new ArgumentException("Funding requires positive money and an available known local ground or coastal edge.");
-        ReplaceGroundFunding(_groundFunding.Where(o=>o.Edge!=edge).Append(new SuefEdgeFundingOrder(Owner,edge,moneyMicro)).ToArray());
+        ReplaceGroundFunding(_groundFunding.Where(o=>o.Edge!=edge || o.RiverBank!=bank).Append(new SuefEdgeFundingOrder(Owner,edge,moneyMicro) {RiverBank=bank}).ToArray());
     }
 
-    internal void CancelGroundFunding(PhysicalTacticalEdgeId edge)
+    internal void CancelGroundFunding(PhysicalTacticalEdgeId edge,StrategicCellId? bank=null)
     {
         RequireOpening();
-        var next=_groundFunding.Where(o=>o.Edge!=edge).ToArray();
+        var next=_groundFunding.Where(o=>o.Edge!=edge || o.RiverBank!=bank).ToArray();
         if(next.Length!=_groundFunding.Length) ReplaceGroundFunding(next);
     }
 
@@ -327,14 +334,14 @@ internal sealed class SuefPlayerSession
     {
         _demography.ReplaceHumanPlan(_moves,next,productiveFunding:_productiveFunding);
         _groundFunding=next;
-        _groundWork=_groundWork.Where(o=>HasGroundProject(o.Edge,next)).ToArray();
+        _groundWork=_groundWork.Where(o=>HasGroundProject(o.Edge,o.RiverBank,next)).ToArray();
     }
 
-    internal void QueueGroundWork(PhysicalWorkerId worker,PhysicalTacticalEdgeId edge)
+    internal void QueueGroundWork(PhysicalWorkerId worker,PhysicalTacticalEdgeId edge,StrategicCellId? bank=null)
     {
-        if(!GroundChoices(worker).Any(c=>c.Edge==edge && c.CanWork))
+        if(!GroundChoices(worker).Any(c=>c.Edge==edge && c.RiverBank==bank && c.CanWork))
             throw new ArgumentException("Work requires own available worker at an incident unfinished ground or coastal project.");
-        _groundWork=_groundWork.Where(o=>o.Worker!=worker).Append(new SuefPlayerGroundWork(worker,edge))
+        _groundWork=_groundWork.Where(o=>o.Worker!=worker).Append(new SuefPlayerGroundWork(worker,edge,bank))
             .OrderBy(o=>o.Worker.Value).ToArray();
     }
 
@@ -347,11 +354,11 @@ internal sealed class SuefPlayerSession
     private FoundationConstructionWorkerAssignment[] ResolveGroundWork()
     {
         var projects=_opening.Constructions.Projects;
-        var ids=projects.Where(p=>p.Investor==Owner && !p.SuefRiverBank.HasValue && !p.IsActivated && !p.IsComplete)
-            .ToDictionary(p=>p.Edge,p=>p.Id);
+        var ids=projects.Where(p=>p.Investor==Owner && !p.IsActivated && !p.IsComplete)
+            .ToDictionary(p=>(p.Edge,p.SuefRiverBank),p=>p.Id);
         ulong next=projects.Count==0?0UL:projects[^1].Id;
-        foreach(var order in _groundFunding) ids.Add(order.Edge,checked(++next));
-        return _groundWork.Select(o=>new FoundationConstructionWorkerAssignment(o.Worker,ids[o.Edge])).ToArray();
+        foreach(var order in _groundFunding) ids.Add((order.Edge,order.RiverBank),checked(++next));
+        return _groundWork.Select(o=>new FoundationConstructionWorkerAssignment(o.Worker,ids[(o.Edge,o.RiverBank)])).ToArray();
     }
 
     internal void QueueMove(PhysicalWorkerId worker,PhysicalTacticalTileId destination)

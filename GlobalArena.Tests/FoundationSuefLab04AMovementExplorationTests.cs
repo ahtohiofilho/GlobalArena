@@ -1541,6 +1541,62 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Empty(coastPlayer14C2.Snapshot().PendingGroundFunding);
         Console.WriteLine("LAB14C2 native_port=true owner_scope=true cancel=true same_turn=true exact_debit=true");
 
+        // LAB14C3: bind the same primary economy to an actual navigable
+        // river with viable production on both banks. No second world.
+        var river14C3=surface.Edges.Where(e=>e.IsRiver && e.Residual.FlowRaw>0L)
+            .Select(e=>topology.Edges[checked((int)e.Residual.Edge.Value-1)])
+            .First(e=>e.IncidentCellIds.All(Land) && riverFreight10CB.QuoteReach(e.Id).HasValue &&
+                new SuefMovementExplorationCandidate(surface,Id(e.IncidentCellIds[0]))
+                    .KnownStepEffort(Id(e.IncidentCellIds[0]),Id(e.IncidentCellIds[1])).HasValue &&
+                e.IncidentCellIds.All(n=>roles14C2.Any(r=>primary10GB.Quote(Id(n),r.Role,r.Item).WholeTurnOutput>0UL)));
+        var edge14C3=new PhysicalTacticalEdgeId(topology.Parameters,river14C3.Id);
+        var bankA14C3=river14C3.IncidentCellIds[0]; var bankB14C3=river14C3.IncidentCellIds[1];
+        var workerB14C3=new PhysicalWorkerId(3UL);
+        PhysicalWorkerRuntimeRecord RiverWorker14C3(StrategicCellId n,PhysicalWorkerId id)
+        {
+            var best=roles14C2.OrderByDescending(r=>primary10GB.Quote(Id(n),r.Role,r.Item).WholeTurnOutput)
+                .ThenBy(r=>r.Item.Value).First();
+            return new(id,founderOwner,boards.First(p=>p.Value.Contains(n)).Key,best.Item,1UL,
+                PhysicalWorkerActivity.Producing,900_000U,Id(n),best.Role);
+        }
+        var riverRoster14C3=new PhysicalWorkerRuntimeState(new[]{
+            RiverWorker14C3(bankA14C3,first09L),RiverWorker14C3(bankB14C3,workerB14C3),
+            primaryRoster10GB.Workers.Single(w=>w.Owner==otherOwner09L)},true,true);
+        var riverGenesis14C3=SuefGenesisExploration.Create(preparedWorld,roster09L,riverRoster14C3);
+        var riverSession14C3=new SuefConsecutiveEconomicSession(riverGenesis14C3,speed10GB,
+            coastPlayerProvider14C2,settlement10GB,cycle10GB);
+        var riverPlayer14C3=new SuefPlayerSession(riverSession14C3,founderOwner,new[]{
+            new SuefAiGrowthRequest(otherOwner09L,1UL,0,2)});
+        Assert.True(Assert.Single(riverPlayer14C3.GroundChoices(first09L),c=>c.Edge==edge14C3 && c.RiverBank==bankA14C3).CanFund);
+        Assert.True(Assert.Single(riverPlayer14C3.GroundChoices(workerB14C3),c=>c.Edge==edge14C3 && c.RiverBank==bankB14C3).CanFund);
+        Assert.DoesNotContain(riverPlayer14C3.GroundChoices(first09L),c=>c.Edge==edge14C3 && c.RiverBank==bankB14C3);
+        Assert.Throws<ArgumentException>(()=>riverPlayer14C3.QueueGroundFunding(first09L,edge14C3,1UL,bankB14C3));
+        riverPlayer14C3.Advance();
+        var beforeRiver14C3=riverSession14C3.Current;
+        riverPlayer14C3.QueueGroundFunding(first09L,edge14C3,1UL);
+        riverPlayer14C3.QueueGroundFunding(first09L,edge14C3,1UL,bankA14C3);
+        riverPlayer14C3.QueueGroundFunding(workerB14C3,edge14C3,1UL,bankB14C3);
+        riverPlayer14C3.QueueGroundWork(first09L,edge14C3,bankA14C3);
+        riverPlayer14C3.QueueGroundWork(workerB14C3,edge14C3,bankB14C3);
+        riverPlayer14C3.CancelGroundFunding(edge14C3,bankA14C3);
+        Assert.Equal(2,riverPlayer14C3.Snapshot().PendingGroundFunding.Count);
+        Assert.Equal(bankB14C3,Assert.Single(riverPlayer14C3.Snapshot().PendingGroundWork).RiverBank!.Value);
+        Assert.Throws<ArgumentException>(()=>riverPlayer14C3.QueueGroundWork(first09L,edge14C3,bankB14C3));
+        riverPlayer14C3.QueueGroundFunding(first09L,edge14C3,1UL,bankA14C3);
+        riverPlayer14C3.QueueGroundWork(first09L,edge14C3,bankA14C3);
+        Assert.Same(beforeRiver14C3,riverSession14C3.Current);
+        riverPlayer14C3.Advance();
+        var projects14C3=riverPlayer14C3.Snapshot().OwnGroundProjects;
+        Assert.Equal(3,projects14C3.Count);
+        Assert.False(Assert.Single(projects14C3,p=>!p.SuefRiverBank.HasValue).IsActivated);
+        Assert.True(Assert.Single(projects14C3,p=>p.SuefRiverBank==bankA14C3).IsActivated);
+        Assert.True(Assert.Single(projects14C3,p=>p.SuefRiverBank==bankB14C3).IsActivated);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(3UL),
+            riverSession14C3.Current.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        Assert.Empty(riverPlayer14C3.Snapshot().PendingGroundFunding);
+        Assert.Empty(riverPlayer14C3.Snapshot().PendingGroundWork);
+        Console.WriteLine("LAB14C3 bank_identity=true independent_ground=true same_turn=true cancel=true exact_debit=true");
+
         // LAB10G-C: established seed-stable mineral field on actual final
         // SUEF polygons. Submerged geology is retained but cannot produce.
         var minerals10GC=new SuefMineralProduction(preparedWorld,1_250_000UL);
