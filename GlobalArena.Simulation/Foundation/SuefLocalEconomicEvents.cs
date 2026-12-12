@@ -14,6 +14,8 @@ internal static class SuefLocalEconomicEvents
     {
         if(previous is null) return Array.Empty<PhysicalTacticalTileId>();
         var nodes=new HashSet<PhysicalTacticalTileId>();
+        foreach(var reservation in previous.Witness.GrowthReservations)
+            foreach(var parent in reservation.Parents) nodes.Add(parent.Node);
         foreach(var motion in previous.Witness.MotionEvents)
             if(motion.Kind==SuefCalendarMotionKind.Arrive)
             {

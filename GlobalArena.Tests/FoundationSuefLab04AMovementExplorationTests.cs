@@ -2227,6 +2227,69 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.All(probePending10E.Physical.Ending.Workers.Workers,w=>Assert.Null(w.BirthWaitTurns));
         Console.WriteLine("LAB10G-H3 uniform_replacement=true no_wait=true batch_price=true pre_sale_cash=true arrival_site=true detached=true");
 
+        // LAB10G-H4: authoritative purchase, exact reconciliation and replay
+        // after an acquired worker moves on the actual physical geography.
+        var growthProvider10GH4=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
+            primaryProduction:primary10GB,automaticIdleAllocation:true,automaticLocalEvents:true,
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL));
+        var growth10GH4=new SuefConsecutiveEconomicSession(primaryGenesis10GB,speed10GB,growthProvider10GH4,settlement10GB,cycle10GB);
+        Assert.Throws<InvalidOperationException>(()=>growth10GH4.Advance(Array.Empty<SuefFounderStep>(),
+            growthOrders:new[]{new SuefGrowthPurchaseOrder(founderOwner,1UL)}));
+        Assert.Equal(0UL,growth10GH4.Current.Revision);
+        var growthFirst10GH4=growth10GH4.Advance(Array.Empty<SuefFounderStep>());
+        Assert.True(growthFirst10GH4.State.PurchasedDemography.IsInitialized);
+        Assert.Equal(0UL,growthFirst10GH4.State.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
+        var growthControl10GH4=new SuefConsecutiveEconomicSession(primaryGenesis10GB,speed10GB,growthProvider10GH4,settlement10GB,cycle10GB);
+        growthControl10GH4.Advance(Array.Empty<SuefFounderStep>());
+        var noBuy10GH4=growthControl10GH4.Advance(Array.Empty<SuefFounderStep>());
+        var bought10GH4=growth10GH4.Advance(Array.Empty<SuefFounderStep>(),growthOrders:new[]{new SuefGrowthPurchaseOrder(founderOwner,3UL)});
+        Assert.Equal(6,bought10GH4.State.Workers.Workers.Count);
+        Assert.Equal(3UL,bought10GH4.State.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
+        Assert.Equal(0UL,bought10GH4.State.PurchasedDemography.Get(otherOwner09L).PurchasedWorkers);
+        Assert.Equal(noBuy10GH4.Witness.Lines.ToArray(),bought10GH4.Witness.Lines.ToArray());
+        Assert.Equal(noBuy10GH4.Witness.Demand.ToArray(),bought10GH4.Witness.Demand.ToArray());
+        Assert.Equal(noBuy10GH4.Witness.Supply.ToArray(),bought10GH4.Witness.Supply.ToArray());
+        var paid10GH4=bought10GH4.State.Treasury.Get(founderOwner);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(7UL),paid10GH4.TotalDemographicPurchaseDebitsScaled);
+        Assert.Equal(noBuy10GH4.State.Treasury.Get(founderOwner).CashScaled-paid10GH4.TotalDemographicPurchaseDebitsScaled,paid10GH4.CashScaled);
+        Assert.Equal(paid10GH4.TotalSettledEconomicIncomeScaled,paid10GH4.CashScaled+paid10GH4.TotalInfrastructureInvestmentScaled+
+            paid10GH4.TotalDemographicPurchaseDebitsScaled);
+        Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefPurchasedGrowthFormatVersion,bought10GH4.Hash.FormatVersion);
+        var children10GH4=bought10GH4.State.Workers.Workers.Where(w=>w.Id.Value>3UL).ToArray();
+        Assert.Equal(3,children10GH4.Length);
+        Assert.All(children10GH4,w=>
+        {
+            Assert.Null(w.BirthWaitTurns);
+            Assert.Equal(PhysicalWorkerActivity.Other,w.Activity);
+            Assert.Equal(PhysicalWorkerOccupation.Unassigned,w.Occupation);
+            Assert.Equal(1_000_000U,w.DemandMultiplierMicro);
+            Assert.Equal(Id(source10GB),w.NatalNode);
+            Assert.Equal(w.NatalNode,w.TacticalTileId);
+            var observation=Assert.Single(bought10GH4.State.SuefExploration!.Observations,o=>o.Worker==w.Id);
+            Assert.Equal(0,observation.StepCount);
+            Assert.Equal(w.TacticalTileId,observation.Position);
+            Assert.DoesNotContain(bought10GH4.Witness.Timeline,s=>s.Worker==w.Id);
+        });
+        Assert.Throws<InvalidOperationException>(()=>growth10GH4.Advance(Array.Empty<SuefFounderStep>(),
+            growthOrders:new[]{new SuefGrowthPurchaseOrder(founderOwner,ulong.MaxValue)}));
+        Assert.Same(bought10GH4.State,growth10GH4.Current);
+        var nextBuy10GH4=growth10GH4.Advance(Array.Empty<SuefFounderStep>(),growthOrders:new[]{new SuefGrowthPurchaseOrder(founderOwner,1UL)});
+        Assert.Equal(new System.Numerics.BigInteger(8),Assert.Single(nextBuy10GH4.Witness.GrowthReservations).MoneyMicro);
+        Assert.Equal(4UL,nextBuy10GH4.State.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
+        Assert.Contains(Id(source10GB),nextBuy10GH4.Witness.LocalEventNodes);
+        Assert.All(children10GH4,w=>Assert.Contains(nextBuy10GH4.Witness.Timeline,s=>s.Worker==w.Id));
+        var childMove10GH4=move10GB with { Worker=children10GH4[0].Id };
+        var movedChild10GH4=growth10GH4.Advance(new[]{childMove10GH4});
+        Assert.Equal(Id(target10GB),Assert.Single(movedChild10GH4.State.Workers.Workers,w=>w.Id==childMove10GH4.Worker).TacticalTileId);
+        using var growthArchive10GH4=new MemoryStream();
+        SuefEconomicReplayArchive.Write(growthArchive10GH4,growth10GH4);
+        var growthRestored10GH4=SuefEconomicReplayArchive.Read(new MemoryStream(growthArchive10GH4.ToArray()),
+            preparedWorld,speed10GB,growthProvider10GH4,settlement10GB,cycle10GB);
+        Assert.Equal(movedChild10GH4.Hash,genesisHasher.Compute(growthRestored10GH4.Current));
+        Assert.Equal(growth10GH4.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            growthRestored10GH4.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Console.WriteLine("LAB10G-H4 atomic_birth=true exact_debit=true lifetime_history=true child_scout=true next_turn_work=true replay_equal=true");
+
 
 
 

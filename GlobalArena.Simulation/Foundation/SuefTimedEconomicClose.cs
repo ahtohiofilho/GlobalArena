@@ -26,6 +26,8 @@ internal sealed record SuefTimedCloseWitness(
     IReadOnlyList<FoundationProductiveWorkerAssignment> ProductiveConstruction,
     IReadOnlyList<SuefLocalOccupationOrder> OccupationOrders,
     bool ReassessActive,
+    IReadOnlyList<SuefGrowthPurchaseOrder> GrowthOrders,
+    IReadOnlyList<SuefGrowthPurchaseReservation> GrowthReservations,
     IReadOnlyList<PhysicalTacticalTileId> LocalEventNodes,
     IReadOnlyList<PhysicalTacticalTileId> MarketEventNodes,
     IReadOnlyList<PhysicalTacticalTileId> LogisticsEventNodes,
@@ -67,7 +69,8 @@ internal sealed class SuefTimedEconomicClose
         IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
         IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
         IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
-        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false)
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(provider);
@@ -105,16 +108,38 @@ internal sealed class SuefTimedEconomicClose
             affected=affected.Concat(previous!.Witness.MarketEventNodes).Concat(previous.Witness.LogisticsEventNodes)
                 .Distinct().OrderBy(n=>n.FineStrategicCellId.Value).ToArray();
         var manualCommands=commands.ToArray();
+        var growth=growthOrders?.ToArray() ?? Array.Empty<SuefGrowthPurchaseOrder>();
+        if(growth.Any(o=>o is null || !o.Owner.IsValid || o.Quantity==0UL)) throw new ArgumentException("Invalid growth order.");
+        var canonicalGrowth=growth.OrderBy(o=>o.Owner.Value).ToArray();
+        if(effectiveProvider.PurchasedGrowth is null && (growth.Length!=0 || beginning.PurchasedDemography.IsInitialized))
+            throw new InvalidOperationException("Purchased growth is not enabled.");
+        if(effectiveProvider.PurchasedGrowth is not null && beginning.Workers.Workers.Any(w=>w.BirthWaitTurns.HasValue || w.UniformCityDemography))
+            throw new InvalidOperationException("Purchased growth cannot use reproductive waiting counters.");
         if(effectiveProvider.AutomaticMigration is { } migration && !roster.Contains(migration.Owner))
             throw new ArgumentException("Automatic migration owner outside civilization roster.");
         // Conservative laboratory arbitration: any explicit order or carried
         // journey takes precedence; no simultaneous speculative commitments.
         var automaticCommands=manualCommands.Length==0 && orders.Length==0 && assignments.Length==0 &&
             changes.Length==0 && local.Length==0 && productive.Length==0 && productiveWork.Length==0 &&
-            canonicalOccupation.Length==0 && beginning.EdgeTravels.Pending.Count==0
+            canonicalOccupation.Length==0 && growth.Length==0 && beginning.EdgeTravels.Pending.Count==0
             ? SuefAutomaticMigrationPlanner.Plan(session,previous,effectiveProvider,settlement.Demand,time,affected.ToHashSet(),reassessActive)
             : Array.Empty<SuefFounderStep>();
         var physical=SuefPhysicalCalendar.Evaluate(session,manualCommands.Concat(automaticCommands),time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation,reassessActive,affected.ToHashSet(),marketSignals);
+        var growthReservations=Array.Empty<SuefGrowthPurchaseReservation>();
+        if(effectiveProvider.PurchasedGrowth is { } growthPrice)
+        {
+            var ledger=beginning.PurchasedDemography;
+            if(!ledger.IsInitialized)
+            {
+                if(beginning.Revision!=0UL) throw new InvalidOperationException("Missing purchased growth history.");
+                ledger=FoundationPurchasedDemographyRuntimeState.CreateOpening(roster
+                    .Select(c=>(c,(ulong)beginning.Workers.Workers.Count(w=>w.Owner==c))),growthPrice.InitialMoneyMicro,1UL);
+            }
+            if(ledger.InitialMoneyMicro!=growthPrice.InitialMoneyMicro)
+                throw new InvalidOperationException("Purchased growth price changed.");
+            growthReservations=SuefPurchasedGrowthAdmission.Plan(physical,effectiveProvider.Geography,ledger,canonicalGrowth)
+                .Reservations.ToArray();
+        }
         var opening=physical.CaptureSettlementLogistics(effectiveProvider,previous);
         // Supply and worker-backed demand locations must be known to their
         // own civilization, even if not known to every other seller.
@@ -139,7 +164,7 @@ internal sealed class SuefTimedEconomicClose
             .SelectMany(p=>p.Value.AdmittedPorts.Select(a=>new SuefAdmittedNaturalTerminal(p.Key,a))).ToArray();
         var witness=new SuefTimedCloseWitness(physical.Before,physical.After,
             physical.Calendar.Presence.ScheduleDigest,time,settlement,policy,provider,
-            Array.AsReadOnly(manualCommands),Array.AsReadOnly(automaticCommands),Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),reassessActive,Array.AsReadOnly(affected),Array.AsReadOnly(marketEvents),Array.AsReadOnly(logisticsEvents),
+            Array.AsReadOnly(manualCommands),Array.AsReadOnly(automaticCommands),Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),reassessActive,Array.AsReadOnly(canonicalGrowth),Array.AsReadOnly(growthReservations),Array.AsReadOnly(affected),Array.AsReadOnly(marketEvents),Array.AsReadOnly(logisticsEvents),
             physical.Timeline,physical.MotionEvents,Array.AsReadOnly(work),
             Array.AsReadOnly(terminals),physical.Market.DemandByCivilization,
             physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History);
@@ -159,7 +184,7 @@ internal sealed class SuefTimedEconomicClose
         if (new CanonicalWorldStateHasher().Compute(session.Current)!=expected.Beginning)
             throw new InvalidOperationException("Close witness has a different beginning state.");
         var replay=Evaluate(session,expected.Commands,expected.TimePolicy,expected.Provider,
-            expected.Settlement,expected.CyclePolicy,previous,expected.Funding,expected.Construction,expected.ServiceOrders,expected.ActivityOrders,expected.ProductiveFunding,expected.ProductiveConstruction,expected.OccupationOrders,expected.ReassessActive);
+            expected.Settlement,expected.CyclePolicy,previous,expected.Funding,expected.Construction,expected.ServiceOrders,expected.ActivityOrders,expected.ProductiveFunding,expected.ProductiveConstruction,expected.OccupationOrders,expected.ReassessActive,expected.GrowthOrders);
         var actual=replay.Witness;
         if (actual.Ending!=expected.Ending || actual.ScheduleDigest!=expected.ScheduleDigest ||
             !actual.AutomaticMigrationCommands.SequenceEqual(expected.AutomaticMigrationCommands) ||
@@ -171,6 +196,11 @@ internal sealed class SuefTimedEconomicClose
             !actual.ProductiveConstruction.SequenceEqual(expected.ProductiveConstruction) ||
             !actual.OccupationOrders.SequenceEqual(expected.OccupationOrders) ||
             actual.ReassessActive!=expected.ReassessActive ||
+            !actual.GrowthOrders.SequenceEqual(expected.GrowthOrders) ||
+            actual.GrowthReservations.Count!=expected.GrowthReservations.Count ||
+            actual.GrowthReservations.Where((r,i)=>r.Owner!=expected.GrowthReservations[i].Owner ||
+                r.PreviousPurchases!=expected.GrowthReservations[i].PreviousPurchases || r.MoneyMicro!=expected.GrowthReservations[i].MoneyMicro ||
+                !r.Parents.SequenceEqual(expected.GrowthReservations[i].Parents)).Any() ||
             !actual.LocalEventNodes.SequenceEqual(expected.LocalEventNodes) ||
             !actual.MarketEventNodes.SequenceEqual(expected.MarketEventNodes) ||
             !actual.LogisticsEventNodes.SequenceEqual(expected.LogisticsEventNodes) ||

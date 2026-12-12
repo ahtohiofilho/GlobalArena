@@ -190,6 +190,24 @@ public sealed class CivilizationTreasuryRuntimeState
             : new CivilizationTreasuryRuntimeState(true, next);
     }
 
+    // Exact SUEF demographic debit, separate from infrastructure.
+    internal CivilizationTreasuryRuntimeState DebitVerifiedSuefGrowth(
+        IReadOnlyDictionary<CivilizationId,BigInteger> moneyMicro)
+    {
+        if(!HasClosedEconomicCycle || moneyMicro.Any(p=>!p.Key.IsValid || p.Value.Sign<=0 ||
+            Get(p.Key).CashScaled<p.Value*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro))
+            throw new InvalidOperationException("SUEF growth requires sufficient exact cash.");
+        if(moneyMicro.Count==0) return this;
+        var next=Accounts.Select(a=>
+        {
+            if(!moneyMicro.TryGetValue(a.Civilization,out var amount)) return a;
+            amount*=GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
+            return a with { CashScaled=a.CashScaled-amount,
+                TotalDemographicPurchaseDebitsScaled=a.TotalDemographicPurchaseDebitsScaled+amount };
+        }).ToArray();
+        return new(this,next,LastSettledEconomicCycleOrdinal,LastSettledCargoUnitCode!,LastSettledFreightQuotes.ToArray());
+    }
+
     public CivilizationTreasuryRuntimeState DebitConstruction(
         CivilizationId civilization, ulong moneyMicro)
     {
@@ -279,7 +297,7 @@ public sealed class CivilizationTreasuryRuntimeState
             cargoUnitCode!=LastSettledCargoUnitCode || LastSettledFreightQuotes.Count!=0 ||
             creditsScaled.Count!=Accounts.Count || Accounts.Any(a=>
                 !creditsScaled.TryGetValue(a.Civilization,out var credit) || credit.Sign<0 ||
-                a.CashScaled+a.TotalInfrastructureInvestmentScaled!=a.TotalSettledEconomicIncomeScaled))
+                a.CashScaled+a.TotalInfrastructureInvestmentScaled+a.TotalDemographicPurchaseDebitsScaled!=a.TotalSettledEconomicIncomeScaled))
             throw new InvalidOperationException("SUEF next close requires consecutive verified credits and unchanged cargo.");
         return new(this,ApplyVerifiedCredits(creditsScaled),ordinal,cargoUnitCode,
             Array.Empty<CivilizationSettledFreightQuote>());

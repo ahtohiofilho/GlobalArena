@@ -63,6 +63,12 @@ public sealed class SuefExplorationRuntimeState
         return new(Observations.Select(r=>r.Worker==step.Worker?next:r));
     }
 
+    internal SuefExplorationRuntimeState AppendNewborns(SuefPreparedWorldGeography geography,
+        IReadOnlyList<PhysicalWorkerRuntimeRecord> children)
+        => children.Count==0?this:new(Observations.Concat(children.Select(w=>
+            new Observation(w.Id,w.Owner,w.TacticalTileId!.Value,0,0L,
+                Ring(geography,w.TacticalTileId.Value),new[]{w.TacticalTileId.Value}))));
+
     internal void RequireMatches(PhysicalWorkerRuntimeState workers)
     {
         if (!workers.HasAuthoritativeTacticalLocations || Observations.Count!=workers.Workers.Count)
