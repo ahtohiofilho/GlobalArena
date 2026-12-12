@@ -12,6 +12,46 @@ public sealed class FoundationPhysicalMarginalMarketDistributorTests
     private static readonly CommodityId One = new(1U);
     private static readonly CommodityId Two = new(2U);
 
+    private sealed record ThresholdBuyer(FoundationPhysicalCommodityDemandLine Demand,
+        System.Numerics.BigInteger BaseQuoteScaled,System.Numerics.BigInteger CostScaled,
+        ulong PreviousGoodsMicro,ulong CargoQuantum,ulong MaximumAdditionalGoodsMicro)
+        : FoundationPhysicalMarginalMarketDistributor.IMarginalBuyer;
+
+    [Fact]
+    public void PreparedThresholdsMatchOriginalExactArithmeticIncludingWideFallbackAndIncumbents()
+    {
+        // Detached arithmetic only: no world generation, market routing or
+        // arbitrary real-buyer data changes. Exact arrays, not tolerance.
+        var random=new Random(1107);
+        var tile=new PhysicalTacticalTileId(new GoldbergParameters(3,0),new StrategicCellId(1UL));
+        for(int scenario=0;scenario<72;scenario++)
+        {
+            ulong quantum=scenario%3==0?10UL:1UL;
+            ulong supply=(ulong)random.Next(1,20_000)*quantum;
+            int count=random.Next(2,9);
+            var buyers=Enumerable.Range(0,count).Select(i=>
+            {
+                var quote=new System.Numerics.BigInteger(2_000_000_000_000UL);
+                if(scenario%4==1) quote<<=80; // numerator outside UInt128
+                if(scenario%4==2) quote<<=20; // lambda outside Int64
+                var cost=new System.Numerics.BigInteger((ulong)random.Next(0,100_000)*1_000_000UL);
+                if(scenario%4==3) cost<<=70; // wide negative lambda and cost
+                ulong demand=(ulong)random.Next(1,2_000_000);
+                return new ThresholdBuyer(new(tile,i%2==0?Red:Blue,One,1,demand),quote,cost,
+                    (ulong)random.Next(0,30_000)*quantum,quantum,
+                    i==0?ulong.MaxValue:(ulong)random.Next(0,20_000)*quantum);
+            }).ToArray();
+            foreach(bool incumbent in new[]{false,true})
+            {
+                var quotas=incumbent?buyers.Select(_=>(ulong)random.Next(0,20_000)).ToArray():null;
+                var expected=FoundationPhysicalMarginalMarketDistributor.DistributeOneLotReference(buyers,supply,quotas);
+                var actual=FoundationPhysicalMarginalMarketDistributor.DistributeOneLot(buyers,supply,quotas);
+                Assert.Equal(expected,actual);
+                Assert.Equal(supply/quantum,actual.Aggregate(0UL,(sum,v)=>checked(sum+v)));
+            }
+        }
+    }
+
     private static FoundationTacticalHumanAiTurnHost Host() =>
         FoundationConcentratedWorkforceScenario.CreatePreview(
             new WorldGenerationRequest(new WorldSeed(20261012UL),

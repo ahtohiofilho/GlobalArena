@@ -141,9 +141,68 @@ public static class FoundationPhysicalMarginalMarketDistributor
         return checked((ulong)quanta);
     }
 
+    // Precompute invariant terms once per lot. The common fixed-width
+    // branch is EXACT: no floating-point approximation or changed bracket.
+    private readonly struct PreparedThreshold
+    {
+        private static readonly BigInteger MaxFixedNumerator=(BigInteger)UInt128.MaxValue;
+        private readonly BigInteger _numerator,_cost;
+        private readonly ulong _previous,_quantum,_limit;
+        private readonly UInt128 _fixedNumerator;
+        private readonly long _fixedCost;
+        private readonly bool _fixed;
+
+        internal PreparedThreshold(IMarginalBuyer buyer,ulong supplyQuanta)
+        {
+            _numerator=buyer.BaseQuoteScaled*buyer.BaseQuoteScaled*buyer.Demand.DemandMicro;
+            _cost=buyer.CostScaled;
+            _previous=buyer.PreviousGoodsMicro;
+            _quantum=buyer.CargoQuantum;
+            _limit=Math.Min(supplyQuanta,buyer.MaximumAdditionalGoodsMicro/_quantum);
+            _fixed=_numerator.Sign>=0 && _numerator<=MaxFixedNumerator &&
+                _cost>=long.MinValue && _cost<=long.MaxValue;
+            _fixedNumerator=_fixed?(UInt128)_numerator:0;
+            _fixedCost=_fixed?(long)_cost:0;
+        }
+
+        internal ulong At(BigInteger lambda,bool fixedLambda,long smallLambda)
+        {
+            if(_fixed && fixedLambda)
+            {
+                // Sum of two signed 64-bit values fits Int128. Its positive
+                // range fits ulong, so its square fits UInt128 exactly.
+                Int128 right=(Int128)smallLambda+_fixedCost;
+                if(right<=0) return _limit;
+                UInt128 positive=(UInt128)right;
+                UInt128 maximum=_fixedNumerator/(positive*positive);
+                if(maximum<=_previous) return 0UL;
+                UInt128 quanta=(maximum-_previous)/_quantum;
+                return quanta>=_limit?_limit:(ulong)quanta;
+            }
+            BigInteger wideRight=lambda+_cost;
+            if(wideRight.Sign<=0) return _limit;
+            BigInteger available=_numerator/(wideRight*wideRight)-_previous;
+            if(available.Sign<=0) return 0UL;
+            var wideQuanta=available/_quantum;
+            return wideQuanta>=_limit?_limit:checked((ulong)wideQuanta);
+        }
+    }
+
     internal static ulong[] DistributeOneLot(
         IReadOnlyList<IMarginalBuyer> buyers, ulong quantityMicro,
-        IReadOnlyList<ulong>? incumbentQuanta = null)
+        IReadOnlyList<ulong>? incumbentQuanta = null) =>
+        DistributeOneLotCore(buyers,quantityMicro,incumbentQuanta,false);
+
+    // Reference path for differential tests: original threshold expression
+    // and exact same bracket, caps, tie-breaking and conservation checks.
+    internal static ulong[] DistributeOneLotReference(
+        IReadOnlyList<IMarginalBuyer> buyers,ulong quantityMicro,
+        IReadOnlyList<ulong>? incumbentQuanta=null) =>
+        DistributeOneLotCore(buyers,quantityMicro,incumbentQuanta,true);
+
+    private static ulong[] DistributeOneLotCore(
+        IReadOnlyList<IMarginalBuyer> buyers,ulong quantityMicro,
+        IReadOnlyList<ulong>? incumbentQuanta,bool reference)
     {
         if (buyers.Count == 0)
             throw new InvalidOperationException(
@@ -183,12 +242,27 @@ public static class FoundationPhysicalMarginalMarketDistributor
         BigInteger low = -maxCost - BigInteger.One;
         BigInteger highBound = maxScaledQuoteDemand + BigInteger.One;
 
+        var prepared=reference?null:buyers.Select(b=>new PreparedThreshold(b,supplyQuanta)).ToArray();
+
+        ulong Threshold(int index,BigInteger lambda,bool fixedLambda,long smallLambda) =>
+            prepared is null?AtThreshold(buyers[index],lambda,supplyQuanta):
+                prepared[index].At(lambda,fixedLambda,smallLambda);
+
         BigInteger SumAt(BigInteger lambda)
         {
-            BigInteger sum = BigInteger.Zero;
-            foreach (var buyer in buyers)
-                sum += AtThreshold(buyer, lambda, supplyQuanta);
-            return sum;
+            bool fixedLambda=lambda>=long.MinValue && lambda<=long.MaxValue;
+            long smallLambda=fixedLambda?(long)lambda:0;
+            // Count is an int; even Count * ulong.MaxValue fits UInt128.
+            UInt128 sum=0;
+            for(int i=0;i<buyers.Count;i++)
+                sum+=Threshold(i,lambda,fixedLambda,smallLambda);
+            return (BigInteger)sum;
+        }
+
+        ulong ThresholdAt(int index,BigInteger lambda)
+        {
+            bool fixedLambda=lambda>=long.MinValue && lambda<=long.MaxValue;
+            return Threshold(index,lambda,fixedLambda,fixedLambda?(long)lambda:0);
         }
 
         if (SumAt(low) < supplyQuanta || SumAt(highBound) != BigInteger.Zero)
@@ -205,15 +279,15 @@ public static class FoundationPhysicalMarginalMarketDistributor
             else
                 highBound = middle;
         }
-        var allocations = buyers.Select(buyer =>
-            AtThreshold(buyer, highBound, supplyQuanta)).ToArray();
+        var allocations = Enumerable.Range(0,buyers.Count).Select(i=>
+            ThresholdAt(i,highBound)).ToArray();
         BigInteger sumInitial = allocations.Aggregate(BigInteger.Zero,
             (sum, value) => sum + value);
         if (sumInitial >= supplyQuanta)
             throw new InvalidOperationException("Nonconservative marginal bracket.");
         ulong remaining = checked((ulong)(supplyQuanta - sumInitial));
-        var capacities = buyers.Select((buyer, index) =>
-            AtThreshold(buyer, low, supplyQuanta) - allocations[index]).ToArray();
+        var capacities = Enumerable.Range(0,buyers.Count).Select(i=>
+            ThresholdAt(i,low)-allocations[i]).ToArray();
         BigInteger totalCapacity = capacities.Aggregate(BigInteger.Zero,
             (sum, value) => sum + value);
         if (totalCapacity < remaining)
