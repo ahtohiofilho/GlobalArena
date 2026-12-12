@@ -2614,6 +2614,42 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             Assert.Single(jointClosed10GH14.Publication.State.Workers.Workers,w=>w.Id==first09L).TacticalTileId);
         Console.WriteLine("LAB10G-H14 shared_comparator=true cash_reserve=true advisory_priority=true actual_migration=true exclusive_purchase=true");
 
+        // LAB10G-H15: real local capital opportunity under explicit
+        // laboratory construction rate, with growth deliberately unaffordable.
+        var capitalProvider10GH15=new SuefBoundNaturalLogistics(preparedWorld,
+            provider09P.Policy with { ConstructionMoneyMicroPerWholeWork=1_000_000UL },
+            primaryProduction:primary10GB,automaticIdleAllocation:true,automaticLocalEvents:true,
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(ulong.MaxValue));
+        var capitalAi10GH15=new SuefConsecutiveEconomicSession(migrationGenesis10GG3,fast10GG3,
+            capitalProvider10GH15,settlement10GB,cycle10GB);
+        var capitalOpening10GH15=capitalAi10GH15.Advance(Array.Empty<SuefFounderStep>());
+        ulong cashMicro10GH15=checked((ulong)(capitalOpening10GH15.State.Treasury.Get(founderOwner).CashScaled/
+            GlobalArenaMoneyScale.ExactScaledPerMoneyMicro));
+        ulong amount10GH15=Math.Min(1_000_000UL,cashMicro10GH15);
+        Assert.True(amount10GH15>0UL);
+        var request10GH15=new SuefAiGrowthRequest(founderOwner,ulong.MaxValue,0,2,
+            ProductiveMoneyMicro:amount10GH15,MaxProductiveChecks:2);
+        var capitalPlan10GH15=capitalAi10GH15.PlanGrowthOnEvents(founderOwner,ulong.MaxValue,0,2,
+            productiveMoneyMicro:amount10GH15,maxProductiveChecks:2);
+        var selected10GH15=capitalPlan10GH15.SelectedProductive;
+        Assert.NotNull(selected10GH15);
+        Assert.Equal(SuefAiGrowthEvidence.InsufficientCash,capitalPlan10GH15.Assessment!.Evidence);
+        Assert.True(selected10GH15!.Score.Quote.IncrementalNetIncomePerTurnScaled.Sign>0);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(amount10GH15),selected10GH15.Score.Quote.UpfrontMoneyScaled);
+        Assert.Same(capitalOpening10GH15.State,capitalAi10GH15.Current);
+        var capitalClose10GH15=capitalAi10GH15.AdvanceWithAiGrowth(new[]{request10GH15},
+            Array.Empty<SuefGrowthPurchaseDraft>(),Array.Empty<SuefFounderStep>());
+        var capitalProject10GH15=Assert.Single(capitalClose10GH15.Publication.State.ProductiveInfrastructure.Projects);
+        Assert.True(capitalProject10GH15.IsActivated);
+        Assert.Equal(selected10GH15.Funding.Target,capitalProject10GH15.Target);
+        Assert.Equal(selected10GH15.RequiredWorkMicro,capitalProject10GH15.CompletedWorkMicro);
+        Assert.Equal(selected10GH15.Funding,Assert.Single(capitalClose10GH15.Publication.Witness.ProductiveFunding));
+        Assert.Equal(selected10GH15.Builder,Assert.Single(capitalClose10GH15.Publication.Witness.ProductiveConstruction).Worker);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(amount10GH15),
+            capitalClose10GH15.Publication.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        Assert.Empty(capitalClose10GH15.Publication.Witness.GrowthOrders);
+        Console.WriteLine("LAB10G-H15 productive_quote=true native_work=true actual_activation=true exact_debit=true exclusive_action=true");
+
         // Two real birth nodes, with unequal parent counts. No uniform
         // averaging by geography and no partial estimate under a tight budget.
         var targetRegion10GH9=boards.First(p=>p.Value.Contains(migrationPair10GG3.Target)).Key;
