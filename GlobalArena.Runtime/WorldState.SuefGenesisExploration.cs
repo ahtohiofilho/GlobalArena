@@ -243,7 +243,7 @@ public sealed partial class WorldState
                 Scout(owner,id).Position!=node || Current.EdgeTravels.Pending.Any(p=>p.Worker==id) ||
                 worker.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
                 occupation is not (PhysicalWorkerOccupation.Agriculture or PhysicalWorkerOccupation.Forestry or PhysicalWorkerOccupation.Mining) ||
-                !commodity.IsValid || (worker.Occupation==occupation && worker.Commodity==commodity))
+                !commodity.IsValid || (worker.Activity==PhysicalWorkerActivity.Producing && worker.Occupation==occupation && worker.Commodity==commodity))
                 throw new ArgumentException("Local reassignment requires stationary own worker and changed productive intent.");
             var updated=new PhysicalWorkerRuntimeRecord(worker.Id,worker.Owner,worker.CellId,commodity,
                 worker.OutputMicroPerTurn,PhysicalWorkerActivity.Producing,worker.DemandMultiplierMicro,

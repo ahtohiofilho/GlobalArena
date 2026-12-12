@@ -162,7 +162,18 @@ internal sealed class SuefPhysicalCalendar
         // The native projector receives the verified time-zero census. At
         // this point funding may be reserved, but no work has activated new
         // capital. No modification of the shared temporal projection law.
-        var productionOpening=occupations.Count==0?beginning:fork.Current;
+        bool automatic=fundingProvider?.AutomaticIdleAllocation==true;
+        if(automatic)
+        {
+            var excluded=steps.Select(s=>s.Worker).Concat(local.Select(o=>o.Worker))
+                .Concat(occupations.Select(o=>o.Worker)).Concat(productiveWork.Select(a=>a.Worker))
+                .Concat((construction??Array.Empty<FoundationConstructionWorkerAssignment>()).Select(a=>a.Worker))
+                .Concat(beginning.EdgeTravels.Pending.Select(p=>p.Worker)).ToHashSet();
+            var planned=SuefIdleLocalAllocation.Plan(fork.Current,fundingProvider!.PrimaryProduction!,demand,excluded);
+            foreach(var order in planned)
+                fork.ApplyVerifiedLocalOccupation(order.Owner,order.Worker,order.Node,order.Occupation,order.Commodity);
+        }
+        var productionOpening=occupations.Count==0&&!automatic?beginning:fork.Current;
         const uint whole=FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro;
         var workers=beginning.Workers.Workers.ToDictionary(w=>w.Id);
         var cursor=workers.Keys.ToDictionary(id=>id,_=>0U);

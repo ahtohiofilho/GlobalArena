@@ -51,6 +51,7 @@ internal sealed class SuefBoundNaturalLogistics
     private readonly SuefNaturalOpeningPolicy _policy;
     internal SuefNaturalOpeningPolicy Policy=>_policy;
     internal SuefPrimaryProduction? PrimaryProduction { get; }
+    internal bool AutomaticIdleAllocation { get; }
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
     private readonly Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> _paidRates;
     internal IReadOnlyList<SuefPaidGroundGrant> PaidGroundGrants { get; }
@@ -64,7 +65,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal SuefBoundNaturalLogistics(SuefPreparedWorldGeography geography,SuefNaturalOpeningPolicy policy,
         IEnumerable<SuefPaidTerminalGrant>? paidTerminalGrants=null,
         IEnumerable<SuefPaidGroundGrant>? paidGroundGrants=null,
-        SuefPrimaryProduction? primaryProduction=null)
+        SuefPrimaryProduction? primaryProduction=null,bool automaticIdleAllocation=false)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -93,7 +94,9 @@ internal sealed class SuefBoundNaturalLogistics
         _groundRates=PaidGroundGrants.ToDictionary(g=>(g.Owner,g.Seller),g=>g.TariffMicroPerWholeCargoUnit);
         if(primaryProduction is not null && primaryProduction.Binding!=RuntimeWorldBinding.FromSuef(geography))
             throw new ArgumentException("Foreign primary production geography.",nameof(primaryProduction));
-        PrimaryProduction=primaryProduction;
+        if(automaticIdleAllocation && primaryProduction is null)
+            throw new ArgumentException("Automatic allocation requires bound primary production.");
+        PrimaryProduction=primaryProduction; AutomaticIdleAllocation=automaticIdleAllocation;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -176,7 +179,7 @@ internal sealed class SuefBoundNaturalLogistics
         Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> ground)
     {
         _geography=source._geography; _policy=source._policy; _admission=source._admission;
-        PrimaryProduction=source.PrimaryProduction;
+        PrimaryProduction=source.PrimaryProduction; AutomaticIdleAllocation=source.AutomaticIdleAllocation;
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _paidRates=terminals; _groundRates=ground;
