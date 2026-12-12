@@ -8,15 +8,17 @@ namespace GlobalArena.Simulation.Foundation;
 internal enum SuefAiGrowthTrigger
 {
     None=0, FirstAcceptedClose=1, WorkforceChanged=2, LocalEconomicEvent=4,
-    AffordabilityChanged=8, PlanningInputsChanged=16, MigrationReserveChanged=32, ProductiveAffordabilityChanged=64
+    AffordabilityChanged=8, PlanningInputsChanged=16, MigrationReserveChanged=32, ProductiveAffordabilityChanged=64, LogisticsAffordabilityChanged=128
 }
 
 internal sealed record SuefAiGrowthPlanningResult(SuefAiGrowthTrigger Triggers,
-    SuefAiGrowthAssessment? Assessment,SuefMarginalMigrationAssessment? MigrationCandidate=null,SuefAiProductiveCandidate? ProductiveCandidate=null)
+    SuefAiGrowthAssessment? Assessment,SuefMarginalMigrationAssessment? MigrationCandidate=null,SuefAiProductiveCandidate? ProductiveCandidate=null,SuefAiLogisticsCandidate? LogisticsCandidate=null)
 {
     internal SuefFounderStep? SelectedMigration=>MigrationCandidate is { Score: { } score } candidate &&
         Assessment?.Preferred?.Quote==score.Quote?candidate.Step:null;
     internal SuefAiProductiveCandidate? SelectedProductive=>ProductiveCandidate is { } candidate &&
+        Assessment?.Preferred?.Quote==candidate.Score.Quote?candidate:null;
+    internal SuefAiLogisticsCandidate? SelectedLogistics=>LogisticsCandidate is { } candidate &&
         Assessment?.Preferred?.Quote==candidate.Score.Quote?candidate:null;
 }
 
@@ -29,7 +31,7 @@ internal static class SuefAiGrowthEventGate
 {
     internal static SuefAiGrowthTrigger Detect(WorldState opening,WorldState? prior,
         SuefFirstEconomicPublication? accepted,CivilizationId owner,
-        SuefPurchasedGrowthPricePolicy price,BigInteger reserve,bool planningInputsChanged,bool compareMigration=false,ulong productiveMoneyMicro=0UL)
+        SuefPurchasedGrowthPricePolicy price,BigInteger reserve,bool planningInputsChanged,bool compareMigration=false,ulong productiveMoneyMicro=0UL,ulong logisticsMoneyMicro=0UL)
     {
         if(accepted is null) return SuefAiGrowthTrigger.None;
         if(!ReferenceEquals(accepted.State,opening))
@@ -66,10 +68,12 @@ internal static class SuefAiGrowthEventGate
             state.Treasury.Get(owner).CashScaled>=reserve;
         if(compareMigration && ReserveSatisfied(prior)!=ReserveSatisfied(opening))
             result|=SuefAiGrowthTrigger.MigrationReserveChanged;
-        bool CanFund(WorldState state)=>state.Treasury.HasClosedEconomicCycle &&
-            state.Treasury.Get(owner).CashScaled-reserve>=GlobalArenaMoneyScale.FromMoneyMicro(productiveMoneyMicro);
-        if(productiveMoneyMicro>0UL && CanFund(prior)!=CanFund(opening))
+        bool CanFund(WorldState state,ulong money)=>state.Treasury.HasClosedEconomicCycle &&
+            state.Treasury.Get(owner).CashScaled-reserve>=GlobalArenaMoneyScale.FromMoneyMicro(money);
+        if(productiveMoneyMicro>0UL && CanFund(prior,productiveMoneyMicro)!=CanFund(opening,productiveMoneyMicro))
             result|=SuefAiGrowthTrigger.ProductiveAffordabilityChanged;
+        if(logisticsMoneyMicro>0UL && CanFund(prior,logisticsMoneyMicro)!=CanFund(opening,logisticsMoneyMicro))
+            result|=SuefAiGrowthTrigger.LogisticsAffordabilityChanged;
         return result;
     }
 }

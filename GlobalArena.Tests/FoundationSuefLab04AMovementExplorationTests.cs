@@ -2650,6 +2650,49 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Empty(capitalClose10GH15.Publication.Witness.GrowthOrders);
         Console.WriteLine("LAB10G-H15 productive_quote=true native_work=true actual_activation=true exact_debit=true exclusive_action=true");
 
+        // LAB10G-H16: actual cheap terrestrial trade between own adjacent
+        // residents, no speculative traffic and no new world generation.
+        var logisticsRoster10GH16=new PhysicalWorkerRuntimeState(migrationRoster10GG3.Workers.Concat(new[]{
+            new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(3UL),founderOwner,
+                boards.First(p=>p.Value.Contains(migrationPair10GG3.Target)).Key,
+                migrationPair10GG3.Choice.Item,1UL,PhysicalWorkerActivity.Other,1_000_000U,
+                Id(migrationPair10GG3.Target),PhysicalWorkerOccupation.Unassigned)}),true,true);
+        var logisticsGenesis10GH16=SuefGenesisExploration.Create(preparedWorld,roster09L,logisticsRoster10GH16);
+        var logisticsProvider10GH16=new SuefBoundNaturalLogistics(preparedWorld,
+            provider09P.Policy with { Operating=new FoundationNaturalLogisticsCostPreview(1_000UL,0UL,0UL,100_000UL,125_000UL),
+                ConstructionMoneyMicroPerWholeWork=1_000_000UL },
+            primaryProduction:primary10GB,purchasedGrowth:new SuefPurchasedGrowthPricePolicy(ulong.MaxValue));
+        var logisticsAi10GH16=new SuefConsecutiveEconomicSession(logisticsGenesis10GH16,fast10GG3,
+            logisticsProvider10GH16,settlement10GB,cycle10GB);
+        var logisticsOpening10GH16=logisticsAi10GH16.Advance(Array.Empty<SuefFounderStep>());
+        var logisticsPlan10GH16=logisticsAi10GH16.PlanGrowthOnEvents(founderOwner,ulong.MaxValue,0,2,
+            logisticsMoneyMicro:100UL,maxLogisticsChecks:8);
+        var chosen10GH16=logisticsPlan10GH16.SelectedLogistics;
+        Assert.NotNull(chosen10GH16);
+        Assert.Equal(SuefAiGrowthEvidence.InsufficientCash,logisticsPlan10GH16.Assessment!.Evidence);
+        Assert.True(chosen10GH16!.ObservedOwnCargoMicro.Sign>0);
+        Assert.True(chosen10GH16.FreeRateSavingMicro>0UL);
+        Assert.Equal(chosen10GH16.ObservedOwnCargoMicro*chosen10GH16.FreeRateSavingMicro*
+            FoundationPhysicalEconomicAccountingProposal.BasisPoints,chosen10GH16.Score.Quote.IncrementalNetIncomePerTurnScaled);
+        Assert.Equal(100UL,chosen10GH16.RequiredWorkMicro);
+        Assert.Same(logisticsOpening10GH16.State,logisticsAi10GH16.Current);
+        var reserved10GH16=logisticsAi10GH16.PlanGrowthOnEvents(founderOwner,ulong.MaxValue,
+            logisticsOpening10GH16.State.Treasury.Get(founderOwner).CashScaled,2,
+            logisticsMoneyMicro:100UL,maxLogisticsChecks:8);
+        Assert.Null(reserved10GH16.LogisticsCandidate);
+        var logisticsClosed10GH16=logisticsAi10GH16.AdvanceWithAiGrowth(new[]{
+            new SuefAiGrowthRequest(founderOwner,ulong.MaxValue,0,2,LogisticsMoneyMicro:100UL,MaxLogisticsChecks:8)},
+            Array.Empty<SuefGrowthPurchaseDraft>(),Array.Empty<SuefFounderStep>());
+        var road10GH16=Assert.Single(logisticsClosed10GH16.Publication.State.Constructions.Projects);
+        Assert.True(road10GH16.IsActivated);
+        Assert.Equal(chosen10GH16.Funding.Edge,road10GH16.Edge);
+        Assert.Equal(chosen10GH16.RequiredWorkMicro,road10GH16.CompletedWorkMicro);
+        Assert.Equal(chosen10GH16.Builder,Assert.Single(logisticsClosed10GH16.Publication.Witness.Construction).Worker);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(100UL),
+            logisticsClosed10GH16.Publication.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        Assert.Empty(logisticsClosed10GH16.Publication.Witness.GrowthOrders);
+        Console.WriteLine("LAB10G-H16 observed_own_cargo=true free_rate_saving=true reserve=true native_work=true actual_activation=true exact_debit=true");
+
         // Two real birth nodes, with unequal parent counts. No uniform
         // averaging by geography and no partial estimate under a tight budget.
         var targetRegion10GH9=boards.First(p=>p.Value.Contains(migrationPair10GG3.Target)).Key;
