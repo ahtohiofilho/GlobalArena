@@ -1,0 +1,7 @@
+# LAB-10G-H11 — human demographic control
+
+Base #1157 / 4a9d93bcb89b5a0274f730a92e03a04a65e85714: four successful workflows after CS1061 correction; focused kernel job 150587729188.
+
+UI-neutral single-owner controller over existing H6 draft, ready for binding to a top-bar purchase control in a SUEF host. View exposes accepted revision, lifetime acquisitions, eligible count, pending quantity/cost, remaining exact cash, next exact or symbolic price, add/remove availability. Repeated clicks reuse frozen budget; cancel/remove do not touch canonical state. Whole owner movement/funding plan replacement revalidates and preserves old pending intent if rejected. Submit ordinary draft at H10 collective close. Old opening rejects display/edit/submission; explicit new-opening refresh resets pending to zero and reads lifetime price from actual ledger. Failed turn does not reset intent. No parent identity/draw in view, no new money rules, no one-purchase cap, no state/hash/archive or Godot change. Trusted host determines human identity, supplies plan updates, and coordinates close; this internal controller is not a public viewer API or actual graphical button. Existing Godot host uses different state model; no legacy binding attempted. Actual SUEF viewer and host wiring, automatic alternative generation, multi-buy AI and profiling remain pending.
+
+Focused existing integration class: exact click curve, removal/cancel, funding revalidation/rollback, mixed authoritative submission and stale/new opening behavior. No local compile or merge; CI pending.
