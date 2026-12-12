@@ -638,6 +638,7 @@ jobs:
           grep -q 'GA_SUEF_LAB13C_ART_PASS discrete=true original_portraits=true glyphs=true cached=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           grep -q 'GA_SUEF_LAB13D_INSPECT_PASS owner_projection=true read_only=true pending=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           grep -q 'GA_SUEF_LAB13E_ORDERS_PASS native=true cancel=true deferred=true cleared=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
+          grep -q 'GA_SUEF_LAB14A_PRODUCTION_PASS native=true local=true deferred=true cancel=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-lab.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'
