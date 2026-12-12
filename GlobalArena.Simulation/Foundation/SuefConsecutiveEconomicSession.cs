@@ -115,6 +115,23 @@ internal sealed class SuefConsecutiveEconomicSession
         SuefAiGrowthAssessment.Evaluate(this,_previous,_settlement.Demand,owner,horizonMicro,
             minimumCashScaled,maxBirthNodes,alternatives);
 
+    // Event-driven planning boundary. No cached draft survives an opening;
+    // a quiet close returns no decision rather than reusing a stale quote.
+    internal SuefAiGrowthPlanningResult PlanGrowthOnEvents(CivilizationId owner,
+        ulong horizonMicro,System.Numerics.BigInteger minimumCashScaled,int maxBirthNodes,
+        IEnumerable<FoundationEconomicOpportunityQuote>? alternatives=null,bool planningInputsChanged=false)
+    {
+        if(!Current.Civilizations.Civilizations.Contains(owner) || horizonMicro==0UL ||
+            minimumCashScaled.Sign<0 || maxBirthNodes<=0)
+            throw new ArgumentException("Explicit owner, horizon, reserve and positive node budget required.");
+        var price=_provider.PurchasedGrowth??throw new InvalidOperationException("Purchased growth is not enabled.");
+        var prior=_accepted.Count>1?_accepted[^2].State:null;
+        var triggers=SuefAiGrowthEventGate.Detect(Current,prior,_previous,owner,price,
+            minimumCashScaled,planningInputsChanged);
+        return new(triggers,triggers==SuefAiGrowthTrigger.None?null:
+            AssessGrowthOpportunity(owner,horizonMicro,minimumCashScaled,maxBirthNodes,alternatives));
+    }
+
     internal SuefMarginalMigrationAssessment AssessMarginalMigration(SuefFounderStep step,ulong horizonMicro,
         System.Numerics.BigInteger minimumCashScaled)=>
         SuefMarginalMigrationAssessment.Evaluate(_physical,_previous,_provider,_settlement.Demand,_time,
