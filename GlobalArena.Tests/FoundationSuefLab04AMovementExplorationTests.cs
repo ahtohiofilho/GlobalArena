@@ -2436,7 +2436,23 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(founderOwner,winningDraft10GH9.Owner);
         Assert.True(batch10GH9.IsCurrent);
         Assert.Same(aiOpening10GH7.State,aiGrowth10GH7.Current);
-        var aiBought10GH7=aiGrowth10GH7.AdvanceWithGrowthDrafts(batch10GH9.PurchaseDrafts,Array.Empty<SuefFounderStep>());
+        // LAB10G-H10: actual mixed human/AI turn. A human's batch may
+        // contain multiple acquisitions while the AI uses H7's estimate.
+        var human10GH10=aiGrowth10GH7.PrepareGrowthDraft(otherOwner09L).WithQuantity(2UL);
+        Assert.Throws<ArgumentException>(()=>aiGrowth10GH7.AdvanceWithAiGrowth(
+            new[]{founderRequest10GH9,otherRequest10GH9},new[]{human10GH10},Array.Empty<SuefFounderStep>()));
+        Assert.Same(aiOpening10GH7.State,aiGrowth10GH7.Current);
+        var mixed10GH10=aiGrowth10GH7.AdvanceWithAiGrowth(new[]{founderRequest10GH9},
+            new[]{human10GH10},Array.Empty<SuefFounderStep>());
+        var aiBought10GH7=mixed10GH10.Publication;
+        Assert.Empty(mixed10GH10.DeferredOwners);
+        Assert.Equal(founderOwner,Assert.Single(mixed10GH10.Decisions).Owner);
+        Assert.Equal(2UL,aiBought10GH7.State.PurchasedDemography.Get(otherOwner09L).PurchasedWorkers);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(3UL),
+            aiBought10GH7.State.Treasury.Get(otherOwner09L).TotalDemographicPurchaseDebitsScaled);
+        Assert.Equal(2,aiBought10GH7.Witness.GrowthReservations.Count);
+        Assert.Equal(aiOpening10GH7.State.Revision+1UL,aiBought10GH7.State.Revision);
+        Assert.False(human10GH10.IsCurrent);
         Assert.False(batch10GH9.IsCurrent);
         Assert.Throws<InvalidOperationException>(()=>{ _=batch10GH9.PurchaseDrafts; });
         Assert.Equal(1UL,aiBought10GH7.State.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
@@ -2461,6 +2477,20 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.NotNull(changedPlan10GH8.Assessment);
         Assert.Same(noBuy10GH4.State,growthControl10GH4.Current);
         Console.WriteLine("LAB10G-H8 first_close=true quiet_skip=true birth_event=true planner_change=true stale_draft=true detached=true");
+
+        // Explicit same-owner work supersedes speculative growth without
+        // blocking the existing turn. No hidden change to the lifetime ledger.
+        var ownStop10GH10=new SuefLocalActivityOrder(founderOwner,first09L,
+            Id(migrationPair10GG3.Source),PhysicalWorkerActivity.Other);
+        var deferred10GH10=aiGrowth10GH7.AdvanceWithAiGrowth(new[]{founderRequest10GH9},
+            Array.Empty<SuefGrowthPurchaseDraft>(),Array.Empty<SuefFounderStep>(),
+            activityOrders:new[]{ownStop10GH10});
+        Assert.Equal(founderOwner,Assert.Single(deferred10GH10.DeferredOwners));
+        Assert.Empty(deferred10GH10.Decisions);
+        Assert.Empty(deferred10GH10.Publication.Witness.GrowthOrders);
+        Assert.Equal(ownStop10GH10,Assert.Single(deferred10GH10.Publication.Witness.ActivityOrders));
+        Assert.Equal(1UL,deferred10GH10.Publication.State.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
+        Console.WriteLine("LAB10G-H10 mixed_turn=true human_multi_buy=true role_overlap_rejected=true owner_deferral=true ordinary_close=true");
 
         // Two real birth nodes, with unequal parent counts. No uniform
         // averaging by geography and no partial estimate under a tight budget.
