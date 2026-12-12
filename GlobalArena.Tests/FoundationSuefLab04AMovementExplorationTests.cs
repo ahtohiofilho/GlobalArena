@@ -3125,6 +3125,31 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Empty(orePlayer15A.Snapshot().PendingProductiveWork);
         Console.WriteLine("LAB15B mineral_target=true independent_pool=true cancel=true native_activation=true exact_debit=true");
 
+        // LAB15C: owner-local assessment only; no geology from scout or
+        // trade visibility alone, no independent discovery state or turn.
+        var assessment15C=orePlayer15A.Snapshot();
+        var assessedTile15C=Assert.Single(assessment15C.Tiles,n=>n.Tile==target15B.Node);
+        Assert.NotNull(assessedTile15C.LocalMinerals);
+        Assert.Contains(assessedTile15C.LocalMinerals!,m=>m.Mineral==viable15A.Mineral && m.ExtractionViable);
+        Assert.DoesNotContain(assessedTile15C.LocalMinerals!,m=>m.Mineral==absentMineral15B);
+        Assert.Equal(FoundationMineralCommodityCatalog.Minerals.Where(m=>
+            configuredPrimary15A.SupportsTarget(new(target15B.Node,FoundationProductiveActivity.Mining,m))),
+            assessedTile15C.LocalMinerals!.Select(m=>m.Mineral));
+        Assert.All(assessedTile15C.LocalMinerals!,m=>Assert.Equal(
+            configuredPrimary15A.QuoteWithCapital(oreSession15A.Current,founderOwner,target15B.Node,
+                PhysicalWorkerOccupation.Mining,FoundationMineralCommodityCatalog.CommodityFor(m.Mineral)).WholeTurnOutput>0UL,
+            m.ExtractionViable));
+        Assert.Contains(assessment15C.Tiles,n=>n.Tile!=target15B.Node);
+        Assert.All(assessment15C.Tiles.Where(n=>n.Tile!=target15B.Node),n=>Assert.Null(n.LocalMinerals));
+        Assert.All(newGame12B.Player.Snapshot().Tiles,n=>Assert.Null(n.LocalMinerals));
+        var beforeMap15C=oreSession15A.Current;
+        var map15C=orePlayer15A.Map(1L);
+        var mapAssessed15C=Assert.Single(map15C.Tiles,n=>n.State.Tile==target15B.Node);
+        Assert.Equal(assessedTile15C.LocalMinerals!.ToArray(),mapAssessed15C.State.LocalMinerals!.ToArray());
+        Assert.All(map15C.Tiles.Where(n=>n.State.Tile!=target15B.Node),n=>Assert.Null(n.State.LocalMinerals));
+        Assert.Same(beforeMap15C,oreSession15A.Current);
+        Console.WriteLine("LAB15C resident_scope=true absent_distinct=true viable_quote=true read_only=true map_scope=true");
+
         // LAB12C: reuse actual accepted player snapshots; no new turns/world.
         var mapState12C=newGame12B.Player.Snapshot();
         var map12C=newGame12B.Player.Map(1L);

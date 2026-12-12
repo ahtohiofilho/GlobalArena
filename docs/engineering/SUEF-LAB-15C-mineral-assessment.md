@@ -1,0 +1,7 @@
+# LAB-15C — Local mineral assessment presentation
+
+Base #1187 / b23f17efd07563a211f4db4729346d819daa919c: four green workflows, 2/2 focused tests and LAB15B native activation marker. In mineral-enabled profile, present supported occurrence identity and current owner extraction viability only at the actual tile of an own stationary producer/other worker, excluding pending travel. Null means unassessed; empty assessed/no occurrence. Use the same native SupportsTarget and QuoteWithCapital as local funding/production; no grade, world query, depletion, permanent discovery, technology law or state mutation. Inspector lists local names and viability; tactical diamond marker (outline/filled by current viable output) only on assessed occurrences, independent of terrain and infrastructure. No extra test world or turn: existing accepted mineral fixture verifies exact local coverage, absence, quote, map and read-only semantics. Existing basic smoke remains mineral-off; no mineral-enabled visual homologation. Provisional presentation only; leaving a tile removes this local assessment (own infrastructure remains projected separately). No local compile or merge.
+
+## CI correction
+
+Focused job 150718650268 failed compilation under xUnit2030: filtered Assert.NotEmpty used for existential assertion. Replace with Assert.Contains(collection, predicate), preserving the exact requirement for at least one nonresident tile and subsequent null-assessment assertions. No runtime or CI policy changes.
