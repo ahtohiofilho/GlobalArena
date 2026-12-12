@@ -12,7 +12,8 @@ public sealed record FoundationDirectAutonomySearchResult(FoundationCoastalRoute
 public sealed class FoundationDirectAutonomyRoutePreview
 {
     private sealed record Arc(FoundationMixedLocation To, FoundationSpillMixedLink Link,
-        ulong Additive, ulong SeaDistance, ulong Capability);
+        ulong Additive, ulong SeaDistance, ulong Capability,
+        FoundationCoastalRouteStep? GroundWitness);
     private sealed record Label(FoundationMixedLocation At, ulong Base, ulong Distance,
         ulong Capability, ulong Total, Label? Parent, Arc? Via, SuefCoastalScaleQuote? Scale);
 
@@ -75,7 +76,12 @@ public sealed class FoundationDirectAutonomyRoutePreview
             else if (l.Kind == FoundationMixedFreightLinkKind.PortAccess &&
                 from.Kind == FoundationMixedLocationKind.GroundTile)
                 capability = originCapability(l.PortAccess!.Value);
-            _adj[from].Add(new(to, l, additive, d, capability));
+            // A directed ground witness is immutable and depends only on
+            // this frozen seller graph, never on a searched destination.
+            var groundWitness=l.Kind==FoundationMixedFreightLinkKind.Ground
+                ? new FoundationCoastalRouteStep(from.Ordinal,to.Ordinal,additive,l,null)
+                : null;
+            _adj[from].Add(new(to, l, additive, d, capability,groundWitness));
         }
         foreach (var l in links)
         {
@@ -103,6 +109,16 @@ public sealed class FoundationDirectAutonomyRoutePreview
     // witness as stopping the existing single-destination search there.
     public IReadOnlyDictionary<StrategicCellId, FoundationDirectAutonomySearchResult?> FindRoutes(
         StrategicCellId origin, IEnumerable<StrategicCellId> destinations)
+        => FindRoutesCore(origin,destinations,true);
+
+    // Only the witness materialization differs; the frontier and
+    // settlement order are identical on both paths.
+    internal IReadOnlyDictionary<StrategicCellId,FoundationDirectAutonomySearchResult?> FindRoutesReference(
+        StrategicCellId origin,IEnumerable<StrategicCellId> destinations)
+        => FindRoutesCore(origin,destinations,false);
+
+    private IReadOnlyDictionary<StrategicCellId,FoundationDirectAutonomySearchResult?> FindRoutesCore(
+        StrategicCellId origin,IEnumerable<StrategicCellId> destinations,bool compactGroundWitness)
     {
         ArgumentNullException.ThrowIfNull(destinations);
         var start = FoundationMixedLocation.Ground(origin);
@@ -200,6 +216,37 @@ public sealed class FoundationDirectAutonomyRoutePreview
         // deterministic witness and independent nonlinear audit contract.
         FoundationDirectAutonomySearchResult BuildResult(Label winner)
         {
+            if(compactGroundWitness)
+            {
+                int count=0;
+                bool groundOnly=true;
+                for(var at=winner;at.Parent is not null;at=at.Parent)
+                {
+                    if(at.Scale is not null || at.Via?.GroundWitness is null)
+                    { groundOnly=false; break; }
+                    count=checked(count+1);
+                }
+                if(groundOnly)
+                {
+                    // Parent links already establish the exact winning
+                    // order. Fill the result directly from back to front;
+                    // no intermediate chain or duplicate step records.
+                    var directSteps=new FoundationCoastalRouteStep[count];
+                    var at=winner;
+                    for(int i=count-1;i>=0;i--)
+                    {
+                        directSteps[i]=at.Via!.GroundWitness!;
+                        at=at.Parent!;
+                    }
+                    ulong total=0UL;
+                    foreach(var step in directSteps)
+                        total=checked(total+step.CostHalfMicro);
+                    if(total!=winner.Total)
+                        throw new InvalidOperationException("Direct search did not reconcile.");
+                    return new(new(winner.Total,Array.AsReadOnly(directSteps),expandedGround,0,0),
+                        expandedWater,arcs,accepted,prices.Count);
+                }
+            }
             var chain = new List<Label>();
             for (var at = winner; at.Parent is not null; at = at.Parent) chain.Add(at);
             chain.Reverse();
