@@ -23,9 +23,22 @@ public static class FoundationSettledFoodIntake
         FoundationTemporalEconomicTurnInputs temporal,
         IEnumerable<(CivilizationId Buyer, PhysicalTacticalTileId BuyerTile, CommodityId Commodity, ulong GoodsMicro)> deliveries,
         IReadOnlyCollection<CommodityId> foods)
+        => AttributeByPresence(opening.Workers.Workers,
+            temporal.Slices.Select(s => (s.Worker, s.Node, (ulong)s.PresenceMicro)),
+            deliveries, foods,
+            food => temporal.Production.Where(p => p.Commodity == food)
+                .Aggregate(0UL, (sum, p) => checked(sum + p.ProducedMicro)));
+
+    // Shared exact attribution for the native calendar and the accepted
+    // SUEF witness. Explicit census/presence and output, no new food law.
+    internal static FoundationWorkerFoodIntake[] AttributeByPresence(
+        IReadOnlyList<PhysicalWorkerRuntimeRecord> census,
+        IEnumerable<(PhysicalWorkerId Worker, PhysicalTacticalTileId Node, ulong PresenceMicro)> slices,
+        IEnumerable<(CivilizationId Buyer, PhysicalTacticalTileId BuyerTile, CommodityId Commodity, ulong GoodsMicro)> deliveries,
+        IReadOnlyCollection<CommodityId> foods, Func<CommodityId, ulong> produced)
     {
-        var owners = opening.Workers.Workers.ToDictionary(w => w.Id, w => w.Owner);
-        var presence = temporal.Slices.GroupBy(s => (Owner: owners[s.Worker], s.Node))
+        var owners = census.ToDictionary(w => w.Id, w => w.Owner);
+        var presence = slices.GroupBy(s => (Owner: owners[s.Worker], s.Node))
             .ToDictionary(g => g.Key, g => g.GroupBy(s => s.Worker)
                 .Select(w => (Worker: w.Key, Time: w.Aggregate(0UL, (sum, s) => checked(sum + s.PresenceMicro))))
                 .OrderBy(w => w.Worker.Value).ToArray());
@@ -45,7 +58,7 @@ public static class FoundationSettledFoodIntake
             .Select(c => new FoundationWorkerFoodIntake(w.Key, c.Key, c.Value))).ToArray();
         foreach (var food in foods)
             if (rows.Where(r => r.Commodity == food).Aggregate(0UL, (sum, r) => checked(sum + r.ConsumedMicro)) !=
-                temporal.Production.Where(p => p.Commodity == food).Aggregate(0UL, (sum, p) => checked(sum + p.ProducedMicro)))
+                produced(food))
                 throw new InvalidOperationException("Individual food attribution did not conserve settled crop output.");
         return rows;
     }

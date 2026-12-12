@@ -1477,6 +1477,29 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var primaryRestored10GB=SuefEconomicReplayArchive.Read(new MemoryStream(primaryArchive10GB.ToArray()),
             preparedWorld,speed10GB,provider10GB,settlement10GB,cycle10GB);
         Assert.Equal(moved10GB.Hash,genesisHasher.Compute(primaryRestored10GB.Current));
+        // REC-A1: derive actual accepted six-food intake and H without a
+        // new world, calendar, market solve or authoritative mutation.
+        var nutritionA1=moved10GB.ReadNutrition(1_000_000UL,11UL,25UL);
+        Assert.Equal(1UL,nutritionA1.SourceCycle);
+        Assert.Equal(primaryRoster10GB.Workers.Count*6,nutritionA1.Intake.Count);
+        Assert.Equal(primaryRoster10GB.Workers.Count,nutritionA1.Records.Count);
+        Assert.Equal(nutritionA1.Records.ToArray(),
+            primaryRestored10GB.Accepted[0].ReadNutrition(1_000_000UL,11UL,25UL).Records.ToArray());
+        Assert.Equal(nutritionA1.Intake.ToArray(),
+            primaryRestored10GB.Accepted[0].ReadNutrition(1_000_000UL,11UL,25UL).Intake.ToArray());
+        foreach(var foodA1 in cropItems10GB.Values)
+            Assert.Equal(moved10GB.Witness.Lines.Where(l=>l.Commodity==foodA1)
+                .Aggregate(0UL,(sum,l)=>checked(sum+l.GoodsMicro)),nutritionA1.Intake.Where(r=>r.Commodity==foodA1)
+                .Aggregate(0UL,(sum,r)=>checked(sum+r.ConsumedMicro)));
+        Assert.Contains(nutritionA1.Records,r=>r.EfficiencyMicro.Sign>0);
+        Assert.All(nutritionA1.Records,r=>Assert.Equal(
+            FoundationRootNutritionFixedPoint.Evaluate(1_000_000UL,nutritionA1.Intake.Where(i=>i.Worker==r.Worker)
+                .Select(i=>new FoundationRootNutritionInput(i.Commodity,i.ConsumedMicro,1_000_000UL)),11UL,25UL)
+                .EfficiencyMicro,r.EfficiencyMicro));
+        Assert.Null(moved10GB.State.HumanEfficiency);
+        Assert.Equal(moved10GB.Hash,genesisHasher.Compute(moved10GB.State));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>moved10GB.ReadNutrition(0UL,11UL,25UL));
+        Console.WriteLine("RECA1 actual_food=true conserved=true prior_close=true replay_equal=true read_only=true");
         Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(primaryArchive10GB.ToArray()),
             preparedWorld,speed10GB,provider09P,settlement10GB,cycle10GB));
         Assert.Equal(primarySession10GB.Advance(Array.Empty<SuefFounderStep>()).Hash,
@@ -1667,6 +1690,9 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             mineralProvider10GC,settlement10GC,cycle10GC);
         var mineralClose10GC=mineralSession10GC.Advance(Array.Empty<SuefFounderStep>());
         var mineralLot10GC=Assert.Single(mineralClose10GC.Witness.Supply);
+        var noFoodA1=mineralClose10GC.ReadNutrition(1_000_000UL,11UL,25UL);
+        Assert.All(noFoodA1.Intake,r=>Assert.Equal(0UL,r.ConsumedMicro));
+        Assert.All(noFoodA1.Records,r=>Assert.True(r.EfficiencyMicro.IsZero));
         Assert.Equal(founderOwner,mineralLot10GC.Owner);
         Assert.Equal(oreItem10GC,mineralLot10GC.Commodity);
         Assert.Equal(expected10GC,mineralLot10GC.CapacityMicroPerTurn);
