@@ -19,7 +19,8 @@ public partial class SuefLab : Control
     private Control _canvas=null!,_planetCanvas=null!;
     private GaOperationalColumnLayout _column=null!;
     private PanelContainer _unitCard=null!,_contextCard=null!,_planetCard=null!;
-    private Button _cancelMove=null!;
+    private Button _cancelMove=null!,_unitDetails=null!,_terrainDetails=null!;
+    private AcceptDialog _inspector=null!;
     private TextureRect _unitPortrait=null!,_terrainPortrait=null!;
     private bool _actorSelected=true;
     private OptionButton _workers=null!;
@@ -122,7 +123,7 @@ public partial class SuefLab : Control
         _column.Unit.AddNeutralActions("move","cancel","details");
         _column.Context.AddNeutralActions("terrain","connection");
 
-        (PanelContainer Card,VBoxContainer Body) Card(string name,string heading)
+        (PanelContainer Card,VBoxContainer Body,HBoxContainer Header) Card(string name,string heading)
         {
             var frame=new PanelContainer {Name=name,MouseFilter=MouseFilterEnum.Stop};
             frame.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
@@ -130,11 +131,23 @@ public partial class SuefLab : Control
             body.AddThemeConstantOverride("separation",2);
             frame.AddChild(body);
             var title=new Label {Text=heading}; GaVisualFoundation.StyleHudSectionTitle(title);
-            body.AddChild(title);
-            return (frame,body);
+            var header=new HBoxContainer(); body.AddChild(header);
+            title.SizeFlagsHorizontal=SizeFlags.ExpandFill; header.AddChild(title);
+            return (frame,body,header);
+        }
+        _inspector=new AcceptDialog {Title="Details", Exclusive=true};
+        AddChild(_inspector);
+        Button Details(HBoxContainer header,string description,Action show)
+        {
+            var button=new Button {FocusMode=FocusModeEnum.None};
+            GaVisualFoundation.StyleHudAction(button);
+            GaHudWidgets.IconButton(button,"details",description,24f);
+            header.AddChild(button); button.Pressed+=show;
+            return button;
         }
         var unit=Card("GANextUnitSlot","UNIT");
         _unitCard=unit.Card;
+        _unitDetails=Details(unit.Header,"Worker details",()=>OpenInspector(true));
         var unitRow=new HBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};
         unit.Body.AddChild(unitRow);
         _unitPortrait=Portrait(); unitRow.AddChild(_unitPortrait);
@@ -158,6 +171,7 @@ public partial class SuefLab : Control
 
         var context=Card("GANextTerrainSlot","TERRAIN / CONTEXT");
         _contextCard=context.Card;
+        _terrainDetails=Details(context.Header,"Terrain details",()=>OpenInspector(false));
         var terrainRow=new HBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};
         context.Body.AddChild(terrainRow);
         _terrainPortrait=Portrait(); terrainRow.AddChild(_terrainPortrait);
@@ -216,6 +230,7 @@ public partial class SuefLab : Control
     {
         var worker=_actorSelected?_state.Workers.FirstOrDefault(w=>w.Worker==_selected):null;
         _column.Unit.Present(worker is null?null:_unitCard);
+        _unitDetails.Disabled=worker is null;
         _unitPortrait.Texture=worker is null?null:GaEntityArt.WorkerFor(_state.Owner.Value);
         _unitReadout.Text=worker is null?"":$"{worker.Activity} | Tile {worker.Tile.FineStrategicCellId.Value}";
         _move.Disabled=_atlas || worker is null || worker.TravelDestination.HasValue;
@@ -223,11 +238,44 @@ public partial class SuefLab : Control
         _cancelMove.Disabled=worker is null || !_state.PendingMoves.Any(m=>m.Worker==_selected);
         var tile=_selectedTile.HasValue?_state.Tiles.FirstOrDefault(t=>t.Tile==_selectedTile.Value):null;
         _column.Context.Present(tile is null?null:_contextCard);
+        _terrainDetails.Disabled=tile is null;
         _terrainPortrait.Texture=tile is null?null:GaSuefTerrainArt.Read(tile.Terrain);
         _terrainPortrait.TooltipText=tile is null?"":tile.Terrain.ToString();
         _terrainReadout.Text=tile is null?"":$"{tile.Terrain} | Tile {tile.Tile.FineStrategicCellId.Value}\n"+
             (tile.UnitVisible?"Unit visibility":tile.CommercialVisible?"Commercial visibility":"Previously explored");
         _planetReadout.Text=$"Known / visible: {_map.Tiles.Count} tiles | {_map.Regions.Count} regions";
+    }
+
+    // Inspect only the last owner-scoped projection. No commands, full-world
+    // lookup, hidden neighbors or reconstructed economic values.
+    private void OpenInspector(bool unit)
+    {
+        if(unit)
+        {
+            var worker=_actorSelected?_state.Workers.FirstOrDefault(w=>w.Worker==_selected):null;
+            if(worker is null) return;
+            var pending=_state.PendingMoves.Where(m=>m.Worker==worker.Worker).ToArray();
+            _inspector.Title="Worker details";
+            _inspector.DialogText=$"Worker: {worker.Worker.Value}\nActivity: {worker.Activity}\nOccupation: {worker.Occupation}\nCurrent tile: {worker.Tile.FineStrategicCellId.Value}\n"+
+                $"Travel destination: {(worker.TravelDestination.HasValue?worker.TravelDestination.Value.FineStrategicCellId.Value.ToString():"None")}\n"+
+                $"Pending movement: {(pending.Length==0?"None":string.Join(", ",pending.Select(m=>m.Target.FineStrategicCellId.Value)))}";
+        }
+        else
+        {
+            var tile=_selectedTile.HasValue?_map.Tiles.FirstOrDefault(t=>t.State.Tile==_selectedTile.Value):null;
+            if(tile is null) return;
+            var state=tile.State;
+            var boundary=tile.Boundary.ToHashSet();
+            int neighbors=_map.Tiles.Count(t=>t.State.Tile!=state.Tile && t.Boundary.Count(boundary.Contains)==2);
+            int rivers=_map.Rivers.Count(r=>boundary.Contains(r.From)&&boundary.Contains(r.To));
+            int workers=_state.Workers.Count(w=>w.Tile==state.Tile);
+            _inspector.Title="Terrain details";
+            _inspector.DialogText=$"Tile: {state.Tile.FineStrategicCellId.Value}\nTerrain: {state.Terrain}\n"+
+                $"Unit visibility: {(state.UnitVisible?"Yes":"No")}\nCommercial visibility: {(state.CommercialVisible?"Yes":"No")}\n"+
+                $"Known adjacent tiles: {neighbors}\nDisclosed river edges: {rivers}\nOwn workers present: {workers}\n"+
+                "Counts reflect the disclosed player map, not the full world.";
+        }
+        _inspector.PopupCentered(new Vector2I(420,260));
     }
 
     // The inset uses exactly the same disclosed polygons and camera bearing
@@ -545,7 +593,7 @@ public partial class SuefLab : Control
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if(_player is null || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
+        if(_player is null || _inspector.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
         if(key.Keycode==Key.E) Execute(()=>{ _player.Advance(); _moveArmed=false; });
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.G) Execute(ArmMove);
@@ -585,6 +633,25 @@ public partial class SuefLab : Control
                 !ReferenceEquals(_terrainPortrait.Texture,GaSuefTerrainArt.Read(own.Tile.State.Terrain)))
                 throw new InvalidOperationException("Original portrait mapping failed.");
             GaSuefTerrainArt.AssertCatalog();
+            var inspectionBefore=_state;
+            _unitDetails.EmitSignal(Button.SignalName.Pressed);
+            if(!_inspector.Visible || _inspector.Title!="Worker details" ||
+                !_inspector.DialogText.Contains($"Worker: {_selected.Value}") ||
+                !_inspector.DialogText.Contains("Pending movement: None"))
+                throw new InvalidOperationException("Worker inspector failed.");
+            // Global game shortcuts must not advance while inspecting.
+            _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.E});
+            _inspector.Hide();
+            _terrainDetails.EmitSignal(Button.SignalName.Pressed);
+            if(!_inspector.Visible || _inspector.Title!="Terrain details" ||
+                !_inspector.DialogText.Contains($"Terrain: {own.Tile.State.Terrain}") ||
+                !_inspector.DialogText.Contains("Own workers present: 1"))
+                throw new InvalidOperationException("Terrain inspector failed.");
+            _inspector.Hide();
+            if(!ReferenceEquals(inspectionBefore,_state) || _player.Snapshot().Turn!=inspectionBefore.Turn ||
+                !_player.Snapshot().PendingMoves.SequenceEqual(inspectionBefore.PendingMoves))
+                throw new InvalidOperationException("Inspector changed the player state.");
+
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.Tab});
             if(_column.Visible) throw new InvalidOperationException("Panel toggle failed.");
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.Tab});
@@ -634,6 +701,10 @@ public partial class SuefLab : Control
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.G});
             _GuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Right,Position=target.Center});
             if(_state.PendingMoves.Count!=1) throw new InvalidOperationException("Map move callback failed.");
+            _unitDetails.EmitSignal(Button.SignalName.Pressed);
+            if(!_inspector.DialogText.Contains($"Pending movement: {target.Tile.State.Tile.FineStrategicCellId.Value}"))
+                throw new InvalidOperationException("Inspector did not reflect queued movement.");
+            _inspector.Hide();
             _advance.EmitSignal(Button.SignalName.Pressed);
             if(_state.Turn!=2 || _state.Workers.Count!=2 || _state.PendingMoves.Count!=0 ||
                 _player.Growth.LifetimePurchases!=1UL || _player.Growth.PendingQuantity!=0UL ||
@@ -641,6 +712,7 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Verified second close failed.");
             if(_turn.Text!="2" || _population.Text!="2" || _treasury.Text!=FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro))
                 throw new InvalidOperationException("Committed metrics did not refresh.");
+            GD.Print("GA_SUEF_LAB13D_INSPECT_PASS owner_projection=true read_only=true pending=true");
             GD.Print("GA_SUEF_LAB13C_ART_PASS discrete=true original_portraits=true glyphs=true cached=true");
             GD.Print("GA_SUEF_LAB13B_SHELL_PASS fixed_slots=true neutral=true map_separate=true panels=true own_metrics=true");
             GD.Print("GA_SUEF_LAB13A_NAV_PASS modes=true focus_preserved=true drag_read_only=true selection_read_only=true armed_move=true");

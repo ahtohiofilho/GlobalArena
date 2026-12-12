@@ -1,0 +1,5 @@
+# LAB-13D — Owner-scoped read-only inspector
+
+Base #1176 / b8e3207bdf66dfea4c3b7bd38185ef893a8b8c2e. Four workflows green; operator screenshots confirm original worker/terrain portraits, tactical/atlas selection and neutral ESC. Visual debt: actual selected vs neutral card heights differ on the operator viewport; pictograms, contrast and production layout remain provisional. No final aesthetic acceptance.
+
+Add native detail dialogs to the unit and context headers. Read only current SuefPlayerSnapshot and SuefPlayerMap; expose worker identity/activity/occupation/current tile/committed destination/pending movement, and selected tile discrete class, visibility flags, disclosed neighbors and river edges, own worker count. Counts refer to disclosed map only; no hidden world, inference, legacy host, command, worldgen or economic changes. Modal blocks game shortcuts. Reuse existing scoped scene smoke to check native callbacks, data identity, read-only behavior and pending movement. No additional world, full suite, local compile or merge. Detailed economic/connection fields remain deferred until a suitable owner-facing contract is verified.
