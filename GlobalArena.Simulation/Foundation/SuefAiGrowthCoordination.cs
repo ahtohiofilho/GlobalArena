@@ -38,7 +38,7 @@ internal sealed class SuefAiGrowthBatch
     {
         if(rows.Any(r=>r is null || !opening.Civilizations.Civilizations.Contains(r.Owner) ||
             r.HorizonMicro==0UL || r.MinimumCashScaled.Sign<0 || r.MaxBirthNodes<=0) ||
-            rows.Select(r=>r.Owner).Distinct().Count()!=rows.Length)
+            rows.Select(r=>r.Owner).Distinct().Count()!=rows.Count)
             throw new ArgumentException("AI requests require unique actual owners and explicit valid planning inputs.");
     }
 
