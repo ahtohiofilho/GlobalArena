@@ -2577,6 +2577,43 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Same(retried10GH12.Publication.State,aiGrowth10GH7.Current);
         Console.WriteLine("LAB10G-H12 fixed_roles=true failed_turn_keeps_intent=true deferred_retry=true lazy_refresh=true ordinary_submission=true");
 
+        // LAB10G-H14: real G3 terrain opportunity competes with growth
+        // under the same horizon and reserve; use the ordinary turn path.
+        var joint10GH14=new SuefConsecutiveEconomicSession(migrationGenesis10GG3,fast10GG3,
+            aiGrowthProvider10GH7,settlement10GB,cycle10GB);
+        var jointOpening10GH14=joint10GH14.Advance(Array.Empty<SuefFounderStep>());
+        var jointRequest10GH14=founderRequest10GH9 with { MaxMigrationChecks=8 };
+        var jointPlan10GH14=joint10GH14.PlanGrowthOnEvents(founderOwner,100_000_000UL,0,2,maxMigrationChecks:8);
+        Assert.NotNull(jointPlan10GH14.MigrationCandidate);
+        Assert.NotNull(jointPlan10GH14.Assessment!.GrowthQuote);
+        var jointMigrationQuote10GH14=jointPlan10GH14.MigrationCandidate!.Score!.Quote;
+        Assert.Equal(FoundationEconomicOpportunityComparison.Choose(new[]{
+            jointMigrationQuote10GH14,jointPlan10GH14.Assessment.GrowthQuote!},100_000_000UL,
+            jointOpening10GH14.State.Treasury.Get(founderOwner).CashScaled),jointPlan10GH14.Assessment.Preferred);
+        var reserve10GH14=jointOpening10GH14.State.Treasury.Get(founderOwner).CashScaled;
+        var reservedRequest10GH14=jointRequest10GH14 with { MinimumCashScaled=reserve10GH14 };
+        var reservePlan10GH14=joint10GH14.PlanGrowthOnEvents(founderOwner,100_000_000UL,reserve10GH14,2,maxMigrationChecks:8);
+        Assert.Equal(SuefAiGrowthEvidence.InsufficientCash,reservePlan10GH14.Assessment!.Evidence);
+        Assert.NotNull(reservePlan10GH14.SelectedMigration);
+        Assert.Null(reservePlan10GH14.Assessment.PurchaseDraft);
+        var dominant10GH14=jointMigrationQuote10GH14 with {
+            Kind=FoundationEconomicOpportunityKind.ProductiveCapital,
+            IncrementalNetIncomePerTurnScaled=jointMigrationQuote10GH14.IncrementalNetIncomePerTurnScaled+1 };
+        var advisory10GH14=joint10GH14.PlanGrowthOnEvents(founderOwner,100_000_000UL,reserve10GH14,2,
+            new[]{dominant10GH14},maxMigrationChecks:8);
+        Assert.Equal(dominant10GH14,advisory10GH14.Assessment!.Preferred!.Quote);
+        Assert.Null(advisory10GH14.SelectedMigration);
+        Assert.Same(jointOpening10GH14.State,joint10GH14.Current);
+        var jointClosed10GH14=joint10GH14.AdvanceWithAiGrowth(new[]{reservedRequest10GH14},
+            Array.Empty<SuefGrowthPurchaseDraft>(),Array.Empty<SuefFounderStep>());
+        Assert.Equal(reservePlan10GH14.SelectedMigration!.Value,Assert.Single(jointClosed10GH14.Publication.Witness.Commands));
+        Assert.Empty(jointClosed10GH14.Publication.Witness.AutomaticMigrationCommands);
+        Assert.Empty(jointClosed10GH14.Publication.Witness.GrowthOrders);
+        Assert.Equal(0UL,jointClosed10GH14.Publication.State.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
+        Assert.Equal(reservePlan10GH14.SelectedMigration.Value.Target,
+            Assert.Single(jointClosed10GH14.Publication.State.Workers.Workers,w=>w.Id==first09L).TacticalTileId);
+        Console.WriteLine("LAB10G-H14 shared_comparator=true cash_reserve=true advisory_priority=true actual_migration=true exclusive_purchase=true");
+
         // Two real birth nodes, with unequal parent counts. No uniform
         // averaging by geography and no partial estimate under a tight budget.
         var targetRegion10GH9=boards.First(p=>p.Value.Contains(migrationPair10GG3.Target)).Key;
