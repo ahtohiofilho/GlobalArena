@@ -24,7 +24,8 @@ public partial class SuefLab : Control
     private TextureRect _unitPortrait=null!,_terrainPortrait=null!;
     private bool _actorSelected=true;
     private OptionButton _workers=null!;
-    private Button _buy=null!,_remove=null!,_advance=null!;
+    private Button _buy=null!,_remove=null!,_cancelPurchases=null!,_orders=null!,_advance=null!;
+    private AcceptDialog _ordersDialog=null!;
     private bool _smoke;
     // Same north-up controller used by GlobePreview/TacticalContextPreview.
     private readonly CanonicalNorthUpNavigation _navigation=new();
@@ -102,7 +103,15 @@ public partial class SuefLab : Control
             return b;
         }
         _buy=Add(row,"+ Worker",()=>{ if(!_player.TryBuyWorker()) throw new InvalidOperationException("Purchase unavailable."); });
-        _remove=Add(row,"- Purchase",()=>_player.RemoveWorkerPurchase());
+        _orders=Add(row,"Orders",OpenOrders);
+        _ordersDialog=new AcceptDialog {Title="Pending orders",Exclusive=true};
+        AddChild(_ordersDialog);
+        _remove=_ordersDialog.AddButton("Remove one purchase",true,"remove_purchase");
+        _cancelPurchases=_ordersDialog.AddButton("Cancel purchases",true,"cancel_purchases");
+        _ordersDialog.CustomAction+=action=>{
+            if(action.ToString()=="remove_purchase") Execute(()=>_player.RemoveWorkerPurchase());
+            else if(action.ToString()=="cancel_purchases") Execute(_player.CancelPurchases);
+        };
         _mapMode=Add(row,"Map (M)",ToggleMap);
         Add(row,"Panels (Tab)",TogglePanels);
         _advance=Add(row,"End Turn (E)",()=>{ _player.Advance(); _moveArmed=false; });
@@ -167,7 +176,7 @@ public partial class SuefLab : Control
         var actions=new HBoxContainer {Alignment=BoxContainer.AlignmentMode.Center};
         unitInfo.AddChild(actions);
         _move=Add(actions,"Move (G)",ArmMove,"move");
-        _cancelMove=Add(actions,"Cancel move (X)",()=>{_player.CancelMove(_selected);_moveArmed=false;},"cancel");
+        _cancelMove=Add(actions,"Cancel move (X)",CancelSelectedMove,"cancel");
 
         var context=Card("GANextTerrainSlot","TERRAIN / CONTEXT");
         _contextCard=context.Card;
@@ -205,6 +214,35 @@ public partial class SuefLab : Control
         StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,
         MouseFilter=MouseFilterEnum.Ignore
     };
+
+    private void OpenOrders()
+    {
+        RefreshOrders();
+        _ordersDialog.PopupCentered(new Vector2I(480,280));
+    }
+
+    private void RefreshOrders()
+    {
+        var growth=_player.Growth;
+        _orders.Text=$"Orders ({growth.PendingQuantity} / {_state.PendingMoves.Count})";
+        _orders.TooltipText="Pending worker purchases / pending movement orders";
+        _remove.Disabled=!growth.CanRemoveOne;
+        _cancelPurchases.Disabled=!growth.CanRemoveOne;
+        var moves=_state.PendingMoves.Count==0?"None":string.Join("\n",_state.PendingMoves.Select(m=>
+            $"Worker {m.Worker.Value}: {m.Origin.FineStrategicCellId.Value} → {m.Target.FineStrategicCellId.Value}"));
+        _ordersDialog.DialogText=$"Worker purchases: {growth.PendingQuantity}\n"+
+            $"Quoted purchase cost: {FormatMicro(growth.PendingMoneyMicro)}\n"+
+            $"Lifetime purchases (committed): {growth.LifetimePurchases}\n"+
+            $"Movement orders: {_state.PendingMoves.Count}\n{moves}\n\n"+
+            "Purchases and movement orders remain drafts until End Turn.\n"+
+            "Cancel a movement using the selected worker's cancel action.";
+    }
+
+    private void CancelSelectedMove()
+    {
+        _player.CancelMove(_selected);
+        _moveArmed=false;
+    }
 
     private void TogglePanels()
     {
@@ -365,7 +403,8 @@ public partial class SuefLab : Control
         _turn.Text=_state.Turn.ToString();
         _purchasePrice.Text=growth.NextPrice.ExactMoneyMicro is { } exact?FormatMicro(exact):price;
         _purchasePrice.TooltipText=$"Pending {growth.PendingQuantity} | Next price {price} money micro";
-        _buy.Disabled=!growth.CanAddOne; _remove.Disabled=!growth.CanRemoveOne;
+        _buy.Disabled=!growth.CanAddOne;
+        RefreshOrders();
         _mapMode.Text=_atlas?"Tactical (M)":"Map (M)";
         RefreshSelection();
         RequestMapRedraw();
@@ -593,13 +632,13 @@ public partial class SuefLab : Control
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if(_player is null || _inspector.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
+        if(_player is null || _inspector.Visible || _ordersDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
         if(key.Keycode==Key.E) Execute(()=>{ _player.Advance(); _moveArmed=false; });
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.G) Execute(ArmMove);
         else if(key.Keycode==Key.Escape) Execute(()=>{ _moveArmed=false; _selectedTile=null; _actorSelected=false; });
         else if(key.Keycode==Key.Tab) Execute(TogglePanels);
-        else if(key.Keycode==Key.X && _actorSelected) Execute(()=>_player.CancelMove(_selected));
+        else if(key.Keycode==Key.X && _actorSelected) Execute(CancelSelectedMove);
         else return;
         GetViewport().SetInputAsHandled();
     }
@@ -686,6 +725,27 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("First real close or purchase eligibility missing.");
             _buy.EmitSignal(Button.SignalName.Pressed);
             if(_player.Growth.PendingQuantity!=1UL) throw new InvalidOperationException("Purchase callback failed.");
+            var draftCash=_state.CashScaled;
+            var lifetimeBefore=_player.Growth.LifetimePurchases;
+            _orders.EmitSignal(Button.SignalName.Pressed);
+            if(!_ordersDialog.Visible || !_ordersDialog.DialogText.Contains("Worker purchases: 1") ||
+                !_ordersDialog.DialogText.Contains($"Quoted purchase cost: {FormatMicro(_player.Growth.PendingMoneyMicro)}") ||
+                _remove.Disabled || _cancelPurchases.Disabled)
+                throw new InvalidOperationException("Native pending purchase display failed.");
+            _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.E});
+            _remove.EmitSignal(Button.SignalName.Pressed);
+            if(_player.Growth.PendingQuantity!=0UL || !_remove.Disabled || !_cancelPurchases.Disabled)
+                throw new InvalidOperationException("Remove purchase callback failed.");
+            _ordersDialog.Hide();
+            _buy.EmitSignal(Button.SignalName.Pressed);
+            _orders.EmitSignal(Button.SignalName.Pressed);
+            _cancelPurchases.EmitSignal(Button.SignalName.Pressed);
+            if(_player.Growth.PendingQuantity!=0UL || _state.Turn!=1 ||
+                _state.CashScaled!=draftCash || _player.Growth.LifetimePurchases!=lifetimeBefore ||
+                !_ordersDialog.DialogText.Contains("Worker purchases: 0"))
+                throw new InvalidOperationException("Cancel purchases changed committed state.");
+            _ordersDialog.Hide();
+            _buy.EmitSignal(Button.SignalName.Pressed);
             // Exercise an actual native map click on a neighboring land
             // polygon. Boundary identity proves adjacency, not route cost.
             var view=Project();
@@ -701,6 +761,18 @@ public partial class SuefLab : Control
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.G});
             _GuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Right,Position=target.Center});
             if(_state.PendingMoves.Count!=1) throw new InvalidOperationException("Map move callback failed.");
+            _orders.EmitSignal(Button.SignalName.Pressed);
+            if(!_ordersDialog.DialogText.Contains("Movement orders: 1") ||
+                !_ordersDialog.DialogText.Contains($"Worker {_selected.Value}:"))
+                throw new InvalidOperationException("Movement order summary failed.");
+            _ordersDialog.Hide();
+            _cancelMove.EmitSignal(Button.SignalName.Pressed);
+            if(_state.PendingMoves.Count!=0 || _player.Growth.PendingQuantity!=1UL ||
+                _state.CashScaled!=draftCash || _state.Turn!=1)
+                throw new InvalidOperationException("Cancel move did not preserve purchase and committed state.");
+            _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.G});
+            _GuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Right,Position=target.Center});
+            if(_state.PendingMoves.Count!=1) throw new InvalidOperationException("Requeue after cancellation failed.");
             _unitDetails.EmitSignal(Button.SignalName.Pressed);
             if(!_inspector.DialogText.Contains($"Pending movement: {target.Tile.State.Tile.FineStrategicCellId.Value}"))
                 throw new InvalidOperationException("Inspector did not reflect queued movement.");
@@ -712,6 +784,9 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Verified second close failed.");
             if(_turn.Text!="2" || _population.Text!="2" || _treasury.Text!=FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro))
                 throw new InvalidOperationException("Committed metrics did not refresh.");
+            if(!_ordersDialog.DialogText.Contains("Worker purchases: 0") || !_ordersDialog.DialogText.Contains("Movement orders: 0"))
+                throw new InvalidOperationException("Published orders did not clear.");
+            GD.Print("GA_SUEF_LAB13E_ORDERS_PASS native=true cancel=true deferred=true cleared=true");
             GD.Print("GA_SUEF_LAB13D_INSPECT_PASS owner_projection=true read_only=true pending=true");
             GD.Print("GA_SUEF_LAB13C_ART_PASS discrete=true original_portraits=true glyphs=true cached=true");
             GD.Print("GA_SUEF_LAB13B_SHELL_PASS fixed_slots=true neutral=true map_separate=true panels=true own_metrics=true");
