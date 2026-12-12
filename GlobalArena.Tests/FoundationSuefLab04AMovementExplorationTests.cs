@@ -1730,6 +1730,45 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             autoRestored10GF.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine($"LAB10G-F1 idle_allocated={autoWorker10GF.Commodity.Value} explicit_priority=true exact_presence=true replay_equal=true");
 
+        // LAB10G-F2: explicit trigger, strictly positive net marginal
+        // change after removing incumbent supply, no routine active scan.
+        var reassessDemand10GF2=new FoundationActivityCommodityDemandPolicy(items10GB,
+            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(p=>items10GB.Select(i=>
+                new FoundationActivityCommodityDemandCoefficient(p,i,i==wood10GB?100_000_000UL:1_000_000UL))));
+        var reassessSettlement10GF2=new FoundationAuthoritativeEconomicSettlementPolicy(reassessDemand10GF2,cargo10GB,tax09Q);
+        var reassess10GF2=new SuefConsecutiveEconomicSession(primaryGenesis10GB,speed10GB,
+            autoProvider10GF,reassessSettlement10GF2,cycle10GB);
+        var unchanged10GF2=reassess10GF2.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(maize10GB,Assert.Single(unchanged10GF2.State.Workers.Workers,w=>w.Id==first09L).Commodity);
+        var planned10GF2=SuefIdleLocalAllocation.Plan(unchanged10GF2.State,primary10GB,
+            reassessDemand10GF2,new HashSet<PhysicalWorkerId>(),true);
+        Assert.Equal(wood10GB,Assert.Single(planned10GF2,o=>o.Worker==first09L).Commodity);
+        var reallocated10GF2=reassess10GF2.Advance(Array.Empty<SuefFounderStep>(),reassessActive:true);
+        Assert.True(reallocated10GF2.Witness.ReassessActive);
+        var changedWorker10GF2=Assert.Single(reallocated10GF2.State.Workers.Workers,w=>w.Id==first09L);
+        Assert.Equal(wood10GB,changedWorker10GF2.Commodity);
+        Assert.Equal(Id(source10GB),changedWorker10GF2.TacticalTileId);
+        Assert.Equal(3_000_000UL,reallocated10GF2.Witness.Timeline.Aggregate(0UL,(sum,s)=>sum+s.DurationMicro));
+        Assert.DoesNotContain(reallocated10GF2.Witness.Supply,l=>l.Commodity==maize10GB);
+        var stable10GF2=reassess10GF2.Advance(Array.Empty<SuefFounderStep>(),reassessActive:true);
+        Assert.Equal(wood10GB,Assert.Single(stable10GF2.State.Workers.Workers,w=>w.Id==first09L).Commodity);
+        var explicitHold10GF2=new SuefConsecutiveEconomicSession(primaryGenesis10GB,speed10GB,
+            autoProvider10GF,reassessSettlement10GF2,cycle10GB);
+        var stop10GF2=new SuefLocalActivityOrder(founderOwner,first09L,Id(source10GB),PhysicalWorkerActivity.Other);
+        var stopped10GF2=explicitHold10GF2.Advance(Array.Empty<SuefFounderStep>(),activityOrders:new[]{stop10GF2},reassessActive:true);
+        Assert.Equal(PhysicalWorkerActivity.Other,Assert.Single(stopped10GF2.State.Workers.Workers,w=>w.Id==first09L).Activity);
+        var disabled10GF2=new SuefConsecutiveEconomicSession(primaryGenesis10GB,speed10GB,
+            provider10GB,reassessSettlement10GF2,cycle10GB);
+        Assert.Throws<InvalidOperationException>(()=>disabled10GF2.Advance(Array.Empty<SuefFounderStep>(),reassessActive:true));
+        using var reassessArchive10GF2=new MemoryStream();
+        SuefEconomicReplayArchive.Write(reassessArchive10GF2,reassess10GF2);
+        var reassessRestored10GF2=SuefEconomicReplayArchive.Read(new MemoryStream(reassessArchive10GF2.ToArray()),
+            preparedWorld,speed10GB,autoProvider10GF,reassessSettlement10GF2,cycle10GB);
+        Assert.Equal(stable10GF2.Hash,genesisHasher.Compute(reassessRestored10GF2.Current));
+        Assert.Equal(reassess10GF2.Advance(Array.Empty<SuefFounderStep>(),reassessActive:true).Hash,
+            reassessRestored10GF2.Advance(Array.Empty<SuefFounderStep>(),reassessActive:true).Hash);
+        Console.WriteLine("LAB10G-F2 active_reallocation=true explicit_trigger=true opportunity_cost=true manual_priority=true replay_equal=true");
+
 
 
 

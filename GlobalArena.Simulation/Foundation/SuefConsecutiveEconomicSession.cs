@@ -55,9 +55,9 @@ internal sealed class SuefConsecutiveEconomicSession
         IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
         IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
         IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
-        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null)
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false)
     {
-        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction,occupationOrders);
+        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive);
         return AdvanceVerified(proposal.Witness);
     }
 
