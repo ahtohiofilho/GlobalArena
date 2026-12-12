@@ -40,6 +40,36 @@ internal sealed class SuefConsecutiveEconomicSession
         return SuefDemographicPlan.Evaluate(opening,_previous,_provider.Geography,cadence);
     }
 
+    // Prepare once per accepted opening or change to the owner's pending
+    // movement/funding plan. Repeated button clicks quote the frozen budget,
+    // with no new calendar, market solve, draw, or state publication.
+    internal SuefGrowthPurchaseBudget PreviewGrowthBudget(CivilizationId owner,
+        IEnumerable<SuefFounderStep>? movement=null,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null)
+    {
+        var price=_provider.PurchasedGrowth ?? throw new InvalidOperationException("Purchased growth is not enabled.");
+        if(!Current.Civilizations.Civilizations.Contains(owner))
+            throw new ArgumentException("Unknown civilization purchase scope.");
+        var steps=movement?.ToArray()??Array.Empty<SuefFounderStep>();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        if(steps.Any(s=>s.Owner!=owner) || ground.Any(o=>o is null || o.Investor!=owner) ||
+            productive.Any(o=>o is null || o.Investor!=owner))
+            throw new ArgumentException("Growth preview accepts only the owner's private plan.");
+        if(Current.Workers.Workers.Any(w=>w.BirthWaitTurns.HasValue || w.UniformCityDemography))
+            throw new InvalidOperationException("Purchased growth cannot use reproductive waiting counters.");
+        var calendar=SuefPhysicalCalendar.Evaluate(_physical,steps,_time,_settlement.Demand,
+            ground,_provider,productiveFunding:productive);
+        var account=Current.PurchasedDemography.IsInitialized?Current.PurchasedDemography.Get(owner):
+            new FoundationPurchasedDemographyAccount(owner,(ulong)Current.Workers.Workers.Count(w=>w.Owner==owner),0UL);
+        var cash=Current.Treasury.HasClosedEconomicCycle?
+            System.Numerics.BigInteger.Min(Current.Treasury.Get(owner).CashScaled,calendar.Ending.Treasury.Get(owner).CashScaled):
+            System.Numerics.BigInteger.Zero;
+        return new SuefGrowthPurchaseBudget(owner,Current.Revision,price,account,cash,
+            SuefPurchasedGrowthAdmission.EligibleParents(calendar.Ending,_provider.Geography,owner).Length);
+    }
+
     internal SuefMarginalMigrationAssessment AssessMarginalMigration(SuefFounderStep step,ulong horizonMicro,
         System.Numerics.BigInteger minimumCashScaled)=>
         SuefMarginalMigrationAssessment.Evaluate(_physical,_previous,_provider,_settlement.Demand,_time,
