@@ -1131,6 +1131,45 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             restored10E.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine($"LAB10E-A coast={coastEdge10E.FineStrategicEdgeId.Value} natural_half={oldScale10E.PhysicalHalfMicro} active_half={newScale10E.PhysicalHalfMicro} owner_retained=true ground_unchanged=true replay_equal=true");
 
+        // LAB14C2: reuse this exact coastal fixture and native calendar.
+        // Player-facing admission distinguishes a port from a land crossing;
+        // the underlying asset identity and construction ledger are unchanged.
+        var coastPlayerProvider14C2=new SuefBoundNaturalLogistics(preparedWorld,
+            fundingProvider10D.Policy,purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL));
+        var coastPlayerSession14C2=new SuefConsecutiveEconomicSession(initial10C,speed10C,
+            coastPlayerProvider14C2,settlement09Q,cyclePolicy09Q);
+        var coastPlayer14C2=new SuefPlayerSession(coastPlayerSession14C2,founderOwner,new[]{
+            new SuefAiGrowthRequest(otherOwner09L,1UL,0,2)});
+        var portChoice14C2=Assert.Single(coastPlayer14C2.GroundChoices(first09L),c=>c.Edge==coastEdge10E);
+        Assert.True(portChoice14C2.IsCoastal);
+        Assert.True(portChoice14C2.CanFund);
+        Assert.False(portChoice14C2.CanWork);
+        Assert.Empty(coastPlayer14C2.GroundChoices(new PhysicalWorkerId(2UL)));
+        Assert.All(coastPlayer14C2.GroundChoices(first09L),c=>{
+            Assert.Contains(c.Neighbor,coastPlayer14C2.Snapshot().Tiles.Select(n=>n.Tile));
+            Assert.Equal(Open09P(c.Neighbor.FineStrategicCellId),c.IsCoastal);
+        });
+        coastPlayer14C2.Advance();
+        var beforePort14C2=coastPlayerSession14C2.Current;
+        coastPlayer14C2.QueueGroundFunding(first09L,coastEdge10E,1UL);
+        coastPlayer14C2.QueueGroundWork(first09L,coastEdge10E);
+        Assert.Same(beforePort14C2,coastPlayerSession14C2.Current);
+        coastPlayer14C2.CancelGroundFunding(coastEdge10E);
+        Assert.Empty(coastPlayer14C2.Snapshot().PendingGroundWork);
+        Assert.Empty(coastPlayer14C2.Snapshot().PendingGroundFunding);
+        coastPlayer14C2.QueueGroundFunding(first09L,coastEdge10E,1UL);
+        coastPlayer14C2.QueueGroundWork(first09L,coastEdge10E);
+        coastPlayer14C2.Advance();
+        var builtPort14C2=Assert.Single(coastPlayer14C2.Snapshot().OwnGroundProjects);
+        Assert.Equal(coastEdge10E,builtPort14C2.Edge);
+        Assert.Null(builtPort14C2.SuefRiverBank);
+        Assert.True(builtPort14C2.IsActivated);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),
+            coastPlayerSession14C2.Current.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        Assert.Empty(coastPlayer14C2.Snapshot().PendingGroundWork);
+        Assert.Empty(coastPlayer14C2.Snapshot().PendingGroundFunding);
+        Console.WriteLine("LAB14C2 native_port=true owner_scope=true cancel=true same_turn=true exact_debit=true");
+
         // LAB10E-B: three independent projects on one real reach. Complete
         // bank A only, then bank B and ground; no capital leakage.
         var reachEdge10EB=new PhysicalTacticalEdgeId(topology.Parameters,river10CB.Id);

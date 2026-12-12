@@ -258,7 +258,7 @@ public partial class SuefLab : Control
         body.AddChild(_fundActivity);
         _fundAmount=new LineEdit {PlaceholderText="Amount in money micro (1,000,000 = 1 money)"};
         body.AddChild(_fundAmount);
-        _groundOpen=new Button {Text="Ground logistics"};
+        _groundOpen=new Button {Text="Edge logistics"};
         body.AddChild(_groundOpen);
         _groundOpen.Pressed+=()=>{_investmentDialog.Hide(); OpenGround();};
         body.AddChild(new Label {Text="Construction this turn"});
@@ -298,7 +298,7 @@ public partial class SuefLab : Control
 
     private void ComposeGroundDialog()
     {
-        _groundDialog=new AcceptDialog {Title="Ground logistics",Exclusive=true};
+        _groundDialog=new AcceptDialog {Title="Edge logistics",Exclusive=true};
         AddChild(_groundDialog);
         var body=new VBoxContainer {CustomMinimumSize=new Vector2(420,0)};
         _groundDialog.AddChild(body);
@@ -340,7 +340,7 @@ public partial class SuefLab : Control
         for(int i=0;i<_groundChoices.Count;i++)
         {
             var choice=_groundChoices[i];
-            _groundEdge.AddItem($"To tile {choice.Neighbor.FineStrategicCellId.Value} | edge {choice.Edge.FineStrategicEdgeId.Value}",i);
+            _groundEdge.AddItem($"{(choice.IsCoastal?"Port":"Ground")} | to tile {choice.Neighbor.FineStrategicCellId.Value} | edge {choice.Edge.FineStrategicEdgeId.Value}",i);
             if(prior==choice.Edge) _groundEdge.Select(i);
         }
         if(_groundEdge.Selected<0 && _groundChoices.Count>0) _groundEdge.Select(0);
@@ -358,7 +358,8 @@ public partial class SuefLab : Control
         _groundCancelWork.Disabled=!_state.PendingGroundWork.Any(o=>o.Worker==_selected);
         var projects=choice is null?Array.Empty<FoundationConstructionProject>():
             _state.OwnGroundProjects.Where(p=>p.Edge==choice.Edge).ToArray();
-        _groundReadout.Text="Known land-land connections only.\n"+
+        _groundReadout.Text="Known ground and open-water coastal connections.\n"+
+            (choice?.IsCoastal==true?"Maritime port (land-sea edge).\n":"")+
             (draft is null?"":$"Draft funding: {FormatMicro(draft.MoneyMicro)}\n")+
             string.Join("\n",projects.Select(p=>$"Capital {FormatMicro(p.FundedMoneyMicro)} | work {p.CompletedWorkMicro}/{p.RequiredWorkMicro}"+(p.IsActivated?" (active)":" (funded)")))+
             "\nFunding debits at End Turn; assigned work activates completed capital.";
@@ -436,7 +437,7 @@ public partial class SuefLab : Control
             string.Join("\n",_state.PendingProductiveFunding.Select(o=>$"{o.Target.Activity} @ {o.Target.Node.FineStrategicCellId.Value}: {FormatMicro(o.MoneyMicro)}"))+"\n"+
             $"Construction assignments: {_state.PendingProductiveWork.Count}\n"+
             string.Join("\n",_state.PendingProductiveWork.Select(o=>$"Worker {o.Worker.Value}: {o.Target.Activity} @ {o.Target.Node.FineStrategicCellId.Value}"))+"\n"+
-            $"Ground funding: {_state.PendingGroundFunding.Count} | Ground work: {_state.PendingGroundWork.Count}\n"+
+            $"Edge funding: {_state.PendingGroundFunding.Count} | Edge work: {_state.PendingGroundWork.Count}\n"+
             "All orders remain drafts until End Turn.\n"+
             "Cancel a movement using the selected worker's cancel action.";
     }
@@ -1084,8 +1085,13 @@ public partial class SuefLab : Control
             GD.Print("GA_SUEF_LAB14B2_WORK_PASS native=true same_turn=true cancel=true activated=true");
             _investment.EmitSignal(Button.SignalName.Pressed);
             _groundOpen.EmitSignal(Button.SignalName.Pressed);
-            if(!_groundDialog.Visible || _groundChoices.Count==0 || _groundFund.Disabled)
+            int groundIndex=_groundChoices.ToList().FindIndex(c=>!c.IsCoastal && c.CanFund);
+            if(!_groundDialog.Visible || groundIndex<0)
                 throw new InvalidOperationException("Known ground funding unavailable.");
+            _groundEdge.Select(groundIndex);
+            UpdateGroundButtons();
+            if(_groundFund.Disabled || !_groundEdge.GetItemText(groundIndex).StartsWith("Ground |"))
+                throw new InvalidOperationException("Ground edge type display failed.");
             var edge=_groundChoices[_groundEdge.Selected].Edge;
             var cashBeforeGround=_state.CashScaled;
             _groundAmount.Text="1";
