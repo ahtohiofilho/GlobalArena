@@ -133,17 +133,37 @@ internal sealed class SuefConsecutiveEconomicSession
     // a quiet close returns no decision rather than reusing a stale quote.
     internal SuefAiGrowthPlanningResult PlanGrowthOnEvents(CivilizationId owner,
         ulong horizonMicro,System.Numerics.BigInteger minimumCashScaled,int maxBirthNodes,
-        IEnumerable<FoundationEconomicOpportunityQuote>? alternatives=null,bool planningInputsChanged=false)
+        IEnumerable<FoundationEconomicOpportunityQuote>? alternatives=null,bool planningInputsChanged=false,
+        int maxMigrationChecks=0)
     {
         if(!Current.Civilizations.Civilizations.Contains(owner) || horizonMicro==0UL ||
-            minimumCashScaled.Sign<0 || maxBirthNodes<=0)
+            minimumCashScaled.Sign<0 || maxBirthNodes<=0 || maxMigrationChecks<0)
             throw new ArgumentException("Explicit owner, horizon, reserve and positive node budget required.");
         var price=_provider.PurchasedGrowth??throw new InvalidOperationException("Purchased growth is not enabled.");
+        if(maxMigrationChecks>0 && _provider.AutomaticMigration is not null)
+            throw new InvalidOperationException("Joint comparison cannot coexist with independent automatic migration.");
         var prior=_accepted.Count>1?_accepted[^2].State:null;
         var triggers=SuefAiGrowthEventGate.Detect(Current,prior,_previous,owner,price,
-            minimumCashScaled,planningInputsChanged);
-        return new(triggers,triggers==SuefAiGrowthTrigger.None?null:
-            AssessGrowthOpportunity(owner,horizonMicro,minimumCashScaled,maxBirthNodes,alternatives));
+            minimumCashScaled,planningInputsChanged,maxMigrationChecks>0);
+        if(triggers==SuefAiGrowthTrigger.None) return new(triggers,null);
+        if(maxMigrationChecks==0)
+            return new(triggers,AssessGrowthOpportunity(owner,horizonMicro,minimumCashScaled,maxBirthNodes,alternatives));
+
+        var other=alternatives?.ToArray()??Array.Empty<FoundationEconomicOpportunityQuote>();
+        if(other.Any(q=>q is null || q.Kind==FoundationEconomicOpportunityKind.Expansion))
+            throw new ArgumentException("Joint comparison supplies its own expansion alternative.");
+        // No search in unsupported mineral/efficiency profiles. The existing
+        // migration model assumes an occupation-independent local proxy.
+        SuefMarginalMigrationAssessment? migration=null;
+        if(_provider.PrimaryProduction is { Minerals:null } && _provider.AutomaticIdleAllocation &&
+            Current.HumanEfficiency is null && _settlement.Demand.Commodities.All(item=>
+                Enum.GetValues<FoundationPhysicalDemandProfile>()
+                    .Select(p=>_settlement.Demand.IntensityMicroPerWorker(p,item)).Distinct().Count()==1))
+            migration=SuefAutomaticMigrationPlanner.FindBest(_physical,_previous,_provider,_settlement.Demand,
+                _time,owner,horizonMicro,minimumCashScaled,maxMigrationChecks,
+                new HashSet<PhysicalTacticalTileId>(),true);
+        var competing=migration?.Score is { } score?other.Append(score.Quote):other;
+        return new(triggers,AssessGrowthOpportunity(owner,horizonMicro,minimumCashScaled,maxBirthNodes,competing),migration);
     }
 
     // Host-facing batch planner. Only explicitly named AI owners are
@@ -207,7 +227,9 @@ internal sealed class SuefConsecutiveEconomicSession
         var deferredSet=deferred.ToHashSet();
         var batch=PlanAiGrowthBatch(requests.Where(r=>!deferredSet.Contains(r.Owner)));
         var drafts=humans.Concat(batch.PurchaseDrafts).ToArray();
-        var publication=AdvanceWithGrowthDrafts(drafts,steps,ground,work,services,local,
+        var selectedMoves=batch.Decisions.Select(d=>d.Result.SelectedMigration)
+            .Where(step=>step.HasValue).Select(step=>step.GetValueOrDefault());
+        var publication=AdvanceWithGrowthDrafts(drafts,steps.Concat(selectedMoves),ground,work,services,local,
             productive,productiveWork,occupations,reassessActive);
         return new(publication,batch.Decisions,Array.AsReadOnly(deferred));
     }

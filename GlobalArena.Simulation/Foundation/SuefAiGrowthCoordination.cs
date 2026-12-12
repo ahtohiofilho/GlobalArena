@@ -8,7 +8,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed record SuefAiGrowthRequest(CivilizationId Owner,ulong HorizonMicro,
     BigInteger MinimumCashScaled,int MaxBirthNodes,
     IReadOnlyList<FoundationEconomicOpportunityQuote>? Alternatives=null,
-    bool PlanningInputsChanged=false);
+    bool PlanningInputsChanged=false,int MaxMigrationChecks=0);
 
 internal sealed record SuefAiGrowthOwnerDecision(CivilizationId Owner,SuefAiGrowthPlanningResult Result);
 
@@ -37,7 +37,7 @@ internal sealed class SuefAiGrowthBatch
     internal static void RequireValidRequests(WorldState opening,IReadOnlyList<SuefAiGrowthRequest> rows)
     {
         if(rows.Any(r=>r is null || !opening.Civilizations.Civilizations.Contains(r.Owner) ||
-            r.HorizonMicro==0UL || r.MinimumCashScaled.Sign<0 || r.MaxBirthNodes<=0) ||
+            r.HorizonMicro==0UL || r.MinimumCashScaled.Sign<0 || r.MaxBirthNodes<=0 || r.MaxMigrationChecks<0) ||
             rows.Select(r=>r.Owner).Distinct().Count()!=rows.Count)
             throw new ArgumentException("AI requests require unique actual owners and explicit valid planning inputs.");
     }
@@ -52,7 +52,7 @@ internal sealed class SuefAiGrowthBatch
         RequireValidRequests(opening,rows);
         var decisions=rows.OrderBy(r=>r.Owner.Value).Select(r=>new SuefAiGrowthOwnerDecision(r.Owner,
             session.PlanGrowthOnEvents(r.Owner,r.HorizonMicro,r.MinimumCashScaled,r.MaxBirthNodes,
-                r.Alternatives,r.PlanningInputsChanged))).ToArray();
+                r.Alternatives,r.PlanningInputsChanged,r.MaxMigrationChecks))).ToArray();
         if(!ReferenceEquals(session.Current,opening))
             throw new InvalidOperationException("Opening changed during collective AI planning.");
         return new(session,opening,decisions);

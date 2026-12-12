@@ -8,11 +8,15 @@ namespace GlobalArena.Simulation.Foundation;
 internal enum SuefAiGrowthTrigger
 {
     None=0, FirstAcceptedClose=1, WorkforceChanged=2, LocalEconomicEvent=4,
-    AffordabilityChanged=8, PlanningInputsChanged=16
+    AffordabilityChanged=8, PlanningInputsChanged=16, MigrationReserveChanged=32
 }
 
 internal sealed record SuefAiGrowthPlanningResult(SuefAiGrowthTrigger Triggers,
-    SuefAiGrowthAssessment? Assessment);
+    SuefAiGrowthAssessment? Assessment,SuefMarginalMigrationAssessment? MigrationCandidate=null)
+{
+    internal SuefFounderStep? SelectedMigration=>MigrationCandidate is { Score: { } score } candidate &&
+        Assessment?.Preferred?.Quote==score.Quote?candidate.Step:null;
+}
 
 /// <summary>Read only accepted openings and existing economic event evidence.
 /// A cheap eligibility/economic-signature check precedes the H7 marginal
@@ -23,7 +27,7 @@ internal static class SuefAiGrowthEventGate
 {
     internal static SuefAiGrowthTrigger Detect(WorldState opening,WorldState? prior,
         SuefFirstEconomicPublication? accepted,CivilizationId owner,
-        SuefPurchasedGrowthPricePolicy price,BigInteger reserve,bool planningInputsChanged)
+        SuefPurchasedGrowthPricePolicy price,BigInteger reserve,bool planningInputsChanged,bool compareMigration=false)
     {
         if(accepted is null) return SuefAiGrowthTrigger.None;
         if(!ReferenceEquals(accepted.State,opening))
@@ -56,6 +60,10 @@ internal static class SuefAiGrowthEventGate
                 spendable/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro).HasValue;
         }
         if(Affordable(prior)!=Affordable(opening)) result|=SuefAiGrowthTrigger.AffordabilityChanged;
+        bool ReserveSatisfied(WorldState state)=>state.Treasury.HasClosedEconomicCycle &&
+            state.Treasury.Get(owner).CashScaled>=reserve;
+        if(compareMigration && ReserveSatisfied(prior)!=ReserveSatisfied(opening))
+            result|=SuefAiGrowthTrigger.MigrationReserveChanged;
         return result;
     }
 }

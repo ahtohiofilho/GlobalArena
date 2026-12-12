@@ -56,7 +56,7 @@ internal sealed class SuefDemographicInteractionHost
 
     private static bool Changed(SuefAiGrowthRequest before,SuefAiGrowthRequest next)=>
         before.HorizonMicro!=next.HorizonMicro || before.MinimumCashScaled!=next.MinimumCashScaled ||
-        before.MaxBirthNodes!=next.MaxBirthNodes ||
+        before.MaxBirthNodes!=next.MaxBirthNodes || before.MaxMigrationChecks!=next.MaxMigrationChecks ||
         !(before.Alternatives??Array.Empty<FoundationEconomicOpportunityQuote>())
             .SequenceEqual(next.Alternatives??Array.Empty<FoundationEconomicOpportunityQuote>());
 
