@@ -91,7 +91,7 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<SuefLocalActivityOrder>? activityOrders=null,
         IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
-        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null)
+        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -163,13 +163,14 @@ internal sealed class SuefPhysicalCalendar
         // this point funding may be reserved, but no work has activated new
         // capital. No modification of the shared temporal projection law.
         bool automatic=fundingProvider?.AutomaticIdleAllocation==true;
+        if(reassessActive && !automatic) throw new InvalidOperationException("Active reassessment requires automatic allocation policy.");
         if(automatic)
         {
             var excluded=steps.Select(s=>s.Worker).Concat(local.Select(o=>o.Worker))
                 .Concat(occupations.Select(o=>o.Worker)).Concat(productiveWork.Select(a=>a.Worker))
                 .Concat((construction??Array.Empty<FoundationConstructionWorkerAssignment>()).Select(a=>a.Worker))
                 .Concat(beginning.EdgeTravels.Pending.Select(p=>p.Worker)).ToHashSet();
-            var planned=SuefIdleLocalAllocation.Plan(fork.Current,fundingProvider!.PrimaryProduction!,demand,excluded);
+            var planned=SuefIdleLocalAllocation.Plan(fork.Current,fundingProvider!.PrimaryProduction!,demand,excluded,reassessActive);
             foreach(var order in planned)
                 fork.ApplyVerifiedLocalOccupation(order.Owner,order.Worker,order.Node,order.Occupation,order.Commodity);
         }
