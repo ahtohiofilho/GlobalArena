@@ -40,6 +40,7 @@ public partial class SuefLab : Control
     private OptionButton _workers=null!;
     private Button _buy=null!,_remove=null!,_cancelPurchases=null!,_orders=null!,_advance=null!;
     private AcceptDialog _ordersDialog=null!,_economyDialog=null!;
+    private Label _ordersReadout=null!;
     private Button _economy=null!,_menu=null!,_exitLab=null!;
     private AcceptDialog _sessionMenu=null!;
     private ConfirmationDialog _exitConfirm=null!;
@@ -128,9 +129,16 @@ public partial class SuefLab : Control
         _orders=Add(row,"Orders",OpenOrders);
         _ordersDialog=new AcceptDialog {Title="Pending orders",Exclusive=true};
         AddChild(_ordersDialog);
+        // Long order lists must scroll rather than grow the modal window.
+        var orderScroll=new ScrollContainer {CustomMinimumSize=new Vector2(560,300),
+            HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};
+        _ordersDialog.AddChild(orderScroll);
+        _ordersReadout=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart,
+            SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        orderScroll.AddChild(_ordersReadout);
         _remove=_ordersDialog.AddButton("Remove one purchase",true,"remove_purchase");
         _cancelPurchases=_ordersDialog.AddButton("Cancel purchases",true,"cancel_purchases");
-        _cancelAllFunding=_ordersDialog.AddButton("Cancel investments",true,"cancel_funding");
+        _cancelAllFunding=_ordersDialog.AddButton("Cancel productive drafts",true,"cancel_funding");
         _ordersDialog.CustomAction+=action=>{
             if(action.ToString()=="remove_purchase") Execute(()=>_player.RemoveWorkerPurchase());
             else if(action.ToString()=="cancel_purchases") Execute(_player.CancelPurchases);
@@ -532,33 +540,44 @@ public partial class SuefLab : Control
     private void OpenOrders()
     {
         RefreshOrders();
-        _ordersDialog.PopupCentered(new Vector2I(480,280));
+        _ordersDialog.PopupCentered(new Vector2I(600,360));
     }
 
     private void RefreshOrders()
     {
         var growth=_player.Growth;
-        _orders.Text=$"Orders ({growth.PendingQuantity} / {_state.PendingMoves.Count} / {_state.PendingProduction.Count})";
-        _orders.TooltipText="Pending worker purchases / movement / production orders";
+        var total=(System.Numerics.BigInteger)growth.PendingQuantity+_state.PendingMoves.Count+
+            _state.PendingProduction.Count+_state.PendingProductiveFunding.Count+_state.PendingProductiveWork.Count+
+            _state.PendingGroundFunding.Count+_state.PendingGroundWork.Count;
+        _orders.Text=$"Orders ({total})";
+        _orders.TooltipText=$"Purchases {growth.PendingQuantity} | Moves {_state.PendingMoves.Count} | Production {_state.PendingProduction.Count}\n"+
+            $"Productive funding {_state.PendingProductiveFunding.Count} | Work {_state.PendingProductiveWork.Count}\n"+
+            $"Edge funding {_state.PendingGroundFunding.Count} | Work {_state.PendingGroundWork.Count}";
         _remove.Disabled=!growth.CanRemoveOne;
         _cancelPurchases.Disabled=!growth.CanRemoveOne;
         _cancelAllFunding.Disabled=_state.PendingProductiveFunding.Count==0;
         var moves=_state.PendingMoves.Count==0?"None":string.Join("\n",_state.PendingMoves.Select(m=>
             $"Worker {m.Worker.Value}: {m.Origin.FineStrategicCellId.Value} → {m.Target.FineStrategicCellId.Value}"));
-        _ordersDialog.DialogText=$"Worker purchases: {growth.PendingQuantity}\n"+
+        _ordersReadout.Text=$"Worker purchases: {growth.PendingQuantity}\n"+
             $"Quoted purchase cost: {FormatMicro(growth.PendingMoneyMicro)}\n"+
             $"Lifetime purchases (committed): {growth.LifetimePurchases}\n"+
             $"Movement orders: {_state.PendingMoves.Count}\n{moves}\n\n"+
             $"Production orders: {_state.PendingProduction.Count}\n"+
-            string.Join("\n",_state.PendingProduction.Select(o=>$"Worker {o.Worker.Value}: {o.Occupation} | Item {o.Commodity.Value}"))+"\n"+
+            string.Join("\n",_state.PendingProduction.Select(o=>$"Worker {o.Worker.Value}: {o.Occupation} | {ItemReading(o.Commodity)}"))+"\n"+
             $"Investment orders: {_state.PendingProductiveFunding.Count}\n"+
             string.Join("\n",_state.PendingProductiveFunding.Select(o=>$"{ProductiveName(o.Target)} @ {o.Target.Node.FineStrategicCellId.Value}: {FormatMicro(o.MoneyMicro)}"))+"\n"+
             $"Construction assignments: {_state.PendingProductiveWork.Count}\n"+
             string.Join("\n",_state.PendingProductiveWork.Select(o=>$"Worker {o.Worker.Value}: {ProductiveName(o.Target)} @ {o.Target.Node.FineStrategicCellId.Value}"))+"\n"+
             $"Edge funding: {_state.PendingGroundFunding.Count} | Edge work: {_state.PendingGroundWork.Count}\n"+
+            string.Join("\n",_state.PendingGroundFunding.Select(o=>$"{EdgeOrderName(o.Edge,o.RiverBank)}: {FormatMicro(o.MoneyMicro)}"))+"\n"+
+            string.Join("\n",_state.PendingGroundWork.Select(o=>$"Worker {o.Worker.Value}: {EdgeOrderName(o.Edge,o.RiverBank)}"))+"\n"+
             "All orders remain drafts until End Turn.\n"+
             "Cancel a movement using the selected worker's cancel action.";
     }
+
+    private static string EdgeOrderName(PhysicalTacticalEdgeId edge,StrategicCellId? bank)=>
+        bank is { } b?$"River port | edge {edge.FineStrategicEdgeId.Value} | bank {b.Value}":
+            $"Ground/coastal | edge {edge.FineStrategicEdgeId.Value}";
 
     private void CancelSelectedMove()
     {
@@ -1177,7 +1196,7 @@ public partial class SuefLab : Control
                 _state.CashScaled!=openingCash || !_move.Disabled)
                 throw new InvalidOperationException("Production draft changed committed state.");
             _orders.EmitSignal(Button.SignalName.Pressed);
-            if(!_ordersDialog.DialogText.Contains("Production orders: 1"))
+            if(!_ordersReadout.Text.Contains("Production orders: 1"))
                 throw new InvalidOperationException("Production summary missing.");
             _ordersDialog.Hide();
             _productionMenu.GetPopup().EmitSignal(PopupMenu.SignalName.IdPressed,0L);
@@ -1224,8 +1243,8 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Menu changed accepted opening, drafts or navigation.");
             GD.Print("GA_SUEF_LAB16B_MENU_PASS resume=true modal=true exit_cancel=true drafts_preserved=true");
             _orders.EmitSignal(Button.SignalName.Pressed);
-            if(!_ordersDialog.Visible || !_ordersDialog.DialogText.Contains("Worker purchases: 1") ||
-                !_ordersDialog.DialogText.Contains($"Quoted purchase cost: {FormatMicro(_player.Growth.PendingMoneyMicro)}") ||
+            if(!_ordersDialog.Visible || !_ordersReadout.Text.Contains("Worker purchases: 1") ||
+                !_ordersReadout.Text.Contains($"Quoted purchase cost: {FormatMicro(_player.Growth.PendingMoneyMicro)}") ||
                 _remove.Disabled || _cancelPurchases.Disabled)
                 throw new InvalidOperationException("Native pending purchase display failed.");
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.E});
@@ -1238,7 +1257,7 @@ public partial class SuefLab : Control
             _cancelPurchases.EmitSignal(Button.SignalName.Pressed);
             if(_player.Growth.PendingQuantity!=0UL || _state.Turn!=1 ||
                 _state.CashScaled!=draftCash || _player.Growth.LifetimePurchases!=lifetimeBefore ||
-                !_ordersDialog.DialogText.Contains("Worker purchases: 0"))
+                !_ordersReadout.Text.Contains("Worker purchases: 0"))
                 throw new InvalidOperationException("Cancel purchases changed committed state.");
             _ordersDialog.Hide();
             _buy.EmitSignal(Button.SignalName.Pressed);
@@ -1282,8 +1301,8 @@ public partial class SuefLab : Control
             _GuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Right,Position=target.Center});
             if(_state.PendingMoves.Count!=1) throw new InvalidOperationException("Map move callback failed.");
             _orders.EmitSignal(Button.SignalName.Pressed);
-            if(!_ordersDialog.DialogText.Contains("Movement orders: 1") ||
-                !_ordersDialog.DialogText.Contains($"Worker {_selected.Value}:"))
+            if(!_ordersReadout.Text.Contains("Movement orders: 1") ||
+                !_ordersReadout.Text.Contains($"Worker {_selected.Value}:"))
                 throw new InvalidOperationException("Movement order summary failed.");
             _ordersDialog.Hide();
             _cancelMove.EmitSignal(Button.SignalName.Pressed);
@@ -1304,7 +1323,7 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Verified second close failed.");
             if(_turn.Text!="2" || _population.Text!="2" || _treasury.Text!=FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro))
                 throw new InvalidOperationException("Committed metrics did not refresh.");
-            if(!_ordersDialog.DialogText.Contains("Worker purchases: 0") || !_ordersDialog.DialogText.Contains("Movement orders: 0"))
+            if(!_ordersReadout.Text.Contains("Worker purchases: 0") || !_ordersReadout.Text.Contains("Movement orders: 0"))
                 throw new InvalidOperationException("Published orders did not clear.");
             var funded=_state.OwnProductiveProjects.Single();
             if(funded.Target!=fundedTarget || funded.Target.Node!=source.Tile.State.Tile ||
@@ -1358,10 +1377,13 @@ public partial class SuefLab : Control
             _groundFund.EmitSignal(Button.SignalName.Pressed);
             _groundAssign.EmitSignal(Button.SignalName.Pressed);
             if(_state.PendingGroundFunding.Count!=1 || _state.PendingGroundWork.Count!=1 ||
-                _state.CashScaled!=cashBeforeGround || !_move.Disabled)
+                _state.CashScaled!=cashBeforeGround || !_move.Disabled ||
+                _orders.Text!="Orders (2)" || !_ordersReadout.Text.Contains("Edge funding: 1 | Edge work: 1") ||
+                !_ordersReadout.Text.Contains(EdgeOrderName(edge,null)))
                 throw new InvalidOperationException("Ground draft failed.");
             _groundCancel.EmitSignal(Button.SignalName.Pressed);
-            if(_state.PendingGroundFunding.Count!=0 || _state.PendingGroundWork.Count!=0 || _move.Disabled)
+            if(_state.PendingGroundFunding.Count!=0 || _state.PendingGroundWork.Count!=0 || _move.Disabled ||
+                _orders.Text!="Orders (0)" || !_ordersReadout.Text.Contains("Edge funding: 0 | Edge work: 0"))
                 throw new InvalidOperationException("Ground cancel did not clear dependent work.");
             _groundFund.EmitSignal(Button.SignalName.Pressed);
             _groundAssign.EmitSignal(Button.SignalName.Pressed);
@@ -1381,6 +1403,13 @@ public partial class SuefLab : Control
                 !_economySummary.Text.Contains("Turn 4"))
                 throw new InvalidOperationException("Accepted economic report missing.");
             _economyDialog.Hide();
+            if(_orders.Text!="Orders (0)" || !_ordersReadout.Text.Contains("Edge funding: 0 | Edge work: 0"))
+                throw new InvalidOperationException("Published orders not cleared from summary.");
+            _orders.EmitSignal(Button.SignalName.Pressed);
+            if(!_ordersDialog.Visible || _ordersReadout.GetParent() is not ScrollContainer)
+                throw new InvalidOperationException("Scrollable orders dialog unavailable.");
+            _ordersDialog.Hide();
+            GD.Print("GA_SUEF_LAB16C_ORDERS_PASS complete_count=true exact_edge=true scroll=true clear=true");
             GD.Print("GA_SUEF_LAB16A_ECONOMY_PASS accepted=true owner=true read_only=true");
             GD.Print("GA_SUEF_LAB14D_MAP_PASS draft=true funded=true active=true native_geometry=true");
             GD.Print("GA_SUEF_LAB14C1_GROUND_PASS native=true same_turn=true cancel=true activated=true");
