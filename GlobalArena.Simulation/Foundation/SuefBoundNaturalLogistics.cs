@@ -252,6 +252,15 @@ internal sealed class SuefBoundNaturalLogistics
         fork.ReserveVerifiedProductiveConstruction(order.Investor,order.Target,order.MoneyMicro,required,primary.CapitalReferences());
     }
 
+    internal bool HasNavigableRiverBank(PhysicalTacticalEdgeId edge,StrategicCellId bank)
+    {
+        var access=new FoundationAquaticBankAccess(bank,FoundationAquaticLocation.River(edge.FineStrategicEdgeId));
+        return _naturalRows.ContainsKey(edge) && _admission.RiverBankResource(access) is not null &&
+            _riverBanksByLand.TryGetValue(bank,out var stocks) &&
+            stocks.Any(s=>s.Stock.NaturalQuote.Access==access) &&
+            _admission.WaterFreight.QuoteReach(edge.FineStrategicEdgeId).HasValue;
+    }
+
     internal void Reserve(Session fork,SuefEdgeFundingOrder order)
     {
         ArgumentNullException.ThrowIfNull(order);
@@ -270,12 +279,7 @@ internal sealed class SuefBoundNaturalLogistics
         // hypothetical capital result. Actual funded money is only a reservation.
         if (order.RiverBank is { } bank)
         {
-            var access=new FoundationAquaticBankAccess(bank,
-                FoundationAquaticLocation.River(order.Edge.FineStrategicEdgeId));
-            if (_admission.RiverBankResource(access) is null ||
-                !_riverBanksByLand.TryGetValue(bank,out var stocks) ||
-                !stocks.Any(s=>s.Stock.NaturalQuote.Access==access) ||
-                !_admission.WaterFreight.QuoteReach(order.Edge.FineStrategicEdgeId).HasValue)
+            if (!HasNavigableRiverBank(order.Edge,bank))
                 throw new InvalidOperationException("Funding requires a real thermally available river bank.");
         }
         else _ = _natural.RecordMoneyInvestment(order.Investor,order.Edge,order.MoneyMicro);

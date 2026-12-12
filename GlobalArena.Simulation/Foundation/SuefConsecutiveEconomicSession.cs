@@ -39,8 +39,8 @@ internal sealed class SuefConsecutiveEconomicSession
     // sales. No caller-supplied observations, routes or geography.
     internal SuefOwnerVisibility VisibilityFor(CivilizationId owner)=>
         (_visibility ??= SuefVisibilitySnapshot.Build(Current,_provider.Geography,_previous)).For(owner);
-    internal bool IsKnownConstructionSite(CivilizationId owner,PhysicalTacticalEdgeId edge,PhysicalTacticalTileId node)=>
-        _physical.IsKnownConstructionSite(owner,edge,node);
+    internal bool IsKnownConstructionSite(CivilizationId owner,PhysicalTacticalEdgeId edge,PhysicalTacticalTileId node,StrategicCellId? riverBank=null)=>
+        _physical.IsKnownConstructionSite(owner,edge,node,riverBank);
     internal IReadOnlyList<SuefFirstEconomicPublication> Accepted=>Array.AsReadOnly(_accepted.ToArray());
 
     // Inspect only the last actual accepted close. No hypothetical parent
