@@ -1,0 +1,7 @@
+# LAB-10G-H17 — joint economic decision acceptance gate
+
+Base #1163 / a2d8ba252d8bb3d09845b4883020845d49fd4043: four green workflows, focused job 150597562339.
+
+Close the horizontal acceptance gap between H7/H14/H15/H16. All four actual candidate generators enabled on the same accepted SUEF opening: isolated known G3 migration producer plus separate adjacent complementary primary-production nodes; reuse already prepared G48 geography. Require complete growth evidence and actual positive migration, productive and logistics candidates. Compare the selected score to native common comparator over all four real quotes; no synthetic advisory quote. Short horizon requires no forced action. One ordinary host close simultaneously submits two human acquisitions and exactly one chosen AI action, verifies distinct owner debit, lifetime ledger, stale batch, next-opening control and exact replay. One additional two-turn scenario and its replay, no new world generation or test class. This is targeted integration evidence, not production scale or balance calibration.
+
+No production code or policy change. Prior individual execution gates still cover the other winning categories. Remaining scope: naval/river-bank alternatives, longer construction and continuation, amounts/horizon and search budgets, multi-buy AI, broader evidence and integrated performance, SUEF viewer. No local compile or merge. CI pending.

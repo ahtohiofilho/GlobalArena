@@ -2693,6 +2693,98 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Empty(logisticsClosed10GH16.Publication.Witness.GrowthOrders);
         Console.WriteLine("LAB10G-H16 observed_own_cargo=true free_rate_saving=true reserve=true native_work=true actual_activation=true exact_debit=true");
 
+        // LAB10G-H17: all four investment categories must genuinely compete
+        // on ONE accepted opening. Retain the isolated G3 migration producer,
+        // and add a separate adjacent pair with complementary output.
+        // Reuse the prepared G48 geography, not another generated world.
+        var avoid10GH17=new[]{migrationPair10GG3.Source,migrationPair10GG3.Target,foreignNode10GG3}
+            .SelectMany(n=>Adjacent(n).Append(n)).SelectMany(n=>Adjacent(n).Append(n)).ToHashSet();
+        var tradePair10GH17=(from c in topology.Cells
+            where Land(c.Id) && !avoid10GH17.Contains(c.Id) &&
+                primary10GB.Quote(Id(c.Id),PhysicalWorkerOccupation.Forestry,wood10GB).WholeTurnOutput>10_000UL
+            from n in Adjacent(c.Id)
+            where Land(n) && !avoid10GH17.Contains(n) &&
+                primary10GB.Quote(Id(n),PhysicalWorkerOccupation.Mining,stone10GB).WholeTurnOutput>10_000UL &&
+                new SuefMovementExplorationCandidate(surface,Id(c.Id)).KnownStepEffort(Id(c.Id),Id(n)).HasValue
+            select (Source:c.Id,Target:n)).First();
+        var jointRoster10GH17=new PhysicalWorkerRuntimeState(migrationRoster10GG3.Workers.Concat(new[]{
+            new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(3UL),founderOwner,
+                boards.First(p=>p.Value.Contains(tradePair10GH17.Source)).Key,
+                wood10GB,1UL,PhysicalWorkerActivity.Producing,900_000U,Id(tradePair10GH17.Source),PhysicalWorkerOccupation.Forestry),
+            new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(4UL),founderOwner,
+                boards.First(p=>p.Value.Contains(tradePair10GH17.Target)).Key,
+                stone10GB,1UL,PhysicalWorkerActivity.Producing,900_000U,Id(tradePair10GH17.Target),PhysicalWorkerOccupation.Mining)}),true,true);
+        var jointGenesis10GH17=SuefGenesisExploration.Create(preparedWorld,roster09L,jointRoster10GH17);
+        var jointProvider10GH17=new SuefBoundNaturalLogistics(preparedWorld,logisticsProvider10GH16.Policy,
+            primaryProduction:primary10GB,automaticIdleAllocation:true,automaticLocalEvents:true,
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL));
+        var jointSession10GH17=new SuefConsecutiveEconomicSession(jointGenesis10GH17,fast10GG3,
+            jointProvider10GH17,settlement10GB,cycle10GB);
+        var opening10GH17=jointSession10GH17.Advance(Array.Empty<SuefFounderStep>());
+        var cash10GH17=opening10GH17.State.Treasury.Get(founderOwner).CashScaled;
+        ulong amount10GH17=Math.Min(1_000_000UL,checked((ulong)(cash10GH17/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)));
+        Assert.True(amount10GH17>=100UL);
+        var request10GH17=new SuefAiGrowthRequest(founderOwner,ulong.MaxValue,0,3,
+            MaxMigrationChecks:32,ProductiveMoneyMicro:amount10GH17,MaxProductiveChecks:8,
+            LogisticsMoneyMicro:100UL,MaxLogisticsChecks:16);
+        var batch10GH17=jointSession10GH17.PlanAiGrowthBatch(new[]{request10GH17});
+        var result10GH17=Assert.Single(batch10GH17.Decisions).Result;
+        Assert.Equal(SuefAiGrowthEvidence.Complete,result10GH17.Assessment!.Evidence);
+        Assert.NotNull(result10GH17.Assessment.GrowthQuote);
+        Assert.NotNull(result10GH17.MigrationCandidate);
+        Assert.NotNull(result10GH17.ProductiveCandidate);
+        Assert.NotNull(result10GH17.LogisticsCandidate);
+        var quotes10GH17=new[]{result10GH17.Assessment.GrowthQuote!,
+            result10GH17.MigrationCandidate!.Score!.Quote,result10GH17.ProductiveCandidate!.Score.Quote,
+            result10GH17.LogisticsCandidate!.Score.Quote};
+        Assert.Equal(4,quotes10GH17.Select(q=>q.Kind).Distinct().Count());
+        var best10GH17=FoundationEconomicOpportunityComparison.Choose(quotes10GH17,request10GH17.HorizonMicro,cash10GH17);
+        Assert.NotNull(best10GH17);
+        Assert.Equal(best10GH17,result10GH17.Assessment.Preferred);
+        Assert.Equal(1,new[]{result10GH17.Assessment.PurchaseDraft is not null,
+            result10GH17.SelectedMigration.HasValue,result10GH17.SelectedProductive is not null,
+            result10GH17.SelectedLogistics is not null}.Count(x=>x));
+        // No investment is obligatory merely because all categories exist.
+        var short10GH17=jointSession10GH17.PlanAiGrowthBatch(new[]{request10GH17 with { HorizonMicro=1UL }});
+        Assert.Null(Assert.Single(short10GH17.Decisions).Result.Assessment!.Preferred);
+        Assert.Empty(short10GH17.PurchaseDrafts);
+        Assert.Same(opening10GH17.State,jointSession10GH17.Current);
+
+        var host10GH17=new SuefDemographicInteractionHost(jointSession10GH17,otherOwner09L);
+        Assert.True(host10GH17.TryAddOne());
+        Assert.True(host10GH17.TryAddOne());
+        var close10GH17=host10GH17.Advance(new[]{request10GH17},Array.Empty<SuefFounderStep>());
+        var witness10GH17=close10GH17.Publication.Witness;
+        var state10GH17=close10GH17.Publication.State;
+        Assert.Equal(best10GH17,Assert.Single(close10GH17.Decisions).Result.Assessment!.Preferred);
+        Assert.Empty(close10GH17.DeferredOwners);
+        Assert.Equal(1,witness10GH17.Commands.Count(s=>s.Owner==founderOwner)+
+            witness10GH17.Funding.Count(s=>s.Investor==founderOwner)+
+            witness10GH17.ProductiveFunding.Count(s=>s.Investor==founderOwner)+
+            witness10GH17.GrowthOrders.Count(s=>s.Owner==founderOwner));
+        Assert.Equal(best10GH17!.Quote.Kind==FoundationEconomicOpportunityKind.Expansion?1:0,
+            witness10GH17.Commands.Count);
+        Assert.Equal(best10GH17.Quote.Kind==FoundationEconomicOpportunityKind.Logistics?1:0,
+            witness10GH17.Funding.Count);
+        Assert.Equal(best10GH17.Quote.Kind==FoundationEconomicOpportunityKind.ProductiveCapital?1:0,
+            witness10GH17.ProductiveFunding.Count);
+        Assert.Equal(best10GH17.Quote.Kind==FoundationEconomicOpportunityKind.DemographicGrowth?1UL:0UL,
+            state10GH17.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
+        Assert.Equal(best10GH17.Quote.UpfrontMoneyScaled,
+            state10GH17.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled+
+            state10GH17.Treasury.Get(founderOwner).TotalDemographicPurchaseDebitsScaled);
+        Assert.Equal(2UL,state10GH17.PurchasedDemography.Get(otherOwner09L).PurchasedWorkers);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(3UL),
+            state10GH17.Treasury.Get(otherOwner09L).TotalDemographicPurchaseDebitsScaled);
+        Assert.Equal(0UL,host10GH17.Growth.PendingQuantity);
+        Assert.False(batch10GH17.IsCurrent);
+        using var archive10GH17=new MemoryStream();
+        SuefEconomicReplayArchive.Write(archive10GH17,jointSession10GH17);
+        var replay10GH17=SuefEconomicReplayArchive.Read(new MemoryStream(archive10GH17.ToArray()),
+            preparedWorld,fast10GG3,jointProvider10GH17,settlement10GB,cycle10GB);
+        Assert.Equal(close10GH17.Publication.Hash,genesisHasher.Compute(replay10GH17.Current));
+        Console.WriteLine($"LAB10G-H17 four_real_quotes=true winner={best10GH17.Quote.Kind} exclusive_ai_action=true no_forced_investment=true human_multi_buy=true exact_debits=true replay_equal=true");
+
         // Two real birth nodes, with unequal parent counts. No uniform
         // averaging by geography and no partial estimate under a tight budget.
         var targetRegion10GH9=boards.First(p=>p.Value.Contains(migrationPair10GG3.Target)).Key;
