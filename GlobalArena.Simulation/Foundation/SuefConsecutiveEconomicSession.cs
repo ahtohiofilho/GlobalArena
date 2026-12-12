@@ -22,7 +22,13 @@ internal sealed class SuefConsecutiveEconomicSession
     private readonly SuefEconomicCyclePolicy _policy;
     private readonly List<SuefFirstEconomicPublication> _accepted=new();
 
+    private SuefVisibilitySnapshot? _visibility;
     internal WorldState Current=>_physical.Current;
+
+    // Derived only from the current accepted world and its latest audited
+    // sales. No caller-supplied observations, routes or geography.
+    internal SuefOwnerVisibility VisibilityFor(CivilizationId owner)=>
+        (_visibility ??= SuefVisibilitySnapshot.Build(Current,_provider.Geography,_previous)).For(owner);
     internal IReadOnlyList<SuefFirstEconomicPublication> Accepted=>Array.AsReadOnly(_accepted.ToArray());
 
     internal SuefConsecutiveEconomicSession(Session genesis,SuefPhysicalCalendarPolicy time,
@@ -76,6 +82,7 @@ internal sealed class SuefConsecutiveEconomicSession
         // No state, journal or prior checkpoint mutation before all checks.
         _accepted.Add(publication);
         _physical=next; _previous=publication; _provider=verified.EffectiveProvider;
+        _visibility=null;
         return publication;
     }
 }
