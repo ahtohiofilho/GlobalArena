@@ -2869,6 +2869,10 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             Console.WriteLine($"LAB11A_PROFILE env_os={System.Runtime.InteropServices.RuntimeInformation.OSDescription} runtime={System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription} cpus={Environment.ProcessorCount} seed={world.Seed} tiles={topology.Cells.Count} civs=7 workers={people11A.Count} occupied={occupied11A.Count} turns={turns11A} fixed_population=true commands=none");
             for(int turn11A=1;turn11A<=turns11A;turn11A++)
             {
+                // Inclusive subphase samples span proposal AND independent
+                // verification. Opt-in only; do not sum nested samples.
+                using var detail11E=FoundationTurnProfiler.Begin(
+                    Environment.GetEnvironmentVariable("GA_SUEF_PROFILE_DETAIL")=="1");
                 var measured=GateBMeasure(()=>profile11A.Advance(Array.Empty<SuefFounderStep>()));
                 var p=profile11A.LastTurnPhaseMetrics!;
                 var publication=measured.Value;
@@ -2877,6 +2881,10 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                 using var process=System.Diagnostics.Process.GetCurrentProcess();
                 Console.WriteLine(FormattableString.Invariant(
                     $"LAB11A_PROFILE turn={turn11A} warmup={turn11A==1} total_ms={measured.Ms:F3} total_bytes={measured.Bytes} proposal_ms={p.Proposal!.Value.Milliseconds:F3} verify_ms={p.Verification.Milliseconds:F3} publish_ms={p.Publication.Milliseconds:F3} proposal_bytes={p.Proposal.Value.AllocatedBytes} verify_bytes={p.Verification.AllocatedBytes} publish_bytes={p.Publication.AllocatedBytes} known_tiles={profileKnownTiles11A} demand_rows={publication.Witness.Demand.Count} supply_lots={publication.Witness.Supply.Count} sales={sales.Count} remote_sales={sales.Count(s=>s.Source!=s.Destination)} route_hops={sales.Sum(s=>(long)s.Route.Links.Count)} sold_micro={publication.Economic.Result.Market.SoldGoodsMicro} history_quotes={publication.Economic.Result.NextAquaticHistory.Quotes.Count} working_set_bytes={process.WorkingSet64} peak_working_set_bytes={process.PeakWorkingSet64} hash={publication.Hash}"));
+                if(detail11E is not null)
+                    foreach(var sample11E in detail11E.Read())
+                        Console.WriteLine(FormattableString.Invariant(
+                            $"LAB11E_DETAIL turn={turn11A} phase={sample11E.Phase} calls={sample11E.Calls} elapsed_us={sample11E.ElapsedMicroseconds} bytes={sample11E.AllocatedBytes} inclusive=true"));
                 Assert.Equal((ulong)turn11A,publication.State.Revision);
             }
         }

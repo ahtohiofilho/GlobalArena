@@ -159,9 +159,10 @@ public static class FoundationMixedRouteAuditor
     private static IReadOnlyList<FoundationMixedDirectedStep> LegacySteps(
         FoundationMixedDeliveryEvidence delivery, HashSet<FoundationSpillMixedLink> known)
     {
+        if(delivery.Route.Links.Count==0) return Array.Empty<FoundationMixedDirectedStep>();
         var at = delivery.Origin;
         var visited = new HashSet<FoundationMixedLocation> { at };
-        var steps = new List<FoundationMixedDirectedStep>();
+        var steps = new List<FoundationMixedDirectedStep>(delivery.Route.Links.Count);
         foreach (var link in delivery.Route.Links)
         {
             var step = Directed(link, at, known);
@@ -180,9 +181,10 @@ public static class FoundationMixedRouteAuditor
         List<FoundationCoastalScaleReceipt> scales,
         Func<FoundationAquaticBankAccess,SuefCoastalScaleQuote?>? readScale)
     {
+        if(delivery.Route.Steps.Count==0) return Array.Empty<FoundationMixedDirectedStep>();
         var at = delivery.Origin;
         var visitedLand = new HashSet<ulong> { at.Ordinal };
-        var steps = new List<FoundationMixedDirectedStep>();
+        var steps = new List<FoundationMixedDirectedStep>(delivery.Route.Steps.Count);
         foreach (var part in delivery.Route.Steps)
         {
             if (part is null || at.Kind != FoundationMixedLocationKind.GroundTile ||
@@ -276,11 +278,16 @@ public static class FoundationMixedRouteAuditor
                     leg.ArrivalTariffHalfMicro != arrival.TariffHalfMicro)
                     throw new InvalidOperationException("Aquatic service price does not reconcile with frozen witness.");
             }
-            if (at.Kind != FoundationMixedLocationKind.GroundTile || at.Ordinal != part.ToLand ||
-                steps.Skip(before).Aggregate(0UL, (sum, step) =>
-                    checked(sum + step.PhysicalHalfMicro + step.TariffHalfMicro)) !=
-                    checked(part.CostHalfMicro-scales.Skip(scalesBefore).Aggregate(0UL,
-                        (sum,p)=>checked(sum+p.PhysicalHalfMicro+p.TariffHalfMicro))))
+            // Validate the identical newly appended ranges directly.
+            // Avoid iterator/delegate allocation per land/service boundary.
+            if (at.Kind != FoundationMixedLocationKind.GroundTile || at.Ordinal != part.ToLand)
+                throw new InvalidOperationException("Service boundary or cost does not reconcile.");
+            ulong stepTotal=0UL,scaleTotal=0UL;
+            for(int i=before;i<steps.Count;i++)
+                stepTotal=checked(stepTotal+steps[i].PhysicalHalfMicro+steps[i].TariffHalfMicro);
+            for(int i=scalesBefore;i<scales.Count;i++)
+                scaleTotal=checked(scaleTotal+scales[i].PhysicalHalfMicro+scales[i].TariffHalfMicro);
+            if(stepTotal!=checked(part.CostHalfMicro-scaleTotal))
                 throw new InvalidOperationException("Service boundary or cost does not reconcile.");
         }
         return steps;
@@ -315,6 +322,8 @@ public static class FoundationMixedRouteAuditor
         var scaleLoads=new Dictionary<(FoundationAquaticBankAccess Access,CommodityId Commodity),ulong>();
         ulong delivered = 0, traversed = 0, scaleCargo=0;
         BigInteger freight = BigInteger.Zero, tolls = BigInteger.Zero;
+        // Local scratch only: every published receipt freezes its own array.
+        var scales=new List<FoundationCoastalScaleReceipt>();
         foreach (var delivery in deliveries.OrderBy(d => d.Ordinal))
         {
             if (delivery.Ordinal == 0 || !ids.Add(delivery.Ordinal) ||
@@ -324,7 +333,7 @@ public static class FoundationMixedRouteAuditor
                 delivery.Destination.Kind != FoundationMixedLocationKind.GroundTile ||
                 !locations.Contains(delivery.Origin) || !locations.Contains(delivery.Destination))
                 throw new ArgumentException("Invalid or duplicate delivery evidence.", nameof(deliveries));
-            var scales=new List<FoundationCoastalScaleReceipt>();
+            scales.Clear();
             var steps = delivery.Build(known,scales);
             var at = delivery.Origin;
             ulong physicalRate = 0, tollRate = 0;
@@ -375,8 +384,9 @@ public static class FoundationMixedRouteAuditor
             freight += f; tolls += t;
             delivered = checked(delivered + delivery.Cargo);
             receipts.Add(new(delivery.Ordinal, delivery.Commodity, delivery.Cargo,
-                delivery.Origin, delivery.Destination, Array.AsReadOnly(steps.ToArray()), f, t)
-                { CoastalScales=Array.AsReadOnly(scales.ToArray()) });
+                delivery.Origin, delivery.Destination,
+                steps.Count==0?Array.Empty<FoundationMixedDirectedStep>():Array.AsReadOnly(steps.ToArray()), f, t)
+                { CoastalScales=scales.Count==0?Array.Empty<FoundationCoastalScaleReceipt>():Array.AsReadOnly(scales.ToArray()) });
         }
         var orderedLoads = loads.OrderBy(p => p.Key.From.Kind).ThenBy(p => p.Key.From.Ordinal)
             .ThenBy(p => p.Key.To.Kind).ThenBy(p => p.Key.To.Ordinal).ThenBy(p => p.Key.Kind)
