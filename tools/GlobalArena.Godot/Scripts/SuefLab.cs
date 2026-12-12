@@ -158,9 +158,10 @@ public partial class SuefLab : Control
             SizeFlagsVertical=SizeFlags.ExpandFill,ClipContents=true,MouseFilter=MouseFilterEnum.Stop};
         bodyRow.AddChild(_canvas);
         _canvas.Draw+=DrawMap;
-        _canvas.GuiInput+=_GuiInput;
+        _canvas.GuiInput+=OnMapGuiInput;
+        GetWindow().FocusExited+=ResetMapPointer;
         _canvas.Resized+=RequestMapRedraw;
-        _canvas.MouseExited+=()=>{ _hoverTile=null; _dragging=false; RequestMapRedraw(); };
+        _canvas.MouseExited+=ResetMapPointer;
 
         _column=new GaOperationalColumnLayout {CustomMinimumSize=new Vector2(304,0),
             SizeFlagsHorizontal=SizeFlags.Fill};
@@ -193,7 +194,8 @@ public partial class SuefLab : Control
         var unit=Card("GANextUnitSlot","UNIT");
         _unitCard=unit.Card;
         _unitDetails=Details(unit.Header,"Worker details",()=>OpenInspector(true));
-        _investment=Details(unit.Header,"Productive investment",OpenInvestment);
+        _investment=Add(unit.Header,"Invest",OpenInvestment);
+        _investment.TooltipText="Productive investment and edge logistics";
         ComposeInvestmentDialog();
         ComposeGroundDialog();
         _productionMenu=new MenuButton {Text="Production",FocusMode=FocusModeEnum.None};
@@ -210,10 +212,10 @@ public partial class SuefLab : Control
         });
         var unitRow=new HBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};
         unit.Body.AddChild(unitRow);
-        _unitPortrait=Portrait(); unitRow.AddChild(_unitPortrait);
+        _unitPortrait=Portrait(); _unitPortrait.CustomMinimumSize=new Vector2(56,56); unitRow.AddChild(_unitPortrait);
         var unitInfo=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};
         unitRow.AddChild(unitInfo);
-        _workers=new OptionButton {FocusMode=FocusModeEnum.None};
+        _workers=new OptionButton {FocusMode=FocusModeEnum.None,FitToLongestItem=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};
         unitInfo.AddChild(_workers);
         _workers.ItemSelected+=index=>{
             if(index>=0 && index<_state.Workers.Count)
@@ -222,10 +224,10 @@ public partial class SuefLab : Control
                 FocusSelected(); Refresh();
             }
         };
-        _unitReadout=new Label(); GaVisualFoundation.StyleHudMetric(_unitReadout);
+        _unitReadout=new Label {TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis}; GaVisualFoundation.StyleHudMetric(_unitReadout);
         unitInfo.AddChild(_unitReadout);
-        var actions=new HBoxContainer {Alignment=BoxContainer.AlignmentMode.Center};
-        unitInfo.AddChild(actions);
+        var actions=new VBoxContainer {Alignment=BoxContainer.AlignmentMode.Center};
+        unitRow.AddChild(actions);
         _move=Add(actions,"Move (G)",ArmMove,"move");
         _cancelMove=Add(actions,"Cancel move (X)",CancelSelectedMove,"cancel");
 
@@ -625,7 +627,8 @@ public partial class SuefLab : Control
         _productionMenu.Disabled=worker is null || (_productionChoices.Count==0 && pendingProduction is null);
         _productionMenu.Text=pendingProduction is null?"Production":"Production *";
         _unitPortrait.Texture=worker is null?null:GaEntityArt.WorkerFor(_state.Owner.Value);
-        _unitReadout.Text=worker is null?"":$"{worker.Activity} | Tile {worker.Tile.FineStrategicCellId.Value}";
+        _unitReadout.Text=worker is null?"":worker.Activity==PhysicalWorkerActivity.Producing?ItemReading(worker.Commodity):worker.Activity.ToString();
+        _unitReadout.TooltipText=worker is null?"":$"{worker.Activity} | {worker.Occupation} | Tile {worker.Tile.FineStrategicCellId.Value}";
         _move.Disabled=_atlas || worker is null || worker.TravelDestination.HasValue || pendingProduction is not null ||
             _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingGroundWork.Any(o=>o.Worker==_selected);
         _move.TooltipText=_moveArmed?"Move armed: right-click a known adjacent tile":"Move (G)";
@@ -763,7 +766,7 @@ public partial class SuefLab : Control
         for(int i=0;i<_state.Workers.Count;i++)
         {
             var w=_state.Workers[i];
-            _workers.AddItem($"Worker {w.Worker.Value} | {w.Activity} | {w.Occupation}");
+            _workers.AddItem($"Worker {w.Worker.Value}");
             if(w.Worker==_selected) _workers.Select(i);
         }
         var growth=_player.Growth;
@@ -1031,11 +1034,23 @@ public partial class SuefLab : Control
     private ViewTile? Hit(Vector2 position)=>Project().Tiles.FirstOrDefault(
         t=>Geometry2D.IsPointInPolygon(position,t.Polygon));
 
-    public override void _GuiInput(InputEvent @event)
+    private void ResetMapPointer()
+    {
+        _dragging=false; _dragMoved=false; _hoverTile=null;
+        RequestMapRedraw();
+    }
+
+    // Only the canvas receives local-coordinate GUI input. Do not also
+    // override the scene root's _GuiInput (bubbled events use its coordinates).
+    private void OnMapGuiInput(InputEvent @event)
     {
         if(_map is null || !_navigationReady) return;
         if(@event is InputEventMouseMotion motion)
         {
+            // Repair a missing release on the very next motion; hover never
+            // pans when the physical left-button mask is clear.
+            if(_dragging && (motion.ButtonMask&MouseButtonMask.Left)==0)
+                ResetMapPointer();
             if(_dragging)
             {
                 if(!_dragMoved && motion.Position.DistanceTo(_pressPosition)>6f) _dragMoved=true;
@@ -1043,7 +1058,7 @@ public partial class SuefLab : Control
                 {
                     var scale=Project().Scale;
                     _navigation.Move(NorthAxis,-motion.Relative.X/scale,motion.Relative.Y/scale);
-                    _hoverTile=null; RequestMapRedraw(); _canvas.AcceptEvent();
+                    _hoverTile=null; RequestMapRedraw();
                 }
             }
             else
@@ -1051,6 +1066,7 @@ public partial class SuefLab : Control
                 var hit=Hit(motion.Position)?.Tile.State.Tile;
                 if(hit!=_hoverTile) { _hoverTile=hit; RequestMapRedraw(); }
             }
+            _canvas.AcceptEvent();
             return;
         }
         if(@event is not InputEventMouseButton click) return;
@@ -1059,7 +1075,11 @@ public partial class SuefLab : Control
             if(click.Pressed) { _dragging=true; _dragMoved=false; _pressPosition=click.Position; }
             else
             {
-                if(_dragging && !_dragMoved)
+                bool select=_dragging && !_dragMoved && click.Position.DistanceTo(_pressPosition)<=6f;
+                // Clear capture before Refresh can re-layout or trigger focus
+                // changes. An unmatched release never selects or pans.
+                _dragging=false; _dragMoved=false;
+                if(select)
                 {
                     var hit=Hit(click.Position);
                     if(hit is not null)
@@ -1073,7 +1093,7 @@ public partial class SuefLab : Control
                         }
                     }
                 }
-                _dragging=false; RefreshSelection(); RequestMapRedraw();
+                RefreshSelection(); RequestMapRedraw();
             }
         }
         else if(click.Pressed && (click.ButtonIndex==MouseButton.WheelUp||click.ButtonIndex==MouseButton.WheelDown))
@@ -1131,13 +1151,37 @@ public partial class SuefLab : Control
                 _column.Planet.GetGlobalRect()!=planetRect || !_column.Planet.IsVisibleInTree())
                 throw new InvalidOperationException("Selection changed fixed layout.");
             var own=Project().Tiles.Single(t=>t.Tile.State.Tile==_state.Workers[0].Tile);
-            _GuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Left,Position=own.Center});
-            _GuiInput(new InputEventMouseButton {Pressed=false,ButtonIndex=MouseButton.Left,Position=own.Center});
+            OnMapGuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Left,Position=own.Center});
+            OnMapGuiInput(new InputEventMouseButton {Pressed=false,ButtonIndex=MouseButton.Left,Position=own.Center});
             if(!_actorSelected || _column.Unit.IsNeutral || _column.Context.IsNeutral || _state.PendingMoves.Count!=0)
                 throw new InvalidOperationException("Unit re-selection did not restore original slots.");
             if(!ReferenceEquals(_unitPortrait.Texture,GaEntityArt.WorkerFor(_state.Owner.Value)) ||
                 !ReferenceEquals(_terrainPortrait.Texture,GaSuefTerrainArt.Read(own.Tile.State.Terrain)))
                 throw new InvalidOperationException("Original portrait mapping failed.");
+            // Previously the smoke checked only slot rectangles, not the
+            // selected card's children. Verify actual interactive bounds.
+            for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            var slotBounds=_column.Unit.GetGlobalRect().Grow(1f);
+            var viewportBounds=new Rect2(Vector2.Zero,GetViewportRect().Size).Grow(1f);
+            foreach(var control in new Control[]{_productionMenu,_investment,_unitDetails,_unitPortrait,_workers,_move,_cancelMove})
+                if(!control.IsVisibleInTree() || !slotBounds.Encloses(control.GetGlobalRect()) ||
+                    !viewportBounds.Encloses(control.GetGlobalRect()))
+                    throw new InvalidOperationException($"Unit action outside visible slot: {control.Name} {control.GetGlobalRect()} vs {slotBounds}");
+            var clickFocus=_navigation.Center(NorthAxis);
+            var clickPoint=Project().Tiles.Single(t=>t.Tile.State.Tile==_state.Workers[0].Tile).Center;
+            OnMapGuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Left,Position=clickPoint});
+            OnMapGuiInput(new InputEventMouseButton {Pressed=false,ButtonIndex=MouseButton.Left,Position=clickPoint});
+            OnMapGuiInput(new InputEventMouseMotion {Position=clickPoint+new Vector2(40,20),Relative=new Vector2(40,20)});
+            if(_dragging || _navigation.Center(NorthAxis).DistanceSquaredTo(clickFocus)>1e-10f)
+                throw new InvalidOperationException("Simple click followed by hover moved camera.");
+            OnMapGuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Left,Position=clickPoint});
+            OnMapGuiInput(new InputEventMouseMotion {Position=clickPoint+new Vector2(40,20),Relative=new Vector2(40,20)});
+            if(_dragging || _navigation.Center(NorthAxis).DistanceSquaredTo(clickFocus)>1e-10f)
+                throw new InvalidOperationException("Lost release caused phantom drag.");
+            OnMapGuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Left,Position=clickPoint});
+            ResetMapPointer();
+            if(_dragging) throw new InvalidOperationException("Pointer reset failed.");
+            GD.Print("GA_SUEF_LAB17_UX_PASS controls_inside=true click_stable=true lost_release=true reset=true");
             GaSuefTerrainArt.AssertCatalog();
             var inspectionBefore=_state;
             _unitDetails.EmitSignal(Button.SignalName.Pressed);
@@ -1180,9 +1224,9 @@ public partial class SuefLab : Control
             if(_atlas || _navigation.Center(NorthAxis).DistanceSquaredTo(center)>1e-10f)
                 throw new InvalidOperationException("Tactical return changed geographic focus.");
             var dragOrigin=Project().Origin;
-            _GuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Left,Position=dragOrigin});
-            _GuiInput(new InputEventMouseMotion {Position=dragOrigin+new Vector2(24,12),Relative=new Vector2(24,12)});
-            _GuiInput(new InputEventMouseButton {Pressed=false,ButtonIndex=MouseButton.Left,Position=dragOrigin+new Vector2(24,12)});
+            OnMapGuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Left,Position=dragOrigin});
+            OnMapGuiInput(new InputEventMouseMotion {Position=dragOrigin+new Vector2(24,12),Relative=new Vector2(24,12),ButtonMask=MouseButtonMask.Left});
+            OnMapGuiInput(new InputEventMouseButton {Pressed=false,ButtonIndex=MouseButton.Left,Position=dragOrigin+new Vector2(24,12)});
             if(_navigation.Center(NorthAxis).DistanceSquaredTo(center)<=1e-10f || _state.PendingMoves.Count!=0 ||
                 _state.Turn!=0 || _state.CashScaled!=initial.CashScaled)
                 throw new InvalidOperationException("Drag did not remain presentation-only.");
@@ -1293,12 +1337,12 @@ public partial class SuefLab : Control
                 SuefTacticalMovementRules.EntryEffort(t.Tile.State.Terrain).HasValue &&
                 t.Tile.Boundary.Intersect(source.Tile.Boundary).Count()==2);
             if(target is null) throw new InvalidOperationException("No visible land neighbor.");
-            _GuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Left,Position=target.Center});
-            _GuiInput(new InputEventMouseButton {Pressed=false,ButtonIndex=MouseButton.Left,Position=target.Center});
+            OnMapGuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Left,Position=target.Center});
+            OnMapGuiInput(new InputEventMouseButton {Pressed=false,ButtonIndex=MouseButton.Left,Position=target.Center});
             if(_state.PendingMoves.Count!=0 || _selectedTile!=target.Tile.State.Tile)
                 throw new InvalidOperationException("Selection must not schedule movement.");
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.G});
-            _GuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Right,Position=target.Center});
+            OnMapGuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Right,Position=target.Center});
             if(_state.PendingMoves.Count!=1) throw new InvalidOperationException("Map move callback failed.");
             _orders.EmitSignal(Button.SignalName.Pressed);
             if(!_ordersReadout.Text.Contains("Movement orders: 1") ||
@@ -1310,7 +1354,7 @@ public partial class SuefLab : Control
                 _state.CashScaled!=draftCash || _state.Turn!=1)
                 throw new InvalidOperationException("Cancel move did not preserve purchase and committed state.");
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.G});
-            _GuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Right,Position=target.Center});
+            OnMapGuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Right,Position=target.Center});
             if(_state.PendingMoves.Count!=1) throw new InvalidOperationException("Requeue after cancellation failed.");
             _unitDetails.EmitSignal(Button.SignalName.Pressed);
             if(!_inspector.DialogText.Contains($"Pending movement: {target.Tile.State.Tile.FineStrategicCellId.Value}"))

@@ -646,6 +646,7 @@ jobs:
           grep -q 'GA_SUEF_LAB16A_ECONOMY_PASS accepted=true owner=true read_only=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           grep -q 'GA_SUEF_LAB16B_MENU_PASS resume=true modal=true exit_cancel=true drafts_preserved=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           grep -q 'GA_SUEF_LAB16C_ORDERS_PASS complete_count=true exact_edge=true scroll=true clear=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
+          grep -q 'GA_SUEF_LAB17_UX_PASS controls_inside=true click_stable=true lost_release=true reset=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-lab.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'
