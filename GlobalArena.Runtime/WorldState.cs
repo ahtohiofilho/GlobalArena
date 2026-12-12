@@ -1085,7 +1085,7 @@ public sealed partial class WorldState
                 if ((ulong)group.Count() > PurchasedDemography.Get(group.Key).HistoricalAcquisitions)
                     throw new InvalidOperationException("Living population exceeds historical acquisitions.");
         }
-        if (ProductiveInfrastructure.IsInitialized)
+        if (ProductiveInfrastructure.IsInitialized && worldBinding?.IsSuefWorld!=true)
         {
             if (worldBinding?.IsFineFirstWorld != true || !workerState.HasAuthoritativeTacticalLocations ||
                 !workerState.HasAuthoritativeOccupations || !transportState.HasMonetaryConstructionCosts ||
@@ -1135,7 +1135,7 @@ public sealed partial class WorldState
         // transition may install economic or movement ledgers in genesis.
         if (worldBinding?.IsSuefWorld==true && (transportState.IsInitialized ||
             cityState.IsInitialized ||
-            WorkerOrders.IsInitialized || ProductiveInfrastructure.IsInitialized || PurchasedDemography.IsInitialized ||
+            WorkerOrders.IsInitialized || PurchasedDemography.IsInitialized ||
             HumanEfficiency is not null))
             throw new InvalidOperationException("SUEF genesis does not admit legacy runtime ledgers.");
         if (worldBinding?.IsSuefWorld==true)
@@ -1157,10 +1157,19 @@ public sealed partial class WorldState
                 // Includes reserved money, so activation can never overflow.
                 _=group.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro));
             }
+            if(ProductiveInfrastructure.IsInitialized && (!treasuryState.HasClosedEconomicCycle ||
+                ProductiveInfrastructure.Projects.Count==0 || ProductiveInfrastructure.Projects.Any(p=>
+                    p.IsActivated || p.CompletedWorkMicro!=0UL ||
+                    p.Target.Node.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
+                    p.Target.Node.FineStrategicCellId.Value>p.Target.Node.FineGoldbergParameters.StrategicCellCount ||
+                    !civilizations.Civilizations.Contains(p.Investor))))
+                throw new InvalidOperationException("Invalid SUEF reserved productive ledger.");
             foreach(var account in treasuryState.Accounts)
             {
                 var reserved=Constructions.Projects.Where(p=>p.Investor==account.Civilization)
                     .Aggregate(System.Numerics.BigInteger.Zero,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
+                reserved=ProductiveInfrastructure.Projects.Where(p=>p.Investor==account.Civilization)
+                    .Aggregate(reserved,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
                 if (reserved!=account.TotalInfrastructureInvestmentScaled)
                     throw new InvalidOperationException("SUEF reserved projects must reconcile to exact treasury debits.");
             }

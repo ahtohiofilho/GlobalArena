@@ -84,7 +84,8 @@ internal sealed class SuefPhysicalCalendar
         SuefPhysicalCalendarPolicy policy,FoundationActivityCommodityDemandPolicy demand,
         IReadOnlyList<SuefEdgeFundingOrder>? funding=null,SuefBoundNaturalLogistics? fundingProvider=null,
         IReadOnlyList<FoundationConstructionWorkerAssignment>? construction=null,
-        IReadOnlyList<SuefLocalActivityOrder>? activityOrders=null)
+        IReadOnlyList<SuefLocalActivityOrder>? activityOrders=null,
+        IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -108,6 +109,11 @@ internal sealed class SuefPhysicalCalendar
         {
             if (fundingProvider is null) throw new ArgumentException("Funding needs a bound provider.");
             foreach(var order in funding) fundingProvider.Reserve(fork,order);
+        }
+        if(productiveFunding is { Count: >0 })
+        {
+            if(fundingProvider is null) throw new ArgumentException("Productive funding needs a bound provider.");
+            foreach(var order in productiveFunding) fundingProvider.ReserveProductive(fork,order);
         }
         // Match the native local-event whole-turn boundary: local activity
         // cannot share a worker's turn with travel or explicit construction.

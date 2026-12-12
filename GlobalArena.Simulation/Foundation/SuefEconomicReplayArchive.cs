@@ -14,7 +14,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefEconomicReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFE1");
-    internal const uint FormatVersion=14U; // bound optional SUEF mineral production
+    internal const uint FormatVersion=15U; // productive funding orders
     private const int MaxRows=1_000_000;
     private const int MaxOpeningBytes=128*1024*1024;
 
@@ -26,7 +26,7 @@ internal static class SuefEconomicReplayArchive
         cycle.RequireValid();
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        w.Write("GA-SUEF-ECONOMIC-POLICY-V14"); w.Write(time.EffortUnitsPerTurn);
+        w.Write("GA-SUEF-ECONOMIC-POLICY-V15"); w.Write(time.EffortUnitsPerTurn);
         var p=provider.Policy; var o=p.Operating; var c=p.Construction;
         w.Write(o.LandBaseMicro); w.Write(o.ReliefMicro); w.Write(o.ClimateMicro);
         w.Write(o.DrainageMicro); w.Write(o.TransferMicro); w.Write(o.ProgressiveDrainage);
@@ -89,7 +89,7 @@ internal static class SuefEconomicReplayArchive
         var accepted=session.Accepted; RequireCount(accepted.Count);
         int total=0;
         foreach(var row in accepted)
-        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count+row.Witness.Construction.Count+row.Witness.ServiceOrders.Count+row.Witness.ActivityOrders.Count); RequireCount(total); }
+        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count+row.Witness.Construction.Count+row.Witness.ServiceOrders.Count+row.Witness.ActivityOrders.Count+row.Witness.ProductiveFunding.Count); RequireCount(total); }
         using var w=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
         w.Write(Magic); w.Write(FormatVersion); w.Write(session.PolicyDigest());
         w.Write(checked((int)opening.Length)); w.Write(opening.ToArray());
@@ -119,6 +119,10 @@ internal static class SuefEconomicReplayArchive
             foreach(var order in row.Witness.ActivityOrders)
             { w.Write(order.Owner.Value); w.Write(order.Worker.Value);
               w.Write(order.Node.FineStrategicCellId.Value); w.Write((uint)order.Activity); }
+            w.Write(row.Witness.ProductiveFunding.Count);
+            foreach(var order in row.Witness.ProductiveFunding)
+            { w.Write(order.Investor.Value); w.Write(order.Target.Node.FineStrategicCellId.Value);
+              w.Write((uint)order.Target.Activity); w.Write((uint)(order.Target.Mineral ?? 0)); w.Write(order.MoneyMicro); }
             WriteHash(w,row.Hash);
         }
         WriteHash(w,new CanonicalWorldStateHasher().Compute(session.Current));
@@ -175,8 +179,16 @@ internal static class SuefEconomicReplayArchive
                 var local=new SuefLocalActivityOrder[l];
                 for(int j=0;j<l;j++) local[j]=new(new CivilizationId(r.ReadUInt64()),
                     new PhysicalWorkerId(r.ReadUInt64()),Tile(r.ReadUInt64()),(PhysicalWorkerActivity)r.ReadUInt32());
+                int p=r.ReadInt32(); RequireCount(p); total=checked(total+p); RequireCount(total);
+                var productive=new SuefProductiveFundingOrder[p];
+                for(int j=0;j<p;j++)
+                {
+                    var investor=new CivilizationId(r.ReadUInt64()); var node=Tile(r.ReadUInt64());
+                    var activity=(FoundationProductiveActivity)r.ReadUInt32(); uint mineral=r.ReadUInt32();
+                    productive[j]=new(investor,new(node,activity,mineral==0U?null:(FoundationMineralId)mineral),r.ReadUInt64());
+                }
                 var expected=ReadHash(r);
-                if (result.Advance(steps,funding,assignments,changes,local).Hash!=expected)
+                if (result.Advance(steps,funding,assignments,changes,local,productive).Hash!=expected)
                     throw new InvalidDataException("Economic archive turn hash mismatch.");
             }
             if (new CanonicalWorldStateHasher().Compute(result.Current)!=ReadHash(r) || r.BaseStream.ReadByte()!=-1)

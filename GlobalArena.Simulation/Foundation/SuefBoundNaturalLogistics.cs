@@ -22,6 +22,8 @@ internal sealed record SuefEdgeFundingOrder(CivilizationId Investor,PhysicalTact
     internal StrategicCellId? RiverBank { get; init; }
 }
 
+internal sealed record SuefProductiveFundingOrder(CivilizationId Investor,FoundationProductiveTarget Target,ulong MoneyMicro);
+
 // Explicit directional, immutable laboratory service agreement. A grant
 // is not an alliance, territorial title, or permission to use natural work.
 // Rates are supplied per pair, never inferred from capital or imposed by default.
@@ -207,6 +209,18 @@ internal sealed class SuefBoundNaturalLogistics
             else map[key]=order.TariffMicroPerWholeCargoUnit;
         }
         return new(this,terminals,ground);
+    }
+
+    internal void ReserveProductive(Session fork,SuefProductiveFundingOrder order)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        if(fork.Current.WorldBinding!=RuntimeWorldBinding.FromSuef(_geography) || PrimaryProduction is not { } primary ||
+            _policy.ConstructionMoneyMicroPerWholeWork is not { } rate || !order.Target.IsValid ||
+            !fork.Current.Civilizations.Civilizations.Contains(order.Investor) ||
+            !fork.Knowledge(order.Investor).KnownTiles.Contains(order.Target.Node) || !primary.SupportsTarget(order.Target))
+            throw new InvalidOperationException("Productive funding requires known viable target and explicit construction policy.");
+        var required=FoundationConstructionWorkPolicy.RequiredWorkMicro(order.MoneyMicro,rate);
+        fork.ReserveVerifiedProductiveConstruction(order.Investor,order.Target,order.MoneyMicro,required,primary.CapitalReferences());
     }
 
     internal void Reserve(Session fork,SuefEdgeFundingOrder order)
