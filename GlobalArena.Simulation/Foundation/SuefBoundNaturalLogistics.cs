@@ -54,6 +54,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal SuefPrimaryProduction? PrimaryProduction { get; }
     internal bool AutomaticIdleAllocation { get; }
     internal bool AutomaticLocalEvents { get; }
+    internal uint? MarketEventThresholdBasisPoints { get; }
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
     private readonly Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> _paidRates;
     internal IReadOnlyList<SuefPaidGroundGrant> PaidGroundGrants { get; }
@@ -67,7 +68,8 @@ internal sealed class SuefBoundNaturalLogistics
     internal SuefBoundNaturalLogistics(SuefPreparedWorldGeography geography,SuefNaturalOpeningPolicy policy,
         IEnumerable<SuefPaidTerminalGrant>? paidTerminalGrants=null,
         IEnumerable<SuefPaidGroundGrant>? paidGroundGrants=null,
-        SuefPrimaryProduction? primaryProduction=null,bool automaticIdleAllocation=false,bool automaticLocalEvents=false)
+        SuefPrimaryProduction? primaryProduction=null,bool automaticIdleAllocation=false,bool automaticLocalEvents=false,
+        uint? marketEventThresholdBasisPoints=null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -102,6 +104,9 @@ internal sealed class SuefBoundNaturalLogistics
             throw new ArgumentException("Automatic local events require automatic allocation.");
         PrimaryProduction=primaryProduction; AutomaticIdleAllocation=automaticIdleAllocation;
         AutomaticLocalEvents=automaticLocalEvents;
+        if(marketEventThresholdBasisPoints.HasValue && (!automaticLocalEvents || marketEventThresholdBasisPoints.Value==0U))
+            throw new ArgumentException("Market events require local events and a positive explicit threshold.");
+        MarketEventThresholdBasisPoints=marketEventThresholdBasisPoints;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -186,6 +191,7 @@ internal sealed class SuefBoundNaturalLogistics
         _geography=source._geography; _policy=source._policy; _admission=source._admission;
         PrimaryProduction=source.PrimaryProduction; AutomaticIdleAllocation=source.AutomaticIdleAllocation;
         AutomaticLocalEvents=source.AutomaticLocalEvents;
+        MarketEventThresholdBasisPoints=source.MarketEventThresholdBasisPoints;
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _paidRates=terminals; _groundRates=ground;

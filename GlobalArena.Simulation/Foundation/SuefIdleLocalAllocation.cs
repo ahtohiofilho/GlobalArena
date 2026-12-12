@@ -12,7 +12,7 @@ internal static class SuefIdleLocalAllocation
     internal static IReadOnlyList<SuefLocalOccupationOrder> Plan(WorldState opening,
         SuefPrimaryProduction primary,FoundationActivityCommodityDemandPolicy demand,
         IReadOnlySet<PhysicalWorkerId> excluded,bool reassessActive=false,
-        IReadOnlySet<PhysicalTacticalTileId>? affectedNodes=null)
+        IReadOnlySet<PhysicalTacticalTileId>? affectedNodes=null,SuefMarketSignals? marketSignals=null)
     {
         primary.Require(opening,demand);
         var people=opening.Workers.Workers;
@@ -47,9 +47,12 @@ internal static class SuefIdleLocalAllocation
             total[key]=checked(total.GetValueOrDefault(key)-goods);
             own[ownerKey]=checked(own.GetValueOrDefault(ownerKey)-goods);
         }
-        BigInteger Marginal(CivilizationId owner,PhysicalTacticalTileId node,CommodityId item,ulong goods)=>
-            FoundationLocalBaseCalendarPlanner.LocalMarginalGross(localDemand.GetValueOrDefault((node,item)),
+        BigInteger Marginal(CivilizationId owner,PhysicalTacticalTileId node,CommodityId item,ulong goods)
+        {
+            var local=FoundationLocalBaseCalendarPlanner.LocalMarginalGross(localDemand.GetValueOrDefault((node,item)),
                 total.GetValueOrDefault((node,item)),own.GetValueOrDefault((owner,node,item)),goods);
+            return marketSignals?.Adjust(owner,node,item,local) ?? local;
+        }
         // Only stationary opening people at relevant nodes. Excluded moving
         // or building workers may contribute real demand later; their effort
         // is deliberately not predicted in this bounded opening proxy.

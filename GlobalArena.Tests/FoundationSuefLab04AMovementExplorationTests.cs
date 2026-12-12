@@ -1870,6 +1870,61 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             sightRestored10H.VisibilityFor(founderOwner).Visible.ToArray());
         Console.WriteLine("LAB10H-A seller_sight=true actual_route_footprint=true expiry=true scout_knowledge_unchanged=true replay_equal=true");
 
+        // LAB10G-F4: real settled supplier prices/demand, significant
+        // changes and the opening marginal correction; no market re-solve.
+        Assert.False(SuefMarketSignals.Significant(100,1,104,1,500U));
+        Assert.True(SuefMarketSignals.Significant(100,1,105,1,500U));
+        Assert.True(SuefMarketSignals.Significant(100,1,95,1,500U));
+        Assert.False(SuefMarketSignals.Significant(100,2,150,3,500U));
+        Assert.True(SuefMarketSignals.Significant(0,1,1,1,500U));
+        var marketSeen10GF4=SuefMarketSignals.From(seen10H.Witness.Demand,seen10H.Witness.Supply,seen10H.Witness.Lines);
+        var marketPaused10GF4=SuefMarketSignals.From(paused10H.Witness.Demand,paused10H.Witness.Supply,paused10H.Witness.Lines);
+        Assert.Empty(marketSeen10GF4.ChangedNodes(marketSeen10GF4,500U));
+        Assert.Contains(Id(coast10C),marketPaused10GF4.ChangedNodes(marketSeen10GF4,500U));
+        Assert.Contains(Id(coast10C),marketSeen10GF4.ChangedNodes(marketPaused10GF4,500U));
+        var marketSale10GF4=seen10H.Witness.Lines.First(l=>l.Seller==founderOwner);
+        var marketKey10GF4=(marketSale10GF4.SourceTile,marketSale10GF4.Commodity);
+        var sellerRows10GF4=seen10H.Witness.Lines.Where(l=>l.Seller==founderOwner&&
+            (l.SourceTile,l.Commodity)==marketKey10GF4).ToArray();
+        ulong sold10GF4=sellerRows10GF4.Aggregate(0UL,(sum,l)=>checked(sum+l.GoodsMicro));
+        ulong supply10GF4=seen10H.Witness.Supply.Where(s=>(s.Tile,s.Commodity)==marketKey10GF4)
+            .Aggregate(0UL,(sum,s)=>checked(sum+s.CapacityMicroPerTurn));
+        ulong demandLocal10GF4=seen10H.Witness.Demand.Where(d=>(d.Tile,d.Commodity)==marketKey10GF4)
+            .Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro));
+        var localPrice10GF4=FoundationInfrastructureCapitalResponse.IntegerSquareRoot(
+            (System.Numerics.BigInteger)demandLocal10GF4*1_000_000UL*1_000_000UL/supply10GF4);
+        var expectedNet10GF4=sellerRows10GF4.Aggregate(System.Numerics.BigInteger.Zero,
+            (sum,l)=>sum+l.GrossScaled-l.PhysicalFreightScaled-l.ExternalTollsScaled);
+        var anchor10GF4=(System.Numerics.BigInteger)sold10GF4*localPrice10GF4;
+        Assert.True(anchor10GF4>0);
+        Assert.Equal(expectedNet10GF4/10_000U,marketSeen10GF4.Adjust(founderOwner,marketKey10GF4.SourceTile,
+            marketKey10GF4.Commodity,anchor10GF4));
+        Assert.Equal(anchor10GF4,marketSeen10GF4.Adjust(otherOwner09L,marketKey10GF4.SourceTile,
+            marketKey10GF4.Commodity,anchor10GF4));
+        Assert.Throws<ArgumentException>(()=>new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
+            primaryProduction:primary10GB,automaticIdleAllocation:true,marketEventThresholdBasisPoints:500U));
+        var marketProvider10GF4=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
+            primaryProduction:primary10GB,automaticIdleAllocation:true,automaticLocalEvents:true,marketEventThresholdBasisPoints:500U);
+        var marketSession10GF4=new SuefConsecutiveEconomicSession(primaryGenesis10GB,speed10GB,
+            marketProvider10GF4,settlement10GB,cycle10GB);
+        var marketFirst10GF4=marketSession10GF4.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Empty(marketFirst10GF4.Witness.MarketEventNodes);
+        var marketChanged10GF4=marketSession10GF4.Advance(Array.Empty<SuefFounderStep>(),occupationOrders:new[]{toWood10GE});
+        Assert.Contains(Id(source10GB),marketChanged10GF4.Witness.MarketEventNodes);
+        var marketNext10GF4=marketSession10GF4.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Contains(Id(source10GB),marketNext10GF4.Witness.LocalEventNodes);
+        Assert.False(marketNext10GF4.Witness.ReassessActive);
+        using var marketArchive10GF4=new MemoryStream();
+        SuefEconomicReplayArchive.Write(marketArchive10GF4,marketSession10GF4);
+        var marketRestored10GF4=SuefEconomicReplayArchive.Read(new MemoryStream(marketArchive10GF4.ToArray()),
+            preparedWorld,speed10GB,marketProvider10GF4,settlement10GB,cycle10GB);
+        Assert.Equal(marketNext10GF4.Hash,genesisHasher.Compute(marketRestored10GF4.Current));
+        Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(marketArchive10GF4.ToArray()),
+            preparedWorld,speed10GB,eventProvider10GF3,settlement10GB,cycle10GB));
+        Assert.Equal(marketSession10GF4.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            marketRestored10GF4.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Console.WriteLine("LAB10G-F4 market_events=true seller_price_anchor=true threshold=true next_turn_scope=true replay_equal=true");
+
 
 
 

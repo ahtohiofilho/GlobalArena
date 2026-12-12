@@ -92,7 +92,7 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
-        IReadOnlySet<PhysicalTacticalTileId>? affectedNodes=null)
+        IReadOnlySet<PhysicalTacticalTileId>? affectedNodes=null,SuefMarketSignals? marketSignals=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -171,7 +171,7 @@ internal sealed class SuefPhysicalCalendar
                 .Concat(occupations.Select(o=>o.Worker)).Concat(productiveWork.Select(a=>a.Worker))
                 .Concat((construction??Array.Empty<FoundationConstructionWorkerAssignment>()).Select(a=>a.Worker))
                 .Concat(beginning.EdgeTravels.Pending.Select(p=>p.Worker)).ToHashSet();
-            var planned=SuefIdleLocalAllocation.Plan(fork.Current,fundingProvider!.PrimaryProduction!,demand,excluded,reassessActive,affectedNodes);
+            var planned=SuefIdleLocalAllocation.Plan(fork.Current,fundingProvider!.PrimaryProduction!,demand,excluded,reassessActive,affectedNodes,marketSignals);
             foreach(var order in planned)
                 fork.ApplyVerifiedLocalOccupation(order.Owner,order.Worker,order.Node,order.Occupation,order.Commodity);
         }
