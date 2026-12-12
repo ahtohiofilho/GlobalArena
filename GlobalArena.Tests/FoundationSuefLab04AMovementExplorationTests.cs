@@ -1691,6 +1691,45 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(expected10GC,Assert.Single(oreClose10GE.Witness.Supply).CapacityMicroPerTurn);
         Console.WriteLine("LAB10G-E local_occupation=true commodity_switch=true demand_profile=true exact_presence=true replay_equal=true");
 
+        // LAB10G-F1: opt-in bounded idle allocation, explicit orders take
+        // precedence, no additional clearing and exact policy-bound replay.
+        var idleRoster10GF=new PhysicalWorkerRuntimeState(primaryRoster10GB.Workers.Select(w=>w.Id==first09L
+            ? w.WithTacticalLocationAndActivity(w.TacticalTileId!.Value,w.CellId,PhysicalWorkerActivity.Other):w),true,true);
+        var idleGenesis10GF=SuefGenesisExploration.Create(preparedWorld,roster09L,idleRoster10GF);
+        var autoProvider10GF=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
+            primaryProduction:primary10GB,automaticIdleAllocation:true);
+        var auto10GF=new SuefConsecutiveEconomicSession(idleGenesis10GF,speed10GB,
+            autoProvider10GF,settlement10GB,cycle10GB);
+        var expectedOrder10GF=Assert.Single(SuefIdleLocalAllocation.Plan(idleGenesis10GF.Current,
+            primary10GB,demand10GB,new HashSet<PhysicalWorkerId>()));
+        var autoClose10GF=auto10GF.Advance(Array.Empty<SuefFounderStep>());
+        var autoWorker10GF=Assert.Single(autoClose10GF.State.Workers.Workers,w=>w.Id==first09L);
+        Assert.Equal(PhysicalWorkerActivity.Producing,autoWorker10GF.Activity);
+        Assert.Equal(expectedOrder10GF.Commodity,autoWorker10GF.Commodity);
+        Assert.Equal(expectedOrder10GF.Occupation,autoWorker10GF.Occupation);
+        Assert.Equal(Id(source10GB),autoWorker10GF.TacticalTileId);
+        Assert.Contains(autoClose10GF.Witness.Supply,l=>l.Owner==founderOwner&&l.Commodity==autoWorker10GF.Commodity);
+        Assert.Equal(3_000_000UL,autoClose10GF.Witness.Timeline.Aggregate(0UL,(sum,s)=>sum+s.DurationMicro));
+        var explicit10GF=new SuefConsecutiveEconomicSession(idleGenesis10GF,speed10GB,
+            autoProvider10GF,settlement10GB,cycle10GB);
+        var explicitClose10GF=explicit10GF.Advance(Array.Empty<SuefFounderStep>(),occupationOrders:new[]{toWood10GE});
+        Assert.Equal(wood10GB,Assert.Single(explicitClose10GF.State.Workers.Workers,w=>w.Id==first09L).Commodity);
+        var manual10GF=new SuefConsecutiveEconomicSession(idleGenesis10GF,speed10GB,provider10GB,settlement10GB,cycle10GB);
+        var manualClose10GF=manual10GF.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(PhysicalWorkerActivity.Other,Assert.Single(manualClose10GF.State.Workers.Workers,w=>w.Id==first09L).Activity);
+        Assert.Throws<InvalidOperationException>(()=>SuefIdleLocalAllocation.Plan(idleGenesis10GF.Current,
+            primary10GB,occupationDemand10GE,new HashSet<PhysicalWorkerId>()));
+        using var autoArchive10GF=new MemoryStream();
+        SuefEconomicReplayArchive.Write(autoArchive10GF,auto10GF);
+        var autoRestored10GF=SuefEconomicReplayArchive.Read(new MemoryStream(autoArchive10GF.ToArray()),
+            preparedWorld,speed10GB,autoProvider10GF,settlement10GB,cycle10GB);
+        Assert.Equal(autoClose10GF.Hash,genesisHasher.Compute(autoRestored10GF.Current));
+        Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(autoArchive10GF.ToArray()),
+            preparedWorld,speed10GB,provider10GB,settlement10GB,cycle10GB));
+        Assert.Equal(auto10GF.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            autoRestored10GF.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Console.WriteLine($"LAB10G-F1 idle_allocated={autoWorker10GF.Commodity.Value} explicit_priority=true exact_presence=true replay_equal=true");
+
 
 
 
