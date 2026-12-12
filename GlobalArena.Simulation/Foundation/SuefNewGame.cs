@@ -1,0 +1,134 @@
+using GlobalArena.Foundation.Agriculture;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+using Session=GlobalArena.Runtime.WorldState.SuefGenesisExploration;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// Explicit experimental configuration: no implicit production balance.
+internal sealed record SuefNewWorldOptions(ulong Seed,GoldbergParameters Physical,
+    GoldbergParameters Regional,int LandTargetPercent,SuefRetentionProjectionProfile Retention,
+    long RetentionLossRaw);
+internal sealed record SuefNewGameRules(SuefPhysicalCalendarPolicy Time,
+    SuefNaturalOpeningPolicy Logistics,SuefPrimaryProductionReferences Production,
+    FoundationAuthoritativeEconomicSettlementPolicy Settlement,SuefEconomicCyclePolicy Cycle,
+    SuefPurchasedGrowthPricePolicy Growth,uint MarketEventThresholdBasisPoints);
+
+// Trusted composition result only. A presentation consumer receives Player,
+// not the full geography/session, until a scoped geometry projection exists.
+internal sealed record SuefNewGameSession(SuefPreparedWorldGeography Geography,
+    SuefConsecutiveEconomicSession Session,SuefPlayerSession Player);
+
+internal static class SuefNewGame
+{
+    internal static SuefPreparedWorldGeography Prepare(SuefNewWorldOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if(!options.Physical.IsValid || !options.Regional.IsValid ||
+            options.Regional.StrategicCellCount>=options.Physical.StrategicCellCount ||
+            options.LandTargetPercent is <=0 or >=100)
+            throw new ArgumentException("Require valid independent physical and regional resolutions and land target.");
+        var topology=GoldbergStrategicTopologyGenerator.Generate(options.Physical);
+        var terrain=SuefFineTerrainCandidate.Generate(topology,options.Seed,options.LandTargetPercent);
+        var drainage=SuefEdgeDrainageCandidate.Generate(terrain);
+        var surface=SuefRetentionIntegratedCandidate.Generate(drainage,options.Retention,options.RetentionLossRaw);
+        return SuefPreparedWorldGeography.Prepare(surface,options.Regional);
+    }
+
+    internal static SuefNewGameSession Create(SuefNewWorldOptions options,SuefNewGameRules rules,
+        CivilizationRuntimeState roster,CivilizationId human,IEnumerable<SuefAiGrowthRequest> ai)
+        => StartPrepared(Prepare(options),rules,roster,human,ai);
+
+    internal static SuefNewGameSession StartPrepared(SuefPreparedWorldGeography geography,
+        SuefNewGameRules rules,CivilizationRuntimeState roster,CivilizationId human,
+        IEnumerable<SuefAiGrowthRequest> ai)
+    {
+        ArgumentNullException.ThrowIfNull(geography);
+        ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(roster);
+        ArgumentNullException.ThrowIfNull(ai);
+        if(!roster.Civilizations.Contains(human) ||
+            !rules.Settlement.Demand.Commodities.SequenceEqual(Enumerable.Range(1,8).Select(i=>new CommodityId((uint)i))) ||
+            !rules.Settlement.Demand.Commodities.SequenceEqual(rules.Cycle.Cargo.Commodities) ||
+            !ReferenceEquals(rules.Settlement.Cargo,rules.Cycle.Cargo) ||
+            rules.MarketEventThresholdBasisPoints==0U)
+            throw new ArgumentException("New primary-only session requires human, canonical primary catalog and explicit event threshold.");
+        rules.Cycle.RequireValid();
+        var primary=new SuefPrimaryProduction(geography,rules.Production,
+            CropCatalog.All.ToDictionary(c=>c.Id,c=>new CommodityId((uint)c.Id+2U)),
+            new CommodityId(1U),new CommodityId(2U));
+        var founders=PlaceFounders(geography,primary,roster);
+        var genesis=Session.Create(geography,roster,founders);
+        primary.Require(genesis.Current,rules.Settlement.Demand);
+        var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,
+            primaryProduction:primary,automaticIdleAllocation:true,automaticLocalEvents:true,
+            marketEventThresholdBasisPoints:rules.MarketEventThresholdBasisPoints,purchasedGrowth:rules.Growth);
+        var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var player=new SuefPlayerSession(session,human,ai);
+        return new(geography,session,player);
+    }
+
+    // Provisional placement policy, not a new terrain or travel cost law:
+    // choose seed-indexed viable land, then maximize minimum graph distance
+    // across the physical globe (water included as geographic separation).
+    // Regions only supply the canonical presentation incidence.
+    internal static PhysicalWorkerRuntimeState PlaceFounders(SuefPreparedWorldGeography geography,
+        SuefPrimaryProduction primary,CivilizationRuntimeState roster)
+    {
+        if(primary.Binding!=RuntimeWorldBinding.FromSuef(geography) ||
+            roster.Civilizations.Count==0)
+            throw new ArgumentException("Founder placement requires bound primary geography and a nonempty roster.");
+        var surface=geography.Surface;
+        var world=surface.Source.World;
+        var topology=world.PhysicalTopology;
+        var roles=primary.Crops.Values.Select(i=>(Role:PhysicalWorkerOccupation.Agriculture,Item:i))
+            .Append((Role:PhysicalWorkerOccupation.Forestry,Item:primary.Wood))
+            .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone))
+            .OrderBy(p=>p.Item.Value).ToArray();
+        var candidates=new List<(StrategicCellId Node,PhysicalWorkerOccupation Role,CommodityId Item,ulong Output)>();
+        foreach(var cell in topology.Cells)
+        {
+            if(surface.SurfaceAt(cell.Id)!=FoundationFineSurfaceKind.Land ||
+                !cell.AdjacentCellIds.Any(n=>surface.SurfaceAt(n)==FoundationFineSurfaceKind.Land)) continue;
+            var node=new PhysicalTacticalTileId(topology.Parameters,cell.Id);
+            var best=roles.Select(p=>(p.Role,p.Item,Output:primary.Quote(node,p.Role,p.Item).WholeTurnOutput))
+                .OrderByDescending(p=>p.Output).ThenBy(p=>p.Item.Value).First();
+            if(best.Output>0UL) candidates.Add((cell.Id,best.Role,best.Item,best.Output));
+        }
+        if(candidates.Count<roster.Civilizations.Count)
+            throw new InvalidOperationException("Insufficient distinct viable founder tiles.");
+        var regions=new Dictionary<StrategicCellId,StrategicCellId>();
+        foreach(var board in geography.Boards.OrderBy(p=>p.Key.Value))
+            foreach(var node in board.Value) regions.TryAdd(node,board.Key);
+        var distance=Enumerable.Repeat(int.MaxValue,topology.Cells.Count).ToArray();
+        int Index(StrategicCellId id)=>checked((int)id.Value-1);
+        void Include(StrategicCellId start)
+        {
+            var queue=new Queue<StrategicCellId>();
+            distance[Index(start)]=0; queue.Enqueue(start);
+            while(queue.TryDequeue(out var node))
+            {
+                int next=checked(distance[Index(node)]+1);
+                foreach(var neighbor in topology.Cells[Index(node)].AdjacentCellIds)
+                {
+                    int at=Index(neighbor);
+                    if(distance[at]<=next) continue;
+                    distance[at]=next; queue.Enqueue(neighbor);
+                }
+            }
+        }
+        var founders=new List<PhysicalWorkerRuntimeRecord>();
+        foreach(var owner in roster.Civilizations.OrderBy(c=>c.Value))
+        {
+            var chosen=founders.Count==0?candidates[checked((int)(world.Seed%(ulong)candidates.Count))]:
+                candidates.Where(p=>distance[Index(p.Node)]>0)
+                    .OrderByDescending(p=>distance[Index(p.Node)])
+                    .ThenByDescending(p=>p.Output).ThenBy(p=>p.Node.Value).First();
+            var tile=new PhysicalTacticalTileId(topology.Parameters,chosen.Node);
+            founders.Add(new(new PhysicalWorkerId((ulong)founders.Count+1UL),owner,regions[chosen.Node],
+                chosen.Item,chosen.Output,PhysicalWorkerActivity.Producing,1_000_000U,tile,chosen.Role));
+            Include(chosen.Node);
+        }
+        return new PhysicalWorkerRuntimeState(founders,true,true);
+    }
+}

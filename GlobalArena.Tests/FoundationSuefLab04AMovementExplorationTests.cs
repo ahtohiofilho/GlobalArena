@@ -2861,6 +2861,41 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(3,turnZero12A.Workers.Count);
         Console.WriteLine("LAB12A turn_zero=true owner_scope=true terrain_scope=true move_draft=true invalid_edit_preserved=true human_multi_buy=true ordinary_close=true immutable_snapshot=true");
 
+        // LAB12B: composition is independent of fixture founder coordinates.
+        // Reuse generated G48 geography; one actual first turn, no new world.
+        var newOwners12B=Enumerable.Range(1,7).Select(i=>new CivilizationId((ulong)i)).ToArray();
+        var newRoster12B=new CivilizationRuntimeState(newOwners12B.Reverse());
+        var newSettlement12B=new FoundationAuthoritativeEconomicSettlementPolicy(demand10GB,cargo10GB,
+            newOwners12B.Select(o=>new FoundationPhysicalEconomicTaxRate(o,100U)).ToArray());
+        var newRules12B=new SuefNewGameRules(fast10GG3,jointProvider10GH17.Policy,primary10GB.References,
+            newSettlement12B,cycle10GB,new SuefPurchasedGrowthPricePolicy(1UL),500U);
+        var newAi12B=newOwners12B.Where(o=>o!=founderOwner)
+            .Select(o=>new SuefAiGrowthRequest(o,1UL,0,2)).ToArray();
+        var newGame12B=SuefNewGame.StartPrepared(preparedWorld,newRules12B,newRoster12B,founderOwner,newAi12B);
+        var newOpening12B=newGame12B.Session.Current;
+        Assert.Equal(0UL,newGame12B.Player.Snapshot().Turn);
+        Assert.Single(newGame12B.Player.Snapshot().Workers);
+        Assert.Equal(7,newOpening12B.Workers.Workers.Count);
+        Assert.Equal(7,newOpening12B.Workers.Workers.Select(w=>w.TacticalTileId).Distinct().Count());
+        Assert.All(newOpening12B.Workers.Workers,w=>{
+            Assert.True(Land(w.TacticalTileId!.Value.FineStrategicCellId));
+            Assert.Contains(w.TacticalTileId.Value.FineStrategicCellId,boards[w.CellId]);
+            Assert.True(primary10GB.Quote(w.TacticalTileId.Value,w.Occupation!.Value,w.Commodity).WholeTurnOutput>0UL);
+            Assert.False(w.BirthWaitTurns.HasValue);
+        });
+        var repeatedFounders12B=SuefNewGame.PlaceFounders(preparedWorld,primary10GB,new CivilizationRuntimeState(newOwners12B));
+        Assert.Equal(newOpening12B.Workers.Workers.ToArray(),repeatedFounders12B.Workers.ToArray());
+        Assert.Equal(newGame12B.Session.VisibilityFor(founderOwner).KnownByScouts,
+            newGame12B.Player.Snapshot().Tiles.Select(n=>n.Tile).ToArray());
+        newGame12B.Player.Advance();
+        Assert.Equal(1UL,newGame12B.Player.Snapshot().Turn);
+        Assert.Equal(7,newGame12B.Session.Current.Workers.Workers.Count);
+        Assert.True(newGame12B.Player.Snapshot().CashScaled.Sign>0);
+        Assert.Equal(0UL,newGame12B.Player.Growth.LifetimePurchases);
+        Assert.Equal(7,Assert.Single(newGame12B.Session.Accepted).Witness.Supply.Count);
+        Console.WriteLine("LAB12B procedural_founders=true civs=7 one_worker_each=true distinct_land=true deterministic=true scoped_fog=true first_economic_turn=true");
+
+
         // LAB11A: explicitly requested workload measurement only. Reuse
         // the current G48 world; no extended run in the ordinary CI gate.
         if(Environment.GetEnvironmentVariable("GA_SUEF_PROFILE_WORKERS_PER_CIV") is { } countText11A)
