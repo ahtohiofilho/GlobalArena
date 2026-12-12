@@ -6,6 +6,9 @@ using Session = GlobalArena.Runtime.WorldState.SuefGenesisExploration;
 
 namespace GlobalArena.Simulation.Foundation;
 
+internal sealed record SuefNutritionReading(ulong SourceCycle,IReadOnlyList<FoundationWorkerFoodIntake> Intake,
+    IReadOnlyList<FoundationWorkerEfficiencyRecord> Records);
+
 /// <summary>First canonical monetary snapshot. Independently reconstruct
 /// the entire witness before publishing exact cash once; repeated replay
 /// from the same opening returns the same snapshot, not another credit.
@@ -19,6 +22,36 @@ internal sealed class SuefFirstEconomicPublication
     private SuefFirstEconomicPublication(WorldState state,SuefTimedCloseWitness witness,SuefEconomicCycle economic)
     {
         State=state; Witness=witness; Economic=economic; Hash=new CanonicalWorldStateHasher().Compute(state);
+    }
+
+    // On demand from an accepted publication: no retained physical fork,
+    // second market solve, new canonical state or caller-supplied receipts.
+    // Post-close newborns have no own diet until their first actual close.
+    internal SuefNutritionReading ReadNutrition(ulong conversion,ulong betaNumerator,ulong betaDenominator)
+    {
+        if(conversion==0UL || betaDenominator==0UL)
+            throw new ArgumentOutOfRangeException(nameof(conversion));
+        var foods=Enumerable.Range(3,6).Select(i=>new CommodityId((uint)i)).ToArray();
+        if(Witness.Provider.PrimaryProduction is null ||
+            !foods.All(Witness.Settlement.Demand.Commodities.Contains))
+            throw new InvalidOperationException("Nutrition requires the bound six-crop market.");
+        var times=Witness.Timeline.GroupBy(s=>s.Worker).ToDictionary(g=>g.Key,
+            g=>g.Aggregate(0UL,(sum,s)=>checked(sum+s.DurationMicro)));
+        var census=State.Workers.Workers.Where(w=>times.ContainsKey(w.Id)).ToArray();
+        if(census.Length!=times.Count || times.Values.Any(t=>t!=1_000_000UL) ||
+            State.Workers.Workers.Count-census.Length!=Witness.GrowthReservations.Sum(r=>r.Parents.Count))
+            throw new InvalidOperationException("Nutrition must cover the closing census, excluding post-close births.");
+        var intake=FoundationSettledFoodIntake.AttributeByPresence(census,
+            Witness.Timeline.Select(s=>(s.Worker,s.Node,(ulong)s.DurationMicro)),
+            Witness.Lines.Select(l=>(l.Buyer,l.BuyerTile,l.Commodity,l.GoodsMicro)),foods,
+            food=>Witness.Supply.Where(l=>l.Commodity==food)
+                .Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)));
+        var grouped=intake.ToLookup(r=>r.Worker);
+        var records=census.Select(w=>new FoundationWorkerEfficiencyRecord(w.Id,w.Owner,
+            FoundationRootNutritionFixedPoint.Evaluate(times[w.Id],grouped[w.Id].Select(r=>
+                new FoundationRootNutritionInput(r.Commodity,r.ConsumedMicro,conversion)),
+                betaNumerator,betaDenominator).EfficiencyMicro)).ToArray();
+        return new(Economic.Ordinal,Array.AsReadOnly(intake),Array.AsReadOnly(records));
     }
 
     internal static SuefFirstEconomicPublication Publish(Session session,SuefTimedCloseWitness expected)
