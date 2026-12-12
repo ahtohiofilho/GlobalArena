@@ -39,7 +39,12 @@ public partial class SuefLab : Control
     private bool _actorSelected=true;
     private OptionButton _workers=null!;
     private Button _buy=null!,_remove=null!,_cancelPurchases=null!,_orders=null!,_advance=null!;
-    private AcceptDialog _ordersDialog=null!;
+    private AcceptDialog _ordersDialog=null!,_economyDialog=null!;
+    private Button _economy=null!;
+    private Label _economySummary=null!;
+    private VBoxContainer _economyTable=null!;
+    private Control _economyChart=null!;
+    private SuefPlayerEconomicReport? _report;
     private bool _smoke;
     // Same north-up controller used by GlobePreview/TacticalContextPreview.
     private readonly CanonicalNorthUpNavigation _navigation=new();
@@ -128,6 +133,8 @@ public partial class SuefLab : Control
             else if(action.ToString()=="cancel_purchases") Execute(_player.CancelPurchases);
             else if(action.ToString()=="cancel_funding") Execute(_player.CancelAllProductiveFunding);
         };
+        _economy=Add(row,"Economy",OpenEconomy);
+        ComposeEconomyDialog();
         _mapMode=Add(row,"Map (M)",ToggleMap);
         Add(row,"Panels (Tab)",TogglePanels);
         _advance=Add(row,"End Turn (E)",()=>{ _player.Advance(); _moveArmed=false; });
@@ -414,6 +421,69 @@ public partial class SuefLab : Control
             string.Join("\n",drafts.Concat(projects))+
             "\nFunding debits at End Turn. No output benefit until work is complete.\n"+
             "Work applies this turn only. Canceling a funding draft also cancels its assignments.";
+    }
+
+    private void ComposeEconomyDialog()
+    {
+        _economyDialog=new AcceptDialog {Title="Economic analysis — accepted turns",Exclusive=true};
+        AddChild(_economyDialog);
+        var body=new VBoxContainer {CustomMinimumSize=new Vector2(720,420)};
+        _economyDialog.AddChild(body);
+        _economySummary=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
+        body.AddChild(_economySummary);
+        body.AddChild(new Label {Text="Treasury history (last 30 accepted turns)"});
+        _economyChart=new Control {CustomMinimumSize=new Vector2(0,100),MouseFilter=MouseFilterEnum.Ignore};
+        body.AddChild(_economyChart); _economyChart.Draw+=DrawEconomicHistory;
+        body.AddChild(new Label {Text="Latest close — own commodity flows (whole goods, rounded for display)"});
+        var scroll=new ScrollContainer {SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,210)};
+        body.AddChild(scroll);
+        _economyTable=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        scroll.AddChild(_economyTable);
+    }
+
+    private void DrawEconomicHistory()
+    {
+        var size=_economyChart.Size;
+        _economyChart.DrawRect(new Rect2(Vector2.Zero,size),GaGraphiteTokens.Recess);
+        var rows=_report?.History.TakeLast(30).ToArray();
+        if(rows is null || rows.Length==0) return;
+        var maximum=rows.Max(r=>r.CashScaled);
+        if(maximum.IsZero) maximum=System.Numerics.BigInteger.One;
+        var points=rows.Select((r,i)=>new Vector2(8+(size.X-16)*(rows.Length==1?0f:(float)i/(rows.Length-1)),
+            size.Y-8-(size.Y-16)*(float)(r.CashScaled*1000000/maximum)/1000000f)).ToArray();
+        if(points.Length>1) _economyChart.DrawPolyline(points,new Color("#a9cadc"),2f,true);
+        _economyChart.DrawCircle(points[^1],3f,new Color("#a9cadc"));
+    }
+
+    private static string MoneyReading(System.Numerics.BigInteger scaled)
+        =>FormatMicro(scaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
+    private static string ItemReading(CommodityId item)
+        =>FoundationMineralCommodityCatalog.TryGetMineral(item,out var mineral)?mineral.ToString():
+            item.Value==1U?"Wood":item.Value==2U?"Stone":
+            GlobalArena.Foundation.Agriculture.CropCatalog.All.First(c=>(uint)c.Id+2U==item.Value).Id.ToString();
+
+    private void OpenEconomy()
+    {
+        _report=_player.EconomicReport();
+        var latest=_report.History.LastOrDefault();
+        _economySummary.Text=latest is null?"No accepted economic turn yet. End Turn to publish the first results.":
+            $"Turn {latest.Turn} | Population {latest.Population} | Treasury {MoneyReading(latest.CashScaled)}\n"+
+            $"Seller net {MoneyReading(latest.SellerNetScaled)} | Tax {MoneyReading(latest.RevenueTaxScaled)} | Tolls {MoneyReading(latest.TollIncomeScaled)}\n"+
+            $"Infrastructure debits {MoneyReading(latest.InfrastructureDebitScaled)} | Worker purchase debits {MoneyReading(latest.GrowthDebitScaled)}";
+        foreach(var child in _economyTable.GetChildren()) { _economyTable.RemoveChild(child); child.QueueFree(); }
+        void Row(params string[] columns)
+        {
+            var row=new HBoxContainer();
+            _economyTable.AddChild(row);
+            for(int i=0;i<columns.Length;i++)
+                row.AddChild(new Label {Text=columns[i],CustomMinimumSize=new Vector2(i==0?115:92,0)});
+        }
+        Row("Item","Produced","Demand","Domestic","Exports","Imports","Seller net");
+        foreach(var r in _report.Commodities)
+            Row(ItemReading(r.Item),FormatMicro(r.ProducedMicro),FormatMicro(r.DemandMicro),
+                FormatMicro(r.DomesticSoldMicro),FormatMicro(r.ExportedMicro),FormatMicro(r.ImportedMicro),MoneyReading(r.SellerNetScaled));
+        _economyChart.QueueRedraw();
+        _economyDialog.PopupCentered(new Vector2I(760,480));
     }
 
     private void OpenOrders()
@@ -967,7 +1037,7 @@ public partial class SuefLab : Control
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _investmentDialog.Visible || _groundDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
+        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _investmentDialog.Visible || _groundDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
         if(key.Keycode==Key.E) Execute(()=>{ _player.Advance(); _moveArmed=false; });
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.G) Execute(ArmMove);
@@ -1234,6 +1304,13 @@ public partial class SuefLab : Control
                 !_map.EdgeAssets.Any(a=>a.Edge==edge && !a.RiverBank.HasValue && a.Phase==SuefInfrastructurePhase.Active))
                 throw new InvalidOperationException("Activated infrastructure map projection missing.");
             for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            _economy.EmitSignal(Button.SignalName.Pressed);
+            if(!_economyDialog.Visible || _report?.History.Count!=4 ||
+                _report.History[^1].CashScaled!=_state.CashScaled || _report.Commodities.Count!=8 ||
+                !_economySummary.Text.Contains("Turn 4"))
+                throw new InvalidOperationException("Accepted economic report missing.");
+            _economyDialog.Hide();
+            GD.Print("GA_SUEF_LAB16A_ECONOMY_PASS accepted=true owner=true read_only=true");
             GD.Print("GA_SUEF_LAB14D_MAP_PASS draft=true funded=true active=true native_geometry=true");
             GD.Print("GA_SUEF_LAB14C1_GROUND_PASS native=true same_turn=true cancel=true activated=true");
             GetTree().Quit();

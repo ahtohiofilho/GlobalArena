@@ -3150,6 +3150,31 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Same(beforeMap15C,oreSession15A.Current);
         Console.WriteLine("LAB15C resident_scope=true absent_distinct=true viable_quote=true read_only=true map_scope=true");
 
+        // LAB16A: project the actual accepted mineral history and compare
+        // commodity rows to the authoritative owner-filtered close.
+        var report16A=orePlayer15A.EconomicReport();
+        Assert.Same(report16A,orePlayer15A.EconomicReport());
+        Assert.Equal(2,report16A.History.Count);
+        Assert.Equal(20,report16A.Commodities.Count);
+        Assert.Equal(oreSession15A.Current.Treasury.Get(founderOwner).CashScaled,report16A.History[^1].CashScaled);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),report16A.History[^1].InfrastructureDebitScaled);
+        Assert.Equal(System.Numerics.BigInteger.Zero,report16A.History[0].InfrastructureDebitScaled);
+        var witness16A=oreSession15A.Accepted[^1].Witness;
+        foreach(var commodity16A in report16A.Commodities)
+        {
+            var item16A=commodity16A.Item;
+            Assert.Equal(witness16A.Supply.Where(l=>l.Owner==founderOwner && l.Commodity==item16A)
+                .Aggregate(System.Numerics.BigInteger.Zero,(sum,l)=>sum+l.CapacityMicroPerTurn),commodity16A.ProducedMicro);
+            Assert.Equal(witness16A.Lines.Where(l=>l.Seller==founderOwner && l.Commodity==item16A)
+                .Aggregate(System.Numerics.BigInteger.Zero,(sum,l)=>sum+l.SellerNetScaled),commodity16A.SellerNetScaled);
+            Assert.Equal(witness16A.Lines.Where(l=>l.Buyer==founderOwner && l.Seller!=founderOwner && l.Commodity==item16A)
+                .Aggregate(System.Numerics.BigInteger.Zero,(sum,l)=>sum+l.GoodsMicro),commodity16A.ImportedMicro);
+        }
+        Assert.Empty(mineralGame15A.Player.EconomicReport().History);
+        Assert.Empty(mineralGame15A.Player.EconomicReport().Commodities);
+        Assert.Same(beforeMap15C,oreSession15A.Current);
+        Console.WriteLine("LAB16A accepted_history=true owner_flows=true exact_debit=true empty_genesis=true read_only=true");
+
         // LAB12C: reuse actual accepted player snapshots; no new turns/world.
         var mapState12C=newGame12B.Player.Snapshot();
         var map12C=newGame12B.Player.Map(1L);
