@@ -6,8 +6,14 @@ namespace GlobalArena.Simulation.Foundation;
 
 // Owner-scoped immutable presentation rows. Unknown geography is absent;
 // commercial visibility is current, not an invented permanent discovery.
+internal sealed record SuefPlayerMineral(FoundationMineralId Mineral,bool ExtractionViable);
 internal sealed record SuefPlayerTile(PhysicalTacticalTileId Tile,SuefTerrainKind Terrain,
-    bool KnownByScouts,bool UnitVisible,bool CommercialVisible);
+    bool KnownByScouts,bool UnitVisible,bool CommercialVisible)
+{
+    // Null means not locally assessed in this projection, never a negative
+    // geological claim. Empty means assessed with no supported occurrence.
+    internal IReadOnlyList<SuefPlayerMineral>? LocalMinerals { get; init; }
+}
 internal sealed record SuefPlayerWorker(PhysicalWorkerId Worker,PhysicalTacticalTileId Tile,
     PhysicalWorkerActivity Activity,PhysicalWorkerOccupation? Occupation,CommodityId Commodity,
     PhysicalTacticalTileId? TravelDestination,ulong RemainingTravelMicro);
@@ -78,11 +84,27 @@ internal sealed class SuefPlayerSession
         var known=view.KnownByScouts.ToHashSet();
         var units=view.UnitVisible.ToHashSet();
         var trade=view.CommercialVisible.ToHashSet();
-        var surface=_session.CurrentProvider.Geography.Surface;
+        var provider=_session.CurrentProvider;
+        var surface=provider.Geography.Surface;
+        var primary=provider.PrimaryProduction;
+        var assessed=primary?.Minerals is null?new HashSet<PhysicalTacticalTileId>():
+            _opening.Workers.Workers.Where(w=>w.Owner==Owner && w.TacticalTileId.HasValue &&
+                w.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other &&
+                !_opening.EdgeTravels.Pending.Any(p=>p.Worker==w.Id))
+                .Select(w=>w.TacticalTileId!.Value).ToHashSet();
+        IReadOnlyList<SuefPlayerMineral>? LocalMinerals(PhysicalTacticalTileId node)
+        {
+            if(!assessed.Contains(node)) return null;
+            return Array.AsReadOnly(FoundationMineralCommodityCatalog.Minerals
+                .Where(m=>primary!.SupportsTarget(new(node,FoundationProductiveActivity.Mining,m)))
+                .Select(m=>new SuefPlayerMineral(m,primary!.QuoteWithCapital(_opening,Owner,node,
+                    PhysicalWorkerOccupation.Mining,FoundationMineralCommodityCatalog.CommodityFor(m)).WholeTurnOutput>0UL))
+                .ToArray());
+        }
         var tiles=known.Concat(units).Concat(trade).Distinct()
             .OrderBy(n=>n.FineStrategicCellId.Value)
             .Select(n=>new SuefPlayerTile(n,surface.TerrainAt(n.FineStrategicCellId),
-                known.Contains(n),units.Contains(n),trade.Contains(n))).ToArray();
+                known.Contains(n),units.Contains(n),trade.Contains(n)) {LocalMinerals=LocalMinerals(n)}).ToArray();
         var pending=_opening.EdgeTravels.Pending.Where(p=>p.Owner==Owner).ToDictionary(p=>p.Worker);
         var workers=_opening.Workers.Workers.Where(w=>w.Owner==Owner).OrderBy(w=>w.Id.Value)
             .Select(w=>{

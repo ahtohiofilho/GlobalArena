@@ -510,6 +510,12 @@ public partial class SuefLab : Control
 
     // Inspect only the last owner-scoped projection. No commands, full-world
     // lookup, hidden neighbors or reconstructed economic values.
+    private static string MineralReadout(SuefPlayerTile tile)
+        =>tile.LocalMinerals is null?"Local mineral assessment: unavailable":
+            tile.LocalMinerals.Count==0?"Local mineral assessment: no supported occurrence":
+            "Local mineral assessment:\n"+string.Join("\n",tile.LocalMinerals.Select(m=>
+                $"{m.Mineral}: {(m.ExtractionViable?"extraction viable":"no viable output at current capital")}"));
+
     private void OpenInspector(bool unit)
     {
         if(unit)
@@ -535,6 +541,7 @@ public partial class SuefLab : Control
             _inspector.DialogText=$"Tile: {state.Tile.FineStrategicCellId.Value}\nTerrain: {state.Terrain}\n"+
                 $"Unit visibility: {(state.UnitVisible?"Yes":"No")}\nCommercial visibility: {(state.CommercialVisible?"Yes":"No")}\n"+
                 $"Known adjacent tiles: {neighbors}\nDisclosed river edges: {rivers}\nOwn workers present: {workers}\n"+
+                MineralReadout(state)+"\n"+
                 "Own infrastructure (Draft / Funded / Active):\n"+
                 string.Join("\n",_map.ProductiveAssets.Where(a=>a.Target.Node==state.Tile)
                     .Select(a=>$"{ProductiveName(a.Target)}: {a.Phase}"))+"\n"+
@@ -738,7 +745,11 @@ public partial class SuefLab : Control
         foreach(var tile in view.Tiles)
         {
             _canvas.DrawColoredPolygon(tile.Polygon,TileColor(tile.Tile.State));
-            if(!_atlas) DrawTerrainGlyphs(tile);
+            if(!_atlas)
+            {
+                DrawTerrainGlyphs(tile);
+                DrawMineralOccurrence(tile);
+            }
             var outline=tile.Polygon.Append(tile.Polygon[0]).ToArray();
             if(!_atlas) _canvas.DrawPolyline(outline,new Color("#243743"),1.5f,true);
             if(tile.Tile.State.Tile==_selectedTile)
@@ -830,6 +841,30 @@ public partial class SuefLab : Control
             for(int i=0;i<phases.Length;i++)
                 AssetMarker(tile.Center+new Vector2((i-(phases.Length-1)*0.5f)*size*2.8f,radius*0.42f),size,phases[i]);
         }
+    }
+
+    // A small diamond indicates locally assessed occurrence, not a
+    // discovery ledger or a deposit grade. Keep the terrain glyph intact.
+    private void DrawMineralOccurrence(ViewTile tile)
+    {
+        if(tile.Tile.State.LocalMinerals is not {Count:>0} minerals) return;
+        float radius=float.MaxValue;
+        for(int i=0;i<tile.Polygon.Length;i++)
+        {
+            var a=tile.Polygon[i]; var b=tile.Polygon[(i+1)%tile.Polygon.Length];
+            var edge=b-a;
+            if(edge.LengthSquared()<1e-8f) return;
+            radius=Math.Min(radius,Math.Abs(edge.Cross(tile.Center-a))/edge.Length());
+        }
+        float size=Math.Min(5f,radius*0.12f);
+        if(size<2.5f) return;
+        var center=tile.Center+new Vector2(radius*0.48f,-radius*0.34f);
+        var diamond=new[]{center+new Vector2(0,-size),center+new Vector2(size,0),
+            center+new Vector2(0,size),center+new Vector2(-size,0)};
+        _canvas.DrawColoredPolygon(diamond,new Color("#26323a"));
+        if(minerals.Any(m=>m.ExtractionViable))
+            _canvas.DrawColoredPolygon(diamond.Select(v=>center+(v-center)*0.68f).ToArray(),new Color("#a9cadc"));
+        _canvas.DrawPolyline(diamond.Append(diamond[0]).ToArray(),new Color("#a9cadc"),1.5f,true);
     }
 
     private void DrawTerrainGlyphs(ViewTile tile)
