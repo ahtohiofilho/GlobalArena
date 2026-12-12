@@ -1,8 +1,13 @@
+using System.Diagnostics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 using Session = GlobalArena.Runtime.WorldState.SuefGenesisExploration;
 
 namespace GlobalArena.Simulation.Foundation;
+
+// Noncanonical optional diagnostics, never part of state or replay.
+internal readonly record struct SuefPhaseSample(double Milliseconds,long AllocatedBytes);
+internal sealed record SuefTurnPhaseMetrics(SuefPhaseSample? Proposal,SuefPhaseSample Verification,SuefPhaseSample Publication);
 
 /// <summary>Single-writer laboratory session. Only accepted timed commands
 /// and independently reconstructed economic closes can advance its private
@@ -24,6 +29,11 @@ internal sealed class SuefConsecutiveEconomicSession
 
     private SuefVisibilitySnapshot? _visibility;
     internal WorldState Current=>_physical.Current;
+    internal bool MeasureTurnPhases { get; set; }
+    internal SuefTurnPhaseMetrics? LastTurnPhaseMetrics { get; private set; }
+
+    private static SuefPhaseSample Sample(long at,long allocated)=>new(
+        Stopwatch.GetElapsedTime(at).TotalMilliseconds,GC.GetAllocatedBytesForCurrentThread()-allocated);
 
     // Derived only from the current accepted world and its latest audited
     // sales. No caller-supplied observations, routes or geography.
@@ -330,12 +340,18 @@ internal sealed class SuefConsecutiveEconomicSession
         IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
         IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
     {
+        long at=MeasureTurnPhases?Stopwatch.GetTimestamp():0L;
+        long allocated=MeasureTurnPhases?GC.GetAllocatedBytesForCurrentThread():0L;
         var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive,growthOrders);
-        return AdvanceVerified(proposal.Witness);
+        return AdvanceVerifiedCore(proposal.Witness,MeasureTurnPhases?Sample(at,allocated):null);
     }
 
-    internal SuefFirstEconomicPublication AdvanceVerified(SuefTimedCloseWitness expected)
+    internal SuefFirstEconomicPublication AdvanceVerified(SuefTimedCloseWitness expected)=>AdvanceVerifiedCore(expected,null);
+
+    private SuefFirstEconomicPublication AdvanceVerifiedCore(SuefTimedCloseWitness expected,SuefPhaseSample? proposal)
     {
+        long at=MeasureTurnPhases?Stopwatch.GetTimestamp():0L;
+        long allocated=MeasureTurnPhases?GC.GetAllocatedBytesForCurrentThread():0L;
         ArgumentNullException.ThrowIfNull(expected);
         if (expected.TimePolicy!=_time || !ReferenceEquals(expected.Settlement,_settlement) || expected.CyclePolicy!=_policy ||
             !SuefEconomicReplayArchive.PolicyDigest(_time,expected.Provider,_settlement,_policy).SequenceEqual(
@@ -344,12 +360,15 @@ internal sealed class SuefConsecutiveEconomicSession
         // Replay always uses the session's own prepared provider, never a
         // caller-substituted geography or mutable agreement snapshot.
         var verified=SuefTimedEconomicClose.ReplayAndVerify(_physical,expected with { Provider=_provider },_previous);
+        var verification=MeasureTurnPhases?Sample(at,allocated):default;
+        if(MeasureTurnPhases) { at=Stopwatch.GetTimestamp(); allocated=GC.GetAllocatedBytesForCurrentThread(); }
         var publication=SuefFirstEconomicPublication.PublishVerified(verified);
         var next=verified.Physical.ForkPublished(publication.State);
         // No state, journal or prior checkpoint mutation before all checks.
         _accepted.Add(publication);
         _physical=next; _previous=publication; _provider=verified.EffectiveProvider;
         _visibility=null;
+        LastTurnPhaseMetrics=MeasureTurnPhases?new(proposal,verification,Sample(at,allocated)):null;
         return publication;
     }
 }
