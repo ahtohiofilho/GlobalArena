@@ -23,6 +23,7 @@ internal sealed record SuefTimedCloseWitness(
     IReadOnlyList<SuefLocalActivityOrder> ActivityOrders,
     IReadOnlyList<SuefProductiveFundingOrder> ProductiveFunding,
     IReadOnlyList<FoundationProductiveWorkerAssignment> ProductiveConstruction,
+    IReadOnlyList<SuefLocalOccupationOrder> OccupationOrders,
     IReadOnlyList<FoundationPersistentWorkerSlice> Timeline,
     IReadOnlyList<SuefCalendarMotionEvent> MotionEvents,
     IReadOnlyList<FoundationPriorNodeWork> ClosedWork,
@@ -60,7 +61,8 @@ internal sealed class SuefTimedEconomicClose
         IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
         IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
         IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
-        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null)
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(provider);
@@ -88,7 +90,10 @@ internal sealed class SuefTimedEconomicClose
         var canonicalLocal=local.OrderBy(o=>o.Worker.Value).ToArray();
         var productive=productiveFunding?.ToArray() ?? Array.Empty<SuefProductiveFundingOrder>();
         var productiveWork=productiveConstruction?.ToArray() ?? Array.Empty<FoundationProductiveWorkerAssignment>();
-        var physical=SuefPhysicalCalendar.Evaluate(session,commands,time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork);
+        var occupationChanges=occupationOrders?.ToArray() ?? Array.Empty<SuefLocalOccupationOrder>();
+        if(occupationChanges.Any(o=>o is null || !o.Worker.IsValid)) throw new ArgumentException("Invalid local occupation order.");
+        var canonicalOccupation=occupationChanges.OrderBy(o=>o.Worker.Value).ToArray();
+        var physical=SuefPhysicalCalendar.Evaluate(session,commands,time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation);
         var opening=physical.CaptureSettlementLogistics(effectiveProvider,previous);
         // Supply and worker-backed demand locations must be known to their
         // own civilization, even if not known to every other seller.
@@ -107,7 +112,7 @@ internal sealed class SuefTimedEconomicClose
             .SelectMany(p=>p.Value.AdmittedPorts.Select(a=>new SuefAdmittedNaturalTerminal(p.Key,a))).ToArray();
         var witness=new SuefTimedCloseWitness(physical.Before,physical.After,
             physical.Calendar.Presence.ScheduleDigest,time,settlement,policy,provider,
-            physical.Commands,Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),
+            physical.Commands,Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),
             physical.Timeline,physical.MotionEvents,Array.AsReadOnly(work),
             Array.AsReadOnly(terminals),physical.Market.DemandByCivilization,
             physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History);
@@ -127,7 +132,7 @@ internal sealed class SuefTimedEconomicClose
         if (new CanonicalWorldStateHasher().Compute(session.Current)!=expected.Beginning)
             throw new InvalidOperationException("Close witness has a different beginning state.");
         var replay=Evaluate(session,expected.Commands,expected.TimePolicy,expected.Provider,
-            expected.Settlement,expected.CyclePolicy,previous,expected.Funding,expected.Construction,expected.ServiceOrders,expected.ActivityOrders,expected.ProductiveFunding,expected.ProductiveConstruction);
+            expected.Settlement,expected.CyclePolicy,previous,expected.Funding,expected.Construction,expected.ServiceOrders,expected.ActivityOrders,expected.ProductiveFunding,expected.ProductiveConstruction,expected.OccupationOrders);
         var actual=replay.Witness;
         if (actual.Ending!=expected.Ending || actual.ScheduleDigest!=expected.ScheduleDigest ||
             !actual.Funding.SequenceEqual(expected.Funding) ||
@@ -136,6 +141,7 @@ internal sealed class SuefTimedEconomicClose
             !actual.ActivityOrders.SequenceEqual(expected.ActivityOrders) ||
             !actual.ProductiveFunding.SequenceEqual(expected.ProductiveFunding) ||
             !actual.ProductiveConstruction.SequenceEqual(expected.ProductiveConstruction) ||
+            !actual.OccupationOrders.SequenceEqual(expected.OccupationOrders) ||
             !actual.Timeline.SequenceEqual(expected.Timeline) ||
             !actual.MotionEvents.SequenceEqual(expected.MotionEvents) ||
             !actual.ClosedWork.SequenceEqual(expected.ClosedWork) ||

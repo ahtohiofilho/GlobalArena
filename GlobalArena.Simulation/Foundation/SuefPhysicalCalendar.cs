@@ -22,6 +22,10 @@ internal sealed record SuefPhysicalCalendarPolicy(uint EffortUnitsPerTurn)
 internal sealed record SuefLocalActivityOrder(CivilizationId Owner,PhysicalWorkerId Worker,
     PhysicalTacticalTileId Node,PhysicalWorkerActivity Activity);
 
+// Explicit primary intent, no quoted yield or automatic economic ranking.
+internal sealed record SuefLocalOccupationOrder(CivilizationId Owner,PhysicalWorkerId Worker,
+    PhysicalTacticalTileId Node,PhysicalWorkerOccupation Occupation,CommodityId Commodity);
+
 internal enum SuefCalendarMotionKind : byte { Arrive, Carry, DepartOrContinue }
 
 /// <summary>Derived chronological movement evidence, not a caller event
@@ -86,7 +90,8 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<FoundationConstructionWorkerAssignment>? construction=null,
         IReadOnlyList<SuefLocalActivityOrder>? activityOrders=null,
         IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
-        IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null)
+        IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -129,6 +134,35 @@ internal sealed class SuefPhysicalCalendar
             throw new ArgumentException("Conflicting local activity orders.",nameof(activityOrders));
         foreach(var order in local.OrderBy(o=>o.Worker.Value))
             fork.ApplyVerifiedLocalActivity(order.Owner,order.Worker,order.Node,order.Activity);
+        var occupations=occupationOrders ?? Array.Empty<SuefLocalOccupationOrder>();
+        if(occupations.Any(o=>o is null) || occupations.Select(o=>o.Worker).Distinct().Count()!=occupations.Count ||
+            occupations.Any(o=>!o.Worker.IsValid || !o.Commodity.IsValid ||
+                steps.Any(s=>s.Worker==o.Worker) || local.Any(a=>a.Worker==o.Worker) ||
+                construction?.Any(a=>a.Worker==o.Worker)==true || productiveWork.Any(a=>a.Worker==o.Worker)))
+            throw new ArgumentException("Conflicting local occupation orders.",nameof(occupationOrders));
+        if(occupations.Count>0)
+        {
+            var primary=fundingProvider?.PrimaryProduction ?? throw new InvalidOperationException("Reassignment requires bound primary production.");
+            primary.Require(fork.Current,demand);
+            var openingPeople=beginning.Workers.Workers.ToDictionary(w=>w.Id);
+            foreach(var order in occupations.OrderBy(o=>o.Worker.Value))
+            {
+                // Authorize the actual node before evaluating a resource,
+                // never permit a remote deposit query through this command.
+                if(!openingPeople.TryGetValue(order.Worker,out var person) || person.Owner!=order.Owner ||
+                    person.TacticalTileId!=order.Node || person.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
+                    beginning.EdgeTravels.Pending.Any(p=>p.Worker==order.Worker) ||
+                    !demand.Commodities.Contains(order.Commodity))
+                    throw new ArgumentException("Reassignment requires own stationary worker and configured commodity.");
+                if(primary.QuoteWithCapital(fork.Current,order.Owner,order.Node,order.Occupation,order.Commodity).WholeTurnOutput==0UL)
+                    throw new InvalidOperationException("No viable local productive output for the requested commodity.");
+                fork.ApplyVerifiedLocalOccupation(order.Owner,order.Worker,order.Node,order.Occupation,order.Commodity);
+            }
+        }
+        // The native projector receives the verified time-zero census. At
+        // this point funding may be reserved, but no work has activated new
+        // capital. No modification of the shared temporal projection law.
+        var productionOpening=occupations.Count==0?beginning:fork.Current;
         const uint whole=FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro;
         var workers=beginning.Workers.Workers.ToDictionary(w=>w.Id);
         var cursor=workers.Keys.ToDictionary(id=>id,_=>0U);
@@ -215,9 +249,9 @@ internal sealed class SuefPhysicalCalendar
             }
         }
         var ordered=timeline.OrderBy(s=>s.Worker.Value).ThenBy(s=>s.StartMicro).ToArray();
-        var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(beginning,ordered,demand,
+        var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(productionOpening,ordered,demand,
             suefProduction:fundingProvider?.PrimaryProduction);
-        var market=FoundationTemporalNativeMarketInputs.FromTemporal(beginning,calendar,demand);
+        var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");
         return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market);

@@ -14,7 +14,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefEconomicReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFE1");
-    internal const uint FormatVersion=16U; // productive construction assignments
+    internal const uint FormatVersion=17U; // local occupation and commodity orders
     private const int MaxRows=1_000_000;
     private const int MaxOpeningBytes=128*1024*1024;
 
@@ -26,7 +26,7 @@ internal static class SuefEconomicReplayArchive
         cycle.RequireValid();
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        w.Write("GA-SUEF-ECONOMIC-POLICY-V16"); w.Write(time.EffortUnitsPerTurn);
+        w.Write("GA-SUEF-ECONOMIC-POLICY-V17"); w.Write(time.EffortUnitsPerTurn);
         var p=provider.Policy; var o=p.Operating; var c=p.Construction;
         w.Write(o.LandBaseMicro); w.Write(o.ReliefMicro); w.Write(o.ClimateMicro);
         w.Write(o.DrainageMicro); w.Write(o.TransferMicro); w.Write(o.ProgressiveDrainage);
@@ -89,7 +89,7 @@ internal static class SuefEconomicReplayArchive
         var accepted=session.Accepted; RequireCount(accepted.Count);
         int total=0;
         foreach(var row in accepted)
-        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count+row.Witness.Construction.Count+row.Witness.ServiceOrders.Count+row.Witness.ActivityOrders.Count+row.Witness.ProductiveFunding.Count+row.Witness.ProductiveConstruction.Count); RequireCount(total); }
+        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count+row.Witness.Construction.Count+row.Witness.ServiceOrders.Count+row.Witness.ActivityOrders.Count+row.Witness.ProductiveFunding.Count+row.Witness.ProductiveConstruction.Count+row.Witness.OccupationOrders.Count); RequireCount(total); }
         using var w=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
         w.Write(Magic); w.Write(FormatVersion); w.Write(session.PolicyDigest());
         w.Write(checked((int)opening.Length)); w.Write(opening.ToArray());
@@ -126,6 +126,10 @@ internal static class SuefEconomicReplayArchive
             w.Write(row.Witness.ProductiveConstruction.Count);
             foreach(var assignment in row.Witness.ProductiveConstruction)
             { w.Write(assignment.Worker.Value); w.Write(assignment.ProjectId); }
+            w.Write(row.Witness.OccupationOrders.Count);
+            foreach(var order in row.Witness.OccupationOrders)
+            { w.Write(order.Owner.Value); w.Write(order.Worker.Value); w.Write(order.Node.FineStrategicCellId.Value);
+              w.Write((uint)order.Occupation); w.Write(order.Commodity.Value); }
             WriteHash(w,row.Hash);
         }
         WriteHash(w,new CanonicalWorldStateHasher().Compute(session.Current));
@@ -193,8 +197,12 @@ internal static class SuefEconomicReplayArchive
                 int b=r.ReadInt32(); RequireCount(b); total=checked(total+b); RequireCount(total);
                 var productiveWork=new FoundationProductiveWorkerAssignment[b];
                 for(int j=0;j<b;j++) productiveWork[j]=new(new PhysicalWorkerId(r.ReadUInt64()),r.ReadUInt64());
+                int o=r.ReadInt32(); RequireCount(o); total=checked(total+o); RequireCount(total);
+                var occupations=new SuefLocalOccupationOrder[o];
+                for(int j=0;j<o;j++) occupations[j]=new(new CivilizationId(r.ReadUInt64()),new PhysicalWorkerId(r.ReadUInt64()),
+                    Tile(r.ReadUInt64()),(PhysicalWorkerOccupation)r.ReadUInt32(),new CommodityId(r.ReadUInt32()));
                 var expected=ReadHash(r);
-                if (result.Advance(steps,funding,assignments,changes,local,productive,productiveWork).Hash!=expected)
+                if (result.Advance(steps,funding,assignments,changes,local,productive,productiveWork,occupations).Hash!=expected)
                     throw new InvalidDataException("Economic archive turn hash mismatch.");
             }
             if (new CanonicalWorldStateHasher().Compute(result.Current)!=ReadHash(r) || r.BaseStream.ReadByte()!=-1)

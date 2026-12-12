@@ -1632,6 +1632,65 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             buildRestored10GD2.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine($"LAB10G-D2 productive_work={labor10GD2.DurationMicro} residual={expected10GC/2UL} next_output={enhanced10GD2} owner_only=true no_second_debit=true replay_equal=true");
 
+        // LAB10G-E: actual local reassignment changes both output commodity
+        // and demand profile without changing identity, position or knowledge.
+        var occupationDemand10GE=new FoundationActivityCommodityDemandPolicy(items10GB,
+            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(p=>items10GB.Select(i=>
+                new FoundationActivityCommodityDemandCoefficient(p,i,p==FoundationPhysicalDemandProfile.ForestryProduction?2_000_000UL:1_000_000UL))));
+        var occupationSettlement10GE=new FoundationAuthoritativeEconomicSettlementPolicy(occupationDemand10GE,cargo10GB,tax09Q);
+        var occupationSession10GE=new SuefConsecutiveEconomicSession(primaryGenesis10GB,speed10GB,
+            provider10GB,occupationSettlement10GE,cycle10GB);
+        var toWood10GE=new SuefLocalOccupationOrder(founderOwner,first09L,Id(source10GB),PhysicalWorkerOccupation.Forestry,wood10GB);
+        Assert.Throws<ArgumentException>(()=>occupationSession10GE.Advance(new[]{move10GB},occupationOrders:new[]{toWood10GE}));
+        Assert.Throws<ArgumentException>(()=>occupationSession10GE.Advance(Array.Empty<SuefFounderStep>(),
+            occupationOrders:new[]{toWood10GE,toWood10GE}));
+        Assert.Throws<ArgumentException>(()=>occupationSession10GE.Advance(Array.Empty<SuefFounderStep>(),
+            occupationOrders:new[]{toWood10GE with { Owner=otherOwner09L }}));
+        Assert.Throws<ArgumentException>(()=>occupationSession10GE.Advance(Array.Empty<SuefFounderStep>(),
+            occupationOrders:new[]{toWood10GE with { Node=Id(target10GB) }}));
+        Assert.Throws<ArgumentException>(()=>occupationSession10GE.Advance(Array.Empty<SuefFounderStep>(),
+            occupationOrders:new[]{toWood10GE with { Commodity=maize10GB }}));
+        Assert.Equal(0UL,occupationSession10GE.Current.Revision);
+        var changed10GE=occupationSession10GE.Advance(Array.Empty<SuefFounderStep>(),occupationOrders:new[]{toWood10GE});
+        var newWorker10GE=Assert.Single(changed10GE.State.Workers.Workers,w=>w.Id==first09L);
+        Assert.Equal(PhysicalWorkerOccupation.Forestry,newWorker10GE.Occupation);
+        Assert.Equal(wood10GB,newWorker10GE.Commodity);
+        Assert.Equal(Id(source10GB),newWorker10GE.TacticalTileId);
+        Assert.Equal(1UL,newWorker10GE.OutputMicroPerTurn);
+        Assert.Equal(900_000U,newWorker10GE.DemandMultiplierMicro);
+        Assert.DoesNotContain(changed10GE.Witness.Supply,l=>l.Commodity==maize10GB);
+        Assert.Equal(primary10GB.Quote(Id(source10GB),PhysicalWorkerOccupation.Forestry,wood10GB).WholeTurnOutput,
+            Assert.Single(changed10GE.Witness.Supply,l=>l.Owner==founderOwner&&l.Commodity==wood10GB).CapacityMicroPerTurn);
+        Assert.All(changed10GE.Witness.Demand.Where(d=>d.Owner==founderOwner),d=>Assert.Equal(2_700_000UL,d.DemandMicro));
+        Assert.Equal(3_000_000UL,changed10GE.Witness.Timeline.Aggregate(0UL,(sum,s)=>sum+s.DurationMicro));
+        Assert.Equal(primaryGenesis10GB.Current.SuefExploration!.KnownByOwner(founderOwner).ToArray(),
+            changed10GE.State.SuefExploration!.KnownByOwner(founderOwner).ToArray());
+        Assert.Throws<ArgumentException>(()=>occupationSession10GE.Advance(Array.Empty<SuefFounderStep>(),occupationOrders:new[]{toWood10GE}));
+        Assert.Same(changed10GE.State,occupationSession10GE.Current);
+        var toCrop10GE=toWood10GE with { Occupation=PhysicalWorkerOccupation.Agriculture,Commodity=maize10GB };
+        var restoredCrop10GE=occupationSession10GE.Advance(Array.Empty<SuefFounderStep>(),occupationOrders:new[]{toCrop10GE});
+        Assert.Equal(CropAt10GB(source10GB),Assert.Single(restoredCrop10GE.Witness.Supply,l=>l.Commodity==maize10GB).CapacityMicroPerTurn);
+        Assert.All(restoredCrop10GE.Witness.Demand.Where(d=>d.Owner==founderOwner),d=>Assert.Equal(1_800_000UL,d.DemandMicro));
+        using var occupationArchive10GE=new MemoryStream();
+        SuefEconomicReplayArchive.Write(occupationArchive10GE,occupationSession10GE);
+        var occupationRestored10GE=SuefEconomicReplayArchive.Read(new MemoryStream(occupationArchive10GE.ToArray()),
+            preparedWorld,speed10GB,provider10GB,occupationSettlement10GE,cycle10GB);
+        Assert.Equal(restoredCrop10GE.Hash,genesisHasher.Compute(occupationRestored10GE.Current));
+        Assert.Equal(occupationSession10GE.Advance(Array.Empty<SuefFounderStep>(),occupationOrders:new[]{toWood10GE}).Hash,
+            occupationRestored10GE.Advance(Array.Empty<SuefFounderStep>(),occupationOrders:new[]{toWood10GE}).Hash);
+
+        // A worker cannot be ordered to extract an absent mineral; a change
+        // of commodity within Mining selects the distinct stone/ore pools.
+        var mineralSwitch10GE=new SuefConsecutiveEconomicSession(mineralGenesis10GC,speed10GB,
+            fundProvider10GD,settlement10GC,cycle10GC);
+        var toStone10GE=new SuefLocalOccupationOrder(founderOwner,first09L,Id(deposit10GC.Node),PhysicalWorkerOccupation.Mining,stone10GB);
+        var stoneClose10GE=mineralSwitch10GE.Advance(Array.Empty<SuefFounderStep>(),occupationOrders:new[]{toStone10GE});
+        Assert.Equal(stone10GB,Assert.Single(stoneClose10GE.Witness.Supply).Commodity);
+        var backToOre10GE=toStone10GE with { Commodity=oreItem10GC };
+        var oreClose10GE=mineralSwitch10GE.Advance(Array.Empty<SuefFounderStep>(),occupationOrders:new[]{backToOre10GE});
+        Assert.Equal(expected10GC,Assert.Single(oreClose10GE.Witness.Supply).CapacityMicroPerTurn);
+        Console.WriteLine("LAB10G-E local_occupation=true commodity_switch=true demand_profile=true exact_presence=true replay_equal=true");
+
 
 
 
