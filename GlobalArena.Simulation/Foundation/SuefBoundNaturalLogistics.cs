@@ -65,6 +65,7 @@ internal sealed class SuefBoundNaturalLogistics
     private readonly PhysicalTransportInfrastructureRuntimeState _natural;
     private readonly SuefPreparedLandFreight _ground;
     private readonly Dictionary<PhysicalTacticalEdgeId,PhysicalTransportEdgeRuntimeRecord> _naturalRows;
+    internal PhysicalTransportEdgeRuntimeRecord NaturalStock(PhysicalTacticalEdgeId edge)=>_naturalRows[edge];
     private readonly Dictionary<StrategicCellId,List<SuefRiverBankStock>> _riverBanksByLand=new();
 
     internal SuefBoundNaturalLogistics(SuefPreparedWorldGeography geography,SuefNaturalOpeningPolicy policy,

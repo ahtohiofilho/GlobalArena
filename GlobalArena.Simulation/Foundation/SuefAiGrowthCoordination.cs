@@ -8,7 +8,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed record SuefAiGrowthRequest(CivilizationId Owner,ulong HorizonMicro,
     BigInteger MinimumCashScaled,int MaxBirthNodes,
     IReadOnlyList<FoundationEconomicOpportunityQuote>? Alternatives=null,
-    bool PlanningInputsChanged=false,int MaxMigrationChecks=0,ulong ProductiveMoneyMicro=0UL,int MaxProductiveChecks=0);
+    bool PlanningInputsChanged=false,int MaxMigrationChecks=0,ulong ProductiveMoneyMicro=0UL,int MaxProductiveChecks=0,ulong LogisticsMoneyMicro=0UL,int MaxLogisticsChecks=0);
 
 internal sealed record SuefAiGrowthOwnerDecision(CivilizationId Owner,SuefAiGrowthPlanningResult Result);
 
@@ -38,7 +38,8 @@ internal sealed class SuefAiGrowthBatch
     {
         if(rows.Any(r=>r is null || !opening.Civilizations.Civilizations.Contains(r.Owner) ||
             r.HorizonMicro==0UL || r.MinimumCashScaled.Sign<0 || r.MaxBirthNodes<=0 || r.MaxMigrationChecks<0 || r.MaxProductiveChecks<0 ||
-            (r.ProductiveMoneyMicro==0UL)!=(r.MaxProductiveChecks==0)) ||
+            (r.ProductiveMoneyMicro==0UL)!=(r.MaxProductiveChecks==0) || r.MaxLogisticsChecks<0 ||
+            (r.LogisticsMoneyMicro==0UL)!=(r.MaxLogisticsChecks==0)) ||
             rows.Select(r=>r.Owner).Distinct().Count()!=rows.Count)
             throw new ArgumentException("AI requests require unique actual owners and explicit valid planning inputs.");
     }
@@ -53,7 +54,7 @@ internal sealed class SuefAiGrowthBatch
         RequireValidRequests(opening,rows);
         var decisions=rows.OrderBy(r=>r.Owner.Value).Select(r=>new SuefAiGrowthOwnerDecision(r.Owner,
             session.PlanGrowthOnEvents(r.Owner,r.HorizonMicro,r.MinimumCashScaled,r.MaxBirthNodes,
-                r.Alternatives,r.PlanningInputsChanged,r.MaxMigrationChecks,r.ProductiveMoneyMicro,r.MaxProductiveChecks))).ToArray();
+                r.Alternatives,r.PlanningInputsChanged,r.MaxMigrationChecks,r.ProductiveMoneyMicro,r.MaxProductiveChecks,r.LogisticsMoneyMicro,r.MaxLogisticsChecks))).ToArray();
         if(!ReferenceEquals(session.Current,opening))
             throw new InvalidOperationException("Opening changed during collective AI planning.");
         return new(session,opening,decisions);

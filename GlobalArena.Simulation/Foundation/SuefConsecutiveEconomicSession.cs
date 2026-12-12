@@ -134,25 +134,27 @@ internal sealed class SuefConsecutiveEconomicSession
     internal SuefAiGrowthPlanningResult PlanGrowthOnEvents(CivilizationId owner,
         ulong horizonMicro,System.Numerics.BigInteger minimumCashScaled,int maxBirthNodes,
         IEnumerable<FoundationEconomicOpportunityQuote>? alternatives=null,bool planningInputsChanged=false,
-        int maxMigrationChecks=0,ulong productiveMoneyMicro=0UL,int maxProductiveChecks=0)
+        int maxMigrationChecks=0,ulong productiveMoneyMicro=0UL,int maxProductiveChecks=0,ulong logisticsMoneyMicro=0UL,int maxLogisticsChecks=0)
     {
         if(!Current.Civilizations.Civilizations.Contains(owner) || horizonMicro==0UL ||
             minimumCashScaled.Sign<0 || maxBirthNodes<=0 || maxMigrationChecks<0 || maxProductiveChecks<0 ||
-            (productiveMoneyMicro==0UL)!=(maxProductiveChecks==0))
+            (productiveMoneyMicro==0UL)!=(maxProductiveChecks==0) || maxLogisticsChecks<0 ||
+            (logisticsMoneyMicro==0UL)!=(maxLogisticsChecks==0))
             throw new ArgumentException("Explicit owner, horizon, reserve and positive node budget required.");
         var price=_provider.PurchasedGrowth??throw new InvalidOperationException("Purchased growth is not enabled.");
-        if((maxMigrationChecks>0 || maxProductiveChecks>0) && _provider.AutomaticMigration is not null)
+        if((maxMigrationChecks>0 || maxProductiveChecks>0 || maxLogisticsChecks>0) && _provider.AutomaticMigration is not null)
             throw new InvalidOperationException("Joint comparison cannot coexist with independent automatic migration.");
         var prior=_accepted.Count>1?_accepted[^2].State:null;
         var triggers=SuefAiGrowthEventGate.Detect(Current,prior,_previous,owner,price,
-            minimumCashScaled,planningInputsChanged,maxMigrationChecks>0,productiveMoneyMicro);
+            minimumCashScaled,planningInputsChanged,maxMigrationChecks>0,productiveMoneyMicro,logisticsMoneyMicro);
         if(triggers==SuefAiGrowthTrigger.None) return new(triggers,null);
-        if(maxMigrationChecks==0 && maxProductiveChecks==0)
+        if(maxMigrationChecks==0 && maxProductiveChecks==0 && maxLogisticsChecks==0)
             return new(triggers,AssessGrowthOpportunity(owner,horizonMicro,minimumCashScaled,maxBirthNodes,alternatives));
 
         var other=alternatives?.ToArray()??Array.Empty<FoundationEconomicOpportunityQuote>();
         if(other.Any(q=>q is null || (maxMigrationChecks>0 && q.Kind==FoundationEconomicOpportunityKind.Expansion) ||
-            (maxProductiveChecks>0 && q.Kind==FoundationEconomicOpportunityKind.ProductiveCapital)))
+            (maxProductiveChecks>0 && q.Kind==FoundationEconomicOpportunityKind.ProductiveCapital) ||
+            (maxLogisticsChecks>0 && q.Kind==FoundationEconomicOpportunityKind.Logistics)))
             throw new ArgumentException("Joint comparison supplies its own enabled alternatives.");
         // No search in unsupported mineral/efficiency profiles. The existing
         // migration model assumes an occupation-independent local proxy.
@@ -170,7 +172,11 @@ internal sealed class SuefConsecutiveEconomicSession
             SuefAiProductiveOpportunity.FindBest(Current,_previous,_provider,_settlement.Demand,
                 owner,horizonMicro,minimumCashScaled,productiveMoneyMicro,maxProductiveChecks):null;
         if(productive is not null) competing=competing.Append(productive.Score.Quote);
-        return new(triggers,AssessGrowthOpportunity(owner,horizonMicro,minimumCashScaled,maxBirthNodes,competing),migration,productive);
+        var logistics=maxLogisticsChecks>0 && _previous is not null?
+            SuefAiLogisticsOpportunity.FindBest(_physical,_previous,_provider,owner,horizonMicro,
+                minimumCashScaled,logisticsMoneyMicro,maxLogisticsChecks):null;
+        if(logistics is not null) competing=competing.Append(logistics.Score.Quote);
+        return new(triggers,AssessGrowthOpportunity(owner,horizonMicro,minimumCashScaled,maxBirthNodes,competing),migration,productive,logistics);
     }
 
     // Host-facing batch planner. Only explicitly named AI owners are
@@ -236,6 +242,20 @@ internal sealed class SuefConsecutiveEconomicSession
             foreach(var worker in opening.Workers.Workers)
                 if(worker.TacticalTileId is { } node && explicitNodes.Contains(node))
                     busy.Add(worker.Owner);
+        // Explicit ground funding takes priority over an AI title claim.
+        // Defer only a logistics-enabled owner with a resident at that edge.
+        if(ground.Length>0 && requests.Any(r=>r.MaxLogisticsChecks>0))
+        {
+            var topology=_provider.Geography.Surface.Source.World.PhysicalTopology;
+            var explicitEnds=ground.Where(o=>!o.RiverBank.HasValue &&
+                o.Edge.FineGoldbergParameters==topology.Parameters &&
+                o.Edge.FineStrategicEdgeId.Value>0UL && o.Edge.FineStrategicEdgeId.Value<=(ulong)topology.Edges.Count)
+                .SelectMany(o=>topology.Edges[checked((int)o.Edge.FineStrategicEdgeId.Value-1)].IncidentCellIds).ToHashSet();
+            var logisticsOwners=requests.Where(r=>r.MaxLogisticsChecks>0).Select(r=>r.Owner).ToHashSet();
+            foreach(var worker in opening.Workers.Workers)
+                if(logisticsOwners.Contains(worker.Owner) && worker.TacticalTileId is { } node &&
+                    explicitEnds.Contains(node.FineStrategicCellId)) busy.Add(worker.Owner);
+        }
         var deferred=requests.Where(r=>reassessActive || busy.Contains(r.Owner))
             .Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray();
         var deferredSet=deferred.ToHashSet();
@@ -252,7 +272,16 @@ internal sealed class SuefConsecutiveEconomicSession
             nextFunding.Add(candidate.Funding);
             nextWork.Add(new(candidate.Builder,checked(++nextProject)));
         }
-        var publication=AdvanceWithGrowthDrafts(drafts,steps.Concat(selectedMoves),ground,work,services,local,
+        var nextGround=ground.ToList();
+        var nextGroundWork=work.ToList();
+        ulong nextGroundProject=opening.Constructions.Projects.Count==0?0UL:opening.Constructions.Projects[^1].Id;
+        nextGroundProject=checked(nextGroundProject+(ulong)ground.Length);
+        foreach(var candidate in batch.Decisions.Select(d=>d.Result.SelectedLogistics).OfType<SuefAiLogisticsCandidate>())
+        {
+            nextGround.Add(candidate.Funding);
+            nextGroundWork.Add(new(candidate.Builder,checked(++nextGroundProject)));
+        }
+        var publication=AdvanceWithGrowthDrafts(drafts,steps.Concat(selectedMoves),nextGround,nextGroundWork,services,local,
             nextFunding,nextWork,occupations,reassessActive);
         return new(publication,batch.Decisions,Array.AsReadOnly(deferred));
     }
