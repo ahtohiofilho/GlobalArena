@@ -2176,6 +2176,57 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(due10GH1.AgedWorkers.ToArray(),restoredPlan10GH1.AgedWorkers.ToArray());
         Console.WriteLine("LAB10G-H1 explicit_cadence=true native_weights=true land_presence=true zero_skip=true counter_projection=true replay_equal=true");
 
+        // LAB10G-H3: no waiting weights, uniform draws with replacement,
+        // actual pre-sale cash and competing construction reservation.
+        var purchaseLedger10GH3=FoundationPurchasedDemographyRuntimeState.CreateOpening(
+            roster09L.Civilizations.Select(c=>(c,(ulong)founders10C.Workers.Count(w=>w.Owner==c))),1UL,1UL);
+        var purchaseRequests10GH3=new[]{new SuefGrowthPurchaseOrder(founderOwner,3UL)};
+        Assert.Throws<InvalidOperationException>(()=>SuefPurchasedGrowthAdmission.Plan(
+            probeFirst10E.Physical,preparedWorld,purchaseLedger10GH3,purchaseRequests10GH3));
+        var purchasePlan10GH3=SuefPurchasedGrowthAdmission.Plan(
+            probePending10E.Physical,preparedWorld,purchaseLedger10GH3,purchaseRequests10GH3);
+        var reservation10GH3=Assert.Single(purchasePlan10GH3.Reservations);
+        Assert.Equal(new System.Numerics.BigInteger(7),reservation10GH3.MoneyMicro);
+        Assert.Equal(0UL,reservation10GH3.PreviousPurchases);
+        Assert.Equal(3,reservation10GH3.Parents.Count);
+        Assert.All(reservation10GH3.Parents,p=>
+        {
+            Assert.Equal(first09L,p.Worker);
+            Assert.Equal(Id(coast10C),p.Node);
+        });
+        Assert.Equal(0UL,purchaseLedger10GH3.Get(founderOwner).PurchasedWorkers);
+        Assert.Equal(3UL,purchasePlan10GH3.NextLedger.Get(founderOwner).PurchasedWorkers);
+        Assert.Equal(0UL,purchasePlan10GH3.NextLedger.Get(otherOwner09L).PurchasedWorkers);
+        var splitPurchase10GH3=SuefPurchasedGrowthAdmission.Plan(probePending10E.Physical,preparedWorld,
+            purchaseLedger10GH3,new[]{new SuefGrowthPurchaseOrder(founderOwner,1UL),new SuefGrowthPurchaseOrder(founderOwner,2UL)});
+        Assert.Equal(reservation10GH3.MoneyMicro,Assert.Single(splitPurchase10GH3.Reservations).MoneyMicro);
+        Assert.Equal(reservation10GH3.Parents.ToArray(),Assert.Single(splitPurchase10GH3.Reservations).Parents.ToArray());
+        var repeatedPurchase10GH3=SuefPurchasedGrowthAdmission.Plan(probePending10E.Physical,preparedWorld,
+            purchasePlan10GH3.NextLedger,new[]{new SuefGrowthPurchaseOrder(founderOwner,1UL)});
+        Assert.Equal(new System.Numerics.BigInteger(8),Assert.Single(repeatedPurchase10GH3.Reservations).MoneyMicro);
+        var exactOpeningCash10GH3=checked((ulong)(probePending10E.Physical.Beginning.Treasury.Get(founderOwner).CashScaled/
+            GlobalArenaMoneyScale.ExactScaledPerMoneyMicro));
+        Assert.True(exactOpeningCash10GH3>0UL);
+        var expensiveLedger10GH3=FoundationPurchasedDemographyRuntimeState.CreateOpening(
+            roster09L.Civilizations.Select(c=>(c,(ulong)founders10C.Workers.Count(w=>w.Owner==c))),exactOpeningCash10GH3,1UL);
+        Assert.Throws<InvalidOperationException>(()=>SuefPurchasedGrowthAdmission.Plan(probePending10E.Physical,preparedWorld,
+            expensiveLedger10GH3,new[]{new SuefGrowthPurchaseOrder(founderOwner,1UL)}));
+        var purchaseTravel10GH3=SuefPhysicalCalendar.Evaluate(forkFirst10E,new[]{move10C},
+            new SuefPhysicalCalendarPolicy(1U),demand09Q);
+        if(purchaseTravel10GH3.Ending.EdgeTravels.Pending.Any(p=>p.Worker==first09L))
+            Assert.Throws<InvalidOperationException>(()=>SuefPurchasedGrowthAdmission.Plan(purchaseTravel10GH3,preparedWorld,
+                purchaseLedger10GH3,new[]{new SuefGrowthPurchaseOrder(founderOwner,1UL)}));
+        var purchaseArrival10GH3=SuefPhysicalCalendar.Evaluate(forkFirst10E,new[]{move10C},speed10C,demand09Q);
+        var arrivalPurchase10GH3=SuefPurchasedGrowthAdmission.Plan(purchaseArrival10GH3,preparedWorld,
+            purchaseLedger10GH3,new[]{new SuefGrowthPurchaseOrder(founderOwner,1UL)});
+        Assert.Equal(Id(neighbor10C),Assert.Single(Assert.Single(arrivalPurchase10GH3.Reservations).Parents).Node);
+        Assert.Throws<ArgumentException>(()=>SuefPurchasedGrowthAdmission.Plan(probePending10E.Physical,preparedWorld,
+            purchaseLedger10GH3,new[]{new SuefGrowthPurchaseOrder(founderOwner,0UL)}));
+        Assert.Same(pubFirst10E.State,forkFirst10E.Current);
+        Assert.Equal(2,probePending10E.Physical.Ending.Workers.Workers.Count);
+        Assert.All(probePending10E.Physical.Ending.Workers.Workers,w=>Assert.Null(w.BirthWaitTurns));
+        Console.WriteLine("LAB10G-H3 uniform_replacement=true no_wait=true batch_price=true pre_sale_cash=true arrival_site=true detached=true");
+
 
 
 
