@@ -22,7 +22,12 @@ public partial class SuefLab : Control
     private Button _cancelMove=null!,_unitDetails=null!,_terrainDetails=null!;
     private MenuButton _productionMenu=null!;
     private IReadOnlyList<SuefPlayerProductionChoice> _productionChoices=Array.Empty<SuefPlayerProductionChoice>();
-    private AcceptDialog _inspector=null!,_investmentDialog=null!;
+    private AcceptDialog _inspector=null!,_investmentDialog=null!,_groundDialog=null!;
+    private Button _groundOpen=null!,_groundFund=null!,_groundCancel=null!,_groundAssign=null!,_groundCancelWork=null!;
+    private OptionButton _groundEdge=null!;
+    private LineEdit _groundAmount=null!;
+    private Label _groundReadout=null!;
+    private IReadOnlyList<SuefPlayerGroundChoice> _groundChoices=Array.Empty<SuefPlayerGroundChoice>();
     private Button _investment=null!,_fund=null!,_cancelFunding=null!,_cancelAllFunding=null!;
     private OptionButton _fundActivity=null!,_workTarget=null!;
     private Button _queueWork=null!,_cancelWork=null!;
@@ -170,6 +175,7 @@ public partial class SuefLab : Control
         _unitDetails=Details(unit.Header,"Worker details",()=>OpenInspector(true));
         _investment=Details(unit.Header,"Productive investment",OpenInvestment);
         ComposeInvestmentDialog();
+        ComposeGroundDialog();
         _productionMenu=new MenuButton {Text="Production",FocusMode=FocusModeEnum.None};
         GaVisualFoundation.StyleHudAction(_productionMenu);
         unit.Header.AddChild(_productionMenu);
@@ -252,6 +258,9 @@ public partial class SuefLab : Control
         body.AddChild(_fundActivity);
         _fundAmount=new LineEdit {PlaceholderText="Amount in money micro (1,000,000 = 1 money)"};
         body.AddChild(_fundAmount);
+        _groundOpen=new Button {Text="Ground logistics"};
+        body.AddChild(_groundOpen);
+        _groundOpen.Pressed+=()=>{_investmentDialog.Hide(); OpenGround();};
         body.AddChild(new Label {Text="Construction this turn"});
         _workTarget=new OptionButton();
         body.AddChild(_workTarget);
@@ -285,6 +294,74 @@ public partial class SuefLab : Control
             else if(action.ToString()=="cancel") Execute(()=>_player.CancelProductiveFunding(_selected,activity));
             RefreshInvestment();
         };
+    }
+
+    private void ComposeGroundDialog()
+    {
+        _groundDialog=new AcceptDialog {Title="Ground logistics",Exclusive=true};
+        AddChild(_groundDialog);
+        var body=new VBoxContainer {CustomMinimumSize=new Vector2(420,0)};
+        _groundDialog.AddChild(body);
+        _groundReadout=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
+        body.AddChild(_groundReadout);
+        _groundEdge=new OptionButton(); body.AddChild(_groundEdge);
+        _groundAmount=new LineEdit {PlaceholderText="Amount in money micro"}; body.AddChild(_groundAmount);
+        Button ActionButton(string caption,Action action)
+        {
+            var button=new Button {Text=caption}; body.AddChild(button);
+            button.Pressed+=()=>{Execute(action); RefreshGround();};
+            return button;
+        }
+        PhysicalTacticalEdgeId Edge()=>_groundChoices[_groundEdge.Selected].Edge;
+        _groundFund=ActionButton("Queue funding",()=>{
+            if(!ulong.TryParse(_groundAmount.Text,out var amount) || amount==0UL)
+                throw new ArgumentException("Enter positive money micro.");
+            _player.QueueGroundFunding(_selected,Edge(),amount);
+        });
+        _groundCancel=ActionButton("Cancel funding draft",()=>_player.CancelGroundFunding(Edge()));
+        _groundAssign=ActionButton("Assign worker",()=>{_player.QueueGroundWork(_selected,Edge()); _moveArmed=false;});
+        _groundCancelWork=ActionButton("Cancel assignment",()=>_player.CancelGroundWork(_selected));
+        _groundEdge.ItemSelected+=_=>UpdateGroundButtons();
+    }
+
+    private void OpenGround()
+    {
+        _groundAmount.Text="";
+        RefreshGround();
+        _groundDialog.PopupCentered(new Vector2I(470,360));
+    }
+
+    private void RefreshGround()
+    {
+        var prior=_groundEdge.Selected>=0 && _groundEdge.Selected<_groundChoices.Count?
+            (PhysicalTacticalEdgeId?)_groundChoices[_groundEdge.Selected].Edge:null;
+        _groundChoices=_actorSelected?_player.GroundChoices(_selected):Array.Empty<SuefPlayerGroundChoice>();
+        _groundEdge.Clear();
+        for(int i=0;i<_groundChoices.Count;i++)
+        {
+            var choice=_groundChoices[i];
+            _groundEdge.AddItem($"To tile {choice.Neighbor.FineStrategicCellId.Value} | edge {choice.Edge.FineStrategicEdgeId.Value}",i);
+            if(prior==choice.Edge) _groundEdge.Select(i);
+        }
+        if(_groundEdge.Selected<0 && _groundChoices.Count>0) _groundEdge.Select(0);
+        UpdateGroundButtons();
+    }
+
+    private void UpdateGroundButtons()
+    {
+        var choice=_groundEdge.Selected>=0 && _groundEdge.Selected<_groundChoices.Count?
+            _groundChoices[_groundEdge.Selected]:null;
+        var draft=choice is null?null:_state.PendingGroundFunding.FirstOrDefault(o=>o.Edge==choice.Edge);
+        _groundFund.Disabled=choice is null || !choice.CanFund || _state.CashScaled.Sign<=0;
+        _groundCancel.Disabled=draft is null;
+        _groundAssign.Disabled=choice is null || !choice.CanWork;
+        _groundCancelWork.Disabled=!_state.PendingGroundWork.Any(o=>o.Worker==_selected);
+        var projects=choice is null?Array.Empty<FoundationConstructionProject>():
+            _state.OwnGroundProjects.Where(p=>p.Edge==choice.Edge).ToArray();
+        _groundReadout.Text="Known land-land connections only.\n"+
+            (draft is null?"":$"Draft funding: {FormatMicro(draft.MoneyMicro)}\n")+
+            string.Join("\n",projects.Select(p=>$"Capital {FormatMicro(p.FundedMoneyMicro)} | work {p.CompletedWorkMicro}/{p.RequiredWorkMicro}"+(p.IsActivated?" (active)":" (funded)")))+
+            "\nFunding debits at End Turn; assigned work activates completed capital.";
     }
 
     private void OpenInvestment()
@@ -359,6 +436,7 @@ public partial class SuefLab : Control
             string.Join("\n",_state.PendingProductiveFunding.Select(o=>$"{o.Target.Activity} @ {o.Target.Node.FineStrategicCellId.Value}: {FormatMicro(o.MoneyMicro)}"))+"\n"+
             $"Construction assignments: {_state.PendingProductiveWork.Count}\n"+
             string.Join("\n",_state.PendingProductiveWork.Select(o=>$"Worker {o.Worker.Value}: {o.Target.Activity} @ {o.Target.Node.FineStrategicCellId.Value}"))+"\n"+
+            $"Ground funding: {_state.PendingGroundFunding.Count} | Ground work: {_state.PendingGroundWork.Count}\n"+
             "All orders remain drafts until End Turn.\n"+
             "Cancel a movement using the selected worker's cancel action.";
     }
@@ -411,7 +489,7 @@ public partial class SuefLab : Control
         _unitPortrait.Texture=worker is null?null:GaEntityArt.WorkerFor(_state.Owner.Value);
         _unitReadout.Text=worker is null?"":$"{worker.Activity} | Tile {worker.Tile.FineStrategicCellId.Value}";
         _move.Disabled=_atlas || worker is null || worker.TravelDestination.HasValue || pendingProduction is not null ||
-            _state.PendingProductiveWork.Any(o=>o.Worker==_selected);
+            _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingGroundWork.Any(o=>o.Worker==_selected);
         _move.TooltipText=_moveArmed?"Move armed: right-click a known adjacent tile":"Move (G)";
         _cancelMove.Disabled=worker is null || !_state.PendingMoves.Any(m=>m.Worker==_selected);
         var tile=_selectedTile.HasValue?_state.Tiles.FirstOrDefault(t=>t.Tile==_selectedTile.Value):null;
@@ -569,7 +647,7 @@ public partial class SuefLab : Control
 
     private void ArmMove()
     {
-        if(_atlas || !_actorSelected || _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingProduction.Any(o=>o.Worker==_selected) || _state.Workers.Single(w=>w.Worker==_selected).TravelDestination.HasValue) return;
+        if(_atlas || !_actorSelected || _state.PendingGroundWork.Any(o=>o.Worker==_selected) || _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingProduction.Any(o=>o.Worker==_selected) || _state.Workers.Single(w=>w.Worker==_selected).TravelDestination.HasValue) return;
         _moveArmed=!_moveArmed;
     }
 
@@ -772,7 +850,7 @@ public partial class SuefLab : Control
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _investmentDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
+        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _investmentDialog.Visible || _groundDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
         if(key.Keycode==Key.E) Execute(()=>{ _player.Advance(); _moveArmed=false; });
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.G) Execute(ArmMove);
@@ -1004,6 +1082,30 @@ public partial class SuefLab : Control
                 _state.PendingProductiveFunding.Count!=0)
                 throw new InvalidOperationException("Native same-turn productive work did not activate.");
             GD.Print("GA_SUEF_LAB14B2_WORK_PASS native=true same_turn=true cancel=true activated=true");
+            _investment.EmitSignal(Button.SignalName.Pressed);
+            _groundOpen.EmitSignal(Button.SignalName.Pressed);
+            if(!_groundDialog.Visible || _groundChoices.Count==0 || _groundFund.Disabled)
+                throw new InvalidOperationException("Known ground funding unavailable.");
+            var edge=_groundChoices[_groundEdge.Selected].Edge;
+            var cashBeforeGround=_state.CashScaled;
+            _groundAmount.Text="1";
+            _groundFund.EmitSignal(Button.SignalName.Pressed);
+            _groundAssign.EmitSignal(Button.SignalName.Pressed);
+            if(_state.PendingGroundFunding.Count!=1 || _state.PendingGroundWork.Count!=1 ||
+                _state.CashScaled!=cashBeforeGround || !_move.Disabled)
+                throw new InvalidOperationException("Ground draft failed.");
+            _groundCancel.EmitSignal(Button.SignalName.Pressed);
+            if(_state.PendingGroundFunding.Count!=0 || _state.PendingGroundWork.Count!=0 || _move.Disabled)
+                throw new InvalidOperationException("Ground cancel did not clear dependent work.");
+            _groundFund.EmitSignal(Button.SignalName.Pressed);
+            _groundAssign.EmitSignal(Button.SignalName.Pressed);
+            _groundDialog.Hide();
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            var ground=_state.OwnGroundProjects.Single(p=>p.Edge==edge);
+            if(_state.Turn!=4 || !ground.IsActivated || !ground.IsComplete ||
+                ground.FundedMoneyMicro!=1UL || _state.PendingGroundFunding.Count!=0 || _state.PendingGroundWork.Count!=0)
+                throw new InvalidOperationException("Native ground project did not activate.");
+            GD.Print("GA_SUEF_LAB14C1_GROUND_PASS native=true same_turn=true cancel=true activated=true");
             GetTree().Quit();
         }
         catch(Exception e) { Fail(e); }
