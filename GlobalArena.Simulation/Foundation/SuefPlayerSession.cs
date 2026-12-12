@@ -134,6 +134,13 @@ internal sealed class SuefPlayerSession
         return _cartography.Project(Snapshot(),riverCutoffRaw);
     }
 
+    private SuefPlayerEconomicReport? _economicReport;
+    internal SuefPlayerEconomicReport EconomicReport()
+    {
+        RequireOpening();
+        return _economicReport??=SuefPlayerEconomicReport.Read(Owner,_session.Accepted);
+    }
+
     internal SuefHumanGrowthView Growth
     {
         get { RequireOpening(); return _demography.Growth; }
@@ -430,6 +437,7 @@ internal sealed class SuefPlayerSession
             productiveConstruction:ResolveProductiveWork(),occupationOrders:_production);
         // Only after accepted publication, clear transient intent.
         _opening=result.Publication.State;
+        _economicReport=null;
         _moves=Array.Empty<SuefFounderStep>();
         _production=Array.Empty<SuefLocalOccupationOrder>();
         _productiveFunding=Array.Empty<SuefProductiveFundingOrder>();
