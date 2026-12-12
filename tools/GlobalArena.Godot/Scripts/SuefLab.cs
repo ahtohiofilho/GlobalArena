@@ -22,7 +22,7 @@ public partial class SuefLab : Control
 
     public override void _Ready()
     {
-        _smoke=Environment.GetEnvironmentVariable("GA_SUEF_LAB_SMOKE")=="1";
+        _smoke=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_SMOKE")=="1";
         try
         {
             _player=CreatePlayer(_smoke);
