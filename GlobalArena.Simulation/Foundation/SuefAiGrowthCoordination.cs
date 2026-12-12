@@ -1,0 +1,55 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// A trusted host supplies the AI roster and comparable alternatives. No
+// implicit classification of a civilization as human or artificial.
+internal sealed record SuefAiGrowthRequest(CivilizationId Owner,ulong HorizonMicro,
+    BigInteger MinimumCashScaled,int MaxBirthNodes,
+    IReadOnlyList<FoundationEconomicOpportunityQuote>? Alternatives=null,
+    bool PlanningInputsChanged=false);
+
+internal sealed record SuefAiGrowthOwnerDecision(CivilizationId Owner,SuefAiGrowthPlanningResult Result);
+
+/// <summary>Detached batch, evaluated on one unchanged accepted opening.
+/// Submission remains the ordinary H6 collective boundary. No cached
+/// canonical decisions, speculative birth sites, or shared AI budget.</summary>
+internal sealed class SuefAiGrowthBatch
+{
+    private readonly SuefConsecutiveEconomicSession _session;
+    private readonly WorldState _opening;
+    private readonly IReadOnlyList<SuefGrowthPurchaseDraft> _drafts;
+    internal IReadOnlyList<SuefAiGrowthOwnerDecision> Decisions { get; }
+    internal bool IsCurrent=>ReferenceEquals(_session.Current,_opening);
+    internal IReadOnlyList<SuefGrowthPurchaseDraft> PurchaseDrafts=>IsCurrent?_drafts:
+        throw new InvalidOperationException("AI growth batch belongs to a stale opening.");
+
+    private SuefAiGrowthBatch(SuefConsecutiveEconomicSession session,WorldState opening,
+        SuefAiGrowthOwnerDecision[] decisions)
+    {
+        _session=session; _opening=opening;
+        Decisions=Array.AsReadOnly(decisions);
+        _drafts=Array.AsReadOnly(decisions.Select(d=>d.Result.Assessment?.PurchaseDraft)
+            .OfType<SuefGrowthPurchaseDraft>().ToArray());
+    }
+
+    internal static SuefAiGrowthBatch Prepare(SuefConsecutiveEconomicSession session,
+        IEnumerable<SuefAiGrowthRequest> requests)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(requests);
+        var opening=session.Current;
+        var rows=requests.ToArray();
+        if(rows.Any(r=>r is null || !opening.Civilizations.Civilizations.Contains(r.Owner) ||
+            r.HorizonMicro==0UL || r.MinimumCashScaled.Sign<0 || r.MaxBirthNodes<=0) ||
+            rows.Select(r=>r.Owner).Distinct().Count()!=rows.Length)
+            throw new ArgumentException("AI requests require unique actual owners and explicit valid planning inputs.");
+        var decisions=rows.OrderBy(r=>r.Owner.Value).Select(r=>new SuefAiGrowthOwnerDecision(r.Owner,
+            session.PlanGrowthOnEvents(r.Owner,r.HorizonMicro,r.MinimumCashScaled,r.MaxBirthNodes,
+                r.Alternatives,r.PlanningInputsChanged))).ToArray();
+        if(!ReferenceEquals(session.Current,opening))
+            throw new InvalidOperationException("Opening changed during collective AI planning.");
+        return new(session,opening,decisions);
+    }
+}
