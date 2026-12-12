@@ -17,6 +17,7 @@ internal sealed record SuefTimedCloseWitness(
     FoundationAuthoritativeEconomicSettlementPolicy Settlement,
     SuefEconomicCyclePolicy CyclePolicy,SuefBoundNaturalLogistics Provider,
     IReadOnlyList<SuefFounderStep> Commands,
+    IReadOnlyList<SuefFounderStep> AutomaticMigrationCommands,
     IReadOnlyList<SuefEdgeFundingOrder> Funding,
     IReadOnlyList<FoundationConstructionWorkerAssignment> Construction,
     IReadOnlyList<SuefPaidServiceOrder> ServiceOrders,
@@ -103,7 +104,17 @@ internal sealed class SuefTimedEconomicClose
         if(marketSignals is not null)
             affected=affected.Concat(previous!.Witness.MarketEventNodes).Concat(previous.Witness.LogisticsEventNodes)
                 .Distinct().OrderBy(n=>n.FineStrategicCellId.Value).ToArray();
-        var physical=SuefPhysicalCalendar.Evaluate(session,commands,time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation,reassessActive,affected.ToHashSet(),marketSignals);
+        var manualCommands=commands.ToArray();
+        if(effectiveProvider.AutomaticMigration is { } migration && !roster.Contains(migration.Owner))
+            throw new ArgumentException("Automatic migration owner outside civilization roster.");
+        // Conservative laboratory arbitration: any explicit order or carried
+        // journey takes precedence; no simultaneous speculative commitments.
+        var automaticCommands=manualCommands.Length==0 && orders.Length==0 && assignments.Length==0 &&
+            changes.Length==0 && local.Length==0 && productive.Length==0 && productiveWork.Length==0 &&
+            canonicalOccupation.Length==0 && beginning.EdgeTravels.Pending.Count==0
+            ? SuefAutomaticMigrationPlanner.Plan(session,previous,effectiveProvider,settlement.Demand,time,affected.ToHashSet(),reassessActive)
+            : Array.Empty<SuefFounderStep>();
+        var physical=SuefPhysicalCalendar.Evaluate(session,manualCommands.Concat(automaticCommands),time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation,reassessActive,affected.ToHashSet(),marketSignals);
         var opening=physical.CaptureSettlementLogistics(effectiveProvider,previous);
         // Supply and worker-backed demand locations must be known to their
         // own civilization, even if not known to every other seller.
@@ -128,7 +139,7 @@ internal sealed class SuefTimedEconomicClose
             .SelectMany(p=>p.Value.AdmittedPorts.Select(a=>new SuefAdmittedNaturalTerminal(p.Key,a))).ToArray();
         var witness=new SuefTimedCloseWitness(physical.Before,physical.After,
             physical.Calendar.Presence.ScheduleDigest,time,settlement,policy,provider,
-            physical.Commands,Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),reassessActive,Array.AsReadOnly(affected),Array.AsReadOnly(marketEvents),Array.AsReadOnly(logisticsEvents),
+            Array.AsReadOnly(manualCommands),Array.AsReadOnly(automaticCommands),Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),reassessActive,Array.AsReadOnly(affected),Array.AsReadOnly(marketEvents),Array.AsReadOnly(logisticsEvents),
             physical.Timeline,physical.MotionEvents,Array.AsReadOnly(work),
             Array.AsReadOnly(terminals),physical.Market.DemandByCivilization,
             physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History);
@@ -151,6 +162,7 @@ internal sealed class SuefTimedEconomicClose
             expected.Settlement,expected.CyclePolicy,previous,expected.Funding,expected.Construction,expected.ServiceOrders,expected.ActivityOrders,expected.ProductiveFunding,expected.ProductiveConstruction,expected.OccupationOrders,expected.ReassessActive);
         var actual=replay.Witness;
         if (actual.Ending!=expected.Ending || actual.ScheduleDigest!=expected.ScheduleDigest ||
+            !actual.AutomaticMigrationCommands.SequenceEqual(expected.AutomaticMigrationCommands) ||
             !actual.Funding.SequenceEqual(expected.Funding) ||
             !actual.Construction.SequenceEqual(expected.Construction) ||
             !actual.ServiceOrders.SequenceEqual(expected.ServiceOrders) ||

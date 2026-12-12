@@ -2061,6 +2061,75 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(migrationBefore10GG,genesisHasher.Compute(migration10GG.Current));
         Console.WriteLine("LAB10G-G2 demand_transfer=true production_transfer=true transit_demand=true local_opportunity=true exact_replay=true");
 
+        // LAB10G-G3: actual terrain yields identify a positive single-worker
+        // opportunity, not a hard-coded target or production balance change.
+        var roles10GG3=cropItems10GB.Values.Select(i=>(Role:PhysicalWorkerOccupation.Agriculture,Item:i))
+            .Append((Role:PhysicalWorkerOccupation.Forestry,Item:wood10GB))
+            .Append((Role:PhysicalWorkerOccupation.Mining,Item:stone10GB)).ToArray();
+        (PhysicalWorkerOccupation Role,CommodityId Item,ulong Goods) Best10GG3(StrategicCellId cell)=>
+            roles10GG3.Select(c=>(c.Role,c.Item,Goods:primary10GB.Quote(Id(cell),c.Role,c.Item).WholeTurnOutput))
+                .OrderByDescending(c=>c.Goods).ThenBy(c=>c.Role).ThenBy(c=>c.Item.Value).First();
+        var migrationPair10GG3=(from c in topology.Cells where Land(c.Id)
+            let a=Best10GG3(c.Id)
+            from n in Adjacent(c.Id) where Land(n)
+            let b=Best10GG3(n)
+            where b.Goods>a.Goods+a.Goods/10UL && a.Goods>0UL &&
+                primary10GB.Quote(Id(c.Id),b.Role,b.Item).WholeTurnOutput>0UL &&
+                new SuefMovementExplorationCandidate(surface,Id(c.Id)).KnownStepEffort(Id(c.Id),Id(n)).HasValue
+            select (Source:c.Id,Target:n,Choice:b)).First();
+        var foreignNode10GG3=topology.Cells.Select(c=>c.Id).First(c=>Land(c)&&
+            c!=migrationPair10GG3.Source&&!Adjacent(migrationPair10GG3.Source).Contains(c)&&
+            primary10GB.Quote(Id(c),PhysicalWorkerOccupation.Forestry,wood10GB).WholeTurnOutput>0UL);
+        var regionOwn10GG3=boards.First(p=>p.Value.Contains(migrationPair10GG3.Source)).Key;
+        var regionForeign10GG3=boards.First(p=>p.Value.Contains(foreignNode10GG3)).Key;
+        var migrationRoster10GG3=new PhysicalWorkerRuntimeState(new[]{
+            new PhysicalWorkerRuntimeRecord(first09L,founderOwner,regionOwn10GG3,migrationPair10GG3.Choice.Item,1UL,
+                PhysicalWorkerActivity.Producing,900_000U,Id(migrationPair10GG3.Source),migrationPair10GG3.Choice.Role),
+            new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(2UL),otherOwner09L,regionForeign10GG3,wood10GB,1UL,
+                PhysicalWorkerActivity.Producing,900_000U,Id(foreignNode10GG3),PhysicalWorkerOccupation.Forestry)},true,true);
+        var migrationGenesis10GG3=SuefGenesisExploration.Create(preparedWorld,roster09L,migrationRoster10GG3);
+        var migrationPolicy10GG3=new SuefAutomaticMigrationPolicy(founderOwner,100_000_000UL,0UL,8);
+        var migrationProvider10GG3=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
+            primaryProduction:primary10GB,automaticIdleAllocation:true,automaticLocalEvents:true,
+            marketEventThresholdBasisPoints:500U,automaticMigration:migrationPolicy10GG3);
+        var fast10GG3=new SuefPhysicalCalendarPolicy(uint.MaxValue);
+        var autoMigration10GG3=new SuefConsecutiveEconomicSession(migrationGenesis10GG3,fast10GG3,
+            migrationProvider10GG3,settlement10GB,cycle10GB);
+        var baseline10GG3=autoMigration10GG3.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Empty(baseline10GG3.Witness.AutomaticMigrationCommands);
+        var quiet10GG3=autoMigration10GG3.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Empty(quiet10GG3.Witness.AutomaticMigrationCommands);
+        var selected10GG3=autoMigration10GG3.Advance(Array.Empty<SuefFounderStep>(),reassessActive:true);
+        var step10GG3=Assert.Single(selected10GG3.Witness.AutomaticMigrationCommands);
+        Assert.Empty(selected10GG3.Witness.Commands);
+        Assert.Equal(first09L,step10GG3.Worker);
+        Assert.Equal(founderOwner,step10GG3.Owner);
+        Assert.Equal(step10GG3.Target,Assert.Single(selected10GG3.State.Workers.Workers,w=>w.Id==first09L).TacticalTileId);
+        Assert.Contains(selected10GG3.Witness.MotionEvents,e=>e.Step==step10GG3&&e.Kind==SuefCalendarMotionKind.Arrive);
+        var manualMigration10GG3=new SuefConsecutiveEconomicSession(migrationGenesis10GG3,fast10GG3,
+            migrationProvider10GG3,settlement10GB,cycle10GB);
+        manualMigration10GG3.Advance(Array.Empty<SuefFounderStep>());
+        var manualStop10GG3=new SuefLocalActivityOrder(founderOwner,first09L,Id(migrationPair10GG3.Source),PhysicalWorkerActivity.Other);
+        var manualClose10GG3=manualMigration10GG3.Advance(Array.Empty<SuefFounderStep>(),activityOrders:new[]{manualStop10GG3},reassessActive:true);
+        Assert.Empty(manualClose10GG3.Witness.AutomaticMigrationCommands);
+        Assert.Equal(PhysicalWorkerActivity.Other,Assert.Single(manualClose10GG3.State.Workers.Workers,w=>w.Id==first09L).Activity);
+        var reserveProvider10GG3=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
+            primaryProduction:primary10GB,automaticIdleAllocation:true,automaticLocalEvents:true,
+            marketEventThresholdBasisPoints:500U,automaticMigration:migrationPolicy10GG3 with { MinimumCashMoneyMicro=ulong.MaxValue });
+        var reserveMigration10GG3=new SuefConsecutiveEconomicSession(migrationGenesis10GG3,fast10GG3,
+            reserveProvider10GG3,settlement10GB,cycle10GB);
+        reserveMigration10GG3.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Empty(reserveMigration10GG3.Advance(Array.Empty<SuefFounderStep>(),reassessActive:true).Witness.AutomaticMigrationCommands);
+        using var autoMigrationArchive10GG3=new MemoryStream();
+        SuefEconomicReplayArchive.Write(autoMigrationArchive10GG3,autoMigration10GG3);
+        var autoMigrationRestored10GG3=SuefEconomicReplayArchive.Read(new MemoryStream(autoMigrationArchive10GG3.ToArray()),
+            preparedWorld,fast10GG3,migrationProvider10GG3,settlement10GB,cycle10GB);
+        Assert.Equal(selected10GG3.Hash,genesisHasher.Compute(autoMigrationRestored10GG3.Current));
+        Assert.Equal(new[]{step10GG3},autoMigrationRestored10GG3.Accepted.Last().Witness.AutomaticMigrationCommands.ToArray());
+        Assert.Equal(autoMigration10GG3.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            autoMigrationRestored10GG3.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Console.WriteLine("LAB10G-G3 bounded_migration=true explicit_priority=true reserve=true actual_arrival=true replay_equal=true");
+
 
 
 
