@@ -34,7 +34,7 @@ public partial class SuefLab : Control
     private IReadOnlyList<FoundationProductiveTarget> _workChoices=Array.Empty<FoundationProductiveTarget>();
     private LineEdit _fundAmount=null!;
     private Label _investmentReadout=null!;
-    private IReadOnlyList<FoundationProductiveActivity> _fundChoices=Array.Empty<FoundationProductiveActivity>();
+    private IReadOnlyList<FoundationProductiveTarget> _fundChoices=Array.Empty<FoundationProductiveTarget>();
     private TextureRect _unitPortrait=null!,_terrainPortrait=null!;
     private bool _actorSelected=true;
     private OptionButton _workers=null!;
@@ -284,14 +284,14 @@ public partial class SuefLab : Control
         _cancelFunding=_investmentDialog.AddButton("Cancel selected draft",true,"cancel");
         _investmentDialog.CustomAction+=action=>{
             if(_fundActivity.Selected<0 || _fundActivity.Selected>=_fundChoices.Count) return;
-            var activity=_fundChoices[_fundActivity.Selected];
+            var target=_fundChoices[_fundActivity.Selected];
             if(action.ToString()=="fund")
             {
                 if(!ulong.TryParse(_fundAmount.Text,out var amount) || amount==0UL)
                 { _investmentReadout.Text="Enter a positive whole number of money micro."; return; }
-                Execute(()=>_player.QueueProductiveFunding(_selected,activity,amount));
+                Execute(()=>_player.QueueProductiveFunding(_selected,target,amount));
             }
-            else if(action.ToString()=="cancel") Execute(()=>_player.CancelProductiveFunding(_selected,activity));
+            else if(action.ToString()=="cancel") Execute(()=>_player.CancelProductiveFunding(_selected,target));
             RefreshInvestment();
         };
     }
@@ -375,15 +375,18 @@ public partial class SuefLab : Control
         _investmentDialog.PopupCentered(new Vector2I(470,300));
     }
 
+    private static string ProductiveName(FoundationProductiveTarget target)=>target.Mineral is { } mineral?mineral.ToString():
+        target.Activity==FoundationProductiveActivity.Mining?"Stone":target.Activity.ToString();
+
     private void RefreshInvestment()
     {
         var previous=_fundActivity.Selected>=0 && _fundActivity.Selected<_fundChoices.Count?
-            (FoundationProductiveActivity?)_fundChoices[_fundActivity.Selected]:null;
-        _fundChoices=_actorSelected?_player.ProductiveFundingChoices(_selected):Array.Empty<FoundationProductiveActivity>();
+            (FoundationProductiveTarget?)_fundChoices[_fundActivity.Selected]:null;
+        _fundChoices=_actorSelected?_player.ProductiveFundingChoices(_selected):Array.Empty<FoundationProductiveTarget>();
         _fundActivity.Clear();
         for(int i=0;i<_fundChoices.Count;i++)
         {
-            _fundActivity.AddItem(_fundChoices[i].ToString(),i);
+            _fundActivity.AddItem(ProductiveName(_fundChoices[i]),i);
             if(previous==_fundChoices[i]) _fundActivity.Select(i);
         }
         if(_fundActivity.Selected<0 && _fundChoices.Count>0) _fundActivity.Select(0);
@@ -397,16 +400,16 @@ public partial class SuefLab : Control
         for(int i=0;i<_workChoices.Count;i++)
         {
             var choice=_workChoices[i];
-            _workTarget.AddItem(choice.Activity.ToString()+(choice==assigned?.Target?" (assigned)":""),i);
+            _workTarget.AddItem(ProductiveName(choice)+(choice==assigned?.Target?" (assigned)":""),i);
             if(choice==assigned?.Target) _workTarget.Select(i);
         }
         if(_workTarget.Selected<0 && _workChoices.Count>0) _workTarget.Select(0);
         _queueWork.Disabled=_workChoices.Count==0;
         _cancelWork.Disabled=assigned is null;
         var drafts=_state.PendingProductiveFunding.Where(o=>o.Target.Node==worker.Tile)
-            .Select(o=>$"{o.Target.Activity}: {FormatMicro(o.MoneyMicro)} pending");
+            .Select(o=>$"{ProductiveName(o.Target)}: {FormatMicro(o.MoneyMicro)} pending");
         var projects=_state.OwnProductiveProjects.Where(p=>p.Target.Node==worker.Tile)
-            .Select(p=>$"{p.Target.Activity}: {FormatMicro(p.FundedMoneyMicro)} | work {p.CompletedWorkMicro}/{p.RequiredWorkMicro}"+(p.IsActivated?" (active)":" (funded)"));
+            .Select(p=>$"{ProductiveName(p.Target)}: {FormatMicro(p.FundedMoneyMicro)} | work {p.CompletedWorkMicro}/{p.RequiredWorkMicro}"+(p.IsActivated?" (active)":" (funded)"));
         _investmentReadout.Text=$"Tile {worker.Tile.FineStrategicCellId.Value}\n"+
             string.Join("\n",drafts.Concat(projects))+
             "\nFunding debits at End Turn. No output benefit until work is complete.\n"+
@@ -436,9 +439,9 @@ public partial class SuefLab : Control
             $"Production orders: {_state.PendingProduction.Count}\n"+
             string.Join("\n",_state.PendingProduction.Select(o=>$"Worker {o.Worker.Value}: {o.Occupation} | Item {o.Commodity.Value}"))+"\n"+
             $"Investment orders: {_state.PendingProductiveFunding.Count}\n"+
-            string.Join("\n",_state.PendingProductiveFunding.Select(o=>$"{o.Target.Activity} @ {o.Target.Node.FineStrategicCellId.Value}: {FormatMicro(o.MoneyMicro)}"))+"\n"+
+            string.Join("\n",_state.PendingProductiveFunding.Select(o=>$"{ProductiveName(o.Target)} @ {o.Target.Node.FineStrategicCellId.Value}: {FormatMicro(o.MoneyMicro)}"))+"\n"+
             $"Construction assignments: {_state.PendingProductiveWork.Count}\n"+
-            string.Join("\n",_state.PendingProductiveWork.Select(o=>$"Worker {o.Worker.Value}: {o.Target.Activity} @ {o.Target.Node.FineStrategicCellId.Value}"))+"\n"+
+            string.Join("\n",_state.PendingProductiveWork.Select(o=>$"Worker {o.Worker.Value}: {ProductiveName(o.Target)} @ {o.Target.Node.FineStrategicCellId.Value}"))+"\n"+
             $"Edge funding: {_state.PendingGroundFunding.Count} | Edge work: {_state.PendingGroundWork.Count}\n"+
             "All orders remain drafts until End Turn.\n"+
             "Cancel a movement using the selected worker's cancel action.";
@@ -534,7 +537,7 @@ public partial class SuefLab : Control
                 $"Known adjacent tiles: {neighbors}\nDisclosed river edges: {rivers}\nOwn workers present: {workers}\n"+
                 "Own infrastructure (Draft / Funded / Active):\n"+
                 string.Join("\n",_map.ProductiveAssets.Where(a=>a.Target.Node==state.Tile)
-                    .Select(a=>$"{a.Target.Activity}: {a.Phase}"))+"\n"+
+                    .Select(a=>$"{ProductiveName(a.Target)}: {a.Phase}"))+"\n"+
                 string.Join("\n",_map.EdgeAssets.Where(a=>a.PortLand.HasValue?a.PortLand==state.Tile:a.A==state.Tile||a.B==state.Tile)
                     .Select(a=>$"{(a.RiverBank.HasValue?"River port":a.PortLand.HasValue?"Maritime port":"Ground")} {a.Edge.FineStrategicEdgeId.Value}: {a.Phase}"))+"\n"+
                 "Counts reflect the disclosed player map, not the full world.";
@@ -1066,10 +1069,10 @@ public partial class SuefLab : Control
             _investment.EmitSignal(Button.SignalName.Pressed);
             if(!_investmentDialog.Visible || _fundChoices.Count==0 || _fund.Disabled)
                 throw new InvalidOperationException("Productive investment dialog unavailable.");
-            var fundedActivity=_fundChoices[0];
+            var fundedTarget=_fundChoices[0];
             _fundAmount.Text="1";
             _fund.EmitSignal(Button.SignalName.Pressed);
-            if(!_map.ProductiveAssets.Any(a=>a.Phase==SuefInfrastructurePhase.Draft && a.Target.Activity==fundedActivity))
+            if(!_map.ProductiveAssets.Any(a=>a.Phase==SuefInfrastructurePhase.Draft && a.Target==fundedTarget))
                 throw new InvalidOperationException("Productive draft map projection missing.");
             if(_state.PendingProductiveFunding.Count!=1 || _state.OwnProductiveProjects.Count!=0 ||
                 _state.CashScaled!=draftCash || _player.Growth.PendingQuantity!=1UL)
@@ -1128,7 +1131,7 @@ public partial class SuefLab : Control
             if(!_ordersDialog.DialogText.Contains("Worker purchases: 0") || !_ordersDialog.DialogText.Contains("Movement orders: 0"))
                 throw new InvalidOperationException("Published orders did not clear.");
             var funded=_state.OwnProductiveProjects.Single();
-            if(funded.Target.Activity!=fundedActivity || funded.Target.Node!=source.Tile.State.Tile ||
+            if(funded.Target!=fundedTarget || funded.Target.Node!=source.Tile.State.Tile ||
                 funded.FundedMoneyMicro!=1UL || funded.IsActivated || funded.CompletedWorkMicro!=0UL ||
                 _state.PendingProductiveFunding.Count!=0)
                 throw new InvalidOperationException("Funded project did not publish as inactive capital.");
@@ -1147,8 +1150,7 @@ public partial class SuefLab : Control
             _investment.EmitSignal(Button.SignalName.Pressed);
             if(_fundChoices.Count==0 || _fund.Disabled)
                 throw new InvalidOperationException("No local target for same-turn build.");
-            var newTarget=new FoundationProductiveTarget(_state.Workers.Single(w=>w.Worker==_selected).Tile,
-                _fundChoices[_fundActivity.Selected]);
+            var newTarget=_fundChoices[_fundActivity.Selected];
             _fundAmount.Text="1";
             _fund.EmitSignal(Button.SignalName.Pressed);
             var workIndex=_workChoices.ToList().IndexOf(newTarget);
