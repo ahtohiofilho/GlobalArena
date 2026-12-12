@@ -52,7 +52,6 @@ internal static class SuefPurchasedGrowthAdmission
             opening.Treasury.LastSettledEconomicCycleOrdinal!=ending.Treasury.LastSettledEconomicCycleOrdinal)
             throw new InvalidOperationException("Purchases require earned pre-sale cash, not future income.");
         var pricing=new SuefPurchasedGrowthPricePolicy(ledger.InitialMoneyMicro);
-        var pending=ending.EdgeTravels.Pending.Select(p=>p.Worker).ToHashSet();
         var reservations=new List<SuefGrowthPurchaseReservation>();
         var next=ledger;
         foreach(var group in requests.GroupBy(o=>o.Owner).OrderBy(g=>g.Key.Value))
@@ -64,10 +63,7 @@ internal static class SuefPurchasedGrowthAdmission
                 /GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
             var price=pricing.QuoteBatchWithinBudget(account,quantity,budget)
                 ?? throw new InvalidOperationException("Insufficient pre-sale cash for the entire purchase batch.");
-            var pool=ending.Workers.Workers.Where(w=>w.Owner==owner && w.TacticalTileId.HasValue &&
-                w.Activity!=PhysicalWorkerActivity.Traveling && !pending.Contains(w.Id) &&
-                geography.Surface.SurfaceAt(w.TacticalTileId.Value.FineStrategicCellId)==FoundationFineSurfaceKind.Land)
-                .OrderBy(w=>w.Id.Value).Select(w=>new SuefGrowthParent(w.Id,w.TacticalTileId!.Value)).ToArray();
+            var pool=EligibleParents(ending,geography,owner);
             if(pool.Length==0) throw new InvalidOperationException("No eligible existing worker on land.");
             next=next.RecordAcquisitions(owner,quantity);
             // Identical opening, owner and lifetime ordinal produce identical
@@ -80,6 +76,18 @@ internal static class SuefPurchasedGrowthAdmission
             reservations.Add(new(owner,account.PurchasedWorkers,price,Array.AsReadOnly(parents)));
         }
         return new(Array.AsReadOnly(reservations.ToArray()),next);
+    }
+
+    // Shared eligibility for settlement and owner-only planning. The
+    // latter exposes a count, never the identities or the lottery outcome.
+    internal static SuefGrowthParent[] EligibleParents(WorldState ending,
+        SuefPreparedWorldGeography geography,CivilizationId owner)
+    {
+        var pending=ending.EdgeTravels.Pending.Select(p=>p.Worker).ToHashSet();
+        return ending.Workers.Workers.Where(w=>w.Owner==owner && w.TacticalTileId.HasValue &&
+            w.Activity!=PhysicalWorkerActivity.Traveling && !pending.Contains(w.Id) &&
+            geography.Surface.SurfaceAt(w.TacticalTileId.Value.FineStrategicCellId)==FoundationFineSurfaceKind.Land)
+            .OrderBy(w=>w.Id.Value).Select(w=>new SuefGrowthParent(w.Id,w.TacticalTileId!.Value)).ToArray();
     }
 
     private static ulong Draw(string key,CivilizationId owner,ulong purchaseOrdinal,ulong bound)

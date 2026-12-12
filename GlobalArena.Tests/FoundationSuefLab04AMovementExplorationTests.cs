@@ -2236,14 +2236,37 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Throws<InvalidOperationException>(()=>growth10GH4.Advance(Array.Empty<SuefFounderStep>(),
             growthOrders:new[]{new SuefGrowthPurchaseOrder(founderOwner,1UL)}));
         Assert.Equal(0UL,growth10GH4.Current.Revision);
+        var openingBudget10GH5=growth10GH4.PreviewGrowthBudget(founderOwner);
+        Assert.Equal(0UL,openingBudget10GH5.MaximumPurchasableQuantity);
+        Assert.False(openingBudget10GH5.Quote(0UL).CanAddOne);
+        Assert.Equal(new System.Numerics.BigInteger(1),openingBudget10GH5.Quote(0UL).NextPrice.ExactMoneyMicro);
         var growthFirst10GH4=growth10GH4.Advance(Array.Empty<SuefFounderStep>());
+        var budget10GH5=growth10GH4.PreviewGrowthBudget(founderOwner);
+        Assert.Equal(1UL,budget10GH5.OpeningRevision);
+        Assert.Equal(2,budget10GH5.EligibleWorkerCount);
+        Assert.Equal(0UL,budget10GH5.LifetimePurchases);
+        Assert.True(budget10GH5.MaximumPurchasableQuantity>=3UL);
+        Assert.Equal(new System.Numerics.BigInteger(3),budget10GH5.Quote(2UL).PendingMoneyMicro);
+        Assert.Equal(new System.Numerics.BigInteger(4),budget10GH5.Quote(2UL).NextPrice.ExactMoneyMicro);
+        Assert.Equal(budget10GH5.AvailableCashScaled-GlobalArenaMoneyScale.FromMoneyMicro(3UL),
+            budget10GH5.Quote(2UL).RemainingCashScaled);
+        Assert.Equal(new SuefGrowthPurchaseOrder(founderOwner,3UL),budget10GH5.Order(3UL));
+        Assert.False(budget10GH5.Quote(budget10GH5.MaximumPurchasableQuantity).CanAddOne);
+        Assert.Throws<ArgumentOutOfRangeException>(()=>budget10GH5.Quote(budget10GH5.MaximumPurchasableQuantity+1UL));
+        Assert.Throws<ArgumentException>(()=>growth10GH4.PreviewGrowthBudget(founderOwner,new[]{move10GB with { Owner=otherOwner09L }}));
+        Assert.Same(growthFirst10GH4.State,growth10GH4.Current);
         Assert.True(growthFirst10GH4.State.PurchasedDemography.IsInitialized);
         Assert.Equal(0UL,growthFirst10GH4.State.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
         var growthControl10GH4=new SuefConsecutiveEconomicSession(primaryGenesis10GB,speed10GB,growthProvider10GH4,settlement10GB,cycle10GB);
         growthControl10GH4.Advance(Array.Empty<SuefFounderStep>());
         var noBuy10GH4=growthControl10GH4.Advance(Array.Empty<SuefFounderStep>());
-        var bought10GH4=growth10GH4.Advance(Array.Empty<SuefFounderStep>(),growthOrders:new[]{new SuefGrowthPurchaseOrder(founderOwner,3UL)});
+        var bought10GH4=growth10GH4.Advance(Array.Empty<SuefFounderStep>(),growthOrders:new[]{budget10GH5.Order(3UL)});
         Assert.Equal(6,bought10GH4.State.Workers.Workers.Count);
+        var afterBudget10GH5=growth10GH4.PreviewGrowthBudget(founderOwner);
+        Assert.Equal(3UL,afterBudget10GH5.LifetimePurchases);
+        Assert.Equal(5,afterBudget10GH5.EligibleWorkerCount);
+        Assert.Equal(new System.Numerics.BigInteger(8),afterBudget10GH5.Quote(0UL).NextPrice.ExactMoneyMicro);
+        Assert.Equal(0UL,budget10GH5.LifetimePurchases); // immutable old quote
         Assert.Equal(3UL,bought10GH4.State.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
         Assert.Equal(0UL,bought10GH4.State.PurchasedDemography.Get(otherOwner09L).PurchasedWorkers);
         Assert.Equal(noBuy10GH4.Witness.Lines.ToArray(),bought10GH4.Witness.Lines.ToArray());
@@ -2289,6 +2312,36 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(growth10GH4.Advance(Array.Empty<SuefFounderStep>()).Hash,
             growthRestored10GH4.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine("LAB10G-H4 atomic_birth=true exact_debit=true lifetime_history=true child_scout=true next_turn_work=true replay_equal=true");
+
+        // LAB10G-H5: quote with own planned funding and closed-form capacity.
+        var budgetProvider10GH5=new SuefBoundNaturalLogistics(preparedWorld,fundingProvider10D.Policy,
+            primaryProduction:primary10GB,purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL));
+        var budgetSession10GH5=new SuefConsecutiveEconomicSession(primaryGenesis10GB,speed10GB,
+            budgetProvider10GH5,settlement10GB,cycle10GB);
+        var fundedOpening10GH5=budgetSession10GH5.Advance(Array.Empty<SuefFounderStep>());
+        var freeBudget10GH5=budgetSession10GH5.PreviewGrowthBudget(founderOwner);
+        var fundedBudget10GH5=budgetSession10GH5.PreviewGrowthBudget(founderOwner,funding:new[]{logisticsOrder10GF5});
+        Assert.Equal(freeBudget10GH5.AvailableCashScaled-GlobalArenaMoneyScale.FromMoneyMicro(1UL),fundedBudget10GH5.AvailableCashScaled);
+        Assert.Same(fundedOpening10GH5.State,budgetSession10GH5.Current);
+        var purchasedWithFunding10GH5=budgetSession10GH5.Advance(Array.Empty<SuefFounderStep>(),
+            new[]{logisticsOrder10GF5},growthOrders:new[]{fundedBudget10GH5.Order(1UL)});
+        Assert.Equal(fundedBudget10GH5.Quote(1UL).PendingMoneyMicro,Assert.Single(purchasedWithFunding10GH5.Witness.GrowthReservations).MoneyMicro);
+        var syntheticAccount10GH5=new FoundationPurchasedDemographyAccount(founderOwner,1UL,3UL);
+        var syntheticBudget10GH5=new SuefGrowthPurchaseBudget(founderOwner,1UL,new SuefPurchasedGrowthPricePolicy(1UL),
+            syntheticAccount10GH5,GlobalArenaMoneyScale.FromMoneyMicro(56UL),1);
+        Assert.Equal(3UL,syntheticBudget10GH5.MaximumPurchasableQuantity);
+        Assert.Equal(System.Numerics.BigInteger.Zero,syntheticBudget10GH5.Quote(3UL).RemainingCashScaled);
+        Assert.Equal(new System.Numerics.BigInteger(64),syntheticBudget10GH5.Quote(3UL).NextPrice.ExactMoneyMicro);
+        var emptyBudget10GH5=new SuefGrowthPurchaseBudget(founderOwner,1UL,new SuefPurchasedGrowthPricePolicy(1UL),
+            syntheticAccount10GH5,GlobalArenaMoneyScale.FromMoneyMicro(56UL),0);
+        Assert.Equal(3UL,emptyBudget10GH5.MaximumAffordableQuantity);
+        Assert.Equal(0UL,emptyBudget10GH5.MaximumPurchasableQuantity);
+        var hugeHistory10GH5=new SuefGrowthPurchaseBudget(founderOwner,1UL,new SuefPurchasedGrowthPricePolicy(1UL),
+            syntheticAccount10GH5 with { PurchasedWorkers=1_000_000_000UL },GlobalArenaMoneyScale.FromMoneyMicro(56UL),1);
+        Assert.False(hugeHistory10GH5.Quote(0UL).CanAddOne);
+        Assert.Equal(1_000_000_000UL,hugeHistory10GH5.Quote(0UL).NextPrice.Exponent);
+        Assert.Null(hugeHistory10GH5.Quote(0UL).NextPrice.ExactMoneyMicro);
+        Console.WriteLine("LAB10G-H5 owner_budget=true exact_click_quote=true competing_funding=true no_parent_leak=true immutable=true");
 
 
 
