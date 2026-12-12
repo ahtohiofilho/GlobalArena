@@ -17,12 +17,21 @@ public sealed class SuefPreparedWorldGeography
     public IReadOnlyDictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> Boards { get; }
     public string Sha256Hex { get; }
 
+    // Pure spherical geometry derived from the same canonical topology.
+    // Lazy, shared by presentation consumers; never rebuild per turn.
+    private readonly Lazy<StrategicSphericalGeometry> _physicalGeometry;
+    private readonly Lazy<StrategicSphericalGeometry> _regionalGeometry;
+    public StrategicSphericalGeometry PhysicalGeometry=>_physicalGeometry.Value;
+    public StrategicSphericalGeometry RegionalGeometry=>_regionalGeometry.Value;
+
     private SuefPreparedWorldGeography(SuefRetentionIntegratedCandidate surface,
         SuefPhysicalGeographyIdentity physical,StrategicTopology regions,
         IReadOnlyDictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> boards,string digest)
     {
         Surface=surface; PhysicalIdentity=physical; RegionalTopology=regions;
         Boards=boards; Sha256Hex=digest;
+        _physicalGeometry=new(()=>StrategicSphericalGeometryGenerator.Generate(surface.Source.World.PhysicalTopology));
+        _regionalGeometry=new(()=>StrategicSphericalGeometryGenerator.Generate(regions));
     }
 
     /// <summary>Compute from the actual surface and canonical regional

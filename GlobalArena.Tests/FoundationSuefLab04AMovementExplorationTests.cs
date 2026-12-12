@@ -2895,6 +2895,44 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(7,Assert.Single(newGame12B.Session.Accepted).Witness.Supply.Count);
         Console.WriteLine("LAB12B procedural_founders=true civs=7 one_worker_each=true distinct_land=true deterministic=true scoped_fog=true first_economic_turn=true");
 
+        // LAB12C: reuse actual accepted player snapshots; no new turns/world.
+        var mapState12C=newGame12B.Player.Snapshot();
+        var map12C=newGame12B.Player.Map(1L);
+        Assert.Equal(mapState12C.Turn,map12C.Turn);
+        Assert.Equal(topology.Parameters,map12C.Physical);
+        Assert.Equal(regions.Parameters,map12C.Regional);
+        Assert.Equal(mapState12C.Tiles.ToArray(),map12C.Tiles.Select(x=>x.State).ToArray());
+        var known12C=mapState12C.Tiles.Select(x=>x.Tile.FineStrategicCellId).ToHashSet();
+        Assert.True(map12C.Tiles.Count<topology.Cells.Count);
+        Assert.Equal(map12C.Tiles.Count,map12C.Tiles.Select(x=>x.State.Tile).Distinct().Count());
+        foreach(var tile12C in map12C.Tiles)
+        {
+            var id12C=tile12C.State.Tile.FineStrategicCellId;
+            var actualGeometry12C=preparedWorld.PhysicalGeometry.GetCell(id12C);
+            Assert.Equal(actualGeometry12C.Center,tile12C.Center);
+            Assert.Equal(actualGeometry12C.BoundaryVertexIds,tile12C.Boundary);
+            Assert.Equal(boards.Where(b=>b.Value.Contains(id12C)).Select(b=>b.Key).OrderBy(id=>id.Value),tile12C.Regions);
+            foreach(var region12C in tile12C.Regions)
+                Assert.Contains(tile12C.State.Tile,Assert.Single(map12C.Regions,r=>r.Id==region12C).DisclosedTiles);
+        }
+        Assert.All(map12C.Regions,r=>Assert.Equal(boards[r.Id].Where(known12C.Contains).OrderBy(id=>id.Value),
+            r.DisclosedTiles.Select(x=>x.FineStrategicCellId)));
+        Assert.Equal(map12C.Tiles.SelectMany(x=>x.Boundary).Distinct().OrderBy(x=>x.Value),
+            map12C.PhysicalVertices.Select(x=>x.Id));
+        Assert.All(map12C.PhysicalVertices,v=>Assert.Equal(preparedWorld.PhysicalGeometry.GetVertex(v.Id).Position,v.Position));
+        Assert.All(map12C.RegionalVertices,v=>Assert.Equal(preparedWorld.RegionalGeometry.GetVertex(v.Id).Position,v.Position));
+        var expectedRivers12C=surface.MaterializedRivers(1L).Where(r=>
+            topology.Edges[checked((int)r.Residual.Edge.Value-1)].IncidentCellIds.All(known12C.Contains))
+            .OrderBy(r=>r.Residual.Edge.Value).ToArray();
+        Assert.Equal(expectedRivers12C.Select(r=>r.Residual.Edge.Value),map12C.Rivers.Select(r=>r.Edge.FineStrategicEdgeId.Value));
+        Assert.Equal(expectedRivers12C.Select(r=>(r.Residual.From,r.Residual.To,r.Residual.FlowRaw,r.Role)),
+            map12C.Rivers.Select(r=>(r.From,r.To,r.FlowRaw,r.Role)));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>newGame12B.Player.Map(0L));
+        Assert.Empty(newGame12B.Player.Map(long.MaxValue).Rivers);
+        Assert.Same(preparedWorld.PhysicalGeometry,preparedWorld.PhysicalGeometry);
+        Console.WriteLine($"LAB12C owner_scope=true exact_physical_geometry=true shared_memberships=true river_scope=true tiles={map12C.Tiles.Count} regions={map12C.Regions.Count} rivers={map12C.Rivers.Count}");
+
+
 
         // LAB11A: explicitly requested workload measurement only. Reuse
         // the current G48 world; no extended run in the ordinary CI gate.
