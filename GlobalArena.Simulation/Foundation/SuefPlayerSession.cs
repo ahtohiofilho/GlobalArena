@@ -27,6 +27,7 @@ internal sealed class SuefPlayerSession
     private readonly SuefAiGrowthRequest[] _ai;
     private WorldState _opening;
     private SuefFounderStep[] _moves=Array.Empty<SuefFounderStep>();
+    private SuefPlayerCartography? _cartography;
     internal CivilizationId Owner=>_demography.HumanOwner;
 
     internal SuefPlayerSession(SuefConsecutiveEconomicSession session,CivilizationId owner,
@@ -75,6 +76,13 @@ internal sealed class SuefPlayerSession
             _opening.Treasury.Get(Owner).CashScaled:BigInteger.Zero;
         return new(Owner,_opening.Revision,cash,Array.AsReadOnly(tiles),Array.AsReadOnly(workers),
             Array.AsReadOnly(_moves));
+    }
+
+    internal SuefPlayerMap Map(long riverCutoffRaw)
+    {
+        RequireOpening();
+        _cartography??=new SuefPlayerCartography(_session.CurrentProvider.Geography);
+        return _cartography.Project(Snapshot(),riverCutoffRaw);
     }
 
     internal SuefHumanGrowthView Growth
