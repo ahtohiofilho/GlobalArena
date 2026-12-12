@@ -12,7 +12,11 @@ internal sealed record SuefNewWorldOptions(ulong Seed,GoldbergParameters Physica
 internal sealed record SuefNewGameRules(SuefPhysicalCalendarPolicy Time,
     SuefNaturalOpeningPolicy Logistics,SuefPrimaryProductionReferences Production,
     FoundationAuthoritativeEconomicSettlementPolicy Settlement,SuefEconomicCyclePolicy Cycle,
-    SuefPurchasedGrowthPricePolicy Growth,uint MarketEventThresholdBasisPoints);
+    SuefPurchasedGrowthPricePolicy Growth,uint MarketEventThresholdBasisPoints)
+{
+    // Explicit opt-in, no implied production calibration or discovery law.
+    internal ulong? MineralYieldMicro { get; init; }
+}
 
 // Trusted composition result only. A presentation consumer receives Player,
 // not the full geography/session, until a scoped geometry projection exists.
@@ -47,16 +51,19 @@ internal static class SuefNewGame
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(roster);
         ArgumentNullException.ThrowIfNull(ai);
-        if(!roster.Civilizations.Contains(human) ||
-            !rules.Settlement.Demand.Commodities.SequenceEqual(Enumerable.Range(1,8).Select(i=>new CommodityId((uint)i))) ||
+        IEnumerable<CommodityId> catalog=Enumerable.Range(1,8).Select(i=>new CommodityId((uint)i));
+        if(rules.MineralYieldMicro.HasValue) catalog=catalog.Concat(FoundationMineralCommodityCatalog.Commodities);
+        if(!roster.Civilizations.Contains(human) || rules.MineralYieldMicro==0UL ||
+            !rules.Settlement.Demand.Commodities.SequenceEqual(catalog.OrderBy(i=>i.Value)) ||
             !rules.Settlement.Demand.Commodities.SequenceEqual(rules.Cycle.Cargo.Commodities) ||
             !ReferenceEquals(rules.Settlement.Cargo,rules.Cycle.Cargo) ||
             rules.MarketEventThresholdBasisPoints==0U)
-            throw new ArgumentException("New primary-only session requires human, canonical primary catalog and explicit event threshold.");
+            throw new ArgumentException("New session requires human, exact configured primary/mineral catalog and explicit event threshold.");
         rules.Cycle.RequireValid();
         var primary=new SuefPrimaryProduction(geography,rules.Production,
             CropCatalog.All.ToDictionary(c=>c.Id,c=>new CommodityId((uint)c.Id+2U)),
-            new CommodityId(1U),new CommodityId(2U));
+            new CommodityId(1U),new CommodityId(2U),
+            rules.MineralYieldMicro is { } yield?new SuefMineralProduction(geography,yield):null);
         var founders=PlaceFounders(geography,primary,roster);
         var genesis=Session.Create(geography,roster,founders);
         primary.Require(genesis.Current,rules.Settlement.Demand);

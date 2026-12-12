@@ -3032,6 +3032,51 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(7,Assert.Single(newGame12B.Session.Accepted).Witness.Supply.Count);
         Console.WriteLine("LAB12B procedural_founders=true civs=7 one_worker_each=true distinct_land=true deterministic=true scoped_fog=true first_economic_turn=true");
 
+        // LAB15A: opt-in mineral composition reuses G48 and complete
+        // economy. Founders retain basic roles and identical placement.
+        var mineralRules15A=newRules12B with {
+            Settlement=new FoundationAuthoritativeEconomicSettlementPolicy(demand10GC,cargo10GC,
+                newOwners12B.Select(o=>new FoundationPhysicalEconomicTaxRate(o,100U)).ToArray()),
+            Cycle=cycle10GC,MineralYieldMicro=1_250_000UL};
+        Assert.Throws<ArgumentException>(()=>SuefNewGame.StartPrepared(preparedWorld,
+            newRules12B with {MineralYieldMicro=1_250_000UL},newRoster12B,founderOwner,newAi12B));
+        var mineralGame15A=SuefNewGame.StartPrepared(preparedWorld,mineralRules15A,newRoster12B,founderOwner,newAi12B);
+        var configuredPrimary15A=mineralGame15A.Session.CurrentProvider.PrimaryProduction!;
+        Assert.NotNull(configuredPrimary15A.Minerals);
+        Assert.Equal(minerals10GC.Digest,configuredPrimary15A.Minerals!.Digest);
+        Assert.Equal(newOpening12B.Workers.Workers.ToArray(),mineralGame15A.Session.Current.Workers.Workers.ToArray());
+        var viable15A=(from cell in topology.Cells where Land(cell.Id)
+            let best=roles14C2.OrderByDescending(r=>primary10GB.Quote(Id(cell.Id),r.Role,r.Item).WholeTurnOutput).First()
+            where primary10GB.Quote(Id(cell.Id),best.Role,best.Item).WholeTurnOutput>0UL
+            from mineral in FoundationMineralCommodityCatalog.Minerals
+            where minerals10GC.Quote(Id(cell.Id),mineral).WholeTurnOutput>0UL
+            select (Node:cell.Id,Role:best.Role,Item:best.Item,Mineral:mineral)).First();
+        var ore15A=FoundationMineralCommodityCatalog.CommodityFor(viable15A.Mineral);
+        var oreRoster15A=new PhysicalWorkerRuntimeState(new[]{
+            new PhysicalWorkerRuntimeRecord(first09L,founderOwner,boards.First(p=>p.Value.Contains(viable15A.Node)).Key,
+                viable15A.Item,1UL,PhysicalWorkerActivity.Producing,900_000U,Id(viable15A.Node),viable15A.Role),
+            primaryRoster10GB.Workers.Single(w=>w.Owner==otherOwner09L)},true,true);
+        var oreSession15A=new SuefConsecutiveEconomicSession(
+            SuefGenesisExploration.Create(preparedWorld,roster09L,oreRoster15A),speed10GB,
+            mineralGame15A.Session.CurrentProvider,settlement10GC,cycle10GC);
+        var orePlayer15A=new SuefPlayerSession(oreSession15A,founderOwner,new[]{
+            new SuefAiGrowthRequest(otherOwner09L,1UL,0,2)});
+        Assert.Empty(orePlayer15A.ProductionChoices(new PhysicalWorkerId(2UL)));
+        var localOres15A=orePlayer15A.ProductionChoices(first09L)
+            .Where(c=>FoundationMineralCommodityCatalog.TryGetMineral(c.Commodity,out _)).ToArray();
+        Assert.Equal(FoundationMineralCommodityCatalog.Minerals.Where(m=>minerals10GC.Quote(Id(viable15A.Node),m).WholeTurnOutput>0UL)
+            .Select(FoundationMineralCommodityCatalog.CommodityFor).OrderBy(c=>c.Value),
+            localOres15A.Select(c=>c.Commodity));
+        var before15A=oreSession15A.Current;
+        orePlayer15A.QueueProduction(first09L,PhysicalWorkerOccupation.Mining,ore15A);
+        Assert.Same(before15A,oreSession15A.Current);
+        orePlayer15A.Advance();
+        Assert.Equal(ore15A,Assert.Single(orePlayer15A.Snapshot().Workers).Commodity);
+        Assert.Contains(Assert.Single(oreSession15A.Accepted).Witness.Supply,
+            l=>l.Owner==founderOwner && l.Commodity==ore15A && l.CapacityMicroPerTurn>0UL);
+        Assert.Empty(orePlayer15A.Snapshot().PendingProduction);
+        Console.WriteLine("LAB15A opt_in=true founder_stable=true local_ore=true native_supply=true owner_scope=true");
+
         // LAB12C: reuse actual accepted player snapshots; no new turns/world.
         var mapState12C=newGame12B.Player.Snapshot();
         var map12C=newGame12B.Player.Map(1L);

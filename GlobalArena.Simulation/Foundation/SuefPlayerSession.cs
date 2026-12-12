@@ -121,7 +121,8 @@ internal sealed class SuefPlayerSession
     internal void CancelPurchases() { RequireOpening(); _demography.CancelAll(); }
 
     // Local primary options are scoped to the actual owned worker. No
-    // arbitrary node lookup, yield disclosure, ranking or mineral discovery.
+    // arbitrary node lookup, yield disclosure or ranking. Opt-in mineral choices
+    // expose viable local extraction only; no prospecting/discovery ledger.
     internal IReadOnlyList<SuefPlayerProductionChoice> ProductionChoices(PhysicalWorkerId worker)
     {
         RequireOpening();
@@ -135,6 +136,10 @@ internal sealed class SuefPlayerSession
         var choices=primary.Crops.Select(c=>new SuefPlayerProductionChoice(PhysicalWorkerOccupation.Agriculture,c.Value,c.Key.ToString()))
             .Append(new(PhysicalWorkerOccupation.Forestry,primary.Wood,"Wood"))
             .Append(new(PhysicalWorkerOccupation.Mining,primary.Stone,"Stone"));
+        if(primary.Minerals is not null)
+            choices=choices.Concat(FoundationMineralCommodityCatalog.Minerals.Select(m=>
+                new SuefPlayerProductionChoice(PhysicalWorkerOccupation.Mining,
+                    FoundationMineralCommodityCatalog.CommodityFor(m),m.ToString())));
         return Array.AsReadOnly(choices.Where(c=>(c.Occupation!=row.Occupation || c.Commodity!=row.Commodity) &&
             primary.QuoteWithCapital(_opening,Owner,node,c.Occupation,c.Commodity).WholeTurnOutput>0UL)
             .OrderBy(c=>c.Commodity.Value).ToArray());
