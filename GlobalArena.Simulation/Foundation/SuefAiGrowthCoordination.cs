@@ -34,6 +34,14 @@ internal sealed class SuefAiGrowthBatch
             .OfType<SuefGrowthPurchaseDraft>().ToArray());
     }
 
+    internal static void RequireValidRequests(WorldState opening,IReadOnlyList<SuefAiGrowthRequest> rows)
+    {
+        if(rows.Any(r=>r is null || !opening.Civilizations.Civilizations.Contains(r.Owner) ||
+            r.HorizonMicro==0UL || r.MinimumCashScaled.Sign<0 || r.MaxBirthNodes<=0) ||
+            rows.Select(r=>r.Owner).Distinct().Count()!=rows.Length)
+            throw new ArgumentException("AI requests require unique actual owners and explicit valid planning inputs.");
+    }
+
     internal static SuefAiGrowthBatch Prepare(SuefConsecutiveEconomicSession session,
         IEnumerable<SuefAiGrowthRequest> requests)
     {
@@ -41,10 +49,7 @@ internal sealed class SuefAiGrowthBatch
         ArgumentNullException.ThrowIfNull(requests);
         var opening=session.Current;
         var rows=requests.ToArray();
-        if(rows.Any(r=>r is null || !opening.Civilizations.Civilizations.Contains(r.Owner) ||
-            r.HorizonMicro==0UL || r.MinimumCashScaled.Sign<0 || r.MaxBirthNodes<=0) ||
-            rows.Select(r=>r.Owner).Distinct().Count()!=rows.Length)
-            throw new ArgumentException("AI requests require unique actual owners and explicit valid planning inputs.");
+        RequireValidRequests(opening,rows);
         var decisions=rows.OrderBy(r=>r.Owner.Value).Select(r=>new SuefAiGrowthOwnerDecision(r.Owner,
             session.PlanGrowthOnEvents(r.Owner,r.HorizonMicro,r.MinimumCashScaled,r.MaxBirthNodes,
                 r.Alternatives,r.PlanningInputsChanged))).ToArray();
@@ -53,3 +58,9 @@ internal sealed class SuefAiGrowthBatch
         return new(session,opening,decisions);
     }
 }
+
+
+// Noncanonical orchestration receipt. Deferred owners are explicitly
+// reported so the host can reoffer the opportunity when commitments change.
+internal sealed record SuefAiGrowthTurnReceipt(SuefFirstEconomicPublication Publication,
+    IReadOnlyList<SuefAiGrowthOwnerDecision> Decisions,IReadOnlyList<CivilizationId> DeferredOwners);

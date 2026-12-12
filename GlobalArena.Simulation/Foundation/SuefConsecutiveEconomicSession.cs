@@ -137,6 +137,67 @@ internal sealed class SuefConsecutiveEconomicSession
     internal SuefAiGrowthBatch PlanAiGrowthBatch(IEnumerable<SuefAiGrowthRequest> requests)=>
         SuefAiGrowthBatch.Prepare(this,requests);
 
+    // Operational SUEF turn boundary for an explicit AI roster. Decisions
+    // are prepared only once in this call and submitted alongside human
+    // drafts through the existing verified collective publication.
+    internal SuefAiGrowthTurnReceipt AdvanceWithAiGrowth(
+        IEnumerable<SuefAiGrowthRequest> aiRequests,
+        IEnumerable<SuefGrowthPurchaseDraft> humanDrafts,
+        IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false)
+    {
+        ArgumentNullException.ThrowIfNull(aiRequests);
+        ArgumentNullException.ThrowIfNull(humanDrafts);
+        ArgumentNullException.ThrowIfNull(commands);
+        var opening=Current;
+        var requests=aiRequests.ToArray();
+        SuefAiGrowthBatch.RequireValidRequests(opening,requests);
+        var ai= requests.Select(r=>r.Owner).ToHashSet();
+        var humans=humanDrafts.ToArray();
+        if(humans.Any(d=>d is null || ai.Contains(d.Owner)) ||
+            humans.Select(d=>d.Owner).Distinct().Count()!=humans.Length)
+            throw new ArgumentException("Human drafts and AI requests must have disjoint unique owners.");
+        var steps=commands.ToArray();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var services=serviceOrders?.ToArray()??Array.Empty<SuefPaidServiceOrder>();
+        var local=activityOrders?.ToArray()??Array.Empty<SuefLocalActivityOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        if(ground.Any(o=>o is null) || work.Any(o=>o is null) || services.Any(o=>o is null) ||
+            local.Any(o=>o is null) || productive.Any(o=>o is null) ||
+            productiveWork.Any(o=>o is null) || occupations.Any(o=>o is null))
+            throw new ArgumentException("Null collective order.");
+        foreach(var human in humans) human.RequireMatches(this,steps,ground,productive);
+
+        // H7 estimates assume no new same-owner commitments. Explicit
+        // orders take priority; other owners may still evaluate growth.
+        // Deferral is an evidence limitation, not a purchase admission rule.
+        var busy=steps.Select(o=>o.Owner).Concat(ground.Select(o=>o.Investor))
+            .Concat(productive.Select(o=>o.Investor)).Concat(local.Select(o=>o.Owner))
+            .Concat(occupations.Select(o=>o.Owner)).Concat(services.SelectMany(o=>new[]{o.Owner,o.Seller}))
+            .ToHashSet();
+        var assigned=work.Select(o=>o.Worker).Concat(productiveWork.Select(o=>o.Worker)).ToHashSet();
+        if(assigned.Count>0)
+            foreach(var worker in opening.Workers.Workers)
+                if(assigned.Contains(worker.Id)) busy.Add(worker.Owner);
+        var deferred=requests.Where(r=>reassessActive || busy.Contains(r.Owner))
+            .Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray();
+        var deferredSet=deferred.ToHashSet();
+        var batch=PlanAiGrowthBatch(requests.Where(r=>!deferredSet.Contains(r.Owner)));
+        var drafts=humans.Concat(batch.PurchaseDrafts).ToArray();
+        var publication=AdvanceWithGrowthDrafts(drafts,steps,ground,work,services,local,
+            productive,productiveWork,occupations,reassessActive);
+        return new(publication,batch.Decisions,Array.AsReadOnly(deferred));
+    }
+
     internal SuefMarginalMigrationAssessment AssessMarginalMigration(SuefFounderStep step,ulong horizonMicro,
         System.Numerics.BigInteger minimumCashScaled)=>
         SuefMarginalMigrationAssessment.Evaluate(_physical,_previous,_provider,_settlement.Demand,_time,
