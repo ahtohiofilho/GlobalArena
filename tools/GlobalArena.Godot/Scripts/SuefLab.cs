@@ -20,6 +20,7 @@ public partial class SuefLab : Control
     private GaOperationalColumnLayout _column=null!;
     private PanelContainer _unitCard=null!,_contextCard=null!,_planetCard=null!;
     private Button _cancelMove=null!;
+    private TextureRect _unitPortrait=null!,_terrainPortrait=null!;
     private bool _actorSelected=true;
     private OptionButton _workers=null!;
     private Button _buy=null!,_remove=null!,_advance=null!;
@@ -134,8 +135,13 @@ public partial class SuefLab : Control
         }
         var unit=Card("GANextUnitSlot","UNIT");
         _unitCard=unit.Card;
+        var unitRow=new HBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        unit.Body.AddChild(unitRow);
+        _unitPortrait=Portrait(); unitRow.AddChild(_unitPortrait);
+        var unitInfo=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        unitRow.AddChild(unitInfo);
         _workers=new OptionButton {FocusMode=FocusModeEnum.None};
-        unit.Body.AddChild(_workers);
+        unitInfo.AddChild(_workers);
         _workers.ItemSelected+=index=>{
             if(index>=0 && index<_state.Workers.Count)
             {
@@ -144,16 +150,20 @@ public partial class SuefLab : Control
             }
         };
         _unitReadout=new Label(); GaVisualFoundation.StyleHudMetric(_unitReadout);
-        unit.Body.AddChild(_unitReadout);
+        unitInfo.AddChild(_unitReadout);
         var actions=new HBoxContainer {Alignment=BoxContainer.AlignmentMode.Center};
-        unit.Body.AddChild(actions);
+        unitInfo.AddChild(actions);
         _move=Add(actions,"Move (G)",ArmMove,"move");
         _cancelMove=Add(actions,"Cancel move (X)",()=>{_player.CancelMove(_selected);_moveArmed=false;},"cancel");
 
         var context=Card("GANextTerrainSlot","TERRAIN / CONTEXT");
         _contextCard=context.Card;
-        _terrainReadout=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
-        GaVisualFoundation.StyleHudIdentity(_terrainReadout); context.Body.AddChild(_terrainReadout);
+        var terrainRow=new HBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        context.Body.AddChild(terrainRow);
+        _terrainPortrait=Portrait(); terrainRow.AddChild(_terrainPortrait);
+        _terrainReadout=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart,
+            SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        GaVisualFoundation.StyleHudIdentity(_terrainReadout); terrainRow.AddChild(_terrainReadout);
 
         var planet=Card("GANextPlanetSlot","PLANET");
         _planetCard=planet.Card;
@@ -173,6 +183,14 @@ public partial class SuefLab : Control
         _status=new Label {Text="SUEF QA | Drag / wheel: navigate. G then right-click: move."};
         GaVisualFoundation.StyleHudFeedback(_status); footer.AddChild(_status);
     }
+
+    private static TextureRect Portrait()=>new()
+    {
+        CustomMinimumSize=new Vector2(72,72),
+        ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,
+        StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,
+        MouseFilter=MouseFilterEnum.Ignore
+    };
 
     private void TogglePanels()
     {
@@ -198,12 +216,15 @@ public partial class SuefLab : Control
     {
         var worker=_actorSelected?_state.Workers.FirstOrDefault(w=>w.Worker==_selected):null;
         _column.Unit.Present(worker is null?null:_unitCard);
+        _unitPortrait.Texture=worker is null?null:GaEntityArt.WorkerFor(_state.Owner.Value);
         _unitReadout.Text=worker is null?"":$"{worker.Activity} | Tile {worker.Tile.FineStrategicCellId.Value}";
         _move.Disabled=_atlas || worker is null || worker.TravelDestination.HasValue;
         _move.TooltipText=_moveArmed?"Move armed: right-click a known adjacent tile":"Move (G)";
         _cancelMove.Disabled=worker is null || !_state.PendingMoves.Any(m=>m.Worker==_selected);
         var tile=_selectedTile.HasValue?_state.Tiles.FirstOrDefault(t=>t.Tile==_selectedTile.Value):null;
         _column.Context.Present(tile is null?null:_contextCard);
+        _terrainPortrait.Texture=tile is null?null:GaSuefTerrainArt.Read(tile.Terrain);
+        _terrainPortrait.TooltipText=tile is null?"":tile.Terrain.ToString();
         _terrainReadout.Text=tile is null?"":$"{tile.Terrain} | Tile {tile.Tile.FineStrategicCellId.Value}\n"+
             (tile.UnitVisible?"Unit visibility":tile.CommercialVisible?"Commercial visibility":"Previously explored");
         _planetReadout.Text=$"Known / visible: {_map.Tiles.Count} tiles | {_map.Regions.Count} regions";
@@ -397,6 +418,7 @@ public partial class SuefLab : Control
         foreach(var tile in view.Tiles)
         {
             _canvas.DrawColoredPolygon(tile.Polygon,TileColor(tile.Tile.State));
+            if(!_atlas) DrawTerrainGlyphs(tile);
             var outline=tile.Polygon.Append(tile.Polygon[0]).ToArray();
             if(!_atlas) _canvas.DrawPolyline(outline,new Color("#243743"),1.5f,true);
             if(tile.Tile.State.Tile==_selectedTile)
@@ -421,6 +443,35 @@ public partial class SuefLab : Control
         foreach(var move in _state.PendingMoves)
             if(byTile.TryGetValue(move.Origin,out var a)&&byTile.TryGetValue(move.Target,out var b))
                 _canvas.DrawLine(a.Center,b.Center,Colors.White,3f,true);
+    }
+
+    private void DrawTerrainGlyphs(ViewTile tile)
+    {
+        var glyphs=GaSuefTerrainArt.Glyphs(tile.Tile.State.Terrain);
+        if(glyphs.Count==0) return;
+        // Use the inscribed radius, not global zoom, so every glyph stays
+        // inside the actual projected pentagon/hexagon and clear of edges.
+        float radius=float.MaxValue;
+        for(int i=0;i<tile.Polygon.Length;i++)
+        {
+            var a=tile.Polygon[i]; var b=tile.Polygon[(i+1)%tile.Polygon.Length];
+            var edge=b-a;
+            if(edge.LengthSquared()<1e-8f) return;
+            radius=Math.Min(radius,Math.Abs(edge.Cross(tile.Center-a))/edge.Length());
+        }
+        bool inhabited=_state.Workers.Any(w=>w.Tile==tile.Tile.State.Tile);
+        float size=Math.Min(30f,radius*(inhabited?0.45f:0.82f));
+        if(size<10f) return;
+        var center=tile.Center+(inhabited?new Vector2(0,-radius*0.58f):Vector2.Zero);
+        var tint=new Color(0.08f,0.13f,0.12f,
+            tile.Tile.State.UnitVisible||tile.Tile.State.CommercialVisible?0.88f:0.50f);
+        for(int i=0;i<glyphs.Count;i++)
+        {
+            float x=(i-(glyphs.Count-1)*0.5f)*size*0.84f;
+            _canvas.DrawTextureRect(GaHudWidgets.Icon(glyphs[i]),
+                new Rect2(center+new Vector2(x,0)-Vector2.One*size*0.5f,
+                    Vector2.One*size),false,tint);
+        }
     }
 
     private ViewTile? Hit(Vector2 position)=>Project().Tiles.FirstOrDefault(
@@ -530,6 +581,10 @@ public partial class SuefLab : Control
             _GuiInput(new InputEventMouseButton {Pressed=false,ButtonIndex=MouseButton.Left,Position=own.Center});
             if(!_actorSelected || _column.Unit.IsNeutral || _column.Context.IsNeutral || _state.PendingMoves.Count!=0)
                 throw new InvalidOperationException("Unit re-selection did not restore original slots.");
+            if(!ReferenceEquals(_unitPortrait.Texture,GaEntityArt.WorkerFor(_state.Owner.Value)) ||
+                !ReferenceEquals(_terrainPortrait.Texture,GaSuefTerrainArt.Read(own.Tile.State.Terrain)))
+                throw new InvalidOperationException("Original portrait mapping failed.");
+            GaSuefTerrainArt.AssertCatalog();
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.Tab});
             if(_column.Visible) throw new InvalidOperationException("Panel toggle failed.");
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.Tab});
@@ -586,6 +641,7 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Verified second close failed.");
             if(_turn.Text!="2" || _population.Text!="2" || _treasury.Text!=FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro))
                 throw new InvalidOperationException("Committed metrics did not refresh.");
+            GD.Print("GA_SUEF_LAB13C_ART_PASS discrete=true original_portraits=true glyphs=true cached=true");
             GD.Print("GA_SUEF_LAB13B_SHELL_PASS fixed_slots=true neutral=true map_separate=true panels=true own_metrics=true");
             GD.Print("GA_SUEF_LAB13A_NAV_PASS modes=true focus_preserved=true drag_read_only=true selection_read_only=true armed_move=true");
             GD.Print("GA_SUEF_LAB_PASS turn=2 workers=2 canonical=true scene=true");
