@@ -642,6 +642,7 @@ jobs:
           grep -q 'GA_SUEF_LAB14B1_FUND_PASS native=true deferred=true purchase_compatible=true inactive=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           grep -q 'GA_SUEF_LAB14B2_WORK_PASS native=true same_turn=true cancel=true activated=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           grep -q 'GA_SUEF_LAB14C1_GROUND_PASS native=true same_turn=true cancel=true activated=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
+          grep -q 'GA_SUEF_LAB14D_MAP_PASS draft=true funded=true active=true native_geometry=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-lab.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'

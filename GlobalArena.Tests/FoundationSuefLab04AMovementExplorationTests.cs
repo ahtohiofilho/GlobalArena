@@ -1595,6 +1595,27 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             riverSession14C3.Current.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
         Assert.Empty(riverPlayer14C3.Snapshot().PendingGroundFunding);
         Assert.Empty(riverPlayer14C3.Snapshot().PendingGroundWork);
+        var mapRiver14D=riverPlayer14C3.Map(long.MaxValue);
+        var edgeAssets14D=mapRiver14D.EdgeAssets.Where(a=>a.Edge==edge14C3).ToArray();
+        Assert.Equal(3,edgeAssets14D.Length);
+        Assert.Equal(SuefInfrastructurePhase.Funded,Assert.Single(edgeAssets14D,a=>!a.RiverBank.HasValue).Phase);
+        foreach(var bank14D in new[]{bankA14C3,bankB14C3})
+        {
+            var asset14D=Assert.Single(edgeAssets14D,a=>a.RiverBank==bank14D);
+            Assert.Equal(Id(bank14D),asset14D.PortLand!.Value);
+            Assert.Equal(SuefInfrastructurePhase.Active,asset14D.Phase);
+            Assert.Contains(asset14D.From,preparedWorld.PhysicalGeometry.GetCell(bank14D).BoundaryVertexIds);
+            Assert.Contains(asset14D.To,preparedWorld.PhysicalGeometry.GetCell(bank14D).BoundaryVertexIds);
+        }
+        Assert.Empty(mapRiver14D.Rivers); // display cutoff never hides built port
+        var coastMap14D=coastPlayer14C2.Map(long.MaxValue);
+        Assert.Equal(Id(coast14C2.Node),Assert.Single(coastMap14D.EdgeAssets).PortLand!.Value);
+        // Redact one bank from the accepted projection: no asset may leak
+        // the hidden neighbor, even if an own project row still exists.
+        var redacted14D=riverPlayer14C3.Snapshot();
+        redacted14D=redacted14D with {Tiles=Array.AsReadOnly(redacted14D.Tiles.Where(n=>n.Tile!=Id(bankB14C3)).ToArray())};
+        Assert.Empty(new SuefPlayerCartography(preparedWorld).Project(redacted14D,1L).EdgeAssets);
+        Console.WriteLine("LAB14D native_geometry=true bank_scope=true cutoff_independent=true fog_safe=true");
         Console.WriteLine("LAB14C3 bank_identity=true independent_ground=true same_turn=true cancel=true exact_debit=true");
 
         // LAB10G-C: established seed-stable mineral field on actual final

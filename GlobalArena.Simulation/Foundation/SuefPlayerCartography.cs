@@ -1,4 +1,5 @@
 using GlobalArena.World;
+using GlobalArena.Runtime;
 
 namespace GlobalArena.Simulation.Foundation;
 
@@ -12,10 +13,19 @@ internal sealed record SuefMapRegion(StrategicCellId Id,SphericalPoint3 Center,
     IReadOnlyList<StrategicVertexId> Boundary,IReadOnlyList<PhysicalTacticalTileId> DisclosedTiles);
 internal sealed record SuefMapRiver(PhysicalTacticalEdgeId Edge,StrategicVertexId From,
     StrategicVertexId To,long FlowRaw,SuefRetentionEdgeRole Role);
+internal enum SuefInfrastructurePhase { Draft, Funded, Active }
+internal sealed record SuefMapProductiveAsset(FoundationProductiveTarget Target,SuefInfrastructurePhase Phase);
+internal sealed record SuefMapEdgeAsset(PhysicalTacticalEdgeId Edge,StrategicCellId? RiverBank,
+    PhysicalTacticalTileId A,PhysicalTacticalTileId B,StrategicVertexId From,StrategicVertexId To,
+    PhysicalTacticalTileId? PortLand,SuefInfrastructurePhase Phase);
 internal sealed record SuefPlayerMap(ulong Turn,GoldbergParameters Physical,
     GoldbergParameters Regional,IReadOnlyList<SuefMapTile> Tiles,
     IReadOnlyList<SuefMapVertex> PhysicalVertices,IReadOnlyList<SuefMapRegion> Regions,
-    IReadOnlyList<SuefMapVertex> RegionalVertices,IReadOnlyList<SuefMapRiver> Rivers);
+    IReadOnlyList<SuefMapVertex> RegionalVertices,IReadOnlyList<SuefMapRiver> Rivers)
+{
+    internal IReadOnlyList<SuefMapProductiveAsset> ProductiveAssets { get; init; }=Array.Empty<SuefMapProductiveAsset>();
+    internal IReadOnlyList<SuefMapEdgeAsset> EdgeAssets { get; init; }=Array.Empty<SuefMapEdgeAsset>();
+}
 
 /// <summary>Trusted projection helper, called only with the bound player's
 /// accepted snapshot. Never a state writer or an arbitrary terrain query.
@@ -67,12 +77,44 @@ internal sealed class SuefPlayerCartography
                 return new SuefMapRiver(new PhysicalTacticalEdgeId(topology.Parameters,id),
                     row.Residual.From,row.Residual.To,row.Residual.FlowRaw,row.Role);
             }).ToArray();
+        // A visual phase is derived from owner drafts or canonical project
+        // activation only. Distinct keeps repeated historical investments
+        // from multiplying glyphs; active and pending phases can coexist.
+        var productive=snapshot.OwnProductiveProjects.Where(p=>p.Investor==snapshot.Owner)
+            .Select(p=>new SuefMapProductiveAsset(p.Target,p.IsActivated?SuefInfrastructurePhase.Active:SuefInfrastructurePhase.Funded))
+            .Concat(snapshot.PendingProductiveFunding.Where(p=>p.Investor==snapshot.Owner)
+                .Select(p=>new SuefMapProductiveAsset(p.Target,SuefInfrastructurePhase.Draft)))
+            .Where(p=>disclosed.Contains(p.Target.Node.FineStrategicCellId)).Distinct()
+            .OrderBy(p=>p.Target.Node.FineStrategicCellId.Value).ThenBy(p=>p.Target.Activity)
+            .ThenBy(p=>p.Target.Mineral).ThenBy(p=>p.Phase).ToArray();
+        var edgeKeys=snapshot.OwnGroundProjects.Where(p=>p.Investor==snapshot.Owner)
+            .Select(p=>(p.Edge,Bank:p.SuefRiverBank,Phase:p.IsActivated?SuefInfrastructurePhase.Active:SuefInfrastructurePhase.Funded))
+            .Concat(snapshot.PendingGroundFunding.Where(p=>p.Investor==snapshot.Owner)
+                .Select(p=>(p.Edge,Bank:p.RiverBank,Phase:SuefInfrastructurePhase.Draft)))
+            .Distinct().OrderBy(p=>p.Edge.FineStrategicEdgeId.Value).ThenBy(p=>p.Bank).ThenBy(p=>p.Phase);
+        var assets=new List<SuefMapEdgeAsset>();
+        foreach(var key in edgeKeys)
+        {
+            if(key.Edge.FineGoldbergParameters!=topology.Parameters || !key.Edge.IsValid) continue;
+            var ends=topology.Edges[checked((int)key.Edge.FineStrategicEdgeId.Value-1)].IncidentCellIds;
+            if(!ends.All(disclosed.Contains)) continue;
+            var shared=fine.GetCell(ends[0]).BoundaryVertexIds.Intersect(fine.GetCell(ends[1]).BoundaryVertexIds)
+                .OrderBy(v=>v.Value).ToArray();
+            if(shared.Length!=2) throw new InvalidOperationException("Infrastructure requires the canonical shared edge.");
+            var a=new PhysicalTacticalTileId(topology.Parameters,ends[0]);
+            var b=new PhysicalTacticalTileId(topology.Parameters,ends[1]);
+            PhysicalTacticalTileId? port=null;
+            if(key.Bank is { } bank) port=new PhysicalTacticalTileId(topology.Parameters,bank);
+            else if(_geography.Surface.SurfaceAt(ends[0])==FoundationFineSurfaceKind.OpenWater) port=b;
+            else if(_geography.Surface.SurfaceAt(ends[1])==FoundationFineSurfaceKind.OpenWater) port=a;
+            assets.Add(new(key.Edge,key.Bank,a,b,shared[0],shared[1],port,key.Phase));
+        }
         static IReadOnlyList<SuefMapVertex> Vertices(StrategicSphericalGeometry geometry,
             IEnumerable<StrategicVertexId> ids)=>Array.AsReadOnly(ids.Distinct().OrderBy(id=>id.Value)
                 .Select(id=>new SuefMapVertex(id,geometry.GetVertex(id).Position)).ToArray());
         return new(snapshot.Turn,topology.Parameters,_geography.RegionalTopology.Parameters,
             Array.AsReadOnly(tiles),Vertices(fine,tiles.SelectMany(t=>t.Boundary)),
             Array.AsReadOnly(regions),Vertices(coarse,regions.SelectMany(r=>r.Boundary)),
-            Array.AsReadOnly(rivers));
+            Array.AsReadOnly(rivers)) {ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly()};
     }
 }
