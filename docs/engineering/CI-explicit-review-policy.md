@@ -18,3 +18,7 @@ A full regression requires both GA-CI-Tests: full and GA-CI-Full: approved, afte
 ## PR #1088 review
 
 The previous build passed, but selection failed on a lexical chain from the shared mixed route auditor through Godot and console. The change is in the detached SUEF entry and the shared toll guard; native callers still pass no detached title callback. Select the SUEF G48 fixture, native autonomy and mixed freight, resource load and congestion, lagged shadow market, audited seller toll and settled owner toll contracts. No broad economic workload, new benchmark or full regression. Godot full run is not needed for this change; the prior attempt already compiled the Godot client. R118 depth unrelated. Keep cross-platform state hash on this recovery PR as previously agreed; future PRs decide individually. No merge. CI validation pending.
+
+## Scoped Godot SUEF entry
+
+`GA-CI-Godot: suef` explicitly selects actual client compilation, official Mono runtime, resource import and isolated SUEF scene smoke. It does not execute legacy Main.tscn smoke suites. Existing `run` and `skip`, manual dispatch and other optional gate semantics remain unchanged. Use `run` when a legacy scene/shared viewer contract actually changes; use `suef` for changes confined to the separate experimental scene/adapter. The exact head plan remains mandatory.
