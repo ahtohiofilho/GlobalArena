@@ -2013,6 +2013,54 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(migrationAssessment10GG,migrationRestored10GG.AssessMigration(move10GB,10_000_000UL,0));
         Console.WriteLine("LAB10G-G1 migration_evidence=true actual_delay=true opportunity_cost=true cash_reserve=true partial_explicit=true read_only=true replay_equal=true");
 
+        // LAB10G-G2: transfer the same real worker's demand and production
+        // between the authorized nodes, preserving the native local price law.
+        var marginal10GG2=migration10GG.AssessMarginalMigration(move10GB,10_000_000UL,0);
+        var stayRows10GG2=marginal10GG2.Stay.Markets;
+        var travelRows10GG2=marginal10GG2.Travel.Markets;
+        var arriveRows10GG2=marginal10GG2.Arrive.Markets;
+        foreach(var item in items10GB)
+        {
+            var a=Assert.Single(stayRows10GG2,r=>r.Node==Id(source10GB)&&r.Item==item);
+            var b=Assert.Single(arriveRows10GG2,r=>r.Node==Id(source10GB)&&r.Item==item);
+            var c=Assert.Single(travelRows10GG2,r=>r.Node==Id(source10GB)&&r.Item==item);
+            var d=Assert.Single(stayRows10GG2,r=>r.Node==Id(target10GB)&&r.Item==item);
+            var e=Assert.Single(arriveRows10GG2,r=>r.Node==Id(target10GB)&&r.Item==item);
+            Assert.Equal(a.DemandMicro,c.DemandMicro);
+            Assert.Equal(900_000UL,a.DemandMicro-b.DemandMicro);
+            Assert.Equal(900_000UL,e.DemandMicro-d.DemandMicro);
+            Assert.Equal(a.DemandMicro+d.DemandMicro,b.DemandMicro+e.DemandMicro);
+            Assert.Equal(c.TotalSupplyMicro,b.TotalSupplyMicro);
+            Assert.Equal(c.OwnSupplyMicro,b.OwnSupplyMicro);
+            Assert.Equal(d.TotalSupplyMicro+(item==maize10GB?CropAt10GB(target10GB):0UL),e.TotalSupplyMicro);
+        }
+        var travelCrop10GG2=Assert.Single(travelRows10GG2,r=>r.Node==Id(source10GB)&&r.Item==maize10GB);
+        Assert.Equal(0UL,travelCrop10GG2.TotalSupplyMicro);
+        var localSignals10GG2=SuefMarketSignals.From(migrationOpening10GG.Witness.Demand,
+            migrationOpening10GG.Witness.Supply,migrationOpening10GG.Witness.Lines);
+        foreach(var scenario in new[]{marginal10GG2.Stay,marginal10GG2.Travel,marginal10GG2.Arrive})
+        {
+            var expected=scenario.Markets.Aggregate(System.Numerics.BigInteger.Zero,(sum,r)=>
+                sum+localSignals10GG2.Adjust(founderOwner,r.Node,r.Item,
+                    FoundationLocalBaseCalendarPlanner.LocalMarginalGross(r.DemandMicro,r.TotalSupplyMicro-r.OwnSupplyMicro,0UL,r.OwnSupplyMicro))*10_000U);
+            Assert.Equal(expected,scenario.OwnReceiptProxyScaled);
+        }
+        Assert.NotNull(marginal10GG2.Score);
+        Assert.Equal(marginal10GG2.Stay.OwnReceiptProxyScaled-marginal10GG2.Travel.OwnReceiptProxyScaled,
+            marginal10GG2.Score!.Quote.ForgoneNetIncomePerTurnScaled);
+        Assert.Equal(marginal10GG2.Arrive.OwnReceiptProxyScaled-marginal10GG2.Stay.OwnReceiptProxyScaled,
+            marginal10GG2.Score.Quote.IncrementalNetIncomePerTurnScaled);
+        Assert.Equal(marginal10GG2.Score.Quote.IncrementalNetIncomePerTurnScaled*9_500_000UL-
+            marginal10GG2.Score.Quote.ForgoneNetIncomePerTurnScaled*500_000UL,
+            marginal10GG2.Score.IncrementalMoneyNumerator);
+        var marginalReplay10GG2=migrationRestored10GG.AssessMarginalMigration(move10GB,10_000_000UL,0);
+        Assert.Equal(marginal10GG2.Score,marginalReplay10GG2.Score);
+        Assert.Equal(stayRows10GG2.ToArray(),marginalReplay10GG2.Stay.Markets.ToArray());
+        Assert.Equal(arriveRows10GG2.ToArray(),marginalReplay10GG2.Arrive.Markets.ToArray());
+        Assert.Throws<ArgumentException>(()=>migration10GG.AssessMarginalMigration(move10GB with { Owner=otherOwner09L },10_000_000UL,0));
+        Assert.Equal(migrationBefore10GG,genesisHasher.Compute(migration10GG.Current));
+        Console.WriteLine("LAB10G-G2 demand_transfer=true production_transfer=true transit_demand=true local_opportunity=true exact_replay=true");
+
 
 
 
