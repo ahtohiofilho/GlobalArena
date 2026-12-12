@@ -2254,7 +2254,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(noBuy10GH4.State.Treasury.Get(founderOwner).CashScaled-paid10GH4.TotalDemographicPurchaseDebitsScaled,paid10GH4.CashScaled);
         Assert.Equal(paid10GH4.TotalSettledEconomicIncomeScaled,paid10GH4.CashScaled+paid10GH4.TotalInfrastructureInvestmentScaled+
             paid10GH4.TotalDemographicPurchaseDebitsScaled);
-        Assert.Equal(CanonicalWorldStateHasher.SuefPurchasedGrowthFormatVersion,bought10GH4.Hash.FormatVersion);
+        Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefPurchasedGrowthFormatVersion,bought10GH4.Hash.FormatVersion);
         var children10GH4=bought10GH4.State.Workers.Workers.Where(w=>w.Id.Value>3UL).ToArray();
         Assert.Equal(3,children10GH4.Length);
         Assert.All(children10GH4,w=>
