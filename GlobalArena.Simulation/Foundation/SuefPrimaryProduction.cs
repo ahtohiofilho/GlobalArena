@@ -66,10 +66,12 @@ internal sealed class SuefPrimaryProduction
     internal void Require(WorldState state,FoundationActivityCommodityDemandPolicy demand)
     {
         if(state.WorldBinding!=Binding || state.SuefExploration is null ||
-            (state.ProductiveInfrastructure.IsInitialized && state.ProductiveInfrastructure.Projects.Any(p=>p.IsActivated)) ||
             Crops.Values.Append(Wood).Append(Stone).Any(item=>!demand.Commodities.Contains(item)) ||
             (Minerals is not null && FoundationMineralCommodityCatalog.Commodities.Any(item=>!demand.Commodities.Contains(item))))
             throw new InvalidOperationException("SUEF primary production requires its exact world and complete primary demand.");
+        if(state.ProductiveInfrastructure.IsInitialized && !state.ProductiveInfrastructure.References.SequenceEqual(
+            CapitalReferences().OrderBy(r=>r.Activity).ThenBy(r=>r.Mineral)))
+            throw new InvalidOperationException("SUEF productive references differ from configured policy.");
     }
 
     internal IReadOnlyList<FoundationProductiveReference> CapitalReferences()
@@ -94,6 +96,29 @@ internal sealed class SuefPrimaryProduction
             FoundationProductiveActivity.Mining=>Quote(target.Node,PhysicalWorkerOccupation.Mining,Stone).WholeTurnOutput>0UL,
             _=>false
         };
+    }
+
+    // Opening capital only. Keep the existing neutral primary baseline for
+    // crops/wood/stone; mineral primitive efficiency is applied exactly once
+    // to the geographic reference by the established technical response.
+    internal (CommodityId Commodity,ulong WholeTurnOutput) QuoteWithCapital(WorldState opening,
+        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerOccupation occupation,CommodityId commodity)
+    {
+        var natural=Quote(node,occupation,commodity);
+        if(!opening.ProductiveInfrastructure.IsInitialized || opening.WorldBinding!=Binding) return natural;
+        var activity=occupation switch
+        {
+            PhysicalWorkerOccupation.Agriculture=>FoundationProductiveActivity.Agriculture,
+            PhysicalWorkerOccupation.Forestry=>FoundationProductiveActivity.Forestry,
+            PhysicalWorkerOccupation.Mining=>FoundationProductiveActivity.Mining,
+            _=>throw new ArgumentException("Invalid productive activity.")
+        };
+        FoundationMineralId? mineral=Minerals is not null && FoundationMineralCommodityCatalog.TryGetMineral(commodity,out var m)?m:null;
+        var capital=opening.ProductiveInfrastructure.Read(new(node,activity,mineral));
+        if(capital.ReservedOwner!=owner || capital.ActivatedCapitalMoneyMicro==0UL) return natural;
+        if(mineral is { } ore) return Minerals!.Quote(node,ore,capital.ActivatedCapitalMoneyMicro);
+        return (commodity,FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(natural.WholeTurnOutput,
+            capital.ActivatedCapitalMoneyMicro,capital.ReferenceMoneyMicro));
     }
 
     internal (CommodityId Commodity,ulong WholeTurnOutput) Quote(PhysicalTacticalTileId node,

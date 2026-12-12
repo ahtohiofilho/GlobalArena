@@ -178,6 +178,19 @@ public sealed partial class WorldState
                 Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
         }
 
+        internal void RecordVerifiedProductiveWork(ulong projectId,ulong workMicro)
+        {
+            if(!Current.Treasury.HasClosedEconomicCycle)
+                throw new InvalidOperationException("Productive work requires funded closed state.");
+            var ledger=Current.ProductiveInfrastructure.RecordWork(projectId,workMicro);
+            if(ledger.Projects.Single(p=>p.Id==projectId).IsComplete) ledger=ledger.Activate(projectId);
+            Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
+                Current.Workers,Current.Transport,Current.Treasury,Current.CityResidences,
+                Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,ledger,Current.PurchasedDemography,
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
+        }
+
         // Trusted calendar progress; completion commissions the same project,
         // never debit again, fabricate another stock ledger,
         // change the worker census, or expose a public work injection API.

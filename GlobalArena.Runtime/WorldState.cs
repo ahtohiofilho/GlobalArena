@@ -1159,11 +1159,11 @@ public sealed partial class WorldState
             }
             if(ProductiveInfrastructure.IsInitialized && (!treasuryState.HasClosedEconomicCycle ||
                 ProductiveInfrastructure.Projects.Count==0 || ProductiveInfrastructure.Projects.Any(p=>
-                    p.IsActivated || p.CompletedWorkMicro!=0UL ||
+                    p.IsActivated!=p.IsComplete ||
                     p.Target.Node.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
                     p.Target.Node.FineStrategicCellId.Value>p.Target.Node.FineGoldbergParameters.StrategicCellCount ||
                     !civilizations.Civilizations.Contains(p.Investor))))
-                throw new InvalidOperationException("Invalid SUEF reserved productive ledger.");
+                throw new InvalidOperationException("Invalid SUEF productive construction ledger.");
             foreach(var account in treasuryState.Accounts)
             {
                 var reserved=Constructions.Projects.Where(p=>p.Investor==account.Civilization)

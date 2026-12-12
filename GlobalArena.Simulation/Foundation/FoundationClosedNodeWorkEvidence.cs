@@ -77,7 +77,7 @@ internal static class FoundationClosedNodeWorkProjector
     {
         if (slice.Activity is PhysicalWorkerActivity.Traveling or PhysicalWorkerActivity.Military)
             return false;
-        return slice.ProjectId.HasValue ||
+        return slice.ProjectId.HasValue || slice.ProductiveProjectId.HasValue ||
             (slice.Activity == PhysicalWorkerActivity.Producing &&
                 slice.Occupation is PhysicalWorkerOccupation.Agriculture or PhysicalWorkerOccupation.Forestry or PhysicalWorkerOccupation.Mining) ||
             (slice.Activity == PhysicalWorkerActivity.Other &&
