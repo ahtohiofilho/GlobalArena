@@ -27,6 +27,7 @@ internal sealed record SuefTimedCloseWitness(
     bool ReassessActive,
     IReadOnlyList<PhysicalTacticalTileId> LocalEventNodes,
     IReadOnlyList<PhysicalTacticalTileId> MarketEventNodes,
+    IReadOnlyList<PhysicalTacticalTileId> LogisticsEventNodes,
     IReadOnlyList<FoundationPersistentWorkerSlice> Timeline,
     IReadOnlyList<SuefCalendarMotionEvent> MotionEvents,
     IReadOnlyList<FoundationPriorNodeWork> ClosedWork,
@@ -100,7 +101,8 @@ internal sealed class SuefTimedEconomicClose
         var marketSignals=effectiveProvider.MarketEventThresholdBasisPoints.HasValue && previous is not null
             ? SuefMarketSignals.From(previous.Witness.Demand,previous.Witness.Supply,previous.Witness.Lines):null;
         if(marketSignals is not null)
-            affected=affected.Concat(previous!.Witness.MarketEventNodes).Distinct().OrderBy(n=>n.FineStrategicCellId.Value).ToArray();
+            affected=affected.Concat(previous!.Witness.MarketEventNodes).Concat(previous.Witness.LogisticsEventNodes)
+                .Distinct().OrderBy(n=>n.FineStrategicCellId.Value).ToArray();
         var physical=SuefPhysicalCalendar.Evaluate(session,commands,time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation,reassessActive,affected.ToHashSet(),marketSignals);
         var opening=physical.CaptureSettlementLogistics(effectiveProvider,previous);
         // Supply and worker-backed demand locations must be known to their
@@ -117,13 +119,16 @@ internal sealed class SuefTimedEconomicClose
         var marketEvents=marketSignals is not null && effectiveProvider.MarketEventThresholdBasisPoints is { } threshold
             ? SuefMarketSignals.From(physical.Market.DemandByCivilization,physical.Market.SupplyLots,accounting.Lines)
                 .ChangedNodes(marketSignals,threshold):Array.Empty<PhysicalTacticalTileId>();
+        var logisticsEvents=effectiveProvider.MarketEventThresholdBasisPoints.HasValue
+            ? SuefLogisticsEconomicEvents.AffectedNodes(effectiveProvider.Geography,previous,physical.Ending,
+                physical.Timeline,economic.Result.Market.Sales,canonicalChanges):Array.Empty<PhysicalTacticalTileId>();
         var owners=beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner);
         var work=FoundationClosedNodeWorkProjector.Capture(physical.Timeline,owners);
         var terminals=opening.Aquatic.OrderBy(p=>p.Key.Value)
             .SelectMany(p=>p.Value.AdmittedPorts.Select(a=>new SuefAdmittedNaturalTerminal(p.Key,a))).ToArray();
         var witness=new SuefTimedCloseWitness(physical.Before,physical.After,
             physical.Calendar.Presence.ScheduleDigest,time,settlement,policy,provider,
-            physical.Commands,Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),reassessActive,Array.AsReadOnly(affected),Array.AsReadOnly(marketEvents),
+            physical.Commands,Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),reassessActive,Array.AsReadOnly(affected),Array.AsReadOnly(marketEvents),Array.AsReadOnly(logisticsEvents),
             physical.Timeline,physical.MotionEvents,Array.AsReadOnly(work),
             Array.AsReadOnly(terminals),physical.Market.DemandByCivilization,
             physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History);
@@ -156,6 +161,7 @@ internal sealed class SuefTimedEconomicClose
             actual.ReassessActive!=expected.ReassessActive ||
             !actual.LocalEventNodes.SequenceEqual(expected.LocalEventNodes) ||
             !actual.MarketEventNodes.SequenceEqual(expected.MarketEventNodes) ||
+            !actual.LogisticsEventNodes.SequenceEqual(expected.LogisticsEventNodes) ||
             !actual.Timeline.SequenceEqual(expected.Timeline) ||
             !actual.MotionEvents.SequenceEqual(expected.MotionEvents) ||
             !actual.ClosedWork.SequenceEqual(expected.ClosedWork) ||

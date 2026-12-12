@@ -1925,6 +1925,55 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             marketRestored10GF4.Advance(Array.Empty<SuefFounderStep>()).Hash);
         Console.WriteLine("LAB10G-F4 market_events=true seller_price_anchor=true threshold=true next_turn_scope=true replay_equal=true");
 
+        // LAB10G-F5: actual route footprint changes and completed logistics
+        // assets invalidate source nodes independently of a price threshold.
+        var remote10GF5=groundBuilt10FB.Economic.Result.Market.Sales.Where(s=>s.Source!=s.Destination).ToArray();
+        Assert.NotEmpty(remote10GF5);
+        var expectedLost10GF5=remote10GF5.Select(s=>s.Source).Distinct().OrderBy(n=>n.FineStrategicCellId.Value).ToArray();
+        Assert.Equal(expectedLost10GF5,SuefLogisticsEconomicEvents.ChangedSources(remote10GF5,Array.Empty<FoundationRiverShadowSale>()));
+        Assert.Equal(expectedLost10GF5,SuefLogisticsEconomicEvents.ChangedSources(Array.Empty<FoundationRiverShadowSale>(),remote10GF5));
+        Assert.Empty(SuefLogisticsEconomicEvents.ChangedSources(remote10GF5,remote10GF5.Reverse()));
+        Assert.Empty(SuefLogisticsEconomicEvents.ChangedSources(remote10GF5,remote10GF5.Select(s=>s with { GoodsMicro=1UL })));
+        var changedCorridor10GF5=remote10GF5.Select(s=>s with { Route=s.Route with { Links=Array.Empty<FoundationSpillMixedLink>() }}).ToArray();
+        Assert.Equal(expectedLost10GF5,SuefLogisticsEconomicEvents.ChangedSources(remote10GF5,changedCorridor10GF5));
+        PhysicalTacticalTileId[] Logistics10GF5(SuefFirstEconomicPublication prior,SuefFirstEconomicPublication next)=>
+            SuefLogisticsEconomicEvents.AffectedNodes(preparedWorld,prior,next.State,next.Witness.Timeline,
+                next.Economic.Result.Market.Sales,next.Witness.ServiceOrders);
+        Assert.Contains(Id(coast10C),Logistics10GF5(coastPending10E,coastComplete10E));
+        Assert.Contains(Id(bankA10CB),Logistics10GF5(groundReserved10FB,groundBuilt10FB));
+        Assert.Contains(Id(bankB10CB),Logistics10GF5(groundReserved10FB,groundBuilt10FB));
+        Assert.Contains(Id(bankB10CB),Logistics10GF5(built10FC,revoke10FC));
+        Assert.Empty(groundBuilt10FB.Witness.LogisticsEventNodes); // feature disabled
+
+        var logisticsProvider10GF5=new SuefBoundNaturalLogistics(preparedWorld,fundingProvider10D.Policy,
+            primaryProduction:primary10GB,automaticIdleAllocation:true,automaticLocalEvents:true,
+            marketEventThresholdBasisPoints:500U);
+        var logisticsSession10GF5=new SuefConsecutiveEconomicSession(primaryGenesis10GB,speed10GB,
+            logisticsProvider10GF5,settlement10GB,cycle10GB);
+        var logisticsFirst10GF5=logisticsSession10GF5.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Empty(logisticsFirst10GF5.Witness.LogisticsEventNodes);
+        var crossing10GF5=topology.Edges.Single(e=>e.IncidentCellIds.Contains(source10GB)&&e.IncidentCellIds.Contains(target10GB));
+        var logisticsOrder10GF5=new SuefEdgeFundingOrder(founderOwner,new PhysicalTacticalEdgeId(topology.Parameters,crossing10GF5.Id),1UL);
+        var logisticsPending10GF5=logisticsSession10GF5.Advance(Array.Empty<SuefFounderStep>(),new[]{logisticsOrder10GF5});
+        Assert.False(Assert.Single(logisticsPending10GF5.State.Constructions.Projects).IsActivated);
+        var logisticsBuilt10GF5=logisticsSession10GF5.Advance(Array.Empty<SuefFounderStep>(),
+            construction:new[]{new FoundationConstructionWorkerAssignment(first09L,1UL)});
+        Assert.True(Assert.Single(logisticsBuilt10GF5.State.Constructions.Projects).IsActivated);
+        Assert.Contains(Id(source10GB),logisticsBuilt10GF5.Witness.LogisticsEventNodes);
+        Assert.Contains(Id(target10GB),logisticsBuilt10GF5.Witness.LogisticsEventNodes);
+        var logisticsNext10GF5=logisticsSession10GF5.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Contains(Id(source10GB),logisticsNext10GF5.Witness.LocalEventNodes);
+        Assert.Contains(Id(target10GB),logisticsNext10GF5.Witness.LocalEventNodes);
+        Assert.False(logisticsNext10GF5.Witness.ReassessActive);
+        using var logisticsArchive10GF5=new MemoryStream();
+        SuefEconomicReplayArchive.Write(logisticsArchive10GF5,logisticsSession10GF5);
+        var logisticsRestored10GF5=SuefEconomicReplayArchive.Read(new MemoryStream(logisticsArchive10GF5.ToArray()),
+            preparedWorld,speed10GB,logisticsProvider10GF5,settlement10GB,cycle10GB);
+        Assert.Equal(logisticsNext10GF5.Hash,genesisHasher.Compute(logisticsRestored10GF5.Current));
+        Assert.Equal(logisticsSession10GF5.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            logisticsRestored10GF5.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Console.WriteLine("LAB10G-F5 corridor_change=true actual_commission=true service_scope=true next_opening=true replay_equal=true");
+
 
 
 
