@@ -1598,6 +1598,8 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var mapRiver14D=riverPlayer14C3.Map(long.MaxValue);
         var edgeAssets14D=mapRiver14D.EdgeAssets.Where(a=>a.Edge==edge14C3).ToArray();
         Assert.Equal(3,edgeAssets14D.Length);
+        Assert.Equal(new ulong?[]{null,Math.Min(bankA14C3.Value,bankB14C3.Value),Math.Max(bankA14C3.Value,bankB14C3.Value)},
+            edgeAssets14D.Select(a=>a.RiverBank?.Value).ToArray());
         Assert.Equal(SuefInfrastructurePhase.Funded,Assert.Single(edgeAssets14D,a=>!a.RiverBank.HasValue).Phase);
         foreach(var bank14D in new[]{bankA14C3,bankB14C3})
         {

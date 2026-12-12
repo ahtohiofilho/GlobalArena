@@ -91,7 +91,7 @@ internal sealed class SuefPlayerCartography
             .Select(p=>(p.Edge,Bank:p.SuefRiverBank,Phase:p.IsActivated?SuefInfrastructurePhase.Active:SuefInfrastructurePhase.Funded))
             .Concat(snapshot.PendingGroundFunding.Where(p=>p.Investor==snapshot.Owner)
                 .Select(p=>(p.Edge,Bank:p.RiverBank,Phase:SuefInfrastructurePhase.Draft)))
-            .Distinct().OrderBy(p=>p.Edge.FineStrategicEdgeId.Value).ThenBy(p=>p.Bank).ThenBy(p=>p.Phase);
+            .Distinct().OrderBy(p=>p.Edge.FineStrategicEdgeId.Value).ThenBy(p=>p.Bank?.Value).ThenBy(p=>p.Phase);
         var assets=new List<SuefMapEdgeAsset>();
         foreach(var key in edgeKeys)
         {
