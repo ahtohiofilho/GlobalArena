@@ -11,9 +11,13 @@ internal sealed record SuefPlayerTile(PhysicalTacticalTileId Tile,SuefTerrainKin
 internal sealed record SuefPlayerWorker(PhysicalWorkerId Worker,PhysicalTacticalTileId Tile,
     PhysicalWorkerActivity Activity,PhysicalWorkerOccupation? Occupation,CommodityId Commodity,
     PhysicalTacticalTileId? TravelDestination,ulong RemainingTravelMicro);
+internal sealed record SuefPlayerProductionChoice(PhysicalWorkerOccupation Occupation,CommodityId Commodity,string Name);
 internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInteger CashScaled,
     IReadOnlyList<SuefPlayerTile> Tiles,IReadOnlyList<SuefPlayerWorker> Workers,
-    IReadOnlyList<SuefFounderStep> PendingMoves);
+    IReadOnlyList<SuefFounderStep> PendingMoves)
+{
+    internal IReadOnlyList<SuefLocalOccupationOrder> PendingProduction { get; init; }=Array.Empty<SuefLocalOccupationOrder>();
+}
 
 /// <summary>UI-neutral single-human session boundary. Trusted composition
 /// supplies the bound session and AI policy once. Presentation cannot
@@ -27,6 +31,7 @@ internal sealed class SuefPlayerSession
     private readonly SuefAiGrowthRequest[] _ai;
     private WorldState _opening;
     private SuefFounderStep[] _moves=Array.Empty<SuefFounderStep>();
+    private SuefLocalOccupationOrder[] _production=Array.Empty<SuefLocalOccupationOrder>();
     private SuefPlayerCartography? _cartography;
     internal CivilizationId Owner=>_demography.HumanOwner;
 
@@ -75,7 +80,7 @@ internal sealed class SuefPlayerSession
         var cash=_opening.Treasury.HasClosedEconomicCycle?
             _opening.Treasury.Get(Owner).CashScaled:BigInteger.Zero;
         return new(Owner,_opening.Revision,cash,Array.AsReadOnly(tiles),Array.AsReadOnly(workers),
-            Array.AsReadOnly(_moves));
+            Array.AsReadOnly(_moves)) {PendingProduction=Array.AsReadOnly(_production)};
     }
 
     internal SuefPlayerMap Map(long riverCutoffRaw)
@@ -93,9 +98,51 @@ internal sealed class SuefPlayerSession
     internal bool RemoveWorkerPurchase() { RequireOpening(); return _demography.RemoveOne(); }
     internal void CancelPurchases() { RequireOpening(); _demography.CancelAll(); }
 
+    // Local primary options are scoped to the actual owned worker. No
+    // arbitrary node lookup, yield disclosure, ranking or mineral discovery.
+    internal IReadOnlyList<SuefPlayerProductionChoice> ProductionChoices(PhysicalWorkerId worker)
+    {
+        RequireOpening();
+        var row=_opening.Workers.Workers.SingleOrDefault(w=>w.Id==worker && w.Owner==Owner);
+        var primary=_session.CurrentProvider.PrimaryProduction;
+        if(row?.TacticalTileId is not { } node || primary is null ||
+            row.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
+            _opening.EdgeTravels.Pending.Any(p=>p.Worker==worker) || _moves.Any(m=>m.Worker==worker))
+            return Array.Empty<SuefPlayerProductionChoice>();
+        var choices=primary.Crops.Select(c=>new SuefPlayerProductionChoice(PhysicalWorkerOccupation.Agriculture,c.Value,c.Key.ToString()))
+            .Append(new(PhysicalWorkerOccupation.Forestry,primary.Wood,"Wood"))
+            .Append(new(PhysicalWorkerOccupation.Mining,primary.Stone,"Stone"));
+        return Array.AsReadOnly(choices.Where(c=>(c.Occupation!=row.Occupation || c.Commodity!=row.Commodity) &&
+            primary.QuoteWithCapital(_opening,Owner,node,c.Occupation,c.Commodity).WholeTurnOutput>0UL)
+            .OrderBy(c=>c.Commodity.Value).ToArray());
+    }
+
+    internal void QueueProduction(PhysicalWorkerId worker,PhysicalWorkerOccupation occupation,CommodityId commodity)
+    {
+        RequireOpening();
+        if(!ProductionChoices(worker).Any(c=>c.Occupation==occupation && c.Commodity==commodity))
+            throw new ArgumentException("Production requires an available local alternative for an owned stationary worker.");
+        var node=_opening.Workers.Workers.Single(w=>w.Id==worker && w.Owner==Owner).TacticalTileId!.Value;
+        var next=_production.Where(o=>o.Worker!=worker).Append(new SuefLocalOccupationOrder(Owner,worker,node,occupation,commodity))
+            .OrderBy(o=>o.Worker.Value).ToArray();
+        // This order changes neither the pre-sale cash nor parent eligibility
+        // (stationary land Producing/Other -> Producing); no new growth quote.
+        _production=next;
+    }
+
+    internal bool CancelProduction(PhysicalWorkerId worker)
+    {
+        RequireOpening();
+        var next=_production.Where(o=>o.Worker!=worker).ToArray();
+        if(next.Length==_production.Length) return false;
+        _production=next;
+        return true;
+    }
+
     internal void QueueMove(PhysicalWorkerId worker,PhysicalTacticalTileId destination)
     {
         RequireOpening();
+        if(_production.Any(o=>o.Worker==worker)) throw new InvalidOperationException("Cancel the pending production change before moving this worker.");
         var row=_opening.Workers.Workers.SingleOrDefault(w=>w.Id==worker && w.Owner==Owner);
         if(row?.TacticalTileId is not { } origin || !destination.IsValid ||
             _opening.EdgeTravels.Pending.Any(p=>p.Worker==worker))
@@ -127,9 +174,10 @@ internal sealed class SuefPlayerSession
     internal void Advance()
     {
         RequireOpening();
-        var result=_demography.Advance(_ai,_moves);
+        var result=_demography.Advance(_ai,_moves,occupationOrders:_production);
         // Only after accepted publication, clear transient intent.
         _opening=result.Publication.State;
         _moves=Array.Empty<SuefFounderStep>();
+        _production=Array.Empty<SuefLocalOccupationOrder>();
     }
 }

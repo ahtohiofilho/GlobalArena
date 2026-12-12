@@ -20,6 +20,8 @@ public partial class SuefLab : Control
     private GaOperationalColumnLayout _column=null!;
     private PanelContainer _unitCard=null!,_contextCard=null!,_planetCard=null!;
     private Button _cancelMove=null!,_unitDetails=null!,_terrainDetails=null!;
+    private MenuButton _productionMenu=null!;
+    private IReadOnlyList<SuefPlayerProductionChoice> _productionChoices=Array.Empty<SuefPlayerProductionChoice>();
     private AcceptDialog _inspector=null!;
     private TextureRect _unitPortrait=null!,_terrainPortrait=null!;
     private bool _actorSelected=true;
@@ -157,6 +159,18 @@ public partial class SuefLab : Control
         var unit=Card("GANextUnitSlot","UNIT");
         _unitCard=unit.Card;
         _unitDetails=Details(unit.Header,"Worker details",()=>OpenInspector(true));
+        _productionMenu=new MenuButton {Text="Production",FocusMode=FocusModeEnum.None};
+        GaVisualFoundation.StyleHudAction(_productionMenu);
+        unit.Header.AddChild(_productionMenu);
+        _productionMenu.GetPopup().IdPressed+=id=>Execute(()=>{
+            if(id==0) _player.CancelProduction(_selected);
+            else if(id>0 && id<=_productionChoices.Count)
+            {
+                var choice=_productionChoices[(int)id-1];
+                _player.QueueProduction(_selected,choice.Occupation,choice.Commodity);
+                _moveArmed=false;
+            }
+        });
         var unitRow=new HBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};
         unit.Body.AddChild(unitRow);
         _unitPortrait=Portrait(); unitRow.AddChild(_unitPortrait);
@@ -224,8 +238,8 @@ public partial class SuefLab : Control
     private void RefreshOrders()
     {
         var growth=_player.Growth;
-        _orders.Text=$"Orders ({growth.PendingQuantity} / {_state.PendingMoves.Count})";
-        _orders.TooltipText="Pending worker purchases / pending movement orders";
+        _orders.Text=$"Orders ({growth.PendingQuantity} / {_state.PendingMoves.Count} / {_state.PendingProduction.Count})";
+        _orders.TooltipText="Pending worker purchases / movement / production orders";
         _remove.Disabled=!growth.CanRemoveOne;
         _cancelPurchases.Disabled=!growth.CanRemoveOne;
         var moves=_state.PendingMoves.Count==0?"None":string.Join("\n",_state.PendingMoves.Select(m=>
@@ -234,7 +248,9 @@ public partial class SuefLab : Control
             $"Quoted purchase cost: {FormatMicro(growth.PendingMoneyMicro)}\n"+
             $"Lifetime purchases (committed): {growth.LifetimePurchases}\n"+
             $"Movement orders: {_state.PendingMoves.Count}\n{moves}\n\n"+
-            "Purchases and movement orders remain drafts until End Turn.\n"+
+            $"Production orders: {_state.PendingProduction.Count}\n"+
+            string.Join("\n",_state.PendingProduction.Select(o=>$"Worker {o.Worker.Value}: {o.Occupation} | Item {o.Commodity.Value}"))+"\n"+
+            "All orders remain drafts until End Turn.\n"+
             "Cancel a movement using the selected worker's cancel action.";
     }
 
@@ -269,9 +285,22 @@ public partial class SuefLab : Control
         var worker=_actorSelected?_state.Workers.FirstOrDefault(w=>w.Worker==_selected):null;
         _column.Unit.Present(worker is null?null:_unitCard);
         _unitDetails.Disabled=worker is null;
+        var pendingProduction=worker is null?null:_state.PendingProduction.FirstOrDefault(o=>o.Worker==worker.Worker);
+        _productionChoices=worker is null?Array.Empty<SuefPlayerProductionChoice>():_player.ProductionChoices(worker.Worker);
+        var menu=_productionMenu.GetPopup();
+        menu.Clear();
+        menu.AddItem("Cancel production change",0);
+        menu.SetItemDisabled(0,pendingProduction is null);
+        for(int i=0;i<_productionChoices.Count;i++)
+        {
+            var option=_productionChoices[i];
+            menu.AddItem(option.Name+(pendingProduction?.Commodity==option.Commodity?" (pending)":""),i+1);
+        }
+        _productionMenu.Disabled=worker is null || (_productionChoices.Count==0 && pendingProduction is null);
+        _productionMenu.Text=pendingProduction is null?"Production":"Production *";
         _unitPortrait.Texture=worker is null?null:GaEntityArt.WorkerFor(_state.Owner.Value);
         _unitReadout.Text=worker is null?"":$"{worker.Activity} | Tile {worker.Tile.FineStrategicCellId.Value}";
-        _move.Disabled=_atlas || worker is null || worker.TravelDestination.HasValue;
+        _move.Disabled=_atlas || worker is null || worker.TravelDestination.HasValue || pendingProduction is not null;
         _move.TooltipText=_moveArmed?"Move armed: right-click a known adjacent tile":"Move (G)";
         _cancelMove.Disabled=worker is null || !_state.PendingMoves.Any(m=>m.Worker==_selected);
         var tile=_selectedTile.HasValue?_state.Tiles.FirstOrDefault(t=>t.Tile==_selectedTile.Value):null;
@@ -429,7 +458,7 @@ public partial class SuefLab : Control
 
     private void ArmMove()
     {
-        if(_atlas || !_actorSelected || _state.Workers.Single(w=>w.Worker==_selected).TravelDestination.HasValue) return;
+        if(_atlas || !_actorSelected || _state.PendingProduction.Any(o=>o.Worker==_selected) || _state.Workers.Single(w=>w.Worker==_selected).TravelDestination.HasValue) return;
         _moveArmed=!_moveArmed;
     }
 
@@ -720,7 +749,27 @@ public partial class SuefLab : Control
                 _state.Turn!=0 || _state.CashScaled!=initial.CashScaled)
                 throw new InvalidOperationException("Drag did not remain presentation-only.");
             FocusSelected();
+            var openingWorker=_state.Workers.Single(w=>w.Worker==_selected);
+            if(_productionChoices.Count==0) throw new InvalidOperationException("No viable alternative production in QA opening.");
+            var chosen=_productionChoices[0];
+            var openingCash=_state.CashScaled;
+            _productionMenu.GetPopup().EmitSignal(PopupMenu.SignalName.IdPressed,1L);
+            if(_state.PendingProduction.Count!=1 || _state.Workers.Single(w=>w.Worker==_selected)!=openingWorker ||
+                _state.CashScaled!=openingCash || !_move.Disabled)
+                throw new InvalidOperationException("Production draft changed committed state.");
+            _orders.EmitSignal(Button.SignalName.Pressed);
+            if(!_ordersDialog.DialogText.Contains("Production orders: 1"))
+                throw new InvalidOperationException("Production summary missing.");
+            _ordersDialog.Hide();
+            _productionMenu.GetPopup().EmitSignal(PopupMenu.SignalName.IdPressed,0L);
+            if(_state.PendingProduction.Count!=0 || _move.Disabled)
+                throw new InvalidOperationException("Cancel production did not restore movement.");
+            _productionMenu.GetPopup().EmitSignal(PopupMenu.SignalName.IdPressed,1L);
             _advance.EmitSignal(Button.SignalName.Pressed);
+            var changedWorker=_state.Workers.Single(w=>w.Worker==_selected);
+            if(changedWorker.Occupation!=chosen.Occupation || changedWorker.Commodity!=chosen.Commodity ||
+                changedWorker.Tile!=openingWorker.Tile || _state.PendingProduction.Count!=0)
+                throw new InvalidOperationException("Native production change did not publish.");
             if(_state.Turn!=1 || _state.CashScaled.Sign<=0 || _buy.Disabled)
                 throw new InvalidOperationException("First real close or purchase eligibility missing.");
             _buy.EmitSignal(Button.SignalName.Pressed);
@@ -786,6 +835,7 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Committed metrics did not refresh.");
             if(!_ordersDialog.DialogText.Contains("Worker purchases: 0") || !_ordersDialog.DialogText.Contains("Movement orders: 0"))
                 throw new InvalidOperationException("Published orders did not clear.");
+            GD.Print("GA_SUEF_LAB14A_PRODUCTION_PASS native=true local=true deferred=true cancel=true");
             GD.Print("GA_SUEF_LAB13E_ORDERS_PASS native=true cancel=true deferred=true cleared=true");
             GD.Print("GA_SUEF_LAB13D_INSPECT_PASS owner_projection=true read_only=true pending=true");
             GD.Print("GA_SUEF_LAB13C_ART_PASS discrete=true original_portraits=true glyphs=true cached=true");
