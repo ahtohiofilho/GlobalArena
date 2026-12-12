@@ -41,6 +41,11 @@ internal sealed class SuefFirstEconomicPublication
         var state=verified.Economic.Ordinal==1UL
             ? ending.PublishVerifiedSuefFirstClose(code,credits,digest)
             : ending.PublishVerifiedSuefNextClose(verified.Economic.Ordinal,code,credits,digest);
+        if(verified.EffectiveProvider.PurchasedGrowth is { } growth)
+            state=state.PublishVerifiedSuefGrowth(ending,verified.EffectiveProvider.Geography,growth.InitialMoneyMicro,
+                verified.Witness.GrowthReservations.ToDictionary(r=>r.Owner,r=>r.MoneyMicro),
+                verified.Witness.GrowthReservations.ToDictionary(r=>r.Owner,r=>(IReadOnlyList<PhysicalWorkerId>)
+                    Array.AsReadOnly(r.Parents.Select(p=>p.Worker).ToArray())));
         return new(state,verified.Witness,verified.Economic);
     }
 
@@ -51,7 +56,7 @@ internal sealed class SuefFirstEconomicPublication
     {
         using var stream=new MemoryStream();
         using var writer=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        writer.Write("GA-SUEF-CLOSE-V11");
+        writer.Write("GA-SUEF-CLOSE-V12");
         writer.Write(witness.Beginning.ToString()); writer.Write(witness.Ending.ToString());
         writer.Write(witness.ScheduleDigest); writer.Write(witness.TimePolicy.EffortUnitsPerTurn);
         writer.Write(witness.CyclePolicy.Cargo.CargoUnitCode);
@@ -81,6 +86,17 @@ internal sealed class SuefFirstEconomicPublication
         writer.Write(witness.AutomaticMigrationCommands.Count);
         foreach(var step in witness.AutomaticMigrationCommands)
         { writer.Write(step.Owner.Value); writer.Write(step.Worker.Value); writer.Write(step.Origin.FineStrategicCellId.Value); writer.Write(step.Target.FineStrategicCellId.Value); }
+        writer.Write(witness.GrowthOrders.Count);
+        foreach(var order in witness.GrowthOrders) { writer.Write(order.Owner.Value); writer.Write(order.Quantity); }
+        writer.Write(witness.GrowthReservations.Count);
+        foreach(var reservation in witness.GrowthReservations)
+        {
+            writer.Write(reservation.Owner.Value); writer.Write(reservation.PreviousPurchases);
+            var bytes=reservation.MoneyMicro.ToByteArray(); writer.Write(bytes.Length); writer.Write(bytes);
+            writer.Write(reservation.Parents.Count);
+            foreach(var parent in reservation.Parents)
+            { writer.Write(parent.Worker.Value); writer.Write(parent.Node.FineStrategicCellId.Value); }
+        }
         writer.Write(witness.ReassessActive);
         writer.Write(witness.LocalEventNodes.Count);
         foreach(var node in witness.LocalEventNodes) writer.Write(node.FineStrategicCellId.Value);

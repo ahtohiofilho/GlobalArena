@@ -14,7 +14,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefEconomicReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFE1");
-    internal const uint FormatVersion=23U; // bounded automatic migration policy
+    internal const uint FormatVersion=24U; // authoritative purchased growth
     private const int MaxRows=1_000_000;
     private const int MaxOpeningBytes=128*1024*1024;
 
@@ -26,7 +26,7 @@ internal static class SuefEconomicReplayArchive
         cycle.RequireValid();
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        w.Write("GA-SUEF-ECONOMIC-POLICY-V23"); w.Write(time.EffortUnitsPerTurn);
+        w.Write("GA-SUEF-ECONOMIC-POLICY-V24"); w.Write(time.EffortUnitsPerTurn);
         var p=provider.Policy; var o=p.Operating; var c=p.Construction;
         w.Write(o.LandBaseMicro); w.Write(o.ReliefMicro); w.Write(o.ClimateMicro);
         w.Write(o.DrainageMicro); w.Write(o.TransferMicro); w.Write(o.ProgressiveDrainage);
@@ -51,6 +51,8 @@ internal static class SuefEconomicReplayArchive
         w.Write(provider.AutomaticMigration is not null);
         if(provider.AutomaticMigration is { } migration)
         { w.Write(migration.Owner.Value); w.Write(migration.HorizonMicro); w.Write(migration.MinimumCashMoneyMicro); w.Write(migration.MaxCandidateChecks); }
+        w.Write(provider.PurchasedGrowth is not null);
+        if(provider.PurchasedGrowth is { } growth) w.Write(growth.InitialMoneyMicro);
         w.Write(provider.PrimaryProduction is not null);
         if(provider.PrimaryProduction is { } primary)
         {
@@ -96,7 +98,7 @@ internal static class SuefEconomicReplayArchive
         var accepted=session.Accepted; RequireCount(accepted.Count);
         int total=0;
         foreach(var row in accepted)
-        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count+row.Witness.Construction.Count+row.Witness.ServiceOrders.Count+row.Witness.ActivityOrders.Count+row.Witness.ProductiveFunding.Count+row.Witness.ProductiveConstruction.Count+row.Witness.OccupationOrders.Count); RequireCount(total); }
+        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count+row.Witness.Construction.Count+row.Witness.ServiceOrders.Count+row.Witness.ActivityOrders.Count+row.Witness.ProductiveFunding.Count+row.Witness.ProductiveConstruction.Count+row.Witness.OccupationOrders.Count+row.Witness.GrowthOrders.Count); RequireCount(total); }
         using var w=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
         w.Write(Magic); w.Write(FormatVersion); w.Write(session.PolicyDigest());
         w.Write(checked((int)opening.Length)); w.Write(opening.ToArray());
@@ -137,6 +139,8 @@ internal static class SuefEconomicReplayArchive
             foreach(var order in row.Witness.OccupationOrders)
             { w.Write(order.Owner.Value); w.Write(order.Worker.Value); w.Write(order.Node.FineStrategicCellId.Value);
               w.Write((uint)order.Occupation); w.Write(order.Commodity.Value); }
+            w.Write(row.Witness.GrowthOrders.Count);
+            foreach(var order in row.Witness.GrowthOrders) { w.Write(order.Owner.Value); w.Write(order.Quantity); }
             w.Write(row.Witness.ReassessActive);
             WriteHash(w,row.Hash);
         }
@@ -209,10 +213,13 @@ internal static class SuefEconomicReplayArchive
                 var occupations=new SuefLocalOccupationOrder[o];
                 for(int j=0;j<o;j++) occupations[j]=new(new CivilizationId(r.ReadUInt64()),new PhysicalWorkerId(r.ReadUInt64()),
                     Tile(r.ReadUInt64()),(PhysicalWorkerOccupation)r.ReadUInt32(),new CommodityId(r.ReadUInt32()));
+                int growthCount=r.ReadInt32(); RequireCount(growthCount); total=checked(total+growthCount); RequireCount(total);
+                var growthOrders=new SuefGrowthPurchaseOrder[growthCount];
+                for(int j=0;j<growthCount;j++) growthOrders[j]=new(new CivilizationId(r.ReadUInt64()),r.ReadUInt64());
                 byte trigger=r.ReadByte();
                 if(trigger>1) throw new InvalidDataException("Invalid active reassessment trigger.");
                 var expected=ReadHash(r);
-                if (result.Advance(steps,funding,assignments,changes,local,productive,productiveWork,occupations,trigger==1).Hash!=expected)
+                if (result.Advance(steps,funding,assignments,changes,local,productive,productiveWork,occupations,trigger==1,growthOrders).Hash!=expected)
                     throw new InvalidDataException("Economic archive turn hash mismatch.");
             }
             if (new CanonicalWorldStateHasher().Compute(result.Current)!=ReadHash(r) || r.BaseStream.ReadByte()!=-1)

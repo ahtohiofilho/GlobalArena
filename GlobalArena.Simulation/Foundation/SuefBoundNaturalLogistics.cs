@@ -56,6 +56,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal bool AutomaticLocalEvents { get; }
     internal uint? MarketEventThresholdBasisPoints { get; }
     internal SuefAutomaticMigrationPolicy? AutomaticMigration { get; }
+    internal SuefPurchasedGrowthPricePolicy? PurchasedGrowth { get; }
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
     private readonly Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> _paidRates;
     internal IReadOnlyList<SuefPaidGroundGrant> PaidGroundGrants { get; }
@@ -70,7 +71,8 @@ internal sealed class SuefBoundNaturalLogistics
         IEnumerable<SuefPaidTerminalGrant>? paidTerminalGrants=null,
         IEnumerable<SuefPaidGroundGrant>? paidGroundGrants=null,
         SuefPrimaryProduction? primaryProduction=null,bool automaticIdleAllocation=false,bool automaticLocalEvents=false,
-        uint? marketEventThresholdBasisPoints=null,SuefAutomaticMigrationPolicy? automaticMigration=null)
+        uint? marketEventThresholdBasisPoints=null,SuefAutomaticMigrationPolicy? automaticMigration=null,
+        SuefPurchasedGrowthPricePolicy? purchasedGrowth=null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -113,6 +115,9 @@ internal sealed class SuefBoundNaturalLogistics
             automaticMigration.HorizonMicro==0UL || automaticMigration.MaxCandidateChecks<=0))
             throw new ArgumentException("Automatic migration needs explicit owner, bounded horizon/checks and non-mineral market event policy.");
         AutomaticMigration=automaticMigration;
+        if(purchasedGrowth is not null && primaryProduction is null)
+            throw new ArgumentException("Purchased growth requires bound primary production for newborn assignment.");
+        PurchasedGrowth=purchasedGrowth;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -199,6 +204,7 @@ internal sealed class SuefBoundNaturalLogistics
         AutomaticLocalEvents=source.AutomaticLocalEvents;
         MarketEventThresholdBasisPoints=source.MarketEventThresholdBasisPoints;
         AutomaticMigration=source.AutomaticMigration;
+        PurchasedGrowth=source.PurchasedGrowth;
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _paidRates=terminals; _groundRates=ground;

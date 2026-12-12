@@ -1073,10 +1073,14 @@ public sealed partial class WorldState
         }
         if (PurchasedDemography.IsInitialized)
         {
-            if (worldBinding?.IsFineFirstWorld != true || !treasuryState.IsInitialized ||
-                !WorkerOrders.IsInitialized || cityState.IsInitialized ||
+            bool suefPurchased=worldBinding?.IsSuefWorld==true;
+            if ((!suefPurchased && (worldBinding?.IsFineFirstWorld != true || !WorkerOrders.IsInitialized)) ||
+                (suefPurchased && (!treasuryState.HasClosedEconomicCycle || WorkerOrders.IsInitialized ||
+                    PurchasedDemography.ReferenceAcquisitions!=1UL)) ||
+                !treasuryState.IsInitialized || cityState.IsInitialized ||
                 !workerState.HasAuthoritativeOccupations || !workerState.HasAuthoritativeTacticalLocations ||
-                workerState.Workers.Any(w => !w.BirthWaitTurns.HasValue || w.UniformCityDemography) ||
+                workerState.Workers.Any(w => w.UniformCityDemography ||
+                    (suefPurchased ? w.BirthWaitTurns.HasValue : !w.BirthWaitTurns.HasValue)) ||
                 !PurchasedDemography.Accounts.Select(a => a.Civilization).ToHashSet().SetEquals(civilizations.Civilizations))
                 throw new InvalidOperationException("Purchased demography requires the complete signed persistent individual workforce.");
             if (treasuryState.Accounts.Any(a => a.TotalDemographicPurchaseDebitsScaled.Sign < 0))
@@ -1135,8 +1139,7 @@ public sealed partial class WorldState
         // transition may install economic or movement ledgers in genesis.
         if (worldBinding?.IsSuefWorld==true && (transportState.IsInitialized ||
             cityState.IsInitialized ||
-            WorkerOrders.IsInitialized || PurchasedDemography.IsInitialized ||
-            HumanEfficiency is not null))
+            WorkerOrders.IsInitialized || HumanEfficiency is not null))
             throw new InvalidOperationException("SUEF genesis does not admit legacy runtime ledgers.");
         if (worldBinding?.IsSuefWorld==true)
         {
@@ -1166,6 +1169,8 @@ public sealed partial class WorldState
                 throw new InvalidOperationException("Invalid SUEF productive construction ledger.");
             foreach(var account in treasuryState.Accounts)
             {
+                if(!PurchasedDemography.IsInitialized && !account.TotalDemographicPurchaseDebitsScaled.IsZero)
+                    throw new InvalidOperationException("SUEF demographic outflow needs its historical ledger.");
                 var reserved=Constructions.Projects.Where(p=>p.Investor==account.Civilization)
                     .Aggregate(System.Numerics.BigInteger.Zero,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
                 reserved=ProductiveInfrastructure.Projects.Where(p=>p.Investor==account.Civilization)
@@ -1320,8 +1325,8 @@ public sealed partial class WorldState
                     ? transport.IsInitialized ||
                         treasury.LastSettledLogisticsCargo is not null || treasury.LogisticsCongestionMemory is not null ||
                         treasury.LastNavalSettlementCycleOrdinal.HasValue || treasury.LocalPriceHistory is not null ||
-                        treasury.Accounts.Any(a=>a.CashScaled+a.TotalInfrastructureInvestmentScaled!=a.TotalSettledEconomicIncomeScaled ||
-                            !a.TotalDemographicPurchaseDebitsScaled.IsZero)
+                        treasury.Accounts.Any(a=>a.TotalDemographicPurchaseDebitsScaled.Sign<0 ||
+                            a.CashScaled+a.TotalInfrastructureInvestmentScaled+a.TotalDemographicPurchaseDebitsScaled!=a.TotalSettledEconomicIncomeScaled)
                     : !transport.IsInitialized) ||
                 string.IsNullOrWhiteSpace(treasury.LastSettledCargoUnitCode) ||
                 quotes.Count != known.Count ||

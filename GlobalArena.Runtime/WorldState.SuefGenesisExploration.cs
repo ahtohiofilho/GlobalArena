@@ -70,11 +70,36 @@ public sealed partial class WorldState
         /// mutated by the branch. Not a production checkpoint optimization.</summary>
         public SuefGenesisExploration Fork()
         {
-            var fork=Replay(_geography,Genesis.Civilizations,Genesis.Workers,_acceptedSteps);
-            // Replay reconstructs the private scouts; retain the exact
-            // immutable canonical opening, including preceding cash.
+            // Preserve the original genesis. Each scout's path is independent;
+            // reconstruct additional scouts at their authoritative natal node.
+            var fork=new SuefGenesisExploration(_geography,Genesis.Civilizations,Genesis.Workers);
+            foreach(var child in Current.Workers.Workers.Where(w=>!fork._scouts.ContainsKey(w.Id)))
+                fork.RegisterNewScout(child,child.NatalNode??throw new InvalidOperationException("Missing newborn origin."));
+            foreach(var step in _acceptedSteps)
+            {
+                var scout=fork.Scout(step.Owner,step.Worker);
+                if(scout.Position!=step.Origin || scout.TryStep(step.Target)!=SuefExplorationStepResult.Moved)
+                    throw new InvalidOperationException("Accepted scout history no longer reconstructs.");
+                fork._territories[step.Owner].Observe(scout);
+                fork._acceptedSteps.Add(step);
+            }
+            foreach(var row in Current.SuefExploration!.Observations)
+            {
+                var scout=fork.Scout(row.Owner,row.Worker);
+                if(scout.Position!=row.Position || scout.StepCount!=row.StepCount ||
+                    scout.EffortSpent!=row.EffortSpent || !scout.KnownTiles.SequenceEqual(row.KnownTiles))
+                    throw new InvalidOperationException("Reconstructed scout differs from canonical observation.");
+            }
             fork.Current=Current;
             return fork;
+        }
+
+        private void RegisterNewScout(PhysicalWorkerRuntimeRecord worker,PhysicalTacticalTileId origin)
+        {
+            var scout=new SuefMovementExplorationCandidate(_geography.Surface,origin);
+            _scouts.Add(worker.Id,(worker.Owner,scout));
+            if(_territories.TryGetValue(worker.Owner,out var territory)) territory.Observe(scout);
+            else _territories.Add(worker.Owner,new SuefRevealedTerritoryCandidate(scout));
         }
 
         // Only trusted Simulation can attach a freshly verified publication
@@ -82,8 +107,9 @@ public sealed partial class WorldState
         internal void AdoptVerifiedPublication(WorldState ending,WorldState published)
         {
             if (!ReferenceEquals(Current,ending) || published.WorldBinding!=ending.WorldBinding ||
-                !ReferenceEquals(published.Workers,ending.Workers) ||
-                !ReferenceEquals(published.SuefExploration,ending.SuefExploration) ||
+                !published.Workers.Workers.Take(ending.Workers.Workers.Count).SequenceEqual(ending.Workers.Workers) ||
+                !published.SuefExploration!.Observations.Take(ending.SuefExploration!.Observations.Count)
+                    .SequenceEqual(ending.SuefExploration.Observations) ||
                 !ReferenceEquals(published.EdgeTravels,ending.EdgeTravels) ||
                 !ReferenceEquals(published.Constructions,ending.Constructions) ||
                 !ReferenceEquals(published.ProductiveInfrastructure,ending.ProductiveInfrastructure) ||
@@ -91,6 +117,13 @@ public sealed partial class WorldState
                 published.Treasury.LastSettledEconomicCycleOrdinal!=published.Revision ||
                 published.SuefEconomicCloseDigest is null)
                 throw new InvalidOperationException("Publication must match exact ending fork.");
+            var children=published.Workers.Workers.Skip(ending.Workers.Workers.Count).ToArray();
+            if(children.Length>0 && (!published.PurchasedDemography.IsInitialized ||
+                children.Any(w=>w.NatalNode!=w.TacticalTileId || w.Activity!=PhysicalWorkerActivity.Other ||
+                    w.Occupation!=PhysicalWorkerOccupation.Unassigned || w.BirthWaitTurns.HasValue ||
+                    _scouts.ContainsKey(w.Id))))
+                throw new InvalidOperationException("Publication appended invalid newborns.");
+            foreach(var child in children) RegisterNewScout(child,child.NatalNode!.Value);
             Current=published;
         }
 
