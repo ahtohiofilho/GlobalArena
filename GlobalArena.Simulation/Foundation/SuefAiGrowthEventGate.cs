@@ -1,0 +1,61 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+[Flags]
+internal enum SuefAiGrowthTrigger
+{
+    None=0, FirstAcceptedClose=1, WorkforceChanged=2, LocalEconomicEvent=4,
+    AffordabilityChanged=8, PlanningInputsChanged=16
+}
+
+internal sealed record SuefAiGrowthPlanningResult(SuefAiGrowthTrigger Triggers,
+    SuefAiGrowthAssessment? Assessment);
+
+/// <summary>Read only accepted openings and existing economic event evidence.
+/// A cheap eligibility/economic-signature check precedes the H7 marginal
+/// estimate; no new market, lottery, canonical counter or stale draft cache.
+/// The trusted orchestration caller reports changes to its own alternative
+/// estimates or decision parameters, not invented physical dirty nodes.</summary>
+internal static class SuefAiGrowthEventGate
+{
+    internal static SuefAiGrowthTrigger Detect(WorldState opening,WorldState? prior,
+        SuefFirstEconomicPublication? accepted,CivilizationId owner,
+        SuefPurchasedGrowthPricePolicy price,BigInteger reserve,bool planningInputsChanged)
+    {
+        if(accepted is null) return SuefAiGrowthTrigger.None;
+        if(!ReferenceEquals(accepted.State,opening))
+            throw new ArgumentException("Event evidence must be the current accepted opening.");
+        var result=planningInputsChanged?SuefAiGrowthTrigger.PlanningInputsChanged:SuefAiGrowthTrigger.None;
+        if(prior is null) return result|SuefAiGrowthTrigger.FirstAcceptedClose;
+
+        var before=prior.Workers.Workers.Where(w=>w.Owner==owner).OrderBy(w=>w.Id.Value)
+            .Select(w=>(w.Id,w.TacticalTileId,w.Activity,w.Occupation,w.Commodity,w.DemandMultiplierMicro)).ToArray();
+        var after=opening.Workers.Workers.Where(w=>w.Owner==owner).OrderBy(w=>w.Id.Value)
+            .Select(w=>(w.Id,w.TacticalTileId,w.Activity,w.Occupation,w.Commodity,w.DemandMultiplierMicro)).ToArray();
+        if(!before.SequenceEqual(after) ||
+            prior.EdgeTravels.Pending.Any(p=>p.Owner==owner)!=opening.EdgeTravels.Pending.Any(p=>p.Owner==owner))
+            result|=SuefAiGrowthTrigger.WorkforceChanged;
+
+        // Conservative owner footprint: any current or preceding worker
+        // node, including travel origins. No scan of undiscovered geography.
+        var nodes=before.Concat(after).Where(w=>w.TacticalTileId.HasValue)
+            .Select(w=>w.TacticalTileId!.Value).ToHashSet();
+        if(SuefLocalEconomicEvents.AffectedNodes(accepted)
+            .Concat(accepted.Witness.MarketEventNodes).Concat(accepted.Witness.LogisticsEventNodes)
+            .Any(nodes.Contains))
+            result|=SuefAiGrowthTrigger.LocalEconomicEvent;
+
+        bool Affordable(WorldState state)
+        {
+            if(!state.Treasury.HasClosedEconomicCycle || !state.PurchasedDemography.IsInitialized) return false;
+            var spendable=BigInteger.Max(BigInteger.Zero,state.Treasury.Get(owner).CashScaled-reserve);
+            return price.QuoteBatchWithinBudget(state.PurchasedDemography.Get(owner),1UL,
+                spendable/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro).HasValue;
+        }
+        if(Affordable(prior)!=Affordable(opening)) result|=SuefAiGrowthTrigger.AffordabilityChanged;
+        return result;
+    }
+}

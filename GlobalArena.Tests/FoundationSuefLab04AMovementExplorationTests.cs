@@ -2392,7 +2392,13 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             aiGrowthProvider10GH7,settlement10GB,cycle10GB);
         Assert.Equal(SuefAiGrowthEvidence.NoAcceptedClose,
             aiGrowth10GH7.AssessGrowthOpportunity(founderOwner,10_000_000UL,0,2).Evidence);
+        var beforeClose10GH8=aiGrowth10GH7.PlanGrowthOnEvents(founderOwner,100_000_000UL,0,2);
+        Assert.Equal(SuefAiGrowthTrigger.None,beforeClose10GH8.Triggers);
+        Assert.Null(beforeClose10GH8.Assessment);
         var aiOpening10GH7=aiGrowth10GH7.Advance(Array.Empty<SuefFounderStep>());
+        var firstPlan10GH8=aiGrowth10GH7.PlanGrowthOnEvents(founderOwner,100_000_000UL,0,2);
+        Assert.True(firstPlan10GH8.Triggers.HasFlag(SuefAiGrowthTrigger.FirstAcceptedClose));
+        Assert.NotNull(firstPlan10GH8.Assessment!.PurchaseDraft);
         var shortAi10GH7=aiGrowth10GH7.AssessGrowthOpportunity(founderOwner,1_000_000UL,0,2);
         Assert.Equal(SuefAiGrowthEvidence.Complete,shortAi10GH7.Evidence);
         Assert.Null(shortAi10GH7.PurchaseDraft);
@@ -2420,6 +2426,24 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),
             aiBought10GH7.State.Treasury.Get(founderOwner).TotalDemographicPurchaseDebitsScaled);
         Console.WriteLine("LAB10G-H7 expected_birth_return=true common_comparator=true capital_alternative=true cash_reserve=true ordinary_purchase=true");
+
+        // LAB10G-H8: only accepted economic events trigger the expensive
+        // assessment; initial opening and explicit planner changes are separate.
+        var afterBirth10GH8=aiGrowth10GH7.PlanGrowthOnEvents(founderOwner,100_000_000UL,0,2);
+        Assert.True(afterBirth10GH8.Triggers.HasFlag(SuefAiGrowthTrigger.WorkforceChanged));
+        Assert.True(afterBirth10GH8.Triggers.HasFlag(SuefAiGrowthTrigger.LocalEconomicEvent));
+        Assert.NotNull(afterBirth10GH8.Assessment);
+        Assert.False(firstPlan10GH8.Assessment!.PurchaseDraft!.IsCurrent);
+        Assert.Same(aiBought10GH7.State,aiGrowth10GH7.Current);
+        var quiet10GH8=growthControl10GH4.PlanGrowthOnEvents(founderOwner,100_000_000UL,0,2);
+        Assert.Equal(SuefAiGrowthTrigger.None,quiet10GH8.Triggers);
+        Assert.Null(quiet10GH8.Assessment);
+        var changedPlan10GH8=growthControl10GH4.PlanGrowthOnEvents(founderOwner,100_000_000UL,0,2,
+            planningInputsChanged:true);
+        Assert.Equal(SuefAiGrowthTrigger.PlanningInputsChanged,changedPlan10GH8.Triggers);
+        Assert.NotNull(changedPlan10GH8.Assessment);
+        Assert.Same(noBuy10GH4.State,growthControl10GH4.Current);
+        Console.WriteLine("LAB10G-H8 first_close=true quiet_skip=true birth_event=true planner_change=true stale_draft=true detached=true");
 
 
 
