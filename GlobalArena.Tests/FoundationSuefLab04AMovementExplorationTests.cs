@@ -2525,15 +2525,38 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         // blocking the existing turn. No hidden change to the lifetime ledger.
         var ownStop10GH10=new SuefLocalActivityOrder(founderOwner,first09L,
             Id(migrationPair10GG3.Source),PhysicalWorkerActivity.Other);
-        var deferred10GH10=aiGrowth10GH7.AdvanceWithAiGrowth(new[]{founderRequest10GH9},
-            Array.Empty<SuefGrowthPurchaseDraft>(),Array.Empty<SuefFounderStep>(),
-            activityOrders:new[]{ownStop10GH10});
+        // LAB10G-H12: the interaction host owns pending human intent and
+        // remembers a deferred AI assessment across accepted openings.
+        var interaction10GH12=new SuefDemographicInteractionHost(aiGrowth10GH7,otherOwner09L);
+        Assert.Equal(2UL,interaction10GH12.Growth.LifetimePurchases);
+        Assert.True(interaction10GH12.TryAddOne());
+        var queued10GH12=interaction10GH12.Growth;
+        Assert.Throws<ArgumentException>(()=>interaction10GH12.Advance(
+            Array.Empty<SuefAiGrowthRequest>(),Array.Empty<SuefFounderStep>()));
+        Assert.Equal(queued10GH12,interaction10GH12.Growth);
+        Assert.Same(aiBought10GH7.State,aiGrowth10GH7.Current);
+        interaction10GH12.CancelAll();
+        var deferred10GH10=interaction10GH12.Advance(new[]{founderRequest10GH9},
+            Array.Empty<SuefFounderStep>(),activityOrders:new[]{ownStop10GH10});
         Assert.Equal(founderOwner,Assert.Single(deferred10GH10.DeferredOwners));
         Assert.Empty(deferred10GH10.Decisions);
         Assert.Empty(deferred10GH10.Publication.Witness.GrowthOrders);
         Assert.Equal(ownStop10GH10,Assert.Single(deferred10GH10.Publication.Witness.ActivityOrders));
         Assert.Equal(1UL,deferred10GH10.Publication.State.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
         Console.WriteLine("LAB10G-H10 mixed_turn=true human_multi_buy=true role_overlap_rejected=true owner_deferral=true ordinary_close=true");
+        Assert.Equal(deferred10GH10.Publication.State.Revision,interaction10GH12.Growth.OpeningRevision);
+        Assert.Equal(0UL,interaction10GH12.Growth.PendingQuantity);
+        Assert.True(interaction10GH12.TryAddOne());
+        Assert.Equal(new System.Numerics.BigInteger(4),interaction10GH12.Growth.PendingMoneyMicro);
+        var retried10GH12=interaction10GH12.Advance(new[]{founderRequest10GH9},Array.Empty<SuefFounderStep>());
+        var retryDecision10GH12=Assert.Single(retried10GH12.Decisions);
+        Assert.True(retryDecision10GH12.Result.Triggers.HasFlag(SuefAiGrowthTrigger.PlanningInputsChanged));
+        Assert.Empty(retried10GH12.DeferredOwners);
+        Assert.Equal(3UL,retried10GH12.Publication.State.PurchasedDemography.Get(otherOwner09L).PurchasedWorkers);
+        Assert.Equal(0UL,interaction10GH12.Growth.PendingQuantity);
+        Assert.Equal(new System.Numerics.BigInteger(8),interaction10GH12.Growth.NextPrice.ExactMoneyMicro);
+        Assert.Same(retried10GH12.Publication.State,aiGrowth10GH7.Current);
+        Console.WriteLine("LAB10G-H12 fixed_roles=true failed_turn_keeps_intent=true deferred_retry=true lazy_refresh=true ordinary_submission=true");
 
         // Two real birth nodes, with unequal parent counts. No uniform
         // averaging by geography and no partial estimate under a tight budget.

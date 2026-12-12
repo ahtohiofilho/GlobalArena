@@ -1,0 +1,100 @@
+using GlobalArena.Runtime;
+
+namespace GlobalArena.Simulation.Foundation;
+
+/// <summary>Single-human, single-writer SUEF interaction coordinator.
+/// Owns only transient demographic input and AI planning invalidation.
+/// All other collective orders remain supplied by the trusted caller.
+/// No new economic authority, persistence format or graphical dependency.
+/// </summary>
+internal sealed class SuefDemographicInteractionHost
+{
+    private readonly SuefConsecutiveEconomicSession _session;
+    private WorldState _opening;
+    private readonly HashSet<CivilizationId> _ai;
+    private SuefHumanGrowthControl? _control;
+    private Dictionary<CivilizationId,SuefAiGrowthRequest> _lastRequests=new();
+    private HashSet<CivilizationId> _deferred=new();
+    internal CivilizationId HumanOwner { get; }
+
+    internal SuefDemographicInteractionHost(SuefConsecutiveEconomicSession session,CivilizationId humanOwner)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if(!session.Current.Civilizations.Civilizations.Contains(humanOwner))
+            throw new ArgumentException("Unknown human civilization.");
+        if(session.CurrentProvider.PurchasedGrowth is null)
+            throw new InvalidOperationException("Purchased growth is not enabled.");
+        _session=session; _opening=session.Current; HumanOwner=humanOwner;
+        _ai=_opening.Civilizations.Civilizations.Where(o=>o!=humanOwner).ToHashSet();
+    }
+
+    private void RequireOpening()
+    {
+        if(!ReferenceEquals(_session.Current,_opening))
+            throw new InvalidOperationException("The interaction host lost its accepted opening.");
+    }
+
+    private SuefHumanGrowthControl Control()
+    {
+        RequireOpening();
+        return _control??=new SuefHumanGrowthControl(_session,HumanOwner);
+    }
+
+    internal SuefHumanGrowthView Growth=>Control().View;
+    internal bool TryAddOne()=>Control().TryAddOne();
+    internal bool RemoveOne()=>Control().RemoveOne();
+    internal void CancelAll()=>Control().CancelAll();
+    internal void ReplaceHumanPlan(IEnumerable<SuefFounderStep>? movement=null,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null)
+    {
+        RequireOpening();
+        if(_control is null)
+            _control=new SuefHumanGrowthControl(_session,HumanOwner,movement,funding,productiveFunding);
+        else _control.ReplacePlan(movement,funding,productiveFunding);
+    }
+
+    private static bool Changed(SuefAiGrowthRequest before,SuefAiGrowthRequest next)=>
+        before.HorizonMicro!=next.HorizonMicro || before.MinimumCashScaled!=next.MinimumCashScaled ||
+        before.MaxBirthNodes!=next.MaxBirthNodes ||
+        !(before.Alternatives??Array.Empty<FoundationEconomicOpportunityQuote>())
+            .SequenceEqual(next.Alternatives??Array.Empty<FoundationEconomicOpportunityQuote>());
+
+    internal SuefAiGrowthTurnReceipt Advance(IEnumerable<SuefAiGrowthRequest> aiRequests,
+        IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false)
+    {
+        RequireOpening();
+        ArgumentNullException.ThrowIfNull(aiRequests);
+        var requests=aiRequests.ToArray();
+        SuefAiGrowthBatch.RequireValidRequests(_opening,requests);
+        if(!_ai.SetEquals(requests.Select(r=>r.Owner)))
+            throw new ArgumentException("Each nonhuman civilization needs exactly one AI request.");
+        // Freeze alternatives before comparison; caller-owned collections
+        // cannot silently mutate the previous accepted planning inputs.
+        var frozen=requests.Select(r=>r with {
+            Alternatives=Array.AsReadOnly((r.Alternatives??Array.Empty<FoundationEconomicOpportunityQuote>()).ToArray())
+        }).ToArray();
+        var nextRequests=frozen.ToDictionary(r=>r.Owner);
+        var effective=frozen.Select(r=>r with { PlanningInputsChanged=r.PlanningInputsChanged ||
+            _deferred.Contains(r.Owner) || !_lastRequests.TryGetValue(r.Owner,out var prior) || Changed(prior,r) }).ToArray();
+        var drafts=_control is not null && _control.View.PendingQuantity>0UL
+            ?new[]{_control.DraftForSubmission()}:Array.Empty<SuefGrowthPurchaseDraft>();
+        // No eager preview after publication. A failed close keeps the
+        // current inputs and retry history; a successful close invalidates
+        // the old control and creates the next quote only on demand.
+        var receipt=_session.AdvanceWithAiGrowth(effective,drafts,commands,funding,construction,serviceOrders,
+            activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive);
+        _opening=receipt.Publication.State;
+        _control=null;
+        _lastRequests=nextRequests;
+        _deferred=receipt.DeferredOwners.ToHashSet();
+        return receipt;
+    }
+}
