@@ -2266,6 +2266,21 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(3UL,afterBudget10GH5.LifetimePurchases);
         Assert.Equal(5,afterBudget10GH5.EligibleWorkerCount);
         Assert.Equal(new System.Numerics.BigInteger(8),afterBudget10GH5.Quote(0UL).NextPrice.ExactMoneyMicro);
+        // LAB10G-H13: actual accepted newborn opening, including idle
+        // residents that may change occupation in the reference calendar.
+        // Same prepared G48 fixture: no new world, turn, or CI class.
+        var fastPreview10GH13=GateBMeasure(()=>growth10GH4.PreviewGrowthBudget(founderOwner));
+        var referencePreview10GH13=GateBMeasure(()=>growth10GH4.PreviewGrowthBudget(founderOwner,auditCalendar:true));
+        Assert.Equal(referencePreview10GH13.Value.EligibleWorkerCount,fastPreview10GH13.Value.EligibleWorkerCount);
+        Assert.Equal(referencePreview10GH13.Value.AvailableCashScaled,fastPreview10GH13.Value.AvailableCashScaled);
+        Assert.Equal(referencePreview10GH13.Value.LifetimePurchases,fastPreview10GH13.Value.LifetimePurchases);
+        Assert.Equal(referencePreview10GH13.Value.MaximumPurchasableQuantity,fastPreview10GH13.Value.MaximumPurchasableQuantity);
+        Assert.Equal(referencePreview10GH13.Value.Quote(0UL),fastPreview10GH13.Value.Quote(0UL));
+        Assert.Equal(referencePreview10GH13.Value.Quote(fastPreview10GH13.Value.MaximumPurchasableQuantity),
+            fastPreview10GH13.Value.Quote(fastPreview10GH13.Value.MaximumPurchasableQuantity));
+        Assert.Same(bought10GH4.State,growth10GH4.Current);
+        Console.WriteLine(FormattableString.Invariant(
+            $"LAB10G-H13 stationary_preview_ms={fastPreview10GH13.Ms:F4} stationary_preview_bytes={fastPreview10GH13.Bytes} calendar_preview_ms={referencePreview10GH13.Ms:F4} calendar_preview_bytes={referencePreview10GH13.Bytes} workers={bought10GH4.State.Workers.Workers.Count} exact_quote=true"));
         Assert.Equal(0UL,budget10GH5.LifetimePurchases); // immutable old quote
         Assert.Equal(3UL,bought10GH4.State.PurchasedDemography.Get(founderOwner).PurchasedWorkers);
         Assert.Equal(0UL,bought10GH4.State.PurchasedDemography.Get(otherOwner09L).PurchasedWorkers);
@@ -2322,6 +2337,10 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var freeBudget10GH5=budgetSession10GH5.PreviewGrowthBudget(founderOwner);
         var fundedBudget10GH5=budgetSession10GH5.PreviewGrowthBudget(founderOwner,funding:new[]{logisticsOrder10GF5});
         Assert.Equal(freeBudget10GH5.AvailableCashScaled-GlobalArenaMoneyScale.FromMoneyMicro(1UL),fundedBudget10GH5.AvailableCashScaled);
+        Assert.Equal(budgetSession10GH5.PreviewGrowthBudget(founderOwner,auditCalendar:true).Quote(0UL),
+            freeBudget10GH5.Quote(0UL));
+        Assert.Equal(budgetSession10GH5.PreviewGrowthBudget(founderOwner,funding:new[]{logisticsOrder10GF5},
+            auditCalendar:true).Quote(0UL),fundedBudget10GH5.Quote(0UL));
         Assert.Same(fundedOpening10GH5.State,budgetSession10GH5.Current);
         // LAB10G-H6: immutable pending purchases, exact plan binding and
         // collective submission without another market or lottery on clicks.

@@ -46,7 +46,7 @@ internal sealed class SuefConsecutiveEconomicSession
     internal SuefGrowthPurchaseBudget PreviewGrowthBudget(CivilizationId owner,
         IEnumerable<SuefFounderStep>? movement=null,
         IEnumerable<SuefEdgeFundingOrder>? funding=null,
-        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null)
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,bool auditCalendar=false)
     {
         var price=_provider.PurchasedGrowth ?? throw new InvalidOperationException("Purchased growth is not enabled.");
         if(!Current.Civilizations.Civilizations.Contains(owner))
@@ -59,15 +59,29 @@ internal sealed class SuefConsecutiveEconomicSession
             throw new ArgumentException("Growth preview accepts only the owner's private plan.");
         if(Current.Workers.Workers.Any(w=>w.BirthWaitTurns.HasValue || w.UniformCityDemography))
             throw new InvalidOperationException("Purchased growth cannot use reproductive waiting counters.");
-        var calendar=SuefPhysicalCalendar.Evaluate(_physical,steps,_time,_settlement.Demand,
-            ground,_provider,productiveFunding:productive);
-        var account=Current.PurchasedDemography.IsInitialized?Current.PurchasedDemography.Get(owner):
-            new FoundationPurchasedDemographyAccount(owner,(ulong)Current.Workers.Workers.Count(w=>w.Owner==owner),0UL);
-        var cash=Current.Treasury.HasClosedEconomicCycle?
-            System.Numerics.BigInteger.Min(Current.Treasury.Get(owner).CashScaled,calendar.Ending.Treasury.Get(owner).CashScaled):
+        var opening=Current;
+        // On an accepted stationary opening with no planned reservations
+        // or movement, the preview calendar cannot change pre-sale cash
+        // or the land parent pool. Idle allocation changes only occupation
+        // and Other/Producing status, both eligible. Carried journeys and
+        // all explicit movement/funding keep the original calendar path.
+        // auditCalendar is the exact reference path for diagnostic comparison.
+        bool stationary=!auditCalendar && ReferenceEquals(_previous?.State,opening) &&
+            opening.Treasury.HasClosedEconomicCycle && opening.PurchasedDemography.IsInitialized &&
+            steps.Length==0 && ground.Length==0 && productive.Length==0 &&
+            opening.EdgeTravels.Pending.Count==0 &&
+            opening.Workers.Workers.All(w=>w.TacticalTileId.HasValue && w.Activity!=PhysicalWorkerActivity.Traveling);
+        var ending=stationary?opening:SuefPhysicalCalendar.Evaluate(_physical,steps,_time,_settlement.Demand,
+            ground,_provider,productiveFunding:productive).Ending;
+        var account=opening.PurchasedDemography.IsInitialized?opening.PurchasedDemography.Get(owner):
+            new FoundationPurchasedDemographyAccount(owner,(ulong)opening.Workers.Workers.Count(w=>w.Owner==owner),0UL);
+        var cash=opening.Treasury.HasClosedEconomicCycle?
+            System.Numerics.BigInteger.Min(opening.Treasury.Get(owner).CashScaled,ending.Treasury.Get(owner).CashScaled):
             System.Numerics.BigInteger.Zero;
-        return new SuefGrowthPurchaseBudget(owner,Current.Revision,price,account,cash,
-            SuefPurchasedGrowthAdmission.EligibleParents(calendar.Ending,_provider.Geography,owner).Length);
+        if(!ReferenceEquals(Current,opening))
+            throw new InvalidOperationException("Opening changed during growth preview.");
+        return new SuefGrowthPurchaseBudget(owner,opening.Revision,price,account,cash,
+            SuefPurchasedGrowthAdmission.EligibleParents(ending,_provider.Geography,owner).Length);
     }
 
     internal SuefGrowthPurchaseDraft PrepareGrowthDraft(CivilizationId owner,
