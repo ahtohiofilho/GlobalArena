@@ -3815,6 +3815,58 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(builtA5.Hash,genesisHasher.Compute(builtA5.State));
         Console.WriteLine("RECB1 installed_demand=true pending_excluded=true bank_identity=true coastal_land=true ground_split=true exact_floor=true read_only=true");
 
+        // REC-B2: identical native scenario, explicit historical candidate
+        // basket, actual market participation only after activation.
+        var providerB2=new SuefBoundNaturalLogistics(preparedWorld,providerA5.Policy,
+            primaryProduction:mineralPrimary10GC,automaticIdleAllocation:true,
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL),inventoryDemand:policyB1);
+        var sessionB2=new SuefConsecutiveEconomicSession(
+            SuefGenesisExploration.Create(preparedWorld,roster09L,peopleA5,nutritionPolicyA2),
+            speed10GB,providerB2,settlementA5,cycle10GC);
+        var firstB2=sessionB2.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(firstA5.Witness.Demand.ToArray(),firstB2.Witness.Demand.ToArray());
+        Assert.Equal(firstA5.Witness.Supply.ToArray(),firstB2.Witness.Supply.ToArray());
+        Assert.Equal(firstA5.Witness.Lines.ToArray(),firstB2.Witness.Lines.ToArray());
+        Assert.Equal(SuefAiGrowthEvidence.UnsupportedProfile,
+            sessionB2.AssessGrowthOpportunity(founderOwner,ulong.MaxValue,0,1).Evidence);
+        var commissionedB2=sessionB2.Advance(Array.Empty<SuefFounderStep>(),
+            productiveFunding:new[]{productiveA5.Funding},
+            productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(productiveA5.Builder,1UL)});
+        Assert.True(Assert.Single(commissionedB2.State.ProductiveInfrastructure.Projects).IsActivated);
+        Assert.Equal(builtA5.Witness.Demand.ToArray(),commissionedB2.Witness.Demand.ToArray());
+        Assert.Equal(builtA5.Witness.Supply.ToArray(),commissionedB2.Witness.Supply.ToArray());
+        var inventoryB2=SuefInstalledDemand.Project(commissionedB2.State,providerB2,policyB1);
+        Assert.NotEmpty(inventoryB2.Demand);
+        var thirdB2=sessionB2.Advance(Array.Empty<SuefFounderStep>());
+        var workerDemandB2=commissionedB2.Witness.Demand.ToDictionary(d=>(d.Owner,d.Tile,d.Commodity),d=>d.DemandMicro);
+        var assetDemandB2=inventoryB2.Demand.ToDictionary(d=>(d.Owner,d.Node,d.Commodity),d=>d.DemandMicro);
+        Assert.Equal(workerDemandB2.Keys.Union(assetDemandB2.Keys).Count(),thirdB2.Witness.Demand.Count);
+        Assert.All(thirdB2.Witness.Demand,row=>{
+            var key=(row.Owner,row.Tile,row.Commodity);
+            Assert.Equal(checked(workerDemandB2.GetValueOrDefault(key)+assetDemandB2.GetValueOrDefault(key)),row.DemandMicro);
+            Assert.Equal(commissionedB2.Witness.Demand.Single(d=>(d.Owner,d.Tile,d.Commodity)==key).WorkerCount,row.WorkerCount);
+        });
+        Assert.Equal(thirdB2.Witness.Supply.Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)),
+            thirdB2.Witness.Lines.Aggregate(0UL,(sum,l)=>checked(sum+l.GoodsMicro)));
+        Assert.Equal(commissionedB2.State.Treasury.Get(founderOwner).CashScaled+
+            thirdB2.Witness.Accounts.Where(a=>a.Civilization==founderOwner)
+                .Aggregate(System.Numerics.BigInteger.Zero,(sum,a)=>sum+a.SellerNetScaled+a.RevenueTaxScaled+a.TollIncomeScaled),
+            thirdB2.State.Treasury.Get(founderOwner).CashScaled);
+        Assert.Equal(thirdB2.State.HumanEfficiency!.Records.ToArray(),
+            thirdB2.ReadNutrition(1_000_000UL,11UL,25UL).Records.ToArray());
+        Assert.False(SuefEconomicReplayArchive.PolicyDigest(speed10GB,providerA5,settlementA5,cycle10GC)
+            .SequenceEqual(SuefEconomicReplayArchive.PolicyDigest(speed10GB,providerB2,settlementA5,cycle10GC)));
+        using var archiveB2=new MemoryStream();
+        SuefEconomicReplayArchive.Write(archiveB2,sessionB2);
+        var restoredB2=SuefEconomicReplayArchive.Read(new MemoryStream(archiveB2.ToArray()),
+            preparedWorld,speed10GB,providerB2,settlementA5,cycle10GC);
+        Assert.Equal(thirdB2.Hash,genesisHasher.Compute(restoredB2.Current));
+        Assert.Equal(thirdB2.Witness.Demand.ToArray(),restoredB2.Accepted[^1].Witness.Demand.ToArray());
+        Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(archiveB2.ToArray()),
+            preparedWorld,speed10GB,providerA5,settlementA5,cycle10GC));
+        Console.WriteLine("RECB2 native_market=true opening_stock_only=true worker_count_preserved=true all_sold=true nutrition=true no_debit=true replay=true");
+
+
 
 
 
