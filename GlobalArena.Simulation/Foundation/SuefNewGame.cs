@@ -28,6 +28,11 @@ internal sealed record SuefNewGameRules(SuefPhysicalCalendarPolicy Time,
 internal sealed record SuefNewGameSession(SuefPreparedWorldGeography Geography,
     SuefConsecutiveEconomicSession Session,SuefPlayerSession Player);
 
+// Accepted replay only: deliberately not a resumable player controller.
+// Interaction continuation and pending intents are restored in a later gate.
+internal sealed record SuefAcceptedGame(SuefPreparedWorldGeography Geography,
+    SuefConsecutiveEconomicSession Session);
+
 internal static class SuefNewGame
 {
     internal static SuefPreparedWorldGeography Prepare(SuefNewWorldOptions options)
@@ -52,10 +57,35 @@ internal static class SuefNewGame
         SuefNewGameRules rules,CivilizationRuntimeState roster,CivilizationId human,
         IEnumerable<SuefAiGrowthRequest> ai)
     {
+        ArgumentNullException.ThrowIfNull(ai);
+        var (genesis,provider)=ComposeOpening(geography,rules,roster,human);
+        var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var player=new SuefPlayerSession(session,human,ai);
+        return new(geography,session,player);
+    }
+
+    internal static SuefAcceptedGame RestoreAccepted(Stream source,SuefNewWorldOptions options,
+        SuefNewGameRules rules,CivilizationRuntimeState roster,CivilizationId human)
+        =>RestoreAcceptedPrepared(source,Prepare(options),rules,roster,human);
+
+    internal static SuefAcceptedGame RestoreAcceptedPrepared(Stream source,SuefPreparedWorldGeography geography,
+        SuefNewGameRules rules,CivilizationRuntimeState roster,CivilizationId human)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (genesis,provider)=ComposeOpening(geography,rules,roster,human);
+        var expectedOpening=new CanonicalWorldStateHasher().Compute(genesis.Current);
+        var session=SuefEconomicReplayArchive.Read(source,geography,rules.Time,provider,
+            rules.Settlement,rules.Cycle,expectedOpening);
+        return new(geography,session);
+    }
+
+    private static (Session Genesis,SuefBoundNaturalLogistics Provider) ComposeOpening(
+        SuefPreparedWorldGeography geography,SuefNewGameRules rules,
+        CivilizationRuntimeState roster,CivilizationId human)
+    {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(roster);
-        ArgumentNullException.ThrowIfNull(ai);
         IEnumerable<CommodityId> catalog=Enumerable.Range(1,8).Select(i=>new CommodityId((uint)i));
         if(rules.MineralYieldMicro.HasValue) catalog=catalog.Concat(FoundationMineralCommodityCatalog.Commodities);
         if(!roster.Civilizations.Contains(human) || rules.MineralYieldMicro==0UL ||
@@ -79,9 +109,7 @@ internal static class SuefNewGame
             capitalTrackingInertiaDenominator:rules.CapitalLossPolicy?.Inertia.Denominator,
             capitalLossPreviewPolicy:rules.CapitalLossPolicy,
             settleExperimentalMaintenance:rules.SettleExperimentalMaintenance);
-        var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
-        var player=new SuefPlayerSession(session,human,ai);
-        return new(geography,session,player);
+        return (genesis,provider);
     }
 
     // Provisional placement policy, not a new terrain or travel cost law:
