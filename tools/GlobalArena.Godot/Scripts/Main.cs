@@ -1965,6 +1965,22 @@ public partial class Main : Control
         var button = new Button { Text = "SYSTEM STATUS" };
         button.Pressed += ShowStatus;
         header.AddChild(button);
+        // Explicit experimental entry. The previous host is still the normal
+        // launch path; do not silently replace or migrate an active session.
+        var suefEntry=new Button {Text="SUEF (experimental)"};
+        header.AddChild(suefEntry);
+        var suefConfirm=new ConfirmationDialog
+        {
+            Title="Start experimental SUEF",
+            DialogText="Start a new experimental SUEF session? The current session will close. Progress not saved elsewhere will be lost. The economic profile is provisional.",
+            OkButtonText="Start SUEF",CancelButtonText="Cancel",Exclusive=true
+        };
+        AddChild(suefConfirm);
+        suefEntry.Pressed+=()=>suefConfirm.PopupCenteredClamped(new Vector2I(520,200),0.90f);
+        suefConfirm.Confirmed+=()=>{
+            var result=GetTree().ChangeSceneToFile("res://Scenes/SuefCandidate.tscn");
+            if(result!=Error.Ok) GD.PushError($"SUEF application entry failed: {result}");
+        };
 
         // Disclose provisional balancing while observing the actual market.
         CreateInteractiveEconomyPreviewBanner(root);
