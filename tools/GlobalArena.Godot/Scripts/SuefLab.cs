@@ -507,10 +507,14 @@ public partial class SuefLab : Control
         _economyChart.DrawRect(new Rect2(Vector2.Zero,size),GaGraphiteTokens.Recess);
         var rows=_report?.History.TakeLast(30).ToArray();
         if(rows is null || rows.Length==0) return;
-        var maximum=rows.Max(r=>r.CashScaled);
-        if(maximum.IsZero) maximum=System.Numerics.BigInteger.One;
+        var minimum=System.Numerics.BigInteger.Min(System.Numerics.BigInteger.Zero,rows.Min(r=>r.CashScaled));
+        var maximum=System.Numerics.BigInteger.Max(System.Numerics.BigInteger.Zero,rows.Max(r=>r.CashScaled));
+        var range=maximum-minimum;
+        if(range.IsZero) range=System.Numerics.BigInteger.One;
+        float Y(System.Numerics.BigInteger cash)=>size.Y-8-(size.Y-16)*(float)((cash-minimum)*1000000/range)/1000000f;
+        if(minimum.Sign<0) _economyChart.DrawLine(new Vector2(8,Y(0)),new Vector2(size.X-8,Y(0)),new Color("#64748b"),1f);
         var points=rows.Select((r,i)=>new Vector2(8+(size.X-16)*(rows.Length==1?0f:(float)i/(rows.Length-1)),
-            size.Y-8-(size.Y-16)*(float)(r.CashScaled*1000000/maximum)/1000000f)).ToArray();
+            Y(r.CashScaled))).ToArray();
         if(points.Length>1) _economyChart.DrawPolyline(points,new Color("#a9cadc"),2f,true);
         _economyChart.DrawCircle(points[^1],3f,new Color("#a9cadc"));
     }
@@ -610,8 +614,8 @@ public partial class SuefLab : Control
 
     private static string FormatMicro(System.Numerics.BigInteger micro)
     {
-        var whole=System.Numerics.BigInteger.DivRem(micro,1_000_000,out var fraction);
-        return fraction.IsZero?whole.ToString():whole+"."+fraction.ToString("D6").TrimEnd('0');
+        var whole=System.Numerics.BigInteger.DivRem(System.Numerics.BigInteger.Abs(micro),1_000_000,out var fraction);
+        return (micro.Sign<0?"-":"")+(fraction.IsZero?whole.ToString():whole+"."+fraction.ToString("D6").TrimEnd('0'));
     }
 
     private void RefreshSelection()

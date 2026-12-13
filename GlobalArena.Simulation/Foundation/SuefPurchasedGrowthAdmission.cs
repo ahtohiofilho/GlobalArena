@@ -59,8 +59,8 @@ internal static class SuefPurchasedGrowthAdmission
             var owner=group.Key;
             ulong quantity=group.Aggregate(0UL,(sum,o)=>checked(sum+o.Quantity));
             var account=ledger.Get(owner);
-            var budget=BigInteger.Min(opening.Treasury.Get(owner).CashScaled,ending.Treasury.Get(owner).CashScaled)
-                /GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
+            var budget=BigInteger.Max(BigInteger.Zero,BigInteger.Min(opening.Treasury.Get(owner).CashScaled,
+                ending.Treasury.Get(owner).CashScaled))/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
             var price=pricing.QuoteBatchWithinBudget(account,quantity,budget)
                 ?? throw new InvalidOperationException("Insufficient pre-sale cash for the entire purchase batch.");
             var pool=EligibleParents(ending,geography,owner);

@@ -113,8 +113,8 @@ internal sealed class SuefFirstEconomicPublication
             foreach(var row in sustainability.Finances)
             {
                 var account=state.Treasury.Get(row.Owner);
-                if(account.CashScaled!=row.RemainingScaled ||
-                    account.TotalSuefMaintenanceDebitsScaled-before.Get(row.Owner).TotalSuefMaintenanceDebitsScaled!=row.CoveredScaled)
+                if(account.CashScaled!=row.NetBalanceScaled ||
+                    account.TotalSuefMaintenanceDebitsScaled-before.Get(row.Owner).TotalSuefMaintenanceDebitsScaled!=row.BurdenScaled)
                     throw new InvalidOperationException("Verified realized maintenance debit does not reconcile.");
             }
         }
