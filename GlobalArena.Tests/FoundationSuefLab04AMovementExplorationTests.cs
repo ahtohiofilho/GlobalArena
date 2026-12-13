@@ -4150,6 +4150,78 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(fifthC3B.State));
         Console.WriteLine("RECC4A surviving_production=true surviving_demand=true zero_primitive=true no_duplicate_penalty=true read_only=true");
 
+        // REC-C4B: the actual shared resource capture uses surviving stock,
+        // with the native quartic law and no second traffic allocation.
+        var fullLogisticsC4B=sessionB2.AuditCapitalLogistics(baselineC4A);
+        var reducedLogisticsC4B=sessionB2.AuditCapitalLogistics(loss90C4A);
+        var destroyedLogisticsC4B=sessionB2.AuditCapitalLogistics(loss100C4A);
+        var groundResourceC4B=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
+            edgeC3B.FineStrategicEdgeId.Value);
+        FoundationLogisticsResourceProfile ReadProfileC4B(SuefBoundNaturalLogistics.Opening capture,
+            FoundationLogisticsResourceKey resource)=>Assert.Single(capture.Shared.ReadProfiles(),p=>p.Resource==resource);
+        var fullGroundC4B=ReadProfileC4B(fullLogisticsC4B,groundResourceC4B);
+        var reducedGroundC4B=ReadProfileC4B(reducedLogisticsC4B,groundResourceC4B);
+        var destroyedGroundC4B=ReadProfileC4B(destroyedLogisticsC4B,groundResourceC4B);
+        Assert.Equal(groundMoneyC3B,fullGroundC4B.ActivatedCapitalMoneyMicro);
+        Assert.Equal(groundMoneyC3B/10UL,reducedGroundC4B.ActivatedCapitalMoneyMicro);
+        Assert.Equal(0UL,destroyedGroundC4B.ActivatedCapitalMoneyMicro);
+        var naturalGroundC4B=providerB2.NaturalStock(edgeC3B);
+        Assert.Equal(checked(2UL*FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(
+            naturalGroundC4B with {CommittedInvestmentMoneyMicro=groundMoneyC3B/10UL})),
+            reducedGroundC4B.ForwardFreeHalfMicro);
+        Assert.Equal(checked(2UL*FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(naturalGroundC4B)),
+            destroyedGroundC4B.ForwardFreeHalfMicro);
+        Assert.True(fullGroundC4B.ForwardFreeHalfMicro<=reducedGroundC4B.ForwardFreeHalfMicro);
+        Assert.True(reducedGroundC4B.ForwardFreeHalfMicro<=destroyedGroundC4B.ForwardFreeHalfMicro);
+        var loadC4B=fullGroundC4B.NaturalReferenceCargoMicro;
+        FoundationLogisticsResourceQuote QuoteC4B(FoundationLogisticsResourceProfile p)=>
+            Assert.Single(FoundationLogisticsResourceCongestionPreview.Next(new[]{p},
+                new[]{new FoundationLogisticsResourceLoad(p.Resource,loadC4B)},1U));
+        var fullQuoteC4B=QuoteC4B(fullGroundC4B);
+        var reducedQuoteC4B=QuoteC4B(reducedGroundC4B);
+        var destroyedQuoteC4B=QuoteC4B(destroyedGroundC4B);
+        Assert.Equal(fullGroundC4B.NaturalReferenceCargoMicro,destroyedQuoteC4B.EffectiveReferenceCargoMicro);
+        Assert.Equal(FoundationLogisticsCapitalComparisonPreview.ProjectUniversalFiniteReferenceCargo(
+            reducedGroundC4B.NaturalReferenceCargoMicro,groundMoneyC3B/10UL,
+            reducedGroundC4B.ReferenceConstructionMoneyMicro!.Value),reducedQuoteC4B.EffectiveReferenceCargoMicro);
+        Assert.True(fullQuoteC4B.EffectiveReferenceCargoMicro>=reducedQuoteC4B.EffectiveReferenceCargoMicro);
+        Assert.True(reducedQuoteC4B.EffectiveReferenceCargoMicro>=destroyedQuoteC4B.EffectiveReferenceCargoMicro);
+        Assert.Equal(FoundationCapitalSensitiveCongestionPreview.NextSurcharge(
+            reducedGroundC4B.ForwardFreeHalfMicro,0UL,loadC4B,reducedQuoteC4B.EffectiveReferenceCargoMicro,
+            reducedGroundC4B.PrimitiveSensitivityMicro,1U,groundMoneyC3B/10UL,
+            reducedGroundC4B.ReferenceConstructionMoneyMicro),reducedQuoteC4B.ForwardNextSurchargeHalfMicro);
+
+        // Reuse completed one-micro-money port fixtures. Destroy one bank
+        // without destroying the opposite bank or the transverse crossing.
+        SuefSurvivingCapitalLedger DestroySelectedC4B(WorldState state,Func<SuefCapitalAssetKey,bool> select)
+        {
+            var gross=SuefSurvivingCapitalLedger.Commissioned(state.Constructions,state.ProductiveInfrastructure);
+            return SuefSurvivingCapitalLedger.Create(expectedDenominatorC3C2)
+                .Advance(1UL,emptyC4A,gross,Array.Empty<SuefSurvivingCapitalLedger.Loss>())
+                .Advance(2UL,gross,gross,gross.Select(p=>new SuefSurvivingCapitalLedger.Loss(
+                    p.Key,select(p.Key)?p.Value:0UL,System.Numerics.BigInteger.Zero)));
+        }
+        var coastLossC4B=DestroySelectedC4B(coastPlayerSession14C2.Current,k=>k.Edge==coastEdge14C2);
+        var coastResourceC4B=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,
+            access14C2.Land.Value,access14C2.Water.Ordinal);
+        var coastBeforeC4B=coastPlayerSession14C2.AuditCapitalLogistics(SuefSurvivingCapitalLedger.Create(expectedDenominatorC3C2));
+        var coastAfterC4B=coastPlayerSession14C2.AuditCapitalLogistics(coastLossC4B);
+        Assert.Equal(1UL,ReadProfileC4B(coastBeforeC4B,coastResourceC4B).ActivatedCapitalMoneyMicro);
+        Assert.DoesNotContain(coastAfterC4B.Shared.ReadProfiles(),p=>p.Resource==coastResourceC4B&&p.ActivatedCapitalMoneyMicro!=0UL);
+        var bankLossC4B=DestroySelectedC4B(riverSession14C3.Current,k=>k.Edge==edge14C3&&k.RiverBank==bankA14C3);
+        var bankBeforeC4B=riverSession14C3.AuditCapitalLogistics(SuefSurvivingCapitalLedger.Create(expectedDenominatorC3C2));
+        var bankAfterC4B=riverSession14C3.AuditCapitalLogistics(bankLossC4B);
+        var resourceAC4B=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverBankAccess,bankA14C3.Value,edge14C3.FineStrategicEdgeId.Value);
+        var resourceBC4B=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverBankAccess,bankB14C3.Value,edge14C3.FineStrategicEdgeId.Value);
+        Assert.Equal(1UL,ReadProfileC4B(bankBeforeC4B,resourceAC4B).ActivatedCapitalMoneyMicro);
+        Assert.DoesNotContain(bankAfterC4B.Shared.ReadProfiles(),p=>p.Resource==resourceAC4B&&p.ActivatedCapitalMoneyMicro!=0UL);
+        Assert.Equal(ReadProfileC4B(bankBeforeC4B,resourceBC4B),ReadProfileC4B(bankAfterC4B,resourceBC4B));
+        Assert.Equal(bankBeforeC4B.StateHash,bankAfterC4B.StateHash);
+        Assert.Equal(coastBeforeC4B.StateHash,coastAfterC4B.StateHash);
+        Assert.Equal(fifthC3B.Hash,reducedLogisticsC4B.StateHash);
+        Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(sessionB2.Current));
+        Console.WriteLine("RECC4B surviving_ground=true surviving_capacity=true quartic=true coast_zero=true bank_independent=true read_only=true");
+
 
 
 
