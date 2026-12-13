@@ -735,6 +735,16 @@ public partial class SuefLab : Control
         bool sustainability=!smoke && System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_SUSTAINABILITY")=="1";
         if(sustainability && !minerals)
             throw new InvalidOperationException("Experimental sustainability requires GA_SUEF_LAB_MINERALS=1.");
+        bool cropSensitivity=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_CROP_SURPLUS")=="1";
+        if(cropSensitivity && (!sustainability ||
+            System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_BASELINE")!="1" ||
+            System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_NUTRITION_SMOKE")!="1"))
+            throw new InvalidOperationException("Crop sensitivity is restricted to the integrated calibration diagnostic.");
+        // D1 first-close production 1.043192 at reference 1.25 vs
+        // demand 1.25. A 25% reference increase crosses the observed
+        // threshold in this seed. Diagnostic only, never normal gameplay.
+        ulong cropReference=cropSensitivity?1_562_500UL:1_250_000UL;
+        if(cropSensitivity) GD.Print("GA_SUEF_RECD2_CONFIG seed=20261013 crop_reference_micro=1562500 previous_reference_micro=1250000 food_demand_micro=1250000 diagnostic_only=true");
         var inventory=sustainability?FoundationInventoryDemandPolicy.CreateMaturingCandidate():null;
         var loss=inventory is null?null:new SuefCapitalLossPreviewPolicy(
             inventory.Coefficients.Select(r=>(r.Source,r.Commodity))
@@ -763,7 +773,7 @@ public partial class SuefLab : Control
             logistics.RiverReferenceCargo,logistics.SeaLearningCargo,1UL,
             FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,250_000U,4U,2U);
         var rules=new SuefNewGameRules(new SuefPhysicalCalendarPolicy(5U),logistics,
-            new SuefPrimaryProductionReferences(1_250_000UL,1_250_000UL,1_250_000UL),
+            new SuefPrimaryProductionReferences(cropReference,1_250_000UL,1_250_000UL),
             settlement,cycle,new SuefPurchasedGrowthPricePolicy(smoke?1UL:1_000_000UL),500U)
             {
                 MineralYieldMicro=minerals?1_250_000UL:null,
@@ -1183,6 +1193,7 @@ public partial class SuefLab : Control
             bool sustainability=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_SUSTAINABILITY")=="1";
             int commodityCount=minerals?20:8;
             bool baseline=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_BASELINE")=="1";
+            bool cropSensitivity=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_CROP_SURPLUS")=="1";
             if(baseline && !sustainability)
                 throw new InvalidOperationException("Calibration baseline requires the integrated sustainability profile.");
             // Evidence only: no purchase, occupation change or investment
@@ -1269,6 +1280,12 @@ public partial class SuefLab : Control
                     RecordBaseline(_player.EconomicReport());
                 }
                 GD.Print("GA_SUEF_RECD1_PASS turns=12 passive_founder=true exact_cash=true exact_goods=true diagnostic_only=true");
+                if(cropSensitivity)
+                {
+                    var history=_player.EconomicReport().History;
+                    var positive=history.Count(r=>r.OperatingResultScaled.Sign>0);
+                    GD.Print($"GA_SUEF_RECD2_PASS turns=12 positive_operating_turns={positive} final_cash_scaled={history[^1].CashScaled} final_h_micro={_state.Workers.Single().HumanEfficiencyMicro} affordable={(_player.Growth.CanAddOne?1:0)} diagnostic_only=true");
+                }
             }
             GetTree().Quit();
         }

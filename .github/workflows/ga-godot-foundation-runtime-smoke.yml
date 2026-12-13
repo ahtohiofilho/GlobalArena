@@ -667,7 +667,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          GA_FOUNDATION_GODOT_SMOKE=0 GA_SUEF_LAB_SMOKE=0 GA_SUEF_LAB_MINERALS=1 GA_SUEF_LAB_NUTRITION_SMOKE=1 GA_SUEF_LAB_SUSTAINABILITY=1 GA_SUEF_LAB_CALIBRATION_BASELINE=1 \
+          GA_FOUNDATION_GODOT_SMOKE=0 GA_SUEF_LAB_SMOKE=0 GA_SUEF_LAB_MINERALS=1 GA_SUEF_LAB_NUTRITION_SMOKE=1 GA_SUEF_LAB_SUSTAINABILITY=1 GA_SUEF_LAB_CALIBRATION_BASELINE=1 GA_SUEF_LAB_CALIBRATION_CROP_SURPLUS=1 \
             timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/SuefLab.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q 'GA_SUEF_LAB_READY turn=0 workers=1' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
@@ -684,6 +684,8 @@ jobs:
             test "$(grep -c "^GA_SUEF_RECD1_GOOD turn=$turn " "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log")" -eq 20
           done
           grep -q 'GA_SUEF_RECD1_PASS turns=12 passive_founder=true exact_cash=true exact_goods=true diagnostic_only=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
+          grep -q '^GA_SUEF_RECD2_CONFIG seed=20261013 crop_reference_micro=1562500 previous_reference_micro=1250000 food_demand_micro=1250000 diagnostic_only=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
+          grep -Eq '^GA_SUEF_RECD2_PASS turns=12 positive_operating_turns=[0-9]+ final_cash_scaled=-?[0-9]+ final_h_micro=[0-9]+ affordable=[01] diagnostic_only=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'
