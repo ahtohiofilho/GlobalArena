@@ -66,7 +66,7 @@ internal static class SuefNewGame
             CropCatalog.All.ToDictionary(c=>c.Id,c=>new CommodityId((uint)c.Id+2U)),
             new CommodityId(1U),new CommodityId(2U),
             rules.MineralYieldMicro is { } yield?new SuefMineralProduction(geography,yield):null);
-        var founders=PlaceFounders(geography,primary,roster);
+        var founders=PlaceFounders(geography,primary,roster,requireAgriculturalStart:rules.Nutrition is not null);
         var genesis=Session.Create(geography,roster,founders,rules.Nutrition);
         primary.Require(genesis.Current,rules.Settlement.Demand);
         var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,
@@ -81,8 +81,11 @@ internal static class SuefNewGame
     // choose seed-indexed viable land, then maximize minimum graph distance
     // across the physical globe (water included as geographic separation).
     // Regions only supply the canonical presentation incidence.
+    // With nutrition explicitly enabled, choose only real positive crop
+    // sites and the strongest local crop. No food is granted or imported
+    // artificially; the ordinary market still determines actual intake.
     internal static PhysicalWorkerRuntimeState PlaceFounders(SuefPreparedWorldGeography geography,
-        SuefPrimaryProduction primary,CivilizationRuntimeState roster)
+        SuefPrimaryProduction primary,CivilizationRuntimeState roster,bool requireAgriculturalStart=false)
     {
         if(primary.Binding!=RuntimeWorldBinding.FromSuef(geography) ||
             roster.Civilizations.Count==0)
@@ -93,6 +96,7 @@ internal static class SuefNewGame
         var roles=primary.Crops.Values.Select(i=>(Role:PhysicalWorkerOccupation.Agriculture,Item:i))
             .Append((Role:PhysicalWorkerOccupation.Forestry,Item:primary.Wood))
             .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone))
+            .Where(p=>!requireAgriculturalStart || p.Role==PhysicalWorkerOccupation.Agriculture)
             .OrderBy(p=>p.Item.Value).ToArray();
         var candidates=new List<(StrategicCellId Node,PhysicalWorkerOccupation Role,CommodityId Item,ulong Output)>();
         foreach(var cell in topology.Cells)
@@ -105,7 +109,9 @@ internal static class SuefNewGame
             if(best.Output>0UL) candidates.Add((cell.Id,best.Role,best.Item,best.Output));
         }
         if(candidates.Count<roster.Civilizations.Count)
-            throw new InvalidOperationException("Insufficient distinct viable founder tiles.");
+            throw new InvalidOperationException(requireAgriculturalStart?
+                "Insufficient distinct agricultural founder tiles for the nutrition profile.":
+                "Insufficient distinct viable founder tiles.");
         var regions=new Dictionary<StrategicCellId,StrategicCellId>();
         foreach(var board in geography.Boards.OrderBy(p=>p.Key.Value))
             foreach(var node in board.Value) regions.TryAdd(node,board.Key);
