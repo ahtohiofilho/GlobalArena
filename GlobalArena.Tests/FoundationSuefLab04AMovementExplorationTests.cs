@@ -4394,19 +4394,80 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(moneyA5,liveThirdC5C.State.ProductiveInfrastructure.Read(targetA5).ActivatedCapitalMoneyMicro);
         Assert.Equal(liveThirdC5C.State.SuefCapitalTracking.Entries.ToArray(),
             SuefVerifiedCapitalLossTransition.Preview(liveBuiltC5C.State,liveThirdC5C).Entries.ToArray());
-        var liveFourthC5C=liveC5C.Advance(Array.Empty<SuefFounderStep>());
+        var liveFourthC5C=liveC5C.Advance(Array.Empty<SuefFounderStep>(),
+            funding:new[]{new SuefEdgeFundingOrder(founderOwner,edgeC3B,groundMoneyC3B)},
+            construction:new[]{new FoundationConstructionWorkerAssignment(first09L,1UL)});
         Assert.NotEmpty(liveFourthC5C.OpeningInstalledDemand!.Contributions);
         Assert.All(liveFourthC5C.OpeningInstalledDemand.Contributions,r=>
             Assert.Equal(actualStockC5C.SurvivingMoneyMicro,r.InstalledMoneyMicro));
         Assert.Equal(liveFourthC5C.State.SuefCapitalTracking!.Entries.ToArray(),
             SuefVerifiedCapitalLossTransition.Preview(liveThirdC5C.State,liveFourthC5C).Entries.ToArray());
         Assert.Equal(liveFourthC5C.Hash,genesisHasher.Compute(liveC5C.Current));
+        // REC-C5D: commission ground during the already required fourth
+        // close, observe canonical loss at the fifth, reinvest at the sixth.
+        var builtGroundC5D=Assert.Single(liveFourthC5C.State.Constructions.Projects);
+        Assert.True(builtGroundC5D.IsActivated);
+        Assert.Equal(groundMoneyC3B,liveFourthC5C.State.SuefCapitalTracking!.Read(groundKeyC4A,groundMoneyC3B).SurvivingMoneyMicro);
+        var liveFifthC5D=liveC5C.Advance(Array.Empty<SuefFounderStep>());
+        var groundNeedC5D=liveFifthC5D.OpeningInstalledDemand!.Contributions.Where(r=>r.Edge==edgeC3B).ToArray();
+        Assert.NotEmpty(groundNeedC5D);
+        Assert.All(groundNeedC5D,r=>Assert.Equal(groundMoneyC3B,r.InstalledMoneyMicro));
+        Assert.Equal(2,groundNeedC5D.Select(r=>r.Node).Distinct().Count());
+        var groundDamagedC5D=liveFifthC5D.State.SuefCapitalTracking!.Read(groundKeyC4A,groundMoneyC3B);
+        Assert.True(groundDamagedC5D.CumulativeLossMoneyMicro>0UL);
+        Assert.True(groundDamagedC5D.SurvivingMoneyMicro<groundMoneyC3B);
+        Assert.Equal(groundDamagedC5D,SuefVerifiedCapitalLossTransition.Preview(
+            liveFourthC5C.State,liveFifthC5D).Read(groundKeyC4A,groundMoneyC3B));
+        var oldQuoteC5D=Assert.Single(liveFifthC5D.Economic.Result.NextAquaticHistory.Quotes,
+            q=>q.Profile.Resource==groundResourceC4B);
+        Assert.Equal(groundMoneyC3B,oldQuoteC5D.Profile.ActivatedCapitalMoneyMicro);
+        // Reuse the live ledger in the existing read-only capture diagnostic
+        // to inspect the downward rebase before adding any new construction.
+        var damagedCaptureC5D=liveC5C.AuditCapitalLogistics(liveFifthC5D.State.SuefCapitalTracking);
+        var damagedProfileC5D=ReadProfileC4B(damagedCaptureC5D,groundResourceC4B);
+        Assert.Equal(groundDamagedC5D.SurvivingMoneyMicro,damagedProfileC5D.ActivatedCapitalMoneyMicro);
+        var rebasedC5D=damagedCaptureC5D.Shared.Restore(liveFifthC5D.Economic.History);
+        var damagedQuoteC5D=Assert.Single(rebasedC5D.Quotes,q=>q.Profile.Resource==groundResourceC4B);
+        Assert.True(damagedProfileC5D.ForwardFreeHalfMicro>=oldQuoteC5D.Profile.ForwardFreeHalfMicro);
+        Assert.True(damagedQuoteC5D.EffectiveReferenceCargoMicro<=oldQuoteC5D.EffectiveReferenceCargoMicro);
+        var oldSurchargeC5D=liveFifthC5D.Economic.History.ReadSurcharges().GetValueOrDefault(groundResourceC4B);
+        Assert.Equal(oldSurchargeC5D.Forward,damagedQuoteC5D.ForwardNextSurchargeHalfMicro);
+        Assert.Equal(oldSurchargeC5D.Reverse,damagedQuoteC5D.ReverseNextSurchargeHalfMicro);
+        Assert.Equal(liveFifthC5D.Economic.History.ReadResiduals().GetValueOrDefault(learnedKeyC4C),
+            rebasedC5D.Memory.GetValueOrDefault(learnedKeyC4C));
+        const ulong rebuildC5D=groundMoneyC3B;
+        var liveSixthC5D=liveC5C.Advance(Array.Empty<SuefFounderStep>(),
+            funding:new[]{new SuefEdgeFundingOrder(founderOwner,edgeC3B,rebuildC5D)},
+            construction:new[]{new FoundationConstructionWorkerAssignment(first09L,2UL)});
+        Assert.Equal(2,liveSixthC5D.State.Constructions.Projects.Count);
+        Assert.All(liveSixthC5D.State.Constructions.Projects,p=>Assert.True(p.IsActivated));
+        ulong grossC5D=checked(groundMoneyC3B+rebuildC5D);
+        Assert.Equal(grossC5D,liveSixthC5D.State.Constructions.Projects.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro)));
+        var rebuiltC5D=liveSixthC5D.State.SuefCapitalTracking!.Read(groundKeyC4A,grossC5D);
+        Assert.True(rebuiltC5D.CumulativeLossMoneyMicro>=groundDamagedC5D.CumulativeLossMoneyMicro);
+        Assert.Equal(checked(groundDamagedC5D.SurvivingMoneyMicro+rebuildC5D)-
+            (rebuiltC5D.CumulativeLossMoneyMicro-groundDamagedC5D.CumulativeLossMoneyMicro),rebuiltC5D.SurvivingMoneyMicro);
+        Assert.True(rebuiltC5D.SurvivingMoneyMicro>groundDamagedC5D.SurvivingMoneyMicro);
+        var rebuildingNeedC5D=liveSixthC5D.OpeningInstalledDemand!.Contributions.Where(r=>r.Edge==edgeC3B).ToArray();
+        Assert.NotEmpty(rebuildingNeedC5D);
+        Assert.All(rebuildingNeedC5D,r=>Assert.Equal(groundDamagedC5D.SurvivingMoneyMicro,r.InstalledMoneyMicro));
+        var rebuiltQuoteC5D=Assert.Single(liveSixthC5D.Economic.Result.NextAquaticHistory.Quotes,
+            q=>q.Profile.Resource==groundResourceC4B);
+        Assert.Equal(checked(groundDamagedC5D.SurvivingMoneyMicro+rebuildC5D),rebuiltQuoteC5D.Profile.ActivatedCapitalMoneyMicro);
+        Assert.Equal(rebuiltC5D,SuefVerifiedCapitalLossTransition.Preview(
+            liveFifthC5D.State,liveSixthC5D).Read(groundKeyC4A,grossC5D));
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(rebuildC5D),
+            liveSixthC5D.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled-
+            liveFifthC5D.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        Assert.Equal(liveSixthC5D.Hash,genesisHasher.Compute(liveC5C.Current));
         using var liveArchiveC5C=new MemoryStream();
         SuefEconomicReplayArchive.Write(liveArchiveC5C,liveC5C);
         var liveReplayC5C=SuefEconomicReplayArchive.Read(new MemoryStream(liveArchiveC5C.ToArray()),
             preparedWorld,speed10GB,liveProviderC5C,settlementA5,cycle10GC);
         Assert.Equal(liveC5C.Accepted.Select(p=>p.Hash).ToArray(),liveReplayC5C.Accepted.Select(p=>p.Hash).ToArray());
-        Assert.Equal(liveFourthC5C.State.SuefCapitalTracking.Entries.ToArray(),liveReplayC5C.Current.SuefCapitalTracking!.Entries.ToArray());
+        Assert.Equal(liveSixthC5D.State.SuefCapitalTracking.Entries.ToArray(),liveReplayC5C.Current.SuefCapitalTracking!.Entries.ToArray());
+        Assert.Equal(rebuiltC5D,liveReplayC5C.Current.SuefCapitalTracking.Read(groundKeyC4A,grossC5D));
+        Console.WriteLine("RECC5D actual_ground_loss=true downward_rebase=true history_preserved=true reinvestment=true opening_only=true replay=true");
         Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(liveArchiveC5C.ToArray()),
             preparedWorld,speed10GB,providerB2,settlementA5,cycle10GC));
         Assert.Empty(fifthC3B.State.SuefCapitalTracking!.Entries);
