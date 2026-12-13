@@ -1,0 +1,13 @@
+# REC-B1 — Installed capital demand provenance on SUEF
+
+Base #1203 2e7afa136d2659b71aa0cf2854b12e53b2bed48c: four green workflows; actual combined mineral/nutrition scene passed two turns, 20 commodities, positive own H and resident-only geological disclosure.
+
+Recover the installed-demand projection first, following SUEF-SUSTAINABILITY-RESPONSE-AND-CAPITAL-DAMAGE.md and GA-NEXT-ECONOMIC-SUSTAINABILITY-CONTRACT.md. Reuse FoundationInventoryDemandPolicy.Integrate and existing typed productive-source mapping, with exact common denominator and aggregate floor per owner/node/commodity. Preserve per-asset rational numerator even if its integer demand is zero; deterministic largest remainder uses source, edge and river-bank identity. Existing experimental basket coefficients and maturity transitions are not newly calibrated.
+
+Native SUEF logistics derives installed capital from activated projects, not pending funds or a duplicate transport ledger. Ground demand is split equally across incident land tiles before flooring; coastal demand is assigned to the land side; each river bank independently generates port demand at its own land tile. Productive demand groups activated projects by owner and exact productive target (including ore). No demand on natural capability or pending construction. Preserve current project history and geography identity. This audit reads existing activated stock; after capital losses exist it must consume surviving stock rather than gross historical activated funding.
+
+Read-only gate: explicit full-catalog projection requires the mineral-enabled provider; diagnostic audit can inspect the basic profile without inserting absent commodities or silently truncating the basket. No market insertion, policy activation, treasury debit, second market, hash change or degradation. Reuse accepted productive, ground, coastal and river-bank fixtures, including pending ground project on the same river edge, and verify exact demand floor and unchanged state hash. Diagnostic coefficients make the tiny existing construction fixtures measurable; original maturing candidate is separately exercised with actual installed mineral capital. No new closes or geography generation.
+
+Next REC-B gate: explicit opt-in inventory policy, opening-stock demand insertion into the same native market, replay/evidence binding and consistency of nutrition and economic planning with the resulting demand. Then REC-C realized maintenance and attribution, financial pressure, and root/inertia response. No numeric lambda, basket normalization or damage timing chosen here. No local compile or merge.
+
+CI: existing focused SUEF class only, skip Godot/depth/state hash.
