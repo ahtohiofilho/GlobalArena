@@ -51,6 +51,7 @@ public sealed partial class WorldState
         var byId=Workers.Workers.ToDictionary(w=>w.Id);
         var pending=EdgeTravels.Pending.Select(p=>p.Worker).ToHashSet();
         var children=new List<PhysicalWorkerRuntimeRecord>();
+        var origins=new List<PhysicalWorkerId>();
         ulong next=Workers.Workers.Max(w=>w.Id.Value);
         foreach(var group in parents.OrderBy(p=>p.Key.Value))
         {
@@ -72,14 +73,22 @@ public sealed partial class WorldState
                 children.Add(new(new PhysicalWorkerId(checked(++next)),parent.Owner,parent.CellId,
                     parent.Commodity,parent.OutputMicroPerTurn,PhysicalWorkerActivity.Other,1_000_000U,
                     node,PhysicalWorkerOccupation.Unassigned,node));
+                origins.Add(id);
             }
             ledger=ledger.RecordAcquisitions(group.Key,(ulong)group.Value.Count);
         }
         var cash=Treasury.DebitVerifiedSuefGrowth(moneyMicro);
         var census=children.Count==0?Workers:new PhysicalWorkerRuntimeState(Workers.Workers.Concat(children),true,true);
+        var efficiency=HumanEfficiency;
+        if(efficiency is not null)
+        {
+            if(efficiency.SourceCycle!=Revision)
+                throw new InvalidOperationException("Growth requires its own verified closing diet before inheritance.");
+            if(children.Count>0) efficiency=efficiency.RecordBirths(children,origins);
+        }
         return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,Warfare,
             census,Transport,cash,CityResidences,EdgeTravels,Constructions,WorkerOrders,ProductiveInfrastructure,
-            ledger,HumanEfficiency,SuefExploration!.AppendNewborns(geography,children),SuefEconomicCloseDigest);
+            ledger,efficiency,SuefExploration!.AppendNewborns(geography,children),SuefEconomicCloseDigest);
     }
 
     internal WorldState PublishVerifiedSuefNextClose(ulong ordinal,string cargoUnitCode,

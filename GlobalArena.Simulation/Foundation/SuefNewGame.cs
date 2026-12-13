@@ -16,6 +16,8 @@ internal sealed record SuefNewGameRules(SuefPhysicalCalendarPolicy Time,
 {
     // Explicit opt-in, no implied production calibration or discovery law.
     internal ulong? MineralYieldMicro { get; init; }
+    // Experimental explicit opt-in only; no calibration inferred.
+    internal SuefNutritionPolicy? Nutrition { get; init; }
 }
 
 // Trusted composition result only. A presentation consumer receives Player,
@@ -65,7 +67,7 @@ internal static class SuefNewGame
             new CommodityId(1U),new CommodityId(2U),
             rules.MineralYieldMicro is { } yield?new SuefMineralProduction(geography,yield):null);
         var founders=PlaceFounders(geography,primary,roster);
-        var genesis=Session.Create(geography,roster,founders);
+        var genesis=Session.Create(geography,roster,founders,rules.Nutrition);
         primary.Require(genesis.Current,rules.Settlement.Demand);
         var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,
             primaryProduction:primary,automaticIdleAllocation:true,automaticLocalEvents:true,

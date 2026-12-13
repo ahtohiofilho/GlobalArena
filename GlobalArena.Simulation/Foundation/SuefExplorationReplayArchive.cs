@@ -14,6 +14,7 @@ public static class SuefExplorationReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFR1");
     public const uint FormatVersion=1U;
+    public const uint NutritionFormatVersion=2U;
     // Defensive archive reader/writer limit, not a game population or turn rule.
     private const int MaxRows=1_000_000;
 
@@ -33,11 +34,16 @@ public static class SuefExplorationReplayArchive
         RequireCount(steps.Count);
         using var writer=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
         writer.Write(Magic);
-        writer.Write(FormatVersion);
+        writer.Write(genesis.HumanEfficiency is null?FormatVersion:NutritionFormatVersion);
         writer.Write(SuefExplorationRuntimeState.PolicyVersion);
         writer.Write(binding.WorldSignatureFormatVersion);
         writer.Write(Convert.FromHexString(binding.WorldSignatureSha256Hex));
         WriteHash(writer,hasher.Compute(genesis));
+        if(genesis.HumanEfficiency is { } nutrition)
+        {
+            writer.Write(nutrition.SubsistenceMicroPerWholeGood);
+            writer.Write(nutrition.BetaNumerator); writer.Write(nutrition.BetaDenominator);
+        }
         writer.Write(genesis.Civilizations.Records.Count);
         foreach(var row in genesis.Civilizations.Records)
         {
@@ -77,13 +83,17 @@ public static class SuefExplorationReplayArchive
         using var reader=new BinaryReader(source,Encoding.UTF8,leaveOpen:true);
         try
         {
-            if (!ReadExact(reader,Magic.Length).SequenceEqual(Magic) ||
-                reader.ReadUInt32()!=FormatVersion ||
+            if(!ReadExact(reader,Magic.Length).SequenceEqual(Magic))
+                throw new InvalidDataException("Invalid SUEF archive magic.");
+            uint format=reader.ReadUInt32();
+            if ((format!=FormatVersion && format!=NutritionFormatVersion) ||
                 reader.ReadUInt32()!=SuefExplorationRuntimeState.PolicyVersion ||
                 reader.ReadInt32()!=SuefPreparedWorldGeography.SignatureFormatVersion ||
                 !ReadExact(reader,32).SequenceEqual(Convert.FromHexString(geography.Sha256Hex)))
                 throw new InvalidDataException("Archive does not match SUEF format, policy or exact geography.");
             var expectedGenesis=ReadHash(reader);
+            var nutrition=format==NutritionFormatVersion
+                ? new SuefNutritionPolicy(reader.ReadUInt64(),reader.ReadUInt64(),reader.ReadUInt64()):null;
             var civilizationCount=ReadCount(reader);
             var civilizations=new List<CivilizationRuntimeRecord>();
             for(int i=0;i<civilizationCount;i++)
@@ -114,7 +124,7 @@ public static class SuefExplorationReplayArchive
                     birthWaitTurns:birth==ulong.MaxValue?null:birth));
             }
             var session=Session.Create(geography,new CivilizationRuntimeState(civilizations),
-                new PhysicalWorkerRuntimeState(workers,true,true));
+                new PhysicalWorkerRuntimeState(workers,true,true),nutrition);
             var hasher=new CanonicalWorldStateHasher();
             if (hasher.Compute(session.Genesis)!=expectedGenesis)
                 throw new InvalidDataException("Archive genesis hash mismatch.");

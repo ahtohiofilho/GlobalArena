@@ -28,30 +28,35 @@ internal sealed class SuefFirstEconomicPublication
     // second market solve, new canonical state or caller-supplied receipts.
     // Post-close newborns have no own diet until their first actual close.
     internal SuefNutritionReading ReadNutrition(ulong conversion,ulong betaNumerator,ulong betaDenominator)
+        => ReadClosingNutrition(State,Witness,Economic.Ordinal,conversion,betaNumerator,betaDenominator,
+            Witness.GrowthReservations.Sum(r=>r.Parents.Count));
+
+    private static SuefNutritionReading ReadClosingNutrition(WorldState state,SuefTimedCloseWitness witness,
+        ulong ordinal,ulong conversion,ulong betaNumerator,ulong betaDenominator,int excludedBirths)
     {
         if(conversion==0UL || betaDenominator==0UL)
             throw new ArgumentOutOfRangeException(nameof(conversion));
         var foods=Enumerable.Range(3,6).Select(i=>new CommodityId((uint)i)).ToArray();
-        if(Witness.Provider.PrimaryProduction is null ||
-            !foods.All(Witness.Settlement.Demand.Commodities.Contains))
+        if(witness.Provider.PrimaryProduction is null ||
+            !foods.All(witness.Settlement.Demand.Commodities.Contains))
             throw new InvalidOperationException("Nutrition requires the bound six-crop market.");
-        var times=Witness.Timeline.GroupBy(s=>s.Worker).ToDictionary(g=>g.Key,
+        var times=witness.Timeline.GroupBy(s=>s.Worker).ToDictionary(g=>g.Key,
             g=>g.Aggregate(0UL,(sum,s)=>checked(sum+s.DurationMicro)));
-        var census=State.Workers.Workers.Where(w=>times.ContainsKey(w.Id)).ToArray();
+        var census=state.Workers.Workers.Where(w=>times.ContainsKey(w.Id)).ToArray();
         if(census.Length!=times.Count || times.Values.Any(t=>t!=1_000_000UL) ||
-            State.Workers.Workers.Count-census.Length!=Witness.GrowthReservations.Sum(r=>r.Parents.Count))
+            state.Workers.Workers.Count-census.Length!=excludedBirths)
             throw new InvalidOperationException("Nutrition must cover the closing census, excluding post-close births.");
         var intake=FoundationSettledFoodIntake.AttributeByPresence(census,
-            Witness.Timeline.Select(s=>(s.Worker,s.Node,(ulong)s.DurationMicro)),
-            Witness.Lines.Select(l=>(l.Buyer,l.BuyerTile,l.Commodity,l.GoodsMicro)),foods,
-            food=>Witness.Supply.Where(l=>l.Commodity==food)
+            witness.Timeline.Select(s=>(s.Worker,s.Node,(ulong)s.DurationMicro)),
+            witness.Lines.Select(l=>(l.Buyer,l.BuyerTile,l.Commodity,l.GoodsMicro)),foods,
+            food=>witness.Supply.Where(l=>l.Commodity==food)
                 .Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)));
         var grouped=intake.ToLookup(r=>r.Worker);
         var records=census.Select(w=>new FoundationWorkerEfficiencyRecord(w.Id,w.Owner,
             FoundationRootNutritionFixedPoint.Evaluate(times[w.Id],grouped[w.Id].Select(r=>
                 new FoundationRootNutritionInput(r.Commodity,r.ConsumedMicro,conversion)),
                 betaNumerator,betaDenominator).EfficiencyMicro)).ToArray();
-        return new(Economic.Ordinal,Array.AsReadOnly(intake),Array.AsReadOnly(records));
+        return new(ordinal,Array.AsReadOnly(intake),Array.AsReadOnly(records));
     }
 
     internal static SuefFirstEconomicPublication Publish(Session session,SuefTimedCloseWitness expected)
@@ -74,6 +79,15 @@ internal sealed class SuefFirstEconomicPublication
         var state=verified.Economic.Ordinal==1UL
             ? ending.PublishVerifiedSuefFirstClose(code,credits,digest)
             : ending.PublishVerifiedSuefNextClose(verified.Economic.Ordinal,code,credits,digest);
+        if(ending.HumanEfficiency is { } efficiency)
+        {
+            if(!ReferenceEquals(verified.Physical.Beginning.HumanEfficiency,efficiency) ||
+                efficiency.SourceCycle!=verified.Economic.Ordinal-1UL)
+                throw new InvalidOperationException("Nutrition requires exact prior-close efficiency.");
+            var reading=ReadClosingNutrition(state,verified.Witness,verified.Economic.Ordinal,
+                efficiency.SubsistenceMicroPerWholeGood,efficiency.BetaNumerator,efficiency.BetaDenominator,0);
+            state=state.RecordAuditedHumanEfficiency(reading.SourceCycle,reading.Records);
+        }
         if(verified.EffectiveProvider.PurchasedGrowth is { } growth)
             state=state.PublishVerifiedSuefGrowth(ending,verified.EffectiveProvider.Geography,growth.InitialMoneyMicro,
                 verified.Witness.GrowthReservations.ToDictionary(r=>r.Owner,r=>r.MoneyMicro),
