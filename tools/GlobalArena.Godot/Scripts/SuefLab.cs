@@ -47,6 +47,7 @@ public partial class SuefLab : Control
     private ConfirmationDialog _exitConfirm=null!;
     private bool _returningToMenu;
     private Label _economySummary=null!;
+    private GridContainer _economyMetrics=null!;
     private TabContainer _economyTabs=null!;
     private VBoxContainer _economyTable=null!,_maintenanceTable=null!;
     private Control _economyChart=null!;
@@ -553,10 +554,18 @@ public partial class SuefLab : Control
             return body;
         }
         var overview=Page("Overview");
+        overview.AddThemeConstantOverride("separation",10);
         _economySummary=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
+        _economySummary.AddThemeFontSizeOverride("font_size",18);
         overview.AddChild(_economySummary);
+        _economyMetrics=new GridContainer {Columns=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        _economyMetrics.AddThemeConstantOverride("h_separation",16);
+        _economyMetrics.AddThemeConstantOverride("v_separation",6);
+        overview.AddChild(_economyMetrics);
+        overview.AddChild(new Label {Text="Money values: up to six decimals, truncated toward zero; chart labels may be compact.",
+            AutowrapMode=TextServer.AutowrapMode.WordSmart});
         overview.AddChild(new Label {Text="Treasury history (last 30 accepted turns) — money by turn"});
-        _economyChart=new Control {CustomMinimumSize=new Vector2(0,180),MouseFilter=MouseFilterEnum.Ignore};
+        _economyChart=new Control {CustomMinimumSize=new Vector2(0,260),MouseFilter=MouseFilterEnum.Ignore};
         overview.AddChild(_economyChart);
         _economyChart.Draw+=DrawEconomicHistory;
         _economyChart.Resized+=()=>_economyChart.QueueRedraw();
@@ -625,7 +634,7 @@ public partial class SuefLab : Control
     {
         var micro=System.Numerics.BigInteger.DivRem(scaled,GlobalArenaMoneyScale.ExactScaledPerMoneyMicro,out var remainder);
         if(micro.IsZero && !remainder.IsZero) return scaled.Sign<0?"-<0.000001":"<0.000001";
-        return (remainder.IsZero?"":"~")+ReportMicro(micro);
+        return ReportMicro(micro);
     }
 
     private static string ChartMoneyReading(System.Numerics.BigInteger scaled)
@@ -633,7 +642,7 @@ public partial class SuefLab : Control
         var micro=System.Numerics.BigInteger.Abs(scaled)/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
         var digits=micro.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if(digits.Length<=12) return MoneyReading(scaled);
-        return "~"+(scaled.Sign<0?"-":"")+digits[0]+"."+digits.Substring(1,2)+"e"+(digits.Length-7);
+        return (scaled.Sign<0?"-":"")+digits[0]+"."+digits.Substring(1,2)+"e"+(digits.Length-7);
     }
     private static string ItemReading(CommodityId item)
         =>FoundationMineralCommodityCatalog.TryGetMineral(item,out var mineral)?mineral.ToString():
@@ -645,14 +654,43 @@ public partial class SuefLab : Control
         _report=_player.EconomicReport();
         var latest=_report.History.LastOrDefault();
         _economySummary.Text=latest is null?"No accepted economic turn yet. End Turn to publish the first results.":
-            $"Turn {latest.Turn} | Population {latest.Population} | Treasury {MoneyReading(latest.CashScaled)}\n"+
-            $"Seller net {MoneyReading(latest.SellerNetScaled)} | Tax {MoneyReading(latest.RevenueTaxScaled)} | Tolls {MoneyReading(latest.TollIncomeScaled)}\n"+
-            $"Infrastructure debits {MoneyReading(latest.InfrastructureDebitScaled)} | Worker purchase debits {MoneyReading(latest.GrowthDebitScaled)}\n"+
-            $"Operating result (booked) {MoneyReading(latest.OperatingResultScaled)} | Maintenance debit {MoneyReading(latest.MaintenanceDebitScaled)}"+
-            (latest.ObservedMaintenanceBurdenScaled is { } burden && !latest.MaintenanceSettled?
-                $" | Observed maintenance {MoneyReading(burden)} (not booked)":"")+"\n"+
-            $"Surviving capital {ReportMicro(latest.SurvivingCapitalMicro)} | Commissioned {ReportMicro(latest.CommissionedCapitalMicro)} | Turn loss {ReportMicro(latest.CapitalLossMicro)}"+
+            $"Turn {latest.Turn} | Population {latest.Population}"+
             (latest.CashScaled.Sign<=0?"\nNew spending unavailable: insufficient cash.":"");
+        foreach(var child in _economyMetrics.GetChildren()) { _economyMetrics.RemoveChild(child); child.QueueFree(); }
+        void Metric(string label,string value,string tooltip)
+        {
+            var panel=new PanelContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};
+            panel.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudFlat(GaGraphiteTokens.Recess,GaGraphiteTokens.Border,3,6,1));
+            _economyMetrics.AddChild(panel);
+            var row=new HBoxContainer();
+            row.AddThemeConstantOverride("separation",8);
+            panel.AddChild(row);
+            var name=new Label {Text=label,SizeFlagsHorizontal=SizeFlags.ExpandFill,
+                AutowrapMode=TextServer.AutowrapMode.WordSmart};
+            name.AddThemeColorOverride("font_color",GaGraphiteTokens.SecondaryText);
+            row.AddChild(name);
+            row.AddChild(new Label {Text=value,TooltipText=tooltip,HorizontalAlignment=HorizontalAlignment.Right});
+        }
+        void MoneyMetric(string label,System.Numerics.BigInteger scaled)
+            =>Metric(label,MoneyReading(scaled),$"Exact accounting scale: {scaled}");
+        void CapitalMetric(string label,System.Numerics.BigInteger micro)
+            =>Metric(label,ReportMicro(micro),$"Exact money micro: {micro}");
+        if(latest is not null)
+        {
+            MoneyMetric("Treasury",latest.CashScaled);
+            MoneyMetric("Operating result (booked)",latest.OperatingResultScaled);
+            MoneyMetric("Seller net",latest.SellerNetScaled);
+            MoneyMetric("Maintenance debit",latest.MaintenanceDebitScaled);
+            MoneyMetric("Tax",latest.RevenueTaxScaled);
+            MoneyMetric("Tolls",latest.TollIncomeScaled);
+            MoneyMetric("Infrastructure debits",latest.InfrastructureDebitScaled);
+            MoneyMetric("Worker purchase debits",latest.GrowthDebitScaled);
+            CapitalMetric("Surviving capital",latest.SurvivingCapitalMicro);
+            CapitalMetric("Commissioned",latest.CommissionedCapitalMicro);
+            CapitalMetric("Turn loss",latest.CapitalLossMicro);
+            if(latest.ObservedMaintenanceBurdenScaled is { } burden && !latest.MaintenanceSettled)
+                MoneyMetric("Observed maintenance (not booked)",burden);
+        }
         foreach(var table in new[]{_economyTable,_maintenanceTable})
             foreach(var child in table.GetChildren()) { table.RemoveChild(child); child.QueueFree(); }
         GridContainer Table(VBoxContainer page,int columns)
@@ -668,13 +706,13 @@ public partial class SuefLab : Control
             {
                 var cell=new Label {Text=columns[i],CustomMinimumSize=new Vector2(i==0?115:92,0),
                     HorizontalAlignment=i==0?HorizontalAlignment.Left:HorizontalAlignment.Right,
-                    TooltipText=columns[i]};
+                    SizeFlagsHorizontal=SizeFlags.ExpandFill,TooltipText=columns[i]};
                 if(header) cell.AddThemeColorOverride("font_color",GaGraphiteTokens.SecondaryText);
                 grid.AddChild(cell);
             }
         }
         void Note(VBoxContainer page,string text)=>page.AddChild(new Label {Text=text,AutowrapMode=TextServer.AutowrapMode.WordSmart});
-        Note(_economyTable,"Latest close — own commodity flows in goods; seller net in money. ~ denotes sub-micro rounding.");
+        Note(_economyTable,"Latest close — own commodity flows in goods; seller net in money (up to six decimals, truncated toward zero).");
         if(latest is null) Note(_economyTable,"No accepted economic turn yet.");
         else
         {
@@ -701,6 +739,11 @@ public partial class SuefLab : Control
         _economyChart.QueueRedraw();
         _economyDialog.PopupCenteredClamped(new Vector2I(900,620),0.90f);
     }
+
+    private bool HasEconomicMetric(string label)
+        =>_economyMetrics.GetChildren().OfType<PanelContainer>()
+            .Any(p=>p.GetChild(0) is HBoxContainer row &&
+                row.GetChild(0) is Label name && name.Text==label);
 
     private void OpenOrders()
     {
@@ -1624,8 +1667,8 @@ public partial class SuefLab : Control
                             !r.UnmetMicro.HasValue || !r.ExcessMicro.HasValue))
                         throw new InvalidOperationException("Integrated sustainability report lacks accepted settlement evidence.");
                     _economy.EmitSignal(Button.SignalName.Pressed);
-                    if(!_economyDialog.Visible || !_economySummary.Text.Contains("Maintenance debit") ||
-                        !_economySummary.Text.Contains("Surviving capital") ||
+                    if(!_economyDialog.Visible || !HasEconomicMetric("Maintenance debit") ||
+                        !HasEconomicMetric("Surviving capital") ||
                         !_maintenanceTable.GetChildren().OfType<GridContainer>().Any(g=>g.GetChildCount()==5*(report.Commodities.Count+1)))
                         throw new InvalidOperationException("Integrated sustainability dialog missing.");
                     _economyDialog.Hide();
@@ -2184,15 +2227,16 @@ public partial class SuefLab : Control
             if(!_economyDialog.Visible || _report?.History.Count!=4 ||
                 _report.History[^1].CashScaled!=_state.CashScaled || _report.Commodities.Count!=8 ||
                 !_economySummary.Text.Contains("Turn 4") ||
-                !_economySummary.Text.Contains("Operating result (booked)") ||
-                !_economySummary.Text.Contains("Surviving capital") ||
+                !HasEconomicMetric("Operating result (booked)") ||
+                !HasEconomicMetric("Surviving capital") ||
                 _report.History[^1].SurvivingCapitalMicro!=2UL ||
                 _report.History[^1].MaintenanceSettled)
                 throw new InvalidOperationException("Accepted economic report missing.");
             if(ReportMicro(0)!="0" || ReportMicro(-1234567890)!="-1,234.56789" ||
                 ReportMicro(1)!="0.000001" ||
                 MoneyReading(GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)!="0.000001" ||
-                ChartMoneyReading((System.Numerics.BigInteger)GlobalArenaMoneyScale.ExactScaledPerMoneyMicro*1_000_000_000_000_000L)!="~1.00e9")
+                ChartMoneyReading((System.Numerics.BigInteger)GlobalArenaMoneyScale.ExactScaledPerMoneyMicro*1_000_000_000_000_000L)!="1.00e9" ||
+                MoneyReading(GlobalArenaMoneyScale.ExactScaledPerMoneyMicro*2+1)!="0.000002")
                 throw new InvalidOperationException("Economic display scale or sign mismatch.");
             var economyState=_state;
             var economyReport=_report;
@@ -2211,6 +2255,7 @@ public partial class SuefLab : Control
             _economyDialog.Hide();
             GD.Print("GA_SUEF_RECE4_REPORT_PASS tabs=true separate=true read_only=true");
             GD.Print("GA_SUEF_RECE5_FORMAT_PASS scale=true sign=true micro=true chart_compact=true");
+            GD.Print("GA_SUEF_RECG3_PANEL_PASS metrics=true formatting=true separate=true");
             if(_orders.Text!="Orders (0)" || !_ordersReadout.Text.Contains("Edge funding: 0 | Edge work: 0"))
                 throw new InvalidOperationException("Published orders not cleared from summary.");
             _orders.EmitSignal(Button.SignalName.Pressed);
