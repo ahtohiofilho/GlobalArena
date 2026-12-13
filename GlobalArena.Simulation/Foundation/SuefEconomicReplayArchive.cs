@@ -99,6 +99,11 @@ internal static class SuefEconomicReplayArchive
             { w.Write((byte)row.Source); w.Write(row.Commodity.Value); w.Write(row.StartCapitalMoneyMicro);
               w.Write(row.EndCapitalMoneyMicro); w.Write(row.AdvancedMicroGoodsPerWholeCapital); }
         }
+        if(provider.CapitalTrackingInertiaDenominator is { } denominator)
+        {
+            w.Write("GA-SUEF-CAPITAL-TRACKING-V1");
+            w.Write(denominator);
+        }
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 
