@@ -19,9 +19,12 @@ internal sealed class SuefFirstEconomicPublication
     internal WorldStateHash Hash { get; }
     internal SuefTimedCloseWitness Witness { get; }
     internal SuefEconomicCycle Economic { get; }
-    private SuefFirstEconomicPublication(WorldState state,SuefTimedCloseWitness witness,SuefEconomicCycle economic)
+    internal SuefRealizedMaintenance.Reading? Maintenance { get; }
+    private SuefFirstEconomicPublication(WorldState state,SuefTimedCloseWitness witness,SuefEconomicCycle economic,
+        SuefRealizedMaintenance.Reading? maintenance)
     {
-        State=state; Witness=witness; Economic=economic; Hash=new CanonicalWorldStateHasher().Compute(state);
+        State=state; Witness=witness; Economic=economic; Maintenance=maintenance;
+        Hash=new CanonicalWorldStateHasher().Compute(state);
     }
 
     // On demand from an accepted publication: no retained physical fork,
@@ -93,7 +96,8 @@ internal sealed class SuefFirstEconomicPublication
                 verified.Witness.GrowthReservations.ToDictionary(r=>r.Owner,r=>r.MoneyMicro),
                 verified.Witness.GrowthReservations.ToDictionary(r=>r.Owner,r=>(IReadOnlyList<PhysicalWorkerId>)
                     Array.AsReadOnly(r.Parents.Select(p=>p.Worker).ToArray())));
-        return new(state,verified.Witness,verified.Economic);
+        var maintenance=verified.Physical.InstalledDemand is not null?SuefRealizedMaintenance.Read(verified):null;
+        return new(state,verified.Witness,verified.Economic,maintenance);
     }
 
     // Deterministic evidence commitment; no policy object identity or
