@@ -732,6 +732,15 @@ public partial class SuefLab : Control
     {
         var owners=Enumerable.Range(1,7).Select(i=>new CivilizationId((ulong)i)).ToArray();
         bool minerals=!smoke && System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_MINERALS")=="1";
+        bool sustainability=!smoke && System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_SUSTAINABILITY")=="1";
+        if(sustainability && !minerals)
+            throw new InvalidOperationException("Experimental sustainability requires GA_SUEF_LAB_MINERALS=1.");
+        var inventory=sustainability?FoundationInventoryDemandPolicy.CreateMaturingCandidate():null;
+        var loss=inventory is null?null:new SuefCapitalLossPreviewPolicy(
+            inventory.Coefficients.Select(r=>(r.Source,r.Commodity))
+                .Concat(inventory.Transitions.Select(r=>(r.Source,r.Commodity))).Distinct()
+                .Select(r=>new SuefCapitalLossAudit.Weight(r.Source,r.Commodity,1UL)),
+            new SuefCapitalDegradationResponse.Inertia(1UL,10UL),applyExperimentalLoss:true);
         var basicItems=Enumerable.Range(1,8).Select(i=>new CommodityId((uint)i));
         var items=(minerals?basicItems.Concat(FoundationMineralCommodityCatalog.Commodities):basicItems)
             .OrderBy(i=>i.Value).ToArray();
@@ -761,7 +770,10 @@ public partial class SuefLab : Control
                 // The normal QA session uses the already accepted REC-A2
                 // coefficients for both ordinary playable catalogs.
                 // Preserve the historical tiny-price UI smoke fixture.
-                Nutrition=smoke?null:new SuefNutritionPolicy(1_000_000UL,11UL,25UL)
+                Nutrition=smoke?null:new SuefNutritionPolicy(1_000_000UL,11UL,25UL),
+                InventoryDemand=inventory,
+                CapitalLossPolicy=loss,
+                SettleExperimentalMaintenance=sustainability
             };
         var options=new SuefNewWorldOptions(20261013UL,new GoldbergParameters(48,0),
             new GoldbergParameters(8,0),35,new SuefRetentionProjectionProfile(500_000,50_000),500_000L);
@@ -1168,6 +1180,7 @@ public partial class SuefLab : Control
         {
             for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             bool minerals=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_MINERALS")=="1";
+            bool sustainability=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_SUSTAINABILITY")=="1";
             int commodityCount=minerals?20:8;
             if(_state.Turn!=0UL || _state.Workers.Count!=1 ||
                 _state.Workers[0].Occupation!=PhysicalWorkerOccupation.Agriculture ||
@@ -1184,6 +1197,21 @@ public partial class SuefLab : Control
                 if(report.History.Count!=(int)turn || report.Commodities.Count!=commodityCount ||
                     report.History[^1].CashScaled!=_state.CashScaled)
                     throw new InvalidOperationException("Nutrition profile economic report mismatch.");
+                if(sustainability)
+                {
+                    var last=report.History[^1];
+                    if(!last.MaintenanceSettled || last.ObservedMaintenanceBurdenScaled!=last.MaintenanceDebitScaled ||
+                        report.Commodities.Any(r=>!r.ReceivedMicro.HasValue || !r.MaintainedMicro.HasValue ||
+                            !r.UnmetMicro.HasValue || !r.ExcessMicro.HasValue))
+                        throw new InvalidOperationException("Integrated sustainability report lacks accepted settlement evidence.");
+                    _economy.EmitSignal(Button.SignalName.Pressed);
+                    if(!_economyDialog.Visible || !_economySummary.Text.Contains("Maintenance debit") ||
+                        !_economySummary.Text.Contains("Surviving capital") ||
+                        !_economyTable.GetChildren().OfType<Label>().Any(l=>l.Text.Contains("Realized maintenance")))
+                        throw new InvalidOperationException("Integrated sustainability dialog missing.");
+                    _economyDialog.Hide();
+                    GD.Print($"GA_SUEF_RECC7B_CLOSE turn={turn} booked=true receipts=true dialog=true");
+                }
                 if(minerals)
                 {
                     var ownTile=_state.Tiles.Single(t=>t.Tile==_state.Workers[0].Tile);
@@ -1193,6 +1221,8 @@ public partial class SuefLab : Control
                 }
                 else GD.Print($"GA_SUEF_RECA4B_CLOSE turn={turn} own_h={h} default_profile=true");
             }
+            if(sustainability)
+                GD.Print("GA_SUEF_RECC7B_PASS turns=2 integrated=true actual_dialog=true");
             if(minerals)
                 GD.Print("GA_SUEF_RECA5C_PASS turns=2 minerals=true nutrition=true native_callback=true report=true");
             else GD.Print("GA_SUEF_RECA4B_PASS turns=2 default_profile=true own_h=true native_callback=true");

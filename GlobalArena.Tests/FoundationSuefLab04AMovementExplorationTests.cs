@@ -4672,6 +4672,27 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(coupledThirdC6C.Hash,genesisHasher.Compute(coupledC6C.Current));
         Console.WriteLine("RECC7A owner_only=true signed_cash=true actual_debit=true capital_loss=true material_receipts=true replay_equal=true read_only=true");
 
+        // REC-C7B: use the actual prepared new-game composition, with
+        // the same tested diagnostic inventory, weights and inertia.
+        var integratedRulesC7B=mineralNutritionRulesA4C with {
+            InventoryDemand=policyB1,CapitalLossPolicy=livePolicyC5C,SettleExperimentalMaintenance=true
+        };
+        var integratedGameC7B=SuefNewGame.StartPrepared(preparedWorld,integratedRulesC7B,
+            newRoster12B,founderOwner,newAi12B);
+        Assert.Same(policyB1,integratedGameC7B.Session.CurrentProvider.InventoryDemand);
+        Assert.Same(livePolicyC5C,integratedGameC7B.Session.CurrentProvider.CapitalLossPreviewPolicy);
+        Assert.True(integratedGameC7B.Session.CurrentProvider.SettleExperimentalMaintenance);
+        Assert.Equal<ulong?>(10UL,integratedGameC7B.Session.CurrentProvider.CapitalTrackingInertiaDenominator);
+        Assert.Equal(mineralNutritionGameA4C.Session.Current.Workers.Workers.ToArray(),
+            integratedGameC7B.Session.Current.Workers.Workers.ToArray());
+        Assert.Null(mineralNutritionGameA4C.Session.CurrentProvider.InventoryDemand);
+        Assert.Null(mineralNutritionGameA4C.Session.CurrentProvider.CapitalLossPreviewPolicy);
+        Assert.False(mineralNutritionGameA4C.Session.CurrentProvider.SettleExperimentalMaintenance);
+        Assert.Throws<ArgumentException>(()=>SuefNewGame.StartPrepared(preparedWorld,
+            mineralNutritionRulesA4C with {SettleExperimentalMaintenance=true},newRoster12B,founderOwner,newAi12B));
+        Console.WriteLine("RECC7B composition=true explicit_opt_in=true default_unchanged=true no_new_world=true");
+
+
 
 
 
