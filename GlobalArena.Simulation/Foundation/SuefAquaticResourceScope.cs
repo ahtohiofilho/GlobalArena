@@ -553,8 +553,7 @@ internal sealed class SuefAquaticResourceScope
             ArgumentNullException.ThrowIfNull(checkpoint);
             var surcharge=checkpoint.ReadSurcharges();
             var memory=checkpoint.ReadResiduals();
-            var old=FoundationLogisticsResourceCongestionPreview.Next(checkpoint.Profiles,
-                Array.Empty<FoundationLogisticsResourceLoad>(),1U).Select(q=>
+            var old=checkpoint.Profiles.Select(p=>FoundationLogisticsResourceCongestionPreview.RebaseOpening(p)).Select(q=>
                     surcharge.TryGetValue(q.Profile.Resource,out var r)
                         ? q with { ForwardNextSurchargeHalfMicro=r.Forward,ReverseNextSurchargeHalfMicro=r.Reverse }
                         : q).ToArray();
@@ -589,16 +588,12 @@ internal sealed class SuefAquaticResourceScope
                     throw new ArgumentException("Incompatible learning reference across openings.");
                 references[p.Key]=p.Value;
             }
-            // Recompute effective capacity from current activated capital.
-            // Zero-load base is only a profile validation/capacity reading,
-            // not a second historical update. Copy the exact old surcharge.
-            var quotes=FoundationLogisticsResourceCongestionPreview.Next(_profiles.Values,
-                Array.Empty<FoundationLogisticsResourceLoad>(),1U).Select(q=>
-                    old.TryGetValue(q.Profile.Resource,out var prior)
-                        ? q with { ObservedCargoMicro=prior.ObservedCargoMicro,
-                            ForwardNextSurchargeHalfMicro=prior.ForwardNextSurchargeHalfMicro,
-                            ReverseNextSurchargeHalfMicro=prior.ReverseNextSurchargeHalfMicro }
-                        : q)
+            // Recompute capacity from surviving capital, but preserve the
+            // lagged absolute surcharge and learning exactly. A reduction
+            // in stock is not itself an observation of cargo; only Next
+            // updates congestion once from the next audited actual loads.
+            var quotes=_profiles.Values.Select(p=>
+                    FoundationLogisticsResourceCongestionPreview.RebaseOpening(p,old.GetValueOrDefault(p.Resource)))
                 .Concat(previousQuotes.Where(q=>!_profiles.ContainsKey(q.Profile.Resource)))
                 .OrderBy(q=>q.Profile.Resource.Kind).ThenBy(q=>q.Profile.Resource.Primary)
                 .ThenBy(q=>q.Profile.Resource.Secondary).ToArray();
