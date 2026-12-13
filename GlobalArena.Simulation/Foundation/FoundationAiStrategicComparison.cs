@@ -82,7 +82,12 @@ internal static class FoundationAiStrategicComparison
         ArgumentNullException.ThrowIfNull(preference);
         ArgumentNullException.ThrowIfNull(preference.Payback);
         if(preference.ComparisonHorizonMicro==0UL || cashScaled.Sign<0 ||
-            Enum.GetValues<FoundationEconomicOpportunityKind>().Any(k=>preference.Payback.MaximumFor(k)==0UL))
+            // This historical comparator only combines these three kinds.
+            // The later SUEF demographic opportunity has its own comparator
+            // and does not acquire an invented legacy payback parameter.
+            preference.Payback.ExpansionMaximumMicro==0UL ||
+            preference.Payback.LogisticsMaximumMicro==0UL ||
+            preference.Payback.ProductiveMaximumMicro==0UL)
             throw new ArgumentException("Invalid strategic preference or cash.");
         if(inventory.Select(c=>c.Key).Distinct().Count()!=inventory.Count)
             throw new ArgumentException("Ambiguous strategic candidate identity.");
