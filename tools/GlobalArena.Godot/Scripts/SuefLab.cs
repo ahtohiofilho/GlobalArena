@@ -1199,6 +1199,9 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Calibration baseline requires the integrated sustainability profile.");
             if(paidGrowth && (!baseline || !cropSensitivity))
                 throw new InvalidOperationException("Paid growth diagnostic requires the D2 sensitivity profile.");
+            bool specialization=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_SPECIALIZATION")=="1";
+            if(specialization && !paidGrowth)
+                throw new InvalidOperationException("Specialization control requires the D3 paid growth diagnostic.");
             // Evidence only: no purchase, occupation change or investment
             // is submitted for the human. Other civilizations keep the
             // normal playable AI policy, without any added AI budgets.
@@ -1324,16 +1327,40 @@ public partial class SuefLab : Control
                             throw new InvalidOperationException("Purchase draft mutated accepted opening.");
                         GD.Print($"GA_SUEF_RECD3_ORDER opening=5 cash_scaled={before} quantity=1 price_micro=1000000");
                     }
+                    if(specialization && turn==7UL)
+                    {
+                        var parent=_state.Workers.Single(w=>w.Worker.Value==1UL);
+                        var newborn=_state.Workers.Single(w=>w.Worker!=parent.Worker);
+                        var before=_state.CashScaled;
+                        if(_state.Turn!=6UL || parent.Occupation!=PhysicalWorkerOccupation.Agriculture ||
+                            !_player.ProductionChoices(newborn.Worker).Any(c=>c.Occupation==PhysicalWorkerOccupation.Agriculture&&c.Commodity==parent.Commodity))
+                            throw new InvalidOperationException("Specialization control requires the local founder crop as a viable newborn choice.");
+                        _player.QueueProduction(newborn.Worker,PhysicalWorkerOccupation.Agriculture,parent.Commodity);
+                        Refresh();
+                        if(_state.CashScaled!=before || _state.Workers.Count!=2 ||
+                            _state.PendingProduction.Count!=1 || _state.PendingProduction[0].Worker!=newborn.Worker)
+                            throw new InvalidOperationException("Specialization draft mutated accepted opening.");
+                        GD.Print($"GA_SUEF_RECD4_ORDER opening=6 worker={newborn.Worker.Value} item={parent.Commodity.Value} cash_scaled={before}");
+                    }
                     _advance.EmitSignal(Button.SignalName.Pressed);
                     if(_state.Turn!=turn || _turn.Text!=turn.ToString())
                         throw new InvalidOperationException("Calibration baseline did not advance.");
+                    if(specialization && turn==7UL &&
+                        (!_state.Workers.All(w=>w.Occupation==PhysicalWorkerOccupation.Agriculture&&w.Commodity.Value==4U) ||
+                            _state.PendingProduction.Count!=0))
+                        throw new InvalidOperationException("Specialization order was not published at close 7.");
                     if(paidGrowth && turn>=6UL) RecordGrowth(_player.EconomicReport());
                     else RecordBaseline(_player.EconomicReport());
                 }
                 if(paidGrowth)
                 {
                     var history=_player.EconomicReport().History;
-                    GD.Print($"GA_SUEF_RECD3_PASS turns=12 purchase_close=6 population={history[^1].Population} final_cash_scaled={history[^1].CashScaled} final_operating_scaled={history[^1].OperatingResultScaled} next_purchase_micro={_player.Growth.NextPrice.ExactMoneyMicro} diagnostic_only=true");
+                    if(specialization)
+                    {
+                        var specialized=_state.Workers.Count(w=>w.Occupation==PhysicalWorkerOccupation.Agriculture&&w.Commodity.Value==4U);
+                        GD.Print($"GA_SUEF_RECD4_PASS turns=12 purchase_close=6 specialization_close=7 population={history[^1].Population} final_cash_scaled={history[^1].CashScaled} final_operating_scaled={history[^1].OperatingResultScaled} final_founder_crop_workers={specialized} diagnostic_only=true");
+                    }
+                    else GD.Print($"GA_SUEF_RECD3_PASS turns=12 purchase_close=6 population={history[^1].Population} final_cash_scaled={history[^1].CashScaled} final_operating_scaled={history[^1].OperatingResultScaled} next_purchase_micro={_player.Growth.NextPrice.ExactMoneyMicro} diagnostic_only=true");
                 }
                 else GD.Print("GA_SUEF_RECD1_PASS turns=12 passive_founder=true exact_cash=true exact_goods=true diagnostic_only=true");
                 if(cropSensitivity && !paidGrowth)
