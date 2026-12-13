@@ -4493,14 +4493,14 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         foreach(var close in new[]{financeFirstC6A,financeSecondC6A})
         {
             Assert.Equal(close.Economic.Ordinal,close.State.Treasury.LastSuefMaintenanceSettlementCycleOrdinal);
-            Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefMaintenanceSettlementFormatVersion,close.Hash.FormatVersion);
+            Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefSignedMaintenanceSettlementFormatVersion,close.Hash.FormatVersion);
             foreach(var row in close.Sustainability!.Finances)
             {
                 var account=close.State.Treasury.Get(row.Owner);
                 var previous=close==financeFirstC6A?System.Numerics.BigInteger.Zero:
                     financeFirstC6A.State.Treasury.Get(row.Owner).TotalSuefMaintenanceDebitsScaled;
-                Assert.Equal(row.RemainingScaled,account.CashScaled);
-                Assert.Equal(previous+row.CoveredScaled,account.TotalSuefMaintenanceDebitsScaled);
+                Assert.Equal(row.NetBalanceScaled,account.CashScaled);
+                Assert.Equal(previous+row.BurdenScaled,account.TotalSuefMaintenanceDebitsScaled);
                 Assert.Equal(account.TotalSettledEconomicIncomeScaled,account.CashScaled+
                     account.TotalInfrastructureInvestmentScaled+account.TotalDemographicPurchaseDebitsScaled+
                     account.TotalSuefMaintenanceDebitsScaled);
@@ -4518,7 +4518,27 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             preparedWorld,speed10GB,untrackedC3C2,settlementA5,cycle10GC));
         Assert.Null(fifthC3B.State.Treasury.LastSuefMaintenanceSettlementCycleOrdinal);
         Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(sessionB2.Current));
-        Console.WriteLine("RECC6A realized_only=true covered_debit=true consecutive=true unchanged_materials=true replay=true opt_in=true");
+        // Signed budget is displayed, but affordability is zero, including
+        // the no-order quote; authoritative admission cannot use later sales.
+        var negativeBudgetC6B=new SuefGrowthPurchaseBudget(founderOwner,financeSecondC6A.State.Revision,
+            new SuefPurchasedGrowthPricePolicy(1UL),financeSecondC6A.State.PurchasedDemography.Get(founderOwner),
+            -GlobalArenaMoneyScale.ExactScaledPerMoneyMicro,1);
+        Assert.Equal(0UL,negativeBudgetC6B.MaximumPurchasableQuantity);
+        Assert.False(negativeBudgetC6B.Quote(0).CanAddOne);
+        Assert.Equal(-GlobalArenaMoneyScale.ExactScaledPerMoneyMicro,negativeBudgetC6B.Quote(0).RemainingCashScaled);
+        Assert.Throws<ArgumentOutOfRangeException>(()=>negativeBudgetC6B.Order(1));
+        var signedC6B=SuefSustainabilityPressure.EvaluateFinance(founderOwner,-100,70,0,20);
+        Assert.Equal(new System.Numerics.BigInteger(-50),signedC6B.NetBalanceScaled);
+        Assert.Equal(System.Numerics.BigInteger.Zero,signedC6B.CoveredScaled);
+        Assert.Equal(new System.Numerics.BigInteger(20),signedC6B.UncoveredScaled);
+        Assert.Throws<ArgumentException>(()=>SuefSustainabilityPressure.EvaluateFinance(founderOwner,-100,200,1,0));
+        foreach(var row in financeSecondC6A.State.Treasury.Accounts)
+        {
+            var quote=financeSessionC6A.PreviewGrowthBudget(row.Civilization).Quote(0);
+            Assert.Equal(row.CashScaled,quote.RemainingCashScaled);
+            if(row.CashScaled.Sign<=0) Assert.False(quote.CanAddOne);
+        }
+        Console.WriteLine("RECC6B signed_balance=true full_burden=true blocked_budget=true recovery_contract=true replay=true opt_in=true");
 
 
 

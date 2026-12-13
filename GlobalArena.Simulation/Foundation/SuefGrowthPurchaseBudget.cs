@@ -28,12 +28,12 @@ internal sealed class SuefGrowthPurchaseBudget
         SuefPurchasedGrowthPricePolicy price,FoundationPurchasedDemographyAccount account,
         BigInteger availableCashScaled,int eligibleWorkerCount)
     {
-        if(owner!=account.Civilization || !owner.IsValid || availableCashScaled.Sign<0 || eligibleWorkerCount<0)
+        if(owner!=account.Civilization || !owner.IsValid || eligibleWorkerCount<0)
             throw new ArgumentException("Invalid owner purchase budget.");
         Owner=owner; OpeningRevision=openingRevision; _price=price; _account=account;
         AvailableCashScaled=availableCashScaled; EligibleWorkerCount=eligibleWorkerCount;
         // C0*2^p*(2^q-1)<=cash => q<=floor(log2(1+floor(cash/C0/2^p))).
-        var normalized=availableCashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro/price.InitialMoneyMicro;
+        var normalized=BigInteger.Max(BigInteger.Zero,availableCashScaled)/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro/price.InitialMoneyMicro;
         if(!normalized.IsZero && account.PurchasedWorkers<(ulong)normalized.GetBitLength())
         {
             var atNextPrice=normalized>>checked((int)account.PurchasedWorkers);
@@ -46,7 +46,7 @@ internal sealed class SuefGrowthPurchaseBudget
         if(pendingQuantity>MaximumPurchasableQuantity)
             throw new ArgumentOutOfRangeException(nameof(pendingQuantity));
         var money=_price.QuoteBatchWithinBudget(_account,pendingQuantity,
-            AvailableCashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)
+            BigInteger.Max(BigInteger.Zero,AvailableCashScaled)/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)
             ?? throw new InvalidOperationException("Purchase budget is inconsistent.");
         ulong exponent=checked(_account.PurchasedWorkers+pendingQuantity);
         // Materialize ordinary and affordable prices. For extreme history

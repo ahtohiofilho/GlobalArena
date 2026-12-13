@@ -1326,7 +1326,8 @@ public sealed partial class WorldState
                 treasury.Accounts.Count != civilizationIds.Count ||
                 treasury.Accounts.Any(account =>
                     !civilizationIds.Contains(account.Civilization) ||
-                    (account.CashScaled.Sign < 0 && !treasury.LastNavalSettlementCycleOrdinal.HasValue) ||
+                    (account.CashScaled.Sign < 0 && !treasury.LastNavalSettlementCycleOrdinal.HasValue &&
+                        !(worldBinding.IsSuefWorld && treasury.LastSuefMaintenanceSettlementCycleOrdinal.HasValue)) ||
                     account.TotalNavalFareDebitsScaled.Sign < 0 ||
                     (account.TotalNavalFareDebitsScaled.Sign != 0 && !treasury.LastNavalSettlementCycleOrdinal.HasValue) ||
                     account.TotalInfrastructureInvestmentScaled.Sign < 0 ||

@@ -310,7 +310,8 @@ public sealed class CivilizationTreasuryRuntimeState
     }
 
     // Verified SUEF publication only, after pre-sale growth reservations
-    // and ordinary credits. No negative cash or debt carry-forward.
+    // and ordinary credits. Full realized burden may create a signed
+    // balance; voluntary spending still requires sufficient real cash.
     internal CivilizationTreasuryRuntimeState DebitVerifiedSuefMaintenance(ulong ordinal,
         IReadOnlyDictionary<CivilizationId,BigInteger> realizedBurdens)
     {
@@ -319,13 +320,13 @@ public sealed class CivilizationTreasuryRuntimeState
             (LastSuefMaintenanceSettlementCycleOrdinal is { } prior ? ordinal!=checked(prior+1UL) : ordinal!=1UL) ||
             LastSettledFreightQuotes.Count!=0 || LastNavalSettlementCycleOrdinal.HasValue ||
             realizedBurdens.Count!=Accounts.Count || Accounts.Any(a=>
-                !realizedBurdens.TryGetValue(a.Civilization,out var burden) || burden.Sign<0 || a.CashScaled.Sign<0))
+                !realizedBurdens.TryGetValue(a.Civilization,out var burden) || burden.Sign<0))
             throw new InvalidOperationException("Maintenance settlement requires one consecutive complete verified SUEF close.");
         var next=Accounts.Select(a=>
         {
-            var covered=BigInteger.Min(a.CashScaled,realizedBurdens[a.Civilization]);
-            return a with {CashScaled=a.CashScaled-covered,
-                TotalSuefMaintenanceDebitsScaled=a.TotalSuefMaintenanceDebitsScaled+covered};
+            var burden=realizedBurdens[a.Civilization];
+            return a with {CashScaled=a.CashScaled-burden,
+                TotalSuefMaintenanceDebitsScaled=a.TotalSuefMaintenanceDebitsScaled+burden};
         }).ToArray();
         return new(this,next,ordinal,LastSettledCargoUnitCode!,LastSettledFreightQuotes.ToArray(),
             suefMaintenanceOrdinal:ordinal);

@@ -17,19 +17,23 @@ internal static class SuefSustainabilityPressure
     internal sealed record Finance(CivilizationId Owner,BigInteger CashBeforeCreditScaled,
         BigInteger CreditScaled,BigInteger ReservedGrowthScaled,BigInteger BurdenScaled,
         BigInteger AvailableScaled,BigInteger OperatingResultScaled,BigInteger CoveredScaled,
-        BigInteger RemainingScaled,BigInteger UncoveredScaled);
+        BigInteger RemainingScaled,BigInteger UncoveredScaled)
+    {
+        // Signed actual balance if the entire realized burden is booked.
+        internal BigInteger NetBalanceScaled=>AvailableScaled-BurdenScaled;
+    }
     internal sealed record Reading(ulong SourceCycle,IReadOnlyList<Material> Materials,
         IReadOnlyList<Finance> Finances);
 
     internal static Finance EvaluateFinance(CivilizationId owner,BigInteger cash,BigInteger credit,
         BigInteger growth,BigInteger burden)
     {
-        if(!owner.IsValid || cash.Sign<0 || credit.Sign<0 || growth.Sign<0 ||
-            growth>cash || burden.Sign<0)
+        if(!owner.IsValid || credit.Sign<0 || growth.Sign<0 ||
+            growth>BigInteger.Max(BigInteger.Zero,cash) || burden.Sign<0)
             throw new ArgumentException("Maintenance finance requires actual nonnegative amounts and reserved pre-sale growth.");
         var available=cash-growth+credit;
-        var covered=BigInteger.Min(available,burden);
-        var remaining=available-covered;
+        var covered=BigInteger.Min(BigInteger.Max(BigInteger.Zero,available),burden);
+        var remaining=BigInteger.Max(BigInteger.Zero,available-covered);
         var uncovered=burden-covered;
         return new(owner,cash,credit,growth,burden,available,credit-burden,
             covered,remaining,uncovered);
@@ -94,7 +98,7 @@ internal static class SuefSustainabilityPressure
             var credit=account.SellerNetScaled+account.RevenueTaxScaled+account.TollIncomeScaled;
             var row=EvaluateFinance(owner,cash,credit,growth.GetValueOrDefault(owner),burdens.GetValueOrDefault(owner));
             if(row.AvailableScaled!=published.Treasury.Get(owner).CashScaled ||
-                row.RemainingScaled+row.CoveredScaled!=row.AvailableScaled ||
+                row.RemainingScaled+row.CoveredScaled!=BigInteger.Max(BigInteger.Zero,row.AvailableScaled) ||
                 row.CoveredScaled+row.UncoveredScaled!=row.BurdenScaled)
                 throw new InvalidOperationException("Sustainability shadow must reconcile existing cash and burden.");
             finances.Add(row);
