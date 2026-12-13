@@ -8,7 +8,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal enum SuefAiGrowthTrigger
 {
     None=0, FirstAcceptedClose=1, WorkforceChanged=2, LocalEconomicEvent=4,
-    AffordabilityChanged=8, PlanningInputsChanged=16, MigrationReserveChanged=32, ProductiveAffordabilityChanged=64, LogisticsAffordabilityChanged=128
+    AffordabilityChanged=8, PlanningInputsChanged=16, MigrationReserveChanged=32, ProductiveAffordabilityChanged=64, LogisticsAffordabilityChanged=128, NutritionChanged=256
 }
 
 internal sealed record SuefAiGrowthPlanningResult(SuefAiGrowthTrigger Triggers,
@@ -31,7 +31,7 @@ internal static class SuefAiGrowthEventGate
 {
     internal static SuefAiGrowthTrigger Detect(WorldState opening,WorldState? prior,
         SuefFirstEconomicPublication? accepted,CivilizationId owner,
-        SuefPurchasedGrowthPricePolicy price,BigInteger reserve,bool planningInputsChanged,bool compareMigration=false,ulong productiveMoneyMicro=0UL,ulong logisticsMoneyMicro=0UL)
+        SuefPurchasedGrowthPricePolicy price,BigInteger reserve,bool planningInputsChanged,bool compareMigration=false,ulong productiveMoneyMicro=0UL,ulong logisticsMoneyMicro=0UL,uint? nutritionThresholdBasisPoints=null)
     {
         if(accepted is null) return SuefAiGrowthTrigger.None;
         if(!ReferenceEquals(accepted.State,opening))
@@ -46,6 +46,27 @@ internal static class SuefAiGrowthEventGate
         if(!before.SequenceEqual(after) ||
             prior.EdgeTravels.Pending.Any(p=>p.Owner==owner)!=opening.EdgeTravels.Pending.Any(p=>p.Owner==owner))
             result|=SuefAiGrowthTrigger.WorkforceChanged;
+
+        // Use only accepted prior/current H of continuing own workers.
+        // The existing explicit market threshold is reused, not a new
+        // calibration. With no threshold, only zero crossings trigger.
+        // Workforce changes already cover births/removals.
+        if(prior.HumanEfficiency is { AppliesToProduction:true } oldH &&
+            opening.HumanEfficiency is { AppliesToProduction:true } newH)
+        {
+            var oldPeople=prior.Workers.Workers.Where(w=>w.Owner==owner).ToDictionary(w=>w.Id);
+            foreach(var worker in opening.Workers.Workers.Where(w=>w.Owner==owner))
+            {
+                if(!oldPeople.TryGetValue(worker.Id,out var oldWorker)) continue;
+                if(MaterialNutritionChange(oldH.ReadProductionEfficiency(oldWorker,prior.Treasury.LastSettledEconomicCycleOrdinal),
+                    newH.ReadProductionEfficiency(worker,opening.Treasury.LastSettledEconomicCycleOrdinal),
+                    nutritionThresholdBasisPoints))
+                {
+                    result|=SuefAiGrowthTrigger.NutritionChanged;
+                    break;
+                }
+            }
+        }
 
         // Conservative owner footprint: any current or preceding worker
         // node, including travel origins. No scan of undiscovered geography.
@@ -75,5 +96,13 @@ internal static class SuefAiGrowthEventGate
         if(logisticsMoneyMicro>0UL && CanFund(prior,logisticsMoneyMicro)!=CanFund(opening,logisticsMoneyMicro))
             result|=SuefAiGrowthTrigger.LogisticsAffordabilityChanged;
         return result;
+    }
+
+    internal static bool MaterialNutritionChange(BigInteger before,BigInteger after,uint? thresholdBasisPoints)
+    {
+        if(before==after) return false;
+        if(before.IsZero || after.IsZero) return true;
+        return thresholdBasisPoints is { } threshold && threshold>0U &&
+            BigInteger.Abs(after-before)*10_000U>=before*threshold;
     }
 }
