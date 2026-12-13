@@ -1,0 +1,9 @@
+# REC-A5C — Playable mineral nutrition integration
+
+Base #1202 23b7160781004bc0d98adc53000f4c0ad27fb3e3: four green workflows, 2/2 focused contracts; RECA5B actual basic migration with minerals, prior H, no remote ore forecast, and explicit rejection of unassessed ore destination forecasts.
+
+Enable the already exercised nutrition policy and the existing bounded joint migration budget (32 checks) when GA_SUEF_LAB_MINERALS=1 in the ordinary playable SUEF Godot scene. Keep the explicit mineral toggle, eight-item default profile, historical GUI smoke, existing price/demand/technical references, and AI planning horizon unchanged. Existing growth and migration requests become available in the mineral-enabled scene; productive/logistics planners are implemented in the kernel but the scene does not yet supply explicit investment amounts/check budgets for either catalog. Do not invent those inputs in this gate. No persistent mineral memory, remote prospecting, new calibration or canonical format.
+
+Reuse the dedicated actual scene nutrition callback smoke with minerals enabled, not a separate test ruleset. Two real closes check positive own H, twenty-item accepted economic report, cash reconciliation, and resident-local mineral disclosure. Retain basic profile smoke and its original marker. Explicit CI scope suef-mineral-nutrition runs only the combined scene. Existing focused SUEF class selected; unrelated depth/state hash skipped. The scene smoke does not prove a positive assessed-destination ore migration or that every AI action type is selected. No manual homologation, local compile or merge.
+
+After acceptance, maintenance/degradation recovery can proceed without extending this integration cycle indefinitely. Longer-run balance, positive assessed-destination mineral migration evidence and explicit playable AI investment budgets remain tracked limitations.
