@@ -3756,6 +3756,66 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             Assert.Single(builtA5.Witness.Supply,l=>l.Owner==founderOwner&&l.Commodity==localDepositA5.Crop).CapacityMicroPerTurn);
         Console.WriteLine("RECA5A local_mineral_growth=true parent_h=true separate_capital_pool=true mineral_response=true actual_activation=true residual_h=true");
 
+        // REC-B1: project accepted capital without changing any old close.
+        // The diagnostic rate makes even the one-micro-money bank fixture
+        // visible; the historical candidate is audited separately.
+        var diagnosticB1=new FoundationInventoryDemandPolicy(
+            Enum.GetValues<FoundationInventoryDemandSource>().Select(source=>
+                new FoundationInventoryDemandCoefficient(source,wood10GB,2_000_000UL)));
+        var bankOpeningB1=riverSession14C3.Current;
+        var bankHashB1=genesisHasher.Compute(bankOpeningB1);
+        var bankDemandB1=SuefInstalledDemand.Audit(bankOpeningB1,riverSession14C3.CurrentProvider,diagnosticB1);
+        Assert.Equal(2,bankDemandB1.Contributions.Count);
+        Assert.Equal(2,bankDemandB1.Demand.Count);
+        Assert.All(bankDemandB1.Contributions,row=>{
+            Assert.Equal(founderOwner,row.Owner);
+            Assert.Equal(edge14C3,row.Edge);
+            Assert.True(row.RiverBank.HasValue);
+            Assert.Equal(row.RiverBank!.Value,row.Node.FineStrategicCellId);
+            Assert.Equal(FoundationInventoryDemandSource.PortLogistics,row.Source);
+            Assert.Equal(1UL,row.InstalledMoneyMicro);
+            Assert.Equal(2UL,row.DemandMicro);
+        });
+        Assert.Empty(SuefInstalledDemand.Audit(beforeRiver14C3,riverSession14C3.CurrentProvider,diagnosticB1).Demand);
+        Assert.Equal(bankHashB1,genesisHasher.Compute(bankOpeningB1));
+        var coastDemandB1=SuefInstalledDemand.Audit(coastPlayerSession14C2.Current,
+            coastPlayerSession14C2.CurrentProvider,diagnosticB1);
+        var coastRowB1=Assert.Single(coastDemandB1.Contributions);
+        Assert.Equal(Id(coast14C2.Node),coastRowB1.Node);
+        Assert.Equal(FoundationInventoryDemandSource.PortLogistics,coastRowB1.Source);
+        Assert.Null(coastRowB1.RiverBank);
+        Assert.Equal(2UL,coastRowB1.DemandMicro);
+        var groundDemandB1=SuefInstalledDemand.Audit(groundBuilt10FB.State,groundProvider10FB,diagnosticB1);
+        Assert.Equal(2,groundDemandB1.Contributions.Count);
+        Assert.All(groundDemandB1.Contributions,row=>{
+            Assert.Equal(FoundationInventoryDemandSource.GroundLogistics,row.Source);
+            Assert.Null(row.RiverBank);
+            Assert.Equal(row.InstalledMoneyMicro,row.DemandMicro);
+        });
+        Assert.Equal(2,groundDemandB1.Contributions.Select(r=>r.Node).Distinct().Count());
+
+        var policyB1=FoundationInventoryDemandPolicy.CreateMaturingCandidate();
+        Assert.Empty(SuefInstalledDemand.Project(stateA5,providerA5,policyB1).Demand);
+        var installedB1=SuefInstalledDemand.Project(builtA5.State,providerA5,policyB1);
+        Assert.NotEmpty(installedB1.Demand);
+        Assert.All(installedB1.Contributions,row=>{
+            Assert.Equal(targetA5,row.Target);
+            Assert.Equal(founderOwner,row.Owner);
+            Assert.Equal(moneyA5,row.InstalledMoneyMicro);
+            Assert.Null(row.Edge);
+        });
+        foreach(var group in installedB1.Contributions.GroupBy(r=>(r.Owner,r.Node,r.Commodity)))
+        {
+            var floor=checked((ulong)(group.Aggregate(System.Numerics.BigInteger.Zero,(sum,r)=>sum+r.Numerator)/
+                installedB1.Denominator));
+            Assert.Equal(floor,group.Aggregate(0UL,(sum,r)=>checked(sum+r.DemandMicro)));
+            if(floor>0UL) Assert.Equal(floor,Assert.Single(installedB1.Demand,d=>
+                d.Owner==group.Key.Owner&&d.Node==group.Key.Node&&d.Commodity==group.Key.Commodity).DemandMicro);
+        }
+        Assert.Equal(builtA5.Hash,genesisHasher.Compute(builtA5.State));
+        Console.WriteLine("RECB1 installed_demand=true pending_excluded=true bank_identity=true coastal_land=true ground_split=true exact_floor=true read_only=true");
+
+
 
 
         // LAB16A: project the actual accepted mineral history and compare
