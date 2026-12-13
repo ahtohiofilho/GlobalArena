@@ -746,6 +746,27 @@ public partial class SuefLab : Control
         return (micro.Sign<0?"-":"")+(fraction.IsZero?whole.ToString():whole+"."+fraction.ToString("D6").TrimEnd('0'));
     }
 
+    // Operational preview is based on accepted draft intentions, not a
+    // speculative economic close. The committed worker row remains intact.
+    private static string CommittedWorkerActivity(SuefPlayerWorker worker)
+        =>worker.Activity==PhysicalWorkerActivity.Producing?ItemReading(worker.Commodity):worker.Activity.ToString();
+
+    private string PlannedWorkerActivity(SuefPlayerWorker worker)
+    {
+        var id=worker.Worker;
+        foreach(var move in _state.PendingMoves)
+            if(move.Worker==id) return $"Move → {move.Target.FineStrategicCellId.Value} (pending)";
+        if(worker.TravelDestination is { } destination)
+            return $"Moving → {destination.FineStrategicCellId.Value}";
+        var production=_state.PendingProduction.FirstOrDefault(o=>o.Worker==id);
+        if(production is not null) return $"{ItemReading(production.Commodity)} (pending)";
+        var productive=_state.PendingProductiveWork.FirstOrDefault(o=>o.Worker==id);
+        if(productive is not null) return $"Build: {ProductiveName(productive.Target)} (pending)";
+        var ground=_state.PendingGroundWork.FirstOrDefault(o=>o.Worker==id);
+        if(ground is not null) return $"Build: edge {ground.Edge.FineStrategicEdgeId.Value} (pending)";
+        return CommittedWorkerActivity(worker);
+    }
+
     private void RefreshSelection()
     {
         var worker=_actorSelected?_state.Workers.FirstOrDefault(w=>w.Worker==_selected):null;
@@ -766,8 +787,9 @@ public partial class SuefLab : Control
         _productionMenu.Disabled=worker is null || (_productionChoices.Count==0 && pendingProduction is null);
         _productionMenu.Text=pendingProduction is null?"Production":"Production *";
         _unitPortrait.Texture=worker is null?null:GaEntityArt.WorkerFor(_state.Owner.Value);
-        _unitReadout.Text=worker is null?"":worker.Activity==PhysicalWorkerActivity.Producing?ItemReading(worker.Commodity):worker.Activity.ToString();
-        _unitReadout.TooltipText=worker is null?"":$"{worker.Activity} | {worker.Occupation} | Tile {worker.Tile.FineStrategicCellId.Value}";
+        _unitReadout.Text=worker is null?"":PlannedWorkerActivity(worker);
+        _unitReadout.TooltipText=worker is null?"":$"Next planned activity: {_unitReadout.Text}\n"+
+            $"Committed activity: {CommittedWorkerActivity(worker)} | {worker.Occupation} | Tile {worker.Tile.FineStrategicCellId.Value}";
         _move.Disabled=_atlas || worker is null || worker.TravelDestination.HasValue || pendingProduction is not null ||
             _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingGroundWork.Any(o=>o.Worker==_selected);
         _move.TooltipText=_moveArmed?"Move armed: right-click a known adjacent tile":"Move (G)";
@@ -800,7 +822,8 @@ public partial class SuefLab : Control
             _inspector.Title="Worker details";
             _inspector.DialogText=$"Worker: {worker.Worker.Value}\nActivity: {worker.Activity}\nOccupation: {worker.Occupation}\nCurrent tile: {worker.Tile.FineStrategicCellId.Value}\n"+
                 $"Travel destination: {(worker.TravelDestination.HasValue?worker.TravelDestination.Value.FineStrategicCellId.Value.ToString():"None")}\n"+
-                $"Pending movement: {(pending.Length==0?"None":string.Join(", ",pending.Select(m=>m.Target.FineStrategicCellId.Value)))}";
+                $"Pending movement: {(pending.Length==0?"None":string.Join(", ",pending.Select(m=>m.Target.FineStrategicCellId.Value)))}\n"+
+                $"Next planned activity: {PlannedWorkerActivity(worker)}";
         }
         else
         {
@@ -1887,20 +1910,23 @@ public partial class SuefLab : Control
             var openingCash=_state.CashScaled;
             _productionMenu.GetPopup().EmitSignal(PopupMenu.SignalName.IdPressed,1L);
             if(_state.PendingProduction.Count!=1 || _state.Workers.Single(w=>w.Worker==_selected)!=openingWorker ||
-                _state.CashScaled!=openingCash || !_move.Disabled)
-                throw new InvalidOperationException("Production draft changed committed state.");
+                _state.CashScaled!=openingCash || !_move.Disabled ||
+                _unitReadout.Text!=$"{ItemReading(chosen.Commodity)} (pending)" ||
+                !_unitReadout.TooltipText.Contains($"Committed activity: {CommittedWorkerActivity(openingWorker)}"))
+                throw new InvalidOperationException("Production draft preview or committed state failed.");
             _orders.EmitSignal(Button.SignalName.Pressed);
             if(!_ordersReadout.Text.Contains("Production orders: 1"))
                 throw new InvalidOperationException("Production summary missing.");
             _ordersDialog.Hide();
             _productionMenu.GetPopup().EmitSignal(PopupMenu.SignalName.IdPressed,0L);
-            if(_state.PendingProduction.Count!=0 || _move.Disabled)
-                throw new InvalidOperationException("Cancel production did not restore movement.");
+            if(_state.PendingProduction.Count!=0 || _move.Disabled || _unitReadout.Text!=CommittedWorkerActivity(openingWorker))
+                throw new InvalidOperationException("Cancel production did not restore activity and movement.");
             _productionMenu.GetPopup().EmitSignal(PopupMenu.SignalName.IdPressed,1L);
             _advance.EmitSignal(Button.SignalName.Pressed);
             var changedWorker=_state.Workers.Single(w=>w.Worker==_selected);
             if(changedWorker.Occupation!=chosen.Occupation || changedWorker.Commodity!=chosen.Commodity ||
-                changedWorker.Tile!=openingWorker.Tile || _state.PendingProduction.Count!=0)
+                changedWorker.Tile!=openingWorker.Tile || _state.PendingProduction.Count!=0 ||
+                _unitReadout.Text!=ItemReading(chosen.Commodity))
                 throw new InvalidOperationException("Native production change did not publish.");
             if(_state.Turn!=1 || _state.CashScaled.Sign<=0 || _buy.Disabled)
                 throw new InvalidOperationException("First real close or purchase eligibility missing.");
@@ -1968,11 +1994,13 @@ public partial class SuefLab : Control
                 _state.CashScaled!=draftCash || _player.Growth.PendingQuantity!=1UL)
                 throw new InvalidOperationException("Investment draft changed committed state or purchases.");
             _queueWork.EmitSignal(Button.SignalName.Pressed);
-            if(_state.PendingProductiveWork.Count!=1 || !_move.Disabled || _state.CashScaled!=draftCash)
-                throw new InvalidOperationException("Work draft failed or changed committed cash.");
+            if(_state.PendingProductiveWork.Count!=1 || !_move.Disabled || _state.CashScaled!=draftCash ||
+                _unitReadout.Text!=$"Build: {ProductiveName(fundedTarget)} (pending)")
+                throw new InvalidOperationException("Work draft preview failed or changed committed cash.");
             _cancelWork.EmitSignal(Button.SignalName.Pressed);
-            if(_state.PendingProductiveWork.Count!=0 || _move.Disabled)
-                throw new InvalidOperationException("Work cancel failed.");
+            if(_state.PendingProductiveWork.Count!=0 || _move.Disabled ||
+                _unitReadout.Text!=CommittedWorkerActivity(_state.Workers.Single(w=>w.Worker==_selected)))
+                throw new InvalidOperationException("Work cancel did not restore activity.");
             _queueWork.EmitSignal(Button.SignalName.Pressed);
             _cancelFunding.EmitSignal(Button.SignalName.Pressed);
             if(_state.PendingProductiveWork.Count!=0 || _state.PendingProductiveFunding.Count!=0 || _player.Growth.PendingQuantity!=1UL)
@@ -1994,7 +2022,9 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Selection must not schedule movement.");
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.G});
             OnMapGuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Right,Position=target.Center});
-            if(_state.PendingMoves.Count!=1) throw new InvalidOperationException("Map move callback failed.");
+            if(_state.PendingMoves.Count!=1 ||
+                _unitReadout.Text!=$"Move → {target.Tile.State.Tile.FineStrategicCellId.Value} (pending)")
+                throw new InvalidOperationException("Map move callback or activity preview failed.");
             _orders.EmitSignal(Button.SignalName.Pressed);
             if(!_ordersReadout.Text.Contains("Movement orders: 1") ||
                 !_ordersReadout.Text.Contains($"Worker {_selected.Value}:"))
@@ -2002,8 +2032,9 @@ public partial class SuefLab : Control
             _ordersDialog.Hide();
             _cancelMove.EmitSignal(Button.SignalName.Pressed);
             if(_state.PendingMoves.Count!=0 || _player.Growth.PendingQuantity!=1UL ||
-                _state.CashScaled!=draftCash || _state.Turn!=1)
-                throw new InvalidOperationException("Cancel move did not preserve purchase and committed state.");
+                _state.CashScaled!=draftCash || _state.Turn!=1 ||
+                _unitReadout.Text!=CommittedWorkerActivity(_state.Workers.Single(w=>w.Worker==_selected)))
+                throw new InvalidOperationException("Cancel move did not restore activity and preserve committed state.");
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.G});
             OnMapGuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Right,Position=target.Center});
             if(_state.PendingMoves.Count!=1) throw new InvalidOperationException("Requeue after cancellation failed.");
@@ -2095,12 +2126,15 @@ public partial class SuefLab : Control
             if(_state.PendingGroundFunding.Count!=1 || _state.PendingGroundWork.Count!=1 ||
                 _state.CashScaled!=cashBeforeGround || !_move.Disabled ||
                 _orders.Text!="Orders (2)" || !_ordersReadout.Text.Contains("Edge funding: 1 | Edge work: 1") ||
-                !_ordersReadout.Text.Contains(EdgeOrderName(edge,null)))
-                throw new InvalidOperationException("Ground draft failed.");
+                !_ordersReadout.Text.Contains(EdgeOrderName(edge,null)) ||
+                _unitReadout.Text!=$"Build: edge {edge.FineStrategicEdgeId.Value} (pending)")
+                throw new InvalidOperationException("Ground draft or activity preview failed.");
             _groundCancel.EmitSignal(Button.SignalName.Pressed);
             if(_state.PendingGroundFunding.Count!=0 || _state.PendingGroundWork.Count!=0 || _move.Disabled ||
-                _orders.Text!="Orders (0)" || !_ordersReadout.Text.Contains("Edge funding: 0 | Edge work: 0"))
-                throw new InvalidOperationException("Ground cancel did not clear dependent work.");
+                _orders.Text!="Orders (0)" || !_ordersReadout.Text.Contains("Edge funding: 0 | Edge work: 0") ||
+                _unitReadout.Text!=CommittedWorkerActivity(_state.Workers.Single(w=>w.Worker==_selected)))
+                throw new InvalidOperationException("Ground cancel did not clear dependent work and restore activity.");
+            GD.Print("GA_SUEF_RECG1_ACTIVITY_PASS production=true movement=true productive_work=true ground_work=true cancellation=true");
             _groundFund.EmitSignal(Button.SignalName.Pressed);
             _groundAssign.EmitSignal(Button.SignalName.Pressed);
             _groundDialog.Hide();
