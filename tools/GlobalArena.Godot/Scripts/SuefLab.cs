@@ -1182,6 +1182,38 @@ public partial class SuefLab : Control
             bool minerals=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_MINERALS")=="1";
             bool sustainability=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_SUSTAINABILITY")=="1";
             int commodityCount=minerals?20:8;
+            bool baseline=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_BASELINE")=="1";
+            if(baseline && !sustainability)
+                throw new InvalidOperationException("Calibration baseline requires the integrated sustainability profile.");
+            // Evidence only: no purchase, occupation change or investment
+            // is submitted for the human. Other civilizations keep the
+            // normal playable AI policy, without any added AI budgets.
+            void RecordBaseline(SuefPlayerEconomicReport report)
+            {
+                var row=report.History[^1];
+                var worker=_state.Workers.Single();
+                var growth=_player.Growth;
+                if(!row.MaintenanceSettled || row.ObservedMaintenanceBurdenScaled!=row.MaintenanceDebitScaled ||
+                    row.CashScaled!=_state.CashScaled || row.Population!=1 ||
+                    report.Commodities.Count!=commodityCount || growth.PendingQuantity!=0UL ||
+                    row.InfrastructureDebitScaled.Sign!=0 || row.GrowthDebitScaled.Sign!=0 ||
+                    worker.HumanEfficiencyMicro is null)
+                    throw new InvalidOperationException("Baseline requires a reconciled passive single-founder close.");
+                var previous=report.History.Count>1?report.History[^2].CashScaled:System.Numerics.BigInteger.Zero;
+                if(row.CashScaled!=previous+row.OperatingResultScaled ||
+                    (row.CashScaled.Sign<=0 && growth.CanAddOne))
+                    throw new InvalidOperationException("Primitive baseline cash/affordability does not reconcile.");
+                GD.Print($"GA_SUEF_RECD1_ROW turn={row.Turn} cash_scaled={row.CashScaled} seller_scaled={row.SellerNetScaled} tax_scaled={row.RevenueTaxScaled} toll_scaled={row.TollIncomeScaled} maintenance_scaled={row.MaintenanceDebitScaled} operating_scaled={row.OperatingResultScaled} h_micro={worker.HumanEfficiencyMicro} population={row.Population} capital_micro={row.SurvivingCapitalMicro} loss_micro={row.CapitalLossMicro} occupation={worker.Occupation} item={worker.Commodity.Value} known_tiles={_state.Tiles.Count} next_purchase_micro={growth.NextPrice.ExactMoneyMicro} affordable={(growth.CanAddOne?1:0)}");
+                foreach(var item in report.Commodities)
+                {
+                    if(!item.ReceivedMicro.HasValue || !item.MaintainedMicro.HasValue ||
+                        !item.UnmetMicro.HasValue || !item.ExcessMicro.HasValue ||
+                        item.DemandMicro!=item.MaintainedMicro.Value+item.UnmetMicro.Value ||
+                        item.ReceivedMicro.Value!=item.MaintainedMicro.Value+item.ExcessMicro.Value)
+                        throw new InvalidOperationException("Baseline requires exact per-commodity maintenance evidence.");
+                    GD.Print($"GA_SUEF_RECD1_GOOD turn={row.Turn} item={item.Item.Value} produced_micro={item.ProducedMicro} demand_micro={item.DemandMicro} received_micro={item.ReceivedMicro} consumed_micro={item.MaintainedMicro} unmet_micro={item.UnmetMicro} excess_micro={item.ExcessMicro} exported_micro={item.ExportedMicro} imported_micro={item.ImportedMicro} seller_scaled={item.SellerNetScaled}");
+                }
+            }
             if(_state.Turn!=0UL || _state.Workers.Count!=1 ||
                 _state.Workers[0].Occupation!=PhysicalWorkerOccupation.Agriculture ||
                 _state.Workers[0].HumanEfficiencyMicro!=1_000_000)
@@ -1220,12 +1252,24 @@ public partial class SuefLab : Control
                     GD.Print($"GA_SUEF_RECA5C_CLOSE turn={turn} own_h={h} commodities={commodityCount} resident_scope=true");
                 }
                 else GD.Print($"GA_SUEF_RECA4B_CLOSE turn={turn} own_h={h} default_profile=true");
+                if(baseline) RecordBaseline(report);
             }
             if(sustainability)
                 GD.Print("GA_SUEF_RECC7B_PASS turns=2 integrated=true actual_dialog=true");
             if(minerals)
                 GD.Print("GA_SUEF_RECA5C_PASS turns=2 minerals=true nutrition=true native_callback=true report=true");
             else GD.Print("GA_SUEF_RECA4B_PASS turns=2 default_profile=true own_h=true native_callback=true");
+            if(baseline)
+            {
+                for(ulong turn=3;turn<=12;turn++)
+                {
+                    _advance.EmitSignal(Button.SignalName.Pressed);
+                    if(_state.Turn!=turn || _turn.Text!=turn.ToString())
+                        throw new InvalidOperationException("Calibration baseline did not advance.");
+                    RecordBaseline(_player.EconomicReport());
+                }
+                GD.Print("GA_SUEF_RECD1_PASS turns=12 passive_founder=true exact_cash=true exact_goods=true diagnostic_only=true");
+            }
             GetTree().Quit();
         }
         catch(Exception e) { Fail(e); }
