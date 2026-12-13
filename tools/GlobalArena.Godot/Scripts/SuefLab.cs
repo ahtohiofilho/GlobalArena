@@ -754,8 +754,8 @@ public partial class SuefLab : Control
     private string PlannedWorkerActivity(SuefPlayerWorker worker)
     {
         var id=worker.Worker;
-        var move=_state.PendingMoves.FirstOrDefault(o=>o.Worker==id);
-        if(move is not null) return $"Move → {move.Target.FineStrategicCellId.Value} (pending)";
+        foreach(var move in _state.PendingMoves)
+            if(move.Worker==id) return $"Move → {move.Target.FineStrategicCellId.Value} (pending)";
         if(worker.TravelDestination is { } destination)
             return $"Moving → {destination.FineStrategicCellId.Value}";
         var production=_state.PendingProduction.FirstOrDefault(o=>o.Worker==id);
