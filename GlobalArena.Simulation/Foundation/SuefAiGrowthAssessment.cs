@@ -38,7 +38,7 @@ internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
         var account=opening.PurchasedDemography.Get(owner);
         var money=price.QuoteBatchWithinBudget(account,1UL,spendable/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
         if(money is null) return Missing(SuefAiGrowthEvidence.InsufficientCash);
-        if(!provider.AutomaticIdleAllocation || primary.Minerals is not null || opening.HumanEfficiency is not null ||
+        if(!provider.AutomaticIdleAllocation || primary.Minerals is not null ||
             opening.EdgeTravels.Pending.Any(p=>p.Owner==owner))
             return Missing(SuefAiGrowthEvidence.UnsupportedProfile);
         primary.Require(opening,demand);
@@ -67,6 +67,7 @@ internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
             .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone))
             .OrderBy(c=>c.Role).ThenBy(c=>c.Item.Value).ToArray();
         var estimates=new List<SuefAiBirthNodeEstimate>();
+        BigInteger weighted=BigInteger.Zero;
         foreach(var group in groups)
         {
             var node=group.Key;
@@ -79,7 +80,8 @@ internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
                     ulong d=checked((ulong)((UInt128)worker.DemandMultiplierMicro*item.Value/1_000_000U));
                     localDemand[item.Key]=checked(localDemand.GetValueOrDefault(item.Key)+d);
                 }
-                var goods=primary.QuoteWithCapital(opening,owner,node,worker.Occupation!.Value,worker.Commodity).WholeTurnOutput;
+                var goods=FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(opening,worker,
+                    primary.QuoteWithCapital(opening,owner,node,worker.Occupation!.Value,worker.Commodity).WholeTurnOutput,1_000_000UL);
                 supply[worker.Commodity]=checked(supply.GetValueOrDefault(worker.Commodity)+goods);
             }
             BigInteger Adjust(CommodityId item,BigInteger gross)=>
@@ -93,22 +95,44 @@ internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
                 var after=FoundationLocalBaseCalendarPlanner.LocalMarginalGross(checked(d+item.Value),0UL,0UL,q);
                 demandGain+=Adjust(item.Key,after)-Adjust(item.Key,before);
             }
-            BigInteger best=BigInteger.Zero;
+            // Conditional forecast: use currently known parent H, not the
+            // future closing diet or a preview of the actual lottery.
+            // Group equal efficiencies; retain uniform weight per worker.
+            // Optimize occupation within each hypothetical outcome before
+            // averaging monetary returns (the marginal law is nonlinear).
+            var people=residents[node].ToDictionary(w=>w.Id);
+            var cohorts=group.GroupBy(parent=>opening.HumanEfficiency is { AppliesToProduction:true } h
+                ? h.ReadProductionEfficiency(people[parent.Worker],opening.Treasury.LastSettledEconomicCycleOrdinal)
+                : new BigInteger(1_000_000UL)).ToArray();
+            BigInteger nodeWeighted=BigInteger.Zero;
             PhysicalWorkerOccupation? role=null; CommodityId? commodity=null;
-            foreach(var choice in choices)
+            bool first=true,common=true;
+            foreach(var cohort in cohorts)
             {
-                ulong added=primary.QuoteWithCapital(opening,owner,node,choice.Role,choice.Item).WholeTurnOutput;
-                if(added==0UL) continue;
-                ulong q=supply.GetValueOrDefault(choice.Item);
-                ulong d=checked(localDemand.GetValueOrDefault(choice.Item)+intensity[choice.Item]);
-                var gain=Adjust(choice.Item,FoundationLocalBaseCalendarPlanner.LocalMarginalGross(d,q,q,added));
-                if(gain>best) { best=gain; role=choice.Role; commodity=choice.Item; }
+                BigInteger best=BigInteger.Zero;
+                PhysicalWorkerOccupation? selectedRole=null; CommodityId? selectedItem=null;
+                foreach(var choice in choices)
+                {
+                    ulong added=checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(
+                        primary.QuoteWithCapital(opening,owner,node,choice.Role,choice.Item).WholeTurnOutput,
+                        1_000_000UL,cohort.Key));
+                    if(added==0UL) continue;
+                    ulong q=supply.GetValueOrDefault(choice.Item);
+                    ulong d=checked(localDemand.GetValueOrDefault(choice.Item)+intensity[choice.Item]);
+                    var gain=Adjust(choice.Item,FoundationLocalBaseCalendarPlanner.LocalMarginalGross(d,q,q,added));
+                    if(gain>best) { best=gain; selectedRole=choice.Role; selectedItem=choice.Item; }
+                }
+                if(first) { role=selectedRole; commodity=selectedItem; first=false; }
+                else if(role!=selectedRole || commodity!=selectedItem) common=false;
+                nodeWeighted+=(demandGain+best)*cohort.Count();
             }
-            estimates.Add(new(node,group.Count(),role,commodity,demandGain+best));
+            var nodeMean=BigInteger.DivRem(nodeWeighted,group.Count(),out var nodeRemainder);
+            if(nodeRemainder.Sign<0) nodeMean-=BigInteger.One;
+            estimates.Add(new(node,group.Count(),common?role:null,common?commodity:null,nodeMean));
+            weighted+=nodeWeighted;
         }
-        // Uniform draw over workers, NOT uniform over nodes. Floor once in
-        // exact scaled money (conservative for negative fractions as well).
-        var weighted=estimates.Aggregate(BigInteger.Zero,(sum,e)=>sum+e.IncrementalReceiptProxyScaled*e.EligibleWorkers);
+        // Uniform draw over workers, NOT uniform over nodes. Floor once
+        // globally; per-node means are presentation only.
         var mean=BigInteger.DivRem(weighted,pool.Length,out var remainder);
         if(remainder.Sign<0) mean-=BigInteger.One;
         var quote=new FoundationEconomicOpportunityQuote(FoundationEconomicOpportunityKind.DemographicGrowth,

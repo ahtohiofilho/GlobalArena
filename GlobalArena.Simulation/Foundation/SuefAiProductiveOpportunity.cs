@@ -19,7 +19,7 @@ internal static class SuefAiProductiveOpportunity
     {
         if(money==0UL || maxChecks<=0 || provider.PrimaryProduction is not { Minerals:null } primary ||
             provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } rate || money>rate ||
-            !provider.AutomaticIdleAllocation || state.HumanEfficiency is not null ||
+            !provider.AutomaticIdleAllocation ||
             state.EdgeTravels.Pending.Any(p=>p.Owner==owner) || !ReferenceEquals(previous.State,state) ||
             state.Treasury.Get(owner).CashScaled-reserve<GlobalArenaMoneyScale.FromMoneyMicro(money))
             return null;
@@ -55,9 +55,12 @@ internal static class SuefAiProductiveOpportunity
             {
                 foreach(var p in intensity)
                     needs[p.Key]=checked(needs.GetValueOrDefault(p.Key)+(ulong)((UInt128)w.DemandMultiplierMicro*p.Value/whole));
-                ulong goods=primary.QuoteWithCapital(state,owner,node,w.Occupation!.Value,w.Commodity).WholeTurnOutput;
+                ulong goods=FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(state,w,
+                    primary.QuoteWithCapital(state,owner,node,w.Occupation!.Value,w.Commodity).WholeTurnOutput,whole);
                 supply[w.Commodity]=checked(supply.GetValueOrDefault(w.Commodity)+goods);
             }
+            ulong Effective(PhysicalWorkerRuntimeRecord w,ulong technical,ulong duration=whole)=>
+                FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(state,w,technical,duration);
             BigInteger Receipt(CommodityId item,ulong quantity)=>signals.Adjust(owner,node,item,
                 FoundationLocalBaseCalendarPlanner.LocalMarginalGross(needs[item],0UL,0UL,quantity))*
                 FoundationPhysicalEconomicAccountingProposal.BasisPoints;
@@ -81,7 +84,7 @@ internal static class SuefAiProductiveOpportunity
                     var natural=primary.Quote(node,group.Key,w.Commodity).WholeTurnOutput;
                     var after=FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(natural,
                         capital.ActivatedCapitalMoneyMicro+money,capital.ReferenceMoneyMicro);
-                    increased[w.Commodity]=checked(increased[w.Commodity]-before+after);
+                    increased[w.Commodity]=checked(increased[w.Commodity]-Effective(w,before)+Effective(w,after));
                 }
                 var gain=increased.Aggregate(BigInteger.Zero,(sum,p)=>sum+Receipt(p.Key,p.Value)-Receipt(p.Key,supply[p.Key]));
                 if(gain.Sign<=0) continue;
@@ -91,8 +94,9 @@ internal static class SuefAiProductiveOpportunity
                 BigInteger? loss=null;
                 foreach(var w in group)
                 {
-                    ulong output=primary.QuoteWithCapital(state,owner,node,group.Key,w.Commodity).WholeTurnOutput;
-                    ulong residual=checked((ulong)((UInt128)output*(whole-work)/whole));
+                    ulong technical=primary.QuoteWithCapital(state,owner,node,group.Key,w.Commodity).WholeTurnOutput;
+                    ulong output=Effective(w,technical);
+                    ulong residual=Effective(w,technical,whole-work);
                     var lost=Receipt(w.Commodity,supply[w.Commodity])-
                         Receipt(w.Commodity,supply[w.Commodity]-output+residual);
                     if(lost.Sign<0) continue;
