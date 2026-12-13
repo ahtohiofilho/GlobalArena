@@ -128,6 +128,10 @@ public sealed partial class WorldState
                      efficiency.Records.Count!=ending.Workers.Workers.Count ||
                      efficiency.Inherited.Count!=published.Workers.Workers.Count-ending.Workers.Workers.Count)))
                 throw new InvalidOperationException("Publication must include exact closing nutrition and newborn cohort.");
+            if(ending.SuefCapitalTracking is { } prior &&
+                (published.SuefCapitalTracking is not { } next || next.ResidualDenominator!=prior.ResidualDenominator ||
+                next.SourceCycle!=checked(prior.SourceCycle+1UL)))
+                throw new InvalidOperationException("Publication must preserve consecutive capital tracking.");
             var children=published.Workers.Workers.Skip(ending.Workers.Workers.Count).ToArray();
             if(children.Length>0 && (!published.PurchasedDemography.IsInitialized ||
                 children.Any(w=>w.NatalNode!=w.TacticalTileId || w.Activity!=PhysicalWorkerActivity.Other ||
@@ -195,7 +199,7 @@ public sealed partial class WorldState
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
                 Current.Workers,Current.Transport,treasury,Current.CityResidences,Current.EdgeTravels,
                 ledger,Current.WorkerOrders,Current.ProductiveInfrastructure,Current.PurchasedDemography,
-                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
         }
 
         // Only the verified production provider supplies references and work
@@ -219,7 +223,7 @@ public sealed partial class WorldState
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
                 Current.Workers,Current.Transport,treasury,Current.CityResidences,Current.EdgeTravels,
                 Current.Constructions,Current.WorkerOrders,ledger,Current.PurchasedDemography,
-                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
         }
 
         internal void RecordVerifiedProductiveWork(ulong projectId,ulong workMicro)
@@ -232,7 +236,7 @@ public sealed partial class WorldState
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
                 Current.Workers,Current.Transport,Current.Treasury,Current.CityResidences,
                 Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,ledger,Current.PurchasedDemography,
-                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
         }
 
         // Trusted calendar progress; completion commissions the same project,
@@ -251,7 +255,7 @@ public sealed partial class WorldState
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
                 Current.Workers,Current.Transport,Current.Treasury,Current.CityResidences,Current.EdgeTravels,
                 ledger,Current.WorkerOrders,Current.ProductiveInfrastructure,Current.PurchasedDemography,
-                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
         }
 
         // Trusted local activity transition only: no change to occupation,
@@ -274,7 +278,7 @@ public sealed partial class WorldState
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
                 census,Current.Transport,Current.Treasury,Current.CityResidences,Current.EdgeTravels,
                 Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,Current.PurchasedDemography,
-                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
         }
 
         // Trusted local reassignment. Simulation validates the actual primary
@@ -297,7 +301,7 @@ public sealed partial class WorldState
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
                 census,Current.Transport,Current.Treasury,Current.CityResidences,Current.EdgeTravels,
                 Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,Current.PurchasedDemography,
-                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
         }
 
         private SuefMovementExplorationCandidate Scout(CivilizationId owner,PhysicalWorkerId worker)
@@ -352,7 +356,7 @@ public sealed partial class WorldState
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
                 Current.Warfare,census,Current.Transport,Current.Treasury,Current.CityResidences,
                 ledger,Current.Constructions,Current.WorkerOrders,
-                Current.ProductiveInfrastructure,Current.PurchasedDemography,Current.HumanEfficiency,knowledge,Current.SuefEconomicCloseDigest);
+                Current.ProductiveInfrastructure,Current.PurchasedDemography,Current.HumanEfficiency,knowledge,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
             var result=scout.TryStep(step.Target);
             if (result!=SuefExplorationStepResult.Moved)
                 throw new InvalidOperationException("Known crossing was not executable.");
@@ -414,7 +418,7 @@ public sealed partial class WorldState
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
                 census,Current.Transport,Current.Treasury,Current.CityResidences,PendingLedger(step.Worker,pending),
                 Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,Current.PurchasedDemography,
-                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest);
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
             return spent;
         }
 
