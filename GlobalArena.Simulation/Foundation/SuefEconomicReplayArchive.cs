@@ -176,7 +176,8 @@ internal static class SuefEconomicReplayArchive
 
     internal static SuefConsecutiveEconomicSession Read(Stream source,SuefPreparedWorldGeography geography,
         SuefPhysicalCalendarPolicy time,SuefBoundNaturalLogistics provider,
-        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy cycle)
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy cycle,
+        WorldStateHash? expectedOpeningHash=null)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(geography);
         using var r=new BinaryReader(source,Encoding.UTF8,leaveOpen:true);
@@ -189,6 +190,9 @@ internal static class SuefEconomicReplayArchive
             if (length<=0 || length>MaxOpeningBytes) throw new InvalidDataException("Invalid opening archive size.");
             using var opening=new MemoryStream(Exact(r,length),writable:false);
             var initial=SuefExplorationReplayArchive.Read(opening,geography);
+            if(expectedOpeningHash is { } expectedOpening &&
+                new CanonicalWorldStateHasher().Compute(initial.Current)!=expectedOpening)
+                throw new InvalidDataException("Economic archive does not match the configured game genesis.");
             // Validate exact provider geography even if there are no cycles.
             provider.Capture(initial);
             var result=new SuefConsecutiveEconomicSession(initial,time,provider,settlement,cycle);

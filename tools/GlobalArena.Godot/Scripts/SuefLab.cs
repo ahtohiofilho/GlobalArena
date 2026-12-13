@@ -55,6 +55,9 @@ public partial class SuefLab : Control
     // Serialized by the explicit application candidate scene, never by Main.
     [Export] public bool ApplicationCandidate { get; set; }
     private bool _smoke,_nutritionSmoke;
+    // Trusted bootstrap evidence retained only by the integrated smoke.
+    private SuefExperimentalStartConfiguration? _replaySmokeConfig;
+    private SuefNewGameSession? _replaySmokeGame;
     private Control _newGameSetup=null!;
     private LineEdit _newGameSeed=null!;
     private OptionButton _newGameResolution=null!;
@@ -147,7 +150,9 @@ public partial class SuefLab : Control
             int physical=_newGameResolution.GetSelectedId();
             var config=SuefExperimentalStartup.Candidate(seed,physical,(int)_newGameCivilizations.Value);
             GD.Print($"GA_SUEF_RECJ3_CONFIG seed={seed} physical={physical} regional={physical/6} civilizations={config.Roster.Civilizations.Count}");
-            player=config.Start().Player;
+            var game=config.Start();
+            player=game.Player;
+            if(_nutritionSmoke) { _replaySmokeConfig=config; _replaySmokeGame=game; }
             if(seed==20261013UL && physical==48 && config.Roster.Civilizations.Count==7)
                 GD.Print("GA_SUEF_RECD10_CONFIG seed=20261013 crop_reference_micro=1562500 minerals=true sustainability=true experimental=true");
         }
@@ -1766,6 +1771,39 @@ public partial class SuefLab : Control
                     GD.Print($"GA_SUEF_RECD10_CLOSE turn={turn} cash_scaled={expectedCash} h_micro={h} experimental=true");
                 }
                 if(baseline) RecordBaseline(report);
+            }
+            if(ApplicationCandidate && candidate)
+            {
+                var config=_replaySmokeConfig??throw new InvalidOperationException("Missing trusted replay configuration.");
+                var game=_replaySmokeGame??throw new InvalidOperationException("Missing trusted replay source.");
+                using var bytes=new System.IO.MemoryStream();
+                SuefEconomicReplayArchive.Write(bytes,game.Session);
+                var payload=bytes.ToArray();
+                using var input=new System.IO.MemoryStream(payload,writable:false);
+                var restored=config.RestoreAcceptedPrepared(input,game.Geography);
+                var hasher=new GlobalArena.Simulation.CanonicalWorldStateHasher();
+                if(!ReferenceEquals(restored.Geography,game.Geography) ||
+                    restored.Session.Accepted.Count!=2 ||
+                    !restored.Session.Accepted.Select(p=>p.Hash).SequenceEqual(game.Session.Accepted.Select(p=>p.Hash)) ||
+                    hasher.Compute(restored.Session.Current)!=hasher.Compute(game.Session.Current))
+                    throw new InvalidOperationException("Accepted replay restore differs from original.");
+                using var rewritten=new System.IO.MemoryStream();
+                SuefEconomicReplayArchive.Write(rewritten,restored.Session);
+                if(!payload.SequenceEqual(rewritten.ToArray()))
+                    throw new InvalidOperationException("Accepted replay is not byte stable.");
+                // Early corruption rejection without additional replay closes.
+                var invalid=(byte[])payload.Clone();
+                invalid[0]^=1;
+                bool rejected=false;
+                try
+                {
+                    using var corrupt=new System.IO.MemoryStream(invalid,writable:false);
+                    config.RestoreAcceptedPrepared(corrupt,game.Geography);
+                }
+                catch(System.IO.InvalidDataException) { rejected=true; }
+                if(!rejected || hasher.Compute(restored.Session.Current)!=hasher.Compute(game.Session.Current))
+                    throw new InvalidOperationException("Invalid replay was not safely rejected.");
+                GD.Print("GA_SUEF_RECJ4B_PASS accepted=2 hash=true byte_stable=true corrupt_rejected=true shared_geography=true");
             }
             if(candidate) GD.Print("GA_SUEF_RECD10_PASS turns=2 candidate=true d2_parity=true experimental=true");
             if(sustainability)
