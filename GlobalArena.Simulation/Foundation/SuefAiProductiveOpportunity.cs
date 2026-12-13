@@ -17,7 +17,7 @@ internal static class SuefAiProductiveOpportunity
         SuefBoundNaturalLogistics provider,FoundationActivityCommodityDemandPolicy demand,
         CivilizationId owner,ulong horizon,BigInteger reserve,ulong money,int maxChecks)
     {
-        if(money==0UL || maxChecks<=0 || provider.PrimaryProduction is not { } primary ||
+        if(provider.InventoryDemand is not null || money==0UL || maxChecks<=0 || provider.PrimaryProduction is not { } primary ||
             provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } rate || money>rate ||
             !provider.AutomaticIdleAllocation ||
             state.EdgeTravels.Pending.Any(p=>p.Owner==owner) || !ReferenceEquals(previous.State,state) ||
