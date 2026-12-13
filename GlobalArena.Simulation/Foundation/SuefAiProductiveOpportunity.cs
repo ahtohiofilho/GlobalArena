@@ -17,7 +17,7 @@ internal static class SuefAiProductiveOpportunity
         SuefBoundNaturalLogistics provider,FoundationActivityCommodityDemandPolicy demand,
         CivilizationId owner,ulong horizon,BigInteger reserve,ulong money,int maxChecks)
     {
-        if(money==0UL || maxChecks<=0 || provider.PrimaryProduction is not { Minerals:null } primary ||
+        if(money==0UL || maxChecks<=0 || provider.PrimaryProduction is not { } primary ||
             provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } rate || money>rate ||
             !provider.AutomaticIdleAllocation ||
             state.EdgeTravels.Pending.Any(p=>p.Owner==owner) || !ReferenceEquals(previous.State,state) ||
@@ -64,15 +64,24 @@ internal static class SuefAiProductiveOpportunity
             BigInteger Receipt(CommodityId item,ulong quantity)=>signals.Adjust(owner,node,item,
                 FoundationLocalBaseCalendarPlanner.LocalMarginalGross(needs[item],0UL,0UL,quantity))*
                 FoundationPhysicalEconomicAccountingProposal.BasisPoints;
-            foreach(var group in people.GroupBy(w=>w.Occupation!.Value).OrderBy(g=>g.Key))
+            // Crops share the agricultural pool; stone and each mineral
+            // have independent capital. Only own resident producers enter.
+            FoundationProductiveTarget Target(PhysicalWorkerRuntimeRecord w)
             {
-                if(checks++>=maxChecks) return best;
-                var activity=group.Key switch {
+                var activity=w.Occupation!.Value switch {
                     PhysicalWorkerOccupation.Agriculture=>FoundationProductiveActivity.Agriculture,
                     PhysicalWorkerOccupation.Forestry=>FoundationProductiveActivity.Forestry,
                     PhysicalWorkerOccupation.Mining=>FoundationProductiveActivity.Mining,
                     _=>throw new InvalidOperationException("Invalid primary producer.") };
-                var target=new FoundationProductiveTarget(node,activity);
+                FoundationMineralId? mineral=primary.Minerals is not null &&
+                    FoundationMineralCommodityCatalog.TryGetMineral(w.Commodity,out var ore)?ore:null;
+                return new(node,activity,mineral);
+            }
+            foreach(var group in people.GroupBy(Target).OrderBy(g=>g.Key.Activity).ThenBy(g=>g.Key.Mineral))
+            {
+                if(checks++>=maxChecks) return best;
+                var target=group.Key;
+                if(!primary.SupportsTarget(target)) continue;
                 var capital=ledger.Read(target);
                 if(capital.PendingCapitalMoneyMicro!=0UL ||
                     (capital.ReservedOwner.HasValue && capital.ReservedOwner!=owner) ||
@@ -80,10 +89,12 @@ internal static class SuefAiProductiveOpportunity
                 var increased=new Dictionary<CommodityId,ulong>(supply);
                 foreach(var w in group)
                 {
-                    var before=primary.QuoteWithCapital(state,owner,node,group.Key,w.Commodity).WholeTurnOutput;
-                    var natural=primary.Quote(node,group.Key,w.Commodity).WholeTurnOutput;
-                    var after=FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(natural,
-                        capital.ActivatedCapitalMoneyMicro+money,capital.ReferenceMoneyMicro);
+                    var before=primary.QuoteWithCapital(state,owner,node,w.Occupation!.Value,w.Commodity).WholeTurnOutput;
+                    var after=target.Mineral is { } ore
+                        ? primary.Minerals!.Quote(node,ore,capital.ActivatedCapitalMoneyMicro+money).WholeTurnOutput
+                        : FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(
+                            primary.Quote(node,w.Occupation!.Value,w.Commodity).WholeTurnOutput,
+                            capital.ActivatedCapitalMoneyMicro+money,capital.ReferenceMoneyMicro);
                     increased[w.Commodity]=checked(increased[w.Commodity]-Effective(w,before)+Effective(w,after));
                 }
                 var gain=increased.Aggregate(BigInteger.Zero,(sum,p)=>sum+Receipt(p.Key,p.Value)-Receipt(p.Key,supply[p.Key]));
@@ -94,7 +105,7 @@ internal static class SuefAiProductiveOpportunity
                 BigInteger? loss=null;
                 foreach(var w in group)
                 {
-                    ulong technical=primary.QuoteWithCapital(state,owner,node,group.Key,w.Commodity).WholeTurnOutput;
+                    ulong technical=primary.QuoteWithCapital(state,owner,node,w.Occupation!.Value,w.Commodity).WholeTurnOutput;
                     ulong output=Effective(w,technical);
                     ulong residual=Effective(w,technical,whole-work);
                     var lost=Receipt(w.Commodity,supply[w.Commodity])-
@@ -105,8 +116,14 @@ internal static class SuefAiProductiveOpportunity
                 if(loss is null) continue;
                 // Production reads opening capital; even a partial-turn
                 // completion first benefits the following turn.
+                // Retain legacy IDs for the eight-item profile; use a
+                // distinct slot for stone, crops, wood and each of 12 ores.
+                ulong identity=primary.Minerals is null
+                    ? checked(node.FineStrategicCellId.Value*4UL+(ulong)target.Activity)
+                    : checked(node.FineStrategicCellId.Value*16UL+
+                        (target.Mineral is { } mineral?3UL+(ulong)mineral:(ulong)target.Activity));
                 var quote=new FoundationEconomicOpportunityQuote(FoundationEconomicOpportunityKind.ProductiveCapital,
-                    checked(node.FineStrategicCellId.Value*4UL+(ulong)activity),whole,
+                    identity,whole,
                     GlobalArenaMoneyScale.FromMoneyMicro(money),loss.Value,gain);
                 var score=FoundationEconomicOpportunityComparison.Evaluate(quote,horizon);
                 if(score.IncrementalMoneyNumerator.Sign>0 &&
