@@ -77,17 +77,21 @@ internal sealed class SuefPlayerCartography
                 return new SuefMapRiver(new PhysicalTacticalEdgeId(topology.Parameters,id),
                     row.Residual.From,row.Residual.To,row.Residual.FlowRaw,row.Role);
             }).ToArray();
-        // A visual phase is derived from owner drafts or canonical project
-        // activation only. Distinct keeps repeated historical investments
-        // from multiplying glyphs; active and pending phases can coexist.
-        var productive=snapshot.OwnProductiveProjects.Where(p=>p.Investor==snapshot.Owner)
+        // A completed project is historical title, not a surviving service.
+        // Zero stock removes only the active glyph; funded and draft phases
+        // remain visible. The owner-scoped stock is already aggregated.
+        var surviving=snapshot.OwnCapital.Where(p=>p.Asset.Owner==snapshot.Owner && p.SurvivingMoneyMicro>0UL)
+            .Select(p=>p.Asset).ToHashSet();
+        var productive=snapshot.OwnProductiveProjects.Where(p=>p.Investor==snapshot.Owner &&
+            (!p.IsActivated || surviving.Contains(new(p.Investor,p.Target,null,null))))
             .Select(p=>new SuefMapProductiveAsset(p.Target,p.IsActivated?SuefInfrastructurePhase.Active:SuefInfrastructurePhase.Funded))
             .Concat(snapshot.PendingProductiveFunding.Where(p=>p.Investor==snapshot.Owner)
                 .Select(p=>new SuefMapProductiveAsset(p.Target,SuefInfrastructurePhase.Draft)))
             .Where(p=>disclosed.Contains(p.Target.Node.FineStrategicCellId)).Distinct()
             .OrderBy(p=>p.Target.Node.FineStrategicCellId.Value).ThenBy(p=>p.Target.Activity)
             .ThenBy(p=>p.Target.Mineral).ThenBy(p=>p.Phase).ToArray();
-        var edgeKeys=snapshot.OwnGroundProjects.Where(p=>p.Investor==snapshot.Owner)
+        var edgeKeys=snapshot.OwnGroundProjects.Where(p=>p.Investor==snapshot.Owner &&
+            (!p.IsActivated || surviving.Contains(new(p.Investor,null,p.Edge,p.SuefRiverBank))))
             .Select(p=>(p.Edge,Bank:p.SuefRiverBank,Phase:p.IsActivated?SuefInfrastructurePhase.Active:SuefInfrastructurePhase.Funded))
             .Concat(snapshot.PendingGroundFunding.Where(p=>p.Investor==snapshot.Owner)
                 .Select(p=>(p.Edge,Bank:p.RiverBank,Phase:SuefInfrastructurePhase.Draft)))

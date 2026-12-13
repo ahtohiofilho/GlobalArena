@@ -4274,6 +4274,37 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(sessionB2.Current));
         Console.WriteLine("RECC4C downward_rebase=true checkpoint=true lagged_surcharge=true learning_preserved=true single_relaxation=true read_only=true");
 
+        // REC-C4D: owner-scoped stock presentation, without publishing loss.
+        foreach(var detachedC4D in new[]{baselineC4A,loss90C4A,loss100C4A})
+        {
+            var ownC4D=SuefPlayerSession.ReadOwnCapital(fifthC3B.State,founderOwner,detachedC4D);
+            Assert.Equal(2,ownC4D.Count);
+            foreach(var stockC4D in ownC4D)
+            {
+                Assert.Equal(founderOwner,stockC4D.Asset.Owner);
+                Assert.Equal(stocksC3C2[stockC4D.Asset],stockC4D.CommissionedMoneyMicro);
+                Assert.Equal(detachedC4D.Read(stockC4D.Asset,stockC4D.CommissionedMoneyMicro).SurvivingMoneyMicro,
+                    stockC4D.SurvivingMoneyMicro);
+            }
+            Assert.DoesNotContain(SuefPlayerSession.ReadOwnCapital(fifthC3B.State,otherOwner09L,detachedC4D),
+                p=>p.Asset==mineKeyC4A||p.Asset==groundKeyC4A);
+        }
+        var bankSnapshotC4D=riverPlayer14C3.Snapshot();
+        Assert.Equal(2,bankSnapshotC4D.OwnCapital.Count);
+        Assert.All(bankSnapshotC4D.OwnCapital,p=>Assert.Equal(1UL,p.SurvivingMoneyMicro));
+        var bankDamagedC4D=bankSnapshotC4D with {OwnCapital=SuefPlayerSession.ReadOwnCapital(
+            riverSession14C3.Current,founderOwner,bankLossC4B)};
+        Assert.Equal(0UL,Assert.Single(bankDamagedC4D.OwnCapital,p=>p.Asset.RiverBank==bankA14C3).SurvivingMoneyMicro);
+        var bankMapC4D=new SuefPlayerCartography(preparedWorld).Project(bankDamagedC4D,long.MaxValue);
+        Assert.DoesNotContain(bankMapC4D.EdgeAssets,a=>a.Edge==edge14C3&&a.RiverBank==bankA14C3&&a.Phase==SuefInfrastructurePhase.Active);
+        Assert.Equal(SuefInfrastructurePhase.Active,Assert.Single(bankMapC4D.EdgeAssets,a=>a.Edge==edge14C3&&a.RiverBank==bankB14C3).Phase);
+        Assert.Equal(SuefInfrastructurePhase.Funded,Assert.Single(bankMapC4D.EdgeAssets,a=>a.Edge==edge14C3&&!a.RiverBank.HasValue).Phase);
+        Assert.Equal(3,bankDamagedC4D.OwnGroundProjects.Count);
+        Assert.Equal(1UL,Assert.Single(coastPlayer14C2.Snapshot().OwnCapital).SurvivingMoneyMicro);
+        Assert.Equal(0UL,Assert.Single(SuefPlayerSession.ReadOwnCapital(coastPlayerSession14C2.Current,founderOwner,coastLossC4B)).SurvivingMoneyMicro);
+        Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(sessionB2.Current));
+        Console.WriteLine("RECC4D own_stock=true historical_funding=true zero_glyph=false bank_independent=true pending_preserved=true read_only=true");
+
 
 
 

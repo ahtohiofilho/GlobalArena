@@ -1,0 +1,7 @@
+# REC-C4D — Surviving capital in player presentation
+
+Base #1214 8e8df19a08aaf57fa27fad8483d66dc57f85b07d: four workflows green; focused 2/2 and RECC4C confirmed.
+
+Expose the owner's aggregate commissioned and surviving capital per exact productive, ground, coastal or river-bank key through the accepted player snapshot. Read the existing stock ledger, never create a second balance or attribute loss to arbitrary individual historical projects. Historical funding, title and pending work remain unchanged. Use the surviving stock for active cartographic glyph eligibility: at zero remove the active glyph, retaining independent funded/draft phases and other banks. The Godot laboratory readouts distinguish surviving aggregate stock from historical project funding and work completion; no new controls, layout, condition/HP scale or visibility rights. Positive surviving stock remains active regardless of magnitude. Production viability and the existing productive and ground AI opportunity calculations already use surviving stock (C4A/C4B); gross overflow and funding/title checks remain historical by design.
+
+Reuse the accepted mine/ground, coast and independent bank fixtures; detached 90% and full loss, owner isolation, aggregate stock, zero bank glyph, funded transverse edge and opposite bank. No extra economic close, world generation or replay. Existing focused SUEF CI and the normal path-selected Godot build/smoke if required; no manual QA, local compilation or merge. Canonical nonzero loss remains locked pending explicit loss authority and calibration.
