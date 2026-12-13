@@ -945,7 +945,6 @@ public partial class SuefLab : Control
 
     private static SuefPlayerSession CreatePlayer(bool smoke)
     {
-        var owners=Enumerable.Range(1,7).Select(i=>new CivilizationId((ulong)i)).ToArray();
         bool candidate=CalibrationCandidate;
         if(smoke && candidate)
             throw new InvalidOperationException("Calibration candidate is incompatible with the tiny-price GUI fixture.");
@@ -962,54 +961,10 @@ public partial class SuefLab : Control
         // demand 1.25. A 25% reference increase crosses the observed
         // threshold in this seed. Explicit playable candidate, never the
         // default; historical D2 diagnostic remains separately selectable.
-        ulong cropReference=(candidate || cropSensitivity)?1_562_500UL:1_250_000UL;
         if(candidate) GD.Print("GA_SUEF_RECD10_CONFIG seed=20261013 crop_reference_micro=1562500 minerals=true sustainability=true experimental=true");
         if(cropSensitivity) GD.Print("GA_SUEF_RECD2_CONFIG seed=20261013 crop_reference_micro=1562500 previous_reference_micro=1250000 food_demand_micro=1250000 diagnostic_only=true");
-        var inventory=sustainability?FoundationInventoryDemandPolicy.CreateMaturingCandidate():null;
-        var loss=inventory is null?null:new SuefCapitalLossPreviewPolicy(
-            inventory.Coefficients.Select(r=>(r.Source,r.Commodity))
-                .Concat(inventory.Transitions.Select(r=>(r.Source,r.Commodity))).Distinct()
-                .Select(r=>new SuefCapitalLossAudit.Weight(r.Source,r.Commodity,1UL)),
-            new SuefCapitalDegradationResponse.Inertia(1UL,10UL),applyExperimentalLoss:true);
-        var basicItems=Enumerable.Range(1,8).Select(i=>new CommodityId((uint)i));
-        var items=(minerals?basicItems.Concat(FoundationMineralCommodityCatalog.Commodities):basicItems)
-            .OrderBy(i=>i.Value).ToArray();
-        // Explicit QA profile only; no production calibration. Smoke price
-        // deliberately tiny to exercise the actual purchase callback.
-        var demand=new FoundationActivityCommodityDemandPolicy(items,
-            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(p=>items.Select(i=>
-                new FoundationActivityCommodityDemandCoefficient(p,i,FoundationMineralCommodityCatalog.TryGetMineral(i,out _)?50_000UL:i.Value<=2?1_000_000UL:1_250_000UL))));
-        var cargo=new FoundationCommodityCargoConversionPolicy("suef-lab12d-qa",
-            items.Select(i=>new FoundationCommodityCargoConversion(i,1_000_000UL)));
-        var logistics=new SuefNaturalOpeningPolicy(
-            new FoundationNaturalLogisticsCostPreview(250_000UL,0UL,0UL,100_000UL,125_000UL),
-            new FoundationMonetaryConstructionPolicy(100UL,200UL,100UL,0UL),
-            1_000_000UL,1_000_000UL,25_000UL,
-            new FoundationLogisticsSensitivityReferences(50_000U,1_000_000U,500_000U),
-            1_000_000L,1_000_000UL,500_000UL) {ConstructionMoneyMicroPerWholeWork=1_000_000UL};
-        var settlement=new FoundationAuthoritativeEconomicSettlementPolicy(demand,cargo,
-            owners.Select(o=>new FoundationPhysicalEconomicTaxRate(o,100U)).ToArray());
-        var cycle=new SuefEconomicCyclePolicy(cargo,logistics.Sensitivity,logistics.RiverReferenceFlow,
-            logistics.RiverReferenceCargo,logistics.SeaLearningCargo,1UL,
-            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,250_000U,4U,2U);
-        var rules=new SuefNewGameRules(new SuefPhysicalCalendarPolicy(5U),logistics,
-            new SuefPrimaryProductionReferences(cropReference,1_250_000UL,1_250_000UL),
-            settlement,cycle,new SuefPurchasedGrowthPricePolicy(smoke?1UL:1_000_000UL),500U)
-            {
-                MineralYieldMicro=minerals?1_250_000UL:null,
-                // The normal QA session uses the already accepted REC-A2
-                // coefficients for both ordinary playable catalogs.
-                // Preserve the historical tiny-price UI smoke fixture.
-                Nutrition=smoke?null:new SuefNutritionPolicy(1_000_000UL,11UL,25UL),
-                InventoryDemand=inventory,
-                CapitalLossPolicy=loss,
-                SettleExperimentalMaintenance=sustainability
-            };
-        var options=new SuefNewWorldOptions(20261013UL,new GoldbergParameters(48,0),
-            new GoldbergParameters(8,0),35,new SuefRetentionProjectionProfile(500_000,50_000),500_000L);
-        var ai=owners.Skip(1).Select(o=>new SuefAiGrowthRequest(o,smoke?1UL:8_000_000UL,
-            0,16,MaxMigrationChecks:smoke?0:32)).ToArray();
-        return SuefNewGame.Create(options,rules,new CivilizationRuntimeState(owners),owners[0],ai).Player;
+        var profile=new SuefExperimentalStartProfile(smoke,minerals,sustainability,candidate || cropSensitivity);
+        return SuefExperimentalStartup.Laboratory(profile).Start().Player;
     }
 
     private void Execute(Action action)
