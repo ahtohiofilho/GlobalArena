@@ -366,6 +366,11 @@ internal sealed class SuefAquaticResourceScope
 
         private readonly Dictionary<CivilizationId,SuefFrozenLandFreight>? _land;
         private readonly uint _groundSensitivity;
+
+        // Detached physical diagnostics; no new pricing or service rights.
+        internal IReadOnlyList<FoundationLogisticsResourceProfile> ReadProfiles()=>Array.AsReadOnly(
+            _profiles.Values.OrderBy(p=>p.Resource.Kind).ThenBy(p=>p.Resource.Primary)
+                .ThenBy(p=>p.Resource.Secondary).ToArray());
         private readonly Dictionary<CivilizationId,Dictionary<(FoundationMixedLocation,FoundationMixedLocation),FoundationLogisticsResourceKey>> _groundIndex=new();
 
         internal Shared(IReadOnlyDictionary<CivilizationId,SuefAquaticResourceScope> scopes,

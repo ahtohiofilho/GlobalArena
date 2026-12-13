@@ -23,6 +23,9 @@ internal sealed class SuefConsecutiveEconomicSession
     private readonly SuefBoundNaturalLogistics _openingProvider;
     private SuefBoundNaturalLogistics _provider;
     internal SuefBoundNaturalLogistics CurrentProvider=>_provider;
+    // Detached diagnostic capture, never installed in the live session.
+    internal SuefBoundNaturalLogistics.Opening AuditCapitalLogistics(SuefSurvivingCapitalLedger detached)
+        =>_provider.AuditCapture(_physical,Current,_previous,detached);
     private readonly FoundationAuthoritativeEconomicSettlementPolicy _settlement;
     private readonly SuefEconomicCyclePolicy _policy;
     private readonly List<SuefFirstEconomicPublication> _accepted=new();
