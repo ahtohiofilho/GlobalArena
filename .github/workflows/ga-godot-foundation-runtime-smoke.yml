@@ -648,6 +648,20 @@ jobs:
           grep -q 'GA_SUEF_LAB16C_ORDERS_PASS complete_count=true exact_edge=true scroll=true clear=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           grep -q 'GA_SUEF_LAB17_UX_PASS controls_inside=true click_stable=true lost_release=true reset=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-lab.log"; then exit 1; fi
+      - name: Run default playable SUEF nutrition scene
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-nutrition'
+        shell: bash
+        run: |
+          set -euo pipefail
+          GA_FOUNDATION_GODOT_SMOKE=0 GA_SUEF_LAB_SMOKE=0 GA_SUEF_LAB_MINERALS=0 GA_SUEF_LAB_NUTRITION_SMOKE=1 \
+            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/SuefLab.tscn --quit-after 900 \
+            2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-nutrition.log"
+          grep -q 'GA_SUEF_LAB_READY turn=0 workers=1' "$RUNNER_TEMP/ga-godot/suef-nutrition.log"
+          for turn in 1 2; do
+            grep -Eq "GA_SUEF_RECA4B_CLOSE turn=$turn own_h=[1-9][0-9]* default_profile=true" "$RUNNER_TEMP/ga-godot/suef-nutrition.log"
+          done
+          grep -q 'GA_SUEF_RECA4B_PASS turns=2 default_profile=true own_h=true native_callback=true' "$RUNNER_TEMP/ga-godot/suef-nutrition.log"
+          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-nutrition.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'
         uses: actions/upload-artifact@v4
