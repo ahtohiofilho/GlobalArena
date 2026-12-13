@@ -3324,6 +3324,10 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var genesisStateA4=nutritionGameA4.Session.Current;
         var foundersA4=genesisStateA4.Workers.Workers;
         Assert.Null(newOpening12B.HumanEfficiency);
+        Assert.Null(Assert.Single(newGame12B.Player.Snapshot().Workers).HumanEfficiencyMicro);
+        var ownOpeningA4=Assert.Single(nutritionGameA4.Player.Snapshot().Workers);
+        Assert.Equal<System.Numerics.BigInteger?>(new System.Numerics.BigInteger(1_000_000UL),ownOpeningA4.HumanEfficiencyMicro);
+        Assert.Equal(founderOwner,nutritionGameA4.Player.Snapshot().Owner);
         Assert.Equal(0UL,nutritionGameA4.Player.Snapshot().Turn);
         Assert.Equal(7,foundersA4.Count);
         Assert.Equal(7,foundersA4.Select(w=>w.TacticalTileId).Distinct().Count());
@@ -3355,6 +3359,10 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(1UL,nutritionGameA4.Player.Snapshot().Turn);
         var hFirstA4=firstA4.State.HumanEfficiency!;
         Assert.Equal(7,hFirstA4.Records.Count);
+        var ownFirstA4=Assert.Single(nutritionGameA4.Player.Snapshot().Workers);
+        Assert.Equal(ownOpeningA4.Worker,ownFirstA4.Worker);
+        Assert.Equal<System.Numerics.BigInteger?>(Assert.Single(hFirstA4.Records,r=>r.Worker==ownFirstA4.Worker).EfficiencyMicro,
+            ownFirstA4.HumanEfficiencyMicro);
         Assert.All(hFirstA4.Records,r=>Assert.True(r.EfficiencyMicro.Sign>0,
             $"Founder {r.Worker.Value} had no actual food after first close."));
         Assert.Equal(7,firstA4.Witness.Supply.Count);
@@ -3369,6 +3377,10 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var secondA4=nutritionGameA4.Session.Accepted[1];
         Assert.Equal(2UL,nutritionGameA4.Player.Snapshot().Turn);
         Assert.Equal(7,secondA4.State.Workers.Workers.Count);
+        var ownSecondA4=Assert.Single(nutritionGameA4.Player.Snapshot().Workers);
+        Assert.Equal(ownOpeningA4.Worker,ownSecondA4.Worker);
+        Assert.Equal<System.Numerics.BigInteger?>(Assert.Single(secondA4.State.HumanEfficiency!.Records,r=>r.Worker==ownSecondA4.Worker).EfficiencyMicro,
+            ownSecondA4.HumanEfficiencyMicro);
         Assert.All(secondA4.State.HumanEfficiency!.Records,r=>Assert.True(r.EfficiencyMicro.Sign>0,
             $"Founder {r.Worker.Value} had no actual food after second close."));
         Assert.Empty(secondA4.Witness.Commands);
