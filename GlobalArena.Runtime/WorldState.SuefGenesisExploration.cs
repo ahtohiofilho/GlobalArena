@@ -132,6 +132,12 @@ public sealed partial class WorldState
                 (published.SuefCapitalTracking is not { } next || next.ResidualDenominator!=prior.ResidualDenominator ||
                 next.SourceCycle!=checked(prior.SourceCycle+1UL)))
                 throw new InvalidOperationException("Publication must preserve consecutive capital tracking.");
+            var priorMaintenance=ending.Treasury.LastSuefMaintenanceSettlementCycleOrdinal;
+            var nextMaintenance=published.Treasury.LastSuefMaintenanceSettlementCycleOrdinal;
+            if((priorMaintenance.HasValue && nextMaintenance!=published.Revision) ||
+                (nextMaintenance.HasValue && (nextMaintenance!=published.Revision ||
+                    (!priorMaintenance.HasValue && ending.Revision!=0UL))))
+                throw new InvalidOperationException("Publication must preserve consecutive maintenance settlement.");
             var children=published.Workers.Workers.Skip(ending.Workers.Workers.Count).ToArray();
             if(children.Length>0 && (!published.PurchasedDemography.IsInitialized ||
                 children.Any(w=>w.NatalNode!=w.TacticalTileId || w.Activity!=PhysicalWorkerActivity.Other ||

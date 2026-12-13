@@ -102,6 +102,22 @@ internal sealed class SuefFirstEconomicPublication
                 verified.Witness.GrowthReservations.ToDictionary(r=>r.Owner,r=>(IReadOnlyList<PhysicalWorkerId>)
                     Array.AsReadOnly(r.Parents.Select(p=>p.Worker).ToArray())));
         var sustainability=maintenance is null?null:SuefSustainabilityPressure.Read(verified,state,maintenance);
+        bool settleFinance=verified.EffectiveProvider.SettleExperimentalMaintenance;
+        if(ending.Revision!=0UL && ending.Treasury.LastSuefMaintenanceSettlementCycleOrdinal.HasValue!=settleFinance)
+            throw new InvalidOperationException("Cannot change maintenance settlement authority after the first close.");
+        if(settleFinance)
+        {
+            if(sustainability is null) throw new InvalidOperationException("Finance requires verified maintenance.");
+            var before=state.Treasury;
+            state=state.PublishVerifiedSuefMaintenance(sustainability.Finances.ToDictionary(f=>f.Owner,f=>f.BurdenScaled));
+            foreach(var row in sustainability.Finances)
+            {
+                var account=state.Treasury.Get(row.Owner);
+                if(account.CashScaled!=row.RemainingScaled ||
+                    account.TotalSuefMaintenanceDebitsScaled-before.Get(row.Owner).TotalSuefMaintenanceDebitsScaled!=row.CoveredScaled)
+                    throw new InvalidOperationException("Verified realized maintenance debit does not reconcile.");
+            }
+        }
         return new(state,verified.Witness,verified.Economic,maintenance,sustainability,verified.Physical.InstalledDemand);
     }
 

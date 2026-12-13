@@ -4474,6 +4474,53 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(sessionB2.Current));
         Console.WriteLine("RECC5C experimental_loss=true next_opening=true carry=true no_extra_debit=true replay=true default_unchanged=true");
 
+        // REC-C6A: independent explicit financial opt-in, same prepared
+        // world. Two real closes and their replay establish consecutive cash.
+        var financeProviderC6A=new SuefBoundNaturalLogistics(preparedWorld,providerA5.Policy,
+            primaryProduction:mineralPrimary10GC,automaticIdleAllocation:true,
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL),inventoryDemand:policyB1,
+            settleExperimentalMaintenance:true);
+        Assert.True(financeProviderC6A.ApplyServiceOrders(firstB2.State.Civilizations.Civilizations,
+            new[]{new SuefPaidServiceOrder(founderOwner,otherOwner09L,SuefPaidServiceKind.Ground,1UL)}).SettleExperimentalMaintenance);
+        var financeSessionC6A=new SuefConsecutiveEconomicSession(
+            SuefGenesisExploration.Create(preparedWorld,roster09L,peopleA5,nutritionPolicyA2),
+            speed10GB,financeProviderC6A,settlementA5,cycle10GC);
+        var financeFirstC6A=financeSessionC6A.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(firstB2.Witness.Lines.ToArray(),financeFirstC6A.Witness.Lines.ToArray());
+        Assert.Equal(firstB2.Sustainability!.Materials.ToArray(),financeFirstC6A.Sustainability!.Materials.ToArray());
+        Assert.Contains(financeFirstC6A.Sustainability.Finances,f=>f.CoveredScaled.Sign>0);
+        var financeSecondC6A=financeSessionC6A.Advance(Array.Empty<SuefFounderStep>());
+        foreach(var close in new[]{financeFirstC6A,financeSecondC6A})
+        {
+            Assert.Equal(close.Economic.Ordinal,close.State.Treasury.LastSuefMaintenanceSettlementCycleOrdinal);
+            Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefMaintenanceSettlementFormatVersion,close.Hash.FormatVersion);
+            foreach(var row in close.Sustainability!.Finances)
+            {
+                var account=close.State.Treasury.Get(row.Owner);
+                var previous=close==financeFirstC6A?System.Numerics.BigInteger.Zero:
+                    financeFirstC6A.State.Treasury.Get(row.Owner).TotalSuefMaintenanceDebitsScaled;
+                Assert.Equal(row.RemainingScaled,account.CashScaled);
+                Assert.Equal(previous+row.CoveredScaled,account.TotalSuefMaintenanceDebitsScaled);
+                Assert.Equal(account.TotalSettledEconomicIncomeScaled,account.CashScaled+
+                    account.TotalInfrastructureInvestmentScaled+account.TotalDemographicPurchaseDebitsScaled+
+                    account.TotalSuefMaintenanceDebitsScaled);
+                Assert.Equal(row.BurdenScaled,row.CoveredScaled+row.UncoveredScaled);
+            }
+            Assert.Null(close.State.SuefCapitalTracking);
+        }
+        using var financeArchiveC6A=new MemoryStream();
+        SuefEconomicReplayArchive.Write(financeArchiveC6A,financeSessionC6A);
+        var financeReplayC6A=SuefEconomicReplayArchive.Read(new MemoryStream(financeArchiveC6A.ToArray()),
+            preparedWorld,speed10GB,financeProviderC6A,settlementA5,cycle10GC);
+        Assert.Equal(financeSessionC6A.Accepted.Select(p=>p.Hash).ToArray(),financeReplayC6A.Accepted.Select(p=>p.Hash).ToArray());
+        Assert.Equal(financeSecondC6A.State.Treasury.Accounts.ToArray(),financeReplayC6A.Current.Treasury.Accounts.ToArray());
+        Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(financeArchiveC6A.ToArray()),
+            preparedWorld,speed10GB,untrackedC3C2,settlementA5,cycle10GC));
+        Assert.Null(fifthC3B.State.Treasury.LastSuefMaintenanceSettlementCycleOrdinal);
+        Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(sessionB2.Current));
+        Console.WriteLine("RECC6A realized_only=true covered_debit=true consecutive=true unchanged_materials=true replay=true opt_in=true");
+
+
 
 
 

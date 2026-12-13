@@ -92,6 +92,20 @@ public sealed partial class WorldState
             ledger,efficiency,SuefExploration!.AppendNewborns(geography,children),SuefEconomicCloseDigest,SuefCapitalTracking);
     }
 
+    // The final optional finance step is part of the same verified close.
+    // It cannot publish another revision or alter assets, diet or market.
+    internal WorldState PublishVerifiedSuefMaintenance(
+        IReadOnlyDictionary<CivilizationId,BigInteger> realizedBurdens)
+    {
+        if(WorldBinding?.IsSuefWorld!=true || SuefEconomicCloseDigest is null ||
+            Revision!=Treasury.LastSettledEconomicCycleOrdinal)
+            throw new InvalidOperationException("Maintenance requires exact verified SUEF publication.");
+        var cash=Treasury.DebitVerifiedSuefMaintenance(Revision,realizedBurdens);
+        return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,Warfare,
+            Workers,Transport,cash,CityResidences,EdgeTravels,Constructions,WorkerOrders,ProductiveInfrastructure,
+            PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
+    }
+
     internal WorldState PublishVerifiedSuefNextClose(ulong ordinal,string cargoUnitCode,
         IReadOnlyDictionary<CivilizationId,BigInteger> creditsScaled,string evidenceDigest,
         SuefSurvivingCapitalLedger? capitalTracking=null)

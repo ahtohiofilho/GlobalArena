@@ -32,6 +32,7 @@ public sealed record CivilizationCashAccount(
     public BigInteger TotalSettledEconomicIncomeScaled { get; init; }
     public BigInteger TotalNavalFareDebitsScaled { get; init; }
     public BigInteger TotalDemographicPurchaseDebitsScaled { get; init; }
+    public BigInteger TotalSuefMaintenanceDebitsScaled { get; init; }
 }
 
 /// <summary>
@@ -96,6 +97,7 @@ public sealed class CivilizationTreasuryRuntimeState
 
     public ulong LastSettledEconomicCycleOrdinal { get; }
     public ulong? LastNavalSettlementCycleOrdinal { get; }
+    internal ulong? LastSuefMaintenanceSettlementCycleOrdinal { get; }
     public string? LastSettledCargoUnitCode { get; }
     public IReadOnlyList<CivilizationSettledFreightQuote>
         LastSettledFreightQuotes { get; }
@@ -130,7 +132,8 @@ public sealed class CivilizationTreasuryRuntimeState
         IReadOnlyList<CivilizationObservedMarketPrice>? localPrices = null,
         ulong? navalSettlementOrdinal = null,
         IReadOnlyList<CivilizationSettledLogisticsResourceCargo>? logisticsCargo = null,
-        CivilizationLogisticsCongestionMemory? congestionMemory = null)
+        CivilizationLogisticsCongestionMemory? congestionMemory = null,
+        ulong? suefMaintenanceOrdinal = null)
     {
         IsInitialized = source.IsInitialized;
         Accounts = Array.AsReadOnly(accounts);
@@ -141,6 +144,7 @@ public sealed class CivilizationTreasuryRuntimeState
         LastSettledLogisticsCargo = logisticsCargo ?? source.LastSettledLogisticsCargo;
         LogisticsCongestionMemory = congestionMemory ?? source.LogisticsCongestionMemory;
         LastNavalSettlementCycleOrdinal = navalSettlementOrdinal ?? source.LastNavalSettlementCycleOrdinal;
+        LastSuefMaintenanceSettlementCycleOrdinal = suefMaintenanceOrdinal ?? source.LastSuefMaintenanceSettlementCycleOrdinal;
     }
 
     public static CivilizationTreasuryRuntimeState CreateOpening(
@@ -297,10 +301,34 @@ public sealed class CivilizationTreasuryRuntimeState
             cargoUnitCode!=LastSettledCargoUnitCode || LastSettledFreightQuotes.Count!=0 ||
             creditsScaled.Count!=Accounts.Count || Accounts.Any(a=>
                 !creditsScaled.TryGetValue(a.Civilization,out var credit) || credit.Sign<0 ||
-                a.CashScaled+a.TotalInfrastructureInvestmentScaled+a.TotalDemographicPurchaseDebitsScaled!=a.TotalSettledEconomicIncomeScaled))
+                a.CashScaled+a.TotalInfrastructureInvestmentScaled+a.TotalDemographicPurchaseDebitsScaled+
+                    a.TotalSuefMaintenanceDebitsScaled!=a.TotalSettledEconomicIncomeScaled) ||
+            (LastSuefMaintenanceSettlementCycleOrdinal is { } prior && prior!=LastSettledEconomicCycleOrdinal))
             throw new InvalidOperationException("SUEF next close requires consecutive verified credits and unchanged cargo.");
         return new(this,ApplyVerifiedCredits(creditsScaled),ordinal,cargoUnitCode,
             Array.Empty<CivilizationSettledFreightQuote>());
+    }
+
+    // Verified SUEF publication only, after pre-sale growth reservations
+    // and ordinary credits. No negative cash or debt carry-forward.
+    internal CivilizationTreasuryRuntimeState DebitVerifiedSuefMaintenance(ulong ordinal,
+        IReadOnlyDictionary<CivilizationId,BigInteger> realizedBurdens)
+    {
+        ArgumentNullException.ThrowIfNull(realizedBurdens);
+        if(!HasClosedEconomicCycle || ordinal!=LastSettledEconomicCycleOrdinal ||
+            (LastSuefMaintenanceSettlementCycleOrdinal is { } prior ? ordinal!=checked(prior+1UL) : ordinal!=1UL) ||
+            LastSettledFreightQuotes.Count!=0 || LastNavalSettlementCycleOrdinal.HasValue ||
+            realizedBurdens.Count!=Accounts.Count || Accounts.Any(a=>
+                !realizedBurdens.TryGetValue(a.Civilization,out var burden) || burden.Sign<0 || a.CashScaled.Sign<0))
+            throw new InvalidOperationException("Maintenance settlement requires one consecutive complete verified SUEF close.");
+        var next=Accounts.Select(a=>
+        {
+            var covered=BigInteger.Min(a.CashScaled,realizedBurdens[a.Civilization]);
+            return a with {CashScaled=a.CashScaled-covered,
+                TotalSuefMaintenanceDebitsScaled=a.TotalSuefMaintenanceDebitsScaled+covered};
+        }).ToArray();
+        return new(this,next,ordinal,LastSettledCargoUnitCode!,LastSettledFreightQuotes.ToArray(),
+            suefMaintenanceOrdinal:ordinal);
     }
 
     internal CivilizationTreasuryRuntimeState CloseVerifiedEconomicCycle(

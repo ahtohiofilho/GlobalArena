@@ -60,6 +60,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal FoundationInventoryDemandPolicy? InventoryDemand { get; }
     internal ulong? CapitalTrackingInertiaDenominator { get; }
     internal SuefCapitalLossPreviewPolicy? CapitalLossPreviewPolicy { get; }
+    internal bool SettleExperimentalMaintenance { get; }
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
     private readonly Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> _paidRates;
     internal IReadOnlyList<SuefPaidGroundGrant> PaidGroundGrants { get; }
@@ -77,7 +78,7 @@ internal sealed class SuefBoundNaturalLogistics
         SuefPrimaryProduction? primaryProduction=null,bool automaticIdleAllocation=false,bool automaticLocalEvents=false,
         uint? marketEventThresholdBasisPoints=null,SuefAutomaticMigrationPolicy? automaticMigration=null,
         SuefPurchasedGrowthPricePolicy? purchasedGrowth=null,FoundationInventoryDemandPolicy? inventoryDemand=null,ulong? capitalTrackingInertiaDenominator=null,
-        SuefCapitalLossPreviewPolicy? capitalLossPreviewPolicy=null)
+        SuefCapitalLossPreviewPolicy? capitalLossPreviewPolicy=null,bool settleExperimentalMaintenance=false)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -139,6 +140,9 @@ internal sealed class SuefBoundNaturalLogistics
             capitalLossPreviewPolicy.RequireBasket(inventoryDemand);
         }
         CapitalLossPreviewPolicy=capitalLossPreviewPolicy;
+        if(settleExperimentalMaintenance && inventoryDemand is null)
+            throw new ArgumentException("Experimental finance requires installed demand provenance.");
+        SettleExperimentalMaintenance=settleExperimentalMaintenance;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -229,6 +233,7 @@ internal sealed class SuefBoundNaturalLogistics
         InventoryDemand=source.InventoryDemand;
         CapitalTrackingInertiaDenominator=source.CapitalTrackingInertiaDenominator;
         CapitalLossPreviewPolicy=source.CapitalLossPreviewPolicy;
+        SettleExperimentalMaintenance=source.SettleExperimentalMaintenance;
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _paidRates=terminals; _groundRates=ground;

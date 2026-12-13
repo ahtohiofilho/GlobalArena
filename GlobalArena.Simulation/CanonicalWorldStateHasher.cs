@@ -72,6 +72,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint SuefPurchasedGrowthFormatVersion = 55U;
     public const uint SuefNutritionFormatVersion = 56U;
     public const uint SuefCapitalTrackingFormatVersion = 57U;
+    public const uint SuefMaintenanceSettlementFormatVersion = 58U;
 
     private static readonly byte[] Magic =
     {
@@ -179,6 +180,8 @@ public sealed class CanonicalWorldStateHasher
             wireVersion = SuefNutritionFormatVersion;
         if(worldState.SuefCapitalTracking is not null)
             wireVersion = SuefCapitalTrackingFormatVersion;
+        if(worldState.Treasury.LastSuefMaintenanceSettlementCycleOrdinal.HasValue)
+            wireVersion = SuefMaintenanceSettlementFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -625,7 +628,7 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt32(hash, checked((uint)project.Edge.FineGoldbergParameters.M));
                 AppendUInt32(hash, checked((uint)project.Edge.FineGoldbergParameters.N));
                 AppendUInt64(hash, project.Edge.FineStrategicEdgeId.Value);
-                if (wireVersion is SuefRiverBankConstructionFormatVersion or SuefProductiveConstructionFormatVersion or SuefNutritionFormatVersion or SuefCapitalTrackingFormatVersion)
+                if (wireVersion is SuefRiverBankConstructionFormatVersion or SuefProductiveConstructionFormatVersion or SuefNutritionFormatVersion or SuefCapitalTrackingFormatVersion or SuefMaintenanceSettlementFormatVersion)
                     AppendUInt64(hash,project.SuefRiverBank?.Value ?? 0UL);
                 AppendUInt64(hash, project.Investor.Value);
                 AppendUInt64(hash, project.FundedMoneyMicro);
@@ -1065,6 +1068,18 @@ public sealed class CanonicalWorldStateHasher
                 }
                 AppendUInt64(hash,entry.CumulativeLossMoneyMicro);
                 AppendNonnegativeBigInteger(hash,entry.ResidualNumerator);
+            }
+        }
+
+        if(worldState.Treasury.LastSuefMaintenanceSettlementCycleOrdinal is { } maintenanceOrdinal)
+        {
+            AppendUInt32(hash,76U);
+            AppendUInt64(hash,maintenanceOrdinal);
+            AppendUInt32(hash,checked((uint)worldState.Treasury.Accounts.Count));
+            foreach(var account in worldState.Treasury.Accounts)
+            {
+                AppendUInt64(hash,account.Civilization.Value);
+                AppendNonnegativeBigInteger(hash,account.TotalSuefMaintenanceDebitsScaled);
             }
         }
 
