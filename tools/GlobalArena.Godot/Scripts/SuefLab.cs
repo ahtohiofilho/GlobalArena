@@ -27,6 +27,7 @@ public partial class SuefLab : Control
     private OptionButton _groundEdge=null!;
     private LineEdit _groundAmount=null!;
     private Label _groundReadout=null!;
+    private Control _groundPreview=null!;
     private IReadOnlyList<SuefPlayerGroundChoice> _groundChoices=Array.Empty<SuefPlayerGroundChoice>();
     private Button _investment=null!,_fund=null!,_cancelFunding=null!,_cancelAllFunding=null!;
     private OptionButton _fundActivity=null!,_workTarget=null!;
@@ -332,6 +333,13 @@ public partial class SuefLab : Control
         _groundReadout=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
         body.AddChild(_groundReadout);
         _groundEdge=new OptionButton(); body.AddChild(_groundEdge);
+        body.AddChild(new Label {Text="Selected connection — gold boundary; red dots: own workers"});
+        _groundPreview=new Control {CustomMinimumSize=new Vector2(0,190),
+            MouseFilter=MouseFilterEnum.Ignore};
+        body.AddChild(_groundPreview);
+        _groundPreview.Draw+=DrawGroundPreview;
+        _groundPreview.Resized+=()=>_groundPreview.QueueRedraw();
+        _groundDialog.VisibilityChanged+=()=>{_canvas.QueueRedraw(); _groundPreview.QueueRedraw();};
         _groundAmount=new LineEdit {PlaceholderText="Amount in money micro"}; body.AddChild(_groundAmount);
         Button ActionButton(string caption,Action action)
         {
@@ -368,17 +376,23 @@ public partial class SuefLab : Control
         {
             var choice=_groundChoices[i];
             var kind=choice.RiverBank.HasValue?$"River port (bank {choice.RiverBank.Value.Value})":choice.IsCoastal?"Port":"Ground";
-            _groundEdge.AddItem($"{kind} | to tile {choice.Neighbor.FineStrategicCellId.Value} | edge {choice.Edge.FineStrategicEdgeId.Value}",i);
+            var occupied=_state.Workers.Any(w=>w.Tile==choice.Neighbor)?" | own workers":"";
+            _groundEdge.AddItem($"{kind} | to tile {choice.Neighbor.FineStrategicCellId.Value} | edge {choice.Edge.FineStrategicEdgeId.Value}{occupied}",i);
             if(prior?.Edge==choice.Edge && prior.RiverBank==choice.RiverBank) _groundEdge.Select(i);
         }
         if(_groundEdge.Selected<0 && _groundChoices.Count>0) _groundEdge.Select(0);
         UpdateGroundButtons();
     }
 
+    private SuefPlayerGroundChoice? SelectedGroundChoice() =>
+        _groundEdge.Selected>=0 && _groundEdge.Selected<_groundChoices.Count?
+            _groundChoices[_groundEdge.Selected]:null;
+
     private void UpdateGroundButtons()
     {
-        var choice=_groundEdge.Selected>=0 && _groundEdge.Selected<_groundChoices.Count?
-            _groundChoices[_groundEdge.Selected]:null;
+        var choice=SelectedGroundChoice();
+        _groundPreview.QueueRedraw();
+        _canvas.QueueRedraw();
         var draft=choice is null?null:_state.PendingGroundFunding.FirstOrDefault(o=>o.Edge==choice.Edge && o.RiverBank==choice.RiverBank);
         _groundFund.Disabled=choice is null || !choice.CanFund || _state.CashScaled.Sign<=0;
         _groundCancel.Disabled=draft is null;
@@ -884,16 +898,20 @@ public partial class SuefLab : Control
         return ProjectAt(size*0.5f,scale,_atlas);
     }
 
-    private LocalView ProjectAt(Vector2 origin,float scale,bool atlas)
+    private LocalView ProjectAt(Vector2 origin,float scale,bool atlas,CanonicalNorthUpNavigation? navigation=null,
+        IReadOnlySet<PhysicalTacticalTileId>? subset=null)
     {
-        var normal=_navigation.Center(NorthAxis);
-        var up=_navigation.North(NorthAxis);
+        var projection=navigation??_navigation;
+        var normal=projection.Center(NorthAxis);
+        var up=projection.North(NorthAxis);
         var right=up.Cross(normal).Normalized();
         Vector2 Point(SphericalPoint3 p)
         { var v=V(p); return origin+new Vector2(v.Dot(right),-v.Dot(up))*scale; }
         bool Front(SphericalPoint3 p)=>V(p).Dot(normal)>0f;
-        var vertices=_map.PhysicalVertices.Where(v=>Front(v.Position)).ToDictionary(v=>v.Id,v=>Point(v.Position));
-        var tiles=_map.Tiles.Where(t=>Front(t.Center)&&t.Boundary.All(vertices.ContainsKey))
+        var candidates=_map.Tiles.Where(t=>subset is null || subset.Contains(t.State.Tile)).ToArray();
+        var needed=subset is null?null:candidates.SelectMany(t=>t.Boundary).ToHashSet();
+        var vertices=_map.PhysicalVertices.Where(v=>(needed is null || needed.Contains(v.Id))&&Front(v.Position)).ToDictionary(v=>v.Id,v=>Point(v.Position));
+        var tiles=candidates.Where(t=>Front(t.Center)&&t.Boundary.All(vertices.ContainsKey))
             .Select(t=>new ViewTile(t,Point(t.Center),t.Boundary.Select(id=>vertices[id]).ToArray())).ToArray();
         var regions=Array.Empty<Vector2[]>();
         if(atlas)
@@ -933,6 +951,79 @@ public partial class SuefLab : Control
     private static Color TileColor(SuefPlayerTile tile)
         =>!tile.UnitVisible && !tile.CommercialVisible?Terrain(tile.Terrain).Darkened(0.45f):Terrain(tile.Terrain);
 
+    // Presentation-only geometry from the player's disclosed polygons.
+    // A shared boundary has exactly two vertices; never guess an edge from
+    // screen distance, change camera focus, or reveal unknown geography.
+    private bool TryGroundBoundary(LocalView view,SuefPlayerGroundChoice choice,
+        out Vector2 from,out Vector2 to)
+    {
+        from=to=Vector2.Zero;
+        var actor=_state.Workers.FirstOrDefault(w=>w.Worker==_selected);
+        if(actor is null) return false;
+        var a=view.Tiles.FirstOrDefault(t=>t.Tile.State.Tile==actor.Tile);
+        var b=view.Tiles.FirstOrDefault(t=>t.Tile.State.Tile==choice.Neighbor);
+        if(a is null || b is null) return false;
+        var common=a.Tile.Boundary.Intersect(b.Tile.Boundary).ToArray();
+        if(common.Length!=2 || !view.Vertices.TryGetValue(common[0],out from) ||
+            !view.Vertices.TryGetValue(common[1],out to)) return false;
+        return true;
+    }
+
+    private LocalView? GroundPreviewView()
+    {
+        var actor=_state.Workers.FirstOrDefault(w=>w.Worker==_selected);
+        if(actor is null || !_actorSelected) return null;
+        var origin=_map.Tiles.FirstOrDefault(t=>t.State.Tile==actor.Tile);
+        if(origin is null) return null;
+        var subset=_groundChoices.Select(c=>c.Neighbor).Append(actor.Tile).ToHashSet();
+        var navigation=new CanonicalNorthUpNavigation();
+        navigation.SetCenter(V(origin.Center),NorthAxis);
+        return ProjectAt(Vector2.Zero,1f,false,navigation,subset);
+    }
+
+    private void DrawGroundPreview()
+    {
+        var size=_groundPreview.Size;
+        _groundPreview.DrawRect(new Rect2(Vector2.Zero,size),GaGraphiteTokens.Recess);
+        if(_map is null || _state is null || GroundPreviewView() is not { } view || view.Tiles.Count==0) return;
+        var points=view.Tiles.SelectMany(t=>t.Polygon).ToArray();
+        var min=new Vector2(points.Min(p=>p.X),points.Min(p=>p.Y));
+        var max=new Vector2(points.Max(p=>p.X),points.Max(p=>p.Y));
+        var span=max-min;
+        if(span.X<=0 || span.Y<=0 || size.X<=24 || size.Y<=24) return;
+        float scale=Math.Min((size.X-24)/span.X,(size.Y-24)/span.Y);
+        Vector2 Fit(Vector2 p)=>size*0.5f+(p-(min+max)*0.5f)*scale;
+        var choice=SelectedGroundChoice();
+        var gold=new Color("#f4d58a");
+        foreach(var tile in view.Tiles)
+        {
+            var poly=tile.Polygon.Select(Fit).ToArray();
+            _groundPreview.DrawColoredPolygon(poly,TileColor(tile.Tile.State));
+            _groundPreview.DrawPolyline(poly.Append(poly[0]).ToArray(),
+                tile.Tile.State.Tile==choice?.Neighbor?gold:new Color("#243743"),2f,true);
+        }
+        foreach(var river in _map.Rivers)
+            if(view.Vertices.TryGetValue(river.From,out var a)&&view.Vertices.TryGetValue(river.To,out var b))
+                _groundPreview.DrawLine(Fit(a),Fit(b),new Color("#53c5ef"),1.5f,true);
+        if(choice is not null && TryGroundBoundary(view,choice,out var from,out var to))
+        {
+            _groundPreview.DrawLine(Fit(from),Fit(to),new Color("#26323a"),7f,true);
+            _groundPreview.DrawLine(Fit(from),Fit(to),gold,4f,true);
+            if(choice.RiverBank.HasValue || choice.IsCoastal)
+            {
+                var actor=_state.Workers.Single(w=>w.Worker==_selected);
+                var bank=view.Tiles.Single(t=>t.Tile.State.Tile==actor.Tile);
+                _groundPreview.DrawCircle(Fit(((from+to)*0.5f).Lerp(bank.Center,0.32f)),4f,gold);
+            }
+        }
+        foreach(var tile in view.Tiles.Where(t=>_state.Workers.Any(w=>w.Tile==t.Tile.State.Tile)))
+        {
+            _groundPreview.DrawCircle(Fit(tile.Center),5f,GaCivilizationVisualIdentity.ColorFor(_state.Owner.Value));
+            if(_state.Workers.Any(w=>w.Worker==_selected && w.Tile==tile.Tile.State.Tile))
+                _groundPreview.DrawArc(Fit(tile.Center),8f,0,Mathf.Tau,24,Colors.White,1.5f,true);
+        }
+    }
+
     private void DrawMap()
     {
         _canvas.DrawRect(new Rect2(Vector2.Zero,_canvas.Size),GaGraphiteTokens.Base);
@@ -961,6 +1052,12 @@ public partial class SuefLab : Control
             _canvas.DrawPolyline(region.Append(region[0]).ToArray(),GaGraphiteTokens.SecondaryText,1f,true);
         var byTile=view.Tiles.ToDictionary(t=>t.Tile.State.Tile);
         if(!_atlas) DrawInfrastructure(view,byTile);
+        if(!_atlas && _groundDialog.Visible && SelectedGroundChoice() is { } choice &&
+            TryGroundBoundary(view,choice,out var groundFrom,out var groundTo))
+        {
+            _canvas.DrawLine(groundFrom,groundTo,new Color("#26323a"),8f,true);
+            _canvas.DrawLine(groundFrom,groundTo,new Color("#f4d58a"),5f,true);
+        }
         foreach(var group in _state.Workers.GroupBy(w=>w.Tile))
             if(byTile.TryGetValue(group.Key,out var tile))
             {
@@ -1816,6 +1913,25 @@ public partial class SuefLab : Control
             if(_groundFund.Disabled || !_groundEdge.GetItemText(groundIndex).StartsWith("Ground |"))
                 throw new InvalidOperationException("Ground edge type display failed.");
             var edge=_groundChoices[_groundEdge.Selected].Edge;
+            var previewState=_state;
+            var centerBeforePreview=_navigation.Center(NorthAxis);
+            var preview=GroundPreviewView();
+            if(preview is null || SelectedGroundChoice() is not { } selectedPreview ||
+                selectedPreview.Edge!=edge || !TryGroundBoundary(preview,selectedPreview,out var edgeFrom,out var edgeTo) ||
+                edgeFrom==edgeTo)
+                throw new InvalidOperationException("Selected edge preview lacks exact shared boundary.");
+            int alternate=_groundChoices.ToList().FindIndex(c=>c.Edge!=edge);
+            if(alternate<0) throw new InvalidOperationException("Expected alternate known edge in GUI fixture.");
+            _groundEdge.Select(alternate);
+            _groundEdge.EmitSignal(OptionButton.SignalName.ItemSelected,(long)alternate);
+            if(SelectedGroundChoice() is not { } nextPreview || nextPreview.Edge==edge ||
+                !TryGroundBoundary(preview,nextPreview,out var nextFrom,out var nextTo) ||
+                (nextFrom==edgeFrom&&nextTo==edgeTo)||(nextFrom==edgeTo&&nextTo==edgeFrom) ||
+                !ReferenceEquals(previewState,_state) || _navigation.Center(NorthAxis)!=centerBeforePreview)
+                throw new InvalidOperationException("Edge preview selection must remain read-only and change geometry.");
+            _groundEdge.Select(groundIndex);
+            _groundEdge.EmitSignal(OptionButton.SignalName.ItemSelected,(long)groundIndex);
+            GD.Print("GA_SUEF_RECE1_EDGE_PASS native_geometry=true selection=true read_only=true camera_preserved=true");
             var cashBeforeGround=_state.CashScaled;
             _groundAmount.Text="1";
             _groundFund.EmitSignal(Button.SignalName.Pressed);
