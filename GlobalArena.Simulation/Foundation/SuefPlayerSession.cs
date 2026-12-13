@@ -25,7 +25,14 @@ internal sealed record SuefPlayerProductionChoice(PhysicalWorkerOccupation Occup
 internal sealed record SuefPlayerProductiveWork(PhysicalWorkerId Worker,FoundationProductiveTarget Target);
 internal sealed record SuefPlayerGroundChoice(PhysicalTacticalEdgeId Edge,PhysicalTacticalTileId Neighbor,bool CanFund,bool CanWork,bool IsCoastal=false,StrategicCellId? RiverBank=null);
 internal sealed record SuefPlayerGroundWork(PhysicalWorkerId Worker,PhysicalTacticalEdgeId Edge,StrategicCellId? RiverBank=null);
-internal sealed record SuefPlayerCapital(SuefCapitalAssetKey Asset,ulong CommissionedMoneyMicro,ulong SurvivingMoneyMicro);
+internal sealed record SuefPlayerCapital(SuefCapitalAssetKey Asset,ulong CommissionedMoneyMicro,ulong SurvivingMoneyMicro)
+{
+    // Presentation exposes only the established physical identities.
+    // The Runtime ledger key remains internal to the kernel.
+    internal FoundationProductiveTarget? Target=>Asset.Target;
+    internal PhysicalTacticalEdgeId? Edge=>Asset.Edge;
+    internal StrategicCellId? RiverBank=>Asset.RiverBank;
+}
 internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInteger CashScaled,
     IReadOnlyList<SuefPlayerTile> Tiles,IReadOnlyList<SuefPlayerWorker> Workers,
     IReadOnlyList<SuefFounderStep> PendingMoves)
