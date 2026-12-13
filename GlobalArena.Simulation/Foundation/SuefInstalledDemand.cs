@@ -74,13 +74,16 @@ internal static class SuefInstalledDemand
 
         // Native SUEF logistics freezes capital from commissioned projects,
         // not reserved money or a duplicate transport inventory subtotal.
-        foreach(var group in opening.Constructions.Projects.Where(p=>p.IsActivated)
-            .GroupBy(p=>(p.Edge,p.SuefRiverBank,p.Investor)))
+        var activated=opening.Constructions.Projects.Where(p=>p.IsActivated).ToArray();
+        var edgeIds=activated.Select(p=>p.Edge.FineStrategicEdgeId).ToHashSet();
+        var edges=topology.Edges.Where(e=>edgeIds.Contains(e.Id)).ToDictionary(e=>e.Id);
+        foreach(var group in activated.GroupBy(p=>(p.Edge,p.SuefRiverBank,p.Investor)))
         {
             var key=group.Key;
             if(key.Edge.FineGoldbergParameters!=topology.Parameters)
                 throw new InvalidOperationException("Foreign installed edge.");
-            var edge=topology.Edges.Single(e=>e.Id==key.Edge.FineStrategicEdgeId);
+            if(!edges.TryGetValue(key.Edge.FineStrategicEdgeId,out var edge))
+                throw new InvalidOperationException("Unknown installed edge.");
             var a=edge.IncidentCellIds[0]; var b=edge.IncidentCellIds[1];
             ulong capital=group.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro));
             if(key.SuefRiverBank is { } bank)
