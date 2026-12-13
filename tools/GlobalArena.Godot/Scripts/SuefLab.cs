@@ -738,8 +738,9 @@ public partial class SuefLab : Control
             {
                 MineralYieldMicro=minerals?1_250_000UL:null,
                 // The normal QA session uses the already accepted REC-A2
-                // coefficients. Preserve the historical UI smoke fixture.
-                Nutrition=smoke?null:new SuefNutritionPolicy(1_000_000UL,11UL,25UL)
+                // coefficients. Preserve historical UI smoke and the separate
+                // experimental mineral profile until joint acceptance.
+                Nutrition=smoke||minerals?null:new SuefNutritionPolicy(1_000_000UL,11UL,25UL)
             };
         var options=new SuefNewWorldOptions(20261013UL,new GoldbergParameters(48,0),
             new GoldbergParameters(8,0),35,new SuefRetentionProjectionProfile(500_000,50_000),500_000L);
