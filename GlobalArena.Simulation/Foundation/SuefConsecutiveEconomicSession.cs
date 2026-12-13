@@ -158,7 +158,8 @@ internal sealed class SuefConsecutiveEconomicSession
             throw new InvalidOperationException("Joint comparison cannot coexist with independent automatic migration.");
         var prior=_accepted.Count>1?_accepted[^2].State:null;
         var triggers=SuefAiGrowthEventGate.Detect(Current,prior,_previous,owner,price,
-            minimumCashScaled,planningInputsChanged,maxMigrationChecks>0,productiveMoneyMicro,logisticsMoneyMicro);
+            minimumCashScaled,planningInputsChanged,maxMigrationChecks>0,productiveMoneyMicro,logisticsMoneyMicro,
+            _provider.MarketEventThresholdBasisPoints);
         if(triggers==SuefAiGrowthTrigger.None) return new(triggers,null);
         if(maxMigrationChecks==0 && maxProductiveChecks==0 && maxLogisticsChecks==0)
             return new(triggers,AssessGrowthOpportunity(owner,horizonMicro,minimumCashScaled,maxBirthNodes,alternatives));
