@@ -3866,6 +3866,76 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             preparedWorld,speed10GB,providerA5,settlementA5,cycle10GC));
         Console.WriteLine("RECB2 native_market=true opening_stock_only=true worker_count_preserved=true all_sold=true nutrition=true no_debit=true replay=true");
 
+        // REC-C1: derive maintenance from the same accepted receipts, with
+        // no new close and no state or money mutation.
+        Assert.Null(firstA5.Maintenance);
+        Assert.NotNull(firstB2.Maintenance);
+        Assert.All(commissionedB2.Maintenance!.Buckets,b=>Assert.All(b.Shares,
+            share=>Assert.True(share.Asset.Worker.HasValue)));
+        var maintenanceC1=thirdB2.Maintenance!;
+        Assert.Equal(thirdB2.Economic.Ordinal,maintenanceC1.SourceCycle);
+        Assert.Equal(thirdB2.Witness.Demand.Count,maintenanceC1.Buckets.Count);
+        Assert.Contains(maintenanceC1.Buckets,b=>b.Market.UnmetMicro>0UL);
+        Assert.Contains(maintenanceC1.Buckets,b=>b.Market.MaintainedMicro>0UL);
+        Assert.Contains(maintenanceC1.Buckets,b=>b.Shares.Any(sh=>sh.Asset.Target==targetA5));
+        foreach(var bucket in maintenanceC1.Buckets)
+        {
+            var d=Assert.Single(thirdB2.Witness.Demand,r=>r.Owner==bucket.Owner&&r.Tile==bucket.Node&&r.Commodity==bucket.Item);
+            var lines=thirdB2.Witness.Lines.Where(l=>l.Buyer==bucket.Owner&&l.BuyerTile==bucket.Node&&l.Commodity==bucket.Item).ToArray();
+            ulong received=lines.Aggregate(0UL,(sum,l)=>checked(sum+l.GoodsMicro));
+            ulong maintained=Math.Min(d.DemandMicro,received);
+            Assert.Equal(d.DemandMicro,bucket.Market.DemandMicro);
+            Assert.Equal(received,bucket.Market.ReceivedMicro);
+            Assert.Equal(maintained,bucket.Market.MaintainedMicro);
+            Assert.Equal(d.DemandMicro-maintained,bucket.Market.UnmetMicro);
+            Assert.Equal(received-maintained,bucket.Market.ExcessMicro);
+            Assert.Equal(maintained==0UL?System.Numerics.BigInteger.Zero:
+                (System.Numerics.BigInteger)maintained*lines[0].MarketPriceMicroPerWholeGood*
+                FoundationPhysicalEconomicAccountingProposal.BasisPoints,bucket.Market.BurdenScaled);
+            Assert.Equal(assetDemandB2.GetValueOrDefault((bucket.Owner,bucket.Node,bucket.Item)),
+                bucket.Shares.Where(sh=>sh.Asset.Target.HasValue||sh.Asset.Edge.HasValue)
+                    .Aggregate(0UL,(sum,sh)=>checked(sum+sh.Asset.DemandMicro)));
+            Assert.Equal(workerDemandB2.GetValueOrDefault((bucket.Owner,bucket.Node,bucket.Item)),
+                bucket.Shares.Where(sh=>sh.Asset.Worker.HasValue).Aggregate(0UL,(sum,sh)=>checked(sum+sh.Asset.DemandMicro)));
+            Assert.Equal((System.Numerics.BigInteger)d.DemandMicro*maintained,
+                bucket.Shares.Aggregate(System.Numerics.BigInteger.Zero,(sum,sh)=>sum+sh.MaintainedNumerator));
+            Assert.Equal((System.Numerics.BigInteger)d.DemandMicro*bucket.Market.UnmetMicro,
+                bucket.Shares.Aggregate(System.Numerics.BigInteger.Zero,(sum,sh)=>sum+sh.UnmetNumerator));
+            Assert.Equal(d.DemandMicro*bucket.Market.BurdenScaled,
+                bucket.Shares.Aggregate(System.Numerics.BigInteger.Zero,(sum,sh)=>sum+sh.BurdenNumerator));
+        }
+        var replayMaintenanceC1=restoredB2.Accepted[^1].Maintenance!;
+        Assert.Equal(maintenanceC1.SourceCycle,replayMaintenanceC1.SourceCycle);
+        Assert.Equal(maintenanceC1.Buckets.Count,replayMaintenanceC1.Buckets.Count);
+        for(int iC1=0;iC1<maintenanceC1.Buckets.Count;iC1++)
+        {
+            var bC1=maintenanceC1.Buckets[iC1]; var rC1=replayMaintenanceC1.Buckets[iC1];
+            Assert.Equal(bC1 with {Shares=rC1.Shares},rC1);
+            Assert.Equal(bC1.Shares.ToArray(),rC1.Shares.ToArray());
+        }
+        Assert.Equal(thirdB2.Hash,genesisHasher.Compute(thirdB2.State));
+
+        // Ground crossing and bank at the same endpoint have separate
+        // asset identity even if they consume the same good.
+        var edgeAssetC1=new SuefRealizedMaintenance.Asset(founderOwner,Id(bankA14C3),wood10GB,
+            null,null,edge14C3,null,3UL);
+        var bankAssetC1=edgeAssetC1 with {RiverBank=bankA14C3,DemandMicro=7UL};
+        var assetsC1=new[]{edgeAssetC1,bankAssetC1};
+        foreach(ulong receivedC1 in new[]{0UL,4UL,10UL,20UL})
+        {
+            var marketC1=FoundationRealizedMaintenance.Evaluate(10UL,receivedC1,receivedC1==0UL?null:123UL);
+            var sharesC1=SuefRealizedMaintenance.Attribute(marketC1,assetsC1);
+            Assert.Equal(2,sharesC1.Length);
+            Assert.Equal((System.Numerics.BigInteger)3UL*marketC1.MaintainedMicro,sharesC1[0].MaintainedNumerator);
+            Assert.Equal((System.Numerics.BigInteger)7UL*marketC1.UnmetMicro,sharesC1[1].UnmetNumerator);
+            Assert.Equal(7UL*marketC1.BurdenScaled,sharesC1[1].BurdenNumerator);
+            Assert.Equal(sharesC1.Reverse().ToArray(),SuefRealizedMaintenance.Attribute(marketC1,assetsC1.Reverse()));
+        }
+        Assert.Throws<InvalidOperationException>(()=>SuefRealizedMaintenance.Attribute(
+            FoundationRealizedMaintenance.Evaluate(6UL,3UL,123UL),new[]{edgeAssetC1,edgeAssetC1}));
+        Console.WriteLine("RECC1 actual_maintenance=true exact_asset_shares=true no_missing_price_charge=true separate_bank=true replay=true read_only=true");
+
+
 
 
 
