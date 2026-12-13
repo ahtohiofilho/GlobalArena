@@ -667,7 +667,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          GA_FOUNDATION_GODOT_SMOKE=0 GA_SUEF_LAB_SMOKE=0 GA_SUEF_LAB_MINERALS=1 GA_SUEF_LAB_NUTRITION_SMOKE=1 \
+          GA_FOUNDATION_GODOT_SMOKE=0 GA_SUEF_LAB_SMOKE=0 GA_SUEF_LAB_MINERALS=1 GA_SUEF_LAB_NUTRITION_SMOKE=1 GA_SUEF_LAB_SUSTAINABILITY=1 \
             timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/SuefLab.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q 'GA_SUEF_LAB_READY turn=0 workers=1' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
@@ -675,6 +675,10 @@ jobs:
             grep -Eq "GA_SUEF_RECA5C_CLOSE turn=$turn own_h=[1-9][0-9]* commodities=20 resident_scope=true" "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           done
           grep -q 'GA_SUEF_RECA5C_PASS turns=2 minerals=true nutrition=true native_callback=true report=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
+          for turn in 1 2; do
+            grep -q "GA_SUEF_RECC7B_CLOSE turn=$turn booked=true receipts=true dialog=true" "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
+          done
+          grep -q 'GA_SUEF_RECC7B_PASS turns=2 integrated=true actual_dialog=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'

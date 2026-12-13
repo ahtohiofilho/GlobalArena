@@ -1,0 +1,7 @@
+# REC-C7B — Playable experimental sustainability profile
+
+Base #1223 79741950256ebcd62b1d4342a058ad93ff039ab8: 4/4 workflows green, focal 2/2 and RECC7A; actual Godot economy marker confirmed.
+
+Pass explicitly configured loss and finance policies through the trusted new-game composition. Preserve existing startup, mineral and nutrition defaults. Playable Godot laboratory opt-in: GA_SUEF_LAB_MINERALS=1 and GA_SUEF_LAB_SUSTAINABILITY=1. Reuse the previously exercised maturing inventory candidate, equal source/commodity weights and 1/10 inertia strictly as a calibration starting point, not a new approved numerical balance. No AI investment budget, new formula, subsidy, production-default activation or automatic financial damage. Existing growth admission remains authoritative.
+
+Use existing prepared geography for a focused composition check (no economic closes) and the existing mineral-nutrition Godot smoke scope, now with explicit sustainability enabled, two actual turns and opening the economic dialog. Verify actual booked maintenance, per-commodity evidence and dialog projection. The old standalone mineral-nutrition profile remains available without the new environment flag; this CI run exercises the integrated one instead, not both. No additional scene/world run beyond the chosen smoke scope. No claim of live damage during these two founder turns, visual polish, long-run viability, cross-platform v59 or economic calibration. No local build or merge.

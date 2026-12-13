@@ -19,6 +19,8 @@ internal sealed record SuefNewGameRules(SuefPhysicalCalendarPolicy Time,
     // Experimental explicit opt-in only; no calibration inferred.
     internal SuefNutritionPolicy? Nutrition { get; init; }
     internal FoundationInventoryDemandPolicy? InventoryDemand { get; init; }
+    internal SuefCapitalLossPreviewPolicy? CapitalLossPolicy { get; init; }
+    internal bool SettleExperimentalMaintenance { get; init; }
 }
 
 // Trusted composition result only. A presentation consumer receives Player,
@@ -73,7 +75,10 @@ internal static class SuefNewGame
         var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,
             primaryProduction:primary,automaticIdleAllocation:true,automaticLocalEvents:true,
             marketEventThresholdBasisPoints:rules.MarketEventThresholdBasisPoints,purchasedGrowth:rules.Growth,
-            inventoryDemand:rules.InventoryDemand);
+            inventoryDemand:rules.InventoryDemand,
+            capitalTrackingInertiaDenominator:rules.CapitalLossPolicy?.Inertia.Denominator,
+            capitalLossPreviewPolicy:rules.CapitalLossPolicy,
+            settleExperimentalMaintenance:rules.SettleExperimentalMaintenance);
         var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
         var player=new SuefPlayerSession(session,human,ai);
         return new(geography,session,player);
