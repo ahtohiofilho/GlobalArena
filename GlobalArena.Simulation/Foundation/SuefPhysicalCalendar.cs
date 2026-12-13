@@ -105,6 +105,9 @@ internal sealed class SuefPhysicalCalendar
             !beginning.Workers.Workers.Where(w=>w.Activity==PhysicalWorkerActivity.Traveling).Select(w=>w.Id)
                 .ToHashSet().SetEquals(beginning.EdgeTravels.Pending.Select(p=>p.Worker)))
             throw new ArgumentException("Calendar requires bound SUEF with exact carried journeys and explicit speed.");
+        var installed=fundingProvider?.InventoryDemand is { } inventory
+            ? SuefInstalledDemand.Project(beginning,fundingProvider,inventory).Demand
+            : Array.Empty<FoundationPhysicalPresenceDemand>();
         var steps=commands.ToArray();
         var fork=session.Fork();
         var hasher=new CanonicalWorldStateHasher();
@@ -171,7 +174,7 @@ internal sealed class SuefPhysicalCalendar
                 .Concat(occupations.Select(o=>o.Worker)).Concat(productiveWork.Select(a=>a.Worker))
                 .Concat((construction??Array.Empty<FoundationConstructionWorkerAssignment>()).Select(a=>a.Worker))
                 .Concat(beginning.EdgeTravels.Pending.Select(p=>p.Worker)).ToHashSet();
-            var planned=SuefIdleLocalAllocation.Plan(fork.Current,fundingProvider!.PrimaryProduction!,demand,excluded,reassessActive,affectedNodes,marketSignals);
+            var planned=SuefIdleLocalAllocation.Plan(fork.Current,fundingProvider!.PrimaryProduction!,demand,excluded,reassessActive,affectedNodes,marketSignals,installed);
             foreach(var order in planned)
                 fork.ApplyVerifiedLocalOccupation(order.Owner,order.Worker,order.Node,order.Occupation,order.Commodity);
         }
@@ -264,7 +267,7 @@ internal sealed class SuefPhysicalCalendar
         var ordered=timeline.OrderBy(s=>s.Worker.Value).ThenBy(s=>s.StartMicro).ToArray();
         var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(productionOpening,ordered,demand,
             suefProduction:fundingProvider?.PrimaryProduction);
-        var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand);
+        var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");
         return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market);

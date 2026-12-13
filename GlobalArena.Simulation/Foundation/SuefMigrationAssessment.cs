@@ -34,6 +34,8 @@ internal sealed record SuefMigrationAssessment(SuefFounderStep Step,FoundationAi
         var opening=physical.Current;
         if(previous is null || !ReferenceEquals(opening,previous.State))
             throw new InvalidOperationException("Migration evidence requires the latest accepted close.");
+        if(provider.InventoryDemand is not null)
+            throw new InvalidOperationException("Installed-demand migration forecast is not enabled yet.");
         var primary=provider.PrimaryProduction ?? throw new InvalidOperationException("Migration assessment needs bound primary production.");
         primary.Require(opening,demand);
         var worker=opening.Workers.Workers.SingleOrDefault(w=>w.Id==step.Worker);

@@ -38,7 +38,7 @@ internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
         var account=opening.PurchasedDemography.Get(owner);
         var money=price.QuoteBatchWithinBudget(account,1UL,spendable/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
         if(money is null) return Missing(SuefAiGrowthEvidence.InsufficientCash);
-        if(!provider.AutomaticIdleAllocation ||
+        if(provider.InventoryDemand is not null || !provider.AutomaticIdleAllocation ||
             opening.EdgeTravels.Pending.Any(p=>p.Owner==owner))
             return Missing(SuefAiGrowthEvidence.UnsupportedProfile);
         primary.Require(opening,demand);

@@ -33,7 +33,7 @@ internal static class SuefAutomaticMigrationPlanner
         int maxCandidateChecks,IReadOnlySet<PhysicalTacticalTileId> affected,bool explicitTrigger)
     {
         var state=physical.Current;
-        if(previous is null || !ReferenceEquals(previous.State,state) ||
+        if(provider.InventoryDemand is not null || previous is null || !ReferenceEquals(previous.State,state) ||
             (!explicitTrigger && affected.Count==0) || maxCandidateChecks<=0 ||
             state.EdgeTravels.Pending.Any(p=>p.Owner==owner) ||
             state.Treasury.Get(owner).CashScaled<cash) return null;

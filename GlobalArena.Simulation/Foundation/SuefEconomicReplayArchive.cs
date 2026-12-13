@@ -87,6 +87,18 @@ internal static class SuefEconomicReplayArchive
         w.Write(settlement.MaxProducerPasses); w.Write(settlement.UseTemporalProgressiveDistribution);
         w.Write(settlement.RequireSafeProgressiveRoutes); w.Write(settlement.UseBoundedSafeProgressiveRoutes);
         w.Write(settlement.UseExperimentalLocalMarginalAllocation);
+        // Append only for opt-in; historical policy digests remain exact.
+        if(provider.InventoryDemand is { } inventory)
+        {
+            w.Write("GA-SUEF-INSTALLED-DEMAND-V1");
+            w.Write(inventory.Coefficients.Count);
+            foreach(var row in inventory.Coefficients)
+            { w.Write((byte)row.Source); w.Write(row.Commodity.Value); w.Write(row.MicroGoodsPerWholeCapital); }
+            w.Write(inventory.Transitions.Count);
+            foreach(var row in inventory.Transitions)
+            { w.Write((byte)row.Source); w.Write(row.Commodity.Value); w.Write(row.StartCapitalMoneyMicro);
+              w.Write(row.EndCapitalMoneyMicro); w.Write(row.AdvancedMicroGoodsPerWholeCapital); }
+        }
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 
