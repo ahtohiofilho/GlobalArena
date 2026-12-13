@@ -2484,7 +2484,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var demandA5B=new FoundationActivityCommodityDemandPolicy(allItems10GC,
             Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(p=>allItems10GC.Select(i=>
                 new FoundationActivityCommodityDemandCoefficient(p,i,
-                    FoundationMineralCommodityCatalog.TryGetMineral(i,out _)?1UL:1_000_000UL))));
+                    FoundationMineralCommodityCatalog.TryGetMineral(i,out _)?1_000UL:1_000_000UL))));
         var settlementA5B=new FoundationAuthoritativeEconomicSettlementPolicy(demandA5B,cargo10GC,tax09Q);
         var providerA5B=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
             primaryProduction:mineralPrimary10GC,automaticIdleAllocation:true,
