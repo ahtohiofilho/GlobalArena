@@ -1202,6 +1202,11 @@ public partial class SuefLab : Control
             bool specialization=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_SPECIALIZATION")=="1";
             if(specialization && !paidGrowth)
                 throw new InvalidOperationException("Specialization control requires the D3 paid growth diagnostic.");
+            bool productiveInvestment=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_PRODUCTIVE_INVESTMENT")=="1";
+            if(productiveInvestment && !specialization)
+                throw new InvalidOperationException("Productive investment requires the D4 comparison trajectory.");
+            const ulong investmentMicro=750_000UL;
+            FoundationProductiveTarget? investmentTarget=null;
             // Evidence only: no purchase, occupation change or investment
             // is submitted for the human. Other civilizations keep the
             // normal playable AI policy, without any added AI budgets.
@@ -1238,16 +1243,31 @@ public partial class SuefLab : Control
                 var growth=_player.Growth;
                 var scale=GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
                 var expectedDebit=row.Turn==6UL?1_000_000UL*scale:System.Numerics.BigInteger.Zero;
+                var expectedInvestment=productiveInvestment&&row.Turn==9UL?investmentMicro*scale:System.Numerics.BigInteger.Zero;
                 if(!row.MaintenanceSettled || row.ObservedMaintenanceBurdenScaled!=row.MaintenanceDebitScaled ||
                     row.CashScaled!=_state.CashScaled || row.Population!=2 ||
                     _state.Workers.Count!=2 || report.Commodities.Count!=commodityCount ||
-                    row.InfrastructureDebitScaled.Sign!=0 || row.GrowthDebitScaled!=expectedDebit ||
-                    row.CashScaled!=previous.CashScaled+row.OperatingResultScaled-expectedDebit ||
+                    row.InfrastructureDebitScaled!=expectedInvestment || row.GrowthDebitScaled!=expectedDebit ||
+                    row.CashScaled!=previous.CashScaled+row.OperatingResultScaled-expectedDebit-expectedInvestment ||
                     growth.PendingQuantity!=0UL || growth.LifetimePurchases!=1UL ||
                     growth.NextPrice.ExactMoneyMicro!=2_000_000UL ||
                     (row.CashScaled.Sign<=0 && growth.CanAddOne))
                     throw new InvalidOperationException("Paid growth trajectory does not reconcile.");
                 GD.Print($"GA_SUEF_RECD3_ROW turn={row.Turn} cash_scaled={row.CashScaled} seller_scaled={row.SellerNetScaled} tax_scaled={row.RevenueTaxScaled} toll_scaled={row.TollIncomeScaled} maintenance_scaled={row.MaintenanceDebitScaled} operating_scaled={row.OperatingResultScaled} growth_debit_scaled={row.GrowthDebitScaled} population={row.Population} next_purchase_micro={growth.NextPrice.ExactMoneyMicro} affordable={(growth.CanAddOne?1:0)}");
+                if(productiveInvestment && row.Turn>=9UL)
+                {
+                    var project=_state.OwnProductiveProjects.Single(p=>p.Target==investmentTarget);
+                    var stock=_state.OwnCapital.Single(p=>p.Target==investmentTarget);
+                    if(!project.IsActivated || project.FundedMoneyMicro!=investmentMicro ||
+                        stock.CommissionedMoneyMicro!=investmentMicro ||
+                        row.CommissionedCapitalMicro!=investmentMicro ||
+                        row.SurvivingCapitalMicro!=stock.SurvivingMoneyMicro ||
+                        row.SurvivingCapitalMicro+row.CumulativeCapitalLossMicro!=investmentMicro ||
+                        row.CapitalLossMicro!=row.CumulativeCapitalLossMicro-previous.CumulativeCapitalLossMicro ||
+                        (row.Turn==9UL && (row.CapitalLossMicro.Sign!=0 || row.SurvivingCapitalMicro!=investmentMicro)))
+                        throw new InvalidOperationException("Productive investment stock does not reconcile.");
+                    GD.Print($"GA_SUEF_RECD6_ROW turn={row.Turn} cash_scaled={row.CashScaled} operating_scaled={row.OperatingResultScaled} maintenance_scaled={row.MaintenanceDebitScaled} investment_scaled={row.InfrastructureDebitScaled} commissioned_micro={row.CommissionedCapitalMicro} surviving_micro={row.SurvivingCapitalMicro} loss_micro={row.CapitalLossMicro} cumulative_loss_micro={row.CumulativeCapitalLossMicro} work_micro={project.CompletedWorkMicro} required_work_micro={project.RequiredWorkMicro}");
+                }
                 foreach(var worker in _state.Workers)
                 {
                     if(worker.HumanEfficiencyMicro is null)
@@ -1342,6 +1362,24 @@ public partial class SuefLab : Control
                             throw new InvalidOperationException("Specialization draft mutated accepted opening.");
                         GD.Print($"GA_SUEF_RECD4_ORDER opening=6 worker={newborn.Worker.Value} item={parent.Commodity.Value} cash_scaled={before}");
                     }
+                    if(productiveInvestment && turn==9UL)
+                    {
+                        var builder=_state.Workers.Single(w=>w.Worker.Value!=1UL);
+                        var before=_state.CashScaled;
+                        var target=new FoundationProductiveTarget(builder.Tile,FoundationProductiveActivity.Agriculture);
+                        if(_state.Turn!=8UL || before!=System.Numerics.BigInteger.Parse("14212545497540000") ||
+                            _state.OwnProductiveProjects.Count!=0 ||
+                            !_player.ProductiveFundingChoices(builder.Worker).Contains(target))
+                            throw new InvalidOperationException("Expected D4 stagnated investment opening unavailable.");
+                        _player.QueueProductiveFunding(builder.Worker,target,investmentMicro);
+                        _player.QueueProductiveWork(builder.Worker,target);
+                        investmentTarget=target;
+                        Refresh();
+                        if(_state.CashScaled!=before || _state.PendingProductiveFunding.Count!=1 ||
+                            _state.PendingProductiveWork.Count!=1 || _state.OwnProductiveProjects.Count!=0)
+                            throw new InvalidOperationException("Investment draft mutated accepted opening.");
+                        GD.Print($"GA_SUEF_RECD6_ORDER opening=8 worker={builder.Worker.Value} money_micro={investmentMicro} cash_scaled={before}");
+                    }
                     _advance.EmitSignal(Button.SignalName.Pressed);
                     if(_state.Turn!=turn || _turn.Text!=turn.ToString())
                         throw new InvalidOperationException("Calibration baseline did not advance.");
@@ -1355,7 +1393,12 @@ public partial class SuefLab : Control
                 if(paidGrowth)
                 {
                     var history=_player.EconomicReport().History;
-                    if(specialization)
+                    if(productiveInvestment)
+                    {
+                        var last=history[^1];
+                        GD.Print($"GA_SUEF_RECD6_PASS turns=12 purchase_close=6 investment_close=9 population={last.Population} final_cash_scaled={last.CashScaled} final_operating_scaled={last.OperatingResultScaled} surviving_micro={last.SurvivingCapitalMicro} cumulative_loss_micro={last.CumulativeCapitalLossMicro} diagnostic_only=true");
+                    }
+                    else if(specialization)
                     {
                         var specialized=_state.Workers.Count(w=>w.Occupation==PhysicalWorkerOccupation.Agriculture&&w.Commodity.Value==4U);
                         GD.Print($"GA_SUEF_RECD4_PASS turns=12 purchase_close=6 specialization_close=7 population={history[^1].Population} final_cash_scaled={history[^1].CashScaled} final_operating_scaled={history[^1].OperatingResultScaled} final_founder_crop_workers={specialized} diagnostic_only=true");
