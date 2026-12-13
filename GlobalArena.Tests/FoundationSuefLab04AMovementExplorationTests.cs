@@ -4104,6 +4104,52 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             preparedWorld,speed10GB,untrackedC3C2,settlementA5,cycle10GC));
         Console.WriteLine("RECC3C2 canonical_tracking=true consecutive=true commissioning=true growth=true replay=true opt_in=true loss_locked=true");
 
+        // REC-C4A: characterize a detached 90% loss on the accepted
+        // mineral and ground assets; never install hypothetical damage.
+        var mineKeyC4A=new SuefCapitalAssetKey(founderOwner,targetA5,null,null);
+        var groundKeyC4A=new SuefCapitalAssetKey(founderOwner,null,edgeC3B,null);
+        var emptyC4A=new Dictionary<SuefCapitalAssetKey,ulong>();
+        var baselineC4A=SuefSurvivingCapitalLedger.Create(expectedDenominatorC3C2)
+            .Advance(1UL,emptyC4A,stocksC3C2,Array.Empty<SuefSurvivingCapitalLedger.Loss>());
+        var loss90C4A=baselineC4A.Advance(2UL,stocksC3C2,stocksC3C2,stocksC3C2.Select(p=>
+            new SuefSurvivingCapitalLedger.Loss(p.Key,p.Value*9UL/10UL,System.Numerics.BigInteger.Zero)));
+        var loss100C4A=baselineC4A.Advance(2UL,stocksC3C2,stocksC3C2,stocksC3C2.Select(p=>
+            new SuefSurvivingCapitalLedger.Loss(p.Key,p.Value,System.Numerics.BigInteger.Zero)));
+        var primaryC4A=providerB2.PrimaryProduction!;
+        var fullC4A=primaryC4A.QuoteWithCapital(fifthC3B.State,founderOwner,nodeA5,PhysicalWorkerOccupation.Mining,oreA5);
+        Assert.Equal(minerals10GC.Quote(nodeA5,localDepositA5.Mineral,moneyA5),fullC4A);
+        var reducedC4A=primaryC4A.AuditQuoteWithCapital(fifthC3B.State,founderOwner,nodeA5,
+            PhysicalWorkerOccupation.Mining,oreA5,loss90C4A);
+        Assert.Equal(minerals10GC.Quote(nodeA5,localDepositA5.Mineral,moneyA5/10UL),reducedC4A);
+        Assert.Equal(primaryC4A.Quote(nodeA5,PhysicalWorkerOccupation.Mining,oreA5),
+            primaryC4A.AuditQuoteWithCapital(fifthC3B.State,founderOwner,nodeA5,
+                PhysicalWorkerOccupation.Mining,oreA5,loss100C4A));
+        Assert.Equal(primaryC4A.Quote(nodeA5,PhysicalWorkerOccupation.Mining,oreA5),
+            primaryC4A.AuditQuoteWithCapital(fifthC3B.State,otherOwner09L,nodeA5,
+                PhysicalWorkerOccupation.Mining,oreA5,loss90C4A));
+        Assert.True(reducedC4A.WholeTurnOutput<=fullC4A.WholeTurnOutput);
+        var demandFullC4A=SuefInstalledDemand.Project(fifthC3B.State,providerB2,policyB1);
+        var demandReducedC4A=SuefInstalledDemand.Audit(fifthC3B.State,providerB2,policyB1,loss90C4A);
+        Assert.NotEmpty(demandReducedC4A.Contributions);
+        Assert.All(demandReducedC4A.Contributions,r=>{
+            var key=new SuefCapitalAssetKey(r.Owner,r.Target,r.Edge,r.RiverBank);
+            Assert.Equal(stocksC3C2[key]/10UL,r.InstalledMoneyMicro);
+            var original=Assert.Single(demandFullC4A.Contributions,b=>b.Owner==r.Owner&&b.Target==r.Target&&
+                b.Edge==r.Edge&&b.RiverBank==r.RiverBank&&b.Node==r.Node&&b.Commodity==r.Commodity);
+            Assert.True(r.Numerator<=original.Numerator);
+        });
+        Assert.Contains(demandReducedC4A.Contributions,r=>r.Target==targetA5);
+        Assert.Contains(demandReducedC4A.Contributions,r=>r.Edge==edgeC3B);
+        Assert.Equal(moneyA5/10UL,loss90C4A.Read(mineKeyC4A,moneyA5).SurvivingMoneyMicro);
+        Assert.Equal(groundMoneyC3B/10UL,loss90C4A.Read(groundKeyC4A,groundMoneyC3B).SurvivingMoneyMicro);
+        var destroyedDemandC4A=SuefInstalledDemand.Audit(fifthC3B.State,providerB2,policyB1,loss100C4A);
+        Assert.Empty(destroyedDemandC4A.Demand);
+        Assert.Empty(destroyedDemandC4A.Contributions);
+        Assert.Equal(moneyA5,fifthC3B.State.ProductiveInfrastructure.Read(targetA5).ActivatedCapitalMoneyMicro);
+        Assert.Same(currentLedgerC3C2,fifthC3B.State.SuefCapitalTracking);
+        Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(fifthC3B.State));
+        Console.WriteLine("RECC4A surviving_production=true surviving_demand=true zero_primitive=true no_duplicate_penalty=true read_only=true");
+
 
 
 
