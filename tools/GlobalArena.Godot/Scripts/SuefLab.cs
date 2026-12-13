@@ -1208,7 +1208,12 @@ public partial class SuefLab : Control
             bool spatialExchange=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_SPATIAL_EXCHANGE")=="1";
             if(spatialExchange && (!specialization || productiveInvestment))
                 throw new InvalidOperationException("Spatial exchange requires D4 without the D6 investment.");
+            bool logisticsInvestment=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_LOGISTICS_INVESTMENT")=="1";
+            if(logisticsInvestment && !spatialExchange)
+                throw new InvalidOperationException("Logistics investment requires the D8 spatial exchange trajectory.");
             PhysicalTacticalTileId? exchangeDestination=null;
+            PhysicalTacticalEdgeId? exchangeEdge=null;
+            const ulong logisticsMoneyMicro=500_000UL;
             const ulong investmentMicro=750_000UL;
             FoundationProductiveTarget? investmentTarget=null;
             // Evidence only: no purchase, occupation change or investment
@@ -1247,7 +1252,8 @@ public partial class SuefLab : Control
                 var growth=_player.Growth;
                 var scale=GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
                 var expectedDebit=row.Turn==6UL?1_000_000UL*scale:System.Numerics.BigInteger.Zero;
-                var expectedInvestment=productiveInvestment&&row.Turn==9UL?investmentMicro*scale:System.Numerics.BigInteger.Zero;
+                var expectedInvestment=productiveInvestment&&row.Turn==9UL?investmentMicro*scale:
+                    logisticsInvestment&&row.Turn==10UL?logisticsMoneyMicro*scale:System.Numerics.BigInteger.Zero;
                 if(!row.MaintenanceSettled || row.ObservedMaintenanceBurdenScaled!=row.MaintenanceDebitScaled ||
                     row.CashScaled!=_state.CashScaled || row.Population!=2 ||
                     _state.Workers.Count!=2 || report.Commodities.Count!=commodityCount ||
@@ -1270,6 +1276,21 @@ public partial class SuefLab : Control
                     GD.Print($"GA_SUEF_RECD8_ROW turn={row.Turn} cash_scaled={row.CashScaled} operating_scaled={row.OperatingResultScaled} domestic_freight_scaled={freight} traded_goods={goods} resident_node={resident.Tile.FineStrategicCellId.Value} traveler_node={traveler.Tile.FineStrategicCellId.Value} remaining_travel_micro={traveler.RemainingTravelMicro} arrived={(traveler.Tile==exchangeDestination&&!traveler.TravelDestination.HasValue?1:0)}");
                     foreach(var item in report.Commodities)
                         GD.Print($"GA_SUEF_RECD8_GOOD turn={row.Turn} item={item.Item.Value} intertile_sold_micro={item.DomesticIntertileSoldMicro} intertile_freight_scaled={item.DomesticIntertileFreightScaled}");
+                }
+                if(logisticsInvestment && row.Turn>=10UL)
+                {
+                    var project=_state.OwnGroundProjects.Single(p=>p.Edge==exchangeEdge&&!p.SuefRiverBank.HasValue);
+                    var stock=_state.OwnCapital.Single(p=>p.Edge==exchangeEdge&&!p.RiverBank.HasValue);
+                    if(!project.IsActivated || project.FundedMoneyMicro!=logisticsMoneyMicro ||
+                        stock.CommissionedMoneyMicro!=logisticsMoneyMicro ||
+                        row.CommissionedCapitalMicro!=logisticsMoneyMicro ||
+                        row.SurvivingCapitalMicro!=stock.SurvivingMoneyMicro ||
+                        row.SurvivingCapitalMicro+row.CumulativeCapitalLossMicro!=logisticsMoneyMicro ||
+                        row.CapitalLossMicro!=row.CumulativeCapitalLossMicro-previous.CumulativeCapitalLossMicro ||
+                        (row.Turn==10UL && (row.CapitalLossMicro.Sign!=0 || row.SurvivingCapitalMicro!=logisticsMoneyMicro)))
+                        throw new InvalidOperationException("Logistics investment stock does not reconcile.");
+                    var freight=report.Commodities.Aggregate(System.Numerics.BigInteger.Zero,(sum,r)=>sum+r.DomesticIntertileFreightScaled);
+                    GD.Print($"GA_SUEF_RECD9_ROW turn={row.Turn} cash_scaled={row.CashScaled} operating_scaled={row.OperatingResultScaled} domestic_freight_scaled={freight} maintenance_scaled={row.MaintenanceDebitScaled} investment_scaled={row.InfrastructureDebitScaled} commissioned_micro={row.CommissionedCapitalMicro} surviving_micro={row.SurvivingCapitalMicro} loss_micro={row.CapitalLossMicro} cumulative_loss_micro={row.CumulativeCapitalLossMicro} work_micro={project.CompletedWorkMicro} required_work_micro={project.RequiredWorkMicro}");
                 }
                 if(productiveInvestment && row.Turn>=9UL)
                 {
@@ -1390,12 +1411,36 @@ public partial class SuefLab : Control
                             .Where(c=>!c.IsCoastal&&!c.RiverBank.HasValue)
                             .OrderBy(c=>c.Neighbor.FineStrategicCellId.Value).First();
                         exchangeDestination=choice.Neighbor;
+                        exchangeEdge=choice.Edge;
                         _player.QueueMove(traveler.Worker,choice.Neighbor);
                         Refresh();
                         if(_state.CashScaled!=before || _state.PendingMoves.Count!=1 ||
                             _state.Workers.Single(w=>w.Worker==traveler.Worker).Tile!=traveler.Tile)
                             throw new InvalidOperationException("Spatial exchange draft mutated accepted opening.");
                         GD.Print($"GA_SUEF_RECD8_ORDER opening=8 worker={traveler.Worker.Value} origin={traveler.Tile.FineStrategicCellId.Value} destination={choice.Neighbor.FineStrategicCellId.Value} cash_scaled={before}");
+                    }
+                    if(logisticsInvestment && turn==10UL)
+                    {
+                        var traveler=_state.Workers.Single(w=>w.Worker.Value!=1UL);
+                        var resident=_state.Workers.Single(w=>w.Worker.Value==1UL);
+                        var before=_state.CashScaled;
+                        var previousReport=_player.EconomicReport();
+                        var previousFreight=previousReport.Commodities.Aggregate(System.Numerics.BigInteger.Zero,
+                            (sum,r)=>sum+r.DomesticIntertileFreightScaled);
+                        if(_state.Turn!=9UL || before!=System.Numerics.BigInteger.Parse("9033289883085000") ||
+                            previousFreight!=System.Numerics.BigInteger.Parse("5179255614455000") ||
+                            traveler.Tile!=exchangeDestination || traveler.TravelDestination.HasValue ||
+                            exchangeEdge is not { } edge || _state.OwnGroundProjects.Count!=0 ||
+                            !_player.GroundChoices(traveler.Worker).Any(c=>c.Edge==edge&&c.Neighbor==resident.Tile&&
+                                !c.IsCoastal&&!c.RiverBank.HasValue&&c.CanFund))
+                            throw new InvalidOperationException("Expected D8 trading opening unavailable.");
+                        _player.QueueGroundFunding(traveler.Worker,edge,logisticsMoneyMicro);
+                        _player.QueueGroundWork(traveler.Worker,edge);
+                        Refresh();
+                        if(_state.CashScaled!=before || _state.PendingGroundFunding.Count!=1 ||
+                            _state.PendingGroundWork.Count!=1 || _state.OwnGroundProjects.Count!=0)
+                            throw new InvalidOperationException("Logistics draft mutated accepted opening.");
+                        GD.Print($"GA_SUEF_RECD9_ORDER opening=9 worker={traveler.Worker.Value} money_micro={logisticsMoneyMicro} cash_scaled={before} prior_freight_scaled={previousFreight}");
                     }
                     if(productiveInvestment && turn==9UL)
                     {
@@ -1428,7 +1473,12 @@ public partial class SuefLab : Control
                 if(paidGrowth)
                 {
                     var history=_player.EconomicReport().History;
-                    if(spatialExchange)
+                    if(logisticsInvestment)
+                    {
+                        var last=history[^1];
+                        GD.Print($"GA_SUEF_RECD9_PASS turns=12 move_close=9 investment_close=10 population={last.Population} final_cash_scaled={last.CashScaled} final_operating_scaled={last.OperatingResultScaled} surviving_micro={last.SurvivingCapitalMicro} cumulative_loss_micro={last.CumulativeCapitalLossMicro} diagnostic_only=true");
+                    }
+                    else if(spatialExchange)
                     {
                         var last=history[^1];
                         var traveler=_state.Workers.Single(w=>w.Worker.Value!=1UL);
