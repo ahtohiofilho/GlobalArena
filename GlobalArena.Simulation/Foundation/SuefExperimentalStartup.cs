@@ -13,6 +13,9 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     IReadOnlyList<SuefAiGrowthRequest> Ai)
 {
     internal SuefNewGameSession Start()=>SuefNewGame.Create(World,Rules,Roster,Human,Ai);
+    internal SuefAcceptedGame RestoreAccepted(Stream source)=>SuefNewGame.RestoreAccepted(source,World,Rules,Roster,Human);
+    internal SuefAcceptedGame RestoreAcceptedPrepared(Stream source,SuefPreparedWorldGeography geography)
+        =>SuefNewGame.RestoreAcceptedPrepared(source,geography,Rules,Roster,Human);
 }
 
 internal static class SuefExperimentalStartup
