@@ -21,10 +21,12 @@ internal sealed class SuefFirstEconomicPublication
     internal SuefEconomicCycle Economic { get; }
     internal SuefRealizedMaintenance.Reading? Maintenance { get; }
     internal SuefSustainabilityPressure.Reading? Sustainability { get; }
+    internal SuefInstalledDemand.Reading? OpeningInstalledDemand { get; }
     private SuefFirstEconomicPublication(WorldState state,SuefTimedCloseWitness witness,SuefEconomicCycle economic,
-        SuefRealizedMaintenance.Reading? maintenance,SuefSustainabilityPressure.Reading? sustainability)
+        SuefRealizedMaintenance.Reading? maintenance,SuefSustainabilityPressure.Reading? sustainability,SuefInstalledDemand.Reading? openingInstalledDemand)
     {
         State=state; Witness=witness; Economic=economic; Maintenance=maintenance; Sustainability=sustainability;
+        OpeningInstalledDemand=openingInstalledDemand;
         Hash=new CanonicalWorldStateHasher().Compute(state);
     }
 
@@ -99,7 +101,7 @@ internal sealed class SuefFirstEconomicPublication
                     Array.AsReadOnly(r.Parents.Select(p=>p.Worker).ToArray())));
         var maintenance=verified.Physical.InstalledDemand is not null?SuefRealizedMaintenance.Read(verified):null;
         var sustainability=maintenance is null?null:SuefSustainabilityPressure.Read(verified,state,maintenance);
-        return new(state,verified.Witness,verified.Economic,maintenance,sustainability);
+        return new(state,verified.Witness,verified.Economic,maintenance,sustainability,verified.Physical.InstalledDemand);
     }
 
     // Deterministic evidence commitment; no policy object identity or
