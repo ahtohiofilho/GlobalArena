@@ -3606,9 +3606,9 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
                 .ThenBy(item=>item.Value).First()
             where primary10GB.Quote(Id(cell.Id),PhysicalWorkerOccupation.Agriculture,crop).WholeTurnOutput>0UL
             from mineral in FoundationMineralCommodityCatalog.Minerals
-            let before=minerals10GC.Quote(Id(cell.Id),mineral).WholeTurnOutput
-            let after=minerals10GC.Quote(Id(cell.Id),mineral,moneyA5).WholeTurnOutput
-            where before>=10_000UL && after>=before+1_000UL
+            let oreBeforeA5=minerals10GC.Quote(Id(cell.Id),mineral).WholeTurnOutput
+            let oreAfterA5=minerals10GC.Quote(Id(cell.Id),mineral,moneyA5).WholeTurnOutput
+            where oreBeforeA5>=10_000UL && oreAfterA5>=oreBeforeA5+1_000UL
             select (Node:cell.Id,Crop:crop,Mineral:mineral)).First();
         var nodeA5=Id(localDepositA5.Node);
         var oreA5=FoundationMineralCommodityCatalog.CommodityFor(localDepositA5.Mineral);
