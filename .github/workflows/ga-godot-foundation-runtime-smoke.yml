@@ -667,7 +667,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          GA_FOUNDATION_GODOT_SMOKE=0 GA_SUEF_LAB_SMOKE=0 GA_SUEF_LAB_MINERALS=1 GA_SUEF_LAB_NUTRITION_SMOKE=1 GA_SUEF_LAB_SUSTAINABILITY=1 GA_SUEF_LAB_CALIBRATION_BASELINE=1 GA_SUEF_LAB_CALIBRATION_CROP_SURPLUS=1 GA_SUEF_LAB_CALIBRATION_PAID_GROWTH=1 GA_SUEF_LAB_CALIBRATION_SPECIALIZATION=1 GA_SUEF_LAB_CALIBRATION_PRODUCTIVE_INVESTMENT=1 \
+          GA_FOUNDATION_GODOT_SMOKE=0 GA_SUEF_LAB_SMOKE=0 GA_SUEF_LAB_MINERALS=1 GA_SUEF_LAB_NUTRITION_SMOKE=1 GA_SUEF_LAB_SUSTAINABILITY=1 GA_SUEF_LAB_CALIBRATION_BASELINE=1 GA_SUEF_LAB_CALIBRATION_CROP_SURPLUS=1 GA_SUEF_LAB_CALIBRATION_PAID_GROWTH=1 GA_SUEF_LAB_CALIBRATION_SPECIALIZATION=1 GA_SUEF_LAB_CALIBRATION_SPATIAL_EXCHANGE=1 \
             timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/SuefLab.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q 'GA_SUEF_LAB_READY turn=0 workers=1' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
@@ -691,11 +691,12 @@ jobs:
             test "$(grep -c "^GA_SUEF_RECD3_GOOD turn=$turn " "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log")" -eq 20
           done
           grep -q '^GA_SUEF_RECD4_ORDER opening=6 worker=8 item=4 cash_scaled=6594240772540000' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
-          grep -q '^GA_SUEF_RECD6_ORDER opening=8 worker=8 money_micro=750000 cash_scaled=14212545497540000' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
+          grep -Eq '^GA_SUEF_RECD8_ORDER opening=8 worker=8 origin=[0-9]+ destination=[0-9]+ cash_scaled=14212545497540000' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           for turn in $(seq 9 12); do
-            test "$(grep -c "^GA_SUEF_RECD6_ROW turn=$turn " "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log")" -eq 1
+            test "$(grep -c "^GA_SUEF_RECD8_ROW turn=$turn " "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log")" -eq 1
+            test "$(grep -c "^GA_SUEF_RECD8_GOOD turn=$turn " "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log")" -eq 20
           done
-          grep -Eq '^GA_SUEF_RECD6_PASS turns=12 purchase_close=6 investment_close=9 population=2 final_cash_scaled=-?[0-9]+ final_operating_scaled=-?[0-9]+ surviving_micro=[0-9]+ cumulative_loss_micro=[0-9]+ diagnostic_only=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
+          grep -Eq '^GA_SUEF_RECD8_PASS turns=12 purchase_close=6 move_close=9 population=2 final_cash_scaled=-?[0-9]+ final_operating_scaled=-?[0-9]+ arrived=[01] diagnostic_only=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'

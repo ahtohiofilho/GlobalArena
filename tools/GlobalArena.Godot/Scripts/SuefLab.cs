@@ -1205,6 +1205,10 @@ public partial class SuefLab : Control
             bool productiveInvestment=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_PRODUCTIVE_INVESTMENT")=="1";
             if(productiveInvestment && !specialization)
                 throw new InvalidOperationException("Productive investment requires the D4 comparison trajectory.");
+            bool spatialExchange=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_SPATIAL_EXCHANGE")=="1";
+            if(spatialExchange && (!specialization || productiveInvestment))
+                throw new InvalidOperationException("Spatial exchange requires D4 without the D6 investment.");
+            PhysicalTacticalTileId? exchangeDestination=null;
             const ulong investmentMicro=750_000UL;
             FoundationProductiveTarget? investmentTarget=null;
             // Evidence only: no purchase, occupation change or investment
@@ -1254,6 +1258,19 @@ public partial class SuefLab : Control
                     (row.CashScaled.Sign<=0 && growth.CanAddOne))
                     throw new InvalidOperationException("Paid growth trajectory does not reconcile.");
                 GD.Print($"GA_SUEF_RECD3_ROW turn={row.Turn} cash_scaled={row.CashScaled} seller_scaled={row.SellerNetScaled} tax_scaled={row.RevenueTaxScaled} toll_scaled={row.TollIncomeScaled} maintenance_scaled={row.MaintenanceDebitScaled} operating_scaled={row.OperatingResultScaled} growth_debit_scaled={row.GrowthDebitScaled} population={row.Population} next_purchase_micro={growth.NextPrice.ExactMoneyMicro} affordable={(growth.CanAddOne?1:0)}");
+                if(spatialExchange && row.Turn>=9UL)
+                {
+                    var traveler=_state.Workers.Single(w=>w.Worker.Value!=1UL);
+                    var resident=_state.Workers.Single(w=>w.Worker.Value==1UL);
+                    if(report.Commodities.Any(r=>r.DomesticIntertileSoldMicro.Sign<0 ||
+                        r.DomesticIntertileSoldMicro>r.DomesticSoldMicro || r.DomesticIntertileFreightScaled.Sign<0))
+                        throw new InvalidOperationException("Invalid domestic spatial exchange evidence.");
+                    var freight=report.Commodities.Aggregate(System.Numerics.BigInteger.Zero,(sum,r)=>sum+r.DomesticIntertileFreightScaled);
+                    int goods=report.Commodities.Count(r=>r.DomesticIntertileSoldMicro.Sign>0);
+                    GD.Print($"GA_SUEF_RECD8_ROW turn={row.Turn} cash_scaled={row.CashScaled} operating_scaled={row.OperatingResultScaled} domestic_freight_scaled={freight} traded_goods={goods} resident_node={resident.Tile.FineStrategicCellId.Value} traveler_node={traveler.Tile.FineStrategicCellId.Value} remaining_travel_micro={traveler.RemainingTravelMicro} arrived={(traveler.Tile==exchangeDestination&&!traveler.TravelDestination.HasValue?1:0)}");
+                    foreach(var item in report.Commodities)
+                        GD.Print($"GA_SUEF_RECD8_GOOD turn={row.Turn} item={item.Item.Value} intertile_sold_micro={item.DomesticIntertileSoldMicro} intertile_freight_scaled={item.DomesticIntertileFreightScaled}");
+                }
                 if(productiveInvestment && row.Turn>=9UL)
                 {
                     var project=_state.OwnProductiveProjects.Single(p=>p.Target==investmentTarget);
@@ -1362,6 +1379,24 @@ public partial class SuefLab : Control
                             throw new InvalidOperationException("Specialization draft mutated accepted opening.");
                         GD.Print($"GA_SUEF_RECD4_ORDER opening=6 worker={newborn.Worker.Value} item={parent.Commodity.Value} cash_scaled={before}");
                     }
+                    if(spatialExchange && turn==9UL)
+                    {
+                        var traveler=_state.Workers.Single(w=>w.Worker.Value!=1UL);
+                        var before=_state.CashScaled;
+                        if(_state.Turn!=8UL || before!=System.Numerics.BigInteger.Parse("14212545497540000"))
+                            throw new InvalidOperationException("Expected D4 spatial exchange opening unavailable.");
+                        // Deterministic adjacent known land, not an oracle for future output.
+                        var choice=_player.GroundChoices(traveler.Worker)
+                            .Where(c=>!c.IsCoastal&&!c.RiverBank.HasValue)
+                            .OrderBy(c=>c.Neighbor.FineStrategicCellId.Value).First();
+                        exchangeDestination=choice.Neighbor;
+                        _player.QueueMove(traveler.Worker,choice.Neighbor);
+                        Refresh();
+                        if(_state.CashScaled!=before || _state.PendingMoves.Count!=1 ||
+                            _state.Workers.Single(w=>w.Worker==traveler.Worker).Tile!=traveler.Tile)
+                            throw new InvalidOperationException("Spatial exchange draft mutated accepted opening.");
+                        GD.Print($"GA_SUEF_RECD8_ORDER opening=8 worker={traveler.Worker.Value} origin={traveler.Tile.FineStrategicCellId.Value} destination={choice.Neighbor.FineStrategicCellId.Value} cash_scaled={before}");
+                    }
                     if(productiveInvestment && turn==9UL)
                     {
                         var builder=_state.Workers.Single(w=>w.Worker.Value!=1UL);
@@ -1393,7 +1428,13 @@ public partial class SuefLab : Control
                 if(paidGrowth)
                 {
                     var history=_player.EconomicReport().History;
-                    if(productiveInvestment)
+                    if(spatialExchange)
+                    {
+                        var last=history[^1];
+                        var traveler=_state.Workers.Single(w=>w.Worker.Value!=1UL);
+                        GD.Print($"GA_SUEF_RECD8_PASS turns=12 purchase_close=6 move_close=9 population={last.Population} final_cash_scaled={last.CashScaled} final_operating_scaled={last.OperatingResultScaled} arrived={(traveler.Tile==exchangeDestination&&!traveler.TravelDestination.HasValue?1:0)} diagnostic_only=true");
+                    }
+                    else if(productiveInvestment)
                     {
                         var last=history[^1];
                         GD.Print($"GA_SUEF_RECD6_PASS turns=12 purchase_close=6 investment_close=9 population={last.Population} final_cash_scaled={last.CashScaled} final_operating_scaled={last.OperatingResultScaled} surviving_micro={last.SurvivingCapitalMicro} cumulative_loss_micro={last.CumulativeCapitalLossMicro} diagnostic_only=true");
