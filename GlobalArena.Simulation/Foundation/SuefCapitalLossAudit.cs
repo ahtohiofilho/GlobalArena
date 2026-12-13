@@ -17,22 +17,31 @@ internal static class SuefCapitalLossAudit
         SuefCapitalDegradationResponse.Inertia inertia)
     {
         ArgumentNullException.ThrowIfNull(publication);
-        ArgumentNullException.ThrowIfNull(weights);
-        ArgumentNullException.ThrowIfNull(inertia);
-        if(inertia.Numerator==0UL || inertia.Denominator==0UL || inertia.Numerator>inertia.Denominator)
-            throw new ArgumentException("Explicit bounded positive inertia required.");
         var installed=publication.OpeningInstalledDemand??
             throw new InvalidOperationException("No accepted installed demand evidence.");
         var pressure=publication.Sustainability??
             throw new InvalidOperationException("No accepted material evidence.");
         if(pressure.SourceCycle!=publication.Economic.Ordinal)
             throw new InvalidOperationException("Capital audit requires matching settlement cycle.");
+        return ReadEvidence(installed,pressure.SourceCycle,pressure.Materials,weights,inertia);
+    }
+
+    // Same evidence arithmetic for the independently verified close before
+    // publication; finance remains a separate shadow accounting reading.
+    internal static Reading ReadEvidence(SuefInstalledDemand.Reading installed,ulong cycle,
+        IEnumerable<SuefSustainabilityPressure.Material> materialRows,IEnumerable<Weight> weights,
+        SuefCapitalDegradationResponse.Inertia inertia)
+    {
+        ArgumentNullException.ThrowIfNull(weights);
+        ArgumentNullException.ThrowIfNull(inertia);
+        if(inertia.Numerator==0UL || inertia.Denominator==0UL || inertia.Numerator>inertia.Denominator)
+            throw new ArgumentException("Explicit bounded positive inertia required.");
         var basket=weights.ToArray();
         if(basket.Any(w=>w is null || !Enum.IsDefined(w.Source) || !w.Item.IsValid || w.Value==0UL) ||
             basket.Select(w=>(w.Source,w.Item)).Distinct().Count()!=basket.Length)
             throw new ArgumentException("Explicit unique positive source/commodity weights required.");
         var byItem=basket.ToDictionary(w=>(w.Source,w.Item),w=>w.Value);
-        var materials=pressure.Materials.Where(m=>!m.Asset.Worker.HasValue)
+        var materials=materialRows.Where(m=>!m.Asset.Worker.HasValue)
             .ToLookup(m=>m.Asset);
         var assets=new List<AssetReading>();
         foreach(var group in installed.Contributions.GroupBy(a=>new SuefSustainabilityPressure.AssetKey(
@@ -54,6 +63,6 @@ internal static class SuefCapitalLossAudit
         }
         if(!materials.Select(g=>g.Key).ToHashSet().IsSubsetOf(assets.Select(a=>a.Asset).ToHashSet()))
             throw new InvalidOperationException("Material evidence outside opening installed stock.");
-        return new(pressure.SourceCycle,assets.AsReadOnly());
+        return new(cycle,assets.AsReadOnly());
     }
 }

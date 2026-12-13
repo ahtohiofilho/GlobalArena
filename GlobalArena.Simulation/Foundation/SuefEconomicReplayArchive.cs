@@ -111,6 +111,7 @@ internal static class SuefEconomicReplayArchive
             w.Write(loss.Weights.Count);
             foreach(var row in loss.Weights)
             { w.Write((byte)row.Source); w.Write(row.Item.Value); w.Write(row.Value); }
+            if(loss.ApplyExperimentalLoss) w.Write("GA-SUEF-EXPERIMENTAL-MATERIAL-LOSS-V1");
         }
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }

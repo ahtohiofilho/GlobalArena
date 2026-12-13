@@ -1055,12 +1055,11 @@ public sealed partial class WorldState
         suefExploration?.RequireMatches(workerState);
         SuefExploration=suefExploration;
         SuefEconomicCloseDigest=suefEconomicCloseDigest;
-        // Tracking-only gate: no nonzero losses until every economic
-        // consumer reads surviving rather than gross commissioned stock.
+        // Verified economic publication owns loss authority. Every state
+        // copy still checks the cycle and (below) actual commissioned keys.
         if(suefCapitalTracking is not null && (worldBinding?.IsSuefWorld!=true ||
-            !treasuryState.HasClosedEconomicCycle || suefCapitalTracking.SourceCycle!=revision ||
-            suefCapitalTracking.Entries.Count!=0))
-            throw new InvalidOperationException("Invalid or premature SUEF capital tracking state.");
+            !treasuryState.HasClosedEconomicCycle || suefCapitalTracking.SourceCycle!=revision))
+            throw new InvalidOperationException("Invalid SUEF capital tracking state.");
         SuefCapitalTracking=suefCapitalTracking;
         if (suefEconomicCloseDigest is not null && (worldBinding?.IsSuefWorld!=true ||
             !treasuryState.HasClosedEconomicCycle || revision!=treasuryState.LastSettledEconomicCycleOrdinal ||
@@ -1075,6 +1074,16 @@ public sealed partial class WorldState
         Constructions = constructions ?? FoundationConstructionRuntimeState.Uninitialized;
         WorkerOrders = workerOrders ?? FoundationWorkerOrderQueueSet.Uninitialized;
         ProductiveInfrastructure = productiveInfrastructure ?? FoundationProductiveInfrastructureRuntimeState.Uninitialized;
+        if(suefCapitalTracking is { Entries.Count: >0 } capital)
+        {
+            var gross=SuefSurvivingCapitalLedger.Commissioned(Constructions,ProductiveInfrastructure);
+            foreach(var entry in capital.Entries)
+            {
+                if(!gross.TryGetValue(entry.Asset,out ulong commissioned))
+                    throw new InvalidOperationException("Capital loss refers to an uncommissioned asset.");
+                _=capital.Read(entry.Asset,commissioned);
+            }
+        }
         PurchasedDemography = purchasedDemography ?? FoundationPurchasedDemographyRuntimeState.Uninitialized;
         HumanEfficiency = humanEfficiency;
         if (HumanEfficiency is { } efficiency)

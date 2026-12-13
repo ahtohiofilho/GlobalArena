@@ -1,14 +1,16 @@
 namespace GlobalArena.Simulation.Foundation;
 
 /// <summary>Explicit immutable diagnostic policy. Binding it to a provider
-/// commits the preview coefficients to replay identity, not live loss authority.</summary>
+/// commits the coefficients to replay identity. Only explicit experimental
+/// activation permits verified canonical material loss.</summary>
 internal sealed class SuefCapitalLossPreviewPolicy
 {
     internal IReadOnlyList<SuefCapitalLossAudit.Weight> Weights { get; }
     internal SuefCapitalDegradationResponse.Inertia Inertia { get; }
+    internal bool ApplyExperimentalLoss { get; }
 
     internal SuefCapitalLossPreviewPolicy(IEnumerable<SuefCapitalLossAudit.Weight> weights,
-        SuefCapitalDegradationResponse.Inertia inertia)
+        SuefCapitalDegradationResponse.Inertia inertia,bool applyExperimentalLoss=false)
     {
         ArgumentNullException.ThrowIfNull(weights);
         ArgumentNullException.ThrowIfNull(inertia);
@@ -20,6 +22,7 @@ internal sealed class SuefCapitalLossPreviewPolicy
             throw new ArgumentException("Unique positive source/commodity weights required.",nameof(weights));
         Weights=Array.AsReadOnly(rows.OrderBy(w=>w.Source).ThenBy(w=>w.Item.Value).ToArray());
         Inertia=inertia;
+        ApplyExperimentalLoss=applyExperimentalLoss;
     }
 
     internal void RequireBasket(FoundationInventoryDemandPolicy inventory)

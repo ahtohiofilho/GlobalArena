@@ -40,10 +40,21 @@ internal static class SuefVerifiedCapitalLossTransition
             accepted.State.SuefCapitalTracking?.ResidualDenominator!=denominator)
             throw new InvalidOperationException("Loss preview requires consecutive tracked closes.");
         var evidence=SuefCapitalLossAudit.Read(accepted,weights,inertia);
+        return AdvanceEvidence(opening,accepted.State,ledger,evidence,inertia,cycle);
+    }
+
+    internal static SuefSurvivingCapitalLedger AdvanceEvidence(WorldState opening,WorldState ending,
+        SuefSurvivingCapitalLedger ledger,SuefCapitalLossAudit.Reading evidence,
+        SuefCapitalDegradationResponse.Inertia inertia,ulong cycle)
+    {
+        var denominator=SuefCapitalDegradationResponse.Scale*inertia.Denominator;
+        if(evidence.SourceCycle!=cycle || ledger.SourceCycle!=opening.Revision ||
+            ledger.ResidualDenominator!=denominator || cycle!=checked(opening.Revision+1UL))
+            throw new InvalidOperationException("Loss evidence must match the exact ledger cycle and scale.");
         var readings=evidence.Assets.ToDictionary(r=>new SuefCapitalAssetKey(r.Asset.Owner,
             r.Asset.Target,r.Asset.Edge,r.Asset.RiverBank));
         var before=SuefSurvivingCapitalLedger.Commissioned(opening.Constructions,opening.ProductiveInfrastructure);
-        var after=SuefSurvivingCapitalLedger.Commissioned(accepted.State.Constructions,accepted.State.ProductiveInfrastructure);
+        var after=SuefSurvivingCapitalLedger.Commissioned(ending.Constructions,ending.ProductiveInfrastructure);
         var losses=new List<SuefSurvivingCapitalLedger.Loss>();
         foreach(var p in before)
         {
