@@ -4305,6 +4305,36 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(sessionB2.Current));
         Console.WriteLine("RECC4D own_stock=true historical_funding=true zero_glyph=false bank_independent=true pending_preserved=true read_only=true");
 
+        // REC-C5A: bind a detached next-ledger candidate to the exact
+        // accepted opening and actual settled maintenance, never publish it.
+        var commissionCandidateC5A=SuefVerifiedCapitalLossTransition.Preview(firstB2.State,
+            commissionedB2,weightsC3B,inertiaC3B);
+        Assert.Empty(commissionCandidateC5A.Entries);
+        Assert.Equal(commissionedB2.Economic.Ordinal,commissionCandidateC5A.SourceCycle);
+        var thirdCandidateC5A=SuefVerifiedCapitalLossTransition.Preview(commissionedB2.State,
+            thirdB2,weightsC3B,inertiaC3B);
+        Assert.Equal(mineC3B.Step.LostCapitalMicro,thirdCandidateC5A.Read(mineKeyC4A,moneyA5).CumulativeLossMoneyMicro);
+        Assert.Equal(mineC3B.Step.Residual.Numerator,thirdCandidateC5A.Read(mineKeyC4A,moneyA5).ResidualNumerator);
+        var fourthCandidateC5A=SuefVerifiedCapitalLossTransition.Preview(thirdB2.State,
+            fourthC3B,weightsC3B,inertiaC3B);
+        Assert.Equal(groundMoneyC3B,fourthCandidateC5A.Read(groundKeyC4A,groundMoneyC3B).SurvivingMoneyMicro);
+        var fifthCandidateC5A=SuefVerifiedCapitalLossTransition.Preview(fourthC3B.State,
+            fifthC3B,weightsC3B,inertiaC3B);
+        Assert.Equal(edgeLossC3B.Step.LostCapitalMicro,fifthCandidateC5A.Read(groundKeyC4A,groundMoneyC3B).CumulativeLossMoneyMicro);
+        Assert.Equal(edgeLossC3B.Step.Residual.Numerator,fifthCandidateC5A.Read(groundKeyC4A,groundMoneyC3B).ResidualNumerator);
+        Assert.Equal(fifthCandidateC5A.Entries.ToArray(),SuefVerifiedCapitalLossTransition.Preview(
+            fourthC3B.State,fifthC3B,weightsC3B.Reverse(),inertiaC3B).Entries.ToArray());
+        Assert.Throws<InvalidOperationException>(()=>SuefVerifiedCapitalLossTransition.Preview(
+            thirdB2.State,fifthC3B,weightsC3B,inertiaC3B));
+        Assert.Throws<InvalidOperationException>(()=>SuefVerifiedCapitalLossTransition.Preview(
+            fourthC3B.State,fifthC3B,weightsC3B,new(1UL,11UL)));
+        Assert.Throws<ArgumentException>(()=>SuefVerifiedCapitalLossTransition.Preview(
+            fourthC3B.State,fifthC3B,Array.Empty<SuefCapitalLossAudit.Weight>(),inertiaC3B));
+        Assert.Empty(fifthC3B.State.SuefCapitalTracking!.Entries);
+        Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(sessionB2.Current));
+        Console.WriteLine("RECC5A exact_opening=true actual_receipts=true commissioning_exempt=true deterministic=true detached=true read_only=true");
+
+
 
 
 

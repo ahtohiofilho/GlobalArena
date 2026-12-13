@@ -1,0 +1,63 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+
+namespace GlobalArena.Simulation.Foundation;
+
+/// <summary>Detached next-ledger candidate bound to an accepted close and
+/// its exact opening. No runtime publication authority or default policy.</summary>
+internal static class SuefVerifiedCapitalLossTransition
+{
+    internal static SuefSurvivingCapitalLedger Preview(WorldState opening,
+        SuefFirstEconomicPublication accepted,IEnumerable<SuefCapitalLossAudit.Weight> weights,
+        SuefCapitalDegradationResponse.Inertia inertia)
+    {
+        ArgumentNullException.ThrowIfNull(opening);
+        ArgumentNullException.ThrowIfNull(accepted);
+        ArgumentNullException.ThrowIfNull(inertia);
+        var hasher=new CanonicalWorldStateHasher();
+        ulong cycle=accepted.Economic.Ordinal;
+        if(accepted.Witness.Beginning!=hasher.Compute(opening) ||
+            accepted.Hash!=hasher.Compute(accepted.State) ||
+            cycle!=checked(opening.Revision+1UL) || accepted.State.Revision!=cycle ||
+            accepted.Witness.Provider.CapitalTrackingInertiaDenominator!=inertia.Denominator)
+            throw new InvalidOperationException("Loss preview requires the exact accepted opening and bound residue denominator.");
+        var denominator=SuefCapitalDegradationResponse.Scale*inertia.Denominator;
+        var prior=opening.SuefCapitalTracking;
+        if(prior is null && opening.Revision!=0UL)
+            throw new InvalidOperationException("Missing opening capital ledger.");
+        var ledger=prior??SuefSurvivingCapitalLedger.Create(denominator);
+        if(ledger.SourceCycle!=opening.Revision || ledger.ResidualDenominator!=denominator ||
+            accepted.State.SuefCapitalTracking?.SourceCycle!=cycle ||
+            accepted.State.SuefCapitalTracking?.ResidualDenominator!=denominator)
+            throw new InvalidOperationException("Loss preview requires consecutive tracked closes.");
+        var evidence=SuefCapitalLossAudit.Read(accepted,weights,inertia);
+        var readings=evidence.Assets.ToDictionary(r=>new SuefCapitalAssetKey(r.Asset.Owner,
+            r.Asset.Target,r.Asset.Edge,r.Asset.RiverBank));
+        var before=SuefSurvivingCapitalLedger.Commissioned(opening.Constructions,opening.ProductiveInfrastructure);
+        var after=SuefSurvivingCapitalLedger.Commissioned(accepted.State.Constructions,accepted.State.ProductiveInfrastructure);
+        var losses=new List<SuefSurvivingCapitalLedger.Loss>();
+        foreach(var p in before)
+        {
+            var stock=ledger.Read(p.Key,p.Value);
+            if(stock.SurvivingMoneyMicro==0UL)
+            {
+                if(readings.ContainsKey(p.Key)) throw new InvalidOperationException("Destroyed asset has installed demand.");
+                continue;
+            }
+            // No positive integrated contribution in the accepted opening
+            // means no material shortage. Do not invent a need or erase carry.
+            var response=SuefCapitalDegradationResponse.FromFulfillment(1,1);
+            if(readings.Remove(p.Key,out var row))
+            {
+                if(row.Step.OpeningCapitalMicro!=stock.SurvivingMoneyMicro)
+                    throw new InvalidOperationException("Accepted demand capital differs from surviving opening stock.");
+                response=row.Response;
+            }
+            var step=SuefCapitalDegradationResponse.Advance(stock.SurvivingMoneyMicro,response,inertia,
+                new(stock.ResidualNumerator,denominator));
+            losses.Add(new(p.Key,step.LostCapitalMicro,step.Residual.Numerator));
+        }
+        if(readings.Count!=0) throw new InvalidOperationException("Maintenance evidence outside surviving opening assets.");
+        return ledger.Advance(cycle,before,after,losses);
+    }
+}
