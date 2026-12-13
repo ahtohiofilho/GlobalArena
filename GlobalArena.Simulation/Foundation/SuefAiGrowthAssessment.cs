@@ -38,7 +38,7 @@ internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
         var account=opening.PurchasedDemography.Get(owner);
         var money=price.QuoteBatchWithinBudget(account,1UL,spendable/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
         if(money is null) return Missing(SuefAiGrowthEvidence.InsufficientCash);
-        if(!provider.AutomaticIdleAllocation || primary.Minerals is not null ||
+        if(!provider.AutomaticIdleAllocation ||
             opening.EdgeTravels.Pending.Any(p=>p.Owner==owner))
             return Missing(SuefAiGrowthEvidence.UnsupportedProfile);
         primary.Require(opening,demand);
@@ -62,10 +62,15 @@ internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
         if(residents.Any(g=>g.Any(w=>w.Owner!=owner || w.Activity!=PhysicalWorkerActivity.Producing)))
             return Missing(SuefAiGrowthEvidence.UnsupportedProfile);
         var signals=SuefMarketSignals.From(previous.Witness.Demand,previous.Witness.Supply,previous.Witness.Lines);
-        var choices=primary.Crops.Values.Select(c=>(Role:PhysicalWorkerOccupation.Agriculture,Item:c))
+        // Birthplace candidates are already occupied by eligible own
+        // parents. Mineral quotes below never inspect a remote destination.
+        var options=primary.Crops.Values.Select(c=>(Role:PhysicalWorkerOccupation.Agriculture,Item:c))
             .Append((Role:PhysicalWorkerOccupation.Forestry,Item:primary.Wood))
-            .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone))
-            .OrderBy(c=>c.Role).ThenBy(c=>c.Item.Value).ToArray();
+            .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone));
+        if(primary.Minerals is not null)
+            options=options.Concat(FoundationMineralCommodityCatalog.Commodities
+                .Select(c=>(Role:PhysicalWorkerOccupation.Mining,Item:c)));
+        var choices=options.OrderBy(c=>c.Role).ThenBy(c=>c.Item.Value).ToArray();
         var estimates=new List<SuefAiBirthNodeEstimate>();
         BigInteger weighted=BigInteger.Zero;
         foreach(var group in groups)
