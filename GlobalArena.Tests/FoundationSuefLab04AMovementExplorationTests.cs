@@ -4010,6 +4010,67 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(materialRowsC2,SuefSustainabilityPressure.ReadMaterials(materialSharesC2.Reverse()));
         Console.WriteLine("RECC2 same_good_exact=true separate_finance=true reserved_growth=true no_duplicate_debit=true replay=true read_only=true");
 
+        // REC-C3B: explicit diagnostic equal weights and inertia, never
+        // selected as a gameplay default. Only accepted opening capital
+        // and actual settled asset ratios enter this detached reading.
+        var weightsC3B=policyB1.Coefficients.Select(r=>(r.Source,r.Commodity))
+            .Concat(policyB1.Transitions.Select(r=>(r.Source,r.Commodity))).Distinct()
+            .Select(r=>new SuefCapitalLossAudit.Weight(r.Source,r.Commodity,1UL)).ToArray();
+        var inertiaC3B=new SuefCapitalDegradationResponse.Inertia(1UL,10UL);
+        Assert.Empty(SuefCapitalLossAudit.Read(commissionedB2,weightsC3B,inertiaC3B).Assets);
+        Assert.Throws<InvalidOperationException>(()=>SuefCapitalLossAudit.Read(firstA5,weightsC3B,inertiaC3B));
+        var lossC3B=SuefCapitalLossAudit.Read(thirdB2,weightsC3B,inertiaC3B);
+        Assert.Equal(thirdB2.Economic.Ordinal,lossC3B.SourceCycle);
+        var mineC3B=Assert.Single(lossC3B.Assets);
+        Assert.Equal(targetA5,mineC3B.Asset.Target);
+        Assert.True(mineC3B.HasPositiveDemand);
+        Assert.Equal(moneyA5,mineC3B.Step.OpeningCapitalMicro);
+        Assert.True(mineC3B.Response.IntensityScaled.Sign>0);
+        Assert.Equal(moneyA5,mineC3B.Step.SurvivingCapitalMicro+mineC3B.Step.LostCapitalMicro);
+        Assert.Equal(moneyA5,thirdB2.State.ProductiveInfrastructure.Read(targetA5).ActivatedCapitalMoneyMicro);
+        Assert.Equal(lossC3B.Assets.ToArray(),
+            SuefCapitalLossAudit.Read(restoredB2.Accepted[^1],weightsC3B.Reverse(),inertiaC3B).Assets.ToArray());
+        Assert.Throws<ArgumentException>(()=>SuefCapitalLossAudit.Read(thirdB2,
+            Array.Empty<SuefCapitalLossAudit.Weight>(),inertiaC3B));
+        Assert.Equal(thirdB2.Hash,genesisHasher.Compute(thirdB2.State));
+
+        // Two additional native closes: commission an ordinary ground
+        // edge and purchase one worker, then observe its actual demand.
+        var edgeC3B=new PhysicalTacticalEdgeId(topology.Parameters,topology.Edges.Single(e=>
+            e.IncidentCellIds.Contains(nodeA5.FineStrategicCellId)&&
+            e.IncidentCellIds.Contains(remoteOreA5B.FineStrategicCellId)).Id);
+        const ulong groundMoneyC3B=100_000UL;
+        var fourthC3B=sessionB2.Advance(Array.Empty<SuefFounderStep>(),
+            funding:new[]{new SuefEdgeFundingOrder(founderOwner,edgeC3B,groundMoneyC3B)},
+            construction:new[]{new FoundationConstructionWorkerAssignment(first09L,1UL)},
+            growthOrders:new[]{new SuefGrowthPurchaseOrder(founderOwner,1UL)});
+        Assert.True(Assert.Single(fourthC3B.State.Constructions.Projects).IsActivated);
+        Assert.Equal(thirdB2.State.Workers.Workers.Count+1,fourthC3B.State.Workers.Workers.Count);
+        var purchasedC3B=Assert.Single(fourthC3B.Witness.GrowthReservations);
+        var financeC3B=Assert.Single(fourthC3B.Sustainability!.Finances,f=>f.Owner==founderOwner);
+        Assert.Equal(purchasedC3B.MoneyMicro*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro,financeC3B.ReservedGrowthScaled);
+        Assert.True(financeC3B.ReservedGrowthScaled.Sign>0);
+        Assert.Equal(thirdB2.State.Treasury.Get(founderOwner).CashScaled-
+            GlobalArenaMoneyScale.FromMoneyMicro(groundMoneyC3B),financeC3B.CashBeforeCreditScaled);
+        Assert.Equal(fourthC3B.State.Treasury.Get(founderOwner).CashScaled,financeC3B.AvailableScaled);
+        Assert.DoesNotContain(SuefCapitalLossAudit.Read(fourthC3B,weightsC3B,inertiaC3B).Assets,
+            a=>a.Asset.Edge==edgeC3B);
+        var fifthC3B=sessionB2.Advance(Array.Empty<SuefFounderStep>());
+        var edgeSharesC3B=fifthC3B.Maintenance!.Buckets.SelectMany(b=>b.Shares)
+            .Where(sh=>sh.Asset.Edge==edgeC3B).ToArray();
+        Assert.NotEmpty(edgeSharesC3B);
+        Assert.Equal(2,edgeSharesC3B.Select(sh=>sh.Asset.Node).Distinct().Count());
+        var edgeLossC3B=Assert.Single(SuefCapitalLossAudit.Read(fifthC3B,weightsC3B,inertiaC3B).Assets,
+            a=>a.Asset.Edge==edgeC3B);
+        Assert.Equal(FoundationInventoryDemandSource.GroundLogistics,edgeLossC3B.Source);
+        Assert.Equal(groundMoneyC3B,edgeLossC3B.Step.OpeningCapitalMicro);
+        Assert.True(edgeLossC3B.HasPositiveDemand);
+        Assert.Equal(groundMoneyC3B,edgeLossC3B.Step.LostCapitalMicro+edgeLossC3B.Step.SurvivingCapitalMicro);
+        Assert.Equal(groundMoneyC3B,Assert.Single(fifthC3B.State.Constructions.Projects).FundedMoneyMicro);
+        Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(fifthC3B.State));
+        Console.WriteLine("RECC3B actual_capital=true opening_only=true actual_ground_maintenance=true actual_growth_reservation=true loss_audit=true read_only=true");
+
+
 
 
 
