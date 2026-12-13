@@ -3935,6 +3935,82 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             FoundationRealizedMaintenance.Evaluate(6UL,3UL,123UL),new[]{edgeAssetC1,edgeAssetC1}));
         Console.WriteLine("RECC1 actual_maintenance=true exact_asset_shares=true no_missing_price_charge=true separate_bank=true replay=true read_only=true");
 
+        // REC-C2: no extra market close; use the verified B2 history.
+        Assert.Null(firstA5.Sustainability);
+        var pressureC2=thirdB2.Sustainability!;
+        Assert.Equal(thirdB2.Economic.Ordinal,pressureC2.SourceCycle);
+        Assert.Equal(roster09L.Civilizations.Count,pressureC2.Finances.Count);
+        foreach(var financeC2 in pressureC2.Finances)
+        {
+            var accountC2=Assert.Single(thirdB2.Witness.Accounts,a=>a.Civilization==financeC2.Owner);
+            var burdenC2=maintenanceC1.Buckets.Where(b=>b.Owner==financeC2.Owner)
+                .Aggregate(System.Numerics.BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled);
+            Assert.Equal(commissionedB2.State.Treasury.Get(financeC2.Owner).CashScaled,financeC2.CashBeforeCreditScaled);
+            Assert.Equal(accountC2.SellerNetScaled+accountC2.RevenueTaxScaled+accountC2.TollIncomeScaled,financeC2.CreditScaled);
+            Assert.Equal(System.Numerics.BigInteger.Zero,financeC2.ReservedGrowthScaled);
+            Assert.Equal(burdenC2,financeC2.BurdenScaled);
+            Assert.Equal(thirdB2.State.Treasury.Get(financeC2.Owner).CashScaled,financeC2.AvailableScaled);
+            Assert.Equal(financeC2.CreditScaled-burdenC2,financeC2.OperatingResultScaled);
+            Assert.Equal(System.Numerics.BigInteger.Min(financeC2.AvailableScaled,burdenC2),financeC2.CoveredScaled);
+            Assert.Equal(financeC2.AvailableScaled-financeC2.CoveredScaled,financeC2.RemainingScaled);
+            Assert.Equal(burdenC2-financeC2.CoveredScaled,financeC2.UncoveredScaled);
+        }
+        Assert.All(firstB2.Sustainability!.Finances,f=>Assert.Equal(System.Numerics.BigInteger.Zero,f.CashBeforeCreditScaled));
+        Assert.Equal(firstB2.State.Treasury.Get(founderOwner).CashScaled-GlobalArenaMoneyScale.FromMoneyMicro(moneyA5),
+            Assert.Single(commissionedB2.Sustainability!.Finances,f=>f.Owner==founderOwner).CashBeforeCreditScaled);
+        Assert.Contains(pressureC2.Materials,m=>m.Asset.Target==targetA5);
+        Assert.Contains(pressureC2.Materials,m=>m.UnmetNumerator.Sign>0);
+        Assert.All(pressureC2.Materials,m=>{
+            var shares=maintenanceC1.Buckets.SelectMany(b=>b.Shares).Where(sh=>
+                sh.Asset.Owner==m.Asset.Owner&&sh.Asset.Worker==m.Asset.Worker&&sh.Asset.Target==m.Asset.Target&&
+                sh.Asset.Edge==m.Asset.Edge&&sh.Asset.RiverBank==m.Asset.RiverBank&&sh.Asset.Item==m.Item).ToArray();
+            Assert.NotEmpty(shares);
+            Assert.Equal(shares.Aggregate(System.Numerics.BigInteger.Zero,(sum,sh)=>sum+sh.Asset.DemandMicro),m.DemandMicro);
+            Assert.Equal(m.Denominator,m.FulfilledNumerator+m.UnmetNumerator);
+            // Independent common-denominator reconciliation.
+            var common=shares.Aggregate(System.Numerics.BigInteger.One,(p,sh)=>p*sh.Denominator);
+            var fulfilled=shares.Aggregate(System.Numerics.BigInteger.Zero,(sum,sh)=>sum+sh.MaintainedNumerator*(common/sh.Denominator));
+            Assert.Equal(fulfilled*m.Denominator,m.FulfilledNumerator*common*m.DemandMicro);
+        });
+        Assert.Equal(pressureC2.Materials.ToArray(),restoredB2.Accepted[^1].Sustainability!.Materials.ToArray());
+        Assert.Equal(pressureC2.Finances.ToArray(),restoredB2.Accepted[^1].Sustainability!.Finances.ToArray());
+        Assert.Equal(thirdB2.Hash,genesisHasher.Compute(thirdB2.State));
+
+        // Detached arithmetic: no cash cannot manufacture material loss;
+        // no delivery cannot manufacture a financial obligation.
+        var insolventC2=SuefSustainabilityPressure.EvaluateFinance(founderOwner,0,0,0,100);
+        Assert.Equal(new System.Numerics.BigInteger(100),insolventC2.UncoveredScaled);
+        var absentGoodsC2=SuefSustainabilityPressure.EvaluateFinance(founderOwner,100,0,0,0);
+        Assert.Equal(System.Numerics.BigInteger.Zero,absentGoodsC2.UncoveredScaled);
+        Assert.Equal(new System.Numerics.BigInteger(100),absentGoodsC2.RemainingScaled);
+        var reservedC2=SuefSustainabilityPressure.EvaluateFinance(founderOwner,100,20,90,70);
+        Assert.Equal(new System.Numerics.BigInteger(30),reservedC2.CoveredScaled);
+        Assert.Equal(new System.Numerics.BigInteger(40),reservedC2.UncoveredScaled);
+        Assert.Equal(System.Numerics.BigInteger.Zero,reservedC2.RemainingScaled);
+        Assert.Throws<ArgumentException>(()=>SuefSustainabilityPressure.EvaluateFinance(founderOwner,10,100,11,0));
+
+        // Same good at two endpoints: 1+4 fulfilled out of 3+7 need,
+        // not an unweighted mean of local fulfillment ratios. A bank
+        // and another commodity remain distinct material rows.
+        var edgeOtherC2=edgeAssetC1 with {Node=Id(bankB14C3),DemandMicro=7UL};
+        var itemOtherC2=edgeAssetC1 with {Item=stone10GB,DemandMicro=2UL};
+        var materialSharesC2=new[]{
+            new SuefRealizedMaintenance.Share(edgeAssetC1,9UL,9,18,0),
+            new SuefRealizedMaintenance.Share(edgeOtherC2,14UL,56,42,0),
+            new SuefRealizedMaintenance.Share(bankAssetC1,7UL,49,0,0),
+            new SuefRealizedMaintenance.Share(itemOtherC2,2UL,0,4,0)};
+        var materialRowsC2=SuefSustainabilityPressure.ReadMaterials(materialSharesC2);
+        Assert.Equal(3,materialRowsC2.Length);
+        var edgeWoodC2=Assert.Single(materialRowsC2,m=>m.Asset.Edge==edge14C3&&!m.Asset.RiverBank.HasValue&&m.Item==wood10GB);
+        Assert.Equal(new System.Numerics.BigInteger(10),edgeWoodC2.DemandMicro);
+        Assert.Equal(System.Numerics.BigInteger.One,edgeWoodC2.FulfilledNumerator);
+        Assert.Equal(new System.Numerics.BigInteger(2),edgeWoodC2.Denominator);
+        Assert.Equal(System.Numerics.BigInteger.One,Assert.Single(materialRowsC2,m=>m.Asset.RiverBank.HasValue).FulfilledNumerator);
+        Assert.Equal(System.Numerics.BigInteger.Zero,Assert.Single(materialRowsC2,m=>m.Item==stone10GB).FulfilledNumerator);
+        Assert.Equal(materialRowsC2,SuefSustainabilityPressure.ReadMaterials(materialSharesC2.Reverse()));
+        Console.WriteLine("RECC2 same_good_exact=true separate_finance=true reserved_growth=true no_duplicate_debit=true replay=true read_only=true");
+
+
 
 
 
