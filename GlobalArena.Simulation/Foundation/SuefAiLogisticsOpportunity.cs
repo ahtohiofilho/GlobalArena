@@ -61,7 +61,8 @@ internal static class SuefAiLogisticsOpportunity
             var active=projects[edge].Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro));
             if(ulong.MaxValue-active<money) continue;
             var natural=provider.NaturalStock(edge);
-            var stock=natural with { CommittedInvestmentMoneyMicro=active };
+            ulong surviving=SuefCapitalRead.Surviving(state,new(owner,null,edge,null),active);
+            var stock=natural with { CommittedInvestmentMoneyMicro=surviving };
             ulong before=FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(stock);
             ulong after=FoundationPhysicalAuthoritativeTransportProjector.ProjectUnitFreightCost(stock,money);
             if(after>=before) continue;
