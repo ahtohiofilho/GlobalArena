@@ -678,6 +678,8 @@ jobs:
           done
           grep -q 'GA_SUEF_RECA5C_PASS turns=2 minerals=true nutrition=true native_callback=true report=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q 'GA_SUEF_RECC7B_PASS turns=2 integrated=true actual_dialog=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
+          grep -q '^GA_SUEF_RECJ3_SETUP_PASS invalid_seed=true defaults=true native_start=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
+          grep -q '^GA_SUEF_RECJ3_CONFIG seed=20261013 physical=48 regional=8 civilizations=7' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECJ2_ENTRY explicit_scene=true candidate=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECD10_CONFIG seed=20261013 crop_reference_micro=1562500 minerals=true sustainability=true experimental=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECD10_CLOSE turn=1 cash_scaled=528604752100000 h_micro=1141923 experimental=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
