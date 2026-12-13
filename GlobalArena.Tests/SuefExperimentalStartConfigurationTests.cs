@@ -32,6 +32,25 @@ public sealed class SuefExperimentalStartConfigurationTests
         Assert.Same(config.Rules.Settlement.Cargo,config.Rules.Cycle.Cargo);
     }
 
+    [Theory]
+    [InlineData(20261013UL,48,7,8)]
+    [InlineData(20261014UL,96,3,16)]
+    public void CandidateChoicesComposeWithoutGeneratingWorld(ulong seed,int physical,int count,int regional)
+    {
+        var config=SuefExperimentalStartup.Candidate(seed,physical,count);
+        Assert.Equal(seed,config.World.Seed);
+        Assert.Equal(new GoldbergParameters(physical,0),config.World.Physical);
+        Assert.Equal(new GoldbergParameters(regional,0),config.World.Regional);
+        Assert.Equal(count,config.Roster.Civilizations.Count);
+        Assert.Equal(count-1,config.Ai.Count);
+        Assert.Equal(20,config.Rules.Settlement.Demand.Commodities.Count());
+        Assert.True(config.Rules.SettleExperimentalMaintenance);
+        Assert.NotNull(config.Rules.Nutrition);
+        Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,24,count));
+        Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,physical,1));
+        Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,physical,8));
+    }
+
     [Fact]
     public void ExplicitWorldAndRosterAreRetainedAndInvalidProfilesRejected()
     {
