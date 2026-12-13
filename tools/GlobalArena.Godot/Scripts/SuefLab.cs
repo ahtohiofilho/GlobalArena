@@ -554,18 +554,18 @@ public partial class SuefLab : Control
             return body;
         }
         var overview=Page("Overview");
-        overview.AddThemeConstantOverride("separation",10);
+        overview.AddThemeConstantOverride("separation",6);
         _economySummary=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
         _economySummary.AddThemeFontSizeOverride("font_size",18);
         overview.AddChild(_economySummary);
         _economyMetrics=new GridContainer {Columns=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};
         _economyMetrics.AddThemeConstantOverride("h_separation",16);
-        _economyMetrics.AddThemeConstantOverride("v_separation",6);
+        _economyMetrics.AddThemeConstantOverride("v_separation",4);
         overview.AddChild(_economyMetrics);
         overview.AddChild(new Label {Text="Money values: up to six decimals, truncated toward zero; chart labels may be compact.",
             AutowrapMode=TextServer.AutowrapMode.WordSmart});
         overview.AddChild(new Label {Text="Treasury history (last 30 accepted turns) — money by turn"});
-        _economyChart=new Control {CustomMinimumSize=new Vector2(0,260),MouseFilter=MouseFilterEnum.Ignore};
+        _economyChart=new Control {CustomMinimumSize=new Vector2(0,230),MouseFilter=MouseFilterEnum.Ignore};
         overview.AddChild(_economyChart);
         _economyChart.Draw+=DrawEconomicHistory;
         _economyChart.Resized+=()=>_economyChart.QueueRedraw();
@@ -737,7 +737,14 @@ public partial class SuefLab : Control
         else Note(_maintenanceTable,"No realized maintenance data in the latest accepted report.");
         _economyTabs.CurrentTab=0;
         _economyChart.QueueRedraw();
-        _economyDialog.PopupCenteredClamped(new Vector2I(900,620),0.90f);
+        // Prefer showing the entire normal report, including chart axis labels.
+        // Keep the native OK footer and bounded scroll fallback for small screens.
+        foreach(var page in _economyTabs.GetChildren().OfType<ScrollContainer>())
+        {
+            page.ScrollVertical=0;
+            page.ScrollHorizontal=0;
+        }
+        _economyDialog.PopupCenteredClamped(new Vector2I(900,700),0.94f);
     }
 
     private bool HasEconomicMetric(string label)
@@ -2238,6 +2245,14 @@ public partial class SuefLab : Control
                 ChartMoneyReading((System.Numerics.BigInteger)GlobalArenaMoneyScale.ExactScaledPerMoneyMicro*1_000_000_000_000_000L)!="1.00e9" ||
                 MoneyReading(GlobalArenaMoneyScale.ExactScaledPerMoneyMicro*2+1)!="0.000002")
                 throw new InvalidOperationException("Economic display scale or sign mismatch.");
+            for(int frame=0;frame<3;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            var overviewScroll=(ScrollContainer)_economySummary.GetParent().GetParent();
+            var overviewBar=overviewScroll.GetVScrollBar();
+            var availableEconomyHeight=GetViewport().GetVisibleRect().Size.Y;
+            // At normal desktop heights the standard overview must fit. On
+            // smaller viewports the existing scroll fallback remains valid.
+            if(availableEconomyHeight>=760f && overviewBar.MaxValue>overviewBar.Page+1f)
+                throw new InvalidOperationException("Normal economic overview requires unnecessary vertical scrolling.");
             var economyState=_state;
             var economyReport=_report;
             if(_economyTabs.GetTabCount()!=3 || _economyTabs.CurrentTab!=0 ||
