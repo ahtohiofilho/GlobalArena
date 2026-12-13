@@ -1505,7 +1505,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         // Same real G48, sites, six foods and price rules; no second solver.
         var nutritionPolicyA2=new SuefNutritionPolicy(1_000_000UL,11UL,25UL);
         var nutritionGenesisA2=SuefGenesisExploration.Create(preparedWorld,roster09L,primaryRoster10GB,nutritionPolicyA2);
-        Assert.Equal(CanonicalWorldStateHasher.SuefNutritionFormatVersion,genesisHasher.Compute(nutritionGenesisA2.Current).FormatVersion);
+        Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefNutritionFormatVersion,genesisHasher.Compute(nutritionGenesisA2.Current).FormatVersion);
         Assert.All(primaryRoster10GB.Workers,w=>Assert.Equal(new System.Numerics.BigInteger(1_000_000),
             nutritionGenesisA2.Current.HumanEfficiency!.ReadProductionEfficiency(w,0UL)));
         Assert.NotEqual(genesisHasher.Compute(primaryGenesis10GB.Current),genesisHasher.Compute(nutritionGenesisA2.Current));
