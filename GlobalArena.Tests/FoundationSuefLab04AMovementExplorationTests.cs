@@ -3596,6 +3596,116 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             Assert.Single(minedA4C.State.Workers.Workers,w=>w.Id==first09L),2UL).Sign>0);
         Console.WriteLine("RECA4C mineral_nutrition=true zero_cash_food=true zero_own_supply_food=true prior_h_ore=true actual_market=true");
 
+        // REC-A5A: two own resident producers, one agricultural and one
+        // mineral. Diagnostic demand makes the mineral opportunity visibly
+        // win; it is not a production or default balance parameter.
+        const ulong moneyA5=500_000UL;
+        var localDepositA5=(from cell in topology.Cells where Land(cell.Id)
+            let crop=primary10GB.Crops.Values.OrderByDescending(item=>
+                primary10GB.Quote(Id(cell.Id),PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput)
+                .ThenBy(item=>item.Value).First()
+            where primary10GB.Quote(Id(cell.Id),PhysicalWorkerOccupation.Agriculture,crop).WholeTurnOutput>0UL
+            from mineral in FoundationMineralCommodityCatalog.Minerals
+            let oreBeforeA5=minerals10GC.Quote(Id(cell.Id),mineral).WholeTurnOutput
+            let oreAfterA5=minerals10GC.Quote(Id(cell.Id),mineral,moneyA5).WholeTurnOutput
+            where oreBeforeA5>=10_000UL && oreAfterA5>=oreBeforeA5+1_000UL
+            select (Node:cell.Id,Crop:crop,Mineral:mineral)).First();
+        var nodeA5=Id(localDepositA5.Node);
+        var oreA5=FoundationMineralCommodityCatalog.CommodityFor(localDepositA5.Mineral);
+        var regionA5=boards.First(p=>p.Value.Contains(localDepositA5.Node)).Key;
+        var foreignA5=topology.Cells.Select(c=>c.Id).First(c=>Land(c)&&c!=localDepositA5.Node&&
+            !Adjacent(localDepositA5.Node).Contains(c)&&
+            primary10GB.Quote(Id(c),PhysicalWorkerOccupation.Forestry,wood10GB).WholeTurnOutput>0UL);
+        var peopleA5=new PhysicalWorkerRuntimeState(new[]{
+            new PhysicalWorkerRuntimeRecord(first09L,founderOwner,regionA5,oreA5,1UL,
+                PhysicalWorkerActivity.Producing,900_000U,nodeA5,PhysicalWorkerOccupation.Mining),
+            new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(2UL),founderOwner,regionA5,localDepositA5.Crop,1UL,
+                PhysicalWorkerActivity.Producing,900_000U,nodeA5,PhysicalWorkerOccupation.Agriculture),
+            new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(3UL),otherOwner09L,
+                boards.First(p=>p.Value.Contains(foreignA5)).Key,wood10GB,1UL,
+                PhysicalWorkerActivity.Producing,900_000U,Id(foreignA5),PhysicalWorkerOccupation.Forestry)},true,true);
+        ulong IntensityA5(CommodityId item)=>item==oreA5?1_000_000_000_000UL:1_000_000UL;
+        var demandA5=new FoundationActivityCommodityDemandPolicy(allItems10GC,
+            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(p=>allItems10GC.Select(item=>
+                new FoundationActivityCommodityDemandCoefficient(p,item,IntensityA5(item)))));
+        var settlementA5=new FoundationAuthoritativeEconomicSettlementPolicy(demandA5,cargo10GC,tax09Q);
+        var providerA5=new SuefBoundNaturalLogistics(preparedWorld,
+            provider09P.Policy with {ConstructionMoneyMicroPerWholeWork=1_000_000UL},
+            primaryProduction:mineralPrimary10GC,automaticIdleAllocation:true,
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL));
+        var sessionA5=new SuefConsecutiveEconomicSession(
+            SuefGenesisExploration.Create(preparedWorld,roster09L,peopleA5,nutritionPolicyA2),
+            speed10GB,providerA5,settlementA5,cycle10GC);
+        var firstA5=sessionA5.Advance(Array.Empty<SuefFounderStep>());
+        var stateA5=firstA5.State;
+        var ownA5=stateA5.Workers.Workers.Where(w=>w.Owner==founderOwner).ToArray();
+        Assert.Equal(2,ownA5.Length);
+        var hA5=stateA5.HumanEfficiency!;
+        var minerAtA5=Assert.Single(ownA5,w=>w.Id==first09L);
+        var parentHA5=hA5.ReadProductionEfficiency(minerAtA5,1UL);
+        Assert.All(ownA5,w=>Assert.True(hA5.ReadProductionEfficiency(w,1UL).Sign>0));
+        Assert.NotEqual(new System.Numerics.BigInteger(1_000_000UL),parentHA5);
+        Assert.True(stateA5.Treasury.Get(founderOwner).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(moneyA5));
+        var sigA5=SuefMarketSignals.From(firstA5.Witness.Demand,firstA5.Witness.Supply,firstA5.Witness.Lines);
+        ulong EffectiveA5(ulong technical,ulong duration=1_000_000UL)=>checked((ulong)
+            FoundationRootNutritionFixedPoint.ProjectGoods(technical,duration,parentHA5));
+        ulong TechnicalA5(PhysicalWorkerOccupation role,CommodityId item)=>
+            mineralPrimary10GC.QuoteWithCapital(stateA5,founderOwner,nodeA5,role,item).WholeTurnOutput;
+        ulong DemandA5(CommodityId item)=>checked((ulong)((UInt128)IntensityA5(item)*1_800_000UL/1_000_000UL));
+        var supplyA5=ownA5.ToDictionary(w=>w.Commodity,w=>checked((ulong)
+            FoundationRootNutritionFixedPoint.ProjectGoods(TechnicalA5(w.Occupation!.Value,w.Commodity),
+                1_000_000UL,hA5.ReadProductionEfficiency(w,1UL))));
+        System.Numerics.BigInteger AdjustA5(CommodityId item,System.Numerics.BigInteger gross)=>
+            sigA5.Adjust(founderOwner,nodeA5,item,gross)*FoundationPhysicalEconomicAccountingProposal.BasisPoints;
+        System.Numerics.BigInteger ReceiptA5(CommodityId item,ulong quantity,ulong demand)=>
+            AdjustA5(item,FoundationLocalBaseCalendarPlanner.LocalMarginalGross(demand,0UL,0UL,quantity));
+        var growthA5=sessionA5.AssessGrowthOpportunity(founderOwner,ulong.MaxValue,0,1);
+        Assert.Equal(SuefAiGrowthEvidence.Complete,growthA5.Evidence);
+        var birthA5=Assert.Single(growthA5.Nodes);
+        Assert.Equal(nodeA5,birthA5.Node);
+        Assert.Equal(2,birthA5.EligibleWorkers);
+        Assert.Equal(oreA5,birthA5.Commodity);
+        var addedA5=supplyA5[oreA5];
+        var demandGainA5=supplyA5.Aggregate(System.Numerics.BigInteger.Zero,(sum,p)=>sum+
+            ReceiptA5(p.Key,p.Value,checked(DemandA5(p.Key)+IntensityA5(p.Key)))-ReceiptA5(p.Key,p.Value,DemandA5(p.Key)));
+        var oreGainA5=ownA5.Aggregate(System.Numerics.BigInteger.Zero,(sum,w)=>sum+
+            AdjustA5(oreA5,FoundationLocalBaseCalendarPlanner.LocalMarginalGross(
+                checked(DemandA5(oreA5)+IntensityA5(oreA5)),addedA5,addedA5,
+                checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(
+                    TechnicalA5(PhysicalWorkerOccupation.Mining,oreA5),1_000_000UL,
+                    hA5.ReadProductionEfficiency(w,1UL))))));
+        Assert.Equal(demandGainA5+oreGainA5/ownA5.Length,birthA5.IncrementalReceiptProxyScaled);
+        Assert.Equal(birthA5.IncrementalReceiptProxyScaled,growthA5.GrowthQuote!.IncrementalNetIncomePerTurnScaled);
+
+        var productiveA5=sessionA5.PlanGrowthOnEvents(founderOwner,ulong.MaxValue,0,1,
+            productiveMoneyMicro:moneyA5,maxProductiveChecks:2).ProductiveCandidate;
+        Assert.NotNull(productiveA5);
+        var targetA5=new FoundationProductiveTarget(nodeA5,FoundationProductiveActivity.Mining,localDepositA5.Mineral);
+        Assert.Equal(targetA5,productiveA5!.Funding.Target);
+        Assert.Equal(first09L,productiveA5.Builder);
+        Assert.Equal(moneyA5,productiveA5.RequiredWorkMicro);
+        ulong improvedA5=EffectiveA5(minerals10GC.Quote(nodeA5,localDepositA5.Mineral,moneyA5).WholeTurnOutput);
+        ulong residualA5=EffectiveA5(TechnicalA5(PhysicalWorkerOccupation.Mining,oreA5),1_000_000UL-moneyA5);
+        Assert.Equal(ReceiptA5(oreA5,improvedA5,DemandA5(oreA5))-ReceiptA5(oreA5,addedA5,DemandA5(oreA5)),
+            productiveA5.Score.Quote.IncrementalNetIncomePerTurnScaled);
+        Assert.Equal(ReceiptA5(oreA5,addedA5,DemandA5(oreA5))-ReceiptA5(oreA5,residualA5,DemandA5(oreA5)),
+            productiveA5.Score.Quote.ForgoneNetIncomePerTurnScaled);
+        Assert.Same(stateA5,sessionA5.Current);
+        var builtA5=sessionA5.Advance(Array.Empty<SuefFounderStep>(),productiveFunding:new[]{productiveA5.Funding},
+            productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(productiveA5.Builder,1UL)});
+        var projectA5=Assert.Single(builtA5.State.ProductiveInfrastructure.Projects);
+        Assert.True(projectA5.IsActivated);
+        Assert.Equal(targetA5,projectA5.Target);
+        Assert.Equal(moneyA5,builtA5.State.ProductiveInfrastructure.Read(targetA5).ActivatedCapitalMoneyMicro);
+        Assert.Equal(0UL,builtA5.State.ProductiveInfrastructure.Read(new(nodeA5,FoundationProductiveActivity.Mining)).ActivatedCapitalMoneyMicro);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(moneyA5),
+            builtA5.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        Assert.Equal(residualA5,Assert.Single(builtA5.Witness.Supply,l=>l.Owner==founderOwner&&l.Commodity==oreA5).CapacityMicroPerTurn);
+        Assert.Equal(supplyA5[localDepositA5.Crop],
+            Assert.Single(builtA5.Witness.Supply,l=>l.Owner==founderOwner&&l.Commodity==localDepositA5.Crop).CapacityMicroPerTurn);
+        Console.WriteLine("RECA5A local_mineral_growth=true parent_h=true separate_capital_pool=true mineral_response=true actual_activation=true residual_h=true");
+
+
 
         // LAB16A: project the actual accepted mineral history and compare
         // commodity rows to the authoritative owner-filtered close.
