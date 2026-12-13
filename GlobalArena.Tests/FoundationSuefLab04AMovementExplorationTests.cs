@@ -4073,7 +4073,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         // REC-C3C2: canonical opt-in tracks consecutive accepted closes,
         // while loss authority stays locked. No additional market solve.
         Assert.Null(firstA5.State.SuefCapitalTracking);
-        Assert.Equal(CanonicalWorldStateHasher.SuefNutritionFormatVersion,firstA5.Hash.FormatVersion);
+        Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefNutritionFormatVersion,firstA5.Hash.FormatVersion);
         var expectedDenominatorC3C2=SuefCapitalDegradationResponse.Scale*10UL;
         foreach(var closeC3C2 in new[]{firstB2,commissionedB2,thirdB2,fourthC3B,fifthC3B})
         {
@@ -4082,7 +4082,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             Assert.Equal(closeC3C2.State.Revision,ledgerC3C2.SourceCycle);
             Assert.Equal(expectedDenominatorC3C2,ledgerC3C2.ResidualDenominator);
             Assert.Empty(ledgerC3C2.Entries);
-            Assert.Equal(CanonicalWorldStateHasher.SuefCapitalTrackingFormatVersion,closeC3C2.Hash.FormatVersion);
+            Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefCapitalTrackingFormatVersion,closeC3C2.Hash.FormatVersion);
             Assert.Equal(closeC3C2.Hash,genesisHasher.Compute(closeC3C2.State));
         }
         var currentLedgerC3C2=fifthC3B.State.SuefCapitalTracking!;
