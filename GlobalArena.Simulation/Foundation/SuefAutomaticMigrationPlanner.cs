@@ -67,6 +67,11 @@ internal static class SuefAutomaticMigrationPlanner
                 var step=new SuefFounderStep(owner,worker.Id,source,target);
                 try { physical.QuoteTimedStep(step); }
                 catch(ArgumentException) { continue; } // ordinary illegal or unknown crossing
+                // Reject unassessed ore destinations BEFORE quoting their
+                // actual geological yield. Ordinary terrain is still visible.
+                if(primary.Minerals is not null &&
+                    FoundationMineralCommodityCatalog.TryGetMineral(worker.Commodity,out _) &&
+                    !SuefMigrationAssessment.HasLocalMineralEvidence(state,owner,target)) continue;
                 if(primary.QuoteWithCapital(state,worker.Owner,target,worker.Occupation!.Value,worker.Commodity).WholeTurnOutput==0UL) continue;
                 var assessment=SuefMarginalMigrationAssessment.Evaluate(physical,previous,provider,demand,time,step,horizonMicro,cash);
                 if(!assessment.CashReserveSatisfied || assessment.Score is not { } score || score.IncrementalMoneyNumerator.Sign<=0) continue;

@@ -11,12 +11,19 @@ namespace GlobalArena.Simulation.Foundation;
 /// Both endpoints use the same own-source settled net unit receipts, so
 /// this is conditional evidence, NOT a true destination marginal forecast.
 /// Missing item coverage is explicit and never authorizes automatic travel.
-/// Mineral-enabled policy is deferred until deposit observation is defined.
+/// Mineral evidence is restricted to current own stationary residence.
 /// </summary>
 internal sealed record SuefMigrationAssessment(SuefFounderStep Step,FoundationAiExpansionEstimate Estimate,
     FoundationEconomicOpportunityScore? Score,bool CashReserveSatisfied)
 {
     internal bool CompleteItemEvidence=>Estimate.SourceUnknownItems==0 && Estimate.DestinationUnknownItems==0;
+
+    // Match the current player projection's resident-local assessment.
+    // Scout and commercial visibility alone never disclose geology.
+    internal static bool HasLocalMineralEvidence(WorldState opening,CivilizationId owner,PhysicalTacticalTileId node)=>
+        opening.Workers.Workers.Any(w=>w.Owner==owner && w.TacticalTileId==node &&
+            w.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other &&
+            !opening.EdgeTravels.Pending.Any(p=>p.Worker==w.Id));
 
     internal static SuefMigrationAssessment Evaluate(Session physical,SuefFirstEconomicPublication? previous,
         SuefBoundNaturalLogistics provider,FoundationActivityCommodityDemandPolicy demand,
@@ -28,8 +35,6 @@ internal sealed record SuefMigrationAssessment(SuefFounderStep Step,FoundationAi
         if(previous is null || !ReferenceEquals(opening,previous.State))
             throw new InvalidOperationException("Migration evidence requires the latest accepted close.");
         var primary=provider.PrimaryProduction ?? throw new InvalidOperationException("Migration assessment needs bound primary production.");
-        if(primary.Minerals is not null)
-            throw new InvalidOperationException("Migration assessment with mineral discovery is not enabled.");
         primary.Require(opening,demand);
         var worker=opening.Workers.Workers.SingleOrDefault(w=>w.Id==step.Worker);
         if(worker is null || worker.Owner!=step.Owner || worker.TacticalTileId!=step.Origin ||
@@ -39,6 +44,17 @@ internal sealed record SuefMigrationAssessment(SuefFounderStep Step,FoundationAi
         // The existing scout authorization checks the known crossing BEFORE
         // the destination is inspected. Commercial sight is not a travel grant.
         var crossing=physical.QuoteTimedStep(step);
+        if(primary.Minerals is not null)
+        {
+            // Mirror automatic migration's no-foreign-resident scope before
+            // any endpoint production forecast. Never price a hidden ore.
+            if(opening.Workers.Workers.Any(w=>w.Owner!=step.Owner &&
+                (w.TacticalTileId==step.Origin || w.TacticalTileId==step.Target)))
+                throw new ArgumentException("Mineral-profile migration requires own or empty endpoints.");
+            if(FoundationMineralCommodityCatalog.TryGetMineral(worker.Commodity,out _) &&
+                !HasLocalMineralEvidence(opening,step.Owner,step.Target))
+                throw new ArgumentException("Mineral destination requires current own stationary residence.");
+        }
         ulong delay=time.DurationMicro(crossing.Effort);
         var ownRows=previous.Witness.Lines.Where(l=>l.Seller==step.Owner && l.SourceTile==step.Origin)
             .GroupBy(l=>l.Commodity).OrderBy(g=>g.Key.Value)
@@ -55,9 +71,15 @@ internal sealed record SuefMigrationAssessment(SuefFounderStep Step,FoundationAi
         var choices=primary.Crops.Values.Select(c=>(Role:PhysicalWorkerOccupation.Agriculture,Item:c))
             .Append((Role:PhysicalWorkerOccupation.Forestry,Item:primary.Wood))
             .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone)).ToArray();
-        IReadOnlyDictionary<CommodityId,ulong> Outputs(PhysicalTacticalTileId node)=>
-            choices.ToDictionary(c=>c.Item,c=>FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(
+        IReadOnlyDictionary<CommodityId,ulong> Outputs(PhysicalTacticalTileId node)
+        {
+            IEnumerable<(PhysicalWorkerOccupation Role,CommodityId Item)> options=choices;
+            if(primary.Minerals is not null && HasLocalMineralEvidence(opening,step.Owner,node))
+                options=options.Concat(FoundationMineralCommodityCatalog.Commodities
+                    .Select(c=>(Role:PhysicalWorkerOccupation.Mining,Item:c)));
+            return options.ToDictionary(c=>c.Item,c=>FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(
                 opening,worker,primary.QuoteWithCapital(opening,step.Owner,node,c.Role,c.Item).WholeTurnOutput,1_000_000UL));
+        }
         // The actual movement cost is time only in the present land calendar.
         // No fictitious fare, road cost, or second monetary debit.
         var estimate=FoundationAiExpansionEstimate.Create(step.Target.FineStrategicCellId.Value,step.Worker,

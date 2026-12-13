@@ -2478,6 +2478,45 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Empty(migratedA3C.Publication.Witness.GrowthOrders);
         Console.WriteLine("RECA3C migration_joint_h=true destination_prior_h=true actual_move=true exclusive_action=true");
 
+        // REC-A5B: basic agricultural migration remains available with
+        // the mineral catalog enabled. No ore is forecast at an empty tile.
+        // Low diagnostic ore demand isolates the same agricultural choice.
+        var demandA5B=new FoundationActivityCommodityDemandPolicy(allItems10GC,
+            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(p=>allItems10GC.Select(i=>
+                new FoundationActivityCommodityDemandCoefficient(p,i,
+                    FoundationMineralCommodityCatalog.TryGetMineral(i,out _)?1_000UL:1_000_000UL))));
+        var settlementA5B=new FoundationAuthoritativeEconomicSettlementPolicy(demandA5B,cargo10GC,tax09Q);
+        var providerA5B=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
+            primaryProduction:mineralPrimary10GC,automaticIdleAllocation:true,
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(ulong.MaxValue));
+        var migrationA5B=new SuefConsecutiveEconomicSession(migrationGenesisA3C,
+            new SuefPhysicalCalendarPolicy(uint.MaxValue),providerA5B,settlementA5B,cycle10GC);
+        var openingA5B=migrationA5B.Advance(Array.Empty<SuefFounderStep>());
+        var hA5B=openingA5B.State.HumanEfficiency!.ReadProductionEfficiency(personA3C,1UL);
+        Assert.True(hA5B.Sign>0);
+        var planA5B=migrationA5B.PlanGrowthOnEvents(founderOwner,ulong.MaxValue,0,1,maxMigrationChecks:8);
+        var candidateA5B=planA5B.MigrationCandidate;
+        Assert.NotNull(candidateA5B);
+        Assert.Equal(candidateA5B!.Step,planA5B.SelectedMigration!.Value);
+        Assert.True(SuefMigrationAssessment.HasLocalMineralEvidence(openingA5B.State,founderOwner,candidateA5B.Step.Origin));
+        Assert.False(SuefMigrationAssessment.HasLocalMineralEvidence(openingA5B.State,founderOwner,candidateA5B.Step.Target));
+        Assert.All(candidateA5B.Arrive.Markets.Where(m=>m.Node==candidateA5B.Step.Target&&
+            FoundationMineralCommodityCatalog.TryGetMineral(m.Item,out _)),m=>Assert.Equal(0UL,m.OwnSupplyMicro));
+        var arrivedA5B=Assert.Single(candidateA5B.Arrive.Markets,m=>m.Node==candidateA5B.Step.Target&&m.Item==personA3C.Commodity);
+        Assert.Equal(checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(
+            mineralPrimary10GC.QuoteWithCapital(openingA5B.State,founderOwner,candidateA5B.Step.Target,
+                personA3C.Occupation!.Value,personA3C.Commodity).WholeTurnOutput,1_000_000UL,hA5B)),arrivedA5B.OwnSupplyMicro);
+        Assert.Same(openingA5B.State,migrationA5B.Current);
+        var movedA5B=migrationA5B.AdvanceWithAiGrowth(new[]{
+            new SuefAiGrowthRequest(founderOwner,ulong.MaxValue,0,1,MaxMigrationChecks:8)},
+            Array.Empty<SuefGrowthPurchaseDraft>(),Array.Empty<SuefFounderStep>());
+        Assert.Equal(candidateA5B.Step,Assert.Single(movedA5B.Publication.Witness.Commands));
+        Assert.Equal(candidateA5B.Step.Target,Assert.Single(movedA5B.Publication.State.Workers.Workers,w=>w.Id==first09L).TacticalTileId);
+        Assert.True(SuefMigrationAssessment.HasLocalMineralEvidence(movedA5B.Publication.State,founderOwner,candidateA5B.Step.Target));
+        Assert.Empty(movedA5B.Publication.Witness.GrowthOrders);
+        Console.WriteLine("RECA5B basic_migration_minerals=true destination_prior_h=true remote_ore_not_forecast=true actual_move=true residence_after_arrival=true");
+
+
 
         var migrationPolicy10GG3=new SuefAutomaticMigrationPolicy(founderOwner,100_000_000UL,0UL,8);
         var migrationProvider10GG3=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
@@ -3691,6 +3730,18 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(ReceiptA5(oreA5,addedA5,DemandA5(oreA5))-ReceiptA5(oreA5,residualA5,DemandA5(oreA5)),
             productiveA5.Score.Quote.ForgoneNetIncomePerTurnScaled);
         Assert.Same(stateA5,sessionA5.Current);
+        // A visible but unoccupied adjacent tile is not mineral evidence.
+        // Reject the ore-specific forecast, regardless of actual deposits.
+        var remoteOreA5B=Adjacent(localDepositA5.Node).Where(Land)
+            .Where(n=>new SuefMovementExplorationCandidate(surface,nodeA5).KnownStepEffort(nodeA5,Id(n)).HasValue)
+            .Select(Id).First();
+        Assert.True(SuefMigrationAssessment.HasLocalMineralEvidence(stateA5,founderOwner,nodeA5));
+        Assert.False(SuefMigrationAssessment.HasLocalMineralEvidence(stateA5,founderOwner,remoteOreA5B));
+        var oreMoveA5B=new SuefFounderStep(founderOwner,first09L,nodeA5,remoteOreA5B);
+        Assert.Throws<ArgumentException>(()=>sessionA5.AssessMigration(oreMoveA5B,ulong.MaxValue,0));
+        Assert.Throws<ArgumentException>(()=>sessionA5.AssessMarginalMigration(oreMoveA5B,ulong.MaxValue,0));
+        Assert.Same(stateA5,sessionA5.Current);
+        Console.WriteLine("RECA5B unassessed_ore_forecast_rejected=true origin_evidence=true read_only=true");
         var builtA5=sessionA5.Advance(Array.Empty<SuefFounderStep>(),productiveFunding:new[]{productiveA5.Funding},
             productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(productiveA5.Builder,1UL)});
         var projectA5=Assert.Single(builtA5.State.ProductiveInfrastructure.Projects);

@@ -170,9 +170,9 @@ internal sealed class SuefConsecutiveEconomicSession
             (maxLogisticsChecks>0 && q.Kind==FoundationEconomicOpportunityKind.Logistics)))
             throw new ArgumentException("Joint comparison supplies its own enabled alternatives.");
         // The marginal migration model already uses prior-H effective goods.
-        // Keep mineral-discovery and occupation-dependent demand exclusions.
+        // Mineral scope is checked per endpoint; retain the demand exclusion.
         SuefMarginalMigrationAssessment? migration=null;
-        if(maxMigrationChecks>0 && _provider.PrimaryProduction is { Minerals:null } && _provider.AutomaticIdleAllocation &&
+        if(maxMigrationChecks>0 && _provider.PrimaryProduction is not null && _provider.AutomaticIdleAllocation &&
             _settlement.Demand.Commodities.All(item=>
                 Enum.GetValues<FoundationPhysicalDemandProfile>()
                     .Select(p=>_settlement.Demand.IntensityMicroPerWorker(p,item)).Distinct().Count()==1))

@@ -87,10 +87,15 @@ internal sealed record SuefMarginalMigrationAssessment(SuefFounderStep Step,
         }
         var stayRole=worker.Occupation!.Value; var stayItem=worker.Commodity;
         var stay=Scenario(step.Origin,stayRole,stayItem);
-        var choices=primary.Crops.Values.Select(c=>(Role:PhysicalWorkerOccupation.Agriculture,Item:c))
+        // The producer's origin is locally assessed. Do not extrapolate
+        // these mineral choices to an unoccupied arrival destination.
+        var options=primary.Crops.Values.Select(c=>(Role:PhysicalWorkerOccupation.Agriculture,Item:c))
             .Append((Role:PhysicalWorkerOccupation.Forestry,Item:primary.Wood))
-            .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone))
-            .OrderBy(c=>c.Role).ThenBy(c=>c.Item.Value);
+            .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone));
+        if(primary.Minerals is not null)
+            options=options.Concat(FoundationMineralCommodityCatalog.Commodities
+                .Select(c=>(Role:PhysicalWorkerOccupation.Mining,Item:c)));
+        var choices=options.OrderBy(c=>c.Role).ThenBy(c=>c.Item.Value);
         foreach(var choice in choices)
         {
             if(Goods(worker,step.Origin,choice.Role,choice.Item)==0UL) continue;
