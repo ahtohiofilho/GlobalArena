@@ -12,7 +12,8 @@ internal static class SuefIdleLocalAllocation
     internal static IReadOnlyList<SuefLocalOccupationOrder> Plan(WorldState opening,
         SuefPrimaryProduction primary,FoundationActivityCommodityDemandPolicy demand,
         IReadOnlySet<PhysicalWorkerId> excluded,bool reassessActive=false,
-        IReadOnlySet<PhysicalTacticalTileId>? affectedNodes=null,SuefMarketSignals? marketSignals=null)
+        IReadOnlySet<PhysicalTacticalTileId>? affectedNodes=null,SuefMarketSignals? marketSignals=null,
+        IReadOnlyList<FoundationPhysicalPresenceDemand>? installed=null)
     {
         primary.Require(opening,demand);
         var people=opening.Workers.Workers;
@@ -33,6 +34,12 @@ internal static class SuefIdleLocalAllocation
         });
         var nodes=candidates.Select(w=>w.TacticalTileId!.Value).ToHashSet();
         var localDemand=new Dictionary<(PhysicalTacticalTileId,CommodityId),ulong>();
+        foreach(var row in installed??Array.Empty<FoundationPhysicalPresenceDemand>())
+        {
+            if(!nodes.Contains(row.Node)) continue;
+            var key=(row.Node,row.Commodity);
+            localDemand[key]=checked(localDemand.GetValueOrDefault(key)+row.DemandMicro);
+        }
         var total=new Dictionary<(PhysicalTacticalTileId,CommodityId),ulong>();
         var own=new Dictionary<(CivilizationId,PhysicalTacticalTileId,CommodityId),ulong>();
         void Reserve(CivilizationId owner,PhysicalTacticalTileId node,CommodityId item,ulong goods)
