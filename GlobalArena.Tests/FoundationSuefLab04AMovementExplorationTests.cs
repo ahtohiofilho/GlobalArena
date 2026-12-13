@@ -3371,10 +3371,15 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(7,secondA4.State.Workers.Workers.Count);
         Assert.All(secondA4.State.HumanEfficiency!.Records,r=>Assert.True(r.EfficiencyMicro.Sign>0,
             $"Founder {r.Worker.Value} had no actual food after second close."));
+        Assert.Empty(secondA4.Witness.Commands);
+        Assert.Empty(secondA4.Witness.GrowthOrders);
+        Assert.Empty(secondA4.Witness.ProductiveFunding);
+        Assert.Empty(secondA4.Witness.Funding);
         var expectedA4=secondA4.Witness.Timeline.Where(t=>t.Activity==PhysicalWorkerActivity.Producing)
             .GroupBy(t=>(t.Worker,t.Node,t.Occupation))
             .Select(g=>{
-                var worker=Assert.Single(firstA4.State.Workers.Workers,w=>w.Id==g.Key.Worker);
+                // Stationary allocation can change occupation at time zero.
+                var worker=Assert.Single(secondA4.State.Workers.Workers,w=>w.Id==g.Key.Worker);
                 var technical=primary10GB.QuoteWithCapital(firstA4.State,worker.Owner,g.Key.Node,
                     g.Key.Occupation,worker.Commodity).WholeTurnOutput;
                 ulong duration=g.Aggregate(0UL,(sum,t)=>checked(sum+t.DurationMicro));
