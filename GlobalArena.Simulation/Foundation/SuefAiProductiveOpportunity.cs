@@ -86,15 +86,16 @@ internal static class SuefAiProductiveOpportunity
                 if(capital.PendingCapitalMoneyMicro!=0UL ||
                     (capital.ReservedOwner.HasValue && capital.ReservedOwner!=owner) ||
                     ulong.MaxValue-capital.ActivatedCapitalMoneyMicro<money) continue;
+                ulong surviving=SuefCapitalRead.Productive(state,capital);
                 var increased=new Dictionary<CommodityId,ulong>(supply);
                 foreach(var w in group)
                 {
                     var before=primary.QuoteWithCapital(state,owner,node,w.Occupation!.Value,w.Commodity).WholeTurnOutput;
                     var after=target.Mineral is { } ore
-                        ? primary.Minerals!.Quote(node,ore,capital.ActivatedCapitalMoneyMicro+money).WholeTurnOutput
+                        ? primary.Minerals!.Quote(node,ore,surviving+money).WholeTurnOutput
                         : FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(
                             primary.Quote(node,w.Occupation!.Value,w.Commodity).WholeTurnOutput,
-                            capital.ActivatedCapitalMoneyMicro+money,capital.ReferenceMoneyMicro);
+                            surviving+money,capital.ReferenceMoneyMicro);
                     increased[w.Commodity]=checked(increased[w.Commodity]-Effective(w,before)+Effective(w,after));
                 }
                 var gain=increased.Aggregate(BigInteger.Zero,(sum,p)=>sum+Receipt(p.Key,p.Value)-Receipt(p.Key,supply[p.Key]));
