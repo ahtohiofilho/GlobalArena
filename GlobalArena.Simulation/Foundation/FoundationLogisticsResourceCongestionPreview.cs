@@ -192,6 +192,38 @@ public static class FoundationLogisticsResourceCongestionPreview
         return NextCore(rows, cargo, smoothingDenominator, previous);
     }
 
+    // Opening-only physical rebase. No observed traffic, target rate or
+    // historical relaxation is evaluated at this boundary.
+    internal static FoundationLogisticsResourceQuote RebaseOpening(
+        FoundationLogisticsResourceProfile profile,FoundationLogisticsResourceQuote? previous=null)
+    {
+        if(previous is not null && previous.Profile.Resource!=profile.Resource)
+            throw new ArgumentException("Congestion memory belongs to another resource.");
+        return new(profile,EffectiveReference(profile),previous?.ObservedCargoMicro??0UL,
+            previous?.ForwardNextSurchargeHalfMicro??0UL,previous?.ReverseNextSurchargeHalfMicro??0UL);
+    }
+
+    private static ulong EffectiveReference(FoundationLogisticsResourceProfile p)
+    {
+        if (p.Resource.Primary == 0UL || !Enum.IsDefined(p.Resource.Kind) ||
+            (p.Resource.Kind == FoundationLogisticsResourceKind.GroundCrossing
+                ? p.Resource.Secondary != 0UL : p.Resource.Secondary == 0UL) ||
+            p.ForwardFreeHalfMicro == 0UL || p.ReverseFreeHalfMicro == 0UL ||
+            p.PrimitiveSensitivityMicro > FoundationCapitalSensitiveCongestionPreview.SensitivityScale ||
+            p.ReferenceConstructionMoneyMicro == 0UL ||
+            p.NaturalReferenceCargoMicro == 0UL ||
+            p.NaturalReferenceCargoMicro == ulong.MaxValue ||
+            (p.Resource.Kind != FoundationLogisticsResourceKind.RiverHalfReach &&
+                p.ForwardFreeHalfMicro != p.ReverseFreeHalfMicro) ||
+            (p.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach &&
+                p.ActivatedCapitalMoneyMicro != 0UL))
+            throw new ArgumentException("Invalid finite resource profile.", nameof(p));
+        return p.ActivatedCapitalMoneyMicro == 0UL ? p.NaturalReferenceCargoMicro :
+            FoundationLogisticsCapitalComparisonPreview.ProjectUniversalFiniteReferenceCargo(
+                p.NaturalReferenceCargoMicro, p.ActivatedCapitalMoneyMicro,
+                p.ReferenceConstructionMoneyMicro ?? throw new ArgumentException("Missing capital reference."));
+    }
+
     private static IReadOnlyList<FoundationLogisticsResourceQuote> NextCore(
         IReadOnlyDictionary<FoundationLogisticsResourceKey, FoundationLogisticsResourceProfile> rows,
         IReadOnlyDictionary<FoundationLogisticsResourceKey, ulong> cargo, uint smoothingDenominator,
@@ -201,20 +233,7 @@ public static class FoundationLogisticsResourceCongestionPreview
         foreach (var p in rows.Values.OrderBy(x => x.Resource.Kind)
             .ThenBy(x => x.Resource.Primary).ThenBy(x => x.Resource.Secondary))
         {
-            if (p.Resource.Primary == 0UL || !Enum.IsDefined(p.Resource.Kind) ||
-                (p.Resource.Kind == FoundationLogisticsResourceKind.GroundCrossing
-                    ? p.Resource.Secondary != 0UL : p.Resource.Secondary == 0UL) ||
-                p.NaturalReferenceCargoMicro == 0UL ||
-                p.NaturalReferenceCargoMicro == ulong.MaxValue ||
-                (p.Resource.Kind != FoundationLogisticsResourceKind.RiverHalfReach &&
-                    p.ForwardFreeHalfMicro != p.ReverseFreeHalfMicro) ||
-                (p.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach &&
-                    p.ActivatedCapitalMoneyMicro != 0UL))
-                throw new ArgumentException("Invalid finite resource profile.", nameof(rows));
-            ulong capacity = p.ActivatedCapitalMoneyMicro == 0UL ? p.NaturalReferenceCargoMicro :
-                FoundationLogisticsCapitalComparisonPreview.ProjectUniversalFiniteReferenceCargo(
-                    p.NaturalReferenceCargoMicro, p.ActivatedCapitalMoneyMicro,
-                    p.ReferenceConstructionMoneyMicro ?? throw new ArgumentException("Missing capital reference."));
+            ulong capacity = EffectiveReference(p);
             var prior = previous?.GetValueOrDefault(p.Resource) ?? (0UL, 0UL);
             ulong load = cargo.GetValueOrDefault(p.Resource);
             ulong Update(ulong free, ulong priorSurcharge) =>

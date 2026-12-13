@@ -4222,6 +4222,58 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(sessionB2.Current));
         Console.WriteLine("RECC4B surviving_ground=true surviving_capacity=true quartic=true coast_zero=true bank_independent=true read_only=true");
 
+        // REC-C4C: fixed prior surcharge and learning are state, not new
+        // observations. Test downward rebase and sparse restore on the
+        // actual accepted resource profiles without another market close.
+        var learnedKeyC4C=FoundationUniversalUseConsolidationPreview.Finite(groundResourceC4B);
+        var oldProfilesC4C=fullLogisticsC4B.Shared.ReadProfiles();
+        var oldQuotesC4C=FoundationLogisticsResourceCongestionPreview.Next(oldProfilesC4C,
+            Array.Empty<FoundationLogisticsResourceLoad>(),1U).Select(q=>q.Profile.Resource==groundResourceC4B
+                ? q with {ObservedCargoMicro=loadC4B,ForwardNextSurchargeHalfMicro=1234UL,ReverseNextSurchargeHalfMicro=1234UL}
+                : q).ToArray();
+        var oldMemoryC4C=new Dictionary<FoundationUseConsolidationKey,uint>{{learnedKeyC4C,500_000U}};
+        var oldRefsC4C=new Dictionary<FoundationUseConsolidationKey,ulong>{{learnedKeyC4C,fullGroundC4B.NaturalReferenceCargoMicro}};
+        var oldHistoryC4C=new SuefAquaticResourceScope.Shared.History(fullLogisticsC4B.Shared,
+            oldQuotesC4C,oldMemoryC4C,oldRefsC4C);
+        var checkpointC4C=oldHistoryC4C.CaptureCheckpoint();
+        foreach(var damagedCaptureC4C in new[]{reducedLogisticsC4B,destroyedLogisticsC4B})
+        {
+            var rebasedC4C=damagedCaptureC4C.Shared.Rebase(oldHistoryC4C);
+            var restoredC4C=damagedCaptureC4C.Shared.Restore(checkpointC4C);
+            var qC4C=Assert.Single(rebasedC4C.Quotes,q=>q.Profile.Resource==groundResourceC4B);
+            var rqC4C=Assert.Single(restoredC4C.Quotes,q=>q.Profile.Resource==groundResourceC4B);
+            Assert.Equal(ReadProfileC4B(damagedCaptureC4C,groundResourceC4B),qC4C.Profile);
+            Assert.Equal(qC4C with {ObservedCargoMicro=0UL},rqC4C);
+            Assert.Equal(1234UL,rqC4C.ForwardNextSurchargeHalfMicro);
+            Assert.Equal(1234UL,rqC4C.ReverseNextSurchargeHalfMicro);
+            Assert.Equal(500_000U,restoredC4C.Memory[learnedKeyC4C]);
+            Assert.Equal(oldRefsC4C[learnedKeyC4C],restoredC4C.References[learnedKeyC4C]);
+            Assert.Equal(checked(qC4C.Profile.ForwardFreeHalfMicro+1234UL),rqC4C.ForwardNextRateHalfMicro);
+            // Only the next observation can relax the previous monetary
+            // surcharge, including zero actual cargo. Check both outcomes.
+            foreach(ulong nextCargoC4C in new[]{0UL,loadC4B})
+            {
+                var nextC4C=Assert.Single(FoundationLogisticsResourceCongestionPreview.Next(
+                    new[]{rqC4C.Profile},new[]{new FoundationLogisticsResourceLoad(groundResourceC4B,nextCargoC4C)},
+                    4U,new[]{rqC4C}));
+                Assert.Equal(FoundationCapitalSensitiveCongestionPreview.NextSurcharge(
+                    rqC4C.Profile.ForwardFreeHalfMicro,1234UL,nextCargoC4C,rqC4C.EffectiveReferenceCargoMicro,
+                    rqC4C.Profile.PrimitiveSensitivityMicro,4U,rqC4C.Profile.ActivatedCapitalMoneyMicro,
+                    rqC4C.Profile.ReferenceConstructionMoneyMicro),nextC4C.ForwardNextSurchargeHalfMicro);
+                Assert.Equal(nextCargoC4C,nextC4C.ObservedCargoMicro);
+                if(nextCargoC4C==0UL) Assert.True(nextC4C.ForwardNextSurchargeHalfMicro<1234UL);
+            }
+            // Rebase of the actual accepted checkpoint also preserves
+            // its existing sparse congestion and consolidation memory.
+            var acceptedPriorC4C=fifthC3B.Economic.History;
+            var acceptedRebaseC4C=damagedCaptureC4C.Shared.Restore(acceptedPriorC4C);
+            var acceptedQuoteC4C=Assert.Single(acceptedRebaseC4C.Quotes,q=>q.Profile.Resource==groundResourceC4B);
+            Assert.Equal(acceptedPriorC4C.ReadSurcharges().GetValueOrDefault(groundResourceC4B).Forward,
+                acceptedQuoteC4C.ForwardNextSurchargeHalfMicro);
+        }
+        Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(sessionB2.Current));
+        Console.WriteLine("RECC4C downward_rebase=true checkpoint=true lagged_surcharge=true learning_preserved=true single_relaxation=true read_only=true");
+
 
 
 
