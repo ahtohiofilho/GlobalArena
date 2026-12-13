@@ -288,6 +288,30 @@ public partial class SuefLab : Control
         return body;
     }
 
+    // Open at a bounded upper size so wrapped text can settle at the actual
+    // available width, then trim unused height once. Do not resize on every
+    // order edit or selection: longer content continues to scroll.
+    private async void OpenConstructionDialog(AcceptDialog dialog,int maximumHeight)
+    {
+        var scroll=dialog.GetNode<ScrollContainer>("ConstructionScroll");
+        scroll.ScrollVertical=0;
+        scroll.ScrollHorizontal=0;
+        dialog.PopupCenteredClamped(new Vector2I(680,maximumHeight),0.90f);
+        var body=(VBoxContainer)scroll.GetChild(0);
+        for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        if(!dialog.Visible) return;
+        var previous=dialog.Size;
+        float chrome=Math.Max(0f,previous.Y-scroll.Size.Y);
+        // Keep a modest inset below the last control. A minimum size from
+        // the native footer/title still takes precedence.
+        int height=(int)Math.Ceiling(body.GetCombinedMinimumSize().Y+chrome+16f);
+        height=Math.Clamp(height,1,previous.Y);
+        if(height>=previous.Y) return;
+        dialog.Size=new Vector2I(previous.X,height);
+        var actual=dialog.Size;
+        dialog.Position+=new Vector2I(0,(previous.Y-actual.Y)/2);
+    }
+
     private void ComposeInvestmentDialog()
     {
         _investmentDialog=new AcceptDialog {Title="Productive investment",Exclusive=true};
@@ -376,7 +400,7 @@ public partial class SuefLab : Control
     {
         _groundAmount.Text="";
         RefreshGround();
-        _groundDialog.PopupCenteredClamped(new Vector2I(680,700),0.90f);
+        OpenConstructionDialog(_groundDialog,700);
     }
 
     private void RefreshGround()
@@ -428,7 +452,7 @@ public partial class SuefLab : Control
         if(!_actorSelected) return;
         _fundAmount.Text="";
         RefreshInvestment();
-        _investmentDialog.PopupCenteredClamped(new Vector2I(680,560),0.90f);
+        OpenConstructionDialog(_investmentDialog,560);
     }
 
     private static string ProductiveName(FoundationProductiveTarget target)=>target.Mineral is { } mineral?mineral.ToString():
@@ -1781,6 +1805,13 @@ public partial class SuefLab : Control
         if(readout.GetParent().GetParent() is not ScrollContainer scroll ||
             scroll.GetParent()!=dialog)
             throw new InvalidOperationException("Construction content lacks a bounded scroll viewport.");
+        // Allow the initial width-dependent layout and compact fit to settle.
+        for(int frame=0;frame<4;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        var body=(VBoxContainer)readout.GetParent();
+        float unused=scroll.Size.Y-body.GetCombinedMinimumSize().Y;
+        if(unused>40f)
+            throw new InvalidOperationException("Short construction dialog retains excessive unused height.");
+        var compactSize=dialog.Size;
         var original=readout.Text;
         try
         {
@@ -1789,8 +1820,9 @@ public partial class SuefLab : Control
             var available=GetViewport().GetVisibleRect().Size;
             var bar=scroll.GetVScrollBar();
             if(dialog.Size.X>available.X+1 || dialog.Size.Y>available.Y+1 ||
-                scroll.Size.X<=0 || scroll.Size.Y<=0 || bar.MaxValue<=bar.Page)
-                throw new InvalidOperationException("Long construction content does not scroll inside the viewport.");
+                scroll.Size.X<=0 || scroll.Size.Y<=0 || bar.MaxValue<=bar.Page ||
+                dialog.Size!=compactSize)
+                throw new InvalidOperationException("Long construction content does not scroll inside the stable viewport.");
             scroll.ScrollVertical=(int)Math.Max(0,bar.MaxValue-bar.Page);
             if(scroll.ScrollVertical<=0)
                 throw new InvalidOperationException("Construction content cannot be scrolled.");
@@ -2095,6 +2127,7 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Known ground funding unavailable.");
             await AssertConstructionDialogLayout(_groundDialog,_groundReadout);
             GD.Print("GA_SUEF_RECE3_DIALOG_PASS bounded=true scroll=true productive=true logistics=true");
+            GD.Print("GA_SUEF_RECG2_DIALOG_PASS compact=true overflow=true stable=true");
             _groundEdge.Select(groundIndex);
             UpdateGroundButtons();
             if(_groundFund.Disabled || !_groundEdge.GetItemText(groundIndex).StartsWith("Ground |"))
