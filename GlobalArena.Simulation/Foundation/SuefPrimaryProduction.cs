@@ -103,6 +103,19 @@ internal sealed class SuefPrimaryProduction
     // to the geographic reference by the established technical response.
     internal (CommodityId Commodity,ulong WholeTurnOutput) QuoteWithCapital(WorldState opening,
         CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerOccupation occupation,CommodityId commodity)
+        => QuoteWithCapitalCore(opening,owner,node,occupation,commodity,null);
+
+    internal (CommodityId Commodity,ulong WholeTurnOutput) AuditQuoteWithCapital(WorldState opening,
+        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerOccupation occupation,CommodityId commodity,
+        SuefSurvivingCapitalLedger detached)
+    {
+        ArgumentNullException.ThrowIfNull(detached);
+        return QuoteWithCapitalCore(opening,owner,node,occupation,commodity,detached);
+    }
+
+    private (CommodityId Commodity,ulong WholeTurnOutput) QuoteWithCapitalCore(WorldState opening,
+        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerOccupation occupation,CommodityId commodity,
+        SuefSurvivingCapitalLedger? detached)
     {
         var natural=Quote(node,occupation,commodity);
         if(!opening.ProductiveInfrastructure.IsInitialized || opening.WorldBinding!=Binding) return natural;
@@ -115,10 +128,12 @@ internal sealed class SuefPrimaryProduction
         };
         FoundationMineralId? mineral=Minerals is not null && FoundationMineralCommodityCatalog.TryGetMineral(commodity,out var m)?m:null;
         var capital=opening.ProductiveInfrastructure.Read(new(node,activity,mineral));
-        if(capital.ReservedOwner!=owner || capital.ActivatedCapitalMoneyMicro==0UL) return natural;
-        if(mineral is { } ore) return Minerals!.Quote(node,ore,capital.ActivatedCapitalMoneyMicro);
+        if(capital.ReservedOwner!=owner) return natural;
+        ulong surviving=SuefCapitalRead.Productive(opening,capital,detached);
+        if(surviving==0UL) return natural;
+        if(mineral is { } ore) return Minerals!.Quote(node,ore,surviving);
         return (commodity,FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(natural.WholeTurnOutput,
-            capital.ActivatedCapitalMoneyMicro,capital.ReferenceMoneyMicro));
+            surviving,capital.ReferenceMoneyMicro));
     }
 
     internal (CommodityId Commodity,ulong WholeTurnOutput) Quote(PhysicalTacticalTileId node,
