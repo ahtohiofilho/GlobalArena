@@ -22,7 +22,7 @@ internal static class SuefAiLogisticsOpportunity
     {
         var state=physical.Current;
         if(money==0UL || maxChecks<=0 || provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } rate ||
-            money>rate || state.HumanEfficiency is not null || state.EdgeTravels.Pending.Any(p=>p.Owner==owner) ||
+            money>rate || state.EdgeTravels.Pending.Any(p=>p.Owner==owner) ||
             !ReferenceEquals(previous.State,state) ||
             state.Treasury.Get(owner).CashScaled-reserve<GlobalArenaMoneyScale.FromMoneyMicro(money))
             return null;
@@ -66,6 +66,8 @@ internal static class SuefAiLogisticsOpportunity
             ulong after=FoundationPhysicalAuthoritativeTransportProjector.ProjectUnitFreightCost(stock,money);
             if(after>=before) continue;
             var gain=pair.Value*(before-after)*FoundationPhysicalEconomicAccountingProposal.BasisPoints;
+            // Observed gross and cargo already include the settled H.
+            // No second H multiplier or prediction of future nutrition.
             // Whole node gross is a deliberately conservative proxy for
             // a single builder's lost receipts; unchanged historic traffic
             // and prices are conditional estimates, not a new market solve.

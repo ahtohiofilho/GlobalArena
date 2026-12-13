@@ -1548,6 +1548,22 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(thirdA2.State.Workers.Workers.Count,thirdA2.State.HumanEfficiency.Records.Count);
         Assert.Equal(thirdA2.ReadNutrition(1_000_000UL,11UL,25UL).Records.ToArray(),thirdA2.State.HumanEfficiency.Records.ToArray());
         Console.WriteLine("RECA2 canonical=true paid_inheritance=true own_diet=true replay_equal=true opt_in=true");
+        // REC-A3A: reconcile actual second-close production to the previous
+        // H and exact technical output. No added calendar or market solve.
+        var expectedA3=secondA2.Witness.Timeline.Where(s=>s.Activity==PhysicalWorkerActivity.Producing)
+            .GroupBy(s=>(s.Worker,s.Node,s.Occupation))
+            .Select(group=>{
+                var worker=Assert.Single(firstA2.State.Workers.Workers,w=>w.Id==group.Key.Worker);
+                var technical=primary10GB.QuoteWithCapital(firstA2.State,worker.Owner,group.Key.Node,
+                    group.Key.Occupation,worker.Commodity).WholeTurnOutput;
+                ulong time=group.Aggregate(0UL,(sum,s)=>checked(sum+s.DurationMicro));
+                return (worker.Owner,group.Key.Node,worker.Commodity,Goods:checked((ulong)
+                    FoundationRootNutritionFixedPoint.ProjectGoods(technical,time,
+                        ledgerA2.ReadProductionEfficiency(worker,1UL))));
+            }).Where(r=>r.Goods>0UL).GroupBy(r=>(r.Owner,r.Node,r.Commodity))
+            .ToDictionary(group=>group.Key,group=>group.Aggregate(0UL,(sum,r)=>checked(sum+r.Goods)));
+        Assert.Equal(expectedA3.Count,secondA2.Witness.Supply.Count);
+        Assert.All(secondA2.Witness.Supply,lot=>Assert.Equal(expectedA3[(lot.Owner,lot.Tile,lot.Commodity)],lot.CapacityMicroPerTurn));
         Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(primaryArchive10GB.ToArray()),
             preparedWorld,speed10GB,provider09P,settlement10GB,cycle10GB));
         Assert.Equal(primarySession10GB.Advance(Array.Empty<SuefFounderStep>()).Hash,
@@ -2299,6 +2315,46 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(2UL),otherOwner09L,regionForeign10GG3,wood10GB,1UL,
                 PhysicalWorkerActivity.Producing,900_000U,Id(foreignNode10GG3),PhysicalWorkerOccupation.Forestry)},true,true);
         var migrationGenesis10GG3=SuefGenesisExploration.Create(preparedWorld,roster09L,migrationRoster10GG3);
+        // Isolated own agricultural producer, existing G48, explicit H
+        // profile and paid-growth planner. Compare its only possible origin
+        // against a hand-derived marginal receipt calculation.
+        var ownFoodA3=new PhysicalWorkerRuntimeRecord(first09L,founderOwner,region10GB,maize10GB,1UL,
+            PhysicalWorkerActivity.Producing,900_000U,Id(source10GB),PhysicalWorkerOccupation.Agriculture);
+        var foreignFoodNodeA3=topology.Cells.Select(c=>c.Id).First(c=>Land(c)&&c!=source10GB&&
+            !Adjacent(source10GB).Contains(c)&&primary10GB.Quote(Id(c),PhysicalWorkerOccupation.Forestry,wood10GB).WholeTurnOutput>0UL);
+        var rosterA3=new PhysicalWorkerRuntimeState(new[]{ownFoodA3,new PhysicalWorkerRuntimeRecord(
+            new PhysicalWorkerId(2UL),otherOwner09L,boards.First(p=>p.Value.Contains(foreignFoodNodeA3)).Key,
+            wood10GB,1UL,PhysicalWorkerActivity.Producing,900_000U,Id(foreignFoodNodeA3),PhysicalWorkerOccupation.Forestry)},true,true);
+        var genesisA3=SuefGenesisExploration.Create(preparedWorld,roster09L,rosterA3,nutritionPolicyA2);
+        var providerA3=new SuefBoundNaturalLogistics(preparedWorld,
+            provider09P.Policy with { ConstructionMoneyMicroPerWholeWork=1_000_000UL },
+            primaryProduction:primary10GB,automaticIdleAllocation:true,purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL));
+        var sessionA3=new SuefConsecutiveEconomicSession(genesisA3,speed10GB,providerA3,settlement10GB,cycle10GB);
+        var openingA3=sessionA3.Advance(Array.Empty<SuefFounderStep>());
+        var stateA3=openingA3.State;
+        var parentHA3=stateA3.HumanEfficiency!.ReadProductionEfficiency(ownFoodA3,1UL);
+        Assert.True(parentHA3.Sign>0);
+        var growthA3=sessionA3.PlanGrowthOnEvents(founderOwner,ulong.MaxValue,0,1);
+        Assert.Equal(SuefAiGrowthEvidence.Complete,growthA3.Assessment!.Evidence);
+        var nodeA3=Assert.Single(growthA3.Assessment.Nodes);
+        var signalA3=SuefMarketSignals.From(openingA3.Witness.Demand,openingA3.Witness.Supply,openingA3.Witness.Lines);
+        ulong EffectiveA3(PhysicalWorkerOccupation role,CommodityId item)=>checked((ulong)
+            FoundationRootNutritionFixedPoint.ProjectGoods(primary10GB.QuoteWithCapital(stateA3,founderOwner,Id(source10GB),role,item).WholeTurnOutput,
+                1_000_000UL,parentHA3));
+        ulong supplyA3=EffectiveA3(PhysicalWorkerOccupation.Agriculture,maize10GB);
+        System.Numerics.BigInteger AdjustA3(CommodityId item,System.Numerics.BigInteger gross)=>
+            signalA3.Adjust(founderOwner,Id(source10GB),item,gross)*FoundationPhysicalEconomicAccountingProposal.BasisPoints;
+        var demandGainA3=AdjustA3(maize10GB,FoundationLocalBaseCalendarPlanner.LocalMarginalGross(1_900_000UL,0UL,0UL,supplyA3))-
+            AdjustA3(maize10GB,FoundationLocalBaseCalendarPlanner.LocalMarginalGross(900_000UL,0UL,0UL,supplyA3));
+        var bestGainA3=roles10GG3.Select(choice=>{
+            ulong q=choice.Item==maize10GB?supplyA3:0UL;
+            return AdjustA3(choice.Item,FoundationLocalBaseCalendarPlanner.LocalMarginalGross(1_900_000UL,q,q,EffectiveA3(choice.Role,choice.Item)));
+        }).Append(System.Numerics.BigInteger.Zero).Max();
+        Assert.Equal(demandGainA3+bestGainA3,nodeA3.IncrementalReceiptProxyScaled);
+        Assert.Equal(nodeA3.IncrementalReceiptProxyScaled,growthA3.Assessment.GrowthQuote!.IncrementalNetIncomePerTurnScaled);
+        Assert.Same(stateA3,sessionA3.Current);
+        Console.WriteLine("RECA3A production_prior_h=true growth_current_parent_h=true read_only=true");
+
         var migrationPolicy10GG3=new SuefAutomaticMigrationPolicy(founderOwner,100_000_000UL,0UL,8);
         var migrationProvider10GG3=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
             primaryProduction:primary10GB,automaticIdleAllocation:true,automaticLocalEvents:true,
