@@ -2093,10 +2093,10 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             {
                 var cargo=paidBuild10F.Economic.Policy.Cargo.CargoMicro(sale.Commodity,sale.GoodsMicro);
                 if(cargo==0UL) continue;
-                foreach(var link in sale.Route.Links)
+                foreach(var routeLinkE2 in sale.Route.Links)
                 {
-                    bool ordered=(byte)link.A.Kind<(byte)link.B.Kind || (link.A.Kind==link.B.Kind&&link.A.Ordinal<link.B.Ordinal);
-                    var key=ordered?(link.A,link.B,link.Kind):(link.B,link.A,link.Kind);
+                    bool ordered=(byte)routeLinkE2.A.Kind<(byte)routeLinkE2.B.Kind || (routeLinkE2.A.Kind==routeLinkE2.B.Kind&&routeLinkE2.A.Ordinal<routeLinkE2.B.Ordinal);
+                    var key=ordered?(routeLinkE2.A,routeLinkE2.B,routeLinkE2.Kind):(routeLinkE2.B,routeLinkE2.A,routeLinkE2.Kind);
                     expectedE2[key]=expectedE2.GetValueOrDefault(key)+cargo;
                 }
             }
