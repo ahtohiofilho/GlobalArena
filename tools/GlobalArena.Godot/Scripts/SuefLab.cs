@@ -1781,7 +1781,7 @@ public partial class SuefLab : Control
                 var payload=bytes.ToArray();
                 using var input=new System.IO.MemoryStream(payload,writable:false);
                 var restored=config.RestoreAcceptedPrepared(input,game.Geography);
-                var hasher=new CanonicalWorldStateHasher();
+                var hasher=new GlobalArena.Simulation.CanonicalWorldStateHasher();
                 if(!ReferenceEquals(restored.Geography,game.Geography) ||
                     restored.Session.Accepted.Count!=2 ||
                     !restored.Session.Accepted.Select(p=>p.Hash).SequenceEqual(game.Session.Accepted.Select(p=>p.Hash)) ||
