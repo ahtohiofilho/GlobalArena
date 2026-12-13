@@ -26,24 +26,24 @@ internal static class SuefInstalledDemand
         var primary=provider.PrimaryProduction;
         if(opening.WorldBinding!=RuntimeWorldBinding.FromSuef(geography) || primary?.Minerals is null)
             throw new InvalidOperationException("Installed demand requires bound twenty-item SUEF geography and policy.");
-        return ProjectCore(opening,geography,provider,policy);
+        return ProjectCore(opening,geography,provider,policy,null);
     }
 
     // A full basket may be audited on the basic profile but cannot be
     // inserted into its eight-item market. No silent filtering of minerals.
     internal static Reading Audit(WorldState opening,SuefBoundNaturalLogistics provider,
-        FoundationInventoryDemandPolicy policy)
+        FoundationInventoryDemandPolicy policy,SuefSurvivingCapitalLedger? detached=null)
     {
         ArgumentNullException.ThrowIfNull(opening);
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(policy);
         if(opening.WorldBinding!=RuntimeWorldBinding.FromSuef(provider.Geography))
             throw new InvalidOperationException("Installed demand requires bound SUEF geography.");
-        return ProjectCore(opening,provider.Geography,provider,policy);
+        return ProjectCore(opening,provider.Geography,provider,policy,detached);
     }
 
     private static Reading ProjectCore(WorldState opening,SuefPreparedWorldGeography geography,
-        SuefBoundNaturalLogistics provider,FoundationInventoryDemandPolicy policy)
+        SuefBoundNaturalLogistics provider,FoundationInventoryDemandPolicy policy,SuefSurvivingCapitalLedger? detached)
     {
         var surface=geography.Surface;
         var topology=surface.Source.World.PhysicalTopology;
@@ -55,8 +55,9 @@ internal static class SuefInstalledDemand
             ulong capital,uint halves,FoundationProductiveTarget? target=null,PhysicalTacticalEdgeId? edge=null,
             StrategicCellId? bank=null)
         {
-            if(!owners.Contains(owner) || !Land(node.FineStrategicCellId) || capital==0UL)
+            if(!owners.Contains(owner) || !Land(node.FineStrategicCellId))
                 throw new InvalidOperationException("Invalid installed demand owner, location or capital.");
+            if(capital==0UL) return;
             foreach(var row in policy.Integrate(source,capital))
                 raw.Add(new(owner,node,row.Commodity,source,target,edge,bank,capital,row.Numerator*halves));
         }
@@ -69,7 +70,8 @@ internal static class SuefInstalledDemand
                 provider.PrimaryProduction?.SupportsTarget(target)!=true)
                 throw new InvalidOperationException("Invalid installed productive target.");
             Add(group.Key.Investor,target.Node,FoundationInventoryDemandProjector.Source(target),
-                group.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro)),2U,target:target);
+                SuefCapitalRead.Surviving(opening,new(group.Key.Investor,target,null,null),
+                    group.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro)),detached),2U,target:target);
         }
 
         // Native SUEF logistics freezes capital from commissioned projects,
@@ -85,7 +87,8 @@ internal static class SuefInstalledDemand
             if(!edges.TryGetValue(key.Edge.FineStrategicEdgeId,out var edge))
                 throw new InvalidOperationException("Unknown installed edge.");
             var a=edge.IncidentCellIds[0]; var b=edge.IncidentCellIds[1];
-            ulong capital=group.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro));
+            ulong capital=SuefCapitalRead.Surviving(opening,new(key.Investor,null,key.Edge,key.SuefRiverBank),
+                group.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro)),detached);
             if(key.SuefRiverBank is { } bank)
             {
                 if(!edge.IncidentCellIds.Contains(bank) || !provider.HasNavigableRiverBank(key.Edge,bank))
