@@ -112,9 +112,9 @@ internal sealed class SuefBoundNaturalLogistics
             throw new ArgumentException("Market events require local events and a positive explicit threshold.");
         MarketEventThresholdBasisPoints=marketEventThresholdBasisPoints;
         if(automaticMigration is not null && (!automaticLocalEvents || !marketEventThresholdBasisPoints.HasValue ||
-            primaryProduction?.Minerals is not null || !automaticMigration.Owner.IsValid ||
+            !automaticMigration.Owner.IsValid ||
             automaticMigration.HorizonMicro==0UL || automaticMigration.MaxCandidateChecks<=0))
-            throw new ArgumentException("Automatic migration needs explicit owner, bounded horizon/checks and non-mineral market event policy.");
+            throw new ArgumentException("Automatic migration needs explicit owner, bounded horizon/checks and market event policy.");
         AutomaticMigration=automaticMigration;
         if(purchasedGrowth is not null && primaryProduction is null)
             throw new ArgumentException("Purchased growth requires bound primary production for newborn assignment.");
