@@ -47,7 +47,8 @@ public partial class SuefLab : Control
     private ConfirmationDialog _exitConfirm=null!;
     private bool _returningToMenu;
     private Label _economySummary=null!;
-    private VBoxContainer _economyTable=null!;
+    private TabContainer _economyTabs=null!;
+    private VBoxContainer _economyTable=null!,_maintenanceTable=null!;
     private Control _economyChart=null!;
     private SuefPlayerEconomicReport? _report;
     private bool _smoke,_nutritionSmoke;
@@ -515,18 +516,28 @@ public partial class SuefLab : Control
     {
         _economyDialog=new AcceptDialog {Title="Economic analysis — accepted turns",Exclusive=true};
         AddChild(_economyDialog);
-        var body=new VBoxContainer {CustomMinimumSize=new Vector2(720,420)};
-        _economyDialog.AddChild(body);
+        _economyTabs=new TabContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill,
+            SizeFlagsVertical=SizeFlags.ExpandFill};
+        _economyDialog.AddChild(_economyTabs);
+        VBoxContainer Page(string title)
+        {
+            var scroll=new ScrollContainer {Name=title,FollowFocus=true,
+                SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};
+            _economyTabs.AddChild(scroll);
+            var body=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};
+            scroll.AddChild(body);
+            return body;
+        }
+        var overview=Page("Overview");
         _economySummary=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
-        body.AddChild(_economySummary);
-        body.AddChild(new Label {Text="Treasury history (last 30 accepted turns)"});
-        _economyChart=new Control {CustomMinimumSize=new Vector2(0,100),MouseFilter=MouseFilterEnum.Ignore};
-        body.AddChild(_economyChart); _economyChart.Draw+=DrawEconomicHistory;
-        body.AddChild(new Label {Text="Latest close — own commodity flows (whole goods, rounded for display)"});
-        var scroll=new ScrollContainer {SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,210)};
-        body.AddChild(scroll);
-        _economyTable=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};
-        scroll.AddChild(_economyTable);
+        overview.AddChild(_economySummary);
+        overview.AddChild(new Label {Text="Treasury history (last 30 accepted turns)"});
+        _economyChart=new Control {CustomMinimumSize=new Vector2(0,180),MouseFilter=MouseFilterEnum.Ignore};
+        overview.AddChild(_economyChart);
+        _economyChart.Draw+=DrawEconomicHistory;
+        _economyChart.Resized+=()=>_economyChart.QueueRedraw();
+        _economyTable=Page("Commodity flows");
+        _maintenanceTable=Page("Maintenance");
     }
 
     private void DrawEconomicHistory()
@@ -567,28 +578,46 @@ public partial class SuefLab : Control
                 $" | Observed maintenance {MoneyReading(burden)} (not booked)":"")+"\n"+
             $"Surviving capital {FormatMicro(latest.SurvivingCapitalMicro)} | Commissioned {FormatMicro(latest.CommissionedCapitalMicro)} | Turn loss {FormatMicro(latest.CapitalLossMicro)}"+
             (latest.CashScaled.Sign<=0?"\nNew spending unavailable: insufficient cash.":"");
-        foreach(var child in _economyTable.GetChildren()) { _economyTable.RemoveChild(child); child.QueueFree(); }
-        void Row(params string[] columns)
+        foreach(var table in new[]{_economyTable,_maintenanceTable})
+            foreach(var child in table.GetChildren()) { table.RemoveChild(child); child.QueueFree(); }
+        GridContainer Table(VBoxContainer page,int columns)
         {
-            var row=new HBoxContainer();
-            _economyTable.AddChild(row);
-            for(int i=0;i<columns.Length;i++)
-                row.AddChild(new Label {Text=columns[i],CustomMinimumSize=new Vector2(i==0?115:92,0)});
+            var grid=new GridContainer {Columns=columns,SizeFlagsHorizontal=SizeFlags.ExpandFill};
+            page.AddChild(grid);
+            return grid;
         }
-        Row("Item","Produced","Demand","Domestic","Exports","Imports","Seller net");
-        foreach(var r in _report.Commodities)
-            Row(ItemReading(r.Item),FormatMicro(r.ProducedMicro),FormatMicro(r.DemandMicro),
-                FormatMicro(r.DomesticSoldMicro),FormatMicro(r.ExportedMicro),FormatMicro(r.ImportedMicro),MoneyReading(r.SellerNetScaled));
+        void Row(GridContainer grid,params string[] columns)
+        {
+            for(int i=0;i<columns.Length;i++)
+                grid.AddChild(new Label {Text=columns[i],CustomMinimumSize=new Vector2(i==0?115:92,0)});
+        }
+        void Note(VBoxContainer page,string text)=>page.AddChild(new Label {Text=text,AutowrapMode=TextServer.AutowrapMode.WordSmart});
+        Note(_economyTable,"Latest close — own commodity flows (whole goods, rounded for display)");
+        if(latest is null) Note(_economyTable,"No accepted economic turn yet.");
+        else
+        {
+            var flows=Table(_economyTable,7);
+            Row(flows,"Item","Produced","Demand","Domestic","Exports","Imports","Seller net");
+            foreach(var r in _report.Commodities)
+                Row(flows,ItemReading(r.Item),FormatMicro(r.ProducedMicro),FormatMicro(r.DemandMicro),
+                    FormatMicro(r.DomesticSoldMicro),FormatMicro(r.ExportedMicro),FormatMicro(r.ImportedMicro),MoneyReading(r.SellerNetScaled));
+        }
+        Note(_maintenanceTable,"Realized maintenance — own receipts and unmet need");
         if(_report.Commodities.Any(r=>r.ReceivedMicro.HasValue))
         {
-            _economyTable.AddChild(new Label {Text="Realized maintenance — own receipts and unmet need"});
-            Row("Item","Received","Consumed","Unmet","Excess");
+            var maintenance=Table(_maintenanceTable,5);
+            Row(maintenance,"Item","Received","Consumed","Unmet","Excess");
             foreach(var r in _report.Commodities)
-                Row(ItemReading(r.Item),FormatMicro(r.ReceivedMicro!.Value),FormatMicro(r.MaintainedMicro!.Value),
-                    FormatMicro(r.UnmetMicro!.Value),FormatMicro(r.ExcessMicro!.Value));
+                Row(maintenance,ItemReading(r.Item),
+                    r.ReceivedMicro.HasValue?FormatMicro(r.ReceivedMicro.Value):"—",
+                    r.MaintainedMicro.HasValue?FormatMicro(r.MaintainedMicro.Value):"—",
+                    r.UnmetMicro.HasValue?FormatMicro(r.UnmetMicro.Value):"—",
+                    r.ExcessMicro.HasValue?FormatMicro(r.ExcessMicro.Value):"—");
         }
+        else Note(_maintenanceTable,"No realized maintenance data in the latest accepted report.");
+        _economyTabs.CurrentTab=0;
         _economyChart.QueueRedraw();
-        _economyDialog.PopupCentered(new Vector2I(760,540));
+        _economyDialog.PopupCenteredClamped(new Vector2I(900,620),0.90f);
     }
 
     private void OpenOrders()
@@ -1492,7 +1521,7 @@ public partial class SuefLab : Control
                     _economy.EmitSignal(Button.SignalName.Pressed);
                     if(!_economyDialog.Visible || !_economySummary.Text.Contains("Maintenance debit") ||
                         !_economySummary.Text.Contains("Surviving capital") ||
-                        !_economyTable.GetChildren().OfType<Label>().Any(l=>l.Text.Contains("Realized maintenance")))
+                        !_maintenanceTable.GetChildren().OfType<GridContainer>().Any(g=>g.GetChildCount()==5*(report.Commodities.Count+1)))
                         throw new InvalidOperationException("Integrated sustainability dialog missing.");
                     _economyDialog.Hide();
                     GD.Print($"GA_SUEF_RECC7B_CLOSE turn={turn} booked=true receipts=true dialog=true");
@@ -2035,7 +2064,22 @@ public partial class SuefLab : Control
                 _report.History[^1].SurvivingCapitalMicro!=2UL ||
                 _report.History[^1].MaintenanceSettled)
                 throw new InvalidOperationException("Accepted economic report missing.");
+            var economyState=_state;
+            var economyReport=_report;
+            if(_economyTabs.GetTabCount()!=3 || _economyTabs.CurrentTab!=0 ||
+                !_economyTable.GetChildren().OfType<GridContainer>().Any(g=>g.GetChildCount()==7*(_report.Commodities.Count+1)))
+                throw new InvalidOperationException("Economic overview or separate commodity table missing.");
+            _economyTabs.CurrentTab=1;
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(!_economyTable.IsVisibleInTree() || _economySummary.IsVisibleInTree())
+                throw new InvalidOperationException("Commodity tab did not isolate its content.");
+            _economyTabs.CurrentTab=2;
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(!_maintenanceTable.IsVisibleInTree() || _economyTable.IsVisibleInTree() ||
+                !ReferenceEquals(economyState,_state) || !ReferenceEquals(economyReport,_report))
+                throw new InvalidOperationException("Maintenance tab changed report or player state.");
             _economyDialog.Hide();
+            GD.Print("GA_SUEF_RECE4_REPORT_PASS tabs=true separate=true read_only=true");
             if(_orders.Text!="Orders (0)" || !_ordersReadout.Text.Contains("Edge funding: 0 | Edge work: 0"))
                 throw new InvalidOperationException("Published orders not cleared from summary.");
             _orders.EmitSignal(Button.SignalName.Pressed);
