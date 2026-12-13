@@ -49,7 +49,7 @@ public partial class SuefLab : Control
     private VBoxContainer _economyTable=null!;
     private Control _economyChart=null!;
     private SuefPlayerEconomicReport? _report;
-    private bool _smoke;
+    private bool _smoke,_nutritionSmoke;
     // Same north-up controller used by GlobePreview/TacticalContextPreview.
     private readonly CanonicalNorthUpNavigation _navigation=new();
     private static readonly Vector3 NorthAxis=Vector3.Back;
@@ -63,14 +63,17 @@ public partial class SuefLab : Control
     public override void _Ready()
     {
         _smoke=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_SMOKE")=="1";
+        _nutritionSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_NUTRITION_SMOKE")=="1";
         try
         {
+            if(_smoke && _nutritionSmoke) throw new InvalidOperationException("Select one SUEF smoke mode.");
             _player=CreatePlayer(_smoke);
             Theme=GaVisualFoundation.BuildTheme();
             ComposeShell();
             Refresh();
             GD.Print($"GA_SUEF_LAB_READY turn={_state.Turn} workers={_state.Workers.Count} tiles={_map.Tiles.Count}");
-            if(_smoke) Callable.From(RunSmoke).CallDeferred();
+            if(_nutritionSmoke) Callable.From(RunNutritionSmoke).CallDeferred();
+            else if(_smoke) Callable.From(RunSmoke).CallDeferred();
         }
         catch(Exception e) { Fail(e); }
     }
@@ -732,7 +735,12 @@ public partial class SuefLab : Control
         var rules=new SuefNewGameRules(new SuefPhysicalCalendarPolicy(5U),logistics,
             new SuefPrimaryProductionReferences(1_250_000UL,1_250_000UL,1_250_000UL),
             settlement,cycle,new SuefPurchasedGrowthPricePolicy(smoke?1UL:1_000_000UL),500U)
-            {MineralYieldMicro=minerals?1_250_000UL:null};
+            {
+                MineralYieldMicro=minerals?1_250_000UL:null,
+                // The normal QA session uses the already accepted REC-A2
+                // coefficients. Preserve the historical UI smoke fixture.
+                Nutrition=smoke?null:new SuefNutritionPolicy(1_000_000UL,11UL,25UL)
+            };
         var options=new SuefNewWorldOptions(20261013UL,new GoldbergParameters(48,0),
             new GoldbergParameters(8,0),35,new SuefRetentionProjectionProfile(500_000,50_000),500_000L);
         var ai=owners.Skip(1).Select(o=>new SuefAiGrowthRequest(o,smoke?1UL:8_000_000UL,
@@ -743,7 +751,7 @@ public partial class SuefLab : Control
     private void Execute(Action action)
     {
         try { action(); Refresh(); _status.Text=_moveArmed?"Move armed: right-click an adjacent known land tile.":"Accepted input. End turn to publish pending orders."; }
-        catch(Exception e) { _status.Text=e.Message; if(_smoke) GD.PushError("GA_SUEF_LAB_FAIL "+e); }
+        catch(Exception e) { _status.Text=e.Message; if(_smoke || _nutritionSmoke) GD.PushError("GA_SUEF_LAB_FAIL "+e); }
     }
 
     private void Refresh()
@@ -1130,6 +1138,32 @@ public partial class SuefLab : Control
         GetViewport().SetInputAsHandled();
     }
 
+    // Exercise the actual default playable profile, not the tiny-price
+    // legacy GUI regression fixture. No extra world or detached simulation.
+    private async void RunNutritionSmoke()
+    {
+        try
+        {
+            for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(_state.Turn!=0UL || _state.Workers.Count!=1 ||
+                _state.Workers[0].Occupation!=PhysicalWorkerOccupation.Agriculture ||
+                _state.Workers[0].HumanEfficiencyMicro!=1_000_000)
+                throw new InvalidOperationException("Default nutrition founder not initialized.");
+            for(ulong turn=1;turn<=2;turn++)
+            {
+                _advance.EmitSignal(Button.SignalName.Pressed);
+                if(_state.Turn!=turn || _state.Workers.Count!=1 ||
+                    _state.Workers[0].HumanEfficiencyMicro is not { } h || h.Sign<=0 ||
+                    _turn.Text!=turn.ToString())
+                    throw new InvalidOperationException("Default nutrition close or HUD refresh failed.");
+                GD.Print($"GA_SUEF_RECA4B_CLOSE turn={turn} own_h={h} default_profile=true");
+            }
+            GD.Print("GA_SUEF_RECA4B_PASS turns=2 default_profile=true own_h=true native_callback=true");
+            GetTree().Quit();
+        }
+        catch(Exception e) { Fail(e); }
+    }
+
     private async void RunSmoke()
     {
         try
@@ -1466,6 +1500,6 @@ public partial class SuefLab : Control
     {
         GD.PushError("GA_SUEF_LAB_FAIL "+e);
         if(_status is not null) _status.Text=e.Message;
-        if(_smoke) GetTree().Quit(1);
+        if(_smoke || _nutritionSmoke) GetTree().Quit(1);
     }
 }
