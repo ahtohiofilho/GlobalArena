@@ -1,0 +1,11 @@
+# REC-C1 — Realized maintenance and exact asset attribution
+
+Base #1205 8992af63f9b73bb01bde2ceb57697e1e247d1128: four workflows green, 2/2 focused tests, RECB2 confirms native demand, commissioning timing, supply conservation, H, credits and replay.
+
+Recover the historical realized-only maintenance arithmetic on the verified SUEF settlement. For each actual owner/node/item bucket, D is demand, Q actual deliveries, C=min(D,Q), I=D-C, X=Q-C. Only C is valued at the actual shared buyer-node price. Missing price is not manufactured; no receipt means zero burden. Preserve actual seller receipts and H; no new market, purchase authorization, treasury debit or loss.
+
+Retain the existing worker-demand contributions from actual temporal presence and installed-stock provenance from the beginning of the turn, only in the explicit installed-demand profile. For each positive integer contribution d_j, retain rational shares d_j*C/D, d_j*I/D, d_j*B/D, where B is exact scaled realized burden. Independent ground edge and river bank identities are preserved. No new rounding, asset priority or aggregation of raw heterogeneous goods. Zero integer contributions remain outside attribution. This is accounting evidence, not individual observed physical consumption. The publication derives the report from independently verified close, not from external inputs. Replay reconstructs it; no persisted fields or hash changes. Opt-out retains no maintenance report.
+
+Tests reuse the three already existing B2 closes and replay (no additional turn or world generation), reconciling actual deliveries, demand provenance, burden and exact shares. Small detached bucket cases verify zero, partial, exact and excess receipt and independent bank/ground identities, enumeration invariance and duplicate rejection. Actual logistics maintenance close remains to be exercised before authority changes; the earlier B1 verified native logistics demand projection. Report retained in experimental publication history; no new normal-game overhead. No local compile or merge.
+
+Next REC-C2: normalized material pressure and owner-wide financial shadow, without changing income-independent physical access or counting the same shortage twice. No new coefficient, financial debit, loss or asset integrity field selected here.
