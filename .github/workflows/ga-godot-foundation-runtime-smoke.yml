@@ -673,6 +673,7 @@ jobs:
             ${{ runner.temp }}/ga-godot/r247z-logistics.log
             ${{ runner.temp }}/ga-godot/atlas-trade/*.png
             ${{ runner.temp }}/ga-godot/suef-lab.log
+            ${{ runner.temp }}/ga-godot/suef-nutrition.log
             ${{ runner.temp }}/ga-godot/version.log
             ${{ runner.temp }}/ga-godot/import.log
             ${{ runner.temp }}/ga-godot/smoke.log
