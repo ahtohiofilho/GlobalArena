@@ -4372,6 +4372,48 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(sessionB2.Current));
         Console.WriteLine("RECC5B bound_policy=true exact_basket=true immutable=true replay_bound=true service_copy=true loss_locked=true");
 
+        // REC-C5C: one additional native branch is essential: a detached
+        // preview cannot demonstrate that the next actual market sees loss.
+        var livePolicyC5C=new SuefCapitalLossPreviewPolicy(weightsC3B,inertiaC3B,applyExperimentalLoss:true);
+        var liveProviderC5C=ProviderC5B(livePolicyC5C);
+        Assert.False(digestC5B.SequenceEqual(SuefEconomicReplayArchive.PolicyDigest(speed10GB,liveProviderC5C,settlementA5,cycle10GC)));
+        var liveC5C=new SuefConsecutiveEconomicSession(
+            SuefGenesisExploration.Create(preparedWorld,roster09L,peopleA5,nutritionPolicyA2),
+            speed10GB,liveProviderC5C,settlementA5,cycle10GC);
+        var liveFirstC5C=liveC5C.Advance(Array.Empty<SuefFounderStep>());
+        var liveBuiltC5C=liveC5C.Advance(Array.Empty<SuefFounderStep>(),
+            productiveFunding:new[]{productiveA5.Funding},
+            productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(productiveA5.Builder,1UL)});
+        Assert.Empty(liveBuiltC5C.State.SuefCapitalTracking!.Entries);
+        var liveThirdC5C=liveC5C.Advance(Array.Empty<SuefFounderStep>());
+        var actualStockC5C=liveThirdC5C.State.SuefCapitalTracking!.Read(mineKeyC4A,moneyA5);
+        Assert.Equal(thirdCandidateC5A.Read(mineKeyC4A,moneyA5),actualStockC5C);
+        Assert.True(actualStockC5C.SurvivingMoneyMicro<moneyA5);
+        Assert.Equal(thirdB2.Witness.Lines.ToArray(),liveThirdC5C.Witness.Lines.ToArray());
+        Assert.Equal(thirdB2.State.Treasury.Get(founderOwner).CashScaled,liveThirdC5C.State.Treasury.Get(founderOwner).CashScaled);
+        Assert.Equal(moneyA5,liveThirdC5C.State.ProductiveInfrastructure.Read(targetA5).ActivatedCapitalMoneyMicro);
+        Assert.Equal(liveThirdC5C.State.SuefCapitalTracking.Entries.ToArray(),
+            SuefVerifiedCapitalLossTransition.Preview(liveBuiltC5C.State,liveThirdC5C).Entries.ToArray());
+        var liveFourthC5C=liveC5C.Advance(Array.Empty<SuefFounderStep>());
+        Assert.NotEmpty(liveFourthC5C.OpeningInstalledDemand!.Contributions);
+        Assert.All(liveFourthC5C.OpeningInstalledDemand.Contributions,r=>
+            Assert.Equal(actualStockC5C.SurvivingMoneyMicro,r.InstalledMoneyMicro));
+        Assert.Equal(liveFourthC5C.State.SuefCapitalTracking!.Entries.ToArray(),
+            SuefVerifiedCapitalLossTransition.Preview(liveThirdC5C.State,liveFourthC5C).Entries.ToArray());
+        Assert.Equal(liveFourthC5C.Hash,genesisHasher.Compute(liveC5C.Current));
+        using var liveArchiveC5C=new MemoryStream();
+        SuefEconomicReplayArchive.Write(liveArchiveC5C,liveC5C);
+        var liveReplayC5C=SuefEconomicReplayArchive.Read(new MemoryStream(liveArchiveC5C.ToArray()),
+            preparedWorld,speed10GB,liveProviderC5C,settlementA5,cycle10GC);
+        Assert.Equal(liveC5C.Accepted.Select(p=>p.Hash).ToArray(),liveReplayC5C.Accepted.Select(p=>p.Hash).ToArray());
+        Assert.Equal(liveFourthC5C.State.SuefCapitalTracking.Entries.ToArray(),liveReplayC5C.Current.SuefCapitalTracking!.Entries.ToArray());
+        Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(liveArchiveC5C.ToArray()),
+            preparedWorld,speed10GB,providerB2,settlementA5,cycle10GC));
+        Assert.Empty(fifthC3B.State.SuefCapitalTracking!.Entries);
+        Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(sessionB2.Current));
+        Console.WriteLine("RECC5C experimental_loss=true next_opening=true carry=true no_extra_debit=true replay=true default_unchanged=true");
+
+
 
 
 

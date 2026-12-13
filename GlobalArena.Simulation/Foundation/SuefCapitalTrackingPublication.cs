@@ -3,12 +3,12 @@ using GlobalArena.Runtime;
 
 namespace GlobalArena.Simulation.Foundation;
 
-/// <summary>Verified close adapter for the dormant capital ledger. All
-/// commissioned stock survives until the economic readers are migrated
-/// together. No loss, default inertia, debit or new market authority.</summary>
+/// <summary>Verified close adapter. Material loss is available only in an
+/// explicitly activated experimental policy. No default inertia, cash debit
+/// or second market authority.</summary>
 internal static class SuefCapitalTrackingPublication
 {
-    internal static SuefSurvivingCapitalLedger? Advance(SuefTimedEconomicClose verified)
+    internal static SuefSurvivingCapitalLedger? Advance(SuefTimedEconomicClose verified,SuefRealizedMaintenance.Reading? maintenance)
     {
         var beginning=verified.Physical.Beginning;
         var ending=verified.Physical.Ending;
@@ -28,9 +28,19 @@ internal static class SuefCapitalTrackingPublication
         if(prior is null && beginning.Revision!=0UL)
             throw new InvalidOperationException("Capital tracking must begin at the first close.");
         var ledger=prior??SuefSurvivingCapitalLedger.Create(denominator);
-        if(ledger.ResidualDenominator!=denominator || ledger.SourceCycle!=beginning.Revision ||
-            ledger.Entries.Count!=0)
-            throw new InvalidOperationException("Premature loss or changed capital tracking policy.");
+        if(ledger.ResidualDenominator!=denominator || ledger.SourceCycle!=beginning.Revision)
+            throw new InvalidOperationException("Changed capital tracking policy.");
+        if(verified.EffectiveProvider.CapitalLossPreviewPolicy is { ApplyExperimentalLoss:true } policy)
+        {
+            if(maintenance is null || maintenance.SourceCycle!=cycle)
+                throw new InvalidOperationException("Experimental loss requires verified settled maintenance.");
+            var evidence=SuefCapitalLossAudit.ReadEvidence(verified.Physical.InstalledDemand,cycle,
+                SuefSustainabilityPressure.ReadMaterials(maintenance.Buckets.SelectMany(b=>b.Shares)),
+                policy.Weights,policy.Inertia);
+            return SuefVerifiedCapitalLossTransition.AdvanceEvidence(beginning,ending,ledger,evidence,policy.Inertia,cycle);
+        }
+        if(ledger.Entries.Count!=0)
+            throw new InvalidOperationException("Cannot disable material loss on a damaged ledger.");
         var opening=SuefSurvivingCapitalLedger.Commissioned(beginning.Constructions,beginning.ProductiveInfrastructure);
         var closing=SuefSurvivingCapitalLedger.Commissioned(ending.Constructions,ending.ProductiveInfrastructure);
         return ledger.Advance(cycle,opening,closing,opening.Keys.Select(key=>

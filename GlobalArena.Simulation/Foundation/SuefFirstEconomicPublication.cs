@@ -82,7 +82,8 @@ internal sealed class SuefFirstEconomicPublication
         var ending=verified.Physical.Ending;
         var code=verified.Economic.Policy.Cargo.CargoUnitCode;
         var digest=EvidenceDigest(verified.Witness,verified.EffectiveProvider);
-        var tracking=SuefCapitalTrackingPublication.Advance(verified);
+        var maintenance=verified.Physical.InstalledDemand is not null?SuefRealizedMaintenance.Read(verified):null;
+        var tracking=SuefCapitalTrackingPublication.Advance(verified,maintenance);
         var state=verified.Economic.Ordinal==1UL
             ? ending.PublishVerifiedSuefFirstClose(code,credits,digest,tracking)
             : ending.PublishVerifiedSuefNextClose(verified.Economic.Ordinal,code,credits,digest,tracking);
@@ -100,7 +101,6 @@ internal sealed class SuefFirstEconomicPublication
                 verified.Witness.GrowthReservations.ToDictionary(r=>r.Owner,r=>r.MoneyMicro),
                 verified.Witness.GrowthReservations.ToDictionary(r=>r.Owner,r=>(IReadOnlyList<PhysicalWorkerId>)
                     Array.AsReadOnly(r.Parents.Select(p=>p.Worker).ToArray())));
-        var maintenance=verified.Physical.InstalledDemand is not null?SuefRealizedMaintenance.Read(verified):null;
         var sustainability=maintenance is null?null:SuefSustainabilityPressure.Read(verified,state,maintenance);
         return new(state,verified.Witness,verified.Economic,maintenance,sustainability,verified.Physical.InstalledDemand);
     }
