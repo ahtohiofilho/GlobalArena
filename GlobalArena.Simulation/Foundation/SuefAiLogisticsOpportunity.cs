@@ -21,7 +21,7 @@ internal static class SuefAiLogisticsOpportunity
         ulong money,int maxChecks)
     {
         var state=physical.Current;
-        if(money==0UL || maxChecks<=0 || provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } rate ||
+        if(provider.InventoryDemand is not null || money==0UL || maxChecks<=0 || provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } rate ||
             money>rate || state.EdgeTravels.Pending.Any(p=>p.Owner==owner) ||
             !ReferenceEquals(previous.State,state) ||
             state.Treasury.Get(owner).CashScaled-reserve<GlobalArenaMoneyScale.FromMoneyMicro(money))
