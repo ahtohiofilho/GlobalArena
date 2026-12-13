@@ -738,14 +738,14 @@ public partial class SuefLab : Control
             {
                 MineralYieldMicro=minerals?1_250_000UL:null,
                 // The normal QA session uses the already accepted REC-A2
-                // coefficients. Preserve historical UI smoke and the separate
-                // experimental mineral profile until joint acceptance.
-                Nutrition=smoke||minerals?null:new SuefNutritionPolicy(1_000_000UL,11UL,25UL)
+                // coefficients for both ordinary playable catalogs.
+                // Preserve the historical tiny-price UI smoke fixture.
+                Nutrition=smoke?null:new SuefNutritionPolicy(1_000_000UL,11UL,25UL)
             };
         var options=new SuefNewWorldOptions(20261013UL,new GoldbergParameters(48,0),
             new GoldbergParameters(8,0),35,new SuefRetentionProjectionProfile(500_000,50_000),500_000L);
         var ai=owners.Skip(1).Select(o=>new SuefAiGrowthRequest(o,smoke?1UL:8_000_000UL,
-            0,16,MaxMigrationChecks:smoke||minerals?0:32)).ToArray();
+            0,16,MaxMigrationChecks:smoke?0:32)).ToArray();
         return SuefNewGame.Create(options,rules,new CivilizationRuntimeState(owners),owners[0],ai).Player;
     }
 
@@ -1146,6 +1146,8 @@ public partial class SuefLab : Control
         try
         {
             for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            bool minerals=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_MINERALS")=="1";
+            int commodityCount=minerals?20:8;
             if(_state.Turn!=0UL || _state.Workers.Count!=1 ||
                 _state.Workers[0].Occupation!=PhysicalWorkerOccupation.Agriculture ||
                 _state.Workers[0].HumanEfficiencyMicro!=1_000_000)
@@ -1157,9 +1159,22 @@ public partial class SuefLab : Control
                     _state.Workers[0].HumanEfficiencyMicro is not { } h || h.Sign<=0 ||
                     _turn.Text!=turn.ToString())
                     throw new InvalidOperationException("Default nutrition close or HUD refresh failed.");
-                GD.Print($"GA_SUEF_RECA4B_CLOSE turn={turn} own_h={h} default_profile=true");
+                var report=_player.EconomicReport();
+                if(report.History.Count!=(int)turn || report.Commodities.Count!=commodityCount ||
+                    report.History[^1].CashScaled!=_state.CashScaled)
+                    throw new InvalidOperationException("Nutrition profile economic report mismatch.");
+                if(minerals)
+                {
+                    var ownTile=_state.Tiles.Single(t=>t.Tile==_state.Workers[0].Tile);
+                    if(ownTile.LocalMinerals is null || _state.Tiles.Any(t=>t.Tile!=ownTile.Tile && t.LocalMinerals is not null))
+                        throw new InvalidOperationException("Mineral disclosure must remain resident-local.");
+                    GD.Print($"GA_SUEF_RECA5C_CLOSE turn={turn} own_h={h} commodities={commodityCount} resident_scope=true");
+                }
+                else GD.Print($"GA_SUEF_RECA4B_CLOSE turn={turn} own_h={h} default_profile=true");
             }
-            GD.Print("GA_SUEF_RECA4B_PASS turns=2 default_profile=true own_h=true native_callback=true");
+            if(minerals)
+                GD.Print("GA_SUEF_RECA5C_PASS turns=2 minerals=true nutrition=true native_callback=true report=true");
+            else GD.Print("GA_SUEF_RECA4B_PASS turns=2 default_profile=true own_h=true native_callback=true");
             GetTree().Quit();
         }
         catch(Exception e) { Fail(e); }
