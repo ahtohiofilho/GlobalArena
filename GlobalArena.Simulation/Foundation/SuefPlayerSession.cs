@@ -159,7 +159,7 @@ internal sealed class SuefPlayerSession
     {
         RequireOpening();
         _cartography??=new SuefPlayerCartography(_session.CurrentProvider.Geography);
-        return _cartography.Project(Snapshot(),riverCutoffRaw);
+        return _cartography.Project(Snapshot(),riverCutoffRaw,_session.LatestAccepted);
     }
 
     private SuefPlayerEconomicReport? _economicReport;

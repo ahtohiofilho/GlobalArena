@@ -1051,6 +1051,7 @@ public partial class SuefLab : Control
         foreach(var region in view.Regions)
             _canvas.DrawPolyline(region.Append(region[0]).ToArray(),GaGraphiteTokens.SecondaryText,1f,true);
         var byTile=view.Tiles.ToDictionary(t=>t.Tile.State.Tile);
+        DrawTradeRoutes(view,byTile);
         if(!_atlas) DrawInfrastructure(view,byTile);
         if(!_atlas && _groundDialog.Visible && SelectedGroundChoice() is { } choice &&
             TryGroundBoundary(view,choice,out var groundFrom,out var groundTo))
@@ -1091,6 +1092,30 @@ public partial class SuefLab : Control
             _canvas.DrawArc(point,radius,0,Mathf.Tau,20,color,1.8f,true);
             if(phase==SuefInfrastructurePhase.Funded)
                 _canvas.DrawLine(point-new Vector2(radius*0.65f,0),point+new Vector2(radius*0.65f,0),color,1.8f,true);
+        }
+    }
+
+    // Draw only expanded, accepted traversals, never a straight chord
+    // between distant trading cities. River nodes are shared-edge midpoints.
+    private void DrawTradeRoutes(LocalView view,IReadOnlyDictionary<PhysicalTacticalTileId,ViewTile> tiles)
+    {
+        Vector2? Position(SuefMapTradePoint point)
+        {
+            if(point.Tile is { } tile && tiles.TryGetValue(tile,out var row)) return row.Center;
+            if(point.From is { } from && point.To is { } to &&
+                view.Vertices.TryGetValue(from,out var a)&&view.Vertices.TryGetValue(to,out var b))
+                return (a+b)*0.5f;
+            return null;
+        }
+        foreach(var segment in _map.TradeSegments)
+        {
+            if(Position(segment.A) is not { } a || Position(segment.B) is not { } b) continue;
+            // Presentation only; logarithmic orders of magnitude of common
+            // cargo. Fixed palette distinct from cyan rivers/white roads.
+            float width=(float)Math.Clamp(2.5+Math.Log10((double)segment.CargoMicro/1_000_000d),1.5,8);
+            if(_atlas) width=Math.Max(1f,width*0.65f);
+            _canvas.DrawLine(a,b,new Color("#26323a"),width+2f,true);
+            _canvas.DrawLine(a,b,new Color("#75d89b"),width,true);
         }
     }
 
