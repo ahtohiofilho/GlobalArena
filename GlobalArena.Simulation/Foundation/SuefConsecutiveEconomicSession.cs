@@ -169,11 +169,11 @@ internal sealed class SuefConsecutiveEconomicSession
             (maxProductiveChecks>0 && q.Kind==FoundationEconomicOpportunityKind.ProductiveCapital) ||
             (maxLogisticsChecks>0 && q.Kind==FoundationEconomicOpportunityKind.Logistics)))
             throw new ArgumentException("Joint comparison supplies its own enabled alternatives.");
-        // No search in unsupported mineral/efficiency profiles. The existing
-        // migration model assumes an occupation-independent local proxy.
+        // The marginal migration model already uses prior-H effective goods.
+        // Keep mineral-discovery and occupation-dependent demand exclusions.
         SuefMarginalMigrationAssessment? migration=null;
         if(maxMigrationChecks>0 && _provider.PrimaryProduction is { Minerals:null } && _provider.AutomaticIdleAllocation &&
-            Current.HumanEfficiency is null && _settlement.Demand.Commodities.All(item=>
+            _settlement.Demand.Commodities.All(item=>
                 Enum.GetValues<FoundationPhysicalDemandProfile>()
                     .Select(p=>_settlement.Demand.IntensityMicroPerWorker(p,item)).Distinct().Count()==1))
             migration=SuefAutomaticMigrationPlanner.FindBest(_physical,_previous,_provider,_settlement.Demand,
