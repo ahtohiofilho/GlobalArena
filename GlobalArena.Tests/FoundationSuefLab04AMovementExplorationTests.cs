@@ -3641,9 +3641,9 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var ownA5=stateA5.Workers.Workers.Where(w=>w.Owner==founderOwner).ToArray();
         Assert.Equal(2,ownA5.Length);
         var hA5=stateA5.HumanEfficiency!;
-        var parentHA5=hA5.ReadProductionEfficiency(ownA5[0],1UL);
-        Assert.True(parentHA5.Sign>0);
-        Assert.Equal(parentHA5,hA5.ReadProductionEfficiency(ownA5[1],1UL));
+        var minerAtA5=Assert.Single(ownA5,w=>w.Id==first09L);
+        var parentHA5=hA5.ReadProductionEfficiency(minerAtA5,1UL);
+        Assert.All(ownA5,w=>Assert.True(hA5.ReadProductionEfficiency(w,1UL).Sign>0));
         Assert.NotEqual(new System.Numerics.BigInteger(1_000_000UL),parentHA5);
         Assert.True(stateA5.Treasury.Get(founderOwner).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(moneyA5));
         var sigA5=SuefMarketSignals.From(firstA5.Witness.Demand,firstA5.Witness.Supply,firstA5.Witness.Lines);
@@ -3652,7 +3652,9 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         ulong TechnicalA5(PhysicalWorkerOccupation role,CommodityId item)=>
             mineralPrimary10GC.QuoteWithCapital(stateA5,founderOwner,nodeA5,role,item).WholeTurnOutput;
         ulong DemandA5(CommodityId item)=>checked((ulong)((UInt128)IntensityA5(item)*1_800_000UL/1_000_000UL));
-        var supplyA5=ownA5.ToDictionary(w=>w.Commodity,w=>EffectiveA5(TechnicalA5(w.Occupation!.Value,w.Commodity)));
+        var supplyA5=ownA5.ToDictionary(w=>w.Commodity,w=>checked((ulong)
+            FoundationRootNutritionFixedPoint.ProjectGoods(TechnicalA5(w.Occupation!.Value,w.Commodity),
+                1_000_000UL,hA5.ReadProductionEfficiency(w,1UL))));
         System.Numerics.BigInteger AdjustA5(CommodityId item,System.Numerics.BigInteger gross)=>
             sigA5.Adjust(founderOwner,nodeA5,item,gross)*FoundationPhysicalEconomicAccountingProposal.BasisPoints;
         System.Numerics.BigInteger ReceiptA5(CommodityId item,ulong quantity,ulong demand)=>
@@ -3666,9 +3668,13 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var addedA5=supplyA5[oreA5];
         var demandGainA5=supplyA5.Aggregate(System.Numerics.BigInteger.Zero,(sum,p)=>sum+
             ReceiptA5(p.Key,p.Value,checked(DemandA5(p.Key)+IntensityA5(p.Key)))-ReceiptA5(p.Key,p.Value,DemandA5(p.Key)));
-        var oreGainA5=AdjustA5(oreA5,FoundationLocalBaseCalendarPlanner.LocalMarginalGross(
-            checked(DemandA5(oreA5)+IntensityA5(oreA5)),addedA5,addedA5,addedA5));
-        Assert.Equal(demandGainA5+oreGainA5,birthA5.IncrementalReceiptProxyScaled);
+        var oreGainA5=ownA5.Aggregate(System.Numerics.BigInteger.Zero,(sum,w)=>sum+
+            AdjustA5(oreA5,FoundationLocalBaseCalendarPlanner.LocalMarginalGross(
+                checked(DemandA5(oreA5)+IntensityA5(oreA5)),addedA5,addedA5,
+                checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(
+                    TechnicalA5(PhysicalWorkerOccupation.Mining,oreA5),1_000_000UL,
+                    hA5.ReadProductionEfficiency(w,1UL))))));
+        Assert.Equal(demandGainA5+oreGainA5/ownA5.Length,birthA5.IncrementalReceiptProxyScaled);
         Assert.Equal(birthA5.IncrementalReceiptProxyScaled,growthA5.GrowthQuote!.IncrementalNetIncomePerTurnScaled);
 
         var productiveA5=sessionA5.PlanGrowthOnEvents(founderOwner,ulong.MaxValue,0,1,
