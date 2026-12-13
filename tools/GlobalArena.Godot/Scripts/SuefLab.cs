@@ -71,6 +71,8 @@ public partial class SuefLab : Control
             Theme=GaVisualFoundation.BuildTheme();
             ComposeShell();
             Refresh();
+            if(CalibrationCandidate && !_nutritionSmoke)
+                _status.Text="Experimental economic calibration candidate. End turn to publish orders.";
             GD.Print($"GA_SUEF_LAB_READY turn={_state.Turn} workers={_state.Workers.Count} tiles={_map.Tiles.Count}");
             if(_nutritionSmoke) Callable.From(RunNutritionSmoke).CallDeferred();
             else if(_smoke) Callable.From(RunSmoke).CallDeferred();
@@ -728,11 +730,17 @@ public partial class SuefLab : Control
         _planetCanvas.DrawCircle(origin,3f,Colors.White);
     }
 
+    private static bool CalibrationCandidate =>
+        System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_CANDIDATE")=="1";
+
     private static SuefPlayerSession CreatePlayer(bool smoke)
     {
         var owners=Enumerable.Range(1,7).Select(i=>new CivilizationId((ulong)i)).ToArray();
-        bool minerals=!smoke && System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_MINERALS")=="1";
-        bool sustainability=!smoke && System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_SUSTAINABILITY")=="1";
+        bool candidate=CalibrationCandidate;
+        if(smoke && candidate)
+            throw new InvalidOperationException("Calibration candidate is incompatible with the tiny-price GUI fixture.");
+        bool minerals=!smoke && (candidate || System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_MINERALS")=="1");
+        bool sustainability=!smoke && (candidate || System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_SUSTAINABILITY")=="1");
         if(sustainability && !minerals)
             throw new InvalidOperationException("Experimental sustainability requires GA_SUEF_LAB_MINERALS=1.");
         bool cropSensitivity=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_CROP_SURPLUS")=="1";
@@ -742,8 +750,10 @@ public partial class SuefLab : Control
             throw new InvalidOperationException("Crop sensitivity is restricted to the integrated calibration diagnostic.");
         // D1 first-close production 1.043192 at reference 1.25 vs
         // demand 1.25. A 25% reference increase crosses the observed
-        // threshold in this seed. Diagnostic only, never normal gameplay.
-        ulong cropReference=cropSensitivity?1_562_500UL:1_250_000UL;
+        // threshold in this seed. Explicit playable candidate, never the
+        // default; historical D2 diagnostic remains separately selectable.
+        ulong cropReference=(candidate || cropSensitivity)?1_562_500UL:1_250_000UL;
+        if(candidate) GD.Print("GA_SUEF_RECD10_CONFIG seed=20261013 crop_reference_micro=1562500 minerals=true sustainability=true experimental=true");
         if(cropSensitivity) GD.Print("GA_SUEF_RECD2_CONFIG seed=20261013 crop_reference_micro=1562500 previous_reference_micro=1250000 food_demand_micro=1250000 diagnostic_only=true");
         var inventory=sustainability?FoundationInventoryDemandPolicy.CreateMaturingCandidate():null;
         var loss=inventory is null?null:new SuefCapitalLossPreviewPolicy(
@@ -1189,11 +1199,12 @@ public partial class SuefLab : Control
         try
         {
             for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
-            bool minerals=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_MINERALS")=="1";
-            bool sustainability=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_SUSTAINABILITY")=="1";
+            bool candidate=CalibrationCandidate;
+            bool minerals=candidate || System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_MINERALS")=="1";
+            bool sustainability=candidate || System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_SUSTAINABILITY")=="1";
             int commodityCount=minerals?20:8;
             bool baseline=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_BASELINE")=="1";
-            bool cropSensitivity=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_CROP_SURPLUS")=="1";
+            bool cropSensitivity=candidate || System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_CROP_SURPLUS")=="1";
             bool paidGrowth=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_PAID_GROWTH")=="1";
             if(baseline && !sustainability)
                 throw new InvalidOperationException("Calibration baseline requires the integrated sustainability profile.");
@@ -1360,8 +1371,18 @@ public partial class SuefLab : Control
                     GD.Print($"GA_SUEF_RECA5C_CLOSE turn={turn} own_h={h} commodities={commodityCount} resident_scope=true");
                 }
                 else GD.Print($"GA_SUEF_RECA4B_CLOSE turn={turn} own_h={h} default_profile=true");
+                if(candidate)
+                {
+                    var expectedCash=System.Numerics.BigInteger.Parse(turn==1UL?"528604752100000":"2718881244740000");
+                    var expectedH=turn==1UL?1_141_923:1_220_268;
+                    if(report.History[^1].CashScaled!=expectedCash || h!=expectedH ||
+                        report.History[^1].CommissionedCapitalMicro.Sign!=0)
+                        throw new InvalidOperationException("Calibration candidate differs from accepted D2 opening trajectory.");
+                    GD.Print($"GA_SUEF_RECD10_CLOSE turn={turn} cash_scaled={expectedCash} h_micro={h} experimental=true");
+                }
                 if(baseline) RecordBaseline(report);
             }
+            if(candidate) GD.Print("GA_SUEF_RECD10_PASS turns=2 candidate=true d2_parity=true experimental=true");
             if(sustainability)
                 GD.Print("GA_SUEF_RECC7B_PASS turns=2 integrated=true actual_dialog=true");
             if(minerals)
