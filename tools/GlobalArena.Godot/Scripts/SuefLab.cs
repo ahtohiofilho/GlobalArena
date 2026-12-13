@@ -52,6 +52,8 @@ public partial class SuefLab : Control
     private VBoxContainer _economyTable=null!,_maintenanceTable=null!;
     private Control _economyChart=null!;
     private SuefPlayerEconomicReport? _report;
+    // Serialized by the explicit application candidate scene, never by Main.
+    [Export] public bool ApplicationCandidate { get; set; }
     private bool _smoke,_nutritionSmoke;
     // Same north-up controller used by GlobePreview/TacticalContextPreview.
     private readonly CanonicalNorthUpNavigation _navigation=new();
@@ -71,6 +73,7 @@ public partial class SuefLab : Control
         {
             if(_smoke && _nutritionSmoke) throw new InvalidOperationException("Select one SUEF smoke mode.");
             _player=CreatePlayer(_smoke);
+            if(ApplicationCandidate) GD.Print("GA_SUEF_RECJ2_ENTRY explicit_scene=true candidate=true");
             Theme=GaVisualFoundation.BuildTheme();
             ComposeShell();
             Refresh();
@@ -940,10 +943,10 @@ public partial class SuefLab : Control
         _planetCanvas.DrawCircle(origin,3f,Colors.White);
     }
 
-    private static bool CalibrationCandidate =>
+    private bool CalibrationCandidate => ApplicationCandidate ||
         System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_CANDIDATE")=="1";
 
-    private static SuefPlayerSession CreatePlayer(bool smoke)
+    private SuefPlayerSession CreatePlayer(bool smoke)
     {
         bool candidate=CalibrationCandidate;
         if(smoke && candidate)

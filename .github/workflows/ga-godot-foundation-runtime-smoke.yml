@@ -668,8 +668,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          GA_FOUNDATION_GODOT_SMOKE=0 GA_SUEF_LAB_SMOKE=0 GA_SUEF_LAB_NUTRITION_SMOKE=1 GA_SUEF_LAB_CALIBRATION_CANDIDATE=1 \
-            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/SuefLab.tscn --quit-after 900 \
+          GA_FOUNDATION_GODOT_SMOKE=0 GA_SUEF_LAB_SMOKE=0 GA_SUEF_LAB_NUTRITION_SMOKE=1 GA_SUEF_LAB_CALIBRATION_CANDIDATE=0 \
+            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/SuefCandidate.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q 'GA_SUEF_LAB_READY turn=0 workers=1' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           for turn in 1 2; do
@@ -678,6 +678,7 @@ jobs:
           done
           grep -q 'GA_SUEF_RECA5C_PASS turns=2 minerals=true nutrition=true native_callback=true report=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q 'GA_SUEF_RECC7B_PASS turns=2 integrated=true actual_dialog=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
+          grep -q '^GA_SUEF_RECJ2_ENTRY explicit_scene=true candidate=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECD10_CONFIG seed=20261013 crop_reference_micro=1562500 minerals=true sustainability=true experimental=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECD10_CLOSE turn=1 cash_scaled=528604752100000 h_micro=1141923 experimental=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECD10_CLOSE turn=2 cash_scaled=2718881244740000 h_micro=1220268 experimental=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
