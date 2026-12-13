@@ -16,7 +16,11 @@ internal sealed record SuefPlayerTile(PhysicalTacticalTileId Tile,SuefTerrainKin
 }
 internal sealed record SuefPlayerWorker(PhysicalWorkerId Worker,PhysicalTacticalTileId Tile,
     PhysicalWorkerActivity Activity,PhysicalWorkerOccupation? Occupation,CommodityId Commodity,
-    PhysicalTacticalTileId? TravelDestination,ulong RemainingTravelMicro);
+    PhysicalTacticalTileId? TravelDestination,ulong RemainingTravelMicro)
+{
+    // Own accepted efficiency only; absent for the historical opt-out.
+    internal BigInteger? HumanEfficiencyMicro { get; init; }
+}
 internal sealed record SuefPlayerProductionChoice(PhysicalWorkerOccupation Occupation,CommodityId Commodity,string Name);
 internal sealed record SuefPlayerProductiveWork(PhysicalWorkerId Worker,FoundationProductiveTarget Target);
 internal sealed record SuefPlayerGroundChoice(PhysicalTacticalEdgeId Edge,PhysicalTacticalTileId Neighbor,bool CanFund,bool CanWork,bool IsCoastal=false,StrategicCellId? RiverBank=null);
@@ -110,7 +114,10 @@ internal sealed class SuefPlayerSession
             .Select(w=>{
                 var travel=pending.GetValueOrDefault(w.Id);
                 return new SuefPlayerWorker(w.Id,w.TacticalTileId!.Value,w.Activity,w.Occupation,w.Commodity,
-                    travel?.Destination,travel?.RemainingMicro??0UL);
+                    travel?.Destination,travel?.RemainingMicro??0UL) {
+                    HumanEfficiencyMicro=_opening.HumanEfficiency is { AppliesToProduction:true } h
+                        ? h.ReadProductionEfficiency(w,_opening.Treasury.LastSettledEconomicCycleOrdinal):null
+                };
             }).ToArray();
         var cash=_opening.Treasury.HasClosedEconomicCycle?
             _opening.Treasury.Get(Owner).CashScaled:BigInteger.Zero;
