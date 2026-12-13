@@ -642,6 +642,7 @@ jobs:
           grep -q 'GA_SUEF_LAB14B1_FUND_PASS native=true deferred=true purchase_compatible=true inactive=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           grep -q 'GA_SUEF_LAB14B2_WORK_PASS native=true same_turn=true cancel=true activated=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           grep -q 'GA_SUEF_LAB14C1_GROUND_PASS native=true same_turn=true cancel=true activated=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
+          grep -q 'GA_SUEF_RECE1_EDGE_PASS native_geometry=true selection=true read_only=true camera_preserved=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           grep -q 'GA_SUEF_LAB14D_MAP_PASS draft=true funded=true active=true native_geometry=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           grep -q 'GA_SUEF_LAB16A_ECONOMY_PASS accepted=true owner=true read_only=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
           grep -q 'GA_SUEF_LAB16B_MENU_PASS resume=true modal=true exit_cancel=true drafts_preserved=true' "$RUNNER_TEMP/ga-godot/suef-lab.log"
