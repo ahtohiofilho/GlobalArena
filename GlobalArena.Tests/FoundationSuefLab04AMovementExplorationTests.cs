@@ -4656,6 +4656,11 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             }
             foreach(var row in reportC7A.Commodities)
             {
+                var domesticCrossing=coupledThirdC6C.Witness.Lines.Where(l=>l.Seller==ownerC7A&&l.Buyer==ownerC7A&&
+                    l.Commodity==row.Item&&l.SourceTile!=l.BuyerTile).ToArray();
+                Assert.Equal(domesticCrossing.Aggregate(System.Numerics.BigInteger.Zero,(sum,l)=>sum+l.GoodsMicro),row.DomesticIntertileSoldMicro);
+                Assert.Equal(domesticCrossing.Aggregate(System.Numerics.BigInteger.Zero,(sum,l)=>sum+l.PhysicalFreightScaled),row.DomesticIntertileFreightScaled);
+                Assert.True(row.DomesticIntertileSoldMicro<=row.DomesticSoldMicro);
                 var buckets=coupledThirdC6C.Maintenance!.Buckets.Where(b=>b.Owner==ownerC7A&&b.Item==row.Item).ToArray();
                 Assert.Equal<System.Numerics.BigInteger?>(buckets.Aggregate(System.Numerics.BigInteger.Zero,(sum,b)=>sum+b.Market.ReceivedMicro),row.ReceivedMicro);
                 Assert.Equal<System.Numerics.BigInteger?>(buckets.Aggregate(System.Numerics.BigInteger.Zero,(sum,b)=>sum+b.Market.MaintainedMicro),row.MaintainedMicro);

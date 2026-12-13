@@ -22,6 +22,9 @@ internal sealed record SuefEconomicCommodityReading(CommodityId Item,BigInteger 
     BigInteger DemandMicro,BigInteger DomesticSoldMicro,BigInteger ExportedMicro,BigInteger ImportedMicro,
     BigInteger SellerNetScaled)
 {
+    // Domestic sales across distinct nodes, not own same-node receipts.
+    internal BigInteger DomesticIntertileSoldMicro { get; init; }
+    internal BigInteger DomesticIntertileFreightScaled { get; init; }
     internal BigInteger? ReceivedMicro { get; init; }
     internal BigInteger? MaintainedMicro { get; init; }
     internal BigInteger? UnmetMicro { get; init; }
@@ -79,6 +82,10 @@ internal sealed record SuefPlayerEconomicReport(IReadOnlyList<SuefEconomicTurnRe
             purchases[item].Aggregate(BigInteger.Zero,(sum,l)=>sum+l.GoodsMicro),
             sales[item].Aggregate(BigInteger.Zero,(sum,l)=>sum+l.SellerNetScaled))
             {
+                DomesticIntertileSoldMicro=sales[item].Where(l=>l.Buyer==owner&&l.SourceTile!=l.BuyerTile)
+                    .Aggregate(BigInteger.Zero,(sum,l)=>sum+l.GoodsMicro),
+                DomesticIntertileFreightScaled=sales[item].Where(l=>l.Buyer==owner&&l.SourceTile!=l.BuyerTile)
+                    .Aggregate(BigInteger.Zero,(sum,l)=>sum+l.PhysicalFreightScaled),
                 ReceivedMicro=actual?[item].Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.ReceivedMicro),
                 MaintainedMicro=actual?[item].Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.MaintainedMicro),
                 UnmetMicro=actual?[item].Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.UnmetMicro),
