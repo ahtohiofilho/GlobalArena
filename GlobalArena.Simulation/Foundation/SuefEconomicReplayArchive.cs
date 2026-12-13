@@ -104,6 +104,14 @@ internal static class SuefEconomicReplayArchive
             w.Write("GA-SUEF-CAPITAL-TRACKING-V1");
             w.Write(denominator);
         }
+        if(provider.CapitalLossPreviewPolicy is { } loss)
+        {
+            w.Write("GA-SUEF-CAPITAL-LOSS-PREVIEW-V1");
+            w.Write(loss.Inertia.Numerator); w.Write(loss.Inertia.Denominator);
+            w.Write(loss.Weights.Count);
+            foreach(var row in loss.Weights)
+            { w.Write((byte)row.Source); w.Write(row.Item.Value); w.Write(row.Value); }
+        }
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 

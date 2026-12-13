@@ -59,6 +59,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal SuefPurchasedGrowthPricePolicy? PurchasedGrowth { get; }
     internal FoundationInventoryDemandPolicy? InventoryDemand { get; }
     internal ulong? CapitalTrackingInertiaDenominator { get; }
+    internal SuefCapitalLossPreviewPolicy? CapitalLossPreviewPolicy { get; }
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
     private readonly Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> _paidRates;
     internal IReadOnlyList<SuefPaidGroundGrant> PaidGroundGrants { get; }
@@ -75,7 +76,8 @@ internal sealed class SuefBoundNaturalLogistics
         IEnumerable<SuefPaidGroundGrant>? paidGroundGrants=null,
         SuefPrimaryProduction? primaryProduction=null,bool automaticIdleAllocation=false,bool automaticLocalEvents=false,
         uint? marketEventThresholdBasisPoints=null,SuefAutomaticMigrationPolicy? automaticMigration=null,
-        SuefPurchasedGrowthPricePolicy? purchasedGrowth=null,FoundationInventoryDemandPolicy? inventoryDemand=null,ulong? capitalTrackingInertiaDenominator=null)
+        SuefPurchasedGrowthPricePolicy? purchasedGrowth=null,FoundationInventoryDemandPolicy? inventoryDemand=null,ulong? capitalTrackingInertiaDenominator=null,
+        SuefCapitalLossPreviewPolicy? capitalLossPreviewPolicy=null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -130,6 +132,13 @@ internal sealed class SuefBoundNaturalLogistics
         if(capitalTrackingInertiaDenominator==0UL || (capitalTrackingInertiaDenominator.HasValue && inventoryDemand is null))
             throw new ArgumentException("Capital tracking requires explicit positive residue denominator and installed demand.");
         CapitalTrackingInertiaDenominator=capitalTrackingInertiaDenominator;
+        if(capitalLossPreviewPolicy is not null)
+        {
+            if(inventoryDemand is null || capitalTrackingInertiaDenominator!=capitalLossPreviewPolicy.Inertia.Denominator)
+                throw new ArgumentException("Loss preview policy requires matching tracked installed demand and inertia denominator.");
+            capitalLossPreviewPolicy.RequireBasket(inventoryDemand);
+        }
+        CapitalLossPreviewPolicy=capitalLossPreviewPolicy;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -219,6 +228,7 @@ internal sealed class SuefBoundNaturalLogistics
         PurchasedGrowth=source.PurchasedGrowth;
         InventoryDemand=source.InventoryDemand;
         CapitalTrackingInertiaDenominator=source.CapitalTrackingInertiaDenominator;
+        CapitalLossPreviewPolicy=source.CapitalLossPreviewPolicy;
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _paidRates=terminals; _groundRates=ground;

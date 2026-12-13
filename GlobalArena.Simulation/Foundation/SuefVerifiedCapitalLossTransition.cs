@@ -7,6 +7,15 @@ namespace GlobalArena.Simulation.Foundation;
 /// its exact opening. No runtime publication authority or default policy.</summary>
 internal static class SuefVerifiedCapitalLossTransition
 {
+    // Bound diagnostic entry point: callers cannot substitute coefficients.
+    internal static SuefSurvivingCapitalLedger Preview(WorldState opening,SuefFirstEconomicPublication accepted)
+    {
+        ArgumentNullException.ThrowIfNull(accepted);
+        var policy=accepted.Witness.Provider.CapitalLossPreviewPolicy??
+            throw new InvalidOperationException("No bound capital loss preview policy.");
+        return Preview(opening,accepted,policy.Weights,policy.Inertia);
+    }
+
     internal static SuefSurvivingCapitalLedger Preview(WorldState opening,
         SuefFirstEconomicPublication accepted,IEnumerable<SuefCapitalLossAudit.Weight> weights,
         SuefCapitalDegradationResponse.Inertia inertia)
