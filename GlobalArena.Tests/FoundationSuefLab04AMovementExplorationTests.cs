@@ -3816,9 +3816,16 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
 
         // REC-B2: identical native scenario, explicit historical candidate
         // basket, actual market participation only after activation.
-        var providerB2=new SuefBoundNaturalLogistics(preparedWorld,providerA5.Policy,
+        var weightsC3B=policyB1.Coefficients.Select(r=>(r.Source,r.Commodity))
+            .Concat(policyB1.Transitions.Select(r=>(r.Source,r.Commodity))).Distinct()
+            .Select(r=>new SuefCapitalLossAudit.Weight(r.Source,r.Commodity,1UL)).ToArray();
+        var inertiaC3B=new SuefCapitalDegradationResponse.Inertia(1UL,10UL);
+        var lossPolicyC5B=new SuefCapitalLossPreviewPolicy(weightsC3B,inertiaC3B);
+        SuefBoundNaturalLogistics ProviderC5B(SuefCapitalLossPreviewPolicy? loss)=>new(preparedWorld,providerA5.Policy,
             primaryProduction:mineralPrimary10GC,automaticIdleAllocation:true,
-            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL),inventoryDemand:policyB1,capitalTrackingInertiaDenominator:10UL);
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL),inventoryDemand:policyB1,
+            capitalTrackingInertiaDenominator:10UL,capitalLossPreviewPolicy:loss);
+        var providerB2=ProviderC5B(lossPolicyC5B);
         var sessionB2=new SuefConsecutiveEconomicSession(
             SuefGenesisExploration.Create(preparedWorld,roster09L,peopleA5,nutritionPolicyA2),
             speed10GB,providerB2,settlementA5,cycle10GC);
@@ -4012,10 +4019,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         // REC-C3B: explicit diagnostic equal weights and inertia, never
         // selected as a gameplay default. Only accepted opening capital
         // and actual settled asset ratios enter this detached reading.
-        var weightsC3B=policyB1.Coefficients.Select(r=>(r.Source,r.Commodity))
-            .Concat(policyB1.Transitions.Select(r=>(r.Source,r.Commodity))).Distinct()
-            .Select(r=>new SuefCapitalLossAudit.Weight(r.Source,r.Commodity,1UL)).ToArray();
-        var inertiaC3B=new SuefCapitalDegradationResponse.Inertia(1UL,10UL);
+        // The explicit diagnostic basket and inertia are bound to providerB2 above.
         Assert.Empty(SuefCapitalLossAudit.Read(commissionedB2,weightsC3B,inertiaC3B).Assets);
         Assert.Throws<InvalidOperationException>(()=>SuefCapitalLossAudit.Read(firstA5,weightsC3B,inertiaC3B));
         var lossC3B=SuefCapitalLossAudit.Read(thirdB2,weightsC3B,inertiaC3B);
@@ -4333,6 +4337,41 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Empty(fifthC3B.State.SuefCapitalTracking!.Entries);
         Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(sessionB2.Current));
         Console.WriteLine("RECC5A exact_opening=true actual_receipts=true commissioning_exempt=true deterministic=true detached=true read_only=true");
+
+        // REC-C5B: bind explicit diagnostic parameters to replay identity
+        // without enabling any canonical loss or adding a market close.
+        Assert.Same(lossPolicyC5B,providerB2.CapitalLossPreviewPolicy);
+        Assert.Same(lossPolicyC5B,providerB2.ApplyServiceOrders(fifthC3B.State.Civilizations.Civilizations,
+            new[]{new SuefPaidServiceOrder(founderOwner,otherOwner09L,SuefPaidServiceKind.Ground,1UL)}).CapitalLossPreviewPolicy);
+        Assert.Equal(fifthCandidateC5A.Entries.ToArray(),SuefVerifiedCapitalLossTransition.Preview(
+            fourthC3B.State,fifthC3B).Entries.ToArray());
+        Assert.Equal(thirdCandidateC5A.Entries.ToArray(),SuefVerifiedCapitalLossTransition.Preview(
+            restoredB2.Accepted[1].State,restoredB2.Accepted[2]).Entries.ToArray());
+        var reorderedC5B=new SuefCapitalLossPreviewPolicy(weightsC3B.Reverse(),inertiaC3B);
+        Assert.Equal(lossPolicyC5B.Weights.ToArray(),reorderedC5B.Weights.ToArray());
+        var mutableWeightsC5B=weightsC3B.ToArray();
+        var immutableC5B=new SuefCapitalLossPreviewPolicy(mutableWeightsC5B,inertiaC3B);
+        mutableWeightsC5B[0]=mutableWeightsC5B[0] with {Value=99UL};
+        Assert.Equal(lossPolicyC5B.Weights.ToArray(),immutableC5B.Weights.ToArray());
+        Assert.Throws<ArgumentException>(()=>new SuefCapitalLossPreviewPolicy(weightsC3B.Append(weightsC3B[0]),inertiaC3B));
+        Assert.Throws<ArgumentException>(()=>new SuefCapitalLossPreviewPolicy(weightsC3B,new(0UL,10UL)));
+        Assert.Throws<ArgumentException>(()=>new SuefCapitalLossPreviewPolicy(weightsC3B.Skip(1),inertiaC3B).RequireBasket(policyB1));
+        var digestC5B=SuefEconomicReplayArchive.PolicyDigest(speed10GB,providerB2,settlementA5,cycle10GC);
+        Assert.Equal(digestC5B,SuefEconomicReplayArchive.PolicyDigest(speed10GB,ProviderC5B(reorderedC5B),settlementA5,cycle10GC));
+        foreach(var differentC5B in new SuefCapitalLossPreviewPolicy?[]{null,
+            new(weightsC3B,new(2UL,10UL)),
+            new(weightsC3B.Select((w,i)=>i==0?w with {Value=2UL}:w),inertiaC3B)})
+        {
+            var changedC5B=ProviderC5B(differentC5B);
+            Assert.False(digestC5B.SequenceEqual(SuefEconomicReplayArchive.PolicyDigest(speed10GB,changedC5B,settlementA5,cycle10GC)));
+            Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(archiveB2.ToArray()),
+                preparedWorld,speed10GB,changedC5B,settlementA5,cycle10GC));
+        }
+        Assert.Throws<ArgumentException>(()=>ProviderC5B(new(weightsC3B,new(1UL,11UL))));
+        Assert.Empty(fifthC3B.State.SuefCapitalTracking!.Entries);
+        Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(sessionB2.Current));
+        Console.WriteLine("RECC5B bound_policy=true exact_basket=true immutable=true replay_bound=true service_copy=true loss_locked=true");
+
 
 
 
