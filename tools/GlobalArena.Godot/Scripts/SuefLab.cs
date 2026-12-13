@@ -55,6 +55,12 @@ public partial class SuefLab : Control
     // Serialized by the explicit application candidate scene, never by Main.
     [Export] public bool ApplicationCandidate { get; set; }
     private bool _smoke,_nutritionSmoke;
+    private Control _newGameSetup=null!;
+    private LineEdit _newGameSeed=null!;
+    private OptionButton _newGameResolution=null!;
+    private SpinBox _newGameCivilizations=null!;
+    private Label _newGameError=null!;
+    private Button _newGameStart=null!;
     // Same north-up controller used by GlobePreview/TacticalContextPreview.
     private readonly CanonicalNorthUpNavigation _navigation=new();
     private static readonly Vector3 NorthAxis=Vector3.Back;
@@ -72,18 +78,121 @@ public partial class SuefLab : Control
         try
         {
             if(_smoke && _nutritionSmoke) throw new InvalidOperationException("Select one SUEF smoke mode.");
-            _player=CreatePlayer(_smoke);
-            if(ApplicationCandidate) GD.Print("GA_SUEF_RECJ2_ENTRY explicit_scene=true candidate=true");
             Theme=GaVisualFoundation.BuildTheme();
-            ComposeShell();
-            Refresh();
-            if(CalibrationCandidate && !_nutritionSmoke)
-                _status.Text="Experimental economic calibration candidate. End turn to publish orders.";
-            GD.Print($"GA_SUEF_LAB_READY turn={_state.Turn} workers={_state.Workers.Count} tiles={_map.Tiles.Count}");
-            if(_nutritionSmoke) Callable.From(RunNutritionSmoke).CallDeferred();
-            else if(_smoke) Callable.From(RunSmoke).CallDeferred();
+            if(ApplicationCandidate)
+            {
+                if(_smoke) throw new InvalidOperationException("Candidate setup is incompatible with the tiny-price GUI fixture.");
+                ComposeNewGameSetup();
+                if(_nutritionSmoke) Callable.From(ExerciseNewGameSetup).CallDeferred();
+            }
+            else BeginSession(CreatePlayer(_smoke));
         }
         catch(Exception e) { Fail(e); }
+    }
+
+    private void ComposeNewGameSetup()
+    {
+        var center=new CenterContainer();
+        AddChild(center);
+        center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _newGameSetup=center;
+        var panel=new PanelContainer {CustomMinimumSize=new Vector2(460,0)};
+        center.AddChild(panel);
+        panel.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudFlat(GaGraphiteTokens.Panel,GaGraphiteTokens.Border,4,16,1));
+        var body=new VBoxContainer();
+        body.AddThemeConstantOverride("separation",10);
+        panel.AddChild(body);
+        var title=new Label {Text="GLOBAL ARENA — New SUEF game"};
+        title.AddThemeFontSizeOverride("font_size",24);
+        body.AddChild(title);
+        body.AddChild(new Label {Text="Experimental economic profile. Balance is provisional."});
+        body.AddChild(new Label {Text="World seed (unsigned whole number)"});
+        _newGameSeed=new LineEdit {Text="20261013",MaxLength=20};
+        body.AddChild(_newGameSeed);
+        body.AddChild(new Label {Text="World resolution (physical / regional)"});
+        _newGameResolution=new OptionButton();
+        _newGameResolution.AddItem("G48 / G8 — reference",48);
+        _newGameResolution.AddItem("G96 / G16 — higher workload",96);
+        _newGameResolution.Select(0);
+        body.AddChild(_newGameResolution);
+        body.AddChild(new Label {Text="Civilizations (including player)"});
+        _newGameCivilizations=new SpinBox {MinValue=2,MaxValue=7,Step=1,Value=7};
+        body.AddChild(_newGameCivilizations);
+        _newGameError=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
+        body.AddChild(_newGameError);
+        _newGameStart=new Button {Text="Start new game"};
+        body.AddChild(_newGameStart);
+        _newGameStart.Pressed+=StartConfiguredGame;
+        var back=new Button {Text="Return to previous game mode (new session)"};
+        body.AddChild(back);
+        back.Pressed+=()=>{
+            var result=GetTree().ChangeSceneToFile("res://Scenes/Main.tscn");
+            if(result!=Error.Ok) _newGameError.Text=$"Unable to return: {result}";
+        };
+    }
+
+    private void StartConfiguredGame()
+    {
+        if(_newGameStart.Disabled) return;
+        if(!ulong.TryParse(_newGameSeed.Text,System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture,out var seed))
+        {
+            _newGameError.Text="Enter a valid unsigned 64-bit world seed.";
+            return;
+        }
+        _newGameStart.Disabled=true;
+        SuefPlayerSession player;
+        try
+        {
+            int physical=_newGameResolution.GetSelectedId();
+            var config=SuefExperimentalStartup.Candidate(seed,physical,(int)_newGameCivilizations.Value);
+            GD.Print($"GA_SUEF_RECJ3_CONFIG seed={seed} physical={physical} regional={physical/6} civilizations={config.Roster.Civilizations.Count}");
+            player=config.Start().Player;
+            if(seed==20261013UL && physical==48 && config.Roster.Civilizations.Count==7)
+                GD.Print("GA_SUEF_RECD10_CONFIG seed=20261013 crop_reference_micro=1562500 minerals=true sustainability=true experimental=true");
+        }
+        catch(Exception e)
+        {
+            _newGameError.Text=e.Message;
+            _newGameStart.Disabled=false;
+            if(_nutritionSmoke) Fail(e);
+            return;
+        }
+        _newGameSetup.Hide();
+        _newGameSetup.QueueFree();
+        try { BeginSession(player); }
+        catch(Exception e) { Fail(e); }
+    }
+
+    private async void ExerciseNewGameSetup()
+    {
+        try
+        {
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            _newGameSeed.Text="invalid";
+            _newGameStart.EmitSignal(Button.SignalName.Pressed);
+            if(_player is not null || _newGameStart.Disabled || string.IsNullOrEmpty(_newGameError.Text))
+                throw new InvalidOperationException("Invalid seed did not preserve the setup without a world.");
+            _newGameSeed.Text="20261013";
+            if(_newGameResolution.GetSelectedId()!=48 || _newGameCivilizations.Value!=7)
+                throw new InvalidOperationException("Candidate setup defaults changed.");
+            GD.Print("GA_SUEF_RECJ3_SETUP_PASS invalid_seed=true defaults=true native_start=true");
+            _newGameStart.EmitSignal(Button.SignalName.Pressed);
+        }
+        catch(Exception e) { Fail(e); }
+    }
+
+    private void BeginSession(SuefPlayerSession player)
+    {
+        _player=player;
+        if(ApplicationCandidate) GD.Print("GA_SUEF_RECJ2_ENTRY explicit_scene=true candidate=true");
+        ComposeShell();
+        Refresh();
+        if(CalibrationCandidate && !_nutritionSmoke)
+            _status.Text="Experimental economic calibration candidate. End turn to publish orders.";
+        GD.Print($"GA_SUEF_LAB_READY turn={_state.Turn} workers={_state.Workers.Count} tiles={_map.Tiles.Count}");
+        if(_nutritionSmoke) Callable.From(RunNutritionSmoke).CallDeferred();
+        else if(_smoke) Callable.From(RunSmoke).CallDeferred();
     }
 
     // Reuse the production theme, native stable slot layout and icons.
