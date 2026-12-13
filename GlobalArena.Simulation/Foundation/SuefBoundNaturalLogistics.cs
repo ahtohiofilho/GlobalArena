@@ -57,6 +57,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal uint? MarketEventThresholdBasisPoints { get; }
     internal SuefAutomaticMigrationPolicy? AutomaticMigration { get; }
     internal SuefPurchasedGrowthPricePolicy? PurchasedGrowth { get; }
+    internal FoundationInventoryDemandPolicy? InventoryDemand { get; }
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
     private readonly Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> _paidRates;
     internal IReadOnlyList<SuefPaidGroundGrant> PaidGroundGrants { get; }
@@ -73,7 +74,7 @@ internal sealed class SuefBoundNaturalLogistics
         IEnumerable<SuefPaidGroundGrant>? paidGroundGrants=null,
         SuefPrimaryProduction? primaryProduction=null,bool automaticIdleAllocation=false,bool automaticLocalEvents=false,
         uint? marketEventThresholdBasisPoints=null,SuefAutomaticMigrationPolicy? automaticMigration=null,
-        SuefPurchasedGrowthPricePolicy? purchasedGrowth=null)
+        SuefPurchasedGrowthPricePolicy? purchasedGrowth=null,FoundationInventoryDemandPolicy? inventoryDemand=null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -119,6 +120,12 @@ internal sealed class SuefBoundNaturalLogistics
         if(purchasedGrowth is not null && primaryProduction is null)
             throw new ArgumentException("Purchased growth requires bound primary production for newborn assignment.");
         PurchasedGrowth=purchasedGrowth;
+        // Current installed baskets are nonfood. A food-consuming asset
+        // would require separate attribution before worker H is evaluated.
+        if(inventoryDemand is not null && (primaryProduction?.Minerals is null || automaticMigration is not null ||
+            inventoryDemand.Coefficients.Any(r=>r.Commodity.Value is >=3U and <=8U)))
+            throw new ArgumentException("Installed demand requires full mineral catalog, nonfood basket and no independent migration.");
+        InventoryDemand=inventoryDemand;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -206,6 +213,7 @@ internal sealed class SuefBoundNaturalLogistics
         MarketEventThresholdBasisPoints=source.MarketEventThresholdBasisPoints;
         AutomaticMigration=source.AutomaticMigration;
         PurchasedGrowth=source.PurchasedGrowth;
+        InventoryDemand=source.InventoryDemand;
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _paidRates=terminals; _groundRates=ground;
