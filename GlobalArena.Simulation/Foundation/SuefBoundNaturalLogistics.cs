@@ -317,6 +317,17 @@ internal sealed class SuefBoundNaturalLogistics
     }
 
     internal Opening Capture(Session session,WorldState? beginning=null,SuefFirstEconomicPublication? previous=null)
+    => CaptureCore(session,beginning,previous,null);
+
+    internal Opening AuditCapture(Session session,WorldState beginning,SuefFirstEconomicPublication? previous,
+        SuefSurvivingCapitalLedger detached)
+    {
+        ArgumentNullException.ThrowIfNull(detached);
+        return CaptureCore(session,beginning,previous,detached);
+    }
+
+    private Opening CaptureCore(Session session,WorldState? beginning,SuefFirstEconomicPublication? previous,
+        SuefSurvivingCapitalLedger? detached)
     {
         ArgumentNullException.ThrowIfNull(session);
         var state=session.Current;
@@ -336,21 +347,29 @@ internal sealed class SuefBoundNaturalLogistics
             throw new InvalidOperationException("Paid service grant outside the bound civilization roster.");
         var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();
         var aquatic=new Dictionary<CivilizationId,SuefAquaticResourceScope>();
-        // Use only commissioned project money, never all reserved funds.
-        // Both owners and amounts are derived from canonical verified
-        // projects; no caller-selected overlays or double capital.
+        // Commissioned history supplies title and gross capital; only
+        // surviving stock supplies physical services. At zero, retain
+        // natural availability, not a paid infrastructure service.
         var active=state.Constructions.Projects.Where(p=>p.IsActivated&&!p.SuefRiverBank.HasValue)
             .GroupBy(p=>p.Edge).ToDictionary(g=>g.Key,g=>(
-                Owner:g.First().Investor,Money:g.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro))));
+                Owner:g.First().Investor,Money:SuefCapitalRead.Surviving(state,
+                    new(g.First().Investor,null,g.Key,null),
+                    g.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro)),detached)));
         if (active.Keys.Any(edge=>!_naturalRows.ContainsKey(edge)))
             throw new InvalidOperationException("Project outside the SUEF ground/coastal asset inventory.");
         var activeBanks=state.Constructions.Projects.Where(p=>p.IsActivated&&p.SuefRiverBank.HasValue)
             .GroupBy(p=>new FoundationAquaticBankAccess(p.SuefRiverBank!.Value,
                 FoundationAquaticLocation.River(p.Edge.FineStrategicEdgeId)))
             .ToDictionary(g=>g.Key,g=>(Owner:g.First().Investor,
-                Money:g.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro))));
+                Money:SuefCapitalRead.Surviving(state,
+                    new(g.First().Investor,null,g.First().Edge,g.First().SuefRiverBank),
+                    g.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro)),detached)));
         if(activeBanks.Keys.Any(a=>_admission.RiverBankResource(a) is null))
             throw new InvalidOperationException("Invalid activated bank identity.");
+        // Retain the historical title in the projects but do not advertise
+        // a destroyed installation as an operating built asset.
+        active=active.Where(p=>p.Value.Money>0UL).ToDictionary(p=>p.Key,p=>p.Value);
+        activeBanks=activeBanks.Where(p=>p.Value.Money>0UL).ToDictionary(p=>p.Key,p=>p.Value);
         foreach(var owner in state.Civilizations.Civilizations)
         {
             var revealed=session.Knowledge(owner);
