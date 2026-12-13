@@ -1194,8 +1194,11 @@ public partial class SuefLab : Control
             int commodityCount=minerals?20:8;
             bool baseline=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_BASELINE")=="1";
             bool cropSensitivity=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_CROP_SURPLUS")=="1";
+            bool paidGrowth=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_CALIBRATION_PAID_GROWTH")=="1";
             if(baseline && !sustainability)
                 throw new InvalidOperationException("Calibration baseline requires the integrated sustainability profile.");
+            if(paidGrowth && (!baseline || !cropSensitivity))
+                throw new InvalidOperationException("Paid growth diagnostic requires the D2 sensitivity profile.");
             // Evidence only: no purchase, occupation change or investment
             // is submitted for the human. Other civilizations keep the
             // normal playable AI policy, without any added AI budgets.
@@ -1223,6 +1226,39 @@ public partial class SuefLab : Control
                         item.ReceivedMicro.Value!=item.MaintainedMicro.Value+item.ExcessMicro.Value)
                         throw new InvalidOperationException("Baseline requires exact per-commodity maintenance evidence.");
                     GD.Print($"GA_SUEF_RECD1_GOOD turn={row.Turn} item={item.Item.Value} produced_micro={item.ProducedMicro} demand_micro={item.DemandMicro} received_micro={item.ReceivedMicro} consumed_micro={item.MaintainedMicro} unmet_micro={item.UnmetMicro} excess_micro={item.ExcessMicro} exported_micro={item.ExportedMicro} imported_micro={item.ImportedMicro} seller_scaled={item.SellerNetScaled}");
+                }
+            }
+            void RecordGrowth(SuefPlayerEconomicReport report)
+            {
+                var row=report.History[^1];
+                var previous=report.History[^2];
+                var growth=_player.Growth;
+                var scale=GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
+                var expectedDebit=row.Turn==6UL?1_000_000UL*scale:System.Numerics.BigInteger.Zero;
+                if(!row.MaintenanceSettled || row.ObservedMaintenanceBurdenScaled!=row.MaintenanceDebitScaled ||
+                    row.CashScaled!=_state.CashScaled || row.Population!=2 ||
+                    _state.Workers.Count!=2 || report.Commodities.Count!=commodityCount ||
+                    row.InfrastructureDebitScaled.Sign!=0 || row.GrowthDebitScaled!=expectedDebit ||
+                    row.CashScaled!=previous.CashScaled+row.OperatingResultScaled-expectedDebit ||
+                    growth.PendingQuantity!=0UL || growth.LifetimePurchases!=1UL ||
+                    growth.NextPrice.ExactMoneyMicro!=2_000_000UL ||
+                    (row.CashScaled.Sign<=0 && growth.CanAddOne))
+                    throw new InvalidOperationException("Paid growth trajectory does not reconcile.");
+                GD.Print($"GA_SUEF_RECD3_ROW turn={row.Turn} cash_scaled={row.CashScaled} seller_scaled={row.SellerNetScaled} tax_scaled={row.RevenueTaxScaled} toll_scaled={row.TollIncomeScaled} maintenance_scaled={row.MaintenanceDebitScaled} operating_scaled={row.OperatingResultScaled} growth_debit_scaled={row.GrowthDebitScaled} population={row.Population} next_purchase_micro={growth.NextPrice.ExactMoneyMicro} affordable={(growth.CanAddOne?1:0)}");
+                foreach(var worker in _state.Workers)
+                {
+                    if(worker.HumanEfficiencyMicro is null)
+                        throw new InvalidOperationException("Paid growth requires actual worker efficiency evidence.");
+                    GD.Print($"GA_SUEF_RECD3_WORKER turn={row.Turn} worker={worker.Worker.Value} h_micro={worker.HumanEfficiencyMicro} occupation={worker.Occupation} item={worker.Commodity.Value} activity={worker.Activity}");
+                }
+                foreach(var item in report.Commodities)
+                {
+                    if(!item.ReceivedMicro.HasValue || !item.MaintainedMicro.HasValue ||
+                        !item.UnmetMicro.HasValue || !item.ExcessMicro.HasValue ||
+                        item.DemandMicro!=item.MaintainedMicro.Value+item.UnmetMicro.Value ||
+                        item.ReceivedMicro.Value!=item.MaintainedMicro.Value+item.ExcessMicro.Value)
+                        throw new InvalidOperationException("Paid growth requires exact per-good maintenance.");
+                    GD.Print($"GA_SUEF_RECD3_GOOD turn={row.Turn} item={item.Item.Value} produced_micro={item.ProducedMicro} demand_micro={item.DemandMicro} received_micro={item.ReceivedMicro} consumed_micro={item.MaintainedMicro} unmet_micro={item.UnmetMicro} excess_micro={item.ExcessMicro} exported_micro={item.ExportedMicro} imported_micro={item.ImportedMicro}");
                 }
             }
             if(_state.Turn!=0UL || _state.Workers.Count!=1 ||
@@ -1274,13 +1310,33 @@ public partial class SuefLab : Control
             {
                 for(ulong turn=3;turn<=12;turn++)
                 {
+                    if(paidGrowth && turn==6UL)
+                    {
+                        var before=_state.CashScaled;
+                        if(_state.Turn!=5UL || !_player.Growth.CanAddOne || _buy.Disabled ||
+                            _player.Growth.LifetimePurchases!=0UL ||
+                            _player.Growth.NextPrice.ExactMoneyMicro!=1_000_000UL)
+                            throw new InvalidOperationException("Expected D2 funded growth opening unavailable.");
+                        _buy.EmitSignal(Button.SignalName.Pressed);
+                        if(_state.CashScaled!=before || _state.Workers.Count!=1 ||
+                            _player.Growth.PendingQuantity!=1UL ||
+                            _player.Growth.PendingMoneyMicro!=1_000_000UL)
+                            throw new InvalidOperationException("Purchase draft mutated accepted opening.");
+                        GD.Print($"GA_SUEF_RECD3_ORDER opening=5 cash_scaled={before} quantity=1 price_micro=1000000");
+                    }
                     _advance.EmitSignal(Button.SignalName.Pressed);
                     if(_state.Turn!=turn || _turn.Text!=turn.ToString())
                         throw new InvalidOperationException("Calibration baseline did not advance.");
-                    RecordBaseline(_player.EconomicReport());
+                    if(paidGrowth && turn>=6UL) RecordGrowth(_player.EconomicReport());
+                    else RecordBaseline(_player.EconomicReport());
                 }
-                GD.Print("GA_SUEF_RECD1_PASS turns=12 passive_founder=true exact_cash=true exact_goods=true diagnostic_only=true");
-                if(cropSensitivity)
+                if(paidGrowth)
+                {
+                    var history=_player.EconomicReport().History;
+                    GD.Print($"GA_SUEF_RECD3_PASS turns=12 purchase_close=6 population={history[^1].Population} final_cash_scaled={history[^1].CashScaled} final_operating_scaled={history[^1].OperatingResultScaled} next_purchase_micro={_player.Growth.NextPrice.ExactMoneyMicro} diagnostic_only=true");
+                }
+                else GD.Print("GA_SUEF_RECD1_PASS turns=12 passive_founder=true exact_cash=true exact_goods=true diagnostic_only=true");
+                if(cropSensitivity && !paidGrowth)
                 {
                     var history=_player.EconomicReport().History;
                     var positive=history.Count(r=>r.OperatingResultScaled.Sign>0);
