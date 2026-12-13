@@ -557,10 +557,9 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(published09S.Hash,publishedReplay09S.Hash);
         Assert.Equal(published09S.State.Treasury.Accounts.ToArray(),publishedReplay09S.State.Treasury.Accounts.ToArray());
         Assert.Throws<InvalidOperationException>(()=>published09S.State.AdvanceRevision());
-        // White-box boundary regression: Runtime grants Simulation, not Tests,
-        // access to the trusted internal credit transition. Do not widen
-        // production visibility for a test. Use otherwise valid credits so
-        // the rejection demonstrates the closed-state guard itself.
+        // White-box boundary regression: the credit transition must remain
+        // internal. Use otherwise valid credits and the explicit opt-out
+        // capital ledger so the rejection proves the closed-state guard.
         var publicationMethod09S=typeof(WorldState).GetMethod("PublishVerifiedSuefFirstClose",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
         Assert.NotNull(publicationMethod09S);
@@ -568,8 +567,8 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var credits09S=timed09S.Witness.Accounts.ToDictionary(a=>a.Civilization,
             a=>a.SellerNetScaled+a.RevenueTaxScaled+a.TollIncomeScaled);
         var duplicate09S=Assert.Throws<System.Reflection.TargetInvocationException>(()=>
-            publicationMethod09S.Invoke(published09S.State,new object[]{
-                cargo09Q.CargoUnitCode,credits09S,published09S.State.SuefEconomicCloseDigest!}));
+            publicationMethod09S.Invoke(published09S.State,new object?[]{
+                cargo09Q.CargoUnitCode,credits09S,published09S.State.SuefEconomicCloseDigest!,null}));
         Assert.IsType<InvalidOperationException>(duplicate09S.InnerException);
         Assert.Contains("unused bound ending state",duplicate09S.InnerException!.Message);
         Assert.Throws<InvalidOperationException>(()=>SuefFirstEconomicPublication.Publish(session09R,
