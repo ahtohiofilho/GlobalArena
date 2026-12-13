@@ -3316,6 +3316,78 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(7,Assert.Single(newGame12B.Session.Accepted).Witness.Supply.Count);
         Console.WriteLine("LAB12B procedural_founders=true civs=7 one_worker_each=true distinct_land=true deterministic=true scoped_fog=true first_economic_turn=true");
 
+        // REC-A4A: real procedural start with nutrition enabled, no second
+        // geography generation. Each initially isolated founder can produce
+        // an actual crop rather than relying on nonexistent imports.
+        var nutritionRulesA4=newRules12B with { Nutrition=nutritionPolicyA2 };
+        var nutritionGameA4=SuefNewGame.StartPrepared(preparedWorld,nutritionRulesA4,newRoster12B,founderOwner,newAi12B);
+        var genesisStateA4=nutritionGameA4.Session.Current;
+        var foundersA4=genesisStateA4.Workers.Workers;
+        Assert.Null(newOpening12B.HumanEfficiency);
+        Assert.Equal(0UL,nutritionGameA4.Player.Snapshot().Turn);
+        Assert.Equal(7,foundersA4.Count);
+        Assert.Equal(7,foundersA4.Select(w=>w.TacticalTileId).Distinct().Count());
+        Assert.Equal(newOwners12B,foundersA4.Select(w=>w.Owner));
+        Assert.Equal(0UL,genesisStateA4.HumanEfficiency!.SourceCycle);
+        Assert.All(foundersA4,w=>{
+            Assert.Equal(PhysicalWorkerOccupation.Agriculture,w.Occupation);
+            Assert.Equal(new System.Numerics.BigInteger(1_000_000UL),
+                genesisStateA4.HumanEfficiency.ReadProductionEfficiency(w,0UL));
+            var node=w.TacticalTileId!.Value;
+            Assert.True(Land(node.FineStrategicCellId));
+            ulong best=primary10GB.Crops.Values.Max(item=>
+                primary10GB.Quote(node,PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput);
+            Assert.True(best>0UL);
+            Assert.Equal(best,primary10GB.Quote(node,PhysicalWorkerOccupation.Agriculture,w.Commodity).WholeTurnOutput);
+        });
+        var repeatedA4=SuefNewGame.PlaceFounders(preparedWorld,primary10GB,
+            new CivilizationRuntimeState(newOwners12B),requireAgriculturalStart:true);
+        Assert.Equal(foundersA4.ToArray(),repeatedA4.Workers.ToArray());
+        using var zeroArchiveA4=new MemoryStream();
+        SuefEconomicReplayArchive.Write(zeroArchiveA4,nutritionGameA4.Session);
+        var zeroRestoredA4=SuefEconomicReplayArchive.Read(new MemoryStream(zeroArchiveA4.ToArray()),
+            preparedWorld,nutritionRulesA4.Time,nutritionGameA4.Session.CurrentProvider,
+            nutritionRulesA4.Settlement,nutritionRulesA4.Cycle);
+        Assert.Equal(genesisHasher.Compute(genesisStateA4),genesisHasher.Compute(zeroRestoredA4.Current));
+
+        nutritionGameA4.Player.Advance();
+        var firstA4=Assert.Single(nutritionGameA4.Session.Accepted);
+        Assert.Equal(1UL,nutritionGameA4.Player.Snapshot().Turn);
+        var hFirstA4=firstA4.State.HumanEfficiency!;
+        Assert.Equal(7,hFirstA4.Records.Count);
+        Assert.All(hFirstA4.Records,r=>Assert.True(r.EfficiencyMicro.Sign>0,
+            $"Founder {r.Worker.Value} had no actual food after first close."));
+        Assert.Equal(7,firstA4.Witness.Supply.Count);
+        Assert.All(firstA4.Witness.Supply,l=>Assert.Equal(
+            primary10GB.Quote(l.Tile,PhysicalWorkerOccupation.Agriculture,l.Commodity).WholeTurnOutput,
+            l.CapacityMicroPerTurn));
+        var intakeA4=firstA4.ReadNutrition(1_000_000UL,11UL,25UL);
+        Assert.Equal(hFirstA4.Records.ToArray(),intakeA4.Records.ToArray());
+        Assert.All(foundersA4,w=>Assert.Contains(intakeA4.Intake,i=>i.Worker==w.Id&&i.ConsumedMicro>0UL));
+
+        nutritionGameA4.Player.Advance();
+        var secondA4=nutritionGameA4.Session.Accepted[1];
+        Assert.Equal(2UL,nutritionGameA4.Player.Snapshot().Turn);
+        Assert.Equal(7,secondA4.State.Workers.Workers.Count);
+        Assert.All(secondA4.State.HumanEfficiency!.Records,r=>Assert.True(r.EfficiencyMicro.Sign>0,
+            $"Founder {r.Worker.Value} had no actual food after second close."));
+        var expectedA4=secondA4.Witness.Timeline.Where(t=>t.Activity==PhysicalWorkerActivity.Producing)
+            .GroupBy(t=>(t.Worker,t.Node,t.Occupation))
+            .Select(g=>{
+                var worker=Assert.Single(firstA4.State.Workers.Workers,w=>w.Id==g.Key.Worker);
+                var technical=primary10GB.QuoteWithCapital(firstA4.State,worker.Owner,g.Key.Node,
+                    g.Key.Occupation,worker.Commodity).WholeTurnOutput;
+                ulong duration=g.Aggregate(0UL,(sum,t)=>checked(sum+t.DurationMicro));
+                return (worker.Owner,g.Key.Node,worker.Commodity,Goods:checked((ulong)
+                    FoundationRootNutritionFixedPoint.ProjectGoods(technical,duration,
+                        hFirstA4.ReadProductionEfficiency(worker,1UL))));
+            }).Where(x=>x.Goods>0UL).GroupBy(x=>(x.Owner,x.Node,x.Commodity))
+            .ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,x)=>checked(sum+x.Goods)));
+        Assert.Equal(expectedA4.Count,secondA4.Witness.Supply.Count);
+        Assert.All(secondA4.Witness.Supply,l=>Assert.Equal(expectedA4[(l.Owner,l.Tile,l.Commodity)],l.CapacityMicroPerTurn));
+        Console.WriteLine($"RECA4A procedural_food_start=true civs=7 first_positive_h=true second_positive_h=true prior_h_supply=true zero_turn_replay=true first_h_min={hFirstA4.Records.Min(r=>r.EfficiencyMicro)} second_h_min={secondA4.State.HumanEfficiency.Records.Min(r=>r.EfficiencyMicro)}");
+
+
         // LAB15A: opt-in mineral composition reuses G48 and complete
         // economy. Founders retain basic roles and identical placement.
         var mineralRules15A=newRules12B with {
