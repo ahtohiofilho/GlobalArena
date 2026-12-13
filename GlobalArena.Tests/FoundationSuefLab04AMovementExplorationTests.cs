@@ -4618,6 +4618,61 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(coupledThirdC6C.State.SuefCapitalTracking.Entries.ToArray(),coupledReplayC6C.Current.SuefCapitalTracking!.Entries.ToArray());
         Console.WriteLine("RECC6C actual_negative=true spending_blocked=true production_resumed=true material_loss=true full_burden=true no_double_penalty=true coupled_replay=true");
 
+        // REC-C7A: report from the exact existing accepted closes, owner
+        // isolated. No new market, calendar, or world generation.
+        foreach(var ownerC7A in new[]{founderOwner,otherOwner09L})
+        {
+            var reportC7A=SuefPlayerEconomicReport.Read(ownerC7A,coupledC6C.Accepted);
+            var replayReportC7A=SuefPlayerEconomicReport.Read(ownerC7A,coupledReplayC6C.Accepted);
+            Assert.Equal(reportC7A.History.ToArray(),replayReportC7A.History.ToArray());
+            Assert.Equal(reportC7A.Commodities.ToArray(),replayReportC7A.Commodities.ToArray());
+            System.Numerics.BigInteger cashC7A=0,lossC7A=0;
+            for(int i=0;i<reportC7A.History.Count;i++)
+            {
+                var row=reportC7A.History[i];
+                var close=coupledC6C.Accepted[i];
+                var finance=Assert.Single(close.Sustainability!.Finances,f=>f.Owner==ownerC7A);
+                Assert.True(row.MaintenanceSettled);
+                Assert.Equal(finance.BurdenScaled,row.MaintenanceDebitScaled);
+                Assert.Equal<System.Numerics.BigInteger?>(finance.BurdenScaled,row.ObservedMaintenanceBurdenScaled);
+                Assert.Equal(finance.OperatingResultScaled,row.OperatingResultScaled);
+                Assert.Equal(cashC7A+row.OperatingResultScaled-row.InfrastructureDebitScaled-row.GrowthDebitScaled,row.CashScaled);
+                Assert.Equal(row.CommissionedCapitalMicro-row.CumulativeCapitalLossMicro,row.SurvivingCapitalMicro);
+                Assert.Equal(row.CumulativeCapitalLossMicro-lossC7A,row.CapitalLossMicro);
+                cashC7A=row.CashScaled; lossC7A=row.CumulativeCapitalLossMicro;
+            }
+            var last=reportC7A.History[^1];
+            if(ownerC7A==otherOwner09L)
+            {
+                Assert.Equal(new System.Numerics.BigInteger(farmMoneyC6C),last.CommissionedCapitalMicro);
+                Assert.Equal(new System.Numerics.BigInteger(farmStockC6C.SurvivingMoneyMicro),last.SurvivingCapitalMicro);
+                Assert.Equal(new System.Numerics.BigInteger(farmStockC6C.CumulativeLossMoneyMicro),last.CapitalLossMicro);
+            }
+            else
+            {
+                Assert.True(reportC7A.History[0].CashScaled.Sign<0);
+                Assert.Equal(System.Numerics.BigInteger.Zero,last.CommissionedCapitalMicro);
+                Assert.Equal(System.Numerics.BigInteger.Zero,last.CapitalLossMicro);
+            }
+            foreach(var row in reportC7A.Commodities)
+            {
+                var buckets=coupledThirdC6C.Maintenance!.Buckets.Where(b=>b.Owner==ownerC7A&&b.Item==row.Item).ToArray();
+                Assert.Equal<System.Numerics.BigInteger?>(buckets.Aggregate(System.Numerics.BigInteger.Zero,(sum,b)=>sum+b.Market.ReceivedMicro),row.ReceivedMicro);
+                Assert.Equal<System.Numerics.BigInteger?>(buckets.Aggregate(System.Numerics.BigInteger.Zero,(sum,b)=>sum+b.Market.MaintainedMicro),row.MaintainedMicro);
+                Assert.Equal(row.DemandMicro,row.MaintainedMicro!.Value+row.UnmetMicro!.Value);
+                Assert.Equal(row.ReceivedMicro!.Value,row.MaintainedMicro.Value+row.ExcessMicro!.Value);
+            }
+        }
+        var shadowReportC7A=SuefPlayerEconomicReport.Read(founderOwner,sessionB2.Accepted);
+        Assert.False(shadowReportC7A.History[^1].MaintenanceSettled);
+        Assert.Equal(System.Numerics.BigInteger.Zero,shadowReportC7A.History[^1].MaintenanceDebitScaled);
+        Assert.Equal<System.Numerics.BigInteger?>(Assert.Single(fifthC3B.Sustainability!.Finances,f=>f.Owner==founderOwner).BurdenScaled,
+            shadowReportC7A.History[^1].ObservedMaintenanceBurdenScaled);
+        Assert.All(shadowReportC7A.Commodities,r=>Assert.NotNull(r.MaintainedMicro));
+        Assert.Equal(coupledThirdC6C.Hash,genesisHasher.Compute(coupledC6C.Current));
+        Console.WriteLine("RECC7A owner_only=true signed_cash=true actual_debit=true capital_loss=true material_receipts=true replay_equal=true read_only=true");
+
+
 
 
 
@@ -4636,6 +4691,8 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Same(report16A,orePlayer15A.EconomicReport());
         Assert.Equal(2,report16A.History.Count);
         Assert.Equal(20,report16A.Commodities.Count);
+        Assert.All(report16A.Commodities,r=>Assert.Null(r.MaintainedMicro));
+        Assert.All(report16A.History,r=>Assert.Null(r.ObservedMaintenanceBurdenScaled));
         Assert.Equal(oreSession15A.Current.Treasury.Get(founderOwner).CashScaled,report16A.History[^1].CashScaled);
         Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),report16A.History[^1].InfrastructureDebitScaled);
         Assert.Equal(System.Numerics.BigInteger.Zero,report16A.History[0].InfrastructureDebitScaled);

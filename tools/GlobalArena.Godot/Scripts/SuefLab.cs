@@ -533,7 +533,12 @@ public partial class SuefLab : Control
         _economySummary.Text=latest is null?"No accepted economic turn yet. End Turn to publish the first results.":
             $"Turn {latest.Turn} | Population {latest.Population} | Treasury {MoneyReading(latest.CashScaled)}\n"+
             $"Seller net {MoneyReading(latest.SellerNetScaled)} | Tax {MoneyReading(latest.RevenueTaxScaled)} | Tolls {MoneyReading(latest.TollIncomeScaled)}\n"+
-            $"Infrastructure debits {MoneyReading(latest.InfrastructureDebitScaled)} | Worker purchase debits {MoneyReading(latest.GrowthDebitScaled)}";
+            $"Infrastructure debits {MoneyReading(latest.InfrastructureDebitScaled)} | Worker purchase debits {MoneyReading(latest.GrowthDebitScaled)}\n"+
+            $"Operating result (booked) {MoneyReading(latest.OperatingResultScaled)} | Maintenance debit {MoneyReading(latest.MaintenanceDebitScaled)}"+
+            (latest.ObservedMaintenanceBurdenScaled is { } burden && !latest.MaintenanceSettled?
+                $" | Observed maintenance {MoneyReading(burden)} (not booked)":"")+"\n"+
+            $"Surviving capital {FormatMicro(latest.SurvivingCapitalMicro)} | Commissioned {FormatMicro(latest.CommissionedCapitalMicro)} | Turn loss {FormatMicro(latest.CapitalLossMicro)}"+
+            (latest.CashScaled.Sign<=0?"\nNew spending unavailable: insufficient cash.":"");
         foreach(var child in _economyTable.GetChildren()) { _economyTable.RemoveChild(child); child.QueueFree(); }
         void Row(params string[] columns)
         {
@@ -546,8 +551,16 @@ public partial class SuefLab : Control
         foreach(var r in _report.Commodities)
             Row(ItemReading(r.Item),FormatMicro(r.ProducedMicro),FormatMicro(r.DemandMicro),
                 FormatMicro(r.DomesticSoldMicro),FormatMicro(r.ExportedMicro),FormatMicro(r.ImportedMicro),MoneyReading(r.SellerNetScaled));
+        if(_report.Commodities.Any(r=>r.ReceivedMicro.HasValue))
+        {
+            _economyTable.AddChild(new Label {Text="Realized maintenance — own receipts and unmet need"});
+            Row("Item","Received","Consumed","Unmet","Excess");
+            foreach(var r in _report.Commodities)
+                Row(ItemReading(r.Item),FormatMicro(r.ReceivedMicro!.Value),FormatMicro(r.MaintainedMicro!.Value),
+                    FormatMicro(r.UnmetMicro!.Value),FormatMicro(r.ExcessMicro!.Value));
+        }
         _economyChart.QueueRedraw();
-        _economyDialog.PopupCentered(new Vector2I(760,480));
+        _economyDialog.PopupCentered(new Vector2I(760,540));
     }
 
     private void OpenOrders()
@@ -1502,7 +1515,11 @@ public partial class SuefLab : Control
             _economy.EmitSignal(Button.SignalName.Pressed);
             if(!_economyDialog.Visible || _report?.History.Count!=4 ||
                 _report.History[^1].CashScaled!=_state.CashScaled || _report.Commodities.Count!=8 ||
-                !_economySummary.Text.Contains("Turn 4"))
+                !_economySummary.Text.Contains("Turn 4") ||
+                !_economySummary.Text.Contains("Operating result (booked)") ||
+                !_economySummary.Text.Contains("Surviving capital") ||
+                _report.History[^1].SurvivingCapitalMicro!=2UL ||
+                _report.History[^1].MaintenanceSettled)
                 throw new InvalidOperationException("Accepted economic report missing.");
             _economyDialog.Hide();
             if(_orders.Text!="Orders (0)" || !_ordersReadout.Text.Contains("Edge funding: 0 | Edge work: 0"))
