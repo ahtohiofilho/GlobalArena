@@ -274,15 +274,27 @@ public partial class SuefLab : Control
         MouseFilter=MouseFilterEnum.Ignore
     };
 
+    // Keep the native dialog footer outside the scrollable content. The
+    // scroll viewport, rather than the longest project list, determines size.
+    private static VBoxContainer ComposeConstructionBody(AcceptDialog dialog)
+    {
+        var scroll=new ScrollContainer {Name="ConstructionScroll",
+            SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,
+            FollowFocus=true};
+        dialog.AddChild(scroll);
+        var body=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        scroll.AddChild(body);
+        return body;
+    }
+
     private void ComposeInvestmentDialog()
     {
         _investmentDialog=new AcceptDialog {Title="Productive investment",Exclusive=true};
         AddChild(_investmentDialog);
-        var body=new VBoxContainer {CustomMinimumSize=new Vector2(420,0)};
-        _investmentDialog.AddChild(body);
+        var body=ComposeConstructionBody(_investmentDialog);
         _investmentReadout=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
         body.AddChild(_investmentReadout);
-        _fundActivity=new OptionButton();
+        _fundActivity=new OptionButton {FitToLongestItem=false};
         body.AddChild(_fundActivity);
         _fundAmount=new LineEdit {PlaceholderText="Amount in money micro (1,000,000 = 1 money)"};
         body.AddChild(_fundAmount);
@@ -290,7 +302,7 @@ public partial class SuefLab : Control
         body.AddChild(_groundOpen);
         _groundOpen.Pressed+=()=>{_investmentDialog.Hide(); OpenGround();};
         body.AddChild(new Label {Text="Construction this turn"});
-        _workTarget=new OptionButton();
+        _workTarget=new OptionButton {FitToLongestItem=false};
         body.AddChild(_workTarget);
         var workActions=new HBoxContainer();
         body.AddChild(workActions);
@@ -328,12 +340,12 @@ public partial class SuefLab : Control
     {
         _groundDialog=new AcceptDialog {Title="Edge logistics",Exclusive=true};
         AddChild(_groundDialog);
-        var body=new VBoxContainer {CustomMinimumSize=new Vector2(420,0)};
-        _groundDialog.AddChild(body);
+        var body=ComposeConstructionBody(_groundDialog);
         _groundReadout=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
         body.AddChild(_groundReadout);
-        _groundEdge=new OptionButton(); body.AddChild(_groundEdge);
-        body.AddChild(new Label {Text="Selected connection — gold boundary; red dots: own workers"});
+        _groundEdge=new OptionButton {FitToLongestItem=false}; body.AddChild(_groundEdge);
+        body.AddChild(new Label {Text="Selected connection — gold boundary; red dots: own workers",
+            AutowrapMode=TextServer.AutowrapMode.WordSmart});
         _groundPreview=new Control {CustomMinimumSize=new Vector2(0,190),
             MouseFilter=MouseFilterEnum.Ignore};
         body.AddChild(_groundPreview);
@@ -363,7 +375,7 @@ public partial class SuefLab : Control
     {
         _groundAmount.Text="";
         RefreshGround();
-        _groundDialog.PopupCentered(new Vector2I(470,360));
+        _groundDialog.PopupCenteredClamped(new Vector2I(680,700),0.90f);
     }
 
     private void RefreshGround()
@@ -415,7 +427,7 @@ public partial class SuefLab : Control
         if(!_actorSelected) return;
         _fundAmount.Text="";
         RefreshInvestment();
-        _investmentDialog.PopupCentered(new Vector2I(470,300));
+        _investmentDialog.PopupCenteredClamped(new Vector2I(680,560),0.90f);
     }
 
     private static string ProductiveName(FoundationProductiveTarget target)=>target.Mineral is { } mineral?mineral.ToString():
@@ -1652,6 +1664,35 @@ public partial class SuefLab : Control
         catch(Exception e) { Fail(e); }
     }
 
+    // Extend the existing native GUI scenario, not the economic fixture.
+    // Synthetic presentation text must never enter the player session.
+    private async Task AssertConstructionDialogLayout(AcceptDialog dialog,Label readout)
+    {
+        if(readout.GetParent().GetParent() is not ScrollContainer scroll ||
+            scroll.GetParent()!=dialog)
+            throw new InvalidOperationException("Construction content lacks a bounded scroll viewport.");
+        var original=readout.Text;
+        try
+        {
+            readout.Text=string.Join("\n",Enumerable.Repeat("Project funding | work progress | surviving capital",80));
+            for(int frame=0;frame<3;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            var available=GetViewport().GetVisibleRect().Size;
+            var bar=scroll.GetVScrollBar();
+            if(dialog.Size.X>available.X+1 || dialog.Size.Y>available.Y+1 ||
+                scroll.Size.X<=0 || scroll.Size.Y<=0 || bar.MaxValue<=bar.Page)
+                throw new InvalidOperationException("Long construction content does not scroll inside the viewport.");
+            scroll.ScrollVertical=(int)Math.Max(0,bar.MaxValue-bar.Page);
+            if(scroll.ScrollVertical<=0)
+                throw new InvalidOperationException("Construction content cannot be scrolled.");
+        }
+        finally
+        {
+            readout.Text=original;
+            scroll.ScrollVertical=0;
+        }
+        for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+    }
+
     private async void RunSmoke()
     {
         try
@@ -1830,6 +1871,7 @@ public partial class SuefLab : Control
             _investment.EmitSignal(Button.SignalName.Pressed);
             if(!_investmentDialog.Visible || _fundChoices.Count==0 || _fund.Disabled)
                 throw new InvalidOperationException("Productive investment dialog unavailable.");
+            await AssertConstructionDialogLayout(_investmentDialog,_investmentReadout);
             var fundedTarget=_fundChoices[0];
             _fundAmount.Text="1";
             _fund.EmitSignal(Button.SignalName.Pressed);
@@ -1933,6 +1975,8 @@ public partial class SuefLab : Control
             int groundIndex=_groundChoices.ToList().FindIndex(c=>!c.IsCoastal && !c.RiverBank.HasValue && c.CanFund);
             if(!_groundDialog.Visible || groundIndex<0)
                 throw new InvalidOperationException("Known ground funding unavailable.");
+            await AssertConstructionDialogLayout(_groundDialog,_groundReadout);
+            GD.Print("GA_SUEF_RECE3_DIALOG_PASS bounded=true scroll=true productive=true logistics=true");
             _groundEdge.Select(groundIndex);
             UpdateGroundButtons();
             if(_groundFund.Disabled || !_groundEdge.GetItemText(groundIndex).StartsWith("Ground |"))
