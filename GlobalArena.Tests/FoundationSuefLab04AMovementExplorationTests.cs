@@ -2409,6 +2409,76 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(expectedNutritionA3B,nutritionEventA3B.HasFlag(SuefAiGrowthTrigger.NutritionChanged));
         Console.WriteLine("RECA3B productive_prior_h=true residual_h=true exact_debit_quote=true nutrition_event_boundary=true read_only=true");
 
+        // REC-A3C: submit the already audited productive candidate through
+        // the ordinary collective close, without forcing it to beat growth.
+        var builtA3C=sessionA3.Advance(Array.Empty<SuefFounderStep>(),
+            productiveFunding:new[]{capitalCandidateA3B.Funding},
+            productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(capitalCandidateA3B.Builder,1UL)});
+        var builtProjectA3C=Assert.Single(builtA3C.State.ProductiveInfrastructure.Projects);
+        Assert.True(builtProjectA3C.IsActivated);
+        Assert.Equal(targetA3B,builtProjectA3C.Target);
+        Assert.Equal(capitalCandidateA3B.RequiredWorkMicro,builtProjectA3C.CompletedWorkMicro);
+        Assert.Equal(capitalCandidateA3B.Funding,Assert.Single(builtA3C.Witness.ProductiveFunding));
+        Assert.Equal(capitalCandidateA3B.Builder,Assert.Single(builtA3C.Witness.ProductiveConstruction).Worker);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(capitalMoneyA3B),
+            builtA3C.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        var residualA3C=Assert.Single(builtA3C.Witness.Supply,l=>l.Owner==founderOwner);
+        Assert.Equal(maize10GB,residualA3C.Commodity);
+        Assert.Equal(GoodsA3B(technicalA3B,1_000_000UL-capitalCandidateA3B.RequiredWorkMicro),
+            residualA3C.CapacityMicroPerTurn);
+        Console.WriteLine("RECA3C productive_actual_activation=true opening_capital=true residual_prior_h=true exact_debit=true");
+
+        // Actual terrain opportunity with an agricultural origin that can
+        // feed its producer. Preserve G3's real geography and bounded search.
+        var pairA3C=(from c in topology.Cells where Land(c.Id)
+            let a=Best10GG3(c.Id)
+            from n in Adjacent(c.Id) where Land(n)
+            let b=Best10GG3(n)
+            where b.Role==PhysicalWorkerOccupation.Agriculture &&
+                b.Goods>a.Goods+a.Goods/10UL && a.Goods>0UL &&
+                primary10GB.Quote(Id(c.Id),b.Role,b.Item).WholeTurnOutput>0UL &&
+                new SuefMovementExplorationCandidate(surface,Id(c.Id)).KnownStepEffort(Id(c.Id),Id(n)).HasValue
+            select (Source:c.Id,Target:n,Choice:b)).First();
+        var foreignA3C=topology.Cells.Select(c=>c.Id).First(c=>Land(c)&&c!=pairA3C.Source&&
+            !Adjacent(pairA3C.Source).Contains(c)&&
+            primary10GB.Quote(Id(c),PhysicalWorkerOccupation.Forestry,wood10GB).WholeTurnOutput>0UL);
+        var personA3C=new PhysicalWorkerRuntimeRecord(first09L,founderOwner,
+            boards.First(p=>p.Value.Contains(pairA3C.Source)).Key,pairA3C.Choice.Item,1UL,
+            PhysicalWorkerActivity.Producing,900_000U,Id(pairA3C.Source),pairA3C.Choice.Role);
+        var rosterA3C=new PhysicalWorkerRuntimeState(new[]{personA3C,new PhysicalWorkerRuntimeRecord(
+            new PhysicalWorkerId(2UL),otherOwner09L,boards.First(p=>p.Value.Contains(foreignA3C)).Key,
+            wood10GB,1UL,PhysicalWorkerActivity.Producing,900_000U,Id(foreignA3C),PhysicalWorkerOccupation.Forestry)},true,true);
+        var migrationGenesisA3C=SuefGenesisExploration.Create(preparedWorld,roster09L,rosterA3C,nutritionPolicyA2);
+        var migrationProviderA3C=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
+            primaryProduction:primary10GB,automaticIdleAllocation:true,
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(ulong.MaxValue));
+        var migrationSessionA3C=new SuefConsecutiveEconomicSession(migrationGenesisA3C,
+            new SuefPhysicalCalendarPolicy(uint.MaxValue),migrationProviderA3C,settlement10GB,cycle10GB);
+        var migrationOpeningA3C=migrationSessionA3C.Advance(Array.Empty<SuefFounderStep>());
+        var hA3C=migrationOpeningA3C.State.HumanEfficiency!.ReadProductionEfficiency(personA3C,1UL);
+        Assert.True(hA3C.Sign>0);
+        Assert.NotEqual(new System.Numerics.BigInteger(1_000_000UL),hA3C);
+        var migrationPlanA3C=migrationSessionA3C.PlanGrowthOnEvents(founderOwner,ulong.MaxValue,0,1,maxMigrationChecks:8);
+        var candidateA3C=migrationPlanA3C.MigrationCandidate;
+        Assert.NotNull(candidateA3C);
+        Assert.Equal(SuefAiGrowthEvidence.InsufficientCash,migrationPlanA3C.Assessment!.Evidence);
+        Assert.Equal(candidateA3C!.Step,migrationPlanA3C.SelectedMigration!.Value);
+        Assert.Equal(candidateA3C.Score,migrationSessionA3C.AssessMarginalMigration(candidateA3C.Step,ulong.MaxValue,0).Score);
+        var arriveA3C=Assert.Single(candidateA3C.Arrive.Markets,m=>m.Node==candidateA3C.Step.Target&&m.Item==personA3C.Commodity);
+        var technicalArrivalA3C=primary10GB.QuoteWithCapital(migrationOpeningA3C.State,founderOwner,
+            candidateA3C.Step.Target,personA3C.Occupation!.Value,personA3C.Commodity).WholeTurnOutput;
+        Assert.Equal(checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(technicalArrivalA3C,1_000_000UL,hA3C)),
+            arriveA3C.OwnSupplyMicro);
+        Assert.Same(migrationOpeningA3C.State,migrationSessionA3C.Current);
+        var migratedA3C=migrationSessionA3C.AdvanceWithAiGrowth(new[]{
+            new SuefAiGrowthRequest(founderOwner,ulong.MaxValue,0,1,MaxMigrationChecks:8)},
+            Array.Empty<SuefGrowthPurchaseDraft>(),Array.Empty<SuefFounderStep>());
+        Assert.Equal(candidateA3C.Step,Assert.Single(migratedA3C.Publication.Witness.Commands));
+        Assert.Equal(candidateA3C.Step.Target,Assert.Single(migratedA3C.Publication.State.Workers.Workers,w=>w.Id==first09L).TacticalTileId);
+        Assert.Empty(migratedA3C.Publication.Witness.GrowthOrders);
+        Console.WriteLine("RECA3C migration_joint_h=true destination_prior_h=true actual_move=true exclusive_action=true");
+
+
         var migrationPolicy10GG3=new SuefAutomaticMigrationPolicy(founderOwner,100_000_000UL,0UL,8);
         var migrationProvider10GG3=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
             primaryProduction:primary10GB,automaticIdleAllocation:true,automaticLocalEvents:true,
