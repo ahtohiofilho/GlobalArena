@@ -208,6 +208,9 @@ public static class FoundationLogisticsResourceCongestionPreview
         if (p.Resource.Primary == 0UL || !Enum.IsDefined(p.Resource.Kind) ||
             (p.Resource.Kind == FoundationLogisticsResourceKind.GroundCrossing
                 ? p.Resource.Secondary != 0UL : p.Resource.Secondary == 0UL) ||
+            p.ForwardFreeHalfMicro == 0UL || p.ReverseFreeHalfMicro == 0UL ||
+            p.PrimitiveSensitivityMicro > FoundationCapitalSensitiveCongestionPreview.SensitivityScale ||
+            p.ReferenceConstructionMoneyMicro == 0UL ||
             p.NaturalReferenceCargoMicro == 0UL ||
             p.NaturalReferenceCargoMicro == ulong.MaxValue ||
             (p.Resource.Kind != FoundationLogisticsResourceKind.RiverHalfReach &&
