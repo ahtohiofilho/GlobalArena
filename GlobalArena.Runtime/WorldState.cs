@@ -98,7 +98,8 @@ public sealed partial class WorldState
     /// no starting population policy or automatic placement is embedded.
     /// No transport, money, exploration or movement replay is deployed.</summary>
     public static WorldState CreateSuefBound(SuefPreparedWorldGeography geography,
-        CivilizationRuntimeState civilizations, PhysicalWorkerRuntimeState founders)
+        CivilizationRuntimeState civilizations, PhysicalWorkerRuntimeState founders,
+        SuefNutritionPolicy? nutrition = null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(civilizations);
@@ -122,7 +123,11 @@ public sealed partial class WorldState
         }
         return new WorldState(0UL,binding,civilizations,StrategicTerritoryRuntimeState.Empty,
             BaselineDiplomacyRuntimeState.Empty,EconomyRuntimeState.Empty,PopulationRuntimeState.Uninitialized,
-            WarfareRuntimeState.Empty,founders,suefExploration:SuefExplorationRuntimeState.Create(geography,founders));
+            WarfareRuntimeState.Empty,founders,
+            humanEfficiency:nutrition is null?null:new FoundationHumanEfficiencyRuntimeState(
+                0UL,nutrition.Conversion,nutrition.BetaNumerator,nutrition.BetaDenominator,
+                Array.Empty<FoundationWorkerEfficiencyRecord>(),appliesToProduction:true,inheritsNewbornEfficiency:true),
+            suefExploration:SuefExplorationRuntimeState.Create(geography,founders));
     }
 
     public WorldState BindToWorld(
@@ -419,7 +424,8 @@ public sealed partial class WorldState
     private WorldState CopyWithHumanEfficiency(FoundationHumanEfficiencyRuntimeState efficiency)
         => new WorldState(Revision, WorldBinding, Civilizations, Territory, Diplomacy,
             Economy, Population, Warfare, Workers, Transport, Treasury, CityResidences,
-            EdgeTravels, Constructions, WorkerOrders, ProductiveInfrastructure, PurchasedDemography, efficiency);
+            EdgeTravels, Constructions, WorkerOrders, ProductiveInfrastructure, PurchasedDemography, efficiency,
+            SuefExploration,SuefEconomicCloseDigest);
 
     public WorldState WithWorkers(PhysicalWorkerRuntimeState workers)
     {
@@ -1065,7 +1071,10 @@ public sealed partial class WorldState
         if (HumanEfficiency is { } efficiency)
         {
             var ownersByWorker = workerState.Workers.ToDictionary(w => w.Id, w => w.Owner);
-            if (!treasuryState.IsInitialized || !workerState.HasAuthoritativeOccupations ||
+            bool suefNutrition=worldBinding?.IsSuefWorld==true;
+            if ((!treasuryState.IsInitialized && !(suefNutrition && revision==0UL && efficiency.SourceCycle==0UL)) ||
+                (suefNutrition && (!efficiency.AppliesToProduction || !efficiency.InheritsNewbornEfficiency)) ||
+                !workerState.HasAuthoritativeOccupations ||
                 efficiency.SourceCycle > treasuryState.LastSettledEconomicCycleOrdinal ||
                 efficiency.Records.Any(r => !ownersByWorker.TryGetValue(r.Worker, out var owner) || owner != r.Owner) ||
                  efficiency.Inherited.Any(r => !ownersByWorker.TryGetValue(r.Worker, out var owner) || owner != r.Owner))
@@ -1139,7 +1148,7 @@ public sealed partial class WorldState
         // transition may install economic or movement ledgers in genesis.
         if (worldBinding?.IsSuefWorld==true && (transportState.IsInitialized ||
             cityState.IsInitialized ||
-            WorkerOrders.IsInitialized || HumanEfficiency is not null))
+            WorkerOrders.IsInitialized))
             throw new InvalidOperationException("SUEF genesis does not admit legacy runtime ledgers.");
         if (worldBinding?.IsSuefWorld==true)
         {

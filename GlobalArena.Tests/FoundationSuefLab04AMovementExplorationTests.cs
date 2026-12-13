@@ -1500,6 +1500,54 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(moved10GB.Hash,genesisHasher.Compute(moved10GB.State));
         Assert.Throws<ArgumentOutOfRangeException>(()=>moved10GB.ReadNutrition(0UL,11UL,25UL));
         Console.WriteLine("RECA1 actual_food=true conserved=true prior_close=true replay_equal=true read_only=true");
+
+        // REC-A2: opt-in canonical closing H and purchased birth inheritance.
+        // Same real G48, sites, six foods and price rules; no second solver.
+        var nutritionPolicyA2=new SuefNutritionPolicy(1_000_000UL,11UL,25UL);
+        var nutritionGenesisA2=SuefGenesisExploration.Create(preparedWorld,roster09L,primaryRoster10GB,nutritionPolicyA2);
+        Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefNutritionFormatVersion,genesisHasher.Compute(nutritionGenesisA2.Current).FormatVersion);
+        Assert.All(primaryRoster10GB.Workers,w=>Assert.Equal(new System.Numerics.BigInteger(1_000_000),
+            nutritionGenesisA2.Current.HumanEfficiency!.ReadProductionEfficiency(w,0UL)));
+        Assert.NotEqual(genesisHasher.Compute(primaryGenesis10GB.Current),genesisHasher.Compute(nutritionGenesisA2.Current));
+        var nutritionProviderA2=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
+            primaryProduction:primary10GB,purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL));
+        var nutritionSessionA2=new SuefConsecutiveEconomicSession(nutritionGenesisA2,speed10GB,
+            nutritionProviderA2,settlement10GB,cycle10GB);
+        var firstA2=nutritionSessionA2.Advance(new[]{move10GB});
+        Assert.Equal(moved10GB.Witness.Supply.ToArray(),firstA2.Witness.Supply.ToArray());
+        var ledgerA2=firstA2.State.HumanEfficiency!;
+        Assert.Equal(1UL,ledgerA2.SourceCycle);
+        Assert.Equal(firstA2.ReadNutrition(1_000_000UL,11UL,25UL).Records.ToArray(),ledgerA2.Records.ToArray());
+        Assert.Empty(ledgerA2.Inherited);
+        Assert.True(firstA2.State.Treasury.Get(founderOwner).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(3UL));
+        var secondA2=nutritionSessionA2.Advance(Array.Empty<SuefFounderStep>(),
+            growthOrders:new[]{new SuefGrowthPurchaseOrder(founderOwner,2UL)});
+        var closeLedgerA2=secondA2.State.HumanEfficiency!;
+        Assert.Equal(2UL,closeLedgerA2.SourceCycle);
+        Assert.Equal(secondA2.ReadNutrition(1_000_000UL,11UL,25UL).Records.ToArray(),closeLedgerA2.Records.ToArray());
+        var parentsA2=Assert.Single(secondA2.Witness.GrowthReservations).Parents;
+        Assert.Equal(2,closeLedgerA2.Inherited.Count);
+        Assert.Equal(parentsA2.Select(p=>p.Worker),closeLedgerA2.Inherited.Select(r=>r.Origin));
+        foreach(var child in closeLedgerA2.Inherited)
+        {
+            Assert.Equal(Assert.Single(closeLedgerA2.Records,r=>r.Worker==child.Origin).EfficiencyMicro,child.EfficiencyMicro);
+            Assert.Equal(child.EfficiencyMicro,closeLedgerA2.ReadProductionEfficiency(
+                Assert.Single(secondA2.State.Workers.Workers,w=>w.Id==child.Worker),2UL));
+            Assert.DoesNotContain(secondA2.Witness.Timeline,s=>s.Worker==child.Worker);
+        }
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(3UL),
+            secondA2.State.Treasury.Get(founderOwner).TotalDemographicPurchaseDebitsScaled);
+        using var nutritionArchiveA2=new MemoryStream();
+        SuefEconomicReplayArchive.Write(nutritionArchiveA2,nutritionSessionA2);
+        var restoredA2=SuefEconomicReplayArchive.Read(new MemoryStream(nutritionArchiveA2.ToArray()),
+            preparedWorld,speed10GB,nutritionProviderA2,settlement10GB,cycle10GB);
+        Assert.Equal(secondA2.Hash,genesisHasher.Compute(restoredA2.Current));
+        var thirdA2=nutritionSessionA2.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(thirdA2.Hash,restoredA2.Advance(Array.Empty<SuefFounderStep>()).Hash);
+        Assert.Empty(thirdA2.State.HumanEfficiency!.Inherited);
+        Assert.Equal(thirdA2.State.Workers.Workers.Count,thirdA2.State.HumanEfficiency.Records.Count);
+        Assert.Equal(thirdA2.ReadNutrition(1_000_000UL,11UL,25UL).Records.ToArray(),thirdA2.State.HumanEfficiency.Records.ToArray());
+        Console.WriteLine("RECA2 canonical=true paid_inheritance=true own_diet=true replay_equal=true opt_in=true");
         Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(primaryArchive10GB.ToArray()),
             preparedWorld,speed10GB,provider09P,settlement10GB,cycle10GB));
         Assert.Equal(primarySession10GB.Advance(Array.Empty<SuefFounderStep>()).Hash,

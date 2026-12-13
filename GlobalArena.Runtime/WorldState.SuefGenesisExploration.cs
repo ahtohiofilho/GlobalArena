@@ -6,6 +6,9 @@ namespace GlobalArena.Runtime;
 public readonly record struct SuefFounderStep(CivilizationId Owner, PhysicalWorkerId Worker,
     PhysicalTacticalTileId Origin, PhysicalTacticalTileId Target);
 
+// Explicit experimental nutrition calibration; never an implicit game default.
+public sealed record SuefNutritionPolicy(ulong Conversion,ulong BetaNumerator,ulong BetaDenominator);
+
 public sealed partial class WorldState
 {
     /// <summary>Runtime laboratory session derived only from explicit bound genesis and
@@ -28,9 +31,9 @@ public sealed partial class WorldState
         public WorldState Current { get; private set; }
 
         private SuefGenesisExploration(SuefPreparedWorldGeography geography,
-            CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders)
+            CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition=null)
         {
-            Genesis=WorldState.CreateSuefBound(geography,civilizations,founders);
+            Genesis=WorldState.CreateSuefBound(geography,civilizations,founders,nutrition);
             Current=Genesis;
             _geography=geography;
             _primaryRegions=new(()=>{
@@ -50,8 +53,8 @@ public sealed partial class WorldState
         }
 
         public static SuefGenesisExploration Create(SuefPreparedWorldGeography geography,
-            CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders) =>
-            new(geography,civilizations,founders);
+            CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition=null) =>
+            new(geography,civilizations,founders,nutrition);
 
         public static SuefGenesisExploration Replay(SuefPreparedWorldGeography geography,
             CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,
@@ -72,7 +75,9 @@ public sealed partial class WorldState
         {
             // Preserve the original genesis. Each scout's path is independent;
             // reconstruct additional scouts at their authoritative natal node.
-            var fork=new SuefGenesisExploration(_geography,Genesis.Civilizations,Genesis.Workers);
+            var nutrition=Genesis.HumanEfficiency is { } h
+                ? new SuefNutritionPolicy(h.SubsistenceMicroPerWholeGood,h.BetaNumerator,h.BetaDenominator):null;
+            var fork=new SuefGenesisExploration(_geography,Genesis.Civilizations,Genesis.Workers,nutrition);
             foreach(var child in Current.Workers.Workers.Where(w=>!fork._scouts.ContainsKey(w.Id)))
                 fork.RegisterNewScout(child,child.NatalNode??throw new InvalidOperationException("Missing newborn origin."));
             foreach(var step in _acceptedSteps)
@@ -117,6 +122,12 @@ public sealed partial class WorldState
                 published.Treasury.LastSettledEconomicCycleOrdinal!=published.Revision ||
                 published.SuefEconomicCloseDigest is null)
                 throw new InvalidOperationException("Publication must match exact ending fork.");
+            if ((ending.HumanEfficiency is null)!=(published.HumanEfficiency is null) ||
+                (published.HumanEfficiency is { } efficiency &&
+                    (efficiency.SourceCycle!=published.Revision ||
+                     efficiency.Records.Count!=ending.Workers.Workers.Count ||
+                     efficiency.Inherited.Count!=published.Workers.Workers.Count-ending.Workers.Workers.Count)))
+                throw new InvalidOperationException("Publication must include exact closing nutrition and newborn cohort.");
             var children=published.Workers.Workers.Skip(ending.Workers.Workers.Count).ToArray();
             if(children.Length>0 && (!published.PurchasedDemography.IsInitialized ||
                 children.Any(w=>w.NatalNode!=w.TacticalTileId || w.Activity!=PhysicalWorkerActivity.Other ||
