@@ -2082,6 +2082,48 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             Assert.Equal(actual10H.UnitVisible.Concat(actual10H.CommercialVisible).Distinct()
                 .OrderBy(n=>n.FineStrategicCellId.Value).ToArray(),actual10H.Visible.ToArray());
         }
+        // REC-E2: use already accepted mixed routes; no new world or close.
+        var tradeCartographyE2=new SuefPlayerCartography(preparedWorld);
+        foreach(var ownerE2 in roster09L.Civilizations)
+        {
+            var disclosedE2=riverSight10H.For(ownerE2).Visible.Select(t=>t.FineStrategicCellId).ToHashSet();
+            var actualE2=tradeCartographyE2.ReadTradeSegments(ownerE2,disclosedE2,paidBuild10F);
+            var expectedE2=new Dictionary<(FoundationMixedLocation,FoundationMixedLocation,FoundationMixedFreightLinkKind),System.Numerics.BigInteger>();
+            foreach(var sale in paidBuild10F.Economic.Result.Market.Sales.Where(s=>s.Seller==ownerE2&&s.GoodsMicro>0UL))
+            {
+                var cargo=paidBuild10F.Economic.Policy.Cargo.CargoMicro(sale.Commodity,sale.GoodsMicro);
+                if(cargo==0UL) continue;
+                foreach(var routeLinkE2 in sale.Route.Links)
+                {
+                    bool ordered=(byte)routeLinkE2.A.Kind<(byte)routeLinkE2.B.Kind || (routeLinkE2.A.Kind==routeLinkE2.B.Kind&&routeLinkE2.A.Ordinal<routeLinkE2.B.Ordinal);
+                    var key=ordered?(routeLinkE2.A,routeLinkE2.B,routeLinkE2.Kind):(routeLinkE2.B,routeLinkE2.A,routeLinkE2.Kind);
+                    expectedE2[key]=expectedE2.GetValueOrDefault(key)+cargo;
+                }
+            }
+            Assert.Equal(expectedE2.Count,actualE2.Count);
+            Assert.All(actualE2,s=>{
+                Assert.Equal(expectedE2[(s.A.Location,s.B.Location,s.Kind)],s.CargoMicro);
+                foreach(var point in new[]{s.A,s.B})
+                    if(point.Location.Kind==FoundationMixedLocationKind.RiverEdge)
+                    {
+                        Assert.Null(point.Tile);
+                        Assert.NotNull(point.From); Assert.NotNull(point.To);
+                        var ends=topology.Edges[checked((int)point.Location.Ordinal-1)].IncidentCellIds;
+                        Assert.All(ends,id=>Assert.Contains(id,disclosedE2));
+                        var shared=preparedWorld.PhysicalGeometry.GetCell(ends[0]).BoundaryVertexIds
+                            .Intersect(preparedWorld.PhysicalGeometry.GetCell(ends[1]).BoundaryVertexIds)
+                            .OrderBy(v=>v.Value).ToArray();
+                        Assert.Equal(shared[0],point.From!.Value);
+                        Assert.Equal(shared[1],point.To!.Value);
+                    }
+                    else Assert.Contains(point.Tile!.Value.FineStrategicCellId,disclosedE2);
+            });
+            Assert.Empty(tradeCartographyE2.ReadTradeSegments(ownerE2,new HashSet<StrategicCellId>(),paidBuild10F));
+            Assert.Empty(tradeCartographyE2.ReadTradeSegments(ownerE2,disclosedE2,null));
+        }
+        Assert.Empty(tradeCartographyE2.ReadTradeSegments(founderOwner,
+            expired10H.Visible.Select(t=>t.FineStrategicCellId).ToHashSet(),paused10H));
+        Console.WriteLine("RECE2 accepted_links=true owner_only=true cargo=true river_geometry=true fog=true expiry=true");
         Assert.Throws<InvalidOperationException>(()=>SuefVisibilitySnapshot.Build(paidBuild10F.State,preparedWorld,paidFirst10F));
         using var sightArchive10H=new MemoryStream();
         SuefEconomicReplayArchive.Write(sightArchive10H,sightSession10H);

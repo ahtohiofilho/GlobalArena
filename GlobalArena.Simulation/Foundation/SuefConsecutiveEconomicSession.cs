@@ -45,6 +45,7 @@ internal sealed class SuefConsecutiveEconomicSession
     internal bool IsKnownConstructionSite(CivilizationId owner,PhysicalTacticalEdgeId edge,PhysicalTacticalTileId node,StrategicCellId? riverBank=null)=>
         _physical.IsKnownConstructionSite(owner,edge,node,riverBank);
     internal IReadOnlyList<SuefFirstEconomicPublication> Accepted=>Array.AsReadOnly(_accepted.ToArray());
+    internal SuefFirstEconomicPublication? LatestAccepted=>_previous;
 
     // Inspect only the last actual accepted close. No hypothetical parent
     // input, counter mutation, newborn insertion or new journal event.

@@ -1,3 +1,4 @@
+using System.Numerics;
 using GlobalArena.World;
 using GlobalArena.Runtime;
 
@@ -18,6 +19,12 @@ internal sealed record SuefMapProductiveAsset(FoundationProductiveTarget Target,
 internal sealed record SuefMapEdgeAsset(PhysicalTacticalEdgeId Edge,StrategicCellId? RiverBank,
     PhysicalTacticalTileId A,PhysicalTacticalTileId B,StrategicVertexId From,StrategicVertexId To,
     PhysicalTacticalTileId? PortLand,SuefInfrastructurePhase Phase);
+// Actual accepted seller traversals, aggregated by undirected physical link.
+// The cargo unit is the bound common transport conversion, not raw goods.
+internal sealed record SuefMapTradePoint(FoundationMixedLocation Location,
+    PhysicalTacticalTileId? Tile,StrategicVertexId? From,StrategicVertexId? To);
+internal sealed record SuefMapTradeSegment(SuefMapTradePoint A,SuefMapTradePoint B,
+    FoundationMixedFreightLinkKind Kind,BigInteger CargoMicro);
 internal sealed record SuefPlayerMap(ulong Turn,GoldbergParameters Physical,
     GoldbergParameters Regional,IReadOnlyList<SuefMapTile> Tiles,
     IReadOnlyList<SuefMapVertex> PhysicalVertices,IReadOnlyList<SuefMapRegion> Regions,
@@ -25,6 +32,7 @@ internal sealed record SuefPlayerMap(ulong Turn,GoldbergParameters Physical,
 {
     internal IReadOnlyList<SuefMapProductiveAsset> ProductiveAssets { get; init; }=Array.Empty<SuefMapProductiveAsset>();
     internal IReadOnlyList<SuefMapEdgeAsset> EdgeAssets { get; init; }=Array.Empty<SuefMapEdgeAsset>();
+    internal IReadOnlyList<SuefMapTradeSegment> TradeSegments { get; init; }=Array.Empty<SuefMapTradeSegment>();
 }
 
 /// <summary>Trusted projection helper, called only with the bound player's
@@ -47,7 +55,56 @@ internal sealed class SuefPlayerCartography
             .ToDictionary(e=>e.Residual.Edge);
     }
 
-    internal SuefPlayerMap Project(SuefPlayerSnapshot snapshot,long riverCutoffRaw)
+    internal IReadOnlyList<SuefMapTradeSegment> ReadTradeSegments(CivilizationId owner,
+        IReadOnlySet<StrategicCellId> disclosed,SuefFirstEconomicPublication? close)
+    {
+        if(close is null) return Array.Empty<SuefMapTradeSegment>();
+        var topology=_geography.Surface.Source.World.PhysicalTopology;
+        var fine=_geography.PhysicalGeometry;
+        var points=new Dictionary<FoundationMixedLocation,SuefMapTradePoint?>();
+        SuefMapTradePoint? Point(FoundationMixedLocation location)
+        {
+            if(points.TryGetValue(location,out var prior)) return prior;
+            SuefMapTradePoint? point=null;
+            if(location.Kind==FoundationMixedLocationKind.RiverEdge)
+            {
+                var ends=topology.Edges[checked((int)location.Ordinal-1)].IncidentCellIds;
+                if(ends.All(disclosed.Contains))
+                {
+                    var shared=fine.GetCell(ends[0]).BoundaryVertexIds.Intersect(fine.GetCell(ends[1]).BoundaryVertexIds)
+                        .OrderBy(v=>v.Value).ToArray();
+                    if(shared.Length!=2) throw new InvalidOperationException("Trade river requires canonical shared edge.");
+                    point=new(location,null,shared[0],shared[1]);
+                }
+            }
+            else if(location.Kind is FoundationMixedLocationKind.GroundTile or FoundationMixedLocationKind.SeaTile)
+            {
+                var id=new StrategicCellId(location.Ordinal);
+                if(disclosed.Contains(id)) point=new(location,new PhysicalTacticalTileId(topology.Parameters,id),null,null);
+            }
+            else throw new InvalidOperationException("Unsupported trade location.");
+            points.Add(location,point);
+            return point;
+        }
+        var loads=new Dictionary<(FoundationMixedLocation A,FoundationMixedLocation B,FoundationMixedFreightLinkKind Kind),BigInteger>();
+        foreach(var sale in close.Economic.Result.Market.Sales.Where(s=>s.Seller==owner&&s.GoodsMicro>0UL))
+        {
+            var cargo=close.Economic.Policy.Cargo.CargoMicro(sale.Commodity,sale.GoodsMicro);
+            if(cargo==0UL) continue;
+            foreach(var link in sale.Route.Links)
+            {
+                if(Point(link.A) is null || Point(link.B) is null) continue;
+                bool ordered=(byte)link.A.Kind<(byte)link.B.Kind || (link.A.Kind==link.B.Kind&&link.A.Ordinal<link.B.Ordinal);
+                var key=ordered?(link.A,link.B,link.Kind):(link.B,link.A,link.Kind);
+                loads[key]=loads.GetValueOrDefault(key)+cargo;
+            }
+        }
+        return Array.AsReadOnly(loads.OrderBy(p=>p.Key.A.Kind).ThenBy(p=>p.Key.A.Ordinal)
+            .ThenBy(p=>p.Key.B.Kind).ThenBy(p=>p.Key.B.Ordinal).ThenBy(p=>p.Key.Kind)
+            .Select(p=>new SuefMapTradeSegment(points[p.Key.A]!,points[p.Key.B]!,p.Key.Kind,p.Value)).ToArray());
+    }
+
+    internal SuefPlayerMap Project(SuefPlayerSnapshot snapshot,long riverCutoffRaw,SuefFirstEconomicPublication? close=null)
     {
         if(riverCutoffRaw<=0L) throw new ArgumentOutOfRangeException(nameof(riverCutoffRaw));
         var topology=_geography.Surface.Source.World.PhysicalTopology;
@@ -119,6 +176,7 @@ internal sealed class SuefPlayerCartography
         return new(snapshot.Turn,topology.Parameters,_geography.RegionalTopology.Parameters,
             Array.AsReadOnly(tiles),Vertices(fine,tiles.SelectMany(t=>t.Boundary)),
             Array.AsReadOnly(regions),Vertices(coarse,regions.SelectMany(r=>r.Boundary)),
-            Array.AsReadOnly(rivers)) {ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly()};
+            Array.AsReadOnly(rivers)) {ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly(),
+                TradeSegments=ReadTradeSegments(snapshot.Owner,disclosed,close)};
     }
 }
