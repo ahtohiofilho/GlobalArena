@@ -384,11 +384,13 @@ public partial class SuefLab : Control
         _groundCancelWork.Disabled=!_state.PendingGroundWork.Any(o=>o.Worker==_selected);
         var projects=choice is null?Array.Empty<FoundationConstructionProject>():
             _state.OwnGroundProjects.Where(p=>p.Edge==choice.Edge && p.SuefRiverBank==choice.RiverBank).ToArray();
+        var stock=choice is null?null:_state.OwnCapital.SingleOrDefault(p=>p.Edge==choice.Edge && p.RiverBank==choice.RiverBank);
         _groundReadout.Text="Known ground, maritime and navigable river-bank connections.\n"+
             (choice?.RiverBank is { } bank?$"River port on bank {bank.Value}.\n":"")+
             (choice?.IsCoastal==true?"Maritime port (land-sea edge).\n":"")+
             (draft is null?"":$"Draft funding: {FormatMicro(draft.MoneyMicro)}\n")+
-            string.Join("\n",projects.Select(p=>$"Capital {FormatMicro(p.FundedMoneyMicro)} | work {p.CompletedWorkMicro}/{p.RequiredWorkMicro}"+(p.IsActivated?" (active)":" (funded)")))+
+            (stock is null?"":$"Surviving capital: {FormatMicro(stock.SurvivingMoneyMicro)} / {FormatMicro(stock.CommissionedMoneyMicro)} commissioned\n")+
+            string.Join("\n",projects.Select(p=>$"Project funding {FormatMicro(p.FundedMoneyMicro)} | work {p.CompletedWorkMicro}/{p.RequiredWorkMicro}"+(p.IsActivated?" (completed)":" (funded)")))+
             "\nFunding debits at End Turn; assigned work activates completed capital.";
     }
 
@@ -434,9 +436,11 @@ public partial class SuefLab : Control
         var drafts=_state.PendingProductiveFunding.Where(o=>o.Target.Node==worker.Tile)
             .Select(o=>$"{ProductiveName(o.Target)}: {FormatMicro(o.MoneyMicro)} pending");
         var projects=_state.OwnProductiveProjects.Where(p=>p.Target.Node==worker.Tile)
-            .Select(p=>$"{ProductiveName(p.Target)}: {FormatMicro(p.FundedMoneyMicro)} | work {p.CompletedWorkMicro}/{p.RequiredWorkMicro}"+(p.IsActivated?" (active)":" (funded)"));
+            .Select(p=>$"{ProductiveName(p.Target)}: project funding {FormatMicro(p.FundedMoneyMicro)} | work {p.CompletedWorkMicro}/{p.RequiredWorkMicro}"+(p.IsActivated?" (completed)":" (funded)"));
+        var stocks=_state.OwnCapital.Where(p=>p.Target?.Node==worker.Tile)
+            .Select(p=>$"{ProductiveName(p.Target!.Value)}: surviving capital {FormatMicro(p.SurvivingMoneyMicro)} / {FormatMicro(p.CommissionedMoneyMicro)} commissioned");
         _investmentReadout.Text=$"Tile {worker.Tile.FineStrategicCellId.Value}\n"+
-            string.Join("\n",drafts.Concat(projects))+
+            string.Join("\n",stocks.Concat(drafts).Concat(projects))+
             "\nFunding debits at End Turn. No output benefit until work is complete.\n"+
             "Work applies this turn only. Canceling a funding draft also cancels its assignments.";
     }

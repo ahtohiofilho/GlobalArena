@@ -25,6 +25,14 @@ internal sealed record SuefPlayerProductionChoice(PhysicalWorkerOccupation Occup
 internal sealed record SuefPlayerProductiveWork(PhysicalWorkerId Worker,FoundationProductiveTarget Target);
 internal sealed record SuefPlayerGroundChoice(PhysicalTacticalEdgeId Edge,PhysicalTacticalTileId Neighbor,bool CanFund,bool CanWork,bool IsCoastal=false,StrategicCellId? RiverBank=null);
 internal sealed record SuefPlayerGroundWork(PhysicalWorkerId Worker,PhysicalTacticalEdgeId Edge,StrategicCellId? RiverBank=null);
+internal sealed record SuefPlayerCapital(SuefCapitalAssetKey Asset,ulong CommissionedMoneyMicro,ulong SurvivingMoneyMicro)
+{
+    // Presentation exposes only the established physical identities.
+    // The Runtime ledger key remains internal to the kernel.
+    internal FoundationProductiveTarget? Target=>Asset.Target;
+    internal PhysicalTacticalEdgeId? Edge=>Asset.Edge;
+    internal StrategicCellId? RiverBank=>Asset.RiverBank;
+}
 internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInteger CashScaled,
     IReadOnlyList<SuefPlayerTile> Tiles,IReadOnlyList<SuefPlayerWorker> Workers,
     IReadOnlyList<SuefFounderStep> PendingMoves)
@@ -34,6 +42,7 @@ internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInt
     internal IReadOnlyList<SuefPlayerProductiveWork> PendingProductiveWork { get; init; }=Array.Empty<SuefPlayerProductiveWork>();
     internal IReadOnlyList<SuefEdgeFundingOrder> PendingGroundFunding { get; init; }=Array.Empty<SuefEdgeFundingOrder>();
     internal IReadOnlyList<SuefPlayerGroundWork> PendingGroundWork { get; init; }=Array.Empty<SuefPlayerGroundWork>();
+    internal IReadOnlyList<SuefPlayerCapital> OwnCapital { get; init; }=Array.Empty<SuefPlayerCapital>();
     internal IReadOnlyList<FoundationConstructionProject> OwnGroundProjects { get; init; }=Array.Empty<FoundationConstructionProject>();
     internal IReadOnlyList<FoundationProductiveConstructionProject> OwnProductiveProjects { get; init; }=Array.Empty<FoundationProductiveConstructionProject>();
 }
@@ -79,6 +88,17 @@ internal sealed class SuefPlayerSession
     {
         if(!ReferenceEquals(_session.Current,_opening))
             throw new InvalidOperationException("Player session no longer owns its accepted opening.");
+    }
+
+    // One aggregate per commissioned asset, never an invented allocation
+    // of damage to individual historical projects. Pending work is separate.
+    internal static IReadOnlyList<SuefPlayerCapital> ReadOwnCapital(WorldState opening,CivilizationId owner,
+        SuefSurvivingCapitalLedger? detached=null)
+    {
+        return Array.AsReadOnly(SuefSurvivingCapitalLedger.Commissioned(opening.Constructions,opening.ProductiveInfrastructure)
+            .Where(p=>p.Key.Owner==owner)
+            .Select(p=>new SuefPlayerCapital(p.Key,p.Value,SuefCapitalRead.Surviving(opening,p.Key,p.Value,detached)))
+            .ToArray());
     }
 
     internal SuefPlayerSnapshot Snapshot()
@@ -128,6 +148,7 @@ internal sealed class SuefPlayerSession
                 PendingProductiveWork=Array.AsReadOnly(_productiveWork),
                 PendingGroundFunding=Array.AsReadOnly(_groundFunding),
                 PendingGroundWork=Array.AsReadOnly(_groundWork),
+                OwnCapital=ReadOwnCapital(_opening,Owner),
                 OwnGroundProjects=Array.AsReadOnly(_opening.Constructions.Projects.Where(p=>p.Investor==Owner).ToArray()),
                 OwnProductiveProjects=Array.AsReadOnly(_opening.ProductiveInfrastructure.Projects
                     .Where(p=>p.Investor==Owner).ToArray())
