@@ -4540,6 +4540,85 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         }
         Console.WriteLine("RECC6B signed_balance=true full_burden=true blocked_budget=true recovery_contract=true replay=true opt_in=true");
 
+        // REC-C6C: reuse the known co-located foreign food supplier and
+        // idle buyer scenario. Both experimental authorities are enabled;
+        // actual receipts, not a synthetic negative cash setter, create debt.
+        var coupledProviderC6C=new SuefBoundNaturalLogistics(preparedWorld,providerA5.Policy,
+            primaryProduction:mineralPrimary10GC,
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL),inventoryDemand:policyB1,
+            capitalTrackingInertiaDenominator:10UL,capitalLossPreviewPolicy:livePolicyC5C,
+            settleExperimentalMaintenance:true);
+        var coupledC6C=new SuefConsecutiveEconomicSession(
+            SuefGenesisExploration.Create(preparedWorld,roster09L,peopleA4C,nutritionPolicyA2),
+            speed10GB,coupledProviderC6C,settlement10GC,cycle10GC);
+        var coupledFirstC6C=coupledC6C.Advance(Array.Empty<SuefFounderStep>(),
+            activityOrders:new[]{new SuefLocalActivityOrder(founderOwner,first09L,nodeA4C,PhysicalWorkerActivity.Other)});
+        Assert.Equal(idleA4C.Witness.Lines.ToArray(),coupledFirstC6C.Witness.Lines.ToArray());
+        var debtorC6C=coupledFirstC6C.State.Treasury.Get(founderOwner);
+        Assert.True(debtorC6C.CashScaled.Sign<0);
+        Assert.Equal(-debtorC6C.TotalSuefMaintenanceDebitsScaled,debtorC6C.CashScaled);
+        Assert.Empty(coupledFirstC6C.State.SuefCapitalTracking!.Entries);
+        var farmC6C=new FoundationProductiveTarget(nodeA4C,FoundationProductiveActivity.Agriculture);
+        var mineC6C=new FoundationProductiveTarget(nodeA4C,FoundationProductiveActivity.Mining,depositA4C.Mineral);
+        Assert.False(coupledC6C.PreviewGrowthBudget(founderOwner).Quote(0).CanAddOne);
+        Assert.Throws<InvalidOperationException>(()=>coupledC6C.Advance(Array.Empty<SuefFounderStep>(),
+            growthOrders:new[]{new SuefGrowthPurchaseOrder(founderOwner,1UL)}));
+        Assert.Throws<InvalidOperationException>(()=>coupledC6C.Advance(Array.Empty<SuefFounderStep>(),
+            productiveFunding:new[]{new SuefProductiveFundingOrder(founderOwner,mineC6C,1UL)}));
+        Assert.Same(coupledFirstC6C.State,coupledC6C.Current);
+        // The foreign supplier earned a surplus from the actual foreign
+        // receipts. Use at most its earned budget; no opening subsidy.
+        var supplierCashC6C=coupledFirstC6C.State.Treasury.Get(otherOwner09L).CashScaled;
+        ulong farmMoneyC6C=checked((ulong)System.Numerics.BigInteger.Min(100_000UL,
+            supplierCashC6C/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro));
+        Assert.True(farmMoneyC6C>=1_000UL);
+        var coupledSecondC6C=coupledC6C.Advance(Array.Empty<SuefFounderStep>(),
+            productiveFunding:new[]{new SuefProductiveFundingOrder(otherOwner09L,farmC6C,farmMoneyC6C)},
+            productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(farmerA4C.Id,1UL)});
+        Assert.True(Assert.Single(coupledSecondC6C.State.ProductiveInfrastructure.Projects).IsActivated);
+        var farmKeyC6C=new SuefCapitalAssetKey(otherOwner09L,farmC6C,null,null);
+        Assert.Equal(farmMoneyC6C,coupledSecondC6C.State.SuefCapitalTracking!.Read(farmKeyC6C,farmMoneyC6C).SurvivingMoneyMicro);
+        Assert.True(coupledSecondC6C.State.Treasury.Get(founderOwner).CashScaled.Sign<0);
+        var coupledThirdC6C=coupledC6C.Advance(Array.Empty<SuefFounderStep>(),
+            occupationOrders:new[]{new SuefLocalOccupationOrder(founderOwner,first09L,nodeA4C,
+                PhysicalWorkerOccupation.Mining,oreA4C)});
+        Assert.Contains(coupledThirdC6C.Witness.Supply,l=>l.Owner==founderOwner&&l.Commodity==oreA4C&&l.CapacityMicroPerTurn>0UL);
+        Assert.Contains(coupledThirdC6C.Witness.Lines,l=>l.Buyer==founderOwner&&l.Seller==otherOwner09L&&
+            l.Commodity==depositA4C.Crop&&l.GoodsMicro>0UL);
+        var farmStockC6C=coupledThirdC6C.State.SuefCapitalTracking!.Read(farmKeyC6C,farmMoneyC6C);
+        Assert.True(farmStockC6C.CumulativeLossMoneyMicro>0UL);
+        var farmAuditC6C=Assert.Single(SuefCapitalLossAudit.Read(coupledThirdC6C,weightsC3B,inertiaC3B).Assets,
+            a=>a.Asset.Target==farmC6C&&a.Asset.Owner==otherOwner09L);
+        Assert.Equal(farmAuditC6C.Step.LostCapitalMicro,farmStockC6C.CumulativeLossMoneyMicro);
+        Assert.Equal(farmAuditC6C.Step.Residual.Numerator,farmStockC6C.ResidualNumerator);
+        Assert.Equal(coupledThirdC6C.State.SuefCapitalTracking.Entries.ToArray(),
+            SuefVerifiedCapitalLossTransition.Preview(coupledSecondC6C.State,coupledThirdC6C).Entries.ToArray());
+        // Exact per-cycle cash and capital conservation: material damage
+        // is not a cash charge and operating deficit is not a second loss.
+        System.Numerics.BigInteger PriorMaintenanceC6C(CivilizationId owner,int i)=>
+            i==0?System.Numerics.BigInteger.Zero:coupledC6C.Accepted[i-1].State.Treasury.Get(owner).TotalSuefMaintenanceDebitsScaled;
+        for(int i=0;i<coupledC6C.Accepted.Count;i++)
+        {
+            var close=coupledC6C.Accepted[i];
+            foreach(var f in close.Sustainability!.Finances)
+            {
+                var a=close.State.Treasury.Get(f.Owner);
+                Assert.Equal(f.NetBalanceScaled,a.CashScaled);
+                Assert.Equal(f.BurdenScaled,a.TotalSuefMaintenanceDebitsScaled-PriorMaintenanceC6C(f.Owner,i));
+                Assert.Equal(a.TotalSettledEconomicIncomeScaled,a.CashScaled+a.TotalInfrastructureInvestmentScaled+
+                    a.TotalDemographicPurchaseDebitsScaled+a.TotalSuefMaintenanceDebitsScaled);
+            }
+        }
+        using var coupledArchiveC6C=new MemoryStream();
+        SuefEconomicReplayArchive.Write(coupledArchiveC6C,coupledC6C);
+        var coupledReplayC6C=SuefEconomicReplayArchive.Read(new MemoryStream(coupledArchiveC6C.ToArray()),
+            preparedWorld,speed10GB,coupledProviderC6C,settlement10GC,cycle10GC);
+        Assert.Equal(coupledC6C.Accepted.Select(p=>p.Hash).ToArray(),coupledReplayC6C.Accepted.Select(p=>p.Hash).ToArray());
+        Assert.Equal(coupledThirdC6C.State.Treasury.Accounts.ToArray(),coupledReplayC6C.Current.Treasury.Accounts.ToArray());
+        Assert.Equal(coupledThirdC6C.State.SuefCapitalTracking.Entries.ToArray(),coupledReplayC6C.Current.SuefCapitalTracking!.Entries.ToArray());
+        Console.WriteLine("RECC6C actual_negative=true spending_blocked=true production_resumed=true material_loss=true full_burden=true no_double_penalty=true coupled_replay=true");
+
+
 
 
 
