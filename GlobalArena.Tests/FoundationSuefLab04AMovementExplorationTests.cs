@@ -2355,6 +2355,60 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Same(stateA3,sessionA3.Current);
         Console.WriteLine("RECA3A production_prior_h=true growth_current_parent_h=true read_only=true");
 
+        // REC-A3B: reuse the isolated H-active opening. The single own
+        // producer makes the capital gain and residual loss auditable.
+        Assert.NotEqual(new System.Numerics.BigInteger(1_000_000UL),parentHA3);
+        ulong capitalMoneyA3B=Math.Min(500_000UL,checked((ulong)(stateA3.Treasury.Get(founderOwner).CashScaled/
+            GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)));
+        Assert.True(capitalMoneyA3B>0UL);
+        var capitalPlanA3B=sessionA3.PlanGrowthOnEvents(founderOwner,ulong.MaxValue,0,1,
+            productiveMoneyMicro:capitalMoneyA3B,maxProductiveChecks:1);
+        var capitalCandidateA3B=capitalPlanA3B.ProductiveCandidate;
+        Assert.NotNull(capitalCandidateA3B);
+        var targetA3B=new FoundationProductiveTarget(Id(source10GB),FoundationProductiveActivity.Agriculture);
+        Assert.Equal(targetA3B,capitalCandidateA3B!.Funding.Target);
+        Assert.Equal(first09L,capitalCandidateA3B.Builder);
+        Assert.Equal(capitalMoneyA3B,capitalCandidateA3B.RequiredWorkMicro);
+        var capitalLedgerA3B=stateA3.ProductiveInfrastructure.IsInitialized?stateA3.ProductiveInfrastructure:
+            FoundationProductiveInfrastructureRuntimeState.CreateEmpty(primary10GB.CapitalReferences());
+        var stockA3B=capitalLedgerA3B.Read(targetA3B);
+        ulong technicalA3B=primary10GB.QuoteWithCapital(stateA3,founderOwner,Id(source10GB),
+            PhysicalWorkerOccupation.Agriculture,maize10GB).WholeTurnOutput;
+        ulong improvedA3B=FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(
+            CropAt10GB(source10GB),stockA3B.ActivatedCapitalMoneyMicro+capitalMoneyA3B,stockA3B.ReferenceMoneyMicro);
+        ulong GoodsA3B(ulong technical,ulong duration)=>checked((ulong)
+            FoundationRootNutritionFixedPoint.ProjectGoods(technical,duration,parentHA3));
+        System.Numerics.BigInteger ReceiptA3B(ulong goods)=>AdjustA3(maize10GB,
+            FoundationLocalBaseCalendarPlanner.LocalMarginalGross(900_000UL,0UL,0UL,goods));
+        var beforeReceiptA3B=ReceiptA3B(GoodsA3B(technicalA3B,1_000_000UL));
+        Assert.Equal(ReceiptA3B(GoodsA3B(improvedA3B,1_000_000UL))-beforeReceiptA3B,
+            capitalCandidateA3B.Score.Quote.IncrementalNetIncomePerTurnScaled);
+        Assert.Equal(beforeReceiptA3B-ReceiptA3B(GoodsA3B(technicalA3B,1_000_000UL-capitalCandidateA3B.RequiredWorkMicro)),
+            capitalCandidateA3B.Score.Quote.ForgoneNetIncomePerTurnScaled);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(capitalMoneyA3B),capitalCandidateA3B.Score.Quote.UpfrontMoneyScaled);
+        Assert.Same(stateA3,sessionA3.Current);
+
+        // Exact threshold boundary, both zero transitions, unchanged H and
+        // no configured threshold. No synthetic world or extra market solve.
+        Assert.False(SuefAiGrowthEventGate.MaterialNutritionChange(1_000_000,1_000_000,500U));
+        Assert.False(SuefAiGrowthEventGate.MaterialNutritionChange(1_000_000,950_001,500U));
+        Assert.True(SuefAiGrowthEventGate.MaterialNutritionChange(1_000_000,950_000,500U));
+        Assert.True(SuefAiGrowthEventGate.MaterialNutritionChange(1_000_000,1_050_000,500U));
+        Assert.False(SuefAiGrowthEventGate.MaterialNutritionChange(1_000_000,900_000,null));
+        Assert.True(SuefAiGrowthEventGate.MaterialNutritionChange(1_000_000,0,null));
+        Assert.True(SuefAiGrowthEventGate.MaterialNutritionChange(0,1,null));
+        Assert.False(SuefAiGrowthEventGate.MaterialNutritionChange(0,0,null));
+        // Real consecutive A2 openings, only continuing own workers.
+        bool expectedNutritionA3B=firstA2.State.Workers.Workers.Where(w=>w.Owner==founderOwner).Any(w=>{
+            var next=Assert.Single(secondA2.State.Workers.Workers,n=>n.Id==w.Id);
+            return SuefAiGrowthEventGate.MaterialNutritionChange(
+                ledgerA2.ReadProductionEfficiency(w,1UL),closeLedgerA2.ReadProductionEfficiency(next,2UL),500U);
+        });
+        var nutritionEventA3B=SuefAiGrowthEventGate.Detect(secondA2.State,firstA2.State,secondA2,
+            founderOwner,new SuefPurchasedGrowthPricePolicy(1UL),0,false,nutritionThresholdBasisPoints:500U);
+        Assert.Equal(expectedNutritionA3B,nutritionEventA3B.HasFlag(SuefAiGrowthTrigger.NutritionChanged));
+        Console.WriteLine("RECA3B productive_prior_h=true residual_h=true exact_debit_quote=true nutrition_event_boundary=true read_only=true");
+
         var migrationPolicy10GG3=new SuefAutomaticMigrationPolicy(founderOwner,100_000_000UL,0UL,8);
         var migrationProvider10GG3=new SuefBoundNaturalLogistics(preparedWorld,provider09P.Policy,
             primaryProduction:primary10GB,automaticIdleAllocation:true,automaticLocalEvents:true,
@@ -2959,6 +3013,36 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
             logisticsClosed10GH16.Publication.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
         Assert.Empty(logisticsClosed10GH16.Publication.Witness.GrowthOrders);
         Console.WriteLine("LAB10G-H16 observed_own_cargo=true free_rate_saving=true reserve=true native_work=true actual_activation=true exact_debit=true");
+
+        // REC-A3B: same known H16 trade, but canonical nutrition active.
+        // Bootstrap production is neutral; current builder H is not.
+        // Historical cargo/gross must not be multiplied by current H.
+        var logisticsGenesisA3B=SuefGenesisExploration.Create(preparedWorld,roster09L,logisticsRoster10GH16,nutritionPolicyA2);
+        var logisticsAiA3B=new SuefConsecutiveEconomicSession(logisticsGenesisA3B,fast10GG3,
+            logisticsProvider10GH16,settlement10GB,cycle10GB);
+        var logisticsOpeningA3B=logisticsAiA3B.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(logisticsOpening10GH16.Witness.Supply.ToArray(),logisticsOpeningA3B.Witness.Supply.ToArray());
+        var logisticsPlanA3B=logisticsAiA3B.PlanGrowthOnEvents(founderOwner,ulong.MaxValue,0,2,
+            logisticsMoneyMicro:100UL,maxLogisticsChecks:8);
+        var chosenA3B=logisticsPlanA3B.SelectedLogistics;
+        Assert.NotNull(chosenA3B);
+        Assert.Equal(chosen10GH16,chosenA3B);
+        var builderA3B=Assert.Single(logisticsOpeningA3B.State.Workers.Workers,w=>w.Id==chosenA3B!.Builder);
+        Assert.NotEqual(new System.Numerics.BigInteger(1_000_000UL),
+            logisticsOpeningA3B.State.HumanEfficiency!.ReadProductionEfficiency(builderA3B,1UL));
+        Assert.Equal(chosenA3B.ObservedOwnCargoMicro*chosenA3B.FreeRateSavingMicro*
+            FoundationPhysicalEconomicAccountingProposal.BasisPoints,chosenA3B.Score.Quote.IncrementalNetIncomePerTurnScaled);
+        Assert.Same(logisticsOpeningA3B.State,logisticsAiA3B.Current);
+        var logisticsClosedA3B=logisticsAiA3B.AdvanceWithAiGrowth(new[]{
+            new SuefAiGrowthRequest(founderOwner,ulong.MaxValue,0,2,LogisticsMoneyMicro:100UL,MaxLogisticsChecks:8)},
+            Array.Empty<SuefGrowthPurchaseDraft>(),Array.Empty<SuefFounderStep>());
+        var roadA3B=Assert.Single(logisticsClosedA3B.Publication.State.Constructions.Projects);
+        Assert.True(roadA3B.IsActivated);
+        Assert.Equal(chosenA3B.Funding.Edge,roadA3B.Edge);
+        Assert.Equal(chosenA3B.RequiredWorkMicro,roadA3B.CompletedWorkMicro);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(100UL),
+            logisticsClosedA3B.Publication.State.Treasury.Get(founderOwner).TotalInfrastructureInvestmentScaled);
+        Console.WriteLine("RECA3B logistics_no_double_h=true physical_work_unscaled=true actual_activation=true exact_debit=true");
 
         // LAB10G-H17: all four investment categories must genuinely compete
         // on ONE accepted opening. Retain the isolated G3 migration producer,
