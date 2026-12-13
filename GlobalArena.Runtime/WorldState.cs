@@ -1330,7 +1330,9 @@ public sealed partial class WorldState
                     account.TotalNavalFareDebitsScaled.Sign < 0 ||
                     (account.TotalNavalFareDebitsScaled.Sign != 0 && !treasury.LastNavalSettlementCycleOrdinal.HasValue) ||
                     account.TotalInfrastructureInvestmentScaled.Sign < 0 ||
-                    account.TotalSettledEconomicIncomeScaled.Sign < 0))
+                    account.TotalSettledEconomicIncomeScaled.Sign < 0 ||
+                    account.TotalSuefMaintenanceDebitsScaled.Sign < 0 ||
+                    (!account.TotalSuefMaintenanceDebitsScaled.IsZero && !treasury.LastSuefMaintenanceSettlementCycleOrdinal.HasValue)))
                 throw new InvalidOperationException(
                     "Authoritative treasury must match all real civilization " +
                     "identities, monetary transport and nonnegative money.");
@@ -1344,6 +1346,12 @@ public sealed partial class WorldState
                 !edgeTravels.NavalCargoMicroPerWorker.HasValue))
             throw new InvalidOperationException("Naval debit provenance requires priced naval world and closed cycle.");
 
+        if(treasury.LastSuefMaintenanceSettlementCycleOrdinal is { } maintenanceOrdinal &&
+            (worldBinding?.IsSuefWorld!=true || maintenanceOrdinal==0UL ||
+             maintenanceOrdinal>treasury.LastSettledEconomicCycleOrdinal ||
+             treasury.LastSettledEconomicCycleOrdinal-maintenanceOrdinal>1UL))
+            throw new InvalidOperationException("Invalid SUEF maintenance settlement provenance.");
+
         if (treasury.HasClosedEconomicCycle)
         {
             var quotes = treasury.LastSettledFreightQuotes;
@@ -1353,7 +1361,8 @@ public sealed partial class WorldState
                         treasury.LastSettledLogisticsCargo is not null || treasury.LogisticsCongestionMemory is not null ||
                         treasury.LastNavalSettlementCycleOrdinal.HasValue || treasury.LocalPriceHistory is not null ||
                         treasury.Accounts.Any(a=>a.TotalDemographicPurchaseDebitsScaled.Sign<0 ||
-                            a.CashScaled+a.TotalInfrastructureInvestmentScaled+a.TotalDemographicPurchaseDebitsScaled!=a.TotalSettledEconomicIncomeScaled)
+                            a.CashScaled+a.TotalInfrastructureInvestmentScaled+a.TotalDemographicPurchaseDebitsScaled+
+                                a.TotalSuefMaintenanceDebitsScaled!=a.TotalSettledEconomicIncomeScaled)
                     : !transport.IsInitialized) ||
                 string.IsNullOrWhiteSpace(treasury.LastSettledCargoUnitCode) ||
                 quotes.Count != known.Count ||
