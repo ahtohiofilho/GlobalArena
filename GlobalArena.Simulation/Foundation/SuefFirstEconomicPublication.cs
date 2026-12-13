@@ -82,9 +82,10 @@ internal sealed class SuefFirstEconomicPublication
         var ending=verified.Physical.Ending;
         var code=verified.Economic.Policy.Cargo.CargoUnitCode;
         var digest=EvidenceDigest(verified.Witness,verified.EffectiveProvider);
+        var tracking=SuefCapitalTrackingPublication.Advance(verified);
         var state=verified.Economic.Ordinal==1UL
-            ? ending.PublishVerifiedSuefFirstClose(code,credits,digest)
-            : ending.PublishVerifiedSuefNextClose(verified.Economic.Ordinal,code,credits,digest);
+            ? ending.PublishVerifiedSuefFirstClose(code,credits,digest,tracking)
+            : ending.PublishVerifiedSuefNextClose(verified.Economic.Ordinal,code,credits,digest,tracking);
         if(ending.HumanEfficiency is { } efficiency)
         {
             if(!ReferenceEquals(verified.Physical.Beginning.HumanEfficiency,efficiency) ||

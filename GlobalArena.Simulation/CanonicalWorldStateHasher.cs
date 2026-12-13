@@ -71,6 +71,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint SuefProductiveConstructionFormatVersion = 54U;
     public const uint SuefPurchasedGrowthFormatVersion = 55U;
     public const uint SuefNutritionFormatVersion = 56U;
+    public const uint SuefCapitalTrackingFormatVersion = 57U;
 
     private static readonly byte[] Magic =
     {
@@ -176,6 +177,8 @@ public sealed class CanonicalWorldStateHasher
             wireVersion = SuefPurchasedGrowthFormatVersion;
         if(worldState.SuefExploration is not null && worldState.HumanEfficiency is not null)
             wireVersion = SuefNutritionFormatVersion;
+        if(worldState.SuefCapitalTracking is not null)
+            wireVersion = SuefCapitalTrackingFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -622,7 +625,7 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt32(hash, checked((uint)project.Edge.FineGoldbergParameters.M));
                 AppendUInt32(hash, checked((uint)project.Edge.FineGoldbergParameters.N));
                 AppendUInt64(hash, project.Edge.FineStrategicEdgeId.Value);
-                if (wireVersion is SuefRiverBankConstructionFormatVersion or SuefProductiveConstructionFormatVersion or SuefNutritionFormatVersion)
+                if (wireVersion is SuefRiverBankConstructionFormatVersion or SuefProductiveConstructionFormatVersion or SuefNutritionFormatVersion or SuefCapitalTrackingFormatVersion)
                     AppendUInt64(hash,project.SuefRiverBank?.Value ?? 0UL);
                 AppendUInt64(hash, project.Investor.Value);
                 AppendUInt64(hash, project.FundedMoneyMicro);
@@ -1035,6 +1038,33 @@ public sealed class CanonicalWorldStateHasher
                     AppendNonnegativeBigInteger(hash,account.TotalInfrastructureInvestmentScaled);
                     AppendNonnegativeBigInteger(hash,account.TotalSettledEconomicIncomeScaled);
                 }
+            }
+        }
+
+        if(worldState.SuefCapitalTracking is { } capital)
+        {
+            AppendUInt32(hash,75U);
+            AppendUInt64(hash,capital.SourceCycle);
+            AppendNonnegativeBigInteger(hash,capital.ResidualDenominator);
+            AppendUInt32(hash,checked((uint)capital.Entries.Count));
+            foreach(var entry in capital.Entries)
+            {
+                var asset=entry.Asset;
+                AppendUInt64(hash,asset.Owner.Value);
+                AppendUInt32(hash,asset.Target.HasValue?1U:2U);
+                if(asset.Target is { } target)
+                {
+                    AppendUInt64(hash,target.Node.FineStrategicCellId.Value);
+                    AppendUInt32(hash,(uint)target.Activity);
+                    AppendUInt32(hash,(uint?)target.Mineral??0U);
+                }
+                else
+                {
+                    AppendUInt64(hash,asset.Edge!.Value.FineStrategicEdgeId.Value);
+                    AppendUInt64(hash,asset.RiverBank?.Value??0UL);
+                }
+                AppendUInt64(hash,entry.CumulativeLossMoneyMicro);
+                AppendNonnegativeBigInteger(hash,entry.ResidualNumerator);
             }
         }
 

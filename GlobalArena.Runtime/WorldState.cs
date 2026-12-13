@@ -30,6 +30,7 @@ public sealed partial class WorldState
 
     // Non-null only for the explicitly published first SUEF economic close.
     public string? SuefEconomicCloseDigest { get; }
+    internal SuefSurvivingCapitalLedger? SuefCapitalTracking { get; }
 
     /// <summary>
     /// Opt-in canonical city identities and workers' HOME cities (v16).
@@ -425,7 +426,7 @@ public sealed partial class WorldState
         => new WorldState(Revision, WorldBinding, Civilizations, Territory, Diplomacy,
             Economy, Population, Warfare, Workers, Transport, Treasury, CityResidences,
             EdgeTravels, Constructions, WorkerOrders, ProductiveInfrastructure, PurchasedDemography, efficiency,
-            SuefExploration,SuefEconomicCloseDigest);
+            SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
 
     public WorldState WithWorkers(PhysicalWorkerRuntimeState workers)
     {
@@ -996,7 +997,8 @@ public sealed partial class WorldState
         FoundationPurchasedDemographyRuntimeState? purchasedDemography = null,
         FoundationHumanEfficiencyRuntimeState? humanEfficiency = null,
         SuefExplorationRuntimeState? suefExploration = null,
-        string? suefEconomicCloseDigest = null)
+        string? suefEconomicCloseDigest = null,
+        SuefSurvivingCapitalLedger? suefCapitalTracking = null)
     {
         ArgumentNullException.ThrowIfNull(
             civilizations);
@@ -1053,6 +1055,13 @@ public sealed partial class WorldState
         suefExploration?.RequireMatches(workerState);
         SuefExploration=suefExploration;
         SuefEconomicCloseDigest=suefEconomicCloseDigest;
+        // Tracking-only gate: no nonzero losses until every economic
+        // consumer reads surviving rather than gross commissioned stock.
+        if(suefCapitalTracking is not null && (worldBinding?.IsSuefWorld!=true ||
+            !treasuryState.HasClosedEconomicCycle || suefCapitalTracking.SourceCycle!=revision ||
+            suefCapitalTracking.Entries.Count!=0))
+            throw new InvalidOperationException("Invalid or premature SUEF capital tracking state.");
+        SuefCapitalTracking=suefCapitalTracking;
         if (suefEconomicCloseDigest is not null && (worldBinding?.IsSuefWorld!=true ||
             !treasuryState.HasClosedEconomicCycle || revision!=treasuryState.LastSettledEconomicCycleOrdinal ||
             suefEconomicCloseDigest.Length!=64 || !suefEconomicCloseDigest.All(Uri.IsHexDigit)))

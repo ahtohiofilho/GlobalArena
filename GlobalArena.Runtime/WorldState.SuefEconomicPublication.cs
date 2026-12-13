@@ -11,7 +11,8 @@ public sealed partial class WorldState
     /// remain blocked. This first-close snapshot cannot advance further
     /// through the legacy revision API.</summary>
     internal WorldState PublishVerifiedSuefFirstClose(string cargoUnitCode,
-        IReadOnlyDictionary<CivilizationId,BigInteger> creditsScaled,string evidenceDigest)
+        IReadOnlyDictionary<CivilizationId,BigInteger> creditsScaled,string evidenceDigest,
+        SuefSurvivingCapitalLedger? capitalTracking=null)
     {
         if (WorldBinding?.IsSuefWorld!=true || SuefExploration is null ||
             Revision!=0UL || Treasury.IsInitialized || Transport.IsInitialized ||
@@ -23,7 +24,7 @@ public sealed partial class WorldState
         return new WorldState(1UL,WorldBinding,Civilizations,Territory,Diplomacy,
             Economy,Population,Warfare,Workers,Transport,closed,CityResidences,
             EdgeTravels,Constructions,WorkerOrders,ProductiveInfrastructure,
-            PurchasedDemography,HumanEfficiency,SuefExploration,evidenceDigest);
+            PurchasedDemography,HumanEfficiency,SuefExploration,evidenceDigest,capitalTracking);
     }
 
     // Private final publication after independent economic/admission replay.
@@ -88,21 +89,25 @@ public sealed partial class WorldState
         }
         return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,Warfare,
             census,Transport,cash,CityResidences,EdgeTravels,Constructions,WorkerOrders,ProductiveInfrastructure,
-            ledger,efficiency,SuefExploration!.AppendNewborns(geography,children),SuefEconomicCloseDigest);
+            ledger,efficiency,SuefExploration!.AppendNewborns(geography,children),SuefEconomicCloseDigest,SuefCapitalTracking);
     }
 
     internal WorldState PublishVerifiedSuefNextClose(ulong ordinal,string cargoUnitCode,
-        IReadOnlyDictionary<CivilizationId,BigInteger> creditsScaled,string evidenceDigest)
+        IReadOnlyDictionary<CivilizationId,BigInteger> creditsScaled,string evidenceDigest,
+        SuefSurvivingCapitalLedger? capitalTracking=null)
     {
         if (WorldBinding?.IsSuefWorld!=true || SuefExploration is null ||
             SuefEconomicCloseDigest is null || !Treasury.HasClosedEconomicCycle ||
             Revision!=Treasury.LastSettledEconomicCycleOrdinal || ordinal!=checked(Revision+1UL) ||
             Transport.IsInitialized || string.IsNullOrWhiteSpace(evidenceDigest))
             throw new InvalidOperationException("Next SUEF close requires the exact preceding closed state.");
+        if((SuefCapitalTracking is null)!=(capitalTracking is null) ||
+            (SuefCapitalTracking is { } prior && capitalTracking!.ResidualDenominator!=prior.ResidualDenominator))
+            throw new InvalidOperationException("Capital tracking policy cannot change after the first close.");
         var closed=Treasury.CloseVerifiedSuefNextCycle(ordinal,cargoUnitCode,creditsScaled);
         return new WorldState(ordinal,WorldBinding,Civilizations,Territory,Diplomacy,
             Economy,Population,Warfare,Workers,Transport,closed,CityResidences,
             EdgeTravels,Constructions,WorkerOrders,ProductiveInfrastructure,
-            PurchasedDemography,HumanEfficiency,SuefExploration,evidenceDigest);
+            PurchasedDemography,HumanEfficiency,SuefExploration,evidenceDigest,capitalTracking);
     }
 }

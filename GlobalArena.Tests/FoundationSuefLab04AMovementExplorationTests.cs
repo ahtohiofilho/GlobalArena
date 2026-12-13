@@ -557,10 +557,9 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(published09S.Hash,publishedReplay09S.Hash);
         Assert.Equal(published09S.State.Treasury.Accounts.ToArray(),publishedReplay09S.State.Treasury.Accounts.ToArray());
         Assert.Throws<InvalidOperationException>(()=>published09S.State.AdvanceRevision());
-        // White-box boundary regression: Runtime grants Simulation, not Tests,
-        // access to the trusted internal credit transition. Do not widen
-        // production visibility for a test. Use otherwise valid credits so
-        // the rejection demonstrates the closed-state guard itself.
+        // White-box boundary regression: the credit transition must remain
+        // internal. Use otherwise valid credits and the explicit opt-out
+        // capital ledger so the rejection proves the closed-state guard.
         var publicationMethod09S=typeof(WorldState).GetMethod("PublishVerifiedSuefFirstClose",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
         Assert.NotNull(publicationMethod09S);
@@ -568,8 +567,8 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         var credits09S=timed09S.Witness.Accounts.ToDictionary(a=>a.Civilization,
             a=>a.SellerNetScaled+a.RevenueTaxScaled+a.TollIncomeScaled);
         var duplicate09S=Assert.Throws<System.Reflection.TargetInvocationException>(()=>
-            publicationMethod09S.Invoke(published09S.State,new object[]{
-                cargo09Q.CargoUnitCode,credits09S,published09S.State.SuefEconomicCloseDigest!}));
+            publicationMethod09S.Invoke(published09S.State,new object?[]{
+                cargo09Q.CargoUnitCode,credits09S,published09S.State.SuefEconomicCloseDigest!,null}));
         Assert.IsType<InvalidOperationException>(duplicate09S.InnerException);
         Assert.Contains("unused bound ending state",duplicate09S.InnerException!.Message);
         Assert.Throws<InvalidOperationException>(()=>SuefFirstEconomicPublication.Publish(session09R,
@@ -3819,7 +3818,7 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         // basket, actual market participation only after activation.
         var providerB2=new SuefBoundNaturalLogistics(preparedWorld,providerA5.Policy,
             primaryProduction:mineralPrimary10GC,automaticIdleAllocation:true,
-            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL),inventoryDemand:policyB1);
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL),inventoryDemand:policyB1,capitalTrackingInertiaDenominator:10UL);
         var sessionB2=new SuefConsecutiveEconomicSession(
             SuefGenesisExploration.Create(preparedWorld,roster09L,peopleA5,nutritionPolicyA2),
             speed10GB,providerB2,settlementA5,cycle10GC);
@@ -4069,6 +4068,41 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Equal(groundMoneyC3B,Assert.Single(fifthC3B.State.Constructions.Projects).FundedMoneyMicro);
         Assert.Equal(fifthC3B.Hash,genesisHasher.Compute(fifthC3B.State));
         Console.WriteLine("RECC3B actual_capital=true opening_only=true actual_ground_maintenance=true actual_growth_reservation=true loss_audit=true read_only=true");
+
+        // REC-C3C2: canonical opt-in tracks consecutive accepted closes,
+        // while loss authority stays locked. No additional market solve.
+        Assert.Null(firstA5.State.SuefCapitalTracking);
+        Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefNutritionFormatVersion,firstA5.Hash.FormatVersion);
+        var expectedDenominatorC3C2=SuefCapitalDegradationResponse.Scale*10UL;
+        foreach(var closeC3C2 in new[]{firstB2,commissionedB2,thirdB2,fourthC3B,fifthC3B})
+        {
+            var ledgerC3C2=closeC3C2.State.SuefCapitalTracking!;
+            Assert.NotNull(ledgerC3C2);
+            Assert.Equal(closeC3C2.State.Revision,ledgerC3C2.SourceCycle);
+            Assert.Equal(expectedDenominatorC3C2,ledgerC3C2.ResidualDenominator);
+            Assert.Empty(ledgerC3C2.Entries);
+            Assert.Equal(GlobalArena.Simulation.CanonicalWorldStateHasher.SuefCapitalTrackingFormatVersion,closeC3C2.Hash.FormatVersion);
+            Assert.Equal(closeC3C2.Hash,genesisHasher.Compute(closeC3C2.State));
+        }
+        var currentLedgerC3C2=fifthC3B.State.SuefCapitalTracking!;
+        var stocksC3C2=SuefSurvivingCapitalLedger.Commissioned(fifthC3B.State.Constructions,fifthC3B.State.ProductiveInfrastructure);
+        Assert.Equal(2,stocksC3C2.Count);
+        Assert.All(stocksC3C2,p=>{
+            var stock=currentLedgerC3C2.Read(p.Key,p.Value);
+            Assert.Equal(p.Value,stock.SurvivingMoneyMicro);
+            Assert.Equal(0UL,stock.CumulativeLossMoneyMicro);
+        });
+        Assert.Equal(3UL,restoredB2.Current.SuefCapitalTracking!.SourceCycle);
+        Assert.Equal(expectedDenominatorC3C2,restoredB2.Current.SuefCapitalTracking!.ResidualDenominator);
+        Assert.Empty(restoredB2.Current.SuefCapitalTracking!.Entries);
+        var untrackedC3C2=new SuefBoundNaturalLogistics(preparedWorld,providerA5.Policy,
+            primaryProduction:mineralPrimary10GC,automaticIdleAllocation:true,
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL),inventoryDemand:policyB1);
+        Assert.False(SuefEconomicReplayArchive.PolicyDigest(speed10GB,providerB2,settlementA5,cycle10GC)
+            .SequenceEqual(SuefEconomicReplayArchive.PolicyDigest(speed10GB,untrackedC3C2,settlementA5,cycle10GC)));
+        Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(new MemoryStream(archiveB2.ToArray()),
+            preparedWorld,speed10GB,untrackedC3C2,settlementA5,cycle10GC));
+        Console.WriteLine("RECC3C2 canonical_tracking=true consecutive=true commissioning=true growth=true replay=true opt_in=true loss_locked=true");
 
 
 
