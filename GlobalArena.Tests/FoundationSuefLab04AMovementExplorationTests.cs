@@ -3523,6 +3523,80 @@ public sealed class FoundationSuefLab04AMovementExplorationTests
         Assert.Same(beforeMap15C,oreSession15A.Current);
         Console.WriteLine("LAB15C resident_scope=true absent_distinct=true viable_quote=true read_only=true map_scope=true");
 
+        // REC-A4C: combined explicit mineral/nutrition composition. No
+        // extra world generation, geological model, subsidy or new H law.
+        var mineralNutritionRulesA4C=mineralRules15A with {Nutrition=nutritionPolicyA2};
+        var mineralNutritionGameA4C=SuefNewGame.StartPrepared(preparedWorld,mineralNutritionRulesA4C,
+            newRoster12B,founderOwner,newAi12B);
+        var combinedOpeningA4C=mineralNutritionGameA4C.Session.Current;
+        var combinedProviderA4C=mineralNutritionGameA4C.Session.CurrentProvider;
+        Assert.Equal(foundersA4.ToArray(),combinedOpeningA4C.Workers.Workers.ToArray());
+        Assert.Equal(minerals10GC.Digest,combinedProviderA4C.PrimaryProduction!.Minerals!.Digest);
+        Assert.True(combinedOpeningA4C.HumanEfficiency!.AppliesToProduction);
+        Assert.Equal(20,mineralNutritionRulesA4C.Settlement.Demand.Commodities.Count);
+        Assert.Equal(7,combinedOpeningA4C.Workers.Workers.Count);
+        Assert.Equal<System.Numerics.BigInteger?>(new System.Numerics.BigInteger(1_000_000UL),
+            Assert.Single(mineralNutritionGameA4C.Player.Snapshot().Workers).HumanEfficiencyMicro);
+
+        // Actual local deposit and positive crop on the same tile. One
+        // foreign farmer supplies both residents; the other is explicitly
+        // idle for the first turn. Demand/presence still exists, and the
+        // idle buyer has neither sales receipts nor treasury cash.
+        var depositA4C=(from cell in topology.Cells where Land(cell.Id)
+            let crop=primary10GB.Crops.Values.OrderByDescending(item=>
+                primary10GB.Quote(Id(cell.Id),PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput)
+                .ThenBy(item=>item.Value).First()
+            where primary10GB.Quote(Id(cell.Id),PhysicalWorkerOccupation.Agriculture,crop).WholeTurnOutput>0UL
+            from mineral in FoundationMineralCommodityCatalog.Minerals
+            where minerals10GC.Quote(Id(cell.Id),mineral).WholeTurnOutput>0UL
+            select (Node:cell.Id,Crop:crop,Mineral:mineral)).First();
+        var nodeA4C=Id(depositA4C.Node);
+        var oreA4C=FoundationMineralCommodityCatalog.CommodityFor(depositA4C.Mineral);
+        var regionA4C=boards.First(p=>p.Value.Contains(depositA4C.Node)).Key;
+        var minerA4C=new PhysicalWorkerRuntimeRecord(first09L,founderOwner,regionA4C,oreA4C,1UL,
+            PhysicalWorkerActivity.Producing,900_000U,nodeA4C,PhysicalWorkerOccupation.Mining);
+        var farmerA4C=new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(2UL),otherOwner09L,regionA4C,
+            depositA4C.Crop,1UL,PhysicalWorkerActivity.Producing,900_000U,nodeA4C,PhysicalWorkerOccupation.Agriculture);
+        var peopleA4C=new PhysicalWorkerRuntimeState(new[]{minerA4C,farmerA4C},true,true);
+        var accessSessionA4C=new SuefConsecutiveEconomicSession(
+            SuefGenesisExploration.Create(preparedWorld,roster09L,peopleA4C,nutritionPolicyA2),
+            speed10GB,combinedProviderA4C,settlement10GC,cycle10GC);
+        var idleA4C=accessSessionA4C.Advance(Array.Empty<SuefFounderStep>(),
+            activityOrders:new[]{new SuefLocalActivityOrder(founderOwner,first09L,nodeA4C,PhysicalWorkerActivity.Other)});
+        Assert.DoesNotContain(idleA4C.Witness.Supply,l=>l.Owner==founderOwner);
+        Assert.DoesNotContain(idleA4C.Witness.Lines,l=>l.Seller==founderOwner);
+        Assert.True(idleA4C.State.Treasury.Get(founderOwner).CashScaled.IsZero);
+        Assert.Contains(idleA4C.Witness.Demand,d=>d.Owner==founderOwner&&d.Commodity==depositA4C.Crop&&d.DemandMicro>0UL);
+        var receivedA4C=Assert.Single(idleA4C.Witness.Lines,l=>l.Buyer==founderOwner&&l.Commodity==depositA4C.Crop);
+        Assert.Equal(otherOwner09L,receivedA4C.Seller);
+        Assert.Equal(nodeA4C,receivedA4C.BuyerTile);
+        Assert.True(receivedA4C.GoodsMicro>0UL);
+        var idleFoodA4C=Assert.Single(idleA4C.ReadNutrition(1_000_000UL,11UL,25UL).Intake,
+            i=>i.Worker==first09L&&i.Commodity==depositA4C.Crop);
+        Assert.Equal(receivedA4C.GoodsMicro,idleFoodA4C.ConsumedMicro);
+        var idleWorkerA4C=Assert.Single(idleA4C.State.Workers.Workers,w=>w.Id==first09L);
+        var priorHA4C=idleA4C.State.HumanEfficiency!.ReadProductionEfficiency(idleWorkerA4C,1UL);
+        Assert.True(priorHA4C.Sign>0);
+        Assert.NotEqual(new System.Numerics.BigInteger(1_000_000UL),priorHA4C);
+        Assert.Equal(PhysicalWorkerActivity.Other,idleWorkerA4C.Activity);
+
+        // Resume mining through an ordinary occupation order; actual ore
+        // output must be multiplied by the preceding settled food-derived H.
+        var minedA4C=accessSessionA4C.Advance(Array.Empty<SuefFounderStep>(),
+            occupationOrders:new[]{new SuefLocalOccupationOrder(founderOwner,first09L,nodeA4C,PhysicalWorkerOccupation.Mining,oreA4C)});
+        var oreLotA4C=Assert.Single(minedA4C.Witness.Supply,l=>l.Owner==founderOwner&&l.Commodity==oreA4C);
+        var technicalOreA4C=combinedProviderA4C.PrimaryProduction.QuoteWithCapital(idleA4C.State,founderOwner,
+            nodeA4C,PhysicalWorkerOccupation.Mining,oreA4C).WholeTurnOutput;
+        var expectedOreA4C=checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(technicalOreA4C,1_000_000UL,priorHA4C));
+        Assert.True(expectedOreA4C>0UL);
+        Assert.Equal(expectedOreA4C,oreLotA4C.CapacityMicroPerTurn);
+        Assert.Contains(minedA4C.Witness.Lines,l=>l.Buyer==founderOwner&&l.Seller==otherOwner09L&&
+            l.Commodity==depositA4C.Crop&&l.GoodsMicro>0UL);
+        Assert.True(minedA4C.State.HumanEfficiency!.ReadProductionEfficiency(
+            Assert.Single(minedA4C.State.Workers.Workers,w=>w.Id==first09L),2UL).Sign>0);
+        Console.WriteLine("RECA4C mineral_nutrition=true zero_cash_food=true zero_own_supply_food=true prior_h_ore=true actual_market=true");
+
+
         // LAB16A: project the actual accepted mineral history and compare
         // commodity rows to the authoritative owner-filtered close.
         var report16A=orePlayer15A.EconomicReport();
