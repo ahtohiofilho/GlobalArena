@@ -88,6 +88,7 @@ jobs:
               suef_colonization = set()
               suef_colonization_logistics = set()
               suef_colonization_productive = set()
+              suef_colonization_combined = set()
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
@@ -101,6 +102,8 @@ jobs:
                               suef_colonization_logistics.add(line.strip())
                           if line.strip().startswith('J6C4D2 RESULT '):
                               suef_colonization_productive.add(line.strip())
+                          if line.strip().startswith('J6C4D3 RESULT '):
+                              suef_colonization_combined.add(line.strip())
                           if line.strip().startswith('J6C2C3B RESULT '):
                               suef_population.add(line.strip())
                           if line.strip().startswith('J6C2C2 RESULT '):
@@ -157,6 +160,10 @@ jobs:
                   print(row)
               if '.SuefColonizationProductiveTests.' in selected and len(suef_colonization_productive) != 1:
                   raise SystemExit('J6C4D2 expected matched productive summary')
+              for row in sorted(suef_colonization_combined):
+                  print(row)
+              if '.SuefColonizationCombinedTests.' in selected and len(suef_colonization_combined) != 1:
+                  raise SystemExit('J6C4D3 expected matched combined summary')
               expected = (15 if '.FoundationTemporalEconomicJournalGateTests.' in selected else 0) + (4 if '.FoundationMaritimeWorkloadTests.' in selected else 0)
               print(f'R246C5/C6/C7/C8/C9/C10 telemetry rows={len(workload)}; expected {expected} for selected classes.')
               # The dense exact workload is intentionally selected only on
