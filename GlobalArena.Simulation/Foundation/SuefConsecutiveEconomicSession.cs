@@ -345,6 +345,55 @@ internal sealed class SuefConsecutiveEconomicSession
         _time=time; _openingProvider=provider; _provider=provider; _settlement=settlement; _policy=policy;
     }
 
+    // Diagnostic forks share immutable accepted publications and fixed
+    // policies but own their physical scout branch, publication list and
+    // subsequent provider. Never expose a writable fork to a player host.
+    private SuefConsecutiveEconomicSession(SuefConsecutiveEconomicSession source)
+    {
+        _opening=source._opening.Fork();
+        _physical=source._physical.Fork();
+        _previous=source._previous;
+        _time=source._time;
+        _openingProvider=source._openingProvider;
+        _provider=source._provider;
+        _settlement=source._settlement;
+        _policy=source._policy;
+        _accepted.AddRange(source._accepted);
+    }
+
+    // Exact bounded laboratory reference, not the normal AI planner.
+    // Both branches use the same accepted opening, ordinary native closes
+    // and no new discretionary orders other than the single tested move.
+    internal SuefColonizationComparison CompareAdjacentColonization(SuefFounderStep step,int turns)
+    {
+        if(turns is <1 or >8)
+            throw new ArgumentOutOfRangeException(nameof(turns),"Diagnostic horizon is one to eight closes.");
+        var opening=Current;
+        if(_previous is null || !ReferenceEquals(_previous.State,opening) ||
+            _previous.Maintenance is null || !_provider.SettleExperimentalMaintenance ||
+            _provider.AutomaticMigration is not null || opening.EdgeTravels.Pending.Count!=0)
+            throw new InvalidOperationException("Require accepted maintenance evidence, no carried journeys or independent automatic migration.");
+        var worker=opening.Workers.Workers.SingleOrDefault(w=>w.Id==step.Worker);
+        if(worker is null || worker.Owner!=step.Owner || worker.TacticalTileId!=step.Origin ||
+            worker.Activity!=PhysicalWorkerActivity.Producing ||
+            !opening.Workers.Workers.Any(w=>w.Id!=step.Worker && w.Owner==step.Owner &&
+                w.TacticalTileId==step.Origin && w.Activity!=PhysicalWorkerActivity.Traveling) ||
+            opening.Workers.Workers.Any(w=>w.TacticalTileId==step.Target))
+            throw new ArgumentException("Colonization reference requires own producer, retained source nucleus and unoccupied target.");
+        // Native crossing validates actual position, known adjacency and
+        // terrain before either counterfactual is evaluated.
+        var crossing=_physical.QuoteTimedStep(step);
+        ulong duration=_time.DurationMicro(crossing.Effort);
+        var before=_previous.Hash;
+        var stay=new SuefConsecutiveEconomicSession(this);
+        var move=new SuefConsecutiveEconomicSession(this);
+        var baseline=SuefColonizationComparison.Run(stay,step,turns,false);
+        var expanded=SuefColonizationComparison.Run(move,step,turns,true);
+        if(!ReferenceEquals(Current,opening) || _previous.Hash!=before)
+            throw new InvalidOperationException("Detached comparison changed the source opening.");
+        return new(step,before,duration,baseline,expanded);
+    }
+
     internal void WriteOpening(Stream destination) =>
         SuefExplorationReplayArchive.Write(destination,_opening);
 
