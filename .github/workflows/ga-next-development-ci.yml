@@ -112,11 +112,20 @@ jobs:
               suef_mature_exact = set()
               suef_mature_summary = set()
               suef_decision_cases = set()
+              territorial_cases = set()
+              territorial_summary = set()
+              territorial_capital = set()
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
                           if line.strip().startswith(('R246D1 ', 'R246D2 ', 'R246D3 ', 'R247A ', 'R247B ', 'R247C ', 'R247D ', 'R247E ', 'R247F ', 'R247G ', 'R247H ', 'R247I ', 'R247J ', 'R247K ', 'R247L ', 'R247M ', 'R247N ', 'R247O ', 'R247P ', 'R247Q ', 'R247R ', 'R247S ', 'R247T ', 'R247U ', 'R247W ', 'R247X ', 'R247Y ')):
                               river_calibration.add(line.strip())
+                          if line.strip().startswith('TPD3H CASE '):
+                              territorial_cases.add(line.strip())
+                          if line.strip().startswith('TPD3H RESULT '):
+                              territorial_summary.add(line.strip())
+                          if line.strip().startswith('TPD3C funded='):
+                              territorial_capital.add(line.strip())
                           if line.strip().startswith('J6C3C3A RESULT '):
                               suef_aligned_ai.add(line.strip())
                           if line.strip().startswith('J6C4C RESULT '):
@@ -310,6 +319,20 @@ jobs:
                       raise SystemExit('J6C4E5C requires one decision reading per native sample')
               for row in sorted(suef_decision_cases):
                   print(row)
+              for group in (territorial_cases, territorial_summary, territorial_capital):
+                  for row in sorted(group):
+                      print(row)
+              if '.SuefTerritorialTradeNativeTests.' in selected:
+                  if len(territorial_summary) != 1:
+                      raise SystemExit('TPD3H expected one connected calibration summary')
+                  territorial = dict(part.split('=',1) for part in next(iter(territorial_summary)).split()[2:])
+                  arms = int(territorial['arms'])
+                  if not 2 <= arms <= 4 or len(territorial_cases) != arms:
+                      raise SystemExit('TPD3H calibration row count or native budget mismatch')
+                  if int(territorial['complete']) + int(territorial['unpriced']) != arms - 1:
+                      raise SystemExit('TPD3H alternative coverage mismatch')
+              if '.SuefTerritorialCapitalNativeTests.' in selected and len(territorial_capital) != 1:
+                  raise SystemExit('TPD3C expected one funded/degraded capital diagnostic')
               expected = (15 if '.FoundationTemporalEconomicJournalGateTests.' in selected else 0) + (4 if '.FoundationMaritimeWorkloadTests.' in selected else 0)
               print(f'R246C5/C6/C7/C8/C9/C10 telemetry rows={len(workload)}; expected {expected} for selected classes.')
               # The dense exact workload is intentionally selected only on
