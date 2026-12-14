@@ -165,6 +165,12 @@ internal sealed class SuefConsecutiveEconomicSession
             minimumCashScaled,planningInputsChanged,maxMigrationChecks>0,productiveMoneyMicro,logisticsMoneyMicro,
             _provider.MarketEventThresholdBasisPoints);
         if(triggers==SuefAiGrowthTrigger.None) return new(triggers,null);
+        // The aligned policy cannot evaluate competing gross proxies yet.
+        // Suppress even their detached planners under this explicit profile.
+        if(_provider.LocalNutritionAllocationBudget.HasValue &&
+            (maxMigrationChecks>0 || maxProductiveChecks>0 || maxLogisticsChecks>0))
+            return new(triggers,new SuefAiGrowthAssessment(SuefAiGrowthEvidence.UnsupportedProfile,
+                Array.Empty<SuefAiBirthNodeEstimate>(),null,null,null));
         if(maxMigrationChecks==0 && maxProductiveChecks==0 && maxLogisticsChecks==0)
             return new(triggers,AssessGrowthOpportunity(owner,horizonMicro,minimumCashScaled,maxBirthNodes,alternatives,localSurplusGrowth));
 
@@ -273,7 +279,15 @@ internal sealed class SuefConsecutiveEconomicSession
                 if(logisticsOwners.Contains(worker.Owner) && worker.TacticalTileId is { } node &&
                     explicitEnds.Contains(node.FineStrategicCellId)) busy.Add(worker.Owner);
         }
-        var deferred=requests.Where(r=>reassessActive || busy.Contains(r.Owner))
+        // In the opt-in local model, orders elsewhere can invalidate the
+        // shared allocation budget or force the calendar to use gross.
+        // Defer all aligned planning until the explicit commitments close.
+        bool deferAligned=_provider.LocalNutritionAllocationBudget.HasValue &&
+            (steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
+                local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
+                occupations.Length!=0 || humans.Any(d=>d.PendingQuantity!=0UL) ||
+                opening.EdgeTravels.Pending.Count!=0);
+        var deferred=requests.Where(r=>deferAligned || reassessActive || busy.Contains(r.Owner))
             .Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray();
         var deferredSet=deferred.ToHashSet();
         var batch=PlanAiGrowthBatch(requests.Where(r=>!deferredSet.Contains(r.Owner)));
