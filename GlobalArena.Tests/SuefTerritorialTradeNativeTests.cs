@@ -370,6 +370,21 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Same(idleOpening.State,idleSession.Current);
         Assert.Same(idleOpening,idleSession.LatestAccepted);
         Assert.Single(idleSession.Accepted);
+        var finalAssignments=plan.ProposedOrders.ToDictionary(o=>o.Worker,o=>o.Commodity);
+        var finalProjection=SuefTerritorialBilateralPreview.Compare(idleSession,owner,node,founder.Id,41,1600L,finalAssignments).Options[0];
+        Assert.Equal(plan.Steps[^1].AfterScaled,finalProjection.TwoCloseResultScaled);
+        var planFork=new SuefConsecutiveEconomicSession(idleGenesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        Assert.Equal(idleOpening.Hash,planFork.AdvanceVerified(idleOpening.Witness).Hash);
+        var appliedPlan=planFork.Advance(commands,occupationOrders:plan.ProposedOrders);
+        foreach(var good in finalProjection.First.Goods)
+        {
+            ulong Supply(PhysicalTacticalTileId at)=>appliedPlan.Witness.Supply.Where(v=>v.Owner==owner &&
+                v.Tile==at && v.Commodity==good.Input.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.CapacityMicroPerTurn));
+            Assert.Equal(good.Input.OriginSupplyMicro,Supply(node));
+            Assert.Equal(good.Input.DestinationSupplyMicro,Supply(source));
+        }
+        Assert.Same(idleOpening.State,idleSession.Current);
+        _output.WriteLine($"TPD4D steps={plan.Steps.Count} orders={plan.ProposedOrders.Count} quotes={plan.QuoteCount} lots={plan.Lots} reserved_lots={plan.ReservedLots} forecast_gain={plan.Steps[^1].AfterScaled-plan.Steps[0].BeforeScaled} native_supply_exact=true");
         var newCrop=idlePreview.Options.Single(o=>o.Item==founder.Commodity);
         Assert.Same(idleOpening.State,idleSession.Current);
         var actualIdle=idleSession.Advance(commands,occupationOrders:new[]{
