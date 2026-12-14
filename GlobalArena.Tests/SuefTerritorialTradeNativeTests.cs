@@ -70,6 +70,7 @@ public sealed class SuefTerritorialTradeNativeTests
         var commands=Array.Empty<SuefFounderStep>();
         var selected=specialization.Item!.Value;
         var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialAccessPreview.Compare(session,owner,node,founder.Id,20,0U));
         var first=session.Advance(commands,occupationOrders:new[]{
             new SuefLocalOccupationOrder(owner,founder.Id,node,SuefLocalGrowthSurplus.Role(selected),selected)});
         var reading=SuefConnectedEconomy.Read(session,owner)!;
@@ -87,10 +88,34 @@ public sealed class SuefTerritorialTradeNativeTests
         var worker=first.State.Workers.Workers.Single(w=>w.Id==founder.Id);
         var actualH=first.State.HumanEfficiency!.ReadProductionEfficiency(worker,first.State.Revision);
         Assert.True(actualH.Sign>0);
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialAccessPreview.Compare(session,owner,node,founder.Id,19,0U));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>SuefTerritorialAccessPreview.Compare(session,owner,node,founder.Id,20,10_001U));
+        var access=SuefTerritorialAccessPreview.Compare(session,owner,node,founder.Id,20,0U);
+        Assert.Equal(first.State.Revision,access.SourceCycle);
+        Assert.Equal(20,access.QuoteCount);
+        var stay=access.Options[0];
+        Assert.Equal(selected,stay.Item!.Value);
+        Assert.Equal(actualH,stay.Continuity.Diets.Single().EfficiencyMicro);
+        Assert.Equal(BigInteger.Zero,stay.Stress.Diets.Single().EfficiencyMicro);
+        Assert.All(stay.Stress.NextProduction,p=>Assert.Equal(0UL,p.GoodsMicro));
+        Assert.All(stay.Continuity.Food,g=>{
+            var row=food.Single(r=>r.Item==g.Item);
+            Assert.Equal(0UL,g.ProducedMicro);
+            Assert.Equal(0UL,g.LocalReceivedMicro);
+            Assert.Equal(row.ReceivedMicro,new BigInteger(g.ReceivedMicro));
+        });
+        var half=SuefTerritorialAccessPreview.Compare(session,owner,node,founder.Id,20,5_000U).Options[0].Stress;
+        foreach(var good in half.Food)
+            Assert.Equal(stay.Continuity.Food.Single(g=>g.Item==good.Item).ExternalReceivedMicro/2UL,good.ExternalReceivedMicro);
+        Assert.InRange(half.Diets.Single().EfficiencyMicro,BigInteger.Zero,actualH);
+        Assert.Contains(access.Options.SelectMany(o=>o.Continuity.Food),g=>g.UnobservedLocalRetention && g.ProducedMicro>0UL);
+        Assert.Same(first.State,session.Current);
+        Assert.Same(first,session.LatestAccepted);
         var second=session.Advance(commands);
         var realized=second.Witness.Supply.Where(s=>s.Owner==owner && s.Tile==node && s.Commodity==selected)
             .Aggregate(0UL,(sum,s)=>checked(sum+s.CapacityMicroPerTurn));
         Assert.True(realized>0UL);
+        Assert.Equal(realized,stay.Continuity.NextProduction.Single().GoodsMicro);
         // With one unchanged producer, no stock and full-turn effort,
         // only actual settled H should change the next technical output.
         var uses=FoundationTerritorialProductionLoads.FromUses(projection.Policy,new[]{
