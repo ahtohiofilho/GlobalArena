@@ -23,7 +23,8 @@ internal sealed record SuefTerritorialFinancialOption(CommodityId? Item,SuefTerr
     SuefTerritorialFinancialCase Stress);
 internal sealed record SuefTerritorialFinancialReading(ulong SourceCycle,
     IReadOnlyList<SuefTerritorialFinancialObservation> Observations,
-    IReadOnlyList<SuefTerritorialFinancialOption> Options,int QuoteCount);
+    IReadOnlyList<SuefTerritorialFinancialOption> Options,int QuoteCount,
+    SuefTerritorialAccessReading Access);
 
 // Frozen observed prices and routing shares, conditional inbound stress.
 // No future price clearing, outbound disruption forecast, toll income,
@@ -96,6 +97,6 @@ internal static class SuefTerritorialFinancialPreview
         }
         var options=access.Options.Select(o=>new SuefTerritorialFinancialOption(o.Item,
             Evaluate(o.Continuity),Evaluate(o.Stress))).ToArray();
-        return new(access.SourceCycle,Array.AsReadOnly(observations),Array.AsReadOnly(options),access.QuoteCount);
+        return new(access.SourceCycle,Array.AsReadOnly(observations),Array.AsReadOnly(options),access.QuoteCount,access);
     }
 }

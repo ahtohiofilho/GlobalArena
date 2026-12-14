@@ -134,6 +134,35 @@ public sealed class SuefTerritorialTradeNativeTests
         }
         Assert.Contains(financial.Options.SelectMany(o=>o.Continuity.Goods),
             g=>g.UnobservedLocalRetention && g.ProducedMicro>0UL);
+        var decisions=SuefTerritorialDecisionPreview.Compare(session,owner,node,founder.Id,20,0U);
+        Assert.Equal(financial.SourceCycle,decisions.SourceCycle);
+        Assert.Equal(financial.QuoteCount,decisions.QuoteCount);
+        Assert.Equal(financial.Options.Select(o=>o.Item).ToArray(),decisions.Options.Select(o=>o.Item).ToArray());
+        var unchanged=decisions.Options[0];
+        Assert.Equal(SuefTerritorialDecisionStatus.NoImprovement,unchanged.Status);
+        Assert.Equal((BigInteger?)BigInteger.Zero,unchanged.ContinuityGainScaled);
+        Assert.Equal((BigInteger?)BigInteger.Zero,unchanged.StressGainScaled);
+        Assert.Equal(actualH,unchanged.Continuity.NextDiets.Single().EfficiencyMicro);
+        Assert.Equal(BigInteger.Zero,unchanged.Stress.NextDiets.Single().EfficiencyMicro);
+        foreach(var option in decisions.Options)
+        {
+            var f=financial.Options.Single(o=>o.Item==option.Item);
+            var a=access.Options.Single(o=>o.Item==option.Item);
+            void Verify(SuefTerritorialDecisionCase result,SuefTerritorialFinancialCase firstCase,SuefTerritorialAccessCase accessCase)
+            {
+                var next=new SuefTerritorialFinancialCase(financial.Observations.Select(o=>
+                    SuefTerritorialFinancialPreview.Project(o,
+                        access.DemandReference.Single(d=>d.Item==o.Item).DemandMicro,
+                        accessCase.NextProduction.Where(w=>w.Item==o.Item)
+                            .Aggregate(0UL,(sum,w)=>checked(sum+w.GoodsMicro)),
+                        accessCase.ExternalRetentionBasisPoints)).ToArray());
+                Assert.Equal(firstCase.OperatingContributionScaled+next.OperatingContributionScaled,result.TwoCloseContributionScaled);
+                Assert.Equal(accessCase.Diets.ToArray(),result.NextDiets.ToArray());
+            }
+            Verify(option.Continuity,f.Continuity,a.Continuity);
+            Verify(option.Stress,f.Stress,a.Stress);
+        }
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialDecisionPreview.Compare(session,owner,node,founder.Id,19,0U));
         Assert.Same(first.State,session.Current);
         Assert.Same(first,session.LatestAccepted);
         var second=session.Advance(commands);
@@ -182,6 +211,35 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Null(new SuefTerritorialFinancialCase(new[]{full,newOutput}).OperatingContributionScaled);
         Assert.Equal((BigInteger?)BigInteger.Zero,
             SuefTerritorialFinancialPreview.Project(unknown,100UL,0UL,10_000U).OperatingContributionScaled);
+    }
+
+    [Fact]
+    public void JointEvidenceDistinguishesDominanceTradeoffAndMissingPrice()
+    {
+        var a=new PhysicalWorkerId(1UL);
+        var b=new PhysicalWorkerId(2UL);
+        var item=new CommodityId(3U);
+        SuefTerritorialDecisionCase Case(BigInteger? money,long h1,long h2,bool unknown=false)=>
+            new(money,new[]{new SuefLocalGrowthDiet(a,h1),new SuefLocalGrowthDiet(b,h2)},unknown);
+        var normal=Case(100,1_000_000,1_000_000);
+        var stress=Case(50,500_000,500_000);
+        SuefTerritorialDecisionOption Compare(SuefTerritorialDecisionCase n,SuefTerritorialDecisionCase s)=>
+            SuefTerritorialDecisionPreview.Read(item,normal,stress,n,s);
+        Assert.Equal(SuefTerritorialDecisionStatus.NoImprovement,Compare(normal,stress).Status);
+        Assert.Equal(SuefTerritorialDecisionStatus.ConditionalDominance,
+            Compare(Case(110,1_000_000,1_000_000),stress).Status);
+        Assert.Equal(SuefTerritorialDecisionStatus.Tradeoff,
+            Compare(Case(110,999_999,1_000_001),stress).Status);
+        Assert.Equal(SuefTerritorialDecisionStatus.Tradeoff,
+            Compare(Case(110,1_000_000,1_000_000),Case(49,500_000,500_000)).Status);
+        Assert.Equal(SuefTerritorialDecisionStatus.NoImprovement,
+            Compare(Case(99,999_999,1_000_000),stress).Status);
+        Assert.Equal(SuefTerritorialDecisionStatus.ConditionalDominance,
+            Compare(Case(100,1_000_001,1_000_000),stress).Status);
+        Assert.Equal(SuefTerritorialDecisionStatus.Unavailable,
+            Compare(Case(null,2_000_000,2_000_000,true),stress).Status);
+        Assert.Throws<ArgumentException>(()=>Compare(normal,new(50,
+            new[]{new SuefLocalGrowthDiet(a,500_000)},false)));
     }
 
 }
