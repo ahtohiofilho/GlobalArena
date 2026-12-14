@@ -48,9 +48,9 @@ internal static class SuefTerritorialNetworkPreview
         var residents=people.GroupBy(w=>w.TacticalTileId!.Value)
             .ToDictionary(g=>g.Key,g=>g.OrderBy(w=>w.Id.Value).ToArray());
         var nodes=paths.Nodes;
-        if(!residents.Keys.ToHashSet().SetEquals(nodes) || !residents.TryGetValue(node,out var local) ||
+        if(!residents.TryGetValue(node,out var local) ||
             !local.Any(w=>w.Id==worker))
-            throw new ArgumentException("Require complete occupied path matrix and own selected worker.");
+            throw new ArgumentException("Require own selected worker.");
         bool hasCapital=opening.Constructions.Projects.Count!=0 ||
             opening.ProductiveInfrastructure.Projects.Count!=0;
         if(hasCapital && provider.InventoryDemand is null)
@@ -58,11 +58,10 @@ internal static class SuefTerritorialNetworkPreview
         var installed=provider.InventoryDemand is { } inventory
             ? SuefInstalledDemand.Project(opening,provider,inventory).Demand
             : Array.Empty<FoundationPhysicalPresenceDemand>();
-        // The path matrix presently contains resident markets only.
-        // Never silently discard maintenance at unoccupied asset nodes.
-        if(installed.Any(r=>r.Owner!=owner || !residents.ContainsKey(r.Node) ||
-            r.Commodity.Value is >=3U and <=8U))
-            throw new InvalidOperationException("Installed demand outside resident markets or requiring separate food attribution.");
+        if(installed.Any(r=>r.Owner!=owner || r.Commodity.Value is >=3U and <=8U))
+            throw new InvalidOperationException("Foreign installed demand or separate food attribution required.");
+        if(!residents.Keys.Concat(installed.Select(r=>r.Node)).ToHashSet().SetEquals(nodes))
+            throw new InvalidOperationException("Require complete resident and installed-demand path matrix.");
         var demand=prior.Witness.Settlement.Demand;
         var items=demand.Commodities.OrderBy(i=>i.Value).ToArray();
         if(items.Length!=20 || primary.Minerals is null ||
@@ -87,12 +86,18 @@ internal static class SuefTerritorialNetworkPreview
         var rank=SuefTerritorialLocalMarginal.Rank(opening,primary,projection,demand,owner,node,worker,
             maxQuotes-remoteProducers,installed:installed,planned:planned);
         var baseline=rank.Alternatives.First().Reading;
-        var fixedMarkets=nodes.Where(n=>n!=node).ToDictionary(n=>n,n=>
+        var fixedMarkets=nodes.Where(n=>n!=node && residents.ContainsKey(n)).ToDictionary(n=>n,n=>
             SuefTerritorialLocalMarginal.Baseline(opening,primary,projection,demand,owner,n,
                 residents[n][0].Id,Math.Max(1,residents[n].Count(Produces)),planned,installed));
         var demands=fixedMarkets.ToDictionary(p=>p.Key,p=>p.Value.Items.ToDictionary(i=>i.Item,i=>i.DemandMicro));
         demands.Add(node,baseline.Items.ToDictionary(i=>i.Item,i=>i.DemandMicro));
         var production=fixedMarkets.ToDictionary(p=>p.Key,p=>p.Value.Before);
+        foreach(var n in nodes.Where(n=>!residents.ContainsKey(n)))
+        {
+            var byItem=installed.Where(r=>r.Node==n).ToDictionary(r=>r.Commodity,r=>r.DemandMicro);
+            demands.Add(n,items.ToDictionary(i=>i,i=>byItem.GetValueOrDefault(i)));
+            production.Add(n,Array.Empty<SuefTerritorialMarginalWorker>());
+        }
         long checks=0,lots=0;
         SuefTerritorialNetworkClose Close(IReadOnlyDictionary<PhysicalTacticalTileId,IReadOnlyList<SuefTerritorialMarginalWorker>> supply)
         {
@@ -108,7 +113,7 @@ internal static class SuefTerritorialNetworkPreview
                 goods.Add(result);
             }
             var diets=new List<SuefLocalGrowthDiet>();
-            foreach(var n in nodes)
+            foreach(var n in nodes.Where(residents.ContainsKey))
             {
                 var presence=residents[n].Select(w=>(w.Id,1_000_000UL)).ToArray();
                 var shares=goods.Where(g=>g.Item.Value is >=3U and <=8U).ToDictionary(g=>g.Item,g=>
