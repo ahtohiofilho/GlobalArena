@@ -44,15 +44,13 @@ internal sealed record SuefColonizationProductiveComparison(SuefColonizationComp
             var economic=SuefConnectedEconomy.Read(branch,step.Owner);
             if(economic is not {MaintenanceSettled:true,ObservedOperatingResultScaled:not null})
                 throw new InvalidOperationException("Invested branch lacks realized maintenance evidence.");
-            var arrived=close.State.Workers.Workers.Single(w=>w.Id==step.Worker);
             var project=close.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==projectId);
             if(project.Target!=funding.Target || project.Investor!=funding.Investor ||
                 project.FundedMoneyMicro!=funding.MoneyMicro || project.RequiredWorkMicro!=requiredWork)
                 throw new InvalidOperationException("Native project differs from productive scenario.");
             var surviving=project.IsActivated?SuefCapitalRead.Surviving(close.State,
                 new(funding.Investor,funding.Target,null,null),project.FundedMoneyMicro):0UL;
-            rows.Add(new(new(close.Hash,economic,close.State.Treasury.Get(step.Owner).CashScaled,
-                arrived.TacticalTileId,close.State.EdgeTravels.Pending.Any(p=>p.Worker==step.Worker)),
+            rows.Add(new(SuefColonizationTurn.Capture(close,economic,step),
                 project.CompletedWorkMicro,project.IsActivated,surviving));
         }
         return rows.AsReadOnly();
