@@ -486,7 +486,53 @@ public sealed class SuefTerritorialTradeNativeTests
             }
         });
         Assert.Same(threeOpening.State,threeSession.Current);
+        var threePlan=SuefTerritorialSequentialPreview.PlanNetwork(threeSession,threePaths,owner,
+            new[]{founder.Id,third.Id},44,14760L,BigInteger.Zero);
+        Assert.Equal(new[]{third.Id,founder.Id},threePlan.Steps.Select(p=>p.Worker).ToArray());
+        Assert.Equal(threePlan.Steps[0].AfterScaled,threePlan.Steps[1].BeforeScaled);
+        Assert.InRange(threePlan.QuoteCount,43,44);
+        Assert.Equal(14760L,threePlan.ReservedBuyerChecks);
+        Assert.InRange(threePlan.BuyerChecks,1L,threePlan.ReservedBuyerChecks);
+        Assert.InRange(threePlan.Lots,1L,threePlan.BuyerChecks);
+        Assert.All(threePlan.Steps,p=>Assert.True(p.AfterScaled>=p.BeforeScaled));
+        Assert.Equal(threePlan.Steps.Where(p=>p.Selection.Status==SuefTerritorialSelectionStatus.ConditionalSwitch)
+            .Select(p=>p.Worker).ToArray(),threePlan.ProposedOrders.Select(o=>o.Worker).ToArray());
+        var repeatedPlan=SuefTerritorialSequentialPreview.PlanNetwork(threeSession,threePaths,owner,
+            new[]{third.Id,founder.Id},44,14760L,BigInteger.Zero);
+        Assert.Equal(threePlan.ProposedOrders.ToArray(),repeatedPlan.ProposedOrders.ToArray());
+        Assert.Equal(threePlan.QuoteCount,repeatedPlan.QuoteCount);
+        Assert.Equal(threePlan.BuyerChecks,repeatedPlan.BuyerChecks);
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialSequentialPreview.PlanNetwork(threeSession,threePaths,
+            owner,new[]{third.Id,founder.Id},threePlan.QuoteCount-1,14760L,BigInteger.Zero));
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialSequentialPreview.PlanNetwork(threeSession,threePaths,
+            owner,new[]{third.Id,founder.Id},44,14759L,BigInteger.Zero));
+        var plannedAssignments=threePlan.ProposedOrders.ToDictionary(o=>o.Worker,o=>o.Commodity);
+        var finalNetwork=SuefTerritorialNetworkPreview.Compare(threeSession,threePaths,owner,node,founder.Id,
+            22,7200L,plannedAssignments).Options[0];
+        Assert.Equal(threePlan.Steps[^1].AfterScaled,finalNetwork.TwoCloseResultScaled);
+        Assert.Same(threeOpening.State,threeSession.Current);
+        Assert.Same(threeOpening,threeSession.LatestAccepted);
+        Assert.Single(threeSession.Accepted);
+        var networkFork=new SuefConsecutiveEconomicSession(threeGenesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        Assert.Equal(threeOpening.Hash,networkFork.AdvanceVerified(threeOpening.Witness).Hash);
+        var appliedNetwork=networkFork.Advance(commands,occupationOrders:threePlan.ProposedOrders);
+        foreach(var good in finalNetwork.First.Goods)
+        foreach(var n in good.Nodes)
+        {
+            var nativeSupply=appliedNetwork.Witness.Supply.Where(v=>v.Owner==owner && v.Tile==n.Input.Node &&
+                v.Commodity==good.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.CapacityMicroPerTurn));
+            Assert.Equal(n.Input.SupplyMicro,nativeSupply);
+            var nativeDemand=appliedNetwork.Witness.Demand.Where(v=>v.Owner==owner && v.Tile==n.Input.Node &&
+                v.Commodity==good.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.DemandMicro));
+            Assert.Equal(n.Input.DemandMicro,nativeDemand);
+        }
+        var appliedFirstFinance=SuefConnectedEconomy.Read(networkFork,owner)!.ObservedOperatingResultScaled!.Value;
+        networkFork.Advance(commands);
+        var appliedSecondFinance=SuefConnectedEconomy.Read(networkFork,owner)!.ObservedOperatingResultScaled!.Value;
+        Assert.Same(threeOpening.State,threeSession.Current);
         var threeActual=threeSession.Advance(commands);
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialSequentialPreview.PlanNetwork(threeSession,threePaths,
+            owner,new[]{third.Id,founder.Id},44,14760L,BigInteger.Zero));
         foreach(var good in three.Options[0].First.Goods)
         foreach(var n in good.Nodes)
         {
@@ -497,6 +543,17 @@ public sealed class SuefTerritorialTradeNativeTests
                 v.Commodity==good.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.DemandMicro));
             Assert.Equal(n.Input.DemandMicro,actualDemand);
         }
+        var unchangedFirstFinance=SuefConnectedEconomy.Read(threeSession,owner)!.ObservedOperatingResultScaled!.Value;
+        // Keep the original TPD5C first-close reading intact; measure the
+        // second unchanged close on a separate replay of the first close.
+        var unchangedFork=new SuefConsecutiveEconomicSession(threeGenesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        Assert.Equal(threeOpening.Hash,unchangedFork.AdvanceVerified(threeOpening.Witness).Hash);
+        Assert.Equal(threeActual.Hash,unchangedFork.AdvanceVerified(threeActual.Witness).Hash);
+        unchangedFork.Advance(commands);
+        var unchangedSecondFinance=SuefConnectedEconomy.Read(unchangedFork,owner)!.ObservedOperatingResultScaled!.Value;
+        var estimatedGain=threePlan.Steps[^1].AfterScaled-threePlan.Steps[0].BeforeScaled;
+        var realizedGain=appliedFirstFinance+appliedSecondFinance-unchangedFirstFinance-unchangedSecondFinance;
+        _output.WriteLine($"TPD5D markets=3 steps={threePlan.Steps.Count} orders={threePlan.ProposedOrders.Count} quotes={threePlan.QuoteCount} checks={threePlan.BuyerChecks} bound={threePlan.ReservedBuyerChecks} estimated_gain={estimatedGain} actual_gain={realizedGain} native_supply_demand_exact=true");
         Assert.Equal(0UL,threeGenesis.Current.Revision);
         var threeFinance=SuefConnectedEconomy.Read(threeSession,owner)!;
         var firstForecast=three.Options[0].First;
