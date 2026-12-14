@@ -168,7 +168,7 @@ internal static class SuefLocalGrowthSurplus
         _=>PhysicalWorkerOccupation.Mining
     };
 
-    private static SuefLocalGrowthScenario Read(IReadOnlyList<SuefLocalGrowthCommodity> rows,
+    internal static SuefLocalGrowthScenario Read(IReadOnlyList<SuefLocalGrowthCommodity> rows,
         IReadOnlyList<PhysicalWorkerId> workers,bool withBirth,CommodityId? item,ulong added,
         ulong conversion,ulong betaNumerator,ulong betaDenominator)
     {
