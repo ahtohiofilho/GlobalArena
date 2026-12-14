@@ -13,6 +13,14 @@ internal sealed record SuefTerritorialMarginalReading(IReadOnlyList<SuefTerritor
     internal BigInteger GrossDeltaMicroSquared=>Items.Aggregate(BigInteger.Zero,(sum,row)=>sum+row.GrossDeltaMicroSquared);
 }
 
+internal sealed record SuefTerritorialActivityAlternative(PhysicalWorkerOccupation Role,CommodityId Item,
+    SuefTerritorialMarginalReading Reading)
+{
+    internal bool IsAdmissible(PhysicalWorkerId worker)=>Reading.After.Any(w=>w.Worker==worker && w.GoodsMicro>0UL);
+}
+internal sealed record SuefTerritorialActivityRanking(IReadOnlyList<SuefTerritorialActivityAlternative> Alternatives,
+    SuefTerritorialActivityAlternative? Improvement,int QuoteCount);
+
 // Detached single-node conditional comparison. No global market solution,
 // hidden-information admission, automatic orders, or financial forecast.
 internal static class SuefTerritorialLocalMarginal
@@ -23,11 +31,58 @@ internal static class SuefTerritorialLocalMarginal
         PhysicalWorkerOccupation role,CommodityId item,int maxQuotes,
         IReadOnlyList<FoundationPhysicalPresenceDemand>? installed=null)
     {
+        if(!demand.Commodities.Contains(item))throw new ArgumentException("Unconfigured commodity.");
+        FoundationTerritorialProductionPolicy.Target(node,role,item);
+        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes,installed);
+        var candidate=prepared.Candidate(role,item);
+        int work=checked(prepared.Incumbent.Length+candidate.Length);
+        if(work>maxQuotes)throw new InvalidOperationException("Territorial quote budget exceeded.");
+        return prepared.Read(prepared.Project(prepared.Incumbent),prepared.Project(candidate),work);
+    }
+
+    // One shared baseline, full explicit alternative catalog, strict
+    // improvement over the unchanged assignment. Never force a switch.
+    internal static SuefTerritorialActivityRanking Rank(WorldState opening,SuefPrimaryProduction primary,
+        FoundationTerritorialProjection projection,FoundationActivityCommodityDemandPolicy demand,
+        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes,
+        IReadOnlyList<FoundationPhysicalPresenceDemand>? installed=null)
+    {
+        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes,installed);
+        var choices=primary.Crops.Values.Select(c=>(Role:PhysicalWorkerOccupation.Agriculture,Item:c))
+            .Append((Role:PhysicalWorkerOccupation.Forestry,Item:primary.Wood))
+            .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone));
+        if(primary.Minerals is not null)
+            choices=choices.Concat(FoundationMineralCommodityCatalog.Commodities.Select(c=>(Role:PhysicalWorkerOccupation.Mining,Item:c)));
+        var incumbent=prepared.Incumbent.SingleOrDefault(u=>u.Worker==worker);
+        var alternatives=choices.Where(c=>incumbent is null || c.Role!=incumbent.Occupation || c.Item!=incumbent.Item)
+            .OrderBy(c=>c.Role).ThenBy(c=>c.Item.Value).ToArray();
+        int candidateCount=checked(prepared.Incumbent.Length+(incumbent is null?1:0));
+        int work=checked(prepared.Incumbent.Length+alternatives.Length*candidateCount);
+        if(work>maxQuotes)throw new InvalidOperationException("Territorial quote budget exceeded.");
+        var before=prepared.Project(prepared.Incumbent);
+        var results=new List<SuefTerritorialActivityAlternative>();
+        SuefTerritorialActivityAlternative? best=null;
+        foreach(var choice in alternatives)
+        {
+            var reading=prepared.Read(before,prepared.Project(prepared.Candidate(choice.Role,choice.Item)),candidateCount);
+            var alternative=new SuefTerritorialActivityAlternative(choice.Role,choice.Item,reading);
+            results.Add(alternative);
+            if(alternative.IsAdmissible(worker) && reading.GrossDeltaMicroSquared.Sign>0 &&
+                (best is null || reading.GrossDeltaMicroSquared>best.Reading.GrossDeltaMicroSquared))
+                best=alternative;
+        }
+        return new(Array.AsReadOnly(results.ToArray()),best,work);
+    }
+
+    private static Prepared Prepare(WorldState opening,SuefPrimaryProduction primary,
+        FoundationTerritorialProjection projection,FoundationActivityCommodityDemandPolicy demand,
+        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes,
+        IReadOnlyList<FoundationPhysicalPresenceDemand>? installed)
+    {
         primary.Require(opening,demand);
         projection.Require(node);
-        if(maxQuotes<=0 || !owner.IsValid || !worker.IsValid || !demand.Commodities.Contains(item))
+        if(maxQuotes<=0 || !owner.IsValid || !worker.IsValid)
             throw new ArgumentException("Require explicit owner, worker, configured commodity and positive quote budget.");
-        FoundationTerritorialProductionPolicy.Target(node,role,item);
         // Full census inspection is trusted laboratory evidence only.
         var people=opening.Workers.Workers.Where(w=>w.TacticalTileId==node).OrderBy(w=>w.Id.Value).ToArray();
         if(people.Length==0 || people.Any(w=>w.Owner!=owner ||
@@ -41,6 +96,8 @@ internal static class SuefTerritorialLocalMarginal
                 .Select(p=>demand.IntensityMicroPerWorker(p,commodity)).Distinct().ToArray();
             if(values.Length!=1 || values[0]==0UL)
                 throw new InvalidOperationException("Require positive occupation-independent demand.");
+            // Native temporal demand retains full precision across slices
+            // of each worker/node/item, then rounds before summing workers.
             fixedDemand[commodity]=people.Aggregate(0UL,(sum,w)=>checked(sum+
                 (ulong)((UInt128)w.DemandMultiplierMicro*values[0]/1_000_000UL)));
         }
@@ -53,33 +110,43 @@ internal static class SuefTerritorialLocalMarginal
 
         var incumbent=people.Where(w=>w.Activity==PhysicalWorkerActivity.Producing)
             .Select(w=>new FoundationTerritorialProductiveUse(w.Id,owner,node,w.Occupation!.Value,w.Commodity,1_000_000UL)).ToArray();
-        var candidate=incumbent.Where(u=>u.Worker!=worker)
-            .Append(new FoundationTerritorialProductiveUse(worker,owner,node,role,item,1_000_000UL))
-            .OrderBy(u=>u.Worker.Value).ToArray();
-        int work=checked(incumbent.Length+candidate.Length);
-        if(work>maxQuotes)throw new InvalidOperationException("Territorial quote budget exceeded.");
-        var byId=people.ToDictionary(w=>w.Id);
-        SuefTerritorialMarginalWorker[] Project(FoundationTerritorialProductiveUse[] uses)
+        return new(opening,primary,projection,owner,node,worker,people.ToDictionary(w=>w.Id),fixedDemand,incumbent);
+    }
+
+    private sealed record Prepared(WorldState Opening,SuefPrimaryProduction Primary,FoundationTerritorialProjection Projection,
+        CivilizationId Owner,PhysicalTacticalTileId Node,PhysicalWorkerId Worker,
+        IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord> People,
+        IReadOnlyDictionary<CommodityId,ulong> FixedDemand,FoundationTerritorialProductiveUse[] Incumbent)
+    {
+        internal FoundationTerritorialProductiveUse[] Candidate(PhysicalWorkerOccupation role,CommodityId item)=>
+            Incumbent.Where(u=>u.Worker!=Worker)
+                .Append(new FoundationTerritorialProductiveUse(Worker,Owner,Node,role,item,1_000_000UL))
+                .OrderBy(u=>u.Worker.Value).ToArray();
+
+        internal SuefTerritorialMarginalWorker[] Project(FoundationTerritorialProductiveUse[] uses)
         {
-            var loads=FoundationTerritorialProductionLoads.FromUses(projection.Policy,uses);
+            var loads=FoundationTerritorialProductionLoads.FromUses(Projection.Policy,uses);
             return uses.Select(u=>
             {
-                var quote=primary.QuoteTerritorial(opening,owner,node,u.Occupation,u.Item,projection,loads);
-                ulong goods=FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(opening,byId[u.Worker],
+                var quote=Primary.QuoteTerritorial(Opening,Owner,Node,u.Occupation,u.Item,Projection,loads);
+                ulong goods=FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(Opening,People[u.Worker],
                     quote.WholeTurnOutput,u.EffortMicro);
                 return new SuefTerritorialMarginalWorker(u.Worker,u.Item,goods);
             }).ToArray();
         }
-        var before=Project(incumbent);
-        var after=Project(candidate);
-        ulong Sum(IEnumerable<SuefTerritorialMarginalWorker> rows,CommodityId commodity)=>
-            rows.Where(r=>r.Item==commodity).Aggregate(0UL,(sum,r)=>checked(sum+r.GoodsMicro));
-        var items=fixedDemand.OrderBy(p=>p.Key.Value).Select(p=>
+
+        internal SuefTerritorialMarginalReading Read(SuefTerritorialMarginalWorker[] before,
+            SuefTerritorialMarginalWorker[] after,int work)
         {
-            ulong old=Sum(before,p.Key),next=Sum(after,p.Key);
-            BigInteger Gross(ulong supply)=>FoundationLocalBaseCalendarPlanner.LocalMarginalGross(p.Value,0UL,0UL,supply);
-            return new SuefTerritorialMarginalItem(p.Key,p.Value,old,next,Gross(next)-Gross(old));
-        }).ToArray();
-        return new(Array.AsReadOnly(before),Array.AsReadOnly(after),Array.AsReadOnly(items),work);
+            var oldSupply=before.GroupBy(r=>r.Item).ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,r)=>checked(sum+r.GoodsMicro)));
+            var newSupply=after.GroupBy(r=>r.Item).ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,r)=>checked(sum+r.GoodsMicro)));
+            var items=FixedDemand.OrderBy(p=>p.Key.Value).Select(p=>
+            {
+                ulong old=oldSupply.GetValueOrDefault(p.Key),next=newSupply.GetValueOrDefault(p.Key);
+                BigInteger Gross(ulong supply)=>FoundationLocalBaseCalendarPlanner.LocalMarginalGross(p.Value,0UL,0UL,supply);
+                return new SuefTerritorialMarginalItem(p.Key,p.Value,old,next,Gross(next)-Gross(old));
+            }).ToArray();
+            return new(Array.AsReadOnly(before),Array.AsReadOnly(after),Array.AsReadOnly(items),work);
+        }
     }
 }
