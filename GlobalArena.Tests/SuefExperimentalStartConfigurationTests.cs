@@ -79,7 +79,7 @@ public sealed class SuefExperimentalStartConfigurationTests
         var mineral=Enum.GetValues<FoundationMineralId>().First(m=>(uint)m!=0U);
         var mine=new FoundationProductiveTarget(Tile(4),FoundationProductiveActivity.Mining,mineral);
         var bank=new StrategicCellId(3UL);
-        var sample=new SuefPlayerContinuation(new WorldStateHash(59U,new string('A',64)),owner,2UL,
+        var sample=new SuefPlayerContinuation(new GlobalArena.Simulation.WorldStateHash(59U,new string('A',64)),owner,2UL,
             new[]{new SuefFounderStep(owner,new PhysicalWorkerId(1UL),Tile(1),Tile(2))},
             new[]{new SuefLocalOccupationOrder(owner,new PhysicalWorkerId(2UL),Tile(2),PhysicalWorkerOccupation.Agriculture,new CommodityId(4U))},
             new[]{new SuefProductiveFundingOrder(owner,mine,123UL),new SuefProductiveFundingOrder(owner,farm,456UL)},
