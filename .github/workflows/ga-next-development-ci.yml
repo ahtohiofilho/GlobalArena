@@ -80,11 +80,14 @@ jobs:
               rows = set()
               workload = set()
               river_calibration = set()
+              suef_calibration = set()
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
                           if line.strip().startswith(('R246D1 ', 'R246D2 ', 'R246D3 ', 'R247A ', 'R247B ', 'R247C ', 'R247D ', 'R247E ', 'R247F ', 'R247G ', 'R247H ', 'R247I ', 'R247J ', 'R247K ', 'R247L ', 'R247M ', 'R247N ', 'R247O ', 'R247P ', 'R247Q ', 'R247R ', 'R247S ', 'R247T ', 'R247U ', 'R247W ', 'R247X ', 'R247Y ')):
                               river_calibration.add(line.strip())
+                          if line.strip().startswith('J6B1 '):
+                              suef_calibration.add(line.strip())
                           if line.strip().startswith('R246B9 arm='):
                               rows.add(line.strip())
                           if line.strip().startswith(('R246C5 workload=', 'R246C6 workload=', 'R246C7 workload=', 'R246C8 workload=', 'R246C9 workload=', 'R246C10 workload=')):
@@ -98,7 +101,12 @@ jobs:
               print(f'R246D2 scale rows={sum(r.startswith("R246D2 ") for r in river_calibration)}; expected 10 when selected.')
               for row in sorted(workload):
                   print(row)
+              for row in sorted(suef_calibration):
+                  print(row)
+              print(f'J6B1 telemetry rows={len(suef_calibration)}')
               selected = os.environ.get('GA_TEST_FILTER', '')
+              if '.SuefCandidateSeedCalibrationDiagnosticsTests.' in selected and len(suef_calibration) != 146:
+                  raise SystemExit('J6B1 expected 2 world + 14 founder + 16 turn + 112 owner + 2 complete rows')
               expected = (15 if '.FoundationTemporalEconomicJournalGateTests.' in selected else 0) + (4 if '.FoundationMaritimeWorkloadTests.' in selected else 0)
               print(f'R246C5/C6/C7/C8/C9/C10 telemetry rows={len(workload)}; expected {expected} for selected classes.')
               # The dense exact workload is intentionally selected only on
