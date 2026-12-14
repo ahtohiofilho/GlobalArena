@@ -145,8 +145,10 @@ public static class FoundationTemporalEconomicTurnProjector
         FoundationActivityCommodityDemandPolicy demandPolicy, FoundationAgriculturalProductionPolicy? agriculture = null,
         FoundationMineralProductionPolicy? minerals = null, bool allowAutomaticMinerals = false,
         WorldState? verifiedCalendarOpening = null, bool retainWorkerDemand = false,
-        SuefPrimaryProduction? suefProduction = null)
+        SuefPrimaryProduction? suefProduction = null,FoundationTerritorialProjection? territorial = null)
     {
+        if(territorial is not null && suefProduction is null)
+            throw new ArgumentException("Territorial projection requires SUEF primary production.");
         if(suefProduction is not null)
         {
             if(agriculture is not null || minerals is not null || verifiedCalendarOpening is not null)
@@ -204,6 +206,7 @@ public static class FoundationTemporalEconomicTurnProjector
             if (cursor != FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro)
                 throw new InvalidOperationException("Incomplete persistent worker timeline.");
         }
+        var loads=territorial is null?null:FoundationTerritorialProductionLoads.FromCalendar(territorial.Policy,people.Values,timeline);
         var schedule = timeline.Select(s => new FoundationWorkerTemporalNodeSlice(
             s.Worker, s.Node, s.DurationMicro,
             s.Activity == PhysicalWorkerActivity.Producing ? s.DurationMicro : 0U,
@@ -219,7 +222,9 @@ public static class FoundationTemporalEconomicTurnProjector
                 ulong effort = g.Aggregate(0UL, (sum, s) => checked(sum + s.DurationMicro));
                 var output = suefProduction is null
                     ? ResolveOpeningOutput(start, worker, g.Key.Node, g.Key.SliceOccupation, g.Key.Crop, agriculture, g.Key.Mineral, minerals)
-                    : suefProduction.QuoteWithCapital(start,worker.Owner,g.Key.Node,g.Key.SliceOccupation,worker.Commodity);
+                    : territorial is null
+                        ? suefProduction.QuoteWithCapital(start,worker.Owner,g.Key.Node,g.Key.SliceOccupation,worker.Commodity)
+                        : suefProduction.QuoteTerritorial(start,worker.Owner,g.Key.Node,g.Key.SliceOccupation,worker.Commodity,territorial,loads!);
                 return new FoundationTemporalPhysicalProduction(worker.Id, worker.Owner, g.Key.Node,
                     output.Commodity, checked((uint)effort),
                     ResolveProducedGoods(start, worker, output.WholeTurnOutput, effort),

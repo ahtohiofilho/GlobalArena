@@ -136,6 +136,40 @@ internal sealed class SuefPrimaryProduction
             surviving,capital.ReferenceMoneyMicro));
     }
 
+    // Detached calendar projection only. Same geographic quote and surviving
+    // opening asset as the legacy SUEF path; primitive mineral efficiency
+    // enters the combined law once, before the separate duration/H step.
+    internal (CommodityId Commodity,ulong WholeTurnOutput) QuoteTerritorial(WorldState opening,
+        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerOccupation occupation,CommodityId item,
+        FoundationTerritorialProjection projection,FoundationTerritorialProductionLoads loads)
+    {
+        projection.Require(node);
+        if(opening.WorldBinding!=Binding)
+            throw new ArgumentException("Require matching SUEF productive opening.");
+        var load=loads.Read(owner,node,occupation,item);
+        // An undeployed ledger is primitive production, not an invalid
+        // territory. The positive catalog reference is inert at zero capital.
+        ulong surviving=0UL;
+        ulong reference=FoundationTechnicalProductionCatalog.For(item).ReferenceCapitalMoneyMicro;
+        if(opening.ProductiveInfrastructure.IsInitialized)
+        {
+            var asset=opening.ProductiveInfrastructure.Read(load.Target);
+            reference=asset.ReferenceMoneyMicro;
+            if(asset.ReservedOwner==owner)surviving=SuefCapitalRead.Productive(opening,asset);
+        }
+        ulong geographic;
+        uint primitive=FoundationInfrastructureCapitalResponse.PrimitiveEfficiencyScale;
+        if(load.Target.Mineral is { } mineral)
+        {
+            if(Minerals is null)throw new ArgumentException("Mineral production is not enabled.");
+            geographic=Minerals.GeographicOutput(node,mineral);
+            primitive=FoundationTechnicalProductionCatalog.For(item).PrimitiveEfficiencyMicro;
+        }
+        else geographic=Quote(node,occupation,item).WholeTurnOutput;
+        return (item,FoundationTerritorialProductionResponse.Project(geographic,surviving,reference,
+            primitive,load.AssetEffortMicro,load.PressureNumerator,projection.CapacityMicro,load.ExposureMicro));
+    }
+
     internal (CommodityId Commodity,ulong WholeTurnOutput) Quote(PhysicalTacticalTileId node,
         PhysicalWorkerOccupation occupation,CommodityId commodity)
     {
