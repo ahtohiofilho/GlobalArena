@@ -1,0 +1,107 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+using Xunit.Abstractions;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefTerritorialTradeNativeTests
+{
+    private readonly ITestOutputHelper _output;
+    public SuefTerritorialTradeNativeTests(ITestOutputHelper output)=>_output=output;
+
+    [Fact]
+    public void ConnectedFoodAccessCanSustainNonfoodSpecializationDespiteZeroLocalFood()
+    {
+        var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
+        var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),
+            template.World,1);
+        var game=config.Start();
+        var rules=config.Rules;
+        var geography=game.Geography;
+        var primary=game.Session.CurrentProvider.PrimaryProduction!;
+        var founder=game.Session.Current.Workers.Workers.Single();
+        var owner=founder.Owner;
+        var node=founder.TacticalTileId!.Value;
+        var surface=geography.Surface;
+        var topology=surface.Source.World.PhysicalTopology;
+
+        // A second stationary producer at a real adjacent land market.
+        // Pick a viable crop and an admitted physical crossing, not a
+        // fabricated route or a modification of the trade solver.
+        var candidates=topology.Cells[checked((int)node.FineStrategicCellId.Value-1)].AdjacentCellIds
+            .Where(id=>surface.SurfaceAt(id)==FoundationFineSurfaceKind.Land)
+            .Select(id=>new PhysicalTacticalTileId(topology.Parameters,id))
+            .SelectMany(tile=>primary.Crops.Values.Select(item=>(Tile:tile,Item:item,
+                Output:primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput)))
+            .Where(c=>c.Output>0UL)
+            .OrderByDescending(c=>c.Output).ThenBy(c=>c.Tile.FineStrategicCellId.Value).ThenBy(c=>c.Item.Value)
+            .GroupBy(c=>c.Tile).Select(g=>g.First()).ToArray();
+        WorldState.SuefGenesisExploration? genesis=null;
+        PhysicalWorkerRuntimeRecord? supplier=null;
+        foreach(var candidate in candidates)
+        {
+            var region=geography.Boards.Where(p=>p.Value.Contains(candidate.Tile.FineStrategicCellId))
+                .OrderBy(p=>p.Key.Value).First().Key;
+            var other=new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(founder.Id.Value+1UL),owner,
+                region,candidate.Item,candidate.Output,PhysicalWorkerActivity.Producing,
+                founder.DemandMultiplierMicro,candidate.Tile,PhysicalWorkerOccupation.Agriculture);
+            var proposed=WorldState.SuefGenesisExploration.Create(geography,config.Roster,
+                new PhysicalWorkerRuntimeState(new[]{founder,other},true,true),rules.Nutrition);
+            if(!proposed.KnownLand(owner).Crossings.Any(c=>
+                (c.A==node && c.B==candidate.Tile)||(c.B==node && c.A==candidate.Tile)))continue;
+            genesis=proposed;supplier=other;break;
+        }
+        Assert.NotNull(genesis);
+        Assert.NotNull(supplier);
+        var opening=genesis!.Current;
+        var source=supplier!.TacticalTileId!.Value;
+        var projection=new FoundationTerritorialProjection(FoundationTerritorialProductionPolicy.SurfaceCandidate(),
+            6_000_000UL,node.FineGoldbergParameters);
+        var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,primaryProduction:primary,
+            inventoryDemand:rules.InventoryDemand,settleExperimentalMaintenance:true,territorialProduction:projection);
+        var objectives=SuefTerritorialObjectivePreview.Compare(opening,primary,projection,
+            rules.Settlement.Demand,owner,node,founder.Id,20);
+        var specialization=objectives.Options.Where(o=>o.Item is { } i && (i.Value<3U||i.Value>8U))
+            .OrderByDescending(o=>o.First.GrossScaled).First();
+        Assert.Equal(1,specialization.ZeroNextH);
+        Assert.All(specialization.Second.Goods,g=>Assert.Equal(0UL,g.ReceivedMicro));
+        var commands=Array.Empty<SuefFounderStep>();
+        var selected=specialization.Item!.Value;
+        var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var first=session.Advance(commands,occupationOrders:new[]{
+            new SuefLocalOccupationOrder(owner,founder.Id,node,SuefLocalGrowthSurplus.Role(selected),selected)});
+        var reading=SuefConnectedEconomy.Read(session,owner)!;
+        var food=reading.Rows.Where(row=>row.Node==node && row.Item.Value is >=3U and <=8U).ToArray();
+        Assert.All(food,row=>Assert.Equal(BigInteger.Zero,row.ProducedMicro));
+        Assert.True(food.Aggregate(BigInteger.Zero,(sum,row)=>sum+row.DomesticIntertileReceivedMicro)>0);
+        Assert.Contains(first.Witness.Lines,l=>l.SourceTile==source && l.BuyerTile==node &&
+            l.Commodity.Value is >=3U and <=8U && l.GoodsMicro>0UL);
+        foreach(var good in specialization.First.Goods)
+        {
+            var row=reading.Rows.Single(r=>r.Node==node && r.Item==good.Item);
+            Assert.Equal(new BigInteger(good.ReceivedMicro),row.ProducedMicro);
+            Assert.Equal(new BigInteger(good.DemandMicro),row.DemandMicro);
+        }
+        var worker=first.State.Workers.Workers.Single(w=>w.Id==founder.Id);
+        var actualH=first.State.HumanEfficiency!.ReadProductionEfficiency(worker,first.State.Revision);
+        Assert.True(actualH.Sign>0);
+        var second=session.Advance(commands);
+        var realized=second.Witness.Supply.Where(s=>s.Owner==owner && s.Tile==node && s.Commodity==selected)
+            .Aggregate(0UL,(sum,s)=>checked(sum+s.CapacityMicroPerTurn));
+        Assert.True(realized>0UL);
+        // With one unchanged producer, no stock and full-turn effort,
+        // only actual settled H should change the next technical output.
+        var uses=FoundationTerritorialProductionLoads.FromUses(projection.Policy,new[]{
+            new FoundationTerritorialProductiveUse(worker.Id,owner,node,worker.Occupation!.Value,selected,1_000_000UL)});
+        var quote=primary.QuoteTerritorial(first.State,owner,node,worker.Occupation!.Value,selected,projection,uses);
+        Assert.Equal(FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(first.State,worker,
+            quote.WholeTurnOutput,1_000_000UL),realized);
+        var contribution=reading.Rows.Where(r=>r.Node==node)
+            .Aggregate(BigInteger.Zero,(sum,r)=>sum+r.OperatingContributionBeforeTollIncomeScaled!.Value);
+        _output.WriteLine($"TPD3D item={selected.Value} isolated_h=0 connected_h={actualH} isolated_next_supply=0 actual_next_supply={realized} isolated_surplus={specialization.First.OperatingSurplusScaled} actual_node_contribution={contribution}");
+        Assert.Same(opening,genesis.Current);
+        Assert.Equal(0UL,opening.Revision);
+    }
+}
