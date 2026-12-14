@@ -118,4 +118,38 @@ public sealed class SuefExperimentalStartConfigurationTests
         Assert.Throws<InvalidDataException>(()=>Decode(oversized));
         Assert.Throws<InvalidDataException>(()=>SuefPlayerContinuationArchive.Read(new MemoryStream(payload),new GoldbergParameters(96,0)));
     }
+
+    [Fact]
+    public void CandidateSaveEnvelopeRejectsCorruptionAndFailedWriteKeepsPreviousFile()
+    {
+        var recipe=new SuefCandidateRecipe(20261014UL,48,3);
+        byte[] replay={1,2,3},intent={4,5,6};
+        string folder=Path.Combine(Path.GetTempPath(),"ga-suef-save-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            string path=Path.Combine(folder,"game.gasuef");
+            void Save()=>SuefCandidateSaveFile.WriteAtomic(path,s=>SuefCandidateSaveFile.Write(s,recipe,replay,intent));
+            Save();
+            var original=File.ReadAllBytes(path);
+            var decoded=SuefCandidateSaveFile.Read(new MemoryStream(original));
+            Assert.Equal(recipe,decoded.Recipe);
+            Assert.Equal(replay,decoded.Replay);
+            Assert.Equal(intent,decoded.Continuation);
+            Assert.Throws<IOException>(()=>SuefCandidateSaveFile.WriteAtomic(path,s=>
+            { s.WriteByte(99);throw new IOException("Simulated incomplete write."); }));
+            Assert.Equal(original,File.ReadAllBytes(path));
+            Assert.Single(Directory.GetFiles(folder));
+            replay[0]=7;Save();
+            Assert.Equal(replay,SuefCandidateSaveFile.Read(new MemoryStream(File.ReadAllBytes(path))).Replay);
+            Assert.Single(Directory.GetFiles(folder));
+            var damaged=(byte[])original.Clone();damaged[40]^=1;
+            Assert.Throws<InvalidDataException>(()=>SuefCandidateSaveFile.Read(new MemoryStream(damaged)));
+            Assert.Throws<InvalidDataException>(()=>SuefCandidateSaveFile.Read(new MemoryStream(original[..^1])));
+            Assert.Throws<InvalidDataException>(()=>SuefCandidateSaveFile.Read(new MemoryStream(original.Append((byte)0).ToArray())));
+            var wrongVersion=(byte[])original.Clone();wrongVersion[12]^=1;
+            Assert.Throws<InvalidDataException>(()=>SuefCandidateSaveFile.Read(new MemoryStream(wrongVersion)));
+        }
+        finally { Directory.Delete(folder,recursive:true); }
+    }
 }
