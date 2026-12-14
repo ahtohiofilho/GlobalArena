@@ -93,7 +93,7 @@ public sealed class SuefAdjacentEstimatorCalibrationTests
                         Assert.True(game.Player.CancelMove(workers[1].Id));
                         var primary=session.CurrentProvider.PrimaryProduction!;
                         target=Enum.GetValues<FoundationProductiveActivity>()
-                            .Select(a=>(FoundationProductiveTarget?)new FoundationProductiveTarget(destination.Value,a))
+                            .Select(a=>(FoundationProductiveTarget?)new FoundationProductiveTarget(destination!.Value,a))
                             .FirstOrDefault(t=>primary.SupportsTarget(t!.Value));
                         if(target is null) unavailable="NoBasicTarget";
                     }
@@ -126,7 +126,7 @@ public sealed class SuefAdjacentEstimatorCalibrationTests
                     continue;
                 }
                 before=GC.GetAllocatedBytesForCurrentThread();timer.Restart();
-                var exact=session.CompareAdjacentColonizationWithCombined(step,workers[0].Id,target.Value,
+                var exact=session.CompareAdjacentColonizationWithCombined(step,workers[0].Id,target!.Value,
                     v.Ground,v.Productive,v.Turns,BigInteger.Zero);
                 timer.Stop();
                 long exactAllocated=GC.GetAllocatedBytesForCurrentThread()-before;
