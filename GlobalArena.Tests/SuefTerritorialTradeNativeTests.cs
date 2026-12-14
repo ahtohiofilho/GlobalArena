@@ -214,7 +214,27 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Throws<InvalidOperationException>(()=>paths.Read(otherSession,owner));
         Assert.Same(first.State,session.Current);
         Assert.Same(first,session.LatestAccepted);
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialNetworkPreview.Compare(session,paths,owner,node,founder.Id,20,3200L));
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialNetworkPreview.Compare(session,paths,owner,node,founder.Id,21,3199L));
+        var network=SuefTerritorialNetworkPreview.Compare(session,paths,owner,node,founder.Id,21,3200L);
+        Assert.Equal(21,network.QuoteCount);
+        Assert.Equal(3200L,network.BuyerCheckBound);
+        Assert.InRange(network.BuyerChecks,1L,network.BuyerCheckBound);
+        Assert.Equal(bilateral.Options.Select(o=>o.Item).ToArray(),network.Options.Select(o=>o.Item).ToArray());
+        Assert.All(network.Options,o=>Assert.Equal(2,o.First.Diets.Count));
+        if(rates.Values.All(rate=>rate==bilateral.DirectRateHalfMicro))
+        {
+            foreach(var option in network.Options)
+            {
+                var pair=bilateral.Options.Single(o=>o.Item==option.Item);
+                Assert.Equal(pair.TwoCloseResultScaled,option.TwoCloseResultScaled);
+                Assert.Equal(pair.First.Diets.OrderBy(d=>d.Worker.Value).ToArray(),
+                    option.First.Diets.OrderBy(d=>d.Worker.Value).ToArray());
+            }
+        }
+        Assert.Same(first.State,session.Current);
         var second=session.Advance(commands);
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialNetworkPreview.Compare(session,paths,owner,node,founder.Id,21,3200L));
         Assert.Throws<InvalidOperationException>(()=>paths.Read(session,owner));
         var nextPaths=session.CaptureTerritorialPaths(owner,2,2L,int.MaxValue);
         Assert.Equal(second.State.Revision,nextPaths.SourceCycle);
@@ -431,6 +451,54 @@ public sealed class SuefTerritorialTradeNativeTests
         }
         Assert.Equal(0UL,idleGenesis.Current.Revision);
         _output.WriteLine($"TPD4B idle_arms={idlePreview.Options.Count} quotes={idlePreview.QuoteCount} lots={idlePreview.Lots} bound={idlePreview.LotBound} first_supply_exact=true");
+        // Third stationary market on the same geography; idle residents
+        // consume even without local production. No new world generation.
+        var thirdTile=topology.Cells[checked((int)source.FineStrategicCellId.Value-1)].AdjacentCellIds
+            .Concat(topology.Cells[checked((int)node.FineStrategicCellId.Value-1)].AdjacentCellIds)
+            .Distinct().Where(id=>id!=node.FineStrategicCellId && id!=source.FineStrategicCellId &&
+                surface.SurfaceAt(id)==FoundationFineSurfaceKind.Land)
+            .OrderBy(id=>id.Value).Select(id=>new PhysicalTacticalTileId(topology.Parameters,id)).First();
+        var thirdRegion=geography.Boards.Where(p=>p.Value.Contains(thirdTile.FineStrategicCellId))
+            .OrderBy(p=>p.Key.Value).First().Key;
+        var third=new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(supplier.Id.Value+1UL),owner,
+            thirdRegion,founder.Commodity,founder.OutputMicroPerTurn,PhysicalWorkerActivity.Other,
+            founder.DemandMultiplierMicro,thirdTile,PhysicalWorkerOccupation.Unassigned);
+        var threeGenesis=WorldState.SuefGenesisExploration.Create(geography,config.Roster,
+            new PhysicalWorkerRuntimeState(new[]{founder,supplier,third},true,true),rules.Nutrition);
+        var threeSession=new SuefConsecutiveEconomicSession(threeGenesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var threeOpening=threeSession.Advance(commands);
+        var threePaths=threeSession.CaptureTerritorialPaths(owner,3,6L,int.MaxValue);
+        Assert.Equal(3,threePaths.Nodes.Count);
+        var three= SuefTerritorialNetworkPreview.Compare(threeSession,threePaths,owner,node,founder.Id,21,7200L);
+        Assert.Equal(21,three.QuoteCount);
+        Assert.Equal(7200L,three.BuyerCheckBound);
+        Assert.All(three.Options,o=>{
+            foreach(var close in new[]{o.First,o.Second})
+            {
+                Assert.Equal(3,close.Diets.Count);
+                Assert.Equal(20,close.Goods.Count);
+                Assert.All(close.Goods,g=>{
+                    Assert.Equal(3,g.Nodes.Count);
+                    Assert.Equal(g.Nodes.Aggregate(BigInteger.Zero,(sum,n)=>sum+n.Input.SupplyMicro),
+                        g.Nodes.Aggregate(BigInteger.Zero,(sum,n)=>sum+n.ReceivedMicro));
+                    Assert.Equal(0UL,g.Nodes.Single(n=>n.Input.Node==thirdTile).Input.SupplyMicro);
+                });
+            }
+        });
+        Assert.Same(threeOpening.State,threeSession.Current);
+        var threeActual=threeSession.Advance(commands);
+        foreach(var good in three.Options[0].First.Goods)
+        foreach(var n in good.Nodes)
+        {
+            var actualSupply=threeActual.Witness.Supply.Where(v=>v.Owner==owner && v.Tile==n.Input.Node &&
+                v.Commodity==good.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.CapacityMicroPerTurn));
+            Assert.Equal(n.Input.SupplyMicro,actualSupply);
+            var actualDemand=threeActual.Witness.Demand.Where(v=>v.Owner==owner && v.Tile==n.Input.Node &&
+                v.Commodity==good.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.DemandMicro));
+            Assert.Equal(n.Input.DemandMicro,actualDemand);
+        }
+        Assert.Equal(0UL,threeGenesis.Current.Revision);
+        _output.WriteLine($"TPD5C markets={threePaths.Nodes.Count} arms={three.Options.Count} quotes={three.QuoteCount} checks={three.BuyerChecks} bound={three.BuyerCheckBound} native_supply_demand_exact=true");
         Assert.Same(opening,genesis.Current);
         Assert.Equal(0UL,opening.Revision);
     }
