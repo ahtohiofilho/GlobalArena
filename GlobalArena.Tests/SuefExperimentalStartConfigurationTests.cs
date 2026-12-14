@@ -46,6 +46,9 @@ public sealed class SuefExperimentalStartConfigurationTests
         Assert.Equal(20,config.Rules.Settlement.Demand.Commodities.Count());
         Assert.True(config.Rules.SettleExperimentalMaintenance);
         Assert.NotNull(config.Rules.Nutrition);
+        Assert.Equal(1_000_000UL,config.Rules.FounderMinimumCropOutputMicro);
+        Assert.Equal(0UL,SuefExperimentalStartup.Candidate(seed,physical,count,1U).Rules.FounderMinimumCropOutputMicro);
+        Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,physical,count,3U));
         Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,24,count));
         Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,physical,1));
         Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,physical,8));
@@ -134,6 +137,16 @@ public sealed class SuefExperimentalStartConfigurationTests
             var original=File.ReadAllBytes(path);
             var decoded=SuefCandidateSaveFile.Read(new MemoryStream(original));
             Assert.Equal(recipe,decoded.Recipe);
+            Assert.Equal(2U,decoded.Recipe.Version);
+            using var legacy=new MemoryStream();
+            var legacyRecipe=recipe with {Version=1U};
+            SuefCandidateSaveFile.Write(legacy,legacyRecipe,replay,intent);
+            var legacyBytes=legacy.ToArray();
+            var legacyDecoded=SuefCandidateSaveFile.Read(new MemoryStream(legacyBytes));
+            Assert.Equal(legacyRecipe,legacyDecoded.Recipe);
+            using var legacyRewrite=new MemoryStream();
+            SuefCandidateSaveFile.Write(legacyRewrite,legacyDecoded.Recipe,legacyDecoded.Replay,legacyDecoded.Continuation);
+            Assert.Equal(legacyBytes,legacyRewrite.ToArray());
             Assert.Equal(replay,decoded.Replay);
             Assert.Equal(intent,decoded.Continuation);
             Assert.Throws<IOException>(()=>SuefCandidateSaveFile.WriteAtomic(path,s=>
