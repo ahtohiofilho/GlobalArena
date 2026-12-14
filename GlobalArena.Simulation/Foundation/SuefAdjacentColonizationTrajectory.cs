@@ -6,7 +6,10 @@ namespace GlobalArena.Simulation.Foundation;
 
 internal sealed record SuefAdjacentTrajectoryWorker(PhysicalWorkerId Worker,ulong OriginPresenceMicro,
     ulong DestinationPresenceMicro,ulong ProductiveTimeMicro,BigInteger OpeningEfficiencyMicro,
-    BigInteger ClosingEfficiencyMicro);
+    BigInteger ClosingEfficiencyMicro)
+{
+    internal CommodityId ProjectedItem { get; init; }
+}
 internal sealed record SuefAdjacentTrajectoryTurn(SuefAdjacentEstimateArm Market,
     IReadOnlyList<SuefAdjacentTrajectoryWorker> Workers,ulong RemainingTravelMicro)
 {
@@ -20,6 +23,7 @@ internal sealed record SuefAdjacentTrajectoryTurn(SuefAdjacentEstimateArm Market
     internal ulong ProductiveClosingCapitalMicro { get; init; }
     internal bool ProductiveActivated { get; init; }
     internal SuefAdjacentInstalledDemand? InstalledDemand { get; init; }
+    internal long AllocationEvaluations { get; init; }
 }
 internal sealed record SuefAdjacentTrajectoryArm(IReadOnlyList<SuefAdjacentTrajectoryTurn> Turns)
 {
@@ -37,6 +41,10 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
     internal SuefAdjacentTrajectoryArm? Logistics { get; init; }
     internal SuefAdjacentTrajectoryArm? Productive { get; init; }
     internal SuefAdjacentTrajectoryArm? Combined { get; init; }
+    internal bool AllocationShadow { get; init; }
+    internal long AllocationEvaluationBound { get; init; }
+    internal long AllocationEvaluations=>new[]{Stay,Expand,Logistics,Productive,Combined}
+        .Where(a=>a is not null).Sum(a=>a!.Turns.Sum(t=>t.AllocationEvaluations));
     internal BigInteger? CombinedCashDeltaAgainstStayScaled=>Combined is null || Stay is null?null:
         Combined.OperatingResultScaled-Stay.OperatingResultScaled-InvestmentScaled-ProductiveInvestmentScaled;
     internal BigInteger? CombinedCashDeltaAgainstBareScaled=>Combined is null || Expand is null?null:
@@ -68,29 +76,31 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
     internal static SuefAdjacentColonizationTrajectory Project(WorldState opening,SuefPrimaryProduction primary,
         IReadOnlyList<PhysicalWorkerRuntimeRecord> residents,SuefFounderStep step,
         IReadOnlyList<CommodityId> items,IReadOnlyDictionary<CommodityId,ulong> intensity,
-        ulong duration,ulong rate,uint tax,long bound,int turns,SuefAdjacentLogisticsPlan? plan=null,SuefAdjacentProductivePlan? productivePlan=null)
+        ulong duration,ulong rate,uint tax,long bound,int turns,SuefAdjacentLogisticsPlan? plan=null,SuefAdjacentProductivePlan? productivePlan=null,bool allocationShadow=false,long allocationBound=0L)
     {
         const ulong whole=1_000_000UL;
         var nutrition=opening.HumanEfficiency!;
         var foods=items.Where(i=>i.Value is >=3U and <=8U).ToArray();
         var initial=residents.ToDictionary(w=>w.Id,w=>nutrition.ReadProductionEfficiency(w,opening.Treasury.LastSettledEconomicCycleOrdinal));
         var technical=new Dictionary<(PhysicalTacticalTileId,CommodityId),ulong>();
-        ulong Output(PhysicalWorkerRuntimeRecord w,PhysicalTacticalTileId node,ulong time,BigInteger h,SuefAdjacentProductivePlan? productive,ulong openingCapital)
+        ulong Output(PhysicalWorkerRuntimeRecord w,CommodityId item,PhysicalTacticalTileId node,ulong time,BigInteger h,SuefAdjacentProductivePlan? productive,ulong openingCapital)
         {
             if(time==0UL) return 0UL;
-            var key=(node,w.Commodity);
+            var role=SuefLocalGrowthSurplus.Role(item);
+            var key=(node,item);
             if(!technical.TryGetValue(key,out ulong value))
             {
-                value=primary.QuoteWithCapital(opening,w.Owner,node,w.Occupation!.Value,w.Commodity).WholeTurnOutput;
+                value=primary.QuoteWithCapital(opening,w.Owner,node,role,item).WholeTurnOutput;
                 technical.Add(key,value);
             }
-            value=productive?.Output(w,node,value,openingCapital)??value;
+            value=productive?.Output(w.Owner,item,role,node,value,openingCapital)??value;
             return checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(value,time,h));
         }
         SuefAdjacentTrajectoryArm? Arm(bool move,SuefAdjacentLogisticsPlan? investment=null,SuefAdjacentProductivePlan? productive=null)
         {
             var result=new List<SuefAdjacentTrajectoryTurn>(turns);
             var h=initial.ToDictionary(p=>p.Key,p=>p.Value);
+            var occupations=residents.ToDictionary(w=>w.Id,w=>w.Commodity);
             ulong remaining=move?duration:0UL;
             ulong completed=0UL,capital=0UL;
             bool activated=false;
@@ -121,6 +131,44 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
                     return (Worker:w.Id,AtA:atA,AtB:whole-atA,
                         Effort:crosses?whole-travel-pWork:whole-(investment?.Builder==w.Id?work:0UL));
                 }).ToDictionary(p=>p.Worker);
+                long allocationEvaluations=0L;
+                // The sensitivity keeps stay and the arrival close fixed.
+                // Reassess once per fully stationary post-arrival close,
+                // excluding workers assigned explicit construction.
+                if(allocationShadow && move && turn>0 && travel==0UL)
+                {
+                    var choices=items.Where(i=>i.Value<=8U).OrderBy(SuefLocalGrowthSurplus.Role).ThenBy(i=>i.Value).ToArray();
+                    var eligible=residents.Where(w=>presence[w.Id].Effort==whole).OrderBy(w=>w.Id.Value).ToArray();
+                    var prior=result[^1];
+                    if(eligible.Length>0)
+                    {
+                        int offset=(int)((opening.Revision+(ulong)turn)%(ulong)eligible.Length);
+                        var rotated=eligible.Skip(offset).Concat(eligible.Take(offset)).ToArray();
+                        foreach(bool destination in new[]{false,true})
+                        {
+                            var node=destination?step.Target:step.Origin;
+                            var local=eligible.Where(w=>(w.Id==step.Worker)==destination).ToArray();
+                            if(local.Length==0)continue;
+                            var demand=choices.ToDictionary(item=>item,item=>
+                                checked(local.Aggregate(0UL,(sum,w)=>checked(sum+(ulong)((UInt128)w.DemandMultiplierMicro*
+                                    intensity[item]/whole)))+
+                                    (destination?installed.GroundDestination.GetValueOrDefault(item)+installed.ProductiveDestination.GetValueOrDefault(item):
+                                        installed.GroundOrigin.GetValueOrDefault(item))));
+                            var supply=new Dictionary<CommodityId,ulong>();
+                            ulong Full(PhysicalWorkerRuntimeRecord w,CommodityId item)=>
+                                Output(w,item,node,whole,h[w.Id],productive,pOpeningCapital);
+                            foreach(var w in local)
+                                supply[occupations[w.Id]]=checked(supply.GetValueOrDefault(occupations[w.Id])+Full(w,occupations[w.Id]));
+                            foreach(var w in rotated.Where(w=>(w.Id==step.Worker)==destination))
+                            {
+                                occupations[w.Id]=SuefAdjacentAllocationShadow.Choose(occupations[w.Id],choices,demand,supply,
+                                    item=>Full(w,item),(item,marginal)=>SuefAdjacentAllocationShadow.Adjust(marginal,
+                                        prior.Market.Commodities.Single(r=>r.Input.Item==item),destination,prior.DirectRateHalfMicro));
+                                allocationEvaluations+=choices.Length;
+                            }
+                        }
+                    }
+                }
                 var supplyA=new Dictionary<CommodityId,ulong>();
                 var supplyB=new Dictionary<CommodityId,ulong>();
                 foreach(var w in residents)
@@ -128,8 +176,9 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
                     bool crosses=move && w.Id==step.Worker;
                     var supply=crosses?supplyB:supplyA;
                     var node=crosses?step.Target:step.Origin;
-                    supply[w.Commodity]=checked(supply.GetValueOrDefault(w.Commodity)+
-                        Output(w,node,presence[w.Id].Effort,h[w.Id],productive,pOpeningCapital));
+                    var item=occupations[w.Id];
+                    supply[item]=checked(supply.GetValueOrDefault(item)+
+                        Output(w,item,node,presence[w.Id].Effort,h[w.Id],productive,pOpeningCapital));
                 }
                 var rows=new List<SuefTwoNodeCommodityEstimate>();
                 foreach(var item in items)
@@ -171,7 +220,8 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
                     var next=FoundationRootNutritionFixedPoint.Evaluate(whole,
                         foods.Select(item=>new FoundationRootNutritionInput(item,intake[w.Id][item],
                             nutrition.SubsistenceMicroPerWholeGood)),nutrition.BetaNumerator,nutrition.BetaDenominator);
-                    return new SuefAdjacentTrajectoryWorker(w.Id,p.AtA,p.AtB,p.Effort,h[w.Id],next.EfficiencyMicro);
+                    return new SuefAdjacentTrajectoryWorker(w.Id,p.AtA,p.AtB,p.Effort,h[w.Id],next.EfficiencyMicro)
+                    { ProjectedItem=occupations[w.Id] };
                 }).ToArray();
                 if(investment is not null &&
                     investment.Degrade(openingCapital,installed.GroundOrigin,rows,carry,installed.GroundDestination) is { } loss)
@@ -187,7 +237,7 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
                     ClosingCapitalMicro=investment is null?pCapital:capital,
                     Activated=investment is null?pActivated:activated,DirectRateHalfMicro=currentRate,
                     ProductiveConstructionCompletedMicro=pCompleted,ProductiveOpeningCapitalMicro=pOpeningCapital,
-                    ProductiveClosingCapitalMicro=pCapital,ProductiveActivated=pActivated,InstalledDemand=installed });
+                    ProductiveClosingCapitalMicro=pCapital,ProductiveActivated=pActivated,InstalledDemand=installed,AllocationEvaluations=allocationEvaluations });
                 h=workers.ToDictionary(w=>w.Worker,w=>w.ClosingEfficiencyMicro);
             }
             return new(result.AsReadOnly());
@@ -204,7 +254,9 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
         var result=new SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEvidence.CompleteConditional,duration,rate,bound,stay,expand)
         { Logistics=logistics,InvestmentScaled=plan?.InvestmentScaled??BigInteger.Zero,
             Productive=productiveArm,ProductiveInvestmentScaled=productivePlan?.InvestmentScaled??BigInteger.Zero,
-            Combined=combined };
+            Combined=combined,AllocationShadow=allocationShadow,AllocationEvaluationBound=allocationBound };
+        if(result.AllocationEvaluations>allocationBound)
+            throw new InvalidOperationException("Conditional allocation exceeded its evaluation bound.");
         if(result.TotalSearchComparisons>bound)
             throw new InvalidOperationException("Conditional trajectory exceeded its comparison bound.");
         return result;
