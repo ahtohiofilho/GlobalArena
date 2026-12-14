@@ -18,6 +18,8 @@ internal sealed record SuefNewGameRules(SuefPhysicalCalendarPolicy Time,
     internal ulong? MineralYieldMicro { get; init; }
     // Experimental explicit opt-in only; no calibration inferred.
     internal SuefNutritionPolicy? Nutrition { get; init; }
+    // Zero retains historical positive-output placement. Nonzero applies only to agricultural founders.
+    internal ulong FounderMinimumCropOutputMicro { get; init; }
     internal FoundationInventoryDemandPolicy? InventoryDemand { get; init; }
     internal SuefCapitalLossPreviewPolicy? CapitalLossPolicy { get; init; }
     internal bool SettleExperimentalMaintenance { get; init; }
@@ -99,7 +101,8 @@ internal static class SuefNewGame
             CropCatalog.All.ToDictionary(c=>c.Id,c=>new CommodityId((uint)c.Id+2U)),
             new CommodityId(1U),new CommodityId(2U),
             rules.MineralYieldMicro is { } yield?new SuefMineralProduction(geography,yield):null);
-        var founders=PlaceFounders(geography,primary,roster,requireAgriculturalStart:rules.Nutrition is not null);
+        var founders=PlaceFounders(geography,primary,roster,requireAgriculturalStart:rules.Nutrition is not null,
+            minimumCropOutputMicro:rules.FounderMinimumCropOutputMicro);
         var genesis=Session.Create(geography,roster,founders,rules.Nutrition);
         primary.Require(genesis.Current,rules.Settlement.Demand);
         var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,
@@ -120,11 +123,12 @@ internal static class SuefNewGame
     // sites and the strongest local crop. No food is granted or imported
     // artificially; the ordinary market still determines actual intake.
     internal static PhysicalWorkerRuntimeState PlaceFounders(SuefPreparedWorldGeography geography,
-        SuefPrimaryProduction primary,CivilizationRuntimeState roster,bool requireAgriculturalStart=false)
+        SuefPrimaryProduction primary,CivilizationRuntimeState roster,bool requireAgriculturalStart=false,
+        ulong minimumCropOutputMicro=0UL)
     {
         if(primary.Binding!=RuntimeWorldBinding.FromSuef(geography) ||
-            roster.Civilizations.Count==0)
-            throw new ArgumentException("Founder placement requires bound primary geography and a nonempty roster.");
+            roster.Civilizations.Count==0 || (minimumCropOutputMicro>0UL && !requireAgriculturalStart))
+            throw new ArgumentException("Founder placement requires bound primary geography, a nonempty roster and an agricultural minimum only for agricultural starts.");
         var surface=geography.Surface;
         var world=surface.Source.World;
         var topology=world.PhysicalTopology;
@@ -141,11 +145,11 @@ internal static class SuefNewGame
             var node=new PhysicalTacticalTileId(topology.Parameters,cell.Id);
             var best=roles.Select(p=>(p.Role,p.Item,Output:primary.Quote(node,p.Role,p.Item).WholeTurnOutput))
                 .OrderByDescending(p=>p.Output).ThenBy(p=>p.Item.Value).First();
-            if(best.Output>0UL) candidates.Add((cell.Id,best.Role,best.Item,best.Output));
+            if(best.Output>0UL && best.Output>=minimumCropOutputMicro) candidates.Add((cell.Id,best.Role,best.Item,best.Output));
         }
         if(candidates.Count<roster.Civilizations.Count)
             throw new InvalidOperationException(requireAgriculturalStart?
-                "Insufficient distinct agricultural founder tiles for the nutrition profile.":
+                $"Insufficient distinct agricultural founder tiles for the nutrition profile (minimum output {minimumCropOutputMicro} micro).":
                 "Insufficient distinct viable founder tiles.");
         var regions=new Dictionary<StrategicCellId,StrategicCellId>();
         foreach(var board in geography.Boards.OrderBy(p=>p.Key.Value))
