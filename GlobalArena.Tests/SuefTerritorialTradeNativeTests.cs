@@ -165,10 +165,10 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Throws<InvalidOperationException>(()=>SuefTerritorialDecisionPreview.Compare(session,owner,node,founder.Id,19,0U));
         Assert.Same(first.State,session.Current);
         Assert.Same(first,session.LatestAccepted);
-        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialBilateralPreview.Compare(session,owner,node,founder.Id,21,1600L));
-        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialBilateralPreview.Compare(session,owner,node,founder.Id,22,1599L));
-        var bilateral=SuefTerritorialBilateralPreview.Compare(session,owner,node,founder.Id,22,1600L);
-        Assert.Equal(22,bilateral.QuoteCount);
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialBilateralPreview.Compare(session,owner,node,founder.Id,20,1600L));
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialBilateralPreview.Compare(session,owner,node,founder.Id,21,1599L));
+        var bilateral=SuefTerritorialBilateralPreview.Compare(session,owner,node,founder.Id,21,1600L);
+        Assert.Equal(21,bilateral.QuoteCount);
         Assert.Equal(1600L,bilateral.LotBound);
         Assert.InRange(bilateral.Lots,1L,bilateral.LotBound);
         Assert.Equal(decisions.Options.Select(o=>o.Item).ToArray(),bilateral.Options.Select(o=>o.Item).ToArray());
@@ -296,6 +296,41 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Same(liveAccepted,session.LatestAccepted);
         Assert.Equal(liveCount,session.Accepted.Count);
         _output.WriteLine($"TPD3H RESULT arms={arms.Length} complete={complete} unpriced={unpriced} financial_sign_matches={financialSignMatches} nutrition_sign_matches={nutritionSignMatches} false_local_dominance={falseLocalDominance} externality_cases={externalityCases} max_gain_error_scaled={maxGainError} max_h_error_micro={maxHErr} unchanged=true");
+        // Reuse geography, but start a separate diagnostic census with
+        // one additional idle resident. No population purchase policy change.
+        var idle=new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(supplier.Id.Value+1UL),owner,
+            founder.CellId,founder.Commodity,founder.OutputMicroPerTurn,PhysicalWorkerActivity.Other,
+            founder.DemandMultiplierMicro,node,PhysicalWorkerOccupation.Unassigned);
+        var idleGenesis=WorldState.SuefGenesisExploration.Create(geography,config.Roster,
+            new PhysicalWorkerRuntimeState(new[]{founder,supplier,idle},true,true),rules.Nutrition);
+        var idleSession=new SuefConsecutiveEconomicSession(idleGenesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var idleOpening=idleSession.Advance(commands);
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialBilateralPreview.Compare(idleSession,owner,node,idle.Id,41,1680L));
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialBilateralPreview.Compare(idleSession,owner,node,idle.Id,42,1679L));
+        var idlePreview=SuefTerritorialBilateralPreview.Compare(idleSession,owner,node,idle.Id,42,1680L);
+        Assert.Equal(42,idlePreview.QuoteCount);
+        Assert.Equal(1680L,idlePreview.LotBound);
+        Assert.InRange(idlePreview.Lots,1L,idlePreview.LotBound);
+        Assert.Null(idlePreview.Options[0].Item);
+        Assert.All(idlePreview.Options,o=>{
+            Assert.Equal(3,o.First.Diets.Count);
+            Assert.Equal(3,o.Second.Diets.Count);
+            Assert.Equal(idlePreview.Options[0].First.Goods.Select(g=>g.Input.OriginDemandMicro).ToArray(),
+                o.First.Goods.Select(g=>g.Input.OriginDemandMicro).ToArray());
+        });
+        var newCrop=idlePreview.Options.Single(o=>o.Item==founder.Commodity);
+        Assert.Same(idleOpening.State,idleSession.Current);
+        var actualIdle=idleSession.Advance(commands,occupationOrders:new[]{
+            new SuefLocalOccupationOrder(owner,idle.Id,node,PhysicalWorkerOccupation.Agriculture,founder.Commodity)});
+        foreach(var good in newCrop.First.Goods)
+        {
+            ulong Supply(PhysicalTacticalTileId at)=>actualIdle.Witness.Supply.Where(v=>v.Owner==owner &&
+                v.Tile==at && v.Commodity==good.Input.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.CapacityMicroPerTurn));
+            Assert.Equal(good.Input.OriginSupplyMicro,Supply(node));
+            Assert.Equal(good.Input.DestinationSupplyMicro,Supply(source));
+        }
+        Assert.Equal(0UL,idleGenesis.Current.Revision);
+        _output.WriteLine($"TPD4B idle_arms={idlePreview.Options.Count} quotes={idlePreview.QuoteCount} lots={idlePreview.Lots} bound={idlePreview.LotBound} first_supply_exact=true");
         Assert.Same(opening,genesis.Current);
         Assert.Equal(0UL,opening.Revision);
     }
