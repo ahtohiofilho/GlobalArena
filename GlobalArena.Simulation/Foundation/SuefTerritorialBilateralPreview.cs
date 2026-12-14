@@ -20,7 +20,8 @@ internal sealed record SuefTerritorialBilateralReading(ulong SourceCycle,ulong D
 internal static class SuefTerritorialBilateralPreview
 {
     internal static SuefTerritorialBilateralReading Compare(SuefConsecutiveEconomicSession session,
-        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes,long maxLots)
+        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes,long maxLots,
+        IReadOnlyDictionary<PhysicalWorkerId,CommodityId>? planned=null)
     {
         var opening=session.Current;
         var prior=session.LatestAccepted;
@@ -35,6 +36,8 @@ internal static class SuefTerritorialBilateralPreview
         var people=opening.Workers.Workers.ToArray();
         if(people.Any(w=>w.Owner!=owner || !w.TacticalTileId.HasValue || w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
             throw new InvalidOperationException("Require stationary producers or idle residents.");
+        if(planned is not null && planned.Keys.Any(id=>!people.Any(w=>w.Id==id)))
+            throw new ArgumentException("Planned occupation must belong to the stationary census.");
         var nodes=people.Select(w=>w.TacticalTileId!.Value).Distinct().ToArray();
         if(nodes.Length!=2 || !nodes.Contains(node))throw new InvalidOperationException("Require exactly two markets.");
         var other=nodes.Single(n=>n!=node);
@@ -49,22 +52,26 @@ internal static class SuefTerritorialBilateralPreview
         var items=demand.Commodities.OrderBy(i=>i.Value).ToArray();
         if(items.Length!=20 || items.Any(i=>prior.Witness.CyclePolicy.Cargo.CargoMicro(i,1_000_000UL)!=1_000_000UL))
             throw new InvalidOperationException("Require complete unit-cargo catalog.");
-        long bound=checked(2L*items.Length*items.Length*SuefTwoNodeSequentialMarket.MaxLotsPerCommodity);
-        int localProducers=local.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
-        int remoteProducers=remote.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+        if(planned is not null && planned.Values.Any(i=>!items.Contains(i)))
+            throw new ArgumentException("Unconfigured planned commodity.");
+        bool Produces(PhysicalWorkerRuntimeRecord w)=>w.Activity==PhysicalWorkerActivity.Producing ||
+            planned?.ContainsKey(w.Id)==true;
+        int localProducers=local.Count(Produces);
+        int remoteProducers=remote.Count(Produces);
         var selected=local.Single(w=>w.Id==worker);
-        bool idle=selected.Activity==PhysicalWorkerActivity.Other;
+        bool idle=!Produces(selected);
+        CommodityId? incumbent=idle?null:planned is not null && planned.TryGetValue(worker,out var item)?item:selected.Commodity;
         int alternatives=items.Length-(idle?0:1);
         int quotes=checked(localProducers+alternatives*(localProducers+(idle?1:0))+remoteProducers);
         // Include the idle incumbent in the possible arm count.
-        bound=checked(2L*(alternatives+1)*items.Length*SuefTwoNodeSequentialMarket.MaxLotsPerCommodity);
+        long bound=checked(2L*(alternatives+1)*items.Length*SuefTwoNodeSequentialMarket.MaxLotsPerCommodity);
         if(maxQuotes<quotes || maxLots<bound)throw new InvalidOperationException("Bilateral quote or lot budget exceeded.");
         ulong rate=session.TerritorialDirectRate(new SuefFounderStep(owner,worker,node,other));
         uint tax=prior.Witness.Settlement.TaxRates.Single(t=>t.Civilization==owner).GrossRevenueBasisPoints;
-        var rank=SuefTerritorialLocalMarginal.Rank(opening,primary,projection,demand,owner,node,worker,maxQuotes-remoteProducers);
+        var rank=SuefTerritorialLocalMarginal.Rank(opening,primary,projection,demand,owner,node,worker,maxQuotes-remoteProducers,planned:planned);
         var r=remote[0];
         var fixedOther=SuefTerritorialLocalMarginal.Baseline(opening,primary,projection,demand,owner,other,r.Id,
-            Math.Max(1,remoteProducers));
+            Math.Max(1,remoteProducers),planned);
         var baseline=rank.Alternatives.First().Reading;
         var ld=baseline.Items.ToDictionary(i=>i.Item,i=>i.DemandMicro);
         var rd=fixedOther.Items.ToDictionary(i=>i.Item,i=>i.DemandMicro);
@@ -98,7 +105,7 @@ internal static class SuefTerritorialBilateralPreview
                 {GoodsMicro=checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(w.TechnicalOutputMicro,1_000_000UL,h[w.Worker]))}).ToArray();
             return new(item,first,Close(Next(a),Next(fixedOther.Before)));
         }
-        var options=new List<SuefTerritorialBilateralOption>{Option(idle?null:selected.Commodity,baseline.Before)};
+        var options=new List<SuefTerritorialBilateralOption>{Option(incumbent,baseline.Before)};
         options.AddRange(rank.Alternatives.Where(a=>a.IsAdmissible(worker)).Select(a=>Option(a.Item,a.Reading.After)));
         long lots=options.Sum(o=>(long)o.First.Lots+o.Second.Lots);
         if(lots>bound)throw new InvalidOperationException("Bilateral lot bound violated.");
