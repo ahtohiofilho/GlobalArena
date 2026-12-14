@@ -10,13 +10,16 @@ internal sealed record SuefLocalGrowthParentRange(PhysicalWorkerId Parent,BigInt
 internal sealed record SuefLocalGrowthPopulationCase(IReadOnlyList<SuefLocalGrowthParentRange> Parents,
     BigInteger MinimumExpectedScaled,BigInteger MaximumExpectedScaled);
 internal sealed record SuefLocalGrowthPopulationForecastResult(IReadOnlyList<SuefLocalGrowthPopulationCase> Cases,
-    BigInteger MinimumExpectedScaled,BigInteger MaximumExpectedScaled,long WorkerEvaluationBudget);
+    BigInteger MinimumExpectedScaled,BigInteger MaximumExpectedScaled,long WorkerEvaluationBudget,
+    bool NutritionAware=false);
 
 // Detached, one-owner one-node, equal full-turn presence. No live planner,
 // market, lottery, state mutation or prediction of capital deterioration.
 // Enumerate cyclic rotations (not arbitrary permutations) of the native
 // sorted local worker order and the idle-only/no-reassessment alternatives.
-// All cases use the isolated gross law, without historical market signals.
+// Historical default uses isolated gross. Explicit nutrition mode reuses
+// the native local preview objective, conditional on scope/budget remaining
+// eligible in both forecast closes. No historical external market signals.
 internal static class SuefLocalGrowthPopulationForecast
 {
     private sealed record Allocation(IReadOnlyDictionary<PhysicalWorkerId,CommodityId?> Items,
@@ -27,7 +30,8 @@ internal static class SuefLocalGrowthPopulationForecast
     internal static SuefLocalGrowthPopulationForecastResult? TryForecast(
         IReadOnlyList<SuefLocalGrowthCommodity> commodities,IReadOnlyList<SuefLocalGrowthChoice> choices,
         IReadOnlyList<SuefLocalGrowthResident> residents,PhysicalWorkerId newborn,
-        ulong conversion,ulong betaNumerator,ulong betaDenominator,long maxWorkerEvaluations)
+        ulong conversion,ulong betaNumerator,ulong betaDenominator,long maxWorkerEvaluations,
+        bool nutritionAware=false)
     {
         ArgumentNullException.ThrowIfNull(commodities);
         ArgumentNullException.ThrowIfNull(choices);
@@ -54,6 +58,12 @@ internal static class SuefLocalGrowthPopulationForecast
         // Includes frozen-arm supply setup and diet reading via conservative
         // per-scenario resident count. This is not a wall-clock estimate.
         var work=(n+1)*n+(n+1)*((n+1)*n+n*(n+2)*(n+1));
+        // In nutrition mode each worker decision evaluates a two-close
+        // preview of all occupations and all residents. Charge conservatively
+        // before evaluating any scenario; same per-choice work unit as
+        // the native node budget, with n+1 residents as the upper bound.
+        if(nutritionAware) work*=SuefLocalNutritionAllocation.RequiredWork(
+            residents.Count+1,rows.Length,1);
         if(work>maxWorkerEvaluations) return null;
 
         var ids=residents.Select(w=>w.Worker).OrderBy(w=>w.Value).ToArray();
@@ -85,6 +95,24 @@ internal static class SuefLocalGrowthPopulationForecast
             foreach(var w in order)
             {
                 var incumbent=assigned[w];
+                if(nutritionAware)
+                {
+                    // Same tested objective as the actual native allocator.
+                    // Demand includes the newborn exactly once; no new H
+                    // feedback between decisions in this opening.
+                    var previewRows=rows.Select(r=>r with {
+                        ExistingWorkerDemandMicro=checked(r.ExistingWorkerDemandMicro+
+                            (birth?r.NewWorkerDemandMicro:0UL)),
+                        ExistingSupplyMicro=supply[r.Item]}).ToArray();
+                    var people=workers.Select(id=>new SuefAllocationPreviewResident(
+                        id,assigned[id],h[id])).ToArray();
+                    var next=SuefAllocationObjectivePreview.Compare(previewRows,options,people,w,
+                        conversion,betaNumerator,betaDenominator).NutritionAware.Item;
+                    if(incumbent is { } oldItem) supply[oldItem]=checked(supply[oldItem]-output[w][oldItem]);
+                    assigned[w]=next;
+                    if(next is { } newItem) supply[newItem]=checked(supply[newItem]+output[w][newItem]);
+                    continue;
+                }
                 if(incumbent is { } old) supply[old]=checked(supply[old]-output[w][old]);
                 BigInteger Score(CommodityId i)=>FoundationLocalBaseCalendarPlanner.LocalMarginalGross(
                     need[i],supply[i],supply[i],output[w][i]);
@@ -137,6 +165,6 @@ internal static class SuefLocalGrowthPopulationForecast
             cases.Add(new(ranges.AsReadOnly(),low,high));
         }
         return new(cases.AsReadOnly(),cases.Min(c=>c.MinimumExpectedScaled),
-            cases.Max(c=>c.MaximumExpectedScaled),(long)work);
+            cases.Max(c=>c.MaximumExpectedScaled),(long)work,nutritionAware);
     }
 }

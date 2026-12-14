@@ -93,8 +93,16 @@ internal static class SuefLocalPopulationShadow
         // Use a hypothetical identity after all current workers; no lottery
         // or reservation. Other owners' possible newborn IDs are not inferred.
         var newborn=new PhysicalWorkerId(checked(opening.Workers.Workers.Max(w=>w.Id.Value)+1UL));
+        // Match the explicit bound policy, not the default V3 gross
+        // objective. This is conditional on the native node remaining
+        // eligible in both closes, including shared budget availability.
+        bool nutritionAware=provider.LocalNutritionAllocationBudget.HasValue;
+        if(provider.LocalNutritionAllocationBudget is { } allocationBudget &&
+            (rows.Count!=20 || SuefLocalNutritionAllocation.RequiredWork(people.Length+1,
+                rows.Count,people.Length+1)>allocationBudget))
+            return Missing(SuefLocalPopulationEvidence.WorkBudgetExceeded);
         var forecast=SuefLocalGrowthPopulationForecast.TryForecast(rows,choices,residents,newborn,
-            nutrition.SubsistenceMicroPerWholeGood,nutrition.BetaNumerator,nutrition.BetaDenominator,maxWorkerEvaluations);
+            nutrition.SubsistenceMicroPerWholeGood,nutrition.BetaNumerator,nutrition.BetaDenominator,maxWorkerEvaluations,nutritionAware);
         if(forecast is null) return Missing(SuefLocalPopulationEvidence.WorkBudgetExceeded);
         // The assessment is independent of current affordability. Quote
         // only when a real current pre-sale budget covers the next purchase.
