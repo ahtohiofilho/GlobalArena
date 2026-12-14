@@ -108,4 +108,49 @@ public sealed class SuefLocalGrowthSurplusTests
         rows[3]=rows[3] with {InstalledDemandMicro=1UL};
         Assert.Throws<ArgumentException>(()=>Read(rows,Choices()));
     }
+
+    [Fact]
+    public void ReassessmentIncludesIncumbentAndBothNativeLocalOrders()
+    {
+        var result=SuefLocalGrowthSurplus.EvaluateSingleFounderReassessment(
+            Rows(crop:800_000UL),Choices(crop:800_000UL,alternative:1_500_000UL),
+            Parent,Child,Item(4U),1_000_000UL,1_000_000UL,11UL,25UL);
+        Assert.Equal(Item(3U),result.BaselineReassessed.FounderItem);
+        Assert.Equal(Item(3U),result.FounderFirst.FounderItem);
+        Assert.Equal(Item(4U),result.FounderFirst.NewbornItem);
+        Assert.Equal(Item(4U),result.NewbornFirst.FounderItem);
+        Assert.Equal(Item(3U),result.NewbornFirst.NewbornItem);
+        Assert.Equal(result.FounderFirst.Scenario.OperatingSurplusScaled,result.NewbornFirst.Scenario.OperatingSurplusScaled);
+        Assert.True(result.MinimumIncrementalScaled<result.MaximumIncrementalScaled);
+        Assert.Throws<ArgumentException>(()=>SuefLocalGrowthSurplus.EvaluateSingleFounderReassessment(
+            Rows(crop:800_001UL),Choices(crop:800_000UL,alternative:1_500_000UL),
+            Parent,Child,Item(4U),1_000_000UL,1_000_000UL,11UL,25UL));
+    }
+
+    [Fact]
+    public void ShadowReadsActualCandidateWithoutChangingAcceptedOpeningOrAi()
+    {
+        var config=SuefExperimentalStartup.Candidate(20261013UL,48,7);
+        var game=config.Start();
+        var session=game.Session;
+        Assert.Equal(SuefLocalGrowthShadowEvidence.NoAcceptedClose,
+            SuefLocalGrowthShadow.Read(session,config.Rules.Settlement.Demand,config.Human).Evidence);
+        game.Player.Advance();
+        var opening=session.Current;
+        var accepted=Assert.Single(session.Accepted);
+        foreach(var owner in config.Roster.Civilizations)
+        {
+            var reading=SuefLocalGrowthShadow.Read(session,config.Rules.Settlement.Demand,owner);
+            Assert.Equal(SuefLocalGrowthShadowEvidence.CompleteConditional,reading.Evidence);
+            var estimate=Assert.IsType<SuefLocalGrowthReassessment>(reading.Estimate);
+            Assert.Single(estimate.Frozen.Baseline.Diets);
+            Assert.Equal(2,estimate.FounderFirst.Scenario.Diets.Count);
+            Assert.Equal(2,estimate.NewbornFirst.Scenario.Diets.Count);
+            Assert.True(estimate.MinimumIncrementalScaled<=estimate.MaximumIncrementalScaled);
+            Assert.Equal(20,estimate.FounderFirst.Scenario.Goods.Count);
+        }
+        Assert.Same(opening,session.Current);
+        Assert.Same(accepted,Assert.Single(session.Accepted));
+        Assert.All(opening.PurchasedDemography.Accounts,a=>Assert.Equal(0UL,a.PurchasedWorkers));
+    }
 }
