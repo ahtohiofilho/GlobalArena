@@ -738,6 +738,59 @@ internal sealed class SuefConsecutiveEconomicSession
         return checked(FoundationUniversalUseConsolidationPreview.Quote(key.Kind,free,_policy.PenaltyMicro,residual)+surcharge.Forward);
     }
 
+    // Capture the exact native next-opening logistics, without executing
+    // economic allocation or evolving history. Bound to this publication.
+    internal SuefTerritorialPathMatrix CaptureTerritorialPaths(CivilizationId owner,
+        int maxOrigins,long maxPairs,int maxGraphLocations)
+    {
+        var state=Current;
+        var prior=_previous;
+        if(prior is null || !ReferenceEquals(prior.State,state) ||
+            _provider.TerritorialProduction is null ||
+            state.Civilizations.Civilizations.Count!=1 || !state.Civilizations.Civilizations.Contains(owner) ||
+            state.EdgeTravels.Pending.Count!=0)
+            throw new InvalidOperationException("Require exact accepted one-owner territorial opening without carried travel.");
+        var residents=state.Workers.Workers.ToArray();
+        if(residents.Any(w=>w.Owner!=owner || !w.TacticalTileId.HasValue ||
+            w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
+            throw new InvalidOperationException("Require stationary markets.");
+        var nodes=residents.Select(w=>w.TacticalTileId!.Value).Distinct()
+            .OrderBy(t=>t.FineStrategicCellId.Value).ToArray();
+        long pairs=checked((long)nodes.Length*(nodes.Length-1));
+        if(nodes.Length==0 || maxOrigins<=0 || maxPairs<0L || maxGraphLocations<=0 ||
+            nodes.Length>maxOrigins || pairs>maxPairs)
+            throw new InvalidOperationException("Territorial path endpoint budget exceeded.");
+        var captured=_provider.Capture(_physical,state,prior);
+        captured.Shared.RequireCyclePolicy(_policy);
+        var history=captured.Shared.Restore(prior.Economic.History);
+        var frozen=captured.Shared.Freeze(captured.Land,_policy.ReferenceAutonomyHalfEdges,
+            _policy.AutonomyLaw,history,_policy.PenaltyMicro);
+        var seller=frozen.Sellers[owner];
+        int locations=seller.Autonomy.Graph.LocationCount;
+        if(locations>maxGraphLocations)
+            throw new InvalidOperationException("Territorial path graph location budget exceeded.");
+        var ground=seller.Autonomy.Graph.Locations.Where(l=>l.Kind==FoundationMixedLocationKind.GroundTile)
+            .Select(l=>l.Ordinal).ToHashSet();
+        if(nodes.Any(n=>!ground.Contains(n.FineStrategicCellId.Value)) ||
+            seller.Autonomy.Graph.Links.Any(l=>l.SellerTariffHalfMicro!=0UL))
+            throw new InvalidOperationException("Require admitted ground markets and no external tolls.");
+        var rates=new Dictionary<(PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),ulong>();
+        foreach(var source in nodes)
+        {
+            var targets=nodes.Where(t=>t!=source).ToArray();
+            if(targets.Length==0)continue;
+            var routes=seller.FindRoutes(source.FineStrategicCellId,targets.Select(t=>t.FineStrategicCellId));
+            foreach(var target in targets)
+            {
+                var found=routes[target.FineStrategicCellId];
+                if(found is not null)rates.Add((source,target),found.Route.CostHalfMicro);
+            }
+        }
+        if(!ReferenceEquals(state,Current) || !ReferenceEquals(prior,_previous))
+            throw new InvalidOperationException("Opening changed during path preparation.");
+        return new(this,prior,owner,nodes,rates,locations,pairs,nodes.Length>1?nodes.Length:0);
+    }
+
     internal SuefFirstEconomicPublication Advance(IEnumerable<SuefFounderStep> commands,
         IEnumerable<SuefEdgeFundingOrder>? funding=null,
         IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
