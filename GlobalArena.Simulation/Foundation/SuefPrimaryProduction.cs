@@ -136,6 +136,32 @@ internal sealed class SuefPrimaryProduction
             surviving,capital.ReferenceMoneyMicro));
     }
 
+    // Detached calendar projection only. Same geographic quote and surviving
+    // opening asset as the legacy SUEF path; primitive mineral efficiency
+    // enters the combined law once, before the separate duration/H step.
+    internal (CommodityId Commodity,ulong WholeTurnOutput) QuoteTerritorial(WorldState opening,
+        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerOccupation occupation,CommodityId item,
+        FoundationTerritorialProjection projection,FoundationTerritorialProductionLoads loads)
+    {
+        projection.Require(node);
+        if(opening.WorldBinding!=Binding || !opening.ProductiveInfrastructure.IsInitialized)
+            throw new ArgumentException("Require matching initialized SUEF productive opening.");
+        var load=loads.Read(owner,node,occupation,item);
+        var asset=opening.ProductiveInfrastructure.Read(load.Target);
+        ulong surviving=asset.ReservedOwner==owner?SuefCapitalRead.Productive(opening,asset):0UL;
+        ulong geographic;
+        uint primitive=FoundationInfrastructureCapitalResponse.PrimitiveEfficiencyScale;
+        if(load.Target.Mineral is { } mineral)
+        {
+            if(Minerals is null)throw new ArgumentException("Mineral production is not enabled.");
+            geographic=Minerals.GeographicOutput(node,mineral);
+            primitive=FoundationTechnicalProductionCatalog.For(item).PrimitiveEfficiencyMicro;
+        }
+        else geographic=Quote(node,occupation,item).WholeTurnOutput;
+        return (item,FoundationTerritorialProductionResponse.Project(geographic,surviving,asset.ReferenceMoneyMicro,
+            primitive,load.AssetEffortMicro,load.PressureNumerator,projection.CapacityMicro,load.ExposureMicro));
+    }
+
     internal (CommodityId Commodity,ulong WholeTurnOutput) Quote(PhysicalTacticalTileId node,
         PhysicalWorkerOccupation occupation,CommodityId commodity)
     {
