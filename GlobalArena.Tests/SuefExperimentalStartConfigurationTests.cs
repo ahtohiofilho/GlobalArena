@@ -66,4 +66,56 @@ public sealed class SuefExperimentalStartConfigurationTests
         Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Compose(new(true,true,false,false),world,3));
         Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Compose(new(false,true,false,true),world,3));
     }
+
+    [Fact]
+    public void ContinuationArchiveRoundTripsEveryOrderKindWithoutGeneratingWorld()
+    {
+        // Synthetic wire fixture, deliberately not an admitted economic plan.
+        var physical=new GoldbergParameters(48,0);
+        PhysicalTacticalTileId Tile(ulong id)=>new(physical,new StrategicCellId(id));
+        PhysicalTacticalEdgeId Edge(ulong id)=>new(physical,new StrategicEdgeId(id));
+        var owner=new CivilizationId(1UL);
+        var farm=new FoundationProductiveTarget(Tile(3),FoundationProductiveActivity.Agriculture);
+        var mineral=Enum.GetValues<FoundationMineralId>().First(m=>(uint)m!=0U);
+        var mine=new FoundationProductiveTarget(Tile(4),FoundationProductiveActivity.Mining,mineral);
+        var bank=new StrategicCellId(3UL);
+        var sample=new SuefPlayerContinuation(new GlobalArena.Simulation.WorldStateHash(59U,new string('A',64)),owner,2UL,
+            new[]{new SuefFounderStep(owner,new PhysicalWorkerId(1UL),Tile(1),Tile(2))},
+            new[]{new SuefLocalOccupationOrder(owner,new PhysicalWorkerId(2UL),Tile(2),PhysicalWorkerOccupation.Agriculture,new CommodityId(4U))},
+            new[]{new SuefProductiveFundingOrder(owner,mine,123UL),new SuefProductiveFundingOrder(owner,farm,456UL)},
+            new[]{new SuefPlayerProductiveWork(new PhysicalWorkerId(3UL),farm)},
+            new[]{new SuefEdgeFundingOrder(owner,Edge(4),789UL){RiverBank=bank},new SuefEdgeFundingOrder(owner,Edge(3),321UL)},
+            new[]{new SuefPlayerGroundWork(new PhysicalWorkerId(4UL),Edge(4),bank),new SuefPlayerGroundWork(new PhysicalWorkerId(5UL),Edge(3))},
+            new(true,new[]{new CivilizationId(2UL),new CivilizationId(4UL)}));
+        byte[] Encode(SuefPlayerContinuation value)
+        {
+            using var stream=new MemoryStream();
+            SuefPlayerContinuationArchive.Write(stream,physical,value);
+            return stream.ToArray();
+        }
+        SuefPlayerContinuation Decode(byte[] bytes)=>SuefPlayerContinuationArchive.Read(new MemoryStream(bytes),physical);
+        var payload=Encode(sample);
+        var decoded=Decode(payload);
+        Assert.Equal(sample.OpeningHash,decoded.OpeningHash);
+        Assert.Equal(sample.Owner,decoded.Owner);
+        Assert.Equal(sample.PendingPurchases,decoded.PendingPurchases);
+        Assert.Equal(sample.Moves.ToArray(),decoded.Moves.ToArray());
+        Assert.Equal(sample.Production.ToArray(),decoded.Production.ToArray());
+        Assert.Equal(sample.ProductiveFunding.ToArray(),decoded.ProductiveFunding.ToArray());
+        Assert.Equal(sample.ProductiveWork.ToArray(),decoded.ProductiveWork.ToArray());
+        Assert.Equal(sample.GroundFunding.ToArray(),decoded.GroundFunding.ToArray());
+        Assert.Equal(sample.GroundWork.ToArray(),decoded.GroundWork.ToArray());
+        Assert.True(decoded.Ai.HasPriorRequests);
+        Assert.Equal(sample.Ai.DeferredOwners.ToArray(),decoded.Ai.DeferredOwners.ToArray());
+        Assert.Equal(payload,Encode(decoded));
+        Assert.Throws<InvalidDataException>(()=>Decode(payload[..^1]));
+        Assert.Throws<InvalidDataException>(()=>Decode(payload.Append((byte)0).ToArray()));
+        var corrupt=(byte[])payload.Clone(); corrupt[0]^=1;
+        Assert.Throws<InvalidDataException>(()=>Decode(corrupt));
+        // Header: magic(8), version(4), M/N(8), hash version+hash(36), owner/purchases(16).
+        var oversized=(byte[])payload.Clone();
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(oversized.AsSpan(72,4),100_001);
+        Assert.Throws<InvalidDataException>(()=>Decode(oversized));
+        Assert.Throws<InvalidDataException>(()=>SuefPlayerContinuationArchive.Read(new MemoryStream(payload),new GoldbergParameters(96,0)));
+    }
 }

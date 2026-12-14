@@ -1814,7 +1814,17 @@ public partial class SuefLab : Control
                     var continuation=_player.CaptureContinuation();
                     if(!continuation.Ai.HasPriorRequests || continuation.Production.Count!=1)
                         throw new InvalidOperationException("Missing actual continuation evidence.");
-                    var resumed=SuefPlayerSession.RestoreContinuation(restored.Session,config.Human,config.Ai,continuation);
+                    using var pendingBytes=new System.IO.MemoryStream();
+                    SuefPlayerContinuationArchive.Write(pendingBytes,config.World.Physical,continuation);
+                    var pendingPayload=pendingBytes.ToArray();
+                    using var pendingInput=new System.IO.MemoryStream(pendingPayload,writable:false);
+                    var decoded=SuefPlayerContinuationArchive.Read(pendingInput,config.World.Physical);
+                    var resumed=SuefPlayerSession.RestoreContinuation(restored.Session,config.Human,config.Ai,decoded);
+                    using var pendingRewritten=new System.IO.MemoryStream();
+                    SuefPlayerContinuationArchive.Write(pendingRewritten,config.World.Physical,resumed.CaptureContinuation());
+                    if(!pendingPayload.SequenceEqual(pendingRewritten.ToArray()))
+                        throw new InvalidOperationException("Continuation archive rewrite differs.");
+                    GD.Print("GA_SUEF_RECJ4C2_PASS native_intent=true binary_roundtrip=true");
                     var roundtrip=resumed.CaptureContinuation();
                     if(!roundtrip.Production.SequenceEqual(continuation.Production) ||
                         !roundtrip.Ai.DeferredOwners.SequenceEqual(continuation.Ai.DeferredOwners) ||
