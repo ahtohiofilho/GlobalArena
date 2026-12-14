@@ -65,7 +65,8 @@ try {
         if (-not $Found) { throw "Imported resource missing on disk: $Name" }
     }
     Write-Host "GA_NEXT_R244L_ENTITY_IMPORT_READY required=9"
-    Start-Process -FilePath $Godot -ArgumentList @("--path", ('"' + $Project + '"'), "--rendering-method", "gl_compatibility") -WorkingDirectory $Project
+    # This historical QA launcher must not follow the SUEF application default.
+    Start-Process -FilePath $Godot -ArgumentList @("--path", ('"' + $Project + '"'), "res://Scenes/Main.tscn", "--rendering-method", "gl_compatibility") -WorkingDirectory $Project
 }
 finally {
     Get-ChildItem Env: | Where-Object { $_.Name -like "GA_NEXT_*" } |

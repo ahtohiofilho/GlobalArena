@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/r239b-independent.log"
-          timeout 300 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
+          timeout 300 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$log"
           grep -Fx 'GA_NEXT_R239B_INDEPENDENT_READY purchases=false growth=false singleton=true' "$log"
           grep -Fx 'GA_NEXT_R239B_INDEPENDENT_PASS cycles=4 commodities=20 inventory=true own_calendar=true replay=true purchases=false births=false' "$log"
           if grep -E 'GA_NEXT_R239B_INDEPENDENT_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
@@ -86,7 +86,7 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/r239c-automatic.log"
-          timeout 900 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
+          timeout 900 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$log"
           grep -Fx 'GA_NEXT_R239C_AUTOMATIC_READY singleton=true purchases=false zero_weight_skip=true' "$log"
           grep -E '^GA_NEXT_R243L_HYDROLOGY_READY river_min=500000 nav_min=1000000 drop_max=400000 canonical=[1-9][0-9]* navigable=[1-9][0-9]* depressions=[0-9]+ source=signed_fine$' "$log"
           grep -Fx 'GA_NEXT_R239D_GLOBAL_PASS cycles=29 parity_closes=12 global_closes=17 zero_weight_skip=true counters=true natal=true purchases=false replay=true' "$log"
@@ -133,7 +133,7 @@ jobs:
           GA_NEXT_R213_UI_SMOKE: '1'
         run: |
           set -o pipefail
-          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/r213.log"
+          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/r213.log"
           grep -q 'GA_NEXT_R213_PERSISTENT_UI_PASS' "$RUNNER_TEMP/r213.log"
           grep -q 'GA_NEXT_R2371A_GRAPHITE_PASS theme=true states=6 stable_metrics=true' "$RUNNER_TEMP/r213.log"
           grep -q 'GA_NEXT_R216_WORKER_CONTEXT_PASS' "$RUNNER_TEMP/r213.log"
@@ -158,7 +158,7 @@ jobs:
           GA_NEXT_OPERATIONAL_PREVIEW: '1'
         run: |
           set -o pipefail
-          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/crops.log"
+          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/crops.log"
           grep -q 'GA_NEXT_R219A1_CROP_PREVIEW_PASS' "$RUNNER_TEMP/crops.log"
           grep -q 'GA_NEXT_R219A3_FOOD_READOUT_PASS' "$RUNNER_TEMP/crops.log"
           grep -q 'GA_NEXT_R219B_OPERATIONAL_UI_PASS' "$RUNNER_TEMP/crops.log"
@@ -177,7 +177,7 @@ jobs:
           GA_NEXT_R2372G4B_WORK_SMOKE: '1'
         run: |
           set -o pipefail
-          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/r2372g4b-work.log"
+          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/r2372g4b-work.log"
           grep -q 'GA_NEXT_R2372G4B_LOGISTICS_WORK_PASS node_role=true local_only=true private=true' "$RUNNER_TEMP/r2372g4b-work.log"
           grep -q 'GA_NEXT_R2372J3_LOGISTICS_PASS native_corridor=true no_funding=true escape=true explicit_confirm=true' "$RUNNER_TEMP/r2372g4b-work.log"
           if grep -E 'GA_NEXT_R213_PERSISTENT_UI_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/r2372g4b-work.log"; then exit 1; fi
@@ -193,7 +193,7 @@ jobs:
           GA_NEXT_R213_UI_SMOKE: '1'
         run: |
           set -o pipefail
-          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/local-economy.log"
+          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R22813C_LOCAL_ECONOMY_READY' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R22813C_LOCAL_ECONOMY_UI_PASS' "$RUNNER_TEMP/local-economy.log"
           grep -q 'GA_NEXT_R2292_CITY_PRODUCTION_PASS' "$RUNNER_TEMP/local-economy.log"
@@ -285,14 +285,14 @@ jobs:
           GA_NEXT_R213_UI_SMOKE: '1'
         run: |
           set -o pipefail
-          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/j1b-column.log"
+          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/j1b-column.log"
           grep -q 'GA_NEXT_R2372J1B_COLUMN_PASS actual=true fixed_slots=true planet_fill=true modal_commands=true escape=true' "$RUNNER_TEMP/j1b-column.log"
           grep -q 'GA_NEXT_R2372J2_LOGISTICS_PASS' "$RUNNER_TEMP/j1b-column.log"
           grep -q 'GA_NEXT_R2372J3_LOCAL_PASS' "$RUNNER_TEMP/j1b-column.log"
           grep -q 'GA_NEXT_R2372J4A_INTEGRATION_PASS modal_turn_guard=true work_context=true move_escape=true neutral_escape=true group_capture=true' "$RUNNER_TEMP/j1b-column.log"
           grep -q 'GA_NEXT_R2372J4A_STAMPS_PASS staged=true deselect_preserves=true reselect_restores=true' "$RUNNER_TEMP/j1b-column.log"
           grep -q 'GA_NEXT_R2372J4B1_MODAL_FUNDING_PASS actual=true single=true group=true existing=true pending=true workerless=true replay=true' "$RUNNER_TEMP/j1b-column.log"
-          GA_NEXT_R235_PRODUCTIVE_PREVIEW=1 timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/j1b-productive.log"
+          GA_NEXT_R235_PRODUCTIVE_PREVIEW=1 timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/j1b-productive.log"
           grep -q 'GA_NEXT_R2372J1B_COLUMN_PASS actual=true fixed_slots=true planet_fill=true modal_commands=true escape=true' "$RUNNER_TEMP/j1b-productive.log"
           grep -q 'GA_NEXT_R2372J2_PRODUCTIVE_PASS' "$RUNNER_TEMP/j1b-productive.log"
           grep -q 'GA_NEXT_R2372J4A_INTEGRATION_PASS modal_turn_guard=true work_context=true move_escape=true neutral_escape=true group_capture=true' "$RUNNER_TEMP/j1b-productive.log"
@@ -310,7 +310,7 @@ jobs:
           GA_NEXT_R213_UI_SMOKE: '1'
         run: |
           set -o pipefail
-          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/r235f2.log"
+          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/r235f2.log"
           grep -q 'GA_NEXT_R235F2_PRODUCTIVE_UI_PASS real_controls=true private_funding=true cancellation=true assignment=true activation=true foreign_hidden=true' "$RUNNER_TEMP/r235f2.log"
           grep -q 'GA_NEXT_R2372G4A_PRODUCTIVE_BUILD_PASS canonical_planner=true captured_actor=true explicit_empty_confirmation=true private=true' "$RUNNER_TEMP/r235f2.log"
           grep -q 'GA_NEXT_R2372H5B_PRODUCTIVE_SLOTS_PASS selection=true removal=true canonical=true' "$RUNNER_TEMP/r235f2.log"
@@ -337,7 +337,7 @@ jobs:
           set -euo pipefail
           for attempt in 1 2; do
             log="$RUNNER_TEMP/r235h-$attempt.log"
-            timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
+            timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$log"
             grep -q 'GA_NEXT_R233E_AUTONOMOUS_AI_READY' "$log"
             grep -E 'GA_NEXT_R235H_INTEGRATED_PASS cycles=6 human_productive=true human_logistics=true actual_main_close=true replay=true hash_v=31 ai_productive=[0-9]+ ai_logistics=[0-9]+ ai_edits=[0-9]+$' "$log"
             grep -q 'GA_NEXT_R2372H6_URBANIZATION_PASS threshold=true pending_excluded=true owner_scope=true replay=true' "$log"
@@ -367,7 +367,7 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/r236e2.log"
-          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
+          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$log"
           grep -q 'GA_NEXT_R236E2_READY founders=1 cash=zero hash_v=32 experimental=true' "$log"
           grep -E 'GA_NEXT_R236E2_UI_PASS founders=1 opening_cash=zero earned_cycles=[1-9][0-9]* private_queue=true cancel=true paid_birth=true next_cycle=true hash_v=33' "$log"
           if grep -E 'GA_NEXT_R236E2_UI_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
@@ -390,7 +390,7 @@ jobs:
           set -euo pipefail
           for attempt in 1 2; do
             log="$RUNNER_TEMP/r236g-$attempt.log"
-            timeout 300 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
+            timeout 300 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$log"
             grep -q 'GA_NEXT_R233E_AUTONOMOUS_AI_READY' "$log"
             grep -q 'GA_NEXT_R236G_INTEGRATED_PASS cycles=29 turn=30 human_paid=true ai_paid=true cash=true replay=true hash_v=33' "$log"
             grep -E '^GA_NEXT_R238D4C_STARTUP_PASS version=1002 foci=119 mineral_digest=[a-f0-9]{64} world_digest=[a-f0-9]{64}$' "$log"
@@ -426,7 +426,7 @@ jobs:
           set -euo pipefail
           for attempt in 1 2; do
             log="$RUNNER_TEMP/r238e5b-$attempt.log"
-            timeout 300 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
+            timeout 300 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$log"
             grep -q 'GA_NEXT_R233E_AUTONOMOUS_AI_READY' "$log"
             grep -q 'GA_NEXT_R238E5B_MARKET_READY commodities=20 productive_types=15 primitive=true' "$log"
             grep -E '^GA_NEXT_R238E5B_INTEGRATED_PASS cycles=29 turn=30 commodities=20 productive_types=15 cash=true replay=true hash_v=35 human_first=[0-9]+ ai_first=[0-9]+$' "$log"
@@ -470,7 +470,7 @@ jobs:
           set -euo pipefail
           for attempt in 1 2; do
             log="$RUNNER_TEMP/r238e6d5-$attempt.log"
-            timeout 300 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
+            timeout 300 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$log"
             grep -q 'GA_NEXT_R233E_AUTONOMOUS_AI_READY' "$log"
             grep -Fx 'GA_NEXT_R238E6D5_MATURITY_READY inventory=evolving allocation=marginal experimental=true' "$log"
             grep -Fx 'GA_NEXT_R238E6D5_MATURITY_PASS cycles=29 turn=30 replay=true' "$log"
@@ -520,7 +520,7 @@ jobs:
           set -euo pipefail
           for attempt in 1 2; do
             log="$RUNNER_TEMP/r238e6e5-$attempt.log"
-            timeout 300 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$log"
+            timeout 300 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$log"
             grep -q 'GA_NEXT_R233E_AUTONOMOUS_AI_READY' "$log"
             grep -Fx 'GA_NEXT_R238E6D5_MATURITY_READY inventory=evolving allocation=marginal experimental=true' "$log"
             grep -Fx 'GA_NEXT_R238E6D5_MATURITY_PASS cycles=29 turn=30 replay=true' "$log"
@@ -570,7 +570,7 @@ jobs:
         run: |
           set -o pipefail
           for mode in remote local; do
-            GA_NEXT_R2313_TRADE_FIXTURE="$mode" timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/trade-$mode.log"
+            GA_NEXT_R2313_TRADE_FIXTURE="$mode" timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/trade-$mode.log"
             grep -q "GA_NEXT_R2313_TRADE_FIXTURE_PASS mode=$mode cycles=2" "$RUNNER_TEMP/trade-$mode.log"
             for cycle in 1 2; do
               if [ "$mode" = remote ]; then
@@ -594,7 +594,7 @@ jobs:
           GA_NEXT_R213_UI_SMOKE: '1'
         run: |
           set -o pipefail
-          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/demographic.log"
+          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/demographic.log"
           grep -q 'GA_NEXT_R2315_DEMOGRAPHIC_PASS cycles=3' "$RUNNER_TEMP/demographic.log"
           grep -q 'GA_NEXT_R2316_NORMAL_TRADE_AUDIT_PASS cycles=9' "$RUNNER_TEMP/demographic.log"
           for cycle in {1..9}; do
@@ -615,7 +615,7 @@ jobs:
           GA_NEXT_R213_UI_SMOKE: '1'
         run: |
           set -o pipefail
-          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/bounded-trade.log"
+          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/bounded-trade.log"
           grep -q 'GA_NEXT_R2315_DEMOGRAPHIC_PASS cycles=3' "$RUNNER_TEMP/bounded-trade.log"
           grep -q 'GA_NEXT_R2317_BOUNDED_TRADE_PASS cycles=9' "$RUNNER_TEMP/bounded-trade.log"
           grep -E 'GA_NEXT_R2318C_CROP_ROWS_PASS actual_rows=[1-9][0-9]* committed_calendar=true' "$RUNNER_TEMP/bounded-trade.log"
@@ -638,7 +638,7 @@ jobs:
           GA_NEXT_R213_UI_SMOKE: '1'
         run: |
           set -o pipefail
-          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/unit-opening.log"
+          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/unit-opening.log"
           grep -q 'GA_NEXT_R2315_DEMOGRAPHIC_PASS cycles=3' "$RUNNER_TEMP/unit-opening.log"
           grep -q 'GA_NEXT_R2318_OPENING_REFERENCE workers=2' "$RUNNER_TEMP/unit-opening.log"
           grep -q 'GA_NEXT_R2318_UNIT_OPENING_PASS cycles=9' "$RUNNER_TEMP/unit-opening.log"
@@ -666,7 +666,7 @@ jobs:
           GA_NEXT_R213_UI_SMOKE: '1'
         run: |
           set -o pipefail
-          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/individual-demography.log"
+          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/individual-demography.log"
           grep -q 'GA_NEXT_R2315_DEMOGRAPHIC_PASS cycles=3' "$RUNNER_TEMP/individual-demography.log"
           grep -q 'GA_NEXT_R2318_OPENING_REFERENCE workers=2' "$RUNNER_TEMP/individual-demography.log"
           grep -q 'GA_NEXT_R2318_UNIT_OPENING_PASS cycles=9' "$RUNNER_TEMP/individual-demography.log"
@@ -699,7 +699,7 @@ jobs:
           GA_NEXT_R232E_MANAGED_BUILD: 'debug'
         run: |
           set -o pipefail
-          timeout 600 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/uniform-city.log"
+          timeout 600 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/uniform-city.log"
           grep -q 'GA_NEXT_R2315_DEMOGRAPHIC_PASS cycles=3' "$RUNNER_TEMP/uniform-city.log"
           grep -q 'GA_NEXT_R2318_OPENING_REFERENCE workers=2' "$RUNNER_TEMP/uniform-city.log"
           grep -q 'GA_NEXT_R2318_UNIT_OPENING_PASS cycles=9' "$RUNNER_TEMP/uniform-city.log"
@@ -752,7 +752,7 @@ jobs:
           GA_NEXT_R232E_MANAGED_BUILD: 'optimized'
         run: |
           set -o pipefail
-          timeout 600 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/uniform-city-optimized.log"
+          timeout 600 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/uniform-city-optimized.log"
           grep -q 'GA_NEXT_R2315_DEMOGRAPHIC_PASS cycles=3' "$RUNNER_TEMP/uniform-city-optimized.log"
           grep -q 'GA_NEXT_R2318_OPENING_REFERENCE workers=2' "$RUNNER_TEMP/uniform-city-optimized.log"
           grep -q 'GA_NEXT_R2318_UNIT_OPENING_PASS cycles=9' "$RUNNER_TEMP/uniform-city-optimized.log"
@@ -809,7 +809,7 @@ jobs:
           GA_NEXT_R234A_COASTAL_FREIGHT: '1'
         run: |
           set -o pipefail
-          GA_NEXT_R243F_HYDROLOGY=1 timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility --quit-after 30 2>&1 | tee "$RUNNER_TEMP/r234a-coast.log"
+          GA_NEXT_R243F_HYDROLOGY=1 timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility --quit-after 30 2>&1 | tee "$RUNNER_TEMP/r234a-coast.log"
           grep -E 'GA_NEXT_R243F_HYDROLOGY_READY profile=1 rivers=[1-9][0-9]* navigable=[0-9]+ depressions=[0-9]+ source=signed_fine' "$RUNNER_TEMP/r234a-coast.log"
           grep -E 'GA_NEXT_R234A_COASTAL_FREIGHT_PASS land_base=250000 coast=1000000 sea=25000 ports=[1-9][0-9]* signed=true' "$RUNNER_TEMP/r234a-coast.log"
           grep -q 'GA_NEXT_R233E_AUTONOMOUS_AI_READY' "$RUNNER_TEMP/r234a-coast.log"
@@ -834,7 +834,7 @@ jobs:
           GA_NEXT_R234H_NAVAL_SMOKE: '1'
         run: |
           set -o pipefail
-          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/r234h-naval.log"
+          timeout 180 "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility 2>&1 | tee "$RUNNER_TEMP/r234h-naval.log"
           grep -q 'GA_NEXT_R234H_NAVAL_READY' "$RUNNER_TEMP/r234h-naval.log"
           grep -q 'GA_NEXT_R234H_NAVAL_SMOKE_PASS cycles=4 actual_main_close=true own_readout=true free_landing=true hash_v=30' "$RUNNER_TEMP/r234h-naval.log"
           for cycle in 1 2 3 4; do
