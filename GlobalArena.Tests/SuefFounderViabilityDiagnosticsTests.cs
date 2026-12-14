@@ -20,7 +20,7 @@ public sealed class SuefFounderViabilityDiagnosticsTests
     {
         foreach(ulong seed in new[]{20261013UL,20261014UL})
         {
-            var config=SuefExperimentalStartup.Candidate(seed,48,7);
+            var config=SuefExperimentalStartup.Candidate(seed,48,7,1U);
             var game=config.Start();
             var opening=game.Session.Current;
             var surface=game.Geography.Surface;
@@ -96,6 +96,12 @@ public sealed class SuefFounderViabilityDiagnosticsTests
             var current=Select(sites);
             Assert.Equal(owners.Length,current.Length);
             var proposed=Select(filtered);
+            var newConfig=SuefExperimentalStartup.Candidate(seed,48,7);
+            Assert.Equal(threshold,newConfig.Rules.FounderMinimumCropOutputMicro);
+            var nativeNew=SuefNewGame.StartPrepared(game.Geography,newConfig.Rules,newConfig.Roster,newConfig.Human,newConfig.Ai);
+            Assert.Equal(0UL,nativeNew.Session.Current.Revision);
+            Assert.Empty(nativeNew.Session.Accepted);
+            Assert.Equal(owners.Length,proposed.Length);
             if(proposed.Length>0)
             {
                 Assert.Equal(owners.Length,proposed.Length);
@@ -110,13 +116,39 @@ public sealed class SuefFounderViabilityDiagnosticsTests
                 Assert.Equal(old.Site.Node,native.TacticalTileId!.Value.FineStrategicCellId);
                 Assert.Equal(old.Site.Item,native.Commodity);
                 Assert.Equal(old.Site.Output,native.OutputMicroPerTurn);
-                var next=proposed.Length==0?null:proposed[i];
+                var actualNew=Assert.Single(nativeNew.Session.Current.Workers.Workers,w=>w.Owner==owner);
+                Assert.Equal(proposed[i].Site.Node,actualNew.TacticalTileId!.Value.FineStrategicCellId);
+                Assert.Equal(proposed[i].Site.Item,actualNew.Commodity);
+                Assert.Equal(proposed[i].Site.Output,actualNew.OutputMicroPerTurn);
+                var next=proposed[i];
                 _output.WriteLine($"J6C1B FOUNDER seed={seed} owner={owner.Value} old_tile={old.Site.Node.Value} old_terrain={surface.TerrainAt(old.Site.Node)} old_item={old.Site.Item.Value} old_quote={old.Site.Output} old_distance={old.Separation} new_tile={next?.Site.Node.Value} new_terrain={(next is null?"none":surface.TerrainAt(next.Site.Node).ToString())} new_item={next?.Site.Item.Value} new_quote={next?.Site.Output} new_distance={next?.Separation}");
             }
             string newMin=proposed.Length==0?"none":proposed.Skip(1).Min(s=>s.Separation!.Value).ToString();
             Assert.Same(opening,game.Session.Current);
             Assert.Empty(game.Session.Accepted);
             _output.WriteLine($"J6C1B COMPLETE seed={seed} native_match=true proposed_count={proposed.Length} old_min_distance={current.Skip(1).Min(s=>s.Separation!.Value)} new_min_distance={newMin} turns=0");
+            if(seed==20261013UL)
+            {
+                // Old recipe must still reproduce the exact accepted pre-v2 history.
+                game.Player.Advance();game.Player.Advance();
+                const string oldHash="C614DC7CADFD84D4E8B49585E5D504BBB895BD31F03B6452F176EC37BB9E3993";
+                Assert.Equal(oldHash,game.Session.LatestAccepted!.Hash.HexDigest);
+                using var replay=new MemoryStream();
+                SuefEconomicReplayArchive.Write(replay,game.Session);
+                using var envelope=new MemoryStream();
+                using var continuation=new MemoryStream();
+                SuefPlayerContinuationArchive.Write(continuation,config.World.Physical,game.Player.CaptureContinuation());
+                var oldRecipe=new SuefCandidateRecipe(seed,48,7,1U);
+                SuefCandidateSaveFile.Write(envelope,oldRecipe,replay.ToArray(),continuation.ToArray());
+                envelope.Position=0;
+                var payload=SuefCandidateSaveFile.Read(envelope);
+                var restored=payload.Recipe.Compose().RestoreAcceptedPrepared(new MemoryStream(payload.Replay),game.Geography);
+                Assert.Equal(oldHash,restored.Session.LatestAccepted!.Hash.HexDigest);
+                var intent=SuefPlayerContinuationArchive.Read(new MemoryStream(payload.Continuation),config.World.Physical);
+                var player=SuefPlayerSession.RestoreContinuation(restored.Session,config.Human,config.Ai,intent);
+                Assert.Equal(game.Player.CaptureContinuation().OpeningHash,player.CaptureContinuation().OpeningHash);
+                _output.WriteLine("J6C1C RECIPE_V1_PASS historical_hash=true replay=true continuation=true");
+            }
         }
     }
 }

@@ -1845,6 +1845,16 @@ public partial class SuefLab : Control
                 _state.Workers[0].Occupation!=PhysicalWorkerOccupation.Agriculture ||
                 _state.Workers[0].HumanEfficiencyMicro!=1_000_000)
                 throw new InvalidOperationException("Default nutrition founder not initialized.");
+            bool viableFounders=ApplicationCandidate && _candidateGame?.Recipe.Version==2U;
+            if(viableFounders)
+            {
+                var founders=_candidateGame!.Game.Session.Current.Workers.Workers;
+                if(founders.Count!=7 || founders.Any(w=>w.OutputMicroPerTurn<1_000_000UL ||
+                    w.Occupation!=PhysicalWorkerOccupation.Agriculture) ||
+                    _state.Workers[0].Tile.FineStrategicCellId.Value!=18589UL)
+                    throw new InvalidOperationException("Recipe v2 default founder eligibility differs from characterized placement.");
+                GD.Print("GA_SUEF_RECJ6C1C_FOUNDERS recipe=2 count=7 minimum_micro=1000000");
+            }
             for(ulong turn=1;turn<=2;turn++)
             {
                 _advance.EmitSignal(Button.SignalName.Pressed);
@@ -1881,12 +1891,15 @@ public partial class SuefLab : Control
                 else GD.Print($"GA_SUEF_RECA4B_CLOSE turn={turn} own_h={h} default_profile=true");
                 if(candidate)
                 {
-                    var expectedCash=System.Numerics.BigInteger.Parse(turn==1UL?"528604752100000":"2718881244740000");
-                    var expectedH=turn==1UL?1_141_923:1_220_268;
+                    var expectedCash=System.Numerics.BigInteger.Parse(viableFounders?
+                        (turn==1UL?"36367045320000":"1486369112520000"):
+                        (turn==1UL?"528604752100000":"2718881244740000"));
+                    var expectedH=viableFounders?(turn==1UL?1_119_661:1_184_759):(turn==1UL?1_141_923:1_220_268);
                     if(report.History[^1].CashScaled!=expectedCash || h!=expectedH ||
                         report.History[^1].CommissionedCapitalMicro.Sign!=0)
-                        throw new InvalidOperationException("Calibration candidate differs from accepted D2 opening trajectory.");
-                    GD.Print($"GA_SUEF_RECD10_CLOSE turn={turn} cash_scaled={expectedCash} h_micro={h} experimental=true");
+                        throw new InvalidOperationException("Calibration candidate differs from its recipe-specific opening trajectory.");
+                    if(viableFounders) GD.Print($"GA_SUEF_RECJ6C1C_CLOSE turn={turn} cash_scaled={expectedCash} h_micro={h} recipe=2");
+                    else GD.Print($"GA_SUEF_RECD10_CLOSE turn={turn} cash_scaled={expectedCash} h_micro={h} experimental=true");
                 }
                 if(baseline) RecordBaseline(report);
             }
@@ -2037,7 +2050,8 @@ public partial class SuefLab : Control
                     GD.Print("GA_SUEF_RECJ4C1_PASS pending_production=true ai_history=true next_turn_hash=true wrong_owner_rejected=true");
                 }
             }
-            if(candidate) GD.Print("GA_SUEF_RECD10_PASS turns=2 candidate=true d2_parity=true experimental=true");
+            if(candidate && viableFounders) GD.Print("GA_SUEF_RECJ6C1C_PASS turns=2 recipe=2 candidate=true");
+            else if(candidate) GD.Print("GA_SUEF_RECD10_PASS turns=2 candidate=true d2_parity=true experimental=true");
             if(sustainability)
                 GD.Print("GA_SUEF_RECC7B_PASS turns=2 integrated=true actual_dialog=true");
             if(minerals)

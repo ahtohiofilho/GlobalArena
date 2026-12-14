@@ -18,7 +18,7 @@ public sealed class SuefCandidateSeedCalibrationDiagnosticsTests
     {
         foreach(ulong seed in new[]{20261013UL,20261014UL})
         {
-            var config=SuefExperimentalStartup.Candidate(seed,48,7);
+            var config=SuefExperimentalStartup.Candidate(seed,48,7,1U); // historical J6B1 trajectory
             var setup=Stopwatch.StartNew();
             var game=config.Start();
             setup.Stop();

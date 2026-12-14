@@ -25,14 +25,18 @@ internal static class SuefExperimentalStartup
             new GoldbergParameters(8,0),35,new SuefRetentionProjectionProfile(500_000,50_000),500_000L),7);
 
     // Bounded interactive candidate choices; not production scale approval.
-    internal static SuefExperimentalStartConfiguration Candidate(ulong seed,int physical,int civilizationCount)
+    internal static SuefExperimentalStartConfiguration Candidate(ulong seed,int physical,int civilizationCount,uint recipeVersion=SuefCandidateSaveFile.RecipeVersion)
     {
         if(physical is not (48 or 96) || civilizationCount is <2 or >7)
             throw new ArgumentException("Select G48 or G96 and 2–7 civilizations.");
-        return Compose(new(false,true,true,true),
+        if(recipeVersion is not (1U or 2U)) throw new ArgumentException("Unsupported candidate recipe version.");
+        var config=Compose(new(false,true,true,true),
             new SuefNewWorldOptions(seed,new GoldbergParameters(physical,0),
                 new GoldbergParameters(physical/6,0),35,new SuefRetentionProjectionProfile(500_000,50_000),500_000L),
             civilizationCount);
+        // v1 historical opening remains reconstructible. v2 changes only
+        // founder eligibility: H=1, one crop, full local receipt, conversion=1.
+        return recipeVersion==1U?config:config with {Rules=config.Rules with {FounderMinimumCropOutputMicro=1_000_000UL}};
     }
 
     // Composition alone creates no geography, session or accepted turn.
