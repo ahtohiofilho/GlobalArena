@@ -434,6 +434,44 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(comparison,funding,builder,requiredWork,alternative);
     }
 
+    // Separate alternative: fund one productive asset on the known
+    // destination at time zero, then use only the colonist's available
+    // local labor after actual arrival. No hidden mineral prospecting.
+    internal SuefColonizationProductiveComparison CompareAdjacentColonizationWithProductive(
+        SuefFounderStep step,FoundationProductiveTarget target,ulong moneyMicro,int turns,
+        System.Numerics.BigInteger minimumCashScaled)
+    {
+        if(turns is <1 or >8 || moneyMicro==0UL || minimumCashScaled.Sign<0 ||
+            !target.IsValid || target.Node!=step.Target || target.Mineral.HasValue)
+            throw new ArgumentException("Require bounded horizon, positive investment, reserve and basic destination target.");
+        var opening=Current;
+        if(_previous is null || !ReferenceEquals(_previous.State,opening) ||
+            _provider.PrimaryProduction is not { } primary ||
+            _provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } rate)
+            throw new InvalidOperationException("Productive scenario requires accepted opening and construction policy.");
+        // Validate known legal crossing before any geography-dependent quote.
+        var crossing=_physical.QuoteTimedStep(step);
+        if(!_physical.Knowledge(step.Owner).KnownTiles.Contains(target.Node) ||
+            !primary.SupportsTarget(target) ||
+            opening.ProductiveInfrastructure.Projects.Any(p=>p.Target==target))
+            throw new ArgumentException("Require a known viable destination without a previous target project.");
+        var cost=GlobalArenaMoneyScale.FromMoneyMicro(moneyMicro);
+        if(opening.Treasury.Get(step.Owner).CashScaled-minimumCashScaled<cost)
+            throw new InvalidOperationException("Investment exceeds spendable opening cash.");
+        ulong requiredWork=FoundationConstructionWorkPolicy.RequiredWorkMicro(moneyMicro,rate);
+        var funding=new SuefProductiveFundingOrder(step.Owner,target,moneyMicro);
+        ulong projectId=opening.ProductiveInfrastructure.Projects.Count==0?1UL:
+            checked(opening.ProductiveInfrastructure.Projects[^1].Id+1UL);
+        var before=_previous.Hash;
+        var comparison=CompareAdjacentColonization(step,turns);
+        var invested=new SuefConsecutiveEconomicSession(this);
+        var alternative=SuefColonizationProductiveComparison.Run(invested,step,funding,
+            projectId,requiredWork,_time.DurationMicro(crossing.Effort),turns);
+        if(!ReferenceEquals(Current,opening) || _previous.Hash!=before)
+            throw new InvalidOperationException("Detached productive comparison changed the source opening.");
+        return new(comparison,funding,requiredWork,alternative);
+    }
+
     internal void WriteOpening(Stream destination) =>
         SuefExplorationReplayArchive.Write(destination,_opening);
 
