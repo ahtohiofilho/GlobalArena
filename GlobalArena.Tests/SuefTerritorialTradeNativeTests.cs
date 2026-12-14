@@ -194,7 +194,40 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Equal(SuefTerritorialSelectionStatus.Retain,retain.Status);
         Assert.Equal(selected,retain.Candidate!.Value);
         Assert.Same(first.State,session.Current);
+        Assert.Throws<InvalidOperationException>(()=>session.CaptureTerritorialPaths(owner,1,2L,int.MaxValue));
+        Assert.Throws<InvalidOperationException>(()=>session.CaptureTerritorialPaths(owner,2,1L,int.MaxValue));
+        var paths=session.CaptureTerritorialPaths(owner,2,2L,int.MaxValue);
+        Assert.Equal(first.State.Revision,paths.SourceCycle);
+        Assert.Equal(owner,paths.Owner);
+        Assert.Equal(2,paths.OriginSearches);
+        Assert.Equal(2L,paths.PairCount);
+        Assert.Equal(new[]{node,source}.OrderBy(n=>n.FineStrategicCellId.Value).ToArray(),paths.Nodes.ToArray());
+        Assert.Throws<InvalidOperationException>(()=>session.CaptureTerritorialPaths(owner,2,2L,paths.GraphLocations-1));
+        var rates=paths.Read(session,owner);
+        Assert.Equal(2,rates.Count);
+        Assert.True(rates[(node,source)]<=bilateral.DirectRateHalfMicro);
+        Assert.True(rates[(source,node)]<=bilateral.DirectRateHalfMicro);
+        var repeated=session.CaptureTerritorialPaths(owner,2,2L,paths.GraphLocations);
+        Assert.Equal(rates.ToArray(),repeated.Read(session,owner).ToArray());
+        var otherSession=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        Assert.Equal(first.Hash,otherSession.AdvanceVerified(first.Witness).Hash);
+        Assert.Throws<InvalidOperationException>(()=>paths.Read(otherSession,owner));
+        Assert.Same(first.State,session.Current);
+        Assert.Same(first,session.LatestAccepted);
         var second=session.Advance(commands);
+        Assert.Throws<InvalidOperationException>(()=>paths.Read(session,owner));
+        var nextPaths=session.CaptureTerritorialPaths(owner,2,2L,int.MaxValue);
+        Assert.Equal(second.State.Revision,nextPaths.SourceCycle);
+        Assert.Equal(2,nextPaths.Read(session,owner).Count);
+        var crossSales=second.Witness.Lines.Where(l=>l.SourceTile!=l.BuyerTile).ToArray();
+        Assert.NotEmpty(crossSales);
+        foreach(var sale in crossSales)
+        {
+            Assert.Equal(BigInteger.Zero,sale.ExternalTollsScaled);
+            Assert.Equal((BigInteger)sale.GoodsMicro*rates[(sale.SourceTile,sale.BuyerTile)]*5_000U,
+                sale.PhysicalFreightScaled);
+        }
+        _output.WriteLine($"TPD5B cycle={paths.SourceCycle} origins={paths.OriginSearches} pairs={paths.PairCount} locations={paths.GraphLocations} native_sales={crossSales.Length} stale_rejected=true");
         var realized=second.Witness.Supply.Where(s=>s.Owner==owner && s.Tile==node && s.Commodity==selected)
             .Aggregate(0UL,(sum,s)=>checked(sum+s.CapacityMicroPerTurn));
         Assert.True(realized>0UL);
