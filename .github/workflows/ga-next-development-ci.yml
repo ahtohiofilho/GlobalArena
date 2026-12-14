@@ -112,6 +112,8 @@ jobs:
               suef_mature_exact = set()
               suef_mature_summary = set()
               suef_decision_cases = set()
+              suef_stay_cases = set()
+              suef_stay_turns = set()
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
@@ -173,6 +175,10 @@ jobs:
                               suef_mature_summary.add(line.strip())
                           if line.strip().startswith('J6C4E5C CASE '):
                               suef_decision_cases.add(line.strip())
+                          if line.strip().startswith('J6C4E5D CASE '):
+                              suef_stay_cases.add(line.strip())
+                          if line.strip().startswith('J6C4E5D TURN '):
+                              suef_stay_turns.add(line.strip())
                           if line.strip().startswith('J6C2C3B RESULT '):
                               suef_population.add(line.strip())
                           if line.strip().startswith('J6C2C2 RESULT '):
@@ -308,6 +314,11 @@ jobs:
                       raise SystemExit('J6C4E5B native validation or screening budget mismatch')
                   if len(suef_decision_cases) != len(suef_mature_exact):
                       raise SystemExit('J6C4E5C requires one decision reading per native sample')
+                  if len(suef_stay_cases) != len(suef_mature_exact) or len(suef_stay_turns) != 8*len(suef_mature_exact):
+                      raise SystemExit('J6C4E5D requires matched stay case and eight per-close rows')
+              for rows in (suef_stay_cases,suef_stay_turns):
+                  for row in sorted(rows):
+                      print(row)
               for row in sorted(suef_decision_cases):
                   print(row)
               expected = (15 if '.FoundationTemporalEconomicJournalGateTests.' in selected else 0) + (4 if '.FoundationMaritimeWorkloadTests.' in selected else 0)

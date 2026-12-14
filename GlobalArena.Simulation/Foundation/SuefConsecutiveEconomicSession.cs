@@ -560,20 +560,21 @@ internal sealed class SuefConsecutiveEconomicSession
     internal SuefAdjacentColonizationTrajectory EstimateAdjacentColonizationWithCombined(
         SuefFounderStep step,PhysicalWorkerId builder,FoundationProductiveTarget target,ulong logisticsMoneyMicro,
         ulong productiveMoneyMicro,int turns,long maxSearchComparisons,System.Numerics.BigInteger minimumCashScaled,
-        long maxAllocationEvaluations=0L,long maxSequentialLots=0L)
+        long maxAllocationEvaluations=0L,long maxSequentialLots=0L,long maxStayNutritionWork=0L)
     {
+        if(maxStayNutritionWork<0L) throw new ArgumentOutOfRangeException(nameof(maxStayNutritionWork));
         if(maxSequentialLots<0L) throw new ArgumentOutOfRangeException(nameof(maxSequentialLots));
         if(maxAllocationEvaluations<0L) throw new ArgumentOutOfRangeException(nameof(maxAllocationEvaluations));
         if(logisticsMoneyMicro==0UL || productiveMoneyMicro==0UL || minimumCashScaled.Sign<0 ||
             builder==step.Worker || !target.IsValid || target.Node!=step.Target || target.Mineral.HasValue)
             throw new ArgumentException("Require separate builder, known basic destination target and two positive investments.");
         return EstimateAdjacentColonizationCore(step,turns,maxSearchComparisons,builder,logisticsMoneyMicro,
-            minimumCashScaled,target,productiveMoneyMicro,maxAllocationEvaluations,maxSequentialLots);
+            minimumCashScaled,target,productiveMoneyMicro,maxAllocationEvaluations,maxSequentialLots,maxStayNutritionWork);
     }
 
     private SuefAdjacentColonizationTrajectory EstimateAdjacentColonizationCore(
         SuefFounderStep step,int turns,long maxSearchComparisons,PhysicalWorkerId? builder,
-        ulong moneyMicro,System.Numerics.BigInteger minimumCashScaled,FoundationProductiveTarget? target=null,ulong productiveMoneyMicro=0UL,long maxAllocationEvaluations=0L,long maxSequentialLots=0L)
+        ulong moneyMicro,System.Numerics.BigInteger minimumCashScaled,FoundationProductiveTarget? target=null,ulong productiveMoneyMicro=0UL,long maxAllocationEvaluations=0L,long maxSequentialLots=0L,long maxStayNutritionWork=0L)
     {
         if(turns is <1 or >8) throw new ArgumentOutOfRangeException(nameof(turns));
         if(maxSearchComparisons<=0L) throw new ArgumentOutOfRangeException(nameof(maxSearchComparisons));
@@ -694,8 +695,35 @@ internal sealed class SuefConsecutiveEconomicSession
         }
         uint tax=_settlement.TaxRates.Single(t=>t.Civilization==step.Owner).GrossRevenueBasisPoints;
         ulong duration=_time.DurationMicro(crossing.Effort);
+        SuefAdjacentStayNutritionPlan? stayNutrition=null;
+        if(maxStayNutritionWork>0L)
+        {
+            if(!allocationShadow || sequentialLotBound==0L || items.Length!=20 ||
+                provider.LocalNutritionAllocationBudget is not { } nativeBudget ||
+                provider.MarketEventThresholdBasisPoints is not { } threshold || threshold==0U ||
+                opening.HumanEfficiency!.SourceCycle!=opening.Revision)
+                return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
+            var perClose=SuefLocalNutritionAllocation.RequiredWork(residents.Length,items.Length,residents.Length);
+            var stayBound=SuefAdjacentStayNutritionPlan.RequiredWork(residents.Length,items.Length,turns);
+            if(perClose>nativeBudget || stayBound>maxStayNutritionWork)
+                return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.WorkBudgetExceeded);
+            var oldMarket=new List<SuefTwoNodeCommodityEstimate>();
+            foreach(var item in items)
+            {
+                ulong demand=previous.Witness.Demand.Where(d=>d.Owner==step.Owner && d.Tile==step.Origin && d.Commodity==item)
+                    .Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro));
+                ulong supply=previous.Witness.Supply.Where(d=>d.Owner==step.Owner && d.Tile==step.Origin && d.Commodity==item)
+                    .Aggregate(0UL,(sum,d)=>checked(sum+d.CapacityMicroPerTurn));
+                var row=SuefTwoNodeCommodityEstimator.Evaluate(new(item,demand,0UL,supply,0UL),0UL,tax);
+                if(row is null)return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
+                oldMarket.Add(row);
+            }
+            bool affected=(provider.AutomaticLocalEvents && SuefLocalEconomicEvents.AffectedNodes(previous).Contains(step.Origin)) ||
+                previous.Witness.MarketEventNodes.Contains(step.Origin) || previous.Witness.LogisticsEventNodes.Contains(step.Origin);
+            stayNutrition=new(affected,threshold,(long)stayBound,new(oldMarket.AsReadOnly()));
+        }
         var estimate=SuefAdjacentColonizationTrajectory.Project(opening,primary,residents,step,items,intensity,
-            duration,rate,tax,bound,turns,plan,productivePlan,allocationShadow,allocationBound,sequentialLotBound);
+            duration,rate,tax,bound,turns,plan,productivePlan,allocationShadow,allocationBound,sequentialLotBound,stayNutrition);
         if(!ReferenceEquals(Current,opening) || !ReferenceEquals(_previous,previous))
             throw new InvalidOperationException("Estimate changed accepted opening.");
         return estimate;
