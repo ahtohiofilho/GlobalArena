@@ -685,7 +685,8 @@ jobs:
           grep -q '^GA_SUEF_RECD10_CLOSE turn=1 cash_scaled=528604752100000 h_micro=1141923 experimental=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECD10_CLOSE turn=2 cash_scaled=2718881244740000 h_micro=1220268 experimental=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECD10_PASS turns=2 candidate=true d2_parity=true experimental=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
-          grep -q '^GA_SUEF_RECJ4B_PASS accepted=2 hash=true byte_stable=true corrupt_rejected=true shared_geography=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
+          grep -q '^GA_SUEF_RECJ4B_PASS accepted=2 hash=true byte_stable=true corrupt_rejected=true regenerated_geography=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
+          grep -q '^GA_SUEF_RECJ4D_PASS disk=true regenerated=true byte_stable=true corruption_rejected=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECJ4C1_PASS pending_production=true ai_history=true next_turn_hash=true wrong_owner_rejected=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECJ4C2_PASS native_intent=true binary_roundtrip=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"; then exit 1; fi
