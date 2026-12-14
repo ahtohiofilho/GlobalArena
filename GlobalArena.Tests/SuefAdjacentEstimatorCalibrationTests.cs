@@ -153,7 +153,26 @@ public sealed class SuefAdjacentEstimatorCalibrationTests
                 BigInteger[] a={0,exact.Bare.IncrementalClosingCashScaled,exact.Logistics.IncrementalCashAgainstStayScaled,
                     exact.Productive.IncrementalCashAgainstStayScaled,exact.IncrementalCashAgainstStayScaled};
                 if(recipe==4U && seed==20261014UL)
+                {
                     TraceV4(step,workers,estimate,exact);
+                    var allocationBound=SuefAdjacentAllocationShadow.RequiredEvaluations(workers.Length,v.Turns);
+                    var exhausted=session.EstimateAdjacentColonizationWithCombined(step,workers[0].Id,target!.Value,
+                        v.Ground,v.Productive,v.Turns,100_000L,BigInteger.Zero,allocationBound-1);
+                    Assert.Equal(SuefAdjacentEstimateEvidence.WorkBudgetExceeded,exhausted.Evidence);
+                    Assert.Null(exhausted.Combined);
+                    var watch=Stopwatch.StartNew();
+                    var adaptive=session.EstimateAdjacentColonizationWithCombined(step,workers[0].Id,target!.Value,
+                        v.Ground,v.Productive,v.Turns,100_000L,BigInteger.Zero,allocationBound);
+                    watch.Stop();
+                    if(adaptive.Evidence==SuefAdjacentEstimateEvidence.CompleteConditional)
+                        TraceAllocationShadow(workers,estimate,adaptive,a,watch.Elapsed.TotalMilliseconds);
+                    else
+                    {
+                        Assert.Equal(SuefAdjacentEstimateEvidence.NoAdmissibleAllocation,adaptive.Evidence);
+                        Assert.Null(adaptive.Combined);
+                        _output.WriteLine($"J6C4E4D1 RESULT seed=20261014 recipe=4 status={adaptive.Evidence} allocation_bound={allocationBound} unchanged=true");
+                    }
+                }
                 var rank=Compare(e,a);
                 complete++;evaluatedSeeds.Add(seed);evaluatedWorlds.Add((seed,recipe));
                 bool realPositive=a.Skip(1).Max().Sign>0,forecastPositive=e.Skip(1).Max().Sign>0;
@@ -245,5 +264,58 @@ public sealed class SuefAdjacentEstimatorCalibrationTests
         Assert.Equal(new BigInteger(14510546488385000L),deltaError);
         Assert.True(firstDivergentProductive>0);
         _output.WriteLine($"J6C4E4C RESULT seed=20261014 recipe=4 arms=5 turns=4 changed_turns={changedTurns} changed_workers={changedWorkers} first_productive_divergence={firstDivergentProductive} productive_op_error_scaled={productiveError} stay_op_error_scaled={stayError} productive_delta_error_scaled={deltaError} reconciled=true");
+    }
+
+    [Fact]
+    public void BasicShadowUsesStrictOpportunityCostAndConservesReservedSupply()
+    {
+        var a=new CommodityId(3U);var b=new CommodityId(4U);
+        var demand=new Dictionary<CommodityId,ulong>{{a,1_000_000UL},{b,1_000_000UL}};
+        var supply=new Dictionary<CommodityId,ulong>{{a,1_000_000UL}};
+        var choices=new[]{a,b};
+        Assert.Equal(a,SuefAdjacentAllocationShadow.Choose(a,choices,demand,supply,_=>1_000_000UL,(_,score)=>score));
+        Assert.Equal(1_000_000UL,supply[a]);
+        Assert.Equal(b,SuefAdjacentAllocationShadow.Choose(a,choices,demand,supply,
+            item=>item==b?2_000_000UL:1_000_000UL,(_,score)=>score));
+        Assert.Equal(0UL,supply[a]);Assert.Equal(2_000_000UL,supply[b]);
+        Assert.Equal(192L,SuefAdjacentAllocationShadow.RequiredEvaluations(2,4));
+    }
+
+    private void TraceAllocationShadow(PhysicalWorkerRuntimeRecord[] people,
+        SuefAdjacentColonizationTrajectory baseline,SuefAdjacentColonizationTrajectory adaptive,
+        BigInteger[] actual,double elapsedMs)
+    {
+        Assert.True(adaptive.AllocationShadow);
+        Assert.Equal(192L,adaptive.AllocationEvaluationBound);
+        Assert.InRange(adaptive.AllocationEvaluations,1L,adaptive.AllocationEvaluationBound);
+        Assert.Equal(baseline.Stay!.OperatingResultScaled,adaptive.Stay!.OperatingResultScaled);
+        var arms=new[]{(Fixed:baseline.Expand!,Adaptive:adaptive.Expand!),
+            (Fixed:baseline.Logistics!,Adaptive:adaptive.Logistics!),
+            (Fixed:baseline.Productive!,Adaptive:adaptive.Productive!),
+            (Fixed:baseline.Combined!,Adaptive:adaptive.Combined!)};
+        int changed=0;
+        foreach(var arm in arms)
+        {
+            Assert.Equal(arm.Fixed.Turns[0].Market.OperatingResultScaled,arm.Adaptive.Turns[0].Market.OperatingResultScaled);
+            Assert.Equal(0L,arm.Adaptive.Turns[0].AllocationEvaluations);
+            for(int i=0;i<arm.Adaptive.Turns.Count;i++)
+            {
+                var turn=arm.Adaptive.Turns[i];
+                foreach(var w in turn.Workers)
+                {
+                    Assert.InRange(w.ProjectedItem.Value,1U,8U);
+                    Assert.Equal(arm.Fixed.Turns[i].Workers.Single(p=>p.Worker==w.Worker).ProductiveTimeMicro,w.ProductiveTimeMicro);
+                    if(w.ProjectedItem!=people.Single(p=>p.Id==w.Worker).Commodity)changed++;
+                }
+            }
+        }
+        BigInteger[] fixedVector={0,baseline.IncrementalOperatingResultScaled!.Value,
+            baseline.LogisticsCashDeltaAgainstStayScaled!.Value,baseline.ProductiveCashDeltaAgainstStayScaled!.Value,
+            baseline.CombinedCashDeltaAgainstStayScaled!.Value};
+        BigInteger[] adaptiveVector={0,adaptive.IncrementalOperatingResultScaled!.Value,
+            adaptive.LogisticsCashDeltaAgainstStayScaled!.Value,adaptive.ProductiveCashDeltaAgainstStayScaled!.Value,
+            adaptive.CombinedCashDeltaAgainstStayScaled!.Value};
+        var before=Compare(fixedVector,actual);var after=Compare(adaptiveVector,actual);
+        _output.WriteLine(FormattableString.Invariant($"J6C4E4D1 RESULT seed=20261014 recipe=4 status=CompleteConditional estimate={string.Join(",",adaptiveVector)} actual={string.Join(",",actual)} fixed_max_error_scaled={before.MaximumAbsoluteError} adaptive_max_error_scaled={after.MaximumAbsoluteError} fixed_pair_agreements={before.PairAgreements} adaptive_pair_agreements={after.PairAgreements} adaptive_regret_scaled={after.Regret} changed_worker_turns={changed} allocation_evaluations={adaptive.AllocationEvaluations} allocation_bound={adaptive.AllocationEvaluationBound} estimate_ms={elapsedMs:F3} unchanged=true"));
     }
 }
