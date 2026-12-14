@@ -44,7 +44,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)." }
     & $Godot --headless --editor --path $Project --import --rendering-method gl_compatibility
     if ($LASTEXITCODE -ne 0) { throw "Godot import failed ($LASTEXITCODE)." }
-    Start-Process -FilePath $Godot -ArgumentList @("--path", ('"' + $Project + '"'), "--rendering-method", "gl_compatibility") -WorkingDirectory $Project
+    # This historical QA launcher must not follow the SUEF application default.
+    Start-Process -FilePath $Godot -ArgumentList @("--path", ('"' + $Project + '"'), "res://Scenes/Main.tscn", "--rendering-method", "gl_compatibility") -WorkingDirectory $Project
 }
 finally {
     Get-ChildItem Env: | Where-Object { $_.Name -like "GA_NEXT_*" } |
