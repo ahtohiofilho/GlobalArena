@@ -34,10 +34,14 @@ internal sealed record SuefAdjacentTrajectoryArm(IReadOnlyList<SuefAdjacentTraje
 // Conditional trajectory: same two markets and direct freight rate throughout.
 // Opening occupations and demand multipliers stay fixed; only physical
 // travel and food-derived efficiency evolve. No global solves or state writes.
+internal sealed record SuefAdjacentProjectionIdentity(WorldState Opening,SuefFounderStep Step,
+    PhysicalWorkerId? Builder,FoundationProductiveTarget? Target);
+
 internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEvidence Evidence,
     ulong CrossingDurationMicro,ulong DirectRateHalfMicro,long ComparisonBound,
     SuefAdjacentTrajectoryArm? Stay,SuefAdjacentTrajectoryArm? Expand)
 {
+    internal SuefAdjacentProjectionIdentity? Identity { get; init; }
     internal SuefAdjacentTrajectoryArm? Logistics { get; init; }
     internal SuefAdjacentTrajectoryArm? Productive { get; init; }
     internal SuefAdjacentTrajectoryArm? Combined { get; init; }
@@ -258,7 +262,8 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
         if(plan is not null && productivePlan is not null && combined is null)
             return Missing(SuefAdjacentEstimateEvidence.NoAdmissibleAllocation);
         var result=new SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEvidence.CompleteConditional,duration,rate,bound,stay,expand)
-        { Logistics=logistics,InvestmentScaled=plan?.InvestmentScaled??BigInteger.Zero,
+        { Identity=new(opening,step,plan?.Builder,productivePlan?.Target),
+            Logistics=logistics,InvestmentScaled=plan?.InvestmentScaled??BigInteger.Zero,
             Productive=productiveArm,ProductiveInvestmentScaled=productivePlan?.InvestmentScaled??BigInteger.Zero,
             Combined=combined,AllocationShadow=allocationShadow,AllocationEvaluationBound=allocationBound,
             SequentialMarket=sequentialLotBound>0L,SequentialLotBound=sequentialLotBound };
