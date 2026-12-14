@@ -81,11 +81,14 @@ jobs:
               workload = set()
               river_calibration = set()
               suef_calibration = set()
+              suef_founders = set()
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
                           if line.strip().startswith(('R246D1 ', 'R246D2 ', 'R246D3 ', 'R247A ', 'R247B ', 'R247C ', 'R247D ', 'R247E ', 'R247F ', 'R247G ', 'R247H ', 'R247I ', 'R247J ', 'R247K ', 'R247L ', 'R247M ', 'R247N ', 'R247O ', 'R247P ', 'R247Q ', 'R247R ', 'R247S ', 'R247T ', 'R247U ', 'R247W ', 'R247X ', 'R247Y ')):
                               river_calibration.add(line.strip())
+                          if line.strip().startswith('J6C1B '):
+                              suef_founders.add(line.strip())
                           if line.strip().startswith('J6B1 '):
                               suef_calibration.add(line.strip())
                           if line.strip().startswith('R246B9 arm='):
@@ -107,6 +110,11 @@ jobs:
               selected = os.environ.get('GA_TEST_FILTER', '')
               if '.SuefCandidateSeedCalibrationDiagnosticsTests.' in selected and len(suef_calibration) != 146:
                   raise SystemExit('J6B1 expected 2 world + 14 founder + 16 turn + 112 owner + 2 complete rows')
+              for row in sorted(suef_founders):
+                  print(row)
+              print(f'J6C1B telemetry rows={len(suef_founders)}')
+              if '.SuefFounderViabilityDiagnosticsTests.' in selected and len(suef_founders) != 18:
+                  raise SystemExit('J6C1B expected 2 pools + 14 founder comparisons + 2 completions')
               expected = (15 if '.FoundationTemporalEconomicJournalGateTests.' in selected else 0) + (4 if '.FoundationMaritimeWorkloadTests.' in selected else 0)
               print(f'R246C5/C6/C7/C8/C9/C10 telemetry rows={len(workload)}; expected {expected} for selected classes.')
               # The dense exact workload is intentionally selected only on

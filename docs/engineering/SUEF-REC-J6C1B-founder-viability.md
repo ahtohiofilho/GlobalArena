@@ -1,0 +1,9 @@
+# REC-J6C1B — Founder viability geography-only diagnostic
+
+Base #1254 34be723097a7d83d2985a9382a2a648299a69702, four green workflows; J6B1 accepted results comment 7690781564; J6C1 audit comment 7691067314.
+
+Use two unchanged native candidate starts (20261013 and 20261014, G48/G8, seven owners). No accepted turn, market close, replay, GUI, or policy change. Enumerate actual land tiles with at least one land neighbor, take strongest crop using native technical quote and current tie break, count positive and self-support-filtered candidates, distribution and terrain mix. Proposed threshold derives from one full H=1 worker-turn, one crop, full local receipt, conversion=1; exact condition output_micro*conversion_micro >= 1e12. Not a guarantee of subsequent profitable or healthy play, and not a terrain-class exclusion.
+
+Independently reproduce current seed-index/max-min graph distance selection on the positive pool and assert every selected founder matches the native start (tile, crop, quote). Apply the identical algorithm to the filtered pool for a counterfactual comparison only. Report all seven old/new founder positions, yields and minimum graph spacing, plus pool size and terrain diversity. If too few viable sites, report zero proposed founders, not an invented fallback or successful placement. Graph spacing includes water and is not movement effort, economic access, or exact km. Pool filtering changes the seed modulus; even viable existing founders can move in a fresh hypothetical game. No modifications to existing saved games or recipe; explicit compatibility decision before activation.
+
+One focal diagnostic class, two world starts, zero accepted closes, 18 expected telemetry rows via existing TRX extractor. Skip optional runtime/depth/hash. No repetition of the 16 prior economic closes. No production code, AI, formula, parameter or merge changes. Scope is exploratory G48 only; G96 and other seeds not established.
