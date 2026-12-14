@@ -136,7 +136,39 @@ public sealed class SuefMatureOpportunityScreenTests
                     Assert.Equal(selected.Forecast,Vector(adaptive));
                     // Explicit zero reserve and zero stress are diagnostic controls.
                     var decision=SuefAdjacentDecisionEvidence.Read(fixedSequential,adaptive,BigInteger.Zero,BigInteger.Zero);
+                    long stayBound=(long)SuefAdjacentStayNutritionPlan.RequiredWork(workers.Length,20,selected.Turns);
+                    var insufficient=session.EstimateAdjacentColonizationWithCombined(selected.Step,workers[0].Id,
+                        selected.Target,selected.Ground,selected.Productive,selected.Turns,100_000L,BigInteger.Zero,
+                        allocationBound,lotBound,stayBound-1);
+                    Assert.Equal(SuefAdjacentEstimateEvidence.WorkBudgetExceeded,insufficient.Evidence);
+                    var refined=session.EstimateAdjacentColonizationWithCombined(selected.Step,workers[0].Id,
+                        selected.Target,selected.Ground,selected.Productive,selected.Turns,100_000L,BigInteger.Zero,
+                        allocationBound,lotBound,stayBound);
+                    Assert.Equal(SuefAdjacentEstimateEvidence.CompleteConditional,refined.Evidence);
+                    Assert.Equal(stayBound,refined.StayNutritionWorkBound);
+                    Assert.InRange(refined.StayNutritionWork,0L,stayBound);
                     var stayError=adaptive.Stay!.OperatingResultScaled-native.Bare.Stay.OperatingResultScaled;
+                    var refinedError=refined.Stay!.OperatingResultScaled-native.Bare.Stay.OperatingResultScaled;
+                    var oldArms=new[]{adaptive.Expand!,adaptive.Logistics!,adaptive.Productive!,adaptive.Combined!};
+                    var newArms=new[]{refined.Expand!,refined.Logistics!,refined.Productive!,refined.Combined!};
+                    for(int arm=0;arm<oldArms.Length;arm++)
+                    {
+                        Assert.Equal(oldArms[arm].OperatingResultScaled,newArms[arm].OperatingResultScaled);
+                        Assert.Equal(oldArms[arm].Turns.SelectMany(t=>t.Workers).ToArray(),
+                            newArms[arm].Turns.SelectMany(t=>t.Workers).ToArray());
+                    }
+                    int occupationDifferences=0;
+                    for(int turn=0;turn<selected.Turns;turn++)
+                    {
+                        var expected=native.Bare.Stay.Turns[turn];
+                        var projected=refined.Stay.Turns[turn];
+                        int differences=projected.Workers.Count(w=>w.ProjectedItem!=expected.Workers.Single(n=>n.Worker==w.Worker).Item);
+                        occupationDifferences+=differences;
+                        _output.WriteLine($"J6C4E5D TURN seed={seed} ordinal={selected.Ordinal} turn={turn+1} native_op={expected.Economy.ObservedOperatingResultScaled} fixed_op={adaptive.Stay.Turns[turn].Market.OperatingResultScaled} refined_op={projected.Market.OperatingResultScaled} occupation_differences={differences} work={projected.StayNutritionWork}");
+                    }
+                    var refinedVector=Vector(refined);
+                    Assert.Equal(selected.Forecast[1]+stayError-refinedError,refinedVector[1]);
+                    _output.WriteLine($"J6C4E5D CASE seed={seed} ordinal={selected.Ordinal} fixed_stay_error_scaled={stayError} refined_stay_error_scaled={refinedError} occupation_differences={occupationDifferences} refined_best={Best(refinedVector)} regret_scaled={actual[best]-actual[Best(refinedVector)]} work={refined.StayNutritionWork} bound={stayBound} expansion_unchanged=true");
                     var bareError=adaptive.Expand!.OperatingResultScaled-native.Bare.Expand.OperatingResultScaled;
                     var groundError=adaptive.LogisticsCashDeltaAgainstStayScaled!.Value-actual[2]+stayError;
                     var productiveError=adaptive.ProductiveCashDeltaAgainstStayScaled!.Value-actual[3]+stayError;
