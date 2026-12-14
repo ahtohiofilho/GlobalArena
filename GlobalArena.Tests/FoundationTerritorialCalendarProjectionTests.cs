@@ -7,16 +7,22 @@ namespace GlobalArena.Tests;
 public sealed class FoundationTerritorialCalendarProjectionTests
 {
     [Fact]
-    public void MeanAreaCapacityScalesWithPhysicalResolutionAndRejectsUnsupportedScale()
+    public void NominalTileCapacityIsIndependentOfWorldSize()
     {
         var policy=FoundationTerritorialProductionPolicy.SurfaceCandidate();
         var g48=new GoldbergParameters(48,0);
         var g96=new GoldbergParameters(96,0);
-        Assert.Equal(4_000_000UL,new FoundationTerritorialProjection(policy,g48,4_000_000UL,g48).CapacityMicro);
-        Assert.Equal(1_000_065UL,new FoundationTerritorialProjection(policy,g48,4_000_000UL,g96).CapacityMicro);
-        Assert.Throws<ArgumentException>(()=>new FoundationTerritorialProjection(policy,g48,1_000_000UL,g96));
-        var projection=new FoundationTerritorialProjection(policy,g48,4_000_000UL,g48);
-        Assert.Throws<ArgumentException>(()=>projection.Require(new PhysicalTacticalTileId(g96,new StrategicCellId(1UL))));
+        const ulong capacity=6_000_000UL;
+        var small=new FoundationTerritorialProjection(policy,capacity,g48);
+        var large=new FoundationTerritorialProjection(policy,capacity,g96);
+        Assert.Equal(capacity,small.CapacityMicro);
+        Assert.Equal(capacity,large.CapacityMicro);
+        var pressure=FoundationTerritorialProductionResponse.Pressure(new[]{(8_000_000UL,1_000_000U)});
+        ulong Output(FoundationTerritorialProjection p)=>FoundationTerritorialProductionResponse.Project(
+            1_000_000UL,0UL,1_000_000UL,1_000_000U,8_000_000UL,pressure,p.CapacityMicro,1_000_000U);
+        Assert.Equal(Output(small),Output(large));
+        Assert.Throws<ArgumentException>(()=>new FoundationTerritorialProjection(policy,999_999UL,g96));
+        Assert.Throws<ArgumentException>(()=>small.Require(new PhysicalTacticalTileId(g96,new StrategicCellId(1UL))));
     }
 
     [Fact]
@@ -28,6 +34,7 @@ public sealed class FoundationTerritorialCalendarProjectionTests
         Assert.True(game.Player.TryBuyWorker());
         game.Player.Advance();game.Player.Advance();
         var opening=session.Current;var accepted=session.LatestAccepted;
+        Assert.False(opening.ProductiveInfrastructure.IsInitialized);
         var people=opening.Workers.Workers.ToArray();
         var own=people.Where(w=>w.Owner==config.Human).ToArray();
         Assert.Equal(2,own.Length);
@@ -45,7 +52,7 @@ public sealed class FoundationTerritorialCalendarProjectionTests
             w.Activity==PhysicalWorkerActivity.Producing?w.Occupation!.Value:PhysicalWorkerOccupation.Unassigned,null)).ToArray();
         var resolution=own[0].TacticalTileId!.Value.FineGoldbergParameters;
         var policy=FoundationTerritorialProductionPolicy.SurfaceCandidate();
-        var projection=new FoundationTerritorialProjection(policy,resolution,4_000_000UL,resolution);
+        var projection=new FoundationTerritorialProjection(policy,6_000_000UL,resolution);
         var ordinary=FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening,timeline,demand,suefProduction:primary);
         var detached=FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening,timeline,demand,suefProduction:primary,territorial:projection);
         var reverse=FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening,timeline.Reverse().ToArray(),demand,suefProduction:primary,territorial:projection);
