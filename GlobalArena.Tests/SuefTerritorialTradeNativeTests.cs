@@ -340,6 +340,51 @@ public sealed class SuefTerritorialTradeNativeTests
             Assert.False(idleSelection.Alternatives.Single(o=>o.Item==idleSelection.Candidate).IntroducesZeroH);
         }
         else Assert.Null(idleSelection.Candidate);
+        // Force a known viable hypothetical crop assignment independently
+        // of selection to test the shared-load update even if policy retains.
+        var provisional=new Dictionary<PhysicalWorkerId,CommodityId>{{idle.Id,founder.Commodity}};
+        var updated=SuefTerritorialBilateralPreview.Compare(idleSession,owner,node,founder.Id,41,1600L,provisional);
+        Assert.Equal(41,updated.QuoteCount);
+        var afterCrop=idlePreview.Options.Single(o=>o.Item==founder.Commodity);
+        Assert.Equal(afterCrop.TwoCloseResultScaled,updated.Options[0].TwoCloseResultScaled);
+        Assert.Equal(afterCrop.First.Goods.Select(g=>g.Input.OriginSupplyMicro).ToArray(),
+            updated.Options[0].First.Goods.Select(g=>g.Input.OriginSupplyMicro).ToArray());
+        var priorUnchanged=SuefTerritorialBilateralPreview.Compare(idleSession,owner,node,founder.Id,21,1600L);
+        Assert.NotEqual(priorUnchanged.Options[0].First.Goods.Single(g=>g.Input.Item==founder.Commodity).Input.OriginSupplyMicro,
+            updated.Options[0].First.Goods.Single(g=>g.Input.Item==founder.Commodity).Input.OriginSupplyMicro);
+        var plan=SuefTerritorialSequentialPreview.Plan(idleSession,owner,new[]{founder.Id,idle.Id},83,3280L,BigInteger.Zero);
+        Assert.Equal(new[]{idle.Id,founder.Id},plan.Steps.Select(p=>p.Worker).ToArray());
+        Assert.Equal(plan.Steps[0].AfterScaled,plan.Steps[1].BeforeScaled);
+        Assert.InRange(plan.QuoteCount,63,83);
+        Assert.Equal(3280L,plan.ReservedLots);
+        Assert.InRange(plan.Lots,1L,plan.ReservedLots);
+        Assert.Equal(plan.Steps.Where(p=>p.Selection.Status==SuefTerritorialSelectionStatus.ConditionalSwitch)
+            .Select(p=>p.Worker).ToArray(),plan.ProposedOrders.Select(o=>o.Worker).ToArray());
+        Assert.All(plan.Steps,p=>Assert.True(p.AfterScaled>=p.BeforeScaled));
+        var replayPlan=SuefTerritorialSequentialPreview.Plan(idleSession,owner,new[]{idle.Id,founder.Id},83,3280L,BigInteger.Zero);
+        Assert.Equal(plan.ProposedOrders.ToArray(),replayPlan.ProposedOrders.ToArray());
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialSequentialPreview.Plan(idleSession,owner,
+            new[]{idle.Id,founder.Id},plan.QuoteCount-1,3280L,BigInteger.Zero));
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialSequentialPreview.Plan(idleSession,owner,
+            new[]{idle.Id,founder.Id},83,3279L,BigInteger.Zero));
+        Assert.Same(idleOpening.State,idleSession.Current);
+        Assert.Same(idleOpening,idleSession.LatestAccepted);
+        Assert.Single(idleSession.Accepted);
+        var finalAssignments=plan.ProposedOrders.ToDictionary(o=>o.Worker,o=>o.Commodity);
+        var finalProjection=SuefTerritorialBilateralPreview.Compare(idleSession,owner,node,founder.Id,41,1600L,finalAssignments).Options[0];
+        Assert.Equal(plan.Steps[^1].AfterScaled,finalProjection.TwoCloseResultScaled);
+        var planFork=new SuefConsecutiveEconomicSession(idleGenesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        Assert.Equal(idleOpening.Hash,planFork.AdvanceVerified(idleOpening.Witness).Hash);
+        var appliedPlan=planFork.Advance(commands,occupationOrders:plan.ProposedOrders);
+        foreach(var good in finalProjection.First.Goods)
+        {
+            ulong Supply(PhysicalTacticalTileId at)=>appliedPlan.Witness.Supply.Where(v=>v.Owner==owner &&
+                v.Tile==at && v.Commodity==good.Input.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.CapacityMicroPerTurn));
+            Assert.Equal(good.Input.OriginSupplyMicro,Supply(node));
+            Assert.Equal(good.Input.DestinationSupplyMicro,Supply(source));
+        }
+        Assert.Same(idleOpening.State,idleSession.Current);
+        _output.WriteLine($"TPD4D steps={plan.Steps.Count} orders={plan.ProposedOrders.Count} quotes={plan.QuoteCount} lots={plan.Lots} reserved_lots={plan.ReservedLots} forecast_gain={plan.Steps[^1].AfterScaled-plan.Steps[0].BeforeScaled} native_supply_exact=true");
         var newCrop=idlePreview.Options.Single(o=>o.Item==founder.Commodity);
         Assert.Same(idleOpening.State,idleSession.Current);
         var actualIdle=idleSession.Advance(commands,occupationOrders:new[]{
