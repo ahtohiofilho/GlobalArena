@@ -6,7 +6,7 @@ namespace GlobalArena.Simulation.Foundation;
 
 // Isolated stay-arm sensitivity using the same native nutrition objective.
 // Replays local demand/price events only; no global candidate rotation.
-internal sealed record SuefAdjacentStayNutritionPlan(bool InitiallyAffected,uint Threshold,long WorkBound)
+internal sealed record SuefAdjacentStayNutritionPlan(bool InitiallyAffected,uint Threshold,long WorkBound,SuefAdjacentEstimateArm OpeningMarket)
 {
     internal static BigInteger RequiredWork(int residents,int items,int turns)=>
         SuefLocalNutritionAllocation.RequiredWork(residents,items,residents)*turns;
