@@ -98,6 +98,8 @@ jobs:
               suef_adjacent_calibration_cases = set()
               suef_adjacent_recipe_coverage = set()
               suef_adjacent_recipe_cases = set()
+              suef_adjacent_v4_trace = set()
+              suef_adjacent_v4_result = set()
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
@@ -131,6 +133,10 @@ jobs:
                               suef_adjacent_recipe_coverage.add(line.strip())
                           if line.strip().startswith('J6C4E4B CASE '):
                               suef_adjacent_recipe_cases.add(line.strip())
+                          if line.strip().startswith('J6C4E4C TURN '):
+                              suef_adjacent_v4_trace.add(line.strip())
+                          if line.strip().startswith('J6C4E4C RESULT '):
+                              suef_adjacent_v4_result.add(line.strip())
                           if line.strip().startswith('J6C2C3B RESULT '):
                               suef_population.add(line.strip())
                           if line.strip().startswith('J6C2C2 RESULT '):
@@ -223,6 +229,12 @@ jobs:
                   print(row)
               if '.SuefAdjacentEstimatorCalibrationTests.' in selected and (len(suef_adjacent_recipe_coverage) != 1 or len(suef_adjacent_recipe_cases) != 4):
                   raise SystemExit('J6C4E4B expected four viable-founder recipe cases and one summary')
+              for row in sorted(suef_adjacent_v4_trace):
+                  print(row)
+              for row in sorted(suef_adjacent_v4_result):
+                  print(row)
+              if '.SuefAdjacentEstimatorCalibrationTests.' in selected and (len(suef_adjacent_v4_trace) != 20 or len(suef_adjacent_v4_result) != 1):
+                  raise SystemExit('J6C4E4C expected twenty V4 trace rows and reconciled summary')
               expected = (15 if '.FoundationTemporalEconomicJournalGateTests.' in selected else 0) + (4 if '.FoundationMaritimeWorkloadTests.' in selected else 0)
               print(f'R246C5/C6/C7/C8/C9/C10 telemetry rows={len(workload)}; expected {expected} for selected classes.')
               # The dense exact workload is intentionally selected only on

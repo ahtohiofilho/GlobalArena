@@ -152,6 +152,8 @@ public sealed class SuefAdjacentEstimatorCalibrationTests
                     estimate.CombinedCashDeltaAgainstStayScaled!.Value};
                 BigInteger[] a={0,exact.Bare.IncrementalClosingCashScaled,exact.Logistics.IncrementalCashAgainstStayScaled,
                     exact.Productive.IncrementalCashAgainstStayScaled,exact.IncrementalCashAgainstStayScaled};
+                if(recipe==4U && seed==20261014UL)
+                    TraceV4(step,workers,estimate,exact);
                 var rank=Compare(e,a);
                 complete++;evaluatedSeeds.Add(seed);evaluatedWorlds.Add((seed,recipe));
                 bool realPositive=a.Skip(1).Max().Sign>0,forecastPositive=e.Skip(1).Max().Sign>0;
@@ -183,5 +185,65 @@ public sealed class SuefAdjacentEstimatorCalibrationTests
         Assert.Equal(worlds.Length*variants.Length,attempted);Assert.Equal(attempted,complete+refused);
         _output.WriteLine(FormattableString.Invariant(
             $"{tag} RESULT attempted={attempted} complete={complete} refused={refused} seeds_evaluated={evaluatedSeeds.Count} worlds_evaluated={evaluatedWorlds.Count} native_positive={nativePositive} estimated_positive={estimatedPositive} false_positive={falsePositive} false_negative={falseNegative} best_correct={best} expansion_correct={expansionBest} pair_agreements={pairs} pair_total={10*complete} max_error_scaled={maxError} max_regret_scaled={maxRegret} estimate_ms={estimateMs:F3} native_ms={nativeMs:F3} estimate_bytes={estimateBytes} native_bytes={nativeBytes} paired_estimate_ms={pairedEstimateMs:F3} paired_estimate_bytes={pairedEstimateBytes} unchanged=true"));
+    }
+    // Audit the actual occupation changes, not a causal claim that all
+    // forecast error comes from allocation. Report per-close monetary and
+    // physical evidence without rerunning any native branch.
+    private void TraceV4(SuefFounderStep step,PhysicalWorkerRuntimeRecord[] opening,
+        SuefAdjacentColonizationTrajectory estimate,SuefColonizationCombinedComparison exact)
+    {
+        var arms=new[]{(Name:"stay",Forecast:estimate.Stay!,Native:exact.Bare.Stay.Turns),
+            (Name:"bare",Forecast:estimate.Expand!,Native:exact.Bare.Expand.Turns),
+            (Name:"logistics",Forecast:estimate.Logistics!,Native:(IReadOnlyList<SuefColonizationTurn>)exact.Logistics.Invested.Select(t=>t.Close).ToArray()),
+            (Name:"productive",Forecast:estimate.Productive!,Native:(IReadOnlyList<SuefColonizationTurn>)exact.Productive.Invested.Select(t=>t.Close).ToArray()),
+            (Name:"combined",Forecast:estimate.Combined!,Native:(IReadOnlyList<SuefColonizationTurn>)exact.Combined.Select(t=>t.Close).ToArray())};
+        int changedTurns=0,changedWorkers=0,firstDivergentProductive=0;
+        BigInteger productiveError=BigInteger.Zero,stayError=BigInteger.Zero;
+        foreach(var arm in arms)
+        {
+            var prior=opening.ToDictionary(w=>w.Id,w=>w.Commodity);
+            BigInteger accumulated=BigInteger.Zero;
+            for(int i=0;i<arm.Native.Count;i++)
+            {
+                var n=arm.Native[i];var f=arm.Forecast.Turns[i];
+                Assert.Equal(opening.Select(w=>w.Id).ToArray(),n.Workers.Select(w=>w.Worker).ToArray());
+                int changes=n.Workers.Count(w=>w.Item!=prior[w.Worker]);
+                int fixedDifferences=n.Workers.Count(w=>w.Item!=opening.Single(p=>p.Id==w.Worker).Commodity);
+                changedWorkers+=changes;
+                if(changes>0)changedTurns++;
+                BigInteger op=n.Economy.ObservedOperatingResultScaled!.Value;
+                BigInteger error=f.Market.OperatingResultScaled-op;
+                accumulated+=error;
+                BigInteger supplyError=BigInteger.Zero,receiptError=BigInteger.Zero;
+                // Count differing commodity/node rows, never add unlike goods.
+                foreach(var row in f.Market.Commodities)
+                {
+                    foreach(var at in new[]{(Node:step.Origin,Supply:row.Input.OriginSupplyMicro,Receipt:row.OriginReceivedMicro),
+                        (Node:step.Target,Supply:row.Input.DestinationSupplyMicro,Receipt:row.DestinationReceivedMicro)})
+                    {
+                        var actual=n.Economy.Rows.SingleOrDefault(r=>r.Node==at.Node && r.Item==row.Input.Item);
+                        if(at.Supply!=(actual?.ProducedMicro??BigInteger.Zero))supplyError++;
+                        if(at.Receipt!=(actual?.ReceivedMicro??BigInteger.Zero))receiptError++;
+                    }
+                }
+                if(arm.Name=="productive" && firstDivergentProductive==0 &&
+                    (!error.IsZero || !supplyError.IsZero || !receiptError.IsZero || fixedDifferences>0))
+                    firstDivergentProductive=i+1;
+                string people=string.Join(";",n.Workers.Select(w=>
+                {
+                    var shadow=f.Workers.Single(p=>p.Worker==w.Worker);
+                    return $"{w.Worker.Value}:{opening.Single(p=>p.Id==w.Worker).Commodity.Value}:{prior[w.Worker].Value}:{w.Item.Value}:{w.Node?.FineStrategicCellId.Value}:{shadow.ProductiveTimeMicro}:{w.ProductiveTimeMicro}:{shadow.ClosingEfficiencyMicro}:{w.ClosingEfficiencyMicro}";
+                }));
+                _output.WriteLine($"J6C4E4C TURN arm={arm.Name} turn={i+1} forecast_op={f.Market.OperatingResultScaled} actual_op={op} error_scaled={error} changed_workers={changes} fixed_differences={fixedDifferences} supply_rows_differ={supplyError} receipt_rows_differ={receiptError} affected={string.Join(",",n.AffectedNodes.Select(x=>x.FineStrategicCellId.Value))} workers={people}");
+                prior=n.Workers.ToDictionary(w=>w.Worker,w=>w.Item);
+            }
+            if(arm.Name=="stay")stayError=accumulated;
+            if(arm.Name=="productive")productiveError=accumulated;
+        }
+        var deltaError=estimate.ProductiveCashDeltaAgainstStayScaled!.Value-exact.Productive.IncrementalCashAgainstStayScaled;
+        Assert.Equal(deltaError,productiveError-stayError);
+        Assert.Equal(new BigInteger(14510546488385000L),deltaError);
+        Assert.True(firstDivergentProductive>0);
+        _output.WriteLine($"J6C4E4C RESULT seed=20261014 recipe=4 arms=5 turns=4 changed_turns={changedTurns} changed_workers={changedWorkers} first_productive_divergence={firstDivergentProductive} productive_op_error_scaled={productiveError} stay_op_error_scaled={stayError} productive_delta_error_scaled={deltaError} reconciled=true");
     }
 }
