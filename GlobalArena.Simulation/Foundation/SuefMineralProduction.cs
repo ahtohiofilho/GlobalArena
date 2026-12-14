@@ -58,12 +58,16 @@ internal sealed class SuefMineralProduction
     internal FoundationMineralTilePotential Terrestrial(PhysicalTacticalTileId node,FoundationMineralId mineral)=>
         _projection.GetTerrestrial(Index(node),mineral);
 
+    internal ulong GeographicOutput(PhysicalTacticalTileId node,FoundationMineralId mineral)
+    {
+        var potential=Terrestrial(node,mineral);
+        return checked((ulong)((UInt128)BaseWholeTurnOutputMicro*(uint)potential.PeakGradeMicro/
+            FoundationPlanetaryMineralField.Scale));
+    }
+
     internal (CommodityId Commodity,ulong WholeTurnOutput) Quote(PhysicalTacticalTileId node,FoundationMineralId mineral,ulong activatedCapitalMoneyMicro=0UL)
     {
         var commodity=FoundationMineralCommodityCatalog.CommodityFor(mineral);
-        var potential=Terrestrial(node,mineral);
-        ulong natural=checked((ulong)((UInt128)BaseWholeTurnOutputMicro*(uint)potential.PeakGradeMicro/
-            FoundationPlanetaryMineralField.Scale));
-        return (commodity,FoundationTechnicalProductionCatalog.For(commodity).Output(natural,activatedCapitalMoneyMicro));
+        return (commodity,FoundationTechnicalProductionCatalog.For(commodity).Output(GeographicOutput(node,mineral),activatedCapitalMoneyMicro));
     }
 }
