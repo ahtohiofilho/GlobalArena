@@ -165,6 +165,23 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Throws<InvalidOperationException>(()=>SuefTerritorialDecisionPreview.Compare(session,owner,node,founder.Id,19,0U));
         Assert.Same(first.State,session.Current);
         Assert.Same(first,session.LatestAccepted);
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialBilateralPreview.Compare(session,owner,node,founder.Id,21,1600L));
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialBilateralPreview.Compare(session,owner,node,founder.Id,22,1599L));
+        var bilateral=SuefTerritorialBilateralPreview.Compare(session,owner,node,founder.Id,22,1600L);
+        Assert.Equal(22,bilateral.QuoteCount);
+        Assert.Equal(1600L,bilateral.LotBound);
+        Assert.InRange(bilateral.Lots,1L,bilateral.LotBound);
+        Assert.Equal(decisions.Options.Select(o=>o.Item).ToArray(),bilateral.Options.Select(o=>o.Item).ToArray());
+        Assert.All(bilateral.Options,o=>{
+            foreach(var close in new[]{o.First,o.Second})
+            {
+                Assert.Equal(2,close.Diets.Count);
+                Assert.All(close.Goods,g=>Assert.Equal(
+                    (BigInteger)g.Input.OriginSupplyMicro+g.Input.DestinationSupplyMicro,
+                    (BigInteger)g.OriginReceivedMicro+g.DestinationReceivedMicro));
+            }
+        });
+        Assert.Same(first.State,session.Current);
         var second=session.Advance(commands);
         var realized=second.Witness.Supply.Where(s=>s.Owner==owner && s.Tile==node && s.Commodity==selected)
             .Aggregate(0UL,(sum,s)=>checked(sum+s.CapacityMicroPerTurn));
@@ -236,6 +253,17 @@ public sealed class SuefTerritorialTradeNativeTests
                 Assert.Equal(second.Hash,a.Hash);
                 baselineLocal=actualLocal;baselineCivilization=actualCivilization;baselineH=h;
             }
+            var pair=bilateral.Options.Single(o=>o.Item==arm.Item);
+            var pairBaseline=bilateral.Options[0];
+            var pairGain=pair.TwoCloseResultScaled-pairBaseline.TwoCloseResultScaled;
+            foreach(var good in pair.First.Goods)
+            {
+                Assert.Equal(new BigInteger(good.Input.OriginSupplyMicro),
+                    ea.Rows.Single(r=>r.Node==node && r.Item==good.Input.Item).ProducedMicro);
+                Assert.Equal(new BigInteger(good.Input.DestinationSupplyMicro),
+                    ea.Rows.Single(r=>r.Node==source && r.Item==good.Input.Item).ProducedMicro);
+            }
+            _output.WriteLine($"TPD4A CASE item={arm.Item?.Value??0U} bilateral_gain={pairGain} actual_civilization_gain={actualCivilization-baselineCivilization!.Value} bilateral_h={pair.First.Diets.Single(d=>d.Worker==founder.Id).EfficiencyMicro} actual_h={h} direct_rate={bilateral.DirectRateHalfMicro} lots={bilateral.Lots} lot_bound={bilateral.LotBound}");
             var localGain=actualLocal-baselineLocal!.Value;
             var civilizationGain=actualCivilization-baselineCivilization!.Value;
             var hGain=h-baselineH!.Value;

@@ -717,6 +717,27 @@ internal sealed class SuefConsecutiveEconomicSession
     internal byte[] PolicyDigest() =>
         SuefEconomicReplayArchive.PolicyDigest(_time,_openingProvider,_settlement,_policy);
 
+    // Trusted two-market laboratory quote. Only the actual known crossing,
+    // no route discovery, movement, or alternate maritime path forecast.
+    internal ulong TerritorialDirectRate(SuefFounderStep step)
+    {
+        if(_previous is null || _provider.TerritorialProduction is null ||
+            !ReferenceEquals(_previous.State,Current) || Current.Constructions.Projects.Count!=0)
+            throw new InvalidOperationException("Require accepted territorial opening without construction.");
+        var crossing=_physical.QuoteTimedStep(step);
+        var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
+            crossing.Edge.FineStrategicEdgeId.Value);
+        var key=FoundationUniversalUseConsolidationPreview.Finite(resource);
+        var history=_previous.Economic.History;
+        ulong free=checked(2UL*FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(
+            _provider.NaturalStock(crossing.Edge)));
+        uint residual=history.ReadResiduals().GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale);
+        var surcharge=history.ReadSurcharges().GetValueOrDefault(resource);
+        if(surcharge.Forward!=surcharge.Reverse)
+            throw new InvalidOperationException("Two-node estimate requires symmetric ground surcharge.");
+        return checked(FoundationUniversalUseConsolidationPreview.Quote(key.Kind,free,_policy.PenaltyMicro,residual)+surcharge.Forward);
+    }
+
     internal SuefFirstEconomicPublication Advance(IEnumerable<SuefFounderStep> commands,
         IEnumerable<SuefEdgeFundingOrder>? funding=null,
         IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
