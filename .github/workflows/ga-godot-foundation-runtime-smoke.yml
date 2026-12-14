@@ -76,7 +76,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 900 \
+          timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/smoke.log"
           grep -q 'GA_GODOT_FOUNDATION_SMOKE_PASS' "$RUNNER_TEMP/ga-godot/smoke.log"
           grep -q 'GA_GODOT_HUMAN_AI_E2E_PASS' "$RUNNER_TEMP/ga-godot/smoke.log"
@@ -95,7 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           GA_FOUNDATION_GODOT_SMOKE=0 GA_NEXT_WORKSPACE_SMOKE=1 \
-            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/tactical-workspace.log"
           grep -q 'GA_NEXT_TACTICAL_ENTRY_PASS' "$RUNNER_TEMP/ga-godot/tactical-workspace.log"
           grep -q 'GA_NEXT_TACTICAL_WORKSPACE_PASS' "$RUNNER_TEMP/ga-godot/tactical-workspace.log"
@@ -117,7 +117,7 @@ jobs:
         run: |
           set -euo pipefail
           GA_FOUNDATION_GODOT_SMOKE=0 GA_NEXT_WORKSPACE_SMOKE=0 GA_NEXT_TACTICAL_V10_SMOKE=1 \
-            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/tactical-v10.log"
           grep -q 'GA_NEXT_TACTICAL_V10_E2E_PASS' "$RUNNER_TEMP/ga-godot/tactical-v10.log"
           grep -q 'GA_NEXT_WORKER_INSPECTOR_PASS version=10' "$RUNNER_TEMP/ga-godot/tactical-v10.log"
@@ -132,7 +132,7 @@ jobs:
         run: |
           set -euo pipefail
           GA_FOUNDATION_GODOT_SMOKE=0 GA_NEXT_WORKSPACE_SMOKE=0 GA_NEXT_TACTICAL_V11_SMOKE=1 \
-            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/tactical-v11.log"
           grep -q 'GA_NEXT_TACTICAL_V11_E2E_PASS' "$RUNNER_TEMP/ga-godot/tactical-v11.log"
           grep -q 'GA_NEXT_WORKER_INSPECTOR_PASS version=11' "$RUNNER_TEMP/ga-godot/tactical-v11.log"
@@ -148,7 +148,7 @@ jobs:
           set -euo pipefail
           GA_FOUNDATION_GODOT_SMOKE=0 GA_NEXT_WORKSPACE_SMOKE=0 \
             GA_NEXT_CONCENTRATED_WORKFORCE_SMOKE=1 \
-            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/concentrated-workforce.log"
           grep -q 'GA_NEXT_CONCENTRATED_WORKFORCE_E2E_PASS' "$RUNNER_TEMP/ga-godot/concentrated-workforce.log"
           grep -q 'GA_NEXT_OCCUPATION_TURN_E2E_PASS' "$RUNNER_TEMP/ga-godot/concentrated-workforce.log"
@@ -164,7 +164,7 @@ jobs:
           set -euo pipefail
           GA_FOUNDATION_GODOT_SMOKE=0 GA_NEXT_WORKSPACE_SMOKE=0 \
             GA_NEXT_TILE_CLICK_MENU_SMOKE=1 \
-            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/tile-click-menu.log"
           grep -q 'GA_NEXT_TILE_CLICK_HYPOTHESIS_E2E_PASS' "$RUNNER_TEMP/ga-godot/tile-click-menu.log"
           grep -q 'GA_NEXT_TILE_CLICK_HIERARCHY_INPUT_PASS' "$RUNNER_TEMP/ga-godot/tile-click-menu.log"
@@ -176,7 +176,7 @@ jobs:
           set -euo pipefail
           GA_FOUNDATION_GODOT_SMOKE=0 GA_NEXT_WORKSPACE_SMOKE=0 \
             GA_NEXT_WORKER_BOARD_SMOKE=1 \
-            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/worker-board.log"
           grep -q 'GA_NEXT_WORKER_BOARD_SLOTS_PASS' "$RUNNER_TEMP/ga-godot/worker-board.log"
           grep -q 'GA_NEXT_WORKER_BOARD_PENDING_PASS' "$RUNNER_TEMP/ga-godot/worker-board.log"
@@ -192,7 +192,7 @@ jobs:
           set -euo pipefail
           GA_FOUNDATION_GODOT_SMOKE=0 GA_NEXT_WORKSPACE_SMOKE=0 \
             GA_NEXT_SETTLED_TRADE_VISUAL_SMOKE=1 \
-            timeout 180s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 180s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/settled-trade-headless.log"
           grep -q 'GA_NEXT_V15_GODOT_SETTLED_TRADE_PASS' "$RUNNER_TEMP/ga-godot/settled-trade-headless.log"
           grep -q 'GA_NEXT_V15_SETTLED_TRADE_READY cycle=1' "$RUNNER_TEMP/ga-godot/settled-trade-headless.log"
@@ -206,7 +206,7 @@ jobs:
           GA_FOUNDATION_GODOT_SMOKE=0 GA_NEXT_WORKSPACE_SMOKE=0 \
             GA_NEXT_SETTLED_TRADE_VISUAL_SMOKE=0 \
             GA_NEXT_INTERACTIVE_ECONOMY_PREVIEW=1 \
-            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 120 \
+            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 120 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/interactive-economy-preview.log"
           grep -q 'GA_NEXT_INTERACTIVE_ECONOMY_PREVIEW_READY' "$RUNNER_TEMP/ga-godot/interactive-economy-preview.log"
           grep -q 'configuration=qa_only_not_approved opening_cash=zero' "$RUNNER_TEMP/ga-godot/interactive-economy-preview.log"
@@ -224,7 +224,7 @@ jobs:
             GA_NEXT_INTERACTIVE_ECONOMY_PREVIEW=1 \
             GA_NEXT_QA_LOCAL_SITE_MARKERS=1 \
             GA_NEXT_CARTOGRAPHIC_SITE_SMOKE=1 \
-            timeout 180s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 480 \
+            timeout 180s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 480 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/r134-cartographic-sites.log"
           grep -q 'GA_NEXT_R143_CROSSING_SELECTOR_PASS' "$RUNNER_TEMP/ga-godot/r134-cartographic-sites.log"
           grep -q 'GA_NEXT_R134_CARTOGRAPHIC_SITES_PASS' "$RUNNER_TEMP/ga-godot/r134-cartographic-sites.log"
@@ -247,7 +247,7 @@ jobs:
           GA_NEXT_R181_CITY_SCREENSHOT_DIR: ${{ runner.temp }}/ga-godot/r181-city
         run: |
           set -euo pipefail
-          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --quit-after 900 2>&1 | tee "$RUNNER_TEMP/ga-godot/r181-city.log"
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 2>&1 | tee "$RUNNER_TEMP/ga-godot/r181-city.log"
           grep -q 'GA_NEXT_R181_CITY_VISUAL_PASS' "$RUNNER_TEMP/ga-godot/r181-city.log"
           grep -q 'GA_NEXT_R183_CONNECTION_WINDOW_PASS' "$RUNNER_TEMP/ga-godot/r181-city.log"
           grep -q 'GA_NEXT_R186_CONNECTION_WORKFORCE_PASS' "$RUNNER_TEMP/ga-godot/r181-city.log"
@@ -267,7 +267,7 @@ jobs:
           set -euo pipefail
           GA_FOUNDATION_GODOT_SMOKE=0 GA_NEXT_WORKSPACE_SMOKE=0 \
             GA_NEXT_FINE_FIRST_VISUAL_SMOKE=1 \
-            timeout 180s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 180s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/r87-g18-headless.log"
           grep -q 'GA_NEXT_R87_G18_TERRAIN_FREIGHT_PASS' "$RUNNER_TEMP/ga-godot/r87-g18-headless.log"
           grep -q 'GA_NEXT_R88_G18_CONTINUOUS_ICE_PASS' "$RUNNER_TEMP/ga-godot/r87-g18-headless.log"
@@ -289,7 +289,7 @@ jobs:
           GA_FOUNDATION_GODOT_SMOKE=0 GA_NEXT_WORKSPACE_SMOKE=0 \
             GA_NEXT_GOLDBERG_COARSE_M=2 \
             GA_NEXT_GOLDBERG_RESOLUTION_SMOKE=1 \
-            timeout 180s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 180s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/r102-g2-g12-bootstrap.log"
           grep -q 'GA_NEXT_R102_BOOTSTRAP_CONFIGURATION coarse=G(2,0) fine=G(12,0)' "$RUNNER_TEMP/ga-godot/r102-g2-g12-bootstrap.log"
           grep -q 'GA_NEXT_R102_ALTERNATE_GOLDBERG_BOOTSTRAP_PASS' "$RUNNER_TEMP/ga-godot/r102-g2-g12-bootstrap.log"
@@ -303,7 +303,7 @@ jobs:
           set -euo pipefail
           GA_FOUNDATION_GODOT_SMOKE=0 GA_NEXT_WORKSPACE_SMOKE=0 \
             GA_NEXT_FINE_FIRST_INTERACTIVE_PREVIEW=1 \
-            timeout 180s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 120 \
+            timeout 180s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 120 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/r87-g18-interactive.log"
           grep -q 'GA_NEXT_R87_FINE_FIRST_INTERACTIVE_READY' "$RUNNER_TEMP/ga-godot/r87-g18-interactive.log"
           grep -q 'GA_NEXT_R99_G18_SPHERE_READY' "$RUNNER_TEMP/ga-godot/r87-g18-interactive.log"
@@ -318,7 +318,7 @@ jobs:
           set -euo pipefail
           GA_FOUNDATION_GODOT_SMOKE=0 GA_NEXT_WORKSPACE_SMOKE=0 \
             GA_NEXT_CONTINUOUS_NAVIGATION_SMOKE=1 \
-            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/continuous-nav.log"
           grep -q 'GA_NEXT_CONTINUOUS_NAVIGATION_INPUT_PASS' "$RUNNER_TEMP/ga-godot/continuous-nav.log"
           grep -q 'GA_NEXT_R98_EXACT_SPHERE_FOCUS_PASS' "$RUNNER_TEMP/ga-godot/continuous-nav.log"
@@ -338,7 +338,7 @@ jobs:
         run: |
           set -euo pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" \
-            timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/graphical-smoke.log"
           grep -q 'GA_GODOT_FOUNDATION_SMOKE_PASS' "$RUNNER_TEMP/ga-godot/graphical-smoke.log"
           grep -q 'GA_GODOT_HUMAN_AI_E2E_PASS' "$RUNNER_TEMP/ga-godot/graphical-smoke.log"
@@ -362,7 +362,7 @@ jobs:
         run: |
           set -euo pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" \
-            timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/workspace-graphical.log"
           grep -q 'GA_NEXT_TACTICAL_WORKSPACE_PASS' "$RUNNER_TEMP/ga-godot/workspace-graphical.log"
           grep -q 'GA_NEXT_SHORTCUT_ROUTING_PASS' "$RUNNER_TEMP/ga-godot/workspace-graphical.log"
@@ -389,7 +389,7 @@ jobs:
         run: |
           set -euo pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" \
-            timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/tactical-v10-graphical.log"
           grep -q 'GA_NEXT_TACTICAL_V10_E2E_PASS' "$RUNNER_TEMP/ga-godot/tactical-v10-graphical.log"
           grep -q 'GA_NEXT_WORKER_INSPECTOR_PASS version=10' "$RUNNER_TEMP/ga-godot/tactical-v10-graphical.log"
@@ -410,7 +410,7 @@ jobs:
         run: |
           set -euo pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" \
-            timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/tactical-v11-graphical.log"
           grep -q 'GA_NEXT_TACTICAL_V11_E2E_PASS' "$RUNNER_TEMP/ga-godot/tactical-v11-graphical.log"
           grep -q 'GA_NEXT_WORKER_INSPECTOR_PASS version=11' "$RUNNER_TEMP/ga-godot/tactical-v11-graphical.log"
@@ -431,7 +431,7 @@ jobs:
         run: |
           set -euo pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" \
-            timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/concentrated-workforce-graphical.log"
           grep -q 'GA_NEXT_CONCENTRATED_WORKFORCE_E2E_PASS' "$RUNNER_TEMP/ga-godot/concentrated-workforce-graphical.log"
           grep -q 'GA_NEXT_OCCUPATION_TURN_E2E_PASS' "$RUNNER_TEMP/ga-godot/concentrated-workforce-graphical.log"
@@ -454,7 +454,7 @@ jobs:
         run: |
           set -euo pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" \
-            timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/tile-click-menu-graphical.log"
           grep -q 'GA_NEXT_TILE_CLICK_HYPOTHESIS_E2E_PASS' "$RUNNER_TEMP/ga-godot/tile-click-menu-graphical.log"
           for stage in 01_tile_three_roles 02_agriculture_individuals 03_individual_selected 04_after_reallocation; do
@@ -473,7 +473,7 @@ jobs:
         run: |
           set -euo pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" \
-            timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/worker-board-graphical.log"
           grep -q 'GA_NEXT_R110_WORKER_BOARD_CANCEL_PASS' "$RUNNER_TEMP/ga-godot/worker-board-graphical.log"
           grep -q 'GA_NEXT_R111_MULTI_ORDER_CANCEL_PASS' "$RUNNER_TEMP/ga-godot/worker-board-graphical.log"
@@ -494,7 +494,7 @@ jobs:
         run: |
           set -euo pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" \
-            timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/settled-trade-graphical.log"
           grep -q 'GA_NEXT_V15_GODOT_SETTLED_TRADE_PASS' "$RUNNER_TEMP/ga-godot/settled-trade-graphical.log"
           for stage in 01_v15_last_closed_trade 02_v15_next_closed_trade; do
@@ -513,7 +513,7 @@ jobs:
         run: |
           set -euo pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" \
-            timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/r87-g18-graphical.log"
           grep -q 'GA_NEXT_R87_G18_TERRAIN_FREIGHT_PASS' "$RUNNER_TEMP/ga-godot/r87-g18-graphical.log"
           grep -q 'GA_NEXT_R88_G18_CONTINUOUS_ICE_PASS' "$RUNNER_TEMP/ga-godot/r87-g18-graphical.log"
@@ -541,7 +541,7 @@ jobs:
         run: |
           set -euo pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" \
-            timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --quit-after 900 \
+            timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot res://Scenes/Main.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/r179-temporal-economy.log"
           grep -q 'GA_NEXT_R179_TEMPORAL_START_PASS' "$RUNNER_TEMP/ga-godot/r179-temporal-economy.log"
           grep -q 'GA_NEXT_R179_TEMPORAL_GODOT_PASS' "$RUNNER_TEMP/ga-godot/r179-temporal-economy.log"
@@ -571,7 +571,7 @@ jobs:
         run: |
           set -euo pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" \
-            timeout 240s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility \
+            timeout 240s "$GODOT_BIN" --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/atlas-trade.log"
           grep -E 'GA_NEXT_R23110_ATLAS_PIXELS_PASS black=[1-9][0-9]* white=[1-9][0-9]* root_frame=true real_m=true reversible=true hash_unchanged=true$' "$RUNNER_TEMP/ga-godot/atlas-trade.log"
           grep -q 'GA_NEXT_R23112_TRANSIT_PASS' "$RUNNER_TEMP/ga-godot/atlas-trade.log"
@@ -606,7 +606,7 @@ jobs:
         run: |
           set -euo pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" \
-            timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility \
+            timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/r247v-logistics.log"
           grep -q 'GA_NEXT_R247V_LOGISTICS_READY mode=integrated' "$RUNNER_TEMP/ga-godot/r247v-logistics.log"
           for cycle in 1 2; do
@@ -615,7 +615,7 @@ jobs:
           grep -q 'GA_NEXT_R247V_SMOKE_PASS closes=2 hash_v=47 replay=true' "$RUNNER_TEMP/ga-godot/r247v-logistics.log"
           if grep -E 'GA_NEXT_R247V_SMOKE_FAIL|GA_NEXT_FINE_HUMAN_AI_REJECTED|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/r247v-logistics.log"; then exit 1; fi
           GA_NEXT_R246_LOGISTICS_QA=integratedreduced xvfb-run -a -s "-screen 0 1600x1000x24" \
-            timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility \
+            timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot res://Scenes/Main.tscn --rendering-method gl_compatibility \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/r247z-logistics.log"
           grep -q 'GA_NEXT_R247Z_LOGISTICS_READY mode=integratedreduced universal=true procedural=true progressive=true transfer_micro=200000 hash_v=48' "$RUNNER_TEMP/ga-godot/r247z-logistics.log"
           for cycle in 1 2; do
@@ -669,7 +669,7 @@ jobs:
         run: |
           set -euo pipefail
           GA_FOUNDATION_GODOT_SMOKE=0 GA_SUEF_LAB_SMOKE=0 GA_SUEF_LAB_NUTRITION_SMOKE=1 GA_SUEF_LAB_CALIBRATION_CANDIDATE=0 \
-            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/SuefCandidate.tscn --quit-after 900 \
+            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q 'GA_SUEF_LAB_READY turn=0 workers=1' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           for turn in 1 2; do
@@ -679,6 +679,7 @@ jobs:
           grep -q 'GA_SUEF_RECA5C_PASS turns=2 minerals=true nutrition=true native_callback=true report=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q 'GA_SUEF_RECC7B_PASS turns=2 integrated=true actual_dialog=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECJ3_SETUP_PASS invalid_seed=true defaults=true native_start=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
+          grep -q '^GA_SUEF_RECJ5A_ENTRY_PASS default_scene=true candidate=true setup=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECJ3_CONFIG seed=20261013 physical=48 regional=8 civilizations=7' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECJ2_ENTRY explicit_scene=true candidate=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECD10_CONFIG seed=20261013 crop_reference_micro=1562500 minerals=true sustainability=true experimental=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
