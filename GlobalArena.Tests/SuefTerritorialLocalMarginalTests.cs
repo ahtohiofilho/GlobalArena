@@ -102,12 +102,19 @@ public sealed class SuefTerritorialLocalMarginalTests
         Assert.DoesNotContain(active.Alternatives,a=>a.Item==first.Commodity);
         Assert.Same(active.Alternatives.Where(a=>a.IsAdmissible(first.Id)&&a.Reading.GrossDeltaMicroSquared.Sign>0)
             .OrderByDescending(a=>a.Reading.GrossDeltaMicroSquared).FirstOrDefault(),active.Improvement);
-        // Two fractional demand multipliers must be combined before
-        // rounding, exactly as in the native temporal demand projection.
+        // The native boundary rounds each worker/node/item separately,
+        // not the sum of the three worker numerators.
         var crop=estimate.Items.Single(r=>r.Item.Value==3U);
         ulong cropIntensity=rules.Settlement.Demand.IntensityMicroPerWorker(FoundationPhysicalDemandProfile.AgricultureProduction,crop.Item);
-        Assert.Equal((ulong)((UInt128)(first.DemandMultiplierMicro+second.DemandMultiplierMicro+idle.DemandMultiplierMicro)
-            *cropIntensity/1_000_000UL),crop.DemandMicro);
+        ulong Individual(PhysicalWorkerRuntimeRecord w)=>
+            checked((ulong)((UInt128)w.DemandMultiplierMicro*cropIntensity/1_000_000UL));
+        ulong expected=checked(Individual(first)+Individual(second)+Individual(idle));
+        ulong pooled=checked((ulong)((UInt128)(first.DemandMultiplierMicro+second.DemandMultiplierMicro+idle.DemandMultiplierMicro)
+            *cropIntensity/1_000_000UL));
+        Assert.Equal(3_750_006UL,expected);
+        Assert.Equal(3_750_007UL,pooled);
+        Assert.NotEqual(pooled,expected);
+        Assert.Equal(expected,crop.DemandMicro);
         Assert.Same(opening,genesis.Current);
         Assert.Equal(0UL,opening.Revision);
     }
