@@ -53,7 +53,6 @@ internal sealed record SuefColonizationCombinedComparison(SuefColonizationLogist
             var economy=SuefConnectedEconomy.Read(branch,step.Owner);
             if(economy is not {MaintenanceSettled:true,ObservedOperatingResultScaled:not null})
                 throw new InvalidOperationException("Combined branch lacks realized maintenance evidence.");
-            var arrived=close.State.Workers.Workers.Single(w=>w.Id==step.Worker);
             var g=close.State.Constructions.Projects.Single(p=>p.Id==groundId);
             var p=close.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==productiveId);
             if(g.Edge!=ground.Edge || g.Investor!=step.Owner || g.FundedMoneyMicro!=ground.MoneyMicro ||
@@ -64,8 +63,7 @@ internal sealed record SuefColonizationCombinedComparison(SuefColonizationLogist
                 new(step.Owner,null,ground.Edge,null),g.FundedMoneyMicro):0UL;
             ulong pStock=p.IsActivated?SuefCapitalRead.Surviving(close.State,
                 new(step.Owner,productive.Target,null,null),p.FundedMoneyMicro):0UL;
-            rows.Add(new(new(close.Hash,economy,close.State.Treasury.Get(step.Owner).CashScaled,
-                arrived.TacticalTileId,close.State.EdgeTravels.Pending.Any(t=>t.Worker==step.Worker)),
+            rows.Add(new(SuefColonizationTurn.Capture(close,economy,step),
                 g.CompletedWorkMicro,g.IsActivated,gStock,p.CompletedWorkMicro,p.IsActivated,pStock));
         }
         return rows.AsReadOnly();
