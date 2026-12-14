@@ -56,7 +56,7 @@ internal static class SuefCandidateSaveFile
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFS1");
     internal const uint FormatVersion=1U;
-    internal const uint RecipeVersion=2U;
+    internal const uint RecipeVersion=3U;
     private const int MaxReplayBytes=256*1024*1024;
     private const int MaxContinuationBytes=8*1024*1024;
     private const int HeaderBytes=40;
@@ -104,7 +104,7 @@ internal static class SuefCandidateSaveFile
             if(!h.ReadBytes(Magic.Length).SequenceEqual(Magic) || h.ReadUInt32()!=FormatVersion)
                 throw new InvalidDataException("Unsupported SUEF save format.");
             uint version=h.ReadUInt32();
-            if(version is not (1U or RecipeVersion))
+            if(version is not (1U or 2U or RecipeVersion))
                 throw new InvalidDataException("Unsupported SUEF candidate recipe version.");
             var recipe=new SuefCandidateRecipe(h.ReadUInt64(),h.ReadInt32(),h.ReadInt32(),version);
             int replayLength=h.ReadInt32(),continuationLength=h.ReadInt32();
