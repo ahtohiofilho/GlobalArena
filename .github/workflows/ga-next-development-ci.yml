@@ -107,6 +107,10 @@ jobs:
               suef_opportunity_screen = set()
               suef_opportunity_exact = set()
               suef_opportunity_summary = set()
+              suef_mature_worlds = set()
+              suef_mature_screen = set()
+              suef_mature_exact = set()
+              suef_mature_summary = set()
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
@@ -158,6 +162,14 @@ jobs:
                               suef_opportunity_exact.add(line.strip())
                           if line.strip().startswith('J6C4E5A RESULT '):
                               suef_opportunity_summary.add(line.strip())
+                          if line.strip().startswith('J6C4E5B WORLD '):
+                              suef_mature_worlds.add(line.strip())
+                          if line.strip().startswith('J6C4E5B SCREEN '):
+                              suef_mature_screen.add(line.strip())
+                          if line.strip().startswith('J6C4E5B EXACT '):
+                              suef_mature_exact.add(line.strip())
+                          if line.strip().startswith('J6C4E5B RESULT '):
+                              suef_mature_summary.add(line.strip())
                           if line.strip().startswith('J6C2C3B RESULT '):
                               suef_population.add(line.strip())
                           if line.strip().startswith('J6C2C2 RESULT '):
@@ -279,6 +291,18 @@ jobs:
                       raise SystemExit('J6C4E5A opportunity row count mismatch')
                   if not 1 <= len(suef_opportunity_exact) <= 4:
                       raise SystemExit('J6C4E5A native validation budget mismatch')
+              for rows in (suef_mature_worlds,suef_mature_screen,suef_mature_exact,suef_mature_summary):
+                  for row in sorted(rows):
+                      print(row)
+              if '.SuefMatureOpportunityScreenTests.' in selected:
+                  if len(suef_mature_worlds) != 2 or len(suef_mature_summary) != 1:
+                      raise SystemExit('J6C4E5B expected two world rows and one summary')
+                  summary = dict(part.split('=',1) for part in next(iter(suef_mature_summary)).split()[2:])
+                  if len(suef_mature_screen) != int(summary['screened']) or len(suef_mature_exact) != int(summary['exact_validated']):
+                      raise SystemExit('J6C4E5B opportunity row count mismatch')
+                  worlds = int(summary['worlds_complete'])
+                  if not worlds <= len(suef_mature_exact) <= 2*worlds or len(suef_mature_screen) > 36:
+                      raise SystemExit('J6C4E5B native validation or screening budget mismatch')
               expected = (15 if '.FoundationTemporalEconomicJournalGateTests.' in selected else 0) + (4 if '.FoundationMaritimeWorkloadTests.' in selected else 0)
               print(f'R246C5/C6/C7/C8/C9/C10 telemetry rows={len(workload)}; expected {expected} for selected classes.')
               # The dense exact workload is intentionally selected only on
