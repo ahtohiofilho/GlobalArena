@@ -46,7 +46,7 @@ internal static class SuefTerritorialLocalMarginal
         FoundationTerritorialProjection projection,FoundationActivityCommodityDemandPolicy demand,
         CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes)
     {
-        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes);
+        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes,installed:null);
         int work=prepared.Incumbent.Length;
         if(work>maxQuotes)throw new InvalidOperationException("Territorial quote budget exceeded.");
         var current=prepared.Project(prepared.Incumbent);
