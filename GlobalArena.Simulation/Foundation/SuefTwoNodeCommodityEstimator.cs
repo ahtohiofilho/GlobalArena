@@ -15,6 +15,7 @@ internal sealed record SuefTwoNodeCommodityEstimate(SuefTwoNodeCommodityInput In
     FoundationRealizedMaintenanceReading OriginMaintenance,FoundationRealizedMaintenanceReading DestinationMaintenance,
     BigInteger GrossScaled,BigInteger FreightScaled,int SearchComparisons)
 {
+    internal int SequentialLots { get; init; }
     internal BigInteger OperatingResultScaled=>GrossScaled-FreightScaled-
         OriginMaintenance.BurdenScaled-DestinationMaintenance.BurdenScaled;
 }
