@@ -10,15 +10,15 @@ internal enum SuefLocalGrowthShadowEvidence
     NonStationaryEvidence,SharedNode,NonLocalReceipts,InstalledDemandOutsideNode
 }
 internal sealed record SuefLocalGrowthShadowReading(SuefLocalGrowthShadowEvidence Evidence,
-    SuefLocalGrowthReassessment? Estimate);
+    SuefLocalGrowthReassessment? Estimate,SuefLocalGrowthForward? Forward=null);
 
 // Read-only adapter over the actual accepted opening. This does not replace
-// the live AI guard or authorize a purchase. Local receipts in the last
+// the live AI guard itself or authorize a purchase. Local receipts in the last
 // close support a conditional isolated forecast, not proof of future isolation.
 internal static class SuefLocalGrowthShadow
 {
     internal static SuefLocalGrowthShadowReading Read(SuefConsecutiveEconomicSession session,
-        FoundationActivityCommodityDemandPolicy demand,CivilizationId owner)
+        FoundationActivityCommodityDemandPolicy demand,CivilizationId owner,bool forecastPurchase=false)
     {
         var opening=session.Current;var prior=session.LatestAccepted;var provider=session.CurrentProvider;
         SuefLocalGrowthShadowReading Missing(SuefLocalGrowthShadowEvidence reason)=>new(reason,null);
@@ -47,6 +47,11 @@ internal static class SuefLocalGrowthShadow
             (l.Seller!=owner || l.Buyer!=owner || l.SourceTile!=node || l.BuyerTile!=node ||
                 l.PhysicalFreightScaled.Sign!=0 || l.ExternalTollsScaled.Sign!=0)))
             return Missing(SuefLocalGrowthShadowEvidence.NonLocalReceipts);
+        // Activation initially excludes ongoing or commissioned own projects:
+        // the two-close forecast does not predict construction/degradation.
+        if(forecastPurchase && (opening.ProductiveInfrastructure.Projects.Any(p=>p.Investor==owner) ||
+            opening.Constructions.Projects.Any(p=>p.Investor==owner)))
+            return Missing(SuefLocalGrowthShadowEvidence.UnsupportedProfile);
         var installed=SuefInstalledDemand.Project(opening,provider,inventory).Demand;
         if(installed.Any(d=>d.Owner==owner && d.Node!=node))
             return Missing(SuefLocalGrowthShadowEvidence.InstalledDemandOutsideNode);
@@ -74,6 +79,8 @@ internal static class SuefLocalGrowthShadow
         var newborn=new PhysicalWorkerId(checked(opening.Workers.Workers.Max(x=>x.Id.Value)+1UL));
         var result=SuefLocalGrowthSurplus.EvaluateSingleFounderReassessment(rows,choices,w.Id,newborn,w.Commodity,h,
             nutrition.SubsistenceMicroPerWholeGood,nutrition.BetaNumerator,nutrition.BetaDenominator);
-        return new(SuefLocalGrowthShadowEvidence.CompleteConditional,result);
+        var forward=forecastPurchase?SuefLocalGrowthSurplus.ForecastSingleFounder(rows,choices,w.Id,newborn,w.Commodity,h,
+            nutrition.SubsistenceMicroPerWholeGood,nutrition.BetaNumerator,nutrition.BetaDenominator):null;
+        return new(SuefLocalGrowthShadowEvidence.CompleteConditional,result,forward);
     }
 }
