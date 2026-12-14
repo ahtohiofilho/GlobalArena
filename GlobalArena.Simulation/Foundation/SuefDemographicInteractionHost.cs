@@ -2,6 +2,10 @@ using GlobalArena.Runtime;
 
 namespace GlobalArena.Simulation.Foundation;
 
+// Player sessions bind a fixed AI request set. Save only the planning
+// history needed to compare those trusted requests on the next close.
+internal sealed record SuefAiContinuation(bool HasPriorRequests,IReadOnlyList<CivilizationId> DeferredOwners);
+
 /// <summary>Single-human, single-writer SUEF interaction coordinator.
 /// Owns only transient demographic input and AI planning invalidation.
 /// All other collective orders remain supplied by the trusted caller.
@@ -61,6 +65,31 @@ internal sealed class SuefDemographicInteractionHost
         before.LogisticsMoneyMicro!=next.LogisticsMoneyMicro || before.MaxLogisticsChecks!=next.MaxLogisticsChecks ||
         !(before.Alternatives??Array.Empty<FoundationEconomicOpportunityQuote>())
             .SequenceEqual(next.Alternatives??Array.Empty<FoundationEconomicOpportunityQuote>());
+
+    internal SuefAiContinuation CaptureFixedContinuation(IReadOnlyList<SuefAiGrowthRequest> requests)
+    {
+        RequireOpening();
+        if(_lastRequests.Count!=0 && (_lastRequests.Count!=requests.Count ||
+            requests.Any(r=>!_lastRequests.TryGetValue(r.Owner,out var prior) || Changed(prior,r))))
+            throw new InvalidOperationException("Continuation requires the fixed player AI request set.");
+        return new(_lastRequests.Count!=0,Array.AsReadOnly(_deferred.OrderBy(o=>o.Value).ToArray()));
+    }
+
+    internal void RestoreFixedContinuation(SuefAiContinuation continuation,IReadOnlyList<SuefAiGrowthRequest> requests)
+    {
+        RequireOpening();
+        ArgumentNullException.ThrowIfNull(continuation);
+        if(_lastRequests.Count!=0 || _deferred.Count!=0)
+            throw new InvalidOperationException("Restore requires a fresh interaction host.");
+        SuefAiGrowthBatch.RequireValidRequests(_opening,requests);
+        if(!_ai.SetEquals(requests.Select(r=>r.Owner)) ||
+            continuation.DeferredOwners.Distinct().Count()!=continuation.DeferredOwners.Count ||
+            continuation.DeferredOwners.Any(o=>!_ai.Contains(o)) ||
+            (!continuation.HasPriorRequests && continuation.DeferredOwners.Count!=0))
+            throw new InvalidDataException("Invalid fixed AI continuation.");
+        _lastRequests=continuation.HasPriorRequests?requests.ToDictionary(r=>r.Owner):new();
+        _deferred=continuation.DeferredOwners.ToHashSet();
+    }
 
     internal SuefAiGrowthTurnReceipt Advance(IEnumerable<SuefAiGrowthRequest> aiRequests,
         IEnumerable<SuefFounderStep> commands,
