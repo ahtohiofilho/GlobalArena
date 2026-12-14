@@ -90,6 +90,8 @@ public partial class SuefLab : Control
                 // Never touch the player's local slot during a smoke.
                 if(_nutritionSmoke)
                     _savePathOverride=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"ga-suef-j4e-"+Guid.NewGuid().ToString("N"),"game.gasuef");
+                if(GetTree().CurrentScene is not null && GetTree().CurrentScene.SceneFilePath!="res://Scenes/SuefCandidate.tscn")
+                    throw new InvalidOperationException("Application candidate requires its dedicated scene.");
                 ComposeNewGameSetup();
                 if(_nutritionSmoke) Callable.From(ExerciseNewGameSetup).CallDeferred();
             }
@@ -134,7 +136,7 @@ public partial class SuefLab : Control
         _continueGame=new Button {Text="Continue saved game",Disabled=!System.IO.File.Exists(SavePath)};
         body.AddChild(_continueGame);
         _continueGame.Pressed+=ContinueSavedGame;
-        var back=new Button {Text="Return to previous game mode (new session)"};
+        var back=new Button {Text="Open legacy mode (new session)"};
         body.AddChild(back);
         back.Pressed+=()=>{
             var result=GetTree().ChangeSceneToFile("res://Scenes/Main.tscn");
@@ -208,6 +210,10 @@ public partial class SuefLab : Control
             await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             if(!_continueGame.Disabled)
                 throw new InvalidOperationException("Empty isolated save slot must not enable Continue.");
+            if(GetTree().CurrentScene!=this || SceneFilePath!="res://Scenes/SuefCandidate.tscn" ||
+                ProjectSettings.GetSetting("application/run/main_scene").AsString()!=SceneFilePath)
+                throw new InvalidOperationException("Candidate is not the configured application entry.");
+            GD.Print("GA_SUEF_RECJ5A_ENTRY_PASS default_scene=true candidate=true setup=true");
             _newGameSeed.Text="invalid";
             _newGameStart.EmitSignal(Button.SignalName.Pressed);
             if(_player is not null || _newGameStart.Disabled || string.IsNullOrEmpty(_newGameError.Text))
