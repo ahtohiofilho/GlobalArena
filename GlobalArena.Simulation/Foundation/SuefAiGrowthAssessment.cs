@@ -6,10 +6,11 @@ namespace GlobalArena.Simulation.Foundation;
 
 internal sealed record SuefAiBirthNodeEstimate(PhysicalTacticalTileId Node,int EligibleWorkers,
     PhysicalWorkerOccupation? Occupation,CommodityId? Commodity,BigInteger IncrementalReceiptProxyScaled);
-internal enum SuefAiGrowthEvidence { Complete, NoAcceptedClose, InsufficientCash, NoEligibleParent, UnsupportedProfile, NodeBudgetExceeded }
+internal enum SuefAiGrowthEvidence { Complete, NoAcceptedClose, InsufficientCash, NoEligibleParent, UnsupportedProfile, NodeBudgetExceeded, CompleteConditional }
 internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
     IReadOnlyList<SuefAiBirthNodeEstimate> Nodes,FoundationEconomicOpportunityQuote? GrowthQuote,
-    FoundationEconomicOpportunityScore? Preferred,SuefGrowthPurchaseDraft? PurchaseDraft)
+    FoundationEconomicOpportunityScore? Preferred,SuefGrowthPurchaseDraft? PurchaseDraft,
+    SuefLocalGrowthShadowEvidence? LocalEvidence=null,SuefLocalGrowthForward? LocalForecast=null)
 {
     // One incremental purchase decision at an unchanged opening. No draw,
     // full market solve or speculative choice of birthplace. The alternative
@@ -17,7 +18,7 @@ internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
     internal static SuefAiGrowthAssessment Evaluate(SuefConsecutiveEconomicSession session,
         SuefFirstEconomicPublication? previous,FoundationActivityCommodityDemandPolicy demand,
         CivilizationId owner,ulong horizonMicro,BigInteger minimumCashScaled,int maxBirthNodes,
-        IEnumerable<FoundationEconomicOpportunityQuote>? alternatives)
+        IEnumerable<FoundationEconomicOpportunityQuote>? alternatives,bool localSurplusGrowth=false)
     {
         var opening=session.Current;
         var provider=session.CurrentProvider;
@@ -38,6 +39,23 @@ internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
         var account=opening.PurchasedDemography.Get(owner);
         var money=price.QuoteBatchWithinBudget(account,1UL,spendable/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
         if(money is null) return Missing(SuefAiGrowthEvidence.InsufficientCash);
+        if(localSurplusGrowth && provider.InventoryDemand is not null)
+        {
+            // Do not compare incomparable gross-based alternatives to this
+            // maintenance-aware return. First activation only, no second purchase.
+            if(other.Length!=0 || account.PurchasedWorkers!=0UL)
+                return Missing(SuefAiGrowthEvidence.UnsupportedProfile);
+            var reading=SuefLocalGrowthShadow.Read(session,demand,owner,forecastPurchase:true);
+            if(reading.Forward is not { } forecast)
+                return Missing(SuefAiGrowthEvidence.UnsupportedProfile) with {LocalEvidence=reading.Evidence};
+            var localQuote=new FoundationEconomicOpportunityQuote(FoundationEconomicOpportunityKind.DemographicGrowth,
+                owner.Value,1_000_000UL,money.Value*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro,
+                BigInteger.Zero,forecast.MinimumIncrementalScaled);
+            var localPreferred=FoundationEconomicOpportunityComparison.Choose(new[]{localQuote},horizonMicro,spendable);
+            var localDraft=localPreferred is null?null:session.PrepareGrowthDraft(owner).WithQuantity(1UL);
+            return new(SuefAiGrowthEvidence.CompleteConditional,Array.Empty<SuefAiBirthNodeEstimate>(),
+                localQuote,localPreferred,localDraft,reading.Evidence,forecast);
+        }
         if(provider.InventoryDemand is not null || !provider.AutomaticIdleAllocation ||
             opening.EdgeTravels.Pending.Any(p=>p.Owner==owner))
             return Missing(SuefAiGrowthEvidence.UnsupportedProfile);

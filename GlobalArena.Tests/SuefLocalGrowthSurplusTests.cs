@@ -2,11 +2,14 @@ using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 using GlobalArena.Simulation.Foundation;
+using Xunit.Abstractions;
 
 namespace GlobalArena.Tests;
 
 public sealed class SuefLocalGrowthSurplusTests
 {
+    private readonly ITestOutputHelper _output;
+    public SuefLocalGrowthSurplusTests(ITestOutputHelper output)=>_output=output;
     private static readonly PhysicalWorkerId Parent=new(1UL),Child=new(2UL);
     private static CommodityId Item(uint id)=>new(id);
     private static SuefLocalGrowthCommodity[] Rows(ulong crop=0UL,ulong wood=0UL,ulong installedWood=0UL)
@@ -152,5 +155,73 @@ public sealed class SuefLocalGrowthSurplusTests
         Assert.Same(opening,session.Current);
         Assert.Same(accepted,Assert.Single(session.Accepted));
         Assert.All(opening.PurchasedDemography.Accounts,a=>Assert.Equal(0UL,a.PurchasedWorkers));
+    }
+
+    [Fact]
+    public void ForwardForecastUsesPurchaseCloseDietAndCanSupportPositiveInvestment()
+    {
+        var estimate=SuefLocalGrowthSurplus.ForecastSingleFounder(
+            Rows(crop:1_500_000UL),Choices(crop:1_500_000UL),Parent,Child,Item(4U),
+            1_000_000UL,1_000_000UL,11UL,25UL);
+        Assert.True(estimate.MinimumIncrementalScaled>new BigInteger(2_282_175_000_000_000L));
+        Assert.Equal(estimate.MinimumIncrementalScaled,estimate.MaximumIncrementalScaled);
+        var quote=new FoundationEconomicOpportunityQuote(FoundationEconomicOpportunityKind.DemographicGrowth,
+            1UL,1_000_000UL,GlobalArenaMoneyScale.FromMoneyMicro(1_000_000UL),BigInteger.Zero,
+            estimate.MinimumIncrementalScaled);
+        Assert.NotNull(FoundationEconomicOpportunityComparison.Choose(new[]{quote},8_000_000UL,quote.UpfrontMoneyScaled));
+    }
+
+    [Fact]
+    public void NativeCandidateUsesConditionalDecisionAndRestoresFixedPlanning()
+    {
+        var config=SuefExperimentalStartup.Candidate(20261013UL,48,7);
+        var game=config.Start();
+        int evaluated=0,purchases=0,refusals=0;
+        void Observe(SuefAiGrowthTurnReceipt receipt)
+        {
+            foreach(var row in receipt.Decisions)
+            {
+                var assessment=row.Result.Assessment;
+                if(assessment?.Evidence!=SuefAiGrowthEvidence.CompleteConditional) continue;
+                evaluated++;
+                var forecast=Assert.IsType<SuefLocalGrowthForward>(assessment.LocalForecast);
+                var quote=Assert.IsType<FoundationEconomicOpportunityQuote>(assessment.GrowthQuote);
+                Assert.Equal(forecast.MinimumIncrementalScaled,quote.IncrementalNetIncomePerTurnScaled);
+                var score=FoundationEconomicOpportunityComparison.Evaluate(quote,8_000_000UL);
+                var reservations=receipt.Publication.Witness.GrowthReservations.Where(r=>r.Owner==row.Owner).ToArray();
+                if(score.IncrementalMoneyNumerator.Sign>0)
+                {
+                    Assert.NotNull(assessment.PurchaseDraft);
+                    Assert.Single(reservations);
+                    Assert.Single(reservations[0].Parents);
+                    purchases++;
+                }
+                else
+                {
+                    Assert.Null(assessment.PurchaseDraft);
+                    Assert.Empty(reservations);
+                    refusals++;
+                }
+            }
+        }
+        for(int i=0;i<4;i++) Observe(game.Player.AdvanceWithReceipt());
+        Assert.True(evaluated>0);
+        using var archive=new MemoryStream();
+        SuefEconomicReplayArchive.Write(archive,game.Session);
+        archive.Position=0;
+        var restored=config.RestoreAcceptedPrepared(archive,game.Geography);
+        var resumed=SuefPlayerSession.RestoreContinuation(restored.Session,config.Human,config.Ai,
+            game.Player.CaptureContinuation());
+        var original=game.Player.AdvanceWithReceipt();
+        var replayed=resumed.AdvanceWithReceipt();
+        Observe(original);
+        Assert.Equal(original.Publication.Hash,replayed.Publication.Hash);
+        Assert.Equal(original.Decisions.Select(d=>(d.Owner,d.Result.Assessment?.Evidence,
+            d.Result.Assessment?.GrowthQuote)).ToArray(),
+            replayed.Decisions.Select(d=>(d.Owner,d.Result.Assessment?.Evidence,
+            d.Result.Assessment?.GrowthQuote)).ToArray());
+        Assert.Equal(evaluated,purchases+refusals);
+        Assert.All(game.Session.Current.PurchasedDemography.Accounts,a=>Assert.InRange(a.PurchasedWorkers,0UL,1UL));
+        _output.WriteLine($"J6C2C2 RESULT seed=20261013 turns=5 evaluated={evaluated} purchases={purchases} refusals={refusals} resumed_hash=true");
     }
 }

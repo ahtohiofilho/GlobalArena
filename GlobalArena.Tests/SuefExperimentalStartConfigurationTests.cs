@@ -48,7 +48,10 @@ public sealed class SuefExperimentalStartConfigurationTests
         Assert.NotNull(config.Rules.Nutrition);
         Assert.Equal(1_000_000UL,config.Rules.FounderMinimumCropOutputMicro);
         Assert.Equal(0UL,SuefExperimentalStartup.Candidate(seed,physical,count,1U).Rules.FounderMinimumCropOutputMicro);
-        Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,physical,count,3U));
+        Assert.All(config.Ai,r=>Assert.True(r.LocalSurplusGrowth));
+        Assert.All(SuefExperimentalStartup.Candidate(seed,physical,count,1U).Ai,r=>Assert.False(r.LocalSurplusGrowth));
+        Assert.All(SuefExperimentalStartup.Candidate(seed,physical,count,2U).Ai,r=>Assert.False(r.LocalSurplusGrowth));
+        Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,physical,count,4U));
         Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,24,count));
         Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,physical,1));
         Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,physical,8));
@@ -137,7 +140,7 @@ public sealed class SuefExperimentalStartConfigurationTests
             var original=File.ReadAllBytes(path);
             var decoded=SuefCandidateSaveFile.Read(new MemoryStream(original));
             Assert.Equal(recipe,decoded.Recipe);
-            Assert.Equal(2U,decoded.Recipe.Version);
+            Assert.Equal(3U,decoded.Recipe.Version);
             using var legacy=new MemoryStream();
             var legacyRecipe=recipe with {Version=1U};
             SuefCandidateSaveFile.Write(legacy,legacyRecipe,replay,intent);
@@ -147,6 +150,10 @@ public sealed class SuefExperimentalStartConfigurationTests
             using var legacyRewrite=new MemoryStream();
             SuefCandidateSaveFile.Write(legacyRewrite,legacyDecoded.Recipe,legacyDecoded.Replay,legacyDecoded.Continuation);
             Assert.Equal(legacyBytes,legacyRewrite.ToArray());
+            using var v2=new MemoryStream();
+            var v2Recipe=recipe with {Version=2U};
+            SuefCandidateSaveFile.Write(v2,v2Recipe,replay,intent);
+            Assert.Equal(v2Recipe,SuefCandidateSaveFile.Read(new MemoryStream(v2.ToArray())).Recipe);
             Assert.Equal(replay,decoded.Replay);
             Assert.Equal(intent,decoded.Continuation);
             Assert.Throws<IOException>(()=>SuefCandidateSaveFile.WriteAtomic(path,s=>
