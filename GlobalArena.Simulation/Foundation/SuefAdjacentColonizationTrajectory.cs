@@ -15,6 +15,11 @@ internal sealed record SuefAdjacentTrajectoryTurn(SuefAdjacentEstimateArm Market
     internal ulong ClosingCapitalMicro { get; init; }
     internal bool Activated { get; init; }
     internal ulong DirectRateHalfMicro { get; init; }
+    internal ulong ProductiveConstructionCompletedMicro { get; init; }
+    internal ulong ProductiveOpeningCapitalMicro { get; init; }
+    internal ulong ProductiveClosingCapitalMicro { get; init; }
+    internal bool ProductiveActivated { get; init; }
+    internal SuefAdjacentInstalledDemand? InstalledDemand { get; init; }
 }
 internal sealed record SuefAdjacentTrajectoryArm(IReadOnlyList<SuefAdjacentTrajectoryTurn> Turns)
 {
@@ -31,6 +36,14 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
 {
     internal SuefAdjacentTrajectoryArm? Logistics { get; init; }
     internal SuefAdjacentTrajectoryArm? Productive { get; init; }
+    internal SuefAdjacentTrajectoryArm? Combined { get; init; }
+    internal BigInteger? CombinedCashDeltaAgainstStayScaled=>Combined is null || Stay is null?null:
+        Combined.OperatingResultScaled-Stay.OperatingResultScaled-InvestmentScaled-ProductiveInvestmentScaled;
+    internal BigInteger? CombinedCashDeltaAgainstBareScaled=>Combined is null || Expand is null?null:
+        Combined.OperatingResultScaled-Expand.OperatingResultScaled-InvestmentScaled-ProductiveInvestmentScaled;
+    internal BigInteger? InteractionScaled=>CombinedCashDeltaAgainstBareScaled-LogisticsCashDeltaAgainstBareScaled-ProductiveCashDeltaAgainstBareScaled;
+    internal long TotalSearchComparisons=>(Stay?.SearchComparisons??0L)+(Expand?.SearchComparisons??0L)+
+        (Logistics?.SearchComparisons??0L)+(Productive?.SearchComparisons??0L)+(Combined?.SearchComparisons??0L);
     internal BigInteger ProductiveInvestmentScaled { get; init; }
     internal BigInteger? ProductiveCashDeltaAgainstStayScaled=>Productive is null || Stay is null?null:
         Productive.OperatingResultScaled-Stay.OperatingResultScaled-ProductiveInvestmentScaled;
@@ -81,30 +94,32 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
             ulong remaining=move?duration:0UL;
             ulong completed=0UL,capital=0UL;
             bool activated=false;
-            SuefCapitalDegradationResponse.Carry? carry=null;
+            ulong pCompleted=0UL,pCapital=0UL;
+            bool pActivated=false;
+            SuefCapitalDegradationResponse.Carry? carry=null,pCarry=null;
             for(int turn=0;turn<turns;turn++)
             {
                 ulong travel=Math.Min(remaining,whole);
                 remaining-=travel;
                 ulong openingCapital=capital;
-                var installed=investment?.EndpointDemand(openingCapital);
-                var productiveDemand=productive?.Demand(openingCapital);
-                ulong work=investment is not null?Math.Min(whole,investment.RequiredWorkMicro-completed):
-                    productive is not null?Math.Min(whole-travel,productive.RequiredWorkMicro-completed):0UL;
-                completed+=work;
+                ulong pOpeningCapital=pCapital;
+                var installed=SuefAdjacentInstalledDemand.Project(investment,openingCapital,productive,pOpeningCapital);
+                ulong work=investment is null?0UL:Math.Min(whole,investment.RequiredWorkMicro-completed);
+                ulong pWork=productive is null?0UL:Math.Min(whole-travel,productive.RequiredWorkMicro-pCompleted);
+                completed+=work;pCompleted+=pWork;
                 // Ground freight sees commissioned stock in the closing market;
                 // installed demand and degradation see opening stock only.
                 if(investment is not null && !activated && completed==investment.RequiredWorkMicro)
                 { activated=true;capital=investment.MoneyMicro; }
-                if(productive is not null && !activated && completed==productive.RequiredWorkMicro)
-                { activated=true;capital=productive.MoneyMicro; }
+                if(productive is not null && !pActivated && pCompleted==productive.RequiredWorkMicro)
+                { pActivated=true;pCapital=productive.MoneyMicro; }
                 ulong currentRate=investment?.Rate(capital)??rate;
                 var presence=residents.Select(w=>
                 {
                     bool crosses=move && w.Id==step.Worker;
                     ulong atA=crosses?travel:whole;
                     return (Worker:w.Id,AtA:atA,AtB:whole-atA,
-                        Effort:crosses?whole-travel-(productive is not null?work:0UL):whole-(investment?.Builder==w.Id?work:0UL));
+                        Effort:crosses?whole-travel-pWork:whole-(investment?.Builder==w.Id?work:0UL));
                 }).ToDictionary(p=>p.Worker);
                 var supplyA=new Dictionary<CommodityId,ulong>();
                 var supplyB=new Dictionary<CommodityId,ulong>();
@@ -114,7 +129,7 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
                     var supply=crosses?supplyB:supplyA;
                     var node=crosses?step.Target:step.Origin;
                     supply[w.Commodity]=checked(supply.GetValueOrDefault(w.Commodity)+
-                        Output(w,node,presence[w.Id].Effort,h[w.Id],productive,openingCapital));
+                        Output(w,node,presence[w.Id].Effort,h[w.Id],productive,pOpeningCapital));
                 }
                 var rows=new List<SuefTwoNodeCommodityEstimate>();
                 foreach(var item in items)
@@ -126,8 +141,8 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
                             intensity[item]*time/((UInt128)whole*whole)));
                         a=checked(a+Need(presence[w.Id].AtA));b=checked(b+Need(presence[w.Id].AtB));
                     }
-                    ulong assetNeed=installed?.GetValueOrDefault(item)??0UL;
-                    a=checked(a+assetNeed);b=checked(b+assetNeed+(productiveDemand?.GetValueOrDefault(item)??0UL));
+                    a=checked(a+installed.GroundOrigin.GetValueOrDefault(item));
+                    b=checked(b+installed.GroundDestination.GetValueOrDefault(item)+installed.ProductiveDestination.GetValueOrDefault(item));
                     var estimate=SuefTwoNodeCommodityEstimator.Evaluate(new(item,a,b,
                         supplyA.GetValueOrDefault(item),supplyB.GetValueOrDefault(item)),currentRate,tax);
                     if(estimate is null) return null;
@@ -158,15 +173,21 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
                             nutrition.SubsistenceMicroPerWholeGood)),nutrition.BetaNumerator,nutrition.BetaDenominator);
                     return new SuefAdjacentTrajectoryWorker(w.Id,p.AtA,p.AtB,p.Effort,h[w.Id],next.EfficiencyMicro);
                 }).ToArray();
-                if(investment is not null && installed is not null &&
-                    investment.Degrade(openingCapital,installed,rows,carry) is { } loss)
+                if(investment is not null &&
+                    investment.Degrade(openingCapital,installed.GroundOrigin,rows,carry,installed.GroundDestination) is { } loss)
                 { capital=loss.SurvivingCapitalMicro;carry=loss.Residual; }
-                if(productive is not null && productiveDemand is not null &&
-                    productive.Degrade(openingCapital,productiveDemand,rows,carry) is { } productiveLoss)
-                { capital=productiveLoss.SurvivingCapitalMicro;carry=productiveLoss.Residual; }
+                if(productive is not null &&
+                    productive.Degrade(pOpeningCapital,installed.ProductiveDestination,rows,pCarry) is { } productiveLoss)
+                { pCapital=productiveLoss.SurvivingCapitalMicro;pCarry=productiveLoss.Residual; }
+                // Preserve the standalone productive arm's existing summary.
+                // In combined arms the original fields refer to ground.
                 result.Add(new(new(rows.AsReadOnly()),Array.AsReadOnly(workers),remaining)
-                { ConstructionCompletedMicro=completed,OpeningCapitalMicro=openingCapital,
-                    ClosingCapitalMicro=capital,Activated=activated,DirectRateHalfMicro=currentRate });
+                { ConstructionCompletedMicro=investment is null?pCompleted:completed,
+                    OpeningCapitalMicro=investment is null?pOpeningCapital:openingCapital,
+                    ClosingCapitalMicro=investment is null?pCapital:capital,
+                    Activated=investment is null?pActivated:activated,DirectRateHalfMicro=currentRate,
+                    ProductiveConstructionCompletedMicro=pCompleted,ProductiveOpeningCapitalMicro=pOpeningCapital,
+                    ProductiveClosingCapitalMicro=pCapital,ProductiveActivated=pActivated,InstalledDemand=installed });
                 h=workers.ToDictionary(w=>w.Worker,w=>w.ClosingEfficiencyMicro);
             }
             return new(result.AsReadOnly());
@@ -177,10 +198,15 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
         if(plan is not null && logistics is null) return Missing(SuefAdjacentEstimateEvidence.NoAdmissibleAllocation);
         var productiveArm=productivePlan is null?null:Arm(true,productive:productivePlan);
         if(productivePlan is not null && productiveArm is null) return Missing(SuefAdjacentEstimateEvidence.NoAdmissibleAllocation);
-        if(stay.SearchComparisons+expand.SearchComparisons+(logistics?.SearchComparisons??0L)+(productiveArm?.SearchComparisons??0L)>bound)
-            throw new InvalidOperationException("Conditional trajectory exceeded its comparison bound.");
-        return new(SuefAdjacentEstimateEvidence.CompleteConditional,duration,rate,bound,stay,expand)
+        var combined=plan is null || productivePlan is null?null:Arm(true,plan,productivePlan);
+        if(plan is not null && productivePlan is not null && combined is null)
+            return Missing(SuefAdjacentEstimateEvidence.NoAdmissibleAllocation);
+        var result=new SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEvidence.CompleteConditional,duration,rate,bound,stay,expand)
         { Logistics=logistics,InvestmentScaled=plan?.InvestmentScaled??BigInteger.Zero,
-            Productive=productiveArm,ProductiveInvestmentScaled=productivePlan?.InvestmentScaled??BigInteger.Zero };
+            Productive=productiveArm,ProductiveInvestmentScaled=productivePlan?.InvestmentScaled??BigInteger.Zero,
+            Combined=combined };
+        if(result.TotalSearchComparisons>bound)
+            throw new InvalidOperationException("Conditional trajectory exceeded its comparison bound.");
+        return result;
     }
 }
