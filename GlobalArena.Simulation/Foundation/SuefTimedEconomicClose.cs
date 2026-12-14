@@ -124,7 +124,14 @@ internal sealed class SuefTimedEconomicClose
             canonicalOccupation.Length==0 && growth.Length==0 && beginning.EdgeTravels.Pending.Count==0
             ? SuefAutomaticMigrationPlanner.Plan(session,previous,effectiveProvider,settlement.Demand,time,affected.ToHashSet(),reassessActive)
             : Array.Empty<SuefFounderStep>();
-        var physical=SuefPhysicalCalendar.Evaluate(session,manualCommands.Concat(automaticCommands),time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation,reassessActive,affected.ToHashSet(),marketSignals);
+        // Do not infer next local isolation across unresolved new movements,
+        // construction or agreements. Human production orders are handled
+        // by the native per-node exclusion inside the allocation boundary.
+        var nutritionPrior=effectiveProvider.LocalNutritionAllocationBudget.HasValue &&
+            manualCommands.Length==0 && automaticCommands.Length==0 && orders.Length==0 &&
+            assignments.Length==0 && changes.Length==0 && productive.Length==0 &&
+            productiveWork.Length==0 && beginning.EdgeTravels.Pending.Count==0 ? previous:null;
+        var physical=SuefPhysicalCalendar.Evaluate(session,manualCommands.Concat(automaticCommands),time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation,reassessActive,affected.ToHashSet(),marketSignals,nutritionPrior);
         var growthReservations=Array.Empty<SuefGrowthPurchaseReservation>();
         if(effectiveProvider.PurchasedGrowth is { } growthPrice)
         {

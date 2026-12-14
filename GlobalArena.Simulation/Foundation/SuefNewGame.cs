@@ -23,6 +23,8 @@ internal sealed record SuefNewGameRules(SuefPhysicalCalendarPolicy Time,
     internal FoundationInventoryDemandPolicy? InventoryDemand { get; init; }
     internal SuefCapitalLossPreviewPolicy? CapitalLossPolicy { get; init; }
     internal bool SettleExperimentalMaintenance { get; init; }
+    // Laboratory opt-in only until the matching growth policy is ready.
+    internal long? LocalNutritionAllocationBudget { get; init; }
 }
 
 // Trusted composition result only. A presentation consumer receives Player,
@@ -96,6 +98,8 @@ internal static class SuefNewGame
             !ReferenceEquals(rules.Settlement.Cargo,rules.Cycle.Cargo) ||
             rules.MarketEventThresholdBasisPoints==0U)
             throw new ArgumentException("New session requires human, exact configured primary/mineral catalog and explicit event threshold.");
+        if(rules.LocalNutritionAllocationBudget.HasValue && rules.Nutrition is null)
+            throw new ArgumentException("Local nutrition allocation requires the prior-close nutrition law.");
         rules.Cycle.RequireValid();
         var primary=new SuefPrimaryProduction(geography,rules.Production,
             CropCatalog.All.ToDictionary(c=>c.Id,c=>new CommodityId((uint)c.Id+2U)),
@@ -111,7 +115,8 @@ internal static class SuefNewGame
             inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:rules.CapitalLossPolicy?.Inertia.Denominator,
             capitalLossPreviewPolicy:rules.CapitalLossPolicy,
-            settleExperimentalMaintenance:rules.SettleExperimentalMaintenance);
+            settleExperimentalMaintenance:rules.SettleExperimentalMaintenance,
+            localNutritionAllocationBudget:rules.LocalNutritionAllocationBudget);
         return (genesis,provider);
     }
 

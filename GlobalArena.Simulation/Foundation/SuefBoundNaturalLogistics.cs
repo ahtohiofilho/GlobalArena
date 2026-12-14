@@ -61,6 +61,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal ulong? CapitalTrackingInertiaDenominator { get; }
     internal SuefCapitalLossPreviewPolicy? CapitalLossPreviewPolicy { get; }
     internal bool SettleExperimentalMaintenance { get; }
+    internal long? LocalNutritionAllocationBudget { get; }
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
     private readonly Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> _paidRates;
     internal IReadOnlyList<SuefPaidGroundGrant> PaidGroundGrants { get; }
@@ -78,7 +79,8 @@ internal sealed class SuefBoundNaturalLogistics
         SuefPrimaryProduction? primaryProduction=null,bool automaticIdleAllocation=false,bool automaticLocalEvents=false,
         uint? marketEventThresholdBasisPoints=null,SuefAutomaticMigrationPolicy? automaticMigration=null,
         SuefPurchasedGrowthPricePolicy? purchasedGrowth=null,FoundationInventoryDemandPolicy? inventoryDemand=null,ulong? capitalTrackingInertiaDenominator=null,
-        SuefCapitalLossPreviewPolicy? capitalLossPreviewPolicy=null,bool settleExperimentalMaintenance=false)
+        SuefCapitalLossPreviewPolicy? capitalLossPreviewPolicy=null,bool settleExperimentalMaintenance=false,
+        long? localNutritionAllocationBudget=null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -143,6 +145,11 @@ internal sealed class SuefBoundNaturalLogistics
         if(settleExperimentalMaintenance && inventoryDemand is null)
             throw new ArgumentException("Experimental finance requires installed demand provenance.");
         SettleExperimentalMaintenance=settleExperimentalMaintenance;
+        if(localNutritionAllocationBudget.HasValue &&
+            (localNutritionAllocationBudget.Value<=0L || !automaticLocalEvents || !settleExperimentalMaintenance ||
+                automaticMigration is not null))
+            throw new ArgumentException("Local nutrition allocation requires explicit positive work budget, local events and realized maintenance.");
+        LocalNutritionAllocationBudget=localNutritionAllocationBudget;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -234,6 +241,7 @@ internal sealed class SuefBoundNaturalLogistics
         CapitalTrackingInertiaDenominator=source.CapitalTrackingInertiaDenominator;
         CapitalLossPreviewPolicy=source.CapitalLossPreviewPolicy;
         SettleExperimentalMaintenance=source.SettleExperimentalMaintenance;
+        LocalNutritionAllocationBudget=source.LocalNutritionAllocationBudget;
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _paidRates=terminals; _groundRates=ground;

@@ -13,7 +13,8 @@ internal static class SuefIdleLocalAllocation
         SuefPrimaryProduction primary,FoundationActivityCommodityDemandPolicy demand,
         IReadOnlySet<PhysicalWorkerId> excluded,bool reassessActive=false,
         IReadOnlySet<PhysicalTacticalTileId>? affectedNodes=null,SuefMarketSignals? marketSignals=null,
-        IReadOnlyList<FoundationPhysicalPresenceDemand>? installed=null)
+        IReadOnlyList<FoundationPhysicalPresenceDemand>? installed=null,
+        SuefFirstEconomicPublication? nutritionPrior=null,long? nutritionBudget=null)
     {
         primary.Require(opening,demand);
         var people=opening.Workers.Workers;
@@ -85,12 +86,22 @@ internal static class SuefIdleLocalAllocation
         if(primary.Minerals is not null)
             options=options.Concat(FoundationMineralCommodityCatalog.Commodities.Select(c=>(Role:PhysicalWorkerOccupation.Mining,Item:c)));
         var choices=options.OrderBy(c=>c.Role).ThenBy(c=>c.Item.Value).ToArray();
+        var nutritionNodes=nutritionBudget is { } budget && nutritionPrior is not null?
+            SuefLocalNutritionAllocation.Create(opening,primary,intensity,candidates,excluded,
+                installed??Array.Empty<FoundationPhysicalPresenceDemand>(),nutritionPrior,budget):null;
         var output=new List<SuefLocalOccupationOrder>();
         // Rotate deterministic order to avoid permanent first-ID priority.
         int offset=(int)(opening.Revision%(ulong)candidates.Length);
         foreach(var w in candidates.Skip(offset).Concat(candidates.Take(offset)))
         {
             var node=w.TacticalTileId!.Value;
+            if(nutritionNodes is not null && nutritionNodes.TryGetValue(node,out var localPlan))
+            {
+                var next=localPlan.Choose(w.Id);
+                if(next is { } item && (w.Activity!=PhysicalWorkerActivity.Producing || w.Commodity!=item))
+                    output.Add(new(w.Owner,w.Id,node,SuefLocalGrowthSurplus.Role(item),item));
+                continue;
+            }
             ulong incumbentGoods=0UL;
             BigInteger best=BigInteger.Zero;
             if(w.Activity==PhysicalWorkerActivity.Producing)

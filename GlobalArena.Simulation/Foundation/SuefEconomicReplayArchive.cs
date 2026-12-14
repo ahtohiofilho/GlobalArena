@@ -114,6 +114,8 @@ internal static class SuefEconomicReplayArchive
             if(loss.ApplyExperimentalLoss) w.Write("GA-SUEF-EXPERIMENTAL-MATERIAL-LOSS-V1");
         }
         if(provider.SettleExperimentalMaintenance) w.Write("GA-SUEF-EXPERIMENTAL-REALIZED-FINANCE-SIGNED-V2");
+        if(provider.LocalNutritionAllocationBudget is { } localBudget)
+        { w.Write("GA-SUEF-LOCAL-NUTRITION-ALLOCATION-V1"); w.Write(localBudget); }
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 

@@ -34,6 +34,11 @@ internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
         var spendable=BigInteger.Max(BigInteger.Zero,cash-minimumCashScaled);
         SuefAiGrowthAssessment Missing(SuefAiGrowthEvidence why)=>new(why,Array.Empty<SuefAiBirthNodeEstimate>(),
             null,FoundationEconomicOpportunityComparison.Choose(other,horizonMicro,spendable),null);
+        // Gross-based growth forecasts are not consistent with the opt-in
+        // nutrition allocation. Until its matching forecast is installed,
+        // do not authorize a purchase or compare stale economic alternatives.
+        if(provider.LocalNutritionAllocationBudget.HasValue)
+            return new(SuefAiGrowthEvidence.UnsupportedProfile,Array.Empty<SuefAiBirthNodeEstimate>(),null,null,null);
         if(previous is null || !ReferenceEquals(previous.State,opening))
             return Missing(SuefAiGrowthEvidence.NoAcceptedClose);
         var account=opening.PurchasedDemography.Get(owner);
