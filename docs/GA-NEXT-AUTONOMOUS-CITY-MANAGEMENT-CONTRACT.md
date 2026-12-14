@@ -2,6 +2,10 @@
 
 Status: approved product direction, 2026-12-03 (Recife discussion dated night of 2026-12-02). Conceptual contract, not runtime policy or calibrated coefficients.
 
+## 0. Superseding approved provincial identity and spatial scale — 2026-12-14
+
+Every strategic region is a province. The province is the named geoeconomic unit, not a separately founded city, settlement, residence, seat or additional sovereign entity. No city count, founding action, fixed center, city-to-province hierarchy or city-specific market is needed. References to autonomous city management, city expansion and metropolitan influence below now mean provincial management and emergent physical productive nuclei; retain the underlying economic opportunity and authorization rules where compatible. See [provincial identity and spatial scale](engineering/SUEF-provincial-spatial-contract.md). This later approved clarification takes precedence over conflicting historical city terminology, not over physical accounting and real cost requirements.
+
 ## 1. Gameplay division and shared authority
 
 The human player should make strategic decisions rather than routinely micromanage individual worker allocation. Both human and AI civilizations must have the same autonomous operational economic management mechanism, enabled by default in the intended production profile. Existing individual automatic production is a baseline, not the complete manager.
