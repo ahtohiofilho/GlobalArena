@@ -51,7 +51,12 @@ public sealed class SuefExperimentalStartConfigurationTests
         Assert.All(config.Ai,r=>Assert.True(r.LocalSurplusGrowth));
         Assert.All(SuefExperimentalStartup.Candidate(seed,physical,count,1U).Ai,r=>Assert.False(r.LocalSurplusGrowth));
         Assert.All(SuefExperimentalStartup.Candidate(seed,physical,count,2U).Ai,r=>Assert.False(r.LocalSurplusGrowth));
-        Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,physical,count,4U));
+        Assert.Null(config.Rules.LocalNutritionAllocationBudget);
+        Assert.Null(SuefExperimentalStartup.Candidate(seed,physical,count,3U).Rules.LocalNutritionAllocationBudget);
+        var v4=SuefExperimentalStartup.Candidate(seed,physical,count,4U);
+        Assert.Equal(100_000L,v4.Rules.LocalNutritionAllocationBudget);
+        Assert.All(v4.Ai,r=>{Assert.True(r.LocalSurplusGrowth);Assert.Equal(0,r.MaxMigrationChecks);});
+        Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,physical,count,5U));
         Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,24,count));
         Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,physical,1));
         Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.Candidate(seed,physical,8));
@@ -154,6 +159,10 @@ public sealed class SuefExperimentalStartConfigurationTests
             var v2Recipe=recipe with {Version=2U};
             SuefCandidateSaveFile.Write(v2,v2Recipe,replay,intent);
             Assert.Equal(v2Recipe,SuefCandidateSaveFile.Read(new MemoryStream(v2.ToArray())).Recipe);
+            using var v4=new MemoryStream();
+            var v4Recipe=recipe with {Version=4U};
+            SuefCandidateSaveFile.Write(v4,v4Recipe,replay,intent);
+            Assert.Equal(v4Recipe,SuefCandidateSaveFile.Read(new MemoryStream(v4.ToArray())).Recipe);
             Assert.Equal(replay,decoded.Replay);
             Assert.Equal(intent,decoded.Continuation);
             Assert.Throws<IOException>(()=>SuefCandidateSaveFile.WriteAtomic(path,s=>
