@@ -551,11 +551,14 @@ internal sealed class SuefConsecutiveEconomicSession
             return SuefAdjacentColonizationEstimate.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
         var residents=opening.Workers.Workers.Where(w=>w.Owner==step.Owner).OrderBy(w=>w.Id.Value).ToArray();
         var ids=residents.Select(w=>w.Id).ToHashSet();
+        var topology=provider.Geography.Surface.Source.World.PhysicalTopology;
+        bool TouchesEndpoint(PhysicalTacticalEdgeId edge)=>topology.Edges[checked((int)edge.FineStrategicEdgeId.Value-1)]
+            .IncidentCellIds.Any(n=>n==step.Origin.FineStrategicCellId || n==step.Target.FineStrategicCellId);
         if(residents.Length<2 || residents.Any(w=>w.TacticalTileId!=step.Origin ||
-                w.Activity!=PhysicalWorkerActivity.Producing || !w.Occupation.HasValue) ||
+                w.Activity!=PhysicalWorkerActivity.Producing || w.Occupation!=SuefLocalGrowthSurplus.Role(w.Commodity)) ||
             opening.Workers.Workers.Any(w=>w.TacticalTileId==step.Target ||
                 (w.Owner!=step.Owner && w.TacticalTileId==step.Origin)) ||
-            opening.Constructions.Projects.Any(p=>p.Investor==step.Owner || p.Edge==crossing.Edge) ||
+            opening.Constructions.Projects.Any(p=>p.Investor==step.Owner || TouchesEndpoint(p.Edge)) ||
             opening.ProductiveInfrastructure.Projects.Any(p=>p.Investor==step.Owner ||
                 p.Target.Node==step.Origin || p.Target.Node==step.Target) ||
             previous.Witness.Lines.Any(l=>(l.Seller==step.Owner || l.Buyer==step.Owner ||
