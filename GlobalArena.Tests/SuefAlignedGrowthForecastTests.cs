@@ -81,7 +81,7 @@ public sealed class SuefAlignedGrowthForecastTests
         var buyClose=game.Player.AdvanceWithReceipt().Publication;
         var noBuyClose=baseline.AdvanceWithReceipt().Publication;
         Assert.Single(buyClose.Witness.GrowthReservations,r=>r.Owner==owner);
-        Assert.Empty(noBuyClose.Witness.GrowthReservations.Where(r=>r.Owner==owner));
+        Assert.DoesNotContain(noBuyClose.Witness.GrowthReservations,r=>r.Owner==owner);
         var afterBuy=game.Player.AdvanceWithReceipt().Publication;
         var afterNoBuy=baseline.AdvanceWithReceipt().Publication;
         foreach(var close in new[]{buyClose,noBuyClose,afterBuy,afterNoBuy})
