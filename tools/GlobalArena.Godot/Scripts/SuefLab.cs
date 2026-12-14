@@ -1809,7 +1809,7 @@ public partial class SuefLab : Control
                 if(!baseline)
                 {
                     // Exercise a genuine unpublished native production choice,
-                    // then continue both branches once. No additional world.
+                    // then continue both branches once after independent world regeneration.
                     var worker=_state.Workers.Single().Worker;
                     var choice=_player.ProductionChoices(worker).First();
                     _player.QueueProduction(worker,choice.Occupation,choice.Commodity);
