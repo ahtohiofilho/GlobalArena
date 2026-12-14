@@ -141,16 +141,16 @@ internal sealed class SuefConsecutiveEconomicSession
     // not commands or arbitrary cash. Decision is detached until submitted.
     internal SuefAiGrowthAssessment AssessGrowthOpportunity(CivilizationId owner,
         ulong horizonMicro,System.Numerics.BigInteger minimumCashScaled,int maxBirthNodes,
-        IEnumerable<FoundationEconomicOpportunityQuote>? alternatives=null)=>
+        IEnumerable<FoundationEconomicOpportunityQuote>? alternatives=null,bool localSurplusGrowth=false)=>
         SuefAiGrowthAssessment.Evaluate(this,_previous,_settlement.Demand,owner,horizonMicro,
-            minimumCashScaled,maxBirthNodes,alternatives);
+            minimumCashScaled,maxBirthNodes,alternatives,localSurplusGrowth);
 
     // Event-driven planning boundary. No cached draft survives an opening;
     // a quiet close returns no decision rather than reusing a stale quote.
     internal SuefAiGrowthPlanningResult PlanGrowthOnEvents(CivilizationId owner,
         ulong horizonMicro,System.Numerics.BigInteger minimumCashScaled,int maxBirthNodes,
         IEnumerable<FoundationEconomicOpportunityQuote>? alternatives=null,bool planningInputsChanged=false,
-        int maxMigrationChecks=0,ulong productiveMoneyMicro=0UL,int maxProductiveChecks=0,ulong logisticsMoneyMicro=0UL,int maxLogisticsChecks=0)
+        int maxMigrationChecks=0,ulong productiveMoneyMicro=0UL,int maxProductiveChecks=0,ulong logisticsMoneyMicro=0UL,int maxLogisticsChecks=0,bool localSurplusGrowth=false)
     {
         if(!Current.Civilizations.Civilizations.Contains(owner) || horizonMicro==0UL ||
             minimumCashScaled.Sign<0 || maxBirthNodes<=0 || maxMigrationChecks<0 || maxProductiveChecks<0 ||
@@ -166,7 +166,7 @@ internal sealed class SuefConsecutiveEconomicSession
             _provider.MarketEventThresholdBasisPoints);
         if(triggers==SuefAiGrowthTrigger.None) return new(triggers,null);
         if(maxMigrationChecks==0 && maxProductiveChecks==0 && maxLogisticsChecks==0)
-            return new(triggers,AssessGrowthOpportunity(owner,horizonMicro,minimumCashScaled,maxBirthNodes,alternatives));
+            return new(triggers,AssessGrowthOpportunity(owner,horizonMicro,minimumCashScaled,maxBirthNodes,alternatives,localSurplusGrowth));
 
         var other=alternatives?.ToArray()??Array.Empty<FoundationEconomicOpportunityQuote>();
         if(other.Any(q=>q is null || (maxMigrationChecks>0 && q.Kind==FoundationEconomicOpportunityKind.Expansion) ||
@@ -193,7 +193,7 @@ internal sealed class SuefConsecutiveEconomicSession
             SuefAiLogisticsOpportunity.FindBest(_physical,_previous,_provider,owner,horizonMicro,
                 minimumCashScaled,logisticsMoneyMicro,maxLogisticsChecks):null;
         if(logistics is not null) competing=competing.Append(logistics.Score.Quote);
-        return new(triggers,AssessGrowthOpportunity(owner,horizonMicro,minimumCashScaled,maxBirthNodes,competing),migration,productive,logistics);
+        return new(triggers,AssessGrowthOpportunity(owner,horizonMicro,minimumCashScaled,maxBirthNodes,competing,localSurplusGrowth),migration,productive,logistics);
     }
 
     // Host-facing batch planner. Only explicitly named AI owners are
