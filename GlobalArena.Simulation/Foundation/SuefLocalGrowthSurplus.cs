@@ -13,6 +13,10 @@ internal sealed record SuefLocalGrowthDiet(PhysicalWorkerId Worker,BigInteger Ef
 internal sealed record SuefLocalGrowthScenario(IReadOnlyList<SuefLocalGrowthGood> Goods,
     BigInteger GrossScaled,BigInteger MaintenanceScaled,BigInteger OperatingSurplusScaled,
     IReadOnlyList<SuefLocalGrowthDiet> Diets);
+internal sealed record SuefLocalGrowthAllocation(CommodityId? FounderItem,CommodityId? NewbornItem,SuefLocalGrowthScenario Scenario);
+internal sealed record SuefLocalGrowthReassessment(SuefLocalGrowthEstimate Frozen,
+    SuefLocalGrowthAllocation BaselineReassessed,SuefLocalGrowthAllocation FounderFirst,
+    SuefLocalGrowthAllocation NewbornFirst,BigInteger MinimumIncrementalScaled,BigInteger MaximumIncrementalScaled);
 internal sealed record SuefLocalGrowthEstimate(SuefLocalGrowthScenario Baseline,SuefLocalGrowthScenario WithBirth,
     SuefLocalGrowthChoice? Choice,ulong AddedSupplyMicro,BigInteger IncrementalOperatingSurplusScaled);
 
@@ -70,7 +74,66 @@ internal static class SuefLocalGrowthSurplus
         return new(baseline,after,selected,added,after.OperatingSurplusScaled-baseline.OperatingSurplusScaled);
     }
 
-    private static PhysicalWorkerOccupation Role(CommodityId item)=>item.Value switch
+    // One-founder sensitivity: the growth event reopens incumbent allocation.
+    // Native rotation across the full candidate set can put either worker
+    // first at this node. Compare both local orders, and both incumbent
+    // baseline cases. This is a conditional range, not a bound on future
+    // H, external markets, capital changes or subsequent turns.
+    internal static SuefLocalGrowthReassessment EvaluateSingleFounderReassessment(
+        IReadOnlyList<SuefLocalGrowthCommodity> commodities,
+        IReadOnlyList<SuefLocalGrowthChoice> choices,PhysicalWorkerId founder,
+        PhysicalWorkerId newborn,CommodityId incumbent,BigInteger efficiency,
+        ulong conversion,ulong betaNumerator,ulong betaDenominator)
+    {
+        var frozen=Evaluate(commodities,choices,new[]{founder},newborn,efficiency,
+            conversion,betaNumerator,betaDenominator);
+        var options=choices.OrderBy(c=>c.Occupation).ThenBy(c=>c.Item.Value).ToArray();
+        var outputs=options.ToDictionary(c=>c.Item,c=>checked((ulong)
+            FoundationRootNutritionFixedPoint.ProjectGoods(c.TechnicalOutputMicro,1_000_000UL,efficiency)));
+        if(!outputs.TryGetValue(incumbent,out var incumbentOutput) ||
+            commodities.Any(c=>c.ExistingSupplyMicro!=(c.Item==incumbent?incumbentOutput:0UL)))
+            throw new ArgumentException("One incumbent's supply must match its technical quote and prior H.");
+        SuefLocalGrowthAllocation Allocate(bool birth,bool newbornFirst)
+        {
+            var supply=commodities.ToDictionary(c=>c.Item,c=>c.ExistingSupplyMicro);
+            var demand=commodities.ToDictionary(c=>c.Item,c=>checked(c.ExistingWorkerDemandMicro+
+                c.InstalledDemandMicro+(birth?c.NewWorkerDemandMicro:0UL)));
+            CommodityId? Select(CommodityId? current)
+            {
+                if(current is { } old) supply[old]=checked(supply[old]-outputs[old]);
+                BigInteger Score(CommodityId i)=>FoundationLocalBaseCalendarPlanner.LocalMarginalGross(
+                    demand[i],supply[i],supply[i],outputs[i]);
+                BigInteger best=current is { } stay?Score(stay):BigInteger.Zero;
+                var chosen=current;
+                foreach(var option in options)
+                {
+                    if(option.Item==current || outputs[option.Item]==0UL) continue;
+                    var value=Score(option.Item);
+                    if(value>best) {best=value;chosen=option.Item;}
+                }
+                if(chosen is { } selected) supply[selected]=checked(supply[selected]+outputs[selected]);
+                return chosen;
+            }
+            CommodityId? parentChoice=incumbent,childChoice=null;
+            if(birth && newbornFirst) childChoice=Select(null);
+            parentChoice=Select(incumbent);
+            if(birth && !newbornFirst) childChoice=Select(null);
+            var scenario=Read(commodities.Select(c=>c with {ExistingSupplyMicro=supply[c.Item]}).ToArray(),
+                birth?new[]{founder,newborn}:new[]{founder},birth,null,0UL,
+                conversion,betaNumerator,betaDenominator);
+            return new(parentChoice,childChoice,scenario);
+        }
+        var baseline=Allocate(false,false);
+        var parentFirst=Allocate(true,false);
+        var childFirst=Allocate(true,true);
+        var min=BigInteger.Min(parentFirst.Scenario.OperatingSurplusScaled,childFirst.Scenario.OperatingSurplusScaled)-
+            BigInteger.Max(frozen.Baseline.OperatingSurplusScaled,baseline.Scenario.OperatingSurplusScaled);
+        var max=BigInteger.Max(parentFirst.Scenario.OperatingSurplusScaled,childFirst.Scenario.OperatingSurplusScaled)-
+            BigInteger.Min(frozen.Baseline.OperatingSurplusScaled,baseline.Scenario.OperatingSurplusScaled);
+        return new(frozen,baseline,parentFirst,childFirst,min,max);
+    }
+
+    internal static PhysicalWorkerOccupation Role(CommodityId item)=>item.Value switch
     {
         1U=>PhysicalWorkerOccupation.Forestry,
         2U=>PhysicalWorkerOccupation.Mining,
