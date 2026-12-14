@@ -1804,37 +1804,41 @@ public partial class SuefLab : Control
                 if(!rejected || hasher.Compute(restored.Session.Current)!=hasher.Compute(game.Session.Current))
                     throw new InvalidOperationException("Invalid replay was not safely rejected.");
                 GD.Print("GA_SUEF_RECJ4B_PASS accepted=2 hash=true byte_stable=true corrupt_rejected=true shared_geography=true");
-                // Exercise a genuine unpublished native production choice,
-                // then continue both branches once. No additional world.
-                var worker=_state.Workers.Single().Worker;
-                var choice=_player.ProductionChoices(worker).First();
-                _player.QueueProduction(worker,choice.Occupation,choice.Commodity);
-                var continuation=_player.CaptureContinuation();
-                if(!continuation.Ai.HasPriorRequests || continuation.Production.Count!=1)
-                    throw new InvalidOperationException("Missing actual continuation evidence.");
-                var resumed=SuefPlayerSession.RestoreContinuation(restored.Session,config.Human,config.Ai,continuation);
-                var roundtrip=resumed.CaptureContinuation();
-                if(!roundtrip.Production.SequenceEqual(continuation.Production) ||
-                    !roundtrip.Ai.DeferredOwners.SequenceEqual(continuation.Ai.DeferredOwners) ||
-                    !roundtrip.Ai.HasPriorRequests || resumed.Growth.PendingQuantity!=_player.Growth.PendingQuantity ||
-                    hasher.Compute(restored.Session.Current)!=continuation.OpeningHash)
-                    throw new InvalidOperationException("Player continuation did not preserve pending production or AI planning history.");
-                // An invalid opening must reject without advancing either branch.
-                bool wrongOpeningRejected=false;
-                try
+                if(!baseline)
                 {
-                    SuefPlayerSession.RestoreContinuation(restored.Session,config.Human,config.Ai,
-                        continuation with {Owner=new CivilizationId(2UL)});
+                    // Exercise a genuine unpublished native production choice,
+                    // then continue both branches once. No additional world.
+                    var worker=_state.Workers.Single().Worker;
+                    var choice=_player.ProductionChoices(worker).First();
+                    _player.QueueProduction(worker,choice.Occupation,choice.Commodity);
+                    var continuation=_player.CaptureContinuation();
+                    if(!continuation.Ai.HasPriorRequests || continuation.Production.Count!=1)
+                        throw new InvalidOperationException("Missing actual continuation evidence.");
+                    var resumed=SuefPlayerSession.RestoreContinuation(restored.Session,config.Human,config.Ai,continuation);
+                    var roundtrip=resumed.CaptureContinuation();
+                    if(!roundtrip.Production.SequenceEqual(continuation.Production) ||
+                        !roundtrip.Ai.DeferredOwners.SequenceEqual(continuation.Ai.DeferredOwners) ||
+                        !roundtrip.Ai.HasPriorRequests || resumed.Growth.PendingQuantity!=_player.Growth.PendingQuantity ||
+                        hasher.Compute(restored.Session.Current)!=continuation.OpeningHash)
+                        throw new InvalidOperationException("Player continuation did not preserve pending production or AI planning history.");
+                    // An invalid opening must reject without advancing either branch.
+                    bool wrongOpeningRejected=false;
+                    try
+                    {
+                        SuefPlayerSession.RestoreContinuation(restored.Session,config.Human,config.Ai,
+                            continuation with {Owner=new CivilizationId(2UL)});
+                    }
+                    catch(System.IO.InvalidDataException) { wrongOpeningRejected=true; }
+                    if(!wrongOpeningRejected) throw new InvalidOperationException("Wrong continuation owner was accepted.");
+                    _player.Advance();
+                    resumed.Advance();
+                    if(game.Session.Accepted.Count!=3 || restored.Session.Accepted.Count!=3 ||
+                        hasher.Compute(game.Session.Current)!=hasher.Compute(restored.Session.Current) ||
+                        !game.Session.Accepted[^1].Witness.OccupationOrders.Any(o=>o.Worker==worker && o.Occupation==choice.Occupation && o.Commodity==choice.Commodity) ||
+                        _player.Snapshot().PendingProduction.Count!=0 || resumed.Snapshot().PendingProduction.Count!=0)
+                        throw new InvalidOperationException("Restored player diverged on the next accepted turn.");
+                    GD.Print("GA_SUEF_RECJ4C1_PASS pending_production=true ai_history=true next_turn_hash=true wrong_owner_rejected=true");
                 }
-                catch(System.IO.InvalidDataException) { wrongOpeningRejected=true; }
-                if(!wrongOpeningRejected) throw new InvalidOperationException("Wrong continuation owner was accepted.");
-                _player.Advance();
-                resumed.Advance();
-                if(game.Session.Accepted.Count!=3 || restored.Session.Accepted.Count!=3 ||
-                    hasher.Compute(game.Session.Current)!=hasher.Compute(restored.Session.Current) ||
-                    _player.Snapshot().PendingProduction.Count!=0 || resumed.Snapshot().PendingProduction.Count!=0)
-                    throw new InvalidOperationException("Restored player diverged on the next accepted turn.");
-                GD.Print("GA_SUEF_RECJ4C1_PASS pending_production=true ai_history=true next_turn_hash=true wrong_owner_rejected=true");
             }
             if(candidate) GD.Print("GA_SUEF_RECD10_PASS turns=2 candidate=true d2_parity=true experimental=true");
             if(sustainability)
