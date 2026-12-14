@@ -20,10 +20,10 @@ public sealed class SuefTerritorialLocalMarginalTests
         var next=people.Max(w=>w.Id.Value)+1UL;
         var second=new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(next),first.Owner,first.CellId,
             first.Commodity,first.OutputMicroPerTurn,PhysicalWorkerActivity.Producing,
-            first.DemandMultiplierMicro,node,first.Occupation);
+            checked(first.DemandMultiplierMicro+3U),node,first.Occupation);
         var idle=new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(next+1UL),first.Owner,first.CellId,
             first.Commodity,first.OutputMicroPerTurn,PhysicalWorkerActivity.Other,
-            first.DemandMultiplierMicro,node,PhysicalWorkerOccupation.Unassigned);
+            checked(first.DemandMultiplierMicro+3U),node,PhysicalWorkerOccupation.Unassigned);
         var founders=new PhysicalWorkerRuntimeState(people.Append(second).Append(idle),true,true);
         var genesis=WorldState.SuefGenesisExploration.Create(geography,config.Roster,founders,rules.Nutrition);
         var opening=genesis.Current;
@@ -68,6 +68,46 @@ public sealed class SuefTerritorialLocalMarginalTests
             Assert.Equal(item.DemandMicro,Demand(stay));
             Assert.Equal(item.DemandMicro,Demand(moved));
         }
+        // A single baseline for all twenty alternatives, including zero
+        // potential minerals. Every row matches the independent comparator.
+        SuefTerritorialActivityRanking Rank(PhysicalWorkerId id,int budget)=>SuefTerritorialLocalMarginal.Rank(
+            opening,primary,projection,rules.Settlement.Demand,first.Owner,node,id,budget);
+        Assert.Throws<InvalidOperationException>(()=>Rank(idle.Id,61));
+        var ranked=Rank(idle.Id,62);
+        Assert.Equal(62,ranked.QuoteCount);
+        Assert.Equal(20,ranked.Alternatives.Count);
+        Assert.Equal(20,ranked.Alternatives.Select(a=>a.Item).Distinct().Count());
+        foreach(var alternative in ranked.Alternatives)
+        {
+            var independent=SuefTerritorialLocalMarginal.Compare(opening,primary,projection,rules.Settlement.Demand,
+                first.Owner,node,idle.Id,alternative.Role,alternative.Item,5);
+            Assert.Equal(independent.Items.ToArray(),alternative.Reading.Items.ToArray());
+            Assert.Equal(independent.After.ToArray(),alternative.Reading.After.ToArray());
+            Assert.Equal(3,alternative.Reading.QuoteCount);
+        }
+        var best=ranked.Alternatives.Where(a=>a.IsAdmissible(idle.Id)&&a.Reading.GrossDeltaMicroSquared.Sign>0)
+            .OrderByDescending(a=>a.Reading.GrossDeltaMicroSquared).First();
+        Assert.Same(best,ranked.Improvement);
+        var winningClose=Session().Advance(Array.Empty<SuefFounderStep>(),occupationOrders:new[]{
+            new SuefLocalOccupationOrder(first.Owner,idle.Id,node,best.Role,best.Item)});
+        foreach(var item in best.Reading.Items)
+        {
+            ulong supply=winningClose.Witness.Supply.Where(s=>s.Owner==first.Owner && s.Tile==node &&
+                s.Commodity==item.Item).Aggregate(0UL,(sum,s)=>checked(sum+s.CapacityMicroPerTurn));
+            Assert.Equal(item.AfterSupplyMicro,supply);
+        }
+        Assert.Throws<InvalidOperationException>(()=>Rank(first.Id,39));
+        var active=Rank(first.Id,40);
+        Assert.Equal(19,active.Alternatives.Count);
+        Assert.DoesNotContain(active.Alternatives,a=>a.Item==first.Commodity);
+        Assert.Same(active.Alternatives.Where(a=>a.IsAdmissible(first.Id)&&a.Reading.GrossDeltaMicroSquared.Sign>0)
+            .OrderByDescending(a=>a.Reading.GrossDeltaMicroSquared).FirstOrDefault(),active.Improvement);
+        // Two fractional demand multipliers must be combined before
+        // rounding, exactly as in the native temporal demand projection.
+        var crop=estimate.Items.Single(r=>r.Item.Value==3U);
+        ulong cropIntensity=rules.Settlement.Demand.IntensityMicroPerWorker(FoundationPhysicalDemandProfile.AgricultureProduction,crop.Item);
+        Assert.Equal((ulong)((UInt128)(first.DemandMultiplierMicro+second.DemandMultiplierMicro+idle.DemandMultiplierMicro)
+            *cropIntensity/1_000_000UL),crop.DemandMicro);
         Assert.Same(opening,genesis.Current);
         Assert.Equal(0UL,opening.Revision);
     }
