@@ -44,7 +44,10 @@ public partial class SuefLab : Control
     private Label _ordersReadout=null!;
     private Button _economy=null!,_menu=null!,_exitLab=null!;
     private AcceptDialog _sessionMenu=null!;
-    private ConfirmationDialog _exitConfirm=null!;
+    private ConfirmationDialog _exitConfirm=null!,_loadConfirm=null!;
+    private Button _saveGame=null!,_loadGame=null!,_continueGame=null!;
+    private string? _savePathOverride;
+    private string SavePath=>_savePathOverride??ProjectSettings.GlobalizePath("user://saves/game.gasuef");
     private bool _returningToMenu;
     private Label _economySummary=null!;
     private GridContainer _economyMetrics=null!;
@@ -84,6 +87,9 @@ public partial class SuefLab : Control
             if(ApplicationCandidate)
             {
                 if(_smoke) throw new InvalidOperationException("Candidate setup is incompatible with the tiny-price GUI fixture.");
+                // Never touch the player's local slot during a smoke.
+                if(_nutritionSmoke)
+                    _savePathOverride=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"ga-suef-j4e-"+Guid.NewGuid().ToString("N"),"game.gasuef");
                 ComposeNewGameSetup();
                 if(_nutritionSmoke) Callable.From(ExerciseNewGameSetup).CallDeferred();
             }
@@ -125,6 +131,9 @@ public partial class SuefLab : Control
         _newGameStart=new Button {Text="Start new game"};
         body.AddChild(_newGameStart);
         _newGameStart.Pressed+=StartConfiguredGame;
+        _continueGame=new Button {Text="Continue saved game",Disabled=!System.IO.File.Exists(SavePath)};
+        body.AddChild(_continueGame);
+        _continueGame.Pressed+=ContinueSavedGame;
         var back=new Button {Text="Return to previous game mode (new session)"};
         body.AddChild(back);
         back.Pressed+=()=>{
@@ -167,11 +176,38 @@ public partial class SuefLab : Control
         catch(Exception e) { Fail(e); }
     }
 
+    private void ContinueSavedGame()
+    {
+        if(_continueGame.Disabled || _newGameStart.Disabled) return;
+        _continueGame.Disabled=true;
+        _newGameStart.Disabled=true;
+        SuefCandidateGame loaded;
+        try { loaded=SuefCandidateGame.Load(SavePath); }
+        catch(Exception e)
+        {
+            _newGameError.Text="Load failed: "+e.Message;
+            _newGameStart.Disabled=false;
+            _continueGame.Disabled=!System.IO.File.Exists(SavePath);
+            return;
+        }
+        _candidateGame=loaded;
+        _newGameSetup.Hide();
+        _newGameSetup.QueueFree();
+        try
+        {
+            BeginSession(loaded.Game.Player);
+            _status.Text=$"Loaded saved game at turn {_state.Turn}.";
+        }
+        catch(Exception e) { Fail(e); }
+    }
+
     private async void ExerciseNewGameSetup()
     {
         try
         {
             await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(!_continueGame.Disabled)
+                throw new InvalidOperationException("Empty isolated save slot must not enable Continue.");
             _newGameSeed.Text="invalid";
             _newGameStart.EmitSignal(Button.SignalName.Pressed);
             if(_player is not null || _newGameStart.Disabled || string.IsNullOrEmpty(_newGameError.Text))
@@ -616,40 +652,118 @@ public partial class SuefLab : Control
 
     private void ComposeSessionMenu()
     {
-        _sessionMenu=new AcceptDialog {Title="Global Arena — SUEF laboratory",Exclusive=true,OkButtonText="Resume"};
+        _sessionMenu=new AcceptDialog {Title=ApplicationCandidate?"Global Arena — Session":"Global Arena — SUEF laboratory",Exclusive=true,OkButtonText="Resume"};
         AddChild(_sessionMenu);
-        _exitLab=_sessionMenu.AddButton("Exit laboratory",true,"exit_lab");
+        if(ApplicationCandidate)
+        {
+            _saveGame=_sessionMenu.AddButton("Save (replace slot)",true,"save_game");
+            _loadGame=_sessionMenu.AddButton("Load saved game",true,"load_game");
+            _loadConfirm=new ConfirmationDialog {Title="Load saved game",Exclusive=true,OkButtonText="Load",CancelButtonText="Cancel"};
+            AddChild(_loadConfirm);
+            _loadConfirm.DialogText="Replace the current session with the saved game? Unsaved turns and pending orders will be lost.";
+            _loadConfirm.Confirmed+=LoadSavedGame;
+            _loadConfirm.Canceled+=ReturnToSessionMenu;
+        }
+        _exitLab=_sessionMenu.AddButton(ApplicationCandidate?"Exit game":"Exit laboratory",true,"exit_lab");
         _sessionMenu.CustomAction+=action=>{
-            if(action.ToString()!="exit_lab") return;
-            _sessionMenu.Hide();
-            _exitConfirm.DialogText="Exit the laboratory? This session is in memory only. Accepted turns and pending orders will be lost. No save has been created.";
-            _exitConfirm.PopupCentered(new Vector2I(440,180));
+            switch(action.ToString())
+            {
+                case "save_game": SaveCurrentGame(); break;
+                case "load_game":
+                    if(_loadGame.Disabled) return;
+                    _sessionMenu.Hide();
+                    _loadConfirm.PopupCentered(new Vector2I(460,180));
+                    break;
+                case "exit_lab":
+                    _sessionMenu.Hide();
+                    _exitConfirm.DialogText=ApplicationCandidate
+                        ?"Exit the game? Unsaved turns and pending orders will be lost. The existing save slot is unchanged."
+                        :"Exit the laboratory? This session is in memory only. Accepted turns and pending orders will be lost. No save has been created.";
+                    _exitConfirm.PopupCentered(new Vector2I(460,180));
+                    break;
+            }
         };
         _exitConfirm=new ConfirmationDialog {Title="Confirm exit",Exclusive=true,OkButtonText="Exit",CancelButtonText="Cancel"};
         AddChild(_exitConfirm);
         _exitConfirm.Confirmed+=()=>GetTree().Quit();
-        // Canceled is emitted before Godot releases the exclusive child.
-        // Defer the next popup until that signal stack has unwound.
-        _exitConfirm.Canceled+=()=>{
-            if(_returningToMenu) return;
-            _returningToMenu=true;
-            Callable.From(()=>{
-                OpenSessionMenu();
-                _returningToMenu=false;
-            }).CallDeferred();
-        };
+        _exitConfirm.Canceled+=ReturnToSessionMenu;
+    }
+
+    private void ReturnToSessionMenu()
+    {
+        // Release the exclusive child before opening another modal.
+        if(_returningToMenu) return;
+        _returningToMenu=true;
+        Callable.From(()=>{
+            OpenSessionMenu();
+            _returningToMenu=false;
+        }).CallDeferred();
+    }
+
+    private void SaveCurrentGame()
+    {
+        try
+        {
+            var game=_candidateGame??throw new InvalidOperationException("No candidate game to save.");
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(SavePath)!);
+            game.Save(SavePath);
+            _sessionMenu.Hide();
+            _status.Text=$"Saved game at turn {_state.Turn}, including pending orders.";
+        }
+        catch(Exception e)
+        {
+            _sessionMenu.DialogText+="\nSave failed: "+e.Message;
+            _status.Text="Save failed: "+e.Message;
+        }
+    }
+
+    private void LoadSavedGame()
+    {
+        SuefCandidateGame loaded;
+        try { loaded=SuefCandidateGame.Load(SavePath); }
+        catch(Exception e)
+        {
+            _status.Text="Load failed: "+e.Message;
+            return;
+        }
+        var previous=_candidateGame!;
+        try
+        {
+            InstallLoadedGame(loaded);
+            _status.Text=$"Loaded saved game at turn {_state.Turn}, including pending orders.";
+        }
+        catch(Exception e)
+        {
+            // Do not keep a replacement that failed presentation binding.
+            InstallLoadedGame(previous);
+            _status.Text="Load failed: "+e.Message;
+        }
+    }
+
+    private void InstallLoadedGame(SuefCandidateGame game)
+    {
+        _candidateGame=game;
+        _player=game.Game.Player;
+        // UI-only state is deliberately reset, not carried across worlds.
+        _navigationReady=false; _atlas=false; _dragging=false; _dragMoved=false; _moveArmed=false;
+        _tacticalZoom=1f; _atlasZoom=1f;
+        _hoverTile=null; _selectedTile=null; _selected=default; _actorSelected=false; _report=null;
+        Refresh();
     }
 
     private void OpenSessionMenu()
     {
+        if(ApplicationCandidate) _loadGame.Disabled=!System.IO.File.Exists(SavePath);
         _sessionMenu.DialogText=$"Turn {_state.Turn} | Population {_state.Workers.Count}\n"+
             "Session controls\n\n"+
             "E — End Turn\nM — Tactical / strategic map\nTab — Toggle side panels\n"+
             "G — Arm movement\nX — Cancel selected movement\nEsc — Clear map selection\n\n"+
             "Economy: accepted turn analysis. Orders: pending actions.\n"+
             "Resume preserves the current session and every draft.\n"+
-            "Save / load and new-game configuration are not available in this laboratory menu.";
-        _sessionMenu.PopupCentered(new Vector2I(460,320));
+            (ApplicationCandidate
+                ?"Save / load: one local slot. Saving replaces it and includes pending orders."
+                :"Save / load and new-game configuration are not available in this laboratory menu.");
+        _sessionMenu.PopupCentered(new Vector2I(ApplicationCandidate?600:460,320));
     }
 
     private void ComposeEconomyDialog()
@@ -1569,7 +1683,7 @@ public partial class SuefLab : Control
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || _investmentDialog.Visible || _groundDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
+        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (ApplicationCandidate && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
         if(key.Keycode==Key.E) Execute(()=>{ _player.Advance(); _moveArmed=false; });
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.G) Execute(ArmMove);
@@ -1823,26 +1937,49 @@ public partial class SuefLab : Control
                     var decoded=SuefPlayerContinuationArchive.Read(pendingInput,config.World.Physical);
                     // Independent actual disk load replaces the old shared-geography
                     // replay in this gate. Same two reconstructed closes.
-                    string folder=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"ga-suef-j4d-"+Guid.NewGuid().ToString("N"));
+                    string folder=System.IO.Path.GetDirectoryName(SavePath)!;
                     System.IO.Directory.CreateDirectory(folder);
                     SuefCandidateGame loaded;
                     try
                     {
-                        string path=System.IO.Path.Combine(folder,"game.gasuef");
-                        candidateGame.Save(path);
-                        loaded=SuefCandidateGame.Load(path);
+                        string path=SavePath;
+                        _menu.EmitSignal(Button.SignalName.Pressed);
+                        if(!_sessionMenu.Visible || !_loadGame.Disabled)
+                            throw new InvalidOperationException("Empty local slot menu state is invalid.");
+                        _saveGame.EmitSignal(Button.SignalName.Pressed);
+                        if(_sessionMenu.Visible || !System.IO.File.Exists(path) || !_status.Text.StartsWith("Saved game"))
+                            throw new InvalidOperationException("Native save callback failed.");
+                        _menu.EmitSignal(Button.SignalName.Pressed);
+                        if(_loadGame.Disabled) throw new InvalidOperationException("Saved slot not enabled.");
+                        _loadGame.EmitSignal(Button.SignalName.Pressed);
+                        if(!_loadConfirm.Visible || _sessionMenu.Visible)
+                            throw new InvalidOperationException("Native load confirmation missing.");
+                        _loadConfirm.GetCancelButton().EmitSignal(Button.SignalName.Pressed);
+                        for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                        if(!_sessionMenu.Visible || !ReferenceEquals(_player,candidateGame.Game.Player))
+                            throw new InvalidOperationException("Canceled load changed current game.");
+                        _loadGame.EmitSignal(Button.SignalName.Pressed);
+                        _loadConfirm.GetOkButton().EmitSignal(Button.SignalName.Pressed);
+                        loaded=_candidateGame??throw new InvalidOperationException("Native load missing.");
+                        if(ReferenceEquals(loaded,candidateGame) || _state.Turn!=2UL ||
+                            _state.PendingProduction.Count!=1 || _turn.Text!="2" ||
+                            !_status.Text.StartsWith("Loaded saved game"))
+                            throw new InvalidOperationException("Native load did not refresh restored HUD and pending orders.");
                         string second=System.IO.Path.Combine(folder,"rewrite.gasuef");
                         loaded.Save(second);
                         if(!System.IO.File.ReadAllBytes(path).SequenceEqual(System.IO.File.ReadAllBytes(second)))
                             throw new InvalidOperationException("Full save rewrite is not byte stable.");
                         var corrupt=System.IO.File.ReadAllBytes(path);
                         corrupt[^1]^=1;
-                        System.IO.File.WriteAllBytes(second,corrupt);
-                        bool rejected=false;
-                        try { SuefCandidateGame.Load(second); }
-                        catch(System.IO.InvalidDataException) { rejected=true; }
-                        if(!rejected || hasher.Compute(game.Session.Current)!=continuation.OpeningHash)
-                            throw new InvalidOperationException("Corrupt load did not preserve the live opening.");
+                        System.IO.File.WriteAllBytes(path,corrupt);
+                        _menu.EmitSignal(Button.SignalName.Pressed);
+                        _loadGame.EmitSignal(Button.SignalName.Pressed);
+                        _loadConfirm.GetOkButton().EmitSignal(Button.SignalName.Pressed);
+                        if(!ReferenceEquals(_candidateGame,loaded) || !ReferenceEquals(_player,loaded.Game.Player) ||
+                            !_status.Text.StartsWith("Load failed:") || _state.PendingProduction.Count!=1 ||
+                            hasher.Compute(game.Session.Current)!=continuation.OpeningHash)
+                            throw new InvalidOperationException("Corrupt native load did not preserve the live opening.");
+                        GD.Print("GA_SUEF_RECJ4E_PASS native_save=true native_load=true cancel=true corrupt_preserved=true hud=true");
                     }
                     finally { System.IO.Directory.Delete(folder,recursive:true); }
                     var restored=loaded.Game;
@@ -1880,12 +2017,14 @@ public partial class SuefLab : Control
                     }
                     catch(System.IO.InvalidDataException) { wrongOpeningRejected=true; }
                     if(!wrongOpeningRejected) throw new InvalidOperationException("Wrong continuation owner was accepted.");
-                    _player.Advance();
-                    resumed.Advance();
+                    game.Player.Advance();
+                    _advance.EmitSignal(Button.SignalName.Pressed);
+                    if(_state.Turn!=3UL || _turn.Text!="3")
+                        throw new InvalidOperationException("Loaded native session did not advance.");
                     if(game.Session.Accepted.Count!=3 || restored.Session.Accepted.Count!=3 ||
                         hasher.Compute(game.Session.Current)!=hasher.Compute(restored.Session.Current) ||
                         !game.Session.Accepted[^1].Witness.OccupationOrders.Any(o=>o.Worker==worker && o.Occupation==choice.Occupation && o.Commodity==choice.Commodity) ||
-                        _player.Snapshot().PendingProduction.Count!=0 || resumed.Snapshot().PendingProduction.Count!=0)
+                        game.Player.Snapshot().PendingProduction.Count!=0 || resumed.Snapshot().PendingProduction.Count!=0)
                         throw new InvalidOperationException("Restored player diverged on the next accepted turn.");
                     GD.Print("GA_SUEF_RECJ4C1_PASS pending_production=true ai_history=true next_turn_hash=true wrong_owner_rejected=true");
                 }
