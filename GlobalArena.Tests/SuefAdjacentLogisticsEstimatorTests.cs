@@ -68,8 +68,8 @@ public sealed class SuefAdjacentLogisticsEstimatorTests
             Assert.Equal(invested.Turns[i-1].ClosingCapitalMicro,turn.OpeningCapitalMicro);
             Assert.True(turn.ClosingCapitalMicro<=turn.OpeningCapitalMicro);
             Assert.Equal(1_000_000UL,turn.Workers.Single(w=>w.Worker==builder.Id).ProductiveTimeMicro);
-            Assert.True(turn.Market.Commodities.Any(row=>
-                row.Input.OriginDemandMicro>reading.Expand!.Turns[i].Market.Commodities.Single(r=>r.Input.Item==row.Input.Item).Input.OriginDemandMicro));
+            Assert.Contains(turn.Market.Commodities,row=>
+                row.Input.OriginDemandMicro>reading.Expand!.Turns[i].Market.Commodities.Single(r=>r.Input.Item==row.Input.Item).Input.OriginDemandMicro);
         }
         Assert.Equal(invested.OperatingResultScaled-reading.Stay!.OperatingResultScaled-cost,
             reading.LogisticsCashDeltaAgainstStayScaled!.Value);
