@@ -111,6 +111,7 @@ jobs:
               suef_mature_screen = set()
               suef_mature_exact = set()
               suef_mature_summary = set()
+              suef_decision_cases = set()
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
@@ -170,6 +171,8 @@ jobs:
                               suef_mature_exact.add(line.strip())
                           if line.strip().startswith('J6C4E5B RESULT '):
                               suef_mature_summary.add(line.strip())
+                          if line.strip().startswith('J6C4E5C CASE '):
+                              suef_decision_cases.add(line.strip())
                           if line.strip().startswith('J6C2C3B RESULT '):
                               suef_population.add(line.strip())
                           if line.strip().startswith('J6C2C2 RESULT '):
@@ -303,6 +306,10 @@ jobs:
                   worlds = int(summary['worlds_complete'])
                   if not worlds <= len(suef_mature_exact) <= 2*worlds or len(suef_mature_screen) > 36:
                       raise SystemExit('J6C4E5B native validation or screening budget mismatch')
+                  if len(suef_decision_cases) != len(suef_mature_exact):
+                      raise SystemExit('J6C4E5C requires one decision reading per native sample')
+              for row in sorted(suef_decision_cases):
+                  print(row)
               expected = (15 if '.FoundationTemporalEconomicJournalGateTests.' in selected else 0) + (4 if '.FoundationMaritimeWorkloadTests.' in selected else 0)
               print(f'R246C5/C6/C7/C8/C9/C10 telemetry rows={len(workload)}; expected {expected} for selected classes.')
               # The dense exact workload is intentionally selected only on
