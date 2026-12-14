@@ -39,8 +39,8 @@ internal static class SuefNetworkSequentialMarket
         if(!item.IsValid || !owner.IsValid || tax>10_000U || input.Count==0 ||
             input.Select(n=>n.Node).Distinct().Count()!=input.Count ||
             input.Select(n=>n.Node.FineGoldbergParameters).Distinct().Count()!=1 ||
-            input.Any(n=>n.DemandMicro==0UL))
-            throw new ArgumentException("Require unique same-resolution positive-demand markets.");
+            input.Any(n=>n.DemandMicro==0UL && n.SupplyMicro!=0UL))
+            throw new ArgumentException("Require unique same-resolution markets and positive local demand at producing nodes.");
         var nodes=input.OrderBy(n=>n.Node.FineStrategicCellId.Value).ToArray();
         var ids=nodes.Select(n=>n.Node).ToHashSet();
         if(rates.Keys.Any(k=>k.Source==k.Target || !ids.Contains(k.Source) || !ids.Contains(k.Target)))
@@ -65,6 +65,7 @@ internal static class SuefNetworkSequentialMarket
             for(int target=0;target<count;target++)
             {
                 checks++;
+                if(nodes[target].DemandMicro==0UL)continue;
                 ulong rate=0UL;
                 if(source!=target && !rates.TryGetValue((nodes[source].Node,nodes[target].Node),out rate))
                     continue;
