@@ -97,7 +97,7 @@ public sealed class SuefLocalGrowthSurplusTests
     public void ParentWeightedMeanFloorsOnceAndRejectsInvalidInputs()
     {
         Assert.Equal(new BigInteger(-2),SuefLocalGrowthSurplus.ExpectedIncrementalSurplus(new[]{
-            (2,new BigInteger(-5)),(3,new BigInteger(2))}));
+            (2,new BigInteger(-7)),(3,new BigInteger(2))}));
         Assert.Equal(new BigInteger(2),SuefLocalGrowthSurplus.ExpectedIncrementalSurplus(new[]{
             (1,new BigInteger(5)),(3,new BigInteger(1))}));
         Assert.Throws<ArgumentException>(()=>SuefLocalGrowthSurplus.ExpectedIncrementalSurplus(Array.Empty<(int,BigInteger)>()));
