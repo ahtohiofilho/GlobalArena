@@ -144,11 +144,19 @@ internal sealed class SuefPrimaryProduction
         FoundationTerritorialProjection projection,FoundationTerritorialProductionLoads loads)
     {
         projection.Require(node);
-        if(opening.WorldBinding!=Binding || !opening.ProductiveInfrastructure.IsInitialized)
-            throw new ArgumentException("Require matching initialized SUEF productive opening.");
+        if(opening.WorldBinding!=Binding)
+            throw new ArgumentException("Require matching SUEF productive opening.");
         var load=loads.Read(owner,node,occupation,item);
-        var asset=opening.ProductiveInfrastructure.Read(load.Target);
-        ulong surviving=asset.ReservedOwner==owner?SuefCapitalRead.Productive(opening,asset):0UL;
+        // An undeployed ledger is primitive production, not an invalid
+        // territory. The positive catalog reference is inert at zero capital.
+        ulong surviving=0UL;
+        ulong reference=FoundationTechnicalProductionCatalog.For(item).ReferenceCapitalMoneyMicro;
+        if(opening.ProductiveInfrastructure.IsInitialized)
+        {
+            var asset=opening.ProductiveInfrastructure.Read(load.Target);
+            reference=asset.ReferenceMoneyMicro;
+            if(asset.ReservedOwner==owner)surviving=SuefCapitalRead.Productive(opening,asset);
+        }
         ulong geographic;
         uint primitive=FoundationInfrastructureCapitalResponse.PrimitiveEfficiencyScale;
         if(load.Target.Mineral is { } mineral)
@@ -158,7 +166,7 @@ internal sealed class SuefPrimaryProduction
             primitive=FoundationTechnicalProductionCatalog.For(item).PrimitiveEfficiencyMicro;
         }
         else geographic=Quote(node,occupation,item).WholeTurnOutput;
-        return (item,FoundationTerritorialProductionResponse.Project(geographic,surviving,asset.ReferenceMoneyMicro,
+        return (item,FoundationTerritorialProductionResponse.Project(geographic,surviving,reference,
             primitive,load.AssetEffortMicro,load.PressureNumerator,projection.CapacityMicro,load.ExposureMicro));
     }
 
