@@ -1972,7 +1972,7 @@ public partial class Main : Control
         var suefConfirm=new ConfirmationDialog
         {
             Title="Start experimental SUEF",
-            DialogText="Start a new experimental SUEF session? The current session will close. Progress not saved elsewhere will be lost. The economic profile is provisional.",
+            DialogText="Open SUEF? The current legacy session will close. Unsaved legacy progress will be lost. You can start a new game or continue a saved SUEF game. The economic profile is provisional.",
             OkButtonText="Start SUEF",CancelButtonText="Cancel",Exclusive=true
         };
         AddChild(suefConfirm);
