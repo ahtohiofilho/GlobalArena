@@ -535,7 +535,21 @@ internal sealed class SuefConsecutiveEconomicSession
         EstimateAdjacentColonizationTrajectory(step,1,maxSearchComparisons).FirstClose();
 
     internal SuefAdjacentColonizationTrajectory EstimateAdjacentColonizationTrajectory(
-        SuefFounderStep step,int turns,long maxSearchComparisons)
+        SuefFounderStep step,int turns,long maxSearchComparisons)=>
+        EstimateAdjacentColonizationCore(step,turns,maxSearchComparisons,null,0UL,System.Numerics.BigInteger.Zero);
+
+    internal SuefAdjacentColonizationTrajectory EstimateAdjacentColonizationWithLogistics(
+        SuefFounderStep step,PhysicalWorkerId builder,ulong moneyMicro,int turns,long maxSearchComparisons,
+        System.Numerics.BigInteger minimumCashScaled)
+    {
+        if(moneyMicro==0UL || minimumCashScaled.Sign<0 || builder==step.Worker)
+            throw new ArgumentException("Require positive investment, nonnegative reserve and separate builder.");
+        return EstimateAdjacentColonizationCore(step,turns,maxSearchComparisons,builder,moneyMicro,minimumCashScaled);
+    }
+
+    private SuefAdjacentColonizationTrajectory EstimateAdjacentColonizationCore(
+        SuefFounderStep step,int turns,long maxSearchComparisons,PhysicalWorkerId? builder,
+        ulong moneyMicro,System.Numerics.BigInteger minimumCashScaled)
     {
         if(turns is <1 or >8) throw new ArgumentOutOfRangeException(nameof(turns));
         if(maxSearchComparisons<=0L) throw new ArgumentOutOfRangeException(nameof(maxSearchComparisons));
@@ -585,7 +599,7 @@ internal sealed class SuefConsecutiveEconomicSession
         var items=_settlement.Demand.Commodities.OrderBy(i=>i.Value).ToArray();
         if(items.Length is not (8 or 20) || items.Any(i=>_policy.Cargo.CargoMicro(i,1_000_000UL)!=1_000_000UL))
             return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
-        long bound=checked(2L*turns*items.Length*SuefTwoNodeCommodityEstimator.MaxComparisonsPerCommodity);
+        long bound=checked((builder.HasValue?3L:2L)*turns*items.Length*SuefTwoNodeCommodityEstimator.MaxComparisonsPerCommodity);
         if(bound>maxSearchComparisons)
             return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.WorkBudgetExceeded);
         var intensity=new Dictionary<CommodityId,ulong>();
@@ -607,12 +621,25 @@ internal sealed class SuefConsecutiveEconomicSession
         ulong free=checked(2UL*FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(
             provider.NaturalStock(crossing.Edge)));
         uint residual=history.ReadResiduals().GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale);
-        ulong rate=checked(FoundationUniversalUseConsolidationPreview.Quote(key.Kind,free,_policy.PenaltyMicro,residual)+
-            history.ReadSurcharges().GetValueOrDefault(resource).Forward);
+        ulong surcharge=history.ReadSurcharges().GetValueOrDefault(resource).Forward;
+        ulong rate=checked(FoundationUniversalUseConsolidationPreview.Quote(key.Kind,free,_policy.PenaltyMicro,residual)+surcharge);
+        SuefAdjacentLogisticsPlan? plan=null;
+        if(builder is { } b)
+        {
+            if(!residents.Any(w=>w.Id==b) || !_physical.IsKnownConstructionSite(step.Owner,crossing.Edge,step.Origin))
+                throw new ArgumentException("Require own retained source builder and known construction site.");
+            if(items.Length!=20 || provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } workRate)
+                return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
+            if(opening.Treasury.Get(step.Owner).CashScaled-minimumCashScaled<GlobalArenaMoneyScale.FromMoneyMicro(moneyMicro))
+                return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.InsufficientCash);
+            plan=new(b,step.Owner,crossing.Edge,step.Origin,step.Target,moneyMicro,
+                FoundationConstructionWorkPolicy.RequiredWorkMicro(moneyMicro,workRate),provider.NaturalStock(crossing.Edge),
+                _policy.PenaltyMicro,residual,surcharge,provider.InventoryDemand!,provider.CapitalLossPreviewPolicy);
+        }
         uint tax=_settlement.TaxRates.Single(t=>t.Civilization==step.Owner).GrossRevenueBasisPoints;
         ulong duration=_time.DurationMicro(crossing.Effort);
         var estimate=SuefAdjacentColonizationTrajectory.Project(opening,primary,residents,step,items,intensity,
-            duration,rate,tax,bound,turns);
+            duration,rate,tax,bound,turns,plan);
         if(!ReferenceEquals(Current,opening) || !ReferenceEquals(_previous,previous))
             throw new InvalidOperationException("Estimate changed accepted opening.");
         return estimate;
