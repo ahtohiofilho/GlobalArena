@@ -1,0 +1,111 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+using GlobalArena.Simulation.Foundation;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefLocalGrowthSurplusTests
+{
+    private static readonly PhysicalWorkerId Parent=new(1UL),Child=new(2UL);
+    private static CommodityId Item(uint id)=>new(id);
+    private static SuefLocalGrowthCommodity[] Rows(ulong crop=0UL,ulong wood=0UL,ulong installedWood=0UL)
+        =>Enumerable.Range(1,20).Select(i=>new SuefLocalGrowthCommodity(Item((uint)i),
+            i<=2?1_000_000UL:i<=8?1_250_000UL:50_000UL,
+            i==1?installedWood:0UL,i<=2?1_000_000UL:i<=8?1_250_000UL:50_000UL,
+            i==4?crop:i==1?wood:0UL)).ToArray();
+    private static SuefLocalGrowthChoice[] Choices(ulong crop=0UL,ulong alternative=0UL,ulong wood=0UL,ulong stone=0UL)
+        =>Enumerable.Range(1,20).Select(i=>new SuefLocalGrowthChoice(
+            i==1?PhysicalWorkerOccupation.Forestry:i is >=3 and <=8?PhysicalWorkerOccupation.Agriculture:PhysicalWorkerOccupation.Mining,
+            Item((uint)i),i==4?crop:i==3?alternative:i==1?wood:i==2?stone:0UL)).ToArray();
+    private static SuefLocalGrowthEstimate Read(SuefLocalGrowthCommodity[] rows,SuefLocalGrowthChoice[] choices,ulong h=1_000_000UL)
+        =>SuefLocalGrowthSurplus.Evaluate(rows,choices,new[]{Parent},Child,h,1_000_000UL,11UL,25UL);
+
+    [Fact]
+    public void ActualD5OutputsShowGrossChoiceCanDestroyIncrementalSurplus()
+    {
+        // D5/D7 accepted prior observations, one frozen incumbent and one
+        // hypothetical full-turn newborn with the observed parent H.
+        var result=Read(Rows(crop:1_693_350UL),Choices(crop:1_303_990UL,alternative:1_112_362UL),1_298_592UL);
+        Assert.Equal(Item(3U),result.Choice!.Item);
+        Assert.Equal(1_444_504UL,result.AddedSupplyMicro);
+        Assert.Equal(new BigInteger(3_809_152_362_500_000L),result.Baseline.OperatingSurplusScaled);
+        Assert.Equal(new BigInteger(39_578_453_153_360_000L),result.WithBirth.GrossScaled);
+        Assert.Equal(result.WithBirth.GrossScaled,result.WithBirth.MaintenanceScaled);
+        Assert.Equal(BigInteger.Zero,result.WithBirth.OperatingSurplusScaled);
+        Assert.Equal(-result.Baseline.OperatingSurplusScaled,result.IncrementalOperatingSurplusScaled);
+        Assert.All(result.WithBirth.Diets,d=>Assert.Equal(new BigInteger(1_407_309),d.EfficiencyMicro));
+        Assert.True(result.WithBirth.Diets[0].EfficiencyMicro>result.Baseline.Diets[0].EfficiencyMicro);
+        var quote=new FoundationEconomicOpportunityQuote(FoundationEconomicOpportunityKind.DemographicGrowth,
+            1UL,1_000_000UL,1_000_000UL*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro,
+            BigInteger.Zero,result.IncrementalOperatingSurplusScaled);
+        Assert.Null(FoundationEconomicOpportunityComparison.Choose(new[]{quote},8_000_000UL,quote.UpfrontMoneyScaled));
+    }
+
+    [Fact]
+    public void ConcentratedProductionMayJustifyPurchaseButInstalledMaintenanceCanReduceGain()
+    {
+        var result=Read(Rows(crop:1_500_000UL),Choices(crop:1_500_000UL));
+        Assert.Equal(Item(4U),result.Choice!.Item);
+        Assert.Equal(new BigInteger(2_282_175_000_000_000L),result.Baseline.OperatingSurplusScaled);
+        Assert.Equal(new BigInteger(4_564_350_000_000_000L),result.WithBirth.OperatingSurplusScaled);
+        Assert.Equal(result.Baseline.OperatingSurplusScaled,result.IncrementalOperatingSurplusScaled);
+        var quote=new FoundationEconomicOpportunityQuote(FoundationEconomicOpportunityKind.DemographicGrowth,
+            1UL,1_000_000UL,1_000_000UL*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro,
+            BigInteger.Zero,result.IncrementalOperatingSurplusScaled);
+        Assert.NotNull(FoundationEconomicOpportunityComparison.Choose(new[]{quote},8_000_000UL,quote.UpfrontMoneyScaled));
+        var without=Read(Rows(wood:1_500_000UL),Choices(wood:1_500_000UL));
+        var with=Read(Rows(wood:1_500_000UL,installedWood:1_000_000UL),Choices(wood:1_500_000UL));
+        var before=Assert.Single(with.Baseline.Goods,g=>g.Item==Item(1U));
+        var after=Assert.Single(with.WithBirth.Goods,g=>g.Item==Item(1U));
+        Assert.Equal(2_000_000UL,before.DemandMicro);
+        Assert.Equal(3_000_000UL,after.DemandMicro);
+        Assert.Equal(BigInteger.Zero,with.IncrementalOperatingSurplusScaled);
+        Assert.True(without.IncrementalOperatingSurplusScaled>with.IncrementalOperatingSurplusScaled);
+    }
+
+    [Fact]
+    public void ZeroEfficiencyStillAddsDemandAndNoImaginaryProduction()
+    {
+        var result=Read(Rows(wood:1_500_000UL),Choices(wood:1_500_000UL),0UL);
+        Assert.Null(result.Choice);
+        Assert.Equal(0UL,result.AddedSupplyMicro);
+        Assert.Equal(new BigInteger(4_082_480_000_000_000L),result.Baseline.OperatingSurplusScaled);
+        Assert.Equal(-result.Baseline.OperatingSurplusScaled,result.IncrementalOperatingSurplusScaled);
+        Assert.All(result.WithBirth.Diets,d=>Assert.Equal(BigInteger.Zero,d.EfficiencyMicro));
+        var empty=Assert.Single(result.WithBirth.Goods,g=>g.Item==Item(4U));
+        Assert.Null(empty.PriceMicro);
+        Assert.Equal(2_500_000UL,empty.Maintenance.UnmetMicro);
+    }
+
+    [Fact]
+    public void StableTieOrderAndExactPerWorkerFoodRemainder()
+    {
+        var choices=Choices(crop:1_000_001UL,alternative:1_000_001UL).Reverse().ToArray();
+        var result=Read(Rows(),choices);
+        Assert.Equal(Item(3U),result.Choice!.Item);
+        Assert.Equal(1_000_001UL,result.AddedSupplyMicro);
+        var first=FoundationRootNutritionFixedPoint.Evaluate(1_000_000UL,
+            Enumerable.Range(3,6).Select(i=>new FoundationRootNutritionInput(Item((uint)i),i==3?500_001UL:0UL,1_000_000UL)),11UL,25UL);
+        var second=FoundationRootNutritionFixedPoint.Evaluate(1_000_000UL,
+            Enumerable.Range(3,6).Select(i=>new FoundationRootNutritionInput(Item((uint)i),i==3?500_000UL:0UL,1_000_000UL)),11UL,25UL);
+        Assert.Equal(first.EfficiencyMicro,result.WithBirth.Diets[0].EfficiencyMicro);
+        Assert.Equal(second.EfficiencyMicro,result.WithBirth.Diets[1].EfficiencyMicro);
+    }
+
+    [Fact]
+    public void ParentWeightedMeanFloorsOnceAndRejectsInvalidInputs()
+    {
+        Assert.Equal(new BigInteger(-2),SuefLocalGrowthSurplus.ExpectedIncrementalSurplus(new[]{
+            (2,new BigInteger(-5)),(3,new BigInteger(2))}));
+        Assert.Equal(new BigInteger(2),SuefLocalGrowthSurplus.ExpectedIncrementalSurplus(new[]{
+            (1,new BigInteger(5)),(3,new BigInteger(1))}));
+        Assert.Throws<ArgumentException>(()=>SuefLocalGrowthSurplus.ExpectedIncrementalSurplus(Array.Empty<(int,BigInteger)>()));
+        Assert.Throws<ArgumentException>(()=>SuefLocalGrowthSurplus.ExpectedIncrementalSurplus(new[]{(0,BigInteger.One)}));
+        Assert.Throws<ArgumentException>(()=>Read(Rows()[..^1],Choices()));
+        Assert.Throws<ArgumentException>(()=>Read(Rows(),Choices()[..^1]));
+        var rows=Rows();
+        rows[3]=rows[3] with {InstalledDemandMicro=1UL};
+        Assert.Throws<ArgumentException>(()=>Read(rows,Choices()));
+    }
+}
