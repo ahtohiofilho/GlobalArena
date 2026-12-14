@@ -40,6 +40,19 @@ internal static class SuefTerritorialLocalMarginal
         return prepared.Read(prepared.Project(prepared.Incumbent),prepared.Project(candidate),work);
     }
 
+    // One stationary baseline, including an entirely idle market.
+    // No synthetic occupation or duplicate technical quote is needed.
+    internal static SuefTerritorialMarginalReading Baseline(WorldState opening,SuefPrimaryProduction primary,
+        FoundationTerritorialProjection projection,FoundationActivityCommodityDemandPolicy demand,
+        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes)
+    {
+        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes);
+        int work=prepared.Incumbent.Length;
+        if(work>maxQuotes)throw new InvalidOperationException("Territorial quote budget exceeded.");
+        var current=prepared.Project(prepared.Incumbent);
+        return prepared.Read(current,current,work);
+    }
+
     // One shared baseline, full explicit alternative catalog, strict
     // improvement over the unchanged assignment. Never force a switch.
     internal static SuefTerritorialActivityRanking Rank(WorldState opening,SuefPrimaryProduction primary,
