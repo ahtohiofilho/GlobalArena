@@ -31,13 +31,32 @@ internal static class SuefTerritorialSelectionPreview
     internal static SuefTerritorialSelectionReading Select(SuefTerritorialBilateralReading evidence,BigInteger marginScaled)
     {
         ArgumentNullException.ThrowIfNull(evidence);
+        return SelectCore(evidence.SourceCycle,evidence.Options.Select(o=>
+            new SelectionInput(o.Item,o.TwoCloseResultScaled,o.First.Diets,o.Second.Diets)).ToArray(),
+            evidence.QuoteCount,evidence.Lots,marginScaled);
+    }
+
+    internal static SuefTerritorialSelectionReading Select(SuefTerritorialNetworkReading evidence,BigInteger marginScaled)
+    {
+        ArgumentNullException.ThrowIfNull(evidence);
+        return SelectCore(evidence.SourceCycle,evidence.Options.Select(o=>
+            new SelectionInput(o.Item,o.TwoCloseResultScaled,o.First.Diets,o.Second.Diets)).ToArray(),
+            evidence.QuoteCount,evidence.Lots,marginScaled);
+    }
+
+    private sealed record SelectionInput(CommodityId? Item,BigInteger TwoCloseResultScaled,
+        IReadOnlyList<SuefLocalGrowthDiet> First,IReadOnlyList<SuefLocalGrowthDiet> Second);
+
+    private static SuefTerritorialSelectionReading SelectCore(ulong cycle,IReadOnlyList<SelectionInput> options,
+        int quotes,long lots,BigInteger marginScaled)
+    {
         if(marginScaled.Sign<0)throw new ArgumentOutOfRangeException(nameof(marginScaled));
-        if(evidence.Options.Count==0 || evidence.Options.Select(o=>o.Item).Distinct().Count()!=evidence.Options.Count)
+        if(options.Count==0 || options.Select(o=>o.Item).Distinct().Count()!=options.Count)
             throw new ArgumentException("Require unique alternatives and unchanged incumbent.");
-        var incumbent=evidence.Options[0];
-        Dictionary<PhysicalWorkerId,BigInteger> Diets(SuefTerritorialBilateralClose close)
+        var incumbent=options[0];
+        Dictionary<PhysicalWorkerId,BigInteger> Diets(IReadOnlyList<SuefLocalGrowthDiet> close)
         {
-            var h=close.Diets.ToDictionary(d=>d.Worker,d=>d.EfficiencyMicro);
+            var h=close.ToDictionary(d=>d.Worker,d=>d.EfficiencyMicro);
             if(h.Count==0 || h.Values.Any(v=>v.Sign<0))
                 throw new ArgumentException("Require nonnegative resident nutrition evidence.");
             return h;
@@ -46,14 +65,14 @@ internal static class SuefTerritorialSelectionPreview
         var oldSecond=Diets(incumbent.Second);
         if(!oldFirst.Keys.ToHashSet().SetEquals(oldSecond.Keys))
             throw new ArgumentException("Require matched two-close census.");
-        bool NewZero(Dictionary<PhysicalWorkerId,BigInteger> old,SuefTerritorialBilateralClose close)
+        bool NewZero(Dictionary<PhysicalWorkerId,BigInteger> old,IReadOnlyList<SuefLocalGrowthDiet> close)
         {
             var next=Diets(close);
             if(!old.Keys.ToHashSet().SetEquals(next.Keys))
                 throw new ArgumentException("Require matched alternative census.");
             return old.Any(p=>p.Value.Sign>0 && next[p.Key].IsZero);
         }
-        var rows=evidence.Options.Select(o=>
+        var rows=options.Select(o=>
         {
             var gain=o.TwoCloseResultScaled-incumbent.TwoCloseResultScaled;
             // Evaluate both even when the first already finds a violation.
@@ -63,8 +82,8 @@ internal static class SuefTerritorialSelectionPreview
         }).ToArray();
         var best=rows.Skip(1).Where(r=>r.Item.HasValue && !r.IntroducesZeroH && r.ClearsMargin)
             .OrderByDescending(r=>r.GainScaled).ThenBy(r=>r.Item!.Value.Value).FirstOrDefault();
-        return new(evidence.SourceCycle,best is null?SuefTerritorialSelectionStatus.Retain:
+        return new(cycle,best is null?SuefTerritorialSelectionStatus.Retain:
             SuefTerritorialSelectionStatus.ConditionalSwitch,incumbent.Item,best?.Item??incumbent.Item,
-            best?.GainScaled??BigInteger.Zero,Array.AsReadOnly(rows),evidence.QuoteCount,evidence.Lots);
+            best?.GainScaled??BigInteger.Zero,Array.AsReadOnly(rows),quotes,lots);
     }
 }
