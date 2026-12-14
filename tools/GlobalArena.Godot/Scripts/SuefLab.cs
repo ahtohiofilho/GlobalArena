@@ -1960,6 +1960,7 @@ public partial class SuefLab : Control
                             throw new InvalidOperationException("Canceled load changed current game.");
                         _loadGame.EmitSignal(Button.SignalName.Pressed);
                         _loadConfirm.GetOkButton().EmitSignal(Button.SignalName.Pressed);
+                        for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
                         loaded=_candidateGame??throw new InvalidOperationException("Native load missing.");
                         if(ReferenceEquals(loaded,candidateGame) || _state.Turn!=2UL ||
                             _state.PendingProduction.Count!=1 || _turn.Text!="2" ||
@@ -1977,7 +1978,8 @@ public partial class SuefLab : Control
                         _loadConfirm.GetOkButton().EmitSignal(Button.SignalName.Pressed);
                         if(!ReferenceEquals(_candidateGame,loaded) || !ReferenceEquals(_player,loaded.Game.Player) ||
                             !_status.Text.StartsWith("Load failed:") || _state.PendingProduction.Count!=1 ||
-                            hasher.Compute(game.Session.Current)!=continuation.OpeningHash)
+                            hasher.Compute(game.Session.Current)!=continuation.OpeningHash ||
+                            hasher.Compute(loaded.Game.Session.Current)!=continuation.OpeningHash)
                             throw new InvalidOperationException("Corrupt native load did not preserve the live opening.");
                         GD.Print("GA_SUEF_RECJ4E_PASS native_save=true native_load=true cancel=true corrupt_preserved=true hud=true");
                     }
@@ -2005,7 +2007,7 @@ public partial class SuefLab : Control
                     var roundtrip=resumed.CaptureContinuation();
                     if(!roundtrip.Production.SequenceEqual(continuation.Production) ||
                         !roundtrip.Ai.DeferredOwners.SequenceEqual(continuation.Ai.DeferredOwners) ||
-                        !roundtrip.Ai.HasPriorRequests || resumed.Growth.PendingQuantity!=_player.Growth.PendingQuantity ||
+                        !roundtrip.Ai.HasPriorRequests || resumed.Growth.PendingQuantity!=game.Player.Growth.PendingQuantity ||
                         hasher.Compute(restored.Session.Current)!=continuation.OpeningHash)
                         throw new InvalidOperationException("Player continuation did not preserve pending production or AI planning history.");
                     // An invalid opening must reject without advancing either branch.
