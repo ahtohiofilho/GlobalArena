@@ -10,7 +10,8 @@ internal enum SuefAiGrowthEvidence { Complete, NoAcceptedClose, InsufficientCash
 internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
     IReadOnlyList<SuefAiBirthNodeEstimate> Nodes,FoundationEconomicOpportunityQuote? GrowthQuote,
     FoundationEconomicOpportunityScore? Preferred,SuefGrowthPurchaseDraft? PurchaseDraft,
-    SuefLocalGrowthShadowEvidence? LocalEvidence=null,SuefLocalGrowthForward? LocalForecast=null)
+    SuefLocalGrowthShadowEvidence? LocalEvidence=null,SuefLocalGrowthForward? LocalForecast=null,
+    SuefLocalPopulationEvidence? PopulationEvidence=null,SuefLocalGrowthPopulationForecastResult? PopulationForecast=null)
 {
     // One incremental purchase decision at an unchanged opening. No draw,
     // full market solve or speculative choice of birthplace. The alternative
@@ -34,16 +35,44 @@ internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
         var spendable=BigInteger.Max(BigInteger.Zero,cash-minimumCashScaled);
         SuefAiGrowthAssessment Missing(SuefAiGrowthEvidence why)=>new(why,Array.Empty<SuefAiBirthNodeEstimate>(),
             null,FoundationEconomicOpportunityComparison.Choose(other,horizonMicro,spendable),null);
-        // Gross-based growth forecasts are not consistent with the opt-in
-        // nutrition allocation. Until its matching forecast is installed,
-        // do not authorize a purchase or compare stale economic alternatives.
-        if(provider.LocalNutritionAllocationBudget.HasValue)
+        // Explicit aligned policy only; other opt-in laboratory profiles
+        // and unaligned competing investment quotes remain blocked.
+        if(provider.LocalNutritionAllocationBudget.HasValue && (!localSurplusGrowth || other.Length!=0))
             return new(SuefAiGrowthEvidence.UnsupportedProfile,Array.Empty<SuefAiBirthNodeEstimate>(),null,null,null);
         if(previous is null || !ReferenceEquals(previous.State,opening))
             return Missing(SuefAiGrowthEvidence.NoAcceptedClose);
         var account=opening.PurchasedDemography.Get(owner);
         var money=price.QuoteBatchWithinBudget(account,1UL,spendable/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
         if(money is null) return Missing(SuefAiGrowthEvidence.InsufficientCash);
+        if(provider.LocalNutritionAllocationBudget is { } allocationBudget)
+        {
+            // Whole-world upper bound on native allocation work without
+            // new movement or explicit work: each owner may buy at most
+            // one worker in this collective AI batch. Using the owner's
+            // entire census as one node overestimates eligible node work.
+            // Human purchases/other orders defer this policy at the host.
+            if(opening.EdgeTravels.Pending.Count!=0)
+                return Missing(SuefAiGrowthEvidence.UnsupportedProfile);
+            var allWork=opening.Workers.Workers.GroupBy(w=>w.Owner).Aggregate(BigInteger.Zero,
+                (sum,g)=>sum+SuefLocalNutritionAllocation.RequiredWork(
+                    checked(g.Count()+1),20,checked(g.Count()+1)));
+            if(allWork>allocationBudget)
+                return Missing(SuefAiGrowthEvidence.NodeBudgetExceeded) with {
+                    PopulationEvidence=SuefLocalPopulationEvidence.WorkBudgetExceeded};
+            // Explicit bounded scenario work, not a population or money
+            // cap. A missing estimate does not authorize a purchase.
+            const long forecastBudget=5_000_000L;
+            var reading=SuefLocalPopulationShadow.Read(session,demand,owner,forecastBudget);
+            if(reading.Forecast is not {NutritionAware:true} forecast)
+                return Missing(SuefAiGrowthEvidence.UnsupportedProfile) with {PopulationEvidence=reading.Evidence};
+            var alignedQuote=new FoundationEconomicOpportunityQuote(FoundationEconomicOpportunityKind.DemographicGrowth,
+                owner.Value,1_000_000UL,money.Value*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro,
+                BigInteger.Zero,forecast.MinimumExpectedScaled);
+            var alignedPreferred=FoundationEconomicOpportunityComparison.Choose(new[]{alignedQuote},horizonMicro,spendable);
+            var alignedDraft=alignedPreferred is null?null:session.PrepareGrowthDraft(owner).WithQuantity(1UL);
+            return new(SuefAiGrowthEvidence.CompleteConditional,Array.Empty<SuefAiBirthNodeEstimate>(),
+                alignedQuote,alignedPreferred,alignedDraft,PopulationEvidence:reading.Evidence,PopulationForecast:forecast);
+        }
         if(localSurplusGrowth && provider.InventoryDemand is not null)
         {
             // Do not compare incomparable gross-based alternatives to this

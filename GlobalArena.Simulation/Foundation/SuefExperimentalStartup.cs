@@ -29,7 +29,7 @@ internal static class SuefExperimentalStartup
     {
         if(physical is not (48 or 96) || civilizationCount is <2 or >7)
             throw new ArgumentException("Select G48 or G96 and 2–7 civilizations.");
-        if(recipeVersion is not (1U or 2U or 3U)) throw new ArgumentException("Unsupported candidate recipe version.");
+        if(recipeVersion is not (1U or 2U or 3U or 4U)) throw new ArgumentException("Unsupported candidate recipe version.");
         var config=Compose(new(false,true,true,true),
             new SuefNewWorldOptions(seed,new GoldbergParameters(physical,0),
                 new GoldbergParameters(physical/6,0),35,new SuefRetentionProjectionProfile(500_000,50_000),500_000L),
@@ -40,8 +40,15 @@ internal static class SuefExperimentalStartup
         config=config with {Rules=config.Rules with {FounderMinimumCropOutputMicro=1_000_000UL}};
         // v3 changes only fixed AI planning requests. Accepted close laws
         // remain identical; v1/v2 continuation restores historical requests.
-        return recipeVersion==2U?config:config with {
+        if(recipeVersion==2U) return config;
+        config=config with {
             Ai=Array.AsReadOnly(config.Ai.Select(r=>r with {LocalSurplusGrowth=true}).ToArray())};
+        if(recipeVersion==3U) return config;
+        // Explicit v4 candidate only. Do not compare the old gross-based
+        // expansion/investment alternatives against the aligned estimate.
+        return config with {
+            Rules=config.Rules with {LocalNutritionAllocationBudget=100_000L},
+            Ai=Array.AsReadOnly(config.Ai.Select(r=>r with {MaxMigrationChecks=0}).ToArray())};
     }
 
     // Composition alone creates no geography, session or accepted turn.
