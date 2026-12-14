@@ -182,6 +182,18 @@ public sealed class SuefTerritorialTradeNativeTests
             }
         });
         Assert.Same(first.State,session.Current);
+        var selection=SuefTerritorialSelectionPreview.Select(bilateral,BigInteger.Zero);
+        Assert.Equal(selected,selection.Incumbent!.Value);
+        Assert.Equal(bilateral.QuoteCount,selection.QuoteCount);
+        Assert.Equal(bilateral.Lots,selection.Lots);
+        Assert.Equal(bilateral.Options.Count,selection.Alternatives.Count);
+        Assert.True(selection.Alternatives.Single(o=>o.Item==new CommodityId(3U)).GainScaled.Sign<0);
+        Assert.True(selection.Alternatives.Single(o=>o.Item==new CommodityId(4U)).GainScaled.Sign>0);
+        var maxGain=BigInteger.Max(BigInteger.Zero,selection.Alternatives.Max(o=>o.GainScaled));
+        var retain=SuefTerritorialSelectionPreview.Select(bilateral,maxGain);
+        Assert.Equal(SuefTerritorialSelectionStatus.Retain,retain.Status);
+        Assert.Equal(selected,retain.Candidate!.Value);
+        Assert.Same(first.State,session.Current);
         var second=session.Advance(commands);
         var realized=second.Witness.Supply.Where(s=>s.Owner==owner && s.Tile==node && s.Commodity==selected)
             .Aggregate(0UL,(sum,s)=>checked(sum+s.CapacityMicroPerTurn));
@@ -318,6 +330,16 @@ public sealed class SuefTerritorialTradeNativeTests
             Assert.Equal(idlePreview.Options[0].First.Goods.Select(g=>g.Input.OriginDemandMicro).ToArray(),
                 o.First.Goods.Select(g=>g.Input.OriginDemandMicro).ToArray());
         });
+        var idleSelection=SuefTerritorialSelectionPreview.Select(idlePreview,BigInteger.Zero);
+        Assert.Null(idleSelection.Incumbent);
+        Assert.Equal(idlePreview.QuoteCount,idleSelection.QuoteCount);
+        if(idleSelection.Status==SuefTerritorialSelectionStatus.ConditionalSwitch)
+        {
+            Assert.NotNull(idleSelection.Candidate);
+            Assert.True(idleSelection.GainScaled.Sign>0);
+            Assert.False(idleSelection.Alternatives.Single(o=>o.Item==idleSelection.Candidate).IntroducesZeroH);
+        }
+        else Assert.Null(idleSelection.Candidate);
         var newCrop=idlePreview.Options.Single(o=>o.Item==founder.Commodity);
         Assert.Same(idleOpening.State,idleSession.Current);
         var actualIdle=idleSession.Advance(commands,occupationOrders:new[]{
@@ -391,6 +413,39 @@ public sealed class SuefTerritorialTradeNativeTests
             Compare(Case(null,2_000_000,2_000_000,true),stress).Status);
         Assert.Throws<ArgumentException>(()=>Compare(normal,new(50,
             new[]{new SuefLocalGrowthDiet(a,500_000)},false)));
+    }
+
+    [Fact]
+    public void CollectiveSelectionRequiresStrictGainAndNoNewZeroH()
+    {
+        var a=new PhysicalWorkerId(1UL);
+        var b=new PhysicalWorkerId(2UL);
+        var crop=new CommodityId(3U);
+        var other=new CommodityId(4U);
+        var risky=new CommodityId(5U);
+        SuefTerritorialBilateralClose Close(long money,long h1,long h2)=>
+            new(Array.Empty<SuefTwoNodeCommodityEstimate>(),
+                new[]{new SuefLocalGrowthDiet(a,h1),new SuefLocalGrowthDiet(b,h2)},money,0);
+        var incumbent=new SuefTerritorialBilateralOption(null,Close(10,100,0),Close(10,100,50));
+        var first=new SuefTerritorialBilateralOption(crop,Close(20,90,0),Close(20,90,40));
+        var tie=new SuefTerritorialBilateralOption(other,Close(20,90,1),Close(20,90,50));
+        var loss=new SuefTerritorialBilateralOption(risky,Close(100,100,0),Close(100,100,0));
+        var reading=new SuefTerritorialBilateralReading(1UL,0UL,new[]{incumbent,tie,first,loss},10,100L,5L);
+        var selected=SuefTerritorialSelectionPreview.Select(reading,0);
+        Assert.Equal(SuefTerritorialSelectionStatus.ConditionalSwitch,selected.Status);
+        Assert.Equal(crop,selected.Candidate!.Value);
+        Assert.Equal(new BigInteger(20),selected.GainScaled);
+        Assert.True(selected.Alternatives.Single(o=>o.Item==risky).IntroducesZeroH);
+        Assert.False(selected.Alternatives.Single(o=>o.Item==crop).IntroducesZeroH);
+        var retained=SuefTerritorialSelectionPreview.Select(reading,20);
+        Assert.Equal(SuefTerritorialSelectionStatus.Retain,retained.Status);
+        Assert.Null(retained.Candidate);
+        Assert.Throws<ArgumentOutOfRangeException>(()=>SuefTerritorialSelectionPreview.Select(reading,-1));
+        var bad=first with {Second=first.Second with {Diets=new[]{new SuefLocalGrowthDiet(a,100)}}};
+        Assert.Throws<ArgumentException>(()=>SuefTerritorialSelectionPreview.Select(reading with {Options=new[]{incumbent,bad}},0));
+        var equal=first with {First=incumbent.First,Second=incumbent.Second};
+        Assert.Equal(SuefTerritorialSelectionStatus.Retain,
+            SuefTerritorialSelectionPreview.Select(reading with {Options=new[]{incumbent,equal}},0).Status);
     }
 
 }
