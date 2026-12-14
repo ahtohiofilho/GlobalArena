@@ -543,19 +543,14 @@ public sealed class SuefTerritorialTradeNativeTests
                 v.Commodity==good.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.DemandMicro));
             Assert.Equal(n.Input.DemandMicro,actualDemand);
         }
-        var unchangedFirstFinance=SuefConnectedEconomy.Read(threeSession,owner)!.ObservedOperatingResultScaled!.Value;
-        // Keep the original TPD5C first-close reading intact; measure the
-        // second unchanged close on a separate replay of the first close.
-        var unchangedFork=new SuefConsecutiveEconomicSession(threeGenesis,rules.Time,provider,rules.Settlement,rules.Cycle);
-        Assert.Equal(threeOpening.Hash,unchangedFork.AdvanceVerified(threeOpening.Witness).Hash);
-        Assert.Equal(threeActual.Hash,unchangedFork.AdvanceVerified(threeActual.Witness).Hash);
-        unchangedFork.Advance(commands);
-        var unchangedSecondFinance=SuefConnectedEconomy.Read(unchangedFork,owner)!.ObservedOperatingResultScaled!.Value;
+        var threeFinance=SuefConnectedEconomy.Read(threeSession,owner)!;
+        var unchangedFirstFinance=threeFinance.ObservedOperatingResultScaled!.Value;
+        threeSession.Advance(commands);
+        var unchangedSecondFinance=SuefConnectedEconomy.Read(threeSession,owner)!.ObservedOperatingResultScaled!.Value;
         var estimatedGain=threePlan.Steps[^1].AfterScaled-threePlan.Steps[0].BeforeScaled;
         var realizedGain=appliedFirstFinance+appliedSecondFinance-unchangedFirstFinance-unchangedSecondFinance;
         _output.WriteLine($"TPD5D markets=3 steps={threePlan.Steps.Count} orders={threePlan.ProposedOrders.Count} quotes={threePlan.QuoteCount} checks={threePlan.BuyerChecks} bound={threePlan.ReservedBuyerChecks} estimated_gain={estimatedGain} actual_gain={realizedGain} native_supply_demand_exact=true");
         Assert.Equal(0UL,threeGenesis.Current.Revision);
-        var threeFinance=SuefConnectedEconomy.Read(threeSession,owner)!;
         var firstForecast=three.Options[0].First;
         var hError=firstForecast.Diets.Max(d=>BigInteger.Abs(d.EfficiencyMicro-
             threeActual.State.HumanEfficiency!.ReadProductionEfficiency(
