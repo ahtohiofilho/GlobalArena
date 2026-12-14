@@ -754,7 +754,13 @@ internal sealed class SuefConsecutiveEconomicSession
         if(residents.Any(w=>w.Owner!=owner || !w.TacticalTileId.HasValue ||
             w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
             throw new InvalidOperationException("Require stationary markets.");
-        var nodes=residents.Select(w=>w.TacticalTileId!.Value).Distinct()
+        var installed=_provider.InventoryDemand is { } inventory
+            ? SuefInstalledDemand.Project(state,_provider,inventory).Demand
+            : Array.Empty<FoundationPhysicalPresenceDemand>();
+        if(installed.Any(r=>r.Owner!=owner))
+            throw new InvalidOperationException("Require own installed demand.");
+        // Include maintenance-only markets, even if no worker lives there.
+        var nodes=residents.Select(w=>w.TacticalTileId!.Value).Concat(installed.Select(r=>r.Node)).Distinct()
             .OrderBy(t=>t.FineStrategicCellId.Value).ToArray();
         long pairs=checked((long)nodes.Length*(nodes.Length-1));
         if(nodes.Length==0 || maxOrigins<=0 || maxPairs<0L || maxGraphLocations<=0 ||

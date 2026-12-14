@@ -132,6 +132,62 @@ public sealed class SuefTerritorialCapitalNativeTests
         Assert.True(actualSupply<fixedCapitalSupply);
         Assert.Equal(funded,Stock(fundedOpening));
         _output.WriteLine($"TPD3C funded={funded} surviving={surviving} next_stock={Stock(next.State)} frozen_supply={fixedCapitalSupply} actual_supply={actualSupply} frozen_surplus={frozen.Second.OperatingSurplusScaled} actual_surplus={refreshed.First.OperatingSurplusScaled}");
+        // Commission a real ground crossing incident to the occupied
+        // tile; its other endpoint has no population.
+        var crossing=genesis.KnownLand(owner).Crossings
+            .Where(c=>(c.A==node || c.B==node) && session.IsKnownConstructionSite(owner,c.Edge,node))
+            .OrderBy(c=>c.Edge.FineStrategicEdgeId.Value).First();
+        var vacant=crossing.A==node?crossing.B:crossing.A;
+        var road=session.Advance(commands,funding:new[]{new SuefEdgeFundingOrder(owner,crossing.Edge,funded)},
+            construction:new[]{new FoundationConstructionWorkerAssignment(second.Id,1UL)});
+        Assert.True(Assert.Single(road.State.Constructions.Projects).IsActivated);
+        var roadOpening=session.Advance(commands);
+        Assert.All(roadOpening.State.Workers.Workers,w=>Assert.Equal(node,w.TacticalTileId!.Value));
+        var roadInstalled=SuefInstalledDemand.Project(roadOpening.State,provider,inventory).Demand;
+        var vacantDemand=roadInstalled.Where(r=>r.Node==vacant).ToDictionary(r=>r.Commodity,r=>r.DemandMicro);
+        Assert.NotEmpty(vacantDemand);
+        Assert.Throws<InvalidOperationException>(()=>session.CaptureTerritorialPaths(owner,1,2L,int.MaxValue));
+        var roadPaths=session.CaptureTerritorialPaths(owner,2,2L,int.MaxValue);
+        Assert.Equal(2,roadPaths.Nodes.Count);
+        Assert.Contains(vacant,roadPaths.Nodes);
+        var roadNetwork=SuefTerritorialNetworkPreview.Compare(session,roadPaths,owner,node,founder.Id,40,3200L);
+        Assert.Equal(40,roadNetwork.QuoteCount);
+        Assert.All(roadNetwork.Options,o=>{
+            foreach(var close in new[]{o.First,o.Second})
+            {
+                Assert.Equal(2,close.Diets.Count);
+                Assert.All(close.Goods,g=>{
+                    var market=g.Nodes.Single(n=>n.Input.Node==vacant);
+                    Assert.Equal(vacantDemand.GetValueOrDefault(g.Item),market.Input.DemandMicro);
+                    Assert.Equal(0UL,market.Input.SupplyMicro);
+                    if(market.Input.DemandMicro==0UL)
+                    {
+                        Assert.Equal(0UL,market.ReceivedMicro);
+                        Assert.Null(market.PriceMicro);
+                    }
+                });
+            }
+        });
+        Assert.Same(roadOpening.State,session.Current);
+        var roadActual=session.Advance(commands);
+        var roadForecast=roadNetwork.Options[0].First;
+        foreach(var g in roadForecast.Goods)
+        foreach(var n in g.Nodes)
+        {
+            var nativeDemand=roadActual.Witness.Demand.Where(v=>v.Owner==owner && v.Tile==n.Input.Node &&
+                v.Commodity==g.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.DemandMicro));
+            Assert.Equal(n.Input.DemandMicro,nativeDemand);
+            var nativeSupply=roadActual.Witness.Supply.Where(v=>v.Owner==owner && v.Tile==n.Input.Node &&
+                v.Commodity==g.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.CapacityMicroPerTurn));
+            Assert.Equal(n.Input.SupplyMicro,nativeSupply);
+            if(n.Input.DemandMicro>0UL)
+            {
+                var bucket=roadActual.Maintenance!.Buckets.Single(b=>b.Owner==owner && b.Node==n.Input.Node && b.Item==g.Item);
+                Assert.Equal(n.Maintenance,bucket.Market);
+            }
+        }
+        Assert.Equal(roadForecast.OperatingResultScaled,roadActual.Sustainability!.Finances.Single(f=>f.Owner==owner).OperatingResultScaled);
+        _output.WriteLine($"TPD5F vacant={vacant.FineStrategicCellId.Value} demand_rows={vacantDemand.Count} markets={roadPaths.Nodes.Count} native_finance_exact=true");
         Assert.Equal(0UL,genesis.Current.Revision);
 
         void Verify(SuefFirstEconomicPublication close,SuefLocalGrowthScenario predicted)
