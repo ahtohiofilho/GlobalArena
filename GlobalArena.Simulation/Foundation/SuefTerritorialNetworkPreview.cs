@@ -33,9 +33,10 @@ internal static class SuefTerritorialNetworkPreview
             opening.Civilizations.Civilizations.Count!=1 || !opening.Civilizations.Civilizations.Contains(owner) ||
             provider.PrimaryProduction is not { } primary || provider.TerritorialProduction is not { } projection ||
             opening.HumanEfficiency is not {AppliesToProduction:true} nutrition ||
-            opening.Constructions.Projects.Count!=0 || opening.ProductiveInfrastructure.Projects.Count!=0 ||
+            opening.Constructions.Projects.Any(p=>!p.IsActivated) ||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated) ||
             opening.EdgeTravels.Pending.Count!=0 || !provider.SettleExperimentalMaintenance)
-            throw new InvalidOperationException("Require accepted capital-free one-owner territorial economy.");
+            throw new InvalidOperationException("Require accepted one-owner territorial economy without pending construction.");
         var people=opening.Workers.Workers.ToArray();
         if(people.Any(w=>w.Owner!=owner || !w.TacticalTileId.HasValue ||
             w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)) ||
@@ -50,6 +51,18 @@ internal static class SuefTerritorialNetworkPreview
         if(!residents.Keys.ToHashSet().SetEquals(nodes) || !residents.TryGetValue(node,out var local) ||
             !local.Any(w=>w.Id==worker))
             throw new ArgumentException("Require complete occupied path matrix and own selected worker.");
+        bool hasCapital=opening.Constructions.Projects.Count!=0 ||
+            opening.ProductiveInfrastructure.Projects.Count!=0;
+        if(hasCapital && provider.InventoryDemand is null)
+            throw new InvalidOperationException("Require installed-capital maintenance policy.");
+        var installed=provider.InventoryDemand is { } inventory
+            ? SuefInstalledDemand.Project(opening,provider,inventory).Demand
+            : Array.Empty<FoundationPhysicalPresenceDemand>();
+        // The path matrix presently contains resident markets only.
+        // Never silently discard maintenance at unoccupied asset nodes.
+        if(installed.Any(r=>r.Owner!=owner || !residents.ContainsKey(r.Node) ||
+            r.Commodity.Value is >=3U and <=8U))
+            throw new InvalidOperationException("Installed demand outside resident markets or requiring separate food attribution.");
         var demand=prior.Witness.Settlement.Demand;
         var items=demand.Commodities.OrderBy(i=>i.Value).ToArray();
         if(items.Length!=20 || primary.Minerals is null ||
@@ -72,11 +85,11 @@ internal static class SuefTerritorialNetworkPreview
             throw new InvalidOperationException("Network quote or buyer-check budget exceeded.");
         uint tax=prior.Witness.Settlement.TaxRates.Single(t=>t.Civilization==owner).GrossRevenueBasisPoints;
         var rank=SuefTerritorialLocalMarginal.Rank(opening,primary,projection,demand,owner,node,worker,
-            maxQuotes-remoteProducers,planned:planned);
+            maxQuotes-remoteProducers,installed:installed,planned:planned);
         var baseline=rank.Alternatives.First().Reading;
         var fixedMarkets=nodes.Where(n=>n!=node).ToDictionary(n=>n,n=>
             SuefTerritorialLocalMarginal.Baseline(opening,primary,projection,demand,owner,n,
-                residents[n][0].Id,Math.Max(1,residents[n].Count(Produces)),planned));
+                residents[n][0].Id,Math.Max(1,residents[n].Count(Produces)),planned,installed));
         var demands=fixedMarkets.ToDictionary(p=>p.Key,p=>p.Value.Items.ToDictionary(i=>i.Item,i=>i.DemandMicro));
         demands.Add(node,baseline.Items.ToDictionary(i=>i.Item,i=>i.DemandMicro));
         var production=fixedMarkets.ToDictionary(p=>p.Key,p=>p.Value.Before);
