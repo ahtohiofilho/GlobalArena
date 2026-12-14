@@ -498,7 +498,12 @@ public sealed class SuefTerritorialTradeNativeTests
             Assert.Equal(n.Input.DemandMicro,actualDemand);
         }
         Assert.Equal(0UL,threeGenesis.Current.Revision);
-        _output.WriteLine($"TPD5C markets={threePaths.Nodes.Count} arms={three.Options.Count} quotes={three.QuoteCount} checks={three.BuyerChecks} bound={three.BuyerCheckBound} native_supply_demand_exact=true");
+        var threeFinance=SuefConnectedEconomy.Read(threeSession,owner)!;
+        var firstForecast=three.Options[0].First;
+        var hError=firstForecast.Diets.Max(d=>BigInteger.Abs(d.EfficiencyMicro-
+            threeActual.State.HumanEfficiency!.ReadProductionEfficiency(
+                threeActual.State.Workers.Workers.Single(w=>w.Id==d.Worker),threeActual.State.Revision)));
+        _output.WriteLine($"TPD5C markets={threePaths.Nodes.Count} arms={three.Options.Count} quotes={three.QuoteCount} checks={three.BuyerChecks} bound={three.BuyerCheckBound} forecast_first_result={firstForecast.OperatingResultScaled} actual_first_result={threeFinance.ObservedOperatingResultScaled!.Value} max_h_error={hError} native_supply_demand_exact=true");
         Assert.Same(opening,genesis.Current);
         Assert.Equal(0UL,opening.Revision);
     }
