@@ -154,14 +154,14 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
                 {
                     var choices=items.Select(i=>new SuefLocalGrowthChoice(SuefLocalGrowthSurplus.Role(i),i,
                         Technical(residents[0],i,step.Origin))).ToArray();
-                    var rows=items.Select(i=>new SuefLocalGrowthCommodity(i,
+                    var localRows=items.Select(i=>new SuefLocalGrowthCommodity(i,
                         residents.Aggregate(0UL,(sum,w)=>checked(sum+(ulong)((UInt128)w.DemandMultiplierMicro*intensity[i]/whole))),
                         0UL,intensity[i],0UL)).ToArray();
                     var people=residents.Select(w=>new SuefAllocationPreviewResident(w.Id,occupations[w.Id],h[w.Id])).ToArray();
                     int offset=(int)((opening.Revision+(ulong)turn)%(ulong)people.Length);
                     foreach(var selected in people.Skip(offset).Concat(people.Take(offset)).Select(p=>p.Worker).ToArray())
                     {
-                        var reconciled=rows.Select(row=>row with {ExistingSupplyMicro=people.Where(p=>p.Item==row.Item)
+                        var reconciled=localRows.Select(row=>row with {ExistingSupplyMicro=people.Where(p=>p.Item==row.Item)
                             .Aggregate(0UL,(sum,p)=>checked(sum+(ulong)FoundationRootNutritionFixedPoint.ProjectGoods(
                                 choices.Single(c=>c.Item==row.Item).TechnicalOutputMicro,whole,p.EfficiencyMicro)))}).ToArray();
                         var next=SuefAllocationObjectivePreview.Compare(reconciled,choices,people,selected,
