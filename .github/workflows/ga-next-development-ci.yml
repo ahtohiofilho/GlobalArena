@@ -116,6 +116,7 @@ jobs:
               territorial_summary = set()
               territorial_capital = set()
               territorial_bilateral = set()
+              territorial_network = set()
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
@@ -125,6 +126,8 @@ jobs:
                               territorial_cases.add(line.strip())
                           if line.strip().startswith('TPD3H RESULT '):
                               territorial_summary.add(line.strip())
+                          if line.strip().startswith('TPD5C markets='):
+                              territorial_network.add(line.strip())
                           if line.strip().startswith('TPD4A CASE '):
                               territorial_bilateral.add(line.strip())
                           if line.strip().startswith('TPD3C funded='):
@@ -322,7 +325,7 @@ jobs:
                       raise SystemExit('J6C4E5C requires one decision reading per native sample')
               for row in sorted(suef_decision_cases):
                   print(row)
-              for group in (territorial_cases, territorial_summary, territorial_capital, territorial_bilateral):
+              for group in (territorial_cases, territorial_summary, territorial_capital, territorial_bilateral, territorial_network):
                   for row in sorted(group):
                       print(row)
               if '.SuefTerritorialTradeNativeTests.' in selected:
@@ -332,6 +335,8 @@ jobs:
                   arms = int(territorial['arms'])
                   if not 2 <= arms <= 4 or len(territorial_cases) != arms:
                       raise SystemExit('TPD3H calibration row count or native budget mismatch')
+                  if len(territorial_network) != 1:
+                      raise SystemExit('TPD5C requires one three-market native reference')
                   if len(territorial_bilateral) != arms:
                       raise SystemExit('TPD4A requires one bilateral reading per native arm')
                   if int(territorial['complete']) + int(territorial['unpriced']) != arms - 1:
