@@ -45,19 +45,33 @@ public sealed class SuefAdjacentEstimatorCalibrationTests
     }
 
     [Fact]
-    public void ObservePredeclaredSeedsAndHorizonsAgainstFiveNativeAlternatives()
+    public void ObservePredeclaredSeedsAndHorizonsAgainstFiveNativeAlternatives()=>
+        Observe("J6C4E4A",new[]{(Seed:20261013UL,Recipe:1U),(Seed:20261014UL,Recipe:1U)},
+            new[]{(Turns:4,Ground:100_000UL,Productive:100_000UL),
+                (Turns:8,Ground:200_000UL,Productive:100_000UL)},true);
+
+    [Fact]
+    public void ObserveViableFounderRecipesWithoutSyntheticPurchases()=>
+        Observe("J6C4E4B",new[]{(Seed:20261012UL,Recipe:2U),(Seed:20261014UL,Recipe:2U),
+            (Seed:20261015UL,Recipe:2U),(Seed:20261014UL,Recipe:4U)},
+            new[]{(Turns:4,Ground:100_000UL,Productive:100_000UL)},false);
+
+    private void Observe(string tag,(ulong Seed,uint Recipe)[] worlds,
+        (int Turns,ulong Ground,ulong Productive)[] variants,bool requireAnchor)
     {
-        var variants=new[]{(Turns:4,Ground:100_000UL,Productive:100_000UL),
-            (Turns:8,Ground:200_000UL,Productive:100_000UL)};
         int attempted=0,complete=0,refused=0,best=0,expansionBest=0,pairs=0;
         var evaluatedSeeds=new HashSet<ulong>();
+        var evaluatedWorlds=new HashSet<(ulong Seed,uint Recipe)>();
+        int nativePositive=0,estimatedPositive=0,falsePositive=0,falseNegative=0;
+        double pairedEstimateMs=0;
+        long pairedEstimateBytes=0;
         BigInteger maxError=BigInteger.Zero,maxRegret=BigInteger.Zero;
         double estimateMs=0,nativeMs=0;
         long estimateBytes=0,nativeBytes=0;
         bool anchor=false;
-        foreach(ulong seed in new[]{20261013UL,20261014UL})
+        foreach(var (seed,recipe) in worlds)
         {
-            var config=SuefExperimentalStartup.Candidate(seed,48,7,1U);
+            var config=SuefExperimentalStartup.Candidate(seed,48,7,recipe);
             var game=config.Start();var session=game.Session;var owner=config.Human;
             for(int i=0;i<5;i++) game.Player.Advance();
             bool bought=game.Player.TryBuyWorker();
@@ -102,10 +116,10 @@ public sealed class SuefAdjacentEstimatorCalibrationTests
             foreach(var v in variants)
             {
                 attempted++;
-                string key=$"seed={seed} turns={v.Turns} ground_micro={v.Ground} productive_micro={v.Productive}";
+                string key=$"seed={seed} recipe={recipe} turns={v.Turns} ground_micro={v.Ground} productive_micro={v.Productive} opening={opening.Revision} cash_scaled={opening.Treasury.Get(owner).CashScaled}";
                 if(unavailable is not null)
                 {
-                    refused++;_output.WriteLine($"J6C4E4A CASE {key} status={unavailable}");continue;
+                    refused++;_output.WriteLine($"{tag} CASE {key} status={unavailable}");continue;
                 }
                 var step=new SuefFounderStep(owner,workers[1].Id,origin,destination!.Value);
                 long before=GC.GetAllocatedBytesForCurrentThread();
@@ -122,7 +136,7 @@ public sealed class SuefAdjacentEstimatorCalibrationTests
                 {
                     Assert.Null(estimate.CombinedCashDeltaAgainstStayScaled);
                     refused++;_output.WriteLine(FormattableString.Invariant(
-                        $"J6C4E4A CASE {key} status={estimate.Evidence} estimate_ms={ms:F3} estimate_bytes={allocated}"));
+                        $"{tag} CASE {key} status={estimate.Evidence} estimate_ms={ms:F3} estimate_bytes={allocated}"));
                     continue;
                 }
                 before=GC.GetAllocatedBytesForCurrentThread();timer.Restart();
@@ -132,13 +146,19 @@ public sealed class SuefAdjacentEstimatorCalibrationTests
                 long exactAllocated=GC.GetAllocatedBytesForCurrentThread()-before;
                 double exactMs=timer.Elapsed.TotalMilliseconds;
                 nativeMs+=exactMs;nativeBytes+=exactAllocated;
+                pairedEstimateMs+=ms;pairedEstimateBytes+=allocated;
                 BigInteger[] e={0,estimate.IncrementalOperatingResultScaled!.Value,
                     estimate.LogisticsCashDeltaAgainstStayScaled!.Value,estimate.ProductiveCashDeltaAgainstStayScaled!.Value,
                     estimate.CombinedCashDeltaAgainstStayScaled!.Value};
                 BigInteger[] a={0,exact.Bare.IncrementalClosingCashScaled,exact.Logistics.IncrementalCashAgainstStayScaled,
                     exact.Productive.IncrementalCashAgainstStayScaled,exact.IncrementalCashAgainstStayScaled};
                 var rank=Compare(e,a);
-                complete++;evaluatedSeeds.Add(seed);
+                complete++;evaluatedSeeds.Add(seed);evaluatedWorlds.Add((seed,recipe));
+                bool realPositive=a.Skip(1).Max().Sign>0,forecastPositive=e.Skip(1).Max().Sign>0;
+                if(realPositive)nativePositive++;
+                if(forecastPositive)estimatedPositive++;
+                if(forecastPositive && !realPositive)falsePositive++;
+                if(!forecastPositive && realPositive)falseNegative++;
                 if(rank.BestCorrect)best++;
                 if(rank.ExpansionBestCorrect)expansionBest++;
                 pairs+=rank.PairAgreements;
@@ -148,7 +168,7 @@ public sealed class SuefAdjacentEstimatorCalibrationTests
                 Assert.True(estimate.TotalSearchComparisons<=estimate.ComparisonBound);
                 Assert.Same(opening,session.Current);Assert.Same(accepted,session.LatestAccepted);
                 Assert.Equal(count,session.Accepted.Count);
-                if(seed==20261013UL && v.Turns==4)
+                if(requireAnchor && seed==20261013UL && recipe==1U && v.Turns==4)
                 {
                     anchor=true;
                     Assert.True(rank.BestCorrect);Assert.True(rank.ExpansionBestCorrect);
@@ -156,12 +176,12 @@ public sealed class SuefAdjacentEstimatorCalibrationTests
                     Assert.Equal(new BigInteger(-3419511678045000L),a[4]);
                 }
                 _output.WriteLine(FormattableString.Invariant(
-                    $"J6C4E4A CASE {key} status=CompleteConditional estimate={string.Join(",",e)} actual={string.Join(",",a)} predicted_best={rank.PredictedBest} actual_best={rank.ActualBest} best_correct={rank.BestCorrect} expansion_correct={rank.ExpansionBestCorrect} pair_agreements={rank.PairAgreements} regret_scaled={rank.Regret} max_error_scaled={rank.MaximumAbsoluteError} estimate_ms={ms:F3} native_ms={exactMs:F3} estimate_bytes={allocated} native_bytes={exactAllocated} comparisons={estimate.TotalSearchComparisons} bound={estimate.ComparisonBound}"));
+                    $"{tag} CASE {key} status=CompleteConditional estimate={string.Join(",",e)} actual={string.Join(",",a)} predicted_best={rank.PredictedBest} actual_best={rank.ActualBest} best_correct={rank.BestCorrect} expansion_correct={rank.ExpansionBestCorrect} native_positive={realPositive} estimated_positive={forecastPositive} pair_agreements={rank.PairAgreements} regret_scaled={rank.Regret} max_error_scaled={rank.MaximumAbsoluteError} estimate_ms={ms:F3} native_ms={exactMs:F3} estimate_bytes={allocated} native_bytes={exactAllocated} comparisons={estimate.TotalSearchComparisons} bound={estimate.ComparisonBound}"));
             }
         }
-        Assert.True(anchor);
-        Assert.Equal(4,attempted);Assert.Equal(attempted,complete+refused);
+        if(requireAnchor) Assert.True(anchor);
+        Assert.Equal(worlds.Length*variants.Length,attempted);Assert.Equal(attempted,complete+refused);
         _output.WriteLine(FormattableString.Invariant(
-            $"J6C4E4A RESULT attempted={attempted} complete={complete} refused={refused} seeds_evaluated={evaluatedSeeds.Count} best_correct={best} expansion_correct={expansionBest} pair_agreements={pairs} pair_total={10*complete} max_error_scaled={maxError} max_regret_scaled={maxRegret} estimate_ms={estimateMs:F3} native_ms={nativeMs:F3} estimate_bytes={estimateBytes} native_bytes={nativeBytes} unchanged=true"));
+            $"{tag} RESULT attempted={attempted} complete={complete} refused={refused} seeds_evaluated={evaluatedSeeds.Count} worlds_evaluated={evaluatedWorlds.Count} native_positive={nativePositive} estimated_positive={estimatedPositive} false_positive={falsePositive} false_negative={falseNegative} best_correct={best} expansion_correct={expansionBest} pair_agreements={pairs} pair_total={10*complete} max_error_scaled={maxError} max_regret_scaled={maxRegret} estimate_ms={estimateMs:F3} native_ms={nativeMs:F3} estimate_bytes={estimateBytes} native_bytes={nativeBytes} paired_estimate_ms={pairedEstimateMs:F3} paired_estimate_bytes={pairedEstimateBytes} unchanged=true"));
     }
 }
