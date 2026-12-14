@@ -103,6 +103,10 @@ jobs:
               suef_adjacent_allocation_shadow = set()
               suef_adjacent_sequential = set()
               suef_adjacent_sequential_first = set()
+              suef_opportunity_worlds = set()
+              suef_opportunity_screen = set()
+              suef_opportunity_exact = set()
+              suef_opportunity_summary = set()
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
@@ -146,6 +150,14 @@ jobs:
                               suef_adjacent_sequential.add(line.strip())
                           if line.strip().startswith('J6C4E4D2 FIRST '):
                               suef_adjacent_sequential_first.add(line.strip())
+                          if line.strip().startswith('J6C4E5A WORLD '):
+                              suef_opportunity_worlds.add(line.strip())
+                          if line.strip().startswith('J6C4E5A SCREEN '):
+                              suef_opportunity_screen.add(line.strip())
+                          if line.strip().startswith('J6C4E5A EXACT '):
+                              suef_opportunity_exact.add(line.strip())
+                          if line.strip().startswith('J6C4E5A RESULT '):
+                              suef_opportunity_summary.add(line.strip())
                           if line.strip().startswith('J6C2C3B RESULT '):
                               suef_population.add(line.strip())
                           if line.strip().startswith('J6C2C2 RESULT '):
@@ -256,6 +268,17 @@ jobs:
                   complete = sum('status=CompleteConditional' in row for row in suef_adjacent_sequential)
                   if len(suef_adjacent_sequential) != 2 or len(suef_adjacent_sequential_first) != 4*complete:
                       raise SystemExit('J6C4E4D2 expected both modes and four first-close rows per complete mode')
+              for rows in (suef_opportunity_worlds,suef_opportunity_screen,suef_opportunity_exact,suef_opportunity_summary):
+                  for row in sorted(rows):
+                      print(row)
+              if '.SuefAdjacentOpportunityScreenTests.' in selected:
+                  if len(suef_opportunity_worlds) != 2 or len(suef_opportunity_summary) != 1:
+                      raise SystemExit('J6C4E5A expected two world rows and one summary')
+                  summary = dict(part.split('=',1) for part in next(iter(suef_opportunity_summary)).split()[2:])
+                  if len(suef_opportunity_screen) != int(summary['screened']) or len(suef_opportunity_exact) != int(summary['exact_validated']):
+                      raise SystemExit('J6C4E5A opportunity row count mismatch')
+                  if not 1 <= len(suef_opportunity_exact) <= 4:
+                      raise SystemExit('J6C4E5A native validation budget mismatch')
               expected = (15 if '.FoundationTemporalEconomicJournalGateTests.' in selected else 0) + (4 if '.FoundationMaritimeWorkloadTests.' in selected else 0)
               print(f'R246C5/C6/C7/C8/C9/C10 telemetry rows={len(workload)}; expected {expected} for selected classes.')
               # The dense exact workload is intentionally selected only on
