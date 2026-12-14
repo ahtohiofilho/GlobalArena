@@ -525,7 +525,11 @@ internal sealed class SuefPlayerSession
         _moves=next;
     }
 
-    internal void Advance()
+    internal void Advance()=>AdvanceWithReceipt();
+
+    // Same native publication path, with the existing orchestration
+    // receipt exposed for trusted diagnostics. No second planning pass.
+    internal SuefAiGrowthTurnReceipt AdvanceWithReceipt()
     {
         RequireOpening();
         var result=_demography.Advance(_ai,_moves,funding:_groundFunding,construction:ResolveGroundWork(),productiveFunding:_productiveFunding,
@@ -539,5 +543,6 @@ internal sealed class SuefPlayerSession
         _productiveWork=Array.Empty<SuefPlayerProductiveWork>();
         _groundFunding=Array.Empty<SuefEdgeFundingOrder>();
         _groundWork=Array.Empty<SuefPlayerGroundWork>();
+        return result;
     }
 }
