@@ -13,11 +13,14 @@ internal sealed record SuefAdjacentProductivePlan(CivilizationId Owner,Foundatio
     internal BigInteger InvestmentScaled=>GlobalArenaMoneyScale.FromMoneyMicro(MoneyMicro);
     internal FoundationInventoryDemandSource Source=>FoundationInventoryDemandProjector.Source(Target);
     internal ulong Output(PhysicalWorkerRuntimeRecord worker,PhysicalTacticalTileId node,
-        ulong natural,ulong openingCapital)
+        ulong natural,ulong openingCapital)=>Output(worker.Owner,worker.Commodity,worker.Occupation!.Value,node,natural,openingCapital);
+
+    internal ulong Output(CivilizationId owner,CommodityId item,PhysicalWorkerOccupation occupation,
+        PhysicalTacticalTileId node,ulong natural,ulong openingCapital)
     {
-        if(openingCapital==0UL || worker.Owner!=Owner || node!=Target.Node ||
-            worker.Commodity.Value>8U) return natural;
-        var activity=worker.Occupation switch
+        if(openingCapital==0UL || owner!=Owner || node!=Target.Node ||
+            item.Value>8U) return natural;
+        var activity=occupation switch
         {
             PhysicalWorkerOccupation.Agriculture=>FoundationProductiveActivity.Agriculture,
             PhysicalWorkerOccupation.Forestry=>FoundationProductiveActivity.Forestry,
