@@ -31,7 +31,7 @@ public sealed class SuefCandidateSeedCalibrationDiagnosticsTests
             _output.WriteLine(FormattableString.Invariant($"J6B1 WORLD seed={seed} physical=48 regional=8 owners={owners.Length} setup_ms={setup.Elapsed.TotalMilliseconds:F3}"));
             foreach(var owner in owners)
             {
-                var w=Assert.Single(genesis.Workers.Workers.Where(w=>w.Owner==owner));
+                var w=Assert.Single(genesis.Workers.Workers,w=>w.Owner==owner);
                 var tile=w.TacticalTileId!.Value;
                 var terrain=game.Geography.Surface.TerrainAt(tile.FineStrategicCellId);
                 var quote=session.CurrentProvider.PrimaryProduction!.Quote(tile,w.Occupation!.Value,w.Commodity).WholeTurnOutput;
