@@ -71,8 +71,62 @@ public sealed class SuefTerritorialCapitalNativeTests
         Assert.InRange(surviving,1UL,funded-1UL);
         Assert.Equal(funded,first.State.ProductiveInfrastructure.Read(target).ActivatedCapitalMoneyMicro);
         var refreshed=Predict(first.State);
+        // A fully stationary accepted opening with commissioned but
+        // degraded capital: exercise the general network API, not a
+        // fabricated capital balance or an extra native world.
+        var paths=session.CaptureTerritorialPaths(owner,1,0L,int.MaxValue);
+        Assert.Single(paths.Nodes);
+        Assert.Empty(paths.Read(session,owner));
+        var installedDemand=SuefInstalledDemand.Project(first.State,provider,inventory).Demand;
+        Assert.NotEmpty(installedDemand);
+        var network=SuefTerritorialNetworkPreview.Compare(session,paths,owner,node,founder.Id,40,800L);
+        Assert.Equal(40,network.QuoteCount);
+        Assert.Equal(800L,network.BuyerCheckBound);
+        var isolated=SuefTerritorialObjectivePreview.Compare(first.State,primary,projection,
+            rules.Settlement.Demand,owner,node,founder.Id,40,installedDemand);
+        Assert.Equal(isolated.Options.Select(o=>o.Item).ToArray(),network.Options.Select(o=>o.Item).ToArray());
+        foreach(var option in network.Options)
+        {
+            var local=isolated.Options.Single(o=>o.Item==option.Item);
+            void VerifyProjection(SuefTerritorialNetworkClose actual,SuefLocalGrowthScenario expected)
+            {
+                Assert.Equal(expected.OperatingSurplusScaled,actual.OperatingResultScaled);
+                Assert.Equal(expected.Diets.OrderBy(d=>d.Worker.Value).ToArray(),
+                    actual.Diets.OrderBy(d=>d.Worker.Value).ToArray());
+                foreach(var good in actual.Goods)
+                {
+                    var n=Assert.Single(good.Nodes);
+                    var reference=expected.Goods.Single(g=>g.Item==good.Item);
+                    Assert.Equal(reference.DemandMicro,n.Input.DemandMicro);
+                    Assert.Equal(reference.ReceivedMicro,n.Input.SupplyMicro);
+                    Assert.Equal(reference.ReceivedMicro,n.ReceivedMicro);
+                    Assert.Equal(reference.PriceMicro,n.PriceMicro);
+                    Assert.Equal(reference.Maintenance.BurdenScaled,n.Maintenance.BurdenScaled);
+                }
+            }
+            VerifyProjection(option.First,local.First);
+            VerifyProjection(option.Second,local.Second);
+        }
+        foreach(var row in installedDemand)
+        {
+            var market=network.Options[0].First.Goods.Single(g=>g.Item==row.Commodity).Nodes.Single();
+            ulong residentDemand=first.State.Workers.Workers.Aggregate(0UL,(sum,w)=>checked(sum+
+                (ulong)((UInt128)w.DemandMultiplierMicro*Enum.GetValues<FoundationPhysicalDemandProfile>().Select(p=>rules.Settlement.Demand.IntensityMicroPerWorker(p,row.Commodity)).Distinct().Single()/1_000_000UL)));
+            Assert.Equal(checked(residentDemand+row.DemandMicro),market.Input.DemandMicro);
+        }
+        var margin=BigInteger.Max(BigInteger.Zero,network.Options.Max(o=>o.TwoCloseResultScaled-
+            network.Options[0].TwoCloseResultScaled));
+        var plan=SuefTerritorialSequentialPreview.PlanNetwork(session,paths,owner,new[]{founder.Id},40,800L,margin);
+        Assert.Empty(plan.ProposedOrders);
+        Assert.Equal(network.Options[0].TwoCloseResultScaled,Assert.Single(plan.Steps).AfterScaled);
+        Assert.Same(first.State,session.Current);
+        Assert.Equal(surviving,Stock(session.Current));
         var next=session.Advance(commands);
         Verify(next,refreshed.First);
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialNetworkPreview.Compare(session,paths,owner,node,founder.Id,40,800L));
+        var finance=next.Sustainability!.Finances.Single(f=>f.Owner==owner);
+        Assert.Equal(network.Options[0].First.OperatingResultScaled,finance.OperatingResultScaled);
+        _output.WriteLine($"TPD5E stock={surviving} next_stock={Stock(next.State)} installed_rows={installedDemand.Count} quotes={network.QuoteCount} checks={network.BuyerChecks} forecast_first={network.Options[0].First.OperatingResultScaled} native_first={finance.OperatingResultScaled}");
         var fixedCapitalSupply=frozen.Second.Goods.Single(g=>g.Item==founder.Commodity).ReceivedMicro;
         var actualSupply=refreshed.First.Goods.Single(g=>g.Item==founder.Commodity).ReceivedMicro;
         Assert.True(actualSupply<fixedCapitalSupply);

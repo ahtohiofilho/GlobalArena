@@ -45,9 +45,10 @@ internal static class SuefTerritorialLocalMarginal
     internal static SuefTerritorialMarginalReading Baseline(WorldState opening,SuefPrimaryProduction primary,
         FoundationTerritorialProjection projection,FoundationActivityCommodityDemandPolicy demand,
         CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes,
-        IReadOnlyDictionary<PhysicalWorkerId,CommodityId>? planned=null)
+        IReadOnlyDictionary<PhysicalWorkerId,CommodityId>? planned=null,
+        IReadOnlyList<FoundationPhysicalPresenceDemand>? installed=null)
     {
-        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes,installed:null,planned:planned);
+        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes,installed,planned);
         int work=prepared.Incumbent.Length;
         if(work>maxQuotes)throw new InvalidOperationException("Territorial quote budget exceeded.");
         var current=prepared.Project(prepared.Incumbent);
