@@ -62,6 +62,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal SuefCapitalLossPreviewPolicy? CapitalLossPreviewPolicy { get; }
     internal bool SettleExperimentalMaintenance { get; }
     internal long? LocalNutritionAllocationBudget { get; }
+    internal FoundationTerritorialProjection? TerritorialProduction { get; }
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
     private readonly Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong> _paidRates;
     internal IReadOnlyList<SuefPaidGroundGrant> PaidGroundGrants { get; }
@@ -80,7 +81,7 @@ internal sealed class SuefBoundNaturalLogistics
         uint? marketEventThresholdBasisPoints=null,SuefAutomaticMigrationPolicy? automaticMigration=null,
         SuefPurchasedGrowthPricePolicy? purchasedGrowth=null,FoundationInventoryDemandPolicy? inventoryDemand=null,ulong? capitalTrackingInertiaDenominator=null,
         SuefCapitalLossPreviewPolicy? capitalLossPreviewPolicy=null,bool settleExperimentalMaintenance=false,
-        long? localNutritionAllocationBudget=null)
+        long? localNutritionAllocationBudget=null,FoundationTerritorialProjection? territorialProduction=null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -150,6 +151,12 @@ internal sealed class SuefBoundNaturalLogistics
                 automaticMigration is not null))
             throw new ArgumentException("Local nutrition allocation requires explicit positive work budget, local events and realized maintenance.");
         LocalNutritionAllocationBudget=localNutritionAllocationBudget;
+        if(territorialProduction is not null && (primaryProduction is null ||
+            territorialProduction.PhysicalParameters!=geography.PhysicalIdentity.PhysicalParameters ||
+            automaticIdleAllocation || automaticLocalEvents || automaticMigration is not null || purchasedGrowth is not null ||
+            localNutritionAllocationBudget.HasValue))
+            throw new ArgumentException("Territorial close currently requires matching primary geography and explicit manual laboratory policy without legacy planners or growth.");
+        TerritorialProduction=territorialProduction;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -242,6 +249,7 @@ internal sealed class SuefBoundNaturalLogistics
         CapitalLossPreviewPolicy=source.CapitalLossPreviewPolicy;
         SettleExperimentalMaintenance=source.SettleExperimentalMaintenance;
         LocalNutritionAllocationBudget=source.LocalNutritionAllocationBudget;
+        TerritorialProduction=source.TerritorialProduction;
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _paidRates=terminals; _groundRates=ground;
