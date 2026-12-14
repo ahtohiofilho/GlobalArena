@@ -13,12 +13,14 @@ internal sealed record SuefTerritorialFoodReceipt(CommodityId Item,ulong Produce
 }
 internal sealed record SuefTerritorialAccessCase(uint ExternalRetentionBasisPoints,
     IReadOnlyList<SuefTerritorialFoodReceipt> Food,IReadOnlyList<SuefLocalGrowthDiet> Diets,
-    IReadOnlyList<SuefTerritorialMarginalWorker> NextProduction);
+    IReadOnlyList<SuefTerritorialMarginalWorker> NextProduction,
+    IReadOnlyList<SuefTerritorialMarginalWorker> CurrentProduction);
 internal sealed record SuefTerritorialAccessOption(CommodityId? Item,SuefTerritorialAccessCase Continuity,
     SuefTerritorialAccessCase Stress);
 internal sealed record SuefTerritorialAccessReading(ulong SourceCycle,
     IReadOnlyList<SuefTerritorialFoodObservation> Observations,
-    IReadOnlyList<SuefTerritorialAccessOption> Options,int QuoteCount);
+    IReadOnlyList<SuefTerritorialAccessOption> Options,int QuoteCount,
+    IReadOnlyList<SuefTerritorialMarginalItem> DemandReference);
 
 // Lagged receipt scenarios, not a route forecast, a market solver or a
 // live allocation criterion. External means outside this owner/node market
@@ -92,13 +94,13 @@ internal static class SuefTerritorialAccessPreview
             var h=diets.ToDictionary(d=>d.Worker,d=>d.EfficiencyMicro);
             var next=production.Select(p=>p with {GoodsMicro=checked((ulong)
                 FoundationRootNutritionFixedPoint.ProjectGoods(p.TechnicalOutputMicro,1_000_000UL,h[p.Worker]))}).ToArray();
-            return new(retention,Array.AsReadOnly(food),Array.AsReadOnly(diets),Array.AsReadOnly(next));
+            return new(retention,Array.AsReadOnly(food),Array.AsReadOnly(diets),Array.AsReadOnly(next),production);
         }
         SuefTerritorialAccessOption Option(CommodityId? item,IReadOnlyList<SuefTerritorialMarginalWorker> production)=>
             new(item,Evaluate(production,Basis),Evaluate(production,stressRetention));
         var options=new List<SuefTerritorialAccessOption>{
             Option(selected.Activity==PhysicalWorkerActivity.Producing?selected.Commodity:null,baseline)};
         options.AddRange(ranked.Alternatives.Where(a=>a.IsAdmissible(worker)).Select(a=>Option(a.Item,a.Reading.After)));
-        return new(opening.Revision,Array.AsReadOnly(observed),options.AsReadOnly(),ranked.QuoteCount);
+        return new(opening.Revision,Array.AsReadOnly(observed),options.AsReadOnly(),ranked.QuoteCount,ranked.Alternatives.First().Reading.Items);
     }
 }

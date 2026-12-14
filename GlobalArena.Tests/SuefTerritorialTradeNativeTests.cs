@@ -109,6 +109,31 @@ public sealed class SuefTerritorialTradeNativeTests
             Assert.Equal(stay.Continuity.Food.Single(g=>g.Item==good.Item).ExternalReceivedMicro/2UL,good.ExternalReceivedMicro);
         Assert.InRange(half.Diets.Single().EfficiencyMicro,BigInteger.Zero,actualH);
         Assert.Contains(access.Options.SelectMany(o=>o.Continuity.Food),g=>g.UnobservedLocalRetention && g.ProducedMicro>0UL);
+        var financial=SuefTerritorialFinancialPreview.Compare(session,owner,node,founder.Id,20,0U);
+        Assert.Equal(access.SourceCycle,financial.SourceCycle);
+        Assert.Equal(access.QuoteCount,financial.QuoteCount);
+        Assert.Equal(access.Options.Select(o=>o.Item).ToArray(),financial.Options.Select(o=>o.Item).ToArray());
+        var stayFinance=financial.Options[0];
+        Assert.NotNull(stayFinance.Continuity.OperatingContributionScaled);
+        Assert.NotNull(stayFinance.Stress.OperatingContributionScaled);
+        foreach(var good in stayFinance.Continuity.Goods)
+        {
+            var interrupted=stayFinance.Stress.Goods.Single(g=>g.Item==good.Item);
+            Assert.Equal(good.GrossScaled,interrupted.GrossScaled);
+            Assert.Equal(good.FreightScaled,interrupted.FreightScaled);
+            Assert.Equal(good.TollsScaled,interrupted.TollsScaled);
+            Assert.True(interrupted.ReceivedMicro<=good.ReceivedMicro);
+        }
+        foreach(var o in financial.Observations)
+        {
+            var row=reading.Rows.Single(r=>r.Node==node && r.Item==o.Item);
+            var priorFinance=SuefTerritorialFinancialPreview.Project(o,(ulong)row.DemandMicro,o.ProducedMicro,10_000U);
+            Assert.Equal(row.OperatingContributionBeforeTollIncomeScaled,priorFinance.OperatingContributionScaled);
+            Assert.Equal(row.PhysicalFreightScaled,priorFinance.FreightScaled);
+            Assert.Equal(row.ExternalTollsPaidScaled,priorFinance.TollsScaled);
+        }
+        Assert.Contains(financial.Options.SelectMany(o=>o.Continuity.Goods),
+            g=>g.UnobservedLocalRetention && g.ProducedMicro>0UL);
         Assert.Same(first.State,session.Current);
         Assert.Same(first,session.LatestAccepted);
         var second=session.Advance(commands);
@@ -129,4 +154,34 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Same(opening,genesis.Current);
         Assert.Equal(0UL,opening.Revision);
     }
+    [Fact]
+    public void FrozenFinancialScenarioKeepsUnknownPriceAndSeparatesCosts()
+    {
+        var item=new CommodityId(3U);
+        BigInteger basis=FoundationPhysicalEconomicAccountingProposal.BasisPoints;
+        var observation=new SuefTerritorialFinancialObservation(item,100UL,40UL,20UL,2UL,
+            180*basis,30*basis,6*basis);
+        var full=SuefTerritorialFinancialPreview.Project(observation,100UL,200UL,10_000U);
+        Assert.Equal(80UL,full.LocalSoldMicro);
+        Assert.Equal(120UL,full.OutsideSoldMicro);
+        Assert.Equal(100UL,full.ReceivedMicro);
+        Assert.Equal((BigInteger?)520*basis,full.GrossScaled);
+        Assert.Equal(60*basis,full.FreightScaled);
+        Assert.Equal(12*basis,full.TollsScaled);
+        Assert.Equal((BigInteger?)200*basis,full.MaintenanceScaled);
+        Assert.Equal((BigInteger?)248*basis,full.OperatingContributionScaled);
+        var interrupted=SuefTerritorialFinancialPreview.Project(observation,100UL,200UL,0U);
+        Assert.Equal(80UL,interrupted.ReceivedMicro);
+        Assert.Equal((BigInteger?)288*basis,interrupted.OperatingContributionScaled);
+        var unknown=new SuefTerritorialFinancialObservation(item,0UL,0UL,0UL,null,0,0,0);
+        var newOutput=SuefTerritorialFinancialPreview.Project(unknown,100UL,10UL,10_000U);
+        Assert.True(newOutput.UnobservedLocalRetention);
+        Assert.Null(newOutput.GrossScaled);
+        Assert.Null(newOutput.MaintenanceScaled);
+        Assert.Null(newOutput.OperatingContributionScaled);
+        Assert.Null(new SuefTerritorialFinancialCase(new[]{full,newOutput}).OperatingContributionScaled);
+        Assert.Equal((BigInteger?)BigInteger.Zero,
+            SuefTerritorialFinancialPreview.Project(unknown,100UL,0UL,10_000U).OperatingContributionScaled);
+    }
+
 }
