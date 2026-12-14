@@ -65,13 +65,13 @@ internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
             var reading=SuefLocalPopulationShadow.Read(session,demand,owner,forecastBudget);
             if(reading.Forecast is not {NutritionAware:true} forecast)
                 return Missing(SuefAiGrowthEvidence.UnsupportedProfile) with {PopulationEvidence=reading.Evidence};
-            var quote=new FoundationEconomicOpportunityQuote(FoundationEconomicOpportunityKind.DemographicGrowth,
+            var alignedQuote=new FoundationEconomicOpportunityQuote(FoundationEconomicOpportunityKind.DemographicGrowth,
                 owner.Value,1_000_000UL,money.Value*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro,
                 BigInteger.Zero,forecast.MinimumExpectedScaled);
-            var preferred=FoundationEconomicOpportunityComparison.Choose(new[]{quote},horizonMicro,spendable);
-            var draft=preferred is null?null:session.PrepareGrowthDraft(owner).WithQuantity(1UL);
+            var alignedPreferred=FoundationEconomicOpportunityComparison.Choose(new[]{alignedQuote},horizonMicro,spendable);
+            var alignedDraft=alignedPreferred is null?null:session.PrepareGrowthDraft(owner).WithQuantity(1UL);
             return new(SuefAiGrowthEvidence.CompleteConditional,Array.Empty<SuefAiBirthNodeEstimate>(),
-                quote,preferred,draft,PopulationEvidence:reading.Evidence,PopulationForecast:forecast);
+                alignedQuote,alignedPreferred,alignedDraft,PopulationEvidence:reading.Evidence,PopulationForecast:forecast);
         }
         if(localSurplusGrowth && provider.InventoryDemand is not null)
         {
