@@ -394,6 +394,46 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(step,before,duration,baseline,expanded);
     }
 
+    // Three matched alternatives: ordinary stay, bare adjacent expansion,
+    // and expansion with one new funded terrestrial crossing. A different
+    // retained resident builds; the colonist follows the ordinary calendar.
+    internal SuefColonizationLogisticsComparison CompareAdjacentColonizationWithLogistics(
+        SuefFounderStep step,PhysicalWorkerId builder,ulong moneyMicro,int turns,
+        System.Numerics.BigInteger minimumCashScaled)
+    {
+        if(turns is <1 or >8 || moneyMicro==0UL || minimumCashScaled.Sign<0)
+            throw new ArgumentException("Require bounded horizon, positive investment and nonnegative cash reserve.");
+        var opening=Current;
+        if(_previous is null || !ReferenceEquals(_previous.State,opening) ||
+            _provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } rate)
+            throw new InvalidOperationException("Logistics scenario requires an accepted opening and construction policy.");
+        var resident=opening.Workers.Workers.SingleOrDefault(w=>w.Id==builder);
+        if(builder==step.Worker || resident is null || resident.Owner!=step.Owner ||
+            resident.TacticalTileId!=step.Origin ||
+            resident.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other))
+            throw new ArgumentException("Require a separate own stationary source builder.");
+        var crossing=_physical.QuoteTimedStep(step);
+        var edge=crossing.Edge;
+        if(!_physical.IsKnownConstructionSite(step.Owner,edge,step.Origin) ||
+            opening.Constructions.Projects.Any(p=>p.Edge==edge && !p.SuefRiverBank.HasValue))
+            throw new ArgumentException("Initial investment scenario requires a known crossing without a previous ground project.");
+        var cost=GlobalArenaMoneyScale.FromMoneyMicro(moneyMicro);
+        if(opening.Treasury.Get(step.Owner).CashScaled-minimumCashScaled<cost)
+            throw new InvalidOperationException("Investment exceeds spendable opening cash.");
+        ulong requiredWork=FoundationConstructionWorkPolicy.RequiredWorkMicro(moneyMicro,rate);
+        var funding=new SuefEdgeFundingOrder(step.Owner,edge,moneyMicro);
+        ulong projectId=opening.Constructions.Projects.Count==0?1UL:
+            checked(opening.Constructions.Projects.Max(p=>p.Id)+1UL);
+        var before=_previous.Hash;
+        var comparison=CompareAdjacentColonization(step,turns);
+        var invested=new SuefConsecutiveEconomicSession(this);
+        var alternative=SuefColonizationLogisticsComparison.Run(invested,step,builder,funding,
+            projectId,requiredWork,turns);
+        if(!ReferenceEquals(Current,opening) || _previous.Hash!=before)
+            throw new InvalidOperationException("Detached investment comparison changed the source opening.");
+        return new(comparison,funding,builder,requiredWork,alternative);
+    }
+
     internal void WriteOpening(Stream destination) =>
         SuefExplorationReplayArchive.Write(destination,_opening);
 
