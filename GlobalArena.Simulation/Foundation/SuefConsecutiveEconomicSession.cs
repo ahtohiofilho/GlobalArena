@@ -547,9 +547,19 @@ internal sealed class SuefConsecutiveEconomicSession
         return EstimateAdjacentColonizationCore(step,turns,maxSearchComparisons,builder,moneyMicro,minimumCashScaled);
     }
 
+    internal SuefAdjacentColonizationTrajectory EstimateAdjacentColonizationWithProductive(
+        SuefFounderStep step,FoundationProductiveTarget target,ulong moneyMicro,int turns,long maxSearchComparisons,
+        System.Numerics.BigInteger minimumCashScaled)
+    {
+        if(moneyMicro==0UL || minimumCashScaled.Sign<0 || !target.IsValid ||
+            target.Node!=step.Target || target.Mineral.HasValue)
+            throw new ArgumentException("Require positive investment, nonnegative reserve and basic destination target.");
+        return EstimateAdjacentColonizationCore(step,turns,maxSearchComparisons,null,moneyMicro,minimumCashScaled,target);
+    }
+
     private SuefAdjacentColonizationTrajectory EstimateAdjacentColonizationCore(
         SuefFounderStep step,int turns,long maxSearchComparisons,PhysicalWorkerId? builder,
-        ulong moneyMicro,System.Numerics.BigInteger minimumCashScaled)
+        ulong moneyMicro,System.Numerics.BigInteger minimumCashScaled,FoundationProductiveTarget? target=null)
     {
         if(turns is <1 or >8) throw new ArgumentOutOfRangeException(nameof(turns));
         if(maxSearchComparisons<=0L) throw new ArgumentOutOfRangeException(nameof(maxSearchComparisons));
@@ -599,7 +609,7 @@ internal sealed class SuefConsecutiveEconomicSession
         var items=_settlement.Demand.Commodities.OrderBy(i=>i.Value).ToArray();
         if(items.Length is not (8 or 20) || items.Any(i=>_policy.Cargo.CargoMicro(i,1_000_000UL)!=1_000_000UL))
             return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
-        long bound=checked((builder.HasValue?3L:2L)*turns*items.Length*SuefTwoNodeCommodityEstimator.MaxComparisonsPerCommodity);
+        long bound=checked((builder.HasValue || target.HasValue?3L:2L)*turns*items.Length*SuefTwoNodeCommodityEstimator.MaxComparisonsPerCommodity);
         if(bound>maxSearchComparisons)
             return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.WorkBudgetExceeded);
         var intensity=new Dictionary<CommodityId,ulong>();
@@ -636,10 +646,23 @@ internal sealed class SuefConsecutiveEconomicSession
                 FoundationConstructionWorkPolicy.RequiredWorkMicro(moneyMicro,workRate),provider.NaturalStock(crossing.Edge),
                 _policy.PenaltyMicro,residual,surcharge,provider.InventoryDemand!,provider.CapitalLossPreviewPolicy);
         }
+        SuefAdjacentProductivePlan? productivePlan=null;
+        if(target is { } t)
+        {
+            if(!_physical.Knowledge(step.Owner).KnownTiles.Contains(t.Node) || !primary.SupportsTarget(t))
+                throw new ArgumentException("Require known viable destination target.");
+            if(items.Length!=20 || provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } productiveWorkRate)
+                return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
+            if(opening.Treasury.Get(step.Owner).CashScaled-minimumCashScaled<GlobalArenaMoneyScale.FromMoneyMicro(moneyMicro))
+                return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.InsufficientCash);
+            ulong reference=primary.CapitalReferences().Single(r=>r.Activity==t.Activity && !r.Mineral.HasValue).ConstructionMoneyMicro;
+            productivePlan=new(step.Owner,t,moneyMicro,FoundationConstructionWorkPolicy.RequiredWorkMicro(moneyMicro,productiveWorkRate),
+                reference,provider.InventoryDemand!,provider.CapitalLossPreviewPolicy);
+        }
         uint tax=_settlement.TaxRates.Single(t=>t.Civilization==step.Owner).GrossRevenueBasisPoints;
         ulong duration=_time.DurationMicro(crossing.Effort);
         var estimate=SuefAdjacentColonizationTrajectory.Project(opening,primary,residents,step,items,intensity,
-            duration,rate,tax,bound,turns,plan);
+            duration,rate,tax,bound,turns,plan,productivePlan);
         if(!ReferenceEquals(Current,opening) || !ReferenceEquals(_previous,previous))
             throw new InvalidOperationException("Estimate changed accepted opening.");
         return estimate;
