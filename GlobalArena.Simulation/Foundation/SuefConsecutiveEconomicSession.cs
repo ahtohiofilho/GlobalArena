@@ -527,18 +527,23 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(logistics,production,combined);
     }
 
-    // One candidate, one conditional close. No fork, path search, global
+    // One candidate, bounded conditional trajectory. No fork, path search, global
     // market or new orders. The native scope and fixed-rate quote are
     // checked before any destination production estimate.
     internal SuefAdjacentColonizationEstimate EstimateAdjacentColonizationFirstClose(
-        SuefFounderStep step,long maxSearchComparisons)
+        SuefFounderStep step,long maxSearchComparisons)=>
+        EstimateAdjacentColonizationTrajectory(step,1,maxSearchComparisons).FirstClose();
+
+    internal SuefAdjacentColonizationTrajectory EstimateAdjacentColonizationTrajectory(
+        SuefFounderStep step,int turns,long maxSearchComparisons)
     {
+        if(turns is <1 or >8) throw new ArgumentOutOfRangeException(nameof(turns));
         if(maxSearchComparisons<=0L) throw new ArgumentOutOfRangeException(nameof(maxSearchComparisons));
         var opening=Current;
         var previous=_previous;
         var provider=_provider;
         if(previous is null || !ReferenceEquals(previous.State,opening))
-            return SuefAdjacentColonizationEstimate.Missing(SuefAdjacentEstimateEvidence.NoAcceptedClose);
+            return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.NoAcceptedClose);
         var worker=opening.Workers.Workers.SingleOrDefault(w=>w.Id==step.Worker);
         if(worker is null || worker.Owner!=step.Owner || worker.TacticalTileId!=step.Origin ||
             worker.Activity!=PhysicalWorkerActivity.Producing)
@@ -548,7 +553,7 @@ internal sealed class SuefConsecutiveEconomicSession
             !provider.SettleExperimentalMaintenance || provider.AutomaticMigration is not null ||
             opening.HumanEfficiency is not {AppliesToProduction:true} ||
             opening.EdgeTravels.Pending.Count!=0 || worker.Commodity.Value>8U)
-            return SuefAdjacentColonizationEstimate.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
+            return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
         var residents=opening.Workers.Workers.Where(w=>w.Owner==step.Owner).OrderBy(w=>w.Id.Value).ToArray();
         var ids=residents.Select(w=>w.Id).ToHashSet();
         var topology=provider.Geography.Surface.Source.World.PhysicalTopology;
@@ -571,25 +576,25 @@ internal sealed class SuefConsecutiveEconomicSession
             previous.Maintenance is null ||
             previous.Maintenance.Buckets.Any(b=>(b.Owner==step.Owner || b.Node==step.Origin || b.Node==step.Target) &&
                 b.Shares.Any(s=>!s.Asset.Worker.HasValue)))
-            return SuefAdjacentColonizationEstimate.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
+            return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
         var slices=previous.Witness.Timeline.ToLookup(s=>s.Worker);
         if(residents.Any(w=>!slices[w.Id].Any() || slices[w.Id].Any(s=>s.Node!=step.Origin ||
             s.Activity!=PhysicalWorkerActivity.Producing) ||
             slices[w.Id].Aggregate(0UL,(sum,s)=>checked(sum+s.DurationMicro))!=1_000_000UL))
-            return SuefAdjacentColonizationEstimate.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
+            return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
         var items=_settlement.Demand.Commodities.OrderBy(i=>i.Value).ToArray();
         if(items.Length is not (8 or 20) || items.Any(i=>_policy.Cargo.CargoMicro(i,1_000_000UL)!=1_000_000UL))
-            return SuefAdjacentColonizationEstimate.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
-        long bound=checked(2L*items.Length*SuefTwoNodeCommodityEstimator.MaxComparisonsPerCommodity);
+            return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
+        long bound=checked(2L*turns*items.Length*SuefTwoNodeCommodityEstimator.MaxComparisonsPerCommodity);
         if(bound>maxSearchComparisons)
-            return SuefAdjacentColonizationEstimate.Missing(SuefAdjacentEstimateEvidence.WorkBudgetExceeded);
+            return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.WorkBudgetExceeded);
         var intensity=new Dictionary<CommodityId,ulong>();
         foreach(var item in items)
         {
             var values=Enum.GetValues<FoundationPhysicalDemandProfile>()
                 .Select(p=>_settlement.Demand.IntensityMicroPerWorker(p,item)).Distinct().ToArray();
             if(values.Length!=1 || values[0]==0UL)
-                return SuefAdjacentColonizationEstimate.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
+                return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
             intensity.Add(item,values[0]);
         }
         // Same frozen direct natural ground quote and historical additive
@@ -606,8 +611,8 @@ internal sealed class SuefConsecutiveEconomicSession
             history.ReadSurcharges().GetValueOrDefault(resource).Forward);
         uint tax=_settlement.TaxRates.Single(t=>t.Civilization==step.Owner).GrossRevenueBasisPoints;
         ulong duration=_time.DurationMicro(crossing.Effort);
-        var estimate=SuefAdjacentColonizationEstimate.Project(opening,primary,residents,step,items,intensity,
-            duration,rate,tax,bound);
+        var estimate=SuefAdjacentColonizationTrajectory.Project(opening,primary,residents,step,items,intensity,
+            duration,rate,tax,bound,turns);
         if(!ReferenceEquals(Current,opening) || !ReferenceEquals(_previous,previous))
             throw new InvalidOperationException("Estimate changed accepted opening.");
         return estimate;
