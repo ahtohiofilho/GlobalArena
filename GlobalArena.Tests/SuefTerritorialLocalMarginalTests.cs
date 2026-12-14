@@ -115,6 +115,57 @@ public sealed class SuefTerritorialLocalMarginalTests
         Assert.Equal(3_750_007UL,pooled);
         Assert.NotEqual(pooled,expected);
         Assert.Equal(expected,crop.DemandMicro);
+        // Both closes reuse the exact technical quotes of their own
+        // assignment; only actual food-derived H changes in close two.
+        SuefTerritorialObjectiveReading Objectives(int budget,
+            IReadOnlyList<FoundationPhysicalPresenceDemand>? installed=null)=>
+            SuefTerritorialObjectivePreview.Compare(opening,primary,projection,rules.Settlement.Demand,
+                first.Owner,node,idle.Id,budget,installed);
+        Assert.Throws<InvalidOperationException>(()=>Objectives(61));
+        var objectives=Objectives(62);
+        Assert.Equal(62,objectives.QuoteCount);
+        Assert.Null(objectives.Options[0].Item);
+        Assert.Equal(1+ranked.Alternatives.Count(a=>a.IsAdmissible(idle.Id)),objectives.Options.Count);
+        foreach(var option in objectives.Options)
+        {
+            var production=option.Item is { } chosen?
+                ranked.Alternatives.Single(a=>a.Item==chosen).Reading.After:estimate.Before;
+            var nextH=option.First.Diets.ToDictionary(d=>d.Worker,d=>d.EfficiencyMicro);
+            Assert.Equal(3,nextH.Count);
+            foreach(var good in option.First.Goods)
+            {
+                var producers=production.Where(w=>w.Item==good.Item).ToArray();
+                Assert.Equal(producers.Aggregate(0UL,(sum,w)=>checked(sum+w.GoodsMicro)),good.ReceivedMicro);
+                ulong expectedSecond=producers.Aggregate(0UL,(sum,w)=>checked(sum+(ulong)
+                    FoundationRootNutritionFixedPoint.ProjectGoods(w.TechnicalOutputMicro,1_000_000UL,nextH[w.Worker])));
+                Assert.Equal(expectedSecond,option.Second.Goods.Single(g=>g.Item==good.Item).ReceivedMicro);
+            }
+            Assert.Equal(option.First.GrossScaled-option.First.MaintenanceScaled,option.First.OperatingSurplusScaled);
+            Assert.Equal(option.Second.GrossScaled-option.Second.MaintenanceScaled,option.Second.OperatingSurplusScaled);
+        }
+        Assert.Equal(objectives.Options.Max(o=>o.First.GrossScaled),objectives.Gross.First.GrossScaled);
+        Assert.Equal(objectives.Options.Max(o=>o.TwoCloseSurplus),objectives.TwoCloseSurplus.TwoCloseSurplus);
+        Assert.Equal(objectives.Options.Min(o=>o.ZeroNextH),objectives.NutritionAware.ZeroNextH);
+        var stone=new CommodityId(2U);
+        var withInstalled=Objectives(62,new[]{new FoundationPhysicalPresenceDemand(first.Owner,node,stone,100_000UL)});
+        Assert.Equal(100_000UL+objectives.Options[0].First.Goods.Single(g=>g.Item==stone).DemandMicro,
+            withInstalled.Options[0].First.Goods.Single(g=>g.Item==stone).DemandMicro);
+        Assert.Throws<ArgumentException>(()=>Objectives(62,new[]{
+            new FoundationPhysicalPresenceDemand(first.Owner,node,first.Commodity,1UL)}));
+
+        // Original single-founder node: abandoning all crops for a viable
+        // nonfood occupation yields no local food and zero next H.
+        var single=SuefTerritorialObjectivePreview.Compare(game.Session.Current,primary,projection,
+            rules.Settlement.Demand,first.Owner,node,first.Id,20);
+        Assert.Equal(first.Commodity,single.Options[0].Item);
+        Assert.True(single.Options[0].First.Diets.Single().EfficiencyMicro.Sign>0);
+        var nonfood=single.Options.Where(o=>o.Item is { } i && (i.Value<3U || i.Value>8U)).ToArray();
+        Assert.NotEmpty(nonfood);
+        Assert.All(nonfood,o=>{
+            Assert.Equal(1,o.ZeroNextH);
+            Assert.All(o.Second.Goods,g=>Assert.Equal(0UL,g.ReceivedMicro));
+        });
+        Assert.Equal(0,single.NutritionAware.ZeroNextH);
         Assert.Same(opening,genesis.Current);
         Assert.Equal(0UL,opening.Revision);
     }
