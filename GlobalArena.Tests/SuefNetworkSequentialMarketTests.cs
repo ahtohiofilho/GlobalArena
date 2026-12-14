@@ -83,4 +83,23 @@ public sealed class SuefNetworkSequentialMarketTests
         var badRates=new Dictionary<(PhysicalTacticalTileId,PhysicalTacticalTileId),ulong>{{(a,Node(4UL)),0UL}};
         Assert.Throws<ArgumentException>(()=>SuefNetworkSequentialMarket.Evaluate(Item,Owner,input,badRates,100U,6L));
     }
+    [Fact]
+    public void SparseMaintenanceMarketDoesNotCreateDemandForAbsentGoods()
+    {
+        var a=Node(1UL);var b=Node(2UL);var c=Node(3UL);
+        var rates=new Dictionary<(PhysicalTacticalTileId,PhysicalTacticalTileId),ulong>{{(a,b),0UL},{(a,c),0UL}};
+        var input=new[]{new SuefNetworkCommodityNode(a,1_000_000UL,1_000_000UL),
+            new SuefNetworkCommodityNode(b,500_000UL,0UL),new SuefNetworkCommodityNode(c,0UL,0UL)};
+        var result=Assert.IsType<SuefNetworkCommodityEstimate>(SuefNetworkSequentialMarket.Evaluate(Item,Owner,input,rates,100U,3L));
+        Assert.True(result.Nodes.Single(n=>n.Input.Node==b).ReceivedMicro>0UL);
+        var absent=result.Nodes.Single(n=>n.Input.Node==c);
+        Assert.Equal(0UL,absent.ReceivedMicro);
+        Assert.Null(absent.PriceMicro);
+        Assert.Equal(BigInteger.Zero,absent.Maintenance.BurdenScaled);
+        Assert.DoesNotContain(result.Shipments,s=>s.Target==c);
+        Assert.Equal(3L,result.BuyerChecks);
+        Assert.Throws<ArgumentException>(()=>SuefNetworkSequentialMarket.Evaluate(Item,Owner,
+            input.Select(n=>n.Node==c?n with {SupplyMicro=1UL}:n).ToArray(),rates,100U,6L));
+    }
+
 }
