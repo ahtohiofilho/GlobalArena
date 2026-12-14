@@ -39,6 +39,9 @@ internal static class SuefLocalNutritionAllocation
         }
     }
 
+    internal static BigInteger RequiredWork(int residents,int commodities,int candidates)
+        =>(BigInteger)2*residents*commodities*(commodities+1)*candidates;
+
     internal static IReadOnlyDictionary<PhysicalTacticalTileId,NodePlan> Create(
         WorldState opening,SuefPrimaryProduction primary,IReadOnlyDictionary<CommodityId,ulong> intensity,
         IReadOnlyList<PhysicalWorkerRuntimeRecord> candidates,IReadOnlySet<PhysicalWorkerId> excluded,
@@ -102,7 +105,7 @@ internal static class SuefLocalNutritionAllocation
             // Upper bound in modeled resident/commodity option pairs, not
             // milliseconds. Admit an entire node or none; never partly apply
             // two different objectives to workers in the same local market.
-            var work=(BigInteger)2*local.Length*intensity.Count*(intensity.Count+1)*group.Count();
+            var work=RequiredWork(local.Length,intensity.Count,group.Count());
             if(work>budget) continue;
             var choices=intensity.Keys.OrderBy(i=>i.Value).Select(item=>
             {
