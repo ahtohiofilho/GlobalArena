@@ -6,7 +6,7 @@ namespace GlobalArena.Simulation.Foundation;
 
 internal enum SuefAdjacentEstimateEvidence
 {
-    CompleteConditional,NoAcceptedClose,UnsupportedScope,WorkBudgetExceeded,NoAdmissibleAllocation
+    CompleteConditional,NoAcceptedClose,UnsupportedScope,WorkBudgetExceeded,NoAdmissibleAllocation,InsufficientCash
 }
 
 internal sealed record SuefAdjacentEstimateArm(IReadOnlyList<SuefTwoNodeCommodityEstimate> Commodities)
