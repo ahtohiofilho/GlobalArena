@@ -39,6 +39,11 @@ internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
         var account=opening.PurchasedDemography.Get(owner);
         var money=price.QuoteBatchWithinBudget(account,1UL,spendable/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
         if(money is null) return Missing(SuefAiGrowthEvidence.InsufficientCash);
+        // Gross-based growth forecasts are not consistent with the opt-in
+        // nutrition allocation. Until its matching forecast is installed,
+        // do not authorize a purchase or compare stale economic alternatives.
+        if(provider.LocalNutritionAllocationBudget.HasValue)
+            return new(SuefAiGrowthEvidence.UnsupportedProfile,Array.Empty<SuefAiBirthNodeEstimate>(),null,null,null);
         if(localSurplusGrowth && provider.InventoryDemand is not null)
         {
             // Do not compare incomparable gross-based alternatives to this
