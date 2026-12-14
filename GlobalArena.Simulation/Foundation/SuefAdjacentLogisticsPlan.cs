@@ -29,7 +29,7 @@ internal sealed record SuefAdjacentLogisticsPlan(PhysicalWorkerId Builder,Civili
 
     internal SuefCapitalDegradationResponse.Step? Degrade(ulong openingCapital,
         IReadOnlyDictionary<CommodityId,ulong> need,IReadOnlyList<SuefTwoNodeCommodityEstimate> market,
-        SuefCapitalDegradationResponse.Carry? carry)
+        SuefCapitalDegradationResponse.Carry? carry,IReadOnlyDictionary<CommodityId,ulong>? destinationNeed=null)
     {
         if(openingCapital==0UL || Loss is not {ApplyExperimentalLoss:true} policy) return null;
         // Native asset shares are proportional to each endpoint's total
@@ -37,15 +37,15 @@ internal sealed record SuefAdjacentLogisticsPlan(PhysicalWorkerId Builder,Civili
         var shares=new List<SuefRealizedMaintenance.Share>();
         foreach(var row in market)
         {
-            ulong demand=need.GetValueOrDefault(row.Input.Item);
-            if(demand==0UL) continue;
-            void Add(PhysicalTacticalTileId node,FoundationRealizedMaintenanceReading m)
+            void Add(PhysicalTacticalTileId node,FoundationRealizedMaintenanceReading m,ulong demand)
             {
+                if(demand==0UL) return;
                 var asset=new SuefRealizedMaintenance.Asset(Owner,node,row.Input.Item,null,null,Edge,null,demand);
                 shares.Add(new(asset,m.DemandMicro,(BigInteger)demand*m.MaintainedMicro,
                     (BigInteger)demand*m.UnmetMicro,demand*m.BurdenScaled));
             }
-            Add(Origin,row.OriginMaintenance);Add(Destination,row.DestinationMaintenance);
+            Add(Origin,row.OriginMaintenance,need.GetValueOrDefault(row.Input.Item));
+            Add(Destination,row.DestinationMaintenance,(destinationNeed??need).GetValueOrDefault(row.Input.Item));
         }
         var materials=SuefSustainabilityPressure.ReadMaterials(shares);
         var weights=materials.Select(m=>new SuefCapitalDegradationResponse.Weight(m.Item,
