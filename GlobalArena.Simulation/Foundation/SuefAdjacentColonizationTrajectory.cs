@@ -41,6 +41,10 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
     internal SuefAdjacentTrajectoryArm? Logistics { get; init; }
     internal SuefAdjacentTrajectoryArm? Productive { get; init; }
     internal SuefAdjacentTrajectoryArm? Combined { get; init; }
+    internal bool SequentialMarket { get; init; }
+    internal long SequentialLotBound { get; init; }
+    internal long SequentialLots=>new[]{Stay,Expand,Logistics,Productive,Combined}.Where(a=>a is not null)
+        .Sum(a=>a!.Turns.Sum(t=>t.Market.Commodities.Sum(c=>(long)c.SequentialLots)));
     internal bool AllocationShadow { get; init; }
     internal long AllocationEvaluationBound { get; init; }
     internal long AllocationEvaluations=>new[]{Stay,Expand,Logistics,Productive,Combined}
@@ -76,7 +80,7 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
     internal static SuefAdjacentColonizationTrajectory Project(WorldState opening,SuefPrimaryProduction primary,
         IReadOnlyList<PhysicalWorkerRuntimeRecord> residents,SuefFounderStep step,
         IReadOnlyList<CommodityId> items,IReadOnlyDictionary<CommodityId,ulong> intensity,
-        ulong duration,ulong rate,uint tax,long bound,int turns,SuefAdjacentLogisticsPlan? plan=null,SuefAdjacentProductivePlan? productivePlan=null,bool allocationShadow=false,long allocationBound=0L)
+        ulong duration,ulong rate,uint tax,long bound,int turns,SuefAdjacentLogisticsPlan? plan=null,SuefAdjacentProductivePlan? productivePlan=null,bool allocationShadow=false,long allocationBound=0L,long sequentialLotBound=0L)
     {
         const ulong whole=1_000_000UL;
         var nutrition=opening.HumanEfficiency!;
@@ -192,8 +196,10 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
                     }
                     a=checked(a+installed.GroundOrigin.GetValueOrDefault(item));
                     b=checked(b+installed.GroundDestination.GetValueOrDefault(item)+installed.ProductiveDestination.GetValueOrDefault(item));
-                    var estimate=SuefTwoNodeCommodityEstimator.Evaluate(new(item,a,b,
-                        supplyA.GetValueOrDefault(item),supplyB.GetValueOrDefault(item)),currentRate,tax);
+                    var input=new SuefTwoNodeCommodityInput(item,a,b,supplyA.GetValueOrDefault(item),supplyB.GetValueOrDefault(item));
+                    var estimate=sequentialLotBound>0L?
+                        SuefTwoNodeSequentialMarket.Evaluate(input,step.Owner,step.Origin,step.Target,currentRate,tax):
+                        SuefTwoNodeCommodityEstimator.Evaluate(input,currentRate,tax);
                     if(estimate is null) return null;
                     rows.Add(estimate);
                 }
@@ -254,7 +260,10 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
         var result=new SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEvidence.CompleteConditional,duration,rate,bound,stay,expand)
         { Logistics=logistics,InvestmentScaled=plan?.InvestmentScaled??BigInteger.Zero,
             Productive=productiveArm,ProductiveInvestmentScaled=productivePlan?.InvestmentScaled??BigInteger.Zero,
-            Combined=combined,AllocationShadow=allocationShadow,AllocationEvaluationBound=allocationBound };
+            Combined=combined,AllocationShadow=allocationShadow,AllocationEvaluationBound=allocationBound,
+            SequentialMarket=sequentialLotBound>0L,SequentialLotBound=sequentialLotBound };
+        if(result.SequentialLots>sequentialLotBound)
+            throw new InvalidOperationException("Conditional market exceeded its sequential lot bound.");
         if(result.AllocationEvaluations>allocationBound)
             throw new InvalidOperationException("Conditional allocation exceeded its evaluation bound.");
         if(result.TotalSearchComparisons>bound)
