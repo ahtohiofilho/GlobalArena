@@ -6,10 +6,11 @@ namespace GlobalArena.Simulation.Foundation;
 // Candidate-only persistence contract. Bump RecipeVersion when candidate
 // world generation, fixed rules or AI planning configuration changes.
 // No compatibility with arbitrary laboratory profiles is implied.
-internal sealed record SuefCandidateRecipe(ulong Seed,int Physical,int Civilizations)
+internal sealed record SuefCandidateRecipe(ulong Seed,int Physical,int Civilizations,
+    uint Version=SuefCandidateSaveFile.RecipeVersion)
 {
     internal SuefExperimentalStartConfiguration Compose()
-        =>SuefExperimentalStartup.Candidate(Seed,Physical,Civilizations);
+        =>SuefExperimentalStartup.Candidate(Seed,Physical,Civilizations,Version);
 }
 
 // Retain the original recipe with the authoritative session. No viewer
@@ -55,7 +56,7 @@ internal static class SuefCandidateSaveFile
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFS1");
     internal const uint FormatVersion=1U;
-    internal const uint RecipeVersion=1U;
+    internal const uint RecipeVersion=2U;
     private const int MaxReplayBytes=256*1024*1024;
     private const int MaxContinuationBytes=8*1024*1024;
     private const int HeaderBytes=40;
@@ -75,7 +76,7 @@ internal static class SuefCandidateSaveFile
         using var header=new MemoryStream(HeaderBytes);
         using(var w=new BinaryWriter(header,Encoding.UTF8,leaveOpen:true))
         {
-            w.Write(Magic);w.Write(FormatVersion);w.Write(RecipeVersion);
+            w.Write(Magic);w.Write(FormatVersion);w.Write(recipe.Version);
             w.Write(recipe.Seed);w.Write(recipe.Physical);w.Write(recipe.Civilizations);
             w.Write(replay.Length);w.Write(continuation.Length);
         }
@@ -100,10 +101,12 @@ internal static class SuefCandidateSaveFile
             }
             var header=Exact(HeaderBytes);
             using var h=new BinaryReader(new MemoryStream(header,writable:false));
-            if(!h.ReadBytes(Magic.Length).SequenceEqual(Magic) || h.ReadUInt32()!=FormatVersion ||
-                h.ReadUInt32()!=RecipeVersion)
-                throw new InvalidDataException("Unsupported SUEF save or candidate recipe version.");
-            var recipe=new SuefCandidateRecipe(h.ReadUInt64(),h.ReadInt32(),h.ReadInt32());
+            if(!h.ReadBytes(Magic.Length).SequenceEqual(Magic) || h.ReadUInt32()!=FormatVersion)
+                throw new InvalidDataException("Unsupported SUEF save format.");
+            uint version=h.ReadUInt32();
+            if(version is not (1U or RecipeVersion))
+                throw new InvalidDataException("Unsupported SUEF candidate recipe version.");
+            var recipe=new SuefCandidateRecipe(h.ReadUInt64(),h.ReadInt32(),h.ReadInt32(),version);
             int replayLength=h.ReadInt32(),continuationLength=h.ReadInt32();
             RequireLengths(replayLength,continuationLength);
             if(source.CanSeek && source.Length-source.Position!=(long)replayLength+continuationLength+DigestBytes)
