@@ -4,7 +4,7 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
-internal sealed record SuefTerritorialMarginalWorker(PhysicalWorkerId Worker,CommodityId Item,ulong GoodsMicro);
+internal sealed record SuefTerritorialMarginalWorker(PhysicalWorkerId Worker,CommodityId Item,ulong GoodsMicro,ulong TechnicalOutputMicro);
 internal sealed record SuefTerritorialMarginalItem(CommodityId Item,ulong DemandMicro,ulong BeforeSupplyMicro,
     ulong AfterSupplyMicro,BigInteger GrossDeltaMicroSquared);
 internal sealed record SuefTerritorialMarginalReading(IReadOnlyList<SuefTerritorialMarginalWorker> Before,
@@ -131,7 +131,7 @@ internal static class SuefTerritorialLocalMarginal
                 var quote=Primary.QuoteTerritorial(Opening,Owner,Node,u.Occupation,u.Item,Projection,loads);
                 ulong goods=FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(Opening,People[u.Worker],
                     quote.WholeTurnOutput,u.EffortMicro);
-                return new SuefTerritorialMarginalWorker(u.Worker,u.Item,goods);
+                return new SuefTerritorialMarginalWorker(u.Worker,u.Item,goods,quote.WholeTurnOutput);
             }).ToArray();
         }
 
