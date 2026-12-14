@@ -116,6 +116,17 @@ internal static class SuefEconomicReplayArchive
         if(provider.SettleExperimentalMaintenance) w.Write("GA-SUEF-EXPERIMENTAL-REALIZED-FINANCE-SIGNED-V2");
         if(provider.LocalNutritionAllocationBudget is { } localBudget)
         { w.Write("GA-SUEF-LOCAL-NUTRITION-ALLOCATION-V1"); w.Write(localBudget); }
+        if(provider.TerritorialProduction is { } territorial)
+        {
+            w.Write("GA-SUEF-TERRITORIAL-PRODUCTION-V1");
+            w.Write(territorial.CapacityMicro);
+            w.Write(territorial.PhysicalParameters.M); w.Write(territorial.PhysicalParameters.N);
+            foreach(uint i in Enumerable.Range(1,20).Select(i=>(uint)i))
+            {
+                var row=territorial.Policy.For(new CommodityId(i));
+                w.Write(row.Item.Value); w.Write(row.ContributionMicro); w.Write(row.ExposureMicro);
+            }
+        }
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 

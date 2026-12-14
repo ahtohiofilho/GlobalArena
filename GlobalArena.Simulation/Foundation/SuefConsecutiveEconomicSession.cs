@@ -318,15 +318,23 @@ internal sealed class SuefConsecutiveEconomicSession
     }
 
     internal SuefMarginalMigrationAssessment AssessMarginalMigration(SuefFounderStep step,ulong horizonMicro,
-        System.Numerics.BigInteger minimumCashScaled)=>
-        SuefMarginalMigrationAssessment.Evaluate(_physical,_previous,_provider,_settlement.Demand,_time,
+        System.Numerics.BigInteger minimumCashScaled)
+    {
+        if(_provider.TerritorialProduction is not null)
+            throw new InvalidOperationException("Migration estimator requires territorial allocation integration.");
+        return SuefMarginalMigrationAssessment.Evaluate(_physical,_previous,_provider,_settlement.Demand,_time,
             step,horizonMicro,minimumCashScaled);
+    }
 
     // Consultative only; command admission remains with the physical calendar.
     internal SuefMigrationAssessment AssessMigration(SuefFounderStep step,ulong horizonMicro,
-        System.Numerics.BigInteger minimumCashScaled)=>
-        SuefMigrationAssessment.Evaluate(_physical,_previous,_provider,_settlement.Demand,_time,
+        System.Numerics.BigInteger minimumCashScaled)
+    {
+        if(_provider.TerritorialProduction is not null)
+            throw new InvalidOperationException("Migration estimator requires territorial allocation integration.");
+        return SuefMigrationAssessment.Evaluate(_physical,_previous,_provider,_settlement.Demand,_time,
             step,horizonMicro,minimumCashScaled);
+    }
 
     internal SuefConsecutiveEconomicSession(Session genesis,SuefPhysicalCalendarPolicy time,
         SuefBoundNaturalLogistics provider,FoundationAuthoritativeEconomicSettlementPolicy settlement,
@@ -580,6 +588,8 @@ internal sealed class SuefConsecutiveEconomicSession
         var opening=Current;
         var previous=_previous;
         var provider=_provider;
+        if(provider.TerritorialProduction is not null)
+            return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
         if(previous is null || !ReferenceEquals(previous.State,opening))
             return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.NoAcceptedClose);
         var worker=opening.Workers.Workers.SingleOrDefault(w=>w.Id==step.Worker);
