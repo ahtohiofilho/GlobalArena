@@ -96,8 +96,10 @@ internal static class SuefTerritorialLocalMarginal
                 .Select(p=>demand.IntensityMicroPerWorker(p,commodity)).Distinct().ToArray();
             if(values.Length!=1 || values[0]==0UL)
                 throw new InvalidOperationException("Require positive occupation-independent demand.");
-            fixedDemand[commodity]=checked((ulong)(people.Aggregate((UInt128)0,(sum,w)=>
-                checked(sum+(UInt128)w.DemandMultiplierMicro*values[0]))/1_000_000UL));
+            // Native temporal demand retains full precision across slices
+            // of each worker/node/item, then rounds before summing workers.
+            fixedDemand[commodity]=people.Aggregate(0UL,(sum,w)=>checked(sum+
+                (ulong)((UInt128)w.DemandMultiplierMicro*values[0]/1_000_000UL)));
         }
         var installedRows=(installed??Array.Empty<FoundationPhysicalPresenceDemand>()).Where(r=>r.Node==node).ToArray();
         if(installedRows.Any(r=>r.Owner!=owner || !fixedDemand.ContainsKey(r.Commodity)) ||
