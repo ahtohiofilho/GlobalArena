@@ -17,6 +17,7 @@ internal sealed record SuefLocalGrowthAllocation(CommodityId? FounderItem,Commod
 internal sealed record SuefLocalGrowthReassessment(SuefLocalGrowthEstimate Frozen,
     SuefLocalGrowthAllocation BaselineReassessed,SuefLocalGrowthAllocation FounderFirst,
     SuefLocalGrowthAllocation NewbornFirst,BigInteger MinimumIncrementalScaled,BigInteger MaximumIncrementalScaled);
+internal sealed record SuefLocalGrowthForward(BigInteger MinimumIncrementalScaled,BigInteger MaximumIncrementalScaled);
 internal sealed record SuefLocalGrowthEstimate(SuefLocalGrowthScenario Baseline,SuefLocalGrowthScenario WithBirth,
     SuefLocalGrowthChoice? Choice,ulong AddedSupplyMicro,BigInteger IncrementalOperatingSurplusScaled);
 
@@ -131,6 +132,32 @@ internal static class SuefLocalGrowthSurplus
         var max=BigInteger.Max(parentFirst.Scenario.OperatingSurplusScaled,childFirst.Scenario.OperatingSurplusScaled)-
             BigInteger.Min(frozen.Baseline.OperatingSurplusScaled,baseline.Scenario.OperatingSurplusScaled);
         return new(frozen,baseline,parentFirst,childFirst,min,max);
+    }
+
+    // Purchase takes place after the current close. Project both possible
+    // current incumbent cases, use the projected closing diet as next H
+    // (also inherited by the newborn), then compare both next local orders.
+    // This remains a local conditional forecast, not an eight-turn solve.
+    internal static SuefLocalGrowthForward ForecastSingleFounder(
+        IReadOnlyList<SuefLocalGrowthCommodity> commodities,IReadOnlyList<SuefLocalGrowthChoice> choices,
+        PhysicalWorkerId founder,PhysicalWorkerId newborn,CommodityId incumbent,BigInteger efficiency,
+        ulong conversion,ulong betaNumerator,ulong betaDenominator)
+    {
+        var current=EvaluateSingleFounderReassessment(commodities,choices,founder,newborn,incumbent,
+            efficiency,conversion,betaNumerator,betaDenominator);
+        var cases=new[]{
+            (Item:incumbent,H:current.Frozen.Baseline.Diets.Single().EfficiencyMicro),
+            (Item:current.BaselineReassessed.FounderItem!.Value,H:current.BaselineReassessed.Scenario.Diets.Single().EfficiencyMicro)
+        }.Distinct();
+        var next=cases.Select(c=>
+        {
+            ulong output=checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(
+                choices.Single(o=>o.Item==c.Item).TechnicalOutputMicro,1_000_000UL,c.H));
+            var rows=commodities.Select(r=>r with {ExistingSupplyMicro=r.Item==c.Item?output:0UL}).ToArray();
+            return EvaluateSingleFounderReassessment(rows,choices,founder,newborn,c.Item,c.H,
+                conversion,betaNumerator,betaDenominator);
+        }).ToArray();
+        return new(next.Min(r=>r.MinimumIncrementalScaled),next.Max(r=>r.MaximumIncrementalScaled));
     }
 
     internal static PhysicalWorkerOccupation Role(CommodityId item)=>item.Value switch
