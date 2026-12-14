@@ -127,6 +127,29 @@ public sealed class SuefMatureOpportunityScreenTests
                         selected.Target,selected.Ground,selected.Productive,selected.Turns,BigInteger.Zero);
                     timer.Stop();
                     var actual=Vector(native);int predicted=Best(selected.Forecast),best=Best(actual);
+                    long allocationBound=SuefAdjacentAllocationShadow.RequiredEvaluations(workers.Length,selected.Turns);
+                    long lotBound=5L*selected.Turns*20*2;
+                    var fixedSequential=session.EstimateAdjacentColonizationWithCombined(selected.Step,workers[0].Id,
+                        selected.Target,selected.Ground,selected.Productive,selected.Turns,100_000L,BigInteger.Zero,0L,lotBound);
+                    var adaptive=session.EstimateAdjacentColonizationWithCombined(selected.Step,workers[0].Id,
+                        selected.Target,selected.Ground,selected.Productive,selected.Turns,100_000L,BigInteger.Zero,allocationBound,lotBound);
+                    Assert.Equal(selected.Forecast,Vector(adaptive));
+                    // Explicit zero reserve and zero stress are diagnostic controls.
+                    var decision=SuefAdjacentDecisionEvidence.Read(fixedSequential,adaptive,BigInteger.Zero,BigInteger.Zero);
+                    var stayError=adaptive.Stay!.OperatingResultScaled-native.Bare.Stay.OperatingResultScaled;
+                    var bareError=adaptive.Expand!.OperatingResultScaled-native.Bare.Expand.OperatingResultScaled;
+                    var groundError=adaptive.LogisticsCashDeltaAgainstStayScaled!.Value-actual[2]+stayError;
+                    var productiveError=adaptive.ProductiveCashDeltaAgainstStayScaled!.Value-actual[3]+stayError;
+                    var combinedError=adaptive.CombinedCashDeltaAgainstStayScaled!.Value-actual[4]+stayError;
+                    Assert.Equal(selected.Forecast[1]-actual[1],bareError-stayError);
+                    if(fixedSequential.Evidence==SuefAdjacentEstimateEvidence.CompleteConditional)
+                    {
+                        Assert.Throws<ArgumentException>(()=>SuefAdjacentDecisionEvidence.Read(
+                            fixedSequential with { Identity=null },adaptive,BigInteger.Zero,BigInteger.Zero));
+                    }
+                    var decisionIndex=(int)(decision.Candidate??SuefAdjacentDecisionArm.Stay);
+                    var decisionRegret=actual[best]-actual[decisionIndex];
+                    _output.WriteLine($"J6C4E5C CASE seed={seed} ordinal={selected.Ordinal} status={decision.Status} candidate={decisionIndex} decision_regret_scaled={decisionRegret} investment_improves_bare={decision.InvestmentImprovesBare} stay_error_scaled={stayError} bare_error_scaled={bareError} ground_error_scaled={groundError} productive_error_scaled={productiveError} combined_error_scaled={combinedError} fixed_status={fixedSequential.Evidence}");
                     var regret=actual[best]-actual[predicted];
                     bool forecastPositive=selected.BestExpansion.Sign>0,realPositive=actual.Skip(1).Max().Sign>0;
                     if(realPositive)positiveNative++;
