@@ -47,6 +47,15 @@ internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInt
     internal IReadOnlyList<FoundationProductiveConstructionProject> OwnProductiveProjects { get; init; }=Array.Empty<FoundationProductiveConstructionProject>();
 }
 
+// Typed in-memory continuation, bound to an exact accepted opening.
+internal sealed record SuefPlayerContinuation(WorldStateHash OpeningHash,CivilizationId Owner,
+    ulong PendingPurchases,IReadOnlyList<SuefFounderStep> Moves,
+    IReadOnlyList<SuefLocalOccupationOrder> Production,
+    IReadOnlyList<SuefProductiveFundingOrder> ProductiveFunding,
+    IReadOnlyList<SuefPlayerProductiveWork> ProductiveWork,
+    IReadOnlyList<SuefEdgeFundingOrder> GroundFunding,
+    IReadOnlyList<SuefPlayerGroundWork> GroundWork,SuefAiContinuation Ai);
+
 /// <summary>UI-neutral single-human session boundary. Trusted composition
 /// supplies the bound session and AI policy once. Presentation cannot
 /// substitute owners, origins, economic receipts or hidden terrain. This
@@ -88,6 +97,64 @@ internal sealed class SuefPlayerSession
     {
         if(!ReferenceEquals(_session.Current,_opening))
             throw new InvalidOperationException("Player session no longer owns its accepted opening.");
+    }
+
+    internal SuefPlayerContinuation CaptureContinuation()
+    {
+        RequireOpening();
+        return new(new CanonicalWorldStateHasher().Compute(_opening),Owner,Growth.PendingQuantity,
+            Array.AsReadOnly(_moves),Array.AsReadOnly(_production),
+            Array.AsReadOnly(_productiveFunding),Array.AsReadOnly(_productiveWork),
+            Array.AsReadOnly(_groundFunding),Array.AsReadOnly(_groundWork),
+            _demography.CaptureFixedContinuation(_ai));
+    }
+
+    // Only a fresh controller is edited. Neither replayed accepted state nor
+    // the original live controller can be modified by a rejected restore.
+    internal static SuefPlayerSession RestoreContinuation(SuefConsecutiveEconomicSession session,
+        CivilizationId owner,IEnumerable<SuefAiGrowthRequest> ai,SuefPlayerContinuation continuation)
+    {
+        ArgumentNullException.ThrowIfNull(continuation);
+        if(continuation.Owner!=owner ||
+            continuation.OpeningHash!=new CanonicalWorldStateHasher().Compute(session.Current))
+            throw new InvalidDataException("Player continuation does not match accepted opening.");
+        var result=new SuefPlayerSession(session,owner,ai);
+        var workers=result._opening.Workers.Workers.Where(w=>w.Owner==owner).Select(w=>w.Id).ToArray();
+        // Funding retains its original ordering, which determines future
+        // project IDs. Re-discover an eligible resident, never trust a saved
+        // provisional project ID or a caller-supplied economic receipt.
+        foreach(var order in continuation.ProductiveFunding)
+        {
+            var worker=workers.FirstOrDefault(w=>result.ProductiveFundingChoices(w).Contains(order.Target));
+            result.QueueProductiveFunding(worker,order.Target,order.MoneyMicro);
+        }
+        foreach(var order in continuation.GroundFunding)
+        {
+            var worker=workers.FirstOrDefault(w=>result.GroundChoices(w)
+                .Any(c=>c.CanFund && c.Edge==order.Edge && c.RiverBank==order.RiverBank));
+            result.QueueGroundFunding(worker,order.Edge,order.MoneyMicro,order.RiverBank);
+        }
+        foreach(var order in continuation.Moves) result.QueueMove(order.Worker,order.Target);
+        foreach(var order in continuation.Production) result.QueueProduction(order.Worker,order.Occupation,order.Commodity);
+        foreach(var order in continuation.ProductiveWork) result.QueueProductiveWork(order.Worker,order.Target);
+        foreach(var order in continuation.GroundWork) result.QueueGroundWork(order.Worker,order.Edge,order.RiverBank);
+        // The existing doubling price and budget bound the number of
+        // successful iterations; the first unavailable purchase rejects.
+        for(ulong i=0;i<continuation.PendingPurchases;i++)
+            if(!result.TryBuyWorker()) throw new InvalidDataException("Pending purchase exceeds restored budget.");
+        result._demography.RestoreFixedContinuation(continuation.Ai,result._ai);
+        var actual=result.CaptureContinuation();
+        if(!actual.Moves.SequenceEqual(continuation.Moves) ||
+            !actual.Production.SequenceEqual(continuation.Production) ||
+            !actual.ProductiveFunding.SequenceEqual(continuation.ProductiveFunding) ||
+            !actual.ProductiveWork.SequenceEqual(continuation.ProductiveWork) ||
+            !actual.GroundFunding.SequenceEqual(continuation.GroundFunding) ||
+            !actual.GroundWork.SequenceEqual(continuation.GroundWork) ||
+            actual.PendingPurchases!=continuation.PendingPurchases ||
+            actual.Ai.HasPriorRequests!=continuation.Ai.HasPriorRequests ||
+            !actual.Ai.DeferredOwners.SequenceEqual(continuation.Ai.DeferredOwners))
+            throw new InvalidDataException("Player continuation differs after native admission.");
+        return result;
     }
 
     // One aggregate per commissioned asset, never an invented allocation
