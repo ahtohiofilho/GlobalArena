@@ -472,6 +472,61 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(comparison,funding,requiredWork,alternative);
     }
 
+    // Five matched alternatives with one shared baseline pair. Combined
+    // funding must fit the same opening treasury, not two separate budgets.
+    internal SuefColonizationCombinedComparison CompareAdjacentColonizationWithCombined(
+        SuefFounderStep step,PhysicalWorkerId builder,FoundationProductiveTarget target,
+        ulong logisticsMoneyMicro,ulong productiveMoneyMicro,int turns,
+        System.Numerics.BigInteger minimumCashScaled)
+    {
+        if(turns is <1 or >8 || logisticsMoneyMicro==0UL || productiveMoneyMicro==0UL ||
+            minimumCashScaled.Sign<0 || !target.IsValid || target.Node!=step.Target || target.Mineral.HasValue)
+            throw new ArgumentException("Require bounded horizon, two positive investments, reserve and basic destination target.");
+        var opening=Current;
+        if(_previous is null || !ReferenceEquals(_previous.State,opening) ||
+            _provider.PrimaryProduction is not { } primary ||
+            _provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } rate)
+            throw new InvalidOperationException("Combined scenario requires accepted opening and construction policy.");
+        var resident=opening.Workers.Workers.SingleOrDefault(w=>w.Id==builder);
+        if(builder==step.Worker || resident is null || resident.Owner!=step.Owner ||
+            resident.TacticalTileId!=step.Origin ||
+            resident.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other))
+            throw new ArgumentException("Require a separate own stationary source builder.");
+        var crossing=_physical.QuoteTimedStep(step);
+        var edge=crossing.Edge;
+        if(!_physical.IsKnownConstructionSite(step.Owner,edge,step.Origin) ||
+            opening.Constructions.Projects.Any(p=>p.Edge==edge && !p.SuefRiverBank.HasValue) ||
+            !_physical.Knowledge(step.Owner).KnownTiles.Contains(target.Node) ||
+            !primary.SupportsTarget(target) || opening.ProductiveInfrastructure.Projects.Any(p=>p.Target==target))
+            throw new ArgumentException("Require known available ground edge and viable basic destination target.");
+        var total=GlobalArenaMoneyScale.FromMoneyMicro(logisticsMoneyMicro)+
+            GlobalArenaMoneyScale.FromMoneyMicro(productiveMoneyMicro);
+        if(opening.Treasury.Get(step.Owner).CashScaled-minimumCashScaled<total)
+            throw new InvalidOperationException("Combined investments exceed shared spendable opening cash.");
+        var ground=new SuefEdgeFundingOrder(step.Owner,edge,logisticsMoneyMicro);
+        var productive=new SuefProductiveFundingOrder(step.Owner,target,productiveMoneyMicro);
+        ulong groundWork=FoundationConstructionWorkPolicy.RequiredWorkMicro(logisticsMoneyMicro,rate);
+        ulong productiveWork=FoundationConstructionWorkPolicy.RequiredWorkMicro(productiveMoneyMicro,rate);
+        ulong groundId=opening.Constructions.Projects.Count==0?1UL:
+            checked(opening.Constructions.Projects.Max(p=>p.Id)+1UL);
+        ulong productiveId=opening.ProductiveInfrastructure.Projects.Count==0?1UL:
+            checked(opening.ProductiveInfrastructure.Projects[^1].Id+1UL);
+        var before=_previous.Hash;
+        var bare=CompareAdjacentColonization(step,turns);
+        var logistics=new SuefColonizationLogisticsComparison(bare,ground,builder,groundWork,
+            SuefColonizationLogisticsComparison.Run(new SuefConsecutiveEconomicSession(this),step,builder,
+                ground,groundId,groundWork,turns));
+        var production=new SuefColonizationProductiveComparison(bare,productive,productiveWork,
+            SuefColonizationProductiveComparison.Run(new SuefConsecutiveEconomicSession(this),step,productive,
+                productiveId,productiveWork,bare.CrossingDurationMicro,turns));
+        var combined=SuefColonizationCombinedComparison.Run(new SuefConsecutiveEconomicSession(this),
+            step,builder,ground,productive,groundId,productiveId,groundWork,productiveWork,
+            bare.CrossingDurationMicro,turns);
+        if(!ReferenceEquals(Current,opening) || _previous.Hash!=before)
+            throw new InvalidOperationException("Detached combined comparison changed the source opening.");
+        return new(logistics,production,combined);
+    }
+
     internal void WriteOpening(Stream destination) =>
         SuefExplorationReplayArchive.Write(destination,_opening);
 
