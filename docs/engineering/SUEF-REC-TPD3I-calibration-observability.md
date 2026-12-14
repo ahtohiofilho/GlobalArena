@@ -1,0 +1,7 @@
+# REC-TPD3I — Territorial calibration observability
+
+Base #1299 eac854d57c50adc7e66717ab644cf60f4ad1d26f: four green workflows, 4/4 focused tests. Structural validation succeeded; forecast accuracy remains unquantified. The focused run 49381539999 contains neither the TPD3H diagnostic rows in its console report nor any retained artifacts. Earlier funded/degraded reference #1294 likewise passed without publishing its numerical diagnostics.
+
+The tests already emit the required rows through ITestOutputHelper. Extend the existing focused TRX report to publish TPD3H CASE/RESULT and TPD3C funded rows. Require one summary, 2–4 distinct arm rows, complete plus unpriced alternative counts equal to arms minus one, and one capital diagnostic when its class is selected. These are telemetry coverage checks, not new economic acceptance thresholds. No change to tests, forecast, canonical kernel, default policies, viewer or save schema. Run only the two existing classes that produce the missing metrics; the isolated native reference and other previously approved regressions are unchanged.
+
+Do not choose a live objective or tune the model until actual numerical evidence is available. Pending: interpret connected errors and stock deterioration, connectivity invalidation, unknown-market discovery, bounded allocation, demographic compatibility, #1285 reconciliation and provincial management. No merge.
