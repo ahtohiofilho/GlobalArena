@@ -180,6 +180,94 @@ public sealed class SuefTerritorialTradeNativeTests
         var contribution=reading.Rows.Where(r=>r.Node==node)
             .Aggregate(BigInteger.Zero,(sum,r)=>sum+r.OperatingContributionBeforeTollIncomeScaled!.Value);
         _output.WriteLine($"TPD3D item={selected.Value} isolated_h=0 connected_h={actualH} isolated_next_supply=0 actual_next_supply={realized} isolated_surplus={specialization.First.OperatingSurplusScaled} actual_node_contribution={contribution}");
+        // Calibration is against actual unchanged-connectivity native
+        // closes, NOT the hypothetical inbound interruption scenario.
+        // Sample at most four distinct arms, chosen deterministically
+        // before any counterfactual: incumbent, best known financial
+        // continuity gain, first unpriced option, first crop alternative.
+        var known=decisions.Options.Skip(1).Where(o=>o.ContinuityGainScaled.HasValue)
+            .OrderByDescending(o=>o.ContinuityGainScaled!.Value).ThenBy(o=>o.Item!.Value.Value).FirstOrDefault();
+        var unknown=decisions.Options.Skip(1).FirstOrDefault(o=>!o.ContinuityGainScaled.HasValue);
+        var crop=decisions.Options.Skip(1).FirstOrDefault(o=>o.Item is { } i && i.Value is >=3U and <=8U);
+        var arms=new[]{unchanged,known,unknown,crop}.Where(o=>o is not null)
+            .Select(o=>o!).DistinctBy(o=>o.Item).ToArray();
+        Assert.InRange(arms.Length,2,4);
+        Assert.Same(unchanged,arms[0]);
+        var liveOpening=session.Current;
+        var liveAccepted=session.LatestAccepted;
+        int liveCount=session.Accepted.Count;
+        BigInteger? baselineLocal=null,baselineCivilization=null,baselineH=null;
+        int complete=0,unpriced=0,financialSignMatches=0,nutritionSignMatches=0;
+        int falseLocalDominance=0,externalityCases=0;
+        BigInteger maxGainError=BigInteger.Zero,maxHErr=BigInteger.Zero;
+        foreach(var arm in arms)
+        {
+            // Each arm reconstructs the same accepted opening by replay.
+            // Never send counterfactual orders to the original session.
+            var fork=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+            var accepted=fork.AdvanceVerified(first.Witness);
+            Assert.Equal(first.Hash,accepted.Hash);
+            var orders=arm.Item==selected?Array.Empty<SuefLocalOccupationOrder>():
+                new[]{new SuefLocalOccupationOrder(owner,founder.Id,node,
+                    SuefLocalGrowthSurplus.Role(arm.Item!.Value),arm.Item.Value)};
+            var a=fork.Advance(commands,occupationOrders:orders);
+            var ea=SuefConnectedEconomy.Read(fork,owner)!;
+            var b=fork.Advance(commands);
+            var eb=SuefConnectedEconomy.Read(fork,owner)!;
+            BigInteger Contribution(SuefConnectedEconomyReading e)=>
+                e.Rows.Where(r=>r.Node==node).Aggregate(BigInteger.Zero,
+                    (sum,r)=>sum+r.OperatingContributionBeforeTollIncomeScaled!.Value);
+            var actualLocal=Contribution(ea)+Contribution(eb);
+            var actualCivilization=ea.ObservedOperatingResultScaled!.Value+eb.ObservedOperatingResultScaled!.Value;
+            var resident=a.State.Workers.Workers.Single(w=>w.Id==founder.Id);
+            var h=a.State.HumanEfficiency!.ReadProductionEfficiency(resident,a.State.Revision);
+            var predictedH=arm.Continuity.NextDiets.Single().EfficiencyMicro;
+            // Technical production at the first close is not approximate;
+            // differences in subsequent output can follow from nutrition.
+            var expected=financial.Options.Single(o=>o.Item==arm.Item).Continuity;
+            foreach(var good in expected.Goods)
+            {
+                var native=ea.Rows.Single(r=>r.Node==node && r.Item==good.Item);
+                Assert.Equal(new BigInteger(good.ProducedMicro),native.ProducedMicro);
+                Assert.Equal(new BigInteger(good.DemandMicro),native.DemandMicro);
+            }
+            if(arm==unchanged)
+            {
+                Assert.Equal(second.Hash,a.Hash);
+                baselineLocal=actualLocal;baselineCivilization=actualCivilization;baselineH=h;
+            }
+            var localGain=actualLocal-baselineLocal!.Value;
+            var civilizationGain=actualCivilization-baselineCivilization!.Value;
+            var hGain=h-baselineH!.Value;
+            var predictedHGain=predictedH-unchanged.Continuity.NextDiets.Single().EfficiencyMicro;
+            maxHErr=BigInteger.Max(maxHErr,BigInteger.Abs(predictedH-h));
+            if(arm!=unchanged)
+            {
+                if(predictedHGain.Sign==hGain.Sign)nutritionSignMatches++;
+                if(localGain!=civilizationGain)externalityCases++;
+                if(arm.ContinuityGainScaled is { } predictedGain)
+                {
+                    complete++;
+                    if(predictedGain.Sign==localGain.Sign)financialSignMatches++;
+                    maxGainError=BigInteger.Max(maxGainError,BigInteger.Abs(predictedGain-localGain));
+                    if(arm.Status==SuefTerritorialDecisionStatus.ConditionalDominance &&
+                        (localGain.Sign<0 || hGain.Sign<0))falseLocalDominance++;
+                }
+                else unpriced++;
+            }
+            Assert.Equal(first.State.Revision+2UL,b.State.Revision);
+            Assert.Equal(3,fork.Accepted.Count);
+            _output.WriteLine($"TPD3H CASE item={arm.Item?.Value??0U} status={arm.Status} forecast_gain={arm.ContinuityGainScaled?.ToString()??"unknown"} actual_local_gain={localGain} actual_civilization_gain={civilizationGain} forecast_h={predictedH} actual_h={h} actual_h_gain={hGain} unobserved_retention={arm.Continuity.UnobservedLocalRetention}");
+        }
+        Assert.Equal(arms.Length-1,complete+unpriced);
+        Assert.InRange(financialSignMatches,0,complete);
+        Assert.InRange(nutritionSignMatches,0,arms.Length-1);
+        Assert.InRange(falseLocalDominance,0,complete);
+        Assert.InRange(externalityCases,0,arms.Length-1);
+        Assert.Same(liveOpening,session.Current);
+        Assert.Same(liveAccepted,session.LatestAccepted);
+        Assert.Equal(liveCount,session.Accepted.Count);
+        _output.WriteLine($"TPD3H RESULT arms={arms.Length} complete={complete} unpriced={unpriced} financial_sign_matches={financialSignMatches} nutrition_sign_matches={nutritionSignMatches} false_local_dominance={falseLocalDominance} externality_cases={externalityCases} max_gain_error_scaled={maxGainError} max_h_error_micro={maxHErr} unchanged=true");
         Assert.Same(opening,genesis.Current);
         Assert.Equal(0UL,opening.Revision);
     }
