@@ -44,9 +44,10 @@ internal static class SuefTerritorialLocalMarginal
     // No synthetic occupation or duplicate technical quote is needed.
     internal static SuefTerritorialMarginalReading Baseline(WorldState opening,SuefPrimaryProduction primary,
         FoundationTerritorialProjection projection,FoundationActivityCommodityDemandPolicy demand,
-        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes)
+        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes,
+        IReadOnlyDictionary<PhysicalWorkerId,CommodityId>? planned=null)
     {
-        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes,installed:null);
+        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes,installed:null,planned:planned);
         int work=prepared.Incumbent.Length;
         if(work>maxQuotes)throw new InvalidOperationException("Territorial quote budget exceeded.");
         var current=prepared.Project(prepared.Incumbent);
@@ -58,9 +59,10 @@ internal static class SuefTerritorialLocalMarginal
     internal static SuefTerritorialActivityRanking Rank(WorldState opening,SuefPrimaryProduction primary,
         FoundationTerritorialProjection projection,FoundationActivityCommodityDemandPolicy demand,
         CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes,
-        IReadOnlyList<FoundationPhysicalPresenceDemand>? installed=null)
+        IReadOnlyList<FoundationPhysicalPresenceDemand>? installed=null,
+        IReadOnlyDictionary<PhysicalWorkerId,CommodityId>? planned=null)
     {
-        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes,installed);
+        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes,installed,planned);
         var choices=primary.Crops.Values.Select(c=>(Role:PhysicalWorkerOccupation.Agriculture,Item:c))
             .Append((Role:PhysicalWorkerOccupation.Forestry,Item:primary.Wood))
             .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone));
@@ -90,7 +92,8 @@ internal static class SuefTerritorialLocalMarginal
     private static Prepared Prepare(WorldState opening,SuefPrimaryProduction primary,
         FoundationTerritorialProjection projection,FoundationActivityCommodityDemandPolicy demand,
         CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes,
-        IReadOnlyList<FoundationPhysicalPresenceDemand>? installed)
+        IReadOnlyList<FoundationPhysicalPresenceDemand>? installed,
+        IReadOnlyDictionary<PhysicalWorkerId,CommodityId>? planned=null)
     {
         primary.Require(opening,demand);
         projection.Require(node);
@@ -121,8 +124,18 @@ internal static class SuefTerritorialLocalMarginal
         foreach(var row in installedRows)
             fixedDemand[row.Commodity]=checked(fixedDemand[row.Commodity]+row.DemandMicro);
 
-        var incumbent=people.Where(w=>w.Activity==PhysicalWorkerActivity.Producing)
-            .Select(w=>new FoundationTerritorialProductiveUse(w.Id,owner,node,w.Occupation!.Value,w.Commodity,1_000_000UL)).ToArray();
+        var incumbent=people.Where(w=>w.Activity==PhysicalWorkerActivity.Producing || planned?.ContainsKey(w.Id)==true)
+            .Select(w=>
+            {
+                if(planned is not null && planned.TryGetValue(w.Id,out var item))
+                {
+                    if(!fixedDemand.ContainsKey(item))throw new ArgumentException("Unconfigured planned commodity.");
+                    var role=SuefLocalGrowthSurplus.Role(item);
+                    FoundationTerritorialProductionPolicy.Target(node,role,item);
+                    return new FoundationTerritorialProductiveUse(w.Id,owner,node,role,item,1_000_000UL);
+                }
+                return new FoundationTerritorialProductiveUse(w.Id,owner,node,w.Occupation!.Value,w.Commodity,1_000_000UL);
+            }).ToArray();
         return new(opening,primary,projection,owner,node,worker,people.ToDictionary(w=>w.Id),fixedDemand,incumbent);
     }
 
