@@ -164,8 +164,22 @@ public sealed class SuefAdjacentEstimatorCalibrationTests
                     var adaptive=session.EstimateAdjacentColonizationWithCombined(step,workers[0].Id,target!.Value,
                         v.Ground,v.Productive,v.Turns,100_000L,BigInteger.Zero,allocationBound);
                     watch.Stop();
+                    double adaptiveMs=watch.Elapsed.TotalMilliseconds;
+                    long lotBound=5L*v.Turns*20*2;
+                    var lotExhausted=session.EstimateAdjacentColonizationWithCombined(step,workers[0].Id,target!.Value,
+                        v.Ground,v.Productive,v.Turns,100_000L,BigInteger.Zero,0L,lotBound-1);
+                    Assert.Equal(SuefAdjacentEstimateEvidence.WorkBudgetExceeded,lotExhausted.Evidence);
+                    Assert.Null(lotExhausted.Combined);
+                    foreach(bool adapt in new[]{false,true})
+                    {
+                        watch.Restart();
+                        var sequential=session.EstimateAdjacentColonizationWithCombined(step,workers[0].Id,target!.Value,
+                            v.Ground,v.Productive,v.Turns,100_000L,BigInteger.Zero,adapt?allocationBound:0L,lotBound);
+                        watch.Stop();
+                        TraceSequential(step,estimate,sequential,exact,a,adapt,watch.Elapsed.TotalMilliseconds);
+                    }
                     if(adaptive.Evidence==SuefAdjacentEstimateEvidence.CompleteConditional)
-                        TraceAllocationShadow(workers,estimate,adaptive,a,watch.Elapsed.TotalMilliseconds);
+                        TraceAllocationShadow(workers,estimate,adaptive,a,adaptiveMs);
                     else
                     {
                         Assert.Equal(SuefAdjacentEstimateEvidence.NoAdmissibleAllocation,adaptive.Evidence);
@@ -317,5 +331,74 @@ public sealed class SuefAdjacentEstimatorCalibrationTests
             adaptive.CombinedCashDeltaAgainstStayScaled!.Value};
         var before=Compare(fixedVector,actual);var after=Compare(adaptiveVector,actual);
         _output.WriteLine(FormattableString.Invariant($"J6C4E4D1 RESULT seed=20261014 recipe=4 status=CompleteConditional estimate={string.Join(",",adaptiveVector)} actual={string.Join(",",actual)} fixed_max_error_scaled={before.MaximumAbsoluteError} adaptive_max_error_scaled={after.MaximumAbsoluteError} fixed_pair_agreements={before.PairAgreements} adaptive_pair_agreements={after.PairAgreements} adaptive_regret_scaled={after.Regret} changed_worker_turns={changed} allocation_evaluations={adaptive.AllocationEvaluations} allocation_bound={adaptive.AllocationEvaluationBound} estimate_ms={elapsedMs:F3} unchanged=true"));
+    }
+
+    [Fact]
+    public void SequentialLotsPreserveCounterflowCanonicalOrderAndSaleSafety()
+    {
+        var origin=new PhysicalTacticalTileId(new GoldbergParameters(48,0),new StrategicCellId(2UL));
+        var destination=new PhysicalTacticalTileId(new GoldbergParameters(48,0),new StrategicCellId(1UL));
+        var owner=new CivilizationId(1UL);
+        var row=new SuefTwoNodeCommodityInput(new CommodityId(3U),1_000_000UL,1_000_000UL,1_000_000UL,1_000_000UL);
+        var reading=Assert.IsType<SuefTwoNodeCommodityEstimate>(SuefTwoNodeSequentialMarket.Evaluate(row,owner,origin,destination,500_001UL,100U));
+        Assert.Equal(2,reading.SequentialLots);
+        Assert.Equal(2_000_000UL,reading.OriginReceivedMicro+reading.DestinationReceivedMicro);
+        Assert.True(reading.OriginToDestinationMicro>0UL);
+        Assert.True(reading.DestinationToOriginMicro>0UL);
+        Assert.Equal(((BigInteger)reading.OriginToDestinationMicro+reading.DestinationToOriginMicro)*500_001UL*5_000U,reading.FreightScaled);
+        var reverse=Assert.IsType<SuefTwoNodeCommodityEstimate>(SuefTwoNodeSequentialMarket.Evaluate(row,owner,destination,origin,500_001UL,100U));
+        Assert.Equal(reading.OriginReceivedMicro,reverse.DestinationReceivedMicro);
+        Assert.Equal(reading.OriginToDestinationMicro,reverse.DestinationToOriginMicro);
+        var blocked=Assert.IsType<SuefTwoNodeCommodityEstimate>(SuefTwoNodeSequentialMarket.Evaluate(row,owner,origin,destination,10_000_000UL,100U));
+        Assert.Equal(0UL,blocked.OriginToDestinationMicro);
+        Assert.Equal(0UL,blocked.DestinationToOriginMicro);
+        Assert.Equal(BigInteger.Zero,blocked.FreightScaled);
+        Assert.Null(SuefTwoNodeSequentialMarket.Evaluate(row with {OriginDemandMicro=0UL},owner,origin,destination,0UL,100U));
+    }
+
+    private void TraceSequential(SuefFounderStep step,SuefAdjacentColonizationTrajectory baseline,
+        SuefAdjacentColonizationTrajectory sequential,SuefColonizationCombinedComparison exact,
+        BigInteger[] actual,bool adaptive,double ms)
+    {
+        if(sequential.Evidence!=SuefAdjacentEstimateEvidence.CompleteConditional)
+        {
+            Assert.Equal(SuefAdjacentEstimateEvidence.NoAdmissibleAllocation,sequential.Evidence);
+            Assert.Null(sequential.Combined);
+            _output.WriteLine($"J6C4E4D2 RESULT seed=20261014 recipe=4 adaptive={adaptive} status={sequential.Evidence}");
+            return;
+        }
+        Assert.True(sequential.SequentialMarket);
+        Assert.Equal(800L,sequential.SequentialLotBound);
+        Assert.InRange(sequential.SequentialLots,1L,sequential.SequentialLotBound);
+        Assert.Equal(0L,sequential.TotalSearchComparisons);
+        Assert.Equal(baseline.Stay!.OperatingResultScaled,sequential.Stay!.OperatingResultScaled);
+        var arms=new[]{(Name:"bare",Fixed:baseline.Expand!,Sequential:sequential.Expand!,Native:exact.Bare.Expand.Turns[0]),
+            (Name:"logistics",Fixed:baseline.Logistics!,Sequential:sequential.Logistics!,Native:exact.Logistics.Invested[0].Close),
+            (Name:"productive",Fixed:baseline.Productive!,Sequential:sequential.Productive!,Native:exact.Productive.Invested[0].Close),
+            (Name:"combined",Fixed:baseline.Combined!,Sequential:sequential.Combined!,Native:exact.Combined[0].Close)};
+        foreach(var arm in arms)
+        {
+            var f=arm.Fixed.Turns[0];var s=arm.Sequential.Turns[0];var n=arm.Native;
+            Assert.Equal(f.Workers.Select(w=>w.ProjectedItem).ToArray(),s.Workers.Select(w=>w.ProjectedItem).ToArray());
+            int oldDifferences=0,newDifferences=0;
+            foreach(var item in f.Market.Commodities)
+            {
+                var next=s.Market.Commodities.Single(x=>x.Input.Item==item.Input.Item);
+                Assert.Equal(item.Input,next.Input);
+                foreach(bool destination in new[]{false,true})
+                {
+                    var node=destination?step.Target:step.Origin;
+                    var received=n.Economy.Rows.SingleOrDefault(r=>r.Node==node && r.Item==item.Input.Item)?.ReceivedMicro??BigInteger.Zero;
+                    if(received!=(destination?item.DestinationReceivedMicro:item.OriginReceivedMicro))oldDifferences++;
+                    if(received!=(destination?next.DestinationReceivedMicro:next.OriginReceivedMicro))newDifferences++;
+                }
+            }
+            _output.WriteLine($"J6C4E4D2 FIRST adaptive={adaptive} arm={arm.Name} fixed_receipt_rows_differ={oldDifferences} sequential_receipt_rows_differ={newDifferences} fixed_error_scaled={f.Market.OperatingResultScaled-n.Economy.ObservedOperatingResultScaled!.Value} sequential_error_scaled={s.Market.OperatingResultScaled-n.Economy.ObservedOperatingResultScaled!.Value}");
+        }
+        BigInteger[] vector={0,sequential.IncrementalOperatingResultScaled!.Value,
+            sequential.LogisticsCashDeltaAgainstStayScaled!.Value,sequential.ProductiveCashDeltaAgainstStayScaled!.Value,
+            sequential.CombinedCashDeltaAgainstStayScaled!.Value};
+        var rank=Compare(vector,actual);
+        _output.WriteLine(FormattableString.Invariant($"J6C4E4D2 RESULT seed=20261014 recipe=4 adaptive={adaptive} status=CompleteConditional estimate={string.Join(",",vector)} actual={string.Join(",",actual)} max_error_scaled={rank.MaximumAbsoluteError} pair_agreements={rank.PairAgreements} regret_scaled={rank.Regret} sequential_lots={sequential.SequentialLots} lot_bound={sequential.SequentialLotBound} allocation_evaluations={sequential.AllocationEvaluations} estimate_ms={ms:F3}"));
     }
 }
