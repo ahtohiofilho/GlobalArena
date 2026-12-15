@@ -1182,6 +1182,50 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(publication,defer,Array.AsReadOnly(automatic));
     }
 
+    // Exact laboratory reference for one local productive investment.
+    // Never invoke an unbounded series of native closes in live automation.
+    internal SuefProvincialProductiveComparison CompareProvincialProductiveInvestment(
+        SuefProvincialInvestmentDraft draft,PhysicalWorkerId builder,int turns,int maxNativeCloses)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        draft.RequireMatches(this);
+        if(turns is <1 or >8 || maxNativeCloses<2*turns)
+            throw new ArgumentException("Require explicit budget for two matched bounded horizons.");
+        if(draft.Ground.Count!=0 || draft.Productive.Count!=1)
+            throw new ArgumentException("Require exactly one authorized productive funding proposal.");
+        var opening=Current;
+        var accepted=_previous;
+        if(accepted is null || !ReferenceEquals(accepted.State,opening) ||
+            accepted.Maintenance is null || !_provider.SettleExperimentalMaintenance ||
+            _provider.TerritorialProduction is null || _provider.AutomaticIdleAllocation ||
+            _provider.AutomaticMigration is not null || _provider.LocalNutritionAllocationBudget.HasValue ||
+            opening.HumanEfficiency is not {AppliesToProduction:true} ||
+            opening.EdgeTravels.Pending.Count!=0 || opening.Constructions.Projects.Any(p=>!p.IsActivated) ||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated) ||
+            opening.Workers.Workers.Any(w=>!w.TacticalTileId.HasValue ||
+                w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)) ||
+            _provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } rate)
+            throw new InvalidOperationException("Require stationary territorial economy without competing work or autonomous changes.");
+        var funding=draft.Productive[0];
+        var worker=opening.Workers.Workers.SingleOrDefault(w=>w.Id==builder);
+        if(worker is null || worker.Owner!=draft.Owner || worker.TacticalTileId!=funding.Target.Node ||
+            worker.CellId!=draft.Spend.Single().Province)
+            throw new ArgumentException("Require own resident builder at the authorized productive target.");
+        ulong projectId=opening.ProductiveInfrastructure.Projects.Count==0?1UL:
+            checked(opening.ProductiveInfrastructure.Projects[^1].Id+1UL);
+        ulong required=FoundationConstructionWorkPolicy.RequiredWorkMicro(funding.MoneyMicro,rate);
+        var stay=SuefProvincialProductiveComparison.Run(new SuefConsecutiveEconomicSession(this),
+            funding,builder,projectId,required,turns,false);
+        var invested=SuefProvincialProductiveComparison.Run(new SuefConsecutiveEconomicSession(this),
+            funding,builder,projectId,required,turns,true);
+        var result=new SuefProvincialProductiveComparison(opening.Revision,accepted.Hash,funding,builder,required,stay,invested);
+        if(result.NativeCloses>maxNativeCloses ||
+            result.IncrementalCashScaled!=result.IncrementalOperatingResultScaled-result.InvestmentScaled ||
+            !ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Productive comparison violated cash conservation, budget or source opening.");
+        return result;
+    }
+
     // Use the native reservation gate on a discarded fork. No economic
     // close or change to the actual treasury occurs in preparation.
     internal void ValidateProvincialInvestmentFunding(IReadOnlyList<SuefEdgeFundingOrder> ground,
