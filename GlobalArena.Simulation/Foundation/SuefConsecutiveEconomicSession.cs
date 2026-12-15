@@ -33,6 +33,9 @@ internal sealed class SuefConsecutiveEconomicSession
     // Scheduling metadata is session-local, not part of canonical state.
     private readonly Dictionary<CivilizationId,SuefTerritorialAutomationSweep> _occupationSweeps=new();
     private CivilizationId? _previousCollectiveFirst;
+    private CivilizationId? _previousInvestmentFirst;
+    private readonly HashSet<CivilizationId> _pendingInvestmentReviews=new();
+    private readonly HashSet<CivilizationId> _knownInvestmentOwners=new();
     private readonly Dictionary<CivilizationId,SuefTerritorialProvinceScope> _collectiveProvinceScopes=new();
     private SuefVisibilitySnapshot? _visibility;
     internal WorldState Current=>_physical.Current;
@@ -377,6 +380,9 @@ internal sealed class SuefConsecutiveEconomicSession
         _accepted.AddRange(source._accepted);
         foreach(var entry in source._occupationSweeps)_occupationSweeps.Add(entry.Key,entry.Value);
         _previousCollectiveFirst=source._previousCollectiveFirst;
+        _previousInvestmentFirst=source._previousInvestmentFirst;
+        _pendingInvestmentReviews.UnionWith(source._pendingInvestmentReviews);
+        _knownInvestmentOwners.UnionWith(source._knownInvestmentOwners);
         foreach(var entry in source._collectiveProvinceScopes)_collectiveProvinceScopes.Add(entry.Key,entry.Value);
     }
 
@@ -1053,6 +1059,57 @@ internal sealed class SuefConsecutiveEconomicSession
 
     // Discover local opportunities only after a review event. Each domain
     // has an explicit cap; the sum is the aggregate ranking candidate cap.
+    // One investment review slot per close, rotated deterministically.
+    // Shared economic events are detected once; retain pending owner IDs
+    // until served, without retaining any opening-bound forecast or draft.
+    internal SuefProvincialEconomicAutomationReceipt AdvanceWithCollectiveInvestmentDiscovery(
+        SuefTerritorialCollectiveAutomationRequest occupationRequest,
+        IEnumerable<SuefFounderStep> commands,IReadOnlyList<SuefProvincialInvestmentDiscoveryOwner> owners)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        ArgumentNullException.ThrowIfNull(owners);
+        var opening=Current;
+        var accepted=_previous;
+        var steps=commands.ToArray();
+        var requests=owners.ToArray();
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Opening changed during collective investment collection.");
+        if(requests.Any(o=>o is null || o.Limits is null || o.Limits.Policy is null ||
+            !opening.Civilizations.Civilizations.Contains(o.Limits.Policy.Owner)) ||
+            requests.Select(o=>o.Limits.Policy.Owner).Distinct().Count()!=requests.Length)
+            throw new ArgumentException("Require distinct known investment owners.");
+        var enabled=requests.ToDictionary(o=>o.Limits.Policy.Owner);
+        var pending=_pendingInvestmentReviews.Where(enabled.ContainsKey).ToHashSet();
+        // IdleResident is removed by DetectProvincialInvestmentReview, so
+        // the resulting economic event flags do not depend on the owner.
+        if(requests.Length!=0 && DetectProvincialInvestmentReview(requests[0].Limits.Policy.Owner)
+            !=SuefTerritorialAutomationTrigger.None)
+            pending.UnionWith(enabled.Keys);
+        pending.UnionWith(requests.Where(o=>o.PlanningInputsChanged || !_knownInvestmentOwners.Contains(o.Limits.Policy.Owner))
+            .Select(o=>o.Limits.Policy.Owner));
+        SuefProvincialEconomicAutomationReceipt receipt;
+        CivilizationId? served=null;
+        if(steps.Length!=0 || accepted is null || pending.Count==0)
+            receipt=AdvanceWithProvincialEconomicAutomation(occupationRequest,steps);
+        else
+        {
+            var first=SuefTerritorialOwnerRotation.Order(pending,_previousInvestmentFirst)[0];
+            var request=enabled[first];
+            receipt=AdvanceWithProvincialInvestmentDiscovery(occupationRequest,steps,request.Limits,
+                request.ProductiveSizes,request.MaxProductiveSites,request.MaxProductiveCandidates,
+                request.RoadSizes,request.MaxRoadSites,request.MaxRoadCandidates,planningInputsChanged:true);
+            pending.Remove(first);
+            served=first;
+        }
+        // Commit scheduling metadata only after successful publication.
+        _pendingInvestmentReviews.Clear();
+        _pendingInvestmentReviews.UnionWith(pending);
+        _knownInvestmentOwners.Clear();
+        _knownInvestmentOwners.UnionWith(enabled.Keys);
+        if(served.HasValue)_previousInvestmentFirst=served;
+        return receipt;
+    }
+
     internal SuefProvincialEconomicAutomationReceipt AdvanceWithProvincialInvestmentDiscovery(
         SuefTerritorialCollectiveAutomationRequest occupationRequest,
         IEnumerable<SuefFounderStep> commands,SuefProvincialInvestmentPlanningRequest limits,
