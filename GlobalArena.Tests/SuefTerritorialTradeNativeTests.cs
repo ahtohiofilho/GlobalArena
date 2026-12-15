@@ -683,7 +683,19 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Throws<InvalidOperationException>(()=>SuefMultiOwnerTerritorialBaseline.Compare(multiSession,multiPaths,2,3L));
         Assert.Same(multiOpening.State,multiSession.Current);
         Assert.Same(multiOpening,multiSession.LatestAccepted);
+        var forecastNutrition=multiBaseline.Nutrition;
+        Assert.Equal(multiOpening.State.Revision+1UL,forecastNutrition.SourceCycle);
+        Assert.Equal(12,forecastNutrition.Intake.Count);
+        Assert.Equal(2,forecastNutrition.Records.Count);
+        Assert.Same(multiOpening.State.HumanEfficiency,multiSession.Current.HumanEfficiency);
         var multiActual=multiSession.Advance(commands);
+        var nutritionPolicy=multiOpening.State.HumanEfficiency!;
+        var nativeNutrition=multiActual.ReadNutrition(nutritionPolicy.SubsistenceMicroPerWholeGood,
+            nutritionPolicy.BetaNumerator,nutritionPolicy.BetaDenominator);
+        Assert.Equal(nativeNutrition.SourceCycle,forecastNutrition.SourceCycle);
+        Assert.Equal(nativeNutrition.Intake.ToArray(),forecastNutrition.Intake.ToArray());
+        Assert.Equal(nativeNutrition.Records.OrderBy(h=>h.Worker.Value).ToArray(),
+            forecastNutrition.Records.OrderBy(h=>h.Worker.Value).ToArray());
         Assert.Equal(multiActual.Witness.Demand.ToArray(),multiBaseline.Inputs.DemandByCivilization.ToArray());
         Assert.Equal(multiActual.Witness.Supply.ToArray(),multiBaseline.Inputs.SupplyLots.ToArray());
         foreach(var good in multiBaseline.Goods)
@@ -723,6 +735,15 @@ public sealed class SuefTerritorialTradeNativeTests
         var multiResident=multiActual.State.Workers.Workers.Single(w=>w.Id==founder.Id);
         var multiH=multiActual.State.HumanEfficiency!.ReadProductionEfficiency(multiResident,multiActual.State.Revision);
         Assert.True(multiH.Sign>0);
+        Assert.Equal(foreignFoodMicro,forecastNutrition.Intake.Where(i=>i.Worker==founder.Id)
+            .Aggregate(0UL,(sum,i)=>checked(sum+i.ConsumedMicro)));
+        foreach(var resident in multiActual.State.Workers.Workers)
+        {
+            var predicted=forecastNutrition.Records.Single(h=>h.Worker==resident.Id);
+            Assert.Equal(resident.Owner,predicted.Owner);
+            Assert.Equal(predicted.EfficiencyMicro,multiActual.State.HumanEfficiency!.ReadProductionEfficiency(
+                resident,multiActual.State.Revision));
+        }
         var allInternational=multiActual.Witness.Lines.Where(l=>l.Seller!=l.Buyer).ToArray();
         Assert.NotEmpty(allInternational);
         Assert.Throws<InvalidOperationException>(()=>SuefMultiOwnerTerritorialBaseline.Compare(multiSession,multiPaths,2,4L));
@@ -735,7 +756,7 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Throws<InvalidOperationException>(()=>multiPaths.Read(multiSession));
         _output.WriteLine($"TPD6C quotes={multiBaseline.QuoteCount} checks={multiBaseline.BuyerChecks} bound={multiBaseline.BuyerCheckBound} owners={multiBaseline.OperatingResultsScaled.Count} sales={multiActual.Witness.Lines.Count} exact_native_inputs_receipts_finance=true");
         _output.WriteLine($"TPD6B owners=2 origins={multiPaths.Origins.Count} pairs={multiPaths.PairCount} searches={multiPaths.OriginSearches} admitted_rates={multiRates.Count} native_remote_sales={multiActual.Witness.Lines.Count(l=>l.SourceTile!=l.BuyerTile)}");
-        _output.WriteLine($"TPD5C markets={threePaths.Nodes.Count} arms={three.Options.Count} quotes={three.QuoteCount} checks={three.BuyerChecks} bound={three.BuyerCheckBound} forecast_first_result={firstForecast.OperatingResultScaled} actual_first_result={threeFinance.ObservedOperatingResultScaled!.Value} max_h_error={hError} native_supply_demand_exact=true tpd5k_parents={growthForecast.ParentCount} cohorts={growthForecast.Cohorts.Count} nodes=2 founder_parents=2 supplier_parents=1 quotes={growthForecast.QuoteCount} checks={growthForecast.BuyerChecks} expected_incremental={growthForecast.ExpectedIncrementalScaled} realized_node={actualBirthNode.FineStrategicCellId.Value} predicted_h={chosenCohort.InheritedH} actual_h={actualBirthH} conditional_incremental={chosenCohort.IncrementalScaled} realized_incremental={actualGrowthIncrement} conditional_error={BigInteger.Abs(chosenCohort.IncrementalScaled-actualGrowthIncrement)} tpd6d_international_sales={allInternational.Length} foreign_food_micro={foreignFoodMicro} foreign_fed_h={multiH} multi_owner_quotes={multiBaseline.QuoteCount} multi_owner_checks={multiBaseline.BuyerChecks} multi_owner_exact=true");
+        _output.WriteLine($"TPD5C markets={threePaths.Nodes.Count} arms={three.Options.Count} quotes={three.QuoteCount} checks={three.BuyerChecks} bound={three.BuyerCheckBound} forecast_first_result={firstForecast.OperatingResultScaled} actual_first_result={threeFinance.ObservedOperatingResultScaled!.Value} max_h_error={hError} native_supply_demand_exact=true tpd5k_parents={growthForecast.ParentCount} cohorts={growthForecast.Cohorts.Count} nodes=2 founder_parents=2 supplier_parents=1 quotes={growthForecast.QuoteCount} checks={growthForecast.BuyerChecks} expected_incremental={growthForecast.ExpectedIncrementalScaled} realized_node={actualBirthNode.FineStrategicCellId.Value} predicted_h={chosenCohort.InheritedH} actual_h={actualBirthH} conditional_incremental={chosenCohort.IncrementalScaled} realized_incremental={actualGrowthIncrement} conditional_error={BigInteger.Abs(chosenCohort.IncrementalScaled-actualGrowthIncrement)} tpd6d_international_sales={allInternational.Length} foreign_food_micro={foreignFoodMicro} foreign_fed_h={multiH} multi_owner_quotes={multiBaseline.QuoteCount} multi_owner_checks={multiBaseline.BuyerChecks} multi_owner_exact=true tpd6e_diets={forecastNutrition.Records.Count} nutrition_rows={forecastNutrition.Intake.Count} forecast_imported_h={forecastNutrition.Records.Single(h=>h.Worker==founder.Id).EfficiencyMicro} native_nutrition_exact=true");
         Assert.Same(opening,genesis.Current);
         Assert.Equal(0UL,opening.Revision);
     }
