@@ -1182,6 +1182,38 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(publication,defer,Array.AsReadOnly(automatic));
     }
 
+    // Use the native reservation gate on a discarded fork. No economic
+    // close or change to the actual treasury occurs in preparation.
+    internal void ValidateProvincialInvestmentFunding(IReadOnlyList<SuefEdgeFundingOrder> ground,
+        IReadOnlyList<SuefProductiveFundingOrder> productive)
+    {
+        var opening=Current;
+        var fork=_physical.Fork();
+        foreach(var order in ground)_provider.Reserve(fork,order);
+        foreach(var order in productive)_provider.ReserveProductive(fork,order);
+        if(!ReferenceEquals(opening,Current))
+            throw new InvalidOperationException("Opening changed during investment reservation preview.");
+    }
+
+    // Deliberately narrow first admission: the draft is the entire funding
+    // batch, with explicit native work assignments and optional service
+    // agreements. No competing spending, growth, or movement in this entry.
+    internal SuefFirstEconomicPublication AdvanceWithProvincialInvestmentDraft(
+        SuefProvincialInvestmentDraft draft,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        draft.RequireMatches(this);
+        var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var services=serviceOrders?.ToArray()??Array.Empty<SuefPaidServiceOrder>();
+        draft.RequireMatches(this);
+        return Advance(Array.Empty<SuefFounderStep>(),funding:draft.Ground,construction:work,
+            serviceOrders:services,productiveFunding:draft.Productive,productiveConstruction:productiveWork);
+    }
+
     internal SuefFirstEconomicPublication Advance(IEnumerable<SuefFounderStep> commands,
         IEnumerable<SuefEdgeFundingOrder>? funding=null,
         IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
