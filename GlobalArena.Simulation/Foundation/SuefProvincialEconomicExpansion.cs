@@ -185,6 +185,14 @@ internal sealed record SuefProvincialExpansionAutomationReceipt(SuefProvincialEx
 internal sealed record SuefProvincialExpansionInvestmentPlan(SuefFounderStep Candidate,
     PhysicalWorkerId Builder,FoundationProductiveTarget Target,
     ulong LogisticsMoneyMicro,ulong ProductiveMoneyMicro,int MaxDetachedCloses);
+// Explicit trial sizes, not a spending authorization or a new budget.
+// Resolve the builder and destination only after the current ranking.
+internal sealed record SuefProvincialExpansionInvestmentSizes(
+    ulong LogisticsMoneyMicro,ulong ProductiveMoneyMicro,int MaxDetachedCloses)
+{
+    internal bool IsValid=>LogisticsMoneyMicro>0UL && ProductiveMoneyMicro>0UL && MaxDetachedCloses>=0;
+}
+
 internal sealed record SuefProvincialExpansionCommitment(SuefProvincialExpansionInvestmentExecution Execution,
     SuefFirstEconomicPublication Opening);
 
@@ -195,7 +203,8 @@ internal sealed record SuefProvincialExpansionTurnRequest(
     int MaxCandidates,int MaxEvaluations,int MaxQuotes,long MaxBuyerChecks,
     int MaxOrigins,long MaxPairs,long MaxGraphLocations,
     SuefProvincialInvestmentPolicy? InvestmentPolicy=null,
-    SuefProvincialExpansionInvestmentPlan? InvestmentPlan=null);
+    SuefProvincialExpansionInvestmentPlan? InvestmentPlan=null,
+    SuefProvincialExpansionInvestmentSizes? InvestmentSizes=null);
 
 internal enum SuefProvincialExpansionTurnStatus
 {
