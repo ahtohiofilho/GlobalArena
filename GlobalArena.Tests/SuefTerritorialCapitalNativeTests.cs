@@ -198,10 +198,10 @@ public sealed class SuefTerritorialCapitalNativeTests
         {
             ulong actualDemand=applied.Witness.Demand.Where(v=>v.Owner==owner && v.Tile==n.Input.Node &&
                 v.Commodity==g.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.DemandMicro));
-            ulong actualSupply=applied.Witness.Supply.Where(v=>v.Owner==owner && v.Tile==n.Input.Node &&
+            ulong switchedSupply=applied.Witness.Supply.Where(v=>v.Owner==owner && v.Tile==n.Input.Node &&
                 v.Commodity==g.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.CapacityMicroPerTurn));
             Assert.Equal(n.Input.DemandMicro,actualDemand);
-            Assert.Equal(n.Input.SupplyMicro,actualSupply);
+            Assert.Equal(n.Input.SupplyMicro,switchedSupply);
         }
         ulong NativeDelivery(SuefFirstEconomicPublication close)=>close.Witness.Lines
             .Where(l=>l.Seller==owner && l.Buyer==owner && l.SourceTile==node && l.BuyerTile==vacant &&
