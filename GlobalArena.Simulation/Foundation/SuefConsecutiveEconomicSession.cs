@@ -951,8 +951,22 @@ internal sealed class SuefConsecutiveEconomicSession
         return CaptureTerritorialPathsCore(maxOrigins,maxPairs,maxGraphLocations,false,addition);
     }
 
+    // Conditional market endpoints only: never alter knowledge, title, or
+    // the frozen seller graph. A missing destination origin is unsupported,
+    // not an invitation to synthesize access.
+    internal SuefMultiOwnerTerritorialPaths CaptureProvincialExpansionPaths(
+        SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate,
+        int maxOrigins,long maxPairs,long maxGraphLocations)
+    {
+        RequireProvincialExpansionCandidate(policy,candidate);
+        var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate).Effort);
+        if(!SuefProvincialEconomicExpansion.CanArriveWithin(duration,policy.HorizonTurns))
+            throw new ArgumentException("Expansion cannot arrive within the policy horizon.");
+        return CaptureTerritorialPathsCore(maxOrigins,maxPairs,maxGraphLocations,true,null,candidate);
+    }
+
     private SuefMultiOwnerTerritorialPaths CaptureTerritorialPathsCore(
-        int maxOrigins,long maxPairs,long maxGraphLocations,bool distinguishBudget,SuefEdgeFundingOrder? groundAddition)
+        int maxOrigins,long maxPairs,long maxGraphLocations,bool distinguishBudget,SuefEdgeFundingOrder? groundAddition,SuefFounderStep? expansion=null)
     {
         var state=Current;
         var prior=_previous;
@@ -967,11 +981,15 @@ internal sealed class SuefConsecutiveEconomicSession
         var installed=_provider.InventoryDemand is { } inventory
             ? SuefInstalledDemand.Project(state,_provider,inventory,groundAddition:groundAddition).Demand
             : Array.Empty<FoundationPhysicalPresenceDemand>();
-        var nodes=residents.Select(w=>w.TacticalTileId!.Value).Concat(installed.Select(r=>r.Node))
+        var residentNodes=residents.Select(w=>w.TacticalTileId!.Value);
+        if(expansion is { } move)residentNodes=residentNodes.Append(move.Target);
+        var nodes=residentNodes.Concat(installed.Select(r=>r.Node))
             .Distinct().OrderBy(n=>n.FineStrategicCellId.Value).ToArray();
         // Potential supply originates at real residents, including idle
         // workers. Maintenance-only nodes remain destinations.
-        var origins=residents.Select(w=>(Seller:w.Owner,Node:w.TacticalTileId!.Value)).Distinct()
+        var residentOrigins=residents.Select(w=>(Seller:w.Owner,Node:w.TacticalTileId!.Value));
+        if(expansion is { } candidate)residentOrigins=residentOrigins.Append((candidate.Owner,candidate.Target));
+        var origins=residentOrigins.Distinct()
             .OrderBy(o=>o.Seller.Value).ThenBy(o=>o.Node.FineStrategicCellId.Value).ToArray();
         long pairs=checked((long)origins.Length*Math.Max(0,nodes.Length-1));
         if(nodes.Length==0 || origins.Length==0 || maxOrigins<=0 || maxPairs<0L || maxGraphLocations<=0L ||
@@ -1054,7 +1072,7 @@ internal sealed class SuefConsecutiveEconomicSession
         }
         if(!ReferenceEquals(state,Current) || !ReferenceEquals(prior,_previous))
             throw new InvalidOperationException("Opening changed during multi-owner path preparation.");
-        return new(this,prior,nodes,origins,rates,pairs,locations,searches,tolls,groundAddition);
+        return new(this,prior,nodes,origins,rates,pairs,locations,searches,tolls,groundAddition,expansion);
     }
 
     // Explicit opt-in collective host boundary. The forecast assumes no

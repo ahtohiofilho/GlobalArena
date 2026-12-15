@@ -14,6 +14,7 @@ internal sealed class SuefMultiOwnerTerritorialPaths
     private readonly IReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),IReadOnlyList<SuefOwnerMarketTollRate>> _tolls;
     internal ulong SourceCycle=>_publication.State.Revision;
     internal SuefEdgeFundingOrder? ConditionalGround { get; }
+    internal SuefFounderStep? ConditionalExpansion { get; }
     internal IReadOnlyList<PhysicalTacticalTileId> Nodes { get; }
     internal IReadOnlyList<(CivilizationId Seller,PhysicalTacticalTileId Node)> Origins { get; }
     internal long PairCount { get; }
@@ -24,9 +25,9 @@ internal sealed class SuefMultiOwnerTerritorialPaths
         IEnumerable<PhysicalTacticalTileId> nodes,IEnumerable<(CivilizationId Seller,PhysicalTacticalTileId Node)> origins,
         IReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),ulong> rates,
         long pairs,long locations,int searches,
-        IReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),IReadOnlyList<SuefOwnerMarketTollRate>> tolls,SuefEdgeFundingOrder? conditionalGround=null)
+        IReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),IReadOnlyList<SuefOwnerMarketTollRate>> tolls,SuefEdgeFundingOrder? conditionalGround=null,SuefFounderStep? conditionalExpansion=null)
     {
-        _session=session;_publication=publication;ConditionalGround=conditionalGround;
+        _session=session;_publication=publication;ConditionalGround=conditionalGround;ConditionalExpansion=conditionalExpansion;
         Nodes=Array.AsReadOnly(nodes.ToArray());
         Origins=Array.AsReadOnly(origins.ToArray());
         _rates=new System.Collections.ObjectModel.ReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),ulong>(
@@ -37,9 +38,9 @@ internal sealed class SuefMultiOwnerTerritorialPaths
     }
 
     internal IReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),ulong> Read(
-        SuefConsecutiveEconomicSession session,SuefEdgeFundingOrder? expectedGround=null)
+        SuefConsecutiveEconomicSession session,SuefEdgeFundingOrder? expectedGround=null,SuefFounderStep? expectedExpansion=null)
     {
-        if(ConditionalGround!=expectedGround || !ReferenceEquals(session,_session) || !ReferenceEquals(_publication,session.LatestAccepted) ||
+        if(ConditionalGround!=expectedGround || ConditionalExpansion!=expectedExpansion || !ReferenceEquals(session,_session) || !ReferenceEquals(_publication,session.LatestAccepted) ||
             !ReferenceEquals(_publication.State,session.Current))
             throw new InvalidOperationException("Multi-owner paths no longer belong to the accepted opening.");
         return _rates;
@@ -47,7 +48,7 @@ internal sealed class SuefMultiOwnerTerritorialPaths
 
     internal IReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),IReadOnlyList<SuefOwnerMarketTollRate>> ReadTolls(SuefConsecutiveEconomicSession session,SuefEdgeFundingOrder? expectedGround=null)
     {
-        _=Read(session,expectedGround);
+        _=Read(session,expectedGround,expectedExpansion);
         return _tolls;
     }
 }
