@@ -72,3 +72,13 @@ internal sealed record SuefProvincialExpansionEconomicScreen(ulong CrossingDurat
 internal sealed record SuefProvincialExpansionCandidate(SuefFounderStep Step,ulong CrossingDurationMicro);
 internal sealed record SuefProvincialExpansionDiscovery(ulong SourceCycle,
     IReadOnlyList<SuefProvincialExpansionCandidate> Candidates,int Examined,bool Truncated);
+
+internal sealed record SuefProvincialExpansionRankRow(SuefProvincialExpansionCandidate Candidate,
+    BigInteger ScoreScaled,SuefProvincialExpansionScreenStatus Status);
+internal sealed record SuefProvincialExpansionRanking(SuefProvincialExpansionDiscovery Discovery,
+    IReadOnlyList<SuefProvincialExpansionRankRow> Alternatives,bool BudgetLimited,
+    int QuoteBoundUsed,long BuyerCheckBoundUsed,int PathCaptures,long PathPairs,long GraphLocations)
+{
+    internal SuefFounderStep? Preferred=>Alternatives.FirstOrDefault(
+        r=>r.Status==SuefProvincialExpansionScreenStatus.Promising)?.Candidate.Step;
+}
