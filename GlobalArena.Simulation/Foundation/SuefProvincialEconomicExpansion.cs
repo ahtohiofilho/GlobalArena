@@ -167,3 +167,7 @@ internal sealed record SuefProvincialExpansionPermission(StrategicCellId Provinc
 internal enum SuefProvincialExpansionAutomationStatus { Deferred,BudgetLimited,BareReviewed,InvestmentReviewed }
 internal sealed record SuefProvincialExpansionAutomationReceipt(SuefProvincialExpansionAutomationStatus Status,
     SuefProvincialEconomicExpansionReceipt? Bare,SuefProvincialExpansionInvestmentExecution? Investment);
+
+internal enum SuefProvincialExpansionTurnStatus { ExplicitOrders,Disabled,UnsupportedOpening,Ranked }
+internal sealed record SuefProvincialExpansionTurn(SuefProvincialExpansionTurnStatus Status,
+    SuefFirstEconomicPublication Publication,SuefRankedProvincialExpansionReceipt? Ranking);

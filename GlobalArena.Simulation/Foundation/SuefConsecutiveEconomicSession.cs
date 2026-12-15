@@ -911,6 +911,63 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(review,strategy,publication);
     }
 
+    // Host-facing single-close arbitration for bare expansion. All explicit
+    // orders win over automation, and an unsupported opening stays on the
+    // ordinary native path. Funding remains on the separately gated seam.
+    internal SuefProvincialExpansionTurn AdvanceWithProvincialExpansionTurn(
+        SuefProvincialEconomicExpansionPolicy policy,SuefProvincialExpansionPermission permission,
+        int maxCandidates,int maxEvaluations,int maxQuotes,long maxBuyerChecks,
+        int maxOrigins,long maxPairs,long maxGraphLocations,
+        IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(permission);
+        ArgumentNullException.ThrowIfNull(commands);
+        var opening=Current;
+        var accepted=_previous;
+        var steps=commands.ToArray();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var services=serviceOrders?.ToArray()??Array.Empty<SuefPaidServiceOrder>();
+        var local=activityOrders?.ToArray()??Array.Empty<SuefLocalActivityOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Opening changed during expansion order collection.");
+        if(permission.Province!=policy.Province || !Enum.IsDefined(permission.Mode))
+            throw new ArgumentException("Require matching expansion permission.");
+        if(steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
+            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
+            occupations.Length!=0 || growth.Length!=0 || reassessActive)
+            return new(SuefProvincialExpansionTurnStatus.ExplicitOrders,
+                Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth),null);
+        if(permission.Mode==SuefProvincialExpansionMode.Manual)
+            return new(SuefProvincialExpansionTurnStatus.Disabled,Advance(steps),null);
+        if(accepted is null || accepted.Maintenance is null || _provider.TerritorialProduction is null ||
+            !_provider.SettleExperimentalMaintenance || _provider.AutomaticIdleAllocation ||
+            _provider.AutomaticMigration is not null || opening.EdgeTravels.Pending.Count!=0 ||
+            opening.Constructions.Projects.Any(p=>!p.IsActivated) ||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated) ||
+            opening.Workers.Workers.Any(w=>!w.TacticalTileId.HasValue || !w.Occupation.HasValue ||
+                w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)) ||
+            opening.HumanEfficiency is not {AppliesToProduction:true} nutrition ||
+            nutrition.SourceCycle!=opening.Revision)
+            return new(SuefProvincialExpansionTurnStatus.UnsupportedOpening,Advance(steps),null);
+        var ranked=AdvanceWithRankedProvincialExpansion(policy,maxCandidates,maxEvaluations,maxQuotes,
+            maxBuyerChecks,maxOrigins,maxPairs,maxGraphLocations);
+        return new(SuefProvincialExpansionTurnStatus.Ranked,ranked.Execution.Publication,ranked);
+    }
+
     // Permission-aware entry point. Manual commitments are handled by
     // the host; no turn is consumed here when automation is disabled.
     internal SuefProvincialExpansionAutomationReceipt AdvanceWithPermittedProvincialExpansion(

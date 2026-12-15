@@ -138,6 +138,25 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.True(SuefProvincialEconomicExpansion.FitsInvestmentLimit(1,2,3,4));
         Assert.False(SuefProvincialEconomicExpansion.FitsInvestmentLimit(1,2,4,2));
         Assert.False(SuefProvincialEconomicExpansion.FitsInvestmentLimit(ulong.MaxValue,1,ulong.MaxValue,ulong.MaxValue));
+        var disabledTurn=session.ForkForDiagnostics();
+        var disabledReceipt=disabledTurn.AdvanceWithProvincialExpansionTurn(discoveryPolicy,manual,
+            100,0,0,0L,2,2L,2_000_000L,Array.Empty<SuefFounderStep>());
+        Assert.Equal(SuefProvincialExpansionTurnStatus.Disabled,disabledReceipt.Status);
+        Assert.Null(disabledReceipt.Ranking);
+        Assert.Equal(comparison.Stay.Turns[0].Hash,disabledReceipt.Publication.Hash);
+        var explicitTurn=session.ForkForDiagnostics();
+        var explicitReceipt=explicitTurn.AdvanceWithProvincialExpansionTurn(discoveryPolicy,enabled,
+            100,0,0,0L,2,2L,2_000_000L,new[]{step});
+        Assert.Equal(SuefProvincialExpansionTurnStatus.ExplicitOrders,explicitReceipt.Status);
+        Assert.Null(explicitReceipt.Ranking);
+        Assert.Equal(comparison.Expand.Turns[0].Hash,explicitReceipt.Publication.Hash);
+        var automaticTurn=session.ForkForDiagnostics();
+        var automaticReceipt=automaticTurn.AdvanceWithProvincialExpansionTurn(discoveryPolicy,enabled,
+            100,0,0,0L,2,2L,2_000_000L,Array.Empty<SuefFounderStep>());
+        Assert.Equal(SuefProvincialExpansionTurnStatus.Ranked,automaticReceipt.Status);
+        Assert.NotNull(automaticReceipt.Ranking);
+        Assert.Equal(comparison.Stay.Turns[0].Hash,automaticReceipt.Publication.Hash);
+        Assert.Same(accepted,session.LatestAccepted);
         var deniedSession=session.ForkForDiagnostics();
         var denied=deniedSession.AdvanceWithProvincialExpansionInvestment(discoveryPolicy,step,
             founder.Id,productiveTarget,1UL,1UL,BigInteger.Zero,19);
