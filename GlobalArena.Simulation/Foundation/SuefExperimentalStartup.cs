@@ -74,7 +74,8 @@ internal static class SuefExperimentalStartup
     {
         var config=Candidate(seed,physical,civilizationCount,3U);
         return config with {Rules=config.Rules with {TerritorialProduction=new(
-            FoundationTerritorialProductionPolicy.SurfaceCandidate(),6_000_000UL,config.World.Physical)}};
+            FoundationTerritorialProductionPolicy.SurfaceCandidate(),6_000_000UL,config.World.Physical)},
+            Ai=Array.AsReadOnly(config.Ai.Select(r=>r with {EnableTerritorialBootstrap=true}).ToArray())};
     }
 
     // Composition alone creates no geography, session or accepted turn.

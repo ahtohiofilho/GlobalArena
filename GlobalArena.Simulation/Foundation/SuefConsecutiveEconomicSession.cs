@@ -236,6 +236,115 @@ internal sealed class SuefConsecutiveEconomicSession
             local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
             occupations.Length!=0 || growth.Length!=0 || reassessActive;
 
+    // Narrow opt-in bridge for the real one-founder territorial opening.
+    // Reuse native purchase admission and existing multicivilization
+    // occupation forecasts; no general growth planner or new economic law.
+    // At most one selected AI per quiet close and two detached native closes
+    // when a first purchase is affordable. A rejected estimate stays advisory.
+    private (SuefGrowthPurchaseOrder? Growth,SuefLocalOccupationOrder? Occupation)
+        ReviewTerritorialFounderBootstrap(SuefAiGrowthRequest[] requests,
+            IReadOnlyList<SuefProvincialExpansionTurnRequest> roster)
+    {
+        var opening=Current;
+        var prior=_previous;
+        if(prior?.Sustainability is null || prior.Maintenance is null ||
+            _provider.TerritorialProduction is null || _provider.PurchasedGrowth is null ||
+            _provider.PrimaryProduction?.Minerals is null || !_provider.SettleExperimentalMaintenance ||
+            opening.HumanEfficiency is not {AppliesToProduction:true} nutrition ||
+            nutrition.SourceCycle!=opening.Revision || !opening.PurchasedDemography.IsInitialized ||
+            opening.EdgeTravels.Pending.Count!=0 || opening.Constructions.Projects.Any(p=>!p.IsActivated) ||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated) ||
+            opening.Workers.Workers.Any(w=>!w.TacticalTileId.HasValue || !w.Occupation.HasValue ||
+                w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
+            return (null,null);
+        var enabled=requests.Where(r=>r.EnableTerritorialBootstrap &&
+            roster.Any(p=>p.Policy.Owner==r.Owner && p.Permission.Mode==SuefProvincialExpansionMode.Bare))
+            .OrderBy(r=>r.Owner.Value).ToArray();
+        if(enabled.Length==0)return (null,null);
+        var selected=enabled[(int)((opening.Revision-1UL)%(ulong)enabled.Length)];
+        var people=opening.Workers.Workers.Where(w=>w.Owner==selected.Owner).ToArray();
+        var account=opening.PurchasedDemography.Get(selected.Owner);
+        bool InScope(PhysicalWorkerRuntimeRecord worker)=>roster.Any(p=>p.Policy.Owner==worker.Owner &&
+            p.Policy.Province==worker.CellId && p.Permission.Mode==SuefProvincialExpansionMode.Bare);
+        const int maxQuotes=1024;
+        const long maxChecks=100_000L;
+        SuefMultiOwnerTerritorialPaths Paths(SuefConsecutiveEconomicSession source)=>
+            source.CaptureMultiOwnerTerritorialPaths(8,100L,10_000_000L,distinguishBudget:true);
+        SuefMultiOwnerOccupationRanking? Rank(SuefConsecutiveEconomicSession source,
+            SuefMultiOwnerTerritorialPaths paths,PhysicalWorkerRuntimeRecord worker)
+        {
+            int producers=source.Current.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+            // Idle resident: reserve the entire 20-item ranking before work.
+            if(2L*producers+20L*(1L+2L*(producers+1L))>maxQuotes ||
+                2L*(producers+20L*(producers+1L))*paths.Nodes.Count>maxChecks)
+                return null;
+            return SuefMultiOwnerTerritorialBaseline.RankOccupations(source,paths,worker.Owner,
+                worker.TacticalTileId!.Value,worker.Id,maxQuotes,maxChecks,System.Numerics.BigInteger.Zero);
+        }
+        try
+        {
+            // Complete the first acquired worker's assignment on the
+            // accepted opening, not by retaining the forecast's order.
+            if(account.PurchasedWorkers==1UL && people.Length==2)
+            {
+                var idle=people.Where(w=>w.Activity==PhysicalWorkerActivity.Other &&
+                    w.Occupation==PhysicalWorkerOccupation.Unassigned && InScope(w)).ToArray();
+                if(idle.Length==1)
+                    return (null,Rank(this,Paths(this),idle[0])?.Candidate);
+                return (null,null);
+            }
+            if(account.PurchasedWorkers!=0UL || people.Length!=1 ||
+                people[0].Activity!=PhysicalWorkerActivity.Producing || !InScope(people[0]))
+                return (null,null);
+            var horizon=Math.Min(8UL,selected.HorizonMicro/1_000_000UL);
+            if(horizon<3UL)return (null,null);
+            var budget=PreviewGrowthBudget(selected.Owner);
+            // Exactly one parent: no peeking at a multi-parent lottery.
+            if(budget.EligibleWorkerCount!=1 || budget.MaximumPurchasableQuantity==0UL)
+                return (null,null);
+            var quote=budget.Quote(1UL);
+            var cost=quote.PendingMoneyMicro*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
+            if(quote.RemainingCashScaled<selected.MinimumCashScaled)return (null,null);
+            var operating=prior.Sustainability.Finances.Single(f=>f.Owner==selected.Owner).OperatingResultScaled;
+            // Cheap cash-flow screen, not an incremental-return estimate.
+            if(operating.Sign<=0 || operating*horizon<cost)return (null,null);
+            var empty=Array.Empty<SuefFounderStep>();
+            var order=budget.Order(1UL);
+            var stay=ForkForDiagnostics();
+            var bought=ForkForDiagnostics();
+            var controlClose=stay.Advance(empty);
+            var purchaseClose=bought.Advance(empty,growthOrders:new[]{order});
+            var child=purchaseClose.State.Workers.Workers.Single(w=>w.Owner==selected.Owner && w.Id!=people[0].Id);
+            if(child.Activity!=PhysicalWorkerActivity.Other || child.Occupation!=PhysicalWorkerOccupation.Unassigned)
+                throw new InvalidOperationException("Territorial purchased child differs from native idle admission.");
+            var stayPaths=Paths(stay);
+            var boughtPaths=Paths(bought);
+            int baselineProducers=stay.Current.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+            if(2L*baselineProducers>maxQuotes || 2L*baselineProducers*stayPaths.Nodes.Count>maxChecks)
+                return (null,null);
+            var baseline=SuefMultiOwnerTerritorialBaseline.CompareTwoCloses(stay,stayPaths,maxQuotes,maxChecks);
+            var ranking=Rank(bought,boughtPaths,child);
+            if(ranking?.Candidate is not { } candidate)return (null,null);
+            var comparison=SuefMultiOwnerTerritorialBaseline.CompareOccupation(bought,boughtPaths,candidate,maxQuotes,maxChecks);
+            if(comparison.Alternative.First.Nutrition.Records.Concat(comparison.Alternative.Second.Nutrition.Records)
+                .Any(h=>h.Owner==selected.Owner && h.EfficiencyMicro.IsZero))
+                return (null,null);
+            var incremental=comparison.Alternative.Result(selected.Owner)-baseline.Result(selected.Owner);
+            var closingDifference=purchaseClose.State.Treasury.Get(selected.Owner).CashScaled-
+                controlClose.State.Treasury.Get(selected.Owner).CashScaled;
+            // Conditional payback: extrapolate the observed two-close
+            // marginal operating result over the remaining bounded horizon.
+            // No claim of a full-horizon equilibrium or guaranteed return.
+            if(incremental.Sign<=0 || 2*closingDifference+incremental*(horizon-1UL)<=0)
+                return (null,null);
+            return (order,null);
+        }
+        catch(SuefTerritorialBudgetExceededException)
+        {
+            return (null,null);
+        }
+    }
+
     internal SuefAiGrowthTurnReceipt AdvanceWithAiGrowth(
         IEnumerable<SuefAiGrowthRequest> aiRequests,
         IEnumerable<SuefGrowthPurchaseDraft> humanDrafts,
@@ -306,6 +415,19 @@ internal sealed class SuefConsecutiveEconomicSession
             }
             if(expansionRoster is not null && expansionSchedule is not null)
             {
+                // Validate roster before optional planning. Existing funded
+                // continuation and explicit human/native orders take priority.
+                if(requests.Any(r=>r.EnableTerritorialBootstrap) && expansionSchedule.Commitment is null &&
+                    !expansionSchedule.FundedScope.HasValue &&
+                    !HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
+                {
+                    foreach(var row in expansionRoster)RequireProvincialExpansionTurnRequest(row);
+                    if(expansionRoster.Select(SuefProvincialExpansionScope.From).Distinct().Count()!=expansionRoster.Count)
+                        throw new ArgumentException("Require unique expansion scopes.");
+                    var bootstrap=ReviewTerritorialFounderBootstrap(requests,expansionRoster);
+                    if(bootstrap.Growth is { } purchase)growth=new[]{purchase};
+                    if(bootstrap.Occupation is { } assignment)occupations=new[]{assignment};
+                }
                 var scheduled=AdvanceWithCollectiveProvincialExpansion(expansionRoster,expansionSchedule,
                     steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
                 return Receipt(scheduled.Turn.Publication) with {Expansion=scheduled.Turn,ScheduledExpansion=scheduled};

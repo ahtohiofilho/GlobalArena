@@ -21,6 +21,8 @@ public sealed class SuefTerritorialPlayableTraceTests
         var session=game.Session;
         var owners=config.Roster.Civilizations.OrderBy(o=>o.Value).ToArray();
         var aiOwners=config.Ai.Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray();
+        Assert.All(config.Ai,r=>Assert.True(r.EnableTerritorialBootstrap));
+        Assert.All(SuefExperimentalStartup.Candidate(20261013UL,48,3).Ai,r=>Assert.False(r.EnableTerritorialBootstrap));
         var scopes=game.Player.CaptureContinuation().ExpansionRoster!.Requests;
         Assert.Equal(aiOwners,scopes.Select(r=>r.Policy.Owner).OrderBy(o=>o.Value).ToArray());
         Assert.Equal(owners.Length,session.Current.Workers.Workers.Count);
@@ -44,6 +46,10 @@ public sealed class SuefTerritorialPlayableTraceTests
             Assert.Equal(aiOwners,receipt.DeferredOwners.ToArray());
             int born=witness.GrowthReservations.Sum(r=>r.Parents.Count);
             Assert.Equal(before.Workers.Workers.Count+born,close.State.Workers.Workers.Count);
+            Assert.InRange(born,0,1);
+            Assert.All(witness.GrowthReservations,r=>Assert.Contains(r.Owner,aiOwners));
+            Assert.All(witness.GrowthReservations,r=>Assert.Equal(0UL,r.PreviousPurchases));
+            Assert.All(witness.OccupationOrders,r=>Assert.Contains(r.Owner,aiOwners));
             births+=born;
             moves+=witness.Commands.Count;
             funding+=witness.Funding.Count+witness.ProductiveFunding.Count;
@@ -82,7 +88,9 @@ public sealed class SuefTerritorialPlayableTraceTests
             }
         }
         // No required winner, injected cash, duplicate founders or artificial
-        // margin. Zero action is evidence to diagnose, not a passing gameplay gate.
+        // margin. A rejected payback estimate is not coerced into a purchase.
+        Assert.InRange(births,0,aiOwners.Length);
+        Assert.Equal(1,session.Current.Workers.Workers.Count(w=>w.Owner==config.Human));
         _output.WriteLine($"CONS03 RESULT turns={turns} owners={owners.Length} reviewed_owners={reviewed.Count} births={births} moves={moves} funding={funding} occupation_orders={occupationOrders}");
     }
 }

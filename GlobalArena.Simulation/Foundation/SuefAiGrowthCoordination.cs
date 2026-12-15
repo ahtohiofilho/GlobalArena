@@ -8,7 +8,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed record SuefAiGrowthRequest(CivilizationId Owner,ulong HorizonMicro,
     BigInteger MinimumCashScaled,int MaxBirthNodes,
     IReadOnlyList<FoundationEconomicOpportunityQuote>? Alternatives=null,
-    bool PlanningInputsChanged=false,int MaxMigrationChecks=0,ulong ProductiveMoneyMicro=0UL,int MaxProductiveChecks=0,ulong LogisticsMoneyMicro=0UL,int MaxLogisticsChecks=0,bool LocalSurplusGrowth=false);
+    bool PlanningInputsChanged=false,int MaxMigrationChecks=0,ulong ProductiveMoneyMicro=0UL,int MaxProductiveChecks=0,ulong LogisticsMoneyMicro=0UL,int MaxLogisticsChecks=0,bool LocalSurplusGrowth=false,bool EnableTerritorialBootstrap=false);
 
 internal sealed record SuefAiGrowthOwnerDecision(CivilizationId Owner,SuefAiGrowthPlanningResult Result);
 
