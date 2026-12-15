@@ -199,8 +199,11 @@ internal sealed record SuefProvincialExpansionCommitmentIdentity(
     WorldStateHash FundingHash,SuefFounderStep Step,PhysicalWorkerId? GroundBuilder,
     ulong? GroundProjectId,ulong? ProductiveProjectId);
 
-internal sealed record SuefProvincialExpansionCommitment(SuefProvincialExpansionInvestmentExecution Execution,
-    SuefFirstEconomicPublication Opening);
+internal sealed record SuefProvincialExpansionCommitment(SuefProvincialExpansionInvestmentExecution? Execution,
+    SuefFirstEconomicPublication Opening,SuefProvincialExpansionCommitmentIdentity? Identity=null);
+
+internal sealed record SuefProvincialExpansionSavedState(SuefProvincialExpansionTurnRequest Request,
+    SuefProvincialExpansionCommitmentIdentity? Commitment);
 
 // One explicitly scheduled provincial review slot per collective turn.
 // The trusted host may change budgets or permission on the next opening.

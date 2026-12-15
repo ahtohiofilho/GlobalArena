@@ -955,6 +955,21 @@ internal sealed class SuefConsecutiveEconomicSession
             throw new ArgumentException("Require a known provincial scope, matching permission and bounded expansion review.");
     }
 
+    internal void RequireProvincialExpansionIdentityScope(SuefProvincialEconomicExpansionPolicy policy,
+        SuefProvincialExpansionCommitmentIdentity identity,SuefFirstEconomicPublication expectedOpening)
+    {
+        int index=_accepted.FindIndex(p=>p.Hash==identity.FundingHash);
+        if(index<0)throw new InvalidOperationException("Unknown expansion funding publication.");
+        var source=index==0?_opening.Current:_accepted[index-1].State;
+        var step=identity.Step;
+        if(step.Owner!=policy.Owner || !source.Workers.Workers.Any(w=>w.Id==step.Worker &&
+            w.Owner==policy.Owner && w.CellId==policy.Province && w.TacticalTileId==step.Origin) ||
+            !_provider.Geography.Boards.TryGetValue(policy.Province,out var board) ||
+            !board.Contains(step.Target.FineStrategicCellId))
+            throw new ArgumentException("Expansion commitment belongs to a different owner or province.");
+        _=PrepareProvincialExpansionContinuation(identity,expectedOpening);
+    }
+
     // Host-facing single-close arbitration. Explicit native orders retain
     // precedence. Accepted funded commitments are resumed before any new
     // discovery, while a new investment may only be selected for the actual
@@ -1006,20 +1021,19 @@ internal sealed class SuefConsecutiveEconomicSession
         {
             if(!ReferenceEquals(commitment.Opening,accepted))
                 throw new InvalidOperationException("Expansion commitment is not bound to the accepted opening.");
-            int index=_accepted.FindIndex(p=>ReferenceEquals(p,commitment.Execution.Publication));
-            if(index<0)
-                throw new InvalidOperationException("Expansion commitment is not an accepted execution.");
-            if(commitment.Execution.Review.Comparison is { } comparison)
+            if(commitment.Identity is { } identity)
+                RequireProvincialExpansionIdentityScope(policy,identity,commitment.Opening);
+            else if(commitment.Execution is { } priorExecution)
             {
-                var step=comparison.Bare.Step;
-                var source=index==0?_opening.Current:_accepted[index-1].State;
-                if(step.Owner!=policy.Owner || !source.Workers.Workers.Any(w=>
-                    w.Id==step.Worker && w.Owner==policy.Owner && w.CellId==policy.Province &&
-                    w.TacticalTileId==step.Origin) ||
-                    !_provider.Geography.Boards.TryGetValue(policy.Province,out var board) ||
-                    !board.Contains(step.Target.FineStrategicCellId))
-                    throw new ArgumentException("Expansion commitment belongs to a different owner or province.");
+                if(!_accepted.Any(p=>ReferenceEquals(p,priorExecution.Publication)))
+                    throw new InvalidOperationException("Expansion commitment is not an accepted execution.");
+                if(CaptureProvincialExpansionCommitmentIdentity(priorExecution) is { } captured)
+                {
+                    RequireProvincialExpansionIdentityScope(policy,captured,commitment.Opening);
+                    commitment=commitment with {Identity=captured,Execution=null};
+                }
             }
+            else throw new InvalidOperationException("Missing expansion continuation identity.");
         }
 
         if(steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
@@ -1040,7 +1054,9 @@ internal sealed class SuefConsecutiveEconomicSession
 
         if(commitment is not null)
         {
-            var continued=ContinueProvincialExpansionInvestment(commitment.Execution,commitment.Opening);
+            var continued=commitment.Identity is { } identity
+                ?ContinueProvincialExpansionInvestment(identity,commitment.Opening)
+                :ContinueProvincialExpansionInvestment(commitment.Execution!,commitment.Opening);
             if(continued.Status==SuefProvincialExpansionContinuationStatus.Advanced)
             {
                 var publication=continued.Publication??throw new InvalidOperationException("Advanced expansion continuation did not publish.");
@@ -1087,7 +1103,8 @@ internal sealed class SuefConsecutiveEconomicSession
             {
                 bool funded=investment.Strategy is SuefProvincialExpansionStrategy.Logistics or
                     SuefProvincialExpansionStrategy.Productive or SuefProvincialExpansionStrategy.Combined;
-                var next=funded?new SuefProvincialExpansionCommitment(investment,investment.Publication):null;
+                var next=funded?new SuefProvincialExpansionCommitment(null,investment.Publication,
+                    CaptureProvincialExpansionCommitmentIdentity(investment)):null;
                 return new(SuefProvincialExpansionTurnStatus.Ranked,investment.Publication,ranking,automation,next);
             }
             if(automation.Bare is { } bare)
@@ -1210,6 +1227,19 @@ internal sealed class SuefConsecutiveEconomicSession
         return identity is null
             ?SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Complete)
             :PrepareProvincialExpansionContinuation(identity,expectedOpening);
+    }
+
+    internal SuefProvincialExpansionContinuation ContinueProvincialExpansionInvestment(
+        SuefProvincialExpansionCommitmentIdentity identity,SuefFirstEconomicPublication expectedOpening)
+    {
+        var plan=PrepareProvincialExpansionContinuation(identity,expectedOpening);
+        return plan.Status switch
+        {
+            SuefProvincialExpansionContinuationPlanStatus.Deferred=>new(SuefProvincialExpansionContinuationStatus.Deferred,null),
+            SuefProvincialExpansionContinuationPlanStatus.Complete=>new(SuefProvincialExpansionContinuationStatus.Complete,null),
+            _=>new(SuefProvincialExpansionContinuationStatus.Advanced,
+                Advance(Array.Empty<SuefFounderStep>(),construction:plan.Ground,productiveConstruction:plan.Productive))
+        };
     }
 
     private void RequireExpansionContinuationOpening(SuefFirstEconomicPublication expectedOpening)
