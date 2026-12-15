@@ -131,7 +131,6 @@ public sealed class SuefTerritorialCapitalNativeTests
         var actualSupply=refreshed.First.Goods.Single(g=>g.Item==founder.Commodity).ReceivedMicro;
         Assert.True(actualSupply<fixedCapitalSupply);
         Assert.Equal(funded,Stock(fundedOpening));
-        _output.WriteLine($"TPD3C funded={funded} surviving={surviving} next_stock={Stock(next.State)} frozen_supply={fixedCapitalSupply} actual_supply={actualSupply} frozen_surplus={frozen.Second.OperatingSurplusScaled} actual_surplus={refreshed.First.OperatingSurplusScaled}");
         // Commission a real ground crossing incident to the occupied
         // tile; its other endpoint has no population.
         var crossing=genesis.KnownLand(owner).Crossings
@@ -168,6 +167,55 @@ public sealed class SuefTerritorialCapitalNativeTests
                 });
             }
         });
+        // One explicitly chosen non-incumbent arm with a real predicted
+        // delivery to the vacant installed-capital market. This is a
+        // calibration of a conditional order, not the automatic selector.
+        ulong RemoteGoods(SuefTerritorialNetworkClose close,CommodityId item)=>
+            close.Goods.Single(g=>g.Item==item).Shipments
+                .Where(s=>s.Source==node && s.Target==vacant)
+                .Aggregate(0UL,(sum,s)=>checked(sum+s.GoodsMicro));
+        var remoteOption=roadNetwork.Options.Skip(1)
+            .Where(o=>o.Item.HasValue && vacantDemand.ContainsKey(o.Item.Value) &&
+                RemoteGoods(o.First,o.Item.Value)>0UL)
+            .OrderByDescending(o=>RemoteGoods(o.First,o.Item!.Value))
+            .ThenBy(o=>o.Item!.Value.Value).FirstOrDefault();
+        Assert.NotNull(remoteOption);
+        var remoteItem=remoteOption!.Item!.Value;
+        var predictedDelivery=RemoteGoods(remoteOption.First,remoteItem);
+        Assert.True(predictedDelivery>0UL);
+        Assert.Equal(0UL,RemoteGoods(roadNetwork.Options[0].First,remoteItem));
+        // Reuse the accepted journal rather than generating another world.
+        // Both arms start from the exact same authoritative publication.
+        var switched=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        foreach(var accepted in session.Accepted)
+            Assert.Equal(accepted.Hash,switched.AdvanceVerified(accepted.Witness).Hash);
+        Assert.Equal(roadOpening.Hash,switched.LatestAccepted!.Hash);
+        var applied=switched.Advance(commands,occupationOrders:new[]{
+            new SuefLocalOccupationOrder(owner,founder.Id,node,SuefLocalGrowthSurplus.Role(remoteItem),remoteItem)});
+        Assert.Equal(remoteItem,applied.State.Workers.Workers.Single(w=>w.Id==founder.Id).Commodity);
+        foreach(var g in remoteOption.First.Goods)
+        foreach(var n in g.Nodes)
+        {
+            ulong actualDemand=applied.Witness.Demand.Where(v=>v.Owner==owner && v.Tile==n.Input.Node &&
+                v.Commodity==g.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.DemandMicro));
+            ulong switchedSupply=applied.Witness.Supply.Where(v=>v.Owner==owner && v.Tile==n.Input.Node &&
+                v.Commodity==g.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.CapacityMicroPerTurn));
+            Assert.Equal(n.Input.DemandMicro,actualDemand);
+            Assert.Equal(n.Input.SupplyMicro,switchedSupply);
+        }
+        ulong NativeDelivery(SuefFirstEconomicPublication close)=>close.Witness.Lines
+            .Where(l=>l.Seller==owner && l.Buyer==owner && l.SourceTile==node && l.BuyerTile==vacant &&
+                l.Commodity==remoteItem).Aggregate(0UL,(sum,l)=>checked(sum+l.GoodsMicro));
+        var actualDelivery=NativeDelivery(applied);
+        Assert.True(actualDelivery>0UL);
+        var deliveredBucket=applied.Maintenance!.Buckets.Single(b=>b.Owner==owner && b.Node==vacant && b.Item==remoteItem);
+        Assert.Equal(actualDelivery,deliveredBucket.Market.ReceivedMicro);
+        var predictedBucket=remoteOption.First.Goods.Single(g=>g.Item==remoteItem).Nodes.Single(n=>n.Input.Node==vacant);
+        Assert.True(predictedBucket.ReceivedMicro>0UL);
+        BigInteger Result(SuefFirstEconomicPublication close)=>close.Sustainability!.Finances.Single(f=>f.Owner==owner).OperatingResultScaled;
+        var actualFreight=applied.Witness.Lines.Aggregate(BigInteger.Zero,(sum,l)=>sum+l.PhysicalFreightScaled);
+        var predictedFreight=remoteOption.First.Goods.Aggregate(BigInteger.Zero,(sum,g)=>sum+g.FreightScaled);
+        var appliedSecond=switched.Advance(commands);
         Assert.Same(roadOpening.State,session.Current);
         var roadActual=session.Advance(commands);
         var roadForecast=roadNetwork.Options[0].First;
@@ -188,6 +236,13 @@ public sealed class SuefTerritorialCapitalNativeTests
         }
         Assert.Equal(roadForecast.OperatingResultScaled,roadActual.Sustainability!.Finances.Single(f=>f.Owner==owner).OperatingResultScaled);
         _output.WriteLine($"TPD5F vacant={vacant.FineStrategicCellId.Value} demand_rows={vacantDemand.Count} markets={roadPaths.Nodes.Count} native_finance_exact=true");
+        Assert.Equal(0UL,NativeDelivery(roadActual));
+        var unchangedSecond=session.Advance(commands);
+        var estimatedGain=remoteOption.TwoCloseResultScaled-roadNetwork.Options[0].TwoCloseResultScaled;
+        var realizedGain=Result(applied)+Result(appliedSecond)-Result(roadActual)-Result(unchangedSecond);
+        // Preserve existing CI's one capital telemetry row, with additional
+        // calibration fields. Frozen paths and stock are not exact forecasts.
+        _output.WriteLine($"TPD3C funded={funded} surviving={surviving} next_stock={Stock(next.State)} frozen_supply={fixedCapitalSupply} actual_supply={actualSupply} frozen_surplus={frozen.Second.OperatingSurplusScaled} actual_surplus={refreshed.First.OperatingSurplusScaled} tpd5g_item={remoteItem.Value} predicted_delivery={predictedDelivery} actual_delivery={actualDelivery} predicted_price={predictedBucket.PriceMicro} actual_price={deliveredBucket.PriceMicro} predicted_burden={predictedBucket.Maintenance.BurdenScaled} actual_burden={deliveredBucket.Market.BurdenScaled} predicted_freight={predictedFreight} actual_freight={actualFreight} predicted_first={remoteOption.First.OperatingResultScaled} actual_first={Result(applied)} predicted_second={remoteOption.Second.OperatingResultScaled} actual_second={Result(appliedSecond)} estimated_gain={estimatedGain} realized_gain={realizedGain}");
         Assert.Equal(0UL,genesis.Current.Revision);
 
         void Verify(SuefFirstEconomicPublication close,SuefLocalGrowthScenario predicted)
