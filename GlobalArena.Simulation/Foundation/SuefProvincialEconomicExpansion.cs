@@ -12,7 +12,7 @@ internal sealed record SuefProvincialEconomicExpansionPolicy(
 
 internal enum SuefProvincialEconomicExpansionStatus
 {
-    NotArrived,NoImprovement,Submitted,TravelBeyondHorizon
+    NotArrived,NoImprovement,Submitted,TravelBeyondHorizon,NoPreferredCandidate
 }
 
 internal sealed record SuefProvincialEconomicExpansionReceipt(
@@ -82,3 +82,6 @@ internal sealed record SuefProvincialExpansionRanking(SuefProvincialExpansionDis
     internal SuefFounderStep? Preferred=>Alternatives.FirstOrDefault(
         r=>r.Status==SuefProvincialExpansionScreenStatus.Promising)?.Candidate.Step;
 }
+
+internal sealed record SuefRankedProvincialExpansionReceipt(SuefProvincialExpansionRanking Ranking,
+    SuefProvincialEconomicExpansionReceipt Execution);

@@ -1,0 +1,5 @@
+# REC-PE4C — ranked authoritative expansion execution
+
+An explicit opt-in kernel entry point computes the bounded PE4B ranking against the live accepted opening, then sends at most one promising candidate through the existing PE2/PE1 native matched gate. If no preferred candidate exists, publish an ordinary stay close, with a distinct status and no detached native comparison. No caller-supplied ranking can authorize movement. No integration with normal host, manual commands, or investment scheduling yet. Low-priority and nutritional-risk candidates are deferred by this opt-in scheduler, not proven unprofitable. At most eight detached closes plus one authoritative close, in addition to bounded ranking. Tests cover no-budget stay and conditional preferred candidate parity; fixture may not produce a positive preferred candidate.
+
+CI: SuefProvincialEconomicExpansionTests and SuefMatchedColonizationTests. Skip Godot, depth and cross-platform state hash execution: respective contracts unchanged. No merge.
