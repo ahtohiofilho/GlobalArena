@@ -1436,8 +1436,13 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Empty(deniedReceipt.Publication.Witness.ProductiveConstruction);
         Assert.Empty(deniedReceipt.Publication.State.ProductiveInfrastructure.Projects);
         Assert.Same(profitableOpening.State,profitableSession.Current);
-        var profitableCoordinated=profitableSession.AdvanceWithProvincialEconomicAutomation(
-            coordinatedOccupation,commands,longAtMargin,profitablePolicy);
+        var planningRequest=new SuefProvincialInvestmentPlanningRequest(profitablePolicy,
+            new[]{profitableCandidate},true,1,8,8L,1,0L,int.MaxValue,0,0L,0L,longerMargin,4);
+        Assert.Throws<InvalidOperationException>(()=>profitableSession.AdvanceWithProvincialInvestmentPlanning(
+            coordinatedOccupation,commands,planningRequest with {MaxQuotes=7}));
+        Assert.Same(profitableOpening.State,profitableSession.Current);
+        var profitableCoordinated=profitableSession.AdvanceWithProvincialInvestmentPlanning(
+            coordinatedOccupation,commands,planningRequest);
         Assert.Equal(SuefProvincialInvestmentExecutionStatus.Submitted,profitableCoordinated.InvestmentStatus);
         Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,profitableCoordinated.Occupation.Status);
         Assert.Null(profitableCoordinated.Occupation.Plan);
@@ -1898,7 +1903,9 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Empty(collectiveInitial.SubmittedAutomaticOrders);
         Assert.All(collectiveInitial.Owners,o=>Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,o.Status));
         Assert.Equal(sequentialOpening.Hash,collectiveInitial.Publication.Hash);
-        var occupationOnly=collectiveFork.AdvanceWithProvincialEconomicAutomation(collectiveRequest,commands);
+        // Quiet investment review must not touch a stale shortlist or capture paths.
+        var occupationOnly=collectiveFork.AdvanceWithProvincialInvestmentPlanning(collectiveRequest,commands,
+            planningRequest with {ReviewRequested=false});
         Assert.Null(occupationOnly.InvestmentStatus);
         Assert.Null(occupationOnly.Submitted);
         var collectiveTurn=occupationOnly.Occupation;
