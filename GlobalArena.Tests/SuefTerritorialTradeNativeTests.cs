@@ -1449,8 +1449,13 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Throws<ArgumentException>(()=>profitableSession.AdvanceWithProvincialInvestmentDiscovery(
             coordinatedOccupation,commands,discoveryLimits,new[]{tollFunding},1,1,new[]{tollFunding},1,1));
         Assert.Same(profitableOpening.State,profitableSession.Current);
-        var profitableCoordinated=profitableSession.AdvanceWithProvincialInvestmentDiscovery(
-            coordinatedOccupation,commands,discoveryLimits,new[]{tollFunding},1,1,Array.Empty<ulong>(),0,0);
+        var discoveryOwner=new SuefProvincialInvestmentDiscoveryOwner(discoveryLimits,
+            new[]{tollFunding},1,1,Array.Empty<ulong>(),0,0);
+        Assert.Throws<ArgumentException>(()=>profitableSession.AdvanceWithCollectiveInvestmentDiscovery(
+            coordinatedOccupation,commands,new[]{discoveryOwner,discoveryOwner}));
+        Assert.Same(profitableOpening.State,profitableSession.Current);
+        var profitableCoordinated=profitableSession.AdvanceWithCollectiveInvestmentDiscovery(
+            coordinatedOccupation,commands,new[]{discoveryOwner});
         Assert.Equal(SuefProvincialInvestmentExecutionStatus.Submitted,profitableCoordinated.InvestmentStatus);
         Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,profitableCoordinated.Occupation.Status);
         Assert.Null(profitableCoordinated.Occupation.Plan);
@@ -1913,9 +1918,9 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Empty(collectiveInitial.SubmittedAutomaticOrders);
         Assert.All(collectiveInitial.Owners,o=>Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,o.Status));
         Assert.Equal(sequentialOpening.Hash,collectiveInitial.Publication.Hash);
-        // Quiet investment review must not touch a stale shortlist or capture paths.
-        var occupationOnly=collectiveFork.AdvanceWithProvincialInvestmentPlanning(collectiveRequest,commands,
-            planningRequest with {ReviewRequested=false});
+        // No enabled investment owners: retain collective occupation publication.
+        var occupationOnly=collectiveFork.AdvanceWithCollectiveInvestmentDiscovery(collectiveRequest,commands,
+            Array.Empty<SuefProvincialInvestmentDiscoveryOwner>());
         Assert.Null(occupationOnly.InvestmentStatus);
         Assert.Null(occupationOnly.Submitted);
         var collectiveTurn=occupationOnly.Occupation;
