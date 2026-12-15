@@ -68,4 +68,5 @@ internal sealed record SuefAiGrowthTurnReceipt(SuefFirstEconomicPublication Publ
     IReadOnlyList<SuefAiGrowthOwnerDecision> Decisions,IReadOnlyList<CivilizationId> DeferredOwners)
 {
     internal SuefProvincialExpansionTurn? Expansion { get; init; }
+    internal SuefProvincialExpansionScheduledTurn? ScheduledExpansion { get; init; }
 }
