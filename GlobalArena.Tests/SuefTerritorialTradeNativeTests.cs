@@ -675,6 +675,16 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Equal(multiRates.ToArray(),multiRepeat.Read(multiSession).ToArray());
         Assert.Same(multiOpening.State,multiSession.Current);
         var multiBaseline=SuefMultiOwnerTerritorialBaseline.Compare(multiSession,multiPaths,2,4L);
+        var multiHorizon=SuefMultiOwnerTerritorialBaseline.CompareTwoCloses(multiSession,multiPaths,4,8L);
+        Assert.Equal(4,multiHorizon.QuoteCount);
+        Assert.Equal(8L,multiHorizon.BuyerCheckBound);
+        Assert.InRange(multiHorizon.BuyerChecks,0L,8L);
+        Assert.Equal(multiBaseline.Inputs.SupplyLots.ToArray(),multiHorizon.First.Inputs.SupplyLots.ToArray());
+        Assert.Equal(multiBaseline.Nutrition.Records.ToArray(),multiHorizon.First.Nutrition.Records.ToArray());
+        Assert.Equal(multiBaseline.SourceCycle+1UL,multiHorizon.Second.SourceCycle);
+        Assert.Equal(multiBaseline.SourceCycle+2UL,multiHorizon.Second.Nutrition.SourceCycle);
+        Assert.Throws<InvalidOperationException>(()=>SuefMultiOwnerTerritorialBaseline.CompareTwoCloses(multiSession,multiPaths,3,8L));
+        Assert.Throws<InvalidOperationException>(()=>SuefMultiOwnerTerritorialBaseline.CompareTwoCloses(multiSession,multiPaths,4,7L));
         Assert.Equal(2,multiBaseline.QuoteCount);
         Assert.Equal(4L,multiBaseline.BuyerCheckBound);
         Assert.InRange(multiBaseline.BuyerChecks,0L,4L);
@@ -755,6 +765,26 @@ public sealed class SuefTerritorialTradeNativeTests
         }
         Assert.Throws<InvalidOperationException>(()=>multiPaths.Read(multiSession));
         Assert.Throws<InvalidOperationException>(()=>multiPaths.ReadTolls(multiSession));
+        // The two-close forecast used the original route history. Refresh
+        // only for calibration, never for the already computed forecast.
+        var refreshedMultiPaths=multiSession.CaptureMultiOwnerTerritorialPaths(2,2L,int.MaxValue);
+        var refreshedMultiBaseline=SuefMultiOwnerTerritorialBaseline.Compare(multiSession,refreshedMultiPaths,2,4L);
+        Assert.Equal(refreshedMultiBaseline.Inputs.SupplyLots.ToArray(),multiHorizon.Second.Inputs.SupplyLots.ToArray());
+        Assert.Equal(refreshedMultiBaseline.Inputs.DemandByCivilization.ToArray(),multiHorizon.Second.Inputs.DemandByCivilization.ToArray());
+        var secondMultiActual=multiSession.Advance(commands);
+        Assert.Equal(secondMultiActual.Witness.Supply.ToArray(),multiHorizon.Second.Inputs.SupplyLots.ToArray());
+        Assert.Equal(secondMultiActual.Witness.Demand.ToArray(),multiHorizon.Second.Inputs.DemandByCivilization.ToArray());
+        var secondMultiError=BigInteger.Zero;
+        foreach(var ownerFinance in secondMultiActual.Sustainability!.Finances)
+        {
+            Assert.Equal(ownerFinance.OperatingResultScaled,refreshedMultiBaseline.OperatingResultsScaled[ownerFinance.Owner]);
+            var firstActualResult=multiActual.Sustainability!.Finances.Single(f=>f.Owner==ownerFinance.Owner).OperatingResultScaled;
+            var difference=multiHorizon.Result(ownerFinance.Owner)-firstActualResult-ownerFinance.OperatingResultScaled;
+            secondMultiError+=BigInteger.Abs(difference);
+        }
+        var secondMultiRates=refreshedMultiPaths; // stale after the native comparison
+        Assert.Throws<InvalidOperationException>(()=>secondMultiRates.Read(multiSession));
+        Assert.Throws<InvalidOperationException>(()=>SuefMultiOwnerTerritorialBaseline.CompareTwoCloses(multiSession,multiPaths,4,8L));
         // Reuse the positive international trade economy. Commission a
         // single real crossing with earned cash and grant the other seller
         // paid access. No shared title or extra resident is created.
@@ -813,7 +843,7 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Throws<InvalidOperationException>(()=>paidPaths.ReadTolls(multiSession));
         _output.WriteLine($"TPD6C quotes={multiBaseline.QuoteCount} checks={multiBaseline.BuyerChecks} bound={multiBaseline.BuyerCheckBound} owners={multiBaseline.OperatingResultsScaled.Count} sales={multiActual.Witness.Lines.Count} exact_native_inputs_receipts_finance=true");
         _output.WriteLine($"TPD6B owners=2 origins={multiPaths.Origins.Count} pairs={multiPaths.PairCount} searches={multiPaths.OriginSearches} admitted_rates={multiRates.Count} native_remote_sales={multiActual.Witness.Lines.Count(l=>l.SourceTile!=l.BuyerTile)}");
-        _output.WriteLine($"TPD5C markets={threePaths.Nodes.Count} arms={three.Options.Count} quotes={three.QuoteCount} checks={three.BuyerChecks} bound={three.BuyerCheckBound} forecast_first_result={firstForecast.OperatingResultScaled} actual_first_result={threeFinance.ObservedOperatingResultScaled!.Value} max_h_error={hError} native_supply_demand_exact=true tpd5k_parents={growthForecast.ParentCount} cohorts={growthForecast.Cohorts.Count} nodes=2 founder_parents=2 supplier_parents=1 quotes={growthForecast.QuoteCount} checks={growthForecast.BuyerChecks} expected_incremental={growthForecast.ExpectedIncrementalScaled} realized_node={actualBirthNode.FineStrategicCellId.Value} predicted_h={chosenCohort.InheritedH} actual_h={actualBirthH} conditional_incremental={chosenCohort.IncrementalScaled} realized_incremental={actualGrowthIncrement} conditional_error={BigInteger.Abs(chosenCohort.IncrementalScaled-actualGrowthIncrement)} tpd6d_international_sales={allInternational.Length} foreign_food_micro={foreignFoodMicro} foreign_fed_h={multiH} multi_owner_quotes={multiBaseline.QuoteCount} multi_owner_checks={multiBaseline.BuyerChecks} multi_owner_exact=true tpd6e_diets={forecastNutrition.Records.Count} nutrition_rows={forecastNutrition.Intake.Count} forecast_imported_h={forecastNutrition.Records.Single(h=>h.Worker==founder.Id).EfficiencyMicro} native_nutrition_exact=true tpd6g_paid_routes={paidTariffs.Count} paid_total_scaled={paidTotal} paid_finance_exact=true");
+        _output.WriteLine($"TPD5C markets={threePaths.Nodes.Count} arms={three.Options.Count} quotes={three.QuoteCount} checks={three.BuyerChecks} bound={three.BuyerCheckBound} forecast_first_result={firstForecast.OperatingResultScaled} actual_first_result={threeFinance.ObservedOperatingResultScaled!.Value} max_h_error={hError} native_supply_demand_exact=true tpd5k_parents={growthForecast.ParentCount} cohorts={growthForecast.Cohorts.Count} nodes=2 founder_parents=2 supplier_parents=1 quotes={growthForecast.QuoteCount} checks={growthForecast.BuyerChecks} expected_incremental={growthForecast.ExpectedIncrementalScaled} realized_node={actualBirthNode.FineStrategicCellId.Value} predicted_h={chosenCohort.InheritedH} actual_h={actualBirthH} conditional_incremental={chosenCohort.IncrementalScaled} realized_incremental={actualGrowthIncrement} conditional_error={BigInteger.Abs(chosenCohort.IncrementalScaled-actualGrowthIncrement)} tpd6d_international_sales={allInternational.Length} foreign_food_micro={foreignFoodMicro} foreign_fed_h={multiH} multi_owner_quotes={multiBaseline.QuoteCount} multi_owner_checks={multiBaseline.BuyerChecks} multi_owner_exact=true tpd6e_diets={forecastNutrition.Records.Count} nutrition_rows={forecastNutrition.Intake.Count} forecast_imported_h={forecastNutrition.Records.Single(h=>h.Worker==founder.Id).EfficiencyMicro} native_nutrition_exact=true tpd6g_paid_routes={paidTariffs.Count} paid_total_scaled={paidTotal} paid_finance_exact=true tpd6h_quotes={multiHorizon.QuoteCount} horizon_checks={multiHorizon.BuyerChecks} horizon_bound={multiHorizon.BuyerCheckBound} second_supply_exact=true horizon_finance_abs_error={secondMultiError}");
         Assert.Same(opening,genesis.Current);
         Assert.Equal(0UL,opening.Revision);
     }
