@@ -470,6 +470,41 @@ internal sealed class SuefConsecutiveEconomicSession
         return AdvanceWithProvincialEconomicExpansion(policy,candidate);
     }
 
+    // Cheap local production evidence for ranking, not a profit forecast.
+    // Only the affected endpoints are re-quoted; every owner's local effort
+    // contributes to pressure. No route capture, market close or mutation.
+    internal SuefProvincialExpansionProductionReading PreviewProvincialExpansionProduction(
+        SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate,int maxQuotes)
+    {
+        RequireProvincialExpansionCandidate(policy,candidate);
+        var opening=Current;
+        var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate).Effort);
+        if(maxQuotes<0)throw new ArgumentOutOfRangeException(nameof(maxQuotes));
+        var projection=_provider.TerritorialProduction!;
+        var primary=_provider.PrimaryProduction??throw new InvalidOperationException("Require primary production.");
+        var people=opening.Workers.Workers.Where(w=>w.Activity==PhysicalWorkerActivity.Producing &&
+            (w.TacticalTileId==candidate.Origin || w.TacticalTileId==candidate.Target))
+            .OrderBy(w=>w.Id.Value).ToArray();
+        int bound=checked(2*people.Length);
+        if(bound>maxQuotes)
+            return new(duration,0,bound,null);
+        var before=people.Select(w=>new FoundationTerritorialProductiveUse(w.Id,w.Owner,w.TacticalTileId!.Value,
+            w.Occupation!.Value,w.Commodity,1_000_000UL)).ToArray();
+        var after=before.Select(u=>u.Worker==candidate.Worker?u with {Node=candidate.Target}:u).ToArray();
+        var first=FoundationTerritorialProductionLoads.FromUses(projection.Policy,before);
+        var second=FoundationTerritorialProductionLoads.FromUses(projection.Policy,after);
+        var rows=new List<SuefProvincialExpansionProductionRow>();
+        for(int i=0;i<before.Length;i++)
+        {
+            var a=before[i];var b=after[i];
+            ulong oldOutput=primary.QuoteTerritorial(opening,a.Owner,a.Node,a.Occupation,a.Item,projection,first).WholeTurnOutput;
+            ulong newOutput=primary.QuoteTerritorial(opening,b.Owner,b.Node,b.Occupation,b.Item,projection,second).WholeTurnOutput;
+            rows.Add(new(a.Worker,a.Owner,a.Item,oldOutput,newOutput));
+        }
+        if(!ReferenceEquals(opening,Current))throw new InvalidOperationException("Production preview changed opening.");
+        return new(duration,bound,bound,rows.AsReadOnly());
+    }
+
     private void RequireProvincialExpansionCandidate(SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate)
     {
         ArgumentNullException.ThrowIfNull(policy);
