@@ -130,6 +130,41 @@ internal static class SuefMultiOwnerTerritorialBaseline
         return ReadHorizon(CompareCore(session,paths,maxQuotes,maxBuyerChecks,true));
     }
 
+    internal static SuefProvincialProductiveForecast CompareProductiveInvestment(SuefConsecutiveEconomicSession session,
+        SuefMultiOwnerTerritorialPaths paths,SuefProvincialInvestmentDraft draft,PhysicalWorkerId builder,
+        int maxQuotes,long maxBuyerChecks)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        draft.RequireMatches(session);
+        if(draft.Ground.Count!=0 || draft.Productive.Count!=1)
+            throw new ArgumentException("Require a single authorized productive investment.");
+        var opening=session.Current;
+        var provider=session.CurrentProvider;
+        var funding=draft.Productive[0];
+        var worker=opening.Workers.Workers.SingleOrDefault(w=>w.Id==builder);
+        if(worker is null || worker.Owner!=draft.Owner || worker.TacticalTileId!=funding.Target.Node ||
+            worker.CellId!=draft.Spend.Single().Province || worker.Activity!=PhysicalWorkerActivity.Producing)
+            throw new ArgumentException("Require own producing builder at the authorized site.");
+        if(provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } rate ||
+            provider.InventoryDemand is null || provider.LocalNutritionAllocationBudget.HasValue ||
+            provider.CapitalLossPreviewPolicy is {ApplyExperimentalLoss:true} ||
+            opening.ProductiveInfrastructure.Projects.Any(p=>p.Target==funding.Target))
+            throw new InvalidOperationException("Forecast requires a new target, frozen surviving stock and inventory demand.");
+        ulong work=FoundationConstructionWorkPolicy.RequiredWorkMicro(funding.MoneyMicro,rate);
+        if(work>=1_000_000UL)
+            throw new InvalidOperationException("Initial productive forecast requires a sub-turn project.");
+        int producers=opening.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+        int quoteBound=checked(4*producers);
+        long checkBound=checked((long)quoteBound*paths.Nodes.Count);
+        if(maxQuotes<quoteBound || maxBuyerChecks<checkBound)
+            throw new InvalidOperationException("Productive forecast budget exceeded.");
+        var baseline=CompareTwoCloses(session,paths,2*producers,checkBound/2);
+        var alternative=ReadHorizon(CompareCore(session,paths,2*producers,checkBound/2,true,
+            investment:funding,builder:builder,builderWork:checked((uint)work)));
+        draft.RequireMatches(session);
+        return new(funding,builder,work,baseline,alternative,quoteBound,checkBound);
+    }
+
     private static SuefMultiOwnerTwoCloseReading ReadHorizon(
         (SuefMultiOwnerTerritorialReading First,SuefMultiOwnerTerritorialReading? Second) reading)
     {
@@ -347,7 +382,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
     private static (SuefMultiOwnerTerritorialReading First,SuefMultiOwnerTerritorialReading? Second) CompareCore(
         SuefConsecutiveEconomicSession session,SuefMultiOwnerTerritorialPaths paths,int maxQuotes,long maxBuyerChecks,
         bool twoCloses,SuefLocalOccupationOrder? order=null,
-        IReadOnlyDictionary<PhysicalWorkerId,SuefLocalOccupationOrder>? planned=null,TechnicalQuotes? technical=null)
+        IReadOnlyDictionary<PhysicalWorkerId,SuefLocalOccupationOrder>? planned=null,TechnicalQuotes? technical=null,
+        SuefProductiveFundingOrder? investment=null,PhysicalWorkerId? builder=null,uint builderWork=0U)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -400,6 +436,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
             0U,1_000_000U,assignments.ContainsKey(w.Id)?PhysicalWorkerActivity.Producing:w.Activity,
             assignments.TryGetValue(w.Id,out var assigned)?assigned.Occupation:w.Occupation!.Value,null)).ToArray();
         var workers=people.ToDictionary(w=>w.Id);
+        if(investment is not null && (assignments.Count!=0 || technical is not null || !twoCloses || !builder.HasValue || builderWork==0U))
+            throw new ArgumentException("Investment forecast is isolated from occupation changes and caches.");
         var uses=timeline.Where(t=>t.Activity==PhysicalWorkerActivity.Producing).Select(t=>
             new FoundationTerritorialProductiveUse(t.Worker,workers[t.Worker].Owner,t.Node,t.Occupation,
                 assignments.TryGetValue(t.Worker,out var assigned)?assigned.Commodity:workers[t.Worker].Commodity,t.DurationMicro)).ToArray();
@@ -429,9 +467,10 @@ internal static class SuefMultiOwnerTerritorialBaseline
             temporal=new FoundationTemporalEconomicTurnInputs(presence,slices,production);
         }
         var taxes=prior.Witness.Settlement.TaxRates.ToDictionary(t=>t.Civilization,t=>t.GrossRevenueBasisPoints);
-        SuefMultiOwnerTerritorialReading Close(FoundationTemporalEconomicTurnInputs projected,ulong cycle)
+        SuefMultiOwnerTerritorialReading Close(FoundationTemporalEconomicTurnInputs projected,ulong cycle,
+            IReadOnlyList<FoundationPhysicalPresenceDemand>? installedOverride=null)
         {
-            var inputs=FoundationTemporalNativeMarketInputs.FromTemporal(opening,projected,demand,installed);
+            var inputs=FoundationTemporalNativeMarketInputs.FromTemporal(opening,projected,demand,installedOverride??installed);
             if(!inputs.DemandByCivilization.Select(d=>d.Tile).ToHashSet().SetEquals(paths.Nodes))
                 throw new InvalidOperationException("Market inputs do not match captured destinations.");
             var results=new List<SuefMultiOwnerMarketEstimate>();
@@ -481,6 +520,37 @@ internal static class SuefMultiOwnerTerritorialBaseline
                 throw new InvalidOperationException("Multi-owner baseline violated opening or work bounds.");
             return new(cycle,inputs,results.AsReadOnly(),
                 new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,BigInteger>(finances),nextNutrition,quotes,checks,bound);
+        }
+        if(investment is not null)
+        {
+            // Same neutral work and residual productive time as the native
+            // construction calendar; capital is inactive in the first close.
+            var construction=timeline.Single(t=>t.Worker==builder!.Value);
+            var firstTimeline=timeline.Where(t=>t.Worker!=builder.Value).Append(
+                construction with {StartMicro=builderWork,DurationMicro=1_000_000U-builderWork}).Append(
+                new FoundationPersistentWorkerSlice(builder.Value,construction.Node,0U,builderWork,
+                    PhysicalWorkerActivity.Other,PhysicalWorkerOccupation.Unassigned,null))
+                .OrderBy(t=>t.Worker.Value).ThenBy(t=>t.StartMicro).ToArray();
+            var firstInputs=FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening,firstTimeline,demand,
+                retainWorkerDemand:true,suefProduction:primary,territorial:projection);
+            var constructionClose=Close(firstInputs,opening.Revision);
+            var closingH=constructionClose.Nutrition.Records.ToDictionary(h=>h.Worker,h=>h.EfficiencyMicro);
+            // At the next opening the completed asset contributes both
+            // productive capacity and the full integrated maintenance basket.
+            var secondProduction=temporal.Production.Select(p=>
+            {
+                var worker=workers[p.Worker];
+                ulong output=primary.QuoteTerritorial(opening,worker.Owner,p.Node,p.SliceOccupation!.Value,
+                    p.Commodity,projection,loads,investment).WholeTurnOutput;
+                return p with {ProducedMicro=checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(
+                    output,p.EffortMicro,closingH[p.Worker]))};
+            }).ToArray();
+            var nextInstalled=SuefInstalledDemand.Project(opening,provider,provider.InventoryDemand!,investment).Demand;
+            if(nextInstalled.Any(d=>foods.Contains(d.Commodity)))
+                throw new InvalidOperationException("Conditional capital cannot add human food demand.");
+            var secondInputs=new FoundationTemporalEconomicTurnInputs(temporal.Presence,temporal.Slices.ToArray(),
+                secondProduction,temporal.EffectiveOccupations);
+            return (constructionClose,Close(secondInputs,checked(opening.Revision+1UL),nextInstalled));
         }
         var first=Close(temporal,opening.Revision);
         if(!twoCloses)return (first,null);
