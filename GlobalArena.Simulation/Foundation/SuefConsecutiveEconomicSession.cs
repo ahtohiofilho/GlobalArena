@@ -954,8 +954,25 @@ internal sealed class SuefConsecutiveEconomicSession
             throw new ArgumentException("Require matching expansion permission and investment scope.");
         if(investmentPlan is {MaxDetachedCloses:<0})
             throw new ArgumentOutOfRangeException(nameof(investmentPlan));
-        if(commitment is not null && !ReferenceEquals(commitment.Opening,accepted))
-            throw new InvalidOperationException("Expansion commitment is not bound to the accepted opening.");
+        if(commitment is not null)
+        {
+            if(!ReferenceEquals(commitment.Opening,accepted))
+                throw new InvalidOperationException("Expansion commitment is not bound to the accepted opening.");
+            int index=_accepted.FindIndex(p=>ReferenceEquals(p,commitment.Execution.Publication));
+            if(index<0)
+                throw new InvalidOperationException("Expansion commitment is not an accepted execution.");
+            if(commitment.Execution.Review.Comparison is { } comparison)
+            {
+                var step=comparison.Bare.Step;
+                var source=index==0?_opening.Current:_accepted[index-1].State;
+                if(step.Owner!=policy.Owner || !source.Workers.Workers.Any(w=>
+                    w.Id==step.Worker && w.Owner==policy.Owner && w.CellId==policy.Province &&
+                    w.TacticalTileId==step.Origin) ||
+                    !_provider.Geography.Boards.TryGetValue(policy.Province,out var board) ||
+                    !board.Contains(step.Target.FineStrategicCellId))
+                    throw new ArgumentException("Expansion commitment belongs to a different owner or province.");
+            }
+        }
 
         if(steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
             local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
@@ -1081,15 +1098,31 @@ internal sealed class SuefConsecutiveEconomicSession
         SuefFirstEconomicPublication expectedOpening,
         bool manualCommitmentsPending=false)
     {
+        var plan=PrepareProvincialExpansionContinuation(execution,expectedOpening,manualCommitmentsPending);
+        if(plan.Status==SuefProvincialExpansionContinuationPlanStatus.Deferred)
+            return new(SuefProvincialExpansionContinuationStatus.Deferred,null);
+        if(plan.Status==SuefProvincialExpansionContinuationPlanStatus.Complete)
+            return new(SuefProvincialExpansionContinuationStatus.Complete,null);
+        return new(SuefProvincialExpansionContinuationStatus.Advanced,
+            Advance(Array.Empty<SuefFounderStep>(),construction:plan.Ground,productiveConstruction:plan.Productive));
+    }
+
+    // Derive labor without publishing: a collective turn coordinator can
+    // arbitrate these assignments before its single authoritative close.
+    internal SuefProvincialExpansionContinuationPlan PrepareProvincialExpansionContinuation(
+        SuefProvincialExpansionInvestmentExecution execution,
+        SuefFirstEconomicPublication expectedOpening,
+        bool manualCommitmentsPending=false)
+    {
         ArgumentNullException.ThrowIfNull(execution);
         if(!ReferenceEquals(expectedOpening,_previous) || !ReferenceEquals(expectedOpening.State,Current) ||
             !Accepted.Any(p=>ReferenceEquals(p,execution.Publication)))
             throw new InvalidOperationException("Require accepted expansion execution and current opening.");
         if(manualCommitmentsPending)
-            return new(SuefProvincialExpansionContinuationStatus.Deferred,null);
+            return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Deferred);
         if(execution.Review.Comparison is not { } c ||
             execution.Strategy is SuefProvincialExpansionStrategy.Stay or SuefProvincialExpansionStrategy.Bare)
-            return new(SuefProvincialExpansionContinuationStatus.Complete,null);
+            return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Complete);
         var step=c.Bare.Step;
         var groundWork=new List<FoundationConstructionWorkerAssignment>();
         var productiveWork=new List<FoundationProductiveWorkerAssignment>();
@@ -1108,7 +1141,7 @@ internal sealed class SuefConsecutiveEconomicSession
                 var builder=Current.Workers.Workers.SingleOrDefault(w=>w.Id==c.Logistics.Builder);
                 if(builder is null || builder.Owner!=step.Owner || builder.TacticalTileId!=step.Origin ||
                     builder.Activity==PhysicalWorkerActivity.Traveling)
-                    return new(SuefProvincialExpansionContinuationStatus.Deferred,null);
+                    return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Deferred);
                 groundWork.Add(new(c.Logistics.Builder,project.Id));
             }
         }
@@ -1125,21 +1158,23 @@ internal sealed class SuefConsecutiveEconomicSession
                 pendingWork=true;
                 var worker=Current.Workers.Workers.SingleOrDefault(w=>w.Id==step.Worker);
                 if(worker is null || worker.Owner!=step.Owner)
-                    return new(SuefProvincialExpansionContinuationStatus.Deferred,null);
+                    return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Deferred);
                 var journey=Current.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==step.Worker);
                 if(journey is not null)
                 {
+                    if(journey.Destination!=step.Target)
+                        return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Deferred);
                     if(journey.RemainingMicro<1_000_000UL)
                         productiveWork.Add(new(step.Worker,project.Id));
                 }
                 else if(worker.TacticalTileId==step.Target)
                     productiveWork.Add(new(step.Worker,project.Id));
-                else return new(SuefProvincialExpansionContinuationStatus.Deferred,null);
+                else return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Deferred);
             }
         }
-        if(!pendingWork)return new(SuefProvincialExpansionContinuationStatus.Complete,null);
-        return new(SuefProvincialExpansionContinuationStatus.Advanced,
-            Advance(Array.Empty<SuefFounderStep>(),construction:groundWork,productiveConstruction:productiveWork));
+        if(!pendingWork)return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Complete);
+        return new(SuefProvincialExpansionContinuationPlanStatus.Ready,
+            Array.AsReadOnly(groundWork.ToArray()),Array.AsReadOnly(productiveWork.ToArray()));
     }
 
     // Five matched alternatives with one shared baseline pair. Combined

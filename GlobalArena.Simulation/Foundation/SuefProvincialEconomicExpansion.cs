@@ -162,6 +162,20 @@ internal enum SuefProvincialExpansionContinuationStatus { Deferred,Complete,Adva
 internal sealed record SuefProvincialExpansionContinuation(SuefProvincialExpansionContinuationStatus Status,
     SuefFirstEconomicPublication? Publication);
 
+// Read-only native labor plan. Ready may contain no assignments while a
+// funded colonist is still crossing; it never contains new funding.
+internal enum SuefProvincialExpansionContinuationPlanStatus { Deferred,Complete,Ready }
+internal sealed record SuefProvincialExpansionContinuationPlan(
+    SuefProvincialExpansionContinuationPlanStatus Status,
+    IReadOnlyList<FoundationConstructionWorkerAssignment> Ground,
+    IReadOnlyList<FoundationProductiveWorkerAssignment> Productive)
+{
+    internal static SuefProvincialExpansionContinuationPlan WithoutWork(
+        SuefProvincialExpansionContinuationPlanStatus status)
+        =>new(status,Array.Empty<FoundationConstructionWorkerAssignment>(),
+            Array.Empty<FoundationProductiveWorkerAssignment>());
+}
+
 internal enum SuefProvincialExpansionMode { Manual,Bare,WithInvestments }
 internal sealed record SuefProvincialExpansionPermission(StrategicCellId Province,SuefProvincialExpansionMode Mode);
 internal enum SuefProvincialExpansionAutomationStatus { Deferred,BudgetLimited,BareReviewed,InvestmentReviewed }
