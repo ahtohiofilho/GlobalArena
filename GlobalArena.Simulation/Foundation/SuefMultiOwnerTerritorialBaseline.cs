@@ -43,6 +43,15 @@ internal sealed record SuefProvincialLogisticsForecast(SuefEdgeFundingOrder Fund
             .Any(h=>after.Nutrition.Records.Single(n=>n.Worker==h.Worker).EfficiencyMicro.IsZero);
 }
 
+internal sealed record SuefProvincialLogisticsRankRow(SuefProvincialLogisticsCandidate Candidate,
+    ulong RequiredWorkMicro,BigInteger IncrementalOperatingResultScaled,BigInteger IncrementalCashScaled,
+    bool IntroducesOwnZeroH);
+
+internal sealed record SuefProvincialLogisticsRanking(ulong SourceCycle,CivilizationId Owner,
+    IReadOnlyList<SuefProvincialLogisticsRankRow> Alternatives,SuefProvincialLogisticsCandidate? Selected,
+    int QuoteCount,long BuyerChecks,int QuoteBound,long BuyerCheckBound,
+    int ConditionalCaptures,long ConditionalPairs,long ConditionalGraphLocations);
+
 internal sealed record SuefProvincialProductiveCandidate(SuefProvincialInvestmentDraft Draft,PhysicalWorkerId Builder);
 
 internal sealed record SuefProvincialProductiveRankRow(SuefProvincialProductiveCandidate Candidate,
@@ -189,6 +198,24 @@ internal static class SuefMultiOwnerTerritorialBaseline
         SuefMultiOwnerTerritorialPaths paths,SuefProvincialInvestmentDraft draft,PhysicalWorkerId builder,
         int maxQuotes,long maxBuyerChecks,int maxOrigins,long maxPairs,long maxGraphLocations)
     {
+        ulong work=ValidateLogisticsCandidate(session,paths,draft,builder);
+        int producers=session.Current.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+        int quoteBound=checked(4*producers);
+        long checkBound=checked((long)quoteBound*paths.Nodes.Count);
+        if(maxQuotes<quoteBound || maxBuyerChecks<checkBound)
+            throw new InvalidOperationException("Logistics forecast budget exceeded.");
+        var road=draft.Ground[0];
+        var conditional=CaptureLogisticsAlternative(session,paths,draft,maxOrigins,maxPairs,maxGraphLocations);
+        var baseline=CompareTwoCloses(session,paths,2*producers,checkBound/2);
+        var alternative=ReadHorizon(CompareCore(session,paths,2*producers,checkBound/2,true,
+            builder:builder,builderWork:checked((uint)work),road:road,conditionalPaths:conditional));
+        draft.RequireMatches(session);
+        return new(road,builder,work,baseline,alternative,conditional,quoteBound,checkBound);
+    }
+
+    private static ulong ValidateLogisticsCandidate(SuefConsecutiveEconomicSession session,
+        SuefMultiOwnerTerritorialPaths paths,SuefProvincialInvestmentDraft draft,PhysicalWorkerId builder)
+    {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(draft);
@@ -217,23 +244,98 @@ internal static class SuefMultiOwnerTerritorialBaseline
         ulong work=FoundationConstructionWorkPolicy.RequiredWorkMicro(road.MoneyMicro,rate);
         if(work>=1_000_000UL)
             throw new InvalidOperationException("Initial logistics forecast requires a sub-turn project.");
-        int producers=opening.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
-        int quoteBound=checked(4*producers);
-        long checkBound=checked((long)quoteBound*paths.Nodes.Count);
-        if(maxQuotes<quoteBound || maxBuyerChecks<checkBound)
-            throw new InvalidOperationException("Logistics forecast budget exceeded.");
         // Initially restrict to existing destinations, so both arms share
         // the same buyer-check bound and no new maintenance-only node.
         if(edge.IncidentCellIds.Any(id=>!paths.Nodes.Any(n=>n.FineStrategicCellId==id)))
             throw new InvalidOperationException("Initial logistics forecast requires existing endpoint destinations.");
+        return work;
+    }
+
+    private static SuefMultiOwnerTerritorialPaths CaptureLogisticsAlternative(SuefConsecutiveEconomicSession session,
+        SuefMultiOwnerTerritorialPaths paths,SuefProvincialInvestmentDraft draft,
+        int maxOrigins,long maxPairs,long maxGraphLocations)
+    {
         var conditional=session.CaptureConditionalGroundPaths(draft,maxOrigins,maxPairs,maxGraphLocations);
         if(!conditional.Nodes.SequenceEqual(paths.Nodes) || !conditional.Origins.SequenceEqual(paths.Origins))
             throw new InvalidOperationException("Conditional road changed market endpoints.");
-        var baseline=CompareTwoCloses(session,paths,2*producers,checkBound/2);
-        var alternative=ReadHorizon(CompareCore(session,paths,2*producers,checkBound/2,true,
-            builder:builder,builderWork:checked((uint)work),road:road,conditionalPaths:conditional));
-        draft.RequireMatches(session);
-        return new(road,builder,work,baseline,alternative,conditional,quoteBound,checkBound);
+        return conditional;
+    }
+
+    // Independent single-road alternatives. Share the unchanged economy
+    // and reuse a conditional graph for identical commissioned additions.
+    // Budget conditional graph work cumulatively, not per alternative.
+    internal static SuefProvincialLogisticsRanking RankLogisticsInvestments(
+        SuefConsecutiveEconomicSession session,SuefMultiOwnerTerritorialPaths paths,
+        IReadOnlyList<SuefProvincialLogisticsCandidate> candidates,int maxCandidates,
+        int maxQuotes,long maxBuyerChecks,int maxOrigins,int maxConditionalCaptures,
+        long maxConditionalPairs,long maxConditionalGraphLocations,BigInteger marginScaled)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(candidates);
+        if(maxCandidates<=0 || candidates.Count==0 || candidates.Count>maxCandidates ||
+            marginScaled.Sign<0 || maxOrigins<=0 || maxConditionalCaptures<=0 ||
+            maxConditionalPairs<0L || maxConditionalGraphLocations<=0L)
+            throw new ArgumentException("Require bounded road candidates, graph work and nonnegative margin.");
+        var opening=session.Current;
+        var accepted=session.LatestAccepted;
+        _=paths.Read(session);
+        var rows=candidates.ToArray();
+        if(rows.Any(c=>c is null || c.Draft is null || c.Draft.Ground.Count!=1 || c.Draft.Productive.Count!=0))
+            throw new ArgumentException("Require single road drafts.");
+        var owner=rows[0].Draft.Owner;
+        if(rows.Any(c=>c.Draft.Owner!=owner) ||
+            rows.Select(c=>(c.Draft.Ground[0],c.Builder)).Distinct().Count()!=rows.Length)
+            throw new ArgumentException("Require unique road alternatives for one owner.");
+        int producers=opening.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+        int perArm=checked(2*producers);
+        int quoteBound=checked(perArm*(rows.Length+1));
+        long perArmChecks=checked((long)perArm*paths.Nodes.Count);
+        long checkBound=checked(perArmChecks*(rows.Length+1));
+        int captures=rows.Select(c=>c.Draft.Ground[0]).Distinct().Count();
+        long pairBound=checked(paths.PairCount*captures);
+        if(maxQuotes<quoteBound || maxBuyerChecks<checkBound || paths.Origins.Count>maxOrigins ||
+            captures>maxConditionalCaptures || pairBound>maxConditionalPairs)
+            throw new InvalidOperationException("Logistics ranking work budget exceeded.");
+        var ordered=rows.OrderBy(c=>c.Draft.Ground[0].Edge.FineStrategicEdgeId.Value)
+            .ThenBy(c=>c.Draft.Ground[0].MoneyMicro).ThenBy(c=>c.Draft.Spend.Single().Province.Value)
+            .ThenBy(c=>c.Builder.Value)
+            .Select(c=>(Candidate:c,Work:ValidateLogisticsCandidate(session,paths,c.Draft,c.Builder))).ToArray();
+        var baseline=CompareTwoCloses(session,paths,perArm,perArmChecks);
+        int quotes=baseline.QuoteCount,actualCaptures=0;
+        long checks=baseline.BuyerChecks,pairs=0L,locations=0L;
+        var alternatives=new List<SuefProvincialLogisticsRankRow>();
+        foreach(var group in ordered.GroupBy(c=>c.Candidate.Draft.Ground[0]))
+        {
+            var road=group.Key;
+            long remaining=maxConditionalGraphLocations-locations;
+            if(remaining<=0L)throw new InvalidOperationException("Logistics ranking graph-location budget exhausted.");
+            var conditional=CaptureLogisticsAlternative(session,paths,group.First().Candidate.Draft,
+                maxOrigins,maxConditionalPairs-pairs,remaining);
+            actualCaptures=checked(actualCaptures+1);
+            pairs=checked(pairs+conditional.PairCount);
+            locations=checked(locations+conditional.GraphLocations);
+            foreach(var entry in group)
+            {
+                var candidate=entry.Candidate;
+                var alternative=ReadHorizon(CompareCore(session,paths,perArm,perArmChecks,true,
+                    builder:candidate.Builder,builderWork:checked((uint)entry.Work),road:road,conditionalPaths:conditional));
+                var forecast=new SuefProvincialLogisticsForecast(road,candidate.Builder,entry.Work,
+                    baseline,alternative,conditional,checked(2*perArm),checked(2*perArmChecks));
+                quotes=checked(quotes+alternative.QuoteCount);
+                checks=checked(checks+alternative.BuyerChecks);
+                alternatives.Add(new(candidate,entry.Work,forecast.IncrementalOperatingResultScaled,
+                    forecast.IncrementalCashScaled,forecast.IntroducesOwnZeroH));
+            }
+        }
+        var ranked=alternatives.OrderByDescending(a=>a.IncrementalCashScaled).ToArray();
+        var selected=ranked.FirstOrDefault(a=>!a.IntroducesOwnZeroH && a.IncrementalCashScaled>marginScaled)?.Candidate;
+        if(quotes>quoteBound || checks>checkBound || actualCaptures!=captures || pairs!=pairBound ||
+            locations>maxConditionalGraphLocations || !ReferenceEquals(opening,session.Current) ||
+            !ReferenceEquals(accepted,session.LatestAccepted))
+            throw new InvalidOperationException("Logistics ranking violated opening or work bounds.");
+        return new(opening.Revision,owner,Array.AsReadOnly(ranked),selected,quotes,checks,quoteBound,checkBound,
+            actualCaptures,pairs,locations);
     }
 
     private static ulong ValidateProductiveCandidate(SuefConsecutiveEconomicSession session,
