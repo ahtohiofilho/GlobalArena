@@ -486,11 +486,11 @@ internal sealed class SuefConsecutiveEconomicSession
                     last.Witness.ProductiveFunding.Count==0 && last.Witness.Construction.Count==0 &&
                     last.Witness.ProductiveConstruction.Count==0)
                 {
-                    var publication=Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
-                    var deferred=new SuefProvincialExpansionTurn(SuefProvincialExpansionTurnStatus.CadenceDeferred,
-                        publication,null);
-                    return Receipt(publication) with {Expansion=deferred,
-                        ScheduledExpansion=new(null,deferred,expansionSchedule)};
+                    var quietPublication=Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
+                    var quietTurn=new SuefProvincialExpansionTurn(SuefProvincialExpansionTurnStatus.CadenceDeferred,
+                        quietPublication,null);
+                    return Receipt(quietPublication) with {Expansion=quietTurn,
+                        ScheduledExpansion=new(null,quietTurn,expansionSchedule)};
                 }
                 var scheduled=AdvanceWithCollectiveProvincialExpansion(expansionRoster,expansionSchedule,
                     steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
