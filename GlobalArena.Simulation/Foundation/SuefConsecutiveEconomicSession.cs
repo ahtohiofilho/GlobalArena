@@ -30,6 +30,8 @@ internal sealed class SuefConsecutiveEconomicSession
     private readonly SuefEconomicCyclePolicy _policy;
     private readonly List<SuefFirstEconomicPublication> _accepted=new();
 
+    // Scheduling metadata is session-local, not part of canonical state.
+    private readonly Dictionary<CivilizationId,SuefTerritorialAutomationSweep> _occupationSweeps=new();
     private SuefVisibilitySnapshot? _visibility;
     internal WorldState Current=>_physical.Current;
     internal bool MeasureTurnPhases { get; set; }
@@ -367,6 +369,7 @@ internal sealed class SuefConsecutiveEconomicSession
         _settlement=source._settlement;
         _policy=source._policy;
         _accepted.AddRange(source._accepted);
+        foreach(var entry in source._occupationSweeps)_occupationSweeps.Add(entry.Key,entry.Value);
     }
 
     // Exact bounded laboratory reference, not the normal AI planner.
@@ -934,15 +937,23 @@ internal sealed class SuefConsecutiveEconomicSession
         var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
         var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
         if(!ReferenceEquals(opening,Current))throw new InvalidOperationException("Opening changed during order collection.");
+        var sweep=_occupationSweeps.GetValueOrDefault(request.Owner,SuefTerritorialAutomationSweep.Empty);
         SuefTerritorialAutomationReceipt Ordinary(SuefTerritorialAutomationStatus status,
-            SuefTerritorialAutomationTrigger triggers=SuefTerritorialAutomationTrigger.None)
-            =>new(Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth),
-                status,triggers,null,Array.Empty<SuefLocalOccupationOrder>());
+            SuefTerritorialAutomationTrigger triggers=SuefTerritorialAutomationTrigger.None,
+            SuefTerritorialAutomationSweep? nextSweep=null)
+        {
+            var publication=Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
+            // Update scheduling only after a successful canonical close.
+            var next=nextSweep??sweep;
+            _occupationSweeps[request.Owner]=next;
+            return new(publication,status,triggers,null,Array.Empty<SuefLocalOccupationOrder>(),
+                RemainingCandidates:next.RemainingCount);
+        }
         // Avoid any route capture or market planning when manual work wins.
         if(steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
             local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
             occupations.Length!=0 || growth.Length!=0 || reassessActive)
-            return Ordinary(SuefTerritorialAutomationStatus.ExplicitOrders);
+            return Ordinary(SuefTerritorialAutomationStatus.ExplicitOrders,nextSweep:sweep.RequestRefresh());
         if(_previous is null)return Ordinary(SuefTerritorialAutomationStatus.NoAcceptedOpening);
         if(_previous.Maintenance is null || _provider.PrimaryProduction?.Minerals is null ||
             _provider.TerritorialProduction is null || !_provider.SettleExperimentalMaintenance ||
@@ -953,16 +964,19 @@ internal sealed class SuefConsecutiveEconomicSession
             opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated) ||
             opening.Workers.Workers.Any(w=>!w.TacticalTileId.HasValue || !w.Occupation.HasValue ||
                 w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
-            return Ordinary(SuefTerritorialAutomationStatus.UnsupportedProfile);
-        var candidates=opening.Workers.Workers.Where(w=>w.Owner==request.Owner)
-            .OrderBy(w=>w.Activity==PhysicalWorkerActivity.Other?0:1).ThenBy(w=>w.Id.Value)
-            .Take(request.MaxCandidates).Select(w=>w.Id).ToArray();
-        if(candidates.Length==0)return Ordinary(SuefTerritorialAutomationStatus.NoCandidates);
+            return Ordinary(SuefTerritorialAutomationStatus.UnsupportedProfile,nextSweep:sweep.RequestRefresh());
+        var eligible=opening.Workers.Workers.Where(w=>w.Owner==request.Owner)
+            .Select(w=>(Worker:w.Id,Idle:w.Activity==PhysicalWorkerActivity.Other)).ToArray();
+        if(eligible.Length==0)return Ordinary(SuefTerritorialAutomationStatus.NoCandidates,
+            nextSweep:SuefTerritorialAutomationSweep.Empty);
         var prior=_accepted.Count>1?_accepted[^2].State:null;
         var triggers=SuefTerritorialAutomationEvents.Detect(opening,prior,_previous,request.Owner,
             request.PlanningInputsChanged,_provider.MarketEventThresholdBasisPoints);
-        if(triggers==SuefTerritorialAutomationTrigger.None)
-            return Ordinary(SuefTerritorialAutomationStatus.QuietOpening);
+        var selection=sweep.Select(eligible,request.MaxCandidates,triggers);
+        triggers=selection.Triggers;
+        var candidates=selection.Candidates;
+        if(candidates.Length==0)
+            return Ordinary(SuefTerritorialAutomationStatus.QuietOpening,triggers,selection.Sweep);
         SuefTerritorialOccupationDraft draft;
         try
         {
@@ -975,11 +989,14 @@ internal sealed class SuefConsecutiveEconomicSession
         {
             if(!ReferenceEquals(opening,Current))
                 throw new InvalidOperationException("Opening changed during deferred planning.");
-            return Ordinary(SuefTerritorialAutomationStatus.BudgetDeferred,triggers) with {BudgetLimit=exhausted.Limit};
+            return Ordinary(SuefTerritorialAutomationStatus.BudgetDeferred,triggers,selection.Sweep) with {BudgetLimit=exhausted.Limit};
         }
         // Native close deliberately outside the budget catch.
+        var completed=selection.Sweep.Complete(candidates);
         var turn=AdvanceWithTerritorialOccupationDraft(draft,steps);
-        return new(turn.Publication,SuefTerritorialAutomationStatus.Planned,triggers,draft.Plan,turn.SubmittedAutomaticOrders);
+        _occupationSweeps[request.Owner]=completed;
+        return new(turn.Publication,SuefTerritorialAutomationStatus.Planned,triggers,draft.Plan,turn.SubmittedAutomaticOrders,
+            RemainingCandidates:completed.RemainingCount);
     }
 
     internal SuefTerritorialOccupationTurnReceipt AdvanceWithTerritorialOccupationDraft(
