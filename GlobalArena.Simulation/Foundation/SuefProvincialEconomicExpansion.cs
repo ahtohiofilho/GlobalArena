@@ -94,6 +94,13 @@ internal static class SuefProvincialEconomicExpansion
         return best;
     }
 
+    internal static SuefProvincialEconomicExpansionStatus NativeStatus(
+        SuefColonizationComparison comparison,BigInteger margin)
+        =>!comparison.Arrived?SuefProvincialEconomicExpansionStatus.NotArrived:
+            Qualifies(true,comparison.IncrementalOperatingResultScaled,
+                comparison.IncrementalClosingCashScaled,margin)
+                ?SuefProvincialEconomicExpansionStatus.Submitted:SuefProvincialEconomicExpansionStatus.NoImprovement;
+
     internal static bool Qualifies(bool arrived,BigInteger operatingDeltaScaled,
         BigInteger cashDeltaScaled,BigInteger marginScaled)
     {
@@ -249,4 +256,9 @@ internal enum SuefProvincialExpansionTurnStatus
 internal sealed record SuefProvincialExpansionTurn(SuefProvincialExpansionTurnStatus Status,
     SuefFirstEconomicPublication Publication,SuefProvincialExpansionRanking? Ranking,
     SuefProvincialExpansionAutomationReceipt? Automation=null,
-    SuefProvincialExpansionCommitment? Commitment=null);
+    SuefProvincialExpansionCommitment? Commitment=null)
+{
+    // Transient evidence only. Neither a save field nor another authorization.
+    internal IReadOnlyList<SuefColonizationComparison> BareComparisons { get; init; }=
+        Array.Empty<SuefColonizationComparison>();
+}

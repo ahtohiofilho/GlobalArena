@@ -27,7 +27,7 @@ public sealed class SuefTerritorialPlayableTraceTests
         Assert.Equal(aiOwners,scopes.Select(r=>r.Policy.Owner).OrderBy(o=>o.Value).ToArray());
         Assert.Equal(owners.Length,session.Current.Workers.Workers.Count);
         var reviewed=new HashSet<CivilizationId>();
-        int births=0,moves=0,funding=0,occupationOrders=0,evaluated=0;
+        int births=0,moves=0,funding=0,occupationOrders=0,evaluated=0,exact=0,rejected=0;
         for(int i=0;i<turns;i++)
         {
             var before=session.Current;
@@ -71,6 +71,37 @@ public sealed class SuefTerritorialPlayableTraceTests
                 Assert.InRange(ranking.PathPairs,0L,request.MaxPairs);
                 Assert.InRange(ranking.GraphLocations,0L,request.MaxGraphLocations);
                 Assert.All(witness.Commands,c=>Assert.Equal(selected.Owner,c.Owner));
+                var trials=slot.Turn.BareComparisons;
+                var promising=ranking.Alternatives.Where(a=>a.Status==SuefProvincialExpansionScreenStatus.Promising)
+                    .Select(a=>a.Candidate.Step).Take(2).ToArray();
+                Assert.InRange(trials.Count,0,promising.Length);
+                Assert.Equal(promising.Take(trials.Count).ToArray(),trials.Select(c=>c.Step).ToArray());
+                exact+=trials.Count;
+                foreach(var trial in trials)
+                {
+                    var status=SuefProvincialEconomicExpansion.NativeStatus(trial,request.Policy.MarginScaled);
+                    if(status!=SuefProvincialEconomicExpansionStatus.Submitted)rejected++;
+                    Assert.Equal(request.Policy.HorizonTurns,trial.Stay.Turns.Count);
+                    Assert.Equal(request.Policy.HorizonTurns,trial.Expand.Turns.Count);
+                    _output.WriteLine($"CONS03 EXACT turn={close.State.Revision} owner={selected.Owner.Value} worker={trial.Step.Worker.Value} target={trial.Step.Target.FineStrategicCellId.Value} status={status} travel_micro={trial.CrossingDurationMicro} operating_delta={trial.IncrementalOperatingResultScaled} cash_delta={trial.IncrementalClosingCashScaled}");
+                }
+                if(promising.Length!=0)
+                {
+                    Assert.NotEmpty(trials);
+                    var accepted=trials.LastOrDefault(c=>SuefProvincialEconomicExpansion.NativeStatus(c,request.Policy.MarginScaled)==SuefProvincialEconomicExpansionStatus.Submitted);
+                    if(accepted is null)
+                    {
+                        Assert.Equal(promising.Length,trials.Count);
+                        Assert.Empty(witness.Commands);
+                        Assert.Equal(trials[0].Stay.Turns[0].Hash,close.Hash);
+                    }
+                    else
+                    {
+                        Assert.Same(trials[^1],accepted);
+                        Assert.Equal(accepted.Step,Assert.Single(witness.Commands));
+                        Assert.Equal(accepted.Expand.Turns[0].Hash,close.Hash);
+                    }
+                }
             }
             _output.WriteLine($"CONS03 TURN turn={close.State.Revision} elapsed_ms={timer.ElapsedMilliseconds} status={slot.Turn.Status} selected={slot.Selected?.Owner.Value ?? 0UL} candidates={ranking?.Discovery.Candidates.Count ?? 0} examined={ranking?.Discovery.Examined ?? 0} evaluated={ranking?.Alternatives.Count ?? 0} preferred={(ranking?.Preferred is not null ? 1 : 0)} limited={(ranking?.BudgetLimited==true ? 1 : 0)} quotes={ranking?.QuoteBoundUsed ?? 0} buyer_checks={ranking?.BuyerCheckBoundUsed ?? 0} path_pairs={ranking?.PathPairs ?? 0} graph_locations={ranking?.GraphLocations ?? 0} births={born} moves={witness.Commands.Count} funding={witness.Funding.Count+witness.ProductiveFunding.Count} construction_assignments={witness.Construction.Count+witness.ProductiveConstruction.Count} occupation_orders={witness.OccupationOrders.Count} deferred_h7={receipt.DeferredOwners.Count}");
             foreach(var owner in owners)
@@ -97,7 +128,8 @@ public sealed class SuefTerritorialPlayableTraceTests
         // Known ordinary seed reached two real donor nuclei in CONS-03B.
         // Require actual economic evaluation, not an artificially winning move.
         Assert.True(evaluated>0,"The integrated expansion budget must admit a complete comparison after founder growth.");
+        Assert.True(exact>0,"Previously promising candidates must receive native review.");
         Assert.Equal(1,session.Current.Workers.Workers.Count(w=>w.Owner==config.Human));
-        _output.WriteLine($"CONS03 RESULT turns={turns} owners={owners.Length} reviewed_owners={reviewed.Count} births={births} moves={moves} funding={funding} occupation_orders={occupationOrders} evaluated={evaluated}");
+        _output.WriteLine($"CONS03 RESULT turns={turns} owners={owners.Length} reviewed_owners={reviewed.Count} births={births} moves={moves} funding={funding} occupation_orders={occupationOrders} evaluated={evaluated} exact={exact} rejected={rejected}");
     }
 }
