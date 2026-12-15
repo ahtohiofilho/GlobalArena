@@ -724,6 +724,91 @@ internal sealed class SuefConsecutiveEconomicSession
             ReviewStrategicExpansion(policy,candidate,horizonTurns,marginScaled,maxDetachedCloses):null);
     }
 
+
+    private SuefStrategicExpansionCandidate RequireStrategicReviewRoute(
+        SuefStrategicExpansionPolicy policy,SuefStrategicExpansionCandidate candidate)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(candidate);
+        var opening=Current;
+        if(_provider.AutomaticIdleAllocation ||
+            opening.Constructions.Projects.Any(p=>!p.IsActivated) ||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated))
+            throw new InvalidOperationException("Strategic review requires stationary production without independent allocation or pending work.");
+        var discovery=DiscoverStrategicExpansion(policy);
+        var route=discovery.Candidates.FirstOrDefault(c=>c.FirstStep==candidate.FirstStep &&
+            c.SourceProvince==candidate.SourceProvince && c.DestinationProvince==candidate.DestinationProvince &&
+            c.FirstCrossingDurationMicro==candidate.FirstCrossingDurationMicro &&
+            c.Route.SequenceEqual(candidate.Route));
+        if(route is null)throw new ArgumentException("Require a currently discoverable strategic route.",nameof(candidate));
+        return route;
+    }
+
+    // First strategic financed reference: a genuine cross-province
+    // adjacent route. Reuse the five native arms, rather than invent a
+    // second construction, accounting or project activation mechanism.
+    internal SuefStrategicExpansionInvestmentReview ReviewStrategicExpansionWithInvestments(
+        SuefStrategicExpansionPolicy policy,SuefStrategicExpansionCandidate candidate,
+        SuefStrategicExpansionInvestmentPolicy investment,ulong logisticsMoneyMicro,
+        ulong productiveMoneyMicro,int horizonTurns,System.Numerics.BigInteger marginScaled,
+        int maxDetachedCloses)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(investment);
+        if(investment.Owner!=policy.Owner || horizonTurns is <1 or >8 ||
+            logisticsMoneyMicro==0UL || productiveMoneyMicro==0UL ||
+            marginScaled.Sign<0 || maxDetachedCloses<0)
+            throw new ArgumentException("Require matching strategic owner, positive trial sizes and bounded horizon.");
+        var opening=Current;
+        var accepted=_previous;
+        var route=RequireStrategicReviewRoute(policy,candidate);
+        int bound=checked(5*horizonTurns);
+        SuefStrategicExpansionInvestmentReview Missing(SuefStrategicExpansionInvestmentStatus status)
+            =>new(route,accepted!.Hash,status,bound,null,null);
+        if(route.Hops!=1)
+            return Missing(SuefStrategicExpansionInvestmentStatus.UnsupportedRoute);
+        if(!investment.AllowLogistics || !investment.AllowProductive ||
+            !SuefProvincialEconomicExpansion.FitsInvestmentLimit(logisticsMoneyMicro,productiveMoneyMicro,
+                investment.MaxMoneyMicro,investment.MaxMoneyMicro))
+            return Missing(SuefStrategicExpansionInvestmentStatus.NotAuthorized);
+        if(maxDetachedCloses<bound)
+            return Missing(SuefStrategicExpansionInvestmentStatus.BudgetExceeded);
+        var reserve=GlobalArenaMoneyScale.FromMoneyMicro(investment.MinimumCashReserveMoneyMicro);
+        if(opening.Treasury.Get(policy.Owner).CashScaled-reserve<
+            GlobalArenaMoneyScale.FromMoneyMicro(logisticsMoneyMicro)+GlobalArenaMoneyScale.FromMoneyMicro(productiveMoneyMicro))
+            return Missing(SuefStrategicExpansionInvestmentStatus.InsufficientCash);
+        var step=route.FirstStep;
+        if(_provider.PrimaryProduction is not { } primary ||
+            _provider.Policy.ConstructionMoneyMicroPerWholeWork is null)
+            return Missing(SuefStrategicExpansionInvestmentStatus.UnavailableSite);
+        var worker=opening.Workers.Workers.Single(w=>w.Id==step.Worker);
+        if(worker.Occupation is not { } occupation ||
+            FoundationMineralCommodityCatalog.TryGetMineral(worker.Commodity,out _))
+            return Missing(SuefStrategicExpansionInvestmentStatus.UnavailableSite);
+        var target=FoundationTerritorialProductionPolicy.Target(route.Destination,occupation,worker.Commodity);
+        var edge=_physical.QuoteTimedStep(step).Edge;
+        var builder=opening.Workers.Workers.Where(w=>w.Owner==policy.Owner && w.Id!=step.Worker &&
+            w.TacticalTileId==step.Origin && w.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)
+            .OrderBy(w=>w.Id.Value).FirstOrDefault();
+        if(builder is null || target.Mineral.HasValue || !primary.SupportsTarget(target) ||
+            !_physical.Knowledge(policy.Owner).KnownTiles.Contains(target.Node) ||
+            opening.ProductiveInfrastructure.Projects.Any(p=>p.Target==target) ||
+            !_physical.IsKnownConstructionSite(policy.Owner,edge,step.Origin) ||
+            opening.Constructions.Projects.Any(p=>p.Edge==edge && !p.SuefRiverBank.HasValue))
+            return Missing(SuefStrategicExpansionInvestmentStatus.UnavailableSite);
+        var comparison=CompareAdjacentColonizationWithCombined(step,builder.Id,target,
+            logisticsMoneyMicro,productiveMoneyMicro,horizonTurns,reserve);
+        var combinedStatus=SuefProvincialEconomicExpansion.EvaluateCombinedInvestment(
+            comparison.Arrived,comparison.Combined[^1].GroundActivated,comparison.Combined[^1].ProductiveActivated,
+            comparison.OperatingResultScaled-comparison.Bare.Stay.OperatingResultScaled,
+            comparison.IncrementalCashAgainstStayScaled,comparison.IncrementalCashAgainstBareScaled,
+            comparison.IncrementalCashAgainstLogisticsScaled,comparison.IncrementalCashAgainstProductiveScaled,marginScaled);
+        var strategy=ChooseMatchedExpansionStrategy(comparison,marginScaled,combinedStatus);
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Strategic investment review changed accepted opening.");
+        return new(route,accepted!.Hash,SuefStrategicExpansionInvestmentStatus.Reviewed,bound,comparison,strategy);
+    }
+
     // Review exactly one currently discoverable route, over a matched
     // native horizon. Re-discover instead of accepting stale or invented
     // routes, then keep both economic branches detached from live authority.
@@ -737,16 +822,7 @@ internal sealed class SuefConsecutiveEconomicSession
             throw new ArgumentException("Require one-to-eight matched closes, nonnegative margin and explicit close budget.");
         var opening=Current;
         var accepted=_previous;
-        if(_provider.AutomaticIdleAllocation ||
-            opening.Constructions.Projects.Any(p=>!p.IsActivated) ||
-            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated))
-            throw new InvalidOperationException("Strategic review requires stationary production without independent allocation or pending work.");
-        var discovery=DiscoverStrategicExpansion(policy);
-        var route=discovery.Candidates.FirstOrDefault(c=>c.FirstStep==candidate.FirstStep &&
-            c.SourceProvince==candidate.SourceProvince && c.DestinationProvince==candidate.DestinationProvince &&
-            c.FirstCrossingDurationMicro==candidate.FirstCrossingDurationMicro &&
-            c.Route.SequenceEqual(candidate.Route));
-        if(route is null)throw new ArgumentException("Require a currently discoverable strategic route.",nameof(candidate));
+        var route=RequireStrategicReviewRoute(policy,candidate);
         int bound=checked(2*horizonTurns);
         if(maxDetachedCloses<bound)
             return new(route,accepted!.Hash,SuefStrategicExpansionReviewStatus.BudgetExceeded,bound,null,null);
@@ -1131,6 +1207,21 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(status,reading,bound);
     }
 
+
+    private static SuefProvincialExpansionStrategy ChooseMatchedExpansionStrategy(
+        SuefColonizationCombinedComparison c,System.Numerics.BigInteger marginScaled,
+        SuefProvincialExpansionInvestmentStatus combinedStatus)
+        =>SuefProvincialEconomicExpansion.SelectInvestmentStrategy(
+            marginScaled,c.Bare.Arrived,c.Bare.IncrementalOperatingResultScaled,
+            c.Bare.IncrementalClosingCashScaled,
+            c.Logistics.Arrived && c.Logistics.Activated,
+            c.Logistics.InvestedOperatingResultScaled-c.Bare.Stay.OperatingResultScaled,
+            c.Logistics.IncrementalCashAgainstStayScaled,c.Logistics.IncrementalCashAgainstBareScaled,
+            c.Productive.Arrived && c.Productive.Activated,
+            c.Productive.InvestedOperatingResultScaled-c.Bare.Stay.OperatingResultScaled,
+            c.Productive.IncrementalCashAgainstStayScaled,c.Productive.IncrementalCashAgainstBareScaled,
+            combinedStatus==SuefProvincialExpansionInvestmentStatus.Promising,c.IncrementalCashAgainstStayScaled);
+
     // Choose among the five matched alternatives using one shared native
     // comparison. Publish only the winning first close; later construction
     // assignments remain explicit commitments, not a hidden scheduler.
@@ -1144,16 +1235,7 @@ internal sealed class SuefConsecutiveEconomicSession
             logisticsMoneyMicro,productiveMoneyMicro,minimumCashScaled,maxDetachedCloses);
         if(review.Comparison is not { } c)
             return new(review,SuefProvincialExpansionStrategy.Stay,Advance(Array.Empty<SuefFounderStep>()));
-        var strategy=SuefProvincialEconomicExpansion.SelectInvestmentStrategy(
-            policy.MarginScaled,c.Bare.Arrived,c.Bare.IncrementalOperatingResultScaled,
-            c.Bare.IncrementalClosingCashScaled,
-            c.Logistics.Arrived && c.Logistics.Activated,
-            c.Logistics.InvestedOperatingResultScaled-c.Bare.Stay.OperatingResultScaled,
-            c.Logistics.IncrementalCashAgainstStayScaled,c.Logistics.IncrementalCashAgainstBareScaled,
-            c.Productive.Arrived && c.Productive.Activated,
-            c.Productive.InvestedOperatingResultScaled-c.Bare.Stay.OperatingResultScaled,
-            c.Productive.IncrementalCashAgainstStayScaled,c.Productive.IncrementalCashAgainstBareScaled,
-            review.Status==SuefProvincialExpansionInvestmentStatus.Promising,c.IncrementalCashAgainstStayScaled);
+        var strategy=ChooseMatchedExpansionStrategy(c,policy.MarginScaled,review.Status);
         bool ground=strategy is SuefProvincialExpansionStrategy.Logistics or SuefProvincialExpansionStrategy.Combined;
         bool productive=strategy is SuefProvincialExpansionStrategy.Productive or SuefProvincialExpansionStrategy.Combined;
         ulong groundId=Current.Constructions.Projects.Count==0?1UL:

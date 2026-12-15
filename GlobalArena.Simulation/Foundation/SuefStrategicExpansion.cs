@@ -54,3 +54,18 @@ internal sealed record SuefStrategicExpansionSelection(SuefStrategicExpansionSho
     internal SuefStrategicExpansionCandidate? Selected=>Review is {Status:SuefStrategicExpansionReviewStatus.Promising}
         ?Review.Candidate:null;
 }
+
+// Explicit civilization-wide trial budget, separate from any province's
+// automatic investment permissions. This review never spends live cash.
+internal sealed record SuefStrategicExpansionInvestmentPolicy(CivilizationId Owner,
+    bool AllowLogistics,bool AllowProductive,ulong MaxMoneyMicro,ulong MinimumCashReserveMoneyMicro);
+
+internal enum SuefStrategicExpansionInvestmentStatus
+{
+    UnsupportedRoute,NotAuthorized,BudgetExceeded,InsufficientCash,UnavailableSite,Reviewed
+}
+
+internal sealed record SuefStrategicExpansionInvestmentReview(
+    SuefStrategicExpansionCandidate Candidate,WorldStateHash OpeningHash,
+    SuefStrategicExpansionInvestmentStatus Status,int DetachedCloseBound,
+    SuefColonizationCombinedComparison? Comparison,SuefProvincialExpansionStrategy? Strategy);
