@@ -835,6 +835,163 @@ internal sealed class SuefConsecutiveEconomicSession
             new(route,publication.Hash,strategy.Value,groundHop,builder,groundId,productiveId));
     }
 
+    // Resolve a compact identity against actual accepted first-close
+    // movement and funding evidence. No detached economic review, new
+    // funding, or caller-provided travel progress in continuation.
+    internal SuefStrategicContinuationPlan PrepareStrategicExpansionContinuation(
+        SuefStrategicExpansionCommitment commitment,SuefFirstEconomicPublication expectedOpening,
+        bool manualCommitmentsPending=false)
+    {
+        ArgumentNullException.ThrowIfNull(commitment);
+        RequireExpansionContinuationOpening(expectedOpening);
+        var route=commitment.Candidate;
+        ArgumentNullException.ThrowIfNull(route);
+        var first=route.FirstStep;
+        int index=_accepted.FindIndex(p=>p.Hash==commitment.FirstCloseHash);
+        bool ground=commitment.Strategy is SuefProvincialExpansionStrategy.Logistics or SuefProvincialExpansionStrategy.Combined;
+        bool productive=commitment.Strategy is SuefProvincialExpansionStrategy.Productive or SuefProvincialExpansionStrategy.Combined;
+        if(index<0 || !Enum.IsDefined(commitment.Strategy) || commitment.Strategy==SuefProvincialExpansionStrategy.Stay ||
+            route.Hops is <1 or >16 || route.Route.Distinct().Count()!=route.Route.Count ||
+            route.Route[0]!=first.Origin || route.Route[1]!=first.Target ||
+            ground!=commitment.GroundProjectId.HasValue || ground!=commitment.Builder.HasValue ||
+            productive!=commitment.ProductiveProjectId.HasValue ||
+            (ground?commitment.GroundHop<1 || commitment.GroundHop>route.Hops:commitment.GroundHop!=0))
+            throw new InvalidOperationException("Invalid strategic commitment identity.");
+        var accepted=_accepted[index];
+        var source=index==0?_opening.Current:_accepted[index-1].State;
+        var donor=source.Workers.Workers.SingleOrDefault(w=>w.Id==first.Worker);
+        if(donor is null || donor.Owner!=first.Owner || donor.CellId!=route.SourceProvince ||
+            donor.TacticalTileId!=first.Origin || donor.Activity!=PhysicalWorkerActivity.Producing ||
+            !source.Workers.Workers.Any(w=>w.Id!=first.Worker && w.Owner==first.Owner &&
+                w.TacticalTileId==first.Origin && w.Activity!=PhysicalWorkerActivity.Traveling) ||
+            !accepted.Witness.Commands.SequenceEqual(new[]{first}) ||
+            accepted.Witness.Funding.Count!=(ground?1:0) ||
+            accepted.Witness.ProductiveFunding.Count!=(productive?1:0))
+            throw new InvalidOperationException("Strategic commitment does not match accepted first close.");
+        var geography=_provider.Geography;
+        var topology=geography.Surface.Source.World.PhysicalTopology;
+        var known=source.SuefExploration!.KnownByOwner(first.Owner).ToHashSet();
+        var occupied=source.Workers.Workers.Where(w=>w.TacticalTileId.HasValue)
+            .Select(w=>w.TacticalTileId!.Value).ToHashSet();
+        var foreign=source.Workers.Workers.Where(w=>w.Owner!=first.Owner).Select(w=>w.CellId).ToHashSet();
+        var region=route.SourceProvince;
+        var edges=new List<PhysicalTacticalEdgeId>();
+        for(int hop=1;hop<=route.Hops;hop++)
+        {
+            var a=route.Route[hop-1];var b=route.Route[hop];
+            if(!known.Contains(a) || !known.Contains(b) || occupied.Contains(b) ||
+                geography.Surface.SurfaceAt(b.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)
+                throw new InvalidOperationException("Strategic route was not an empty known land route.");
+            var incident=topology.Cells[checked((int)a.FineStrategicCellId.Value-1)].IncidentEdgeIds
+                .Where(e=>topology.Edges[checked((int)e.Value-1)].IncidentCellIds.Contains(b.FineStrategicCellId)).ToArray();
+            if(incident.Length!=1)throw new InvalidOperationException("Strategic route has a nonadjacent crossing.");
+            var edge=topology.Edges[checked((int)incident[0].Value-1)];
+            if(!edge.IncidentVertexIds.SelectMany(v=>topology.Vertices[checked((int)v.Value-1)].IncidentCellIds)
+                .All(c=>known.Contains(new PhysicalTacticalTileId(topology.Parameters,c))))
+                throw new InvalidOperationException("Strategic route used a previously unknown crossing.");
+            edges.Add(new(topology.Parameters,incident[0]));
+            region=_physical.RegionAfterKnownStep(region,b.FineStrategicCellId);
+            if(foreign.Contains(region))throw new InvalidOperationException("Strategic route entered foreign resident province.");
+        }
+        if(region!=route.DestinationProvince || source.Workers.Workers.Any(w=>w.CellId==region))
+            throw new InvalidOperationException("Strategic commitment destination was not a vacant province.");
+        bool groundPending=false,productivePending=false;
+        if(commitment.GroundProjectId is { } gid && commitment.Builder is { } builder)
+        {
+            var funded=accepted.State.Constructions.Projects.SingleOrDefault(p=>p.Id==gid);
+            var project=Current.Constructions.Projects.SingleOrDefault(p=>p.Id==gid);
+            if(funded is null || project is null || funded.Edge!=edges[commitment.GroundHop-1] ||
+                funded.Investor!=first.Owner || funded.SuefRiverBank.HasValue ||
+                source.Constructions.Projects.Any(p=>p.Id==gid) ||
+                !accepted.Witness.Funding.Any(o=>o.Investor==first.Owner && o.Edge==funded.Edge &&
+                    !o.RiverBank.HasValue && o.MoneyMicro==funded.FundedMoneyMicro) ||
+                project.Edge!=funded.Edge || project.Investor!=funded.Investor ||
+                project.FundedMoneyMicro!=funded.FundedMoneyMicro || project.RequiredWorkMicro!=funded.RequiredWorkMicro ||
+                (commitment.GroundHop==1?
+                    !source.Workers.Workers.Any(w=>w.Id==builder && w.Id!=first.Worker && w.Owner==first.Owner &&
+                        w.TacticalTileId==first.Origin && w.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other):
+                    builder!=first.Worker))
+                throw new InvalidOperationException("Strategic ground commitment changed.");
+            groundPending=!project.IsActivated;
+        }
+        if(commitment.ProductiveProjectId is { } pid)
+        {
+            var funded=accepted.State.ProductiveInfrastructure.Projects.SingleOrDefault(p=>p.Id==pid);
+            var project=Current.ProductiveInfrastructure.Projects.SingleOrDefault(p=>p.Id==pid);
+            if(funded is null || project is null || funded.Investor!=first.Owner ||
+                funded.Target.Node!=route.Destination || funded.Target.Mineral.HasValue ||
+                source.ProductiveInfrastructure.Projects.Any(p=>p.Id==pid) ||
+                !accepted.Witness.ProductiveFunding.Any(o=>o.Investor==first.Owner && o.Target==funded.Target &&
+                    o.MoneyMicro==funded.FundedMoneyMicro) ||
+                project.Target!=funded.Target || project.Investor!=funded.Investor ||
+                project.FundedMoneyMicro!=funded.FundedMoneyMicro || project.RequiredWorkMicro!=funded.RequiredWorkMicro)
+                throw new InvalidOperationException("Strategic productive commitment changed.");
+            productivePending=!project.IsActivated;
+        }
+        var worker=Current.Workers.Workers.SingleOrDefault(w=>w.Id==first.Worker);
+        var journey=Current.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==first.Worker);
+        var deferred=SuefStrategicContinuationPlan.WithoutWork(SuefStrategicContinuationStatus.Deferred);
+        // Derive progress from accepted commands, not a mutable caller cursor.
+        int submitted=0;
+        foreach(var command in _accepted.Skip(index).SelectMany(p=>p.Witness.Commands)
+            .Where(c=>c.Worker==first.Worker))
+        {
+            if(submitted>=route.Hops || command.Owner!=first.Owner ||
+                command.Origin!=route.Route[submitted] || command.Target!=route.Route[submitted+1])
+                return deferred;
+            submitted++;
+        }
+        if(worker is null || worker.Owner!=first.Owner || worker.Activity==PhysicalWorkerActivity.Military ||
+            submitted==0 || worker.TacticalTileId!=route.Route[journey is null?submitted:submitted-1] ||
+            journey is not null && (journey.Source!=route.Route[submitted-1] || journey.Destination!=route.Route[submitted]))
+            return deferred;
+        if(journey is null && submitted==route.Hops && !groundPending && !productivePending)
+            return SuefStrategicContinuationPlan.WithoutWork(SuefStrategicContinuationStatus.Complete);
+        if(manualCommitmentsPending || _provider.AutomaticIdleAllocation || _provider.AutomaticMigration is not null ||
+            Current.EdgeTravels.Pending.Any(p=>p.Worker!=first.Worker) ||
+            Current.Constructions.Projects.Any(p=>!p.IsActivated && p.Id!=commitment.GroundProjectId) ||
+            Current.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated && p.Id!=commitment.ProductiveProjectId))
+            return deferred;
+        var commands=new List<SuefFounderStep>();
+        var groundWork=new List<FoundationConstructionWorkerAssignment>();
+        var productiveWork=new List<FoundationProductiveWorkerAssignment>();
+        if(groundPending && commitment.GroundHop==1)
+        {
+            var retainedBuilder=Current.Workers.Workers.SingleOrDefault(w=>w.Id==commitment.Builder);
+            if(retainedBuilder is null || retainedBuilder.Owner!=first.Owner || retainedBuilder.TacticalTileId!=first.Origin ||
+                retainedBuilder.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other))
+                return deferred;
+            groundWork.Add(new(retainedBuilder.Id,commitment.GroundProjectId!.Value));
+        }
+        bool stop=groundPending && commitment.GroundHop>1 && journey is null && submitted==commitment.GroundHop-1;
+        if(groundPending && commitment.GroundHop>1 && submitted>=commitment.GroundHop)return deferred;
+        if(stop)groundWork.Add(new(first.Worker,commitment.GroundProjectId!.Value));
+        bool localTime=journey is not null?journey.Destination==route.Destination && journey.RemainingMicro<1_000_000UL:
+            submitted==route.Hops;
+        if(!stop && journey is null && submitted<route.Hops)
+        {
+            var next=route.Route[submitted+1];
+            if(Current.Workers.Workers.Any(w=>w.TacticalTileId==next))return deferred;
+            var nextRegion=_physical.RegionAfterKnownStep(worker.CellId,next.FineStrategicCellId);
+            if(Current.Workers.Workers.Any(w=>w.Owner!=first.Owner && w.CellId==nextRegion))return deferred;
+            var step=new SuefFounderStep(first.Owner,first.Worker,route.Route[submitted],next);
+            var duration=_time.DurationMicro(_physical.QuoteTimedStep(step).Effort);
+            localTime=next==route.Destination && duration<1_000_000UL;
+            commands.Add(step);
+        }
+        if(productivePending && localTime)productiveWork.Add(new(first.Worker,commitment.ProductiveProjectId!.Value));
+        return new(SuefStrategicContinuationStatus.Ready,commands.AsReadOnly(),groundWork.AsReadOnly(),productiveWork.AsReadOnly());
+    }
+
+    internal SuefStrategicContinuation ContinueStrategicExpansion(
+        SuefStrategicExpansionCommitment commitment,SuefFirstEconomicPublication expectedOpening,
+        bool manualCommitmentsPending=false)
+    {
+        var plan=PrepareStrategicExpansionContinuation(commitment,expectedOpening,manualCommitmentsPending);
+        return new(plan.Status,plan.Status==SuefStrategicContinuationStatus.Ready?
+            Advance(plan.Commands,construction:plan.Ground,productiveConstruction:plan.Productive):null);
+    }
+
     // Compare the proposal's publication hash before adopting anything.
     // Native replay/verification is still the only publication authority.
     private SuefFirstEconomicPublication PublishStrategicFirstClose(SuefFounderStep[] commands,
