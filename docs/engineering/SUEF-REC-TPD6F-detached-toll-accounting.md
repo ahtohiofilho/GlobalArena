@@ -1,0 +1,9 @@
+# REC-TPD6F — Detached external toll accounting
+
+Base #1320 b6227d3f32fd4ab13e0357a9af647f26bebdd164: four green workflows, 7/7 selected tests. Native and estimated nutrition matched exactly for both workers (12 intake rows); imported food 531065 micro-goods, importing H=728742 micro. No change to the native nutrition law.
+
+Extend the detached unit-cargo commodity solver with optional explicit foreign toll rates per admitted seller/source/target route and beneficiary. The tariff contributes to the same marginal cost and final price safety cap as physical freight; it is not a new buyer tax. Debit the selling civilization, credit actual infrastructure owners, and reconcile the exact transfer in scaled money. Physical freight remains a separate cost; tariffs paid and received cancel only at aggregate accounting, not in individual owner operating results. Require existing foreign beneficiaries, positive rates, no duplicate beneficiary per route, and a previously admitted nonlocal route. No new access rights, shared ownership, or inferred route. Existing zero-toll calls remain valid.
+
+Tests compare the paid allocation to the equal combined physical cost reference, check reduced exports, separate freight and toll amounts, multi-owner credits including a transit beneficiary with no residents, aggregate reconciliation, prohibitive tariff with all goods still sold locally, and rejection of self-tolls, duplicate beneficiaries and tolls on missing routes. Run the existing native zero-toll reference unchanged.
+
+This increment implements the arithmetic contract only. The stationary baseline and seller-path capture still explicitly exclude paid grants; actual tariff-bearing route capture, coastal stationary-service tariffs, and authoritative paid-route calibration are subsequent gates. No native writer changes or new game defaults. No additional world generation or native closes. CI pending; no merge.
