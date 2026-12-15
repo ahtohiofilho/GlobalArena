@@ -1051,6 +1051,39 @@ internal sealed class SuefConsecutiveEconomicSession
         return AdvanceWithProvincialInvestmentPlanning(occupationRequest,steps,request with {ReviewRequested=true});
     }
 
+    // Discover local opportunities only after a review event. Each domain
+    // has an explicit cap; the sum is the aggregate ranking candidate cap.
+    internal SuefProvincialEconomicAutomationReceipt AdvanceWithProvincialInvestmentDiscovery(
+        SuefTerritorialCollectiveAutomationRequest occupationRequest,
+        IEnumerable<SuefFounderStep> commands,SuefProvincialInvestmentPlanningRequest limits,
+        IReadOnlyList<ulong> productiveSizes,int maxProductiveSites,int maxProductiveCandidates,
+        IReadOnlyList<ulong> roadSizes,int maxRoadSites,int maxRoadCandidates,
+        bool planningInputsChanged=false)
+    {
+        ArgumentNullException.ThrowIfNull(limits);
+        ArgumentNullException.ThrowIfNull(limits.Policy);
+        return AdvanceWithProvincialInvestmentReview(occupationRequest,commands,limits.Policy.Owner,()=>
+        {
+            if(maxProductiveCandidates<0 || maxRoadCandidates<0 ||
+                (long)maxProductiveCandidates+maxRoadCandidates>limits.MaxCandidates ||
+                limits.Candidates.Count!=0)
+                throw new ArgumentException("Require empty shortlist and aggregate discovery caps.");
+            var candidates=new List<SuefProvincialInvestmentCandidate>();
+            if(maxProductiveCandidates>0)
+                candidates.AddRange(SuefProvincialProductiveDiscovery.Discover(this,limits.Policy,
+                    productiveSizes,maxProductiveSites,maxProductiveCandidates).Candidates
+                    .Select(c=>new SuefProvincialInvestmentCandidate(c.Draft,c.Builder)));
+            if(maxRoadCandidates>0)
+            {
+                var paths=CaptureMultiOwnerTerritorialPaths(limits.MaxOrigins,limits.MaxPairs,limits.MaxGraphLocations);
+                candidates.AddRange(SuefProvincialLogisticsDiscovery.Discover(this,paths,limits.Policy,
+                    roadSizes,maxRoadSites,maxRoadCandidates).Candidates
+                    .Select(c=>new SuefProvincialInvestmentCandidate(c.Draft,c.Builder)));
+            }
+            return limits with {Candidates=Array.AsReadOnly(candidates.ToArray())};
+        },planningInputsChanged);
+    }
+
     internal SuefProvincialEconomicAutomationReceipt AdvanceWithProvincialInvestmentPlanning(
         SuefTerritorialCollectiveAutomationRequest occupationRequest,
         IEnumerable<SuefFounderStep> commands,SuefProvincialInvestmentPlanningRequest request)
