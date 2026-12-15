@@ -666,7 +666,44 @@ public sealed class SuefTerritorialTradeNativeTests
         var multiRepeat=multiSession.CaptureMultiOwnerTerritorialPaths(2,2L,multiPaths.GraphLocations);
         Assert.Equal(multiRates.ToArray(),multiRepeat.Read(multiSession).ToArray());
         Assert.Same(multiOpening.State,multiSession.Current);
+        var multiBaseline=SuefMultiOwnerTerritorialBaseline.Compare(multiSession,multiPaths,2,4L);
+        Assert.Equal(2,multiBaseline.QuoteCount);
+        Assert.Equal(4L,multiBaseline.BuyerCheckBound);
+        Assert.InRange(multiBaseline.BuyerChecks,0L,4L);
+        Assert.Equal(20,multiBaseline.Goods.Count);
+        Assert.Throws<InvalidOperationException>(()=>SuefMultiOwnerTerritorialBaseline.Compare(multiSession,multiPaths,1,4L));
+        Assert.Throws<InvalidOperationException>(()=>SuefMultiOwnerTerritorialBaseline.Compare(multiSession,multiPaths,2,3L));
+        Assert.Same(multiOpening.State,multiSession.Current);
+        Assert.Same(multiOpening,multiSession.LatestAccepted);
         var multiActual=multiSession.Advance(commands);
+        Assert.Equal(multiActual.Witness.Demand.ToArray(),multiBaseline.Inputs.DemandByCivilization.ToArray());
+        Assert.Equal(multiActual.Witness.Supply.ToArray(),multiBaseline.Inputs.SupplyLots.ToArray());
+        foreach(var good in multiBaseline.Goods)
+        {
+            var actualLines=multiActual.Witness.Lines.Where(l=>l.Commodity==good.Item).ToArray();
+            Assert.Equal(actualLines.Length,good.Shipments.Count);
+            foreach(var predicted in good.Shipments)
+            {
+                var line=Assert.Single(actualLines,l=>l.Seller==predicted.Seller &&
+                    l.Buyer==predicted.Buyer && l.SourceTile==predicted.Source && l.BuyerTile==predicted.Target);
+                Assert.Equal(predicted.GoodsMicro,line.GoodsMicro);
+                Assert.Equal(predicted.GrossScaled,line.GrossScaled);
+                Assert.Equal(predicted.FreightScaled,line.PhysicalFreightScaled);
+                Assert.Equal(predicted.TaxScaled,line.SellerTaxScaled);
+                Assert.Equal(predicted.SellerNetScaled,line.SellerNetScaled);
+                Assert.Equal(BigInteger.Zero,line.ExternalTollsScaled);
+            }
+            foreach(var receipt in good.Receipts)
+            {
+                var bucket=Assert.Single(multiActual.Maintenance!.Buckets,b=>b.Owner==receipt.Input.Owner &&
+                    b.Node==receipt.Input.Node && b.Item==good.Item);
+                Assert.Equal(receipt.PriceMicro,bucket.PriceMicro);
+                Assert.Equal(receipt.Maintenance,bucket.Market);
+            }
+        }
+        foreach(var finance in multiActual.Sustainability!.Finances)
+            Assert.Equal(multiBaseline.OperatingResultsScaled[finance.Owner],finance.OperatingResultScaled);
+        Assert.Throws<InvalidOperationException>(()=>SuefMultiOwnerTerritorialBaseline.Compare(multiSession,multiPaths,2,4L));
         foreach(var sale in multiActual.Witness.Lines.Where(l=>l.SourceTile!=l.BuyerTile))
         {
             Assert.Equal(BigInteger.Zero,sale.ExternalTollsScaled);
@@ -674,6 +711,7 @@ public sealed class SuefTerritorialTradeNativeTests
             Assert.Equal((BigInteger)sale.GoodsMicro*rate*5_000U,sale.PhysicalFreightScaled);
         }
         Assert.Throws<InvalidOperationException>(()=>multiPaths.Read(multiSession));
+        _output.WriteLine($"TPD6C quotes={multiBaseline.QuoteCount} checks={multiBaseline.BuyerChecks} bound={multiBaseline.BuyerCheckBound} owners={multiBaseline.OperatingResultsScaled.Count} sales={multiActual.Witness.Lines.Count} exact_native_inputs_receipts_finance=true");
         _output.WriteLine($"TPD6B owners=2 origins={multiPaths.Origins.Count} pairs={multiPaths.PairCount} searches={multiPaths.OriginSearches} admitted_rates={multiRates.Count} native_remote_sales={multiActual.Witness.Lines.Count(l=>l.SourceTile!=l.BuyerTile)}");
         Assert.Same(opening,genesis.Current);
         Assert.Equal(0UL,opening.Revision);
