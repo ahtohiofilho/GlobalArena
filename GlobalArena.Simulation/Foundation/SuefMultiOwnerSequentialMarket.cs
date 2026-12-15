@@ -8,22 +8,26 @@ internal sealed record SuefOwnerMarketDemand(CivilizationId Owner,PhysicalTactic
 internal sealed record SuefOwnerMarketLot(CivilizationId Seller,PhysicalTacticalTileId Source,ulong SupplyMicro);
 internal sealed record SuefOwnerMarketReceipt(SuefOwnerMarketDemand Input,ulong ReceivedMicro,
     ulong? PriceMicro,FoundationRealizedMaintenanceReading Maintenance);
+// Explicit frozen route tariff rates, in the same half-micro units as freight.
+// Each beneficiary is an existing foreign infrastructure owner.
+internal sealed record SuefOwnerMarketTollRate(CivilizationId Owner,ulong RateHalfMicro);
 internal sealed record SuefOwnerMarketShipment(CivilizationId Seller,CivilizationId Buyer,
     PhysicalTacticalTileId Source,PhysicalTacticalTileId Target,ulong GoodsMicro,ulong RateHalfMicro,
-    BigInteger GrossScaled,BigInteger FreightScaled,BigInteger TaxScaled)
+    BigInteger GrossScaled,BigInteger FreightScaled,BigInteger TaxScaled,BigInteger ExternalTollsScaled=default)
 {
-    internal BigInteger SellerNetScaled=>GrossScaled-FreightScaled-TaxScaled;
+    internal BigInteger SellerNetScaled=>GrossScaled-FreightScaled-TaxScaled-ExternalTollsScaled;
 }
 internal sealed record SuefOwnerMarketFinance(CivilizationId Owner,BigInteger GrossScaled,
-    BigInteger FreightScaled,BigInteger TaxScaled,BigInteger SellerNetScaled,BigInteger BurdenScaled)
+    BigInteger FreightScaled,BigInteger TaxScaled,BigInteger SellerNetScaled,BigInteger BurdenScaled,
+    BigInteger ExternalTollsPaidScaled=default,BigInteger TollIncomeScaled=default)
 {
-    internal BigInteger OperatingResultScaled=>SellerNetScaled+TaxScaled-BurdenScaled;
+    internal BigInteger OperatingResultScaled=>SellerNetScaled+TaxScaled+TollIncomeScaled-BurdenScaled;
 }
 internal sealed record SuefMultiOwnerMarketEstimate(CommodityId Item,
     IReadOnlyList<SuefOwnerMarketReceipt> Receipts,IReadOnlyList<SuefOwnerMarketShipment> Shipments,
     IReadOnlyList<SuefOwnerMarketFinance> Finances,int Lots,long BuyerChecks);
 
-// Detached unit-cargo, zero-external-toll reference. ONE physical market
+// Detached unit-cargo reference with optional explicit foreign toll rates. ONE physical market
 // per tile, not per owner. The caller supplies lots in native order; do not
 // infer order from owner IDs or merge distinct suppliers. Route quotes are
 // seller-specific; a missing nonlocal quote is unavailable. No state writes.
@@ -38,7 +42,9 @@ internal static class SuefMultiOwnerSequentialMarket
     internal static SuefMultiOwnerMarketEstimate? Evaluate(CommodityId item,
         IReadOnlyList<SuefOwnerMarketDemand> demand,IReadOnlyList<SuefOwnerMarketLot> orderedLots,
         IReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),ulong> rates,
-        IReadOnlyDictionary<CivilizationId,uint> taxes,long maxBuyerChecks)
+        IReadOnlyDictionary<CivilizationId,uint> taxes,long maxBuyerChecks,
+        IReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),
+            IReadOnlyList<SuefOwnerMarketTollRate>>? tollRates=null)
     {
         ArgumentNullException.ThrowIfNull(demand);
         ArgumentNullException.ThrowIfNull(orderedLots);
@@ -58,6 +64,15 @@ internal static class SuefMultiOwnerSequentialMarket
             rates.Keys.Any(k=>!taxes.ContainsKey(k.Seller) || k.Source==k.Target ||
                 !ids.Contains(k.Source) || !ids.Contains(k.Target)))
             throw new ArgumentException("Require physical supply sites with local demand and valid directed seller routes.");
+        // Tariffs can only decorate an existing admitted nonlocal route;
+        // they cannot create a route, grant rights or invent a beneficiary.
+        var tolls=tollRates?.ToDictionary(p=>p.Key,p=>p.Value.ToArray()) ??
+            new Dictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),SuefOwnerMarketTollRate[]>();
+        if(tolls.Any(p=>!rates.ContainsKey(p.Key) || p.Value.Length==0 ||
+            p.Value.Any(t=>t.Owner==p.Key.Seller || !taxes.ContainsKey(t.Owner) || t.RateHalfMicro==0UL) ||
+            p.Value.Select(t=>t.Owner).Distinct().Count()!=p.Value.Length))
+            throw new ArgumentException("Require positive foreign toll rates for admitted routes and distinct real beneficiaries.");
+        var combinedTolls=tolls.ToDictionary(p=>p.Key,p=>p.Value.Aggregate(BigInteger.Zero,(sum,t)=>sum+t.RateHalfMicro));
         long bound=checked((long)orderedLots.Count*nodes.Length);
         if(maxBuyerChecks<bound || maxBuyerChecks<0L)
             throw new InvalidOperationException("Multi-owner buyer-check budget exceeded.");
@@ -82,7 +97,7 @@ internal static class SuefMultiOwnerSequentialMarket
                 checks++;
                 ulong rate=0UL;
                 if(lot.Source!=target && !rates.TryGetValue((lot.Seller,lot.Source,target),out rate))continue;
-                BigInteger cost=(BigInteger)Micro*rate;
+                BigInteger cost=Micro*((BigInteger)rate+combinedTolls.GetValueOrDefault((lot.Seller,lot.Source,target)));
                 ulong cap=Math.Min(caps[target],FoundationPhysicalMarginalMarketDistributor.SafeDestinationCapacity(
                     shared[target],cost,tax,scoreScaleMultiplier:2U));
                 ulong available=FoundationPhysicalMarginalMarketDistributor.RemainingSafeCapacity(
@@ -112,12 +127,21 @@ internal static class SuefMultiOwnerSequentialMarket
         }
         var prices=nodes.ToDictionary(n=>n,n=>delivered[n]==0UL?(ulong?)null:checked((ulong)
             FoundationInfrastructureCapitalResponse.IntegerSquareRoot((BigInteger)shared[n]*Micro*Micro/delivered[n])));
+        var tollIncome=taxes.Keys.ToDictionary(o=>o,_=>BigInteger.Zero);
         var shipments=allocated.Select(s=>
         {
             var baseGross=(BigInteger)s.Goods*prices[s.Target]!.Value;
             var freight=(BigInteger)s.Goods*s.Rate*5_000U;
+            BigInteger paid=BigInteger.Zero;
+            if(tolls.TryGetValue((s.Lot.Seller,s.Lot.Source,s.Target),out var beneficiaries))
+                foreach(var beneficiary in beneficiaries)
+                {
+                    var credit=(BigInteger)s.Goods*beneficiary.RateHalfMicro*5_000U;
+                    tollIncome[beneficiary.Owner]+=credit;
+                    paid+=credit;
+                }
             var line=new SuefOwnerMarketShipment(s.Lot.Seller,s.Buyer,s.Lot.Source,s.Target,s.Goods,s.Rate,
-                baseGross*10_000U,freight,baseGross*taxes[s.Lot.Seller]);
+                baseGross*10_000U,freight,baseGross*taxes[s.Lot.Seller],paid);
             if(line.SellerNetScaled.Sign<0)throw new InvalidOperationException("Final price safety breached.");
             return line;
         }).ToArray();
@@ -143,8 +167,14 @@ internal static class SuefMultiOwnerSequentialMarket
                 own.Aggregate(BigInteger.Zero,(sum,s)=>sum+s.FreightScaled),
                 own.Aggregate(BigInteger.Zero,(sum,s)=>sum+s.TaxScaled),
                 own.Aggregate(BigInteger.Zero,(sum,s)=>sum+s.SellerNetScaled),
-                receipts.Where(r=>r.Input.Owner==owner).Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Maintenance.BurdenScaled));
+                receipts.Where(r=>r.Input.Owner==owner).Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Maintenance.BurdenScaled),
+                own.Aggregate(BigInteger.Zero,(sum,s)=>sum+s.ExternalTollsScaled),tollIncome[owner]);
         }).ToArray();
+        if(finances.Aggregate(BigInteger.Zero,(sum,f)=>sum+f.ExternalTollsPaidScaled)!=
+            finances.Aggregate(BigInteger.Zero,(sum,f)=>sum+f.TollIncomeScaled) ||
+            finances.Aggregate(BigInteger.Zero,(sum,f)=>sum+f.OperatingResultScaled)!=
+            finances.Aggregate(BigInteger.Zero,(sum,f)=>sum+f.GrossScaled-f.FreightScaled-f.BurdenScaled))
+            throw new InvalidOperationException("External tolls must reconcile as exact transfers between owners.");
         if(checks!=bound)throw new InvalidOperationException("Shared market buyer-check count mismatch.");
         return new(item,Array.AsReadOnly(receipts),Array.AsReadOnly(shipments),
             Array.AsReadOnly(finances),orderedLots.Count,checks);
