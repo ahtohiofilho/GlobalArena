@@ -236,11 +236,11 @@ internal sealed class SuefConsecutiveEconomicSession
             local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
             occupations.Length!=0 || growth.Length!=0 || reassessActive;
 
-    // Narrow opt-in bridge for the real one-founder territorial opening.
-    // Reuse native purchase admission and existing multicivilization
-    // occupation forecasts; no general growth planner or new economic law.
-    // At most one selected AI per quiet close and two detached native closes
-    // when a first purchase is affordable. A rejected estimate stays advisory.
+    // Opt-in territorial growth using the existing native purchase and
+    // multicivilization occupation forecasts. At most one selected AI per
+    // quiet close and two detached native closes per affordable review.
+    // A repeated purchase is supported when the entire eligible pool has
+    // one economic birth outcome; never optimize a sampled lottery draw.
     private (SuefGrowthPurchaseOrder? Growth,SuefLocalOccupationOrder? Occupation)
         ReviewTerritorialFounderBootstrap(SuefAiGrowthRequest[] requests,
             IReadOnlyList<SuefProvincialExpansionTurnRequest> roster)
@@ -263,13 +263,12 @@ internal sealed class SuefConsecutiveEconomicSession
         if(enabled.Length==0)return (null,null);
         var selected=enabled[(int)((opening.Revision-1UL)%(ulong)enabled.Length)];
         var people=opening.Workers.Workers.Where(w=>w.Owner==selected.Owner).ToArray();
-        var account=opening.PurchasedDemography.Get(selected.Owner);
         bool InScope(PhysicalWorkerRuntimeRecord worker)=>roster.Any(p=>p.Policy.Owner==worker.Owner &&
             p.Policy.Province==worker.CellId && p.Permission.Mode!=SuefProvincialExpansionMode.Manual);
         const int maxQuotes=1024;
         const long maxChecks=100_000L;
         SuefMultiOwnerTerritorialPaths Paths(SuefConsecutiveEconomicSession source)=>
-            source.CaptureMultiOwnerTerritorialPaths(8,100L,10_000_000L,distinguishBudget:true);
+            source.CaptureMultiOwnerTerritorialPaths(16,1024L,10_000_000L,distinguishBudget:true);
         SuefMultiOwnerOccupationRanking? Rank(SuefConsecutiveEconomicSession source,
             SuefMultiOwnerTerritorialPaths paths,PhysicalWorkerRuntimeRecord worker)
         {
@@ -283,24 +282,24 @@ internal sealed class SuefConsecutiveEconomicSession
         }
         try
         {
-            // Complete the first acquired worker's assignment on the
-            // accepted opening, not by retaining the forecast's order.
-            if(account.PurchasedWorkers==1UL && people.Length==2)
-            {
-                var idle=people.Where(w=>w.Activity==PhysicalWorkerActivity.Other &&
-                    w.Occupation==PhysicalWorkerOccupation.Unassigned && InScope(w)).ToArray();
-                if(idle.Length==1)
-                    return (null,Rank(this,Paths(this),idle[0])?.Candidate);
-                return (null,null);
-            }
-            if(account.PurchasedWorkers!=0UL || people.Length!=1 ||
-                people[0].Activity!=PhysicalWorkerActivity.Producing || !InScope(people[0]))
+            // Assign actual idle residents first, without retaining any
+            // detached occupation order. Never purchase more labor while
+            // an existing resident remains without productive allocation.
+            var idle=people.Where(w=>w.Activity==PhysicalWorkerActivity.Other &&
+                w.Occupation==PhysicalWorkerOccupation.Unassigned && InScope(w))
+                .OrderBy(w=>w.Id.Value).ToArray();
+            if(idle.Length!=0)
+                return (null,Rank(this,Paths(this),idle[0])?.Candidate);
+            if(people.Length==0 || people.Any(w=>w.Activity!=PhysicalWorkerActivity.Producing || !InScope(w)) ||
+                people.Select(w=>(w.CellId,w.TacticalTileId)).Distinct().Count()!=1)
                 return (null,null);
             var horizon=Math.Min(8UL,selected.HorizonMicro/1_000_000UL);
             if(horizon<3UL)return (null,null);
             var budget=PreviewGrowthBudget(selected.Owner);
-            // Exactly one parent: no peeking at a multi-parent lottery.
-            if(budget.EligibleWorkerCount!=1 || budget.MaximumPurchasableQuantity==0UL)
+            // All actual residents must belong to the same eligible
+            // birthplace. Mixed-node pools require a separate expected-value
+            // forecast; do not use a sampled parent to decide whether to buy.
+            if(budget.EligibleWorkerCount!=people.Length || budget.MaximumPurchasableQuantity==0UL)
                 return (null,null);
             var quote=budget.Quote(1UL);
             var cost=quote.PendingMoneyMicro*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
@@ -311,10 +310,21 @@ internal sealed class SuefConsecutiveEconomicSession
             var empty=Array.Empty<SuefFounderStep>();
             var order=budget.Order(1UL);
             var stay=ForkForDiagnostics();
-            var bought=ForkForDiagnostics();
             var controlClose=stay.Advance(empty);
+            // Purchase occurs AFTER the common market/diet close. Check
+            // equivalence of every eligible parent's economic inheritance
+            // BEFORE executing a detached purchase. The inherited commodity
+            // and output placeholders are immaterial for idle labor and
+            // overwritten by explicit native primary occupation quotes.
+            var closingH=controlClose.State.HumanEfficiency!;
+            if(closingH.InheritsNewbornEfficiency &&
+                people.Select(w=>closingH.ReadProductionEfficiency(w,controlClose.State.Revision))
+                    .Distinct().Skip(1).Any())
+                return (null,null);
+            var existing=people.Select(w=>w.Id).ToHashSet();
+            var bought=ForkForDiagnostics();
             var purchaseClose=bought.Advance(empty,growthOrders:new[]{order});
-            var child=purchaseClose.State.Workers.Workers.Single(w=>w.Owner==selected.Owner && w.Id!=people[0].Id);
+            var child=purchaseClose.State.Workers.Workers.Single(w=>w.Owner==selected.Owner && !existing.Contains(w.Id));
             if(child.Activity!=PhysicalWorkerActivity.Other || child.Occupation!=PhysicalWorkerOccupation.Unassigned)
                 throw new InvalidOperationException("Territorial purchased child differs from native idle admission.");
             var stayPaths=Paths(stay);
