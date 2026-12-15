@@ -47,7 +47,9 @@ public partial class SuefLab : Control
     private ConfirmationDialog _exitConfirm=null!,_loadConfirm=null!;
     private Button _saveGame=null!,_loadGame=null!,_continueGame=null!;
     private string? _savePathOverride;
-    private string SavePath=>_savePathOverride??ProjectSettings.GlobalizePath("user://saves/game.gasuef");
+    private bool HasSaveControls=>ApplicationCandidate || TerritorialPreview;
+    private string SavePath=>_savePathOverride??ProjectSettings.GlobalizePath(
+        TerritorialPreview?"user://saves/territorial.gasuef":"user://saves/game.gasuef");
     private bool _returningToMenu;
     private Label _economySummary=null!;
     private GridContainer _economyMetrics=null!;
@@ -59,7 +61,6 @@ public partial class SuefLab : Control
     [Export] public bool ApplicationCandidate { get; set; }
     [Export] public bool TerritorialPreview { get; set; }
     private bool _smoke,_nutritionSmoke,_territorialSmoke;
-    private SuefNewGameSession? _territorialGame;
     // Candidate session owns its immutable save recipe and trusted state.
     private SuefCandidateGame? _candidateGame;
     private Control _newGameSetup=null!;
@@ -93,6 +94,10 @@ public partial class SuefLab : Control
             {
                 if(SceneFilePath!="res://Scenes/SuefTerritorialPreview.tscn")
                     throw new InvalidOperationException("Territorial preview requires its dedicated scene.");
+                // CI must never touch either real player slot.
+                if(_territorialSmoke)
+                    _savePathOverride=System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                        "ga-suef-territorial-"+Guid.NewGuid().ToString("N"),"territorial.gasuef");
                 ComposeNewGameSetup();
                 if(_territorialSmoke)Callable.From(ExerciseTerritorialSetup).CallDeferred();
             }
@@ -128,7 +133,7 @@ public partial class SuefLab : Control
         title.AddThemeFontSizeOverride("font_size",24);
         body.AddChild(title);
         body.AddChild(new Label {Text=TerritorialPreview
-            ?"Territorial economy + AI. Experimental, in memory only; no save/load."
+            ?"Territorial economy + AI. Experimental; separate local save slot."
             :"Experimental economic profile. Balance is provisional.",AutowrapMode=TextServer.AutowrapMode.WordSmart});
         body.AddChild(new Label {Text="World seed (unsigned whole number)"});
         _newGameSeed=new LineEdit {Text="20261013",MaxLength=20};
@@ -147,11 +152,10 @@ public partial class SuefLab : Control
         _newGameStart=new Button {Text="Start new game"};
         body.AddChild(_newGameStart);
         _newGameStart.Pressed+=StartConfiguredGame;
-        _continueGame=new Button {Text="Continue saved game",Disabled=TerritorialPreview || !System.IO.File.Exists(SavePath)};
+        _continueGame=new Button {Text="Continue saved game",Disabled=!System.IO.File.Exists(SavePath)};
         body.AddChild(_continueGame);
-        _continueGame.Visible=!TerritorialPreview;
         _continueGame.Pressed+=ContinueSavedGame;
-        var other=new Button {Text=TerritorialPreview?"Return to current candidate setup":"Open territorial economy preview (no save)"};
+        var other=new Button {Text=TerritorialPreview?"Return to current candidate setup":"Open territorial economy preview"};
         body.AddChild(other);
         other.Pressed+=()=>{
             var result=GetTree().ChangeSceneToFile(TerritorialPreview
@@ -180,13 +184,14 @@ public partial class SuefLab : Control
         try
         {
             int physical=_newGameResolution.GetSelectedId();
-            var recipe=new SuefCandidateRecipe(seed,physical,(int)_newGameCivilizations.Value);
+            var recipe=new SuefCandidateRecipe(seed,physical,(int)_newGameCivilizations.Value,
+                TerritorialPreview?SuefCandidateSaveFile.TerritorialRecipeVersion:SuefCandidateSaveFile.RecipeVersion);
             GD.Print($"GA_SUEF_RECJ3_CONFIG seed={seed} physical={physical} regional={physical/6} civilizations={recipe.Civilizations}");
             if(TerritorialPreview)
             {
-                _territorialGame=SuefExperimentalStartup.TerritorialCandidate(seed,physical,recipe.Civilizations).Start();
-                player=_territorialGame.Player;
-                GD.Print($"GA_SUEF_TERRITORIAL_ENTRY seed={seed} physical={physical} owners={recipe.Civilizations} save=false");
+                _candidateGame=SuefCandidateGame.Start(recipe);
+                player=_candidateGame.Game.Player;
+                GD.Print($"GA_SUEF_TERRITORIAL_ENTRY seed={seed} physical={physical} owners={recipe.Civilizations} save=true");
             }
             else
             {
@@ -209,13 +214,22 @@ public partial class SuefLab : Control
         catch(Exception e) { Fail(e); }
     }
 
+    // Reject a file copied from the other profile before installing it.
+    private SuefCandidateGame ReadLocalSlot()
+    {
+        var loaded=SuefCandidateGame.Load(SavePath);
+        if((loaded.Recipe.Version==SuefCandidateSaveFile.TerritorialRecipeVersion)!=TerritorialPreview)
+            throw new System.IO.InvalidDataException("Save belongs to a different game profile.");
+        return loaded;
+    }
+
     private void ContinueSavedGame()
     {
-        if(TerritorialPreview || _continueGame.Disabled || _newGameStart.Disabled) return;
+        if(_continueGame.Disabled || _newGameStart.Disabled) return;
         _continueGame.Disabled=true;
         _newGameStart.Disabled=true;
         SuefCandidateGame loaded;
-        try { loaded=SuefCandidateGame.Load(SavePath); }
+        try { loaded=ReadLocalSlot(); }
         catch(Exception e)
         {
             _newGameError.Text="Load failed: "+e.Message;
@@ -265,7 +279,7 @@ public partial class SuefLab : Control
         ComposeShell();
         Refresh();
         if(TerritorialPreview)
-            _status.Text="Territorial economy preview — in memory only. End turn to publish orders.";
+            _status.Text="Territorial economy preview — separate local save. End turn to publish orders.";
         else if(CalibrationCandidate && !_nutritionSmoke)
             _status.Text="Experimental economic calibration candidate. End turn to publish orders.";
         GD.Print($"GA_SUEF_LAB_READY turn={_state.Turn} workers={_state.Workers.Count} tiles={_map.Tiles.Count}");
@@ -279,8 +293,8 @@ public partial class SuefLab : Control
         try
         {
             await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
-            if(!_continueGame.Disabled || _continueGame.Visible || _player is not null)
-                throw new InvalidOperationException("Territorial setup exposed a save or started prematurely.");
+            if(!_continueGame.Disabled || !_continueGame.Visible || _player is not null)
+                throw new InvalidOperationException("Territorial setup empty slot state is incorrect.");
             _newGameStart.EmitSignal(Button.SignalName.Pressed);
         }
         catch(Exception e){Fail(e);}
@@ -291,7 +305,8 @@ public partial class SuefLab : Control
         try
         {
             await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
-            var game=_territorialGame??throw new InvalidOperationException("Missing territorial game.");
+            var original=_candidateGame??throw new InvalidOperationException("Missing territorial game.");
+            var game=original.Game;
             var session=game.Session;
             if(session.CurrentProvider.TerritorialProduction is null || session.Current.Revision!=0UL ||
                 session.Current.Workers.Workers.Count!=7 || _player.CaptureContinuation().ExpansionRoster?.Requests.Count!=6)
@@ -346,7 +361,7 @@ public partial class SuefLab : Control
             await Capture("03_turn6");
             _economy.EmitSignal(Button.SignalName.Pressed);
             if(!_economyDialog.Visible || _report?.History.Count!=6 || _state.Turn!=6UL ||
-                session.Current.Revision!=6UL || _saveGame is not null || _loadGame is not null)
+                session.Current.Revision!=6UL || _saveGame is null || _loadGame is null)
                 throw new InvalidOperationException("Economic report or preview save boundary failed.");
             await Capture("04_economy");
             _economyDialog.Hide();
@@ -400,6 +415,16 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Next-cycle construction assignment missing.");
             await Capture("06_investment");
             _investmentDialog.Hide();
+            // Save the actual pending funding and labor. Advance the live
+            // branch, then restore the slot through native menu callbacks.
+            var savedIntent=_player.CaptureContinuation();
+            _menu.EmitSignal(Button.SignalName.Pressed);
+            if(!_sessionMenu.Visible || !_loadGame.Disabled)
+                throw new InvalidOperationException("Territorial empty local slot menu state is invalid.");
+            _saveGame.EmitSignal(Button.SignalName.Pressed);
+            if(_sessionMenu.Visible || !System.IO.File.Exists(SavePath) || !_status.Text.StartsWith("Saved game"))
+                throw new InvalidOperationException("Territorial save callback failed.");
+            var saveBytes=System.IO.File.ReadAllBytes(SavePath);
             var buildTurn=_state.Turn+1UL;
             _advance.EmitSignal(Button.SignalName.Pressed);
             var accepted=session.LatestAccepted!;
@@ -414,11 +439,55 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Territorial construction was not natively financed and worked.");
             await Capture("07_construction");
             GD.Print($"GA_SUEF_TERRITORIAL_BUILD_PASS turn={buildTurn} funding_micro=10000 work={project.CompletedWorkMicro}/{project.RequiredWorkMicro} activated={project.IsActivated} decimal=true");
+            _menu.EmitSignal(Button.SignalName.Pressed);
+            if(_loadGame.Disabled)throw new InvalidOperationException("Territorial slot not enabled.");
+            _loadGame.EmitSignal(Button.SignalName.Pressed);
+            if(!_loadConfirm.Visible || _sessionMenu.Visible)
+                throw new InvalidOperationException("Territorial load confirmation missing.");
+            _loadConfirm.GetCancelButton().EmitSignal(Button.SignalName.Pressed);
+            for(int frame=0;frame<2;frame++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(!_sessionMenu.Visible || !ReferenceEquals(_candidateGame,original) || _state.Turn!=buildTurn)
+                throw new InvalidOperationException("Canceled territorial load changed live game.");
+            _loadGame.EmitSignal(Button.SignalName.Pressed);
+            _loadConfirm.GetOkButton().EmitSignal(Button.SignalName.Pressed);
+            for(int frame=0;frame<2;frame++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            var loaded=_candidateGame??throw new InvalidOperationException("Territorial load missing.");
+            if(ReferenceEquals(loaded,original) || loaded.Recipe!=original.Recipe ||
+                _state.Turn!=buildTurn-1UL || _turn.Text!=(buildTurn-1UL).ToString() ||
+                !_status.Text.StartsWith("Loaded saved game") || _state.PendingProductiveFunding.Count!=1 ||
+                _state.PendingProductiveWork.Count!=1 ||
+                _player.CaptureContinuation().OpeningHash!=savedIntent.OpeningHash ||
+                !_player.CaptureContinuation().ProductiveFunding.SequenceEqual(savedIntent.ProductiveFunding) ||
+                !_player.CaptureContinuation().ProductiveWork.SequenceEqual(savedIntent.ProductiveWork))
+                throw new InvalidOperationException("Territorial load did not restore HUD and pending native orders.");
+            await Capture("08_restored");
+            var damaged=saveBytes.ToArray();damaged[^1]^=1;
+            System.IO.File.WriteAllBytes(SavePath,damaged);
+            _menu.EmitSignal(Button.SignalName.Pressed);
+            _loadGame.EmitSignal(Button.SignalName.Pressed);
+            _loadConfirm.GetOkButton().EmitSignal(Button.SignalName.Pressed);
+            if(!ReferenceEquals(_candidateGame,loaded) || !_status.Text.StartsWith("Load failed:") ||
+                _player.CaptureContinuation().OpeningHash!=savedIntent.OpeningHash ||
+                _state.PendingProductiveWork.Count!=1)
+                throw new InvalidOperationException("Rejected territorial load did not preserve live game.");
+            System.IO.File.WriteAllBytes(SavePath,saveBytes);
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            if(_state.Turn!=buildTurn || loaded.Game.Session.LatestAccepted?.Hash!=accepted.Hash)
+                throw new InvalidOperationException("Restored construction close differs from original.");
+            GD.Print($"GA_SUEF_TERRITORIAL_SAVE_PASS saved_turn={buildTurn-1UL} resumed_turn={buildTurn} pending=true hash=true cancel=true corrupt_preserved=true isolated=true");
             GD.Print("GA_SUEF_TERRITORIAL_LAYOUT_PASS fixed_slots=true neutral=true no_overlap=true");
-            GD.Print($"GA_SUEF_TERRITORIAL_PASS turn=6 workers={workers.Count} native=true map=true report=true save=false");
+            GD.Print($"GA_SUEF_TERRITORIAL_PASS turn=6 workers={workers.Count} native=true map=true report=true save=true");
             GetTree().Quit();
         }
         catch(Exception e){Fail(e);}
+        finally
+        {
+            if(_savePathOverride is not null)
+            {
+                var folder=System.IO.Path.GetDirectoryName(_savePathOverride)!;
+                if(System.IO.Directory.Exists(folder))System.IO.Directory.Delete(folder,recursive:true);
+            }
+        }
     }
 
     // Reuse the production theme, native stable slot layout and icons.
@@ -839,9 +908,9 @@ public partial class SuefLab : Control
 
     private void ComposeSessionMenu()
     {
-        _sessionMenu=new AcceptDialog {Title=ApplicationCandidate?"Global Arena — Session":"Global Arena — SUEF laboratory",Exclusive=true,OkButtonText="Resume"};
+        _sessionMenu=new AcceptDialog {Title=HasSaveControls?"Global Arena — Session":"Global Arena — SUEF laboratory",Exclusive=true,OkButtonText="Resume"};
         AddChild(_sessionMenu);
-        if(ApplicationCandidate)
+        if(HasSaveControls)
         {
             _saveGame=_sessionMenu.AddButton("Save (replace slot)",true,"save_game");
             _loadGame=_sessionMenu.AddButton("Load saved game",true,"load_game");
@@ -851,7 +920,7 @@ public partial class SuefLab : Control
             _loadConfirm.Confirmed+=LoadSavedGame;
             _loadConfirm.Canceled+=ReturnToSessionMenu;
         }
-        _exitLab=_sessionMenu.AddButton(ApplicationCandidate?"Exit game":"Exit laboratory",true,"exit_lab");
+        _exitLab=_sessionMenu.AddButton(HasSaveControls?"Exit game":"Exit laboratory",true,"exit_lab");
         _sessionMenu.CustomAction+=action=>{
             switch(action.ToString())
             {
@@ -863,7 +932,7 @@ public partial class SuefLab : Control
                     break;
                 case "exit_lab":
                     _sessionMenu.Hide();
-                    _exitConfirm.DialogText=ApplicationCandidate
+                    _exitConfirm.DialogText=HasSaveControls
                         ?"Exit the game? Unsaved turns and pending orders will be lost. The existing save slot is unchanged."
                         :"Exit the laboratory? This session is in memory only. Accepted turns and pending orders will be lost. No save has been created.";
                     _exitConfirm.PopupCentered(new Vector2I(460,180));
@@ -907,7 +976,7 @@ public partial class SuefLab : Control
     private void LoadSavedGame()
     {
         SuefCandidateGame loaded;
-        try { loaded=SuefCandidateGame.Load(SavePath); }
+        try { loaded=ReadLocalSlot(); }
         catch(Exception e)
         {
             _status.Text="Load failed: "+e.Message;
@@ -940,17 +1009,17 @@ public partial class SuefLab : Control
 
     private void OpenSessionMenu()
     {
-        if(ApplicationCandidate) _loadGame.Disabled=!System.IO.File.Exists(SavePath);
+        if(HasSaveControls) _loadGame.Disabled=!System.IO.File.Exists(SavePath);
         _sessionMenu.DialogText=$"Turn {_state.Turn} | Population {_state.Workers.Count}\n"+
             "Session controls\n\n"+
             "E — End Turn\nM — Tactical / strategic map\nTab — Toggle side panels\n"+
             "G — Arm movement\nX — Cancel selected movement\nEsc — Clear map selection\n\n"+
             "Economy: accepted turn analysis. Orders: pending actions.\n"+
             "Resume preserves the current session and every draft.\n"+
-            (ApplicationCandidate
-                ?"Save / load: one local slot. Saving replaces it and includes pending orders."
+            (HasSaveControls
+                ?(TerritorialPreview?"Save / load: one separate territorial slot. Saving replaces it and includes pending orders.":"Save / load: one local slot. Saving replaces it and includes pending orders.")
                 :"Save / load and new-game configuration are not available in this laboratory menu.");
-        _sessionMenu.PopupCentered(new Vector2I(ApplicationCandidate?600:460,320));
+        _sessionMenu.PopupCentered(new Vector2I(HasSaveControls?600:460,320));
     }
 
     private void ComposeEconomyDialog()
@@ -1888,7 +1957,7 @@ public partial class SuefLab : Control
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (ApplicationCandidate && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
+        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (HasSaveControls && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
         if(key.Keycode==Key.E) Execute(()=>{ _player.Advance(); _moveArmed=false; });
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.G) Execute(ArmMove);
