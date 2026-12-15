@@ -126,6 +126,7 @@ internal static class SuefEconomicReplayArchive
                 var row=territorial.Policy.For(new CommodityId(i));
                 w.Write(row.Item.Value); w.Write(row.ContributionMicro); w.Write(row.ExposureMicro);
             }
+            if(territorial.AllocateNewborns)w.Write("GA-SUEF-NEWBORN-OCCUPATION-V1");
         }
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }

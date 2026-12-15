@@ -349,6 +349,26 @@ public partial class SuefLab : Control
                 session.Current.Revision!=6UL || _saveGame is not null || _loadGame is not null)
                 throw new InvalidOperationException("Economic report or preview save boundary failed.");
             await Capture("04_economy");
+            _economyDialog.Hide();
+            while(_buy.Disabled && _state.Turn<16UL)
+            {
+                var nextTurn=_state.Turn+1UL;
+                _advance.EmitSignal(Button.SignalName.Pressed);
+                if(_state.Turn!=nextTurn)throw new InvalidOperationException("Native turn failed before purchase.");
+            }
+            if(_buy.Disabled)throw new InvalidOperationException("Expected an affordable human purchase in the ordinary founder game.");
+            var oldWorkers=_state.Workers.Select(w=>w.Worker).ToHashSet();
+            var birthTurn=_state.Turn+1UL;
+            _buy.EmitSignal(Button.SignalName.Pressed);
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            var newborn=_state.Workers.Single(w=>!oldWorkers.Contains(w.Worker));
+            if(_state.Turn!=birthTurn || newborn.Activity!=PhysicalWorkerActivity.Producing)
+                throw new InvalidOperationException("Human newborn lacks next-cycle occupation.");
+            _selected=newborn.Worker;_actorSelected=true;RefreshSelection();
+            if(_unitReadout.Text!=ItemReading(newborn.Commodity))
+                throw new InvalidOperationException("Widget did not show newborn next activity.");
+            await Capture("05_newborn");
+            GD.Print($"GA_SUEF_TERRITORIAL_NEWBORN_PASS turn={birthTurn} item={newborn.Commodity.Value} next_cycle=true");
             GD.Print("GA_SUEF_TERRITORIAL_LAYOUT_PASS fixed_slots=true neutral=true no_overlap=true");
             GD.Print($"GA_SUEF_TERRITORIAL_PASS turn=6 workers={workers.Count} native=true map=true report=true save=false");
             GetTree().Quit();
@@ -1174,7 +1194,8 @@ public partial class SuefLab : Control
     // Operational preview is based on accepted draft intentions, not a
     // speculative economic close. The committed worker row remains intact.
     private static string CommittedWorkerActivity(SuefPlayerWorker worker)
-        =>worker.Activity==PhysicalWorkerActivity.Producing?ItemReading(worker.Commodity):worker.Activity.ToString();
+        =>worker.Activity==PhysicalWorkerActivity.Producing?ItemReading(worker.Commodity):
+            worker.Activity==PhysicalWorkerActivity.Other?"Idle":worker.Activity.ToString();
 
     private string PlannedWorkerActivity(SuefPlayerWorker worker)
     {
