@@ -533,6 +533,58 @@ public sealed class SuefProvincialEconomicExpansionTests
         var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
         var empty=Array.Empty<SuefFounderStep>();
         var opening=session.Advance(empty);
+        // Strategic automation uses the actual nonhuman roster, not the
+        // player's civilization. Isolate this host from provincial tests.
+        var strategicSession=session.ForkForDiagnostics();
+        var host=new SuefDemographicInteractionHost(strategicSession,config.Human);
+        var aiOwner=Assert.Single(config.Ai).Owner;
+        var strategic=new SuefStrategicExpansionTurnRequest(new(aiOwner,4,100,20),4,40,
+            BigInteger.One<<120,20,new(aiOwner,true,true,2UL,0UL),1UL,1UL);
+        Assert.Throws<ArgumentException>(()=>host.Advance(config.Ai,empty,strategic:strategic with {
+            Policy=strategic.Policy with {Owner=config.Human},
+            Investment=strategic.Investment with {Owner=config.Human}}));
+        Assert.Same(opening,strategicSession.LatestAccepted);
+        var expectedStrategic=strategicSession.ForkForDiagnostics().AdvanceWithStrategicExpansion(
+            strategic.Policy,4,40,strategic.MarginScaled,20,strategic.Investment,1UL,1UL);
+        var strategicReceipt=host.Advance(config.Ai,empty,strategic:strategic);
+        var strategicTurn=strategicReceipt.StrategicExpansion!;
+        Assert.Equal(SuefStrategicExpansionTurnStatus.Ranked,strategicTurn.Status);
+        Assert.Equal(expectedStrategic.Publication.Hash,strategicReceipt.Publication.Hash);
+        Assert.NotNull(strategicTurn.Selection);
+        Assert.Null(strategicTurn.Commitment);
+        Assert.All(strategicTurn.Selection!.Shortlist.Discovery.Candidates,c=>Assert.Equal(aiOwner,c.FirstStep.Owner));
+        Assert.InRange(strategicTurn.Selection.DetachedClosesUsed,0,20);
+        Assert.Empty(strategicReceipt.Decisions);
+        Assert.Equal(new[]{aiOwner},strategicReceipt.DeferredOwners.ToArray());
+        Assert.Empty(strategicReceipt.Publication.Witness.Commands);
+        Assert.Empty(strategicReceipt.Publication.Witness.Funding);
+        Assert.Empty(strategicReceipt.Publication.Witness.ProductiveFunding);
+        Assert.Equal(2,strategicSession.Accepted.Count);
+        // Reassessment is intentionally disabled in this territorial
+        // profile. Verify rejection without losing the host opening,
+        // then exercise priority with a genuine change of local activity.
+        var beforeManual=strategicSession.LatestAccepted;
+        Assert.Throws<InvalidOperationException>(()=>host.Advance(config.Ai,empty,
+            reassessActive:true,strategic:strategic));
+        Assert.Same(beforeManual,strategicSession.LatestAccepted);
+        var resident=strategicSession.Current.Workers.Workers.First(w=>w.Owner==config.Human &&
+            w.Activity==PhysicalWorkerActivity.Producing &&
+            w.Occupation is (PhysicalWorkerOccupation.Agriculture or PhysicalWorkerOccupation.Forestry or PhysicalWorkerOccupation.Mining));
+        var explicitActivity=new[]{new SuefLocalActivityOrder(resident.Owner,resident.Id,
+            resident.TacticalTileId!.Value,PhysicalWorkerActivity.Other)};
+        var expectedManual=strategicSession.ForkForDiagnostics().Advance(empty,activityOrders:explicitActivity);
+        var manual=host.Advance(config.Ai,empty,activityOrders:explicitActivity,strategic:strategic);
+        Assert.Equal(PhysicalWorkerActivity.Other,manual.Publication.State.Workers.Workers.Single(w=>w.Id==resident.Id).Activity);
+        Assert.Equal(SuefStrategicExpansionTurnStatus.ExplicitOrders,manual.StrategicExpansion!.Status);
+        Assert.Null(manual.StrategicExpansion.Selection);
+        Assert.Equal(expectedManual.Hash,manual.Publication.Hash);
+        var expectedDisabled=strategicSession.ForkForDiagnostics().Advance(empty);
+        var disabled=host.Advance(config.Ai,empty,strategic:strategic with {Enabled=false});
+        Assert.Equal(SuefStrategicExpansionTurnStatus.Disabled,disabled.StrategicExpansion!.Status);
+        Assert.Equal(expectedDisabled.Hash,disabled.Publication.Hash);
+        Assert.Equal(4,strategicSession.Accepted.Count);
+        Assert.Same(opening,session.LatestAccepted);
+
         // Deliberately high advisory margin isolates scheduling and exact
         // native no-order parity from the economic result of this seed.
         // Both real owners still receive their bounded market review.

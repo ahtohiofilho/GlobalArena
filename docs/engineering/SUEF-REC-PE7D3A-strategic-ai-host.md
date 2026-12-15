@@ -1,0 +1,7 @@
+# REC-PE7D3A — Strategic AI host coordination
+
+Baseline PR #1401 corrected head c98bc41, all workflows passed. Integrate one explicitly configured strategic AI owner into the existing demographic/AI turn boundary. Validate actual nonhuman roster, territorial profile, trial sizes, bounds and ownership. Preserve verified human purchases and all explicit native orders, which take priority. Retain unfinished commitment when paused; continue existing route before any new evaluation and without new funding. Unsupported opening or disabled request closes normally; clear a completed identity without starting a second review in that turn. Exactly one native publication. Receipt includes strategic selection and next identity. No implicit player automation; no default activation.
+
+For this increment the trusted caller supplies one request and retains returned commitment; cannot combine with provincial coordination, and legacy H7 growth estimates are deferred in this territorial mode. Multi-owner rotation, mixed economic arbitration, player-session configuration and unified save remain follow-ups. Tests compare the real two-owner host with native direct selection under a high margin, reject human scope, verify explicit order priority and disabled parity, budget and one publication. The existing funded continuation test supplies actual intermediate route coverage independently of a profitable selector. No economic laws changed.
+
+CI: provincial expansion, combined colonization, aligned AI growth. Godot/depth/statehash skip gates.

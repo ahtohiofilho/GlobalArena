@@ -69,4 +69,5 @@ internal sealed record SuefAiGrowthTurnReceipt(SuefFirstEconomicPublication Publ
 {
     internal SuefProvincialExpansionTurn? Expansion { get; init; }
     internal SuefProvincialExpansionScheduledTurn? ScheduledExpansion { get; init; }
+    internal SuefStrategicExpansionTurn? StrategicExpansion { get; init; }
 }

@@ -154,3 +154,19 @@ internal sealed record SuefStrategicContinuationPlan(SuefStrategicContinuationSt
 
 internal sealed record SuefStrategicContinuation(SuefStrategicContinuationStatus Status,
     SuefFirstEconomicPublication? Publication);
+
+// Trusted host opts in one AI civilization to a single strategic slot.
+// Enabled=false pauses existing commitments without losing their identity.
+internal sealed record SuefStrategicExpansionTurnRequest(SuefStrategicExpansionPolicy Policy,
+    int HorizonTurns,int MaxQuotes,BigInteger MarginScaled,int MaxDetachedCloses,
+    SuefStrategicExpansionInvestmentPolicy Investment,ulong LogisticsMoneyMicro,
+    ulong ProductiveMoneyMicro,bool Enabled=true);
+
+internal enum SuefStrategicExpansionTurnStatus
+{
+    ExplicitOrders,Disabled,UnsupportedOpening,CommitmentDeferred,CommitmentAdvanced,CommitmentComplete,Ranked
+}
+
+internal sealed record SuefStrategicExpansionTurn(SuefStrategicExpansionTurnStatus Status,
+    SuefFirstEconomicPublication Publication,SuefStrategicExpansionInvestmentSelection? Selection,
+    SuefStrategicExpansionCommitment? Commitment);
