@@ -997,11 +997,12 @@ internal sealed class SuefConsecutiveEconomicSession
             return Publish(SuefProvincialInvestmentExecutionStatus.ExplicitOrders);
         if(ranking is null)return Publish(null);
         ranking.RequireMatches(this);
-        if(currentPolicy!.Owner!=ranking.Owner)
+        var policy=currentPolicy??throw new InvalidOperationException("Missing current investment policy.");
+        if(policy.Owner!=ranking.Owner)
             throw new ArgumentException("Current policy must belong to ranking owner.");
         if(ranking.Selected is not { } selected)
             return Publish(SuefProvincialInvestmentExecutionStatus.NoRecommendation);
-        var submission=SuefProvincialInvestmentExecution.Reauthorize(this,selected,currentPolicy);
+        var submission=SuefProvincialInvestmentExecution.Reauthorize(this,selected,policy);
         ranking.RequireMatches(this);
         if(submission is null)return Publish(SuefProvincialInvestmentExecutionStatus.PermissionDenied);
         ground=submission.Draft.Ground.ToArray();
