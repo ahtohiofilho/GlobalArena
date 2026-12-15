@@ -17,7 +17,7 @@ internal static class SuefInstalledDemand
         IReadOnlyList<Contribution> Contributions,BigInteger Denominator);
 
     internal static Reading Project(WorldState opening,SuefBoundNaturalLogistics provider,
-        FoundationInventoryDemandPolicy policy)
+        FoundationInventoryDemandPolicy policy,SuefProductiveFundingOrder? commissionedAddition=null)
     {
         ArgumentNullException.ThrowIfNull(opening);
         ArgumentNullException.ThrowIfNull(provider);
@@ -26,7 +26,7 @@ internal static class SuefInstalledDemand
         var primary=provider.PrimaryProduction;
         if(opening.WorldBinding!=RuntimeWorldBinding.FromSuef(geography) || primary?.Minerals is null)
             throw new InvalidOperationException("Installed demand requires bound twenty-item SUEF geography and policy.");
-        return ProjectCore(opening,geography,provider,policy,null);
+        return ProjectCore(opening,geography,provider,policy,null,commissionedAddition);
     }
 
     // A full basket may be audited on the basic profile but cannot be
@@ -43,7 +43,8 @@ internal static class SuefInstalledDemand
     }
 
     private static Reading ProjectCore(WorldState opening,SuefPreparedWorldGeography geography,
-        SuefBoundNaturalLogistics provider,FoundationInventoryDemandPolicy policy,SuefSurvivingCapitalLedger? detached)
+        SuefBoundNaturalLogistics provider,FoundationInventoryDemandPolicy policy,SuefSurvivingCapitalLedger? detached,
+        SuefProductiveFundingOrder? commissionedAddition=null)
     {
         var surface=geography.Surface;
         var topology=surface.Source.World.PhysicalTopology;
@@ -72,6 +73,16 @@ internal static class SuefInstalledDemand
             Add(group.Key.Investor,target.Node,FoundationInventoryDemandProjector.Source(target),
                 SuefCapitalRead.Surviving(opening,new(group.Key.Investor,target,null,null),
                     group.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro)),detached),2U,target:target);
+        }
+
+        if(commissionedAddition is { } addition)
+        {
+            if(addition.MoneyMicro==0UL || addition.Target.Node.FineGoldbergParameters!=topology.Parameters ||
+                provider.PrimaryProduction?.SupportsTarget(addition.Target)!=true ||
+                opening.ProductiveInfrastructure.Projects.Any(p=>p.Target==addition.Target))
+                throw new InvalidOperationException("Conditional installed demand requires a new viable productive target.");
+            Add(addition.Investor,addition.Target.Node,FoundationInventoryDemandProjector.Source(addition.Target),
+                addition.MoneyMicro,2U,target:addition.Target);
         }
 
         // Native SUEF logistics freezes capital from commissioned projects,
