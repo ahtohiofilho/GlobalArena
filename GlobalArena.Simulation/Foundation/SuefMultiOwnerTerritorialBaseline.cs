@@ -6,7 +6,8 @@ namespace GlobalArena.Simulation.Foundation;
 
 internal sealed record SuefMultiOwnerTerritorialReading(ulong SourceCycle,
     FoundationPhysicalCommodityMarketInputs Inputs,IReadOnlyList<SuefMultiOwnerMarketEstimate> Goods,
-    IReadOnlyDictionary<CivilizationId,BigInteger> OperatingResultsScaled,int QuoteCount,long BuyerChecks,long BuyerCheckBound);
+    IReadOnlyDictionary<CivilizationId,BigInteger> OperatingResultsScaled,SuefNutritionReading Nutrition,
+    int QuoteCount,long BuyerChecks,long BuyerCheckBound);
 
 // One unchanged stationary close, not an occupation planner. Reuse the
 // native temporal projector and canonical lot order; no full market close,
@@ -24,6 +25,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
         var provider=session.CurrentProvider;
         if(prior is null || !ReferenceEquals(prior.State,opening) || prior.Maintenance is null ||
             provider.PrimaryProduction is not { } primary || provider.TerritorialProduction is not { } projection ||
+            opening.HumanEfficiency is not {AppliesToProduction:true} nutrition ||
+            nutrition.SourceCycle!=opening.Revision ||
             !provider.SettleExperimentalMaintenance || provider.AutomaticIdleAllocation ||
             provider.AutomaticMigration is not null || opening.EdgeTravels.Pending.Count!=0 ||
             opening.Constructions.Projects.Any(p=>!p.IsActivated) ||
@@ -51,6 +54,12 @@ internal static class SuefMultiOwnerTerritorialBaseline
         var installed=provider.InventoryDemand is { } inventory
             ? SuefInstalledDemand.Project(opening,provider,inventory).Demand
             : Array.Empty<FoundationPhysicalPresenceDemand>();
+        // The current six-crop nutrition model assigns all food receipts
+        // to real residents. Do not silently treat installed food demand
+        // as human consumption if a future inventory profile adds it.
+        var foods=Enumerable.Range(3,6).Select(i=>new CommodityId((uint)i)).ToArray();
+        if(!foods.All(items.Contains) || installed.Any(d=>foods.Contains(d.Commodity)))
+            throw new InvalidOperationException("Require resident-only six-crop nutrition demand.");
         var timeline=people.Select(w=>new FoundationPersistentWorkerSlice(w.Id,w.TacticalTileId!.Value,
             0U,1_000_000U,w.Activity,w.Occupation!.Value,null)).ToArray();
         var temporal=FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening,timeline,demand,
@@ -82,10 +91,26 @@ internal static class SuefMultiOwnerTerritorialBaseline
         }
         var finances=taxes.Keys.OrderBy(o=>o.Value).ToDictionary(o=>o,o=>results.Aggregate(BigInteger.Zero,
             (sum,g)=>sum+g.Finances.Single(f=>f.Owner==o).OperatingResultScaled));
+        // Native food attribution is scoped by actual buyer owner AND node.
+        // Imported food contributes exactly like domestic food; seller
+        // ownership never changes the receiving worker's diet. The result
+        // belongs to the projected closing cycle, not the opening H.
+        var intake=FoundationSettledFoodIntake.AttributeByPresence(people,
+            timeline.Select(s=>(s.Worker,s.Node,(ulong)s.DurationMicro)),
+            results.SelectMany(g=>g.Shipments.Select(s=>(s.Buyer,s.Target,g.Item,s.GoodsMicro))),foods,
+            food=>inputs.SupplyLots.Where(l=>l.Commodity==food)
+                .Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)));
+        var byWorker=intake.ToLookup(r=>r.Worker);
+        var records=people.Select(w=>new FoundationWorkerEfficiencyRecord(w.Id,w.Owner,
+            FoundationRootNutritionFixedPoint.Evaluate(1_000_000UL,byWorker[w.Id].Select(r=>
+                new FoundationRootNutritionInput(r.Commodity,r.ConsumedMicro,nutrition.SubsistenceMicroPerWholeGood)),
+                nutrition.BetaNumerator,nutrition.BetaDenominator).EfficiencyMicro)).ToArray();
+        var nextNutrition=new SuefNutritionReading(checked(opening.Revision+1UL),
+            Array.AsReadOnly(intake),Array.AsReadOnly(records));
         if(checks>bound || temporal.Production.Count!=quotes ||
             !ReferenceEquals(opening,session.Current) || !ReferenceEquals(prior,session.LatestAccepted))
             throw new InvalidOperationException("Multi-owner baseline violated opening or work bounds.");
         return new(opening.Revision,inputs,results.AsReadOnly(),
-            new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,BigInteger>(finances),quotes,checks,bound);
+            new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,BigInteger>(finances),nextNutrition,quotes,checks,bound);
     }
 }
