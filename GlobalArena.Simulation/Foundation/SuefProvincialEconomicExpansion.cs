@@ -151,3 +151,7 @@ internal sealed record SuefProvincialExpansionCombinedReview(SuefProvincialExpan
 internal enum SuefProvincialExpansionStrategy { Stay,Bare,Logistics,Productive,Combined }
 internal sealed record SuefProvincialExpansionInvestmentExecution(SuefProvincialExpansionCombinedReview Review,
     SuefProvincialExpansionStrategy Strategy,SuefFirstEconomicPublication Publication);
+
+internal enum SuefProvincialExpansionContinuationStatus { Deferred,Complete,Advanced }
+internal sealed record SuefProvincialExpansionContinuation(SuefProvincialExpansionContinuationStatus Status,
+    SuefFirstEconomicPublication? Publication);
