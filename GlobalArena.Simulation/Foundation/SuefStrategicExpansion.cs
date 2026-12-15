@@ -140,3 +140,17 @@ internal sealed record SuefStrategicExpansionCommitment(SuefStrategicExpansionCa
 
 internal sealed record SuefStrategicExpansionExecution(SuefStrategicExpansionInvestmentSelection Selection,
     SuefFirstEconomicPublication Publication,SuefStrategicExpansionCommitment? Commitment);
+
+internal enum SuefStrategicContinuationStatus { Deferred,Complete,Ready }
+internal sealed record SuefStrategicContinuationPlan(SuefStrategicContinuationStatus Status,
+    IReadOnlyList<SuefFounderStep> Commands,
+    IReadOnlyList<FoundationConstructionWorkerAssignment> Ground,
+    IReadOnlyList<FoundationProductiveWorkerAssignment> Productive)
+{
+    internal static SuefStrategicContinuationPlan WithoutWork(SuefStrategicContinuationStatus status)=>
+        new(status,Array.Empty<SuefFounderStep>(),Array.Empty<FoundationConstructionWorkerAssignment>(),
+            Array.Empty<FoundationProductiveWorkerAssignment>());
+}
+
+internal sealed record SuefStrategicContinuation(SuefStrategicContinuationStatus Status,
+    SuefFirstEconomicPublication? Publication);

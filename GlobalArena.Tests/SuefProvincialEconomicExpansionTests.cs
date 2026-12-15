@@ -416,6 +416,45 @@ public sealed class SuefProvincialEconomicExpansionTests
             Assert.Equal(explored.ForkForDiagnostics().Advance(empty).Hash,execution.Publication.Hash);
         }
         _output.WriteLine($"PE7D1 RESULT strategy={chosenStrategy} selected={selection.Selected is not null} commitment={execution.Commitment is not null}");
+
+        // Exercise continuation even if the actual economic selector chose
+        // stay. Use an actual native funded first close, not a forged
+        // profitable review, and compare the accepted intermediate route
+        // against the independently simulated combined arm.
+        var committed=explored.ForkForDiagnostics();
+        var firstClose=committed.Advance(new[]{multiRoute.FirstStep},
+            funding:new[]{middleArms.GroundFunding},productiveFunding:new[]{middleArms.ProductiveFunding});
+        Assert.Equal(middleArms.Combined[0].Close.Hash,firstClose.Hash);
+        var identity=new SuefStrategicExpansionCommitment(multiRoute,firstClose.Hash,
+            SuefProvincialExpansionStrategy.Combined,2,multiRoute.FirstStep.Worker,
+            Assert.Single(firstClose.State.Constructions.Projects).Id,
+            Assert.Single(firstClose.State.ProductiveInfrastructure.Projects).Id);
+        Assert.Throws<InvalidOperationException>(()=>committed.PrepareStrategicExpansionContinuation(
+            identity with {ProductiveProjectId=999UL},firstClose));
+        Assert.Throws<InvalidOperationException>(()=>committed.PrepareStrategicExpansionContinuation(
+            identity with {GroundHop=1},firstClose));
+        var paused=committed.ContinueStrategicExpansion(identity,firstClose,true);
+        Assert.Equal(SuefStrategicContinuationStatus.Deferred,paused.Status);
+        Assert.Null(paused.Publication);
+        Assert.Same(firstClose,committed.LatestAccepted);
+        var current=firstClose;
+        for(int i=1;i<8;i++)
+        {
+            var plan=committed.PrepareStrategicExpansionContinuation(identity,current);
+            Assert.NotEqual(SuefStrategicContinuationStatus.Deferred,plan.Status);
+            Assert.Same(current,committed.LatestAccepted);
+            var continuation=committed.ContinueStrategicExpansion(identity,current);
+            current=continuation.Publication??committed.Advance(empty);
+            Assert.Equal(middleArms.Combined[i].Close.Hash,current.Hash);
+            Assert.Empty(current.Witness.Funding);
+            Assert.Empty(current.Witness.ProductiveFunding);
+        }
+        Assert.Equal(SuefStrategicContinuationStatus.Complete,
+            committed.PrepareStrategicExpansionContinuation(identity,current).Status);
+        Assert.True(Assert.Single(current.State.Constructions.Projects).IsActivated);
+        Assert.True(Assert.Single(current.State.ProductiveInfrastructure.Projects).IsActivated);
+        Assert.Equal(multiRoute.Destination,current.State.Workers.Workers.Single(w=>w.Id==multiRoute.FirstStep.Worker).TacticalTileId);
+        Assert.Same(back,explored.LatestAccepted);
         Assert.Same(back,explored.LatestAccepted);
         Assert.Empty(explored.Current.Constructions.Projects);
         Assert.Empty(explored.Current.ProductiveInfrastructure.Projects);
