@@ -56,6 +56,23 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(accepted.Hash,session.LatestAccepted!.Hash);
         var comparison=session.CompareAdjacentColonization(step,4);
         Assert.Equal(comparison.CrossingDurationMicro,preview.CrossingDurationMicro);
+        if(SuefProvincialEconomicExpansion.CanArriveWithin(preview.CrossingDurationMicro,4))
+        {
+            var pathPolicy=new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero);
+            Assert.ThrowsAny<InvalidOperationException>(()=>session.CaptureProvincialExpansionPaths(pathPolicy,step,1,100L,1_000_000L));
+            var paths=session.CaptureProvincialExpansionPaths(pathPolicy,step,2,2L,1_000_000L);
+            Assert.Contains(target,paths.Nodes);
+            Assert.Contains((owner,target),paths.Origins);
+            Assert.Contains((owner,origin),paths.Origins);
+            Assert.Equal(2L,paths.PairCount);
+            Assert.Equal(step,paths.ConditionalExpansion);
+            Assert.Throws<InvalidOperationException>(()=>paths.Read(session));
+            var rates=paths.Read(session,expectedExpansion:step);
+            Assert.Contains((owner,origin,target),rates.Keys);
+            Assert.Contains((owner,target,origin),rates.Keys);
+            Assert.Throws<InvalidOperationException>(()=>paths.Read(session.ForkForDiagnostics(),expectedExpansion:step));
+            Assert.Same(accepted,session.LatestAccepted);
+        }
         var review=session.ForkForDiagnostics();
         var policy=new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero);
         var receipt=review.AdvanceWithProvincialEconomicExpansion(policy,step);
