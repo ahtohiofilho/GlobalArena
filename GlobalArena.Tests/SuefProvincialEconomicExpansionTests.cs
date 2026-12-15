@@ -84,6 +84,15 @@ public sealed class SuefProvincialEconomicExpansionTests
             Assert.DoesNotContain(market.Stay.Inputs.DemandByCivilization,d=>d.Tile==target);
             Assert.Equal(market.Expanded.OperatingResultsScaled[owner]-market.Stay.OperatingResultsScaled[owner],
                 market.OperatingGainScaled);
+            var economic=session.ScreenProvincialExpansion(pathPolicy,step,baseline,paths,4,6L);
+            Assert.NotNull(economic.Market);
+            Assert.Equal(market.OperatingGainScaled,economic.Market!.OperatingGainScaled);
+            var opportunity=BigInteger.Max(BigInteger.Zero,market.Stay.OperatingResultsScaled[owner])/2;
+            Assert.Equal(SuefProvincialEconomicExpansion.TimeAdjustedScore(market.OperatingGainScaled,
+                opportunity,preview.CrossingDurationMicro,4),economic.ScoreScaled);
+            Assert.Equal(market.IntroducesOwnZeroH?SuefProvincialExpansionScreenStatus.NutritionRisk:
+                economic.ScoreScaled>BigInteger.Zero?SuefProvincialExpansionScreenStatus.Promising:
+                    SuefProvincialExpansionScreenStatus.LowPriority,economic.Status);
             Assert.Same(accepted,session.LatestAccepted);
         }
         var review=session.ForkForDiagnostics();
@@ -126,6 +135,10 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.True(SuefProvincialEconomicExpansion.CanArriveWithin(4_000_000UL,4));
         Assert.False(SuefProvincialEconomicExpansion.CanArriveWithin(4_000_001UL,4));
         Assert.Throws<ArgumentOutOfRangeException>(()=>SuefProvincialEconomicExpansion.CanArriveWithin(1,0));
+        Assert.Equal(new BigInteger(25),SuefProvincialEconomicExpansion.TimeAdjustedScore(10,10,750_000UL,4));
+        Assert.Equal(new BigInteger(-40),SuefProvincialEconomicExpansion.TimeAdjustedScore(10,10,4_000_000UL,4));
+        Assert.Equal(new BigInteger(-4),SuefProvincialEconomicExpansion.TimeAdjustedScore(-1,0,0UL,4));
+        Assert.Throws<ArgumentException>(()=>SuefProvincialEconomicExpansion.TimeAdjustedScore(10,10,4_000_001UL,4));
         Assert.True(SuefProvincialEconomicExpansion.Qualifies(true,2,2,1));
         Assert.False(SuefProvincialEconomicExpansion.Qualifies(true,1,2,1));
         Assert.False(SuefProvincialEconomicExpansion.Qualifies(false,2,2,1));

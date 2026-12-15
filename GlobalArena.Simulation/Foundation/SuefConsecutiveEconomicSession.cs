@@ -470,6 +470,36 @@ internal sealed class SuefConsecutiveEconomicSession
         return AdvanceWithProvincialEconomicExpansion(policy,candidate);
     }
 
+    // Bounded ranking heuristic: charge foregone production contribution
+    // during travel, then value remaining time at the post-arrival margin.
+    // This is NOT a cash forecast or a conservative mathematical bound.
+    // Never authorize a movement on this estimate alone.
+    internal SuefProvincialExpansionEconomicScreen ScreenProvincialExpansion(
+        SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate,
+        SuefMultiOwnerTerritorialPaths baseline,SuefMultiOwnerTerritorialPaths alternative,
+        int maxQuotes,long maxBuyerChecks)
+    {
+        RequireProvincialExpansionCandidate(policy,candidate);
+        var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate).Effort);
+        if(!SuefProvincialEconomicExpansion.CanArriveWithin(duration,policy.HorizonTurns))
+            return new(duration,null,null,SuefProvincialExpansionScreenStatus.TravelBeyondHorizon);
+        var market=SuefMultiOwnerTerritorialBaseline.CompareExpansion(this,baseline,alternative,candidate,
+            maxQuotes,maxBuyerChecks);
+        // Use the observed baseline owner result as an explicitly coarse
+        // opportunity-cost proxy, apportioned over own producing workers.
+        // Do not credit a negative baseline as a travel subsidy.
+        int producers=Current.Workers.Workers.Count(w=>w.Owner==policy.Owner &&
+            w.Activity==PhysicalWorkerActivity.Producing);
+        var opportunity=System.Numerics.BigInteger.Max(System.Numerics.BigInteger.Zero,
+            market.Stay.OperatingResultsScaled[policy.Owner])/producers;
+        var score=SuefProvincialEconomicExpansion.TimeAdjustedScore(
+            market.OperatingGainScaled,opportunity,duration,policy.HorizonTurns);
+        var status=market.IntroducesOwnZeroH?SuefProvincialExpansionScreenStatus.NutritionRisk:
+            score>policy.MarginScaled?SuefProvincialExpansionScreenStatus.Promising:
+                SuefProvincialExpansionScreenStatus.LowPriority;
+        return new(duration,market,score,status);
+    }
+
     // Cheap local production evidence for ranking, not a profit forecast.
     // Only the affected endpoints are re-quoted; every owner's local effort
     // contributes to pressure. No route capture, market close or mutation.
