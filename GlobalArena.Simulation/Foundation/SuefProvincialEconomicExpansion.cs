@@ -4,9 +4,9 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
-// Province-local economic expansion is intentionally distinct from any
-// civilization-wide strategic expansion policy. This first increment has
-// no candidate discovery, no new treasury and no automatic investment.
+// Province-local economic expansion is intentionally distinct from
+// civilization-wide strategic expansion. Native authority remains in the
+// accepted economic session; advisory ranking cannot publish a movement.
 internal sealed record SuefProvincialEconomicExpansionPolicy(
     CivilizationId Owner,StrategicCellId Province,int HorizonTurns,BigInteger MarginScaled);
 
@@ -136,6 +136,11 @@ internal sealed record SuefProvincialExpansionRanking(SuefProvincialExpansionDis
 {
     internal SuefFounderStep? Preferred=>Alternatives.FirstOrDefault(
         r=>r.Status==SuefProvincialExpansionScreenStatus.Promising)?.Candidate.Step;
+    // A weak bare result need not exclude an infrastructure opportunity.
+    // Only the highest ranked non-nutrition-risk candidate is considered,
+    // and only when the caller can fund the complete native comparison.
+    internal SuefFounderStep? InvestmentTrial=>Preferred??Alternatives.FirstOrDefault(
+        r=>r.Status==SuefProvincialExpansionScreenStatus.LowPriority)?.Candidate.Step;
 }
 
 internal sealed record SuefRankedProvincialExpansionReceipt(SuefProvincialExpansionRanking Ranking,

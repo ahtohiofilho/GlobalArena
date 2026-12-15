@@ -168,6 +168,35 @@ public sealed class SuefProvincialEconomicExpansionTests
         var permission=new SuefProvincialExpansionPermission(policy.Province,SuefProvincialExpansionMode.WithInvestments);
         var investment=new SuefProvincialInvestmentPolicy(owner,new[]{
             new SuefProvincialInvestmentPermission(policy.Province,true,true,2*amount)},2*amount,0UL);
+        // High test-only margin makes the bare advisory screen weak.
+        // An authorized full investment review may still run; no candidate
+        // can bypass the native five-way economic selection.
+        var weakPolicy=policy with {MarginScaled=BigInteger.One<<120};
+        var weakRanking=session.RankProvincialExpansion(weakPolicy,100,1,4,100L,4,100L,10_000_000L);
+        Assert.Null(weakRanking.Preferred);
+        Assert.NotNull(weakRanking.InvestmentTrial);
+        var weakStep=weakRanking.InvestmentTrial.GetValueOrDefault();
+        var weakPlan=session.DiscoverProvincialExpansionInvestmentPlan(weakPolicy,weakStep,sizes);
+        Assert.NotNull(weakPlan);
+        var weakNative=session.ForkForDiagnostics().AdvanceWithPermittedProvincialExpansion(
+            weakPolicy,permission,investment,weakStep,weakPlan!.Builder,weakPlan.Target,amount,amount,20);
+        var weakTurn=session.ForkForDiagnostics().AdvanceWithProvincialExpansionTurn(
+            weakPolicy,permission,100,1,4,100L,4,100L,10_000_000L,empty,
+            investmentPolicy:investment,investmentSizes:sizes);
+        Assert.Equal(SuefProvincialExpansionAutomationStatus.InvestmentReviewed,weakTurn.Automation!.Status);
+        Assert.Equal(weakNative.Investment!.Publication.Hash,weakTurn.Publication.Hash);
+        Assert.Equal(SuefProvincialExpansionStrategy.Stay,weakTurn.Automation.Investment!.Strategy);
+        var deniedTrial=session.ForkForDiagnostics().AdvanceWithProvincialExpansionTurn(
+            weakPolicy,permission,100,1,4,100L,4,100L,10_000_000L,empty,
+            investmentPolicy:investment,investmentSizes:sizes with {MaxDetachedCloses=19});
+        Assert.Null(deniedTrial.Automation);
+        Assert.Equal(weakTurn.Publication.Hash,deniedTrial.Publication.Hash);
+        Assert.Empty(deniedTrial.Publication.Witness.Funding);
+        var riskOnly=weakRanking with {Alternatives=weakRanking.Alternatives.Select(r=>
+            r with {Status=SuefProvincialExpansionScreenStatus.NutritionRisk}).ToArray()};
+        Assert.Null(riskOnly.InvestmentTrial);
+        Assert.Same(opening,session.LatestAccepted);
+
         var selected=session.ForkForDiagnostics();
         var result=selected.AdvanceWithPermittedProvincialExpansion(policy,permission,investment,step,
             plan.Builder,plan.Target,amount,amount,20);
@@ -830,6 +859,13 @@ public sealed class SuefProvincialEconomicExpansionTests
             Assert.InRange(ranking.PathPairs,0L,2L);
             Assert.InRange(ranking.GraphLocations,1L,2_000_000L);
             Assert.Equal(discovered.Candidates[0],ranking.Alternatives[0].Candidate);
+            var zeroDiscovery=session.RankProvincialExpansion(pathPolicy,0,1,4,6L,2,2L,2_000_000L);
+            Assert.True(zeroDiscovery.Discovery.Truncated);
+            Assert.True(zeroDiscovery.BudgetLimited);
+            Assert.Equal(0,zeroDiscovery.PathCaptures);
+            var zeroBuyers=session.RankProvincialExpansion(pathPolicy,100,1,4,0L,2,2L,2_000_000L);
+            Assert.True(zeroBuyers.BudgetLimited);
+            Assert.Equal(0,zeroBuyers.PathCaptures);
             var noBudget=session.RankProvincialExpansion(pathPolicy,100,1,0,6L,2,2L,2_000_000L);
             Assert.True(noBudget.BudgetLimited);
             Assert.Empty(noBudget.Alternatives);
