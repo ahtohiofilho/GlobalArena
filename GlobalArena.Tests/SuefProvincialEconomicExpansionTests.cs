@@ -3,11 +3,131 @@ using GlobalArena.Runtime;
 using GlobalArena.Simulation.Foundation;
 using GlobalArena.World;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace GlobalArena.Tests;
 
 public sealed class SuefProvincialEconomicExpansionTests
 {
+    private readonly ITestOutputHelper _output;
+    public SuefProvincialEconomicExpansionTests(ITestOutputHelper output)=>_output=output;
+
+    [Fact]
+    public void AffordableTerritorialInvestmentReviewAndSelectedTrajectoryMatchNativeCloses()
+    {
+        var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
+        var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),
+            template.World,1);
+        // Reuse the prosperous QA crop profile from the territorial capital
+        // fixture. Cash must come from accepted economic closes, not a grant.
+        config=config with {Rules=config.Rules with {
+            Production=config.Rules.Production with {CropYieldMicro=6_250_000UL},
+            FounderMinimumCropOutputMicro=2_000_000UL}};
+        var game=config.Start();
+        var rules=config.Rules;
+        var geography=game.Geography;
+        var primary=game.Session.CurrentProvider.PrimaryProduction!;
+        var founder=game.Session.Current.Workers.Workers.Single();
+        var owner=founder.Owner;
+        var origin=founder.TacticalTileId!.Value;
+        var second=new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(founder.Id.Value+1UL),owner,
+            founder.CellId,founder.Commodity,founder.OutputMicroPerTurn,PhysicalWorkerActivity.Producing,
+            founder.DemandMultiplierMicro,origin,founder.Occupation);
+        var genesis=WorldState.SuefGenesisExploration.Create(geography,config.Roster,
+            new PhysicalWorkerRuntimeState(new[]{founder,second},true,true),rules.Nutrition);
+        var projection=new FoundationTerritorialProjection(FoundationTerritorialProductionPolicy.SurfaceCandidate(),
+            6_000_000UL,origin.FineGoldbergParameters);
+        var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,primaryProduction:primary,
+            inventoryDemand:rules.InventoryDemand,settleExperimentalMaintenance:true,territorialProduction:projection);
+        var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var empty=Array.Empty<SuefFounderStep>();
+        var opening=session.Advance(empty);
+        const ulong amount=100_000UL;
+        var total=GlobalArenaMoneyScale.FromMoneyMicro(amount)*2;
+        Assert.True(opening.State.Treasury.Get(owner).CashScaled>=total);
+        var policy=new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero);
+        var sizes=new SuefProvincialExpansionInvestmentSizes(amount,amount,20);
+        var plans=session.DiscoverProvincialExpansion(policy,100).Candidates
+            .Where(c=>c.Step.Worker==second.Id)
+            .Select(c=>session.DiscoverProvincialExpansionInvestmentPlan(policy,c.Step,sizes))
+            .OfType<SuefProvincialExpansionInvestmentPlan>()
+            .OrderByDescending(p=>primary.Quote(p.Candidate.Target,second.Occupation!.Value,second.Commodity).WholeTurnOutput)
+            .ThenBy(p=>p.Candidate.Target.FineStrategicCellId.Value).ToArray();
+        Assert.NotEmpty(plans);
+        var plan=plans[0];
+        var step=plan.Candidate;
+        var permission=new SuefProvincialExpansionPermission(policy.Province,SuefProvincialExpansionMode.WithInvestments);
+        var investment=new SuefProvincialInvestmentPolicy(owner,new[]{
+            new SuefProvincialInvestmentPermission(policy.Province,true,true,2*amount)},2*amount,0UL);
+        var selected=session.ForkForDiagnostics();
+        var result=selected.AdvanceWithPermittedProvincialExpansion(policy,permission,investment,step,
+            plan.Builder,plan.Target,amount,amount,20);
+        Assert.Equal(SuefProvincialExpansionAutomationStatus.InvestmentReviewed,result.Status);
+        Assert.Null(result.Bare);
+        var execution=result.Investment!;
+        Assert.NotNull(execution);
+        var comparison=execution.Review.Comparison!;
+        Assert.NotNull(comparison);
+        Assert.Equal(20,execution.Review.DetachedCloseBound);
+        Assert.Equal(opening.Hash,comparison.Bare.OpeningHash);
+        Assert.Equal(total,comparison.InvestmentScaled);
+        Assert.Same(opening,session.LatestAccepted);
+        Assert.Equal(2,selected.Accepted.Count);
+
+        // Compare every accepted turn of the selected strategy against its
+        // own detached evidence, not against an assumed profitable outcome.
+        var expected=execution.Strategy switch
+        {
+            SuefProvincialExpansionStrategy.Logistics=>comparison.Logistics.Invested.Select(t=>t.Close).ToArray(),
+            SuefProvincialExpansionStrategy.Productive=>comparison.Productive.Invested.Select(t=>t.Close).ToArray(),
+            SuefProvincialExpansionStrategy.Combined=>comparison.Combined.Select(t=>t.Close).ToArray(),
+            SuefProvincialExpansionStrategy.Bare=>comparison.Bare.Expand.Turns.ToArray(),
+            _=>comparison.Bare.Stay.Turns.ToArray()
+        };
+        var current=execution.Publication;
+        Assert.Equal(expected[0].Hash,current.Hash);
+        for(int i=1;i<4;i++)
+        {
+            var continued=selected.ContinueProvincialExpansionInvestment(execution,current);
+            Assert.NotEqual(SuefProvincialExpansionContinuationStatus.Deferred,continued.Status);
+            current=continued.Publication??selected.Advance(empty);
+            Assert.Equal(expected[i].Hash,current.Hash);
+        }
+        Assert.Equal(expected[^1].CashScaled,current.State.Treasury.Get(owner).CashScaled);
+        Assert.Equal(5,selected.Accepted.Count);
+        Assert.Same(opening,session.LatestAccepted);
+
+        // Independently execute the affordable combined arm, even if its
+        // economics reject it. This proves actual territorial funding,
+        // construction, commissioning and exact four-close cash accounting.
+        var funded=session.ForkForDiagnostics();
+        var groundId=1UL;var productiveId=1UL;
+        for(int i=0;i<4;i++)
+        {
+            var state=funded.Current;
+            var journey=state.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==step.Worker);
+            bool local=i==0?comparison.Bare.CrossingDurationMicro<1_000_000UL:
+                journey is not null?journey.RemainingMicro<1_000_000UL:
+                state.Workers.Workers.Single(w=>w.Id==step.Worker).TacticalTileId==step.Target;
+            bool groundPending=i==0 || !state.Constructions.Projects.Single(p=>p.Id==groundId).IsActivated;
+            bool productivePending=i==0 || !state.ProductiveInfrastructure.Projects.Single(p=>p.Id==productiveId).IsActivated;
+            var close=funded.Advance(i==0?new[]{step}:empty,
+                funding:i==0?new[]{comparison.Logistics.Funding}:Array.Empty<SuefEdgeFundingOrder>(),
+                construction:groundPending?new[]{new FoundationConstructionWorkerAssignment(plan.Builder,groundId)}:
+                    Array.Empty<FoundationConstructionWorkerAssignment>(),
+                productiveFunding:i==0?new[]{comparison.Productive.Funding}:Array.Empty<SuefProductiveFundingOrder>(),
+                productiveConstruction:productivePending && local?new[]{new FoundationProductiveWorkerAssignment(step.Worker,productiveId)}:
+                    Array.Empty<FoundationProductiveWorkerAssignment>());
+            Assert.Equal(comparison.Combined[i].Close.Hash,close.Hash);
+        }
+        Assert.True(Assert.Single(funded.Current.Constructions.Projects).IsActivated);
+        Assert.True(Assert.Single(funded.Current.ProductiveInfrastructure.Projects).IsActivated);
+        Assert.True(comparison.Arrived);
+        Assert.Equal(comparison.ClosingCashScaled,funded.Current.Treasury.Get(owner).CashScaled);
+        Assert.Same(opening,session.LatestAccepted);
+        _output.WriteLine($"PE6C3D RESULT strategy={execution.Strategy} combined_status={execution.Review.Status} opening_cash={opening.State.Treasury.Get(owner).CashScaled} investment={total} bare_delta={comparison.Bare.IncrementalClosingCashScaled} ground_delta={comparison.Logistics.IncrementalCashAgainstStayScaled} productive_delta={comparison.Productive.IncrementalCashAgainstStayScaled} combined_delta={comparison.IncrementalCashAgainstStayScaled} exact_selected=true exact_funded=true");
+    }
+
     [Fact]
     public void ProvincialExpansionUsesTerritorialNativeEvidenceAndNeverCrossesManagementScope()
     {
