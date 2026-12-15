@@ -17,7 +17,7 @@ internal enum SuefTerritorialAutomationTrigger
 
 internal enum SuefTerritorialAutomationStatus
 {
-    NoAcceptedOpening, ExplicitOrders, UnsupportedProfile, NoCandidates, QuietOpening, Planned, BudgetDeferred
+    NoAcceptedOpening, ExplicitOrders, UnsupportedProfile, NoCandidates, QuietOpening, Planned, BudgetDeferred, DisabledScope
 }
 
 internal sealed record SuefTerritorialAutomationReceipt(SuefFirstEconomicPublication Publication,
@@ -27,7 +27,7 @@ internal sealed record SuefTerritorialAutomationReceipt(SuefFirstEconomicPublica
     int RemainingCandidates=0);
 
 internal sealed record SuefTerritorialCollectiveAutomationOwner(CivilizationId Owner,int MaxCandidates,
-    BigInteger MarginScaled,bool PlanningInputsChanged=false);
+    BigInteger MarginScaled,bool PlanningInputsChanged=false,IReadOnlyList<StrategicCellId>? EnabledProvinces=null);
 
 internal sealed record SuefTerritorialCollectiveAutomationRequest(
     IReadOnlyList<SuefTerritorialCollectiveAutomationOwner> Owners,
@@ -40,6 +40,30 @@ internal sealed record SuefTerritorialCollectiveAutomationReceipt(SuefFirstEcono
     SuefTerritorialAutomationStatus Status,IReadOnlyList<SuefTerritorialCollectiveAutomationOwnerReading> Owners,
     SuefTerritorialCollectivePlan? Plan,IReadOnlyList<SuefLocalOccupationOrder> SubmittedAutomaticOrders,
     SuefTerritorialBudgetLimit? BudgetLimit=null);
+
+// Null = civilization-wide permission (legacy opt-in request).
+// Empty = manual-only; a nonempty list explicitly enables those provinces.
+// A strategic region ID is not a territorial title. The caller never
+// supplies worker IDs, and the live census always determines eligibility.
+internal sealed class SuefTerritorialProvinceScope
+{
+    private readonly StrategicCellId[]? _enabled;
+    internal bool Disabled=>_enabled is {Length:0};
+    private SuefTerritorialProvinceScope(StrategicCellId[]? enabled)=>_enabled=enabled;
+    internal static SuefTerritorialProvinceScope All { get; }=new(null);
+    internal static SuefTerritorialProvinceScope Capture(IReadOnlyList<StrategicCellId>? enabled,
+        Func<StrategicCellId,bool> knownProvince)
+    {
+        if(enabled is null)return All;
+        var ids=enabled.ToArray();
+        if(ids.Any(id=>!id.IsValid || !knownProvince(id)) || ids.Distinct().Count()!=ids.Length)
+            throw new ArgumentException("Require distinct valid strategic provinces.");
+        return new(ids.OrderBy(id=>id.Value).ToArray());
+    }
+    internal bool Includes(StrategicCellId province)=>_enabled is null || _enabled.Contains(province);
+    internal bool Matches(SuefTerritorialProvinceScope other)
+        =>_enabled is null?other._enabled is null:other._enabled is not null && _enabled.SequenceEqual(other._enabled);
+}
 
 // Deterministic circular owner priority. Resume strictly after the
 // previous first owner, even if that owner is no longer enabled.

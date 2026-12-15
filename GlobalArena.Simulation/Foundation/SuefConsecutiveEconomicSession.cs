@@ -33,6 +33,7 @@ internal sealed class SuefConsecutiveEconomicSession
     // Scheduling metadata is session-local, not part of canonical state.
     private readonly Dictionary<CivilizationId,SuefTerritorialAutomationSweep> _occupationSweeps=new();
     private CivilizationId? _previousCollectiveFirst;
+    private readonly Dictionary<CivilizationId,SuefTerritorialProvinceScope> _collectiveProvinceScopes=new();
     private SuefVisibilitySnapshot? _visibility;
     internal WorldState Current=>_physical.Current;
     internal bool MeasureTurnPhases { get; set; }
@@ -372,6 +373,7 @@ internal sealed class SuefConsecutiveEconomicSession
         _accepted.AddRange(source._accepted);
         foreach(var entry in source._occupationSweeps)_occupationSweeps.Add(entry.Key,entry.Value);
         _previousCollectiveFirst=source._previousCollectiveFirst;
+        foreach(var entry in source._collectiveProvinceScopes)_collectiveProvinceScopes.Add(entry.Key,entry.Value);
     }
 
     // Exact bounded laboratory reference, not the normal AI planner.
@@ -937,6 +939,8 @@ internal sealed class SuefConsecutiveEconomicSession
             request.MaxQuotes<=0 || request.MaxBuyerChecks<=0L)
             throw new ArgumentException("Require distinct enabled owners and explicit aggregate work limits.");
         owners=owners.OrderBy(o=>o.Owner.Value).ToArray();
+        var scopes=owners.ToDictionary(o=>o.Owner,o=>SuefTerritorialProvinceScope.Capture(o.EnabledProvinces,
+            id=>_provider.Geography.Boards.ContainsKey(id)));
         var steps=commands.ToArray();
         var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
         var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
@@ -950,6 +954,8 @@ internal sealed class SuefConsecutiveEconomicSession
             throw new InvalidOperationException("Opening changed during collective order collection.");
         var pending=owners.ToDictionary(o=>o.Owner,o=>_occupationSweeps.GetValueOrDefault(o.Owner,SuefTerritorialAutomationSweep.Empty));
         var readings=new List<SuefTerritorialCollectiveAutomationOwnerReading>();
+        var changedScopes=owners.Where(o=>!scopes[o.Owner].Matches(_collectiveProvinceScopes.GetValueOrDefault(o.Owner,
+            SuefTerritorialProvinceScope.All))).Select(o=>o.Owner).ToHashSet();
         SuefTerritorialCollectiveAutomationReceipt Publish(SuefTerritorialAutomationStatus status,
             SuefTerritorialCollectivePlan? plan=null,SuefTerritorialBudgetLimit? limit=null)
         {
@@ -959,6 +965,7 @@ internal sealed class SuefConsecutiveEconomicSession
             var publication=Advance(steps,ground,work,services,local,productive,productiveWork,
                 occupations.Concat(automatic),reassessActive,growth);
             foreach(var entry in pending)_occupationSweeps[entry.Key]=entry.Value;
+            foreach(var entry in scopes)_collectiveProvinceScopes[entry.Key]=entry.Value;
             if(plan is not null)_previousCollectiveFirst=plan.Steps[0].Ranking.Owner;
             return new(publication,status,Array.AsReadOnly(readings.ToArray()),plan,
                 Array.AsReadOnly(automatic.ToArray()),limit);
@@ -967,7 +974,8 @@ internal sealed class SuefConsecutiveEconomicSession
         {
             foreach(var owner in owners)
             {
-                if(refresh)pending[owner.Owner]=pending[owner.Owner].RequestRefresh();
+                if(scopes[owner.Owner].Disabled)pending[owner.Owner]=SuefTerritorialAutomationSweep.Empty;
+                else if(refresh || changedScopes.Contains(owner.Owner))pending[owner.Owner]=pending[owner.Owner].RequestRefresh();
                 readings.Add(new(owner.Owner,status,SuefTerritorialAutomationTrigger.None,pending[owner.Owner].RemainingCount));
             }
             return Publish(status);
@@ -991,7 +999,14 @@ internal sealed class SuefConsecutiveEconomicSession
         var groups=new List<SuefTerritorialCollectiveCandidates>();
         foreach(var owner in owners)
         {
-            var eligible=opening.Workers.Workers.Where(w=>w.Owner==owner.Owner)
+            var scope=scopes[owner.Owner];
+            if(scope.Disabled)
+            {
+                pending[owner.Owner]=SuefTerritorialAutomationSweep.Empty;
+                readings.Add(new(owner.Owner,SuefTerritorialAutomationStatus.DisabledScope,SuefTerritorialAutomationTrigger.None,0));
+                continue;
+            }
+            var eligible=opening.Workers.Workers.Where(w=>w.Owner==owner.Owner && scope.Includes(w.CellId))
                 .Select(w=>(Worker:w.Id,Idle:w.Activity==PhysicalWorkerActivity.Other)).ToArray();
             if(eligible.Length==0)
             {
@@ -1000,7 +1015,10 @@ internal sealed class SuefConsecutiveEconomicSession
                 continue;
             }
             var triggers=SuefTerritorialAutomationEvents.Detect(opening,prior,accepted,owner.Owner,
-                owner.PlanningInputsChanged,_provider.MarketEventThresholdBasisPoints);
+                owner.PlanningInputsChanged || changedScopes.Contains(owner.Owner),_provider.MarketEventThresholdBasisPoints);
+            // An idle worker in a manual province must not trigger
+            // repeated sweeps of an otherwise quiet enabled province.
+            if(!eligible.Any(w=>w.Idle))triggers&=~SuefTerritorialAutomationTrigger.IdleResident;
             var selection=pending[owner.Owner].Select(eligible,owner.MaxCandidates,triggers);
             pending[owner.Owner]=selection.Sweep;
             bool selected=selection.Candidates.Length!=0;
@@ -1008,7 +1026,9 @@ internal sealed class SuefConsecutiveEconomicSession
                 selection.Triggers,selection.Sweep.RemainingCount));
             if(selected)groups.Add(new(owner.Owner,selection.Candidates,owner.MarginScaled));
         }
-        if(groups.Count==0)return Publish(readings.All(r=>r.Status==SuefTerritorialAutomationStatus.NoCandidates)
+        if(groups.Count==0)return Publish(readings.All(r=>r.Status==SuefTerritorialAutomationStatus.DisabledScope)
+            ?SuefTerritorialAutomationStatus.DisabledScope:
+            readings.All(r=>r.Status is SuefTerritorialAutomationStatus.NoCandidates or SuefTerritorialAutomationStatus.DisabledScope)
             ?SuefTerritorialAutomationStatus.NoCandidates:SuefTerritorialAutomationStatus.QuietOpening);
         SuefTerritorialCollectivePlan plan;
         try
