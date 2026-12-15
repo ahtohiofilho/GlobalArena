@@ -346,8 +346,7 @@ public sealed partial class WorldState
             if (worker.Owner!=step.Owner || worker.TacticalTileId!=step.Origin)
                 throw new InvalidOperationException("Scout and canonical worker position diverged.");
             var tile=step.Target.FineStrategicCellId;
-            var region=_geography.Boards[worker.CellId].Contains(tile)
-                ? worker.CellId : _primaryRegions.Value[tile];
+            var region=RegionAfterKnownStep(worker.CellId,tile);
             // Preserve all nonlocation facts, including optional demographic
             // fields. Region is a presentation reference, never a movement gate.
             var moved=new PhysicalWorkerRuntimeRecord(worker.Id,worker.Owner,region,
@@ -378,6 +377,11 @@ public sealed partial class WorldState
             if(next is not null) rows.Add(next);
             return rows.Count==0?FoundationEdgeTravelRuntimeState.Uninitialized:new FoundationEdgeTravelRuntimeState(rows);
         }
+
+        // Reuse the actual sticky regional presentation rule in advisory
+        // route discovery. This is not a territorial claim or an access grant.
+        internal StrategicCellId RegionAfterKnownStep(StrategicCellId from,StrategicCellId tile)
+            =>_geography.Boards[from].Contains(tile)?from:_primaryRegions.Value[tile];
 
         // Pure quote: same known categorical crossing and exact physical
         // edge as the scout, no observation or movement until arrival.

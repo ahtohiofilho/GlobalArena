@@ -1,0 +1,7 @@
+# REC-PE7A — Strategic land frontier discovery
+
+Baseline PR #1391 corrected head 030f057, all CI passed. Introduce a distinct read-only civilization-wide discovery policy. Start with one deterministic producer per retained own nucleus. Walk only owner-known ground edges, with explicit hop, examined edge and candidate budgets. Exclude occupied tiles and provinces with foreign residents; target a province without current residents. Region changes use the exact existing sticky presentation rule, not a new ownership system. Return a native-quoted first crossing and a proposed multi-hop route, not a movement order or a cost/profit forecast. Later crossings require revalidation. No hidden resource search, maritime scope, automatic settlement, funding or default activation.
+
+Test a real generated land boundary with resident nucleus, known route evidence, native first-crossing arrival region parity, no mutation, deterministic results and bounds. Further multi-hop and multi-owner adversarial fixtures, economic ranking, strategic commitments and AI arbitration remain follow-ups. Search is bounded per call after capturing owner-known crossings; it is not a global scan of undiscovered terrain. Candidate ordering is deterministic, not economic ranking.
+
+CI: provincial expansion and matched colonization; Godot/depth/statehash skip gates (existing region rule extracted without semantic change).

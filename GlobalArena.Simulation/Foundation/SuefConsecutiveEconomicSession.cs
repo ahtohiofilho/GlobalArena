@@ -567,6 +567,82 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(opening.Revision,rows.AsReadOnly(),examined,false);
     }
 
+    // Separate civilization-wide discovery, not a relaxation of the
+    // provincial economic admission. No market or detached close here.
+    internal SuefStrategicExpansionDiscovery DiscoverStrategicExpansion(SuefStrategicExpansionPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        if(policy.MaxHops is <1 or >16 || policy.MaxEdgeChecks<0 || policy.MaxCandidates<0)
+            throw new ArgumentException("Require bounded strategic land discovery.");
+        var opening=Current;
+        var accepted=_previous;
+        if(accepted is null || !ReferenceEquals(accepted.State,opening) ||
+            accepted.Maintenance is null || _provider.TerritorialProduction is null ||
+            !_provider.SettleExperimentalMaintenance || _provider.AutomaticMigration is not null ||
+            opening.EdgeTravels.Pending.Count!=0)
+            throw new InvalidOperationException("Require accepted stationary territorial opening.");
+        if(!opening.Civilizations.Civilizations.Contains(policy.Owner))
+            throw new ArgumentException("Unknown strategic expansion owner.");
+        var people=opening.Workers.Workers.Where(w=>w.TacticalTileId.HasValue).ToArray();
+        var occupied=people.Select(w=>w.TacticalTileId!.Value).ToHashSet();
+        var occupiedRegions=people.Select(w=>w.CellId).ToHashSet();
+        var foreignRegions=people.Where(w=>w.Owner!=policy.Owner).Select(w=>w.CellId).ToHashSet();
+        var own=people.Where(w=>w.Owner==policy.Owner && w.Activity!=PhysicalWorkerActivity.Traveling)
+            .GroupBy(w=>w.TacticalTileId!.Value).ToArray();
+        // One donor per retained productive nucleus. Rotation among donors
+        // can be layered later; deterministic ordering is explicit here.
+        var donors=own.Where(g=>g.Count()>=2)
+            .Select(g=>g.Where(w=>w.Activity==PhysicalWorkerActivity.Producing && w.Occupation.HasValue)
+                .OrderBy(w=>w.Id.Value).FirstOrDefault())
+            .OfType<PhysicalWorkerRuntimeRecord>().OrderBy(w=>w.Id.Value).ToArray();
+        var candidates=new List<SuefStrategicExpansionCandidate>();
+        int checkedEdges=0;
+        if(policy.MaxCandidates==0 || policy.MaxEdgeChecks==0)
+            return new(opening.Revision,candidates.AsReadOnly(),0,donors.Length!=0);
+        var crossings=KnownGroundCrossings(policy.Owner)
+            .SelectMany(c=>new[]{(Origin:c.A,Target:c.B),(Origin:c.B,Target:c.A)})
+            .Distinct().OrderBy(c=>c.Target.FineStrategicCellId.Value).ToLookup(c=>c.Origin,c=>c.Target);
+        foreach(var donor in donors)
+        {
+            var origin=donor.TacticalTileId!.Value;
+            var frontier=new Queue<(PhysicalTacticalTileId[] Route,StrategicCellId Region,ulong FirstDuration)>();
+            var visited=new HashSet<(PhysicalTacticalTileId,StrategicCellId)>{(origin,donor.CellId)};
+            frontier.Enqueue((new[]{origin},donor.CellId,0UL));
+            while(frontier.Count!=0)
+            {
+                var current=frontier.Dequeue();
+                if(current.Route.Length-1>=policy.MaxHops)continue;
+                foreach(var next in crossings[current.Route[^1]])
+                {
+                    if(checkedEdges>=policy.MaxEdgeChecks || candidates.Count>=policy.MaxCandidates)
+                        return new(opening.Revision,candidates.AsReadOnly(),checkedEdges,true);
+                    checkedEdges++;
+                    // Conservative occupation rule: no occupied transit
+                    // tile and no foreign resident province. Not ownership.
+                    if(occupied.Contains(next) || current.Route.Contains(next))continue;
+                    var region=_physical.RegionAfterKnownStep(current.Region,next.FineStrategicCellId);
+                    if(foreignRegions.Contains(region) || !visited.Add((next,region)))continue;
+                    var route=current.Route.Append(next).ToArray();
+                    ulong firstDuration=current.FirstDuration;
+                    var first=new SuefFounderStep(policy.Owner,donor.Id,origin,route[1]);
+                    if(route.Length==2)
+                    {
+                        // Only the first step is an executable native quote.
+                        // Later owner-known edges are advisory and revalidated
+                        // when the worker reaches them.
+                        firstDuration=_time.DurationMicro(_physical.QuoteTimedStep(first).Effort);
+                    }
+                    if(!occupiedRegions.Contains(region))
+                        candidates.Add(new(first,donor.CellId,region,Array.AsReadOnly(route),firstDuration));
+                    if(route.Length-1<policy.MaxHops)frontier.Enqueue((route,region,firstDuration));
+                }
+            }
+        }
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Strategic discovery changed opening.");
+        return new(opening.Revision,candidates.AsReadOnly(),checkedEdges,false);
+    }
+
     // Bounded economic ranking of discovered candidates. Reuse baseline
     // route evidence, charge every candidate's complete market budget, and
     // never publish an order from an advisory score.
