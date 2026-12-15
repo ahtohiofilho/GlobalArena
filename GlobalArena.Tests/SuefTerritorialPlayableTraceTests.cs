@@ -15,7 +15,7 @@ public sealed class SuefTerritorialPlayableTraceTests
     [Fact]
     public void OrdinaryFounderGameReportsActualMultiOwnerProgress()
     {
-        const int turns=12;
+        const int turns=20;
         var config=SuefExperimentalStartup.TerritorialCandidate(20261013UL,48,3);
         var game=config.Start();
         var session=game.Session;
@@ -34,7 +34,7 @@ public sealed class SuefTerritorialPlayableTraceTests
         });
         Assert.Equal(owners.Length,session.Current.Workers.Workers.Count);
         var reviewed=new HashSet<CivilizationId>();
-        int births=0,moves=0,funding=0,occupationOrders=0,evaluated=0,exact=0,rejected=0,investmentReviews=0;
+        int births=0,moves=0,funding=0,occupationOrders=0,evaluated=0,exact=0,rejected=0,investmentReviews=0,repeatBirths=0;
         for(int i=0;i<turns;i++)
         {
             var before=session.Current;
@@ -55,7 +55,22 @@ public sealed class SuefTerritorialPlayableTraceTests
             Assert.Equal(before.Workers.Workers.Count+born,close.State.Workers.Workers.Count);
             Assert.InRange(born,0,1);
             Assert.All(witness.GrowthReservations,r=>Assert.Contains(r.Owner,aiOwners));
-            Assert.All(witness.GrowthReservations,r=>Assert.Equal(0UL,r.PreviousPurchases));
+            foreach(var reservation in witness.GrowthReservations)
+            {
+                var openingAccount=before.PurchasedDemography.Get(reservation.Owner);
+                Assert.Equal(openingAccount.PurchasedWorkers,reservation.PreviousPurchases);
+                Assert.Equal(new BigInteger(before.PurchasedDemography.InitialMoneyMicro)<<checked((int)reservation.PreviousPurchases),reservation.MoneyMicro);
+                Assert.Equal(openingAccount.PurchasedWorkers+1UL,close.State.PurchasedDemography.Get(reservation.Owner).PurchasedWorkers);
+                Assert.True(before.Treasury.Get(reservation.Owner).CashScaled>=
+                    reservation.MoneyMicro*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
+                var parents=before.Workers.Workers.Where(w=>w.Owner==reservation.Owner).ToArray();
+                Assert.Single(parents.Select(w=>(w.CellId,w.TacticalTileId)).Distinct());
+                Assert.All(parents,w=>Assert.Equal(PhysicalWorkerActivity.Producing,w.Activity));
+                if(close.State.HumanEfficiency!.InheritsNewbornEfficiency)
+                    Assert.Single(parents.Select(w=>close.State.HumanEfficiency.ReadProductionEfficiency(w,close.State.Revision)).Distinct());
+                if(reservation.PreviousPurchases>0UL)repeatBirths++;
+                _output.WriteLine($"CONS03 GROWTH turn={close.State.Revision} owner={reservation.Owner.Value} previous={reservation.PreviousPurchases} cost_micro={reservation.MoneyMicro} parent_count={parents.Length}");
+            }
             Assert.All(witness.OccupationOrders,r=>Assert.Contains(r.Owner,aiOwners));
             births+=born;
             moves+=witness.Commands.Count;
@@ -169,7 +184,8 @@ public sealed class SuefTerritorialPlayableTraceTests
         }
         // No required winner, injected cash, duplicate founders or artificial
         // margin. A rejected payback estimate is not coerced into a purchase.
-        Assert.Equal(aiOwners.Length,births);
+        Assert.True(births>=aiOwners.Length);
+        Assert.All(aiOwners,owner=>Assert.True(session.Current.PurchasedDemography.Get(owner).PurchasedWorkers>=1UL));
         Assert.True(occupationOrders>=aiOwners.Length);
         // Known ordinary seed reached two real donor nuclei in CONS-03B.
         // Require actual economic evaluation, not an artificially winning move.
@@ -177,6 +193,6 @@ public sealed class SuefTerritorialPlayableTraceTests
         Assert.True(exact+investmentReviews>0,"Admissible candidates must receive native review.");
         Assert.True(investmentReviews>0,"The integrated founder game must reach an actual funded alternative comparison.");
         Assert.Equal(1,session.Current.Workers.Workers.Count(w=>w.Owner==config.Human));
-        _output.WriteLine($"CONS03 RESULT turns={turns} owners={owners.Length} reviewed_owners={reviewed.Count} births={births} moves={moves} funding={funding} occupation_orders={occupationOrders} evaluated={evaluated} exact={exact} rejected={rejected} investment_reviews={investmentReviews}");
+        _output.WriteLine($"CONS03 RESULT turns={turns} owners={owners.Length} reviewed_owners={reviewed.Count} births={births} moves={moves} funding={funding} occupation_orders={occupationOrders} evaluated={evaluated} exact={exact} rejected={rejected} investment_reviews={investmentReviews} repeat_births={repeatBirths}");
     }
 }
