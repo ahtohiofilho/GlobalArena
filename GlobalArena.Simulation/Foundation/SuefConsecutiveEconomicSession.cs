@@ -909,6 +909,131 @@ internal sealed class SuefConsecutiveEconomicSession
     // competing new commitments anywhere in the shared economy. Any actual
     // manual order wins; defer the entire draft rather than submitting a
     // stale subset or silently dropping the manual plan.
+    // One opt-in collective turn. All enabled owners share a single
+    // provisional market, route capture and aggregate planning budget.
+    // The scheduler remains detached until the native close succeeds.
+    internal SuefTerritorialCollectiveAutomationReceipt AdvanceWithCollectiveTerritorialAutomation(
+        SuefTerritorialCollectiveAutomationRequest request,IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Owners);
+        ArgumentNullException.ThrowIfNull(commands);
+        var opening=Current;
+        var accepted=_previous;
+        var owners=request.Owners.ToArray();
+        if(owners.Length==0 || owners.Any(o=>o is null || !opening.Civilizations.Civilizations.Contains(o.Owner) ||
+            o.MaxCandidates<=0 || o.MarginScaled.Sign<0) || owners.Select(o=>o.Owner).Distinct().Count()!=owners.Length ||
+            request.MaxOrigins<=0 || request.MaxPairs<0L || request.MaxGraphLocations<=0L ||
+            request.MaxQuotes<=0 || request.MaxBuyerChecks<=0L)
+            throw new ArgumentException("Require distinct enabled owners and explicit aggregate work limits.");
+        owners=owners.OrderBy(o=>o.Owner.Value).ToArray();
+        var steps=commands.ToArray();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var services=serviceOrders?.ToArray()??Array.Empty<SuefPaidServiceOrder>();
+        var local=activityOrders?.ToArray()??Array.Empty<SuefLocalActivityOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Opening changed during collective order collection.");
+        var pending=owners.ToDictionary(o=>o.Owner,o=>_occupationSweeps.GetValueOrDefault(o.Owner,SuefTerritorialAutomationSweep.Empty));
+        var readings=new List<SuefTerritorialCollectiveAutomationOwnerReading>();
+        SuefTerritorialCollectiveAutomationReceipt Publish(SuefTerritorialAutomationStatus status,
+            SuefTerritorialCollectivePlan? plan=null,SuefTerritorialBudgetLimit? limit=null)
+        {
+            if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+                throw new InvalidOperationException("Opening changed during collective automation.");
+            var automatic=plan?.ProposedOrders??Array.Empty<SuefLocalOccupationOrder>();
+            var publication=Advance(steps,ground,work,services,local,productive,productiveWork,
+                occupations.Concat(automatic),reassessActive,growth);
+            foreach(var entry in pending)_occupationSweeps[entry.Key]=entry.Value;
+            return new(publication,status,Array.AsReadOnly(readings.ToArray()),plan,
+                Array.AsReadOnly(automatic.ToArray()),limit);
+        }
+        SuefTerritorialCollectiveAutomationReceipt Skip(SuefTerritorialAutomationStatus status,bool refresh)
+        {
+            foreach(var owner in owners)
+            {
+                if(refresh)pending[owner.Owner]=pending[owner.Owner].RequestRefresh();
+                readings.Add(new(owner.Owner,status,SuefTerritorialAutomationTrigger.None,pending[owner.Owner].RemainingCount));
+            }
+            return Publish(status);
+        }
+        if(steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
+            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
+            occupations.Length!=0 || growth.Length!=0 || reassessActive)
+            return Skip(SuefTerritorialAutomationStatus.ExplicitOrders,true);
+        if(accepted is null)return Skip(SuefTerritorialAutomationStatus.NoAcceptedOpening,false);
+        if(accepted.Maintenance is null || _provider.PrimaryProduction?.Minerals is null ||
+            _provider.TerritorialProduction is null || !_provider.SettleExperimentalMaintenance ||
+            _provider.AutomaticIdleAllocation || _provider.AutomaticMigration is not null ||
+            opening.HumanEfficiency is not {AppliesToProduction:true} nutrition ||
+            nutrition.SourceCycle!=opening.Revision || opening.EdgeTravels.Pending.Count!=0 ||
+            opening.Constructions.Projects.Any(p=>!p.IsActivated) ||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated) ||
+            opening.Workers.Workers.Any(w=>!w.TacticalTileId.HasValue || !w.Occupation.HasValue ||
+                w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
+            return Skip(SuefTerritorialAutomationStatus.UnsupportedProfile,true);
+        var prior=_accepted.Count>1?_accepted[^2].State:null;
+        var groups=new List<SuefTerritorialCollectiveCandidates>();
+        foreach(var owner in owners)
+        {
+            var eligible=opening.Workers.Workers.Where(w=>w.Owner==owner.Owner)
+                .Select(w=>(Worker:w.Id,Idle:w.Activity==PhysicalWorkerActivity.Other)).ToArray();
+            if(eligible.Length==0)
+            {
+                pending[owner.Owner]=SuefTerritorialAutomationSweep.Empty;
+                readings.Add(new(owner.Owner,SuefTerritorialAutomationStatus.NoCandidates,SuefTerritorialAutomationTrigger.None,0));
+                continue;
+            }
+            var triggers=SuefTerritorialAutomationEvents.Detect(opening,prior,accepted,owner.Owner,
+                owner.PlanningInputsChanged,_provider.MarketEventThresholdBasisPoints);
+            var selection=pending[owner.Owner].Select(eligible,owner.MaxCandidates,triggers);
+            pending[owner.Owner]=selection.Sweep;
+            bool selected=selection.Candidates.Length!=0;
+            readings.Add(new(owner.Owner,selected?SuefTerritorialAutomationStatus.Planned:SuefTerritorialAutomationStatus.QuietOpening,
+                selection.Triggers,selection.Sweep.RemainingCount));
+            if(selected)groups.Add(new(owner.Owner,selection.Candidates,owner.MarginScaled));
+        }
+        if(groups.Count==0)return Publish(readings.All(r=>r.Status==SuefTerritorialAutomationStatus.NoCandidates)
+            ?SuefTerritorialAutomationStatus.NoCandidates:SuefTerritorialAutomationStatus.QuietOpening);
+        SuefTerritorialCollectivePlan plan;
+        try
+        {
+            var paths=CaptureMultiOwnerTerritorialPaths(request.MaxOrigins,request.MaxPairs,request.MaxGraphLocations,
+                distinguishBudget:true);
+            plan=SuefMultiOwnerTerritorialBaseline.PlanCollectiveOccupations(this,paths,groups,
+                request.MaxQuotes,request.MaxBuyerChecks,distinguishBudget:true);
+        }
+        catch(SuefTerritorialBudgetExceededException exhausted)
+        {
+            for(int i=0;i<readings.Count;i++)
+                if(readings[i].Status==SuefTerritorialAutomationStatus.Planned)
+                    readings[i]=readings[i] with {Status=SuefTerritorialAutomationStatus.BudgetDeferred};
+            return Publish(SuefTerritorialAutomationStatus.BudgetDeferred,limit:exhausted.Limit);
+        }
+        // Complete only assessed prefixes, including unchanged workers.
+        // No publication or queue mutation occurred in the forecast.
+        foreach(var group in groups)
+        {
+            var assessed=plan.Steps.Where(p=>p.Ranking.Owner==group.Owner).Select(p=>p.Ranking.Worker).ToArray();
+            pending[group.Owner]=pending[group.Owner].Complete(assessed);
+        }
+        for(int i=0;i<readings.Count;i++)
+            readings[i]=readings[i] with {RemainingCandidates=pending[readings[i].Owner].RemainingCount};
+        return Publish(SuefTerritorialAutomationStatus.Planned,plan);
+    }
+
     internal SuefTerritorialAutomationReceipt AdvanceWithTerritorialAutomation(
         SuefTerritorialAutomationRequest request,IEnumerable<SuefFounderStep> commands,
         IEnumerable<SuefEdgeFundingOrder>? funding=null,

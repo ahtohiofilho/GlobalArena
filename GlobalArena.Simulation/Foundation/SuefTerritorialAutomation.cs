@@ -26,6 +26,21 @@ internal sealed record SuefTerritorialAutomationReceipt(SuefFirstEconomicPublica
     SuefTerritorialBudgetLimit? BudgetLimit=null,
     int RemainingCandidates=0);
 
+internal sealed record SuefTerritorialCollectiveAutomationOwner(CivilizationId Owner,int MaxCandidates,
+    BigInteger MarginScaled,bool PlanningInputsChanged=false);
+
+internal sealed record SuefTerritorialCollectiveAutomationRequest(
+    IReadOnlyList<SuefTerritorialCollectiveAutomationOwner> Owners,
+    int MaxOrigins,long MaxPairs,long MaxGraphLocations,int MaxQuotes,long MaxBuyerChecks);
+
+internal sealed record SuefTerritorialCollectiveAutomationOwnerReading(CivilizationId Owner,
+    SuefTerritorialAutomationStatus Status,SuefTerritorialAutomationTrigger Triggers,int RemainingCandidates);
+
+internal sealed record SuefTerritorialCollectiveAutomationReceipt(SuefFirstEconomicPublication Publication,
+    SuefTerritorialAutomationStatus Status,IReadOnlyList<SuefTerritorialCollectiveAutomationOwnerReading> Owners,
+    SuefTerritorialCollectivePlan? Plan,IReadOnlyList<SuefLocalOccupationOrder> SubmittedAutomaticOrders,
+    SuefTerritorialBudgetLimit? BudgetLimit=null);
+
 // Noncanonical, per-owner host scheduling only. Never retain market
 // evidence or orders across accepted openings. Drain a finite sweep
 // before replenishing it, even if the same idle resident persists.
