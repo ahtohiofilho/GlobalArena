@@ -212,6 +212,74 @@ public sealed class SuefExperimentalStartConfigurationTests
     }
 
     [Fact]
+    public void HumanProvincialPermissionSharesNativeSchedulerAndSurvivesSave()
+    {
+        var recipe=new SuefCandidateRecipe(20261013UL,48,2,SuefCandidateSaveFile.TerritorialArrivalRecipeVersion);
+        var game=SuefCandidateGame.Start(recipe);
+        var session=game.Game.Session;
+        var player=game.Game.Player;
+        var worker=Assert.Single(player.Snapshot().Workers);
+        var foreign=Assert.Single(session.Current.Workers.Workers,w=>w.Owner!=player.Owner);
+        var initial=player.CaptureContinuation();
+        var province=player.ReadHumanProvinceExpansion(worker.Worker).Province;
+        Assert.Equal(SuefProvincialExpansionMode.Manual,player.ReadHumanProvinceExpansion(worker.Worker).Mode);
+        Assert.Throws<ArgumentException>(()=>player.SetHumanProvinceExpansion(foreign.Id,SuefProvincialExpansionMode.Bare));
+        Assert.Throws<ArgumentException>(()=>player.SetHumanProvinceExpansion(worker.Worker,SuefProvincialExpansionMode.Bare,1UL));
+        Assert.Throws<ArgumentException>(()=>player.SetHumanProvinceExpansion(worker.Worker,SuefProvincialExpansionMode.WithInvestments,1UL));
+        player.SetHumanProvinceExpansion(worker.Worker,SuefProvincialExpansionMode.Bare);
+        var enabled=player.CaptureContinuation();
+        Assert.Equal(initial.OpeningHash,enabled.OpeningHash);
+        var human=Assert.Single(enabled.ExpansionRoster!.Requests,r=>r.Policy.Owner==player.Owner);
+        Assert.Equal(province,human.Policy.Province);
+        Assert.Null(human.InvestmentPolicy);
+        Assert.Equal(initial.ExpansionRoster!.Requests.Single(),
+            Assert.Single(enabled.ExpansionRoster.Requests,r=>r.Policy.Owner!=player.Owner));
+        // Real native slot, not a second publication or forced winner.
+        bool reviewed=false;
+        for(int i=0;i<8;i++)
+        {
+            var receipt=player.AdvanceWithReceipt();
+            Assert.Equal(i+1,session.Accepted.Count);
+            Assert.DoesNotContain(receipt.Publication.Witness.Funding,o=>o.Investor==player.Owner);
+            Assert.DoesNotContain(receipt.Publication.Witness.ProductiveFunding,o=>o.Investor==player.Owner);
+            if(receipt.ScheduledExpansion?.Selected==new SuefProvincialExpansionScope(player.Owner,province) &&
+                receipt.ScheduledExpansion.Turn.Status==SuefProvincialExpansionTurnStatus.Ranked)
+            {reviewed=true;break;}
+        }
+        Assert.True(reviewed);
+        var beforeEdit=player.CaptureContinuation();
+        player.SetHumanProvinceExpansion(worker.Worker,SuefProvincialExpansionMode.WithInvestments,200_001UL,100_000UL);
+        var intent=player.CaptureContinuation();
+        var funded=Assert.Single(intent.ExpansionRoster!.Requests,r=>r.Policy.Owner==player.Owner);
+        Assert.Equal(beforeEdit.OpeningHash,intent.OpeningHash);
+        Assert.Equal(beforeEdit.ExpansionRoster!.LastReviewed,intent.ExpansionRoster.LastReviewed);
+        Assert.Equal(200_001UL,funded.InvestmentPolicy!.MaxMoneyMicro);
+        Assert.Equal(100_000UL,funded.InvestmentPolicy.MinimumCashReserveMoneyMicro);
+        Assert.Equal(100_000UL,funded.InvestmentSizes!.LogisticsMoneyMicro);
+        Assert.Equal(100_001UL,funded.InvestmentSizes.ProductiveMoneyMicro);
+        var choice=player.ProductionChoices(worker.Worker).First(c=>c.Commodity!=worker.Commodity);
+        player.QueueProduction(worker.Worker,choice.Occupation,choice.Commodity);
+        var folder=Path.Combine(Path.GetTempPath(),"ga-province-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var path=Path.Combine(folder,"territorial.gasuef");game.Save(path);
+            var loaded=SuefCandidateGame.Load(path);
+            var resumed=loaded.Game.Player;
+            Assert.Equal(player.ReadHumanProvinceExpansion(worker.Worker),resumed.ReadHumanProvinceExpansion(worker.Worker));
+            var next=player.AdvanceWithReceipt();
+            Assert.Equal(next.Publication.Hash,resumed.AdvanceWithReceipt().Publication.Hash);
+            Assert.Contains(next.Publication.Witness.OccupationOrders,o=>o.Worker==worker.Worker && o.Commodity==choice.Commodity);
+            Assert.DoesNotContain(next.Publication.Witness.Funding,o=>o.Investor==player.Owner);
+            Assert.DoesNotContain(next.Publication.Witness.ProductiveFunding,o=>o.Investor==player.Owner);
+            player.SetHumanProvinceExpansion(worker.Worker,SuefProvincialExpansionMode.Manual);
+            Assert.Equal(SuefProvincialExpansionMode.Manual,player.ReadHumanProvinceExpansion(worker.Worker).Mode);
+            Assert.Null(Assert.Single(player.CaptureContinuation().ExpansionRoster!.Requests,r=>r.Policy.Owner==player.Owner).InvestmentPolicy);
+        }
+        finally {Directory.Delete(folder,recursive:true);}
+    }
+
+    [Fact]
     public void CandidateSaveEnvelopeRejectsCorruptionAndFailedWriteKeepsPreviousFile()
     {
         var recipe=new SuefCandidateRecipe(20261014UL,48,3);

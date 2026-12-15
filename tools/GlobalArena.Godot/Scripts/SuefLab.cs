@@ -34,6 +34,10 @@ public partial class SuefLab : Control
     private Button _queueWork=null!,_cancelWork=null!;
     private IReadOnlyList<FoundationProductiveTarget> _workChoices=Array.Empty<FoundationProductiveTarget>();
     private LineEdit _fundAmount=null!;
+    private OptionButton _provinceExpansionMode=null!;
+    private LineEdit _provinceExpansionLimit=null!,_provinceExpansionReserve=null!;
+    private Label _provinceExpansionReadout=null!;
+    private Button _applyProvinceExpansion=null!;
     private Label _investmentReadout=null!;
     private IReadOnlyList<FoundationProductiveTarget> _fundChoices=Array.Empty<FoundationProductiveTarget>();
     private TextureRect _unitPortrait=null!,_terrainPortrait=null!;
@@ -475,6 +479,30 @@ public partial class SuefLab : Control
             if(_state.Turn!=buildTurn || loaded.Game.Session.LatestAccepted?.Hash!=accepted.Hash)
                 throw new InvalidOperationException("Restored construction close differs from original.");
             GD.Print($"GA_SUEF_TERRITORIAL_SAVE_PASS saved_turn={buildTurn-1UL} resumed_turn={buildTurn} pending=true hash=true cancel=true corrupt_preserved=true isolated=true");
+            // Verify explicit player permission through the actual controls.
+            _selected=newborn.Worker;_actorSelected=true;RefreshSelection();
+            _investment.EmitSignal(Button.SignalName.Pressed);
+            var policyOpening=_player.CaptureContinuation().OpeningHash;
+            _provinceExpansionMode.Select((int)SuefProvincialExpansionMode.WithInvestments);
+            _provinceExpansionLimit.Text="0,2";_provinceExpansionReserve.Text="0.1";
+            _applyProvinceExpansion.EmitSignal(Button.SignalName.Pressed);
+            var fundedPolicy=_player.ReadHumanProvinceExpansion(_selected);
+            if(fundedPolicy.Mode!=SuefProvincialExpansionMode.WithInvestments ||
+                fundedPolicy.Limit!=200_000UL || fundedPolicy.Reserve!=100_000UL ||
+                _player.CaptureContinuation().OpeningHash!=policyOpening || _state.Turn!=buildTurn)
+                throw new InvalidOperationException("Province funding permission changed state or was not applied.");
+            await Capture("09_province_policy");
+            _provinceExpansionMode.Select((int)SuefProvincialExpansionMode.Bare);
+            _applyProvinceExpansion.EmitSignal(Button.SignalName.Pressed);
+            var barePolicy=_player.ReadHumanProvinceExpansion(_selected);
+            if(barePolicy.Mode!=SuefProvincialExpansionMode.Bare || barePolicy.Limit!=0UL)
+                throw new InvalidOperationException("Bare province policy did not revoke new funding.");
+            _provinceExpansionMode.Select((int)SuefProvincialExpansionMode.Manual);
+            _applyProvinceExpansion.EmitSignal(Button.SignalName.Pressed);
+            if(_player.ReadHumanProvinceExpansion(_selected).Mode!=SuefProvincialExpansionMode.Manual)
+                throw new InvalidOperationException("Manual province policy was not restored.");
+            _investmentDialog.Hide();
+            GD.Print("GA_SUEF_TERRITORIAL_PROVINCE_PASS manual=true bare=true funded=true no_turn=true");
             GD.Print("GA_SUEF_TERRITORIAL_LAYOUT_PASS fixed_slots=true neutral=true no_overlap=true");
             GD.Print($"GA_SUEF_TERRITORIAL_PASS turn=6 workers={workers.Count} native=true map=true report=true save=true");
             GetTree().Quit();
@@ -753,6 +781,40 @@ public partial class SuefLab : Control
             Execute(()=>_player.CancelProductiveWork(_selected));
             RefreshInvestment();
         };
+        if(TerritorialPreview)
+        {
+            body.AddChild(new HSeparator());
+            _provinceExpansionReadout=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
+            body.AddChild(_provinceExpansionReadout);
+            _provinceExpansionMode=new OptionButton {FitToLongestItem=false};
+            _provinceExpansionMode.AddItem("Manual expansion",(int)SuefProvincialExpansionMode.Manual);
+            _provinceExpansionMode.AddItem("Auto expansion — no new funding",(int)SuefProvincialExpansionMode.Bare);
+            _provinceExpansionMode.AddItem("Auto expansion — permit funding",(int)SuefProvincialExpansionMode.WithInvestments);
+            body.AddChild(_provinceExpansionMode);
+            _provinceExpansionLimit=new LineEdit {PlaceholderText="Combined funding per review (e.g. 0.2)"};
+            _provinceExpansionReserve=new LineEdit {PlaceholderText="Minimum treasury reserve (blank = 0)"};
+            body.AddChild(_provinceExpansionLimit);body.AddChild(_provinceExpansionReserve);
+            _provinceExpansionMode.ItemSelected+=_=>RefreshProvinceFundingFields();
+            _applyProvinceExpansion=new Button {Text="Apply province policy"};
+            body.AddChild(_applyProvinceExpansion);
+            _applyProvinceExpansion.Pressed+=()=>{
+                try
+                {
+                    var mode=(SuefProvincialExpansionMode)_provinceExpansionMode.GetSelectedId();
+                    ulong limit=0UL,reserve=0UL;
+                    if(mode==SuefProvincialExpansionMode.WithInvestments &&
+                        (!TryReadFundingMoney(_provinceExpansionLimit.Text,out limit) || limit<2UL ||
+                         (!string.IsNullOrWhiteSpace(_provinceExpansionReserve.Text) &&
+                          _provinceExpansionReserve.Text.Trim()!="0" &&
+                          !TryReadFundingMoney(_provinceExpansionReserve.Text,out reserve))))
+                        throw new ArgumentException("Enter a combined limit of at least 0.000002 and an optional positive reserve.");
+                    _player.SetHumanProvinceExpansion(_selected,mode,limit,reserve);
+                    RefreshProvinceExpansion();
+                    _status.Text="Province expansion policy updated. No turn or funding submitted.";
+                }
+                catch(Exception e){_provinceExpansionReadout.Text=e.Message;}
+            };
+        }
         _fund=_investmentDialog.AddButton("Queue investment",true,"fund");
         _cancelFunding=_investmentDialog.AddButton("Cancel selected draft",true,"cancel");
         _investmentDialog.CustomAction+=action=>{
@@ -866,6 +928,24 @@ public partial class SuefLab : Control
     private static string ProductiveName(FoundationProductiveTarget target)=>target.Mineral is { } mineral?mineral.ToString():
         target.Activity==FoundationProductiveActivity.Mining?"Stone":target.Activity.ToString();
 
+    private void RefreshProvinceFundingFields()
+    {
+        bool funded=_provinceExpansionMode.GetSelectedId()==(int)SuefProvincialExpansionMode.WithInvestments;
+        _provinceExpansionLimit.Editable=funded;_provinceExpansionReserve.Editable=funded;
+    }
+
+    private void RefreshProvinceExpansion()
+    {
+        if(!TerritorialPreview)return;
+        var policy=_player.ReadHumanProvinceExpansion(_selected);
+        _provinceExpansionReadout.Text=$"Province {policy.Province.Value} | {policy.Mode}\n"+
+            "Automatic local expansion only; strategic expansion stays manual. Funding limit repeats per review, split between road and production. Manual pauses funded work.";
+        _provinceExpansionMode.Select((int)policy.Mode);
+        _provinceExpansionLimit.Text=policy.Limit==0UL?"":FormatMicro(policy.Limit);
+        _provinceExpansionReserve.Text=policy.Reserve==0UL?"":FormatMicro(policy.Reserve);
+        RefreshProvinceFundingFields();
+    }
+
     private void RefreshInvestment()
     {
         var previous=_fundActivity.Selected>=0 && _fundActivity.Selected<_fundChoices.Count?
@@ -882,6 +962,7 @@ public partial class SuefLab : Control
         _cancelFunding.Disabled=_fundChoices.Count==0;
         var worker=_state.Workers.FirstOrDefault(w=>w.Worker==_selected);
         if(worker is null) return;
+        RefreshProvinceExpansion();
         _workChoices=_actorSelected?_player.ProductiveWorkChoices(_selected):Array.Empty<FoundationProductiveTarget>();
         var assigned=_state.PendingProductiveWork.FirstOrDefault(o=>o.Worker==_selected);
         _workTarget.Clear();
