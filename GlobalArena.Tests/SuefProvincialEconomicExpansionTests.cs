@@ -156,6 +156,8 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(SuefProvincialExpansionTurnStatus.Ranked,automaticReceipt.Status);
         Assert.NotNull(automaticReceipt.Ranking);
         Assert.Equal(comparison.Stay.Turns[0].Hash,automaticReceipt.Publication.Hash);
+        Assert.Null(automaticReceipt.Automation);
+        Assert.Null(automaticReceipt.Commitment);
         Assert.Same(accepted,session.LatestAccepted);
         var deniedSession=session.ForkForDiagnostics();
         var denied=deniedSession.AdvanceWithProvincialExpansionInvestment(discoveryPolicy,step,
@@ -170,6 +172,13 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(SuefProvincialExpansionContinuationStatus.Complete,complete.Status);
         Assert.Null(complete.Publication);
         Assert.Same(denied.Publication,deniedSession.LatestAccepted);
+        var completedTurn=deniedSession.AdvanceWithProvincialExpansionTurn(discoveryPolicy,enabled,
+            100,0,0,0L,2,2L,2_000_000L,Array.Empty<SuefFounderStep>(),
+            commitment:new SuefProvincialExpansionCommitment(denied,denied.Publication));
+        Assert.Equal(SuefProvincialExpansionTurnStatus.Ranked,completedTurn.Status);
+        Assert.Null(completedTurn.Commitment);
+        Assert.NotNull(completedTurn.Ranking);
+        Assert.Same(completedTurn.Publication,deniedSession.LatestAccepted);
         Assert.Throws<InvalidOperationException>(()=>session.ContinueProvincialExpansionInvestment(denied,accepted));
         Assert.Same(accepted,session.LatestAccepted);
         Assert.Equal(comparison.CrossingDurationMicro,preview.CrossingDurationMicro);
@@ -233,6 +242,38 @@ public sealed class SuefProvincialEconomicExpansionTests
                 Assert.Equal(expected.Status,executed.Execution.Status);
                 Assert.Equal(expected.Publication.Hash,executed.Execution.Publication.Hash);
                 Assert.NotNull(executed.Execution.Comparison);
+
+                var candidateWorker=session.Current.Workers.Workers.Single(w=>w.Id==preferred.Worker);
+                var investmentBuilder=session.Current.Workers.Workers.Single(w=>w.Owner==preferred.Owner &&
+                    w.Id!=preferred.Worker && w.TacticalTileId==preferred.Origin);
+                var investmentTarget=FoundationTerritorialProductionPolicy.Target(preferred.Target,
+                    candidateWorker.Occupation!.Value,candidateWorker.Commodity);
+                var investmentPermission=new SuefProvincialInvestmentPolicy(owner,new[]{
+                    new SuefProvincialInvestmentPermission(founder.CellId,true,true,2UL)},2UL,0UL);
+                var plan=new SuefProvincialExpansionInvestmentPlan(preferred,investmentBuilder.Id,
+                    investmentTarget,1UL,1UL,20);
+                var directInvestment=session.ForkForDiagnostics().AdvanceWithPermittedProvincialExpansion(
+                    pathPolicy,enabled,investmentPermission,preferred,investmentBuilder.Id,investmentTarget,
+                    1UL,1UL,20);
+                var integratedInvestment=session.ForkForDiagnostics().AdvanceWithProvincialExpansionTurn(
+                    pathPolicy,enabled,100,1,4,6L,2,2L,2_000_000L,Array.Empty<SuefFounderStep>(),
+                    investmentPolicy:investmentPermission,investmentPlan:plan);
+                Assert.Equal(SuefProvincialExpansionTurnStatus.Ranked,integratedInvestment.Status);
+                Assert.NotNull(integratedInvestment.Automation);
+                Assert.Equal(directInvestment.Status,integratedInvestment.Automation!.Status);
+                if(directInvestment.Investment is { } selected)
+                {
+                    Assert.Equal(selected.Publication.Hash,integratedInvestment.Publication.Hash);
+                    bool fundedStrategy=selected.Strategy is SuefProvincialExpansionStrategy.Logistics or
+                        SuefProvincialExpansionStrategy.Productive or SuefProvincialExpansionStrategy.Combined;
+                    Assert.Equal(fundedStrategy,integratedInvestment.Commitment is not null);
+                }
+                else
+                {
+                    Assert.NotNull(directInvestment.Bare);
+                    Assert.Equal(directInvestment.Bare!.Publication.Hash,integratedInvestment.Publication.Hash);
+                    Assert.Null(integratedInvestment.Commitment);
+                }
             }
             else
             {

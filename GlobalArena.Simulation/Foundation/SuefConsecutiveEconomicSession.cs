@@ -911,9 +911,11 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(review,strategy,publication);
     }
 
-    // Host-facing single-close arbitration for bare expansion. All explicit
-    // orders win over automation, and an unsupported opening stays on the
-    // ordinary native path. Funding remains on the separately gated seam.
+    // Host-facing single-close arbitration. Explicit native orders retain
+    // precedence. Accepted funded commitments are resumed before any new
+    // discovery, while a new investment may only be selected for the actual
+    // preferred ranked candidate. Every returned turn publishes exactly one
+    // authoritative native close.
     internal SuefProvincialExpansionTurn AdvanceWithProvincialExpansionTurn(
         SuefProvincialEconomicExpansionPolicy policy,SuefProvincialExpansionPermission permission,
         int maxCandidates,int maxEvaluations,int maxQuotes,long maxBuyerChecks,
@@ -926,7 +928,10 @@ internal sealed class SuefConsecutiveEconomicSession
         IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
         IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
-        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null,
+        SuefProvincialInvestmentPolicy? investmentPolicy=null,
+        SuefProvincialExpansionInvestmentPlan? investmentPlan=null,
+        SuefProvincialExpansionCommitment? commitment=null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(permission);
@@ -944,15 +949,48 @@ internal sealed class SuefConsecutiveEconomicSession
         var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
         if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
             throw new InvalidOperationException("Opening changed during expansion order collection.");
-        if(permission.Province!=policy.Province || !Enum.IsDefined(permission.Mode))
-            throw new ArgumentException("Require matching expansion permission.");
+        if(permission.Province!=policy.Province || !Enum.IsDefined(permission.Mode) ||
+            investmentPolicy is not null && investmentPolicy.Owner!=policy.Owner)
+            throw new ArgumentException("Require matching expansion permission and investment scope.");
+        if(investmentPlan is {MaxDetachedCloses:<0})
+            throw new ArgumentOutOfRangeException(nameof(investmentPlan));
+        if(commitment is not null && !ReferenceEquals(commitment.Opening,accepted))
+            throw new InvalidOperationException("Expansion commitment is not bound to the accepted opening.");
+
         if(steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
             local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
             occupations.Length!=0 || growth.Length!=0 || reassessActive)
-            return new(SuefProvincialExpansionTurnStatus.ExplicitOrders,
-                Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth),null);
+        {
+            var publication=Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
+            return new(SuefProvincialExpansionTurnStatus.ExplicitOrders,publication,null,null,
+                commitment is null?null:commitment with {Opening=publication});
+        }
+
         if(permission.Mode==SuefProvincialExpansionMode.Manual)
-            return new(SuefProvincialExpansionTurnStatus.Disabled,Advance(steps),null);
+        {
+            var publication=Advance(steps);
+            return new(SuefProvincialExpansionTurnStatus.Disabled,publication,null,null,
+                commitment is null?null:commitment with {Opening=publication});
+        }
+
+        if(commitment is not null)
+        {
+            var continued=ContinueProvincialExpansionInvestment(commitment.Execution,commitment.Opening);
+            if(continued.Status==SuefProvincialExpansionContinuationStatus.Advanced)
+            {
+                var publication=continued.Publication??throw new InvalidOperationException("Advanced expansion continuation did not publish.");
+                return new(SuefProvincialExpansionTurnStatus.CommitmentAdvanced,publication,null,null,
+                    commitment with {Opening=publication});
+            }
+            if(continued.Status==SuefProvincialExpansionContinuationStatus.Deferred)
+            {
+                var publication=Advance(Array.Empty<SuefFounderStep>());
+                return new(SuefProvincialExpansionTurnStatus.CommitmentDeferred,publication,null,null,
+                    commitment with {Opening=publication});
+            }
+            commitment=null;
+        }
+
         if(accepted is null || accepted.Maintenance is null || _provider.TerritorialProduction is null ||
             !_provider.SettleExperimentalMaintenance || _provider.AutomaticIdleAllocation ||
             _provider.AutomaticMigration is not null || opening.EdgeTravels.Pending.Count!=0 ||
@@ -963,9 +1001,33 @@ internal sealed class SuefConsecutiveEconomicSession
             opening.HumanEfficiency is not {AppliesToProduction:true} nutrition ||
             nutrition.SourceCycle!=opening.Revision)
             return new(SuefProvincialExpansionTurnStatus.UnsupportedOpening,Advance(steps),null);
-        var ranked=AdvanceWithRankedProvincialExpansion(policy,maxCandidates,maxEvaluations,maxQuotes,
-            maxBuyerChecks,maxOrigins,maxPairs,maxGraphLocations);
-        return new(SuefProvincialExpansionTurnStatus.Ranked,ranked.Execution.Publication,ranked);
+
+        var ranking=RankProvincialExpansion(policy,maxCandidates,maxEvaluations,maxQuotes,maxBuyerChecks,
+            maxOrigins,maxPairs,maxGraphLocations);
+        if(ranking.Preferred is not { } preferred)
+            return new(SuefProvincialExpansionTurnStatus.Ranked,
+                Advance(Array.Empty<SuefFounderStep>()),ranking);
+
+        if(permission.Mode==SuefProvincialExpansionMode.WithInvestments &&
+            investmentPolicy is not null && investmentPlan is { } plan && plan.Candidate==preferred)
+        {
+            var automation=AdvanceWithPermittedProvincialExpansion(policy,permission,investmentPolicy,preferred,
+                plan.Builder,plan.Target,plan.LogisticsMoneyMicro,plan.ProductiveMoneyMicro,plan.MaxDetachedCloses);
+            if(automation.Investment is { } investment)
+            {
+                bool funded=investment.Strategy is SuefProvincialExpansionStrategy.Logistics or
+                    SuefProvincialExpansionStrategy.Productive or SuefProvincialExpansionStrategy.Combined;
+                var next=funded?new SuefProvincialExpansionCommitment(investment,investment.Publication):null;
+                return new(SuefProvincialExpansionTurnStatus.Ranked,investment.Publication,ranking,automation,next);
+            }
+            if(automation.Bare is { } bare)
+                return new(SuefProvincialExpansionTurnStatus.Ranked,bare.Publication,ranking,automation);
+            return new(SuefProvincialExpansionTurnStatus.Ranked,
+                Advance(Array.Empty<SuefFounderStep>()),ranking,automation);
+        }
+
+        var execution=AdvanceWithScreenedProvincialEconomicExpansion(policy,preferred);
+        return new(SuefProvincialExpansionTurnStatus.Ranked,execution.Publication,ranking);
     }
 
     // Permission-aware entry point. Manual commitments are handled by
