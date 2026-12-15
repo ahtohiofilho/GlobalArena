@@ -1049,7 +1049,7 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Throws<InvalidOperationException>(()=>logisticsForecast.ConditionalPaths.Read(multiSession));
         var roadRates=logisticsForecast.ConditionalPaths.Read(multiSession,investmentDraft.Ground.Single());
         var oldRates=productivePaths.Read(multiSession);
-        Assert.True(roadRates.Any(p=>p.Key.Seller==tollOwner && oldRates.TryGetValue(p.Key,out var oldRate) && p.Value<oldRate));
+        Assert.Contains(roadRates,p=>p.Key.Seller==tollOwner && oldRates.TryGetValue(p.Key,out var oldRate) && p.Value<oldRate);
         var roadStay=new[]{logisticsForecast.Baseline.First,logisticsForecast.Baseline.Second};
         var roadInvested=new[]{logisticsForecast.Invested.First,logisticsForecast.Invested.Second};
         for(int i=0;i<2;i++)
