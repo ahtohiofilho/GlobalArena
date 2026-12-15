@@ -75,6 +75,37 @@ public sealed class SuefColonizationCombinedTests
             checked(opening.Constructions.Projects.Max(p=>p.Id)+1UL);
         ulong productiveId=opening.ProductiveInfrastructure.Projects.Count==0?1UL:
             checked(opening.ProductiveInfrastructure.Projects[^1].Id+1UL);
+        // Exercise actual funded but deliberately unfinished native projects.
+        // This fixture supplies a strategy receipt to isolate continuation;
+        // it does not assert that the profitability selector chose Combined.
+        var carried=session.ForkForDiagnostics();
+        var funded=carried.Advance(new[]{step},funding:new[]{reading.Logistics.Funding},
+            productiveFunding:new[]{reading.Productive.Funding});
+        var execution=new SuefProvincialExpansionInvestmentExecution(
+            new SuefProvincialExpansionCombinedReview(SuefProvincialExpansionInvestmentStatus.Promising,reading,20),
+            SuefProvincialExpansionStrategy.Combined,funded);
+        Assert.False(funded.State.Constructions.Projects.Single(p=>p.Id==groundId).IsActivated);
+        Assert.False(funded.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==productiveId).IsActivated);
+        var paused=carried.PrepareProvincialExpansionContinuation(execution,funded,true);
+        Assert.Equal(SuefProvincialExpansionContinuationPlanStatus.Deferred,paused.Status);
+        Assert.Empty(paused.Ground);Assert.Empty(paused.Productive);
+        var plan=carried.PrepareProvincialExpansionContinuation(execution,funded);
+        Assert.Equal(SuefProvincialExpansionContinuationPlanStatus.Ready,plan.Status);
+        Assert.Equal(builder.Id,Assert.Single(plan.Ground).Worker);
+        Assert.Equal(colonist.Id,Assert.Single(plan.Productive).Worker);
+        Assert.Same(funded,carried.LatestAccepted);
+        Assert.Equal(count+1,carried.Accepted.Count);
+        var resumed=carried.ContinueProvincialExpansionInvestment(execution,funded);
+        Assert.Equal(SuefProvincialExpansionContinuationStatus.Advanced,resumed.Status);
+        var completed=resumed.Publication!;
+        Assert.True(completed.State.Constructions.Projects.Single(p=>p.Id==groundId).IsActivated);
+        Assert.True(completed.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==productiveId).IsActivated);
+        Assert.Equal(funded.State.Constructions.Projects.Count,completed.State.Constructions.Projects.Count);
+        Assert.Equal(funded.State.ProductiveInfrastructure.Projects.Count,completed.State.ProductiveInfrastructure.Projects.Count);
+        Assert.Equal(SuefProvincialExpansionContinuationPlanStatus.Complete,
+            carried.PrepareProvincialExpansionContinuation(execution,completed).Status);
+        Assert.Equal(count+2,carried.Accepted.Count);
+        Assert.Same(accepted,session.LatestAccepted);
         for(int i=0;i<4;i++)
         {
             var actual=session.Advance(i==0?new[]{step}:Array.Empty<SuefFounderStep>(),
