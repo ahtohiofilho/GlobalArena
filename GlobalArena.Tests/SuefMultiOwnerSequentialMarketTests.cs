@@ -14,6 +14,8 @@ public sealed class SuefMultiOwnerSequentialMarketTests
     [Fact]
     public void SharedPhysicalMarketUsesOnePriceAndSeparateOwnerAccounting()
     {
+        // Arithmetic compatibility with the existing native demand model;
+        // not a rule permitting shared territorial occupation.
         var node=Node(1UL);
         var demand=new[]{new SuefOwnerMarketDemand(B,node,1_000_000UL),
             new SuefOwnerMarketDemand(A,node,2_000_000UL)};
@@ -51,19 +53,21 @@ public sealed class SuefMultiOwnerSequentialMarketTests
     public void DirectedSellerAccessDoesNotLeakBetweenCivilizations()
     {
         var x=Node(1UL);var y=Node(2UL);
+        // Distinct territorial markets: each civilization has its own tile.
         var demand=new[]{new SuefOwnerMarketDemand(A,x,1_000_000UL),
-            new SuefOwnerMarketDemand(B,x,1_000_000UL),new SuefOwnerMarketDemand(B,y,2_000_000UL)};
-        var lots=new[]{new SuefOwnerMarketLot(A,x,900_000UL),new SuefOwnerMarketLot(B,x,600_000UL)};
+            new SuefOwnerMarketDemand(B,y,2_000_000UL)};
+        var lots=new[]{new SuefOwnerMarketLot(A,x,900_000UL),new SuefOwnerMarketLot(B,y,600_000UL)};
         var taxes=new Dictionary<CivilizationId,uint>{{A,100U},{B,100U}};
         var rates=new Dictionary<(CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId),ulong>{{(A,x,y),100_000UL}};
         Assert.Throws<InvalidOperationException>(()=>SuefMultiOwnerSequentialMarket.Evaluate(Item,demand,lots,rates,taxes,3L));
         var result=Assert.IsType<SuefMultiOwnerMarketEstimate>(SuefMultiOwnerSequentialMarket.Evaluate(
             Item,demand,lots,rates,taxes,4L));
         Assert.Contains(result.Shipments,s=>s.Seller==A && s.Target==y && s.Buyer==B && s.GoodsMicro>0UL);
-        Assert.DoesNotContain(result.Shipments,s=>s.Seller==B && s.Target==y);
+        Assert.DoesNotContain(result.Shipments,s=>s.Seller==B && s.Target==x);
+        Assert.All(result.Shipments.Where(s=>s.Seller==B),s=>Assert.Equal(y,s.Source));
         Assert.Equal(600_000UL,result.Shipments.Where(s=>s.Seller==B)
             .Aggregate(0UL,(sum,s)=>checked(sum+s.GoodsMicro)));
-        Assert.Single(result.Receipts.Where(s=>s.Input.Node==y));
+        Assert.Single(result.Receipts,s=>s.Input.Node==y);
         Assert.All(result.Shipments,s=>Assert.True(s.SellerNetScaled.Sign>=0));
         Assert.Equal(result.Finances.Aggregate(BigInteger.Zero,(sum,f)=>sum+f.OperatingResultScaled),
             result.Shipments.Aggregate(BigInteger.Zero,(sum,s)=>sum+s.GrossScaled-s.FreightScaled)-
