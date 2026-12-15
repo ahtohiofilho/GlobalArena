@@ -57,6 +57,7 @@ internal sealed record SuefPlayerContinuation(WorldStateHash OpeningHash,Civiliz
     IReadOnlyList<SuefPlayerGroundWork> GroundWork,SuefAiContinuation Ai)
 {
     internal SuefProvincialExpansionSavedState? Expansion { get; init; }
+    internal SuefProvincialExpansionSavedRoster? ExpansionRoster { get; init; }
 }
 
 /// <summary>UI-neutral single-human session boundary. Trusted composition
@@ -158,10 +159,17 @@ internal sealed class SuefPlayerSession
     internal SuefPlayerContinuation CaptureContinuation()
     {
         RequireOpening();
-        // v2 persists single-scope state only. Reject rather than lose
-        // the roster, rotation cursor or a funded commitment on save.
+        SuefProvincialExpansionSavedRoster? roster=null;
         if(_expansionRoster is not null)
-            throw new InvalidOperationException("Collective expansion continuation persistence is not supported yet.");
+        {
+            var schedule=_expansionSchedule??throw new InvalidOperationException("Missing expansion schedule.");
+            var carried=schedule.Commitment?.Identity;
+            if(carried is null && schedule.Commitment?.Execution is { } fundedExecution)
+                carried=_session.CaptureProvincialExpansionCommitmentIdentity(fundedExecution);
+            if(schedule.FundedScope.HasValue!=(carried is not null))
+                throw new InvalidOperationException("Missing funded expansion identity.");
+            roster=new(_expansionRoster,schedule.LastReviewed,schedule.FundedScope,carried);
+        }
         var identity=_expansionCommitment?.Identity;
         if(identity is null && _expansionCommitment?.Execution is { } execution)
             identity=_session.CaptureProvincialExpansionCommitmentIdentity(execution);
@@ -170,7 +178,7 @@ internal sealed class SuefPlayerSession
             Array.AsReadOnly(_productiveFunding),Array.AsReadOnly(_productiveWork),
             Array.AsReadOnly(_groundFunding),Array.AsReadOnly(_groundWork),
             _demography.CaptureFixedContinuation(_ai))
-        {Expansion=_expansion is null?null:new(_expansion,identity)};
+        {Expansion=_expansion is null?null:new(_expansion,identity),ExpansionRoster=roster};
     }
 
     // Only a fresh controller is edited. Neither replayed accepted state nor
@@ -207,6 +215,33 @@ internal sealed class SuefPlayerSession
         for(ulong i=0;i<continuation.PendingPurchases;i++)
             if(!result.TryBuyWorker()) throw new InvalidDataException("Pending purchase exceeds restored budget.");
         result._demography.RestoreFixedContinuation(continuation.Ai,result._ai);
+        if(continuation.Expansion is not null && continuation.ExpansionRoster is not null)
+            throw new InvalidDataException("Mixed expansion continuation modes.");
+        if(continuation.ExpansionRoster is { } roster)
+        {
+            try
+            {
+                result.ConfigureCollectiveProvincialExpansion(roster.Requests);
+                if(roster.LastReviewed is { } last &&
+                    (!session.Current.Civilizations.Civilizations.Contains(last.Owner) ||
+                     !session.CurrentProvider.Geography.Boards.ContainsKey(last.Province)))
+                    throw new ArgumentException("Unknown saved rotation cursor.");
+                if(roster.FundedScope.HasValue!=(roster.Commitment is not null))
+                    throw new ArgumentException("Unmatched saved funded scope.");
+                SuefProvincialExpansionCommitment? carried=null;
+                if(roster.FundedScope is { } funded && roster.Commitment is { } identity)
+                {
+                    var request=roster.Requests.SingleOrDefault(r=>SuefProvincialExpansionScope.From(r)==funded)
+                        ??throw new ArgumentException("Missing funded scope in saved roster.");
+                    var opening=session.LatestAccepted??throw new InvalidOperationException("Missing accepted funding history.");
+                    session.RequireProvincialExpansionIdentityScope(request.Policy,identity,opening);
+                    carried=new(null,opening,identity);
+                }
+                result._expansionSchedule=new(roster.LastReviewed,roster.FundedScope,carried);
+            }
+            catch(Exception ex) when(ex is ArgumentException or InvalidOperationException)
+            { throw new InvalidDataException("Invalid saved expansion roster.",ex); }
+        }
         if(continuation.Expansion is { } expansion)
         {
             try

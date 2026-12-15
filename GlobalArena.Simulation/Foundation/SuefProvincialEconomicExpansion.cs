@@ -226,6 +226,13 @@ internal sealed record SuefProvincialExpansionSchedule(
     SuefProvincialExpansionScope? LastReviewed=null,
     SuefProvincialExpansionScope? FundedScope=null,
     SuefProvincialExpansionCommitment? Commitment=null);
+// Noncanonical archive contains the cursor and funded identity, never
+// a detached forecast or publication object.
+internal sealed record SuefProvincialExpansionSavedRoster(
+    IReadOnlyList<SuefProvincialExpansionTurnRequest> Requests,
+    SuefProvincialExpansionScope? LastReviewed,
+    SuefProvincialExpansionScope? FundedScope,
+    SuefProvincialExpansionCommitmentIdentity? Commitment);
 internal sealed record SuefProvincialExpansionScheduledTurn(
     SuefProvincialExpansionScope? Selected,SuefProvincialExpansionTurn Turn,
     SuefProvincialExpansionSchedule Next);
