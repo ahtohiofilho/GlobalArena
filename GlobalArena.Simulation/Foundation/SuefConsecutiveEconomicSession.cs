@@ -644,20 +644,54 @@ internal sealed class SuefConsecutiveEconomicSession
         _policy=closing.Witness.CyclePolicy;
     }
 
-    internal static SuefFirstEconomicPublication AssignVerifiedNewborns(SuefTimedEconomicClose verified,
-        SuefFirstEconomicPublication closing)
+    // Only actual final arrivals, including a carried journey finishing
+    // this cycle. Never reveal or assign at an uncompleted crossing.
+    internal static IReadOnlySet<PhysicalWorkerId> CompletedAutomaticArrivals(SuefTimedEconomicClose verified)
+    {
+        if(verified.EffectiveProvider.TerritorialProduction?.AutomaticArrivalOwner is not { } owner)
+            return new HashSet<PhysicalWorkerId>();
+        var arrived=verified.Physical.MotionEvents.Where(e=>e.Kind==SuefCalendarMotionKind.Arrive &&
+            e.Step.Owner==owner).Select(e=>e.Step.Worker).ToHashSet();
+        return verified.Physical.Ending.Workers.Workers.Where(w=>arrived.Contains(w.Id) &&
+            w.Owner==owner && w.TacticalTileId.HasValue &&
+            w.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other &&
+            !verified.Physical.Ending.EdgeTravels.Pending.Any(p=>p.Worker==w.Id))
+            .Select(w=>w.Id).ToHashSet();
+    }
+
+    internal static SuefFirstEconomicPublication AssignVerifiedNextOccupations(SuefTimedEconomicClose verified,
+        SuefFirstEconomicPublication closing,IReadOnlySet<PhysicalWorkerId> arrivals)
     {
         var view=new SuefConsecutiveEconomicSession(verified,closing);
         var primary=view._provider.PrimaryProduction!;
         var existing=verified.Physical.Ending.Workers.Workers.Select(w=>w.Id).ToHashSet();
-        var children=closing.State.Workers.Workers.Where(w=>!existing.Contains(w.Id))
-            .OrderBy(w=>w.Id.Value).ToArray();
+        var workers=closing.State.Workers.Workers.Where(w=>
+            arrivals.Contains(w.Id) || !existing.Contains(w.Id) &&
+            verified.EffectiveProvider.TerritorialProduction is {AllocateNewborns:true})
+            .OrderBy(w=>existing.Contains(w.Id)?1:0).ThenBy(w=>w.Id.Value).ToArray();
         var assignments=new List<SuefLocalOccupationOrder>();
+        var reviewedArrivals=new List<PhysicalWorkerId>();
         int fullReviews=0;
-        foreach(var child in children)
+        foreach(var original in workers)
         {
+            var child=view.Current.Workers.Workers.Single(w=>w.Id==original.Id);
+            bool arrived=arrivals.Contains(child.Id);
             var opening=view.Current;
             var node=child.TacticalTileId!.Value;
+            if(arrived)
+            {
+                reviewedArrivals.Add(child.Id);
+                // A carried occupation with zero technical output must
+                // not win the incumbent comparison merely by existing.
+                if(child.Activity==PhysicalWorkerActivity.Producing &&
+                    primary.QuoteWithCapital(opening,child.Owner,node,child.Occupation!.Value,child.Commodity).WholeTurnOutput==0UL)
+                {
+                    view._physical.ApplyVerifiedLocalActivity(child.Owner,child.Id,node,PhysicalWorkerActivity.Other);
+                    opening=view.Current;
+                    child=opening.Workers.Workers.Single(w=>w.Id==child.Id);
+                }
+                view._previous=closing.WithNextOccupations(opening,assignments,reviewedArrivals);
+            }
             SuefLocalOccupationOrder? choice=null;
             bool completedRanking=false;
             // Reuse the existing marginal market reader, not an extra
@@ -708,12 +742,13 @@ internal sealed class SuefConsecutiveEconomicSession
                     break;
                 }
             }
-            // No technically viable or nutrition-safe assignment: honest
-            // idle, not a fabricated productive order.
-            if(choice is null)continue;
+            // A valid incumbent may be the best destination occupation.
+            // Do not issue a redundant transition or invent production.
+            if(choice is null || child.Activity==PhysicalWorkerActivity.Producing &&
+                child.Commodity==choice.Commodity && child.Occupation==choice.Occupation)continue;
             view._physical.ApplyVerifiedLocalOccupation(choice.Owner,choice.Worker,choice.Node,choice.Occupation,choice.Commodity);
-            assignments.Add(choice);
-            view._previous=closing.WithNewbornOccupations(view.Current,assignments);
+            if(!arrived)assignments.Add(choice);
+            view._previous=closing.WithNextOccupations(view.Current,assignments,reviewedArrivals);
         }
         return view._previous!;
     }
@@ -3806,7 +3841,8 @@ internal sealed class SuefConsecutiveEconomicSession
         if(MeasureTurnPhases) { at=Stopwatch.GetTimestamp(); allocated=GC.GetAllocatedBytesForCurrentThread(); }
         var publication=SuefFirstEconomicPublication.PublishVerified(verified);
         var next=verified.Physical.ForkPublished(publication.State,
-            allowAssignedNewborns:verified.EffectiveProvider.TerritorialProduction is {AllocateNewborns:true});
+            allowAssignedNewborns:verified.EffectiveProvider.TerritorialProduction is {AllocateNewborns:true},
+            reassignedArrivals:CompletedAutomaticArrivals(verified));
         // No state, journal or prior checkpoint mutation before all checks.
         _accepted.Add(publication);
         _physical=next; _previous=publication; _provider=verified.EffectiveProvider;

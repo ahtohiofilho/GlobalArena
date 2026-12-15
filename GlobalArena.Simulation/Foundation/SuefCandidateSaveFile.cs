@@ -12,8 +12,9 @@ internal sealed record SuefCandidateRecipe(ulong Seed,int Physical,int Civilizat
     uint Version=SuefCandidateSaveFile.RecipeVersion)
 {
     internal SuefExperimentalStartConfiguration Compose()
-        =>Version==SuefCandidateSaveFile.TerritorialRecipeVersion
-            ?SuefExperimentalStartup.TerritorialCandidate(Seed,Physical,Civilizations)
+        =>SuefCandidateSaveFile.IsTerritorialRecipe(Version)
+            ?SuefExperimentalStartup.TerritorialCandidate(Seed,Physical,Civilizations,
+                allocateArrivals:Version==SuefCandidateSaveFile.TerritorialArrivalRecipeVersion)
             :SuefExperimentalStartup.Candidate(Seed,Physical,Civilizations,Version);
 }
 
@@ -36,7 +37,7 @@ internal sealed class SuefCandidateGame
         using var continuation=new MemoryStream();
         var physical=Recipe.Compose().World.Physical;
         var intent=Game.Player.CaptureContinuation();
-        if(Recipe.Version==SuefCandidateSaveFile.TerritorialRecipeVersion)
+        if(SuefCandidateSaveFile.IsTerritorialRecipe(Recipe.Version))
             SuefTerritorialContinuationEnvelope.Write(continuation,physical,intent);
         else SuefPlayerContinuationArchive.Write(continuation,physical,intent);
         SuefCandidateSaveFile.WriteAtomic(path,stream=>SuefCandidateSaveFile.Write(stream,Recipe,
@@ -49,7 +50,7 @@ internal sealed class SuefCandidateGame
         var payload=SuefCandidateSaveFile.Read(file);
         var config=payload.Recipe.Compose();
         using var continuation=new MemoryStream(payload.Continuation,writable:false);
-        bool territorial=payload.Recipe.Version==SuefCandidateSaveFile.TerritorialRecipeVersion;
+        bool territorial=SuefCandidateSaveFile.IsTerritorialRecipe(payload.Recipe.Version);
         var intent=territorial?null:SuefPlayerContinuationArchive.Read(continuation,config.World.Physical);
         using var replay=new MemoryStream(payload.Replay,writable:false);
         // Generate independently from the saved recipe. The replay verifies
@@ -70,6 +71,8 @@ internal static class SuefCandidateSaveFile
     internal const uint RecipeVersion=3U;
     // Explicit opt-in recipe, not a replacement for the current default.
     internal const uint TerritorialRecipeVersion=5U;
+    internal const uint TerritorialArrivalRecipeVersion=6U;
+    internal static bool IsTerritorialRecipe(uint version)=>version is TerritorialRecipeVersion or TerritorialArrivalRecipeVersion;
     private const int MaxReplayBytes=256*1024*1024;
     private const int MaxContinuationBytes=8*1024*1024;
     private const int HeaderBytes=40;
@@ -117,7 +120,7 @@ internal static class SuefCandidateSaveFile
             if(!h.ReadBytes(Magic.Length).SequenceEqual(Magic) || h.ReadUInt32()!=FormatVersion)
                 throw new InvalidDataException("Unsupported SUEF save format.");
             uint version=h.ReadUInt32();
-            if(version is not (1U or 2U or 3U or 4U or TerritorialRecipeVersion))
+            if(version is not (1U or 2U or 3U or 4U or TerritorialRecipeVersion or TerritorialArrivalRecipeVersion))
                 throw new InvalidDataException("Unsupported SUEF candidate recipe version.");
             var recipe=new SuefCandidateRecipe(h.ReadUInt64(),h.ReadInt32(),h.ReadInt32(),version);
             int replayLength=h.ReadInt32(),continuationLength=h.ReadInt32();

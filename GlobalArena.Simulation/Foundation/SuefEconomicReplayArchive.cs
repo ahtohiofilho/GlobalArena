@@ -127,6 +127,10 @@ internal static class SuefEconomicReplayArchive
                 w.Write(row.Item.Value); w.Write(row.ContributionMicro); w.Write(row.ExposureMicro);
             }
             if(territorial.AllocateNewborns)w.Write("GA-SUEF-NEWBORN-OCCUPATION-V1");
+            if(territorial.AutomaticArrivalOwner is { } autoOwner)
+            {
+                w.Write("GA-SUEF-ARRIVAL-OCCUPATION-V1");w.Write(autoOwner.Value);
+            }
         }
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
