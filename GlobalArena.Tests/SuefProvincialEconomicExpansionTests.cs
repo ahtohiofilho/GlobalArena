@@ -211,6 +211,33 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Empty(resumedSlot.Turn.Publication.Witness.ProductiveFunding);
         Assert.Same(pending,live.LatestAccepted);
 
+        // The same funded identity also survives a collective v3 archive.
+        // Restore the roster against a separate accepted fork and compare
+        // its paused turn with the previously validated native scheduler.
+        var rosterSource=new SuefPlayerSession(live,owner,Array.Empty<SuefAiGrowthRequest>());
+        var fundedRosterIntent=rosterSource.CaptureContinuation() with
+            {ExpansionRoster=new(new[]{other,pausedRequest},fundedScope,fundedScope,carriedIdentity)};
+        using(var fundedRosterArchive=new MemoryStream())
+        {
+            SuefPlayerContinuationArchive.Write(fundedRosterArchive,origin.FineGoldbergParameters,fundedRosterIntent);
+            fundedRosterArchive.Position=0;
+            var decoded=SuefPlayerContinuationArchive.Read(fundedRosterArchive,origin.FineGoldbergParameters);
+            Assert.Equal(carriedIdentity,decoded.ExpansionRoster!.Commitment);
+            Assert.Equal(fundedScope,decoded.ExpansionRoster.FundedScope);
+            var restoredFundedSession=live.ForkForDiagnostics();
+            var restoredFunded=SuefPlayerSession.RestoreContinuation(restoredFundedSession,owner,
+                Array.Empty<SuefAiGrowthRequest>(),decoded);
+            Assert.Throws<InvalidOperationException>(()=>restoredFunded.ConfigureCollectiveProvincialExpansion(new[]{other}));
+            var pausedRoster=restoredFunded.AdvanceWithReceipt();
+            Assert.Equal(pausedSlot.Turn.Publication.Hash,pausedRoster.Publication.Hash);
+            Assert.Equal(fundedScope,pausedRoster.ScheduledExpansion!.Next.FundedScope);
+            restoredFunded.ConfigureCollectiveProvincialExpansion(new[]{other,pausedRequest with {Permission=permission}});
+            var resumedRoster=restoredFunded.AdvanceWithReceipt();
+            Assert.Equal(resumedSlot.Turn.Publication.Hash,resumedRoster.Publication.Hash);
+            Assert.Empty(resumedRoster.Publication.Witness.Funding);
+            Assert.Empty(resumedRoster.Publication.Witness.ProductiveFunding);
+        }
+
         var seedController=new SuefPlayerSession(live,owner,Array.Empty<SuefAiGrowthRequest>());
         var initialIntent=seedController.CaptureContinuation() with
             {Expansion=new(pausedRequest,carriedIdentity)};
@@ -534,13 +561,27 @@ public sealed class SuefProvincialEconomicExpansionTests
         var rosterPlayer=new SuefPlayerSession(rosterSession,owner,Array.Empty<SuefAiGrowthRequest>());
         rosterPlayer.ConfigureCollectiveProvincialExpansion(roster);
         Assert.Throws<InvalidOperationException>(()=>rosterPlayer.ConfigureProvincialExpansion(request));
-        Assert.Throws<InvalidOperationException>(()=>rosterPlayer.CaptureContinuation());
+        Assert.NotNull(rosterPlayer.CaptureContinuation().ExpansionRoster);
         Assert.Throws<ArgumentException>(()=>rosterPlayer.ConfigureCollectiveProvincialExpansion(new[]{request,request}));
         var rosterFirst=rosterPlayer.AdvanceWithReceipt();
         Assert.Equal(SuefProvincialExpansionScope.From(ordered[0]),rosterFirst.ScheduledExpansion!.Selected);
         Assert.Same(rosterFirst.Expansion,rosterFirst.ScheduledExpansion.Turn);
         rosterPlayer.ConfigureCollectiveProvincialExpansion(ordered);
+        var rosterIntent=rosterPlayer.CaptureContinuation();
+        Assert.Equal(rosterFirst.ScheduledExpansion.Next.LastReviewed,rosterIntent.ExpansionRoster!.LastReviewed);
+        using var rosterArchive=new MemoryStream();
+        SuefPlayerContinuationArchive.Write(rosterArchive,origin.FineGoldbergParameters,rosterIntent);
+        rosterArchive.Position=0;
+        var decodedRoster=SuefPlayerContinuationArchive.Read(rosterArchive,origin.FineGoldbergParameters);
+        Assert.Equal(rosterIntent.ExpansionRoster.LastReviewed,decodedRoster.ExpansionRoster!.LastReviewed);
+        Assert.Equal(ordered,decodedRoster.ExpansionRoster.Requests.ToArray());
+        var restoredRosterSession=rosterSession.ForkForDiagnostics();
+        var restoredRosterPlayer=SuefPlayerSession.RestoreContinuation(restoredRosterSession,owner,
+            Array.Empty<SuefAiGrowthRequest>(),decodedRoster);
         var rosterSecond=rosterPlayer.AdvanceWithReceipt();
+        var restoredRosterSecond=restoredRosterPlayer.AdvanceWithReceipt();
+        Assert.Equal(rosterSecond.Publication.Hash,restoredRosterSecond.Publication.Hash);
+        Assert.Equal(rosterSecond.ScheduledExpansion!.Selected,restoredRosterSecond.ScheduledExpansion!.Selected);
         Assert.Equal(SuefProvincialExpansionScope.From(ordered[1]),rosterSecond.ScheduledExpansion!.Selected);
         Assert.Equal(3,rosterSession.Accepted.Count);
         rosterPlayer.QueueMove(step.Worker,step.Target);
@@ -553,6 +594,7 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(4,rosterSession.Accepted.Count);
         rosterPlayer.ConfigureCollectiveProvincialExpansion(null);
         Assert.Null(rosterPlayer.CaptureContinuation().Expansion);
+        Assert.Null(rosterPlayer.CaptureContinuation().ExpansionRoster);
         Assert.Same(accepted,session.LatestAccepted);
 
         var automaticTurn=session.ForkForDiagnostics();

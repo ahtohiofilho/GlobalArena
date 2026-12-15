@@ -11,7 +11,8 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefPlayerContinuationArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFP1");
-    internal const uint FormatVersion=2U;
+    internal const uint FormatVersion=3U;
+    private const uint SingleScopeVersion=2U;
     private const uint LegacyVersion=1U;
     private const int MaxMarginBytes=256;
     private const int MaxRows=100_000;
@@ -50,7 +51,10 @@ internal static class SuefPlayerContinuationArchive
         }
         byte[] hash=Convert.FromHexString(value.OpeningHash.HexDigest);
         if(hash.Length!=32) throw new InvalidDataException("Invalid continuation opening hash.");
-        w.Write(Magic); w.Write(value.Expansion is null?LegacyVersion:FormatVersion); w.Write(physical.M); w.Write(physical.N);
+        if(value.Expansion is not null && value.ExpansionRoster is not null)
+            throw new InvalidDataException("Mixed expansion continuation modes.");
+        w.Write(Magic); w.Write(value.ExpansionRoster is not null?FormatVersion:
+            value.Expansion is not null?SingleScopeVersion:LegacyVersion); w.Write(physical.M); w.Write(physical.N);
         w.Write(value.OpeningHash.FormatVersion); w.Write(hash);
         w.Write(value.Owner.Value); w.Write(value.PendingPurchases);
         Rows(value.Moves,o=>{w.Write(o.Owner.Value);w.Write(o.Worker.Value);Tile(o.Origin);Tile(o.Target);});
@@ -61,12 +65,11 @@ internal static class SuefPlayerContinuationArchive
         Rows(value.GroundWork,o=>{w.Write(o.Worker.Value);Edge(o.Edge);w.Write(o.RiverBank?.Value??0UL);});
         w.Write(value.Ai.HasPriorRequests);
         Rows(value.Ai.DeferredOwners,o=>w.Write(o.Value));
-        if(value.Expansion is { } expansion)
+        void Step(SuefFounderStep step)
+        { w.Write(step.Owner.Value);w.Write(step.Worker.Value);Tile(step.Origin);Tile(step.Target); }
+        void Request(SuefProvincialExpansionTurnRequest request)
         {
-            var request=expansion.Request;
             var policy=request.Policy;
-            void Step(SuefFounderStep step)
-            { w.Write(step.Owner.Value);w.Write(step.Worker.Value);Tile(step.Origin);Tile(step.Target); }
             w.Write(policy.Owner.Value);w.Write(policy.Province.Value);w.Write(policy.HorizonTurns);
             if(policy.MarginScaled.Sign<0)throw new InvalidDataException("Negative expansion margin.");
             var margin=policy.MarginScaled.ToByteArray(isUnsigned:true,isBigEndian:true);
@@ -87,14 +90,34 @@ internal static class SuefPlayerContinuationArchive
             w.Write(request.InvestmentSizes is not null);
             if(request.InvestmentSizes is { } sizes)
             { w.Write(sizes.LogisticsMoneyMicro);w.Write(sizes.ProductiveMoneyMicro);w.Write(sizes.MaxDetachedCloses); }
-            w.Write(expansion.Commitment is not null);
-            if(expansion.Commitment is { } identity)
+        }
+        void Identity(SuefProvincialExpansionCommitmentIdentity? identity)
+        {
+            w.Write(identity is not null);
+            if(identity is not null)
             {
                 var fundingHash=Convert.FromHexString(identity.FundingHash.HexDigest);
                 if(fundingHash.Length!=32)throw new InvalidDataException("Invalid expansion funding hash.");
                 w.Write(identity.FundingHash.FormatVersion);w.Write(fundingHash);Step(identity.Step);
                 w.Write(identity.GroundBuilder?.Value??0UL);w.Write(identity.GroundProjectId??0UL);w.Write(identity.ProductiveProjectId??0UL);
             }
+        }
+        void Scope(SuefProvincialExpansionScope? scope)
+        {
+            w.Write(scope.HasValue);
+            if(scope is { } row){w.Write(row.Owner.Value);w.Write(row.Province.Value);}
+        }
+        if(value.Expansion is { } expansion)
+        { Request(expansion.Request);Identity(expansion.Commitment); }
+        if(value.ExpansionRoster is { } roster)
+        {
+            if(roster.Requests.Count==0 ||
+                roster.Requests.Select(SuefProvincialExpansionScope.From).Distinct().Count()!=roster.Requests.Count ||
+                roster.FundedScope.HasValue!=(roster.Commitment is not null) ||
+                roster.FundedScope is { } funded && !roster.Requests.Any(r=>SuefProvincialExpansionScope.From(r)==funded))
+                throw new InvalidDataException("Invalid expansion roster.");
+            Rows(roster.Requests,Request);
+            Scope(roster.LastReviewed);Scope(roster.FundedScope);Identity(roster.Commitment);
         }
     }
 
@@ -114,7 +137,7 @@ internal static class SuefPlayerContinuationArchive
             if(!Exact(Magic.Length).SequenceEqual(Magic))
                 throw new InvalidDataException("Invalid continuation magic.");
             uint version=r.ReadUInt32();
-            if(version is not (LegacyVersion or FormatVersion) ||
+            if(version is not (LegacyVersion or SingleScopeVersion or FormatVersion) ||
                 r.ReadInt32()!=physical.M || r.ReadInt32()!=physical.N)
                 throw new InvalidDataException("Continuation format or physical resolution mismatch.");
             var hash=new WorldStateHash(r.ReadUInt32(),Convert.ToHexString(Exact(32)));
@@ -179,10 +202,7 @@ internal static class SuefPlayerContinuationArchive
             byte prior=r.ReadByte();
             if(prior>1) throw new InvalidDataException("Invalid continuation AI flag.");
             var deferred=Rows(Owner);
-            SuefProvincialExpansionSavedState? expansion=null;
-            if(version==FormatVersion)
-            {
-                bool Flag()
+            bool Flag()
                 {
                     byte flag=r.ReadByte();
                     if(flag>1)throw new InvalidDataException("Invalid expansion flag.");
@@ -194,7 +214,9 @@ internal static class SuefPlayerContinuationArchive
                     if(id>physical.StrategicCellCount)throw new InvalidDataException("Expansion province outside world.");
                     return new(id);
                 }
-                SuefFounderStep Step()=>new(Owner(),Worker(),Tile(),Tile());
+            SuefFounderStep Step()=>new(Owner(),Worker(),Tile(),Tile());
+            SuefProvincialExpansionTurnRequest Request()
+            {
                 var expansionOwner=Owner();var province=Province();int horizon=r.ReadInt32();
                 int marginLength=r.ReadInt32();
                 if(marginLength<=0 || marginLength>MaxMarginBytes)throw new InvalidDataException("Invalid expansion margin length.");
@@ -214,6 +236,10 @@ internal static class SuefPlayerContinuationArchive
                 }
                 SuefProvincialExpansionInvestmentPlan? plan=Flag()?new(Step(),Worker(),Target(),r.ReadUInt64(),r.ReadUInt64(),r.ReadInt32()):null;
                 SuefProvincialExpansionInvestmentSizes? sizes=Flag()?new(r.ReadUInt64(),r.ReadUInt64(),r.ReadInt32()):null;
+                return new(policy,permission,candidates,evaluations,quotes,checks,origins,pairs,locations,investment,plan,sizes);
+            }
+            SuefProvincialExpansionCommitmentIdentity? Identity()
+            {
                 SuefProvincialExpansionCommitmentIdentity? identity=null;
                 if(Flag())
                 {
@@ -223,11 +249,25 @@ internal static class SuefPlayerContinuationArchive
                         throw new InvalidDataException("Invalid expansion commitment projects.");
                     identity=new(fundingHash,step,builder==0UL?null:new PhysicalWorkerId(builder),g==0UL?null:g,p==0UL?null:p);
                 }
-                expansion=new(new(policy,permission,candidates,evaluations,quotes,checks,origins,pairs,locations,investment,plan,sizes),identity);
+                return identity;
+            }
+            SuefProvincialExpansionScope? Scope()=>Flag()?new(Owner(),Province()):null;
+            SuefProvincialExpansionSavedState? expansion=null;
+            SuefProvincialExpansionSavedRoster? roster=null;
+            if(version==SingleScopeVersion)expansion=new(Request(),Identity());
+            if(version==FormatVersion)
+            {
+                var requests=Rows(Request);
+                var last=Scope();var funded=Scope();var identity=Identity();
+                if(requests.Count==0 || requests.Select(SuefProvincialExpansionScope.From).Distinct().Count()!=requests.Count ||
+                    funded.HasValue!=(identity is not null) ||
+                    funded is { } scope && !requests.Any(r=>SuefProvincialExpansionScope.From(r)==scope))
+                    throw new InvalidDataException("Invalid expansion roster.");
+                roster=new(requests,last,funded,identity);
             }
             if(r.BaseStream.ReadByte()!=-1) throw new InvalidDataException("Trailing continuation bytes.");
             return new(hash,owner,purchases,moves,production,funding,work,ground,groundWork,new(prior==1,deferred))
-            {Expansion=expansion};
+            {Expansion=expansion,ExpansionRoster=roster};
         }
         catch(Exception ex) when(ex is EndOfStreamException or ArgumentException or OverflowException or InvalidOperationException)
         { throw new InvalidDataException("Invalid or truncated player continuation.",ex); }
