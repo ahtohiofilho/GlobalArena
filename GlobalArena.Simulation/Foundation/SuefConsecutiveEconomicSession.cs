@@ -380,6 +380,9 @@ internal sealed class SuefConsecutiveEconomicSession
         foreach(var entry in source._collectiveProvinceScopes)_collectiveProvinceScopes.Add(entry.Key,entry.Value);
     }
 
+    // Isolated laboratory branch; never publishes into the source session.
+    internal SuefConsecutiveEconomicSession ForkForDiagnostics()=>new(this);
+
     // Exact bounded laboratory reference, not the normal AI planner.
     // Both branches use the same accepted opening, ordinary native closes
     // and no new discretionary orders other than the single tested move.
