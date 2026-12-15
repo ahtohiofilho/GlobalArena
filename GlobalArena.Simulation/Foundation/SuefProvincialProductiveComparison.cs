@@ -1,11 +1,13 @@
 using System.Numerics;
 using GlobalArena.Runtime;
+using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
 internal sealed record SuefProvincialProductiveTurn(ulong Cycle,WorldStateHash Hash,
     BigInteger OperatingResultScaled,BigInteger CashScaled,ulong BuilderProductiveTimeMicro,
-    ulong CompletedWorkMicro,bool Activated,ulong TargetSurvivingMoneyMicro,int OwnZeroNutritionWorkers);
+    ulong CompletedWorkMicro,bool Activated,ulong TargetSurvivingMoneyMicro,int OwnZeroNutritionWorkers,
+    IReadOnlyList<FoundationPhysicalSupplyLot> Supply,IReadOnlyList<FoundationPhysicalCommodityDemandLine> Demand);
 
 internal sealed record SuefProvincialProductiveComparison(ulong SourceCycle,WorldStateHash OpeningHash,
     SuefProductiveFundingOrder Funding,PhysicalWorkerId Builder,ulong RequiredWorkMicro,
@@ -50,7 +52,7 @@ internal sealed record SuefProvincialProductiveComparison(ulong SourceCycle,Worl
             result.Add(new(state.Revision,close.Hash,finance.OperatingResultScaled,state.Treasury.Get(funding.Investor).CashScaled,
                 close.Witness.Timeline.Where(t=>t.Worker==builder && t.Activity==PhysicalWorkerActivity.Producing)
                     .Aggregate(0UL,(sum,t)=>checked(sum+t.DurationMicro)),
-                project?.CompletedWorkMicro??0UL,project?.IsActivated??false,stock,zero));
+                project?.CompletedWorkMicro??0UL,project?.IsActivated??false,stock,zero,close.Witness.Supply,close.Witness.Demand));
         }
         return result.AsReadOnly();
     }
