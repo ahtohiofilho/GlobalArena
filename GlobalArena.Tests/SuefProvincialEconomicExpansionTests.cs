@@ -12,6 +12,7 @@ public sealed class SuefProvincialEconomicExpansionTests
     public void ProvincialExpansionUsesTerritorialNativeEvidenceAndNeverCrossesManagementScope()
     {
         var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
+        template=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),template.World,1);
         var game=template.Start();
         var rules=template.Rules;
         var geography=game.Geography;
@@ -34,7 +35,7 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.NotNull(accepted.Maintenance);
 
         var board=geography.Boards[founder.CellId].ToHashSet();
-        var target=genesis.KnownLand(owner).Crossings
+        var target=session.KnownGroundCrossings(owner)
             .Where(c=>c.A==origin || c.B==origin)
             .Select(c=>c.A==origin?c.B:c.A)
             .Where(t=>board.Contains(t.FineStrategicCellId) &&
@@ -42,7 +43,7 @@ public sealed class SuefProvincialEconomicExpansionTests
             .OrderBy(t=>t.FineStrategicCellId.Value).First();
         var step=new SuefFounderStep(owner,second.Id,origin,target);
         var comparison=session.CompareAdjacentColonization(step,4);
-        var review=new SuefConsecutiveEconomicSession(session);
+        var review=session.ForkForDiagnostics();
         var policy=new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero);
         var receipt=review.AdvanceWithProvincialEconomicExpansion(policy,step);
 
@@ -58,7 +59,7 @@ public sealed class SuefProvincialEconomicExpansionTests
 
         var otherProvince=geography.Boards.Keys.First(p=>p!=founder.CellId);
         var invalid=new SuefProvincialEconomicExpansionPolicy(owner,otherProvince,4,BigInteger.Zero);
-        var untouched=new SuefConsecutiveEconomicSession(session);
+        var untouched=session.ForkForDiagnostics();
         Assert.Throws<ArgumentException>(()=>untouched.AdvanceWithProvincialEconomicExpansion(invalid,step));
         Assert.Same(session.Current,untouched.Current);
 
