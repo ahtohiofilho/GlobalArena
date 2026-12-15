@@ -12,17 +12,23 @@ internal sealed record SuefProvincialEconomicExpansionPolicy(
 
 internal enum SuefProvincialEconomicExpansionStatus
 {
-    NotArrived,NoImprovement,Submitted
+    NotArrived,NoImprovement,Submitted,TravelBeyondHorizon
 }
 
 internal sealed record SuefProvincialEconomicExpansionReceipt(
     SuefFirstEconomicPublication Publication,SuefProvincialEconomicExpansionStatus Status,
-    SuefColonizationComparison Comparison,SuefFounderStep? Submitted);
+    SuefColonizationComparison? Comparison,SuefFounderStep? Submitted);
 
 // Pure admission seam. Strictly positive native operating and cash deltas
 // above the same explicit margin are both required.
 internal static class SuefProvincialEconomicExpansion
 {
+    internal static bool CanArriveWithin(ulong durationMicro,int horizonTurns)
+    {
+        if(horizonTurns is <1 or >4)throw new ArgumentOutOfRangeException(nameof(horizonTurns));
+        return durationMicro<=checked((ulong)horizonTurns*1_000_000UL);
+    }
+
     internal static bool Qualifies(bool arrived,BigInteger operatingDeltaScaled,
         BigInteger cashDeltaScaled,BigInteger marginScaled)
     {

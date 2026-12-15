@@ -434,23 +434,9 @@ internal sealed class SuefConsecutiveEconomicSession
     internal SuefProvincialEconomicExpansionReceipt AdvanceWithProvincialEconomicExpansion(
         SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate)
     {
-        ArgumentNullException.ThrowIfNull(policy);
-        if(policy.HorizonTurns is <1 or >4 || policy.MarginScaled.Sign<0)
-            throw new ArgumentException("Require one-to-four close horizon and nonnegative expansion margin.");
+        RequireProvincialExpansionCandidate(policy,candidate);
         var opening=Current;
         var accepted=_previous;
-        if(accepted is null || !ReferenceEquals(accepted.State,opening) ||
-            _provider.TerritorialProduction is null)
-            throw new InvalidOperationException("Provincial economic expansion requires an accepted territorial-production opening.");
-        if(candidate.Owner!=policy.Owner ||
-            !opening.Civilizations.Civilizations.Contains(policy.Owner) ||
-            !_provider.Geography.Boards.TryGetValue(policy.Province,out var board))
-            throw new ArgumentException("Require a known policy owner and province.");
-        var worker=opening.Workers.Workers.SingleOrDefault(w=>w.Id==candidate.Worker);
-        if(worker is null || worker.Owner!=policy.Owner || worker.CellId!=policy.Province ||
-            worker.TacticalTileId!=candidate.Origin ||
-            !board.Contains(candidate.Target.FineStrategicCellId))
-            throw new ArgumentException("Candidate must expand one resident inside its current province.");
         var comparison=CompareAdjacentColonization(candidate,policy.HorizonTurns);
         if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
             throw new InvalidOperationException("Provincial expansion review changed the accepted opening.");
@@ -469,6 +455,46 @@ internal sealed class SuefConsecutiveEconomicSession
         if(expanded.Hash!=comparison.Expand.Turns[0].Hash)
             throw new InvalidOperationException("Provincial expansion publication diverged from matched native evidence.");
         return new(expanded,status,comparison,candidate);
+    }
+
+    // Bounded native travel feasibility screen. No detached market closes.
+    // A travel duration beyond the horizon cannot satisfy PE1's arrival gate.
+    internal SuefProvincialEconomicExpansionReceipt AdvanceWithScreenedProvincialEconomicExpansion(
+        SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate)
+    {
+        RequireProvincialExpansionCandidate(policy,candidate);
+        var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate).Effort);
+        if(!SuefProvincialEconomicExpansion.CanArriveWithin(duration,policy.HorizonTurns))
+            return new(Advance(Array.Empty<SuefFounderStep>()),
+                SuefProvincialEconomicExpansionStatus.TravelBeyondHorizon,null,null);
+        return AdvanceWithProvincialEconomicExpansion(policy,candidate);
+    }
+
+    private void RequireProvincialExpansionCandidate(SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        if(policy.HorizonTurns is <1 or >4 || policy.MarginScaled.Sign<0)
+            throw new ArgumentException("Require one-to-four close horizon and nonnegative expansion margin.");
+        var opening=Current;
+        var accepted=_previous;
+        if(accepted is null || !ReferenceEquals(accepted.State,opening) ||
+            _provider.TerritorialProduction is null || accepted.Maintenance is null ||
+            !_provider.SettleExperimentalMaintenance || _provider.AutomaticMigration is not null ||
+            opening.EdgeTravels.Pending.Count!=0)
+            throw new InvalidOperationException("Provincial economic expansion requires an accepted territorial-production opening.");
+        if(candidate.Owner!=policy.Owner ||
+            !opening.Civilizations.Civilizations.Contains(policy.Owner) ||
+            !_provider.Geography.Boards.TryGetValue(policy.Province,out var board))
+            throw new ArgumentException("Require a known policy owner and province.");
+        var worker=opening.Workers.Workers.SingleOrDefault(w=>w.Id==candidate.Worker);
+        if(worker is null || worker.Owner!=policy.Owner || worker.CellId!=policy.Province ||
+            worker.TacticalTileId!=candidate.Origin ||
+            !board.Contains(candidate.Target.FineStrategicCellId) ||
+            worker.Activity!=PhysicalWorkerActivity.Producing ||
+            !opening.Workers.Workers.Any(w=>w.Id!=candidate.Worker && w.Owner==candidate.Owner &&
+                w.TacticalTileId==candidate.Origin && w.Activity!=PhysicalWorkerActivity.Traveling) ||
+            opening.Workers.Workers.Any(w=>w.TacticalTileId==candidate.Target))
+            throw new ArgumentException("Candidate must expand one resident inside its current province.");
     }
 
     // Three matched alternatives: ordinary stay, bare adjacent expansion,

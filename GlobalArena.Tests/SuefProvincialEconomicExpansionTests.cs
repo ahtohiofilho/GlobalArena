@@ -47,6 +47,21 @@ public sealed class SuefProvincialEconomicExpansionTests
         var policy=new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero);
         var receipt=review.AdvanceWithProvincialEconomicExpansion(policy,step);
 
+        var screened=session.ForkForDiagnostics();
+        var screenedReceipt=screened.AdvanceWithScreenedProvincialEconomicExpansion(policy,step);
+        if(SuefProvincialEconomicExpansion.CanArriveWithin(comparison.CrossingDurationMicro,4))
+        {
+            Assert.Equal(receipt.Status,screenedReceipt.Status);
+            Assert.Equal(receipt.Publication.Hash,screenedReceipt.Publication.Hash);
+            Assert.NotNull(screenedReceipt.Comparison);
+        }
+        else
+        {
+            Assert.Equal(SuefProvincialEconomicExpansionStatus.TravelBeyondHorizon,screenedReceipt.Status);
+            Assert.Null(screenedReceipt.Comparison);
+            Assert.Equal(comparison.Stay.Turns[0].Hash,screenedReceipt.Publication.Hash);
+        }
+
         bool qualifies=comparison.Arrived &&
             SuefProvincialEconomicExpansion.Qualifies(true,comparison.IncrementalOperatingResultScaled,
                 comparison.IncrementalClosingCashScaled,BigInteger.Zero);
@@ -63,6 +78,11 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Throws<ArgumentException>(()=>untouched.AdvanceWithProvincialEconomicExpansion(invalid,step));
         Assert.Same(session.Current,untouched.Current);
 
+        Assert.Throws<ArgumentException>(()=>untouched.AdvanceWithScreenedProvincialEconomicExpansion(invalid,step));
+        Assert.Same(session.Current,untouched.Current);
+        Assert.True(SuefProvincialEconomicExpansion.CanArriveWithin(4_000_000UL,4));
+        Assert.False(SuefProvincialEconomicExpansion.CanArriveWithin(4_000_001UL,4));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>SuefProvincialEconomicExpansion.CanArriveWithin(1,0));
         Assert.True(SuefProvincialEconomicExpansion.Qualifies(true,2,2,1));
         Assert.False(SuefProvincialEconomicExpansion.Qualifies(true,1,2,1));
         Assert.False(SuefProvincialEconomicExpansion.Qualifies(false,2,2,1));
