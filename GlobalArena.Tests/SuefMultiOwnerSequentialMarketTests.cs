@@ -77,6 +77,62 @@ public sealed class SuefMultiOwnerSequentialMarketTests
     }
 
     [Fact]
+    public void ExternalTollsAffectAllocationAndTransferToActualBeneficiaries()
+    {
+        var x=Node(1UL);var y=Node(2UL);
+        var c=new CivilizationId(3UL);
+        var demand=new[]{new SuefOwnerMarketDemand(A,x,1_000_000UL),
+            new SuefOwnerMarketDemand(B,y,2_000_000UL)};
+        var lots=new[]{new SuefOwnerMarketLot(A,x,900_000UL),new SuefOwnerMarketLot(B,y,600_000UL)};
+        var taxes=new Dictionary<CivilizationId,uint>{{A,100U},{B,100U},{c,0U}};
+        var rates=new Dictionary<(CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId),ulong>{{(A,x,y),100_000UL}};
+        var tolls=new Dictionary<(CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId),
+            IReadOnlyList<SuefOwnerMarketTollRate>>{
+            {(A,x,y),new[]{new SuefOwnerMarketTollRate(B,200_000UL),new SuefOwnerMarketTollRate(c,100_000UL)}}};
+        var free=Assert.IsType<SuefMultiOwnerMarketEstimate>(SuefMultiOwnerSequentialMarket.Evaluate(
+            Item,demand,lots,rates,taxes,4L));
+        var paid=Assert.IsType<SuefMultiOwnerMarketEstimate>(SuefMultiOwnerSequentialMarket.Evaluate(
+            Item,demand,lots,rates,taxes,4L,tolls));
+        var sameCost=Assert.IsType<SuefMultiOwnerMarketEstimate>(SuefMultiOwnerSequentialMarket.Evaluate(
+            Item,demand,lots,new Dictionary<(CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId),ulong>
+                {{(A,x,y),400_000UL}},taxes,4L));
+        var exported=Assert.Single(paid.Shipments,s=>s.Seller==A && s.Target==y);
+        Assert.True(exported.GoodsMicro>0UL);
+        Assert.True(exported.GoodsMicro<Assert.Single(free.Shipments,s=>s.Seller==A && s.Target==y).GoodsMicro);
+        Assert.Equal(sameCost.Receipts.ToArray(),paid.Receipts.ToArray());
+        Assert.Equal(sameCost.Shipments.Select(s=>(s.Seller,s.Buyer,s.Source,s.Target,s.GoodsMicro,s.SellerNetScaled)).ToArray(),
+            paid.Shipments.Select(s=>(s.Seller,s.Buyer,s.Source,s.Target,s.GoodsMicro,s.SellerNetScaled)).ToArray());
+        Assert.Equal((BigInteger)exported.GoodsMicro*100_000UL*5_000U,exported.FreightScaled);
+        Assert.Equal((BigInteger)exported.GoodsMicro*300_000UL*5_000U,exported.ExternalTollsScaled);
+        var seller=paid.Finances.Single(f=>f.Owner==A);
+        var buyer=paid.Finances.Single(f=>f.Owner==B);
+        var transit=paid.Finances.Single(f=>f.Owner==c);
+        Assert.Equal(exported.ExternalTollsScaled,seller.ExternalTollsPaidScaled);
+        Assert.Equal(BigInteger.Zero,seller.TollIncomeScaled);
+        Assert.Equal((BigInteger)exported.GoodsMicro*200_000UL*5_000U,buyer.TollIncomeScaled);
+        Assert.Equal((BigInteger)exported.GoodsMicro*100_000UL*5_000U,transit.TollIncomeScaled);
+        Assert.Equal(transit.TollIncomeScaled,transit.OperatingResultScaled);
+        Assert.Equal(exported.ExternalTollsScaled,buyer.TollIncomeScaled+transit.TollIncomeScaled);
+        Assert.Equal(sameCost.Finances.Aggregate(BigInteger.Zero,(sum,f)=>sum+f.OperatingResultScaled)+exported.ExternalTollsScaled,
+            paid.Finances.Aggregate(BigInteger.Zero,(sum,f)=>sum+f.OperatingResultScaled));
+        Assert.Equal(4L,paid.BuyerChecks);
+
+        // A prohibitive tariff may eliminate the export, not production.
+        tolls[(A,x,y)]=new[]{new SuefOwnerMarketTollRate(B,ulong.MaxValue)};
+        var blocked=Assert.IsType<SuefMultiOwnerMarketEstimate>(SuefMultiOwnerSequentialMarket.Evaluate(
+            Item,demand,lots,rates,taxes,4L,tolls));
+        Assert.All(blocked.Shipments,s=>Assert.Equal(s.Source,s.Target));
+        Assert.All(blocked.Finances,f=>Assert.Equal(BigInteger.Zero,f.TollIncomeScaled));
+        tolls[(A,x,y)]=new[]{new SuefOwnerMarketTollRate(A,1UL)};
+        Assert.Throws<ArgumentException>(()=>SuefMultiOwnerSequentialMarket.Evaluate(Item,demand,lots,rates,taxes,4L,tolls));
+        tolls[(A,x,y)]=new[]{new SuefOwnerMarketTollRate(B,1UL),new SuefOwnerMarketTollRate(B,2UL)};
+        Assert.Throws<ArgumentException>(()=>SuefMultiOwnerSequentialMarket.Evaluate(Item,demand,lots,rates,taxes,4L,tolls));
+        tolls[(A,x,y)]=new[]{new SuefOwnerMarketTollRate(c,1UL)};
+        Assert.Throws<ArgumentException>(()=>SuefMultiOwnerSequentialMarket.Evaluate(Item,demand,lots,
+            new Dictionary<(CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId),ulong>(),taxes,4L,tolls));
+    }
+
+    [Fact]
     public void SingleOwnerReferenceMatchesExistingNetworkAndInactiveOwnerHasZeroFinance()
     {
         var x=Node(1UL);var y=Node(2UL);
