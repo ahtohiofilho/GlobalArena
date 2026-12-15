@@ -52,6 +52,17 @@ internal sealed record SuefProvincialLogisticsRanking(ulong SourceCycle,Civiliza
     int QuoteCount,long BuyerChecks,int QuoteBound,long BuyerCheckBound,
     int ConditionalCaptures,long ConditionalPairs,long ConditionalGraphLocations);
 
+internal sealed record SuefProvincialInvestmentCandidate(SuefProvincialInvestmentDraft Draft,PhysicalWorkerId Builder);
+
+internal sealed record SuefProvincialInvestmentRankRow(SuefProvincialInvestmentCandidate Candidate,
+    ulong RequiredWorkMicro,BigInteger IncrementalOperatingResultScaled,BigInteger IncrementalCashScaled,
+    bool IntroducesOwnZeroH);
+
+internal sealed record SuefProvincialInvestmentRanking(ulong SourceCycle,CivilizationId Owner,
+    IReadOnlyList<SuefProvincialInvestmentRankRow> Alternatives,SuefProvincialInvestmentCandidate? Selected,
+    int QuoteCount,long BuyerChecks,int QuoteBound,long BuyerCheckBound,
+    int ConditionalCaptures,long ConditionalPairs,long ConditionalGraphLocations);
+
 internal sealed record SuefProvincialProductiveCandidate(SuefProvincialInvestmentDraft Draft,PhysicalWorkerId Builder);
 
 internal sealed record SuefProvincialProductiveRankRow(SuefProvincialProductiveCandidate Candidate,
@@ -425,6 +436,114 @@ internal static class SuefMultiOwnerTerritorialBaseline
             !ReferenceEquals(accepted,session.LatestAccepted))
             throw new InvalidOperationException("Productive ranking violated opening or work bounds.");
         return new(opening.Revision,owner,Array.AsReadOnly(ranked),selected,quotes,checks,quoteBound,checkBound);
+    }
+
+    // Unified decision basis for mutually exclusive productive and road
+    // proposals. Reuse the existing single-domain validation and forecast
+    // laws; share the stay horizon and aggregate both work budgets.
+    internal static SuefProvincialInvestmentRanking RankInvestments(
+        SuefConsecutiveEconomicSession session,SuefMultiOwnerTerritorialPaths paths,
+        IReadOnlyList<SuefProvincialInvestmentCandidate> candidates,int maxCandidates,
+        int maxQuotes,long maxBuyerChecks,int maxOrigins,int maxConditionalCaptures,
+        long maxConditionalPairs,long maxConditionalGraphLocations,BigInteger marginScaled)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(candidates);
+        if(maxCandidates<=0 || candidates.Count==0 || candidates.Count>maxCandidates ||
+            marginScaled.Sign<0 || maxOrigins<=0 || maxConditionalCaptures<0 ||
+            maxConditionalPairs<0L || maxConditionalGraphLocations<0L)
+            throw new ArgumentException("Require bounded investment alternatives and nonnegative margin.");
+        var opening=session.Current;
+        var accepted=session.LatestAccepted;
+        _=paths.Read(session);
+        var rows=candidates.ToArray();
+        if(rows.Any(c=>c is null || c.Draft is null ||
+            !((c.Draft.Ground.Count==1 && c.Draft.Productive.Count==0) ||
+              (c.Draft.Ground.Count==0 && c.Draft.Productive.Count==1))))
+            throw new ArgumentException("Require exactly one funding order per alternative.");
+        var owner=rows[0].Draft.Owner;
+        if(rows.Any(c=>c.Draft.Owner!=owner) ||
+            rows.Select(c=>(Road:c.Draft.Ground.SingleOrDefault(),Productive:c.Draft.Productive.SingleOrDefault(),c.Builder))
+                .Distinct().Count()!=rows.Length)
+            throw new ArgumentException("Require unique investment alternatives for one owner.");
+        int producers=opening.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+        int perArm=checked(2*producers);
+        int quoteBound=checked(perArm*(rows.Length+1));
+        long perArmChecks=checked((long)perArm*paths.Nodes.Count);
+        long checkBound=checked(perArmChecks*(rows.Length+1));
+        int captures=rows.SelectMany(c=>c.Draft.Ground).Distinct().Count();
+        long pairBound=checked(paths.PairCount*captures);
+        if(maxQuotes<quoteBound || maxBuyerChecks<checkBound || paths.Origins.Count>maxOrigins ||
+            captures>maxConditionalCaptures || pairBound>maxConditionalPairs ||
+            (captures>0 && maxConditionalGraphLocations==0L))
+            throw new InvalidOperationException("Joint investment ranking work budget exceeded.");
+
+        // Complete validation before any market or conditional graph work.
+        var productive=rows.Where(c=>c.Draft.Productive.Count==1)
+            .OrderBy(c=>c.Draft.Spend.Single().Province.Value)
+            .ThenBy(c=>c.Draft.Productive[0].Target.Node.FineStrategicCellId.Value)
+            .ThenBy(c=>c.Draft.Productive[0].Target.Activity)
+            .ThenBy(c=>c.Draft.Productive[0].Target.Mineral)
+            .ThenBy(c=>c.Draft.Productive[0].MoneyMicro).ThenBy(c=>c.Builder.Value)
+            .Select(c=>(Candidate:c,Work:ValidateProductiveCandidate(session,c.Draft,c.Builder))).ToArray();
+        var roads=rows.Where(c=>c.Draft.Ground.Count==1)
+            .OrderBy(c=>c.Draft.Ground[0].Edge.FineStrategicEdgeId.Value)
+            .ThenBy(c=>c.Draft.Ground[0].MoneyMicro).ThenBy(c=>c.Draft.Spend.Single().Province.Value)
+            .ThenBy(c=>c.Builder.Value)
+            .Select(c=>(Candidate:c,Work:ValidateLogisticsCandidate(session,paths,c.Draft,c.Builder))).ToArray();
+        var baseline=CompareTwoCloses(session,paths,perArm,perArmChecks);
+        int quotes=baseline.QuoteCount,actualCaptures=0;
+        long checks=baseline.BuyerChecks,pairs=0L,locations=0L;
+        var alternatives=new List<SuefProvincialInvestmentRankRow>();
+        void Add(SuefProvincialInvestmentCandidate candidate,ulong work,SuefMultiOwnerTwoCloseReading alternative,
+            BigInteger operating,BigInteger cash,bool zeroH)
+        {
+            quotes=checked(quotes+alternative.QuoteCount);
+            checks=checked(checks+alternative.BuyerChecks);
+            alternatives.Add(new(candidate,work,operating,cash,zeroH));
+        }
+        foreach(var entry in productive)
+        {
+            var candidate=entry.Candidate;
+            var funding=candidate.Draft.Productive[0];
+            var alternative=ReadHorizon(CompareCore(session,paths,perArm,perArmChecks,true,
+                investment:funding,builder:candidate.Builder,builderWork:checked((uint)entry.Work)));
+            var forecast=new SuefProvincialProductiveForecast(funding,candidate.Builder,entry.Work,
+                baseline,alternative,checked(2*perArm),checked(2*perArmChecks));
+            Add(candidate,entry.Work,alternative,forecast.IncrementalOperatingResultScaled,
+                forecast.IncrementalCashScaled,forecast.IntroducesOwnZeroH);
+        }
+        foreach(var group in roads.GroupBy(c=>c.Candidate.Draft.Ground[0]))
+        {
+            var road=group.Key;
+            long remaining=maxConditionalGraphLocations-locations;
+            if(remaining<=0L)throw new InvalidOperationException("Joint investment graph-location budget exhausted.");
+            var conditional=CaptureLogisticsAlternative(session,paths,group.First().Candidate.Draft,
+                maxOrigins,maxConditionalPairs-pairs,remaining);
+            actualCaptures=checked(actualCaptures+1);
+            pairs=checked(pairs+conditional.PairCount);
+            locations=checked(locations+conditional.GraphLocations);
+            foreach(var entry in group)
+            {
+                var candidate=entry.Candidate;
+                var alternative=ReadHorizon(CompareCore(session,paths,perArm,perArmChecks,true,
+                    builder:candidate.Builder,builderWork:checked((uint)entry.Work),road:road,conditionalPaths:conditional));
+                var forecast=new SuefProvincialLogisticsForecast(road,candidate.Builder,entry.Work,
+                    baseline,alternative,conditional,checked(2*perArm),checked(2*perArmChecks));
+                Add(candidate,entry.Work,alternative,forecast.IncrementalOperatingResultScaled,
+                    forecast.IncrementalCashScaled,forecast.IntroducesOwnZeroH);
+            }
+        }
+        // Stable order only breaks exact financial ties; no category bonus.
+        var ranked=alternatives.OrderByDescending(a=>a.IncrementalCashScaled).ToArray();
+        var selected=ranked.FirstOrDefault(a=>!a.IntroducesOwnZeroH && a.IncrementalCashScaled>marginScaled)?.Candidate;
+        if(quotes>quoteBound || checks>checkBound || actualCaptures!=captures || pairs!=pairBound ||
+            locations>maxConditionalGraphLocations || !ReferenceEquals(opening,session.Current) ||
+            !ReferenceEquals(accepted,session.LatestAccepted))
+            throw new InvalidOperationException("Joint investment ranking violated opening or work bounds.");
+        return new(opening.Revision,owner,Array.AsReadOnly(ranked),selected,quotes,checks,quoteBound,checkBound,
+            actualCaptures,pairs,locations);
     }
 
     private static SuefMultiOwnerTwoCloseReading ReadHorizon(
