@@ -44,6 +44,14 @@ internal sealed record SuefMultiOwnerSequentialPlan(ulong SourceCycle,Civilizati
     IReadOnlyList<SuefMultiOwnerSequentialStep> Steps,IReadOnlyList<SuefLocalOccupationOrder> ProposedOrders,
     SuefMultiOwnerTwoCloseReading Final,int QuoteCount,long BuyerChecks,int QuoteBound,long BuyerCheckBound,int TechnicalEvaluations,int MarketEvaluations,long ActualBuyerChecks);
 
+internal sealed record SuefTerritorialCollectiveCandidates(CivilizationId Owner,
+    IReadOnlyList<PhysicalWorkerId> Workers,BigInteger MarginScaled);
+
+internal sealed record SuefTerritorialCollectivePlan(ulong SourceCycle,
+    IReadOnlyList<SuefMultiOwnerSequentialStep> Steps,IReadOnlyList<SuefLocalOccupationOrder> ProposedOrders,
+    SuefMultiOwnerTwoCloseReading Final,int QuoteCount,long BuyerChecks,int QuoteBound,long BuyerCheckBound,
+    int TechnicalEvaluations,int MarketEvaluations,long ActualBuyerChecks);
+
 // Stationary conditional comparisons, not live orders. Reuse the
 // native temporal projector and canonical lot order; no full market close,
 // state mutation, route search, or hidden player-facing information.
@@ -254,24 +262,41 @@ internal static class SuefMultiOwnerTerritorialBaseline
         int maxQuotes,long maxBuyerChecks,BigInteger marginScaled,bool reuseTechnicalQuotes=true,bool reuseMarkets=true,
         bool distinguishBudget=false)
     {
+        var plan=PlanCollectiveOccupations(session,paths,new[]{new SuefTerritorialCollectiveCandidates(owner,candidates,marginScaled)},
+            maxQuotes,maxBuyerChecks,reuseTechnicalQuotes,reuseMarkets,distinguishBudget);
+        return new(plan.SourceCycle,owner,plan.Steps,plan.ProposedOrders,plan.Final,plan.QuoteCount,
+            plan.BuyerChecks,plan.QuoteBound,plan.BuyerCheckBound,plan.TechnicalEvaluations,plan.MarketEvaluations,plan.ActualBuyerChecks);
+    }
+
+    // One shared provisional economy and one aggregate budget. Owner blocks
+    // are deterministic; each ranks its own gain, not world surplus.
+    internal static SuefTerritorialCollectivePlan PlanCollectiveOccupations(SuefConsecutiveEconomicSession session,
+        SuefMultiOwnerTerritorialPaths paths,IReadOnlyList<SuefTerritorialCollectiveCandidates> groups,
+        int maxQuotes,long maxBuyerChecks,bool reuseTechnicalQuotes=true,bool reuseMarkets=true,bool distinguishBudget=false)
+    {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
-        ArgumentNullException.ThrowIfNull(candidates);
+        ArgumentNullException.ThrowIfNull(groups);
         _=paths.Read(session);
         var opening=session.Current;
         var prior=session.LatestAccepted;
         var people=opening.Workers.Workers.ToDictionary(w=>w.Id);
-        if(candidates.Count==0 || candidates.Distinct().Count()!=candidates.Count || marginScaled.Sign<0 ||
-            candidates.Any(id=>!people.TryGetValue(id,out var w) || w.Owner!=owner || !w.TacticalTileId.HasValue ||
-                w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
-            throw new ArgumentException("Require unique own stationary candidates and nonnegative margin.");
-        var ordered=candidates.Select(id=>people[id]).OrderBy(w=>w.Activity==PhysicalWorkerActivity.Other?0:1)
-            .ThenBy(w=>w.Id.Value).ToArray();
+        if(groups.Count==0 || groups.Any(g=>g is null || g.Workers is null || g.Workers.Count==0 ||
+            g.MarginScaled.Sign<0 || !opening.Civilizations.Civilizations.Contains(g.Owner) ||
+            g.Workers.Distinct().Count()!=g.Workers.Count ||
+            g.Workers.Any(id=>!people.TryGetValue(id,out var w) || w.Owner!=g.Owner || !w.TacticalTileId.HasValue ||
+                w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other))) ||
+            groups.Select(g=>g.Owner).Distinct().Count()!=groups.Count)
+            throw new ArgumentException("Require distinct owner groups, unique own stationary candidates and nonnegative margins.");
+        var ordered=groups.OrderBy(g=>g.Owner.Value).SelectMany(g=>g.Workers.Select(id=>people[id])
+            .OrderBy(w=>w.Activity==PhysicalWorkerActivity.Other?0:1).ThenBy(w=>w.Id.Value)
+            .Select(w=>(Worker:w,Margin:g.MarginScaled))).ToArray();
         int potential=people.Values.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
         int quoteBound=0;
         long checkBound=0;
-        foreach(var worker in ordered)
+        foreach(var entry in ordered)
         {
+            var worker=entry.Worker;
             bool idle=worker.Activity==PhysicalWorkerActivity.Other;
             int alternatives=idle?20:19;
             int next=checked(potential+(idle?1:0));
@@ -289,11 +314,13 @@ internal static class SuefMultiOwnerTerritorialBaseline
         var steps=new List<SuefMultiOwnerSequentialStep>();
         int quotes=0;
         long checks=0;
-        foreach(var worker in ordered)
+        foreach(var entry in ordered)
         {
-            var rank=RankCore(session,paths,owner,worker.TacticalTileId!.Value,worker.Id,
-                maxQuotes-quotes,maxBuyerChecks-checks,marginScaled,planned,technical);
-            if(steps.Count!=0 && steps[^1].AfterScaled!=rank.BaselineScaled)
+            var worker=entry.Worker;
+            var rank=RankCore(session,paths,worker.Owner,worker.TacticalTileId!.Value,worker.Id,
+                maxQuotes-quotes,maxBuyerChecks-checks,entry.Margin,planned,technical);
+            if(steps.Count!=0 && steps[^1].Ranking.Owner==worker.Owner &&
+                steps[^1].AfterScaled!=rank.BaselineScaled)
                 throw new InvalidOperationException("Sequential baseline did not preserve the prior projected result.");
             if(rank.Candidate is { } candidate)planned.Add(worker.Id,candidate);
             steps.Add(new(rank,rank.BaselineScaled,rank.BaselineScaled+rank.GainScaled));
@@ -304,10 +331,10 @@ internal static class SuefMultiOwnerTerritorialBaseline
         var final=ReadHorizon(CompareCore(session,paths,maxQuotes-quotes,maxBuyerChecks-checks,true,planned:planned,technical:technical));
         quotes=checked(quotes+final.QuoteCount);
         checks=checked(checks+final.BuyerChecks);
-        if(final.Result(owner)!=steps[^1].AfterScaled || quotes>quoteBound || checks>checkBound ||
+        if(final.Result(steps[^1].Ranking.Owner)!=steps[^1].AfterScaled || quotes>quoteBound || checks>checkBound ||
             !ReferenceEquals(opening,session.Current) || !ReferenceEquals(prior,session.LatestAccepted))
             throw new InvalidOperationException("Sequential plan violated final reconciliation or opening/work bounds.");
-        return new(opening.Revision,owner,steps.AsReadOnly(),
+        return new(opening.Revision,steps.AsReadOnly(),
             Array.AsReadOnly(steps.Select(s=>s.Ranking.Candidate).OfType<SuefLocalOccupationOrder>().ToArray()),
             final,quotes,checks,quoteBound,checkBound,
             checked(steps.Sum(s=>s.Ranking.TechnicalEvaluations)+technical.Evaluations-technicalBeforeFinal),
