@@ -1014,6 +1014,43 @@ internal sealed class SuefConsecutiveEconomicSession
 
     // Opt-in planning from a host-provided shortlist. Keep the existing
     // coordinator as the sole publication path and do not rank on quiet openings.
+    // Reuse the occupation event detector, but persistent idleness alone
+    // is not a reason to repeatedly price capital projects.
+    internal SuefTerritorialAutomationTrigger DetectProvincialInvestmentReview(
+        CivilizationId owner,bool planningInputsChanged=false)
+    {
+        if(_previous is not { } accepted)return SuefTerritorialAutomationTrigger.None;
+        var prior=_accepted.Count>1?_accepted[^2].State:null;
+        return SuefTerritorialAutomationEvents.Detect(Current,prior,accepted,owner,
+            planningInputsChanged,_provider.MarketEventThresholdBasisPoints)
+            & ~SuefTerritorialAutomationTrigger.IdleResident;
+    }
+
+    // Lazy shortlist: on quiet or explicit-order closes do not discover
+    // candidates, capture paths or project markets.
+    internal SuefProvincialEconomicAutomationReceipt AdvanceWithProvincialInvestmentReview(
+        SuefTerritorialCollectiveAutomationRequest occupationRequest,
+        IEnumerable<SuefFounderStep> commands,CivilizationId owner,
+        Func<SuefProvincialInvestmentPlanningRequest> prepare,bool planningInputsChanged=false)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        ArgumentNullException.ThrowIfNull(prepare);
+        var opening=Current;
+        var accepted=_previous;
+        var steps=commands.ToArray();
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Opening changed during review order collection.");
+        if(steps.Length!=0 ||
+            DetectProvincialInvestmentReview(owner,planningInputsChanged)==SuefTerritorialAutomationTrigger.None)
+            return AdvanceWithProvincialEconomicAutomation(occupationRequest,steps);
+        var request=prepare()??throw new InvalidOperationException("Missing investment planning request.");
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Opening changed during investment review.");
+        if(request.Policy.Owner!=owner)
+            throw new ArgumentException("Require matching investment review owner.");
+        return AdvanceWithProvincialInvestmentPlanning(occupationRequest,steps,request with {ReviewRequested=true});
+    }
+
     internal SuefProvincialEconomicAutomationReceipt AdvanceWithProvincialInvestmentPlanning(
         SuefTerritorialCollectiveAutomationRequest occupationRequest,
         IEnumerable<SuefFounderStep> commands,SuefProvincialInvestmentPlanningRequest request)
