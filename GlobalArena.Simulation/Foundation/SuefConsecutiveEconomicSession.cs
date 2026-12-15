@@ -826,6 +826,41 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(comparison,funding,requiredWork,alternative);
     }
 
+    // Both investments compete for one treasury. Compare the combined
+    // option against all four native alternatives, not merely bare expansion.
+    internal SuefProvincialExpansionCombinedReview ReviewProvincialExpansionWithCombined(
+        SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate,
+        PhysicalWorkerId builder,FoundationProductiveTarget target,
+        ulong logisticsMoneyMicro,ulong productiveMoneyMicro,
+        System.Numerics.BigInteger minimumCashScaled,int maxDetachedCloses)
+    {
+        RequireProvincialExpansionCandidate(policy,candidate);
+        if(logisticsMoneyMicro==0UL || productiveMoneyMicro==0UL ||
+            minimumCashScaled.Sign<0 || maxDetachedCloses<0 ||
+            !target.IsValid || target.Node!=candidate.Target || target.Mineral.HasValue)
+            throw new ArgumentException("Require valid destination, two positive investments, reserve and close budget.");
+        var opening=Current;
+        var accepted=_previous;
+        int bound=checked(5*policy.HorizonTurns);
+        if(maxDetachedCloses<bound)
+            return new(SuefProvincialExpansionInvestmentStatus.BudgetExceeded,null,bound);
+        var total=GlobalArenaMoneyScale.FromMoneyMicro(logisticsMoneyMicro)+
+            GlobalArenaMoneyScale.FromMoneyMicro(productiveMoneyMicro);
+        if(opening.Treasury.Get(policy.Owner).CashScaled-minimumCashScaled<total)
+            return new(SuefProvincialExpansionInvestmentStatus.InsufficientCash,null,bound);
+        var reading=CompareAdjacentColonizationWithCombined(candidate,builder,target,
+            logisticsMoneyMicro,productiveMoneyMicro,policy.HorizonTurns,minimumCashScaled);
+        var status=SuefProvincialEconomicExpansion.EvaluateCombinedInvestment(
+            reading.Arrived,reading.Combined[^1].GroundActivated,reading.Combined[^1].ProductiveActivated,
+            reading.OperatingResultScaled-reading.Bare.Stay.OperatingResultScaled,
+            reading.IncrementalCashAgainstStayScaled,reading.IncrementalCashAgainstBareScaled,
+            reading.IncrementalCashAgainstLogisticsScaled,reading.IncrementalCashAgainstProductiveScaled,
+            policy.MarginScaled);
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Combined expansion review changed opening.");
+        return new(status,reading,bound);
+    }
+
     // Five matched alternatives with one shared baseline pair. Combined
     // funding must fit the same opening treasury, not two separate budgets.
     internal SuefColonizationCombinedComparison CompareAdjacentColonizationWithCombined(

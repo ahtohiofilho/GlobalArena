@@ -49,6 +49,19 @@ internal static class SuefProvincialEconomicExpansion
             :SuefProvincialExpansionInvestmentStatus.NoImprovement;
     }
 
+    internal static SuefProvincialExpansionInvestmentStatus EvaluateCombinedInvestment(
+        bool arrived,bool groundActivated,bool productiveActivated,BigInteger operatingGain,
+        BigInteger cashAgainstStay,BigInteger cashAgainstBare,BigInteger cashAgainstLogistics,
+        BigInteger cashAgainstProductive,BigInteger margin)
+    {
+        var status=EvaluateInvestment(arrived,groundActivated && productiveActivated,
+            operatingGain,cashAgainstStay,cashAgainstBare,margin);
+        if(status!=SuefProvincialExpansionInvestmentStatus.Promising)return status;
+        return cashAgainstLogistics>margin && cashAgainstProductive>margin
+            ?SuefProvincialExpansionInvestmentStatus.Promising
+            :SuefProvincialExpansionInvestmentStatus.NoImprovement;
+    }
+
     internal static bool Qualifies(bool arrived,BigInteger operatingDeltaScaled,
         BigInteger cashDeltaScaled,BigInteger marginScaled)
     {
@@ -105,3 +118,6 @@ internal sealed record SuefProvincialExpansionLogisticsReview(SuefProvincialExpa
 
 internal sealed record SuefProvincialExpansionProductiveReview(SuefProvincialExpansionInvestmentStatus Status,
     SuefColonizationProductiveComparison? Comparison,int DetachedCloseBound);
+
+internal sealed record SuefProvincialExpansionCombinedReview(SuefProvincialExpansionInvestmentStatus Status,
+    SuefColonizationCombinedComparison? Comparison,int DetachedCloseBound);
