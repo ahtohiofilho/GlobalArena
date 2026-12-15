@@ -153,9 +153,9 @@ internal sealed class SuefBoundNaturalLogistics
         LocalNutritionAllocationBudget=localNutritionAllocationBudget;
         if(territorialProduction is not null && (primaryProduction is null ||
             territorialProduction.PhysicalParameters!=geography.PhysicalIdentity.PhysicalParameters ||
-            automaticIdleAllocation || automaticLocalEvents || automaticMigration is not null || purchasedGrowth is not null ||
+            automaticIdleAllocation || automaticLocalEvents || automaticMigration is not null ||
             localNutritionAllocationBudget.HasValue))
-            throw new ArgumentException("Territorial close currently requires matching primary geography and explicit manual laboratory policy without legacy planners or growth.");
+            throw new ArgumentException("Territorial close currently requires matching primary geography and explicit manual laboratory policy without legacy planners.");
         TerritorialProduction=territorialProduction;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
