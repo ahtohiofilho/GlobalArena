@@ -17,12 +17,26 @@ internal enum SuefTerritorialAutomationTrigger
 
 internal enum SuefTerritorialAutomationStatus
 {
-    NoAcceptedOpening, ExplicitOrders, UnsupportedProfile, NoCandidates, QuietOpening, Planned
+    NoAcceptedOpening, ExplicitOrders, UnsupportedProfile, NoCandidates, QuietOpening, Planned, BudgetDeferred
 }
 
 internal sealed record SuefTerritorialAutomationReceipt(SuefFirstEconomicPublication Publication,
     SuefTerritorialAutomationStatus Status,SuefTerritorialAutomationTrigger Triggers,
-    SuefMultiOwnerSequentialPlan? Plan,IReadOnlyList<SuefLocalOccupationOrder> SubmittedAutomaticOrders);
+    SuefMultiOwnerSequentialPlan? Plan,IReadOnlyList<SuefLocalOccupationOrder> SubmittedAutomaticOrders,
+    SuefTerritorialBudgetLimit? BudgetLimit=null);
+
+// Only explicit preflight budget failures may defer automatic planning.
+// Invariant, arithmetic, policy and native publication errors must surface.
+internal enum SuefTerritorialBudgetLimit { PathEndpoints, GraphLocations, OccupationWork }
+
+internal sealed class SuefTerritorialBudgetExceededException(SuefTerritorialBudgetLimit limit,string message)
+    : InvalidOperationException(message)
+{
+    internal SuefTerritorialBudgetLimit Limit { get; }=limit;
+
+    internal static InvalidOperationException For(bool distinguish,SuefTerritorialBudgetLimit limit,string message)
+        =>distinguish?new SuefTerritorialBudgetExceededException(limit,message):new InvalidOperationException(message);
+}
 
 // The shared market can be affected by foreign workforce and logistics
 // changes. Do not restrict invalidation to the acting owner's footprint.

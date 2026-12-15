@@ -251,7 +251,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
     // Reserve worst case including a final independent detached forecast.
     internal static SuefMultiOwnerSequentialPlan PlanOccupations(SuefConsecutiveEconomicSession session,
         SuefMultiOwnerTerritorialPaths paths,CivilizationId owner,IReadOnlyList<PhysicalWorkerId> candidates,
-        int maxQuotes,long maxBuyerChecks,BigInteger marginScaled,bool reuseTechnicalQuotes=true,bool reuseMarkets=true)
+        int maxQuotes,long maxBuyerChecks,BigInteger marginScaled,bool reuseTechnicalQuotes=true,bool reuseMarkets=true,
+        bool distinguishBudget=false)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -281,7 +282,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
         quoteBound=checked(quoteBound+2*potential);
         checkBound=checked(checkBound+2L*potential*paths.Nodes.Count);
         if(maxQuotes<quoteBound || maxBuyerChecks<checkBound)
-            throw new InvalidOperationException("Sequential occupation plan budget exceeded.");
+            throw SuefTerritorialBudgetExceededException.For(distinguishBudget,SuefTerritorialBudgetLimit.OccupationWork,
+                "Sequential occupation plan budget exceeded.");
         var planned=new Dictionary<PhysicalWorkerId,SuefLocalOccupationOrder>();
         var technical=new TechnicalQuotes(reuseTechnicalQuotes,reuseMarkets);
         var steps=new List<SuefMultiOwnerSequentialStep>();

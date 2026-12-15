@@ -25,13 +25,13 @@ internal sealed class SuefTerritorialOccupationDraft
 
     internal static SuefTerritorialOccupationDraft Prepare(SuefConsecutiveEconomicSession session,
         SuefMultiOwnerTerritorialPaths paths,CivilizationId owner,IReadOnlyList<PhysicalWorkerId> candidates,
-        int maxQuotes,long maxBuyerChecks,BigInteger marginScaled)
+        int maxQuotes,long maxBuyerChecks,BigInteger marginScaled,bool distinguishBudget=false)
     {
         ArgumentNullException.ThrowIfNull(session);
         var opening=session.Current;
         var publication=session.LatestAccepted??throw new InvalidOperationException("Require an accepted opening.");
         var plan=SuefMultiOwnerTerritorialBaseline.PlanOccupations(session,paths,owner,candidates,
-            maxQuotes,maxBuyerChecks,marginScaled);
+            maxQuotes,maxBuyerChecks,marginScaled,distinguishBudget:distinguishBudget);
         if(!ReferenceEquals(session.Current,opening) || !ReferenceEquals(session.LatestAccepted,publication) ||
             plan.SourceCycle!=opening.Revision)
             throw new InvalidOperationException("Opening changed during territorial occupation planning.");

@@ -798,7 +798,7 @@ internal sealed class SuefConsecutiveEconomicSession
     }
 
     internal SuefMultiOwnerTerritorialPaths CaptureMultiOwnerTerritorialPaths(
-        int maxOrigins,long maxPairs,long maxGraphLocations)
+        int maxOrigins,long maxPairs,long maxGraphLocations,bool distinguishBudget=false)
     {
         var state=Current;
         var prior=_previous;
@@ -822,7 +822,8 @@ internal sealed class SuefConsecutiveEconomicSession
         long pairs=checked((long)origins.Length*Math.Max(0,nodes.Length-1));
         if(nodes.Length==0 || origins.Length==0 || maxOrigins<=0 || maxPairs<0L || maxGraphLocations<=0L ||
             origins.Length>maxOrigins || pairs>maxPairs)
-            throw new InvalidOperationException("Multi-owner path endpoint budget exceeded.");
+            throw SuefTerritorialBudgetExceededException.For(distinguishBudget,SuefTerritorialBudgetLimit.PathEndpoints,
+                "Multi-owner path endpoint budget exceeded.");
         var captured=_provider.Capture(_physical,state,prior);
         captured.Shared.RequireCyclePolicy(_policy);
         var history=captured.Shared.Restore(prior.Economic.History);
@@ -832,7 +833,8 @@ internal sealed class SuefConsecutiveEconomicSession
         long locations=sellers.Aggregate(0L,(sum,owner)=>checked(sum+
             frozen.Sellers[owner].Autonomy.Graph.LocationCount));
         if(locations>maxGraphLocations)
-            throw new InvalidOperationException("Multi-owner graph location budget exceeded.");
+            throw SuefTerritorialBudgetExceededException.For(distinguishBudget,SuefTerritorialBudgetLimit.GraphLocations,
+                "Multi-owner graph location budget exceeded.");
         var rates=new Dictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),ulong>();
         var tolls=new Dictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),IReadOnlyList<SuefOwnerMarketTollRate>>();
         int searches=0;
@@ -961,9 +963,21 @@ internal sealed class SuefConsecutiveEconomicSession
             request.PlanningInputsChanged,_provider.MarketEventThresholdBasisPoints);
         if(triggers==SuefTerritorialAutomationTrigger.None)
             return Ordinary(SuefTerritorialAutomationStatus.QuietOpening);
-        var paths=CaptureMultiOwnerTerritorialPaths(request.MaxOrigins,request.MaxPairs,request.MaxGraphLocations);
-        var draft=SuefTerritorialOccupationDraft.Prepare(this,paths,request.Owner,candidates,
-            request.MaxQuotes,request.MaxBuyerChecks,request.MarginScaled);
+        SuefTerritorialOccupationDraft draft;
+        try
+        {
+            var paths=CaptureMultiOwnerTerritorialPaths(request.MaxOrigins,request.MaxPairs,request.MaxGraphLocations,
+                distinguishBudget:true);
+            draft=SuefTerritorialOccupationDraft.Prepare(this,paths,request.Owner,candidates,
+                request.MaxQuotes,request.MaxBuyerChecks,request.MarginScaled,distinguishBudget:true);
+        }
+        catch(SuefTerritorialBudgetExceededException exhausted)
+        {
+            if(!ReferenceEquals(opening,Current))
+                throw new InvalidOperationException("Opening changed during deferred planning.");
+            return Ordinary(SuefTerritorialAutomationStatus.BudgetDeferred,triggers) with {BudgetLimit=exhausted.Limit};
+        }
+        // Native close deliberately outside the budget catch.
         var turn=AdvanceWithTerritorialOccupationDraft(draft,steps);
         return new(turn.Publication,SuefTerritorialAutomationStatus.Planned,triggers,draft.Plan,turn.SubmittedAutomaticOrders);
     }
