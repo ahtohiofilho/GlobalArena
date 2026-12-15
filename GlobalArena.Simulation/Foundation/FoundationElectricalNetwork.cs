@@ -123,12 +123,17 @@ internal sealed class FoundationElectricalNetwork
     // Deterministic minimum-hop diagnostic path with canonical edge-order
     // tie breaking. This is NOT a least-loss, cheapest, max-flow or
     // simultaneous dispatch algorithm. Visit each reachable node once.
-    internal FoundationElectricalRoute? FindRoute(CivilizationId actor,
-        PhysicalTacticalTileId source,PhysicalTacticalTileId destination)
+    internal void RequireEndpoint(CivilizationId owner,PhysicalTacticalTileId node)
     {
-        if(!_owners.Contains(actor) || !source.IsValid || !destination.IsValid ||
-            source.FineGoldbergParameters!=Physical || destination.FineGoldbergParameters!=Physical)
-            throw new ArgumentException("Require a known operator and compatible electrical endpoints.");
+        if(!_owners.Contains(owner) || !node.IsValid || node.FineGoldbergParameters!=Physical)
+            throw new ArgumentException("Require a known owner and compatible electrical endpoint.");
+    }
+
+    internal FoundationElectricalRoute? FindRoute(CivilizationId actor,
+        PhysicalTacticalTileId source,PhysicalTacticalTileId destination,
+        Func<FoundationElectricalLine,bool>? available=null)
+    {
+        RequireEndpoint(actor,source);RequireEndpoint(actor,destination);
         if(source==destination)return new(source,destination,Array.Empty<FoundationElectricalCrossing>());
         var visited=new HashSet<PhysicalTacticalTileId>{source};
         var predecessor=new Dictionary<PhysicalTacticalTileId,FoundationElectricalCrossing>();
@@ -138,7 +143,8 @@ internal sealed class FoundationElectricalNetwork
             if(!_adjacent.TryGetValue(node,out var next))continue;
             foreach(var crossing in next)
             {
-                if(!CanOperate(actor,crossing.Line) || !visited.Add(crossing.To))continue;
+                if(!CanOperate(actor,crossing.Line) ||
+                    (available is not null && !available(crossing.Line)) || !visited.Add(crossing.To))continue;
                 predecessor.Add(crossing.To,crossing);
                 if(crossing.To==destination)
                 {
