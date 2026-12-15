@@ -36,19 +36,40 @@ internal sealed record SuefMultiOwnerOccupationRankRow(CommodityId Item,bool Via
 internal sealed record SuefMultiOwnerOccupationRanking(ulong SourceCycle,CivilizationId Owner,
     PhysicalWorkerId Worker,CommodityId? Incumbent,SuefLocalOccupationOrder? Candidate,BigInteger GainScaled,
     IReadOnlyList<SuefMultiOwnerOccupationRankRow> Alternatives,int QuoteCount,long BuyerChecks,
-    int QuoteBound,long BuyerCheckBound,BigInteger BaselineScaled);
+    int QuoteBound,long BuyerCheckBound,BigInteger BaselineScaled,int TechnicalEvaluations);
 
 internal sealed record SuefMultiOwnerSequentialStep(SuefMultiOwnerOccupationRanking Ranking,
     BigInteger BeforeScaled,BigInteger AfterScaled);
 internal sealed record SuefMultiOwnerSequentialPlan(ulong SourceCycle,CivilizationId Owner,
     IReadOnlyList<SuefMultiOwnerSequentialStep> Steps,IReadOnlyList<SuefLocalOccupationOrder> ProposedOrders,
-    SuefMultiOwnerTwoCloseReading Final,int QuoteCount,long BuyerChecks,int QuoteBound,long BuyerCheckBound);
+    SuefMultiOwnerTwoCloseReading Final,int QuoteCount,long BuyerChecks,int QuoteBound,long BuyerCheckBound,int TechnicalEvaluations);
 
 // Stationary conditional comparisons, not live orders. Reuse the
 // native temporal projector and canonical lot order; no full market close,
 // state mutation, route search, or hidden player-facing information.
 internal static class SuefMultiOwnerTerritorialBaseline
 {
+    // Invocation-local cache. The opening and policy are immutable during
+    // the forecast. The key includes ALL variable inputs to QuoteTerritorial;
+    // H is deliberately excluded because it is applied after the quote.
+    private sealed class TechnicalQuotes(bool reuse)
+    {
+        private readonly Dictionary<(CivilizationId Owner,PhysicalTacticalTileId Node,
+            PhysicalWorkerOccupation Role,CommodityId Item,FoundationTerritorialLoadReading Load),ulong> _values=new();
+        internal int Evaluations { get; private set; }
+        internal ulong Read(WorldState opening,SuefPrimaryProduction primary,FoundationTerritorialProjection projection,
+            FoundationTerritorialProductionLoads loads,CivilizationId owner,PhysicalTacticalTileId node,
+            PhysicalWorkerOccupation role,CommodityId item)
+        {
+            var key=(owner,node,role,item,loads.Read(owner,node,role,item));
+            if(reuse && _values.TryGetValue(key,out ulong output))return output;
+            output=primary.QuoteTerritorial(opening,owner,node,role,item,projection,loads).WholeTurnOutput;
+            Evaluations=checked(Evaluations+1);
+            if(reuse)_values.Add(key,output);
+            return output;
+        }
+    }
+
     internal static SuefMultiOwnerTerritorialReading Compare(SuefConsecutiveEconomicSession session,
         SuefMultiOwnerTerritorialPaths paths,int maxQuotes,long maxBuyerChecks)
         =>CompareCore(session,paths,maxQuotes,maxBuyerChecks,false).First;
@@ -110,14 +131,14 @@ internal static class SuefMultiOwnerTerritorialBaseline
     // any quote; nonviable geographic options still consume admission work.
     internal static SuefMultiOwnerOccupationRanking RankOccupations(SuefConsecutiveEconomicSession session,
         SuefMultiOwnerTerritorialPaths paths,CivilizationId owner,PhysicalTacticalTileId node,
-        PhysicalWorkerId workerId,int maxQuotes,long maxBuyerChecks,BigInteger marginScaled)
+        PhysicalWorkerId workerId,int maxQuotes,long maxBuyerChecks,BigInteger marginScaled,bool reuseTechnicalQuotes=true)
         =>RankCore(session,paths,owner,node,workerId,maxQuotes,maxBuyerChecks,marginScaled,
-            new Dictionary<PhysicalWorkerId,SuefLocalOccupationOrder>());
+            new Dictionary<PhysicalWorkerId,SuefLocalOccupationOrder>(),new TechnicalQuotes(reuseTechnicalQuotes));
 
     private static SuefMultiOwnerOccupationRanking RankCore(SuefConsecutiveEconomicSession session,
         SuefMultiOwnerTerritorialPaths paths,CivilizationId owner,PhysicalTacticalTileId node,
         PhysicalWorkerId workerId,int maxQuotes,long maxBuyerChecks,BigInteger marginScaled,
-        IReadOnlyDictionary<PhysicalWorkerId,SuefLocalOccupationOrder> planned)
+        IReadOnlyDictionary<PhysicalWorkerId,SuefLocalOccupationOrder> planned,TechnicalQuotes technical)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -142,8 +163,9 @@ internal static class SuefMultiOwnerTerritorialBaseline
         long checkBound=checked(2L*(producers+(long)alternatives.Length*alternativeProducers)*paths.Nodes.Count);
         if(maxQuotes<quoteBound || maxBuyerChecks<checkBound)
             throw new InvalidOperationException("Full occupation ranking budget exceeded.");
+        int technicalBefore=technical.Evaluations;
         var baseline=ReadHorizon(CompareCore(session,paths,checked(2*producers),
-            checked(2L*producers*paths.Nodes.Count),true,planned:planned));
+            checked(2L*producers*paths.Nodes.Count),true,planned:planned,technical:technical));
         int quotes=baseline.QuoteCount;
         long checks=baseline.BuyerChecks;
         var rows=new List<SuefMultiOwnerOccupationRankRow>();
@@ -159,7 +181,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
             }
             var order=new SuefLocalOccupationOrder(owner,workerId,node,role,item);
             var alternative=ReadHorizon(CompareCore(session,paths,checked(2*alternativeProducers),
-                checked(2L*alternativeProducers*paths.Nodes.Count),true,order,planned));
+                checked(2L*alternativeProducers*paths.Nodes.Count),true,order,planned,technical));
             var comparison=new SuefMultiOwnerOccupationComparison(order,baseline,alternative,
                 alternative.QuoteCount,alternative.BuyerChecks,alternative.BuyerCheckBound);
             quotes=checked(quotes+alternative.QuoteCount);
@@ -175,7 +197,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
             !ReferenceEquals(prior,session.LatestAccepted))
             throw new InvalidOperationException("Occupation ranking violated opening or work bounds.");
         return new(opening.Revision,owner,workerId,incumbent,candidate,best?.GainScaled??BigInteger.Zero,
-            Array.AsReadOnly(rows.OrderBy(row=>row.Item.Value).ToArray()),quotes,checks,quoteBound,checkBound,baseline.Result(owner));
+            Array.AsReadOnly(rows.OrderBy(row=>row.Item.Value).ToArray()),quotes,checks,quoteBound,checkBound,baseline.Result(owner),
+            checked(alternatives.Length+technical.Evaluations-technicalBefore));
     }
 
     // One deterministic pass, only own workers. Each accepted provisional
@@ -183,7 +206,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
     // Reserve worst case including a final independent detached forecast.
     internal static SuefMultiOwnerSequentialPlan PlanOccupations(SuefConsecutiveEconomicSession session,
         SuefMultiOwnerTerritorialPaths paths,CivilizationId owner,IReadOnlyList<PhysicalWorkerId> candidates,
-        int maxQuotes,long maxBuyerChecks,BigInteger marginScaled)
+        int maxQuotes,long maxBuyerChecks,BigInteger marginScaled,bool reuseTechnicalQuotes=true)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -215,13 +238,14 @@ internal static class SuefMultiOwnerTerritorialBaseline
         if(maxQuotes<quoteBound || maxBuyerChecks<checkBound)
             throw new InvalidOperationException("Sequential occupation plan budget exceeded.");
         var planned=new Dictionary<PhysicalWorkerId,SuefLocalOccupationOrder>();
+        var technical=new TechnicalQuotes(reuseTechnicalQuotes);
         var steps=new List<SuefMultiOwnerSequentialStep>();
         int quotes=0;
         long checks=0;
         foreach(var worker in ordered)
         {
             var rank=RankCore(session,paths,owner,worker.TacticalTileId!.Value,worker.Id,
-                maxQuotes-quotes,maxBuyerChecks-checks,marginScaled,planned);
+                maxQuotes-quotes,maxBuyerChecks-checks,marginScaled,planned,technical);
             if(steps.Count!=0 && steps[^1].AfterScaled!=rank.BaselineScaled)
                 throw new InvalidOperationException("Sequential baseline did not preserve the prior projected result.");
             if(rank.Candidate is { } candidate)planned.Add(worker.Id,candidate);
@@ -229,7 +253,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
             quotes=checked(quotes+rank.QuoteCount);
             checks=checked(checks+rank.BuyerChecks);
         }
-        var final=ReadHorizon(CompareCore(session,paths,maxQuotes-quotes,maxBuyerChecks-checks,true,planned:planned));
+        int technicalBeforeFinal=technical.Evaluations;
+        var final=ReadHorizon(CompareCore(session,paths,maxQuotes-quotes,maxBuyerChecks-checks,true,planned:planned,technical:technical));
         quotes=checked(quotes+final.QuoteCount);
         checks=checked(checks+final.BuyerChecks);
         if(final.Result(owner)!=steps[^1].AfterScaled || quotes>quoteBound || checks>checkBound ||
@@ -237,13 +262,14 @@ internal static class SuefMultiOwnerTerritorialBaseline
             throw new InvalidOperationException("Sequential plan violated final reconciliation or opening/work bounds.");
         return new(opening.Revision,owner,steps.AsReadOnly(),
             Array.AsReadOnly(steps.Select(s=>s.Ranking.Candidate).OfType<SuefLocalOccupationOrder>().ToArray()),
-            final,quotes,checks,quoteBound,checkBound);
+            final,quotes,checks,quoteBound,checkBound,
+            checked(steps.Sum(s=>s.Ranking.TechnicalEvaluations)+technical.Evaluations-technicalBeforeFinal));
     }
 
     private static (SuefMultiOwnerTerritorialReading First,SuefMultiOwnerTerritorialReading? Second) CompareCore(
         SuefConsecutiveEconomicSession session,SuefMultiOwnerTerritorialPaths paths,int maxQuotes,long maxBuyerChecks,
         bool twoCloses,SuefLocalOccupationOrder? order=null,
-        IReadOnlyDictionary<PhysicalWorkerId,SuefLocalOccupationOrder>? planned=null)
+        IReadOnlyDictionary<PhysicalWorkerId,SuefLocalOccupationOrder>? planned=null,TechnicalQuotes? technical=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -301,7 +327,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
                 assignments.TryGetValue(t.Worker,out var assigned)?assigned.Commodity:workers[t.Worker].Commodity,t.DurationMicro)).ToArray();
         var loads=FoundationTerritorialProductionLoads.FromUses(projection.Policy,uses);
         FoundationTemporalEconomicTurnInputs temporal;
-        if(assignments.Count==0)
+        if(assignments.Count==0 && technical is null)
             temporal=FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening,timeline,demand,
                 retainWorkerDemand:provider.InventoryDemand is not null,suefProduction:primary,territorial:projection);
         else
@@ -315,10 +341,12 @@ internal static class SuefMultiOwnerTerritorialBaseline
                 retainWorkerDemand:provider.InventoryDemand is not null);
             var production=uses.Select(u=>
             {
-                var quote=primary.QuoteTerritorial(opening,u.Owner,u.Node,u.Occupation,u.Item,projection,loads);
+                ulong output=technical is null
+                    ?primary.QuoteTerritorial(opening,u.Owner,u.Node,u.Occupation,u.Item,projection,loads).WholeTurnOutput
+                    :technical.Read(opening,primary,projection,loads,u.Owner,u.Node,u.Occupation,u.Item);
                 return new FoundationTemporalPhysicalProduction(u.Worker,u.Owner,u.Node,u.Item,checked((uint)u.EffortMicro),
                     FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(opening,workers[u.Worker],
-                        quote.WholeTurnOutput,u.EffortMicro),u.Occupation);
+                        output,u.EffortMicro),u.Occupation);
             }).ToArray();
             temporal=new FoundationTemporalEconomicTurnInputs(presence,slices,production);
         }
@@ -383,10 +411,11 @@ internal static class SuefMultiOwnerTerritorialBaseline
         var nextProduction=temporal.Production.Select(p=>
         {
             var worker=workers[p.Worker];
-            var quote=primary.QuoteTerritorial(opening,worker.Owner,p.Node,p.SliceOccupation!.Value,
-                p.Commodity,projection,loads);
+            ulong output=technical is null
+                ?primary.QuoteTerritorial(opening,worker.Owner,p.Node,p.SliceOccupation!.Value,p.Commodity,projection,loads).WholeTurnOutput
+                :technical.Read(opening,primary,projection,loads,worker.Owner,p.Node,p.SliceOccupation!.Value,p.Commodity);
             return p with {ProducedMicro=checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(
-                quote.WholeTurnOutput,p.EffortMicro,h[p.Worker]))};
+                output,p.EffortMicro,h[p.Worker]))};
         }).ToArray();
         var nextTemporal=new FoundationTemporalEconomicTurnInputs(temporal.Presence,temporal.Slices.ToArray(),
             nextProduction,temporal.EffectiveOccupations);
