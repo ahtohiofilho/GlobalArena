@@ -117,7 +117,7 @@ internal sealed record SuefProvincialCapital(ulong SourceCycle,IReadOnlyList<Sue
                     Add(Land(a)?a:b,SuefProvincialCapitalKind.CoastalTerminal,2);
                 else throw new InvalidOperationException("Invalid logistical land anchor.");
             }
-            if(SuefProvincialCapitalAmounts.Sum(shares.Skip(start))!=
+            if(SuefProvincialCapitalAmounts.Sum(shares.Skip(start).Select(share=>share.Amounts))!=
                 SuefProvincialCapitalAmounts.Share(gross,surviving,reserved,2))
                 throw new InvalidOperationException("Provincial capital shares did not conserve the asset.");
         }
