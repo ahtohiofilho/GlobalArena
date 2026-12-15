@@ -17,7 +17,8 @@ internal static class SuefInstalledDemand
         IReadOnlyList<Contribution> Contributions,BigInteger Denominator);
 
     internal static Reading Project(WorldState opening,SuefBoundNaturalLogistics provider,
-        FoundationInventoryDemandPolicy policy,SuefProductiveFundingOrder? commissionedAddition=null)
+        FoundationInventoryDemandPolicy policy,SuefProductiveFundingOrder? commissionedAddition=null,
+        SuefEdgeFundingOrder? groundAddition=null)
     {
         ArgumentNullException.ThrowIfNull(opening);
         ArgumentNullException.ThrowIfNull(provider);
@@ -26,7 +27,7 @@ internal static class SuefInstalledDemand
         var primary=provider.PrimaryProduction;
         if(opening.WorldBinding!=RuntimeWorldBinding.FromSuef(geography) || primary?.Minerals is null)
             throw new InvalidOperationException("Installed demand requires bound twenty-item SUEF geography and policy.");
-        return ProjectCore(opening,geography,provider,policy,null,commissionedAddition);
+        return ProjectCore(opening,geography,provider,policy,null,commissionedAddition,groundAddition);
     }
 
     // A full basket may be audited on the basic profile but cannot be
@@ -44,7 +45,7 @@ internal static class SuefInstalledDemand
 
     private static Reading ProjectCore(WorldState opening,SuefPreparedWorldGeography geography,
         SuefBoundNaturalLogistics provider,FoundationInventoryDemandPolicy policy,SuefSurvivingCapitalLedger? detached,
-        SuefProductiveFundingOrder? commissionedAddition=null)
+        SuefProductiveFundingOrder? commissionedAddition=null,SuefEdgeFundingOrder? groundAddition=null)
     {
         var surface=geography.Surface;
         var topology=surface.Source.World.PhysicalTopology;
@@ -117,6 +118,15 @@ internal static class SuefInstalledDemand
             else throw new InvalidOperationException("Invalid installed land/coastal crossing.");
         }
 
+        if(groundAddition is { } road)
+        {
+            if(road.RiverBank.HasValue || road.MoneyMicro==0UL || road.Edge.FineGoldbergParameters!=topology.Parameters ||
+                opening.Constructions.Projects.Any(p=>p.Edge==road.Edge && !p.SuefRiverBank.HasValue))
+                throw new InvalidOperationException("Conditional road demand requires a new bound ground asset.");
+            var physical=topology.Edges.Single(e=>e.Id==road.Edge.FineStrategicEdgeId);
+            foreach(var id in physical.IncidentCellIds)
+                Add(road.Investor,Node(id),FoundationInventoryDemandSource.GroundLogistics,road.MoneyMicro,1U,edge:road.Edge);
+        }
         BigInteger denominator=2_000_000UL*policy.IntegrationDenominator;
         var rows=new List<Contribution>();
         var demand=new List<FoundationPhysicalPresenceDemand>();
