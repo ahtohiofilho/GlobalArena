@@ -57,7 +57,9 @@ public partial class SuefLab : Control
     private SuefPlayerEconomicReport? _report;
     // Serialized by the explicit application candidate scene, never by Main.
     [Export] public bool ApplicationCandidate { get; set; }
-    private bool _smoke,_nutritionSmoke;
+    [Export] public bool TerritorialPreview { get; set; }
+    private bool _smoke,_nutritionSmoke,_territorialSmoke;
+    private SuefNewGameSession? _territorialGame;
     // Candidate session owns its immutable save recipe and trusted state.
     private SuefCandidateGame? _candidateGame;
     private Control _newGameSetup=null!;
@@ -82,9 +84,19 @@ public partial class SuefLab : Control
         _nutritionSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_NUTRITION_SMOKE")=="1";
         try
         {
-            if(_smoke && _nutritionSmoke) throw new InvalidOperationException("Select one SUEF smoke mode.");
+            _territorialSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_TERRITORIAL_SMOKE")=="1";
+            if(_smoke && _nutritionSmoke || _territorialSmoke && (_smoke || _nutritionSmoke || !TerritorialPreview) ||
+                TerritorialPreview && (ApplicationCandidate || _smoke || _nutritionSmoke))
+                throw new InvalidOperationException("Select one compatible SUEF preview or smoke mode.");
             Theme=GaVisualFoundation.BuildTheme();
-            if(ApplicationCandidate)
+            if(TerritorialPreview)
+            {
+                if(SceneFilePath!="res://Scenes/SuefTerritorialPreview.tscn")
+                    throw new InvalidOperationException("Territorial preview requires its dedicated scene.");
+                ComposeNewGameSetup();
+                if(_territorialSmoke)Callable.From(ExerciseTerritorialSetup).CallDeferred();
+            }
+            else if(ApplicationCandidate)
             {
                 if(_smoke) throw new InvalidOperationException("Candidate setup is incompatible with the tiny-price GUI fixture.");
                 // Never touch the player's local slot during a smoke.
@@ -112,10 +124,12 @@ public partial class SuefLab : Control
         var body=new VBoxContainer();
         body.AddThemeConstantOverride("separation",10);
         panel.AddChild(body);
-        var title=new Label {Text="GLOBAL ARENA — New SUEF game"};
+        var title=new Label {Text=TerritorialPreview?"GLOBAL ARENA — Territorial preview":"GLOBAL ARENA — New SUEF game"};
         title.AddThemeFontSizeOverride("font_size",24);
         body.AddChild(title);
-        body.AddChild(new Label {Text="Experimental economic profile. Balance is provisional."});
+        body.AddChild(new Label {Text=TerritorialPreview
+            ?"Territorial economy + AI. Experimental, in memory only; no save/load."
+            :"Experimental economic profile. Balance is provisional.",AutowrapMode=TextServer.AutowrapMode.WordSmart});
         body.AddChild(new Label {Text="World seed (unsigned whole number)"});
         _newGameSeed=new LineEdit {Text="20261013",MaxLength=20};
         body.AddChild(_newGameSeed);
@@ -133,9 +147,17 @@ public partial class SuefLab : Control
         _newGameStart=new Button {Text="Start new game"};
         body.AddChild(_newGameStart);
         _newGameStart.Pressed+=StartConfiguredGame;
-        _continueGame=new Button {Text="Continue saved game",Disabled=!System.IO.File.Exists(SavePath)};
+        _continueGame=new Button {Text="Continue saved game",Disabled=TerritorialPreview || !System.IO.File.Exists(SavePath)};
         body.AddChild(_continueGame);
+        _continueGame.Visible=!TerritorialPreview;
         _continueGame.Pressed+=ContinueSavedGame;
+        var other=new Button {Text=TerritorialPreview?"Return to current candidate setup":"Open territorial economy preview (no save)"};
+        body.AddChild(other);
+        other.Pressed+=()=>{
+            var result=GetTree().ChangeSceneToFile(TerritorialPreview
+                ?"res://Scenes/SuefCandidate.tscn":"res://Scenes/SuefTerritorialPreview.tscn");
+            if(result!=Error.Ok)_newGameError.Text=$"Unable to open: {result}";
+        };
         var back=new Button {Text="Open legacy mode (new session)"};
         body.AddChild(back);
         back.Pressed+=()=>{
@@ -160,16 +182,25 @@ public partial class SuefLab : Control
             int physical=_newGameResolution.GetSelectedId();
             var recipe=new SuefCandidateRecipe(seed,physical,(int)_newGameCivilizations.Value);
             GD.Print($"GA_SUEF_RECJ3_CONFIG seed={seed} physical={physical} regional={physical/6} civilizations={recipe.Civilizations}");
-            _candidateGame=SuefCandidateGame.Start(recipe);
-            player=_candidateGame.Game.Player;
-            if(seed==20261013UL && physical==48 && recipe.Civilizations==7)
-                GD.Print("GA_SUEF_RECD10_CONFIG seed=20261013 crop_reference_micro=1562500 minerals=true sustainability=true experimental=true");
+            if(TerritorialPreview)
+            {
+                _territorialGame=SuefExperimentalStartup.TerritorialCandidate(seed,physical,recipe.Civilizations).Start();
+                player=_territorialGame.Player;
+                GD.Print($"GA_SUEF_TERRITORIAL_ENTRY seed={seed} physical={physical} owners={recipe.Civilizations} save=false");
+            }
+            else
+            {
+                _candidateGame=SuefCandidateGame.Start(recipe);
+                player=_candidateGame.Game.Player;
+                if(seed==20261013UL && physical==48 && recipe.Civilizations==7)
+                    GD.Print("GA_SUEF_RECD10_CONFIG seed=20261013 crop_reference_micro=1562500 minerals=true sustainability=true experimental=true");
+            }
         }
         catch(Exception e)
         {
             _newGameError.Text=e.Message;
             _newGameStart.Disabled=false;
-            if(_nutritionSmoke) Fail(e);
+            if(_nutritionSmoke || _territorialSmoke) Fail(e);
             return;
         }
         _newGameSetup.Hide();
@@ -180,7 +211,7 @@ public partial class SuefLab : Control
 
     private void ContinueSavedGame()
     {
-        if(_continueGame.Disabled || _newGameStart.Disabled) return;
+        if(TerritorialPreview || _continueGame.Disabled || _newGameStart.Disabled) return;
         _continueGame.Disabled=true;
         _newGameStart.Disabled=true;
         SuefCandidateGame loaded;
@@ -233,11 +264,60 @@ public partial class SuefLab : Control
         if(ApplicationCandidate) GD.Print("GA_SUEF_RECJ2_ENTRY explicit_scene=true candidate=true");
         ComposeShell();
         Refresh();
-        if(CalibrationCandidate && !_nutritionSmoke)
+        if(TerritorialPreview)
+            _status.Text="Territorial economy preview — in memory only. End turn to publish orders.";
+        else if(CalibrationCandidate && !_nutritionSmoke)
             _status.Text="Experimental economic calibration candidate. End turn to publish orders.";
         GD.Print($"GA_SUEF_LAB_READY turn={_state.Turn} workers={_state.Workers.Count} tiles={_map.Tiles.Count}");
-        if(_nutritionSmoke) Callable.From(RunNutritionSmoke).CallDeferred();
+        if(_territorialSmoke) Callable.From(RunTerritorialSmoke).CallDeferred();
+        else if(_nutritionSmoke) Callable.From(RunNutritionSmoke).CallDeferred();
         else if(_smoke) Callable.From(RunSmoke).CallDeferred();
+    }
+
+    private async void ExerciseTerritorialSetup()
+    {
+        try
+        {
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(!_continueGame.Disabled || _continueGame.Visible || _player is not null)
+                throw new InvalidOperationException("Territorial setup exposed a save or started prematurely.");
+            _newGameStart.EmitSignal(Button.SignalName.Pressed);
+        }
+        catch(Exception e){Fail(e);}
+    }
+
+    private async void RunTerritorialSmoke()
+    {
+        try
+        {
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            var game=_territorialGame??throw new InvalidOperationException("Missing territorial game.");
+            var session=game.Session;
+            if(session.CurrentProvider.TerritorialProduction is null || session.Current.Revision!=0UL ||
+                session.Current.Workers.Workers.Count!=7 || _player.CaptureContinuation().ExpansionRoster?.Requests.Count!=6)
+                throw new InvalidOperationException("Preview is not the real integrated territorial startup.");
+            bool atlas=_atlas;
+            _mapMode.EmitSignal(Button.SignalName.Pressed);
+            if(_atlas==atlas || _state.Turn!=0UL)throw new InvalidOperationException("Map mode changed native turn.");
+            _mapMode.EmitSignal(Button.SignalName.Pressed);
+            if(_atlas!=atlas)throw new InvalidOperationException("Map mode did not restore.");
+            for(int i=1;i<=6;i++)
+            {
+                _advance.EmitSignal(Button.SignalName.Pressed);
+                if(_state.Turn!=(ulong)i || session.Current.Revision!=(ulong)i || session.Accepted.Count!=i)
+                    throw new InvalidOperationException("End Turn did not publish exactly one native close.");
+            }
+            var workers=session.Current.Workers.Workers;
+            if(workers.Count<=7 || workers.Count(w=>w.Owner==_player.Owner)!=1)
+                throw new InvalidOperationException("Expected actual AI founder growth, not human automation.");
+            _economy.EmitSignal(Button.SignalName.Pressed);
+            if(!_economyDialog.Visible || _report?.History.Count!=6 || _state.Turn!=6UL ||
+                session.Current.Revision!=6UL || _saveGame is not null || _loadGame is not null)
+                throw new InvalidOperationException("Economic report or preview save boundary failed.");
+            GD.Print($"GA_SUEF_TERRITORIAL_PASS turn=6 workers={workers.Count} native=true map=true report=true save=false");
+            GetTree().Quit();
+        }
+        catch(Exception e){Fail(e);}
     }
 
     // Reuse the production theme, native stable slot layout and icons.
@@ -1205,7 +1285,7 @@ public partial class SuefLab : Control
     private void Execute(Action action)
     {
         try { action(); Refresh(); _status.Text=_moveArmed?"Move armed: right-click an adjacent known land tile.":"Accepted input. End turn to publish pending orders."; }
-        catch(Exception e) { _status.Text=e.Message; if(_smoke || _nutritionSmoke) GD.PushError("GA_SUEF_LAB_FAIL "+e); }
+        catch(Exception e) { _status.Text=e.Message; if(_smoke || _nutritionSmoke || _territorialSmoke) GD.PushError("GA_SUEF_LAB_FAIL "+e); }
     }
 
     private void Refresh()
@@ -2641,6 +2721,6 @@ public partial class SuefLab : Control
     {
         GD.PushError("GA_SUEF_LAB_FAIL "+e);
         if(_status is not null) _status.Text=e.Message;
-        if(_smoke || _nutritionSmoke) GetTree().Quit(1);
+        if(_smoke || _nutritionSmoke || _territorialSmoke) GetTree().Quit(1);
     }
 }

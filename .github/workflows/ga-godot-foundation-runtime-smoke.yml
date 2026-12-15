@@ -693,6 +693,17 @@ jobs:
           grep -q '^GA_SUEF_RECJ4C1_PASS pending_production=true ai_history=true next_turn_hash=true wrong_owner_rejected=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECJ4C2_PASS native_intent=true binary_roundtrip=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"; then exit 1; fi
+      - name: Run integrated territorial preview only
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-territorial'
+        shell: bash
+        run: |
+          set -euo pipefail
+          GA_FOUNDATION_GODOT_SMOKE=0 GA_SUEF_TERRITORIAL_SMOKE=1 \
+            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/SuefTerritorialPreview.tscn --quit-after 900 \
+            2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-territorial.log"
+          grep -q 'GA_SUEF_TERRITORIAL_ENTRY seed=20261013 physical=48 owners=7 save=false' "$RUNNER_TEMP/ga-godot/suef-territorial.log"
+          grep -Eq 'GA_SUEF_TERRITORIAL_PASS turn=6 workers=[89]|GA_SUEF_TERRITORIAL_PASS turn=6 workers=[1-9][0-9]+' "$RUNNER_TEMP/ga-godot/suef-territorial.log"
+          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-territorial.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'
         uses: actions/upload-artifact@v4
@@ -706,6 +717,7 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-lab.log
             ${{ runner.temp }}/ga-godot/suef-nutrition.log
             ${{ runner.temp }}/ga-godot/suef-mineral-nutrition.log
+            ${{ runner.temp }}/ga-godot/suef-territorial.log
             ${{ runner.temp }}/ga-godot/version.log
             ${{ runner.temp }}/ga-godot/import.log
             ${{ runner.temp }}/ga-godot/smoke.log
