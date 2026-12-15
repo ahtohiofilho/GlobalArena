@@ -167,8 +167,8 @@ internal sealed class SuefConsecutiveEconomicSession
         if(triggers==SuefAiGrowthTrigger.None) return new(triggers,null);
         // The aligned policy cannot evaluate competing gross proxies yet.
         // Suppress even their detached planners under this explicit profile.
-        if(_provider.LocalNutritionAllocationBudget.HasValue &&
-            (maxMigrationChecks>0 || maxProductiveChecks>0 || maxLogisticsChecks>0))
+        if(_provider.TerritorialProduction is not null || (_provider.LocalNutritionAllocationBudget.HasValue &&
+            (maxMigrationChecks>0 || maxProductiveChecks>0 || maxLogisticsChecks>0)))
             return new(triggers,new SuefAiGrowthAssessment(SuefAiGrowthEvidence.UnsupportedProfile,
                 Array.Empty<SuefAiBirthNodeEstimate>(),null,null,null));
         if(maxMigrationChecks==0 && maxProductiveChecks==0 && maxLogisticsChecks==0)
