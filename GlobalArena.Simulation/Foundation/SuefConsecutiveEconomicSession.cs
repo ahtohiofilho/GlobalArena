@@ -900,6 +900,45 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(this,prior,nodes,origins,rates,pairs,locations,searches,tolls);
     }
 
+    // Explicit opt-in collective host boundary. The forecast assumes no
+    // competing new commitments anywhere in the shared economy. Any actual
+    // manual order wins; defer the entire draft rather than submitting a
+    // stale subset or silently dropping the manual plan.
+    internal SuefTerritorialOccupationTurnReceipt AdvanceWithTerritorialOccupationDraft(
+        SuefTerritorialOccupationDraft draft,IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentNullException.ThrowIfNull(commands);
+        draft.RequireMatches(this);
+        var steps=commands.ToArray();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var services=serviceOrders?.ToArray()??Array.Empty<SuefPaidServiceOrder>();
+        var local=activityOrders?.ToArray()??Array.Empty<SuefLocalActivityOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
+        bool defer=steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
+            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
+            occupations.Length!=0 || growth.Length!=0 || reassessActive;
+        var automatic=defer?Array.Empty<SuefLocalOccupationOrder>():draft.Plan.ProposedOrders.ToArray();
+        // Recheck after enumeration, before handing orders to the existing
+        // authoritative proposal/replay/publication path.
+        draft.RequireMatches(this);
+        var publication=Advance(steps,ground,work,services,local,productive,productiveWork,
+            occupations.Concat(automatic),reassessActive,growth);
+        return new(publication,defer,Array.AsReadOnly(automatic));
+    }
+
     internal SuefFirstEconomicPublication Advance(IEnumerable<SuefFounderStep> commands,
         IEnumerable<SuefEdgeFundingOrder>? funding=null,
         IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
