@@ -168,6 +168,17 @@ internal enum SuefProvincialExpansionAutomationStatus { Deferred,BudgetLimited,B
 internal sealed record SuefProvincialExpansionAutomationReceipt(SuefProvincialExpansionAutomationStatus Status,
     SuefProvincialEconomicExpansionReceipt? Bare,SuefProvincialExpansionInvestmentExecution? Investment);
 
-internal enum SuefProvincialExpansionTurnStatus { ExplicitOrders,Disabled,UnsupportedOpening,Ranked }
+internal sealed record SuefProvincialExpansionInvestmentPlan(SuefFounderStep Candidate,
+    PhysicalWorkerId Builder,FoundationProductiveTarget Target,
+    ulong LogisticsMoneyMicro,ulong ProductiveMoneyMicro,int MaxDetachedCloses);
+internal sealed record SuefProvincialExpansionCommitment(SuefProvincialExpansionInvestmentExecution Execution,
+    SuefFirstEconomicPublication Opening);
+
+internal enum SuefProvincialExpansionTurnStatus
+{
+    ExplicitOrders,Disabled,UnsupportedOpening,CommitmentAdvanced,CommitmentDeferred,Ranked
+}
 internal sealed record SuefProvincialExpansionTurn(SuefProvincialExpansionTurnStatus Status,
-    SuefFirstEconomicPublication Publication,SuefRankedProvincialExpansionReceipt? Ranking);
+    SuefFirstEconomicPublication Publication,SuefProvincialExpansionRanking? Ranking,
+    SuefProvincialExpansionAutomationReceipt? Automation=null,
+    SuefProvincialExpansionCommitment? Commitment=null);
