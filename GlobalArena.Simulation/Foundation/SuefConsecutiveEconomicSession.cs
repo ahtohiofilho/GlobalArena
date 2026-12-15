@@ -1201,42 +1201,100 @@ internal sealed class SuefConsecutiveEconomicSession
         bool manualCommitmentsPending=false)
     {
         ArgumentNullException.ThrowIfNull(execution);
-        if(!ReferenceEquals(expectedOpening,_previous) || !ReferenceEquals(expectedOpening.State,Current) ||
-            !Accepted.Any(p=>ReferenceEquals(p,execution.Publication)))
-            throw new InvalidOperationException("Require accepted expansion execution and current opening.");
+        RequireExpansionContinuationOpening(expectedOpening);
+        if(!_accepted.Any(p=>ReferenceEquals(p,execution.Publication)))
+            throw new InvalidOperationException("Require accepted expansion execution.");
         if(manualCommitmentsPending)
             return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Deferred);
+        var identity=CaptureProvincialExpansionCommitmentIdentity(execution);
+        return identity is null
+            ?SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Complete)
+            :PrepareProvincialExpansionContinuation(identity,expectedOpening);
+    }
+
+    private void RequireExpansionContinuationOpening(SuefFirstEconomicPublication expectedOpening)
+    {
+        if(!ReferenceEquals(expectedOpening,_previous) || !ReferenceEquals(expectedOpening.State,Current))
+            throw new InvalidOperationException("Require current accepted expansion opening.");
+    }
+
+    internal SuefProvincialExpansionCommitmentIdentity? CaptureProvincialExpansionCommitmentIdentity(
+        SuefProvincialExpansionInvestmentExecution execution)
+    {
+        ArgumentNullException.ThrowIfNull(execution);
+        if(!_accepted.Any(p=>ReferenceEquals(p,execution.Publication)))
+            throw new InvalidOperationException("Require accepted expansion execution.");
         if(execution.Review.Comparison is not { } c ||
             execution.Strategy is SuefProvincialExpansionStrategy.Stay or SuefProvincialExpansionStrategy.Bare)
-            return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Complete);
+            return null;
         var step=c.Bare.Step;
+        bool ground=execution.Strategy is SuefProvincialExpansionStrategy.Logistics or SuefProvincialExpansionStrategy.Combined;
+        bool productive=execution.Strategy is SuefProvincialExpansionStrategy.Productive or SuefProvincialExpansionStrategy.Combined;
+        var state=execution.Publication.State;
+        ulong? groundId=ground?state.Constructions.Projects.Single(p=>
+            p.Edge==c.Logistics.Funding.Edge && p.Investor==step.Owner && !p.SuefRiverBank.HasValue).Id:null;
+        ulong? productiveId=productive?state.ProductiveInfrastructure.Projects.Single(p=>
+            p.Target==c.Productive.Funding.Target && p.Investor==step.Owner).Id:null;
+        return new(execution.Publication.Hash,step,ground?c.Logistics.Builder:null,groundId,productiveId);
+    }
+
+    // Resolve against replayed accepted history, not object identity from a
+    // detached forecast. Validate the actual first-close funding witness and
+    // source census before any labor can be submitted.
+    internal SuefProvincialExpansionContinuationPlan PrepareProvincialExpansionContinuation(
+        SuefProvincialExpansionCommitmentIdentity identity,SuefFirstEconomicPublication expectedOpening)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        RequireExpansionContinuationOpening(expectedOpening);
+        int index=_accepted.FindIndex(p=>p.Hash==identity.FundingHash);
+        if(index<0 || (!identity.GroundProjectId.HasValue && !identity.ProductiveProjectId.HasValue) ||
+            identity.GroundProjectId.HasValue!=identity.GroundBuilder.HasValue)
+            throw new InvalidOperationException("Invalid expansion funding identity.");
+        var publication=_accepted[index];
+        var source=index==0?_opening.Current:_accepted[index-1].State;
+        var step=identity.Step;
+        if(!publication.Witness.Commands.Contains(step) ||
+            !source.Workers.Workers.Any(w=>w.Id==step.Worker && w.Owner==step.Owner &&
+                w.TacticalTileId==step.Origin))
+            throw new InvalidOperationException("Expansion identity does not match accepted movement.");
         var groundWork=new List<FoundationConstructionWorkerAssignment>();
         var productiveWork=new List<FoundationProductiveWorkerAssignment>();
         bool pendingWork=false;
-        if(execution.Strategy is SuefProvincialExpansionStrategy.Logistics or SuefProvincialExpansionStrategy.Combined)
+        if(identity.GroundProjectId is { } groundId && identity.GroundBuilder is { } builderId)
         {
-            var funded=execution.Publication.State.Constructions.Projects.Single(p=>
-                p.Edge==c.Logistics.Funding.Edge && p.Investor==step.Owner && !p.SuefRiverBank.HasValue);
-            var project=Current.Constructions.Projects.Single(p=>p.Id==funded.Id);
-            if(project.Edge!=funded.Edge || project.Investor!=funded.Investor ||
+            var funded=publication.State.Constructions.Projects.SingleOrDefault(p=>p.Id==groundId);
+            var project=Current.Constructions.Projects.SingleOrDefault(p=>p.Id==groundId);
+            var crossing=KnownGroundCrossings(step.Owner).Any(c=>funded is not null && c.Edge==funded.Edge &&
+                (c.A==step.Origin && c.B==step.Target || c.B==step.Origin && c.A==step.Target));
+            if(funded is null || project is null || funded.Investor!=step.Owner || funded.SuefRiverBank.HasValue ||
+                !crossing || source.Constructions.Projects.Any(p=>p.Id==groundId) ||
+                !publication.Witness.Funding.Any(o=>o.Investor==step.Owner && o.Edge==funded.Edge &&
+                    !o.RiverBank.HasValue && o.MoneyMicro==funded.FundedMoneyMicro) ||
+                !source.Workers.Workers.Any(w=>w.Id==builderId && w.Id!=step.Worker &&
+                    w.Owner==step.Owner && w.TacticalTileId==step.Origin &&
+                    w.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
+                project.Edge!=funded.Edge || project.Investor!=funded.Investor ||
                 project.FundedMoneyMicro!=funded.FundedMoneyMicro)
                 throw new InvalidOperationException("Expansion ground commitment changed.");
             if(!project.IsActivated)
             {
                 pendingWork=true;
-                var builder=Current.Workers.Workers.SingleOrDefault(w=>w.Id==c.Logistics.Builder);
+                var builder=Current.Workers.Workers.SingleOrDefault(w=>w.Id==builderId);
                 if(builder is null || builder.Owner!=step.Owner || builder.TacticalTileId!=step.Origin ||
                     builder.Activity==PhysicalWorkerActivity.Traveling)
                     return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Deferred);
-                groundWork.Add(new(c.Logistics.Builder,project.Id));
+                groundWork.Add(new(builderId,project.Id));
             }
         }
-        if(execution.Strategy is SuefProvincialExpansionStrategy.Productive or SuefProvincialExpansionStrategy.Combined)
+        if(identity.ProductiveProjectId is { } productiveId)
         {
-            var funded=execution.Publication.State.ProductiveInfrastructure.Projects.Single(p=>
-                p.Target==c.Productive.Funding.Target && p.Investor==step.Owner);
-            var project=Current.ProductiveInfrastructure.Projects.Single(p=>p.Id==funded.Id);
-            if(project.Target!=funded.Target || project.Investor!=funded.Investor ||
+            var funded=publication.State.ProductiveInfrastructure.Projects.SingleOrDefault(p=>p.Id==productiveId);
+            var project=Current.ProductiveInfrastructure.Projects.SingleOrDefault(p=>p.Id==productiveId);
+            if(funded is null || project is null || funded.Investor!=step.Owner || funded.Target.Node!=step.Target ||
+                source.ProductiveInfrastructure.Projects.Any(p=>p.Id==productiveId) ||
+                !publication.Witness.ProductiveFunding.Any(o=>o.Investor==step.Owner &&
+                    o.Target==funded.Target && o.MoneyMicro==funded.FundedMoneyMicro) ||
+                project.Target!=funded.Target || project.Investor!=funded.Investor ||
                 project.FundedMoneyMicro!=funded.FundedMoneyMicro)
                 throw new InvalidOperationException("Expansion productive commitment changed.");
             if(!project.IsActivated)

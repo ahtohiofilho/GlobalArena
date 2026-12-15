@@ -193,6 +193,12 @@ internal sealed record SuefProvincialExpansionInvestmentSizes(
     internal bool IsValid=>LogisticsMoneyMicro>0UL && ProductiveMoneyMicro>0UL && MaxDetachedCloses>=0;
 }
 
+// Compact continuation identity: references only accepted funding and
+// existing native projects. No detached scenario or treasury in a save.
+internal sealed record SuefProvincialExpansionCommitmentIdentity(
+    WorldStateHash FundingHash,SuefFounderStep Step,PhysicalWorkerId? GroundBuilder,
+    ulong? GroundProjectId,ulong? ProductiveProjectId);
+
 internal sealed record SuefProvincialExpansionCommitment(SuefProvincialExpansionInvestmentExecution Execution,
     SuefFirstEconomicPublication Opening);
 

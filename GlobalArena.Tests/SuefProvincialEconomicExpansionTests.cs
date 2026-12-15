@@ -102,6 +102,9 @@ public sealed class SuefProvincialEconomicExpansionTests
         // construction, commissioning and exact four-close cash accounting.
         var funded=session.ForkForDiagnostics();
         var groundId=1UL;var productiveId=1UL;
+        SuefProvincialExpansionCommitmentIdentity? identity=null;
+        var replay=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        Assert.Equal(opening.Hash,replay.AdvanceVerified(opening.Witness).Hash);
         for(int i=0;i<4;i++)
         {
             var state=funded.Current;
@@ -119,7 +122,29 @@ public sealed class SuefProvincialEconomicExpansionTests
                 productiveConstruction:productivePending && local?new[]{new FoundationProductiveWorkerAssignment(step.Worker,productiveId)}:
                     Array.Empty<FoundationProductiveWorkerAssignment>());
             Assert.Equal(comparison.Combined[i].Close.Hash,close.Hash);
+            var restored=replay.AdvanceVerified(close.Witness);
+            Assert.Equal(close.Hash,restored.Hash);
+            if(i==0)
+            {
+                // Test the compact identity on the funded arm without
+                // pretending that the selector necessarily chose it.
+                var fundedExecution=new SuefProvincialExpansionInvestmentExecution(
+                    execution.Review,SuefProvincialExpansionStrategy.Combined,close);
+                identity=funded.CaptureProvincialExpansionCommitmentIdentity(fundedExecution);
+                Assert.NotNull(identity);
+                Assert.Throws<InvalidOperationException>(()=>replay.PrepareProvincialExpansionContinuation(
+                    identity! with {GroundProjectId=999UL},restored));
+                Assert.Throws<InvalidOperationException>(()=>replay.PrepareProvincialExpansionContinuation(
+                    identity! with {FundingHash=opening.Hash},restored));
+            }
+            var originalPlan=funded.PrepareProvincialExpansionContinuation(identity!,close);
+            var restoredPlan=replay.PrepareProvincialExpansionContinuation(identity!,restored);
+            Assert.Equal(originalPlan.Status,restoredPlan.Status);
+            Assert.Equal(originalPlan.Ground.ToArray(),restoredPlan.Ground.ToArray());
+            Assert.Equal(originalPlan.Productive.ToArray(),restoredPlan.Productive.ToArray());
         }
+        Assert.Equal(SuefProvincialExpansionContinuationPlanStatus.Complete,
+            replay.PrepareProvincialExpansionContinuation(identity!,replay.LatestAccepted!).Status);
         Assert.True(Assert.Single(funded.Current.Constructions.Projects).IsActivated);
         Assert.True(Assert.Single(funded.Current.ProductiveInfrastructure.Projects).IsActivated);
         Assert.True(comparison.Arrived);
