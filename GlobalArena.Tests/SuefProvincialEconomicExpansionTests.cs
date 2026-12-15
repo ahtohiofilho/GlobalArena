@@ -119,6 +119,14 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(SuefProvincialExpansionStrategy.Stay,denied.Strategy);
         Assert.Equal(SuefProvincialExpansionInvestmentStatus.BudgetExceeded,denied.Review.Status);
         Assert.Equal(comparison.Stay.Turns[0].Hash,denied.Publication.Hash);
+        var deferred=deniedSession.ContinueProvincialExpansionInvestment(denied,denied.Publication,true);
+        Assert.Equal(SuefProvincialExpansionContinuationStatus.Deferred,deferred.Status);
+        Assert.Null(deferred.Publication);
+        var complete=deniedSession.ContinueProvincialExpansionInvestment(denied,denied.Publication);
+        Assert.Equal(SuefProvincialExpansionContinuationStatus.Complete,complete.Status);
+        Assert.Null(complete.Publication);
+        Assert.Same(denied.Publication,deniedSession.LatestAccepted);
+        Assert.Throws<InvalidOperationException>(()=>session.ContinueProvincialExpansionInvestment(denied,accepted));
         Assert.Same(accepted,session.LatestAccepted);
         Assert.Equal(comparison.CrossingDurationMicro,preview.CrossingDurationMicro);
         if(SuefProvincialEconomicExpansion.CanArriveWithin(preview.CrossingDurationMicro,4))

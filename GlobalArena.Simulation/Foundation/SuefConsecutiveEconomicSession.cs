@@ -911,6 +911,74 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(review,strategy,publication);
     }
 
+    // Continue only the projects actually funded by the accepted first close.
+    // The caller retains this receipt; no new funding or hidden persistent state.
+    internal SuefProvincialExpansionContinuation ContinueProvincialExpansionInvestment(
+        SuefProvincialExpansionInvestmentExecution execution,
+        SuefFirstEconomicPublication expectedOpening,
+        bool manualCommitmentsPending=false)
+    {
+        ArgumentNullException.ThrowIfNull(execution);
+        if(!ReferenceEquals(expectedOpening,_previous) || !ReferenceEquals(expectedOpening.State,Current) ||
+            !Accepted.Any(p=>ReferenceEquals(p,execution.Publication)))
+            throw new InvalidOperationException("Require accepted expansion execution and current opening.");
+        if(manualCommitmentsPending)
+            return new(SuefProvincialExpansionContinuationStatus.Deferred,null);
+        if(execution.Review.Comparison is not { } c ||
+            execution.Strategy is SuefProvincialExpansionStrategy.Stay or SuefProvincialExpansionStrategy.Bare)
+            return new(SuefProvincialExpansionContinuationStatus.Complete,null);
+        var step=c.Bare.Step;
+        var groundWork=new List<FoundationConstructionWorkerAssignment>();
+        var productiveWork=new List<FoundationProductiveWorkerAssignment>();
+        bool pendingWork=false;
+        if(execution.Strategy is SuefProvincialExpansionStrategy.Logistics or SuefProvincialExpansionStrategy.Combined)
+        {
+            var funded=execution.Publication.State.Constructions.Projects.Single(p=>
+                p.Edge==c.Logistics.Funding.Edge && p.Investor==step.Owner && !p.SuefRiverBank.HasValue);
+            var project=Current.Constructions.Projects.Single(p=>p.Id==funded.Id);
+            if(project.Edge!=funded.Edge || project.Investor!=funded.Investor ||
+                project.FundedMoneyMicro!=funded.FundedMoneyMicro)
+                throw new InvalidOperationException("Expansion ground commitment changed.");
+            if(!project.IsActivated)
+            {
+                pendingWork=true;
+                var builder=Current.Workers.Workers.SingleOrDefault(w=>w.Id==c.Logistics.Builder);
+                if(builder is null || builder.Owner!=step.Owner || builder.TacticalTileId!=step.Origin ||
+                    builder.Activity==PhysicalWorkerActivity.Traveling)
+                    return new(SuefProvincialExpansionContinuationStatus.Deferred,null);
+                groundWork.Add(new(c.Logistics.Builder,project.Id));
+            }
+        }
+        if(execution.Strategy is SuefProvincialExpansionStrategy.Productive or SuefProvincialExpansionStrategy.Combined)
+        {
+            var funded=execution.Publication.State.ProductiveInfrastructure.Projects.Single(p=>
+                p.Target==c.Productive.Funding.Target && p.Investor==step.Owner);
+            var project=Current.ProductiveInfrastructure.Projects.Single(p=>p.Id==funded.Id);
+            if(project.Target!=funded.Target || project.Investor!=funded.Investor ||
+                project.FundedMoneyMicro!=funded.FundedMoneyMicro)
+                throw new InvalidOperationException("Expansion productive commitment changed.");
+            if(!project.IsActivated)
+            {
+                pendingWork=true;
+                var worker=Current.Workers.Workers.SingleOrDefault(w=>w.Id==step.Worker);
+                if(worker is null || worker.Owner!=step.Owner)
+                    return new(SuefProvincialExpansionContinuationStatus.Deferred,null);
+                var journey=Current.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==step.Worker);
+                if(journey is not null)
+                {
+                    if(journey.RemainingMicro<1_000_000UL)
+                        productiveWork.Add(new(step.Worker,project.Id));
+                }
+                else if(worker.TacticalTileId==step.Target)
+                    productiveWork.Add(new(step.Worker,project.Id));
+                else return new(SuefProvincialExpansionContinuationStatus.Deferred,null);
+            }
+        }
+        if(!pendingWork)return new(SuefProvincialExpansionContinuationStatus.Complete,null);
+        return new(SuefProvincialExpansionContinuationStatus.Advanced,
+            Advance(Array.Empty<SuefFounderStep>(),construction:groundWork,productiveConstruction:productiveWork));
+    }
+
     // Five matched alternatives with one shared baseline pair. Combined
     // funding must fit the same opening treasury, not two separate budgets.
     internal SuefColonizationCombinedComparison CompareAdjacentColonizationWithCombined(
