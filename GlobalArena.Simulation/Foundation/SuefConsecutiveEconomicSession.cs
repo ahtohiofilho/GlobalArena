@@ -756,6 +756,103 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(shortlist,funded,bare);
     }
 
+    // Explicit single-owner opt-in. Recompute selection on the current
+    // accepted opening; no caller-supplied review can authorize spending.
+    // Publish only the first verified native close of the winning arm.
+    internal SuefStrategicExpansionExecution AdvanceWithStrategicExpansion(
+        SuefStrategicExpansionPolicy policy,int horizonTurns,int maxQuotes,
+        System.Numerics.BigInteger marginScaled,int maxDetachedCloses,
+        SuefStrategicExpansionInvestmentPolicy investment,ulong logisticsMoneyMicro,
+        ulong productiveMoneyMicro)
+    {
+        var selection=SelectStrategicExpansionWithInvestments(policy,horizonTurns,maxQuotes,
+            marginScaled,maxDetachedCloses,investment,logisticsMoneyMicro,productiveMoneyMicro);
+        var strategy=selection.Strategy;
+        var route=selection.Selected;
+        if(route is null || strategy is null)
+        {
+            var baseline=selection.Investment?.Comparison?.Bare.Stay ??
+                selection.Investment?.RouteComparison?.Bare.Stay ?? selection.Bare?.Stay;
+            var stay=PublishStrategicFirstClose(Array.Empty<SuefFounderStep>(),baseline?.Turns[0].Hash);
+            return new(selection,stay,null);
+        }
+        bool ground=strategy is SuefProvincialExpansionStrategy.Logistics or SuefProvincialExpansionStrategy.Combined;
+        bool productive=strategy is SuefProvincialExpansionStrategy.Productive or SuefProvincialExpansionStrategy.Combined;
+        SuefEdgeFundingOrder? groundFunding=null;
+        SuefProductiveFundingOrder? productiveFunding=null;
+        PhysicalWorkerId? builder=null;
+        int groundHop=0;
+        WorldStateHash expected;
+        if(selection.Investment?.Comparison is { } adjacent)
+        {
+            if(ground){groundFunding=adjacent.Logistics.Funding;builder=adjacent.Logistics.Builder;groundHop=1;}
+            if(productive)productiveFunding=adjacent.Productive.Funding;
+            expected=strategy switch
+            {
+                SuefProvincialExpansionStrategy.Bare=>adjacent.Bare.Expand.Turns[0].Hash,
+                SuefProvincialExpansionStrategy.Logistics=>adjacent.Logistics.Invested[0].Close.Hash,
+                SuefProvincialExpansionStrategy.Productive=>adjacent.Productive.Invested[0].Close.Hash,
+                SuefProvincialExpansionStrategy.Combined=>adjacent.Combined[0].Close.Hash,
+                _=>throw new InvalidOperationException("Unknown strategic strategy.")
+            };
+        }
+        else if(selection.Investment?.RouteComparison is { } multi)
+        {
+            if(ground){groundFunding=multi.GroundFunding;builder=multi.Builder;groundHop=multi.GroundHop;}
+            if(productive)productiveFunding=multi.ProductiveFunding;
+            expected=strategy switch
+            {
+                SuefProvincialExpansionStrategy.Bare=>multi.Bare.Expand!.Turns[0].Hash,
+                SuefProvincialExpansionStrategy.Logistics=>multi.Logistics[0].Close.Hash,
+                SuefProvincialExpansionStrategy.Productive=>multi.Productive[0].Close.Hash,
+                SuefProvincialExpansionStrategy.Combined=>multi.Combined[0].Close.Hash,
+                _=>throw new InvalidOperationException("Unknown strategic route strategy.")
+            };
+        }
+        else if(strategy==SuefProvincialExpansionStrategy.Bare && selection.Bare?.Expand is { } bare)
+            expected=bare.Turns[0].Hash;
+        else throw new InvalidOperationException("Strategic selection lacks native evidence.");
+        if(ground!=(groundFunding is not null) || productive!=(productiveFunding is not null))
+            throw new InvalidOperationException("Strategic funding evidence does not match selected strategy.");
+        ulong? groundId=ground?(Current.Constructions.Projects.Count==0?1UL:
+            checked(Current.Constructions.Projects.Max(p=>p.Id)+1UL)):null;
+        ulong? productiveId=productive?(Current.ProductiveInfrastructure.Projects.Count==0?1UL:
+            checked(Current.ProductiveInfrastructure.Projects[^1].Id+1UL)):null;
+        var publication=PublishStrategicFirstClose(new[]{route.FirstStep},expected,
+            groundFunding is not null?new[]{groundFunding}:Array.Empty<SuefEdgeFundingOrder>(),
+            ground && groundHop==1?new[]{new FoundationConstructionWorkerAssignment(builder!.Value,groundId!.Value)}:
+                Array.Empty<FoundationConstructionWorkerAssignment>(),
+            productiveFunding is not null?new[]{productiveFunding}:Array.Empty<SuefProductiveFundingOrder>(),
+            productive && route.Hops==1 && route.FirstCrossingDurationMicro<1_000_000UL?
+                new[]{new FoundationProductiveWorkerAssignment(route.FirstStep.Worker,productiveId!.Value)}:
+                Array.Empty<FoundationProductiveWorkerAssignment>());
+        var worker=publication.State.Workers.Workers.Single(w=>w.Id==route.FirstStep.Worker);
+        bool complete=worker.TacticalTileId==route.Destination &&
+            !publication.State.EdgeTravels.Pending.Any(p=>p.Worker==worker.Id) &&
+            (!ground || publication.State.Constructions.Projects.Single(p=>p.Id==groundId).IsActivated) &&
+            (!productive || publication.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==productiveId).IsActivated);
+        return new(selection,publication,complete?null:
+            new(route,publication.Hash,strategy.Value,groundHop,builder,groundId,productiveId));
+    }
+
+    // Compare the proposal's publication hash before adopting anything.
+    // Native replay/verification is still the only publication authority.
+    private SuefFirstEconomicPublication PublishStrategicFirstClose(SuefFounderStep[] commands,
+        WorldStateHash? expected,SuefEdgeFundingOrder[]? funding=null,
+        FoundationConstructionWorkerAssignment[]? construction=null,
+        SuefProductiveFundingOrder[]? productiveFunding=null,
+        FoundationProductiveWorkerAssignment[]? productiveConstruction=null)
+    {
+        if(!expected.HasValue)return Advance(commands);
+        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,
+            _settlement,_policy,_previous,funding:funding,construction:construction,
+            productiveFunding:productiveFunding,productiveConstruction:productiveConstruction);
+        var reading=SuefFirstEconomicPublication.PublishVerified(proposal);
+        if(reading.Hash!=expected.Value)
+            throw new InvalidOperationException("Strategic first close diverged from selected native arm.");
+        return AdvanceVerified(proposal.Witness);
+    }
+
     private SuefStrategicExpansionCandidate RequireStrategicReviewRoute(
         SuefStrategicExpansionPolicy policy,SuefStrategicExpansionCandidate candidate)
     {

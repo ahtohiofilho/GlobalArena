@@ -131,3 +131,12 @@ internal sealed record SuefStrategicExpansionInvestmentSelection(
     internal int DetachedClosesUsed=>Investment is {Status:SuefStrategicExpansionInvestmentStatus.Reviewed}?Investment.DetachedCloseBound:
         Bare is {Stay:not null,Expand:not null}?Bare.DetachedCloseBound:0;
 }
+
+// Compact identity of an actually accepted first close. Further work
+// must revalidate accepted history and the native project ledgers.
+internal sealed record SuefStrategicExpansionCommitment(SuefStrategicExpansionCandidate Candidate,
+    WorldStateHash FirstCloseHash,SuefProvincialExpansionStrategy Strategy,
+    int GroundHop,PhysicalWorkerId? Builder,ulong? GroundProjectId,ulong? ProductiveProjectId);
+
+internal sealed record SuefStrategicExpansionExecution(SuefStrategicExpansionInvestmentSelection Selection,
+    SuefFirstEconomicPublication Publication,SuefStrategicExpansionCommitment? Commitment);

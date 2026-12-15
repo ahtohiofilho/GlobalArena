@@ -258,6 +258,27 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Null(noCandidate.Bare);
         Assert.Equal(0,noCandidate.DetachedClosesUsed);
 
+        // No budget and an intentionally high margin must produce exactly
+        // one native stay close, never a hidden relocation or debit.
+        var noBudgetLive=session.ForkForDiagnostics();
+        var ordinary=session.ForkForDiagnostics().Advance(empty);
+        var noBudgetTurn=noBudgetLive.AdvanceWithStrategicExpansion(adjacentPolicy,4,40,
+            BigInteger.Zero,7,investment,1UL,1UL);
+        Assert.Null(noBudgetTurn.Selection.Strategy);
+        Assert.Null(noBudgetTurn.Commitment);
+        Assert.Equal(ordinary.Hash,noBudgetTurn.Publication.Hash);
+        Assert.Equal(session.Accepted.Count+1,noBudgetLive.Accepted.Count);
+        var stayLive=session.ForkForDiagnostics();
+        var stayTurn=stayLive.AdvanceWithStrategicExpansion(adjacentPolicy,4,40,
+            BigInteger.One<<120,20,investment,1UL,1UL);
+        Assert.Equal(SuefProvincialExpansionStrategy.Stay,stayTurn.Selection.Strategy);
+        Assert.Null(stayTurn.Commitment);
+        Assert.Equal(ordinary.Hash,stayTurn.Publication.Hash);
+        Assert.Empty(stayTurn.Publication.Witness.Commands);
+        Assert.Empty(stayTurn.Publication.Witness.Funding);
+        Assert.Empty(stayTurn.Publication.Witness.ProductiveFunding);
+        Assert.Same(opening,session.LatestAccepted);
+
         // Build a distinct real two-hop boundary fixture. The previous
         // out-and-back route crossed the regional boundary and could retain
         // the destination's sticky region on return, making that province
@@ -356,6 +377,45 @@ public sealed class SuefProvincialEconomicExpansionTests
         var invalidHop=explored.ReviewStrategicExpansionWithInvestments(multiPolicy,multiRoute,
             investment,1UL,1UL,8,BigInteger.Zero,40,trialGroundHop:3);
         Assert.Equal(SuefStrategicExpansionInvestmentStatus.UnsupportedRoute,invalidHop.Status);
+
+        // Actual economic choice, not a forced synthetic winning receipt.
+        // Compare the first accepted close against the selected native arm.
+        var live=explored.ForkForDiagnostics();
+        var execution=live.AdvanceWithStrategicExpansion(multiPolicy,8,40,BigInteger.Zero,40,investment,1UL,1UL);
+        var selection=execution.Selection;
+        Assert.Equal(explored.Accepted.Count+1,live.Accepted.Count);
+        Assert.Same(execution.Publication,live.LatestAccepted);
+        var chosenStrategy=selection.Strategy;
+        if(selection.Selected is { } chosenRoute)
+        {
+            Assert.Equal(chosenRoute.FirstStep,Assert.Single(execution.Publication.Witness.Commands));
+            var actual=execution.Publication.State.Workers.Workers.Single(w=>w.Id==chosenRoute.FirstStep.Worker);
+            var g=chosenStrategy is SuefProvincialExpansionStrategy.Logistics or SuefProvincialExpansionStrategy.Combined;
+            var p=chosenStrategy is SuefProvincialExpansionStrategy.Productive or SuefProvincialExpansionStrategy.Combined;
+            Assert.Equal(g?1:0,execution.Publication.Witness.Funding.Count);
+            Assert.Equal(p?1:0,execution.Publication.Witness.ProductiveFunding.Count);
+            bool completed=actual.TacticalTileId==chosenRoute.Destination &&
+                !execution.Publication.State.EdgeTravels.Pending.Any(j=>j.Worker==actual.Id) &&
+                execution.Publication.State.Constructions.Projects.All(x=>x.IsActivated) &&
+                execution.Publication.State.ProductiveInfrastructure.Projects.All(x=>x.IsActivated);
+            Assert.Equal(!completed,execution.Commitment is not null);
+            if(execution.Commitment is { } commitment)
+            {
+                Assert.Equal(execution.Publication.Hash,commitment.FirstCloseHash);
+                Assert.Equal(chosenStrategy,commitment.Strategy);
+                Assert.Equal(g,commitment.GroundProjectId.HasValue);
+                Assert.Equal(p,commitment.ProductiveProjectId.HasValue);
+            }
+        }
+        else
+        {
+            Assert.Null(execution.Commitment);
+            Assert.Empty(execution.Publication.Witness.Commands);
+            Assert.Empty(execution.Publication.Witness.Funding);
+            Assert.Empty(execution.Publication.Witness.ProductiveFunding);
+            Assert.Equal(explored.ForkForDiagnostics().Advance(empty).Hash,execution.Publication.Hash);
+        }
+        _output.WriteLine($"PE7D1 RESULT strategy={chosenStrategy} selected={selection.Selected is not null} commitment={execution.Commitment is not null}");
         Assert.Same(back,explored.LatestAccepted);
         Assert.Empty(explored.Current.Constructions.Projects);
         Assert.Empty(explored.Current.ProductiveInfrastructure.Projects);
