@@ -725,6 +725,37 @@ internal sealed class SuefConsecutiveEconomicSession
     }
 
 
+    // Integrate the cheap shortlist with the existing native investment
+    // reference. Never replace its chosen route with an easier funded site,
+    // or exhaust the budget by first running a separate bare comparison.
+    internal SuefStrategicExpansionInvestmentSelection SelectStrategicExpansionWithInvestments(
+        SuefStrategicExpansionPolicy policy,int horizonTurns,int maxQuotes,
+        System.Numerics.BigInteger marginScaled,int maxDetachedCloses,
+        SuefStrategicExpansionInvestmentPolicy investment,ulong logisticsMoneyMicro,
+        ulong productiveMoneyMicro)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(investment);
+        if(investment.Owner!=policy.Owner || horizonTurns is <1 or >8 || maxQuotes<0 ||
+            marginScaled.Sign<0 || maxDetachedCloses<0 ||
+            logisticsMoneyMicro==0UL || productiveMoneyMicro==0UL)
+            throw new ArgumentException("Require matching strategic owner, positive trial sizes and bounded review.");
+        var opening=Current;
+        var accepted=_previous;
+        var shortlist=RankStrategicExpansion(policy,horizonTurns,maxQuotes);
+        if(shortlist.Preferred is not { } candidate)
+            return new(shortlist,null,null);
+        var funded=ReviewStrategicExpansionWithInvestments(policy,candidate,investment,
+            logisticsMoneyMicro,productiveMoneyMicro,horizonTurns,marginScaled,maxDetachedCloses);
+        // Every non-reviewed funded outcome precedes detached simulation.
+        // Preserve the refusal evidence and fall back only on this route.
+        var bare=funded.Status==SuefStrategicExpansionInvestmentStatus.Reviewed?null:
+            ReviewStrategicExpansion(policy,candidate,horizonTurns,marginScaled,maxDetachedCloses);
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Strategic selection changed accepted opening.");
+        return new(shortlist,funded,bare);
+    }
+
     private SuefStrategicExpansionCandidate RequireStrategicReviewRoute(
         SuefStrategicExpansionPolicy policy,SuefStrategicExpansionCandidate candidate)
     {
