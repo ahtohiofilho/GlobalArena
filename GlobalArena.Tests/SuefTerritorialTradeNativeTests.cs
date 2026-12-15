@@ -737,12 +737,12 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.True(multiH.Sign>0);
         Assert.Equal(foreignFoodMicro,forecastNutrition.Intake.Where(i=>i.Worker==founder.Id)
             .Aggregate(0UL,(sum,i)=>checked(sum+i.ConsumedMicro)));
-        foreach(var worker in multiActual.State.Workers.Workers)
+        foreach(var resident in multiActual.State.Workers.Workers)
         {
-            var predicted=forecastNutrition.Records.Single(h=>h.Worker==worker.Id);
-            Assert.Equal(worker.Owner,predicted.Owner);
+            var predicted=forecastNutrition.Records.Single(h=>h.Worker==resident.Id);
+            Assert.Equal(resident.Owner,predicted.Owner);
             Assert.Equal(predicted.EfficiencyMicro,multiActual.State.HumanEfficiency!.ReadProductionEfficiency(
-                worker,multiActual.State.Revision));
+                resident,multiActual.State.Revision));
         }
         var allInternational=multiActual.Witness.Lines.Where(l=>l.Seller!=l.Buyer).ToArray();
         Assert.NotEmpty(allInternational);
