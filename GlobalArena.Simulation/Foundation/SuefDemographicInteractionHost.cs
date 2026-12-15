@@ -64,6 +64,7 @@ internal sealed class SuefDemographicInteractionHost
         before.ProductiveMoneyMicro!=next.ProductiveMoneyMicro || before.MaxProductiveChecks!=next.MaxProductiveChecks ||
         before.LogisticsMoneyMicro!=next.LogisticsMoneyMicro || before.MaxLogisticsChecks!=next.MaxLogisticsChecks ||
         before.LocalSurplusGrowth!=next.LocalSurplusGrowth ||
+        before.EnableTerritorialBootstrap!=next.EnableTerritorialBootstrap ||
         !(before.Alternatives??Array.Empty<FoundationEconomicOpportunityQuote>())
             .SequenceEqual(next.Alternatives??Array.Empty<FoundationEconomicOpportunityQuote>());
 
