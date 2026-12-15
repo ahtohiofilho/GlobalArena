@@ -26,6 +26,16 @@ internal sealed record SuefProvincialEconomicAutomationReceipt(
     internal SuefFirstEconomicPublication Publication=>Occupation.Publication;
 }
 
+// Host supplies a current, bounded shortlist only when investment inputs
+// warrant review. A quiet opening must not capture paths or quote markets.
+internal sealed record SuefProvincialInvestmentPlanningRequest(
+    SuefProvincialInvestmentPolicy Policy,
+    IReadOnlyList<SuefProvincialInvestmentCandidate> Candidates,
+    bool ReviewRequested,int MaxCandidates,int MaxQuotes,long MaxBuyerChecks,
+    int MaxOrigins,long MaxPairs,long MaxGraphLocations,
+    int MaxConditionalCaptures,long MaxConditionalPairs,long MaxConditionalGraphLocations,
+    System.Numerics.BigInteger MarginScaled,int HorizonTurns=2);
+
 internal static class SuefProvincialInvestmentExecution
 {
     // Preparation alone never spends. The exact candidate must still pass
