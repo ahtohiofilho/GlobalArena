@@ -62,6 +62,32 @@ internal static class SuefProvincialEconomicExpansion
             :SuefProvincialExpansionInvestmentStatus.NoImprovement;
     }
 
+    // Maximize realized closing cash among independently admissible
+    // strategies. Strict comparison retains the cheaper earlier strategy
+    // on ties; no speculative terminal asset credit.
+    internal static SuefProvincialExpansionStrategy SelectInvestmentStrategy(
+        BigInteger margin,bool bareArrived,BigInteger bareOperating,BigInteger bareCash,
+        bool groundComplete,BigInteger groundOperating,BigInteger groundCash,BigInteger groundVsBare,
+        bool productiveComplete,BigInteger productiveOperating,BigInteger productiveCash,BigInteger productiveVsBare,
+        bool combinedPromising,BigInteger combinedCash)
+    {
+        var best=SuefProvincialExpansionStrategy.Stay;
+        var cash=BigInteger.Zero;
+        void Consider(SuefProvincialExpansionStrategy strategy,bool eligible,BigInteger gain)
+        {
+            if(eligible && gain>cash){best=strategy;cash=gain;}
+        }
+        Consider(SuefProvincialExpansionStrategy.Bare,Qualifies(bareArrived,bareOperating,bareCash,margin),bareCash);
+        Consider(SuefProvincialExpansionStrategy.Logistics,
+            EvaluateInvestment(groundComplete,groundComplete,groundOperating,groundCash,groundVsBare,margin)
+                ==SuefProvincialExpansionInvestmentStatus.Promising,groundCash);
+        Consider(SuefProvincialExpansionStrategy.Productive,
+            EvaluateInvestment(productiveComplete,productiveComplete,productiveOperating,productiveCash,productiveVsBare,margin)
+                ==SuefProvincialExpansionInvestmentStatus.Promising,productiveCash);
+        Consider(SuefProvincialExpansionStrategy.Combined,combinedPromising,combinedCash);
+        return best;
+    }
+
     internal static bool Qualifies(bool arrived,BigInteger operatingDeltaScaled,
         BigInteger cashDeltaScaled,BigInteger marginScaled)
     {
@@ -121,3 +147,7 @@ internal sealed record SuefProvincialExpansionProductiveReview(SuefProvincialExp
 
 internal sealed record SuefProvincialExpansionCombinedReview(SuefProvincialExpansionInvestmentStatus Status,
     SuefColonizationCombinedComparison? Comparison,int DetachedCloseBound);
+
+internal enum SuefProvincialExpansionStrategy { Stay,Bare,Logistics,Productive,Combined }
+internal sealed record SuefProvincialExpansionInvestmentExecution(SuefProvincialExpansionCombinedReview Review,
+    SuefProvincialExpansionStrategy Strategy,SuefFirstEconomicPublication Publication);

@@ -861,6 +861,56 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(status,reading,bound);
     }
 
+    // Choose among the five matched alternatives using one shared native
+    // comparison. Publish only the winning first close; later construction
+    // assignments remain explicit commitments, not a hidden scheduler.
+    internal SuefProvincialExpansionInvestmentExecution AdvanceWithProvincialExpansionInvestment(
+        SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate,
+        PhysicalWorkerId builder,FoundationProductiveTarget target,
+        ulong logisticsMoneyMicro,ulong productiveMoneyMicro,
+        System.Numerics.BigInteger minimumCashScaled,int maxDetachedCloses)
+    {
+        var review=ReviewProvincialExpansionWithCombined(policy,candidate,builder,target,
+            logisticsMoneyMicro,productiveMoneyMicro,minimumCashScaled,maxDetachedCloses);
+        if(review.Comparison is not { } c)
+            return new(review,SuefProvincialExpansionStrategy.Stay,Advance(Array.Empty<SuefFounderStep>()));
+        var strategy=SuefProvincialEconomicExpansion.SelectInvestmentStrategy(
+            policy.MarginScaled,c.Bare.Arrived,c.Bare.IncrementalOperatingResultScaled,
+            c.Bare.IncrementalClosingCashScaled,
+            c.Logistics.Arrived && c.Logistics.Activated,
+            c.Logistics.InvestedOperatingResultScaled-c.Bare.Stay.OperatingResultScaled,
+            c.Logistics.IncrementalCashAgainstStayScaled,c.Logistics.IncrementalCashAgainstBareScaled,
+            c.Productive.Arrived && c.Productive.Activated,
+            c.Productive.InvestedOperatingResultScaled-c.Bare.Stay.OperatingResultScaled,
+            c.Productive.IncrementalCashAgainstStayScaled,c.Productive.IncrementalCashAgainstBareScaled,
+            review.Status==SuefProvincialExpansionInvestmentStatus.Promising,c.IncrementalCashAgainstStayScaled);
+        bool ground=strategy is SuefProvincialExpansionStrategy.Logistics or SuefProvincialExpansionStrategy.Combined;
+        bool productive=strategy is SuefProvincialExpansionStrategy.Productive or SuefProvincialExpansionStrategy.Combined;
+        ulong groundId=Current.Constructions.Projects.Count==0?1UL:
+            checked(Current.Constructions.Projects.Max(p=>p.Id)+1UL);
+        ulong productiveId=Current.ProductiveInfrastructure.Projects.Count==0?1UL:
+            checked(Current.ProductiveInfrastructure.Projects[^1].Id+1UL);
+        var expected=strategy switch
+        {
+            SuefProvincialExpansionStrategy.Bare=>c.Bare.Expand.Turns[0].Hash,
+            SuefProvincialExpansionStrategy.Logistics=>c.Logistics.Invested[0].Close.Hash,
+            SuefProvincialExpansionStrategy.Productive=>c.Productive.Invested[0].Close.Hash,
+            SuefProvincialExpansionStrategy.Combined=>c.Combined[0].Close.Hash,
+            _=>c.Bare.Stay.Turns[0].Hash
+        };
+        var publication=Advance(strategy==SuefProvincialExpansionStrategy.Stay?Array.Empty<SuefFounderStep>():new[]{candidate},
+            funding:ground?new[]{c.Logistics.Funding}:Array.Empty<SuefEdgeFundingOrder>(),
+            construction:ground?new[]{new FoundationConstructionWorkerAssignment(builder,groundId)}:
+                Array.Empty<FoundationConstructionWorkerAssignment>(),
+            productiveFunding:productive?new[]{c.Productive.Funding}:Array.Empty<SuefProductiveFundingOrder>(),
+            productiveConstruction:productive && c.Bare.CrossingDurationMicro<1_000_000UL?
+                new[]{new FoundationProductiveWorkerAssignment(candidate.Worker,productiveId)}:
+                Array.Empty<FoundationProductiveWorkerAssignment>());
+        if(publication.Hash!=expected)
+            throw new InvalidOperationException("Investment execution diverged from native matched first close.");
+        return new(review,strategy,publication);
+    }
+
     // Five matched alternatives with one shared baseline pair. Combined
     // funding must fit the same opening treasury, not two separate budgets.
     internal SuefColonizationCombinedComparison CompareAdjacentColonizationWithCombined(

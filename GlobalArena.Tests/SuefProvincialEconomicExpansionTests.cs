@@ -113,6 +113,13 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(4,limited.QuoteBound);
         Assert.Equal(accepted.Hash,session.LatestAccepted!.Hash);
         var comparison=session.CompareAdjacentColonization(step,4);
+        var deniedSession=session.ForkForDiagnostics();
+        var denied=deniedSession.AdvanceWithProvincialExpansionInvestment(discoveryPolicy,step,
+            founder.Id,productiveTarget,1UL,1UL,BigInteger.Zero,19);
+        Assert.Equal(SuefProvincialExpansionStrategy.Stay,denied.Strategy);
+        Assert.Equal(SuefProvincialExpansionInvestmentStatus.BudgetExceeded,denied.Review.Status);
+        Assert.Equal(comparison.Stay.Turns[0].Hash,denied.Publication.Hash);
+        Assert.Same(accepted,session.LatestAccepted);
         Assert.Equal(comparison.CrossingDurationMicro,preview.CrossingDurationMicro);
         if(SuefProvincialEconomicExpansion.CanArriveWithin(preview.CrossingDurationMicro,4))
             Assert.Contains(discovered.Candidates,c=>c.Step==step && c.CrossingDurationMicro==preview.CrossingDurationMicro);
@@ -251,6 +258,12 @@ public sealed class SuefProvincialEconomicExpansionTests
             SuefProvincialEconomicExpansion.EvaluateCombinedInvestment(true,true,true,20,15,10,5,0,1));
         Assert.Equal(SuefProvincialExpansionInvestmentStatus.Incomplete,
             SuefProvincialEconomicExpansion.EvaluateCombinedInvestment(true,true,false,20,15,10,5,4,1));
+        Assert.Equal(SuefProvincialExpansionStrategy.Productive,
+            SuefProvincialEconomicExpansion.SelectInvestmentStrategy(1,true,5,5,true,10,8,3,true,12,10,5,false,20));
+        Assert.Equal(SuefProvincialExpansionStrategy.Combined,
+            SuefProvincialEconomicExpansion.SelectInvestmentStrategy(1,true,5,5,true,10,8,3,true,12,10,5,true,20));
+        Assert.Equal(SuefProvincialExpansionStrategy.Stay,
+            SuefProvincialEconomicExpansion.SelectInvestmentStrategy(1,false,5,5,false,10,8,3,false,12,10,5,false,20));
         Assert.True(SuefProvincialEconomicExpansion.Qualifies(true,2,2,1));
         Assert.False(SuefProvincialEconomicExpansion.Qualifies(true,1,2,1));
         Assert.False(SuefProvincialEconomicExpansion.Qualifies(false,2,2,1));
