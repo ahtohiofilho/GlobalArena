@@ -325,21 +325,33 @@ internal sealed class SuefConsecutiveEconomicSession
             var bought=ForkForDiagnostics();
             var purchaseClose=bought.Advance(empty,growthOrders:new[]{order});
             var child=purchaseClose.State.Workers.Workers.Single(w=>w.Owner==selected.Owner && !existing.Contains(w.Id));
-            if(child.Activity!=PhysicalWorkerActivity.Other || child.Occupation!=PhysicalWorkerOccupation.Unassigned)
+            bool immediate=_provider.TerritorialProduction is {AllocateNewborns:true};
+            if(!immediate && (child.Activity!=PhysicalWorkerActivity.Other || child.Occupation!=PhysicalWorkerOccupation.Unassigned))
                 throw new InvalidOperationException("Territorial purchased child differs from native idle admission.");
+            if(immediate && child.Activity!=PhysicalWorkerActivity.Producing)return (null,null);
             var stayPaths=Paths(stay);
             var boughtPaths=Paths(bought);
             int baselineProducers=stay.Current.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
             if(2L*baselineProducers>maxQuotes || 2L*baselineProducers*stayPaths.Nodes.Count>maxChecks)
                 return (null,null);
             var baseline=SuefMultiOwnerTerritorialBaseline.CompareTwoCloses(stay,stayPaths,maxQuotes,maxChecks);
-            var ranking=Rank(bought,boughtPaths,child);
-            if(ranking?.Candidate is not { } candidate)return (null,null);
-            var comparison=SuefMultiOwnerTerritorialBaseline.CompareOccupation(bought,boughtPaths,candidate,maxQuotes,maxChecks);
-            if(comparison.Alternative.First.Nutrition.Records.Concat(comparison.Alternative.Second.Nutrition.Records)
+            SuefMultiOwnerTwoCloseReading after;
+            if(immediate)
+            {
+                int producers=bought.Current.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+                if(2L*producers>maxQuotes || 2L*producers*boughtPaths.Nodes.Count>maxChecks)return (null,null);
+                after=SuefMultiOwnerTerritorialBaseline.CompareTwoCloses(bought,boughtPaths,maxQuotes,maxChecks);
+            }
+            else
+            {
+                var ranking=Rank(bought,boughtPaths,child);
+                if(ranking?.Candidate is not { } candidate)return (null,null);
+                after=SuefMultiOwnerTerritorialBaseline.CompareOccupation(bought,boughtPaths,candidate,maxQuotes,maxChecks).Alternative;
+            }
+            if(after.First.Nutrition.Records.Concat(after.Second.Nutrition.Records)
                 .Any(h=>h.Owner==selected.Owner && h.EfficiencyMicro.IsZero))
                 return (null,null);
-            var incremental=comparison.Alternative.Result(selected.Owner)-baseline.Result(selected.Owner);
+            var incremental=after.Result(selected.Owner)-baseline.Result(selected.Owner);
             var closingDifference=purchaseClose.State.Treasury.Get(selected.Owner).CashScaled-
                 controlClose.State.Treasury.Get(selected.Owner).CashScaled;
             // Conditional payback: extrapolate the observed two-close
@@ -615,6 +627,95 @@ internal sealed class SuefConsecutiveEconomicSession
         policy.RequireValid();
         _opening=genesis.Fork(); _physical=_opening.Fork();
         _time=time; _openingProvider=provider; _provider=provider; _settlement=settlement; _policy=policy;
+    }
+
+    // Private forecast view of a verified, not-yet-exposed publication.
+    // Used only for the existing stationary occupation reader. Never
+    // advances, saves, or becomes the authoritative gameplay session.
+    private SuefConsecutiveEconomicSession(SuefTimedEconomicClose verified,SuefFirstEconomicPublication closing)
+    {
+        _physical=verified.Physical.ForkPublished(closing.State);
+        _opening=_physical.Fork();
+        _previous=closing;
+        _accepted.Add(closing);
+        _time=closing.Witness.TimePolicy;
+        _provider=_openingProvider=verified.EffectiveProvider;
+        _settlement=closing.Witness.Settlement;
+        _policy=closing.Witness.CyclePolicy;
+    }
+
+    internal static SuefFirstEconomicPublication AssignVerifiedNewborns(SuefTimedEconomicClose verified,
+        SuefFirstEconomicPublication closing)
+    {
+        var view=new SuefConsecutiveEconomicSession(verified,closing);
+        var primary=view._provider.PrimaryProduction!;
+        var existing=verified.Physical.Ending.Workers.Workers.Select(w=>w.Id).ToHashSet();
+        var children=closing.State.Workers.Workers.Where(w=>!existing.Contains(w.Id))
+            .OrderBy(w=>w.Id.Value).ToArray();
+        var assignments=new List<SuefLocalOccupationOrder>();
+        int fullReviews=0;
+        foreach(var child in children)
+        {
+            var opening=view.Current;
+            var node=child.TacticalTileId!.Value;
+            SuefLocalOccupationOrder? choice=null;
+            bool completedRanking=false;
+            // Reuse the existing marginal market reader, not an extra
+            // economic close. Fixed work ceiling; no recursive review.
+            if(fullReviews<4 && opening.EdgeTravels.Pending.Count==0 &&
+                opening.Constructions.Projects.All(p=>p.IsActivated) &&
+                opening.ProductiveInfrastructure.Projects.All(p=>p.IsActivated) &&
+                opening.Workers.Workers.All(w=>w.TacticalTileId.HasValue && w.Occupation.HasValue &&
+                    w.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other))
+            {
+                fullReviews++;
+                try
+                {
+                    var paths=view.CaptureMultiOwnerTerritorialPaths(16,1024L,10_000_000L,distinguishBudget:true);
+                    int producers=opening.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+                    if(2L*producers+20L*(1L+2L*(producers+1L))<=1024 &&
+                        2L*(producers+20L*(producers+1L))*paths.Nodes.Count<=100_000L)
+                    {
+                        var ranking=SuefMultiOwnerTerritorialBaseline.RankOccupations(view,paths,
+                            child.Owner,node,child.Id,1024,100_000L,System.Numerics.BigInteger.Zero);
+                        completedRanking=true;
+                        // Prefer working even if the best safe activity
+                        // does not strictly outperform idle. Never choose
+                        // an alternative introducing own zero nutrition.
+                        var best=ranking.Alternatives.Where(r=>r.Viable && !r.IntroducesOwnZeroH && r.GainScaled.HasValue)
+                            .OrderByDescending(r=>r.GainScaled).ThenBy(r=>r.Item.Value).FirstOrDefault();
+                        if(best is not null)
+                            choice=new(child.Owner,child.Id,node,SuefLocalGrowthSurplus.Role(best.Item),best.Item);
+                    }
+                }
+                catch(SuefTerritorialBudgetExceededException) { }
+            }
+            if(!completedRanking)
+            {
+                // When the exact stationary reader is unavailable (travel,
+                // construction or budget), keep a viable local occupation
+                // inherited from the parent if possible; otherwise choose
+                // the first viable crop, then another primary activity.
+                // This is technical admission, not a claimed optimal price.
+                var items=view._settlement.Demand.Commodities
+                    .OrderBy(i=>i==child.Commodity?0:i.Value is >=3U and <=8U?1:2)
+                    .ThenBy(i=>i.Value);
+                foreach(var item in items)
+                {
+                    var role=SuefLocalGrowthSurplus.Role(item);
+                    if(primary.QuoteWithCapital(opening,child.Owner,node,role,item).WholeTurnOutput==0UL)continue;
+                    choice=new(child.Owner,child.Id,node,role,item);
+                    break;
+                }
+            }
+            // No technically viable or nutrition-safe assignment: honest
+            // idle, not a fabricated productive order.
+            if(choice is null)continue;
+            view._physical.ApplyVerifiedLocalOccupation(choice.Owner,choice.Worker,choice.Node,choice.Occupation,choice.Commodity);
+            assignments.Add(choice);
+            view._previous=closing.WithNewbornOccupations(view.Current,assignments);
+        }
+        return view._previous!;
     }
 
     // Diagnostic forks share immutable accepted publications and fixed
@@ -3704,7 +3805,8 @@ internal sealed class SuefConsecutiveEconomicSession
         var verification=MeasureTurnPhases?Sample(at,allocated):default;
         if(MeasureTurnPhases) { at=Stopwatch.GetTimestamp(); allocated=GC.GetAllocatedBytesForCurrentThread(); }
         var publication=SuefFirstEconomicPublication.PublishVerified(verified);
-        var next=verified.Physical.ForkPublished(publication.State);
+        var next=verified.Physical.ForkPublished(publication.State,
+            allowAssignedNewborns:verified.EffectiveProvider.TerritorialProduction is {AllocateNewborns:true});
         // No state, journal or prior checkpoint mutation before all checks.
         _accepted.Add(publication);
         _physical=next; _previous=publication; _provider=verified.EffectiveProvider;

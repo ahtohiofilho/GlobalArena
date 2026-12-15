@@ -12,6 +12,54 @@ public sealed class SuefTerritorialPlayableTraceTests
     private readonly ITestOutputHelper _output;
     public SuefTerritorialPlayableTraceTests(ITestOutputHelper output)=>_output=output;
 
+    [Fact]
+    public void TerritorialPurchasedChildrenStartAssignedForNextCycle()
+    {
+        var config=SuefExperimentalStartup.TerritorialCandidate(20261013UL,48,7);
+        var game=config.Start();
+        var session=game.Session;
+        Assert.True(session.CurrentProvider.TerritorialProduction!.AllocateNewborns);
+        bool humanBirth=false,aiBirth=false;
+        PhysicalWorkerId humanChild=default;
+        for(int i=0;i<16 && (!humanBirth || !aiBirth);i++)
+        {
+            if(!humanBirth && game.Player.Growth.CanAddOne)Assert.True(game.Player.TryBuyWorker());
+            var before=session.Current;
+            var reference=session.ForkForDiagnostics();
+            var close=game.Player.AdvanceWithReceipt().Publication;
+            var ids=before.Workers.Workers.Select(w=>w.Id).ToHashSet();
+            var newborns=close.State.Workers.Workers.Where(w=>!ids.Contains(w.Id)).ToArray();
+            Assert.Equal(close.Witness.GrowthReservations.Sum(r=>r.Parents.Count),newborns.Length);
+            Assert.Equal(before.Revision+1UL,close.State.Revision);
+            Assert.Equal(i+1,session.Accepted.Count);
+            if(newborns.Length==0)continue;
+            Assert.Equal(newborns.Length,close.NewbornOccupations.Count);
+            Assert.Equal(close.Hash,reference.AdvanceVerified(close.Witness).Hash);
+            foreach(var child in newborns)
+            {
+                var order=Assert.Single(close.NewbornOccupations,o=>o.Worker==child.Id);
+                Assert.Equal(PhysicalWorkerActivity.Producing,child.Activity);
+                Assert.Equal(order.Commodity,child.Commodity);
+                Assert.Equal(order.Occupation,child.Occupation);
+                Assert.Equal(child.NatalNode,child.TacticalTileId);
+                Assert.DoesNotContain(close.Witness.Timeline,s=>s.Worker==child.Id);
+                Assert.DoesNotContain(close.Witness.OccupationOrders,o=>o.Worker==child.Id);
+                Assert.DoesNotContain(close.State.HumanEfficiency!.Records,h=>h.Worker==child.Id);
+                if(child.Owner==config.Human){humanBirth=true;humanChild=child.Id;}
+                else aiBirth=true;
+                _output.WriteLine($"CONS03 NEWBORN turn={close.State.Revision} owner={child.Owner.Value} worker={child.Id.Value} item={child.Commodity.Value} producing_next=true");
+            }
+        }
+        Assert.True(humanBirth && aiBirth);
+        var own=Assert.Single(game.Player.Snapshot().Workers,w=>w.Worker==humanChild);
+        var alternative=game.Player.ProductionChoices(humanChild).First(c=>c.Commodity!=own.Commodity);
+        game.Player.QueueProduction(humanChild,alternative.Occupation,alternative.Commodity);
+        var changed=game.Player.AdvanceWithReceipt().Publication;
+        Assert.Equal(alternative.Commodity,changed.State.Workers.Workers.Single(w=>w.Id==humanChild).Commodity);
+        Assert.Contains(changed.Witness.OccupationOrders,o=>o.Worker==humanChild && o.Commodity==alternative.Commodity);
+        Assert.Contains(changed.Witness.Timeline,s=>s.Worker==humanChild);
+    }
+
     // Measure native close and full trusted orchestration at the SAME
     // opening. Timings are diagnostic, never machine-dependent pass gates.
     [Theory]
@@ -21,7 +69,7 @@ public sealed class SuefTerritorialPlayableTraceTests
     {
         const int turns=12;
         var startup=Stopwatch.StartNew();
-        var config=SuefExperimentalStartup.TerritorialCandidate(20261013UL,physical,civilizations);
+        var config=SuefExperimentalStartup.TerritorialCandidate(20261013UL,physical,civilizations,allocateNewborns:false);
         var game=config.Start();
         startup.Stop();
         var session=game.Session;
@@ -93,7 +141,7 @@ public sealed class SuefTerritorialPlayableTraceTests
     [Fact]
     public void OrdinaryGameSharesNativeTurnSlotWithStrategicAi()
     {
-        var config=SuefExperimentalStartup.TerritorialCandidate(20261013UL,48,3);
+        var config=SuefExperimentalStartup.TerritorialCandidate(20261013UL,48,3,allocateNewborns:false);
         Assert.All(config.Ai,r=>Assert.True(r.EnableTerritorialStrategic));
         Assert.All(SuefExperimentalStartup.Candidate(20261013UL,48,3).Ai,r=>Assert.False(r.EnableTerritorialStrategic));
         var game=config.Start();
@@ -163,7 +211,7 @@ public sealed class SuefTerritorialPlayableTraceTests
     public void OrdinaryFounderGameReportsActualMultiOwnerProgress()
     {
         const int turns=20;
-        var integrated=SuefExperimentalStartup.TerritorialCandidate(20261013UL,48,3);
+        var integrated=SuefExperimentalStartup.TerritorialCandidate(20261013UL,48,3,allocateNewborns:false);
         var config=integrated with {Ai=Array.AsReadOnly(integrated.Ai.Select(r=>r with {EnableTerritorialStrategic=false}).ToArray())};
         var game=config.Start();
         var session=game.Session;

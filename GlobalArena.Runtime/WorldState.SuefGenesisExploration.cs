@@ -109,7 +109,7 @@ public sealed partial class WorldState
 
         // Only trusted Simulation can attach a freshly verified publication
         // to the exact ending fork; no public arbitrary state replacement.
-        internal void AdoptVerifiedPublication(WorldState ending,WorldState published)
+        internal void AdoptVerifiedPublication(WorldState ending,WorldState published,bool allowAssignedNewborns=false)
         {
             if (!ReferenceEquals(Current,ending) || published.WorldBinding!=ending.WorldBinding ||
                 !published.Workers.Workers.Take(ending.Workers.Workers.Count).SequenceEqual(ending.Workers.Workers) ||
@@ -140,9 +140,11 @@ public sealed partial class WorldState
                 throw new InvalidOperationException("Publication must preserve consecutive maintenance settlement.");
             var children=published.Workers.Workers.Skip(ending.Workers.Workers.Count).ToArray();
             if(children.Length>0 && (!published.PurchasedDemography.IsInitialized ||
-                children.Any(w=>w.NatalNode!=w.TacticalTileId || w.Activity!=PhysicalWorkerActivity.Other ||
-                    w.Occupation!=PhysicalWorkerOccupation.Unassigned || w.BirthWaitTurns.HasValue ||
-                    _scouts.ContainsKey(w.Id))))
+                children.Any(w=>w.NatalNode!=w.TacticalTileId ||
+                    !(w.Activity==PhysicalWorkerActivity.Other && w.Occupation==PhysicalWorkerOccupation.Unassigned ||
+                      allowAssignedNewborns && w.Activity==PhysicalWorkerActivity.Producing && w.Commodity.IsValid &&
+                      w.Occupation is PhysicalWorkerOccupation.Agriculture or PhysicalWorkerOccupation.Forestry or PhysicalWorkerOccupation.Mining) ||
+                    w.BirthWaitTurns.HasValue || _scouts.ContainsKey(w.Id))))
                 throw new InvalidOperationException("Publication appended invalid newborns.");
             foreach(var child in children) RegisterNewScout(child,child.NatalNode!.Value);
             Current=published;

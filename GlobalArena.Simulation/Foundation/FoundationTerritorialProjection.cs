@@ -10,6 +10,8 @@ internal sealed class FoundationTerritorialProjection
     internal FoundationTerritorialProductionPolicy Policy { get; }
     internal ulong CapacityMicro { get; }
     internal GoldbergParameters PhysicalParameters { get; }
+    // Explicit experimental playable rule; historical territorial contracts stay unchanged.
+    internal bool AllocateNewborns { get; init; }
 
     internal FoundationTerritorialProjection(FoundationTerritorialProductionPolicy policy,
         ulong referenceCapacityMicro,GoldbergParameters physical)

@@ -708,7 +708,8 @@ jobs:
           grep -q 'GA_SUEF_TERRITORIAL_ENTRY seed=20261013 physical=48 owners=7 save=false' "$RUNNER_TEMP/ga-godot/suef-territorial.log"
           grep -Eq 'GA_SUEF_TERRITORIAL_PASS turn=6 workers=([89]|[1-9][0-9]+) native=true map=true report=true save=false' "$RUNNER_TEMP/ga-godot/suef-territorial.log"
           grep -q 'GA_SUEF_TERRITORIAL_LAYOUT_PASS fixed_slots=true neutral=true no_overlap=true' "$RUNNER_TEMP/ga-godot/suef-territorial.log"
-          for stage in 01_tactical 02_strategic 03_turn6 04_economy; do
+          grep -Eq 'GA_SUEF_TERRITORIAL_NEWBORN_PASS turn=[0-9]+ item=[0-9]+ next_cycle=true' "$RUNNER_TEMP/ga-godot/suef-territorial.log"
+          for stage in 01_tactical 02_strategic 03_turn6 04_economy 05_newborn; do
             grep -q "GA_SUEF_TERRITORIAL_FRAME stage=$stage" "$RUNNER_TEMP/ga-godot/suef-territorial.log"
             test -s "$GA_SUEF_TERRITORIAL_CAPTURE_DIR/$stage.png"
           done

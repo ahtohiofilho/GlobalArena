@@ -78,10 +78,10 @@ internal sealed class SuefPhysicalCalendar
         return opening;
     }
 
-    internal Session ForkPublished(WorldState published)
+    internal Session ForkPublished(WorldState published,bool allowAssignedNewborns=false)
     {
         var fork=_endingSession.Fork();
-        fork.AdoptVerifiedPublication(Ending,published);
+        fork.AdoptVerifiedPublication(Ending,published,allowAssignedNewborns);
         return fork;
     }
 

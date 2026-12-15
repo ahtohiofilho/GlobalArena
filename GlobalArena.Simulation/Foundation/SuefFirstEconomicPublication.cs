@@ -22,6 +22,15 @@ internal sealed class SuefFirstEconomicPublication
     internal SuefRealizedMaintenance.Reading? Maintenance { get; }
     internal SuefSustainabilityPressure.Reading? Sustainability { get; }
     internal SuefInstalledDemand.Reading? OpeningInstalledDemand { get; }
+    // Post-close assignments for the next cycle, never orders in the
+    // settled timeline or a second economic publication.
+    internal IReadOnlyList<SuefLocalOccupationOrder> NewbornOccupations { get; private init; }=
+        Array.Empty<SuefLocalOccupationOrder>();
+
+    internal SuefFirstEconomicPublication WithNewbornOccupations(WorldState state,
+        IReadOnlyList<SuefLocalOccupationOrder> orders)
+        =>new SuefFirstEconomicPublication(state,Witness,Economic,Maintenance,Sustainability,OpeningInstalledDemand)
+        {NewbornOccupations=Array.AsReadOnly(orders.ToArray())};
     private SuefFirstEconomicPublication(WorldState state,SuefTimedCloseWitness witness,SuefEconomicCycle economic,
         SuefRealizedMaintenance.Reading? maintenance,SuefSustainabilityPressure.Reading? sustainability,SuefInstalledDemand.Reading? openingInstalledDemand)
     {
@@ -118,7 +127,11 @@ internal sealed class SuefFirstEconomicPublication
                     throw new InvalidOperationException("Verified realized maintenance debit does not reconcile.");
             }
         }
-        return new(state,verified.Witness,verified.Economic,maintenance,sustainability,verified.Physical.InstalledDemand);
+        var publication=new SuefFirstEconomicPublication(state,verified.Witness,verified.Economic,
+            maintenance,sustainability,verified.Physical.InstalledDemand);
+        return verified.EffectiveProvider.TerritorialProduction is {AllocateNewborns:true} &&
+            verified.Witness.GrowthReservations.Count!=0
+            ?SuefConsecutiveEconomicSession.AssignVerifiedNewborns(verified,publication):publication;
     }
 
     // Deterministic evidence commitment; no policy object identity or
