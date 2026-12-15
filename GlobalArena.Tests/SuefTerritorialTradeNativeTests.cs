@@ -204,6 +204,13 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Equal(new[]{node,source}.OrderBy(n=>n.FineStrategicCellId.Value).ToArray(),paths.Nodes.ToArray());
         Assert.Throws<InvalidOperationException>(()=>session.CaptureTerritorialPaths(owner,2,2L,paths.GraphLocations-1));
         var rates=paths.Read(session,owner);
+        var generalizedPaths=session.CaptureMultiOwnerTerritorialPaths(2,2L,int.MaxValue);
+        Assert.Equal(paths.Nodes.ToArray(),generalizedPaths.Nodes.ToArray());
+        Assert.Equal(paths.PairCount,generalizedPaths.PairCount);
+        Assert.Equal((long)paths.GraphLocations,generalizedPaths.GraphLocations);
+        Assert.Equal(paths.OriginSearches,generalizedPaths.OriginSearches);
+        Assert.Equal(rates.Select(p=>(owner,p.Key.Source,p.Key.Target,p.Value)).ToArray(),
+            generalizedPaths.Read(session).Select(p=>(p.Key.Seller,p.Key.Source,p.Key.Target,p.Value)).ToArray());
         Assert.Equal(2,rates.Count);
         Assert.True(rates[(node,source)]<=bilateral.DirectRateHalfMicro);
         Assert.True(rates[(source,node)]<=bilateral.DirectRateHalfMicro);
@@ -236,6 +243,7 @@ public sealed class SuefTerritorialTradeNativeTests
         var second=session.Advance(commands);
         Assert.Throws<InvalidOperationException>(()=>SuefTerritorialNetworkPreview.Compare(session,paths,owner,node,founder.Id,21,3200L));
         Assert.Throws<InvalidOperationException>(()=>paths.Read(session,owner));
+        Assert.Throws<InvalidOperationException>(()=>generalizedPaths.Read(session));
         var nextPaths=session.CaptureTerritorialPaths(owner,2,2L,int.MaxValue);
         Assert.Equal(second.State.Revision,nextPaths.SourceCycle);
         Assert.Equal(2,nextPaths.Read(session,owner).Count);
@@ -627,6 +635,44 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Equal(3,growthControl.Current.Workers.Workers.Count);
         Assert.Equal(growthSession.Current.Revision,growthControl.Current.Revision);
         _output.WriteLine($"TPD5C markets={threePaths.Nodes.Count} arms={three.Options.Count} quotes={three.QuoteCount} checks={three.BuyerChecks} bound={three.BuyerCheckBound} forecast_first_result={firstForecast.OperatingResultScaled} actual_first_result={threeFinance.ObservedOperatingResultScaled!.Value} max_h_error={hError} native_supply_demand_exact=true tpd5k_parents={growthForecast.ParentCount} cohorts={growthForecast.Cohorts.Count} nodes=2 founder_parents=2 supplier_parents=1 quotes={growthForecast.QuoteCount} checks={growthForecast.BuyerChecks} expected_incremental={growthForecast.ExpectedIncrementalScaled} realized_node={actualBirthNode.FineStrategicCellId.Value} predicted_h={chosenCohort.InheritedH} actual_h={actualBirthH} conditional_incremental={chosenCohort.IncrementalScaled} realized_incremental={actualGrowthIncrement} conditional_error={BigInteger.Abs(chosenCohort.IncrementalScaled-actualGrowthIncrement)}");
+        // Two distinct owners on the same prepared geography. No
+        // shared occupation, construction title or paid grant is needed.
+        var multiConfig=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),
+            template.World,2);
+        var foreign=multiConfig.Roster.Civilizations.Single(o=>o!=owner);
+        var foreignWorker=new PhysicalWorkerRuntimeRecord(supplier.Id,foreign,supplier.CellId,
+            supplier.Commodity,supplier.OutputMicroPerTurn,PhysicalWorkerActivity.Producing,
+            supplier.DemandMultiplierMicro,source,PhysicalWorkerOccupation.Agriculture);
+        var multiGenesis=WorldState.SuefGenesisExploration.Create(geography,multiConfig.Roster,
+            new PhysicalWorkerRuntimeState(new[]{founder,foreignWorker},true,true),rules.Nutrition);
+        var multiSession=new SuefConsecutiveEconomicSession(multiGenesis,rules.Time,provider,
+            multiConfig.Rules.Settlement,rules.Cycle);
+        Assert.Throws<InvalidOperationException>(()=>multiSession.CaptureMultiOwnerTerritorialPaths(2,2L,int.MaxValue));
+        var multiOpening=multiSession.Advance(commands);
+        Assert.Throws<InvalidOperationException>(()=>multiSession.CaptureMultiOwnerTerritorialPaths(1,2L,int.MaxValue));
+        Assert.Throws<InvalidOperationException>(()=>multiSession.CaptureMultiOwnerTerritorialPaths(2,1L,int.MaxValue));
+        var multiPaths=multiSession.CaptureMultiOwnerTerritorialPaths(2,2L,int.MaxValue);
+        Assert.Equal(2,multiPaths.Nodes.Count);
+        Assert.Equal(2L,multiPaths.PairCount);
+        Assert.Equal(new[]{(owner,node),(foreign,source)},multiPaths.Origins.ToArray());
+        Assert.Throws<InvalidOperationException>(()=>multiSession.CaptureMultiOwnerTerritorialPaths(2,2L,
+            multiPaths.GraphLocations-1L));
+        var multiRates=multiPaths.Read(multiSession);
+        Assert.All(multiRates.Keys,k=>Assert.True(
+            (k.Seller==owner && k.Source==node && k.Target==source) ||
+            (k.Seller==foreign && k.Source==source && k.Target==node)));
+        var multiRepeat=multiSession.CaptureMultiOwnerTerritorialPaths(2,2L,multiPaths.GraphLocations);
+        Assert.Equal(multiRates.ToArray(),multiRepeat.Read(multiSession).ToArray());
+        Assert.Same(multiOpening.State,multiSession.Current);
+        var multiActual=multiSession.Advance(commands);
+        foreach(var sale in multiActual.Witness.Lines.Where(l=>l.SourceTile!=l.BuyerTile))
+        {
+            Assert.Equal(BigInteger.Zero,sale.ExternalTollsScaled);
+            Assert.True(multiRates.TryGetValue((sale.Seller,sale.SourceTile,sale.BuyerTile),out ulong rate));
+            Assert.Equal((BigInteger)sale.GoodsMicro*rate*5_000U,sale.PhysicalFreightScaled);
+        }
+        Assert.Throws<InvalidOperationException>(()=>multiPaths.Read(multiSession));
+        _output.WriteLine($"TPD6B owners=2 origins={multiPaths.Origins.Count} pairs={multiPaths.PairCount} searches={multiPaths.OriginSearches} admitted_rates={multiRates.Count} native_remote_sales={multiActual.Witness.Lines.Count(l=>l.SourceTile!=l.BuyerTile)}");
         Assert.Same(opening,genesis.Current);
         Assert.Equal(0UL,opening.Revision);
     }
