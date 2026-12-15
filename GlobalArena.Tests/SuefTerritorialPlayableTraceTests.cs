@@ -37,7 +37,7 @@ public sealed class SuefTerritorialPlayableTraceTests
             Assert.Equal(close.Hash,reference.AdvanceVerified(close.Witness).Hash);
             foreach(var child in newborns)
             {
-                var order=Assert.Single(close.NewbornOccupations.Where(o=>o.Worker==child.Id));
+                var order=Assert.Single(close.NewbornOccupations,o=>o.Worker==child.Id);
                 Assert.Equal(PhysicalWorkerActivity.Producing,child.Activity);
                 Assert.Equal(order.Commodity,child.Commodity);
                 Assert.Equal(order.Occupation,child.Occupation);
@@ -51,7 +51,7 @@ public sealed class SuefTerritorialPlayableTraceTests
             }
         }
         Assert.True(humanBirth && aiBirth);
-        var own=Assert.Single(game.Player.Snapshot().Workers.Where(w=>w.Worker==humanChild));
+        var own=Assert.Single(game.Player.Snapshot().Workers,w=>w.Worker==humanChild);
         var alternative=game.Player.ProductionChoices(humanChild).First(c=>c.Commodity!=own.Commodity);
         game.Player.QueueProduction(humanChild,alternative.Occupation,alternative.Commodity);
         var changed=game.Player.AdvanceWithReceipt().Publication;
