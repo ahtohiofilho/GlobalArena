@@ -1341,6 +1341,55 @@ internal sealed class SuefConsecutiveEconomicSession
             serviceOrders:services,productiveFunding:draft.Productive,productiveConstruction:productiveWork);
     }
 
+    // Explicit opt-in investment-only automation. Every manual commitment
+    // anywhere in the shared economy wins over the conditional forecast.
+    // A denied or absent recommendation still permits an ordinary close.
+    internal SuefProvincialInvestmentExecutionReceipt AdvanceWithProvincialInvestmentRanking(
+        SuefProvincialInvestmentRanking ranking,SuefProvincialInvestmentPolicy currentPolicy,
+        IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+    {
+        ArgumentNullException.ThrowIfNull(ranking);
+        ArgumentNullException.ThrowIfNull(currentPolicy);
+        ArgumentNullException.ThrowIfNull(commands);
+        var opening=Current;
+        var accepted=_previous;
+        var steps=commands.ToArray();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var services=serviceOrders?.ToArray()??Array.Empty<SuefPaidServiceOrder>();
+        var local=activityOrders?.ToArray()??Array.Empty<SuefLocalActivityOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Opening changed during investment order collection.");
+        if(steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
+            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
+            occupations.Length!=0 || growth.Length!=0 || reassessActive)
+            return new(Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth),
+                SuefProvincialInvestmentExecutionStatus.ExplicitOrders,null);
+        ranking.RequireMatches(this);
+        if(currentPolicy.Owner!=ranking.Owner)
+            throw new ArgumentException("Current policy must belong to ranking owner.");
+        if(ranking.Selected is not { } selected)
+            return new(Advance(Array.Empty<SuefFounderStep>()),SuefProvincialInvestmentExecutionStatus.NoRecommendation,null);
+        var submission=SuefProvincialInvestmentExecution.Reauthorize(this,selected,currentPolicy);
+        ranking.RequireMatches(this);
+        if(submission is null)
+            return new(Advance(Array.Empty<SuefFounderStep>()),SuefProvincialInvestmentExecutionStatus.PermissionDenied,null);
+        var publication=AdvanceWithProvincialInvestmentDraft(submission.Draft,submission.GroundWork,submission.ProductiveWork);
+        return new(publication,SuefProvincialInvestmentExecutionStatus.Submitted,selected);
+    }
+
     internal SuefFirstEconomicPublication Advance(IEnumerable<SuefFounderStep> commands,
         IEnumerable<SuefEdgeFundingOrder>? funding=null,
         IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
