@@ -400,7 +400,7 @@ internal sealed class SuefConsecutiveEconomicSession
 
         // One dispatch boundary for the three existing expansion modes.
         // Preserve native purchase validation and defer incompatible H7.
-        if(strategic is null && strategicCommitment is not null ||
+        if(strategic is null && strategicCommitment is not null && expansionRoster is null ||
             expansion is null && expansionCommitment is not null ||
             (expansionRoster is null)!=(expansionSchedule is null) ||
             expansionRoster is not null && expansion is not null ||
@@ -425,18 +425,52 @@ internal sealed class SuefConsecutiveEconomicSession
             }
             if(expansionRoster is not null && expansionSchedule is not null)
             {
-                // Validate roster before optional planning. Existing funded
-                // continuation and explicit human/native orders take priority.
+                // Strategic and provincial opportunities share the same
+                // single native publication slot, never a second close.
+                foreach(var row in expansionRoster)RequireProvincialExpansionTurnRequest(row);
+                if(expansionRoster.Select(SuefProvincialExpansionScope.From).Distinct().Count()!=expansionRoster.Count ||
+                    expansionSchedule.FundedScope.HasValue!=(expansionSchedule.Commitment is not null))
+                    throw new ArgumentException("Require unique expansion scopes and matched funded identity.");
+                var strategicOwners=requests.Where(r=>r.EnableTerritorialStrategic)
+                    .Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray();
+                SuefAiGrowthTurnReceipt StrategicSlot(CivilizationId owner,SuefStrategicExpansionCommitment? carried)
+                {
+                    // Separate civilization-wide known-land review; no
+                    // strategic expenditure authority in this first profile.
+                    var request=new SuefStrategicExpansionTurnRequest(
+                        new(owner,8,128,16),8,32,System.Numerics.BigInteger.Zero,16,
+                        new(owner,false,false,0UL,0UL),100_000UL,100_000UL);
+                    RequireStrategicExpansionTurnRequest(request);
+                    var turn=AdvanceWithStrategicExpansionTurn(request,carried,steps,ground,work,
+                        services,local,productive,productiveWork,occupations,reassessActive,growth);
+                    return Receipt(turn.Publication) with {StrategicExpansion=turn};
+                }
+                if(strategicCommitment is not null)
+                {
+                    var owner=strategicCommitment.Candidate.FirstStep.Owner;
+                    if(expansionSchedule.Commitment is not null || !strategicOwners.Contains(owner))
+                        throw new InvalidOperationException("Strategic continuation requires its enabled AI and no provincial commitment.");
+                    return StrategicSlot(owner,strategicCommitment);
+                }
+                // Existing funded continuation and explicit human/native
+                // orders take priority; growth also retains its existing slot.
                 if(requests.Any(r=>r.EnableTerritorialBootstrap) && expansionSchedule.Commitment is null &&
                     !expansionSchedule.FundedScope.HasValue &&
                     !HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
                 {
-                    foreach(var row in expansionRoster)RequireProvincialExpansionTurnRequest(row);
-                    if(expansionRoster.Select(SuefProvincialExpansionScope.From).Distinct().Count()!=expansionRoster.Count)
-                        throw new ArgumentException("Require unique expansion scopes.");
                     var bootstrap=ReviewTerritorialFounderBootstrap(requests,expansionRoster);
                     if(bootstrap.Growth is { } purchase)growth=new[]{purchase};
                     if(bootstrap.Occupation is { } assignment)occupations=new[]{assignment};
+                }
+                // One strategic slot every four accepted openings, with
+                // deterministic owner rotation independent of province cursor.
+                // No new persistent rotation or speculative route state.
+                if(strategicOwners.Length!=0 && opening.Revision>0UL && opening.Revision%4UL==0UL &&
+                    expansionSchedule.Commitment is null &&
+                    !HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
+                {
+                    var owner=strategicOwners[(int)((opening.Revision/4UL-1UL)%(ulong)strategicOwners.Length)];
+                    return StrategicSlot(owner,null);
                 }
                 var scheduled=AdvanceWithCollectiveProvincialExpansion(expansionRoster,expansionSchedule,
                     steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);

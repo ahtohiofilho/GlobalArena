@@ -58,6 +58,7 @@ internal sealed record SuefPlayerContinuation(WorldStateHash OpeningHash,Civiliz
 {
     internal SuefProvincialExpansionSavedState? Expansion { get; init; }
     internal SuefProvincialExpansionSavedRoster? ExpansionRoster { get; init; }
+    internal SuefStrategicExpansionCommitment? StrategicCommitment { get; init; }
 }
 
 /// <summary>UI-neutral single-human session boundary. Trusted composition
@@ -82,6 +83,7 @@ internal sealed class SuefPlayerSession
     private SuefProvincialExpansionCommitment? _expansionCommitment;
     private IReadOnlyList<SuefProvincialExpansionTurnRequest>? _expansionRoster;
     private SuefProvincialExpansionSchedule? _expansionSchedule;
+    private SuefStrategicExpansionCommitment? _strategicCommitment;
 
     // Explicit trusted roster configuration, with a single world-wide
     // review slot. Preserve the cursor across edits and retain the funded
@@ -91,8 +93,8 @@ internal sealed class SuefPlayerSession
         RequireOpening();
         if(requests is null)
         {
-            if(_expansionSchedule?.Commitment is not null)
-                throw new InvalidOperationException("Cannot remove a funded expansion roster.");
+            if(_expansionSchedule?.Commitment is not null || _strategicCommitment is not null)
+                throw new InvalidOperationException("Cannot remove an active expansion commitment.");
             _expansionRoster=null;_expansionSchedule=null;
             return;
         }
@@ -178,7 +180,8 @@ internal sealed class SuefPlayerSession
             Array.AsReadOnly(_productiveFunding),Array.AsReadOnly(_productiveWork),
             Array.AsReadOnly(_groundFunding),Array.AsReadOnly(_groundWork),
             _demography.CaptureFixedContinuation(_ai))
-        {Expansion=_expansion is null?null:new(_expansion,identity),ExpansionRoster=roster};
+        {Expansion=_expansion is null?null:new(_expansion,identity),ExpansionRoster=roster,
+            StrategicCommitment=_strategicCommitment};
     }
 
     // Only a fresh controller is edited. Neither replayed accepted state nor
@@ -256,6 +259,19 @@ internal sealed class SuefPlayerSession
             }
             catch(Exception ex) when(ex is ArgumentException or InvalidOperationException)
             { throw new InvalidDataException("Invalid saved expansion scope or commitment.",ex); }
+        }
+        if(continuation.StrategicCommitment is { } strategic)
+        {
+            try
+            {
+                var strategicOwner=strategic.Candidate.FirstStep.Owner;
+                if(result._expansionRoster is null || result._expansionSchedule?.Commitment is not null ||
+                    !result._ai.Any(r=>r.Owner==strategicOwner && r.EnableTerritorialStrategic))
+                    throw new InvalidOperationException("Require an enabled strategic AI in a compatible collective roster.");
+                result._strategicCommitment=SuefStrategicCommitmentController.Attach(session,strategicOwner,strategic).Commitment;
+            }
+            catch(Exception ex) when(ex is ArgumentException or InvalidOperationException)
+            { throw new InvalidDataException("Invalid strategic continuation.",ex); }
         }
         var actual=result.CaptureContinuation();
         if(!actual.Moves.SequenceEqual(continuation.Moves) ||
@@ -649,10 +665,12 @@ internal sealed class SuefPlayerSession
         var result=_demography.Advance(_ai,_moves,funding:_groundFunding,construction:ResolveGroundWork(),productiveFunding:_productiveFunding,
             productiveConstruction:ResolveProductiveWork(),occupationOrders:_production,
             expansion:_expansion,expansionCommitment:_expansionCommitment,
-            expansionRoster:_expansionRoster,expansionSchedule:_expansionSchedule);
+            expansionRoster:_expansionRoster,expansionSchedule:_expansionSchedule,
+            strategicCommitment:_strategicCommitment);
         // Only after accepted publication, retain scheduling metadata and
         // clear transient intent. Rejected closes leave both unchanged.
-        if(result.ScheduledExpansion is { } scheduled)_expansionSchedule=scheduled.Next;
+        if(result.StrategicExpansion is { } strategic)_strategicCommitment=strategic.Commitment;
+        else if(result.ScheduledExpansion is { } scheduled)_expansionSchedule=scheduled.Next;
         else _expansionCommitment=result.Expansion?.Commitment;
         _opening=result.Publication.State;
         _economicReport=null;
