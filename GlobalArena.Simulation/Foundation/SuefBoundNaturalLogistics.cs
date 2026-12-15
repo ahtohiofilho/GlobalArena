@@ -61,6 +61,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal ulong? CapitalTrackingInertiaDenominator { get; }
     internal SuefCapitalLossPreviewPolicy? CapitalLossPreviewPolicy { get; }
     internal bool SettleExperimentalMaintenance { get; }
+    internal SuefElectricalPolicy? Electrical { get; }
     internal long? LocalNutritionAllocationBudget { get; }
     internal FoundationTerritorialProjection? TerritorialProduction { get; }
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
@@ -81,7 +82,8 @@ internal sealed class SuefBoundNaturalLogistics
         uint? marketEventThresholdBasisPoints=null,SuefAutomaticMigrationPolicy? automaticMigration=null,
         SuefPurchasedGrowthPricePolicy? purchasedGrowth=null,FoundationInventoryDemandPolicy? inventoryDemand=null,ulong? capitalTrackingInertiaDenominator=null,
         SuefCapitalLossPreviewPolicy? capitalLossPreviewPolicy=null,bool settleExperimentalMaintenance=false,
-        long? localNutritionAllocationBudget=null,FoundationTerritorialProjection? territorialProduction=null)
+        long? localNutritionAllocationBudget=null,FoundationTerritorialProjection? territorialProduction=null,
+        SuefElectricalPolicy? electrical=null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -157,6 +159,10 @@ internal sealed class SuefBoundNaturalLogistics
             localNutritionAllocationBudget.HasValue))
             throw new ArgumentException("Territorial close currently requires matching primary geography and explicit manual laboratory policy without legacy planners.");
         TerritorialProduction=territorialProduction;
+        if(electrical is not null && (!settleExperimentalMaintenance || territorialProduction is null ||
+            electrical.Node.FineGoldbergParameters!=geography.PhysicalIdentity.PhysicalParameters))
+            throw new ArgumentException("Electrical scenario requires bound territorial economy and settled finance.");
+        Electrical=electrical;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -250,6 +256,7 @@ internal sealed class SuefBoundNaturalLogistics
         SettleExperimentalMaintenance=source.SettleExperimentalMaintenance;
         LocalNutritionAllocationBudget=source.LocalNutritionAllocationBudget;
         TerritorialProduction=source.TerritorialProduction;
+        Electrical=source.Electrical;
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _paidRates=terminals; _groundRates=ground;

@@ -108,7 +108,8 @@ public sealed partial class WorldState
 
     internal WorldState PublishVerifiedSuefNextClose(ulong ordinal,string cargoUnitCode,
         IReadOnlyDictionary<CivilizationId,BigInteger> creditsScaled,string evidenceDigest,
-        SuefSurvivingCapitalLedger? capitalTracking=null)
+        SuefSurvivingCapitalLedger? capitalTracking=null,
+        IReadOnlyDictionary<CivilizationId,ulong>? electricalFunding=null)
     {
         if (WorldBinding?.IsSuefWorld!=true || SuefExploration is null ||
             SuefEconomicCloseDigest is null || !Treasury.HasClosedEconomicCycle ||
@@ -118,7 +119,11 @@ public sealed partial class WorldState
         if((SuefCapitalTracking is null)!=(capitalTracking is null) ||
             (SuefCapitalTracking is { } prior && capitalTracking!.ResidualDenominator!=prior.ResidualDenominator))
             throw new InvalidOperationException("Capital tracking policy cannot change after the first close.");
-        var closed=Treasury.CloseVerifiedSuefNextCycle(ordinal,cargoUnitCode,creditsScaled);
+        var opening=Treasury;
+        if(electricalFunding is not null)
+            foreach(var debit in electricalFunding.OrderBy(p=>p.Key.Value))
+                opening=opening.DebitConstruction(debit.Key,debit.Value);
+        var closed=opening.CloseVerifiedSuefNextCycle(ordinal,cargoUnitCode,creditsScaled);
         return new WorldState(ordinal,WorldBinding,Civilizations,Territory,Diplomacy,
             Economy,Population,Warfare,Workers,Transport,closed,CityResidences,
             EdgeTravels,Constructions,WorkerOrders,ProductiveInfrastructure,

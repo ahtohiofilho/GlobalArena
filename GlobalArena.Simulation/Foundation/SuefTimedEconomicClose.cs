@@ -39,7 +39,10 @@ internal sealed record SuefTimedCloseWitness(
     IReadOnlyList<FoundationPhysicalSupplyLot> Supply,
     IReadOnlyList<FoundationPhysicalEconomicAccountingLine> Lines,
     IReadOnlyList<FoundationPhysicalEconomicAccountTotal> Accounts,
-    SuefAquaticResourceScope.Shared.Checkpoint History);
+    SuefAquaticResourceScope.Shared.Checkpoint History)
+{
+    internal SuefElectricalTurn? Electrical { get; init; }
+}
 
 /// <summary>Bind one verified calendar to one independently audited
 /// close. Natural costs and rights remain unchanged; seller visibility
@@ -169,12 +172,16 @@ internal sealed class SuefTimedEconomicClose
         var work=FoundationClosedNodeWorkProjector.Capture(physical.Timeline,owners);
         var terminals=opening.Aquatic.OrderBy(p=>p.Key.Value)
             .SelectMany(p=>p.Value.AdmittedPorts.Select(a=>new SuefAdmittedNaturalTerminal(p.Key,a))).ToArray();
+        var electrical=effectiveProvider.Electrical is { } electricalPolicy
+            ?SuefElectricalTurn.Evaluate(session,physical,effectiveProvider,previous?.Witness.Electrical,taxes,
+                growthReservations.Where(r=>r.Owner==electricalPolicy.Owner).Aggregate(System.Numerics.BigInteger.Zero,
+                    (sum,r)=>sum+r.MoneyMicro*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)):null;
         var witness=new SuefTimedCloseWitness(physical.Before,physical.After,
             physical.Calendar.Presence.ScheduleDigest,time,settlement,policy,provider,
             Array.AsReadOnly(manualCommands),Array.AsReadOnly(automaticCommands),Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),reassessActive,Array.AsReadOnly(canonicalGrowth),Array.AsReadOnly(growthReservations),Array.AsReadOnly(affected),Array.AsReadOnly(marketEvents),Array.AsReadOnly(logisticsEvents),
             physical.Timeline,physical.MotionEvents,Array.AsReadOnly(work),
             Array.AsReadOnly(terminals),physical.Market.DemandByCivilization,
-            physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History);
+            physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History) {Electrical=electrical};
         if (!ReferenceEquals(session.Current,physical.Beginning))
             throw new InvalidOperationException("Source changed during close.");
         return new(physical,opening,economic,witness,effectiveProvider);
@@ -217,7 +224,9 @@ internal sealed class SuefTimedEconomicClose
             !actual.AdmittedTerminals.SequenceEqual(expected.AdmittedTerminals) ||
             !actual.Demand.SequenceEqual(expected.Demand) || !actual.Supply.SequenceEqual(expected.Supply) ||
             !actual.Lines.SequenceEqual(expected.Lines) || !actual.Accounts.SequenceEqual(expected.Accounts) ||
-            !SameHistory(actual.History,expected.History))
+            !SameHistory(actual.History,expected.History) ||
+            (actual.Electrical is null)!=(expected.Electrical is null) ||
+            (actual.Electrical is { } energy && !energy.Digest().SequenceEqual(expected.Electrical!.Digest())))
             throw new InvalidOperationException("Timed economic witness differs from independently reconstructed close.");
         return replay;
     }

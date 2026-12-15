@@ -91,6 +91,9 @@ internal sealed class SuefFirstEconomicPublication
         if (credits.Values.Any(c=>c.Sign<0) ||
             credits.Values.Aggregate(BigInteger.Zero,(sum,c)=>sum+c)!=result.Market.TreasuryCreditScaled)
             throw new InvalidOperationException("Verified credits do not reconcile.");
+        var energy=verified.Witness.Electrical;
+        if(energy is not null)
+            foreach(var finance in energy.Close.Finances)credits[finance.Owner]+=finance.CreditScaled;
         var ending=verified.Physical.Ending;
         var code=verified.Economic.Policy.Cargo.CargoUnitCode;
         var digest=EvidenceDigest(verified.Witness,verified.EffectiveProvider);
@@ -98,7 +101,8 @@ internal sealed class SuefFirstEconomicPublication
         var tracking=SuefCapitalTrackingPublication.Advance(verified,maintenance);
         var state=verified.Economic.Ordinal==1UL
             ? ending.PublishVerifiedSuefFirstClose(code,credits,digest,tracking)
-            : ending.PublishVerifiedSuefNextClose(verified.Economic.Ordinal,code,credits,digest,tracking);
+            : ending.PublishVerifiedSuefNextClose(verified.Economic.Ordinal,code,credits,digest,tracking,
+                energy is {FundedMoneyMicro:>0UL}?new Dictionary<CivilizationId,ulong>{{energy.Owner,energy.FundedMoneyMicro}}:null);
         if(ending.HumanEfficiency is { } efficiency)
         {
             if(!ReferenceEquals(verified.Physical.Beginning.HumanEfficiency,efficiency) ||
@@ -240,6 +244,7 @@ internal sealed class SuefFirstEconomicPublication
             writer.Write(p.ActivatedCapitalMoneyMicro); writer.Write(p.ReferenceConstructionMoneyMicro.HasValue);
             if(p.ReferenceConstructionMoneyMicro.HasValue) writer.Write(p.ReferenceConstructionMoneyMicro.Value);
         }
+        if(witness.Electrical is { } electrical)writer.Write(electrical.Digest());
         writer.Flush();
         return Convert.ToHexString(SHA256.HashData(stream.ToArray()));
     }

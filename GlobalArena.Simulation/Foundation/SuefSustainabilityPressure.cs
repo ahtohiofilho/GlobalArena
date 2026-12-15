@@ -96,7 +96,14 @@ internal static class SuefSustainabilityPressure
                 throw new InvalidOperationException("Missing pre-credit treasury.");
             var cash=ending.Treasury.IsInitialized?ending.Treasury.Get(owner).CashScaled:BigInteger.Zero;
             var credit=account.SellerNetScaled+account.RevenueTaxScaled+account.TollIncomeScaled;
-            var row=EvaluateFinance(owner,cash,credit,growth.GetValueOrDefault(owner),burdens.GetValueOrDefault(owner));
+            var burden=burdens.GetValueOrDefault(owner);
+            if(verified.Witness.Electrical is { } electrical)
+            {
+                var finance=electrical.Close.Finances.Single(f=>f.Owner==owner);
+                credit+=finance.CreditScaled;burden+=finance.BurdenScaled;
+                if(owner==electrical.Owner)cash-=GlobalArenaMoneyScale.FromMoneyMicro(electrical.FundedMoneyMicro);
+            }
+            var row=EvaluateFinance(owner,cash,credit,growth.GetValueOrDefault(owner),burden);
             if(row.AvailableScaled!=published.Treasury.Get(owner).CashScaled ||
                 row.RemainingScaled+row.CoveredScaled!=BigInteger.Max(BigInteger.Zero,row.AvailableScaled) ||
                 row.CoveredScaled+row.UncoveredScaled!=row.BurdenScaled)

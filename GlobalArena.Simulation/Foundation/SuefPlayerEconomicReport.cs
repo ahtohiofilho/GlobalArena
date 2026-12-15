@@ -46,11 +46,19 @@ internal sealed record SuefPlayerEconomicReport(IReadOnlyList<SuefEconomicTurnRe
                 .Aggregate(BigInteger.Zero,(sum,p)=>sum+p.FundedMoneyMicro)+
                 close.State.ProductiveInfrastructure.Projects.Where(p=>p.Investor==owner&&p.IsActivated)
                 .Aggregate(BigInteger.Zero,(sum,p)=>sum+p.FundedMoneyMicro);
+            var electrical=close.Witness.Electrical;
+            var energyFinance=electrical?.Close.Finances.Single(f=>f.Owner==owner);
+            if(electrical is not null)
+                commissioned+=electrical.Installation.Fleet.Projects.Where(p=>p.Owner==owner&&p.IsActivated)
+                    .Aggregate(BigInteger.Zero,(sum,p)=>sum+p.Progress.FundedMoneyMicro)+
+                    electrical.Installation.LineProjects.Where(p=>p.Line.Owner==owner&&p.Activated)
+                    .Aggregate(BigInteger.Zero,(sum,p)=>sum+p.Progress.FundedMoneyMicro);
             var cumulativeLoss=close.State.SuefCapitalTracking?.Entries.Where(e=>e.Asset.Owner==owner)
                 .Aggregate(BigInteger.Zero,(sum,e)=>sum+e.CumulativeLossMoneyMicro)??BigInteger.Zero;
             var burden=close.Sustainability?.Finances.Single(f=>f.Owner==owner).BurdenScaled;
             history.Add(new(close.State.Revision,close.State.Workers.Workers.Count(w=>w.Owner==owner),
-                treasury.CashScaled,account.SellerNetScaled,account.RevenueTaxScaled,account.TollIncomeScaled,
+                treasury.CashScaled,account.SellerNetScaled+(energyFinance?.SellerNetScaled??BigInteger.Zero),
+                account.RevenueTaxScaled+(energyFinance?.TaxScaled??BigInteger.Zero),account.TollIncomeScaled,
                 treasury.TotalInfrastructureInvestmentScaled-infrastructure,treasury.TotalDemographicPurchaseDebitsScaled-growth)
             {
                 MaintenanceDebitScaled=treasury.TotalSuefMaintenanceDebitsScaled-maintenance,
@@ -91,6 +99,29 @@ internal sealed record SuefPlayerEconomicReport(IReadOnlyList<SuefEconomicTurnRe
                 UnmetMicro=actual?[item].Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.UnmetMicro),
                 ExcessMicro=actual?[item].Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.ExcessMicro)
             }).ToArray();
+        if(witness.Electrical is { } energy)
+        {
+            var e=energy.Close;
+            var outgoing=e.Sales.Where(s=>s.Dispatch.Seller.Owner==owner).ToArray();
+            var incoming=e.Sales.Where(s=>s.Dispatch.Buyer.Owner==owner&&s.Dispatch.Seller.Owner!=owner);
+            var receipts=e.Receipts.Where(r=>r.Demand.Demand.Site.Owner==owner).ToArray();
+            var domestic=outgoing.Where(s=>s.Dispatch.Buyer.Owner==owner).ToArray();
+            rows=rows.Append(new SuefEconomicCommodityReading(FoundationElectricityCommodity.Item,
+                e.Balance.Supply.Where(s=>s.Supply.Site.Owner==owner).Aggregate(BigInteger.Zero,(sum,s)=>sum+s.InjectedMicro),
+                receipts.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Demand.Demand.RequestedMicro),
+                domestic.Aggregate(BigInteger.Zero,(sum,s)=>sum+s.Dispatch.Transfer.DeliveredMicro),
+                outgoing.Where(s=>s.Dispatch.Buyer.Owner!=owner).Aggregate(BigInteger.Zero,(sum,s)=>sum+s.Dispatch.Transfer.DeliveredMicro),
+                incoming.Aggregate(BigInteger.Zero,(sum,s)=>sum+s.Dispatch.Transfer.DeliveredMicro),
+                outgoing.Aggregate(BigInteger.Zero,(sum,s)=>sum+s.SellerNetScaled))
+            {
+                DomesticIntertileSoldMicro=domestic.Where(s=>s.Dispatch.Seller.Node!=s.Dispatch.Buyer.Node)
+                    .Aggregate(BigInteger.Zero,(sum,s)=>sum+s.Dispatch.Transfer.DeliveredMicro),
+                ReceivedMicro=receipts.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Demand.DeliveredMicro),
+                MaintainedMicro=receipts.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Maintenance.MaintainedMicro),
+                UnmetMicro=receipts.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Maintenance.UnmetMicro),
+                ExcessMicro=BigInteger.Zero
+            }).ToArray();
+        }
         return new(history.AsReadOnly(),Array.AsReadOnly(rows));
     }
 }
