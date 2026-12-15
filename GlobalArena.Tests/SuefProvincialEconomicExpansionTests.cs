@@ -481,6 +481,15 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Empty(collectiveReceipt.Decisions);
         Assert.Equal(owner,Assert.Single(collectiveReceipt.DeferredOwners));
         Assert.Equal(session.Accepted.Count+1,collective.Accepted.Count);
+        var scheduledAi=session.ForkForDiagnostics();
+        var scheduledAiReceipt=scheduledAi.AdvanceWithAiGrowth(new[]{aiRequest},
+            Array.Empty<SuefGrowthPurchaseDraft>(),Array.Empty<SuefFounderStep>(),
+            expansionRoster:roster,expansionSchedule:initialSchedule);
+        Assert.Equal(firstSlot.Selected,scheduledAiReceipt.ScheduledExpansion!.Selected);
+        Assert.Equal(firstSlot.Turn.Publication.Hash,scheduledAiReceipt.Publication.Hash);
+        Assert.Equal(owner,Assert.Single(scheduledAiReceipt.DeferredOwners));
+        Assert.Empty(scheduledAiReceipt.Decisions);
+        Assert.Equal(session.Accepted.Count+1,scheduledAi.Accepted.Count);
 
         // Use the real UI-neutral player boundary with a purchased-growth
         // policy but no purchase. One native close per advance, opt-in only.
@@ -517,6 +526,33 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(3,playerSession.Accepted.Count);
         player.ConfigureProvincialExpansion(null);
         Assert.Empty(player.CaptureContinuation().Moves);
+
+        // Real player/demographic boundary with a fresh stationary opening.
+        // Only accepted reviewed turns advance the roster cursor.
+        var rosterSession=new SuefConsecutiveEconomicSession(genesis,rules.Time,playerProvider,rules.Settlement,rules.Cycle);
+        rosterSession.Advance(Array.Empty<SuefFounderStep>());
+        var rosterPlayer=new SuefPlayerSession(rosterSession,owner,Array.Empty<SuefAiGrowthRequest>());
+        rosterPlayer.ConfigureCollectiveProvincialExpansion(roster);
+        Assert.Throws<InvalidOperationException>(()=>rosterPlayer.ConfigureProvincialExpansion(request));
+        Assert.Throws<InvalidOperationException>(()=>rosterPlayer.CaptureContinuation());
+        Assert.Throws<ArgumentException>(()=>rosterPlayer.ConfigureCollectiveProvincialExpansion(new[]{request,request}));
+        var rosterFirst=rosterPlayer.AdvanceWithReceipt();
+        Assert.Equal(SuefProvincialExpansionScope.From(ordered[0]),rosterFirst.ScheduledExpansion!.Selected);
+        Assert.Same(rosterFirst.Expansion,rosterFirst.ScheduledExpansion.Turn);
+        rosterPlayer.ConfigureCollectiveProvincialExpansion(ordered);
+        var rosterSecond=rosterPlayer.AdvanceWithReceipt();
+        Assert.Equal(SuefProvincialExpansionScope.From(ordered[1]),rosterSecond.ScheduledExpansion!.Selected);
+        Assert.Equal(3,rosterSession.Accepted.Count);
+        rosterPlayer.QueueMove(step.Worker,step.Target);
+        var rosterManualExpected=rosterSession.ForkForDiagnostics().Advance(new[]{step});
+        var rosterManual=rosterPlayer.AdvanceWithReceipt();
+        Assert.Equal(SuefProvincialExpansionTurnStatus.ExplicitOrders,rosterManual.Expansion!.Status);
+        Assert.Null(rosterManual.ScheduledExpansion!.Selected);
+        Assert.Equal(rosterSecond.ScheduledExpansion.Next,rosterManual.ScheduledExpansion.Next);
+        Assert.Equal(rosterManualExpected.Hash,rosterManual.Publication.Hash);
+        Assert.Equal(4,rosterSession.Accepted.Count);
+        rosterPlayer.ConfigureCollectiveProvincialExpansion(null);
+        Assert.Null(rosterPlayer.CaptureContinuation().Expansion);
         Assert.Same(accepted,session.LatestAccepted);
 
         var automaticTurn=session.ForkForDiagnostics();

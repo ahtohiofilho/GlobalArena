@@ -79,13 +79,51 @@ internal sealed class SuefPlayerSession
     private SuefPlayerCartography? _cartography;
     private SuefProvincialExpansionTurnRequest? _expansion;
     private SuefProvincialExpansionCommitment? _expansionCommitment;
+    private IReadOnlyList<SuefProvincialExpansionTurnRequest>? _expansionRoster;
+    private SuefProvincialExpansionSchedule? _expansionSchedule;
+
+    // Explicit trusted roster configuration, with a single world-wide
+    // review slot. Preserve the cursor across edits and retain the funded
+    // scope until its native commitment clears.
+    internal void ConfigureCollectiveProvincialExpansion(IReadOnlyList<SuefProvincialExpansionTurnRequest>? requests)
+    {
+        RequireOpening();
+        if(requests is null)
+        {
+            if(_expansionSchedule?.Commitment is not null)
+                throw new InvalidOperationException("Cannot remove a funded expansion roster.");
+            _expansionRoster=null;_expansionSchedule=null;
+            return;
+        }
+        if(_expansion is not null || _expansionCommitment is not null)
+            throw new InvalidOperationException("Disable the single expansion scope before configuring a roster.");
+        var rows=requests.ToArray();
+        if(rows.Length==0)throw new ArgumentException("Use null to disable the expansion roster.");
+        foreach(var row in rows)_session.RequireProvincialExpansionTurnRequest(row);
+        if(rows.Select(SuefProvincialExpansionScope.From).Distinct().Count()!=rows.Length)
+            throw new ArgumentException("Require unique expansion scopes.");
+        if(_expansionSchedule?.FundedScope is { } funded &&
+            !rows.Any(r=>SuefProvincialExpansionScope.From(r)==funded))
+            throw new InvalidOperationException("Retain the funded province in the roster.");
+        // Do not retain caller-mutable permission collections.
+        var frozen=rows.Select(r=>r.InvestmentPolicy is { } policy
+            ?r with {InvestmentPolicy=policy with {Provinces=Array.AsReadOnly(policy.Provinces.ToArray())}}
+            :r).ToArray();
+        _expansionRoster=Array.AsReadOnly(frozen);
+        _expansionSchedule??=new();
+    }
 
     // Trusted composition only: one review slot, for a human or AI owner.
     // Do not silently discard funded labor when the host changes policy.
     internal void ConfigureProvincialExpansion(SuefProvincialExpansionTurnRequest? request)
     {
         RequireOpening();
-        if(request is not null)_session.RequireProvincialExpansionTurnRequest(request);
+        if(request is not null)
+        {
+            if(_expansionRoster is not null)
+                throw new InvalidOperationException("Disable the expansion roster before configuring a single scope.");
+            _session.RequireProvincialExpansionTurnRequest(request);
+        }
         if(_expansionCommitment is not null &&
             (request is null || _expansion is null || request.Policy.Owner!=_expansion.Policy.Owner ||
                 request.Policy.Province!=_expansion.Policy.Province))
@@ -120,6 +158,10 @@ internal sealed class SuefPlayerSession
     internal SuefPlayerContinuation CaptureContinuation()
     {
         RequireOpening();
+        // v2 persists single-scope state only. Reject rather than lose
+        // the roster, rotation cursor or a funded commitment on save.
+        if(_expansionRoster is not null)
+            throw new InvalidOperationException("Collective expansion continuation persistence is not supported yet.");
         var identity=_expansionCommitment?.Identity;
         if(identity is null && _expansionCommitment?.Execution is { } execution)
             identity=_session.CaptureProvincialExpansionCommitmentIdentity(execution);
@@ -571,10 +613,12 @@ internal sealed class SuefPlayerSession
         RequireOpening();
         var result=_demography.Advance(_ai,_moves,funding:_groundFunding,construction:ResolveGroundWork(),productiveFunding:_productiveFunding,
             productiveConstruction:ResolveProductiveWork(),occupationOrders:_production,
-            expansion:_expansion,expansionCommitment:_expansionCommitment);
-        // Only after accepted publication, retain the new commitment and
+            expansion:_expansion,expansionCommitment:_expansionCommitment,
+            expansionRoster:_expansionRoster,expansionSchedule:_expansionSchedule);
+        // Only after accepted publication, retain scheduling metadata and
         // clear transient intent. Rejected closes leave both unchanged.
-        _expansionCommitment=result.Expansion?.Commitment;
+        if(result.ScheduledExpansion is { } scheduled)_expansionSchedule=scheduled.Next;
+        else _expansionCommitment=result.Expansion?.Commitment;
         _opening=result.Publication.State;
         _economicReport=null;
         _moves=Array.Empty<SuefFounderStep>();

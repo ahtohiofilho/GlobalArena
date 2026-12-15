@@ -237,7 +237,9 @@ internal sealed class SuefConsecutiveEconomicSession
         IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
         SuefProvincialExpansionTurnRequest? expansion=null,
-        SuefProvincialExpansionCommitment? expansionCommitment=null)
+        SuefProvincialExpansionCommitment? expansionCommitment=null,
+        IReadOnlyList<SuefProvincialExpansionTurnRequest>? expansionRoster=null,
+        SuefProvincialExpansionSchedule? expansionSchedule=null)
     {
         ArgumentNullException.ThrowIfNull(aiRequests);
         ArgumentNullException.ThrowIfNull(humanDrafts);
@@ -266,6 +268,22 @@ internal sealed class SuefConsecutiveEconomicSession
 
         if(expansion is null && expansionCommitment is not null)
             throw new ArgumentException("A carried expansion requires its explicit review scope.");
+        if((expansionRoster is null)!=(expansionSchedule is null) ||
+            expansionRoster is not null && expansion is not null)
+            throw new ArgumentException("Require exactly one expansion coordination mode and its scheduling state.");
+        if(expansionRoster is not null && expansionSchedule is not null)
+        {
+            // The same territorial estimator restriction applies to the
+            // roster. Preserve verified purchases and all explicit orders
+            // while the collective scheduler owns the single publication.
+            var scheduledGrowth=humans.Where(d=>d.PendingQuantity>0UL).OrderBy(d=>d.Owner.Value)
+                .Select(d=>d.Budget.Order(d.PendingQuantity)).ToArray();
+            var scheduled=AdvanceWithCollectiveProvincialExpansion(expansionRoster,expansionSchedule,
+                steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,scheduledGrowth);
+            return new SuefAiGrowthTurnReceipt(scheduled.Turn.Publication,Array.Empty<SuefAiGrowthOwnerDecision>(),
+                Array.AsReadOnly(requests.Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray()))
+                {Expansion=scheduled.Turn,ScheduledExpansion=scheduled};
+        }
         if(expansion is not null)
         {
             RequireProvincialExpansionTurnRequest(expansion);
