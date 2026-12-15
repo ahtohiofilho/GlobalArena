@@ -13,6 +13,90 @@ public sealed class SuefProvincialEconomicExpansionTests
     public SuefProvincialEconomicExpansionTests(ITestOutputHelper output)=>_output=output;
 
     [Fact]
+    public void StrategicDiscoveryUsesKnownLandAndNativeRegionTransitionWithoutPublishing()
+    {
+        var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
+        var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),
+            template.World,1);
+        var game=config.Start();
+        var rules=config.Rules;
+        var geography=game.Geography;
+        var primary=game.Session.CurrentProvider.PrimaryProduction!;
+        var founder=game.Session.Current.Workers.Workers.Single();
+        var owner=founder.Owner;
+        var topology=geography.Surface.Source.World.PhysicalTopology;
+        // Build a real boundary fixture from the generated land and the
+        // native overlapping-board rule. No invented crossing or terrain.
+        var regions=geography.Boards.OrderBy(p=>p.Key.Value).SelectMany(p=>p.Value.Select(tile=>(Tile:tile,Region:p.Key)))
+            .GroupBy(p=>p.Tile).ToDictionary(g=>g.Key,g=>g.First().Region);
+        var boundary=topology.Cells.Where(c=>geography.Surface.SurfaceAt(c.Id)==FoundationFineSurfaceKind.Land)
+            .Select(c=>(Cell:c,Region:regions[c.Id]))
+            .Where(c=>c.Cell.AdjacentCellIds.Any(n=>geography.Surface.SurfaceAt(n)==FoundationFineSurfaceKind.Land &&
+                !geography.Boards[c.Region].Contains(n)))
+            .Select(c=>(c.Cell,c.Region,Node:new PhysicalTacticalTileId(topology.Parameters,c.Cell.Id)))
+            .Where(c=>primary.Quote(c.Node,founder.Occupation!.Value,founder.Commodity).WholeTurnOutput>0UL)
+            .OrderBy(c=>c.Cell.Id.Value).First();
+        var production=primary.Quote(boundary.Node,founder.Occupation!.Value,founder.Commodity).WholeTurnOutput;
+        var people=new[]{founder.Id,new PhysicalWorkerId(founder.Id.Value+1UL)}
+            .Select(id=>new PhysicalWorkerRuntimeRecord(id,owner,boundary.Region,founder.Commodity,
+                production,PhysicalWorkerActivity.Producing,founder.DemandMultiplierMicro,
+                boundary.Node,founder.Occupation)).ToArray();
+        var genesis=WorldState.SuefGenesisExploration.Create(geography,config.Roster,
+            new PhysicalWorkerRuntimeState(people,true,true),rules.Nutrition);
+        var projection=new FoundationTerritorialProjection(FoundationTerritorialProductionPolicy.SurfaceCandidate(),
+            6_000_000UL,topology.Parameters);
+        var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,primaryProduction:primary,
+            inventoryDemand:rules.InventoryDemand,settleExperimentalMaintenance:true,territorialProduction:projection);
+        var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var empty=Array.Empty<SuefFounderStep>();
+        var opening=session.Advance(empty);
+        var policy=new SuefStrategicExpansionPolicy(owner,4,100,20);
+        var reading=session.DiscoverStrategicExpansion(policy);
+        Assert.NotEmpty(reading.Candidates);
+        Assert.InRange(reading.EdgeChecks,1,policy.MaxEdgeChecks);
+        Assert.InRange(reading.Candidates.Count,1,policy.MaxCandidates);
+        var known=session.KnownGroundCrossings(owner);
+        foreach(var candidate in reading.Candidates)
+        {
+            Assert.Equal(owner,candidate.FirstStep.Owner);
+            Assert.Equal(boundary.Region,candidate.SourceProvince);
+            Assert.NotEqual(boundary.Region,candidate.DestinationProvince);
+            Assert.Equal(boundary.Node,candidate.Route[0]);
+            Assert.Equal(candidate.Route[1],candidate.FirstStep.Target);
+            Assert.InRange(candidate.Hops,1,policy.MaxHops);
+            Assert.True(candidate.FirstCrossingDurationMicro>0UL);
+            Assert.Equal(candidate.Route.Count,candidate.Route.Distinct().Count());
+            Assert.Contains(candidate.Destination.FineStrategicCellId,geography.Boards[candidate.DestinationProvince]);
+            for(int i=1;i<candidate.Route.Count;i++)
+                Assert.Contains(known,c=>c.A==candidate.Route[i-1] && c.B==candidate.Route[i] ||
+                    c.B==candidate.Route[i-1] && c.A==candidate.Route[i]);
+        }
+        var adjacent=Assert.Single(reading.Candidates.Where(c=>c.Hops==1).Take(1));
+        Assert.DoesNotContain(adjacent.Destination.FineStrategicCellId,geography.Boards[boundary.Region]);
+        var provincial=session.DiscoverProvincialExpansion(new(owner,boundary.Region,4,BigInteger.Zero),100);
+        Assert.DoesNotContain(provincial.Candidates,c=>c.Step.Target==adjacent.Destination);
+        var limited=session.DiscoverStrategicExpansion(policy with {MaxEdgeChecks=1});
+        Assert.InRange(limited.EdgeChecks,0,1);
+        var zero=session.DiscoverStrategicExpansion(policy with {MaxCandidates=0});
+        Assert.True(zero.Truncated);
+        Assert.Empty(zero.Candidates);
+        Assert.Equal(0,zero.EdgeChecks);
+        var repeated=session.DiscoverStrategicExpansion(policy);
+        Assert.Equal(reading.Candidates.Select(c=>c.FirstStep).ToArray(),repeated.Candidates.Select(c=>c.FirstStep).ToArray());
+        Assert.Equal(reading.Candidates.Select(c=>c.Destination).ToArray(),repeated.Candidates.Select(c=>c.Destination).ToArray());
+        Assert.Same(opening,session.LatestAccepted);
+        Assert.Single(session.Accepted);
+        // Execute only the separately validated first crossing on a fork.
+        var moved=session.ForkForDiagnostics();
+        var close=moved.Advance(new[]{adjacent.FirstStep});
+        for(int i=0;i<8 && close.State.EdgeTravels.Pending.Count!=0;i++)close=moved.Advance(empty);
+        var worker=close.State.Workers.Workers.Single(w=>w.Id==adjacent.FirstStep.Worker);
+        Assert.Equal(adjacent.Destination,worker.TacticalTileId);
+        Assert.Equal(adjacent.DestinationProvince,worker.CellId);
+        Assert.Same(opening,session.LatestAccepted);
+    }
+
+    [Fact]
     public void TwoCivilizationsRotateBoundedReviewsAndPreserveNativeTurnAuthority()
     {
         var config=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
