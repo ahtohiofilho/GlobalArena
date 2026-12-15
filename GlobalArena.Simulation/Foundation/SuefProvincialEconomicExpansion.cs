@@ -29,6 +29,16 @@ internal static class SuefProvincialEconomicExpansion
         return durationMicro<=checked((ulong)horizonTurns*1_000_000UL);
     }
 
+    // Fixed-point time weighting, preserving sign until the final division.
+    internal static BigInteger TimeAdjustedScore(BigInteger gainPerTurn,BigInteger opportunityPerTurn,
+        ulong durationMicro,int horizonTurns)
+    {
+        if(!CanArriveWithin(durationMicro,horizonTurns) || opportunityPerTurn.Sign<0)
+            throw new ArgumentException("Require feasible travel and nonnegative opportunity proxy.");
+        ulong remaining=checked((ulong)horizonTurns*1_000_000UL-durationMicro);
+        return (gainPerTurn*remaining-opportunityPerTurn*durationMicro)/1_000_000UL;
+    }
+
     internal static bool Qualifies(bool arrived,BigInteger operatingDeltaScaled,
         BigInteger cashDeltaScaled,BigInteger marginScaled)
     {
@@ -49,3 +59,12 @@ internal sealed record SuefProvincialExpansionProductionReading(ulong CrossingDu
             .Where(r=>r.Owner==owner && r.Item==item)
             .Aggregate(BigInteger.Zero,(sum,r)=>sum+(BigInteger)r.After-r.Before);
 }
+
+internal enum SuefProvincialExpansionScreenStatus
+{
+    TravelBeyondHorizon,NutritionRisk,LowPriority,Promising
+}
+
+internal sealed record SuefProvincialExpansionEconomicScreen(ulong CrossingDurationMicro,
+    SuefProvincialExpansionMarketReading? Market,BigInteger? ScoreScaled,
+    SuefProvincialExpansionScreenStatus Status);
