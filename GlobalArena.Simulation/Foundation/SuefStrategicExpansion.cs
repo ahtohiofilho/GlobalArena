@@ -69,3 +69,21 @@ internal sealed record SuefStrategicExpansionInvestmentReview(
     SuefStrategicExpansionCandidate Candidate,WorldStateHash OpeningHash,
     SuefStrategicExpansionInvestmentStatus Status,int DetachedCloseBound,
     SuefColonizationCombinedComparison? Comparison,SuefProvincialExpansionStrategy? Strategy);
+
+// One shortlisted route, one matched review. If funded admission fails
+// before a detached close, a bare review may use the original budget.
+// Never run a second comparison after the five native arms have run.
+internal sealed record SuefStrategicExpansionInvestmentSelection(
+    SuefStrategicExpansionShortlist Shortlist,SuefStrategicExpansionInvestmentReview? Investment,
+    SuefStrategicExpansionReview? Bare)
+{
+    internal SuefProvincialExpansionStrategy? Strategy=>Investment is {Status:SuefStrategicExpansionInvestmentStatus.Reviewed}
+        ?Investment.Strategy:Bare is null || Bare.Status==SuefStrategicExpansionReviewStatus.BudgetExceeded
+            ?null:Bare.Status==SuefStrategicExpansionReviewStatus.Promising
+                ?SuefProvincialExpansionStrategy.Bare:SuefProvincialExpansionStrategy.Stay;
+    internal SuefStrategicExpansionCandidate? Selected=>Strategy is { } strategy && strategy!=SuefProvincialExpansionStrategy.Stay
+        ?Investment is {Status:SuefStrategicExpansionInvestmentStatus.Reviewed}?Investment.Candidate:Bare?.Candidate
+        :null;
+    internal int DetachedClosesUsed=>Investment is {Comparison:not null}?Investment.DetachedCloseBound:
+        Bare is {Stay:not null,Expand:not null}?Bare.DetachedCloseBound:0;
+}

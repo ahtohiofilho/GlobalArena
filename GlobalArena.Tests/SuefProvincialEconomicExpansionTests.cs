@@ -204,6 +204,59 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(reference.Combined.Select(c=>c.Close.Hash).ToArray(),comparison.Combined.Select(c=>c.Close.Hash).ToArray());
         Assert.Equal(reference.IncrementalCashAgainstStayScaled,comparison.IncrementalCashAgainstStayScaled);
         Assert.Equal(reference.IncrementalCashAgainstBareScaled,comparison.IncrementalCashAgainstBareScaled);
+
+        // Constrain discovery to one crossing, then compare the integrated
+        // selection to a direct reference on exactly its shortlisted route.
+        // The full five-arm comparison must not be preceded by a bare solve.
+        var adjacentPolicy=policy with {MaxHops=1};
+        var fundedShortlist=session.RankStrategicExpansion(adjacentPolicy,4,40);
+        Assert.NotNull(fundedShortlist.Preferred);
+        var chosen=fundedShortlist.Preferred!;
+        var integrated=session.SelectStrategicExpansionWithInvestments(adjacentPolicy,4,40,
+            BigInteger.Zero,20,investment,1UL,1UL);
+        Assert.Equal(chosen.Destination,integrated.Investment!.Candidate.Destination);
+        Assert.Equal(chosen.FirstStep,integrated.Investment.Candidate.FirstStep);
+        var directFunded=session.ReviewStrategicExpansionWithInvestments(adjacentPolicy,chosen,
+            investment,1UL,1UL,4,BigInteger.Zero,20);
+        Assert.Equal(directFunded.Status,integrated.Investment.Status);
+        if(directFunded.Status==SuefStrategicExpansionInvestmentStatus.Reviewed)
+        {
+            Assert.Null(integrated.Bare);
+            Assert.Equal(20,integrated.DetachedClosesUsed);
+            Assert.Equal(directFunded.Strategy,integrated.Strategy);
+            Assert.Equal(directFunded.Comparison!.Combined.Select(c=>c.Close.Hash).ToArray(),
+                integrated.Investment.Comparison!.Combined.Select(c=>c.Close.Hash).ToArray());
+        }
+        else
+        {
+            Assert.Equal(SuefStrategicExpansionInvestmentStatus.UnavailableSite,directFunded.Status);
+            Assert.NotNull(integrated.Bare);
+            Assert.Equal(8,integrated.DetachedClosesUsed);
+        }
+        var bareReference=session.ReviewStrategicExpansion(adjacentPolicy,chosen,4,BigInteger.Zero,8);
+        var fallback=session.SelectStrategicExpansionWithInvestments(adjacentPolicy,4,40,
+            BigInteger.Zero,8,investment,1UL,1UL);
+        Assert.Equal(SuefStrategicExpansionInvestmentStatus.BudgetExceeded,fallback.Investment!.Status);
+        Assert.Equal(8,fallback.DetachedClosesUsed);
+        Assert.Equal(bareReference.Status,fallback.Bare!.Status);
+        Assert.Equal(bareReference.Expand!.Turns.Select(c=>c.Hash).ToArray(),
+            fallback.Bare.Expand!.Turns.Select(c=>c.Hash).ToArray());
+        var deniedInvestment=session.SelectStrategicExpansionWithInvestments(adjacentPolicy,4,40,
+            BigInteger.Zero,8,investment with {AllowLogistics=false},1UL,1UL);
+        Assert.Equal(SuefStrategicExpansionInvestmentStatus.NotAuthorized,deniedInvestment.Investment!.Status);
+        Assert.Equal(fallback.Strategy,deniedInvestment.Strategy);
+        Assert.Equal(8,deniedInvestment.DetachedClosesUsed);
+        var noReview=session.SelectStrategicExpansionWithInvestments(adjacentPolicy,4,40,
+            BigInteger.Zero,7,investment,1UL,1UL);
+        Assert.Equal(SuefStrategicExpansionReviewStatus.BudgetExceeded,noReview.Bare!.Status);
+        Assert.Null(noReview.Strategy);
+        Assert.Null(noReview.Selected);
+        Assert.Equal(0,noReview.DetachedClosesUsed);
+        var noCandidate=session.SelectStrategicExpansionWithInvestments(adjacentPolicy,4,0,
+            BigInteger.Zero,20,investment,1UL,1UL);
+        Assert.Null(noCandidate.Investment);
+        Assert.Null(noCandidate.Bare);
+        Assert.Equal(0,noCandidate.DetachedClosesUsed);
         Assert.Empty(session.Current.Constructions.Projects);
         Assert.Empty(session.Current.ProductiveInfrastructure.Projects);
         Assert.Same(opening,session.LatestAccepted);
