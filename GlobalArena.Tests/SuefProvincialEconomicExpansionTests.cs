@@ -13,6 +13,115 @@ public sealed class SuefProvincialEconomicExpansionTests
     public SuefProvincialEconomicExpansionTests(ITestOutputHelper output)=>_output=output;
 
     [Fact]
+    public void TwoCivilizationsRotateBoundedReviewsAndPreserveNativeTurnAuthority()
+    {
+        var config=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
+        var game=config.Start();
+        var rules=config.Rules;
+        var geography=game.Geography;
+        var primary=game.Session.CurrentProvider.PrimaryProduction!;
+        var founders=game.Session.Current.Workers.Workers.OrderBy(w=>w.Owner.Value).ToArray();
+        Assert.Equal(2,founders.Length);
+        Assert.Equal(2,founders.Select(w=>w.Owner).Distinct().Count());
+        Assert.Equal(2,founders.Select(w=>w.TacticalTileId).Distinct().Count());
+        var people=founders.Concat(founders.Select((w,i)=>new PhysicalWorkerRuntimeRecord(
+            new PhysicalWorkerId(founders.Max(f=>f.Id.Value)+(ulong)i+1UL),w.Owner,w.CellId,
+            w.Commodity,w.OutputMicroPerTurn,PhysicalWorkerActivity.Producing,
+            w.DemandMultiplierMicro,w.TacticalTileId!.Value,w.Occupation))).ToArray();
+        var genesis=WorldState.SuefGenesisExploration.Create(geography,config.Roster,
+            new PhysicalWorkerRuntimeState(people,true,true),rules.Nutrition);
+        var physical=founders[0].TacticalTileId!.Value.FineGoldbergParameters;
+        var projection=new FoundationTerritorialProjection(FoundationTerritorialProductionPolicy.SurfaceCandidate(),
+            6_000_000UL,physical);
+        var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,primaryProduction:primary,
+            purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
+            settleExperimentalMaintenance:true,territorialProduction:projection);
+        var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var empty=Array.Empty<SuefFounderStep>();
+        var opening=session.Advance(empty);
+        // Deliberately high advisory margin isolates scheduling and exact
+        // native no-order parity from the economic result of this seed.
+        // Both real owners still receive their bounded market review.
+        var requests=founders.Select(w=>new SuefProvincialExpansionTurnRequest(
+            new(w.Owner,w.CellId,4,BigInteger.One<<120),
+            new(w.CellId,SuefProvincialExpansionMode.Bare),100,1,8,100L,8,100L,10_000_000L)).ToArray();
+        var player=new SuefPlayerSession(session,config.Human,config.Ai);
+        player.ConfigureCollectiveProvincialExpansion(requests.Reverse().ToArray());
+        int examinedOwners=0;
+        for(int i=0;i<4;i++)
+        {
+            var request=requests[i%requests.Length];
+            var previous=session.LatestAccepted!;
+            var native=session.ForkForDiagnostics().Advance(empty);
+            var result=player.AdvanceWithReceipt();
+            var slot=result.ScheduledExpansion!;
+            Assert.Equal(SuefProvincialExpansionScope.From(request),slot.Selected);
+            Assert.Equal(slot.Selected,slot.Next.LastReviewed);
+            Assert.Equal(SuefProvincialExpansionTurnStatus.Ranked,slot.Turn.Status);
+            var ranking=slot.Turn.Ranking!;
+            Assert.NotNull(ranking);
+            Assert.All(ranking.Discovery.Candidates,c=>Assert.Equal(request.Policy.Owner,c.Step.Owner));
+            Assert.All(ranking.Alternatives,r=>Assert.Equal(request.Policy.Owner,r.Candidate.Step.Owner));
+            Assert.InRange(ranking.Alternatives.Count,0,request.MaxEvaluations);
+            Assert.InRange(ranking.QuoteBoundUsed,0,request.MaxQuotes);
+            Assert.InRange(ranking.BuyerCheckBoundUsed,0L,request.MaxBuyerChecks);
+            Assert.InRange(ranking.PathPairs,0L,request.MaxPairs);
+            Assert.InRange(ranking.GraphLocations,0L,request.MaxGraphLocations);
+            if(ranking.Alternatives.Count!=0)examinedOwners++;
+            Assert.Null(ranking.Preferred);
+            Assert.Equal(native.Hash,result.Publication.Hash);
+            Assert.Same(result.Publication,session.LatestAccepted);
+            Assert.Equal(previous.State.Revision+1UL,result.Publication.State.Revision);
+            Assert.Equal(i+2,session.Accepted.Count);
+            Assert.Empty(result.Publication.Witness.Commands);
+            Assert.Empty(result.Publication.Witness.Funding);
+            Assert.Empty(result.Publication.Witness.ProductiveFunding);
+            Assert.Empty(result.Decisions);
+            Assert.Equal(config.Ai.Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray(),result.DeferredOwners.ToArray());
+            foreach(var owner in config.Roster.Civilizations)
+                Assert.Equal(native.State.Treasury.Get(owner).CashScaled,result.Publication.State.Treasury.Get(owner).CashScaled);
+        }
+        Assert.True(examinedOwners>0,"At least one real multi-owner market screen must run.");
+        Assert.Equal(1UL,opening.State.Revision);
+
+        // Preserve actual multi-owner rotation through the real economic
+        // replay and player archive, not just a copied scheduling cursor.
+        using var economicArchive=new MemoryStream();
+        using var playerArchive=new MemoryStream();
+        SuefEconomicReplayArchive.Write(economicArchive,session);
+        SuefPlayerContinuationArchive.Write(playerArchive,physical,player.CaptureContinuation());
+        economicArchive.Position=0;playerArchive.Position=0;
+        var replay=SuefEconomicReplayArchive.Read(economicArchive,geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var intent=SuefPlayerContinuationArchive.Read(playerArchive,physical);
+        var restored=SuefPlayerSession.RestoreContinuation(replay,config.Human,config.Ai,intent);
+        Assert.Equal(SuefProvincialExpansionScope.From(requests[^1]),intent.ExpansionRoster!.LastReviewed);
+        var originalNext=player.AdvanceWithReceipt();
+        var replayNext=restored.AdvanceWithReceipt();
+        Assert.Equal(SuefProvincialExpansionScope.From(requests[0]),replayNext.ScheduledExpansion!.Selected);
+        Assert.Equal(originalNext.Publication.Hash,replayNext.Publication.Hash);
+
+        // Restore normal margin for both owners. Compare the scheduler
+        // against one direct native review of the next owner only; never
+        // force a movement or a funded winner to obtain a passing result.
+        var ordinary=requests.Select(r=>r with {Policy=r.Policy with {MarginScaled=BigInteger.Zero}}).ToArray();
+        restored.ConfigureCollectiveProvincialExpansion(ordinary);
+        var expected=replay.ForkForDiagnostics();
+        var next=ordinary[1];
+        var direct=expected.AdvanceWithProvincialExpansionTurn(next.Policy,next.Permission,
+            next.MaxCandidates,next.MaxEvaluations,next.MaxQuotes,next.MaxBuyerChecks,
+            next.MaxOrigins,next.MaxPairs,next.MaxGraphLocations,empty);
+        var actual=restored.AdvanceWithReceipt();
+        Assert.Equal(SuefProvincialExpansionScope.From(next),actual.ScheduledExpansion!.Selected);
+        Assert.Equal(direct.Publication.Hash,actual.Publication.Hash);
+        Assert.Equal(direct.Status,actual.Expansion!.Status);
+        Assert.All(actual.Publication.Witness.Commands,c=>Assert.Equal(next.Policy.Owner,c.Owner));
+        Assert.All(actual.Publication.Witness.Commands,c=>Assert.Contains(c.Target.FineStrategicCellId,
+            geography.Boards[next.Policy.Province]));
+        Assert.Empty(actual.Publication.Witness.Funding);
+        Assert.Empty(actual.Publication.Witness.ProductiveFunding);
+    }
+
+    [Fact]
     public void AffordableTerritorialInvestmentReviewAndSelectedTrajectoryMatchNativeCloses()
     {
         var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
