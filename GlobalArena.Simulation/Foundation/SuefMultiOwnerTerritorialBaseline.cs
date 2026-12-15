@@ -29,6 +29,16 @@ internal sealed record SuefProvincialProductiveForecast(SuefProductiveFundingOrd
             .Any(h=>after.Nutrition.Records.Single(n=>n.Worker==h.Worker).EfficiencyMicro.IsZero);
 }
 
+internal sealed record SuefProvincialProductiveCandidate(SuefProvincialInvestmentDraft Draft,PhysicalWorkerId Builder);
+
+internal sealed record SuefProvincialProductiveRankRow(SuefProvincialProductiveCandidate Candidate,
+    ulong RequiredWorkMicro,BigInteger IncrementalOperatingResultScaled,BigInteger IncrementalCashScaled,
+    bool IntroducesOwnZeroH);
+
+internal sealed record SuefProvincialProductiveRanking(ulong SourceCycle,CivilizationId Owner,
+    IReadOnlyList<SuefProvincialProductiveRankRow> Alternatives,SuefProvincialProductiveCandidate? Selected,
+    int QuoteCount,long BuyerChecks,int QuoteBound,long BuyerCheckBound);
+
 internal sealed record SuefMultiOwnerOccupationComparison(SuefLocalOccupationOrder Order,
     SuefMultiOwnerTwoCloseReading Baseline,SuefMultiOwnerTwoCloseReading Alternative,
     int QuoteCount,long BuyerChecks,long BuyerCheckBound)
@@ -148,6 +158,22 @@ internal static class SuefMultiOwnerTerritorialBaseline
         SuefMultiOwnerTerritorialPaths paths,SuefProvincialInvestmentDraft draft,PhysicalWorkerId builder,
         int maxQuotes,long maxBuyerChecks)
     {
+        ulong work=ValidateProductiveCandidate(session,draft,builder);
+        int producers=session.Current.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+        int quoteBound=checked(4*producers);
+        long checkBound=checked((long)quoteBound*paths.Nodes.Count);
+        if(maxQuotes<quoteBound || maxBuyerChecks<checkBound)
+            throw new InvalidOperationException("Productive forecast budget exceeded.");
+        var baseline=CompareTwoCloses(session,paths,2*producers,checkBound/2);
+        var alternative=ReadHorizon(CompareCore(session,paths,2*producers,checkBound/2,true,
+            investment:draft.Productive[0],builder:builder,builderWork:checked((uint)work)));
+        draft.RequireMatches(session);
+        return new(draft.Productive[0],builder,work,baseline,alternative,quoteBound,checkBound);
+    }
+
+    private static ulong ValidateProductiveCandidate(SuefConsecutiveEconomicSession session,
+        SuefProvincialInvestmentDraft draft,PhysicalWorkerId builder)
+    {
         ArgumentNullException.ThrowIfNull(draft);
         draft.RequireMatches(session);
         if(draft.Ground.Count!=0 || draft.Productive.Count!=1)
@@ -167,16 +193,71 @@ internal static class SuefMultiOwnerTerritorialBaseline
         ulong work=FoundationConstructionWorkPolicy.RequiredWorkMicro(funding.MoneyMicro,rate);
         if(work>=1_000_000UL)
             throw new InvalidOperationException("Initial productive forecast requires a sub-turn project.");
+        return work;
+    }
+
+    // Compare mutually exclusive single-investment alternatives against
+    // ONE shared stay horizon. Never combine independently evaluated
+    // projects or reserve their sum. Keep only compact return readings.
+    internal static SuefProvincialProductiveRanking RankProductiveInvestments(
+        SuefConsecutiveEconomicSession session,SuefMultiOwnerTerritorialPaths paths,
+        IReadOnlyList<SuefProvincialProductiveCandidate> candidates,int maxCandidates,
+        int maxQuotes,long maxBuyerChecks,BigInteger marginScaled)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(candidates);
+        if(maxCandidates<=0 || candidates.Count==0 || candidates.Count>maxCandidates || marginScaled.Sign<0)
+            throw new ArgumentException("Require nonempty bounded candidate set and nonnegative margin.");
+        var opening=session.Current;
+        var accepted=session.LatestAccepted;
+        _=paths.Read(session);
+        var rows=candidates.ToArray();
+        if(rows.Any(c=>c is null || c.Draft is null || c.Draft.Productive.Count!=1 || c.Draft.Ground.Count!=0))
+            throw new ArgumentException("Require single productive drafts.");
+        var owner=rows[0].Draft.Owner;
+        if(rows.Any(c=>c.Draft.Owner!=owner) ||
+            rows.Select(c=>(c.Draft.Productive[0],c.Builder)).Distinct().Count()!=rows.Length)
+            throw new ArgumentException("Require unique alternatives for one owner.");
         int producers=opening.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
-        int quoteBound=checked(4*producers);
-        long checkBound=checked((long)quoteBound*paths.Nodes.Count);
+        int perArm=checked(2*producers);
+        int quoteBound=checked(perArm*(rows.Length+1));
+        long perArmChecks=checked((long)perArm*paths.Nodes.Count);
+        long checkBound=checked(perArmChecks*(rows.Length+1));
         if(maxQuotes<quoteBound || maxBuyerChecks<checkBound)
-            throw new InvalidOperationException("Productive forecast budget exceeded.");
-        var baseline=CompareTwoCloses(session,paths,2*producers,checkBound/2);
-        var alternative=ReadHorizon(CompareCore(session,paths,2*producers,checkBound/2,true,
-            investment:funding,builder:builder,builderWork:checked((uint)work)));
-        draft.RequireMatches(session);
-        return new(funding,builder,work,baseline,alternative,quoteBound,checkBound);
+            throw new InvalidOperationException("Productive ranking budget exceeded.");
+        // Validate the complete request before any market evaluations.
+        var ordered=rows.OrderBy(c=>c.Draft.Spend.Single().Province.Value)
+            .ThenBy(c=>c.Draft.Productive[0].Target.Node.FineStrategicCellId.Value)
+            .ThenBy(c=>c.Draft.Productive[0].Target.Activity)
+            .ThenBy(c=>c.Draft.Productive[0].Target.Mineral)
+            .ThenBy(c=>c.Draft.Productive[0].MoneyMicro)
+            .ThenBy(c=>c.Builder.Value)
+            .Select(c=>(Candidate:c,Work:ValidateProductiveCandidate(session,c.Draft,c.Builder))).ToArray();
+        var baseline=CompareTwoCloses(session,paths,perArm,perArmChecks);
+        int quotes=baseline.QuoteCount;
+        long checks=baseline.BuyerChecks;
+        var alternatives=new List<SuefProvincialProductiveRankRow>();
+        foreach(var entry in ordered)
+        {
+            var candidate=entry.Candidate;
+            var funding=candidate.Draft.Productive[0];
+            var alternative=ReadHorizon(CompareCore(session,paths,perArm,perArmChecks,true,
+                investment:funding,builder:candidate.Builder,builderWork:checked((uint)entry.Work)));
+            var forecast=new SuefProvincialProductiveForecast(funding,candidate.Builder,entry.Work,
+                baseline,alternative,checked(2*perArm),checked(2*perArmChecks));
+            quotes=checked(quotes+alternative.QuoteCount);
+            checks=checked(checks+alternative.BuyerChecks);
+            alternatives.Add(new(candidate,entry.Work,forecast.IncrementalOperatingResultScaled,
+                forecast.IncrementalCashScaled,forecast.IntroducesOwnZeroH));
+        }
+        // Stable tie-breaking follows the normalized candidate ordering.
+        var ranked=alternatives.OrderByDescending(a=>a.IncrementalCashScaled).ToArray();
+        var selected=ranked.FirstOrDefault(a=>!a.IntroducesOwnZeroH && a.IncrementalCashScaled>marginScaled)?.Candidate;
+        if(quotes>quoteBound || checks>checkBound || !ReferenceEquals(opening,session.Current) ||
+            !ReferenceEquals(accepted,session.LatestAccepted))
+            throw new InvalidOperationException("Productive ranking violated opening or work bounds.");
+        return new(opening.Revision,owner,Array.AsReadOnly(ranked),selected,quotes,checks,quoteBound,checkBound);
     }
 
     private static SuefMultiOwnerTwoCloseReading ReadHorizon(
