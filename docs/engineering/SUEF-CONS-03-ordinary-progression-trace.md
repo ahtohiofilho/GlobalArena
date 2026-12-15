@@ -1,0 +1,9 @@
+# CONS-03 — Ordinary multi-owner progression trace
+
+Baseline: CONS-02 (#1404), four CI workflows successful. Run the actual territorial player entry point at seed 20261013, G48, three civilizations and eight consecutive ordinary turns. Do not duplicate founders, inject cash, alter prices or force a chosen move. The human issues no orders in this baseline.
+
+Use accepted native publications and the existing economic report. Emit per-turn scheduler status, work bounds, deferred H7 owners, purchases, movement, construction and occupation orders; per-owner production, sales, imports, cash, operating result, investment/maintenance debits, population, idle workers, pending travel and eligible donor nodes. Wall time is informational only: one CI seed is not a representative performance benchmark.
+
+**Concrete startup blocker found by source inspection:** both provincial and strategic expansion discovery require at least two workers at a donor tile. The real startup has one worker per owner; territorial dispatch defers H7 purchases, and bare provincial expansion cannot buy workers. With no other purchase mechanism in this opt-in flow, AI founders cannot create their own donor nucleus. Repeated bounded reviews alone cannot resolve this. The trace is meant to quantify that behavior, not enshrine zero births/moves as a correctness assertion. Before claiming playable economic completion, resolve this specific progression blocker through existing native purchase admission and a compatible decision rule, not a new speculative planning architecture. Do not relax the retained-donor rule or give free workers merely to make a diagnostic pass.
+
+Scope: diagnostics and existing CI log extraction only; no gameplay, save or Godot changes. CI runs only SuefTerritorialPlayableTraceTests, with other expensive gates skipped. Results pending CI.

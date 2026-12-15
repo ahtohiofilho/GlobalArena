@@ -1,0 +1,88 @@
+using System.Diagnostics;
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.Simulation.Foundation;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefTerritorialPlayableTraceTests
+{
+    private readonly ITestOutputHelper _output;
+    public SuefTerritorialPlayableTraceTests(ITestOutputHelper output)=>_output=output;
+
+    [Fact]
+    public void OrdinaryFounderGameReportsActualMultiOwnerProgress()
+    {
+        const int turns=8;
+        var config=SuefExperimentalStartup.TerritorialCandidate(20261013UL,48,3);
+        var game=config.Start();
+        var session=game.Session;
+        var owners=config.Roster.Civilizations.OrderBy(o=>o.Value).ToArray();
+        var aiOwners=config.Ai.Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray();
+        var scopes=game.Player.CaptureContinuation().ExpansionRoster!.Requests;
+        Assert.Equal(aiOwners,scopes.Select(r=>r.Policy.Owner).OrderBy(o=>o.Value).ToArray());
+        Assert.Equal(owners.Length,session.Current.Workers.Workers.Count);
+        var reviewed=new HashSet<CivilizationId>();
+        int births=0,moves=0,funding=0,occupationOrders=0;
+        for(int i=0;i<turns;i++)
+        {
+            var before=session.Current;
+            var timer=Stopwatch.StartNew();
+            var receipt=game.Player.AdvanceWithReceipt();
+            timer.Stop();
+            var close=receipt.Publication;
+            var witness=close.Witness;
+            var slot=receipt.ScheduledExpansion!;
+            Assert.NotNull(slot);
+            Assert.Same(close,session.LatestAccepted);
+            Assert.Same(close.State,session.Current);
+            Assert.Equal(before.Revision+1UL,close.State.Revision);
+            Assert.Equal(i+1,session.Accepted.Count);
+            Assert.Empty(receipt.Decisions);
+            Assert.Equal(aiOwners,receipt.DeferredOwners.ToArray());
+            int born=witness.GrowthReservations.Sum(r=>r.Parents.Count);
+            Assert.Equal(before.Workers.Workers.Count+born,close.State.Workers.Workers.Count);
+            births+=born;
+            moves+=witness.Commands.Count;
+            funding+=witness.Funding.Count+witness.ProductiveFunding.Count;
+            occupationOrders+=witness.OccupationOrders.Count;
+            var ranking=slot.Turn.Ranking;
+            if(ranking is not null)
+            {
+                Assert.True(slot.Selected.HasValue);
+                var selected=slot.Selected.Value;
+                reviewed.Add(selected.Owner);
+                var request=scopes.Single(r=>SuefProvincialExpansionScope.From(r)==selected);
+                Assert.InRange(ranking.Discovery.Examined,0,request.MaxCandidates);
+                Assert.InRange(ranking.Alternatives.Count,0,request.MaxEvaluations);
+                Assert.InRange(ranking.QuoteBoundUsed,0,request.MaxQuotes);
+                Assert.InRange(ranking.BuyerCheckBoundUsed,0L,request.MaxBuyerChecks);
+                Assert.InRange(ranking.PathPairs,0L,request.MaxPairs);
+                Assert.InRange(ranking.GraphLocations,0L,request.MaxGraphLocations);
+                Assert.All(witness.Commands,c=>Assert.Equal(selected.Owner,c.Owner));
+            }
+            _output.WriteLine($"CONS03 TURN turn={close.State.Revision} elapsed_ms={timer.ElapsedMilliseconds} status={slot.Turn.Status} selected={slot.Selected?.Owner.Value ?? 0UL} candidates={ranking?.Discovery.Candidates.Count ?? 0} examined={ranking?.Discovery.Examined ?? 0} evaluated={ranking?.Alternatives.Count ?? 0} preferred={(ranking?.Preferred is not null ? 1 : 0)} limited={(ranking?.BudgetLimited==true ? 1 : 0)} quotes={ranking?.QuoteBoundUsed ?? 0} buyer_checks={ranking?.BuyerCheckBoundUsed ?? 0} path_pairs={ranking?.PathPairs ?? 0} graph_locations={ranking?.GraphLocations ?? 0} births={born} moves={witness.Commands.Count} funding={witness.Funding.Count+witness.ProductiveFunding.Count} construction_assignments={witness.Construction.Count+witness.ProductiveConstruction.Count} occupation_orders={witness.OccupationOrders.Count} deferred_h7={receipt.DeferredOwners.Count}");
+            foreach(var owner in owners)
+            {
+                var report=SuefPlayerEconomicReport.Read(owner,session.Accepted);
+                var row=report.History[^1];
+                Assert.Equal(close.State.Treasury.Get(owner).CashScaled,row.CashScaled);
+                Assert.True(row.MaintenanceSettled);
+                var people=close.State.Workers.Workers.Where(w=>w.Owner==owner).ToArray();
+                Assert.Equal(people.Length,row.Population);
+                var produced=report.Commodities.Aggregate(BigInteger.Zero,(sum,c)=>sum+c.ProducedMicro);
+                var sold=report.Commodities.Aggregate(BigInteger.Zero,(sum,c)=>sum+c.DomesticSoldMicro+c.ExportedMicro);
+                var imported=report.Commodities.Aggregate(BigInteger.Zero,(sum,c)=>sum+c.ImportedMicro);
+                int donors=people.Where(w=>w.TacticalTileId.HasValue &&
+                    w.Activity!=PhysicalWorkerActivity.Traveling).GroupBy(w=>w.TacticalTileId!.Value)
+                    .Count(g=>g.Count()>=2 && g.Any(w=>w.Activity==PhysicalWorkerActivity.Producing));
+                _output.WriteLine($"CONS03 OWNER turn={row.Turn} owner={owner.Value} population={row.Population} cash_scaled={row.CashScaled} operating_scaled={row.OperatingResultScaled} production_micro={produced} sold_micro={sold} imports_micro={imported} growth_debit_scaled={row.GrowthDebitScaled} investment_debit_scaled={row.InfrastructureDebitScaled} maintenance_scaled={row.MaintenanceDebitScaled} active_projects={close.State.Constructions.Projects.Count(p=>p.Investor==owner && p.IsActivated)+close.State.ProductiveInfrastructure.Projects.Count(p=>p.Investor==owner && p.IsActivated)} idle={people.Count(w=>w.Activity==PhysicalWorkerActivity.Other)} pending_travel={close.State.EdgeTravels.Pending.Count(p=>p.Owner==owner)} donor_nodes={donors}");
+            }
+        }
+        // No required winner, injected cash, duplicate founders or artificial
+        // margin. Zero action is evidence to diagnose, not a passing gameplay gate.
+        _output.WriteLine($"CONS03 RESULT turns={turns} owners={owners.Length} reviewed_owners={reviewed.Count} births={births} moves={moves} funding={funding} occupation_orders={occupationOrders}");
+    }
+}
