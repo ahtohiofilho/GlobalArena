@@ -693,16 +693,25 @@ jobs:
           grep -q '^GA_SUEF_RECJ4C1_PASS pending_production=true ai_history=true next_turn_hash=true wrong_owner_rejected=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           grep -q '^GA_SUEF_RECJ4C2_PASS native_intent=true binary_roundtrip=true' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-mineral-nutrition.log"; then exit 1; fi
-      - name: Run integrated territorial preview only
+      - name: Run integrated territorial preview with actual graphical frames
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-territorial'
         shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_TERRITORIAL_SMOKE: '1'
+          GA_SUEF_TERRITORIAL_CAPTURE_DIR: ${{ runner.temp }}/ga-godot/suef-territorial
         run: |
           set -euo pipefail
-          GA_FOUNDATION_GODOT_SMOKE=0 GA_SUEF_TERRITORIAL_SMOKE=1 \
-            timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/SuefTerritorialPreview.tscn --quit-after 900 \
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility res://Scenes/SuefTerritorialPreview.tscn --quit-after 900 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-territorial.log"
           grep -q 'GA_SUEF_TERRITORIAL_ENTRY seed=20261013 physical=48 owners=7 save=false' "$RUNNER_TEMP/ga-godot/suef-territorial.log"
-          grep -Eq 'GA_SUEF_TERRITORIAL_PASS turn=6 workers=[89]|GA_SUEF_TERRITORIAL_PASS turn=6 workers=[1-9][0-9]+' "$RUNNER_TEMP/ga-godot/suef-territorial.log"
+          grep -Eq 'GA_SUEF_TERRITORIAL_PASS turn=6 workers=([89]|[1-9][0-9]+) native=true map=true report=true save=false' "$RUNNER_TEMP/ga-godot/suef-territorial.log"
+          grep -q 'GA_SUEF_TERRITORIAL_LAYOUT_PASS fixed_slots=true neutral=true no_overlap=true' "$RUNNER_TEMP/ga-godot/suef-territorial.log"
+          for stage in 01_tactical 02_strategic 03_turn6 04_economy; do
+            grep -q "GA_SUEF_TERRITORIAL_FRAME stage=$stage" "$RUNNER_TEMP/ga-godot/suef-territorial.log"
+            test -s "$GA_SUEF_TERRITORIAL_CAPTURE_DIR/$stage.png"
+          done
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-territorial.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'
@@ -718,6 +727,7 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-nutrition.log
             ${{ runner.temp }}/ga-godot/suef-mineral-nutrition.log
             ${{ runner.temp }}/ga-godot/suef-territorial.log
+            ${{ runner.temp }}/ga-godot/suef-territorial/*.png
             ${{ runner.temp }}/ga-godot/version.log
             ${{ runner.temp }}/ga-godot/import.log
             ${{ runner.temp }}/ga-godot/smoke.log
