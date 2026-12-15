@@ -882,7 +882,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
     // revenue estimate and no canonical state publication.
     internal static SuefProvincialExpansionMarketReading CompareExpansion(
         SuefConsecutiveEconomicSession session,SuefMultiOwnerTerritorialPaths baseline,
-        SuefMultiOwnerTerritorialPaths alternative,SuefFounderStep candidate,int maxQuotes,long maxBuyerChecks)
+        SuefMultiOwnerTerritorialPaths alternative,SuefFounderStep candidate,int maxQuotes,long maxBuyerChecks,
+        bool allowDormantWork=false)
     {
         _=baseline.Read(session);
         _=alternative.Read(session,expectedExpansion:candidate);
@@ -891,9 +892,10 @@ internal static class SuefMultiOwnerTerritorialBaseline
         long buyerBound=checked((long)producers*(baseline.Nodes.Count+(long)alternative.Nodes.Count));
         if(maxQuotes<quoteBound || maxBuyerChecks<buyerBound)
             throw new InvalidOperationException("Expansion market forecast budget exceeded.");
-        var stay=CompareCore(session,baseline,producers,checked((long)producers*baseline.Nodes.Count),false).First;
+        var stay=CompareCore(session,baseline,producers,checked((long)producers*baseline.Nodes.Count),false,
+            allowDormantExpansionWork:allowDormantWork).First;
         var move=CompareCore(session,alternative,producers,checked((long)producers*alternative.Nodes.Count),false,
-            expansion:candidate).First;
+            expansion:candidate,allowDormantExpansionWork:allowDormantWork).First;
         return new(candidate,stay,move,quoteBound,buyerBound);
     }
 
@@ -903,7 +905,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
         IReadOnlyDictionary<PhysicalWorkerId,SuefLocalOccupationOrder>? planned=null,TechnicalQuotes? technical=null,
         SuefProductiveFundingOrder? investment=null,PhysicalWorkerId? builder=null,uint builderWork=0U,
         SuefEdgeFundingOrder? road=null,SuefMultiOwnerTerritorialPaths? conditionalPaths=null,
-        int additionalCloses=0,List<SuefMultiOwnerTerritorialReading>? continuation=null,SuefFounderStep? expansion=null)
+        int additionalCloses=0,List<SuefMultiOwnerTerritorialReading>? continuation=null,SuefFounderStep? expansion=null,
+        bool allowDormantExpansionWork=false)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -918,12 +921,16 @@ internal static class SuefMultiOwnerTerritorialBaseline
             nutrition.SourceCycle!=opening.Revision ||
             !provider.SettleExperimentalMaintenance || provider.AutomaticIdleAllocation ||
             provider.AutomaticMigration is not null || opening.EdgeTravels.Pending.Count!=0 ||
-            opening.Constructions.Projects.Any(p=>!p.IsActivated) ||
-            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated))
+            !allowDormantExpansionWork && (opening.Constructions.Projects.Any(p=>!p.IsActivated) ||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated)))
             throw new InvalidOperationException("Require accepted stationary territorial economy without pending work or automatic changes.");
         var people=opening.Workers.Workers.OrderBy(w=>w.Id.Value).ToArray();
         PhysicalTacticalTileId Node(PhysicalWorkerRuntimeRecord w)=>
             expansion is { } move && w.Id==move.Worker?move.Target:w.TacticalTileId!.Value;
+        if(allowDormantExpansionWork && (twoCloses || order is not null || planned is not null ||
+            technical is not null || investment is not null || road is not null || builder.HasValue ||
+            additionalCloses!=0))
+            throw new ArgumentException("Dormant work is supported only by the isolated expansion screen.");
         if(expansion is not null && (twoCloses || order is not null || planned is not null ||
             technical is not null || investment is not null || road is not null || builder.HasValue))
             throw new ArgumentException("Expansion forecast requires isolated post-arrival close.");

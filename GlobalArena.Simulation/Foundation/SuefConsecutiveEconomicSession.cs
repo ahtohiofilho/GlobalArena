@@ -572,7 +572,8 @@ internal sealed class SuefConsecutiveEconomicSession
     // never publish an order from an advisory score.
     internal SuefProvincialExpansionRanking RankProvincialExpansion(
         SuefProvincialEconomicExpansionPolicy policy,int maxCandidates,int maxEvaluations,
-        int maxQuotes,long maxBuyerChecks,int maxOrigins,long maxPairs,long maxGraphLocations)
+        int maxQuotes,long maxBuyerChecks,int maxOrigins,long maxPairs,long maxGraphLocations,
+        bool allowDormantWork=false)
     {
         if(maxEvaluations<0 || maxQuotes<0 || maxBuyerChecks<0 || maxOrigins<=0 ||
             maxPairs<0 || maxGraphLocations<=0)
@@ -592,7 +593,10 @@ internal sealed class SuefConsecutiveEconomicSession
             if(perCandidate>maxQuotes)limited=true;
             else
             {
-                var baseline=CaptureTerritorialPathsCore(maxOrigins,maxPairs,maxGraphLocations,true,null);
+                SuefMultiOwnerTerritorialPaths baseline;
+                try { baseline=CaptureTerritorialPathsCore(maxOrigins,maxPairs,maxGraphLocations,true,null); }
+                catch(SuefTerritorialBudgetExceededException)
+                { return new(discovery,Array.Empty<SuefProvincialExpansionRankRow>(),true,0,0L,0,0L,0L); }
                 captures++;pairs=baseline.PairCount;locations=baseline.GraphLocations;
                 foreach(var candidate in discovery.Candidates)
                 {
@@ -613,7 +617,7 @@ internal sealed class SuefConsecutiveEconomicSession
                     captures++;pairs=checked(pairs+alternative.PairCount);
                     locations=checked(locations+alternative.GraphLocations);
                     var screen=ScreenProvincialExpansion(policy,candidate.Step,baseline,alternative,
-                        maxQuotes-quotes,maxBuyerChecks-checks);
+                        maxQuotes-quotes,maxBuyerChecks-checks,allowDormantWork);
                     var market=screen.Market??throw new InvalidOperationException("Discovered candidate lost temporal feasibility.");
                     quotes=checked(quotes+market.QuoteBound);
                     checks=checked(checks+market.BuyerCheckBound);
@@ -648,14 +652,14 @@ internal sealed class SuefConsecutiveEconomicSession
     internal SuefProvincialExpansionEconomicScreen ScreenProvincialExpansion(
         SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate,
         SuefMultiOwnerTerritorialPaths baseline,SuefMultiOwnerTerritorialPaths alternative,
-        int maxQuotes,long maxBuyerChecks)
+        int maxQuotes,long maxBuyerChecks,bool allowDormantWork=false)
     {
         RequireProvincialExpansionCandidate(policy,candidate);
         var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate).Effort);
         if(!SuefProvincialEconomicExpansion.CanArriveWithin(duration,policy.HorizonTurns))
             return new(duration,null,null,SuefProvincialExpansionScreenStatus.TravelBeyondHorizon);
         var market=SuefMultiOwnerTerritorialBaseline.CompareExpansion(this,baseline,alternative,candidate,
-            maxQuotes,maxBuyerChecks);
+            maxQuotes,maxBuyerChecks,allowDormantWork);
         // Use the observed baseline owner result as an explicitly coarse
         // opportunity-cost proxy, apportioned over own producing workers.
         // Do not credit a negative baseline as a travel subsidy.
@@ -1028,24 +1032,64 @@ internal sealed class SuefConsecutiveEconomicSession
         bool explicitOrders=steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
             local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 || occupations.Length!=0 ||
             growth.Length!=0 || reassessActive;
-        SuefProvincialExpansionTurnRequest? chosen=null;
-        if(schedule.FundedScope is { } funded)
+        SuefProvincialExpansionTurnRequest? Rotate(IEnumerable<SuefProvincialExpansionTurnRequest> eligible)
         {
-            chosen=rows.SingleOrDefault(r=>SuefProvincialExpansionScope.From(r)==funded)
-                ??throw new InvalidOperationException("Retain the funded province in the roster, even if paused.");
-        }
-        else if(!explicitOrders)
-        {
-            var enabled=rows.Where(r=>r.Permission.Mode!=SuefProvincialExpansionMode.Manual)
+            var enabled=eligible.Where(r=>r.Permission.Mode!=SuefProvincialExpansionMode.Manual)
                 .OrderBy(r=>r.Policy.Owner.Value).ThenBy(r=>r.Policy.Province.Value).ToArray();
-            // A removed cursor remains an ordering boundary; roster edits
-            // do not restart rotation at the first civilization.
-            chosen=schedule.LastReviewed is { } last
+            return schedule.LastReviewed is { } last
                 ?enabled.FirstOrDefault(r=>r.Policy.Owner.Value>last.Owner.Value ||
                     r.Policy.Owner==last.Owner && r.Policy.Province.Value>last.Province.Value)
                     ??enabled.FirstOrDefault()
                 :enabled.FirstOrDefault();
         }
+        SuefProvincialExpansionTurnRequest? chosen=null;
+        SuefProvincialExpansionCommitment? parked=null;
+        if(schedule.FundedScope is { } funded)
+        {
+            chosen=rows.SingleOrDefault(r=>SuefProvincialExpansionScope.From(r)==funded)
+                ??throw new InvalidOperationException("Retain the funded province in the roster, even if paused.");
+            var carried=schedule.Commitment!;
+            if(!ReferenceEquals(carried.Opening,accepted))
+                throw new InvalidOperationException("Stale collective commitment opening.");
+            var identity=carried.Identity??(carried.Execution is { } execution?
+                CaptureProvincialExpansionCommitmentIdentity(execution):null);
+            if(identity is not null)
+            {
+                RequireProvincialExpansionIdentityScope(chosen.Policy,identity,carried.Opening);
+                var plan=PrepareProvincialExpansionContinuation(identity,carried.Opening);
+                if(!explicitOrders && plan.Status==SuefProvincialExpansionContinuationPlanStatus.Complete)
+                {
+                    // Manual completion also releases the lock; no fresh
+                    // funding is inferred from the completed identity.
+                    schedule=schedule with {FundedScope=null,Commitment=null};
+                    chosen=Rotate(rows);
+                }
+                else if(!explicitOrders &&
+                    (chosen.Permission.Mode==SuefProvincialExpansionMode.Manual ||
+                        plan.Status==SuefProvincialExpansionContinuationPlanStatus.Deferred) &&
+                    opening.EdgeTravels.Pending.Count==0 &&
+                    opening.Workers.Workers.All(w=>w.TacticalTileId.HasValue && w.Occupation.HasValue &&
+                        w.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) &&
+                    opening.Constructions.Projects.All(p=>p.IsActivated || p.Id==identity.GroundProjectId) &&
+                    opening.ProductiveInfrastructure.Projects.All(p=>p.IsActivated || p.Id==identity.ProductiveProjectId))
+                {
+                    // Only the verified parked projects may be dormant.
+                    // Exclude scopes containing the pledged endpoints or
+                    // displaced pledged labor. No second funded commitment.
+                    var alternate=Rotate(rows.Where(r=>SuefProvincialExpansionScope.From(r)!=funded &&
+                        !_provider.Geography.Boards[r.Policy.Province].Contains(identity.Step.Origin.FineStrategicCellId) &&
+                        !_provider.Geography.Boards[r.Policy.Province].Contains(identity.Step.Target.FineStrategicCellId) &&
+                        !opening.Workers.Workers.Any(w=>w.Owner==r.Policy.Owner && w.CellId==r.Policy.Province &&
+                            (w.Id==identity.Step.Worker || w.Id==identity.GroundBuilder))));
+                    if(alternate is not null)
+                    {
+                        parked=carried with {Identity=identity,Execution=null};
+                        chosen=alternate with {Permission=alternate.Permission with {Mode=SuefProvincialExpansionMode.Bare}};
+                    }
+                }
+            }
+        }
+        else if(!explicitOrders)chosen=Rotate(rows);
         if(chosen is null)
         {
             var publication=Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
@@ -1057,10 +1101,12 @@ internal sealed class SuefConsecutiveEconomicSession
             chosen.MaxCandidates,chosen.MaxEvaluations,chosen.MaxQuotes,chosen.MaxBuyerChecks,
             chosen.MaxOrigins,chosen.MaxPairs,chosen.MaxGraphLocations,steps,ground,work,services,local,
             productive,productiveWork,occupations,reassessActive,growth,chosen.InvestmentPolicy,
-            chosen.InvestmentPlan,schedule.Commitment,chosen.InvestmentSizes);
+            chosen.InvestmentPlan,parked is null?schedule.Commitment:null,chosen.InvestmentSizes,
+            allowDormantWork:parked is not null);
         var next=new SuefProvincialExpansionSchedule(
             turn.Status==SuefProvincialExpansionTurnStatus.Ranked?scope:schedule.LastReviewed,
-            turn.Commitment is null?null:scope,turn.Commitment);
+            parked is not null?schedule.FundedScope:turn.Commitment is null?null:scope,
+            parked is not null?parked with {Opening=turn.Publication}:turn.Commitment);
         return new(scope,turn,next);
     }
 
@@ -1085,7 +1131,7 @@ internal sealed class SuefConsecutiveEconomicSession
         SuefProvincialInvestmentPolicy? investmentPolicy=null,
         SuefProvincialExpansionInvestmentPlan? investmentPlan=null,
         SuefProvincialExpansionCommitment? commitment=null,
-        SuefProvincialExpansionInvestmentSizes? investmentSizes=null)
+        SuefProvincialExpansionInvestmentSizes? investmentSizes=null,bool allowDormantWork=false)
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(permission);
@@ -1111,6 +1157,8 @@ internal sealed class SuefConsecutiveEconomicSession
         if(investmentSizes is {IsValid:false} ||
             investmentSizes is not null && (investmentPlan is not null || investmentPolicy is null))
             throw new ArgumentException("Require valid trial sizes with investment permission and no competing explicit plan.");
+        if(allowDormantWork && (permission.Mode!=SuefProvincialExpansionMode.Bare || commitment is not null))
+            throw new ArgumentException("Dormant expansion is a bare review without a second commitment.");
         if(commitment is not null)
         {
             if(!ReferenceEquals(commitment.Opening,accepted))
@@ -1169,8 +1217,8 @@ internal sealed class SuefConsecutiveEconomicSession
         if(accepted is null || accepted.Maintenance is null || _provider.TerritorialProduction is null ||
             !_provider.SettleExperimentalMaintenance || _provider.AutomaticIdleAllocation ||
             _provider.AutomaticMigration is not null || opening.EdgeTravels.Pending.Count!=0 ||
-            opening.Constructions.Projects.Any(p=>!p.IsActivated) ||
-            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated) ||
+            !allowDormantWork && (opening.Constructions.Projects.Any(p=>!p.IsActivated) ||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated)) ||
             opening.Workers.Workers.Any(w=>!w.TacticalTileId.HasValue || !w.Occupation.HasValue ||
                 w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)) ||
             opening.HumanEfficiency is not {AppliesToProduction:true} nutrition ||
@@ -1178,7 +1226,7 @@ internal sealed class SuefConsecutiveEconomicSession
             return new(SuefProvincialExpansionTurnStatus.UnsupportedOpening,Advance(steps),null);
 
         var ranking=RankProvincialExpansion(policy,maxCandidates,maxEvaluations,maxQuotes,maxBuyerChecks,
-            maxOrigins,maxPairs,maxGraphLocations);
+            maxOrigins,maxPairs,maxGraphLocations,allowDormantWork);
         if(ranking.Preferred is not { } preferred)
             return new(SuefProvincialExpansionTurnStatus.Ranked,
                 Advance(Array.Empty<SuefFounderStep>()),ranking);

@@ -189,7 +189,9 @@ public sealed class SuefProvincialEconomicExpansionTests
         // pause. Removing it is rejected before any publication.
         var scheduleBranch=live.ForkForDiagnostics();
         var fundedScope=SuefProvincialExpansionScope.From(pausedRequest);
-        var differentProvince=geography.Boards.Keys.Where(p=>p!=policy.Province).OrderBy(p=>p.Value).First();
+        var differentProvince=geography.Boards.Keys.Where(p=>p!=policy.Province &&
+            !geography.Boards[p].Contains(step.Origin.FineStrategicCellId) &&
+            !geography.Boards[p].Contains(step.Target.FineStrategicCellId)).OrderBy(p=>p.Value).First();
         var other=pausedRequest with {Policy=policy with {Province=differentProvince},
             Permission=new(differentProvince,SuefProvincialExpansionMode.Bare),
             InvestmentPolicy=null,InvestmentSizes=null};
@@ -197,7 +199,8 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Throws<InvalidOperationException>(()=>scheduleBranch.AdvanceWithCollectiveProvincialExpansion(
             new[]{other},carriedSchedule,empty));
         Assert.Same(pending,scheduleBranch.LatestAccepted);
-        var pausedSlot=scheduleBranch.AdvanceWithCollectiveProvincialExpansion(new[]{other,pausedRequest},carriedSchedule,empty);
+        var manualOther=other with {Permission=other.Permission with {Mode=SuefProvincialExpansionMode.Manual}};
+        var pausedSlot=scheduleBranch.AdvanceWithCollectiveProvincialExpansion(new[]{manualOther,pausedRequest},carriedSchedule,empty);
         Assert.Equal(fundedScope,pausedSlot.Selected);
         Assert.Equal(SuefProvincialExpansionTurnStatus.Disabled,pausedSlot.Turn.Status);
         Assert.Equal(fundedScope,pausedSlot.Next.FundedScope);
@@ -211,12 +214,54 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Empty(resumedSlot.Turn.Publication.Witness.ProductiveFunding);
         Assert.Same(pending,live.LatestAccepted);
 
+        // Pause does not monopolize the global review slot once all travel
+        // is settled. The existing paid projects remain untouched.
+        var parkedBranch=live.ForkForDiagnostics();
+        var parkedOpening=pending;
+        for(int i=0;i<4 && parkedOpening.State.EdgeTravels.Pending.Count!=0;i++)
+            parkedOpening=parkedBranch.Advance(empty);
+        Assert.Empty(parkedOpening.State.EdgeTravels.Pending);
+        var parkedSchedule=carriedSchedule with {Commitment=carriedSchedule.Commitment! with {Opening=parkedOpening}};
+        var expectedParked=parkedBranch.ForkForDiagnostics().Advance(empty);
+        var parkedTurn=parkedBranch.AdvanceWithCollectiveProvincialExpansion(
+            new[]{other,pausedRequest},parkedSchedule,empty);
+        Assert.Equal(SuefProvincialExpansionScope.From(other),parkedTurn.Selected);
+        Assert.Equal(SuefProvincialExpansionTurnStatus.Ranked,parkedTurn.Turn.Status);
+        Assert.Equal(expectedParked.Hash,parkedTurn.Turn.Publication.Hash);
+        Assert.Equal(fundedScope,parkedTurn.Next.FundedScope);
+        Assert.Equal(carriedIdentity,parkedTurn.Next.Commitment!.Identity);
+        Assert.Equal(parkedTurn.Selected,parkedTurn.Next.LastReviewed);
+        Assert.Empty(parkedTurn.Turn.Publication.Witness.Funding);
+        Assert.Empty(parkedTurn.Turn.Publication.Witness.ProductiveFunding);
+        Assert.False(Assert.Single(parkedBranch.Current.Constructions.Projects).IsActivated);
+        Assert.False(Assert.Single(parkedBranch.Current.ProductiveInfrastructure.Projects).IsActivated);
+        var afterPark=parkedBranch.AdvanceWithCollectiveProvincialExpansion(
+            new[]{other,pausedRequest with {Permission=permission}},parkedTurn.Next,empty);
+        Assert.Equal(fundedScope,afterPark.Selected);
+        Assert.Equal(SuefProvincialExpansionTurnStatus.CommitmentAdvanced,afterPark.Turn.Status);
+        Assert.Empty(afterPark.Turn.Publication.Witness.Funding);
+
+        // Exercise the real market screen with a stationary dormant ground
+        // project (no labor). This is an advisory rank, never a new funding
+        // authorization. The accepted opening and project remain unchanged.
+        var dormant=session.ForkForDiagnostics();
+        var dormantOpening=dormant.Advance(empty,funding:new[]{comparison.Logistics.Funding});
+        Assert.False(Assert.Single(dormantOpening.State.Constructions.Projects).IsActivated);
+        var dormantRanking=dormant.RankProvincialExpansion(policy,100,1,4,100L,4,100L,10_000_000L,
+            allowDormantWork:true);
+        Assert.NotEmpty(dormantRanking.Alternatives);
+        Assert.Equal(4,dormantRanking.QuoteBoundUsed);
+        Assert.Same(dormantOpening,dormant.LatestAccepted);
+        Assert.False(Assert.Single(dormant.Current.Constructions.Projects).IsActivated);
+        Assert.Throws<ArgumentException>(()=>dormant.AdvanceWithProvincialExpansionTurn(
+            policy,permission,100,1,4,100L,4,100L,10_000_000L,empty,allowDormantWork:true));
+
         // The same funded identity also survives a collective v3 archive.
         // Restore the roster against a separate accepted fork and compare
         // its paused turn with the previously validated native scheduler.
         var rosterSource=new SuefPlayerSession(live,owner,Array.Empty<SuefAiGrowthRequest>());
         var fundedRosterIntent=rosterSource.CaptureContinuation() with
-            {ExpansionRoster=new(new[]{other,pausedRequest},fundedScope,fundedScope,carriedIdentity)};
+            {ExpansionRoster=new(new[]{manualOther,pausedRequest},fundedScope,fundedScope,carriedIdentity)};
         using(var fundedRosterArchive=new MemoryStream())
         {
             SuefPlayerContinuationArchive.Write(fundedRosterArchive,origin.FineGoldbergParameters,fundedRosterIntent);
