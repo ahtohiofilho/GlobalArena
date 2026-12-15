@@ -185,6 +185,32 @@ public sealed class SuefProvincialEconomicExpansionTests
         var pausedRequest=new SuefProvincialExpansionTurnRequest(policy,
             permission with {Mode=SuefProvincialExpansionMode.Manual},100,0,0,0L,2,2L,2_000_000L,
             investment,InvestmentSizes:sizes);
+        // Funded scope precedes the next rotation slot, including manual
+        // pause. Removing it is rejected before any publication.
+        var scheduleBranch=live.ForkForDiagnostics();
+        var fundedScope=SuefProvincialExpansionScope.From(pausedRequest);
+        var differentProvince=geography.Boards.Keys.Where(p=>p!=policy.Province).OrderBy(p=>p.Value).First();
+        var other=pausedRequest with {Policy=policy with {Province=differentProvince},
+            Permission=new(differentProvince,SuefProvincialExpansionMode.Bare),
+            InvestmentPolicy=null,InvestmentSizes=null};
+        var carriedSchedule=new SuefProvincialExpansionSchedule(fundedScope,fundedScope,new(null,pending,carriedIdentity));
+        Assert.Throws<InvalidOperationException>(()=>scheduleBranch.AdvanceWithCollectiveProvincialExpansion(
+            new[]{other},carriedSchedule,empty));
+        Assert.Same(pending,scheduleBranch.LatestAccepted);
+        var pausedSlot=scheduleBranch.AdvanceWithCollectiveProvincialExpansion(new[]{other,pausedRequest},carriedSchedule,empty);
+        Assert.Equal(fundedScope,pausedSlot.Selected);
+        Assert.Equal(SuefProvincialExpansionTurnStatus.Disabled,pausedSlot.Turn.Status);
+        Assert.Equal(fundedScope,pausedSlot.Next.FundedScope);
+        Assert.Equal(carriedIdentity,pausedSlot.Next.Commitment!.Identity);
+        var resumedSlot=scheduleBranch.AdvanceWithCollectiveProvincialExpansion(
+            new[]{other,pausedRequest with {Permission=permission}},pausedSlot.Next,empty);
+        Assert.Equal(fundedScope,resumedSlot.Selected);
+        Assert.Equal(SuefProvincialExpansionTurnStatus.CommitmentAdvanced,resumedSlot.Turn.Status);
+        Assert.Null(resumedSlot.Turn.Ranking);
+        Assert.Empty(resumedSlot.Turn.Publication.Witness.Funding);
+        Assert.Empty(resumedSlot.Turn.Publication.Witness.ProductiveFunding);
+        Assert.Same(pending,live.LatestAccepted);
+
         var seedController=new SuefPlayerSession(live,owner,Array.Empty<SuefAiGrowthRequest>());
         var initialIntent=seedController.CaptureContinuation() with
             {Expansion=new(pausedRequest,carriedIdentity)};
@@ -402,6 +428,43 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(comparison.Expand.Turns[0].Hash,explicitReceipt.Publication.Hash);
         var request=new SuefProvincialExpansionTurnRequest(discoveryPolicy,enabled,
             100,0,0,0L,2,2L,2_000_000L);
+        // One bounded review across a roster, regardless of input order.
+        // A second known province need not contain a resident to be a
+        // valid opt-in scope; the existing discovery returns no candidates.
+        var rotationProvince=geography.Boards.Keys.Where(p=>p!=founder.CellId)
+            .OrderBy(p=>p.Value).First();
+        var otherRequest=request with {Policy=discoveryPolicy with {Province=rotationProvince},
+            Permission=enabled with {Province=rotationProvince}};
+        var ordered=new[]{request,otherRequest}.OrderBy(r=>r.Policy.Province.Value).ToArray();
+        var roster=ordered.Reverse().ToArray();
+        var scheduler=session.ForkForDiagnostics();
+        var initialSchedule=new SuefProvincialExpansionSchedule();
+        Assert.Throws<ArgumentException>(()=>scheduler.AdvanceWithCollectiveProvincialExpansion(
+            new[]{request,request},initialSchedule,Array.Empty<SuefFounderStep>()));
+        Assert.Same(accepted,scheduler.LatestAccepted);
+        var firstSlot=scheduler.AdvanceWithCollectiveProvincialExpansion(roster,initialSchedule,Array.Empty<SuefFounderStep>());
+        Assert.Equal(SuefProvincialExpansionScope.From(ordered[0]),firstSlot.Selected);
+        Assert.Equal(firstSlot.Selected,firstSlot.Next.LastReviewed);
+        Assert.NotNull(firstSlot.Turn.Ranking);
+        Assert.Equal(session.Accepted.Count+1,scheduler.Accepted.Count);
+        var secondSlot=scheduler.AdvanceWithCollectiveProvincialExpansion(ordered,firstSlot.Next,Array.Empty<SuefFounderStep>());
+        Assert.Equal(SuefProvincialExpansionScope.From(ordered[1]),secondSlot.Selected);
+        Assert.Equal(secondSlot.Selected,secondSlot.Next.LastReviewed);
+        var wrapped=scheduler.AdvanceWithCollectiveProvincialExpansion(roster,secondSlot.Next,Array.Empty<SuefFounderStep>());
+        Assert.Equal(firstSlot.Selected,wrapped.Selected);
+        Assert.Equal(session.Accepted.Count+3,scheduler.Accepted.Count);
+        var disabledRoster=roster.Select(r=>r with {Permission=r.Permission with {Mode=SuefProvincialExpansionMode.Manual}}).ToArray();
+        var noSlot=scheduler.AdvanceWithCollectiveProvincialExpansion(disabledRoster,wrapped.Next,Array.Empty<SuefFounderStep>());
+        Assert.Null(noSlot.Selected);
+        Assert.Equal(SuefProvincialExpansionTurnStatus.Disabled,noSlot.Turn.Status);
+        Assert.Equal(wrapped.Next,noSlot.Next);
+        var explicitScheduler=session.ForkForDiagnostics();
+        var explicitSlot=explicitScheduler.AdvanceWithCollectiveProvincialExpansion(roster,firstSlot.Next,new[]{step});
+        Assert.Null(explicitSlot.Selected);
+        Assert.Equal(firstSlot.Next,explicitSlot.Next);
+        Assert.Equal(comparison.Expand.Turns[0].Hash,explicitSlot.Turn.Publication.Hash);
+        Assert.Same(accepted,session.LatestAccepted);
+
         var collective=session.ForkForDiagnostics();
         Assert.Throws<ArgumentException>(()=>collective.RequireProvincialExpansionTurnRequest(
             request with {InvestmentSizes=sizes}));

@@ -970,6 +970,82 @@ internal sealed class SuefConsecutiveEconomicSession
         _=PrepareProvincialExpansionContinuation(identity,expectedOpening);
     }
 
+    // Trusted collective expansion scheduler. One review budget per close,
+    // deterministic owner/province rotation, funded labor before discovery.
+    // The caller retains only the returned scheduling receipt after success.
+    internal SuefProvincialExpansionScheduledTurn AdvanceWithCollectiveProvincialExpansion(
+        IReadOnlyList<SuefProvincialExpansionTurnRequest> requests,
+        SuefProvincialExpansionSchedule schedule,
+        IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        ArgumentNullException.ThrowIfNull(schedule);
+        ArgumentNullException.ThrowIfNull(commands);
+        var opening=Current;
+        var accepted=_previous;
+        var rows=requests.ToArray();
+        foreach(var row in rows)RequireProvincialExpansionTurnRequest(row);
+        if(rows.Select(SuefProvincialExpansionScope.From).Distinct().Count()!=rows.Length ||
+            schedule.FundedScope.HasValue!=(schedule.Commitment is not null))
+            throw new ArgumentException("Require unique expansion scopes and a matched funded scope.");
+        var steps=commands.ToArray();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var services=serviceOrders?.ToArray()??Array.Empty<SuefPaidServiceOrder>();
+        var local=activityOrders?.ToArray()??Array.Empty<SuefLocalActivityOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Opening changed during collective expansion collection.");
+        bool explicitOrders=steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
+            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 || occupations.Length!=0 ||
+            growth.Length!=0 || reassessActive;
+        SuefProvincialExpansionTurnRequest? chosen=null;
+        if(schedule.FundedScope is { } funded)
+        {
+            chosen=rows.SingleOrDefault(r=>SuefProvincialExpansionScope.From(r)==funded)
+                ??throw new InvalidOperationException("Retain the funded province in the roster, even if paused.");
+        }
+        else if(!explicitOrders)
+        {
+            var enabled=rows.Where(r=>r.Permission.Mode!=SuefProvincialExpansionMode.Manual)
+                .OrderBy(r=>r.Policy.Owner.Value).ThenBy(r=>r.Policy.Province.Value).ToArray();
+            // A removed cursor remains an ordering boundary; roster edits
+            // do not restart rotation at the first civilization.
+            chosen=schedule.LastReviewed is { } last
+                ?enabled.FirstOrDefault(r=>r.Policy.Owner.Value>last.Owner.Value ||
+                    r.Policy.Owner==last.Owner && r.Policy.Province.Value>last.Province.Value)
+                    ??enabled.FirstOrDefault()
+                :enabled.FirstOrDefault();
+        }
+        if(chosen is null)
+        {
+            var publication=Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
+            return new(null,new(explicitOrders?SuefProvincialExpansionTurnStatus.ExplicitOrders:
+                SuefProvincialExpansionTurnStatus.Disabled,publication,null),schedule);
+        }
+        var scope=SuefProvincialExpansionScope.From(chosen);
+        var turn=AdvanceWithProvincialExpansionTurn(chosen.Policy,chosen.Permission,
+            chosen.MaxCandidates,chosen.MaxEvaluations,chosen.MaxQuotes,chosen.MaxBuyerChecks,
+            chosen.MaxOrigins,chosen.MaxPairs,chosen.MaxGraphLocations,steps,ground,work,services,local,
+            productive,productiveWork,occupations,reassessActive,growth,chosen.InvestmentPolicy,
+            chosen.InvestmentPlan,schedule.Commitment,chosen.InvestmentSizes);
+        var next=new SuefProvincialExpansionSchedule(
+            turn.Status==SuefProvincialExpansionTurnStatus.Ranked?scope:schedule.LastReviewed,
+            turn.Commitment is null?null:scope,turn.Commitment);
+        return new(scope,turn,next);
+    }
+
     // Host-facing single-close arbitration. Explicit native orders retain
     // precedence. Accepted funded commitments are resumed before any new
     // discovery, while a new investment may only be selected for the actual

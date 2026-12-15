@@ -215,6 +215,21 @@ internal sealed record SuefProvincialExpansionTurnRequest(
     SuefProvincialExpansionInvestmentPlan? InvestmentPlan=null,
     SuefProvincialExpansionInvestmentSizes? InvestmentSizes=null);
 
+// Explicit scheduling metadata, not canonical world state. A cursor is
+// advanced only by a reviewed slot, not by blocked or manual turns.
+internal readonly record struct SuefProvincialExpansionScope(CivilizationId Owner,StrategicCellId Province)
+{
+    internal static SuefProvincialExpansionScope From(SuefProvincialExpansionTurnRequest request)
+        =>new(request.Policy.Owner,request.Policy.Province);
+}
+internal sealed record SuefProvincialExpansionSchedule(
+    SuefProvincialExpansionScope? LastReviewed=null,
+    SuefProvincialExpansionScope? FundedScope=null,
+    SuefProvincialExpansionCommitment? Commitment=null);
+internal sealed record SuefProvincialExpansionScheduledTurn(
+    SuefProvincialExpansionScope? Selected,SuefProvincialExpansionTurn Turn,
+    SuefProvincialExpansionSchedule Next);
+
 internal enum SuefProvincialExpansionTurnStatus
 {
     ExplicitOrders,Disabled,UnsupportedOpening,CommitmentAdvanced,CommitmentDeferred,Ranked
