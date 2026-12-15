@@ -1347,20 +1347,20 @@ public sealed class SuefTerritorialTradeNativeTests
         int? actualPayback=null;
         for(int i=0;i<4;i++)
         {
-            var reading=profitableHorizon.Turns[i];
-            Assert.Equal(i+1,reading.Turn);
-            Assert.Equal(profitableFour[i].Witness.Supply.ToArray(),reading.Invested.Inputs.SupplyLots.ToArray());
-            Assert.Equal(profitableFour[i].Witness.Demand.ToArray(),reading.Invested.Inputs.DemandByCivilization.ToArray());
-            Assert.Equal(deniedFour[i].Witness.Supply.ToArray(),reading.Stay.Inputs.SupplyLots.ToArray());
-            Assert.Equal(deniedFour[i].Witness.Demand.ToArray(),reading.Stay.Inputs.DemandByCivilization.ToArray());
+            var horizonTurn=profitableHorizon.Turns[i];
+            Assert.Equal(i+1,horizonTurn.Turn);
+            Assert.Equal(profitableFour[i].Witness.Supply.ToArray(),horizonTurn.Invested.Inputs.SupplyLots.ToArray());
+            Assert.Equal(profitableFour[i].Witness.Demand.ToArray(),horizonTurn.Invested.Inputs.DemandByCivilization.ToArray());
+            Assert.Equal(deniedFour[i].Witness.Supply.ToArray(),horizonTurn.Stay.Inputs.SupplyLots.ToArray());
+            Assert.Equal(deniedFour[i].Witness.Demand.ToArray(),horizonTurn.Stay.Inputs.DemandByCivilization.ToArray());
             Assert.Equal(profitableFour[i].Sustainability!.Finances.Single(f=>f.Owner==owner).OperatingResultScaled,
-                reading.Invested.OperatingResultsScaled[owner]);
+                horizonTurn.Invested.OperatingResultsScaled[owner]);
             Assert.Equal(deniedFour[i].Sustainability!.Finances.Single(f=>f.Owner==owner).OperatingResultScaled,
-                reading.Stay.OperatingResultsScaled[owner]);
-            longActualCash+=reading.IncrementalOperatingResultScaled;
+                horizonTurn.Stay.OperatingResultsScaled[owner]);
+            longActualCash+=horizonTurn.IncrementalOperatingResultScaled;
             Assert.Equal(profitableFour[i].State.Treasury.Get(owner).CashScaled-
                 deniedFour[i].State.Treasury.Get(owner).CashScaled,longActualCash);
-            Assert.Equal(longActualCash,reading.CumulativeNetCashScaled);
+            Assert.Equal(longActualCash,horizonTurn.CumulativeNetCashScaled);
             if(longActualCash.Sign>=0 && actualPayback is null)actualPayback=i+1;
         }
         Assert.Equal(longActualCash,profitableHorizon.IncrementalCashScaled);
