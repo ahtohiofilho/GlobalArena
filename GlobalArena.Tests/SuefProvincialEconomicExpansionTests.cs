@@ -462,6 +462,25 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(identity.Candidate.Route.ToArray(),restored.Commitment.Candidate.Route.ToArray());
         Assert.Equal(identity.GroundProjectId,restored.Commitment.GroundProjectId);
         Assert.Equal(identity.ProductiveProjectId,restored.Commitment.ProductiveProjectId);
+        // Exercise the new composite wire envelope on the same actual
+        // strategic commitment. This one-owner fixture tests the codec,
+        // not admission of a human strategic order by the player host.
+        var wireIntent=new SuefPlayerSession(committed,owner,Array.Empty<SuefAiGrowthRequest>())
+            .CaptureContinuation() with {StrategicCommitment=identity};
+        using var composite=new MemoryStream();
+        SuefTerritorialContinuationEnvelope.Write(composite,topology.Parameters,wireIntent);
+        var compositeBytes=composite.ToArray();
+        var decoded=SuefTerritorialContinuationEnvelope.Read(new MemoryStream(compositeBytes),
+            topology.Parameters,restoredSession);
+        Assert.Equal(wireIntent.OpeningHash,decoded.OpeningHash);
+        Assert.Equal(identity.FirstCloseHash,decoded.StrategicCommitment!.FirstCloseHash);
+        Assert.Equal(identity.Candidate.Route.ToArray(),decoded.StrategicCommitment.Candidate.Route.ToArray());
+        Assert.Equal(identity.GroundProjectId,decoded.StrategicCommitment.GroundProjectId);
+        Assert.Equal(identity.ProductiveProjectId,decoded.StrategicCommitment.ProductiveProjectId);
+        Assert.Throws<InvalidDataException>(()=>SuefTerritorialContinuationEnvelope.Read(
+            new MemoryStream(compositeBytes[..^1]),topology.Parameters,restoredSession));
+        Assert.Throws<InvalidDataException>(()=>SuefTerritorialContinuationEnvelope.Read(
+            new MemoryStream(compositeBytes),topology.Parameters,explored));
         Assert.Equal(SuefStrategicContinuationStatus.Deferred,restored.Continue(true).Status);
         Assert.Throws<InvalidDataException>(()=>SuefStrategicCommitmentArchive.Read(
             new MemoryStream(payload),explored,owner));

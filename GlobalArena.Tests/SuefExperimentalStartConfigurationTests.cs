@@ -166,6 +166,52 @@ public sealed class SuefExperimentalStartConfigurationTests
     }
 
     [Fact]
+    public void TerritorialRecipeSaveRestoresAcceptedBirthsAndPendingWork()
+    {
+        var recipe=new SuefCandidateRecipe(20261013UL,48,7,SuefCandidateSaveFile.TerritorialRecipeVersion);
+        Assert.Equal(3U,SuefCandidateSaveFile.RecipeVersion);
+        var game=SuefCandidateGame.Start(recipe);
+        var player=game.Game.Player;
+        var session=game.Game.Session;
+        Assert.True(session.CurrentProvider.TerritorialProduction!.AllocateNewborns);
+        for(int i=0;i<6;i++)player.Advance();
+        Assert.True(player.Growth.CanAddOne);
+        Assert.True(player.TryBuyWorker());
+        var birth=player.AdvanceWithReceipt().Publication;
+        var child=Assert.Single(birth.NewbornOccupations,o=>o.Owner==player.Owner);
+        var target=player.ProductiveFundingChoices(child.Worker).First(t=>t.Activity==FoundationProductiveActivity.Agriculture);
+        player.QueueProductiveFunding(child.Worker,target,10_000UL);
+        player.QueueProductiveWork(child.Worker,target);
+        var folder=Path.Combine(Path.GetTempPath(),"ga-suef-territorial-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var path=Path.Combine(folder,"territorial.gasuef");
+            game.Save(path);
+            var restored=SuefCandidateGame.Load(path);
+            Assert.Equal(recipe,restored.Recipe);
+            var restoredPlayer=restored.Game.Player;
+            var accepted=restored.Game.Session;
+            Assert.Equal(session.Accepted.Select(c=>c.Hash).ToArray(),accepted.Accepted.Select(c=>c.Hash).ToArray());
+            Assert.Equal(child,Assert.Single(accepted.LatestAccepted!.NewbornOccupations,o=>o.Owner==player.Owner));
+            var before=player.CaptureContinuation();var after=restoredPlayer.CaptureContinuation();
+            Assert.Equal(before.OpeningHash,after.OpeningHash);
+            Assert.Equal(before.ProductiveFunding.ToArray(),after.ProductiveFunding.ToArray());
+            Assert.Equal(before.ProductiveWork.ToArray(),after.ProductiveWork.ToArray());
+            Assert.Equal(before.ExpansionRoster!.LastReviewed,after.ExpansionRoster!.LastReviewed);
+            Assert.Equal(before.ExpansionRoster.Requests.Select(SuefProvincialExpansionScope.From).ToArray(),
+                after.ExpansionRoster.Requests.Select(SuefProvincialExpansionScope.From).ToArray());
+            for(int i=0;i<3;i++)
+                Assert.Equal(player.AdvanceWithReceipt().Publication.Hash,restoredPlayer.AdvanceWithReceipt().Publication.Hash);
+            Assert.True(Assert.Single(accepted.Current.ProductiveInfrastructure.Projects,p=>p.Target==target && p.Investor==player.Owner).IsActivated);
+            var damaged=File.ReadAllBytes(path);damaged[40]^=1;
+            File.WriteAllBytes(path,damaged);
+            Assert.Throws<InvalidDataException>(()=>SuefCandidateGame.Load(path));
+        }
+        finally {Directory.Delete(folder,recursive:true);}
+    }
+
+    [Fact]
     public void CandidateSaveEnvelopeRejectsCorruptionAndFailedWriteKeepsPreviousFile()
     {
         var recipe=new SuefCandidateRecipe(20261014UL,48,3);

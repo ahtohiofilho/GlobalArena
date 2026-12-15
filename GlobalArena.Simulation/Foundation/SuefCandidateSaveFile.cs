@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using GlobalArena.Runtime;
+using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
@@ -10,7 +12,9 @@ internal sealed record SuefCandidateRecipe(ulong Seed,int Physical,int Civilizat
     uint Version=SuefCandidateSaveFile.RecipeVersion)
 {
     internal SuefExperimentalStartConfiguration Compose()
-        =>SuefExperimentalStartup.Candidate(Seed,Physical,Civilizations,Version);
+        =>Version==SuefCandidateSaveFile.TerritorialRecipeVersion
+            ?SuefExperimentalStartup.TerritorialCandidate(Seed,Physical,Civilizations)
+            :SuefExperimentalStartup.Candidate(Seed,Physical,Civilizations,Version);
 }
 
 // Retain the original recipe with the authoritative session. No viewer
@@ -30,7 +34,11 @@ internal sealed class SuefCandidateGame
         using var replay=new MemoryStream();
         SuefEconomicReplayArchive.Write(replay,Game.Session);
         using var continuation=new MemoryStream();
-        SuefPlayerContinuationArchive.Write(continuation,Recipe.Compose().World.Physical,Game.Player.CaptureContinuation());
+        var physical=Recipe.Compose().World.Physical;
+        var intent=Game.Player.CaptureContinuation();
+        if(Recipe.Version==SuefCandidateSaveFile.TerritorialRecipeVersion)
+            SuefTerritorialContinuationEnvelope.Write(continuation,physical,intent);
+        else SuefPlayerContinuationArchive.Write(continuation,physical,intent);
         SuefCandidateSaveFile.WriteAtomic(path,stream=>SuefCandidateSaveFile.Write(stream,Recipe,
             replay.ToArray(),continuation.ToArray()));
     }
@@ -40,11 +48,14 @@ internal sealed class SuefCandidateGame
         using var file=File.OpenRead(path);
         var payload=SuefCandidateSaveFile.Read(file);
         var config=payload.Recipe.Compose();
-        var intent=SuefPlayerContinuationArchive.Read(new MemoryStream(payload.Continuation,writable:false),config.World.Physical);
+        using var continuation=new MemoryStream(payload.Continuation,writable:false);
+        bool territorial=payload.Recipe.Version==SuefCandidateSaveFile.TerritorialRecipeVersion;
+        var intent=territorial?null:SuefPlayerContinuationArchive.Read(continuation,config.World.Physical);
         using var replay=new MemoryStream(payload.Replay,writable:false);
         // Generate independently from the saved recipe. The replay verifies
         // both the opening identity and every accepted economic close.
         var accepted=config.RestoreAccepted(replay);
+        intent??=SuefTerritorialContinuationEnvelope.Read(continuation,config.World.Physical,accepted.Session);
         var player=SuefPlayerSession.RestoreContinuation(accepted.Session,config.Human,config.Ai,intent);
         return new(payload.Recipe,new(accepted.Geography,accepted.Session,player));
     }
@@ -57,6 +68,8 @@ internal static class SuefCandidateSaveFile
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFS1");
     internal const uint FormatVersion=1U;
     internal const uint RecipeVersion=3U;
+    // Explicit opt-in recipe, not a replacement for the current default.
+    internal const uint TerritorialRecipeVersion=5U;
     private const int MaxReplayBytes=256*1024*1024;
     private const int MaxContinuationBytes=8*1024*1024;
     private const int HeaderBytes=40;
@@ -104,7 +117,7 @@ internal static class SuefCandidateSaveFile
             if(!h.ReadBytes(Magic.Length).SequenceEqual(Magic) || h.ReadUInt32()!=FormatVersion)
                 throw new InvalidDataException("Unsupported SUEF save format.");
             uint version=h.ReadUInt32();
-            if(version is not (1U or 2U or 3U or 4U))
+            if(version is not (1U or 2U or 3U or 4U or TerritorialRecipeVersion))
                 throw new InvalidDataException("Unsupported SUEF candidate recipe version.");
             var recipe=new SuefCandidateRecipe(h.ReadUInt64(),h.ReadInt32(),h.ReadInt32(),version);
             int replayLength=h.ReadInt32(),continuationLength=h.ReadInt32();
@@ -151,5 +164,65 @@ internal static class SuefCandidateSaveFile
             catch(IOException) { }
             catch(UnauthorizedAccessException) { }
         }
+    }
+}
+
+// Recipe 5 only: combine the existing continuation and strategic codecs.
+// The outer save already binds both payloads to the recipe and replay.
+// No changes to the historical continuation versions or strategic format.
+internal static class SuefTerritorialContinuationEnvelope
+{
+    private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFT1");
+    private const int MaxIntentBytes=8*1024*1024-1024;
+    private const int MaxRouteBytes=548; // 4-byte length + 512 payload + 32 digest
+
+    internal static void Write(Stream destination,GoldbergParameters physical,SuefPlayerContinuation intent)
+    {
+        using var local=new MemoryStream();
+        SuefPlayerContinuationArchive.Write(local,physical,intent with {StrategicCommitment=null});
+        using var route=new MemoryStream();
+        ulong strategicOwner=0UL;
+        if(intent.StrategicCommitment is { } identity)
+        {
+            strategicOwner=identity.Candidate.FirstStep.Owner.Value;
+            if(strategicOwner==0UL)throw new InvalidDataException("Invalid strategic owner.");
+            SuefStrategicCommitmentArchive.Write(route,physical,intent.OpeningHash,identity);
+        }
+        if(local.Length<=0 || local.Length>MaxIntentBytes || route.Length>MaxRouteBytes)
+            throw new InvalidDataException("Territorial continuation exceeds bounds.");
+        using var w=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
+        w.Write(Magic);w.Write((int)local.Length);w.Write(strategicOwner);w.Write((int)route.Length);
+        w.Write(local.ToArray());w.Write(route.ToArray());
+    }
+
+    internal static SuefPlayerContinuation Read(Stream source,GoldbergParameters physical,
+        SuefConsecutiveEconomicSession accepted)
+    {
+        using var r=new BinaryReader(source,Encoding.UTF8,leaveOpen:true);
+        try
+        {
+            byte[] Exact(int length)
+            {
+                var bytes=r.ReadBytes(length);
+                if(bytes.Length!=length)throw new EndOfStreamException();
+                return bytes;
+            }
+            if(!Exact(Magic.Length).SequenceEqual(Magic))throw new InvalidDataException("Invalid territorial continuation format.");
+            int localLength=r.ReadInt32();ulong owner=r.ReadUInt64();int routeLength=r.ReadInt32();
+            if(localLength<=0 || localLength>MaxIntentBytes || routeLength<0 || routeLength>MaxRouteBytes ||
+                (owner==0UL)!=(routeLength==0))
+                throw new InvalidDataException("Invalid territorial continuation lengths or owner.");
+            var intent=SuefPlayerContinuationArchive.Read(new MemoryStream(Exact(localLength),writable:false),physical);
+            if(intent.OpeningHash!=new GlobalArena.Simulation.CanonicalWorldStateHasher().Compute(accepted.Current))
+                throw new InvalidDataException("Territorial continuation opening mismatch.");
+            var route=Exact(routeLength);
+            if(source.ReadByte()!=-1)throw new InvalidDataException("Trailing territorial continuation bytes.");
+            if(owner==0UL)return intent;
+            var identity=SuefStrategicCommitmentArchive.Read(new MemoryStream(route,writable:false),
+                accepted,new CivilizationId(owner)).Commitment;
+            return intent with {StrategicCommitment=identity};
+        }
+        catch(Exception ex) when(ex is EndOfStreamException or ArgumentException or OverflowException)
+        { throw new InvalidDataException("Invalid or truncated territorial continuation.",ex); }
     }
 }
