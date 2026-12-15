@@ -911,6 +911,50 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(review,strategy,publication);
     }
 
+    // Permission-aware entry point. Manual commitments are handled by
+    // the host; no turn is consumed here when automation is disabled.
+    internal SuefProvincialExpansionAutomationReceipt AdvanceWithPermittedProvincialExpansion(
+        SuefProvincialEconomicExpansionPolicy policy,SuefProvincialExpansionPermission permission,
+        SuefProvincialInvestmentPolicy investmentPolicy,SuefFounderStep candidate,
+        PhysicalWorkerId builder,FoundationProductiveTarget target,
+        ulong logisticsMoneyMicro,ulong productiveMoneyMicro,int maxDetachedCloses,
+        bool manualCommitmentsPending=false)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(permission);
+        ArgumentNullException.ThrowIfNull(investmentPolicy);
+        if(permission.Province!=policy.Province || investmentPolicy.Owner!=policy.Owner ||
+            !Enum.IsDefined(permission.Mode))
+            throw new ArgumentException("Require matching expansion and investment scopes.");
+        if(manualCommitmentsPending || permission.Mode==SuefProvincialExpansionMode.Manual)
+            return new(SuefProvincialExpansionAutomationStatus.Deferred,null,null);
+        RequireProvincialExpansionCandidate(policy,candidate);
+        if(maxDetachedCloses<0)throw new ArgumentOutOfRangeException(nameof(maxDetachedCloses));
+        // Existing investment permission contracts are the sole expenditure
+        // limits. Their resident-only draft cannot reserve an empty
+        // destination; the native expansion comparison validates that site.
+        var permissions=investmentPolicy.Provinces.ToArray();
+        if(permissions.Any(p=>p is null || !_provider.Geography.Boards.ContainsKey(p.Province)) ||
+            permissions.Select(p=>p.Province).Distinct().Count()!=permissions.Length)
+            throw new ArgumentException("Require unique known investment provinces.");
+        var local=permissions.SingleOrDefault(p=>p.Province==policy.Province);
+        bool funded=permission.Mode==SuefProvincialExpansionMode.WithInvestments &&
+            local is {AllowLogistics:true,AllowProductive:true} &&
+            SuefProvincialEconomicExpansion.FitsInvestmentLimit(logisticsMoneyMicro,productiveMoneyMicro,
+                local.MaxMoneyMicro,investmentPolicy.MaxMoneyMicro);
+        var reserve=GlobalArenaMoneyScale.FromMoneyMicro(investmentPolicy.MinimumCashReserveMoneyMicro);
+        funded=funded && Current.Treasury.Get(policy.Owner).CashScaled-reserve>=
+            GlobalArenaMoneyScale.FromMoneyMicro(logisticsMoneyMicro)+GlobalArenaMoneyScale.FromMoneyMicro(productiveMoneyMicro);
+        if(funded && maxDetachedCloses>=5*policy.HorizonTurns)
+            return new(SuefProvincialExpansionAutomationStatus.InvestmentReviewed,null,
+                AdvanceWithProvincialExpansionInvestment(policy,candidate,builder,target,
+                    logisticsMoneyMicro,productiveMoneyMicro,reserve,maxDetachedCloses));
+        if(maxDetachedCloses<2*policy.HorizonTurns)
+            return new(SuefProvincialExpansionAutomationStatus.BudgetLimited,null,null);
+        return new(SuefProvincialExpansionAutomationStatus.BareReviewed,
+            AdvanceWithScreenedProvincialEconomicExpansion(policy,candidate),null);
+    }
+
     // Continue only the projects actually funded by the accepted first close.
     // The caller retains this receipt; no new funding or hidden persistent state.
     internal SuefProvincialExpansionContinuation ContinueProvincialExpansionInvestment(
