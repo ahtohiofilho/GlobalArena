@@ -38,13 +38,28 @@ internal static class SuefTerritorialNetworkPreview
             opening.EdgeTravels.Pending.Count!=0 || !provider.SettleExperimentalMaintenance)
             throw new InvalidOperationException("Require accepted one-owner territorial economy without pending construction.");
         var people=opening.Workers.Workers.ToArray();
+        // The accepted close may append purchased newborns after the
+        // market and nutrition settlement. They belong to the NEXT
+        // opening, not the preceding physical timeline.
+        var times=prior.Witness.Timeline.ToLookup(s=>s.Worker);
+        var newborns=people.Where(w=>!times.Contains(w.Id)).ToArray();
+        var births=prior.Witness.GrowthReservations.SelectMany(r=>r.Parents
+            .Select(p=>(Owner:r.Owner,Node:p.Node))).GroupBy(p=>p)
+            .ToDictionary(g=>g.Key,g=>g.Count());
         if(people.Any(w=>w.Owner!=owner || !w.TacticalTileId.HasValue ||
             w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)) ||
             prior.Witness.Timeline.Any(s=>!people.Any(w=>w.Id==s.Worker &&
                 w.TacticalTileId==s.Node && w.Activity==s.Activity)) ||
-            people.Any(w=>prior.Witness.Timeline.Where(s=>s.Worker==w.Id)
-                .Aggregate(0UL,(sum,s)=>checked(sum+s.DurationMicro))!=1_000_000UL))
-            throw new InvalidOperationException("Require unchanged full-turn stationary census.");
+            people.Where(w=>times.Contains(w.Id)).Any(w=>times[w.Id]
+                .Aggregate(0UL,(sum,s)=>checked(sum+s.DurationMicro))!=1_000_000UL) ||
+            newborns.Length!=births.Values.Sum() ||
+            newborns.Any(w=>w.Activity!=PhysicalWorkerActivity.Other ||
+                w.Occupation!=PhysicalWorkerOccupation.Unassigned || w.NatalNode!=w.TacticalTileId ||
+                w.DemandMultiplierMicro!=1_000_000UL || w.BirthWaitTurns.HasValue || w.UniformCityDemography) ||
+            newborns.GroupBy(w=>(Owner:w.Owner,Node:w.TacticalTileId!.Value))
+                .Any(g=>births.GetValueOrDefault(g.Key)!=g.Count()) ||
+            (newborns.Length!=0 && (provider.PurchasedGrowth is null || !opening.PurchasedDemography.IsInitialized)))
+            throw new InvalidOperationException("Require stationary census plus verified post-close purchased newborns.");
         var residents=people.GroupBy(w=>w.TacticalTileId!.Value)
             .ToDictionary(g=>g.Key,g=>g.OrderBy(w=>w.Id.Value).ToArray());
         var nodes=paths.Nodes;
