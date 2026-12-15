@@ -20,6 +20,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
         var rates=paths.Read(session);
+        var tolls=paths.ReadTolls(session);
         var opening=session.Current;
         var prior=session.LatestAccepted;
         var provider=session.CurrentProvider;
@@ -84,7 +85,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
             var destinations=rows.Select(d=>d.Node).ToHashSet();
             var itemRates=rates.Where(p=>destinations.Contains(p.Key.Source)&&destinations.Contains(p.Key.Target))
                 .ToDictionary(p=>p.Key,p=>p.Value);
-            var result=SuefMultiOwnerSequentialMarket.Evaluate(item,rows,lots,itemRates,taxes,maxBuyerChecks-checks)
+            var itemTolls=tolls.Where(p=>itemRates.ContainsKey(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
+            var result=SuefMultiOwnerSequentialMarket.Evaluate(item,rows,lots,itemRates,taxes,maxBuyerChecks-checks,itemTolls)
                 ??throw new InvalidOperationException("Multi-owner lot not admissible.");
             checks=checked(checks+result.BuyerChecks);
             results.Add(result);
