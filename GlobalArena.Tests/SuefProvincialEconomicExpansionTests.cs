@@ -1,0 +1,70 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+using Xunit;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefProvincialEconomicExpansionTests
+{
+    [Fact]
+    public void ProvincialExpansionUsesTerritorialNativeEvidenceAndNeverCrossesManagementScope()
+    {
+        var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
+        template=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),template.World,1);
+        var game=template.Start();
+        var rules=template.Rules;
+        var geography=game.Geography;
+        var primary=game.Session.CurrentProvider.PrimaryProduction!;
+        var founder=game.Session.Current.Workers.Workers.Single(w=>w.Owner==template.Human);
+        var owner=founder.Owner;
+        var origin=founder.TacticalTileId!.Value;
+        var founderOutput=primary.Quote(origin,founder.Occupation!.Value,founder.Commodity).WholeTurnOutput;
+        var second=new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(founder.Id.Value+1000UL),owner,
+            founder.CellId,founder.Commodity,founderOutput,PhysicalWorkerActivity.Producing,
+            founder.DemandMultiplierMicro,origin,founder.Occupation.Value);
+        var genesis=WorldState.SuefGenesisExploration.Create(geography,template.Roster,
+            new PhysicalWorkerRuntimeState(new[]{founder,second},true,true),rules.Nutrition);
+        var projection=new FoundationTerritorialProjection(FoundationTerritorialProductionPolicy.SurfaceCandidate(),
+            6_000_000UL,origin.FineGoldbergParameters);
+        var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,primaryProduction:primary,
+            inventoryDemand:rules.InventoryDemand,settleExperimentalMaintenance:true,territorialProduction:projection);
+        var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var accepted=session.Advance(Array.Empty<SuefFounderStep>());
+        Assert.NotNull(accepted.Maintenance);
+
+        var board=geography.Boards[founder.CellId].ToHashSet();
+        var target=session.KnownGroundCrossings(owner)
+            .Where(c=>c.A==origin || c.B==origin)
+            .Select(c=>c.A==origin?c.B:c.A)
+            .Where(t=>board.Contains(t.FineStrategicCellId) &&
+                session.Current.Workers.Workers.All(w=>w.TacticalTileId!=t))
+            .OrderBy(t=>t.FineStrategicCellId.Value).First();
+        var step=new SuefFounderStep(owner,second.Id,origin,target);
+        var comparison=session.CompareAdjacentColonization(step,4);
+        var review=session.ForkForDiagnostics();
+        var policy=new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero);
+        var receipt=review.AdvanceWithProvincialEconomicExpansion(policy,step);
+
+        bool qualifies=comparison.Arrived &&
+            SuefProvincialEconomicExpansion.Qualifies(true,comparison.IncrementalOperatingResultScaled,
+                comparison.IncrementalClosingCashScaled,BigInteger.Zero);
+        if(qualifies)Assert.Equal(step,receipt.Submitted);
+        else Assert.Null(receipt.Submitted);
+        if(receipt.Status==SuefProvincialEconomicExpansionStatus.Submitted)
+            Assert.Equal(comparison.Expand.Turns[0].Hash,receipt.Publication.Hash);
+        else
+            Assert.Equal(comparison.Stay.Turns[0].Hash,receipt.Publication.Hash);
+
+        var otherProvince=geography.Boards.Keys.First(p=>p!=founder.CellId);
+        var invalid=new SuefProvincialEconomicExpansionPolicy(owner,otherProvince,4,BigInteger.Zero);
+        var untouched=session.ForkForDiagnostics();
+        Assert.Throws<ArgumentException>(()=>untouched.AdvanceWithProvincialEconomicExpansion(invalid,step));
+        Assert.Same(session.Current,untouched.Current);
+
+        Assert.True(SuefProvincialEconomicExpansion.Qualifies(true,2,2,1));
+        Assert.False(SuefProvincialEconomicExpansion.Qualifies(true,1,2,1));
+        Assert.False(SuefProvincialEconomicExpansion.Qualifies(false,2,2,1));
+    }
+}
