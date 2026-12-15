@@ -12,6 +12,84 @@ public sealed class SuefTerritorialPlayableTraceTests
     private readonly ITestOutputHelper _output;
     public SuefTerritorialPlayableTraceTests(ITestOutputHelper output)=>_output=output;
 
+    // Measure native close and full trusted orchestration at the SAME
+    // opening. Timings are diagnostic, never machine-dependent pass gates.
+    [Theory]
+    [InlineData(48,7)]
+    [InlineData(96,7)]
+    public void RepresentativeTerritorialTurnWorkIsBounded(int physical,int civilizations)
+    {
+        const int turns=12;
+        var startup=Stopwatch.StartNew();
+        var config=SuefExperimentalStartup.TerritorialCandidate(20261013UL,physical,civilizations);
+        var game=config.Start();
+        startup.Stop();
+        var session=game.Session;
+        var nativeTimes=new List<long>();
+        var integratedTimes=new List<long>();
+        int deferred=0,provincial=0,strategic=0,births=0,funded=0,detachedBound=0;
+        for(int i=0;i<turns;i++)
+        {
+            var before=session.Current;
+            var continuation=game.Player.CaptureContinuation();
+            var reference=session.ForkForDiagnostics();
+            var timer=Stopwatch.StartNew();
+            var native=reference.Advance(Array.Empty<SuefFounderStep>());
+            timer.Stop();
+            long nativeMs=timer.ElapsedMilliseconds;
+            timer.Restart();
+            var receipt=game.Player.AdvanceWithReceipt();
+            timer.Stop();
+            long integratedMs=timer.ElapsedMilliseconds;
+            nativeTimes.Add(nativeMs);integratedTimes.Add(integratedMs);
+            Assert.Same(receipt.Publication,session.LatestAccepted);
+            Assert.Equal(before.Revision+1UL,session.Current.Revision);
+            Assert.Equal(i+1,session.Accepted.Count);
+            var witness=receipt.Publication.Witness;
+            births+=witness.GrowthReservations.Sum(r=>r.Parents.Count);
+            funded+=witness.Funding.Count+witness.ProductiveFunding.Count;
+            var slot=receipt.ScheduledExpansion;
+            var strategy=receipt.StrategicExpansion;
+            Assert.True((slot is null)!=(strategy is null));
+            if(slot?.Turn.Status==SuefProvincialExpansionTurnStatus.CadenceDeferred)
+            {
+                deferred++;
+                Assert.Null(slot.Selected);
+                Assert.Null(slot.Turn.Ranking);
+                Assert.Null(slot.Turn.Automation);
+                Assert.Null(continuation.ExpansionRoster!.Commitment);
+                Assert.Null(continuation.StrategicCommitment);
+                Assert.Equal(continuation.ExpansionRoster.LastReviewed,slot.Next.LastReviewed);
+                Assert.Equal(native.Hash,receipt.Publication.Hash);
+            }
+            int bound=0;
+            if(slot?.Turn.Ranking is { } ranking)
+            {
+                provincial++;
+                Assert.InRange(ranking.Alternatives.Count,0,3);
+                Assert.InRange(ranking.QuoteBoundUsed,0,96);
+                Assert.InRange(ranking.BuyerCheckBoundUsed,0L,1536L);
+                bound=slot.Turn.Automation?.Investment?.Review.DetachedCloseBound ??
+                    slot.Turn.BareComparisons.Sum(c=>c.Stay.Turns.Count+c.Expand.Turns.Count);
+                if(slot.Turn.Automation?.Bare?.Comparison is { } bare)
+                    bound=bare.Stay.Turns.Count+bare.Expand.Turns.Count;
+                Assert.InRange(bound,0,20);
+            }
+            if(strategy?.Selection is { } selection)
+            {
+                strategic++;
+                Assert.InRange(selection.Shortlist.QuotesUsed,0,32);
+                bound=selection.DetachedClosesUsed;
+                Assert.InRange(bound,0,16);
+            }
+            detachedBound+=bound;
+            _output.WriteLine($"CONS03 PERF physical={physical} owners={civilizations} turn={session.Current.Revision} workers={session.Current.Workers.Workers.Count} native_ms={nativeMs} integrated_ms={integratedMs} status={slot?.Turn.Status.ToString()??strategy!.Status.ToString()} review_detached_bound={bound} quotes={slot?.Turn.Ranking?.QuoteBoundUsed??strategy?.Selection?.Shortlist.QuotesUsed??0}");
+        }
+        Assert.Equal(1,session.Current.Workers.Workers.Count(w=>w.Owner==config.Human));
+        Assert.True(deferred>0,"The integrated ordinary game should exercise at least one quiet native-only provincial slot.");
+        _output.WriteLine($"CONS03 PERF_RESULT physical={physical} owners={civilizations} turns={turns} startup_ms={startup.ElapsedMilliseconds} native_mean_ms={nativeTimes.Average():F1} native_max_ms={nativeTimes.Max()} integrated_mean_ms={integratedTimes.Average():F1} integrated_max_ms={integratedTimes.Max()} deferred={deferred} provincial={provincial} strategic={strategic} expansion_detached_bound={detachedBound} births={births} funded={funded}");
+    }
+
     [Fact]
     public void OrdinaryGameSharesNativeTurnSlotWithStrategicAi()
     {

@@ -472,6 +472,26 @@ internal sealed class SuefConsecutiveEconomicSession
                     var owner=strategicOwners[(int)((opening.Revision/4UL-1UL)%(ulong)strategicOwners.Length)];
                     return StrategicSlot(owner,null);
                 }
+                // CONS-04: the ordinary trace spent 20 detached closes
+                // repeatedly reviewing losing provincial investments. In
+                // the integrated profile leave one of four quiet openings
+                // to the native economy alone; preserve the rotation cursor.
+                // Fresh structural orders on the last close wake review
+                // early. No stale forecast, cached price or saved cooldown.
+                if(strategicOwners.Length!=0 && opening.Revision%4UL==2UL &&
+                    expansionSchedule.Commitment is null && _previous is { } last &&
+                    !HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive) &&
+                    last.Witness.Commands.Count==0 && last.Witness.GrowthReservations.Count==0 &&
+                    last.Witness.OccupationOrders.Count==0 && last.Witness.Funding.Count==0 &&
+                    last.Witness.ProductiveFunding.Count==0 && last.Witness.Construction.Count==0 &&
+                    last.Witness.ProductiveConstruction.Count==0)
+                {
+                    var quietPublication=Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
+                    var quietTurn=new SuefProvincialExpansionTurn(SuefProvincialExpansionTurnStatus.CadenceDeferred,
+                        quietPublication,null);
+                    return Receipt(quietPublication) with {Expansion=quietTurn,
+                        ScheduledExpansion=new(null,quietTurn,expansionSchedule)};
+                }
                 var scheduled=AdvanceWithCollectiveProvincialExpansion(expansionRoster,expansionSchedule,
                     steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
                 return Receipt(scheduled.Turn.Publication) with {Expansion=scheduled.Turn,ScheduledExpansion=scheduled};
