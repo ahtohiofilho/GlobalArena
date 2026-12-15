@@ -15,6 +15,17 @@ internal sealed record SuefProvincialInvestmentSubmission(SuefProvincialInvestme
 internal sealed record SuefProvincialInvestmentExecutionReceipt(SuefFirstEconomicPublication Publication,
     SuefProvincialInvestmentExecutionStatus Status,SuefProvincialInvestmentCandidate? Submitted);
 
+// The investment status is separate from occupation scheduling. An
+// automatically submitted construction uses the collective scheduler's
+// explicit-commitment path, without mislabeling it as a manual investment.
+internal sealed record SuefProvincialEconomicAutomationReceipt(
+    SuefTerritorialCollectiveAutomationReceipt Occupation,
+    SuefProvincialInvestmentExecutionStatus? InvestmentStatus,
+    SuefProvincialInvestmentCandidate? Submitted)
+{
+    internal SuefFirstEconomicPublication Publication=>Occupation.Publication;
+}
+
 internal static class SuefProvincialInvestmentExecution
 {
     // Preparation alone never spends. The exact candidate must still pass
