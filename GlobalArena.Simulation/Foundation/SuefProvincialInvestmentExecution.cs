@@ -36,6 +36,14 @@ internal sealed record SuefProvincialInvestmentPlanningRequest(
     int MaxConditionalCaptures,long MaxConditionalPairs,long MaxConditionalGraphLocations,
     System.Numerics.BigInteger MarginScaled,int HorizonTurns=2);
 
+// One bounded discovery slot per collective close. Policies remain
+// owner-specific; pending reviews retain only owner IDs, not stale drafts.
+internal sealed record SuefProvincialInvestmentDiscoveryOwner(
+    SuefProvincialInvestmentPlanningRequest Limits,
+    IReadOnlyList<ulong> ProductiveSizes,int MaxProductiveSites,int MaxProductiveCandidates,
+    IReadOnlyList<ulong> RoadSizes,int MaxRoadSites,int MaxRoadCandidates,
+    bool PlanningInputsChanged=false);
+
 internal static class SuefProvincialInvestmentExecution
 {
     // Preparation alone never spends. The exact candidate must still pass
