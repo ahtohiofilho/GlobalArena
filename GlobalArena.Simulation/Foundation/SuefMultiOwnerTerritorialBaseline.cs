@@ -36,13 +36,13 @@ internal sealed record SuefMultiOwnerOccupationRankRow(CommodityId Item,bool Via
 internal sealed record SuefMultiOwnerOccupationRanking(ulong SourceCycle,CivilizationId Owner,
     PhysicalWorkerId Worker,CommodityId? Incumbent,SuefLocalOccupationOrder? Candidate,BigInteger GainScaled,
     IReadOnlyList<SuefMultiOwnerOccupationRankRow> Alternatives,int QuoteCount,long BuyerChecks,
-    int QuoteBound,long BuyerCheckBound,BigInteger BaselineScaled,int TechnicalEvaluations);
+    int QuoteBound,long BuyerCheckBound,BigInteger BaselineScaled,int TechnicalEvaluations,int MarketEvaluations,long ActualBuyerChecks);
 
 internal sealed record SuefMultiOwnerSequentialStep(SuefMultiOwnerOccupationRanking Ranking,
     BigInteger BeforeScaled,BigInteger AfterScaled);
 internal sealed record SuefMultiOwnerSequentialPlan(ulong SourceCycle,CivilizationId Owner,
     IReadOnlyList<SuefMultiOwnerSequentialStep> Steps,IReadOnlyList<SuefLocalOccupationOrder> ProposedOrders,
-    SuefMultiOwnerTwoCloseReading Final,int QuoteCount,long BuyerChecks,int QuoteBound,long BuyerCheckBound,int TechnicalEvaluations);
+    SuefMultiOwnerTwoCloseReading Final,int QuoteCount,long BuyerChecks,int QuoteBound,long BuyerCheckBound,int TechnicalEvaluations,int MarketEvaluations,long ActualBuyerChecks);
 
 // Stationary conditional comparisons, not live orders. Reuse the
 // native temporal projector and canonical lot order; no full market close,
@@ -52,11 +52,53 @@ internal static class SuefMultiOwnerTerritorialBaseline
     // Invocation-local cache. The opening and policy are immutable during
     // the forecast. The key includes ALL variable inputs to QuoteTerritorial;
     // H is deliberately excluded because it is applied after the quote.
-    private sealed class TechnicalQuotes(bool reuse)
+    private sealed class TechnicalQuotes(bool reuse,bool reuseMarkets)
     {
         private readonly Dictionary<(CivilizationId Owner,PhysicalTacticalTileId Node,
             PhysicalWorkerOccupation Role,CommodityId Item,FoundationTerritorialLoadReading Load),ulong> _values=new();
         internal int Evaluations { get; private set; }
+        internal int MarketEvaluations { get; private set; }
+        internal long ActualBuyerChecks { get; private set; }
+
+        // The invocation fixes the opening, seller path/toll maps and taxes.
+        // Item-specific route filtering depends only on the buyer nodes.
+        // Keep a small FIFO per item: exact ordered rows and lots, not an
+        // approximate price/quantity key. Never reorder the native lots.
+        private sealed record MarketEntry(SuefOwnerMarketDemand[] Rows,SuefOwnerMarketLot[] Lots,
+            SuefMultiOwnerMarketEstimate Result);
+        private const int MarketEntriesPerItem=4;
+        private readonly Dictionary<CommodityId,Queue<MarketEntry>> _markets=new();
+
+        internal SuefMultiOwnerMarketEstimate ReadMarket(CommodityId item,SuefOwnerMarketDemand[] rows,
+            SuefOwnerMarketLot[] lots,
+            IReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),ulong> rates,
+            IReadOnlyDictionary<CivilizationId,uint> taxes,long remaining,
+            IReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),
+                IReadOnlyList<SuefOwnerMarketTollRate>> tolls)
+        {
+            Queue<MarketEntry>? entries=null;
+            if(reuseMarkets)
+            {
+                if(!_markets.TryGetValue(item,out entries))_markets.Add(item,entries=new());
+                foreach(var entry in entries)
+                    if(entry.Rows.SequenceEqual(rows) && entry.Lots.SequenceEqual(lots))
+                    {
+                        if(entry.Result.BuyerChecks>remaining)
+                            throw new InvalidOperationException("Cached market exceeds logical buyer-check budget.");
+                        return entry.Result;
+                    }
+            }
+            var result=SuefMultiOwnerSequentialMarket.Evaluate(item,rows,lots,rates,taxes,remaining,tolls)
+                ??throw new InvalidOperationException("Multi-owner lot not admissible.");
+            MarketEvaluations=checked(MarketEvaluations+1);
+            ActualBuyerChecks=checked(ActualBuyerChecks+result.BuyerChecks);
+            if(entries is not null)
+            {
+                if(entries.Count==MarketEntriesPerItem)entries.Dequeue();
+                entries.Enqueue(new(rows,lots,result));
+            }
+            return result;
+        }
         internal ulong Read(WorldState opening,SuefPrimaryProduction primary,FoundationTerritorialProjection projection,
             FoundationTerritorialProductionLoads loads,CivilizationId owner,PhysicalTacticalTileId node,
             PhysicalWorkerOccupation role,CommodityId item)
@@ -131,9 +173,9 @@ internal static class SuefMultiOwnerTerritorialBaseline
     // any quote; nonviable geographic options still consume admission work.
     internal static SuefMultiOwnerOccupationRanking RankOccupations(SuefConsecutiveEconomicSession session,
         SuefMultiOwnerTerritorialPaths paths,CivilizationId owner,PhysicalTacticalTileId node,
-        PhysicalWorkerId workerId,int maxQuotes,long maxBuyerChecks,BigInteger marginScaled,bool reuseTechnicalQuotes=true)
+        PhysicalWorkerId workerId,int maxQuotes,long maxBuyerChecks,BigInteger marginScaled,bool reuseTechnicalQuotes=true,bool reuseMarkets=true)
         =>RankCore(session,paths,owner,node,workerId,maxQuotes,maxBuyerChecks,marginScaled,
-            new Dictionary<PhysicalWorkerId,SuefLocalOccupationOrder>(),new TechnicalQuotes(reuseTechnicalQuotes));
+            new Dictionary<PhysicalWorkerId,SuefLocalOccupationOrder>(),new TechnicalQuotes(reuseTechnicalQuotes,reuseMarkets));
 
     private static SuefMultiOwnerOccupationRanking RankCore(SuefConsecutiveEconomicSession session,
         SuefMultiOwnerTerritorialPaths paths,CivilizationId owner,PhysicalTacticalTileId node,
@@ -164,6 +206,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
         if(maxQuotes<quoteBound || maxBuyerChecks<checkBound)
             throw new InvalidOperationException("Full occupation ranking budget exceeded.");
         int technicalBefore=technical.Evaluations;
+        int marketBefore=technical.MarketEvaluations;
+        long actualBefore=technical.ActualBuyerChecks;
         var baseline=ReadHorizon(CompareCore(session,paths,checked(2*producers),
             checked(2L*producers*paths.Nodes.Count),true,planned:planned,technical:technical));
         int quotes=baseline.QuoteCount;
@@ -198,7 +242,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
             throw new InvalidOperationException("Occupation ranking violated opening or work bounds.");
         return new(opening.Revision,owner,workerId,incumbent,candidate,best?.GainScaled??BigInteger.Zero,
             Array.AsReadOnly(rows.OrderBy(row=>row.Item.Value).ToArray()),quotes,checks,quoteBound,checkBound,baseline.Result(owner),
-            checked(alternatives.Length+technical.Evaluations-technicalBefore));
+            checked(alternatives.Length+technical.Evaluations-technicalBefore),
+            checked(technical.MarketEvaluations-marketBefore),checked(technical.ActualBuyerChecks-actualBefore));
     }
 
     // One deterministic pass, only own workers. Each accepted provisional
@@ -206,7 +251,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
     // Reserve worst case including a final independent detached forecast.
     internal static SuefMultiOwnerSequentialPlan PlanOccupations(SuefConsecutiveEconomicSession session,
         SuefMultiOwnerTerritorialPaths paths,CivilizationId owner,IReadOnlyList<PhysicalWorkerId> candidates,
-        int maxQuotes,long maxBuyerChecks,BigInteger marginScaled,bool reuseTechnicalQuotes=true)
+        int maxQuotes,long maxBuyerChecks,BigInteger marginScaled,bool reuseTechnicalQuotes=true,bool reuseMarkets=true)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -238,7 +283,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
         if(maxQuotes<quoteBound || maxBuyerChecks<checkBound)
             throw new InvalidOperationException("Sequential occupation plan budget exceeded.");
         var planned=new Dictionary<PhysicalWorkerId,SuefLocalOccupationOrder>();
-        var technical=new TechnicalQuotes(reuseTechnicalQuotes);
+        var technical=new TechnicalQuotes(reuseTechnicalQuotes,reuseMarkets);
         var steps=new List<SuefMultiOwnerSequentialStep>();
         int quotes=0;
         long checks=0;
@@ -263,7 +308,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
         return new(opening.Revision,owner,steps.AsReadOnly(),
             Array.AsReadOnly(steps.Select(s=>s.Ranking.Candidate).OfType<SuefLocalOccupationOrder>().ToArray()),
             final,quotes,checks,quoteBound,checkBound,
-            checked(steps.Sum(s=>s.Ranking.TechnicalEvaluations)+technical.Evaluations-technicalBeforeFinal));
+            checked(steps.Sum(s=>s.Ranking.TechnicalEvaluations)+technical.Evaluations-technicalBeforeFinal),
+            technical.MarketEvaluations,technical.ActualBuyerChecks);
     }
 
     private static (SuefMultiOwnerTerritorialReading First,SuefMultiOwnerTerritorialReading? Second) CompareCore(
@@ -373,8 +419,10 @@ internal static class SuefMultiOwnerTerritorialBaseline
                 var itemRates=rates.Where(p=>destinations.Contains(p.Key.Source)&&destinations.Contains(p.Key.Target))
                     .ToDictionary(p=>p.Key,p=>p.Value);
                 var itemTolls=tolls.Where(p=>itemRates.ContainsKey(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
-                var result=SuefMultiOwnerSequentialMarket.Evaluate(item,rows,lots,itemRates,taxes,bound-checks,itemTolls)
-                    ??throw new InvalidOperationException("Multi-owner lot not admissible.");
+                var result=technical is null
+                    ?SuefMultiOwnerSequentialMarket.Evaluate(item,rows,lots,itemRates,taxes,bound-checks,itemTolls)
+                        ??throw new InvalidOperationException("Multi-owner lot not admissible.")
+                    :technical.ReadMarket(item,rows,lots,itemRates,taxes,bound-checks,itemTolls);
                 checks=checked(checks+result.BuyerChecks);
                 results.Add(result);
             }
