@@ -35,6 +35,10 @@ internal sealed record SuefAiGrowthAssessment(SuefAiGrowthEvidence Evidence,
         var spendable=BigInteger.Max(BigInteger.Zero,cash-minimumCashScaled);
         SuefAiGrowthAssessment Missing(SuefAiGrowthEvidence why)=>new(why,Array.Empty<SuefAiBirthNodeEstimate>(),
             null,FoundationEconomicOpportunityComparison.Choose(other,horizonMicro,spendable),null);
+        // Manual territorial purchase admission is compatible; the legacy
+        // growth opportunity estimator is not yet aligned with territorial loads.
+        if(provider.TerritorialProduction is not null)
+            return new(SuefAiGrowthEvidence.UnsupportedProfile,Array.Empty<SuefAiBirthNodeEstimate>(),null,null,null);
         // Explicit aligned policy only; other opt-in laboratory profiles
         // and unaligned competing investment quotes remain blocked.
         if(provider.LocalNutritionAllocationBudget.HasValue && (!localSurplusGrowth || other.Length!=0))
