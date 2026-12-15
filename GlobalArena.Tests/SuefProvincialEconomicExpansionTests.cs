@@ -19,9 +19,10 @@ public sealed class SuefProvincialEconomicExpansionTests
         var founder=game.Session.Current.Workers.Workers.Single(w=>w.Owner==template.Human);
         var owner=founder.Owner;
         var origin=founder.TacticalTileId!.Value;
+        var founderOutput=primary.Quote(origin,founder.Occupation!.Value,founder.Commodity).WholeTurnOutput;
         var second=new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(founder.Id.Value+1000UL),owner,
-            founder.CellId,founder.Commodity,founder.OutputMicroPerTurn,PhysicalWorkerActivity.Producing,
-            founder.DemandMultiplierMicro,origin,founder.Occupation);
+            founder.CellId,founder.Commodity,founderOutput,PhysicalWorkerActivity.Producing,
+            founder.DemandMultiplierMicro,origin,founder.Occupation.Value);
         var genesis=WorldState.SuefGenesisExploration.Create(geography,template.Roster,
             new PhysicalWorkerRuntimeState(new[]{founder,second},true,true),rules.Nutrition);
         var projection=new FoundationTerritorialProjection(FoundationTerritorialProductionPolicy.SurfaceCandidate(),
@@ -45,10 +46,11 @@ public sealed class SuefProvincialEconomicExpansionTests
         var policy=new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero);
         var receipt=review.AdvanceWithProvincialEconomicExpansion(policy,step);
 
-        Assert.Same(comparison.Arrived &&
+        bool qualifies=comparison.Arrived &&
             SuefProvincialEconomicExpansion.Qualifies(true,comparison.IncrementalOperatingResultScaled,
-                comparison.IncrementalClosingCashScaled,BigInteger.Zero)
-                ?step:null,receipt.Submitted);
+                comparison.IncrementalClosingCashScaled,BigInteger.Zero);
+        if(qualifies)Assert.Equal(step,receipt.Submitted);
+        else Assert.Null(receipt.Submitted);
         if(receipt.Status==SuefProvincialEconomicExpansionStatus.Submitted)
             Assert.Equal(comparison.Expand.Turns[0].Hash,receipt.Publication.Hash);
         else
