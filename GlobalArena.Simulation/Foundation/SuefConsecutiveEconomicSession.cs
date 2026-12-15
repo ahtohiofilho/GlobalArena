@@ -775,6 +775,51 @@ internal sealed class SuefConsecutiveEconomicSession
         return route;
     }
 
+
+    // Select at most one known available ground site. Actual own sale
+    // traversals are a cheap usage proxy; no hypothetical freight price,
+    // no summing physical quantities of different commodities.
+    private SuefStrategicGroundSite? ChooseStrategicGroundSite(
+        SuefStrategicExpansionCandidate route,PhysicalWorkerId retainedBuilder,int? trialGroundHop)
+    {
+        var owner=route.FirstStep.Owner;
+        var topology=_provider.Geography.Surface.Source.World.PhysicalTopology;
+        var occupied=Current.Constructions.Projects.Where(p=>!p.SuefRiverBank.HasValue)
+            .Select(p=>p.Edge).ToHashSet();
+        var sites=new List<SuefStrategicGroundSite>();
+        for(int hop=1;hop<=route.Hops;hop++)
+        {
+            if(trialGroundHop.HasValue && trialGroundHop.Value!=hop)continue;
+            var a=route.Route[hop-1];var b=route.Route[hop];
+            var id=topology.Cells[checked((int)a.FineStrategicCellId.Value-1)].IncidentEdgeIds
+                .Single(e=>topology.Edges[checked((int)e.Value-1)].IncidentCellIds.Contains(b.FineStrategicCellId));
+            var edge=new PhysicalTacticalEdgeId(topology.Parameters,id);
+            if(occupied.Contains(edge) || !_physical.IsKnownConstructionSite(owner,edge,a))continue;
+            sites.Add(new(hop,edge,hop==1?retainedBuilder:route.FirstStep.Worker,0));
+        }
+        // Index route edge endpoints once. Bound the advisory scan to
+        // realized own sales and their actual expanded ground links.
+        var byPair=sites.ToDictionary(site=>{
+            ulong a=route.Route[site.Hop-1].FineStrategicCellId.Value;
+            ulong b=route.Route[site.Hop].FineStrategicCellId.Value;
+            return (Math.Min(a,b),Math.Max(a,b));
+        });
+        var counts=sites.ToDictionary(site=>site.Hop,_=>0);
+        foreach(var sale in _previous!.Economic.Result.Market.Sales.Where(s=>s.Seller==owner && s.GoodsMicro!=0UL))
+        {
+            var used=new HashSet<int>();
+            foreach(var link in sale.Route.Links)
+                if(link.A.Kind==FoundationMixedLocationKind.GroundTile &&
+                    link.B.Kind==FoundationMixedLocationKind.GroundTile &&
+                    byPair.TryGetValue((Math.Min(link.A.Ordinal,link.B.Ordinal),
+                        Math.Max(link.A.Ordinal,link.B.Ordinal)),out var site))
+                    used.Add(site.Hop);
+            foreach(int hop in used)counts[hop]=checked(counts[hop]+1);
+        }
+        return sites.Select(site=>site with {ObservedSaleTraversals=counts[site.Hop]})
+            .OrderByDescending(site=>site.ObservedSaleTraversals).ThenBy(site=>site.Hop).FirstOrDefault();
+    }
+
     // First strategic financed reference: a genuine cross-province
     // adjacent route. Reuse the five native arms, rather than invent a
     // second construction, accounting or project activation mechanism.
@@ -782,7 +827,7 @@ internal sealed class SuefConsecutiveEconomicSession
         SuefStrategicExpansionPolicy policy,SuefStrategicExpansionCandidate candidate,
         SuefStrategicExpansionInvestmentPolicy investment,ulong logisticsMoneyMicro,
         ulong productiveMoneyMicro,int horizonTurns,System.Numerics.BigInteger marginScaled,
-        int maxDetachedCloses)
+        int maxDetachedCloses,int? trialGroundHop=null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(investment);
@@ -796,7 +841,7 @@ internal sealed class SuefConsecutiveEconomicSession
         int bound=checked(5*horizonTurns);
         SuefStrategicExpansionInvestmentReview Missing(SuefStrategicExpansionInvestmentStatus status)
             =>new(route,accepted!.Hash,status,bound,null,null);
-        if(route.Hops>horizonTurns)
+        if(route.Hops>horizonTurns || trialGroundHop is <1 || trialGroundHop>route.Hops)
             return Missing(SuefStrategicExpansionInvestmentStatus.UnsupportedRoute);
         if(!investment.AllowLogistics || !investment.AllowProductive ||
             !SuefProvincialEconomicExpansion.FitsInvestmentLimit(logisticsMoneyMicro,productiveMoneyMicro,
@@ -817,25 +862,25 @@ internal sealed class SuefConsecutiveEconomicSession
             FoundationMineralCommodityCatalog.TryGetMineral(worker.Commodity,out _))
             return Missing(SuefStrategicExpansionInvestmentStatus.UnavailableSite);
         var target=FoundationTerritorialProductionPolicy.Target(route.Destination,occupation,worker.Commodity);
-        var edge=_physical.QuoteTimedStep(step).Edge;
         var builder=opening.Workers.Workers.Where(w=>w.Owner==policy.Owner && w.Id!=step.Worker &&
             w.TacticalTileId==step.Origin && w.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)
             .OrderBy(w=>w.Id.Value).FirstOrDefault();
         if(builder is null || target.Mineral.HasValue || !primary.SupportsTarget(target) ||
             !_physical.Knowledge(policy.Owner).KnownTiles.Contains(target.Node) ||
-            opening.ProductiveInfrastructure.Projects.Any(p=>p.Target==target) ||
-            !_physical.IsKnownConstructionSite(policy.Owner,edge,step.Origin) ||
-            opening.Constructions.Projects.Any(p=>p.Edge==edge && !p.SuefRiverBank.HasValue))
+            opening.ProductiveInfrastructure.Projects.Any(p=>p.Target==target))
             return Missing(SuefStrategicExpansionInvestmentStatus.UnavailableSite);
+        var site=ChooseStrategicGroundSite(route,builder.Id,trialGroundHop);
+        if(site is null)return Missing(SuefStrategicExpansionInvestmentStatus.UnavailableSite);
         if(route.Hops>1)
         {
             var bare=ReviewStrategicExpansion(policy,route,horizonTurns,marginScaled,2*horizonTurns);
-            var ground=new SuefEdgeFundingOrder(policy.Owner,edge,logisticsMoneyMicro);
+            var ground=new SuefEdgeFundingOrder(policy.Owner,site.Edge,logisticsMoneyMicro);
             var productive=new SuefProductiveFundingOrder(policy.Owner,target,productiveMoneyMicro);
-            var multi=new SuefStrategicRouteInvestmentComparison(bare,ground,builder.Id,productive,
-                RunStrategicInvestedRoute(route,horizonTurns,builder.Id,ground,null),
-                RunStrategicInvestedRoute(route,horizonTurns,builder.Id,null,productive),
-                RunStrategicInvestedRoute(route,horizonTurns,builder.Id,ground,productive));
+            var multi=new SuefStrategicRouteInvestmentComparison(bare,ground,site.Builder,productive,
+                RunStrategicInvestedRoute(route,horizonTurns,site.Builder,ground,null,site.Hop),
+                RunStrategicInvestedRoute(route,horizonTurns,site.Builder,null,productive,site.Hop),
+                RunStrategicInvestedRoute(route,horizonTurns,site.Builder,ground,productive,site.Hop))
+                {GroundHop=site.Hop};
             if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
                 throw new InvalidOperationException("Strategic route investment changed accepted opening.");
             return new(route,accepted!.Hash,SuefStrategicExpansionInvestmentStatus.Reviewed,bound,null,multi.Choose(marginScaled))
@@ -856,11 +901,13 @@ internal sealed class SuefConsecutiveEconomicSession
 
 
     // Same native one-new-crossing-per-close route schedule as the bare
-    // reference. Fund once at the opening, retain the source builder,
-    // and use destination labor only during actual endpoint presence.
+    // reference. Fund once at opening. For an intermediate ground
+    // project, the colonist stops on the near bank and works before
+    // crossing; no assumed residual work on arrival at the intermediate
+    // tile, and no simultaneous ground and productive assignment.
     private IReadOnlyList<SuefColonizationCombinedTurn> RunStrategicInvestedRoute(
         SuefStrategicExpansionCandidate route,int turns,PhysicalWorkerId builder,
-        SuefEdgeFundingOrder? ground,SuefProductiveFundingOrder? productive)
+        SuefEdgeFundingOrder? ground,SuefProductiveFundingOrder? productive,int groundHop)
     {
         var branch=new SuefConsecutiveEconomicSession(this);
         var opening=branch.Current;
@@ -877,10 +924,13 @@ internal sealed class SuefConsecutiveEconomicSession
             var worker=state.Workers.Workers.Single(w=>w.Id==first.Worker);
             var journey=state.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==first.Worker);
             var commands=Array.Empty<SuefFounderStep>();
+            bool groundPending=ground is not null && (i==0 || !state.Constructions.Projects.Single(p=>p.Id==groundId).IsActivated);
+            bool stopForGround=groundPending && groundHop>1 && journey is null &&
+                nextHop==groundHop && worker.TacticalTileId==route.Route[groundHop-1];
             bool localTime=journey is not null?
                 journey.Destination==route.Destination && journey.RemainingMicro<1_000_000UL:
                 worker.TacticalTileId==route.Destination;
-            if(nextHop<route.Route.Count && state.EdgeTravels.Pending.Count==0)
+            if(!stopForGround && nextHop<route.Route.Count && state.EdgeTravels.Pending.Count==0)
             {
                 if(worker.Owner!=first.Owner || worker.TacticalTileId!=route.Route[nextHop-1] ||
                     state.Workers.Workers.Any(w=>w.TacticalTileId==route.Route[nextHop]))
@@ -891,11 +941,11 @@ internal sealed class SuefConsecutiveEconomicSession
                 commands=new[]{step};
                 nextHop++;
             }
-            bool groundPending=ground is not null && (i==0 || !state.Constructions.Projects.Single(p=>p.Id==groundId).IsActivated);
             bool productivePending=productive is not null && (i==0 || !state.ProductiveInfrastructure.Projects.Single(p=>p.Id==productiveId).IsActivated);
             var close=branch.Advance(commands,
                 funding:i==0 && ground is not null?new[]{ground}:Array.Empty<SuefEdgeFundingOrder>(),
-                construction:groundPending?new[]{new FoundationConstructionWorkerAssignment(builder,groundId)}:
+                construction:groundPending && (groundHop==1 || stopForGround)?
+                    new[]{new FoundationConstructionWorkerAssignment(builder,groundId)}:
                     Array.Empty<FoundationConstructionWorkerAssignment>(),
                 productiveFunding:i==0 && productive is not null?new[]{productive}:Array.Empty<SuefProductiveFundingOrder>(),
                 productiveConstruction:productivePending && localTime?

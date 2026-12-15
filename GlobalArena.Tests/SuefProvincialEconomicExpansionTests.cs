@@ -326,6 +326,36 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.True(arms.Arrived(arms.Combined));
         Assert.True(arms.Combined[^1].GroundActivated);
         Assert.True(arms.Combined[^1].ProductiveActivated);
+        Assert.InRange(arms.GroundHop,1,multiRoute.Hops);
+        // Force the second edge as an explicit reference trial, without
+        // changing automatic selection or the live world. The colonist
+        // must actually stop at the near bank, complete work and depart
+        // on a subsequent close.
+        var intermediate=explored.ReviewStrategicExpansionWithInvestments(multiPolicy,multiRoute,
+            investment,1UL,1UL,8,BigInteger.One<<120,40,trialGroundHop:2);
+        Assert.Equal(SuefStrategicExpansionInvestmentStatus.Reviewed,intermediate.Status);
+        var middleArms=intermediate.RouteComparison!;
+        Assert.Equal(2,middleArms.GroundHop);
+        Assert.Equal(multiRoute.FirstStep.Worker,middleArms.Builder);
+        var edgeId=topology.Cells[checked((int)multiRoute.Route[1].FineStrategicCellId.Value-1)].IncidentEdgeIds
+            .Single(e=>topology.Edges[checked((int)e.Value-1)].IncidentCellIds.Contains(multiRoute.Destination.FineStrategicCellId));
+        Assert.Equal(new PhysicalTacticalEdgeId(topology.Parameters,edgeId),middleArms.GroundFunding.Edge);
+        Assert.Equal(arms.Bare.Expand!.Turns.Select(c=>c.Hash).ToArray(),
+            middleArms.Bare.Expand!.Turns.Select(c=>c.Hash).ToArray());
+        Assert.Equal(arms.Productive.Select(c=>c.Close.Hash).ToArray(),
+            middleArms.Productive.Select(c=>c.Close.Hash).ToArray());
+        foreach(var arm in new[]{middleArms.Logistics,middleArms.Combined})
+        {
+            var activation=arm.First(c=>c.GroundActivated);
+            Assert.Equal(multiRoute.Route[1],activation.Close.WorkerNode);
+            Assert.False(activation.Close.JourneyPending);
+            Assert.All(arm.TakeWhile(c=>!c.GroundActivated),c=>Assert.NotEqual(multiRoute.Destination,c.Close.WorkerNode));
+            Assert.True(middleArms.Arrived(arm));
+        }
+        Assert.True(middleArms.Combined[^1].ProductiveActivated);
+        var invalidHop=explored.ReviewStrategicExpansionWithInvestments(multiPolicy,multiRoute,
+            investment,1UL,1UL,8,BigInteger.Zero,40,trialGroundHop:3);
+        Assert.Equal(SuefStrategicExpansionInvestmentStatus.UnsupportedRoute,invalidHop.Status);
         Assert.Same(back,explored.LatestAccepted);
         Assert.Empty(explored.Current.Constructions.Projects);
         Assert.Empty(explored.Current.ProductiveInfrastructure.Projects);

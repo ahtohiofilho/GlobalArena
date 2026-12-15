@@ -73,14 +73,21 @@ internal sealed record SuefStrategicExpansionInvestmentReview(
     internal SuefStrategicRouteInvestmentComparison? RouteComparison { get; init; }
 }
 
-// A multi-hop route is not a fabricated adjacent command. Ground work
-// is initially limited to its first edge, productive work to its endpoint.
+// Ground site selection is advisory, not a new transport law. Count
+// observed own sales traversing a known available route edge; ties favor
+// earlier construction. An explicit trial hop supports reference testing.
+internal sealed record SuefStrategicGroundSite(int Hop,PhysicalTacticalEdgeId Edge,
+    PhysicalWorkerId Builder,int ObservedSaleTraversals);
+
+// A multi-hop route is not a fabricated adjacent command. One selected
+// ground project and one final productive project compete for cash.
 internal sealed record SuefStrategicRouteInvestmentComparison(SuefStrategicExpansionReview Bare,
     SuefEdgeFundingOrder GroundFunding,PhysicalWorkerId Builder,SuefProductiveFundingOrder ProductiveFunding,
     IReadOnlyList<SuefColonizationCombinedTurn> Logistics,
     IReadOnlyList<SuefColonizationCombinedTurn> Productive,
     IReadOnlyList<SuefColonizationCombinedTurn> Combined)
 {
+    internal int GroundHop { get; init; }=1;
     internal bool Arrived(IReadOnlyList<SuefColonizationCombinedTurn> arm)=>
         arm[^1].Close.WorkerNode==Bare.Candidate.Destination && !arm[^1].Close.JourneyPending;
     internal static BigInteger Operating(IReadOnlyList<SuefColonizationCombinedTurn> arm)=>
