@@ -30,8 +30,10 @@ public sealed class SuefTerritorialCloseTests
         var territorial=Provider(projection);
         Assert.Throws<ArgumentException>(()=>new SuefBoundNaturalLogistics(geography,rules.Logistics,
             primaryProduction:primary,automaticIdleAllocation:true,territorialProduction:projection));
-        Assert.Throws<ArgumentException>(()=>new SuefBoundNaturalLogistics(geography,rules.Logistics,
-            primaryProduction:primary,purchasedGrowth:rules.Growth,territorialProduction:projection));
+        var withGrowth=new SuefBoundNaturalLogistics(geography,rules.Logistics,
+            primaryProduction:primary,purchasedGrowth:rules.Growth,territorialProduction:projection);
+        Assert.Same(projection,withGrowth.TerritorialProduction);
+        Assert.Same(rules.Growth,withGrowth.PurchasedGrowth);
         var control=new SuefConsecutiveEconomicSession(genesis,rules.Time,ordinary,rules.Settlement,rules.Cycle);
         var experiment=new SuefConsecutiveEconomicSession(genesis,rules.Time,territorial,rules.Settlement,rules.Cycle);
         Assert.False(control.PolicyDigest().SequenceEqual(experiment.PolicyDigest()));
