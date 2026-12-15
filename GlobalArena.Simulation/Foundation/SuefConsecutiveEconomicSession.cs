@@ -426,6 +426,51 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(step,before,duration,baseline,expanded);
     }
 
+    // First live provincial expansion increment. The host supplies exactly one
+    // already-known adjacent candidate; this path performs no global search.
+    // Province scope is the worker's current strategic presentation region.
+    // The detached native comparison retains the existing multi-owner market,
+    // logistics, maintenance, nutrition and territorial-production laws.
+    internal SuefProvincialEconomicExpansionReceipt AdvanceWithProvincialEconomicExpansion(
+        SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        if(policy.HorizonTurns is <1 or >4 || policy.MarginScaled.Sign<0)
+            throw new ArgumentException("Require one-to-four close horizon and nonnegative expansion margin.");
+        var opening=Current;
+        var accepted=_previous;
+        if(accepted is null || !ReferenceEquals(accepted.State,opening) ||
+            _provider.TerritorialProduction is null)
+            throw new InvalidOperationException("Provincial economic expansion requires an accepted territorial-production opening.");
+        if(candidate.Owner!=policy.Owner ||
+            !opening.Civilizations.Civilizations.Contains(policy.Owner) ||
+            !_provider.Geography.Boards.TryGetValue(policy.Province,out var board))
+            throw new ArgumentException("Require a known policy owner and province.");
+        var worker=opening.Workers.Workers.SingleOrDefault(w=>w.Id==candidate.Worker);
+        if(worker is null || worker.Owner!=policy.Owner || worker.CellId!=policy.Province ||
+            worker.TacticalTileId!=candidate.Origin ||
+            !board.Contains(candidate.Target.FineStrategicCellId))
+            throw new ArgumentException("Candidate must expand one resident inside its current province.");
+        var comparison=CompareAdjacentColonization(candidate,policy.HorizonTurns);
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Provincial expansion review changed the accepted opening.");
+        var status=!comparison.Arrived
+            ?SuefProvincialEconomicExpansionStatus.NotArrived
+            :!SuefProvincialEconomicExpansion.Qualifies(true,comparison.IncrementalOperatingResultScaled,
+                comparison.IncrementalClosingCashScaled,policy.MarginScaled)
+                ?SuefProvincialEconomicExpansionStatus.NoImprovement
+                :SuefProvincialEconomicExpansionStatus.Submitted;
+        if(status!=SuefProvincialEconomicExpansionStatus.Submitted)
+        {
+            var publication=Advance(Array.Empty<SuefFounderStep>());
+            return new(publication,status,comparison,null);
+        }
+        var expanded=Advance(new[]{candidate});
+        if(expanded.Hash!=comparison.Expand.Turns[0].Hash)
+            throw new InvalidOperationException("Provincial expansion publication diverged from matched native evidence.");
+        return new(expanded,status,comparison,candidate);
+    }
+
     // Three matched alternatives: ordinary stay, bare adjacent expansion,
     // and expansion with one new funded terrestrial crossing. A different
     // retained resident builds; the colonist follows the ordinary calendar.

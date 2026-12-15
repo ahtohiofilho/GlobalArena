@@ -1,0 +1,32 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// Province-local economic expansion is intentionally distinct from any
+// civilization-wide strategic expansion policy. This first increment has
+// no candidate discovery, no new treasury and no automatic investment.
+internal sealed record SuefProvincialEconomicExpansionPolicy(
+    CivilizationId Owner,StrategicCellId Province,int HorizonTurns,BigInteger MarginScaled);
+
+internal enum SuefProvincialEconomicExpansionStatus
+{
+    NotArrived,NoImprovement,Submitted
+}
+
+internal sealed record SuefProvincialEconomicExpansionReceipt(
+    SuefFirstEconomicPublication Publication,SuefProvincialEconomicExpansionStatus Status,
+    SuefColonizationComparison Comparison,SuefFounderStep? Submitted);
+
+// Pure admission seam. Strictly positive native operating and cash deltas
+// above the same explicit margin are both required.
+internal static class SuefProvincialEconomicExpansion
+{
+    internal static bool Qualifies(bool arrived,BigInteger operatingDeltaScaled,
+        BigInteger cashDeltaScaled,BigInteger marginScaled)
+    {
+        if(marginScaled.Sign<0)throw new ArgumentOutOfRangeException(nameof(marginScaled));
+        return arrived && operatingDeltaScaled>marginScaled && cashDeltaScaled>marginScaled;
+    }
+}
