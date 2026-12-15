@@ -868,6 +868,12 @@ internal sealed class SuefConsecutiveEconomicSession
             accepted.Witness.Funding.Count!=(ground?1:0) ||
             accepted.Witness.ProductiveFunding.Count!=(productive?1:0))
             throw new InvalidOperationException("Strategic commitment does not match accepted first close.");
+        var carried=accepted.State.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==first.Worker);
+        var arrived=accepted.Witness.MotionEvents.SingleOrDefault(e=>e.Step==first &&
+            e.Kind==SuefCalendarMotionKind.Arrive);
+        ulong firstDuration=carried is not null?carried.OriginalDurationMicro:(ulong)(arrived?.AtMicro??0U);
+        if(firstDuration==0UL || firstDuration!=route.FirstCrossingDurationMicro)
+            throw new InvalidOperationException("Strategic first crossing duration differs from accepted evidence.");
         var geography=_provider.Geography;
         var topology=geography.Surface.Source.World.PhysicalTopology;
         var known=source.SuefExploration!.KnownByOwner(first.Owner).ToHashSet();
