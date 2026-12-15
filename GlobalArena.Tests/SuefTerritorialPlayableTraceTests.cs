@@ -25,9 +25,16 @@ public sealed class SuefTerritorialPlayableTraceTests
         Assert.All(SuefExperimentalStartup.Candidate(20261013UL,48,3).Ai,r=>Assert.False(r.EnableTerritorialBootstrap));
         var scopes=game.Player.CaptureContinuation().ExpansionRoster!.Requests;
         Assert.Equal(aiOwners,scopes.Select(r=>r.Policy.Owner).OrderBy(o=>o.Value).ToArray());
+        Assert.All(scopes,r=>{
+            Assert.Equal(SuefProvincialExpansionMode.WithInvestments,r.Permission.Mode);
+            Assert.Equal(r.Policy.Owner,r.InvestmentPolicy!.Owner);
+            Assert.Equal(200_000UL,r.InvestmentPolicy.MaxMoneyMicro);
+            Assert.Equal(100_000UL,r.InvestmentPolicy.MinimumCashReserveMoneyMicro);
+            Assert.Equal(20,r.InvestmentSizes!.MaxDetachedCloses);
+        });
         Assert.Equal(owners.Length,session.Current.Workers.Workers.Count);
         var reviewed=new HashSet<CivilizationId>();
-        int births=0,moves=0,funding=0,occupationOrders=0,evaluated=0,exact=0,rejected=0;
+        int births=0,moves=0,funding=0,occupationOrders=0,evaluated=0,exact=0,rejected=0,investmentReviews=0;
         for(int i=0;i<turns;i++)
         {
             var before=session.Current;
@@ -53,6 +60,16 @@ public sealed class SuefTerritorialPlayableTraceTests
             births+=born;
             moves+=witness.Commands.Count;
             funding+=witness.Funding.Count+witness.ProductiveFunding.Count;
+            var paid=witness.Funding.Select(o=>(o.Investor,o.MoneyMicro))
+                .Concat(witness.ProductiveFunding.Select(o=>(o.Investor,o.MoneyMicro))).ToArray();
+            foreach(var group in paid.GroupBy(o=>o.Investor))
+            {
+                Assert.Contains(group.Key,aiOwners);
+                ulong spent=group.Aggregate(0UL,(sum,o)=>checked(sum+o.MoneyMicro));
+                Assert.InRange(spent,1UL,200_000UL);
+                Assert.True(before.Treasury.Get(group.Key).CashScaled>=
+                    GlobalArenaMoneyScale.FromMoneyMicro(spent+100_000UL));
+            }
             occupationOrders+=witness.OccupationOrders.Count;
             var ranking=slot.Turn.Ranking;
             if(ranking is not null)
@@ -73,7 +90,7 @@ public sealed class SuefTerritorialPlayableTraceTests
                 Assert.All(witness.Commands,c=>Assert.Equal(selected.Owner,c.Owner));
                 var trials=slot.Turn.BareComparisons;
                 var promising=ranking.Alternatives.Where(a=>a.Status==SuefProvincialExpansionScreenStatus.Promising)
-                    .Select(a=>a.Candidate.Step).Take(2).ToArray();
+                    .Select(a=>a.Candidate.Step).Take(1).ToArray();
                 Assert.InRange(trials.Count,0,promising.Length);
                 Assert.Equal(promising.Take(trials.Count).ToArray(),trials.Select(c=>c.Step).ToArray());
                 exact+=trials.Count;
@@ -85,7 +102,36 @@ public sealed class SuefTerritorialPlayableTraceTests
                     Assert.Equal(request.Policy.HorizonTurns,trial.Expand.Turns.Count);
                     _output.WriteLine($"CONS03 EXACT turn={close.State.Revision} owner={selected.Owner.Value} worker={trial.Step.Worker.Value} target={trial.Step.Target.FineStrategicCellId.Value} status={status} travel_micro={trial.CrossingDurationMicro} operating_delta={trial.IncrementalOperatingResultScaled} cash_delta={trial.IncrementalClosingCashScaled}");
                 }
-                if(promising.Length!=0)
+                if(slot.Turn.Automation?.Investment is { } investment)
+                {
+                    Assert.Empty(trials);
+                    Assert.Same(close,investment.Publication);
+                    Assert.InRange(investment.Review.DetachedCloseBound,1,request.InvestmentSizes!.MaxDetachedCloses);
+                    var c=investment.Review.Comparison??throw new InvalidOperationException("Missing matched investment evidence.");
+                    investmentReviews++;
+                    var expected=investment.Strategy switch
+                    {
+                        SuefProvincialExpansionStrategy.Stay=>c.Bare.Stay.Turns[0].Hash,
+                        SuefProvincialExpansionStrategy.Bare=>c.Bare.Expand.Turns[0].Hash,
+                        SuefProvincialExpansionStrategy.Logistics=>c.Logistics.Invested[0].Close.Hash,
+                        SuefProvincialExpansionStrategy.Productive=>c.Productive.Invested[0].Close.Hash,
+                        SuefProvincialExpansionStrategy.Combined=>c.Combined[0].Close.Hash,
+                        _=>throw new InvalidOperationException("Unknown expansion strategy.")
+                    };
+                    Assert.Equal(expected,close.Hash);
+                    Assert.Equal(investment.Strategy==SuefProvincialExpansionStrategy.Stay?0:1,witness.Commands.Count);
+                    Assert.Equal(investment.Strategy is SuefProvincialExpansionStrategy.Logistics or SuefProvincialExpansionStrategy.Combined?1:0,witness.Funding.Count);
+                    Assert.Equal(investment.Strategy is SuefProvincialExpansionStrategy.Productive or SuefProvincialExpansionStrategy.Combined?1:0,witness.ProductiveFunding.Count);
+                    _output.WriteLine($"CONS03 INVEST turn={close.State.Revision} owner={selected.Owner.Value} strategy={investment.Strategy} status={investment.Review.Status} detached_bound={investment.Review.DetachedCloseBound} bare_cash_delta={c.Bare.IncrementalClosingCashScaled} ground_cash_delta={c.Logistics.IncrementalCashAgainstStayScaled} productive_cash_delta={c.Productive.IncrementalCashAgainstStayScaled} combined_cash_delta={c.IncrementalCashAgainstStayScaled}");
+                }
+                else if(slot.Turn.Automation?.Bare is { } bare)
+                {
+                    Assert.Empty(trials);
+                    Assert.Same(close,bare.Publication);
+                    Assert.Empty(paid);
+                    exact++;
+                }
+                else if(promising.Length!=0 && slot.Turn.Automation is null)
                 {
                     Assert.NotEmpty(trials);
                     var accepted=trials.LastOrDefault(c=>SuefProvincialEconomicExpansion.NativeStatus(c,request.Policy.MarginScaled)==SuefProvincialEconomicExpansionStatus.Submitted);
@@ -128,8 +174,9 @@ public sealed class SuefTerritorialPlayableTraceTests
         // Known ordinary seed reached two real donor nuclei in CONS-03B.
         // Require actual economic evaluation, not an artificially winning move.
         Assert.True(evaluated>0,"The integrated expansion budget must admit a complete comparison after founder growth.");
-        Assert.True(exact>0,"Previously promising candidates must receive native review.");
+        Assert.True(exact+investmentReviews>0,"Admissible candidates must receive native review.");
+        Assert.True(investmentReviews>0,"The integrated founder game must reach an actual funded alternative comparison.");
         Assert.Equal(1,session.Current.Workers.Workers.Count(w=>w.Owner==config.Human));
-        _output.WriteLine($"CONS03 RESULT turns={turns} owners={owners.Length} reviewed_owners={reviewed.Count} births={births} moves={moves} funding={funding} occupation_orders={occupationOrders} evaluated={evaluated} exact={exact} rejected={rejected}");
+        _output.WriteLine($"CONS03 RESULT turns={turns} owners={owners.Length} reviewed_owners={reviewed.Count} births={births} moves={moves} funding={funding} occupation_orders={occupationOrders} evaluated={evaluated} exact={exact} rejected={rejected} investment_reviews={investmentReviews}");
     }
 }
