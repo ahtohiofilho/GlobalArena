@@ -797,6 +797,74 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(this,prior,owner,nodes,rates,locations,pairs,nodes.Length>1?nodes.Length:0);
     }
 
+    internal SuefMultiOwnerTerritorialPaths CaptureMultiOwnerTerritorialPaths(
+        int maxOrigins,long maxPairs,long maxGraphLocations)
+    {
+        var state=Current;
+        var prior=_previous;
+        if(prior is null || !ReferenceEquals(prior.State,state) ||
+            _provider.TerritorialProduction is null || state.EdgeTravels.Pending.Count!=0)
+            throw new InvalidOperationException("Require exact accepted stationary territorial opening.");
+        var residents=state.Workers.Workers.ToArray();
+        if(residents.Any(w=>!w.TacticalTileId.HasValue ||
+            w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
+            throw new InvalidOperationException("Require stationary markets.");
+        if(_provider.PaidGroundGrants.Count!=0 || _provider.PaidTerminalGrants.Count!=0)
+            throw new InvalidOperationException("Multi-owner rate-only preview excludes paid service agreements.");
+        var installed=_provider.InventoryDemand is { } inventory
+            ? SuefInstalledDemand.Project(state,_provider,inventory).Demand
+            : Array.Empty<FoundationPhysicalPresenceDemand>();
+        var nodes=residents.Select(w=>w.TacticalTileId!.Value).Concat(installed.Select(r=>r.Node))
+            .Distinct().OrderBy(n=>n.FineStrategicCellId.Value).ToArray();
+        // Potential supply originates at real residents, including idle
+        // workers. Maintenance-only nodes remain destinations.
+        var origins=residents.Select(w=>(Seller:w.Owner,Node:w.TacticalTileId!.Value)).Distinct()
+            .OrderBy(o=>o.Seller.Value).ThenBy(o=>o.Node.FineStrategicCellId.Value).ToArray();
+        long pairs=checked((long)origins.Length*Math.Max(0,nodes.Length-1));
+        if(nodes.Length==0 || origins.Length==0 || maxOrigins<=0 || maxPairs<0L || maxGraphLocations<=0L ||
+            origins.Length>maxOrigins || pairs>maxPairs)
+            throw new InvalidOperationException("Multi-owner path endpoint budget exceeded.");
+        var captured=_provider.Capture(_physical,state,prior);
+        captured.Shared.RequireCyclePolicy(_policy);
+        var history=captured.Shared.Restore(prior.Economic.History);
+        var frozen=captured.Shared.Freeze(captured.Land,_policy.ReferenceAutonomyHalfEdges,
+            _policy.AutonomyLaw,history,_policy.PenaltyMicro);
+        var sellers=origins.Select(o=>o.Seller).Distinct().ToArray();
+        long locations=sellers.Aggregate(0L,(sum,owner)=>checked(sum+
+            frozen.Sellers[owner].Autonomy.Graph.LocationCount));
+        if(locations>maxGraphLocations)
+            throw new InvalidOperationException("Multi-owner graph location budget exceeded.");
+        var rates=new Dictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),ulong>();
+        int searches=0;
+        foreach(var owner in sellers)
+        {
+            var seller=frozen.Sellers[owner];
+            if(seller.Autonomy.Graph.Links.Any(l=>l.SellerTariffHalfMicro!=0UL))
+                throw new InvalidOperationException("Require rate-only routes without external tolls.");
+            var ground=seller.Autonomy.Graph.Locations.Where(l=>l.Kind==FoundationMixedLocationKind.GroundTile)
+                .Select(l=>l.Ordinal).ToHashSet();
+            foreach(var source in origins.Where(o=>o.Seller==owner).Select(o=>o.Node))
+            {
+                if(!ground.Contains(source.FineStrategicCellId.Value))
+                    throw new InvalidOperationException("Missing seller's real origin in native graph.");
+                // Unknown or inaccessible foreign destinations are never
+                // inserted into a seller's own graph or granted access.
+                var targets=nodes.Where(t=>t!=source && ground.Contains(t.FineStrategicCellId.Value)).ToArray();
+                if(targets.Length==0)continue;
+                var routes=seller.FindRoutes(source.FineStrategicCellId,targets.Select(t=>t.FineStrategicCellId));
+                searches++;
+                foreach(var target in targets)
+                {
+                    var found=routes[target.FineStrategicCellId];
+                    if(found is not null)rates.Add((owner,source,target),found.Route.CostHalfMicro);
+                }
+            }
+        }
+        if(!ReferenceEquals(state,Current) || !ReferenceEquals(prior,_previous))
+            throw new InvalidOperationException("Opening changed during multi-owner path preparation.");
+        return new(this,prior,nodes,origins,rates,pairs,locations,searches);
+    }
+
     internal SuefFirstEconomicPublication Advance(IEnumerable<SuefFounderStep> commands,
         IEnumerable<SuefEdgeFundingOrder>? funding=null,
         IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
