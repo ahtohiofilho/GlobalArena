@@ -243,9 +243,11 @@ public sealed class SuefTerritorialCapitalNativeTests
         var realizedGain=Result(applied)+Result(appliedSecond)-Result(roadActual)-Result(unchangedSecond);
         // Preserve existing CI's one capital telemetry row, with additional
         // calibration fields. Frozen paths and stock are not exact forecasts.
-        _output.WriteLine($"TPD3C funded={funded} surviving={surviving} next_stock={Stock(next.State)} frozen_supply={fixedCapitalSupply} actual_supply={actualSupply} frozen_surplus={frozen.Second.OperatingSurplusScaled} actual_surplus={refreshed.First.OperatingSurplusScaled} tpd5g_item={remoteItem.Value} predicted_delivery={predictedDelivery} actual_delivery={actualDelivery} predicted_price={predictedBucket.PriceMicro} actual_price={deliveredBucket.PriceMicro} predicted_burden={predictedBucket.Maintenance.BurdenScaled} actual_burden={deliveredBucket.Market.BurdenScaled} predicted_freight={predictedFreight} actual_freight={actualFreight} predicted_first={remoteOption.First.OperatingResultScaled} actual_first={Result(applied)} predicted_second={remoteOption.Second.OperatingResultScaled} actual_second={Result(appliedSecond)} estimated_gain={estimatedGain} realized_gain={realizedGain}");
         // Purchase after the physical close: no retrospective demand,
         // production or diet is attributed to the new resident.
+        var unsupported=session.AssessGrowthOpportunity(owner,2_000_000UL,BigInteger.Zero,2,localSurplusGrowth:true);
+        Assert.Equal(SuefAiGrowthEvidence.UnsupportedProfile,unsupported.Evidence);
+        Assert.Null(unsupported.PurchaseDraft);
         var draft=session.PrepareGrowthDraft(owner).WithQuantity(1UL);
         var birth=session.Advance(commands,growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL)});
         var child=birth.State.Workers.Workers.Single(w=>w.Id!=founder.Id && w.Id!=second.Id);
@@ -286,7 +288,7 @@ public sealed class SuefTerritorialCapitalNativeTests
         }
         Assert.Equal(1_000_000UL,childActual.Witness.Timeline.Where(t=>t.Worker==child.Id)
             .Aggregate(0UL,(sum,t)=>checked(sum+t.DurationMicro)));
-        _output.WriteLine($"TPD5H child={child.Id.Value} item={assignedItem.Value} quotes={childNetwork.QuoteCount} checks={childNetwork.BuyerChecks} predicted_first={assigned.First.OperatingResultScaled} actual_first={Result(childActual)} native_supply_demand_exact=true");
+        _output.WriteLine($"TPD3C funded={funded} surviving={surviving} next_stock={Stock(next.State)} frozen_supply={fixedCapitalSupply} actual_supply={actualSupply} frozen_surplus={frozen.Second.OperatingSurplusScaled} actual_surplus={refreshed.First.OperatingSurplusScaled} tpd5g_item={remoteItem.Value} predicted_delivery={predictedDelivery} actual_delivery={actualDelivery} predicted_price={predictedBucket.PriceMicro} actual_price={deliveredBucket.PriceMicro} predicted_burden={predictedBucket.Maintenance.BurdenScaled} actual_burden={deliveredBucket.Market.BurdenScaled} predicted_freight={predictedFreight} actual_freight={actualFreight} predicted_first={remoteOption.First.OperatingResultScaled} actual_first={Result(applied)} predicted_second={remoteOption.Second.OperatingResultScaled} actual_second={Result(appliedSecond)} estimated_gain={estimatedGain} realized_gain={realizedGain} tpd5h_child={child.Id.Value} child_item={assignedItem.Value} child_quotes={childNetwork.QuoteCount} child_checks={childNetwork.BuyerChecks} child_predicted_first={assigned.First.OperatingResultScaled} child_actual_first={Result(childActual)} native_supply_demand_exact=true");
         Assert.Equal(0UL,genesis.Current.Revision);
 
         void Verify(SuefFirstEconomicPublication close,SuefLocalGrowthScenario predicted)
