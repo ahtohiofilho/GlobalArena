@@ -102,3 +102,6 @@ internal enum SuefProvincialExpansionInvestmentStatus
 }
 internal sealed record SuefProvincialExpansionLogisticsReview(SuefProvincialExpansionInvestmentStatus Status,
     SuefColonizationLogisticsComparison? Comparison,int DetachedCloseBound);
+
+internal sealed record SuefProvincialExpansionProductiveReview(SuefProvincialExpansionInvestmentStatus Status,
+    SuefColonizationProductiveComparison? Comparison,int DetachedCloseBound);

@@ -74,6 +74,20 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(SuefProvincialExpansionInvestmentStatus.InsufficientCash,unaffordable.Status);
         Assert.Null(unaffordable.Comparison);
         Assert.Same(accepted,session.LatestAccepted);
+        var productiveTarget=FoundationTerritorialProductionPolicy.Target(target,PhysicalWorkerOccupation.Agriculture,new CommodityId(3U));
+        var productiveLimited=session.ReviewProvincialExpansionWithProductive(discoveryPolicy,step,
+            productiveTarget,1UL,BigInteger.Zero,11);
+        Assert.Equal(SuefProvincialExpansionInvestmentStatus.BudgetExceeded,productiveLimited.Status);
+        Assert.Null(productiveLimited.Comparison);
+        Assert.Equal(12,productiveLimited.DetachedCloseBound);
+        var productiveUnaffordable=session.ReviewProvincialExpansionWithProductive(discoveryPolicy,step,
+            productiveTarget,1UL,BigInteger.Max(BigInteger.Zero,session.Current.Treasury.Get(owner).CashScaled)+1,12);
+        Assert.Equal(SuefProvincialExpansionInvestmentStatus.InsufficientCash,productiveUnaffordable.Status);
+        Assert.Null(productiveUnaffordable.Comparison);
+        var wrongTarget=FoundationTerritorialProductionPolicy.Target(origin,PhysicalWorkerOccupation.Agriculture,new CommodityId(3U));
+        Assert.Throws<ArgumentException>(()=>session.ReviewProvincialExpansionWithProductive(discoveryPolicy,step,
+            wrongTarget,1UL,BigInteger.Zero,12));
+        Assert.Same(accepted,session.LatestAccepted);
         var preview=session.PreviewProvincialExpansionProduction(
             new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero),step,4);
         Assert.False(preview.BudgetExceeded);
