@@ -117,6 +117,18 @@ public sealed class SuefProvincialEconomicExpansionTests
             Assert.Equal(market.IntroducesOwnZeroH?SuefProvincialExpansionScreenStatus.NutritionRisk:
                 economic.ScoreScaled>BigInteger.Zero?SuefProvincialExpansionScreenStatus.Promising:
                     SuefProvincialExpansionScreenStatus.LowPriority,economic.Status);
+            var ranking=session.RankProvincialExpansion(pathPolicy,100,1,4,6L,2,2L,2_000_000L);
+            Assert.Single(ranking.Alternatives);
+            Assert.Equal(4,ranking.QuoteBoundUsed);
+            Assert.Equal(6L,ranking.BuyerCheckBoundUsed);
+            Assert.Equal(2,ranking.PathCaptures);
+            Assert.InRange(ranking.PathPairs,0L,2L);
+            Assert.InRange(ranking.GraphLocations,1L,2_000_000L);
+            Assert.Equal(discovered.Candidates[0],ranking.Alternatives[0].Candidate);
+            var noBudget=session.RankProvincialExpansion(pathPolicy,100,1,0,6L,2,2L,2_000_000L);
+            Assert.True(noBudget.BudgetLimited);
+            Assert.Empty(noBudget.Alternatives);
+            Assert.Equal(0,noBudget.PathCaptures);
             Assert.Same(accepted,session.LatestAccepted);
         }
         var review=session.ForkForDiagnostics();

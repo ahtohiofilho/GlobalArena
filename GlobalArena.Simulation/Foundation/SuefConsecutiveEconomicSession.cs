@@ -527,6 +527,69 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(opening.Revision,rows.AsReadOnly(),examined,false);
     }
 
+    // Bounded economic ranking of discovered candidates. Reuse baseline
+    // route evidence, charge every candidate's complete market budget, and
+    // never publish an order from an advisory score.
+    internal SuefProvincialExpansionRanking RankProvincialExpansion(
+        SuefProvincialEconomicExpansionPolicy policy,int maxCandidates,int maxEvaluations,
+        int maxQuotes,long maxBuyerChecks,int maxOrigins,long maxPairs,long maxGraphLocations)
+    {
+        if(maxEvaluations<0 || maxQuotes<0 || maxBuyerChecks<0 || maxOrigins<=0 ||
+            maxPairs<0 || maxGraphLocations<=0)
+            throw new ArgumentException("Require nonnegative ranking budgets and positive graph limits.");
+        var discovery=DiscoverProvincialExpansion(policy,maxCandidates);
+        var opening=Current;
+        var accepted=_previous;
+        var rows=new List<SuefProvincialExpansionRankRow>();
+        int quotes=0;
+        long checks=0,pairs=0,locations=0;
+        int captures=0;
+        bool limited=false;
+        if(discovery.Candidates.Count!=0 && maxEvaluations!=0)
+        {
+            int producers=opening.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+            int perCandidate=checked(2*producers);
+            if(perCandidate>maxQuotes)limited=true;
+            else
+            {
+                var baseline=CaptureTerritorialPathsCore(maxOrigins,maxPairs,maxGraphLocations,true,null);
+                captures++;pairs=baseline.PairCount;locations=baseline.GraphLocations;
+                foreach(var candidate in discovery.Candidates)
+                {
+                    // One additional destination at most; reserve the bound
+                    // before any candidate market or route capture.
+                    long buyerBound=checked((long)producers*(2L*baseline.Nodes.Count+1L));
+                    if(rows.Count==maxEvaluations || perCandidate>maxQuotes-quotes ||
+                        buyerBound>maxBuyerChecks-checks || locations>=maxGraphLocations)
+                    {limited=true;break;}
+                    SuefMultiOwnerTerritorialPaths alternative;
+                    try
+                    {
+                        alternative=CaptureProvincialExpansionPaths(policy,candidate.Step,maxOrigins,
+                            maxPairs-pairs,maxGraphLocations-locations);
+                    }
+                    catch(SuefTerritorialBudgetExceededException)
+                    {limited=true;break;}
+                    captures++;pairs=checked(pairs+alternative.PairCount);
+                    locations=checked(locations+alternative.GraphLocations);
+                    var screen=ScreenProvincialExpansion(policy,candidate.Step,baseline,alternative,
+                        maxQuotes-quotes,maxBuyerChecks-checks);
+                    var market=screen.Market??throw new InvalidOperationException("Discovered candidate lost temporal feasibility.");
+                    quotes=checked(quotes+market.QuoteBound);
+                    checks=checked(checks+market.BuyerCheckBound);
+                    rows.Add(new(candidate,screen.ScoreScaled!.Value,screen.Status));
+                }
+            }
+        }
+        else if(discovery.Candidates.Count!=0)limited=true;
+        var ordered=rows.OrderBy(r=>r.Status==SuefProvincialExpansionScreenStatus.NutritionRisk)
+            .ThenByDescending(r=>r.ScoreScaled).ThenBy(r=>r.Candidate.Step.Worker.Value)
+            .ThenBy(r=>r.Candidate.Step.Target.FineStrategicCellId.Value).ToArray();
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Expansion ranking changed opening.");
+        return new(discovery,Array.AsReadOnly(ordered),limited,quotes,checks,captures,pairs,locations);
+    }
+
     internal SuefProvincialExpansionEconomicScreen ScreenProvincialExpansion(
         SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate,
         SuefMultiOwnerTerritorialPaths baseline,SuefMultiOwnerTerritorialPaths alternative,
