@@ -39,6 +39,16 @@ internal static class SuefProvincialEconomicExpansion
         return (gainPerTurn*remaining-opportunityPerTurn*durationMicro)/1_000_000UL;
     }
 
+    internal static SuefProvincialExpansionInvestmentStatus EvaluateInvestment(bool arrived,bool activated,
+        BigInteger operatingGain,BigInteger cashAgainstStay,BigInteger cashAgainstBare,BigInteger margin)
+    {
+        if(margin.Sign<0)throw new ArgumentOutOfRangeException(nameof(margin));
+        if(!arrived || !activated)return SuefProvincialExpansionInvestmentStatus.Incomplete;
+        return Qualifies(true,operatingGain,cashAgainstStay,margin) && cashAgainstBare>margin
+            ?SuefProvincialExpansionInvestmentStatus.Promising
+            :SuefProvincialExpansionInvestmentStatus.NoImprovement;
+    }
+
     internal static bool Qualifies(bool arrived,BigInteger operatingDeltaScaled,
         BigInteger cashDeltaScaled,BigInteger marginScaled)
     {
@@ -85,3 +95,10 @@ internal sealed record SuefProvincialExpansionRanking(SuefProvincialExpansionDis
 
 internal sealed record SuefRankedProvincialExpansionReceipt(SuefProvincialExpansionRanking Ranking,
     SuefProvincialEconomicExpansionReceipt Execution);
+
+internal enum SuefProvincialExpansionInvestmentStatus
+{
+    BudgetExceeded,InsufficientCash,Incomplete,NoImprovement,Promising
+}
+internal sealed record SuefProvincialExpansionLogisticsReview(SuefProvincialExpansionInvestmentStatus Status,
+    SuefColonizationLogisticsComparison? Comparison,int DetachedCloseBound);

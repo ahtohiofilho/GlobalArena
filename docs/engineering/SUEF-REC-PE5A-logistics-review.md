@@ -1,0 +1,5 @@
+# REC-PE5A — provincial expansion with one logistics investment review
+
+Opt-in read-only review of a known province-local candidate and one explicitly funded new ground connection. Reuse the native three-branch colonization comparison (stay, bare move, funded move), actual work, treasury debit and maintenance. Require arrival, activation, positive operating and cash gain against stay and incremental cash above bare expansion, all subject to the explicit margin. Enforce treasury reserve and at most three times horizon detached closes before review. No requirement that bare expansion be promising. No investment authorization, automatic discovery of sizes, productive investment, or host scheduling yet. Tests cover early budget and cash refusal and pure admission; successful territorial funded branch remains to be exercised in a dedicated fixture.
+
+CI: SuefProvincialEconomicExpansionTests and SuefMatchedColonizationTests. Skip Godot, depth and cross-platform state hash execution: no respective contract changes. No merge.
