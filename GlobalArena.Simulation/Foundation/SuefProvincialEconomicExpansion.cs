@@ -188,6 +188,15 @@ internal sealed record SuefProvincialExpansionInvestmentPlan(SuefFounderStep Can
 internal sealed record SuefProvincialExpansionCommitment(SuefProvincialExpansionInvestmentExecution Execution,
     SuefFirstEconomicPublication Opening);
 
+// One explicitly scheduled provincial review slot per collective turn.
+// The trusted host may change budgets or permission on the next opening.
+internal sealed record SuefProvincialExpansionTurnRequest(
+    SuefProvincialEconomicExpansionPolicy Policy,SuefProvincialExpansionPermission Permission,
+    int MaxCandidates,int MaxEvaluations,int MaxQuotes,long MaxBuyerChecks,
+    int MaxOrigins,long MaxPairs,long MaxGraphLocations,
+    SuefProvincialInvestmentPolicy? InvestmentPolicy=null,
+    SuefProvincialExpansionInvestmentPlan? InvestmentPlan=null);
+
 internal enum SuefProvincialExpansionTurnStatus
 {
     ExplicitOrders,Disabled,UnsupportedOpening,CommitmentAdvanced,CommitmentDeferred,Ranked

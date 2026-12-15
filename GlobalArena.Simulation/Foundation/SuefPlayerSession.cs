@@ -74,6 +74,21 @@ internal sealed class SuefPlayerSession
     private SuefEdgeFundingOrder[] _groundFunding=Array.Empty<SuefEdgeFundingOrder>();
     private SuefPlayerGroundWork[] _groundWork=Array.Empty<SuefPlayerGroundWork>();
     private SuefPlayerCartography? _cartography;
+    private SuefProvincialExpansionTurnRequest? _expansion;
+    private SuefProvincialExpansionCommitment? _expansionCommitment;
+
+    // Trusted composition only: one review slot, for a human or AI owner.
+    // Do not silently discard funded labor when the host changes policy.
+    internal void ConfigureProvincialExpansion(SuefProvincialExpansionTurnRequest? request)
+    {
+        RequireOpening();
+        if(request is not null)_session.RequireProvincialExpansionTurnRequest(request);
+        if(_expansionCommitment is not null &&
+            (request is null || _expansion is null || request.Policy.Owner!=_expansion.Policy.Owner ||
+                request.Policy.Province!=_expansion.Policy.Province))
+            throw new InvalidOperationException("Retain the funded expansion scope; Manual permission can pause it.");
+        _expansion=request;
+    }
     internal CivilizationId Owner=>_demography.HumanOwner;
 
     internal SuefPlayerSession(SuefConsecutiveEconomicSession session,CivilizationId owner,
@@ -102,6 +117,10 @@ internal sealed class SuefPlayerSession
     internal SuefPlayerContinuation CaptureContinuation()
     {
         RequireOpening();
+        // The existing archive cannot reconstruct opening-bound expansion
+        // receipts yet. Fail explicitly rather than save a lossy controller.
+        if(_expansion is not null || _expansionCommitment is not null)
+            throw new InvalidOperationException("Saving provincial expansion controller state is not supported yet.");
         return new(new CanonicalWorldStateHasher().Compute(_opening),Owner,Growth.PendingQuantity,
             Array.AsReadOnly(_moves),Array.AsReadOnly(_production),
             Array.AsReadOnly(_productiveFunding),Array.AsReadOnly(_productiveWork),
@@ -533,8 +552,11 @@ internal sealed class SuefPlayerSession
     {
         RequireOpening();
         var result=_demography.Advance(_ai,_moves,funding:_groundFunding,construction:ResolveGroundWork(),productiveFunding:_productiveFunding,
-            productiveConstruction:ResolveProductiveWork(),occupationOrders:_production);
-        // Only after accepted publication, clear transient intent.
+            productiveConstruction:ResolveProductiveWork(),occupationOrders:_production,
+            expansion:_expansion,expansionCommitment:_expansionCommitment);
+        // Only after accepted publication, retain the new commitment and
+        // clear transient intent. Rejected closes leave both unchanged.
+        _expansionCommitment=result.Expansion?.Commitment;
         _opening=result.Publication.State;
         _economicReport=null;
         _moves=Array.Empty<SuefFounderStep>();
