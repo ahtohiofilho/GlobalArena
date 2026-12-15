@@ -272,7 +272,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
     // are deterministic; each ranks its own gain, not world surplus.
     internal static SuefTerritorialCollectivePlan PlanCollectiveOccupations(SuefConsecutiveEconomicSession session,
         SuefMultiOwnerTerritorialPaths paths,IReadOnlyList<SuefTerritorialCollectiveCandidates> groups,
-        int maxQuotes,long maxBuyerChecks,bool reuseTechnicalQuotes=true,bool reuseMarkets=true,bool distinguishBudget=false)
+        int maxQuotes,long maxBuyerChecks,bool reuseTechnicalQuotes=true,bool reuseMarkets=true,bool distinguishBudget=false,
+        CivilizationId? previousFirst=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -288,7 +289,9 @@ internal static class SuefMultiOwnerTerritorialBaseline
                 w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other))) ||
             groups.Select(g=>g.Owner).Distinct().Count()!=groups.Count)
             throw new ArgumentException("Require distinct owner groups, unique own stationary candidates and nonnegative margins.");
-        var ordered=groups.OrderBy(g=>g.Owner.Value).SelectMany(g=>g.Workers.Select(id=>people[id])
+        var byOwner=groups.ToDictionary(g=>g.Owner);
+        var ordered=SuefTerritorialOwnerRotation.Order(byOwner.Keys,previousFirst).Select(id=>byOwner[id])
+            .SelectMany(g=>g.Workers.Select(id=>people[id])
             .OrderBy(w=>w.Activity==PhysicalWorkerActivity.Other?0:1).ThenBy(w=>w.Id.Value)
             .Select(w=>(Worker:w,Margin:g.MarginScaled))).ToArray();
         int potential=people.Values.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);

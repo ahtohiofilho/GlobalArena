@@ -32,6 +32,7 @@ internal sealed class SuefConsecutiveEconomicSession
 
     // Scheduling metadata is session-local, not part of canonical state.
     private readonly Dictionary<CivilizationId,SuefTerritorialAutomationSweep> _occupationSweeps=new();
+    private CivilizationId? _previousCollectiveFirst;
     private SuefVisibilitySnapshot? _visibility;
     internal WorldState Current=>_physical.Current;
     internal bool MeasureTurnPhases { get; set; }
@@ -370,6 +371,7 @@ internal sealed class SuefConsecutiveEconomicSession
         _policy=source._policy;
         _accepted.AddRange(source._accepted);
         foreach(var entry in source._occupationSweeps)_occupationSweeps.Add(entry.Key,entry.Value);
+        _previousCollectiveFirst=source._previousCollectiveFirst;
     }
 
     // Exact bounded laboratory reference, not the normal AI planner.
@@ -957,6 +959,7 @@ internal sealed class SuefConsecutiveEconomicSession
             var publication=Advance(steps,ground,work,services,local,productive,productiveWork,
                 occupations.Concat(automatic),reassessActive,growth);
             foreach(var entry in pending)_occupationSweeps[entry.Key]=entry.Value;
+            if(plan is not null)_previousCollectiveFirst=plan.Steps[0].Ranking.Owner;
             return new(publication,status,Array.AsReadOnly(readings.ToArray()),plan,
                 Array.AsReadOnly(automatic.ToArray()),limit);
         }
@@ -1013,7 +1016,7 @@ internal sealed class SuefConsecutiveEconomicSession
             var paths=CaptureMultiOwnerTerritorialPaths(request.MaxOrigins,request.MaxPairs,request.MaxGraphLocations,
                 distinguishBudget:true);
             plan=SuefMultiOwnerTerritorialBaseline.PlanCollectiveOccupations(this,paths,groups,
-                request.MaxQuotes,request.MaxBuyerChecks,distinguishBudget:true);
+                request.MaxQuotes,request.MaxBuyerChecks,distinguishBudget:true,previousFirst:_previousCollectiveFirst);
         }
         catch(SuefTerritorialBudgetExceededException exhausted)
         {
