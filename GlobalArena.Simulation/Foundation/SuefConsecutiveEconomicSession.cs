@@ -278,7 +278,8 @@ internal sealed class SuefConsecutiveEconomicSession
                 expansion.MaxCandidates,expansion.MaxEvaluations,expansion.MaxQuotes,expansion.MaxBuyerChecks,
                 expansion.MaxOrigins,expansion.MaxPairs,expansion.MaxGraphLocations,
                 steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,
-                growth,expansion.InvestmentPolicy,expansion.InvestmentPlan,expansionCommitment);
+                growth,expansion.InvestmentPolicy,expansion.InvestmentPlan,expansionCommitment,
+                expansion.InvestmentSizes);
             return new SuefAiGrowthTurnReceipt(turn.Publication,Array.Empty<SuefAiGrowthOwnerDecision>(),
                 Array.AsReadOnly(requests.Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray())) {Expansion=turn};
         }
@@ -946,6 +947,8 @@ internal sealed class SuefConsecutiveEconomicSession
             request.Permission.Province!=request.Policy.Province || !Enum.IsDefined(request.Permission.Mode) ||
             request.InvestmentPolicy is { } investment && investment.Owner!=request.Policy.Owner ||
             request.InvestmentPlan is {MaxDetachedCloses:<0} ||
+            request.InvestmentSizes is {IsValid:false} ||
+            request.InvestmentSizes is not null && (request.InvestmentPlan is not null || request.InvestmentPolicy is null) ||
             request.MaxCandidates<0 || request.MaxEvaluations<0 || request.MaxQuotes<0 ||
             request.MaxBuyerChecks<0 || request.MaxOrigins<=0 || request.MaxPairs<0 ||
             request.MaxGraphLocations<=0)
@@ -972,7 +975,8 @@ internal sealed class SuefConsecutiveEconomicSession
         IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null,
         SuefProvincialInvestmentPolicy? investmentPolicy=null,
         SuefProvincialExpansionInvestmentPlan? investmentPlan=null,
-        SuefProvincialExpansionCommitment? commitment=null)
+        SuefProvincialExpansionCommitment? commitment=null,
+        SuefProvincialExpansionInvestmentSizes? investmentSizes=null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(permission);
@@ -995,6 +999,9 @@ internal sealed class SuefConsecutiveEconomicSession
             throw new ArgumentException("Require matching expansion permission and investment scope.");
         if(investmentPlan is {MaxDetachedCloses:<0})
             throw new ArgumentOutOfRangeException(nameof(investmentPlan));
+        if(investmentSizes is {IsValid:false} ||
+            investmentSizes is not null && (investmentPlan is not null || investmentPolicy is null))
+            throw new ArgumentException("Require valid trial sizes with investment permission and no competing explicit plan.");
         if(commitment is not null)
         {
             if(!ReferenceEquals(commitment.Opening,accepted))
@@ -1066,6 +1073,11 @@ internal sealed class SuefConsecutiveEconomicSession
             return new(SuefProvincialExpansionTurnStatus.Ranked,
                 Advance(Array.Empty<SuefFounderStep>()),ranking);
 
+        // Resolve at most one current candidate. No detached market solve
+        // or size search here; the existing permission gate remains the
+        // sole path to funded review. Stale explicit plans never transfer.
+        if(permission.Mode==SuefProvincialExpansionMode.WithInvestments && investmentSizes is { } sizes)
+            investmentPlan=DiscoverProvincialExpansionInvestmentPlan(policy,preferred,sizes);
         if(permission.Mode==SuefProvincialExpansionMode.WithInvestments &&
             investmentPolicy is not null && investmentPlan is { } plan && plan.Candidate==preferred)
         {
@@ -1086,6 +1098,39 @@ internal sealed class SuefConsecutiveEconomicSession
 
         var execution=AdvanceWithScreenedProvincialEconomicExpansion(policy,preferred);
         return new(SuefProvincialExpansionTurnStatus.Ranked,execution.Publication,ranking);
+    }
+
+    // Deterministic local discovery for a single ranked candidate. Use
+    // the actual retained resident and the colonist's existing activity;
+    // do not infer a different occupation, hidden asset or trial size.
+    internal SuefProvincialExpansionInvestmentPlan? DiscoverProvincialExpansionInvestmentPlan(
+        SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate,
+        SuefProvincialExpansionInvestmentSizes sizes)
+    {
+        ArgumentNullException.ThrowIfNull(sizes);
+        if(!sizes.IsValid)throw new ArgumentException("Require positive trial sizes and nonnegative close budget.");
+        RequireProvincialExpansionCandidate(policy,candidate);
+        var opening=Current;
+        if(_provider.PrimaryProduction is not { } primary ||
+            _provider.Policy.ConstructionMoneyMicroPerWholeWork is null)
+            return null;
+        var worker=opening.Workers.Workers.Single(w=>w.Id==candidate.Worker);
+        if(worker.Occupation is not { } occupation)return null;
+        var target=FoundationTerritorialProductionPolicy.Target(candidate.Target,occupation,worker.Commodity);
+        if(target.Mineral.HasValue || !primary.SupportsTarget(target) ||
+            opening.ProductiveInfrastructure.Projects.Any(p=>p.Target==target) ||
+            !_physical.Knowledge(candidate.Owner).KnownTiles.Contains(target.Node))
+            return null;
+        var edge=_physical.QuoteTimedStep(candidate).Edge;
+        if(!_physical.IsKnownConstructionSite(candidate.Owner,edge,candidate.Origin) ||
+            opening.Constructions.Projects.Any(p=>p.Edge==edge && !p.SuefRiverBank.HasValue))
+            return null;
+        var builder=opening.Workers.Workers.Where(w=>w.Owner==candidate.Owner &&
+            w.Id!=candidate.Worker && w.TacticalTileId==candidate.Origin &&
+            w.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)
+            .OrderBy(w=>w.Id.Value).FirstOrDefault();
+        if(builder is null)return null;
+        return new(candidate,builder.Id,target,sizes.LogisticsMoneyMicro,sizes.ProductiveMoneyMicro,sizes.MaxDetachedCloses);
     }
 
     // Permission-aware entry point. Manual commitments are handled by

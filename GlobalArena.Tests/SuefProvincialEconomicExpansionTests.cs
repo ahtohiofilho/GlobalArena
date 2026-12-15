@@ -43,6 +43,24 @@ public sealed class SuefProvincialEconomicExpansionTests
             .OrderBy(t=>t.FineStrategicCellId.Value).First();
         var step=new SuefFounderStep(owner,second.Id,origin,target);
         var discoveryPolicy=new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero);
+        var sizes=new SuefProvincialExpansionInvestmentSizes(1UL,1UL,20);
+        Assert.Throws<ArgumentException>(()=>session.DiscoverProvincialExpansionInvestmentPlan(
+            discoveryPolicy,step,sizes with {LogisticsMoneyMicro=0UL}));
+        var localPlan=session.DiscoverProvincialExpansionInvestmentPlan(discoveryPolicy,step,sizes);
+        var localTarget=FoundationTerritorialProductionPolicy.Target(step.Target,second.Occupation!.Value,second.Commodity);
+        if(!localTarget.Mineral.HasValue && primary.SupportsTarget(localTarget))
+        {
+            Assert.NotNull(localPlan);
+            Assert.Equal(step,localPlan!.Candidate);
+            Assert.Equal(founder.Id,localPlan.Builder);
+            Assert.Equal(localTarget,localPlan.Target);
+            Assert.Equal(1UL,localPlan.LogisticsMoneyMicro);
+            Assert.Equal(1UL,localPlan.ProductiveMoneyMicro);
+            Assert.Equal(20,localPlan.MaxDetachedCloses);
+        }
+        else Assert.Null(localPlan);
+        Assert.Equal(localPlan,session.DiscoverProvincialExpansionInvestmentPlan(discoveryPolicy,step,sizes));
+        Assert.Same(accepted,session.LatestAccepted);
         var none=session.DiscoverProvincialExpansion(discoveryPolicy,0);
         Assert.Empty(none.Candidates);
         Assert.Equal(0,none.Examined);
@@ -153,6 +171,11 @@ public sealed class SuefProvincialEconomicExpansionTests
         var request=new SuefProvincialExpansionTurnRequest(discoveryPolicy,enabled,
             100,0,0,0L,2,2L,2_000_000L);
         var collective=session.ForkForDiagnostics();
+        Assert.Throws<ArgumentException>(()=>collective.RequireProvincialExpansionTurnRequest(
+            request with {InvestmentSizes=sizes}));
+        Assert.Throws<ArgumentException>(()=>collective.RequireProvincialExpansionTurnRequest(
+            request with {InvestmentPolicy=allowed,InvestmentSizes=sizes with {ProductiveMoneyMicro=0UL}}));
+        collective.RequireProvincialExpansionTurnRequest(request with {InvestmentPolicy=allowed,InvestmentSizes=sizes});
         var aiRequest=new SuefAiGrowthRequest(owner,1_000_000UL,BigInteger.Zero,1);
         var collectiveReceipt=collective.AdvanceWithAiGrowth(new[]{aiRequest},
             Array.Empty<SuefGrowthPurchaseDraft>(),Array.Empty<SuefFounderStep>(),expansion:request);
@@ -301,6 +324,17 @@ public sealed class SuefProvincialEconomicExpansionTests
                 Assert.Equal(SuefProvincialExpansionTurnStatus.Ranked,integratedInvestment.Status);
                 Assert.NotNull(integratedInvestment.Automation);
                 Assert.Equal(directInvestment.Status,integratedInvestment.Automation!.Status);
+                var autoPlan=session.DiscoverProvincialExpansionInvestmentPlan(pathPolicy,preferred,sizes);
+                if(autoPlan is not null)
+                {
+                    Assert.Equal(plan,autoPlan);
+                    var derived=session.ForkForDiagnostics().AdvanceWithProvincialExpansionTurn(
+                        pathPolicy,enabled,100,1,4,6L,2,2L,2_000_000L,Array.Empty<SuefFounderStep>(),
+                        investmentPolicy:investmentPermission,investmentSizes:sizes);
+                    Assert.Equal(integratedInvestment.Publication.Hash,derived.Publication.Hash);
+                    Assert.Equal(integratedInvestment.Automation.Status,derived.Automation!.Status);
+                    Assert.Equal(integratedInvestment.Commitment is not null,derived.Commitment is not null);
+                }
                 if(directInvestment.Investment is { } selected)
                 {
                     Assert.Equal(selected.Publication.Hash,integratedInvestment.Publication.Hash);
