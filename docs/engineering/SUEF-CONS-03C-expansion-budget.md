@@ -1,0 +1,9 @@
+# CONS-03C — Remove founder expansion review starvation
+
+CONS-03B (#1406) passed all four workflows; focused CI passed 20 tests. The ordinary G48 three-owner case recorded actual AI purchases on turns 4 and 5, occupation orders on 6 and 7, and eight discovered expansion candidates on turn 8. No movement or investment had been submitted by turn 8. The turn-8 rank evaluated zero candidates and used zero quotes, because five productive workers require at least 10 quotes for one baseline/alternative comparison and the integrated startup only allowed eight. This is an explicit planning-budget mismatch, not evidence that expansion was unprofitable.
+
+Increase only the opt-in territorial startup's existing budget: up to three complete evaluations, 96 quotes, 1536 buyer checks, 16 origins and 1024 path pairs; retain 100 discovery candidates and 10M graph locations. The working envelope covers three comparisons with up to 13 productive workers and up to 14 resident nodes (seven founders and six first purchases), absent additional installed-demand nodes. Budgets are ceilings, not mandatory work. Existing early returns, market equations, ranking and native admission remain unchanged. Later developed economies may still hit the explicit ceilings; no production-scale claim.
+
+Extend the same natural founder trace to 12 turns, require the two observed first purchases and subsequent occupation assignments and at least one actually evaluated expansion alternative. Do not assert that any move must win. Record candidate status and score for distinguishing insufficient return, nutrition risk, and exhausted work. No injected resources, new planner, automatic investment or forced winner.
+
+Focused CI: ordinary trace and experimental startup. Other expensive gates skipped. No merge. Results pending.

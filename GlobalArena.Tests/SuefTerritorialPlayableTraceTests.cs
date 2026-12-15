@@ -15,7 +15,7 @@ public sealed class SuefTerritorialPlayableTraceTests
     [Fact]
     public void OrdinaryFounderGameReportsActualMultiOwnerProgress()
     {
-        const int turns=8;
+        const int turns=12;
         var config=SuefExperimentalStartup.TerritorialCandidate(20261013UL,48,3);
         var game=config.Start();
         var session=game.Session;
@@ -27,7 +27,7 @@ public sealed class SuefTerritorialPlayableTraceTests
         Assert.Equal(aiOwners,scopes.Select(r=>r.Policy.Owner).OrderBy(o=>o.Value).ToArray());
         Assert.Equal(owners.Length,session.Current.Workers.Workers.Count);
         var reviewed=new HashSet<CivilizationId>();
-        int births=0,moves=0,funding=0,occupationOrders=0;
+        int births=0,moves=0,funding=0,occupationOrders=0,evaluated=0;
         for(int i=0;i<turns;i++)
         {
             var before=session.Current;
@@ -63,6 +63,9 @@ public sealed class SuefTerritorialPlayableTraceTests
                 var request=scopes.Single(r=>SuefProvincialExpansionScope.From(r)==selected);
                 Assert.InRange(ranking.Discovery.Examined,0,request.MaxCandidates);
                 Assert.InRange(ranking.Alternatives.Count,0,request.MaxEvaluations);
+                evaluated+=ranking.Alternatives.Count;
+                foreach(var alternative in ranking.Alternatives)
+                    _output.WriteLine($"CONS03 SCREEN turn={close.State.Revision} owner={selected.Owner.Value} status={alternative.Status} score_scaled={alternative.ScoreScaled}");
                 Assert.InRange(ranking.QuoteBoundUsed,0,request.MaxQuotes);
                 Assert.InRange(ranking.BuyerCheckBoundUsed,0L,request.MaxBuyerChecks);
                 Assert.InRange(ranking.PathPairs,0L,request.MaxPairs);
@@ -89,8 +92,12 @@ public sealed class SuefTerritorialPlayableTraceTests
         }
         // No required winner, injected cash, duplicate founders or artificial
         // margin. A rejected payback estimate is not coerced into a purchase.
-        Assert.InRange(births,0,aiOwners.Length);
+        Assert.Equal(aiOwners.Length,births);
+        Assert.True(occupationOrders>=aiOwners.Length);
+        // Known ordinary seed reached two real donor nuclei in CONS-03B.
+        // Require actual economic evaluation, not an artificially winning move.
+        Assert.True(evaluated>0,"The integrated expansion budget must admit a complete comparison after founder growth.");
         Assert.Equal(1,session.Current.Workers.Workers.Count(w=>w.Owner==config.Human));
-        _output.WriteLine($"CONS03 RESULT turns={turns} owners={owners.Length} reviewed_owners={reviewed.Count} births={births} moves={moves} funding={funding} occupation_orders={occupationOrders}");
+        _output.WriteLine($"CONS03 RESULT turns={turns} owners={owners.Length} reviewed_owners={reviewed.Count} births={births} moves={moves} funding={funding} occupation_orders={occupationOrders} evaluated={evaluated}");
     }
 }

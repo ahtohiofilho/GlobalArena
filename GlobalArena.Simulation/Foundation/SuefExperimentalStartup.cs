@@ -19,13 +19,16 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
         {
             // One existing bounded provincial review slot. Initial scopes
             // come from actual founders; the human retains manual control.
+            // Budget for up to 13 producers (seven founders plus six first
+            // purchases), not only the initial singleton census. Three
+            // complete comparisons stay bounded; no unbounded retry.
             var requests=game.Session.Current.Workers.Workers
                 .Where(w=>w.Owner!=Human).Select(w=>(w.Owner,w.CellId)).Distinct()
                 .OrderBy(p=>p.Owner.Value).ThenBy(p=>p.CellId.Value)
                 .Select(p=>new SuefProvincialExpansionTurnRequest(
                     new(p.Owner,p.CellId,4,System.Numerics.BigInteger.Zero),
                     new(p.CellId,SuefProvincialExpansionMode.Bare),
-                    100,1,8,100L,8,100L,10_000_000L)).ToArray();
+                    100,3,96,1536L,16,1024L,10_000_000L)).ToArray();
             if(requests.Length!=0)game.Player.ConfigureCollectiveProvincialExpansion(requests);
         }
         return game;
