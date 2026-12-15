@@ -248,10 +248,31 @@ public sealed class SuefTerritorialCapitalNativeTests
         var unsupported=session.AssessGrowthOpportunity(owner,2_000_000UL,BigInteger.Zero,2,localSurplusGrowth:true);
         Assert.Equal(SuefAiGrowthEvidence.UnsupportedProfile,unsupported.Evidence);
         Assert.Null(unsupported.PurchaseDraft);
+        var purchasePaths=session.CaptureTerritorialPaths(owner,2,2L,int.MaxValue);
+        var purchaseOpening=session.Current;
+        var purchaseForecast=SuefTerritorialGrowthPreview.Compare(session,purchasePaths,owner,2,204,13120L);
+        Assert.Equal(2,purchaseForecast.ParentCount);
+        Assert.Equal(2,purchaseForecast.Cohorts.Sum(c=>c.ParentCount));
+        Assert.All(purchaseForecast.Cohorts,c=>{
+            Assert.Equal(node,c.Node);
+            Assert.Equal(c.FirstResultScaled+c.SecondResultScaled-purchaseForecast.BaselineTwoCloseScaled,c.IncrementalScaled);
+        });
+        Assert.Equal(SuefLocalGrowthSurplus.ExpectedIncrementalSurplus(
+            purchaseForecast.Cohorts.Select(c=>(c.ParentCount,c.IncrementalScaled))),purchaseForecast.ExpectedIncrementalScaled);
+        Assert.Equal(purchaseForecast.ExpectedIncrementalScaled-purchaseForecast.PurchaseCostScaled,
+            purchaseForecast.ExpectedNetAfterPurchaseScaled);
+        Assert.InRange(purchaseForecast.QuoteCount,142,204);
+        Assert.InRange(purchaseForecast.BuyerChecks,1L,purchaseForecast.ReservedBuyerChecks);
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialGrowthPreview.Compare(session,purchasePaths,owner,2,
+            purchaseForecast.QuoteCount-1,purchaseForecast.ReservedBuyerChecks));
+        Assert.Same(purchaseOpening,session.Current);
         var draft=session.PrepareGrowthDraft(owner).WithQuantity(1UL);
+        Assert.Equal(draft.Quote.PendingMoneyMicro*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro,
+            purchaseForecast.PurchaseCostScaled);
         var birth=session.Advance(commands,growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL)});
         var child=birth.State.Workers.Workers.Single(w=>w.Id!=founder.Id && w.Id!=second.Id);
         Assert.False(draft.IsCurrent);
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialGrowthPreview.Compare(session,purchasePaths,owner,2,204,13120L));
         Assert.Equal(PhysicalWorkerActivity.Other,child.Activity);
         Assert.Equal(node,child.TacticalTileId!.Value);
         Assert.DoesNotContain(birth.Witness.Timeline,t=>t.Worker==child.Id);
@@ -288,7 +309,7 @@ public sealed class SuefTerritorialCapitalNativeTests
         }
         Assert.Equal(1_000_000UL,childActual.Witness.Timeline.Where(t=>t.Worker==child.Id)
             .Aggregate(0UL,(sum,t)=>checked(sum+t.DurationMicro)));
-        _output.WriteLine($"TPD3C funded={funded} surviving={surviving} next_stock={Stock(next.State)} frozen_supply={fixedCapitalSupply} actual_supply={actualSupply} frozen_surplus={frozen.Second.OperatingSurplusScaled} actual_surplus={refreshed.First.OperatingSurplusScaled} tpd5g_item={remoteItem.Value} predicted_delivery={predictedDelivery} actual_delivery={actualDelivery} predicted_price={predictedBucket.PriceMicro} actual_price={deliveredBucket.PriceMicro} predicted_burden={predictedBucket.Maintenance.BurdenScaled} actual_burden={deliveredBucket.Market.BurdenScaled} predicted_freight={predictedFreight} actual_freight={actualFreight} predicted_first={remoteOption.First.OperatingResultScaled} actual_first={Result(applied)} predicted_second={remoteOption.Second.OperatingResultScaled} actual_second={Result(appliedSecond)} estimated_gain={estimatedGain} realized_gain={realizedGain} tpd5h_child={child.Id.Value} child_item={assignedItem.Value} child_quotes={childNetwork.QuoteCount} child_checks={childNetwork.BuyerChecks} child_predicted_first={assigned.First.OperatingResultScaled} child_actual_first={Result(childActual)} native_supply_demand_exact=true");
+        _output.WriteLine($"TPD3C funded={funded} surviving={surviving} next_stock={Stock(next.State)} frozen_supply={fixedCapitalSupply} actual_supply={actualSupply} frozen_surplus={frozen.Second.OperatingSurplusScaled} actual_surplus={refreshed.First.OperatingSurplusScaled} tpd5g_item={remoteItem.Value} predicted_delivery={predictedDelivery} actual_delivery={actualDelivery} predicted_price={predictedBucket.PriceMicro} actual_price={deliveredBucket.PriceMicro} predicted_burden={predictedBucket.Maintenance.BurdenScaled} actual_burden={deliveredBucket.Market.BurdenScaled} predicted_freight={predictedFreight} actual_freight={actualFreight} predicted_first={remoteOption.First.OperatingResultScaled} actual_first={Result(applied)} predicted_second={remoteOption.Second.OperatingResultScaled} actual_second={Result(appliedSecond)} estimated_gain={estimatedGain} realized_gain={realizedGain} tpd5h_child={child.Id.Value} child_item={assignedItem.Value} child_quotes={childNetwork.QuoteCount} child_checks={childNetwork.BuyerChecks} child_predicted_first={assigned.First.OperatingResultScaled} child_actual_first={Result(childActual)} tpd5i_cohorts={purchaseForecast.Cohorts.Count} growth_parent_count={purchaseForecast.ParentCount} growth_quotes={purchaseForecast.QuoteCount} growth_checks={purchaseForecast.BuyerChecks} growth_bound={purchaseForecast.ReservedBuyerChecks} expected_incremental={purchaseForecast.ExpectedIncrementalScaled} purchase_cost={purchaseForecast.PurchaseCostScaled} expected_net={purchaseForecast.ExpectedNetAfterPurchaseScaled} native_supply_demand_exact=true");
         Assert.Equal(0UL,genesis.Current.Revision);
 
         void Verify(SuefFirstEconomicPublication close,SuefLocalGrowthScenario predicted)
