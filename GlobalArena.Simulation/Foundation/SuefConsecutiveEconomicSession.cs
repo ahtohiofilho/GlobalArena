@@ -34,6 +34,10 @@ internal sealed class SuefConsecutiveEconomicSession
     private readonly Dictionary<CivilizationId,SuefTerritorialAutomationSweep> _occupationSweeps=new();
     private CivilizationId? _previousCollectiveFirst;
     private CivilizationId? _previousInvestmentFirst;
+    // Read-only scheduling diagnostics, not canonical state.
+    internal CivilizationId? LastInvestmentReviewOwner=>_previousInvestmentFirst;
+    internal IReadOnlyList<CivilizationId> PendingInvestmentReviewOwners=>
+        Array.AsReadOnly(_pendingInvestmentReviews.OrderBy(o=>o.Value).ToArray());
     private readonly HashSet<CivilizationId> _pendingInvestmentReviews=new();
     private readonly HashSet<CivilizationId> _knownInvestmentOwners=new();
     private readonly Dictionary<CivilizationId,SuefTerritorialProvinceScope> _collectiveProvinceScopes=new();

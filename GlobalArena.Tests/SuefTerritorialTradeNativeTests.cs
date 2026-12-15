@@ -1918,9 +1918,18 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Empty(collectiveInitial.SubmittedAutomaticOrders);
         Assert.All(collectiveInitial.Owners,o=>Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,o.Status));
         Assert.Equal(sequentialOpening.Hash,collectiveInitial.Publication.Hash);
-        // No enabled investment owners: retain collective occupation publication.
+        // Two enabled investment owners with no spending permission: review
+        // scheduling must not change the existing occupation-only references.
+        var investmentReviewOwners=new[]{foreign,owner}.Select(id=>
+            new SuefProvincialInvestmentDiscoveryOwner(
+                discoveryLimits with {Policy=new SuefProvincialInvestmentPolicy(id,
+                    Array.Empty<SuefProvincialInvestmentPermission>(),0UL,0UL)},
+                new[]{tollFunding},1,1,Array.Empty<ulong>(),0,0)).ToArray();
+        var reviewOrder=new[]{foreign,owner}.OrderBy(id=>id.Value).ToArray();
         var occupationOnly=collectiveFork.AdvanceWithCollectiveInvestmentDiscovery(collectiveRequest,commands,
-            Array.Empty<SuefProvincialInvestmentDiscoveryOwner>());
+            investmentReviewOwners);
+        Assert.Equal<CivilizationId?>(reviewOrder[0],collectiveFork.LastInvestmentReviewOwner);
+        Assert.Equal(new[]{reviewOrder[1]},collectiveFork.PendingInvestmentReviewOwners.ToArray());
         Assert.Null(occupationOnly.InvestmentStatus);
         Assert.Null(occupationOnly.Submitted);
         var collectiveTurn=occupationOnly.Occupation;
@@ -1957,7 +1966,12 @@ public sealed class SuefTerritorialTradeNativeTests
             rotatedReference.Steps.Select(p=>p.Ranking.Worker).ToArray());
         var rotatedRequest=collectiveRequest with {Owners=collectiveRequest.Owners
             .Select(o=>o with {PlanningInputsChanged=true}).ToArray()};
-        var rotatedTurn=collectiveFork.AdvanceWithCollectiveTerritorialAutomation(rotatedRequest,commands);
+        var rotatedEconomicTurn=collectiveFork.AdvanceWithCollectiveInvestmentDiscovery(rotatedRequest,commands,
+            investmentReviewOwners.Reverse().ToArray());
+        Assert.Null(rotatedEconomicTurn.InvestmentStatus);
+        Assert.Equal<CivilizationId?>(reviewOrder[1],collectiveFork.LastInvestmentReviewOwner);
+        Assert.DoesNotContain(reviewOrder[1],collectiveFork.PendingInvestmentReviewOwners);
+        var rotatedTurn=rotatedEconomicTurn.Occupation;
         Assert.Equal(SuefTerritorialAutomationStatus.Planned,rotatedTurn.Status);
         Assert.NotNull(rotatedTurn.Plan);
         Assert.Equal(rotatedReference.Steps.Select(p=>p.Ranking.Worker).ToArray(),
@@ -1980,7 +1994,11 @@ public sealed class SuefTerritorialTradeNativeTests
         var scopedPaths=collectiveFork.CaptureMultiOwnerTerritorialPaths(2,2L,int.MaxValue);
         var scopedReference=SuefMultiOwnerTerritorialBaseline.PlanOccupations(
             collectiveFork,scopedPaths,owner,sequentialCandidates,428,740L,BigInteger.Zero);
-        var scopedTurn=collectiveFork.AdvanceWithCollectiveTerritorialAutomation(scopedRequest,commands);
+        var scopedEconomicTurn=collectiveFork.AdvanceWithCollectiveInvestmentDiscovery(scopedRequest,commands,
+            Array.Empty<SuefProvincialInvestmentDiscoveryOwner>());
+        Assert.Empty(collectiveFork.PendingInvestmentReviewOwners);
+        Assert.Equal<CivilizationId?>(reviewOrder[1],collectiveFork.LastInvestmentReviewOwner);
+        var scopedTurn=scopedEconomicTurn.Occupation;
         Assert.Equal(SuefTerritorialAutomationStatus.Planned,scopedTurn.Status);
         Assert.Equal(SuefTerritorialAutomationStatus.DisabledScope,scopedTurn.Owners.Single(o=>o.Owner==foreign).Status);
         Assert.Equal(0,scopedTurn.Owners.Single(o=>o.Owner==foreign).RemainingCandidates);
