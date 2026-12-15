@@ -1,0 +1,7 @@
+# REC-PE7C2 — Strategic expansion with investment reference review
+
+Baseline PR #1394 all four workflows passed. Evaluate an adjacent cross-province strategic opportunity using the existing five matched native alternatives: stay, bare movement, ground infrastructure, destination productive capital, combined investment. Use the same native cash, work, activation, freight, nutrition, maintenance and selection rules as provincial expansion. Extract the common strategy choice; do not loosen the provincial boundary gate.
+
+The explicitly supplied civilization-wide budget is separate from provincial automation. Require matched owner, both spending permissions, aggregate limit, earned cash after reserve and a 5×horizon detached-close budget. Derive the retained builder and basic productive target from the actual known route, never quote hidden mineral potential. Return a detached review only, with explicit unsupported-route, unavailable-site, budget, authorization and cash outcomes. No live funding, construction, movement or new economic rule. The initial funded reference is one crossing only; multi-hop investment planning and execution remain follow-ups. The test uses a deliberately high margin to verify stay selection while comparing all five actual native trajectories, not to claim a profitable funded winner.
+
+CI: provincial expansion and combined colonization (shared selector regression). Godot/depth/statehash skip gates. No default activation.

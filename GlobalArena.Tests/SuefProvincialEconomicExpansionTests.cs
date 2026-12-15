@@ -18,6 +18,12 @@ public sealed class SuefProvincialEconomicExpansionTests
         var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
         var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),
             template.World,1);
+        // The financed reference needs earned cash, not merely a
+        // positive technical crop quote. Use the already established
+        // prosperous QA calibration; no change to production defaults.
+        config=config with {Rules=config.Rules with {
+            Production=config.Rules.Production with {CropYieldMicro=6_250_000UL},
+            FounderMinimumCropOutputMicro=2_000_000UL}};
         var game=config.Start();
         var rules=config.Rules;
         var geography=game.Geography;
@@ -34,8 +40,12 @@ public sealed class SuefProvincialEconomicExpansionTests
             .Where(c=>c.Cell.AdjacentCellIds.Any(n=>geography.Surface.SurfaceAt(n)==FoundationFineSurfaceKind.Land &&
                 !geography.Boards[c.Region].Contains(n)))
             .Select(c=>(c.Cell,c.Region,Node:new PhysicalTacticalTileId(topology.Parameters,c.Cell.Id)))
-            .Where(c=>primary.Quote(c.Node,founder.Occupation!.Value,founder.Commodity).WholeTurnOutput>0UL)
-            .OrderBy(c=>c.Cell.Id.Value).First();
+            .Where(c=>c.Cell.AdjacentCellIds.Any(n=>!geography.Boards[c.Region].Contains(n) &&
+                geography.Surface.SurfaceAt(n)==FoundationFineSurfaceKind.Land &&
+                primary.Quote(new PhysicalTacticalTileId(topology.Parameters,n),
+                    founder.Occupation!.Value,founder.Commodity).WholeTurnOutput>0UL))
+            .OrderByDescending(c=>primary.Quote(c.Node,founder.Occupation!.Value,founder.Commodity).WholeTurnOutput)
+            .ThenBy(c=>c.Cell.Id.Value).First();
         var production=primary.Quote(boundary.Node,founder.Occupation!.Value,founder.Commodity).WholeTurnOutput;
         var people=new[]{founder.Id,new PhysicalWorkerId(founder.Id.Value+1UL)}
             .Select(id=>new PhysicalWorkerRuntimeRecord(id,owner,boundary.Region,founder.Commodity,
@@ -156,6 +166,46 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(direct.Expand!.Turns.Select(c=>c.Hash).ToArray(),
             selected.Review.Expand!.Turns.Select(c=>c.Hash).ToArray());
         Assert.Equal(direct.Status==SuefStrategicExpansionReviewStatus.Promising,selected.Selected is not null);
+
+        // An explicit civilization-wide investment trial must not borrow
+        // permission from provincial automation. Use an admissible known
+        // adjacent site and earned opening cash, no fabricated treasury.
+        var trial=reading.Candidates.First(c=>c.Hops==1 && primary.SupportsTarget(
+            FoundationTerritorialProductionPolicy.Target(c.Destination,founder.Occupation!.Value,founder.Commodity)));
+        var trialTarget=FoundationTerritorialProductionPolicy.Target(trial.Destination,
+            founder.Occupation!.Value,founder.Commodity);
+        var builder=people.Single(w=>w.Id!=trial.FirstStep.Worker);
+        var investment=new SuefStrategicExpansionInvestmentPolicy(owner,true,true,2UL,0UL);
+        var noPermission=session.ReviewStrategicExpansionWithInvestments(policy,trial,
+            investment with {AllowProductive=false},1UL,1UL,4,BigInteger.Zero,20);
+        Assert.Equal(SuefStrategicExpansionInvestmentStatus.NotAuthorized,noPermission.Status);
+        Assert.Null(noPermission.Comparison);
+        var insufficientCloses=session.ReviewStrategicExpansionWithInvestments(policy,trial,investment,
+            1UL,1UL,4,BigInteger.Zero,19);
+        Assert.Equal(SuefStrategicExpansionInvestmentStatus.BudgetExceeded,insufficientCloses.Status);
+        Assert.Equal(20,insufficientCloses.DetachedCloseBound);
+        Assert.Null(insufficientCloses.Comparison);
+        var noCash=session.ReviewStrategicExpansionWithInvestments(policy,trial,
+            investment with {MinimumCashReserveMoneyMicro=ulong.MaxValue},1UL,1UL,4,BigInteger.Zero,20);
+        Assert.Equal(SuefStrategicExpansionInvestmentStatus.InsufficientCash,noCash.Status);
+        Assert.Null(noCash.Comparison);
+        Assert.True(opening.State.Treasury.Get(owner).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(2UL));
+        var investmentReview=session.ReviewStrategicExpansionWithInvestments(policy,trial,investment,
+            1UL,1UL,4,BigInteger.One<<120,20);
+        Assert.Equal(SuefStrategicExpansionInvestmentStatus.Reviewed,investmentReview.Status);
+        Assert.Equal(SuefProvincialExpansionStrategy.Stay,investmentReview.Strategy);
+        var comparison=investmentReview.Comparison!;
+        var reference=session.CompareAdjacentColonizationWithCombined(trial.FirstStep,builder.Id,trialTarget,
+            1UL,1UL,4,BigInteger.Zero);
+        Assert.Equal(reference.Bare.Stay.Turns.Select(c=>c.Hash).ToArray(),comparison.Bare.Stay.Turns.Select(c=>c.Hash).ToArray());
+        Assert.Equal(reference.Bare.Expand.Turns.Select(c=>c.Hash).ToArray(),comparison.Bare.Expand.Turns.Select(c=>c.Hash).ToArray());
+        Assert.Equal(reference.Logistics.Invested.Select(c=>c.Close.Hash).ToArray(),comparison.Logistics.Invested.Select(c=>c.Close.Hash).ToArray());
+        Assert.Equal(reference.Productive.Invested.Select(c=>c.Close.Hash).ToArray(),comparison.Productive.Invested.Select(c=>c.Close.Hash).ToArray());
+        Assert.Equal(reference.Combined.Select(c=>c.Close.Hash).ToArray(),comparison.Combined.Select(c=>c.Close.Hash).ToArray());
+        Assert.Equal(reference.IncrementalCashAgainstStayScaled,comparison.IncrementalCashAgainstStayScaled);
+        Assert.Equal(reference.IncrementalCashAgainstBareScaled,comparison.IncrementalCashAgainstBareScaled);
+        Assert.Empty(session.Current.Constructions.Projects);
+        Assert.Empty(session.Current.ProductiveInfrastructure.Projects);
         Assert.Same(opening,session.LatestAccepted);
         Assert.Single(session.Accepted);
     }
