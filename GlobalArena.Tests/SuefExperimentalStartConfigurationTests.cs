@@ -63,6 +63,41 @@ public sealed class SuefExperimentalStartConfigurationTests
     }
 
     [Fact]
+    public void TerritorialCandidateStartsRealPlayerAndUsesExistingBoundedClose()
+    {
+        var historical=SuefExperimentalStartup.Candidate(20261013UL,48,2,3U);
+        Assert.Null(historical.Rules.TerritorialProduction);
+        var config=SuefExperimentalStartup.TerritorialCandidate(20261013UL,48,2);
+        var game=config.Start();
+        var session=game.Session;
+        Assert.NotNull(session.CurrentProvider.TerritorialProduction);
+        Assert.False(session.CurrentProvider.AutomaticIdleAllocation);
+        Assert.False(session.CurrentProvider.AutomaticLocalEvents);
+        Assert.Equal(2,session.Current.Workers.Workers.Count);
+        var aiOwner=Assert.Single(config.Ai).Owner;
+        var scope=Assert.Single(game.Player.CaptureContinuation().ExpansionRoster!.Requests);
+        Assert.Equal(aiOwner,scope.Policy.Owner);
+        var empty=Array.Empty<SuefFounderStep>();
+        var native=session.ForkForDiagnostics().Advance(empty);
+        var first=game.Player.AdvanceWithReceipt();
+        Assert.Equal(native.Hash,first.Publication.Hash);
+        Assert.NotNull(first.ScheduledExpansion);
+        Assert.Empty(first.Decisions);
+        Assert.Equal(new[]{aiOwner},first.DeferredOwners.ToArray());
+        Assert.Same(first.Publication,session.LatestAccepted);
+        // With the roster deliberately disabled, the same player can close
+        // normally without invoking the unsupported legacy estimator.
+        game.Player.ConfigureCollectiveProvincialExpansion(null);
+        var expected=session.ForkForDiagnostics().Advance(empty);
+        var second=game.Player.AdvanceWithReceipt();
+        Assert.Equal(expected.Hash,second.Publication.Hash);
+        Assert.Null(second.ScheduledExpansion);
+        Assert.Empty(second.Decisions);
+        Assert.Equal(new[]{aiOwner},second.DeferredOwners.ToArray());
+        Assert.Equal(2,session.Accepted.Count);
+    }
+
+    [Fact]
     public void ExplicitWorldAndRosterAreRetainedAndInvalidProfilesRejected()
     {
         var profile=new SuefExperimentalStartProfile(false,true,true,true);

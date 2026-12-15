@@ -25,6 +25,8 @@ internal sealed record SuefNewGameRules(SuefPhysicalCalendarPolicy Time,
     internal bool SettleExperimentalMaintenance { get; init; }
     // Laboratory opt-in only until the matching growth policy is ready.
     internal long? LocalNutritionAllocationBudget { get; init; }
+    // Explicit laboratory composition; historical candidate recipes stay unchanged.
+    internal FoundationTerritorialProjection? TerritorialProduction { get; init; }
 }
 
 // Trusted composition result only. A presentation consumer receives Player,
@@ -109,14 +111,19 @@ internal static class SuefNewGame
             minimumCropOutputMicro:rules.FounderMinimumCropOutputMicro);
         var genesis=Session.Create(geography,roster,founders,rules.Nutrition);
         primary.Require(genesis.Current,rules.Settlement.Demand);
+        bool territorial=rules.TerritorialProduction is not null;
+        if(territorial && (!rules.SettleExperimentalMaintenance || primary.Minerals is null ||
+            rules.LocalNutritionAllocationBudget.HasValue))
+            throw new ArgumentException("Territorial startup requires native finance, minerals and no legacy local planner.");
         var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,
-            primaryProduction:primary,automaticIdleAllocation:true,automaticLocalEvents:true,
-            marketEventThresholdBasisPoints:rules.MarketEventThresholdBasisPoints,purchasedGrowth:rules.Growth,
+            primaryProduction:primary,automaticIdleAllocation:!territorial,automaticLocalEvents:!territorial,
+            marketEventThresholdBasisPoints:territorial?null:rules.MarketEventThresholdBasisPoints,purchasedGrowth:rules.Growth,
             inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:rules.CapitalLossPolicy?.Inertia.Denominator,
             capitalLossPreviewPolicy:rules.CapitalLossPolicy,
             settleExperimentalMaintenance:rules.SettleExperimentalMaintenance,
-            localNutritionAllocationBudget:rules.LocalNutritionAllocationBudget);
+            localNutritionAllocationBudget:rules.LocalNutritionAllocationBudget,
+            territorialProduction:rules.TerritorialProduction);
         return (genesis,provider);
     }
 
