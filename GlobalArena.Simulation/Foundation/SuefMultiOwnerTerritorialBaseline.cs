@@ -548,10 +548,11 @@ internal static class SuefMultiOwnerTerritorialBaseline
         {
             // Same neutral work and residual productive time as the native
             // construction calendar; capital is inactive in the first close.
-            var construction=timeline.Single(t=>t.Worker==builder!.Value);
-            var firstTimeline=timeline.Where(t=>t.Worker!=builder.Value).Append(
+            var builderId=builder??throw new InvalidOperationException("Investment forecast requires a builder.");
+            var construction=timeline.Single(t=>t.Worker==builderId);
+            var firstTimeline=timeline.Where(t=>t.Worker!=builderId).Append(
                 construction with {StartMicro=builderWork,DurationMicro=1_000_000U-builderWork}).Append(
-                new FoundationPersistentWorkerSlice(builder.Value,construction.Node,0U,builderWork,
+                new FoundationPersistentWorkerSlice(builderId,construction.Node,0U,builderWork,
                     PhysicalWorkerActivity.Other,PhysicalWorkerOccupation.Unassigned,null))
                 .OrderBy(t=>t.Worker.Value).ThenBy(t=>t.StartMicro).ToArray();
             var firstInputs=FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening,firstTimeline,demand,
