@@ -643,6 +643,73 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(opening.Revision,candidates.AsReadOnly(),checkedEdges,false);
     }
 
+    // Review exactly one currently discoverable route, over a matched
+    // native horizon. Re-discover instead of accepting stale or invented
+    // routes, then keep both economic branches detached from live authority.
+    internal SuefStrategicExpansionReview ReviewStrategicExpansion(
+        SuefStrategicExpansionPolicy policy,SuefStrategicExpansionCandidate candidate,
+        int horizonTurns,System.Numerics.BigInteger marginScaled,int maxDetachedCloses)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(candidate);
+        if(horizonTurns is <1 or >8 || marginScaled.Sign<0 || maxDetachedCloses<0)
+            throw new ArgumentException("Require one-to-eight matched closes, nonnegative margin and explicit close budget.");
+        var opening=Current;
+        var accepted=_previous;
+        if(_provider.AutomaticIdleAllocation ||
+            opening.Constructions.Projects.Any(p=>!p.IsActivated) ||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated))
+            throw new InvalidOperationException("Strategic review requires stationary production without independent allocation or pending work.");
+        var discovery=DiscoverStrategicExpansion(policy);
+        var route=discovery.Candidates.FirstOrDefault(c=>c.FirstStep==candidate.FirstStep &&
+            c.SourceProvince==candidate.SourceProvince && c.DestinationProvince==candidate.DestinationProvince &&
+            c.FirstCrossingDurationMicro==candidate.FirstCrossingDurationMicro &&
+            c.Route.SequenceEqual(candidate.Route));
+        if(route is null)throw new ArgumentException("Require a currently discoverable strategic route.",nameof(candidate));
+        int bound=checked(2*horizonTurns);
+        if(maxDetachedCloses<bound)
+            return new(route,accepted!.Hash,SuefStrategicExpansionReviewStatus.BudgetExceeded,bound,null,null);
+        var stay=new SuefConsecutiveEconomicSession(this);
+        var expand=new SuefConsecutiveEconomicSession(this);
+        var baseline=SuefColonizationComparison.Run(stay,route.FirstStep,horizonTurns,false);
+        var rows=new List<SuefColonizationTurn>(horizonTurns);
+        int nextHop=1;
+        for(int i=0;i<horizonTurns;i++)
+        {
+            var commands=Array.Empty<SuefFounderStep>();
+            if(nextHop<route.Route.Count && expand.Current.EdgeTravels.Pending.Count==0)
+            {
+                var worker=expand.Current.Workers.Workers.Single(w=>w.Id==route.FirstStep.Worker);
+                if(worker.Owner!=policy.Owner || worker.TacticalTileId!=route.Route[nextHop-1] ||
+                    expand.Current.Workers.Workers.Any(w=>w.TacticalTileId==route.Route[nextHop]))
+                    throw new InvalidOperationException("Strategic route no longer admits its next crossing.");
+                // One new crossing per opening; retain actual carried travel.
+                // Quote against the moving scout, not hypothetical new access.
+                var step=new SuefFounderStep(policy.Owner,worker.Id,route.Route[nextHop-1],route.Route[nextHop]);
+                _=expand._physical.QuoteTimedStep(step);
+                commands=new[]{step};
+                nextHop++;
+            }
+            var close=expand.Advance(commands);
+            var economy=SuefConnectedEconomy.Read(expand,policy.Owner);
+            if(economy is not {MaintenanceSettled:true,ObservedOperatingResultScaled:not null})
+                throw new InvalidOperationException("Strategic branch lacks realized maintenance evidence.");
+            rows.Add(SuefColonizationTurn.Capture(close,economy,route.FirstStep));
+        }
+        var projected=new SuefColonizationScenario(rows.AsReadOnly());
+        bool arrived=projected.Turns[^1].WorkerNode==route.Destination && !projected.Turns[^1].JourneyPending;
+        if(arrived && expand.Current.Workers.Workers.Single(w=>w.Id==route.FirstStep.Worker).CellId!=route.DestinationProvince)
+            throw new InvalidOperationException("Strategic arrival differs from native region transition.");
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Strategic review changed the accepted opening.");
+        var status=!arrived?SuefStrategicExpansionReviewStatus.Incomplete:
+            SuefProvincialEconomicExpansion.Qualifies(true,
+                projected.OperatingResultScaled-baseline.OperatingResultScaled,
+                projected.ClosingCashScaled-baseline.ClosingCashScaled,marginScaled)
+                ?SuefStrategicExpansionReviewStatus.Promising:SuefStrategicExpansionReviewStatus.NoImprovement;
+        return new(route,accepted!.Hash,status,bound,baseline,projected);
+    }
+
     // Bounded economic ranking of discovered candidates. Reuse baseline
     // route evidence, charge every candidate's complete market budget, and
     // never publish an order from an advisory score.
