@@ -41,6 +41,22 @@ internal sealed record SuefTerritorialCollectiveAutomationReceipt(SuefFirstEcono
     SuefTerritorialCollectivePlan? Plan,IReadOnlyList<SuefLocalOccupationOrder> SubmittedAutomaticOrders,
     SuefTerritorialBudgetLimit? BudgetLimit=null);
 
+// Deterministic circular owner priority. Resume strictly after the
+// previous first owner, even if that owner is no longer enabled.
+internal static class SuefTerritorialOwnerRotation
+{
+    internal static CivilizationId[] Order(IEnumerable<CivilizationId> owners,CivilizationId? previousFirst)
+    {
+        var sorted=owners.OrderBy(o=>o.Value).ToArray();
+        if(sorted.Length==0 || sorted.Distinct().Count()!=sorted.Length)
+            throw new ArgumentException("Require distinct participating owners.");
+        if(previousFirst is not { } first)return sorted;
+        int start=Array.FindIndex(sorted,o=>o.Value>first.Value);
+        if(start<0)start=0;
+        return sorted.Skip(start).Concat(sorted.Take(start)).ToArray();
+    }
+}
+
 // Noncanonical, per-owner host scheduling only. Never retain market
 // evidence or orders across accepted openings. Drain a finite sweep
 // before replenishing it, even if the same idle resident persists.
