@@ -948,6 +948,69 @@ internal sealed class SuefConsecutiveEconomicSession
     // One opt-in collective turn. All enabled owners share a single
     // provisional market, route capture and aggregate planning budget.
     // The scheduler remains detached until the native close succeeds.
+    // Conservative coordination: manual commitments first, then one
+    // freshly authorized investment, otherwise occupation automation.
+    // Do not combine forecasts obtained against different economies.
+    // Reuse collective publication to retain sweep refresh and scope rules.
+    internal SuefProvincialEconomicAutomationReceipt AdvanceWithProvincialEconomicAutomation(
+        SuefTerritorialCollectiveAutomationRequest occupationRequest,
+        IEnumerable<SuefFounderStep> commands,
+        SuefProvincialInvestmentRanking? ranking=null,SuefProvincialInvestmentPolicy? currentPolicy=null,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+    {
+        ArgumentNullException.ThrowIfNull(occupationRequest);
+        ArgumentNullException.ThrowIfNull(commands);
+        if((ranking is null)!=(currentPolicy is null))
+            throw new ArgumentException("Supply both investment ranking and current permission, or neither.");
+        var opening=Current;
+        var accepted=_previous;
+        var steps=commands.ToArray();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var services=serviceOrders?.ToArray()??Array.Empty<SuefPaidServiceOrder>();
+        var local=activityOrders?.ToArray()??Array.Empty<SuefLocalActivityOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Opening changed during coordinated order collection.");
+        SuefProvincialEconomicAutomationReceipt Publish(SuefProvincialInvestmentExecutionStatus? status,
+            SuefProvincialInvestmentCandidate? submitted=null)
+        {
+            if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+                throw new InvalidOperationException("Opening changed during coordinated planning.");
+            var receipt=AdvanceWithCollectiveTerritorialAutomation(occupationRequest,steps,ground,work,
+                services,local,productive,productiveWork,occupations,reassessActive,growth);
+            return new(receipt,status,submitted);
+        }
+        if(steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
+            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
+            occupations.Length!=0 || growth.Length!=0 || reassessActive)
+            return Publish(SuefProvincialInvestmentExecutionStatus.ExplicitOrders);
+        if(ranking is null)return Publish(null);
+        ranking.RequireMatches(this);
+        if(currentPolicy!.Owner!=ranking.Owner)
+            throw new ArgumentException("Current policy must belong to ranking owner.");
+        if(ranking.Selected is not { } selected)
+            return Publish(SuefProvincialInvestmentExecutionStatus.NoRecommendation);
+        var submission=SuefProvincialInvestmentExecution.Reauthorize(this,selected,currentPolicy);
+        ranking.RequireMatches(this);
+        if(submission is null)return Publish(SuefProvincialInvestmentExecutionStatus.PermissionDenied);
+        ground=submission.Draft.Ground.ToArray();
+        work=submission.GroundWork.ToArray();
+        productive=submission.Draft.Productive.ToArray();
+        productiveWork=submission.ProductiveWork.ToArray();
+        return Publish(SuefProvincialInvestmentExecutionStatus.Submitted,selected);
+    }
+
     internal SuefTerritorialCollectiveAutomationReceipt AdvanceWithCollectiveTerritorialAutomation(
         SuefTerritorialCollectiveAutomationRequest request,IEnumerable<SuefFounderStep> commands,
         IEnumerable<SuefEdgeFundingOrder>? funding=null,
