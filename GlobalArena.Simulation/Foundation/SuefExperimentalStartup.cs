@@ -12,7 +12,24 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     SuefNewGameRules Rules,CivilizationRuntimeState Roster,CivilizationId Human,
     IReadOnlyList<SuefAiGrowthRequest> Ai)
 {
-    internal SuefNewGameSession Start()=>SuefNewGame.Create(World,Rules,Roster,Human,Ai);
+    internal SuefNewGameSession Start()
+    {
+        var game=SuefNewGame.Create(World,Rules,Roster,Human,Ai);
+        if(Rules.TerritorialProduction is not null)
+        {
+            // One existing bounded provincial review slot. Initial scopes
+            // come from actual founders; the human retains manual control.
+            var requests=game.Session.Current.Workers.Workers
+                .Where(w=>w.Owner!=Human).Select(w=>(w.Owner,w.CellId)).Distinct()
+                .OrderBy(p=>p.Owner.Value).ThenBy(p=>p.CellId.Value)
+                .Select(p=>new SuefProvincialExpansionTurnRequest(
+                    new(p.Owner,p.CellId,4,System.Numerics.BigInteger.Zero),
+                    new(p.CellId,SuefProvincialExpansionMode.Bare),
+                    100,1,8,100L,8,100L,10_000_000L)).ToArray();
+            if(requests.Length!=0)game.Player.ConfigureCollectiveProvincialExpansion(requests);
+        }
+        return game;
+    }
     internal SuefAcceptedGame RestoreAccepted(Stream source)=>SuefNewGame.RestoreAccepted(source,World,Rules,Roster,Human);
     internal SuefAcceptedGame RestoreAcceptedPrepared(Stream source,SuefPreparedWorldGeography geography)
         =>SuefNewGame.RestoreAcceptedPrepared(source,geography,Rules,Roster,Human);
@@ -49,6 +66,15 @@ internal static class SuefExperimentalStartup
         return config with {
             Rules=config.Rules with {LocalNutritionAllocationBudget=100_000L},
             Ai=Array.AsReadOnly(config.Ai.Select(r=>r with {MaxMigrationChecks=0}).ToArray())};
+    }
+
+    // Opt-in playable laboratory, not a new candidate save recipe. Reuse
+    // the existing territorial reference and bounded provincial controller.
+    internal static SuefExperimentalStartConfiguration TerritorialCandidate(ulong seed,int physical,int civilizationCount)
+    {
+        var config=Candidate(seed,physical,civilizationCount,3U);
+        return config with {Rules=config.Rules with {TerritorialProduction=new(
+            FoundationTerritorialProductionPolicy.SurfaceCandidate(),6_000_000UL,config.World.Physical)}};
     }
 
     // Composition alone creates no geography, session or accepted turn.

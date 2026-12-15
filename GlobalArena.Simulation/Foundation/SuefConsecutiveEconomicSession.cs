@@ -288,7 +288,7 @@ internal sealed class SuefConsecutiveEconomicSession
             strategic is not null && (expansion is not null || expansionRoster is not null))
             throw new ArgumentException("Require one expansion coordination mode with matching commitment state.");
 
-        if(strategic is not null || expansionRoster is not null || expansion is not null)
+        if(_provider.TerritorialProduction is not null || strategic is not null || expansionRoster is not null || expansion is not null)
         {
             var growth=humans.Where(d=>d.PendingQuantity>0UL).OrderBy(d=>d.Owner.Value)
                 .Select(d=>d.Budget.Order(d.PendingQuantity)).ToArray();
@@ -310,7 +310,11 @@ internal sealed class SuefConsecutiveEconomicSession
                     steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
                 return Receipt(scheduled.Turn.Publication) with {Expansion=scheduled.Turn,ScheduledExpansion=scheduled};
             }
-            var scope=expansion!;
+            // An unconfigured territorial turn is still a native ordinary
+            // close. Never call H7 just to return unsupported evidence.
+            if(expansion is null)
+                return Receipt(Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth));
+            var scope=expansion;
             RequireProvincialExpansionTurnRequest(scope);
             var provincial=AdvanceWithProvincialExpansionTurn(scope.Policy,scope.Permission,
                 scope.MaxCandidates,scope.MaxEvaluations,scope.MaxQuotes,scope.MaxBuyerChecks,
