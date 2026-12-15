@@ -1012,6 +1012,41 @@ internal sealed class SuefConsecutiveEconomicSession
         return Publish(SuefProvincialInvestmentExecutionStatus.Submitted,selected);
     }
 
+    // Opt-in planning from a host-provided shortlist. Keep the existing
+    // coordinator as the sole publication path and do not rank on quiet openings.
+    internal SuefProvincialEconomicAutomationReceipt AdvanceWithProvincialInvestmentPlanning(
+        SuefTerritorialCollectiveAutomationRequest occupationRequest,
+        IEnumerable<SuefFounderStep> commands,SuefProvincialInvestmentPlanningRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(commands);
+        var steps=commands.ToArray();
+        if(steps.Length!=0 || !request.ReviewRequested)
+            return AdvanceWithProvincialEconomicAutomation(occupationRequest,steps);
+        ArgumentNullException.ThrowIfNull(request.Policy);
+        ArgumentNullException.ThrowIfNull(request.Candidates);
+        if(request.MaxCandidates<=0 || request.Candidates.Count>request.MaxCandidates ||
+            request.MaxQuotes<=0 || request.MaxBuyerChecks<=0L || request.MaxOrigins<=0 ||
+            request.MaxPairs<0L || request.MaxGraphLocations<=0L ||
+            request.MaxConditionalCaptures<0 || request.MaxConditionalPairs<0L ||
+            request.MaxConditionalGraphLocations<0L || request.MarginScaled.Sign<0 ||
+            request.HorizonTurns is <2 or >8)
+            throw new ArgumentException("Require explicit bounded investment planning.");
+        var candidates=request.Candidates.ToArray();
+        if(candidates.Length==0)
+            return AdvanceWithProvincialEconomicAutomation(occupationRequest,steps);
+        if(candidates.Length>request.MaxCandidates ||
+            candidates.Any(c=>c is null || c.Draft.Owner!=request.Policy.Owner))
+            throw new ArgumentException("Require a bounded shortlist for the policy owner.");
+        foreach(var candidate in candidates)candidate.Draft.RequireMatches(this);
+        var paths=CaptureMultiOwnerTerritorialPaths(request.MaxOrigins,request.MaxPairs,request.MaxGraphLocations);
+        var ranking=SuefMultiOwnerTerritorialBaseline.RankInvestments(this,paths,candidates,
+            request.MaxCandidates,request.MaxQuotes,request.MaxBuyerChecks,request.MaxOrigins,
+            request.MaxConditionalCaptures,request.MaxConditionalPairs,request.MaxConditionalGraphLocations,
+            request.MarginScaled,request.HorizonTurns);
+        return AdvanceWithProvincialEconomicAutomation(occupationRequest,steps,ranking,request.Policy);
+    }
+
     internal SuefTerritorialCollectiveAutomationReceipt AdvanceWithCollectiveTerritorialAutomation(
         SuefTerritorialCollectiveAutomationRequest request,IEnumerable<SuefFounderStep> commands,
         IEnumerable<SuefEdgeFundingOrder>? funding=null,
