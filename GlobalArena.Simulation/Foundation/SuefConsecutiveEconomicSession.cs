@@ -625,12 +625,7 @@ internal sealed class SuefConsecutiveEconomicSession
         var comparison=CompareAdjacentColonization(candidate,policy.HorizonTurns);
         if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
             throw new InvalidOperationException("Provincial expansion review changed the accepted opening.");
-        var status=!comparison.Arrived
-            ?SuefProvincialEconomicExpansionStatus.NotArrived
-            :!SuefProvincialEconomicExpansion.Qualifies(true,comparison.IncrementalOperatingResultScaled,
-                comparison.IncrementalClosingCashScaled,policy.MarginScaled)
-                ?SuefProvincialEconomicExpansionStatus.NoImprovement
-                :SuefProvincialEconomicExpansionStatus.Submitted;
+        var status=SuefProvincialEconomicExpansion.NativeStatus(comparison,policy.MarginScaled);
         if(status!=SuefProvincialEconomicExpansionStatus.Submitted)
         {
             var publication=Advance(Array.Empty<SuefFounderStep>());
@@ -2229,8 +2224,32 @@ internal sealed class SuefConsecutiveEconomicSession
                 Advance(Array.Empty<SuefFounderStep>()),ranking,automation);
         }
 
-        var execution=AdvanceWithScreenedProvincialEconomicExpansion(policy,preferred);
-        return new(SuefProvincialExpansionTurnStatus.Ranked,execution.Publication,ranking);
+        // A promising advisory score is not a native profit guarantee.
+        // For a bare review, permit one runner-up when the first fails.
+        // Both trials stay detached; never publish a rejected trial or
+        // consume a second live turn. At most 4*horizon detached closes.
+        var candidates=ranking.Alternatives
+            .Where(r=>r.Status==SuefProvincialExpansionScreenStatus.Promising)
+            .Take(permission.Mode==SuefProvincialExpansionMode.Bare && !allowDormantWork?2:1)
+            .Select(r=>r.Candidate.Step).ToArray();
+        var comparisons=new List<SuefColonizationComparison>(candidates.Length);
+        SuefColonizationComparison? winner=null;
+        foreach(var candidate in candidates)
+        {
+            RequireProvincialExpansionCandidate(policy,candidate);
+            var comparison=CompareAdjacentColonization(candidate,policy.HorizonTurns);
+            comparisons.Add(comparison);
+            if(SuefProvincialEconomicExpansion.NativeStatus(comparison,policy.MarginScaled)
+                !=SuefProvincialEconomicExpansionStatus.Submitted)continue;
+            winner=comparison;
+            break;
+        }
+        var close=Advance(winner is null?Array.Empty<SuefFounderStep>():new[]{winner.Step});
+        var expected=winner is null?comparisons[0].Stay.Turns[0].Hash:winner.Expand.Turns[0].Hash;
+        if(close.Hash!=expected)
+            throw new InvalidOperationException("Provincial expansion publication diverged from matched native evidence.");
+        return new(SuefProvincialExpansionTurnStatus.Ranked,close,ranking)
+        {BareComparisons=comparisons.AsReadOnly()};
     }
 
     // Deterministic local discovery for a single ranked candidate. Use
