@@ -1,3 +1,4 @@
+using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 
@@ -18,3 +19,19 @@ internal sealed record SuefStrategicExpansionCandidate(SuefFounderStep FirstStep
 
 internal sealed record SuefStrategicExpansionDiscovery(ulong SourceCycle,
     IReadOnlyList<SuefStrategicExpansionCandidate> Candidates,int EdgeChecks,bool Truncated);
+
+internal enum SuefStrategicExpansionReviewStatus { BudgetExceeded,Incomplete,NoImprovement,Promising }
+
+// Real native counterfactual closes for one known route. This is not a
+// strategic command or funding authority; no terminal asset valuation.
+internal sealed record SuefStrategicExpansionReview(SuefStrategicExpansionCandidate Candidate,
+    WorldStateHash OpeningHash,SuefStrategicExpansionReviewStatus Status,int DetachedCloseBound,
+    SuefColonizationScenario? Stay,SuefColonizationScenario? Expand)
+{
+    internal bool Arrived=>Expand is not null &&
+        Expand.Turns[^1].WorkerNode==Candidate.Destination && !Expand.Turns[^1].JourneyPending;
+    internal BigInteger? IncrementalOperatingResultScaled=>Stay is null || Expand is null?null:
+        Expand.OperatingResultScaled-Stay.OperatingResultScaled;
+    internal BigInteger? IncrementalClosingCashScaled=>Stay is null || Expand is null?null:
+        Expand.ClosingCashScaled-Stay.ClosingCashScaled;
+}

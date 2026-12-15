@@ -94,6 +94,32 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(adjacent.Destination,worker.TacticalTileId);
         Assert.Equal(adjacent.DestinationProvince,worker.CellId);
         Assert.Same(opening,session.LatestAccepted);
+
+        // A strategic adjacent route must reproduce the existing native
+        // matched colonization evidence, despite crossing the province.
+        var insufficient=session.ReviewStrategicExpansion(policy,adjacent,4,BigInteger.Zero,7);
+        Assert.Equal(SuefStrategicExpansionReviewStatus.BudgetExceeded,insufficient.Status);
+        Assert.Equal(8,insufficient.DetachedCloseBound);
+        Assert.Null(insufficient.Stay);
+        Assert.Null(insufficient.Expand);
+        Assert.Throws<ArgumentException>(()=>session.ReviewStrategicExpansion(policy,
+            adjacent with {DestinationProvince=boundary.Region},4,BigInteger.Zero,8));
+        Assert.Throws<ArgumentException>(()=>session.ReviewStrategicExpansion(policy,adjacent,9,BigInteger.Zero,18));
+        var matched=session.CompareAdjacentColonization(adjacent.FirstStep,4);
+        var review=session.ReviewStrategicExpansion(policy,adjacent,4,BigInteger.Zero,8);
+        Assert.Equal(opening.Hash,review.OpeningHash);
+        Assert.Equal(matched.Arrived,review.Arrived);
+        Assert.Equal(matched.Stay.Turns.Select(c=>c.Hash).ToArray(),review.Stay!.Turns.Select(c=>c.Hash).ToArray());
+        Assert.Equal(matched.Expand.Turns.Select(c=>c.Hash).ToArray(),review.Expand!.Turns.Select(c=>c.Hash).ToArray());
+        Assert.Equal(matched.IncrementalOperatingResultScaled,review.IncrementalOperatingResultScaled);
+        Assert.Equal(matched.IncrementalClosingCashScaled,review.IncrementalClosingCashScaled);
+        Assert.Equal(!matched.Arrived?SuefStrategicExpansionReviewStatus.Incomplete:
+            SuefProvincialEconomicExpansion.Qualifies(true,matched.IncrementalOperatingResultScaled,
+                matched.IncrementalClosingCashScaled,BigInteger.Zero)?
+                SuefStrategicExpansionReviewStatus.Promising:SuefStrategicExpansionReviewStatus.NoImprovement,review.Status);
+        Assert.Same(opening,session.LatestAccepted);
+        Assert.Single(session.Accepted);
+        _output.WriteLine($"PE7B RESULT hops={adjacent.Hops} arrived={review.Arrived} status={review.Status} operating_delta={review.IncrementalOperatingResultScaled} cash_delta={review.IncrementalClosingCashScaled} closes={review.DetachedCloseBound}");
     }
 
     [Fact]
