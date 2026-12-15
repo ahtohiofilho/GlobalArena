@@ -35,3 +35,22 @@ internal sealed record SuefStrategicExpansionReview(SuefStrategicExpansionCandid
     internal BigInteger? IncrementalClosingCashScaled=>Stay is null || Expand is null?null:
         Expand.ClosingCashScaled-Stay.ClosingCashScaled;
 }
+
+// Advisory same-item output at opening H, valued at realized source
+// receipts. Neither destination price nor a new transport law is assumed.
+internal sealed record SuefStrategicExpansionScreenRow(SuefStrategicExpansionCandidate Candidate,
+    ulong SourceOutputMicro,ulong DestinationOutputMicro,BigInteger ObservedSoldMicro,
+    BigInteger ObservedReceiptsScaled,BigInteger ScoreScaled);
+
+internal sealed record SuefStrategicExpansionShortlist(SuefStrategicExpansionDiscovery Discovery,
+    IReadOnlyList<SuefStrategicExpansionScreenRow> Alternatives,int QuotesUsed,int MissingEvidence,bool BudgetLimited)
+{
+    internal SuefStrategicExpansionCandidate? Preferred=>Alternatives.FirstOrDefault()?.Candidate;
+}
+
+internal sealed record SuefStrategicExpansionSelection(SuefStrategicExpansionShortlist Shortlist,
+    SuefStrategicExpansionReview? Review)
+{
+    internal SuefStrategicExpansionCandidate? Selected=>Review is {Status:SuefStrategicExpansionReviewStatus.Promising}
+        ?Review.Candidate:null;
+}
