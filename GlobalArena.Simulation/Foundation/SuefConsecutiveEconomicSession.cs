@@ -809,8 +809,7 @@ internal sealed class SuefConsecutiveEconomicSession
         if(residents.Any(w=>!w.TacticalTileId.HasValue ||
             w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
             throw new InvalidOperationException("Require stationary markets.");
-        if(_provider.PaidGroundGrants.Count!=0 || _provider.PaidTerminalGrants.Count!=0)
-            throw new InvalidOperationException("Multi-owner rate-only preview excludes paid service agreements.");
+        bool hasPaidServices=_provider.PaidGroundGrants.Count!=0 || _provider.PaidTerminalGrants.Count!=0;
         var installed=_provider.InventoryDemand is { } inventory
             ? SuefInstalledDemand.Project(state,_provider,inventory).Demand
             : Array.Empty<FoundationPhysicalPresenceDemand>();
@@ -835,12 +834,15 @@ internal sealed class SuefConsecutiveEconomicSession
         if(locations>maxGraphLocations)
             throw new InvalidOperationException("Multi-owner graph location budget exceeded.");
         var rates=new Dictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),ulong>();
+        var tolls=new Dictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),IReadOnlyList<SuefOwnerMarketTollRate>>();
         int searches=0;
         foreach(var owner in sellers)
         {
             var seller=frozen.Sellers[owner];
-            if(seller.Autonomy.Graph.Links.Any(l=>l.SellerTariffHalfMicro!=0UL))
-                throw new InvalidOperationException("Require rate-only routes without external tolls.");
+            var evidence=new List<FoundationAutonomyDeliveryEvidence>();
+            var keys=new List<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target)>();
+            if(!hasPaidServices && seller.Autonomy.Graph.Links.Any(l=>l.SellerTariffHalfMicro!=0UL))
+                throw new InvalidOperationException("Unexpected tariff without paid agreement.");
             var ground=seller.Autonomy.Graph.Locations.Where(l=>l.Kind==FoundationMixedLocationKind.GroundTile)
                 .Select(l=>l.Ordinal).ToHashSet();
             foreach(var source in origins.Where(o=>o.Seller==owner).Select(o=>o.Node))
@@ -856,13 +858,46 @@ internal sealed class SuefConsecutiveEconomicSession
                 foreach(var target in targets)
                 {
                     var found=routes[target.FineStrategicCellId];
-                    if(found is not null)rates.Add((owner,source,target),found.Route.CostHalfMicro);
+                    if(found is null)continue;
+                    var key=(owner,source,target);
+                    if(!hasPaidServices)rates.Add(key,found.Route.CostHalfMicro);
+                    else
+                    {
+                        keys.Add(key);
+                        evidence.Add(new((ulong)keys.Count,new CommodityId(3U),1UL,_policy.Cargo.CargoUnitCode,
+                            FoundationMixedLocation.Ground(source.FineStrategicCellId),
+                            FoundationMixedLocation.Ground(target.FineStrategicCellId),found.Route));
+                    }
+                }
+            }
+            // Native auditor verifies direction, title, segmented maritime
+            // cost and stationary coastal stops. One micro-cargo probe per
+            // found route, batched once per seller; no market or actual load.
+            if(evidence.Count!=0)
+            {
+                var audit=FoundationMixedRouteAuditor.AuditSuefCoastalScales(seller,_policy.Cargo.CargoUnitCode,evidence);
+                foreach(var receipt in audit.Deliveries)
+                {
+                    int index=checked((int)receipt.DeliveryOrdinal-1);
+                    var key=keys[index];
+                    ulong physical=receipt.Steps.Aggregate(0UL,(sum,step)=>checked(sum+step.PhysicalHalfMicro));
+                    physical=receipt.CoastalScales.Aggregate(physical,(sum,scale)=>checked(sum+scale.PhysicalHalfMicro));
+                    var beneficiaries=receipt.Steps.Select(step=>(step.InfrastructureOwner,step.TariffHalfMicro))
+                        .Concat(receipt.CoastalScales.Select(scale=>(scale.InfrastructureOwner,scale.TariffHalfMicro)))
+                        .Where(t=>t.TariffHalfMicro!=0UL).GroupBy(t=>t.InfrastructureOwner!.Value)
+                        .OrderBy(g=>g.Key.Value).Select(g=>new SuefOwnerMarketTollRate(g.Key,
+                            g.Aggregate(0UL,(sum,t)=>checked(sum+t.TariffHalfMicro)))).ToArray();
+                    ulong total=beneficiaries.Aggregate(physical,(sum,t)=>checked(sum+t.RateHalfMicro));
+                    if(total!=evidence[index].Route.CostHalfMicro)
+                        throw new InvalidOperationException("Audited route cost decomposition mismatch.");
+                    rates.Add(key,physical);
+                    if(beneficiaries.Length!=0)tolls.Add(key,Array.AsReadOnly(beneficiaries));
                 }
             }
         }
         if(!ReferenceEquals(state,Current) || !ReferenceEquals(prior,_previous))
             throw new InvalidOperationException("Opening changed during multi-owner path preparation.");
-        return new(this,prior,nodes,origins,rates,pairs,locations,searches);
+        return new(this,prior,nodes,origins,rates,pairs,locations,searches,tolls);
     }
 
     internal SuefFirstEconomicPublication Advance(IEnumerable<SuefFounderStep> commands,
