@@ -590,6 +590,21 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(discovery,Array.AsReadOnly(ordered),limited,quotes,checks,captures,pairs,locations);
     }
 
+    // Explicit opt-in orchestration: recompute the ranking against this
+    // opening, then submit at most one candidate to the native PE1 gate.
+    // No external ranking can authorize movement or bypass native evidence.
+    internal SuefRankedProvincialExpansionReceipt AdvanceWithRankedProvincialExpansion(
+        SuefProvincialEconomicExpansionPolicy policy,int maxCandidates,int maxEvaluations,
+        int maxQuotes,long maxBuyerChecks,int maxOrigins,long maxPairs,long maxGraphLocations)
+    {
+        var ranking=RankProvincialExpansion(policy,maxCandidates,maxEvaluations,maxQuotes,
+            maxBuyerChecks,maxOrigins,maxPairs,maxGraphLocations);
+        if(ranking.Preferred is not { } candidate)
+            return new(ranking,new(Advance(Array.Empty<SuefFounderStep>()),
+                SuefProvincialEconomicExpansionStatus.NoPreferredCandidate,null,null));
+        return new(ranking,AdvanceWithScreenedProvincialEconomicExpansion(policy,candidate));
+    }
+
     internal SuefProvincialExpansionEconomicScreen ScreenProvincialExpansion(
         SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate,
         SuefMultiOwnerTerritorialPaths baseline,SuefMultiOwnerTerritorialPaths alternative,

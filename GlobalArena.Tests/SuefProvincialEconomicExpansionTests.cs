@@ -129,8 +129,34 @@ public sealed class SuefProvincialEconomicExpansionTests
             Assert.True(noBudget.BudgetLimited);
             Assert.Empty(noBudget.Alternatives);
             Assert.Equal(0,noBudget.PathCaptures);
+            var executionSession=session.ForkForDiagnostics();
+            var executed=executionSession.AdvanceWithRankedProvincialExpansion(pathPolicy,100,1,4,6L,2,2L,2_000_000L);
+            Assert.Equal(ranking.Alternatives.ToArray(),executed.Ranking.Alternatives.ToArray());
+            if(ranking.Preferred is { } preferred)
+            {
+                var expected=session.ForkForDiagnostics().AdvanceWithScreenedProvincialEconomicExpansion(pathPolicy,preferred);
+                Assert.Equal(expected.Status,executed.Execution.Status);
+                Assert.Equal(expected.Publication.Hash,executed.Execution.Publication.Hash);
+                Assert.NotNull(executed.Execution.Comparison);
+            }
+            else
+            {
+                Assert.Equal(SuefProvincialEconomicExpansionStatus.NoPreferredCandidate,executed.Execution.Status);
+                Assert.Null(executed.Execution.Comparison);
+                Assert.Null(executed.Execution.Submitted);
+                Assert.Equal(comparison.Stay.Turns[0].Hash,executed.Execution.Publication.Hash);
+            }
+            Assert.Same(executionSession.LatestAccepted,executed.Execution.Publication);
             Assert.Same(accepted,session.LatestAccepted);
         }
+        var budgetSession=session.ForkForDiagnostics();
+        var budgetExecution=budgetSession.AdvanceWithRankedProvincialExpansion(discoveryPolicy,100,0,0,0L,2,2L,2_000_000L);
+        Assert.Equal(SuefProvincialEconomicExpansionStatus.NoPreferredCandidate,budgetExecution.Execution.Status);
+        Assert.Null(budgetExecution.Execution.Comparison);
+        Assert.Null(budgetExecution.Execution.Submitted);
+        Assert.Equal(0,budgetExecution.Ranking.PathCaptures);
+        Assert.Equal(comparison.Stay.Turns[0].Hash,budgetExecution.Execution.Publication.Hash);
+        Assert.Same(accepted,session.LatestAccepted);
         var review=session.ForkForDiagnostics();
         var policy=new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero);
         var receipt=review.AdvanceWithProvincialEconomicExpansion(policy,step);
