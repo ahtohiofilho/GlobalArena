@@ -585,12 +585,14 @@ internal sealed class SuefConsecutiveEconomicSession
         int quotes=0;
         long checks=0,pairs=0,locations=0;
         int captures=0;
-        bool limited=false;
+        bool limited=discovery.Truncated;
         if(discovery.Candidates.Count!=0 && maxEvaluations!=0)
         {
             int producers=opening.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
             int perCandidate=checked(2*producers);
-            if(perCandidate>maxQuotes)limited=true;
+            // At least one buyer node exists on each side of a comparison.
+            // Do not capture even the baseline graph for a zero buyer budget.
+            if(perCandidate>maxQuotes || perCandidate>maxBuyerChecks)limited=true;
             else
             {
                 SuefMultiOwnerTerritorialPaths baseline;
@@ -1110,6 +1112,27 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(scope,turn,next);
     }
 
+    // Shared admission gate for a complete funded review. Keep the
+    // same authorization and cash reserve in both ranked and direct paths.
+    private bool CanReviewFundedProvincialExpansion(SuefProvincialEconomicExpansionPolicy policy,
+        SuefProvincialExpansionPermission permission,SuefProvincialInvestmentPolicy investmentPolicy,
+        ulong logisticsMoneyMicro,ulong productiveMoneyMicro,int maxDetachedCloses)
+    {
+        var permissions=investmentPolicy.Provinces.ToArray();
+        if(permissions.Any(p=>p is null || !_provider.Geography.Boards.ContainsKey(p.Province)) ||
+            permissions.Select(p=>p.Province).Distinct().Count()!=permissions.Length)
+            throw new ArgumentException("Require unique known investment provinces.");
+        var local=permissions.SingleOrDefault(p=>p.Province==policy.Province);
+        var reserve=GlobalArenaMoneyScale.FromMoneyMicro(investmentPolicy.MinimumCashReserveMoneyMicro);
+        return permission.Mode==SuefProvincialExpansionMode.WithInvestments &&
+            local is {AllowLogistics:true,AllowProductive:true} &&
+            SuefProvincialEconomicExpansion.FitsInvestmentLimit(logisticsMoneyMicro,productiveMoneyMicro,
+                local.MaxMoneyMicro,investmentPolicy.MaxMoneyMicro) &&
+            Current.Treasury.Get(policy.Owner).CashScaled-reserve>=
+                GlobalArenaMoneyScale.FromMoneyMicro(logisticsMoneyMicro)+GlobalArenaMoneyScale.FromMoneyMicro(productiveMoneyMicro) &&
+            maxDetachedCloses>=5*policy.HorizonTurns;
+    }
+
     // Host-facing single-close arbitration. Explicit native orders retain
     // precedence. Accepted funded commitments are resumed before any new
     // discovery, while a new investment may only be selected for the actual
@@ -1227,15 +1250,24 @@ internal sealed class SuefConsecutiveEconomicSession
 
         var ranking=RankProvincialExpansion(policy,maxCandidates,maxEvaluations,maxQuotes,maxBuyerChecks,
             maxOrigins,maxPairs,maxGraphLocations,allowDormantWork);
-        if(ranking.Preferred is not { } preferred)
+        var barePreferred=ranking.Preferred;
+        var trial=barePreferred??(permission.Mode==SuefProvincialExpansionMode.WithInvestments &&
+            investmentPolicy is not null?ranking.InvestmentTrial:null);
+        if(trial is not { } preferred)
             return new(SuefProvincialExpansionTurnStatus.Ranked,
                 Advance(Array.Empty<SuefFounderStep>()),ranking);
 
-        // Resolve at most one current candidate. No detached market solve
-        // or size search here; the existing permission gate remains the
-        // sole path to funded review. Stale explicit plans never transfer.
+        // Resolve at most one current candidate. A low-priority bare
+        // candidate may enter a full funded comparison, never a bare
+        // fallback when authorization, cash or close budget is missing.
         if(permission.Mode==SuefProvincialExpansionMode.WithInvestments && investmentSizes is { } sizes)
             investmentPlan=DiscoverProvincialExpansionInvestmentPlan(policy,preferred,sizes);
+        if(barePreferred is null &&
+            (investmentPolicy is null || investmentPlan is not { } trialPlan || trialPlan.Candidate!=preferred ||
+             !CanReviewFundedProvincialExpansion(policy,permission,investmentPolicy,trialPlan.LogisticsMoneyMicro,
+                 trialPlan.ProductiveMoneyMicro,trialPlan.MaxDetachedCloses)))
+            return new(SuefProvincialExpansionTurnStatus.Ranked,
+                Advance(Array.Empty<SuefFounderStep>()),ranking);
         if(permission.Mode==SuefProvincialExpansionMode.WithInvestments &&
             investmentPolicy is not null && investmentPlan is { } plan && plan.Candidate==preferred)
         {
@@ -1314,19 +1346,9 @@ internal sealed class SuefConsecutiveEconomicSession
         // Existing investment permission contracts are the sole expenditure
         // limits. Their resident-only draft cannot reserve an empty
         // destination; the native expansion comparison validates that site.
-        var permissions=investmentPolicy.Provinces.ToArray();
-        if(permissions.Any(p=>p is null || !_provider.Geography.Boards.ContainsKey(p.Province)) ||
-            permissions.Select(p=>p.Province).Distinct().Count()!=permissions.Length)
-            throw new ArgumentException("Require unique known investment provinces.");
-        var local=permissions.SingleOrDefault(p=>p.Province==policy.Province);
-        bool funded=permission.Mode==SuefProvincialExpansionMode.WithInvestments &&
-            local is {AllowLogistics:true,AllowProductive:true} &&
-            SuefProvincialEconomicExpansion.FitsInvestmentLimit(logisticsMoneyMicro,productiveMoneyMicro,
-                local.MaxMoneyMicro,investmentPolicy.MaxMoneyMicro);
         var reserve=GlobalArenaMoneyScale.FromMoneyMicro(investmentPolicy.MinimumCashReserveMoneyMicro);
-        funded=funded && Current.Treasury.Get(policy.Owner).CashScaled-reserve>=
-            GlobalArenaMoneyScale.FromMoneyMicro(logisticsMoneyMicro)+GlobalArenaMoneyScale.FromMoneyMicro(productiveMoneyMicro);
-        if(funded && maxDetachedCloses>=5*policy.HorizonTurns)
+        if(CanReviewFundedProvincialExpansion(policy,permission,investmentPolicy,
+            logisticsMoneyMicro,productiveMoneyMicro,maxDetachedCloses))
             return new(SuefProvincialExpansionAutomationStatus.InvestmentReviewed,null,
                 AdvanceWithProvincialExpansionInvestment(policy,candidate,builder,target,
                     logisticsMoneyMicro,productiveMoneyMicro,reserve,maxDetachedCloses));
