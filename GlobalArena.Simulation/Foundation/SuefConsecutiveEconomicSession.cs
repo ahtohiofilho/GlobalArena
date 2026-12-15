@@ -643,6 +643,87 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(opening.Revision,candidates.AsReadOnly(),checkedEdges,false);
     }
 
+    // Cheap advisory shortlist. Quote only the moving producer's current
+    // commodity at the two endpoints, with native territorial pressure
+    // and opening nutrition. A realized own source price is a proxy, not
+    // a destination price or an authorization to settle. No market solve.
+    internal SuefStrategicExpansionShortlist RankStrategicExpansion(
+        SuefStrategicExpansionPolicy policy,int horizonTurns,int maxQuotes)
+    {
+        if(horizonTurns is <1 or >8 || maxQuotes<0)
+            throw new ArgumentException("Require bounded strategic shortlist horizon and quotes.");
+        var discovery=DiscoverStrategicExpansion(policy);
+        var opening=Current;
+        var accepted=_previous!;
+        var primary=_provider.PrimaryProduction??throw new InvalidOperationException("Require primary production.");
+        var projection=_provider.TerritorialProduction!;
+        var people=opening.Workers.Workers.Where(w=>w.Activity==PhysicalWorkerActivity.Producing &&
+            w.TacticalTileId.HasValue && w.Occupation.HasValue).ToArray();
+        var residents=people.ToLookup(w=>w.TacticalTileId!.Value);
+        var workers=people.ToDictionary(w=>w.Id);
+        var sales=accepted.Witness.Lines.Where(l=>l.Seller==policy.Owner)
+            .GroupBy(l=>(l.SourceTile,l.Commodity)).ToDictionary(g=>g.Key,g=>(
+                Goods:g.Aggregate(System.Numerics.BigInteger.Zero,(sum,l)=>sum+l.GoodsMicro),
+                Receipts:g.Aggregate(System.Numerics.BigInteger.Zero,(sum,l)=>sum+l.SellerNetScaled+l.SellerTaxScaled)));
+        int quotes=0,missing=0;
+        bool limited=discovery.Truncated;
+        var rows=new List<SuefStrategicExpansionScreenRow>();
+        foreach(var candidate in discovery.Candidates)
+        {
+            if(candidate.Hops>horizonTurns || candidate.FirstCrossingDurationMicro>(ulong)horizonTurns*1_000_000UL)
+                continue;
+            var worker=workers[candidate.FirstStep.Worker];
+            // Scouted terrain is not geological knowledge. Do not quote
+            // a mineral destination before the existing evidence gate.
+            if(FoundationMineralCommodityCatalog.TryGetMineral(worker.Commodity,out _) &&
+                !SuefMigrationAssessment.HasLocalMineralEvidence(opening,policy.Owner,candidate.Destination) ||
+                !sales.TryGetValue((candidate.FirstStep.Origin,worker.Commodity),out var income) ||
+                income.Goods.Sign<=0 || income.Receipts.Sign<=0)
+            { missing++;continue; }
+            if(maxQuotes-quotes<2){limited=true;break;}
+            var uses=residents[candidate.FirstStep.Origin].Concat(residents[candidate.Destination])
+                .Select(w=>new FoundationTerritorialProductiveUse(w.Id,w.Owner,w.TacticalTileId!.Value,
+                    w.Occupation!.Value,w.Commodity,1_000_000UL)).ToArray();
+            var before=FoundationTerritorialProductionLoads.FromUses(projection.Policy,uses);
+            var after=FoundationTerritorialProductionLoads.FromUses(projection.Policy,
+                uses.Select(u=>u.Worker==worker.Id?u with {Node=candidate.Destination}:u).ToArray());
+            ulong Output(PhysicalTacticalTileId node,FoundationTerritorialProductionLoads loads)=>
+                FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(opening,worker,
+                    primary.QuoteTerritorial(opening,worker.Owner,node,worker.Occupation!.Value,
+                        worker.Commodity,projection,loads).WholeTurnOutput,1_000_000UL);
+            ulong source=Output(candidate.FirstStep.Origin,before),destination=Output(candidate.Destination,after);
+            quotes+=2;
+            // Only first crossing duration is authoritative here. Later
+            // hops are a one-turn-per-hop scheduling penalty, not a quoted
+            // travel duration. Native review accounts for real transit.
+            ulong horizon=(ulong)horizonTurns*1_000_000UL;
+            ulong delay=Math.Min(horizon,checked(candidate.FirstCrossingDurationMicro+
+                (ulong)(candidate.Hops-1)*1_000_000UL));
+            var quantity=(System.Numerics.BigInteger)destination*(horizon-delay)-
+                (System.Numerics.BigInteger)source*horizon;
+            var score=quantity*income.Receipts/(income.Goods*1_000_000UL);
+            rows.Add(new(candidate,source,destination,income.Goods,income.Receipts,score));
+        }
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Strategic shortlist changed accepted opening.");
+        return new(discovery,Array.AsReadOnly(rows.OrderByDescending(r=>r.ScoreScaled)
+            .ThenBy(r=>r.Candidate.Hops).ThenBy(r=>r.Candidate.FirstStep.Worker.Value)
+            .ThenBy(r=>r.Candidate.Destination.FineStrategicCellId.Value).ToArray()),quotes,missing,limited);
+    }
+
+    // At most one exact matched review, including a weak advisory score:
+    // a source-price proxy must not become a new economic admission law.
+    internal SuefStrategicExpansionSelection SelectStrategicExpansion(
+        SuefStrategicExpansionPolicy policy,int horizonTurns,int maxQuotes,
+        System.Numerics.BigInteger marginScaled,int maxDetachedCloses)
+    {
+        if(marginScaled.Sign<0 || maxDetachedCloses<0)
+            throw new ArgumentException("Require nonnegative margin and detached close budget.");
+        var shortlist=RankStrategicExpansion(policy,horizonTurns,maxQuotes);
+        return new(shortlist,shortlist.Preferred is { } candidate?
+            ReviewStrategicExpansion(policy,candidate,horizonTurns,marginScaled,maxDetachedCloses):null);
+    }
+
     // Review exactly one currently discoverable route, over a matched
     // native horizon. Re-discover instead of accepting stale or invented
     // routes, then keep both economic branches detached from live authority.

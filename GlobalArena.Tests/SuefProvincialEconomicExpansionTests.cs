@@ -120,6 +120,44 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Same(opening,session.LatestAccepted);
         Assert.Single(session.Accepted);
         _output.WriteLine($"PE7B RESULT hops={adjacent.Hops} arrived={review.Arrived} status={review.Status} operating_delta={review.IncrementalOperatingResultScaled} cash_delta={review.IncrementalClosingCashScaled} closes={review.DetachedCloseBound}");
+
+        var zeroQuotes=session.RankStrategicExpansion(policy,4,0);
+        Assert.Empty(zeroQuotes.Alternatives);
+        Assert.Equal(0,zeroQuotes.QuotesUsed);
+        var shortlist=session.RankStrategicExpansion(policy,4,4);
+        Assert.InRange(shortlist.QuotesUsed,0,4);
+        Assert.Equal(shortlist.Alternatives.Count*2,shortlist.QuotesUsed);
+        Assert.NotEmpty(shortlist.Alternatives);
+        Assert.Equal(shortlist.Alternatives.OrderByDescending(r=>r.ScoreScaled).ToArray(),
+            shortlist.Alternatives.ToArray());
+        foreach(var row in shortlist.Alternatives)
+        {
+            Assert.Contains(reading.Candidates,c=>c.FirstStep==row.Candidate.FirstStep &&
+                c.Route.SequenceEqual(row.Candidate.Route));
+            var lines=opening.Witness.Lines.Where(l=>l.Seller==owner &&
+                l.SourceTile==row.Candidate.FirstStep.Origin && l.Commodity==founder.Commodity).ToArray();
+            Assert.Equal(lines.Aggregate(BigInteger.Zero,(sum,l)=>sum+l.GoodsMicro),row.ObservedSoldMicro);
+            Assert.Equal(lines.Aggregate(BigInteger.Zero,(sum,l)=>sum+l.SellerNetScaled+l.SellerTaxScaled),
+                row.ObservedReceiptsScaled);
+            ulong delay=Math.Min(4_000_000UL,row.Candidate.FirstCrossingDurationMicro+
+                (ulong)(row.Candidate.Hops-1)*1_000_000UL);
+            Assert.Equal(((BigInteger)row.DestinationOutputMicro*(4_000_000UL-delay)-
+                (BigInteger)row.SourceOutputMicro*4_000_000UL)*row.ObservedReceiptsScaled/
+                (row.ObservedSoldMicro*1_000_000UL),row.ScoreScaled);
+        }
+        var denied=session.SelectStrategicExpansion(policy,4,4,BigInteger.Zero,7);
+        Assert.Equal(SuefStrategicExpansionReviewStatus.BudgetExceeded,denied.Review!.Status);
+        Assert.Null(denied.Selected);
+        var selected=session.SelectStrategicExpansion(policy,4,4,BigInteger.Zero,8);
+        var preferred=shortlist.Preferred!;
+        Assert.Equal(preferred.Destination,selected.Review!.Candidate.Destination);
+        var direct=session.ReviewStrategicExpansion(policy,preferred,4,BigInteger.Zero,8);
+        Assert.Equal(direct.Status,selected.Review.Status);
+        Assert.Equal(direct.Expand!.Turns.Select(c=>c.Hash).ToArray(),
+            selected.Review.Expand!.Turns.Select(c=>c.Hash).ToArray());
+        Assert.Equal(direct.Status==SuefStrategicExpansionReviewStatus.Promising,selected.Selected is not null);
+        Assert.Same(opening,session.LatestAccepted);
+        Assert.Single(session.Accepted);
     }
 
     [Fact]
