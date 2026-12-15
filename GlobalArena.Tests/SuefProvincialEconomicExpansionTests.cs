@@ -257,6 +257,78 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Null(noCandidate.Investment);
         Assert.Null(noCandidate.Bare);
         Assert.Equal(0,noCandidate.DetachedClosesUsed);
+
+        // Build a distinct real two-hop boundary fixture. The previous
+        // out-and-back route crossed the regional boundary and could retain
+        // the destination's sticky region on return, making that province
+        // already occupied. Scout inside the source board instead.
+        bool Land(StrategicCellId id)=>geography.Surface.SurfaceAt(id)==FoundationFineSurfaceKind.Land;
+        ulong Yield(StrategicCellId id)=>primary.Quote(new PhysicalTacticalTileId(topology.Parameters,id),
+            founder.Occupation!.Value,founder.Commodity).WholeTurnOutput;
+        var twoHop=topology.Cells.Where(c=>Land(c.Id))
+            .Select(c=>(Cell:c,Region:regions[c.Id],Output:Yield(c.Id)))
+            .Where(c=>c.Output>0UL)
+            .SelectMany(c=>c.Cell.AdjacentCellIds.Where(mid=>Land(mid) && geography.Boards[c.Region].Contains(mid))
+                .SelectMany(mid=>topology.Cells[checked((int)mid.Value-1)].AdjacentCellIds
+                    .Where(end=>Land(end) && end!=c.Cell.Id && !c.Cell.AdjacentCellIds.Contains(end) &&
+                        !geography.Boards[c.Region].Contains(end) && Yield(end)>0UL)
+                    .Select(end=>(Source:c.Cell.Id,c.Region,c.Output,Mid:mid,End:end))))
+            .OrderByDescending(c=>c.Output).ThenBy(c=>c.Source.Value).ThenBy(c=>c.Mid.Value)
+            .ThenBy(c=>c.End.Value).First();
+        var sourceNode=new PhysicalTacticalTileId(topology.Parameters,twoHop.Source);
+        var middleNode=new PhysicalTacticalTileId(topology.Parameters,twoHop.Mid);
+        var endNode=new PhysicalTacticalTileId(topology.Parameters,twoHop.End);
+        var expeditionPeople=people.Select(w=>new PhysicalWorkerRuntimeRecord(w.Id,owner,twoHop.Region,
+            w.Commodity,twoHop.Output,PhysicalWorkerActivity.Producing,w.DemandMultiplierMicro,
+            sourceNode,w.Occupation)).ToArray();
+        var expeditionGenesis=WorldState.SuefGenesisExploration.Create(geography,config.Roster,
+            new PhysicalWorkerRuntimeState(expeditionPeople,true,true),rules.Nutrition);
+        var explored=new SuefConsecutiveEconomicSession(expeditionGenesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        explored.Advance(empty);
+        var scoutId=expeditionPeople.MinBy(w=>w.Id.Value)!.Id;
+        var outward=explored.Advance(new[]{new SuefFounderStep(owner,scoutId,sourceNode,middleNode)});
+        for(int i=0;i<8 && outward.State.EdgeTravels.Pending.Count!=0;i++)outward=explored.Advance(empty);
+        Assert.Empty(outward.State.EdgeTravels.Pending);
+        var back=explored.Advance(new[]{new SuefFounderStep(owner,scoutId,middleNode,sourceNode)});
+        for(int i=0;i<8 && back.State.EdgeTravels.Pending.Count!=0;i++)back=explored.Advance(empty);
+        Assert.Empty(back.State.EdgeTravels.Pending);
+        Assert.All(back.State.Workers.Workers,w=>{
+            Assert.Equal(sourceNode,w.TacticalTileId);
+            Assert.Equal(twoHop.Region,w.CellId);
+        });
+        Assert.Contains(explored.KnownGroundCrossings(owner),c=>
+            c.A==middleNode && c.B==endNode || c.B==middleNode && c.A==endNode);
+        var multiPolicy=policy with {MaxHops=2,MaxCandidates=100,MaxEdgeChecks=1000};
+        var multiDiscovery=explored.DiscoverStrategicExpansion(multiPolicy);
+        var multiRoute=Assert.Single(multiDiscovery.Candidates.Where(c=>c.Hops==2 &&
+            c.Destination==endNode).Take(1));
+        Assert.True(back.State.Treasury.Get(owner).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(2UL));
+        var multiDenied=explored.ReviewStrategicExpansionWithInvestments(multiPolicy,multiRoute,
+            investment,1UL,1UL,8,BigInteger.Zero,39);
+        Assert.Equal(SuefStrategicExpansionInvestmentStatus.BudgetExceeded,multiDenied.Status);
+        var multiReview=explored.ReviewStrategicExpansionWithInvestments(multiPolicy,multiRoute,
+            investment,1UL,1UL,8,BigInteger.One<<120,40);
+        Assert.Equal(SuefStrategicExpansionInvestmentStatus.Reviewed,multiReview.Status);
+        Assert.Equal(SuefProvincialExpansionStrategy.Stay,multiReview.Strategy);
+        Assert.Null(multiReview.Comparison);
+        var arms=multiReview.RouteComparison!;
+        Assert.NotNull(arms);
+        Assert.Equal(40,multiReview.DetachedCloseBound);
+        Assert.Equal(multiRoute.Destination,arms.ProductiveFunding.Target.Node);
+        Assert.Equal(8,arms.Combined.Count);
+        var bareMulti=explored.ReviewStrategicExpansion(multiPolicy,multiRoute,8,BigInteger.Zero,16);
+        Assert.Equal(bareMulti.Expand!.Turns.Select(c=>c.Hash).ToArray(),
+            arms.Bare.Expand!.Turns.Select(c=>c.Hash).ToArray());
+        Assert.All(arms.Logistics,c=>Assert.Equal(0UL,c.ProductiveCompletedWorkMicro));
+        Assert.All(arms.Productive,c=>Assert.Equal(0UL,c.GroundCompletedWorkMicro));
+        Assert.All(arms.Combined.Where(c=>c.Close.WorkerNode!=multiRoute.Destination || c.Close.JourneyPending),
+            c=>Assert.Equal(0UL,c.ProductiveCompletedWorkMicro));
+        Assert.True(arms.Arrived(arms.Combined));
+        Assert.True(arms.Combined[^1].GroundActivated);
+        Assert.True(arms.Combined[^1].ProductiveActivated);
+        Assert.Same(back,explored.LatestAccepted);
+        Assert.Empty(explored.Current.Constructions.Projects);
+        Assert.Empty(explored.Current.ProductiveInfrastructure.Projects);
         Assert.Empty(session.Current.Constructions.Projects);
         Assert.Empty(session.Current.ProductiveInfrastructure.Projects);
         Assert.Same(opening,session.LatestAccepted);

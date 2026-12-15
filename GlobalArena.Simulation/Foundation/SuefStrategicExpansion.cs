@@ -68,7 +68,44 @@ internal enum SuefStrategicExpansionInvestmentStatus
 internal sealed record SuefStrategicExpansionInvestmentReview(
     SuefStrategicExpansionCandidate Candidate,WorldStateHash OpeningHash,
     SuefStrategicExpansionInvestmentStatus Status,int DetachedCloseBound,
-    SuefColonizationCombinedComparison? Comparison,SuefProvincialExpansionStrategy? Strategy);
+    SuefColonizationCombinedComparison? Comparison,SuefProvincialExpansionStrategy? Strategy)
+{
+    internal SuefStrategicRouteInvestmentComparison? RouteComparison { get; init; }
+}
+
+// A multi-hop route is not a fabricated adjacent command. Ground work
+// is initially limited to its first edge, productive work to its endpoint.
+internal sealed record SuefStrategicRouteInvestmentComparison(SuefStrategicExpansionReview Bare,
+    SuefEdgeFundingOrder GroundFunding,PhysicalWorkerId Builder,SuefProductiveFundingOrder ProductiveFunding,
+    IReadOnlyList<SuefColonizationCombinedTurn> Logistics,
+    IReadOnlyList<SuefColonizationCombinedTurn> Productive,
+    IReadOnlyList<SuefColonizationCombinedTurn> Combined)
+{
+    internal bool Arrived(IReadOnlyList<SuefColonizationCombinedTurn> arm)=>
+        arm[^1].Close.WorkerNode==Bare.Candidate.Destination && !arm[^1].Close.JourneyPending;
+    internal static BigInteger Operating(IReadOnlyList<SuefColonizationCombinedTurn> arm)=>
+        arm.Aggregate(BigInteger.Zero,(sum,t)=>sum+t.Close.Economy.ObservedOperatingResultScaled!.Value);
+    internal static BigInteger Cash(IReadOnlyList<SuefColonizationCombinedTurn> arm)=>arm[^1].Close.CashScaled;
+    internal SuefProvincialExpansionStrategy Choose(BigInteger margin)
+    {
+        var stay=Bare.Stay!;
+        var bare=Bare.Expand!;
+        var groundCash=Cash(Logistics);
+        var productiveCash=Cash(Productive);
+        var combinedCash=Cash(Combined);
+        var combinedStatus=SuefProvincialEconomicExpansion.EvaluateCombinedInvestment(
+            Arrived(Combined),Combined[^1].GroundActivated,Combined[^1].ProductiveActivated,
+            Operating(Combined)-stay.OperatingResultScaled,combinedCash-stay.ClosingCashScaled,
+            combinedCash-bare.ClosingCashScaled,combinedCash-groundCash,combinedCash-productiveCash,margin);
+        return SuefProvincialEconomicExpansion.SelectInvestmentStrategy(margin,
+            Bare.Arrived,bare.OperatingResultScaled-stay.OperatingResultScaled,bare.ClosingCashScaled-stay.ClosingCashScaled,
+            Arrived(Logistics) && Logistics[^1].GroundActivated,Operating(Logistics)-stay.OperatingResultScaled,
+            groundCash-stay.ClosingCashScaled,groundCash-bare.ClosingCashScaled,
+            Arrived(Productive) && Productive[^1].ProductiveActivated,Operating(Productive)-stay.OperatingResultScaled,
+            productiveCash-stay.ClosingCashScaled,productiveCash-bare.ClosingCashScaled,
+            combinedStatus==SuefProvincialExpansionInvestmentStatus.Promising,combinedCash-stay.ClosingCashScaled);
+    }
+}
 
 // One shortlisted route, one matched review. If funded admission fails
 // before a detached close, a bare review may use the original budget.
@@ -84,6 +121,6 @@ internal sealed record SuefStrategicExpansionInvestmentSelection(
     internal SuefStrategicExpansionCandidate? Selected=>Strategy is { } strategy && strategy!=SuefProvincialExpansionStrategy.Stay
         ?Investment is {Status:SuefStrategicExpansionInvestmentStatus.Reviewed}?Investment.Candidate:Bare?.Candidate
         :null;
-    internal int DetachedClosesUsed=>Investment is {Comparison:not null}?Investment.DetachedCloseBound:
+    internal int DetachedClosesUsed=>Investment is {Status:SuefStrategicExpansionInvestmentStatus.Reviewed}?Investment.DetachedCloseBound:
         Bare is {Stay:not null,Expand:not null}?Bare.DetachedCloseBound:0;
 }

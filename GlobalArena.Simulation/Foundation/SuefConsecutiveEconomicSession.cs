@@ -796,7 +796,7 @@ internal sealed class SuefConsecutiveEconomicSession
         int bound=checked(5*horizonTurns);
         SuefStrategicExpansionInvestmentReview Missing(SuefStrategicExpansionInvestmentStatus status)
             =>new(route,accepted!.Hash,status,bound,null,null);
-        if(route.Hops!=1)
+        if(route.Hops>horizonTurns)
             return Missing(SuefStrategicExpansionInvestmentStatus.UnsupportedRoute);
         if(!investment.AllowLogistics || !investment.AllowProductive ||
             !SuefProvincialEconomicExpansion.FitsInvestmentLimit(logisticsMoneyMicro,productiveMoneyMicro,
@@ -827,6 +827,20 @@ internal sealed class SuefConsecutiveEconomicSession
             !_physical.IsKnownConstructionSite(policy.Owner,edge,step.Origin) ||
             opening.Constructions.Projects.Any(p=>p.Edge==edge && !p.SuefRiverBank.HasValue))
             return Missing(SuefStrategicExpansionInvestmentStatus.UnavailableSite);
+        if(route.Hops>1)
+        {
+            var bare=ReviewStrategicExpansion(policy,route,horizonTurns,marginScaled,2*horizonTurns);
+            var ground=new SuefEdgeFundingOrder(policy.Owner,edge,logisticsMoneyMicro);
+            var productive=new SuefProductiveFundingOrder(policy.Owner,target,productiveMoneyMicro);
+            var multi=new SuefStrategicRouteInvestmentComparison(bare,ground,builder.Id,productive,
+                RunStrategicInvestedRoute(route,horizonTurns,builder.Id,ground,null),
+                RunStrategicInvestedRoute(route,horizonTurns,builder.Id,null,productive),
+                RunStrategicInvestedRoute(route,horizonTurns,builder.Id,ground,productive));
+            if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+                throw new InvalidOperationException("Strategic route investment changed accepted opening.");
+            return new(route,accepted!.Hash,SuefStrategicExpansionInvestmentStatus.Reviewed,bound,null,multi.Choose(marginScaled))
+                {RouteComparison=multi};
+        }
         var comparison=CompareAdjacentColonizationWithCombined(step,builder.Id,target,
             logisticsMoneyMicro,productiveMoneyMicro,horizonTurns,reserve);
         var combinedStatus=SuefProvincialEconomicExpansion.EvaluateCombinedInvestment(
@@ -838,6 +852,83 @@ internal sealed class SuefConsecutiveEconomicSession
         if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
             throw new InvalidOperationException("Strategic investment review changed accepted opening.");
         return new(route,accepted!.Hash,SuefStrategicExpansionInvestmentStatus.Reviewed,bound,comparison,strategy);
+    }
+
+
+    // Same native one-new-crossing-per-close route schedule as the bare
+    // reference. Fund once at the opening, retain the source builder,
+    // and use destination labor only during actual endpoint presence.
+    private IReadOnlyList<SuefColonizationCombinedTurn> RunStrategicInvestedRoute(
+        SuefStrategicExpansionCandidate route,int turns,PhysicalWorkerId builder,
+        SuefEdgeFundingOrder? ground,SuefProductiveFundingOrder? productive)
+    {
+        var branch=new SuefConsecutiveEconomicSession(this);
+        var opening=branch.Current;
+        ulong groundId=opening.Constructions.Projects.Count==0?1UL:
+            checked(opening.Constructions.Projects.Max(p=>p.Id)+1UL);
+        ulong productiveId=opening.ProductiveInfrastructure.Projects.Count==0?1UL:
+            checked(opening.ProductiveInfrastructure.Projects[^1].Id+1UL);
+        var rows=new List<SuefColonizationCombinedTurn>(turns);
+        var first=route.FirstStep;
+        int nextHop=1;
+        for(int i=0;i<turns;i++)
+        {
+            var state=branch.Current;
+            var worker=state.Workers.Workers.Single(w=>w.Id==first.Worker);
+            var journey=state.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==first.Worker);
+            var commands=Array.Empty<SuefFounderStep>();
+            bool localTime=journey is not null?
+                journey.Destination==route.Destination && journey.RemainingMicro<1_000_000UL:
+                worker.TacticalTileId==route.Destination;
+            if(nextHop<route.Route.Count && state.EdgeTravels.Pending.Count==0)
+            {
+                if(worker.Owner!=first.Owner || worker.TacticalTileId!=route.Route[nextHop-1] ||
+                    state.Workers.Workers.Any(w=>w.TacticalTileId==route.Route[nextHop]))
+                    throw new InvalidOperationException("Strategic invested route no longer admits its next crossing.");
+                var step=new SuefFounderStep(first.Owner,first.Worker,route.Route[nextHop-1],route.Route[nextHop]);
+                var duration=branch._time.DurationMicro(branch._physical.QuoteTimedStep(step).Effort);
+                localTime=step.Target==route.Destination && duration<1_000_000UL;
+                commands=new[]{step};
+                nextHop++;
+            }
+            bool groundPending=ground is not null && (i==0 || !state.Constructions.Projects.Single(p=>p.Id==groundId).IsActivated);
+            bool productivePending=productive is not null && (i==0 || !state.ProductiveInfrastructure.Projects.Single(p=>p.Id==productiveId).IsActivated);
+            var close=branch.Advance(commands,
+                funding:i==0 && ground is not null?new[]{ground}:Array.Empty<SuefEdgeFundingOrder>(),
+                construction:groundPending?new[]{new FoundationConstructionWorkerAssignment(builder,groundId)}:
+                    Array.Empty<FoundationConstructionWorkerAssignment>(),
+                productiveFunding:i==0 && productive is not null?new[]{productive}:Array.Empty<SuefProductiveFundingOrder>(),
+                productiveConstruction:productivePending && localTime?
+                    new[]{new FoundationProductiveWorkerAssignment(first.Worker,productiveId)}:
+                    Array.Empty<FoundationProductiveWorkerAssignment>());
+            var economy=SuefConnectedEconomy.Read(branch,first.Owner);
+            if(economy is not {MaintenanceSettled:true,ObservedOperatingResultScaled:not null})
+                throw new InvalidOperationException("Invested route lacks realized maintenance evidence.");
+            ulong gw=0UL,pw=0UL,gs=0UL,ps=0UL;
+            bool ga=false,pa=false;
+            if(ground is not null)
+            {
+                var g=close.State.Constructions.Projects.Single(p=>p.Id==groundId);
+                if(g.Edge!=ground.Edge || g.Investor!=first.Owner || g.FundedMoneyMicro!=ground.MoneyMicro)
+                    throw new InvalidOperationException("Ground route project differs from funding.");
+                gw=g.CompletedWorkMicro;ga=g.IsActivated;
+                if(ga)gs=SuefCapitalRead.Surviving(close.State,new(first.Owner,null,ground.Edge,null),g.FundedMoneyMicro);
+            }
+            if(productive is not null)
+            {
+                var p=close.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==productiveId);
+                if(p.Target!=productive.Target || p.Investor!=first.Owner || p.FundedMoneyMicro!=productive.MoneyMicro)
+                    throw new InvalidOperationException("Productive route project differs from funding.");
+                pw=p.CompletedWorkMicro;pa=p.IsActivated;
+                if(pa)ps=SuefCapitalRead.Surviving(close.State,new(first.Owner,productive.Target,null,null),p.FundedMoneyMicro);
+            }
+            var evidence=SuefColonizationTurn.Capture(close,economy,first);
+            if(evidence.WorkerNode==route.Destination && !evidence.JourneyPending &&
+                close.State.Workers.Workers.Single(w=>w.Id==first.Worker).CellId!=route.DestinationProvince)
+                throw new InvalidOperationException("Invested route arrived in unexpected province.");
+            rows.Add(new(evidence,gw,ga,gs,pw,pa,ps));
+        }
+        return rows.AsReadOnly();
     }
 
     // Review exactly one currently discoverable route, over a matched
