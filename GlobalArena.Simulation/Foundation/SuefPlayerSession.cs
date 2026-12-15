@@ -54,7 +54,10 @@ internal sealed record SuefPlayerContinuation(WorldStateHash OpeningHash,Civiliz
     IReadOnlyList<SuefProductiveFundingOrder> ProductiveFunding,
     IReadOnlyList<SuefPlayerProductiveWork> ProductiveWork,
     IReadOnlyList<SuefEdgeFundingOrder> GroundFunding,
-    IReadOnlyList<SuefPlayerGroundWork> GroundWork,SuefAiContinuation Ai);
+    IReadOnlyList<SuefPlayerGroundWork> GroundWork,SuefAiContinuation Ai)
+{
+    internal SuefProvincialExpansionSavedState? Expansion { get; init; }
+}
 
 /// <summary>UI-neutral single-human session boundary. Trusted composition
 /// supplies the bound session and AI policy once. Presentation cannot
@@ -117,15 +120,15 @@ internal sealed class SuefPlayerSession
     internal SuefPlayerContinuation CaptureContinuation()
     {
         RequireOpening();
-        // The existing archive cannot reconstruct opening-bound expansion
-        // receipts yet. Fail explicitly rather than save a lossy controller.
-        if(_expansion is not null || _expansionCommitment is not null)
-            throw new InvalidOperationException("Saving provincial expansion controller state is not supported yet.");
+        var identity=_expansionCommitment?.Identity;
+        if(identity is null && _expansionCommitment?.Execution is { } execution)
+            identity=_session.CaptureProvincialExpansionCommitmentIdentity(execution);
         return new(new CanonicalWorldStateHasher().Compute(_opening),Owner,Growth.PendingQuantity,
             Array.AsReadOnly(_moves),Array.AsReadOnly(_production),
             Array.AsReadOnly(_productiveFunding),Array.AsReadOnly(_productiveWork),
             Array.AsReadOnly(_groundFunding),Array.AsReadOnly(_groundWork),
-            _demography.CaptureFixedContinuation(_ai));
+            _demography.CaptureFixedContinuation(_ai))
+        {Expansion=_expansion is null?null:new(_expansion,identity)};
     }
 
     // Only a fresh controller is edited. Neither replayed accepted state nor
@@ -162,6 +165,21 @@ internal sealed class SuefPlayerSession
         for(ulong i=0;i<continuation.PendingPurchases;i++)
             if(!result.TryBuyWorker()) throw new InvalidDataException("Pending purchase exceeds restored budget.");
         result._demography.RestoreFixedContinuation(continuation.Ai,result._ai);
+        if(continuation.Expansion is { } expansion)
+        {
+            try
+            {
+                result.ConfigureProvincialExpansion(expansion.Request);
+                if(expansion.Commitment is { } identity)
+                {
+                    var opening=session.LatestAccepted??throw new InvalidOperationException("Missing accepted funding history.");
+                    session.RequireProvincialExpansionIdentityScope(expansion.Request.Policy,identity,opening);
+                    result._expansionCommitment=new(null,opening,identity);
+                }
+            }
+            catch(Exception ex) when(ex is ArgumentException or InvalidOperationException)
+            { throw new InvalidDataException("Invalid saved expansion scope or commitment.",ex); }
+        }
         var actual=result.CaptureContinuation();
         if(!actual.Moves.SequenceEqual(continuation.Moves) ||
             !actual.Production.SequenceEqual(continuation.Production) ||

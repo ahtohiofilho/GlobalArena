@@ -132,6 +132,25 @@ public sealed class SuefProvincialEconomicExpansionTests
                     execution.Review,SuefProvincialExpansionStrategy.Combined,close);
                 identity=funded.CaptureProvincialExpansionCommitmentIdentity(fundedExecution);
                 Assert.NotNull(identity);
+                var request=new SuefProvincialExpansionTurnRequest(policy,permission,100,1,4,6L,2,2L,2_000_000L,
+                    investment,InvestmentSizes:sizes);
+                var savedState=new SuefProvincialExpansionSavedState(request,identity);
+                var intent=new SuefPlayerContinuation(close.Hash,owner,0UL,Array.Empty<SuefFounderStep>(),
+                    Array.Empty<SuefLocalOccupationOrder>(),Array.Empty<SuefProductiveFundingOrder>(),
+                    Array.Empty<SuefPlayerProductiveWork>(),Array.Empty<SuefEdgeFundingOrder>(),
+                    Array.Empty<SuefPlayerGroundWork>(),new(false,Array.Empty<CivilizationId>())) {Expansion=savedState};
+                using(var archive=new MemoryStream())
+                {
+                    SuefPlayerContinuationArchive.Write(archive,origin.FineGoldbergParameters,intent);
+                    archive.Position=0;
+                    var decoded=SuefPlayerContinuationArchive.Read(archive,origin.FineGoldbergParameters);
+                    Assert.Equal(identity,decoded.Expansion!.Commitment);
+                    Assert.Equal(request.Policy,decoded.Expansion.Request.Policy);
+                    Assert.Equal(request.Permission,decoded.Expansion.Request.Permission);
+                    Assert.Equal(sizes,decoded.Expansion.Request.InvestmentSizes);
+                    Assert.Equal(investment.Provinces.ToArray(),decoded.Expansion.Request.InvestmentPolicy!.Provinces.ToArray());
+                    replay.RequireProvincialExpansionIdentityScope(decoded.Expansion.Request.Policy,decoded.Expansion.Commitment!,restored);
+                }
                 Assert.Throws<InvalidOperationException>(()=>replay.PrepareProvincialExpansionContinuation(
                     identity! with {GroundProjectId=999UL},restored));
                 Assert.Throws<InvalidOperationException>(()=>replay.PrepareProvincialExpansionContinuation(
@@ -340,7 +359,18 @@ public sealed class SuefProvincialEconomicExpansionTests
         var playerSession=new SuefConsecutiveEconomicSession(genesis,rules.Time,playerProvider,rules.Settlement,rules.Cycle);
         var player=new SuefPlayerSession(playerSession,owner,Array.Empty<SuefAiGrowthRequest>());
         player.ConfigureProvincialExpansion(request with {Permission=manual});
-        Assert.Throws<InvalidOperationException>(()=>player.CaptureContinuation());
+        var saved=player.CaptureContinuation();
+        Assert.NotNull(saved.Expansion);
+        using(var stream=new MemoryStream())
+        {
+            SuefPlayerContinuationArchive.Write(stream,origin.FineGoldbergParameters,saved);
+            stream.Position=0;
+            var decoded=SuefPlayerContinuationArchive.Read(stream,origin.FineGoldbergParameters);
+            Assert.Equal(saved.Expansion,decoded.Expansion);
+            var restored= SuefPlayerSession.RestoreContinuation(playerSession.ForkForDiagnostics(),owner,
+                Array.Empty<SuefAiGrowthRequest>(),decoded);
+            Assert.Equal(saved.Expansion,restored.CaptureContinuation().Expansion);
+        }
         var initial=player.AdvanceWithReceipt();
         Assert.Equal(SuefProvincialExpansionTurnStatus.Disabled,initial.Expansion!.Status);
         player.ConfigureProvincialExpansion(request);
