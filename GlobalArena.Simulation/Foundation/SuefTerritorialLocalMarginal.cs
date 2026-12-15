@@ -46,9 +46,10 @@ internal static class SuefTerritorialLocalMarginal
         FoundationTerritorialProjection projection,FoundationActivityCommodityDemandPolicy demand,
         CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes,
         IReadOnlyDictionary<PhysicalWorkerId,CommodityId>? planned=null,
-        IReadOnlyList<FoundationPhysicalPresenceDemand>? installed=null)
+        IReadOnlyList<FoundationPhysicalPresenceDemand>? installed=null,
+        IReadOnlyDictionary<PhysicalWorkerId,BigInteger>? forecastH=null)
     {
-        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes,installed,planned);
+        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes,installed,planned,forecastH:forecastH);
         int work=prepared.Incumbent.Length;
         if(work>maxQuotes)throw new InvalidOperationException("Territorial quote budget exceeded.");
         var current=prepared.Project(prepared.Incumbent);
@@ -61,9 +62,10 @@ internal static class SuefTerritorialLocalMarginal
         FoundationTerritorialProjection projection,FoundationActivityCommodityDemandPolicy demand,
         CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes,
         IReadOnlyList<FoundationPhysicalPresenceDemand>? installed=null,
-        IReadOnlyDictionary<PhysicalWorkerId,CommodityId>? planned=null)
+        IReadOnlyDictionary<PhysicalWorkerId,CommodityId>? planned=null,
+        PhysicalWorkerRuntimeRecord? hypothetical=null,IReadOnlyDictionary<PhysicalWorkerId,BigInteger>? forecastH=null)
     {
-        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes,installed,planned);
+        var prepared=Prepare(opening,primary,projection,demand,owner,node,worker,maxQuotes,installed,planned,hypothetical,forecastH);
         var choices=primary.Crops.Values.Select(c=>(Role:PhysicalWorkerOccupation.Agriculture,Item:c))
             .Append((Role:PhysicalWorkerOccupation.Forestry,Item:primary.Wood))
             .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone));
@@ -94,14 +96,26 @@ internal static class SuefTerritorialLocalMarginal
         FoundationTerritorialProjection projection,FoundationActivityCommodityDemandPolicy demand,
         CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes,
         IReadOnlyList<FoundationPhysicalPresenceDemand>? installed,
-        IReadOnlyDictionary<PhysicalWorkerId,CommodityId>? planned=null)
+        IReadOnlyDictionary<PhysicalWorkerId,CommodityId>? planned=null,
+        PhysicalWorkerRuntimeRecord? hypothetical=null,IReadOnlyDictionary<PhysicalWorkerId,BigInteger>? forecastH=null)
     {
         primary.Require(opening,demand);
         projection.Require(node);
         if(maxQuotes<=0 || !owner.IsValid || !worker.IsValid)
             throw new ArgumentException("Require explicit owner, worker, configured commodity and positive quote budget.");
         // Full census inspection is trusted laboratory evidence only.
-        var people=opening.Workers.Workers.Where(w=>w.TacticalTileId==node).OrderBy(w=>w.Id.Value).ToArray();
+        var people=opening.Workers.Workers.Where(w=>w.TacticalTileId==node).ToArray();
+        if(hypothetical is not null)
+        {
+            if(hypothetical.TacticalTileId!=node || hypothetical.Id!=worker || hypothetical.Owner!=owner ||
+                hypothetical.Activity!=PhysicalWorkerActivity.Other || forecastH is null || !forecastH.ContainsKey(worker) ||
+                opening.Workers.Workers.Any(w=>w.Id==worker))
+                throw new ArgumentException("Require a detached idle hypothetical resident with explicit H.");
+            people=people.Append(hypothetical).ToArray();
+        }
+        people=people.OrderBy(w=>w.Id.Value).ToArray();
+        if(forecastH is not null && people.Any(w=>!forecastH.TryGetValue(w.Id,out var h) || h.Sign<0))
+            throw new ArgumentException("Require nonnegative forecast H for every resident.");
         if(people.Length==0 || people.Any(w=>w.Owner!=owner ||
             w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)) ||
             opening.EdgeTravels.Pending.Count!=0 || !people.Any(w=>w.Id==worker))
@@ -137,13 +151,14 @@ internal static class SuefTerritorialLocalMarginal
                 }
                 return new FoundationTerritorialProductiveUse(w.Id,owner,node,w.Occupation!.Value,w.Commodity,1_000_000UL);
             }).ToArray();
-        return new(opening,primary,projection,owner,node,worker,people.ToDictionary(w=>w.Id),fixedDemand,incumbent);
+        return new(opening,primary,projection,owner,node,worker,people.ToDictionary(w=>w.Id),fixedDemand,incumbent,forecastH);
     }
 
     private sealed record Prepared(WorldState Opening,SuefPrimaryProduction Primary,FoundationTerritorialProjection Projection,
         CivilizationId Owner,PhysicalTacticalTileId Node,PhysicalWorkerId Worker,
         IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord> People,
-        IReadOnlyDictionary<CommodityId,ulong> FixedDemand,FoundationTerritorialProductiveUse[] Incumbent)
+        IReadOnlyDictionary<CommodityId,ulong> FixedDemand,FoundationTerritorialProductiveUse[] Incumbent,
+        IReadOnlyDictionary<PhysicalWorkerId,BigInteger>? ForecastH)
     {
         internal FoundationTerritorialProductiveUse[] Candidate(PhysicalWorkerOccupation role,CommodityId item)=>
             Incumbent.Where(u=>u.Worker!=Worker)
@@ -156,8 +171,9 @@ internal static class SuefTerritorialLocalMarginal
             return uses.Select(u=>
             {
                 var quote=Primary.QuoteTerritorial(Opening,Owner,Node,u.Occupation,u.Item,Projection,loads);
-                ulong goods=FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(Opening,People[u.Worker],
-                    quote.WholeTurnOutput,u.EffortMicro);
+                ulong goods=ForecastH is null
+                    ? FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(Opening,People[u.Worker],quote.WholeTurnOutput,u.EffortMicro)
+                    : checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(quote.WholeTurnOutput,u.EffortMicro,ForecastH[u.Worker]));
                 return new SuefTerritorialMarginalWorker(u.Worker,u.Item,goods,quote.WholeTurnOutput);
             }).ToArray();
         }
