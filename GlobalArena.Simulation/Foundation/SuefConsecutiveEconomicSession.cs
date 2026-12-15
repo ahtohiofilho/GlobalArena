@@ -235,7 +235,9 @@ internal sealed class SuefConsecutiveEconomicSession
         IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
         IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
         IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
-        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false)
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        SuefProvincialExpansionTurnRequest? expansion=null,
+        SuefProvincialExpansionCommitment? expansionCommitment=null)
     {
         ArgumentNullException.ThrowIfNull(aiRequests);
         ArgumentNullException.ThrowIfNull(humanDrafts);
@@ -261,6 +263,25 @@ internal sealed class SuefConsecutiveEconomicSession
             productiveWork.Any(o=>o is null) || occupations.Any(o=>o is null))
             throw new ArgumentException("Null collective order.");
         foreach(var human in humans) human.RequireMatches(this,steps,ground,productive);
+
+        if(expansion is null && expansionCommitment is not null)
+            throw new ArgumentException("A carried expansion requires its explicit review scope.");
+        if(expansion is not null)
+        {
+            RequireProvincialExpansionTurnRequest(expansion);
+            // Territorial growth estimation is not yet supported by H7.
+            // Do not run that competing planner or a second publication.
+            // Preserve all verified human purchase orders and native orders.
+            var growth=humans.Where(d=>d.PendingQuantity>0UL).OrderBy(d=>d.Owner.Value)
+                .Select(d=>d.Budget.Order(d.PendingQuantity)).ToArray();
+            var turn=AdvanceWithProvincialExpansionTurn(expansion.Policy,expansion.Permission,
+                expansion.MaxCandidates,expansion.MaxEvaluations,expansion.MaxQuotes,expansion.MaxBuyerChecks,
+                expansion.MaxOrigins,expansion.MaxPairs,expansion.MaxGraphLocations,
+                steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,
+                growth,expansion.InvestmentPolicy,expansion.InvestmentPlan,expansionCommitment);
+            return new SuefAiGrowthTurnReceipt(turn.Publication,Array.Empty<SuefAiGrowthOwnerDecision>(),
+                Array.AsReadOnly(requests.Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray())) {Expansion=turn};
+        }
 
         // H7 estimates assume no new same-owner commitments. Explicit
         // orders take priority; other owners may still evaluate growth.
@@ -909,6 +930,26 @@ internal sealed class SuefConsecutiveEconomicSession
         if(publication.Hash!=expected)
             throw new InvalidOperationException("Investment execution diverged from native matched first close.");
         return new(review,strategy,publication);
+    }
+
+    internal void RequireProvincialExpansionTurnRequest(SuefProvincialExpansionTurnRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Policy);
+        ArgumentNullException.ThrowIfNull(request.Permission);
+        if(_provider.TerritorialProduction is null || !_provider.SettleExperimentalMaintenance ||
+            _provider.AutomaticIdleAllocation || _provider.AutomaticMigration is not null)
+            throw new InvalidOperationException("Expansion coordination requires the explicit territorial profile.");
+        if(!Current.Civilizations.Civilizations.Contains(request.Policy.Owner) ||
+            !_provider.Geography.Boards.ContainsKey(request.Policy.Province) ||
+            request.Policy.HorizonTurns is <1 or >4 || request.Policy.MarginScaled.Sign<0 ||
+            request.Permission.Province!=request.Policy.Province || !Enum.IsDefined(request.Permission.Mode) ||
+            request.InvestmentPolicy is { } investment && investment.Owner!=request.Policy.Owner ||
+            request.InvestmentPlan is {MaxDetachedCloses:<0} ||
+            request.MaxCandidates<0 || request.MaxEvaluations<0 || request.MaxQuotes<0 ||
+            request.MaxBuyerChecks<0 || request.MaxOrigins<=0 || request.MaxPairs<0 ||
+            request.MaxGraphLocations<=0)
+            throw new ArgumentException("Require a known provincial scope, matching permission and bounded expansion review.");
     }
 
     // Host-facing single-close arbitration. Explicit native orders retain

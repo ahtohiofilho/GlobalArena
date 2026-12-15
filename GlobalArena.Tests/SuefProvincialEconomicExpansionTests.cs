@@ -150,6 +150,46 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(SuefProvincialExpansionTurnStatus.ExplicitOrders,explicitReceipt.Status);
         Assert.Null(explicitReceipt.Ranking);
         Assert.Equal(comparison.Expand.Turns[0].Hash,explicitReceipt.Publication.Hash);
+        var request=new SuefProvincialExpansionTurnRequest(discoveryPolicy,enabled,
+            100,0,0,0L,2,2L,2_000_000L);
+        var collective=session.ForkForDiagnostics();
+        var aiRequest=new SuefAiGrowthRequest(owner,1_000_000UL,BigInteger.Zero,1);
+        var collectiveReceipt=collective.AdvanceWithAiGrowth(new[]{aiRequest},
+            Array.Empty<SuefGrowthPurchaseDraft>(),Array.Empty<SuefFounderStep>(),expansion:request);
+        Assert.NotNull(collectiveReceipt.Expansion);
+        Assert.Equal(SuefProvincialExpansionTurnStatus.Ranked,collectiveReceipt.Expansion!.Status);
+        Assert.Equal(comparison.Stay.Turns[0].Hash,collectiveReceipt.Publication.Hash);
+        Assert.Same(collectiveReceipt.Publication,collective.LatestAccepted);
+        Assert.Empty(collectiveReceipt.Decisions);
+        Assert.Equal(owner,Assert.Single(collectiveReceipt.DeferredOwners));
+        Assert.Equal(session.Accepted.Count+1,collective.Accepted.Count);
+
+        // Use the real UI-neutral player boundary with a purchased-growth
+        // policy but no purchase. One native close per advance, opt-in only.
+        var playerProvider=new SuefBoundNaturalLogistics(geography,rules.Logistics,primaryProduction:primary,
+            purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
+            settleExperimentalMaintenance:true,territorialProduction:projection);
+        var playerSession=new SuefConsecutiveEconomicSession(genesis,rules.Time,playerProvider,rules.Settlement,rules.Cycle);
+        var player=new SuefPlayerSession(playerSession,owner,Array.Empty<SuefAiGrowthRequest>());
+        player.ConfigureProvincialExpansion(request with {Permission=manual});
+        Assert.Throws<InvalidOperationException>(()=>player.CaptureContinuation());
+        var initial=player.AdvanceWithReceipt();
+        Assert.Equal(SuefProvincialExpansionTurnStatus.Disabled,initial.Expansion!.Status);
+        player.ConfigureProvincialExpansion(request);
+        var ordinary=playerSession.ForkForDiagnostics().Advance(Array.Empty<SuefFounderStep>());
+        var quiet=player.AdvanceWithReceipt();
+        Assert.Equal(SuefProvincialExpansionTurnStatus.Ranked,quiet.Expansion!.Status);
+        Assert.Equal(ordinary.Hash,quiet.Publication.Hash);
+        player.QueueMove(step.Worker,step.Target);
+        var manualExpected=playerSession.ForkForDiagnostics().Advance(new[]{step});
+        var manualClose=player.AdvanceWithReceipt();
+        Assert.Equal(SuefProvincialExpansionTurnStatus.ExplicitOrders,manualClose.Expansion!.Status);
+        Assert.Equal(manualExpected.Hash,manualClose.Publication.Hash);
+        Assert.Equal(3,playerSession.Accepted.Count);
+        player.ConfigureProvincialExpansion(null);
+        Assert.Empty(player.CaptureContinuation().Moves);
+        Assert.Same(accepted,session.LatestAccepted);
+
         var automaticTurn=session.ForkForDiagnostics();
         var automaticReceipt=automaticTurn.AdvanceWithProvincialExpansionTurn(discoveryPolicy,enabled,
             100,0,0,0L,2,2L,2_000_000L,Array.Empty<SuefFounderStep>());

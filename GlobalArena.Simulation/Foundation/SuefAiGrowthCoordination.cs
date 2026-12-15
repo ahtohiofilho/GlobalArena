@@ -65,4 +65,7 @@ internal sealed class SuefAiGrowthBatch
 // Noncanonical orchestration receipt. Deferred owners are explicitly
 // reported so the host can reoffer the opportunity when commitments change.
 internal sealed record SuefAiGrowthTurnReceipt(SuefFirstEconomicPublication Publication,
-    IReadOnlyList<SuefAiGrowthOwnerDecision> Decisions,IReadOnlyList<CivilizationId> DeferredOwners);
+    IReadOnlyList<SuefAiGrowthOwnerDecision> Decisions,IReadOnlyList<CivilizationId> DeferredOwners)
+{
+    internal SuefProvincialExpansionTurn? Expansion { get; init; }
+}
