@@ -88,6 +88,18 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Throws<ArgumentException>(()=>session.ReviewProvincialExpansionWithProductive(discoveryPolicy,step,
             wrongTarget,1UL,BigInteger.Zero,12));
         Assert.Same(accepted,session.LatestAccepted);
+        var combinedLimited=session.ReviewProvincialExpansionWithCombined(discoveryPolicy,step,
+            founder.Id,productiveTarget,1UL,1UL,BigInteger.Zero,19);
+        Assert.Equal(SuefProvincialExpansionInvestmentStatus.BudgetExceeded,combinedLimited.Status);
+        Assert.Null(combinedLimited.Comparison);
+        Assert.Equal(20,combinedLimited.DetachedCloseBound);
+        var combinedUnaffordable=session.ReviewProvincialExpansionWithCombined(discoveryPolicy,step,
+            founder.Id,productiveTarget,1UL,1UL,BigInteger.Max(BigInteger.Zero,session.Current.Treasury.Get(owner).CashScaled)+1,20);
+        Assert.Equal(SuefProvincialExpansionInvestmentStatus.InsufficientCash,combinedUnaffordable.Status);
+        Assert.Null(combinedUnaffordable.Comparison);
+        Assert.Throws<ArgumentException>(()=>session.ReviewProvincialExpansionWithCombined(discoveryPolicy,step,
+            founder.Id,wrongTarget,1UL,1UL,BigInteger.Zero,20));
+        Assert.Same(accepted,session.LatestAccepted);
         var preview=session.PreviewProvincialExpansionProduction(
             new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero),step,4);
         Assert.False(preview.BudgetExceeded);
@@ -231,6 +243,14 @@ public sealed class SuefProvincialEconomicExpansionTests
             SuefProvincialEconomicExpansion.EvaluateInvestment(true,true,10,8,1,1));
         Assert.Equal(SuefProvincialExpansionInvestmentStatus.Incomplete,
             SuefProvincialEconomicExpansion.EvaluateInvestment(true,false,10,8,3,1));
+        Assert.Equal(SuefProvincialExpansionInvestmentStatus.Promising,
+            SuefProvincialEconomicExpansion.EvaluateCombinedInvestment(true,true,true,20,15,10,5,4,1));
+        Assert.Equal(SuefProvincialExpansionInvestmentStatus.NoImprovement,
+            SuefProvincialEconomicExpansion.EvaluateCombinedInvestment(true,true,true,20,15,10,1,4,1));
+        Assert.Equal(SuefProvincialExpansionInvestmentStatus.NoImprovement,
+            SuefProvincialEconomicExpansion.EvaluateCombinedInvestment(true,true,true,20,15,10,5,0,1));
+        Assert.Equal(SuefProvincialExpansionInvestmentStatus.Incomplete,
+            SuefProvincialEconomicExpansion.EvaluateCombinedInvestment(true,true,false,20,15,10,5,4,1));
         Assert.True(SuefProvincialEconomicExpansion.Qualifies(true,2,2,1));
         Assert.False(SuefProvincialEconomicExpansion.Qualifies(true,1,2,1));
         Assert.False(SuefProvincialEconomicExpansion.Qualifies(false,2,2,1));
