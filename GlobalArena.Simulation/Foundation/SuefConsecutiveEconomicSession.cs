@@ -474,6 +474,59 @@ internal sealed class SuefConsecutiveEconomicSession
     // during travel, then value remaining time at the post-arrival margin.
     // This is NOT a cash forecast or a conservative mathematical bound.
     // Never authorize a movement on this estimate alone.
+    // Discover only owner-known adjacent land crossings, retaining one
+    // stationary own resident at each source. Bound candidate quotes before
+    // any economic forecast; ordering is deterministic, not a profit claim.
+    internal SuefProvincialExpansionDiscovery DiscoverProvincialExpansion(
+        SuefProvincialEconomicExpansionPolicy policy,int maxCandidates)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        if(maxCandidates<0 || policy.HorizonTurns is <1 or >4 || policy.MarginScaled.Sign<0)
+            throw new ArgumentException("Require bounded candidate discovery and valid policy.");
+        var opening=Current;
+        var accepted=_previous;
+        if(accepted is null || !ReferenceEquals(accepted.State,opening) ||
+            _provider.TerritorialProduction is null || accepted.Maintenance is null ||
+            !_provider.SettleExperimentalMaintenance || _provider.AutomaticMigration is not null ||
+            opening.EdgeTravels.Pending.Count!=0)
+            throw new InvalidOperationException("Require accepted stationary territorial opening.");
+        if(!opening.Civilizations.Civilizations.Contains(policy.Owner) ||
+            !_provider.Geography.Boards.TryGetValue(policy.Province,out var board))
+            throw new ArgumentException("Unknown provincial expansion scope.");
+        var province=board.ToHashSet();
+        var occupied=opening.Workers.Workers.Where(w=>w.TacticalTileId.HasValue)
+            .Select(w=>w.TacticalTileId!.Value).ToHashSet();
+        var own=opening.Workers.Workers.Where(w=>w.Owner==policy.Owner &&
+            w.TacticalTileId.HasValue && w.Activity!=PhysicalWorkerActivity.Traveling)
+            .ToLookup(w=>w.TacticalTileId!.Value);
+        var crossings=KnownGroundCrossings(policy.Owner)
+            .SelectMany(c=>new[]{(Origin:c.A,Target:c.B),(Origin:c.B,Target:c.A)})
+            .Where(c=>province.Contains(c.Target.FineStrategicCellId) && !occupied.Contains(c.Target))
+            .Distinct().ToLookup(c=>c.Origin,c=>c.Target);
+        var rows=new List<SuefProvincialExpansionCandidate>();
+        int examined=0;
+        foreach(var worker in opening.Workers.Workers.Where(w=>w.Owner==policy.Owner &&
+            w.CellId==policy.Province && w.Activity==PhysicalWorkerActivity.Producing &&
+            w.TacticalTileId.HasValue).OrderBy(w=>w.Id.Value))
+        {
+            var origin=worker.TacticalTileId!.Value;
+            if(own[origin].Count()<2)continue;
+            foreach(var target in crossings[origin].OrderBy(t=>t.FineStrategicCellId.Value))
+            {
+                if(examined==maxCandidates)
+                    return new(opening.Revision,rows.AsReadOnly(),examined,true);
+                var candidate=new SuefFounderStep(policy.Owner,worker.Id,origin,target);
+                var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate).Effort);
+                examined++;
+                if(SuefProvincialEconomicExpansion.CanArriveWithin(duration,policy.HorizonTurns))
+                    rows.Add(new(candidate,duration));
+            }
+        }
+        if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Expansion discovery changed opening.");
+        return new(opening.Revision,rows.AsReadOnly(),examined,false);
+    }
+
     internal SuefProvincialExpansionEconomicScreen ScreenProvincialExpansion(
         SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate,
         SuefMultiOwnerTerritorialPaths baseline,SuefMultiOwnerTerritorialPaths alternative,
