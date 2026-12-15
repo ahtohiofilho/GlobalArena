@@ -634,7 +634,6 @@ internal static class SuefMultiOwnerTerritorialBaseline
         foreach(var entry in productive)Add(entry.Candidate,entry.Work);
         foreach(var group in roads.GroupBy(c=>c.Candidate.Draft.Ground[0]))
         {
-            var road=group.Key;
             long remaining=maxConditionalGraphLocations-locations;
             if(remaining<=0L)throw new InvalidOperationException("Joint investment graph-location budget exhausted.");
             var conditional=CaptureLogisticsAlternative(session,paths,group.First().Candidate.Draft,
