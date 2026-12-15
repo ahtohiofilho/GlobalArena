@@ -1226,6 +1226,60 @@ internal sealed class SuefConsecutiveEconomicSession
         return result;
     }
 
+    // Exact local road reference. Unlike the productive forecast, native
+    // seller paths and congestion are recalculated on the invested branch.
+    // No new service agreement is bundled with the road investment.
+    internal SuefProvincialLogisticsComparison CompareProvincialLogisticsInvestment(
+        SuefProvincialInvestmentDraft draft,PhysicalWorkerId builder,int turns,int maxNativeCloses)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        draft.RequireMatches(this);
+        if(turns is <1 or >8 || maxNativeCloses<2*turns)
+            throw new ArgumentException("Require explicit budget for two matched bounded horizons.");
+        if(draft.Ground.Count!=1 || draft.Productive.Count!=0 || draft.Ground[0].RiverBank.HasValue)
+            throw new ArgumentException("Require exactly one authorized terrestrial edge investment.");
+        var opening=Current;
+        var accepted=_previous;
+        if(accepted is null || !ReferenceEquals(accepted.State,opening) ||
+            accepted.Maintenance is null || !_provider.SettleExperimentalMaintenance ||
+            _provider.TerritorialProduction is null || _provider.AutomaticIdleAllocation ||
+            _provider.AutomaticMigration is not null || _provider.LocalNutritionAllocationBudget.HasValue ||
+            opening.HumanEfficiency is not {AppliesToProduction:true} ||
+            opening.EdgeTravels.Pending.Count!=0 || opening.Constructions.Projects.Any(p=>!p.IsActivated) ||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated) ||
+            opening.Workers.Workers.Any(w=>!w.TacticalTileId.HasValue ||
+                w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)) ||
+            _provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } rate)
+            throw new InvalidOperationException("Require stationary territorial economy without competing work or autonomous changes.");
+        var funding=draft.Ground[0];
+        var worker=opening.Workers.Workers.SingleOrDefault(w=>w.Id==builder);
+        if(worker is null || worker.Owner!=draft.Owner || worker.TacticalTileId is not { } node ||
+            worker.CellId!=draft.Spend.Single().Province ||
+            !_physical.IsKnownConstructionSite(draft.Owner,funding.Edge,node))
+            throw new ArgumentException("Require own resident builder at the authorized edge.");
+        var surface=_provider.Geography.Surface;
+        var topology=surface.Source.World.PhysicalTopology;
+        if(funding.Edge.FineGoldbergParameters!=topology.Parameters)
+            throw new ArgumentException("Require bound ground edge.");
+        var edge=topology.Edges.SingleOrDefault(e=>e.Id==funding.Edge.FineStrategicEdgeId);
+        if(edge is null || edge.IncidentCellIds.Any(id=>surface.SurfaceAt(id)!=FoundationFineSurfaceKind.Land) ||
+            opening.Constructions.Projects.Any(p=>p.Edge==funding.Edge && !p.SuefRiverBank.HasValue))
+            throw new ArgumentException("Initial reference requires a new land-land project.");
+        ulong projectId=opening.Constructions.Projects.Count==0?1UL:
+            checked(opening.Constructions.Projects.Max(p=>p.Id)+1UL);
+        ulong required=FoundationConstructionWorkPolicy.RequiredWorkMicro(funding.MoneyMicro,rate);
+        var stay=SuefProvincialLogisticsComparison.Run(new SuefConsecutiveEconomicSession(this),
+            funding,builder,projectId,required,turns,false);
+        var invested=SuefProvincialLogisticsComparison.Run(new SuefConsecutiveEconomicSession(this),
+            funding,builder,projectId,required,turns,true);
+        var result=new SuefProvincialLogisticsComparison(opening.Revision,accepted.Hash,funding,builder,required,stay,invested);
+        if(result.NativeCloses>maxNativeCloses ||
+            result.IncrementalCashScaled!=result.IncrementalOperatingResultScaled-result.InvestmentScaled ||
+            !ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Logistics comparison violated cash conservation, budget or source opening.");
+        return result;
+    }
+
     // Use the native reservation gate on a discarded fork. No economic
     // close or change to the actual treasury occurs in preparation.
     internal void ValidateProvincialInvestmentFunding(IReadOnlyList<SuefEdgeFundingOrder> ground,
