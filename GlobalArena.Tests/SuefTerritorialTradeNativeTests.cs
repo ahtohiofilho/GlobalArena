@@ -1445,10 +1445,12 @@ public sealed class SuefTerritorialTradeNativeTests
             .HasFlag(SuefTerritorialAutomationTrigger.FirstAcceptedClose));
         Assert.True(profitableSession.DetectProvincialInvestmentReview(owner,true)
             .HasFlag(SuefTerritorialAutomationTrigger.PlanningInputsChanged));
-        int investmentPreparations=0;
-        var profitableCoordinated=profitableSession.AdvanceWithProvincialInvestmentReview(
-            coordinatedOccupation,commands,owner,()=>{investmentPreparations++;return planningRequest;});
-        Assert.Equal(1,investmentPreparations);
+        var discoveryLimits=planningRequest with {Candidates=Array.Empty<SuefProvincialInvestmentCandidate>()};
+        Assert.Throws<ArgumentException>(()=>profitableSession.AdvanceWithProvincialInvestmentDiscovery(
+            coordinatedOccupation,commands,discoveryLimits,new[]{tollFunding},1,1,new[]{tollFunding},1,1));
+        Assert.Same(profitableOpening.State,profitableSession.Current);
+        var profitableCoordinated=profitableSession.AdvanceWithProvincialInvestmentDiscovery(
+            coordinatedOccupation,commands,discoveryLimits,new[]{tollFunding},1,1,Array.Empty<ulong>(),0,0);
         Assert.Equal(SuefProvincialInvestmentExecutionStatus.Submitted,profitableCoordinated.InvestmentStatus);
         Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,profitableCoordinated.Occupation.Status);
         Assert.Null(profitableCoordinated.Occupation.Plan);
@@ -1457,7 +1459,9 @@ public sealed class SuefTerritorialTradeNativeTests
         var profitableReceipt=new SuefProvincialInvestmentExecutionReceipt(profitableCoordinated.Publication,
             profitableCoordinated.InvestmentStatus!.Value,profitableCoordinated.Submitted);
         Assert.Equal(SuefProvincialInvestmentExecutionStatus.Submitted,profitableReceipt.Status);
-        Assert.Equal(profitableCandidate,profitableReceipt.Submitted);
+        Assert.NotNull(profitableReceipt.Submitted);
+        Assert.Equal(profitableCandidate.Builder,profitableReceipt.Submitted!.Builder);
+        Assert.Equal(profitableCandidate.Draft.Productive.ToArray(),profitableReceipt.Submitted.Draft.Productive.ToArray());
         Assert.Equal(profitableDraft.Productive.ToArray(),profitableReceipt.Publication.Witness.ProductiveFunding.ToArray());
         Assert.Equal(new FoundationProductiveWorkerAssignment(profitableWorker.Id,1UL),
             Assert.Single(profitableReceipt.Publication.Witness.ProductiveConstruction));
