@@ -15,6 +15,21 @@ internal sealed record SuefMultiOwnerTwoCloseReading(SuefMultiOwnerTerritorialRe
     internal BigInteger Result(CivilizationId owner)=>First.OperatingResultsScaled[owner]+Second.OperatingResultsScaled[owner];
 }
 
+internal sealed record SuefProvincialInvestmentHorizonTurn(int Turn,
+    SuefMultiOwnerTerritorialReading Stay,SuefMultiOwnerTerritorialReading Invested,
+    BigInteger IncrementalOperatingResultScaled,BigInteger CumulativeNetCashScaled,bool IntroducesOwnZeroH);
+
+internal sealed record SuefProvincialInvestmentHorizon(SuefProvincialInvestmentCandidate Candidate,
+    ulong RequiredWorkMicro,IReadOnlyList<SuefProvincialInvestmentHorizonTurn> Turns,
+    int QuoteCount,long BuyerChecks,int QuoteBound,long BuyerCheckBound,
+    SuefMultiOwnerTerritorialPaths? ConditionalPaths)
+{
+    internal BigInteger IncrementalCashScaled=>Turns[^1].CumulativeNetCashScaled;
+    internal bool IntroducesOwnZeroH=>Turns.Any(t=>t.IntroducesOwnZeroH);
+    internal int? PaybackTurn=>Turns.Where(t=>t.CumulativeNetCashScaled.Sign>=0)
+        .Select(t=>(int?)t.Turn).FirstOrDefault();
+}
+
 internal sealed record SuefProvincialProductiveForecast(SuefProductiveFundingOrder Funding,PhysicalWorkerId Builder,
     ulong RequiredWorkMicro,SuefMultiOwnerTwoCloseReading Baseline,SuefMultiOwnerTwoCloseReading Invested,
     int QuoteBound,long BuyerCheckBound)
@@ -257,6 +272,59 @@ internal static class SuefMultiOwnerTerritorialBaseline
             builder:builder,builderWork:checked((uint)work),road:road,conditionalPaths:conditional));
         draft.RequireMatches(session);
         return new(road,builder,work,baseline,alternative,conditional,quoteBound,checkBound);
+    }
+
+    // Explicit bounded horizon, not an extrapolation of two-turn profit.
+    // Recompute each market and H; keep geography, policy, capital and
+    // opening/commissioned route rates fixed. No canonical native closes.
+    internal static SuefProvincialInvestmentHorizon CompareInvestmentHorizon(SuefConsecutiveEconomicSession session,
+        SuefMultiOwnerTerritorialPaths paths,SuefProvincialInvestmentCandidate candidate,int turns,
+        int maxQuotes,long maxBuyerChecks,int maxOrigins,long maxPairs,long maxGraphLocations)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(candidate);
+        if(turns is <2 or >8)throw new ArgumentOutOfRangeException(nameof(turns));
+        var opening=session.Current;
+        var accepted=session.LatestAccepted;
+        _=paths.Read(session);
+        var draft=candidate.Draft;
+        draft.RequireMatches(session);
+        bool road=draft.Ground.Count==1 && draft.Productive.Count==0;
+        ulong work=road?ValidateLogisticsCandidate(session,paths,draft,candidate.Builder):
+            ValidateProductiveCandidate(session,draft,candidate.Builder);
+        int armQuotes=checked(turns*opening.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing));
+        long armChecks=checked((long)armQuotes*paths.Nodes.Count);
+        int quoteBound=checked(2*armQuotes);
+        long checkBound=checked(2*armChecks);
+        if(maxQuotes<quoteBound || maxBuyerChecks<checkBound)
+            throw new InvalidOperationException("Investment horizon budget exceeded.");
+        var conditional=road?CaptureLogisticsAlternative(session,paths,draft,maxOrigins,maxPairs,maxGraphLocations):null;
+        var stayTail=new List<SuefMultiOwnerTerritorialReading>();
+        var investTail=new List<SuefMultiOwnerTerritorialReading>();
+        var stay=ReadHorizon(CompareCore(session,paths,armQuotes,armChecks,true,
+            additionalCloses:turns-2,continuation:stayTail));
+        var invested=ReadHorizon(CompareCore(session,paths,armQuotes,armChecks,true,
+            investment:draft.Productive.SingleOrDefault(),builder:candidate.Builder,builderWork:checked((uint)work),
+            road:draft.Ground.SingleOrDefault(),conditionalPaths:conditional,additionalCloses:turns-2,continuation:investTail));
+        var a=new[]{stay.First,stay.Second}.Concat(stayTail).ToArray();
+        var b=new[]{invested.First,invested.Second}.Concat(investTail).ToArray();
+        var result=new List<SuefProvincialInvestmentHorizonTurn>(turns);
+        var cash=-draft.FundingScaled;
+        for(int i=0;i<turns;i++)
+        {
+            var gain=b[i].OperatingResultsScaled[draft.Owner]-a[i].OperatingResultsScaled[draft.Owner];
+            cash+=gain;
+            bool zero=a[i].Nutrition.Records.Where(h=>h.Owner==draft.Owner && h.EfficiencyMicro.Sign>0)
+                .Any(h=>b[i].Nutrition.Records.Single(n=>n.Worker==h.Worker).EfficiencyMicro.IsZero);
+            result.Add(new(i+1,a[i],b[i],gain,cash,zero));
+        }
+        int quotes=a.Concat(b).Sum(t=>t.QuoteCount);
+        long checks=a.Concat(b).Sum(t=>t.BuyerChecks);
+        if(a.Length!=turns || b.Length!=turns || quotes>quoteBound || checks>checkBound ||
+            !ReferenceEquals(opening,session.Current) || !ReferenceEquals(accepted,session.LatestAccepted))
+            throw new InvalidOperationException("Investment horizon violated opening or work bounds.");
+        return new(candidate,work,result.AsReadOnly(),quotes,checks,quoteBound,checkBound,conditional);
     }
 
     private static ulong ValidateLogisticsCandidate(SuefConsecutiveEconomicSession session,
@@ -799,7 +867,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
         bool twoCloses,SuefLocalOccupationOrder? order=null,
         IReadOnlyDictionary<PhysicalWorkerId,SuefLocalOccupationOrder>? planned=null,TechnicalQuotes? technical=null,
         SuefProductiveFundingOrder? investment=null,PhysicalWorkerId? builder=null,uint builderWork=0U,
-        SuefEdgeFundingOrder? road=null,SuefMultiOwnerTerritorialPaths? conditionalPaths=null)
+        SuefEdgeFundingOrder? road=null,SuefMultiOwnerTerritorialPaths? conditionalPaths=null,
+        int additionalCloses=0,List<SuefMultiOwnerTerritorialReading>? continuation=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -833,7 +902,11 @@ internal static class SuefMultiOwnerTerritorialBaseline
         // Each productive worker yields at most one lot in one commodity.
         // Every lot can inspect at most the complete set of physical nodes.
         long bound=checked((long)quotes*paths.Nodes.Count);
-        int horizon=twoCloses?2:1;
+        if(additionalCloses<0 || additionalCloses>6 ||
+            (additionalCloses!=0 && (!twoCloses || continuation is null || continuation.Count!=0 ||
+                assignments.Count!=0 || technical is not null)))
+            throw new ArgumentException("Require bounded isolated continuation.");
+        int horizon=checked((twoCloses?2:1)+additionalCloses);
         if(maxQuotes<0 || maxBuyerChecks<0L || checked(quotes*horizon)>maxQuotes || checked(bound*horizon)>maxBuyerChecks)
             throw new InvalidOperationException("Multi-owner baseline quote or buyer-check budget exceeded.");
         if(provider.InventoryDemand is null &&
@@ -951,6 +1024,28 @@ internal static class SuefMultiOwnerTerritorialBaseline
             return new(cycle,inputs,results.AsReadOnly(),
                 new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,BigInteger>(finances),nextNutrition,quotes,checks,bound);
         }
+        // Beyond the second close retain the same full-effort stock and
+        // installed basket. Recompute output using the immediately prior H.
+        void Extend(SuefMultiOwnerTerritorialReading previous,FoundationTemporalEconomicTurnInputs fullEffort,
+            IReadOnlyList<FoundationPhysicalPresenceDemand> stockDemand,bool commissionedRoad)
+        {
+            for(int i=0;i<additionalCloses;i++)
+            {
+                var nextH=previous.Nutrition.Records.ToDictionary(h=>h.Worker,h=>h.EfficiencyMicro);
+                var output=uses.Select(u=>
+                {
+                    ulong quote=primary.QuoteTerritorial(opening,u.Owner,u.Node,u.Occupation,u.Item,
+                        projection,loads,investment).WholeTurnOutput;
+                    return new FoundationTemporalPhysicalProduction(u.Worker,u.Owner,u.Node,u.Item,
+                        checked((uint)u.EffortMicro),checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(
+                            quote,u.EffortMicro,nextH[u.Worker])),u.Occupation);
+                }).ToArray();
+                var next=new FoundationTemporalEconomicTurnInputs(fullEffort.Presence,fullEffort.Slices.ToArray(),
+                    output,fullEffort.EffectiveOccupations);
+                previous=Close(next,checked(previous.SourceCycle+1UL),stockDemand,commissionedRoad);
+                continuation!.Add(previous);
+            }
+        }
         if(building)
         {
             // Production and installed maintenance use opening stock.
@@ -982,7 +1077,9 @@ internal static class SuefMultiOwnerTerritorialBaseline
                 throw new InvalidOperationException("Conditional capital cannot add human food demand.");
             var secondInputs=new FoundationTemporalEconomicTurnInputs(temporal.Presence,temporal.Slices.ToArray(),
                 secondProduction,temporal.EffectiveOccupations);
-            return (constructionClose,Close(secondInputs,checked(opening.Revision+1UL),nextInstalled,road is not null));
+            var commissioned=Close(secondInputs,checked(opening.Revision+1UL),nextInstalled,road is not null);
+            Extend(commissioned,secondInputs,nextInstalled,road is not null);
+            return (constructionClose,commissioned);
         }
         var first=Close(temporal,opening.Revision);
         if(!twoCloses)return (first,null);
@@ -1001,6 +1098,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
         }).ToArray();
         var nextTemporal=new FoundationTemporalEconomicTurnInputs(temporal.Presence,temporal.Slices.ToArray(),
             nextProduction,temporal.EffectiveOccupations);
-        return (first,Close(nextTemporal,checked(opening.Revision+1UL)));
+        var second=Close(nextTemporal,checked(opening.Revision+1UL));
+        Extend(second,nextTemporal,installed,false);
+        return (first,second);
     }
 }
