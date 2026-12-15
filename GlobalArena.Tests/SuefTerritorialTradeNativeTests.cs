@@ -557,13 +557,21 @@ public sealed class SuefTerritorialTradeNativeTests
                 threeActual.State.Workers.Workers.Single(w=>w.Id==d.Worker),threeActual.State.Revision)));
         // Separate diagnostic session on the existing two-market census:
         // two eligible parents at the founder tile, one at the supplier.
-        // Use a small explicit price to isolate weighting and affordability
-        // without altering the production candidate or injecting cash.
-        var growthProvider=new SuefBoundNaturalLogistics(geography,rules.Logistics,primaryProduction:primary,
+        // The ordinary diagnostic economy could not afford even one
+        // money micro after maintenance. Use a prosperous crop reference
+        // only in this separate branch; earn cash through actual sales.
+        var growthPrimary=new SuefPrimaryProduction(geography,
+            primary.References with {CropYieldMicro=12_500_000UL},
+            primary.Crops,primary.Wood,primary.Stone,primary.Minerals);
+        var growthProvider=new SuefBoundNaturalLogistics(geography,rules.Logistics,primaryProduction:growthPrimary,
             purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL),inventoryDemand:rules.InventoryDemand,
             settleExperimentalMaintenance:true,territorialProduction:projection);
         var growthSession=new SuefConsecutiveEconomicSession(idleGenesis,rules.Time,growthProvider,rules.Settlement,rules.Cycle);
         var growthOpening=growthSession.Advance(commands);
+        var growthCash=growthOpening.State.Treasury.Get(owner).CashScaled;
+        Assert.True(growthCash>=GlobalArenaMoneyScale.FromMoneyMicro(1UL),
+            $"Distributed growth fixture must earn purchase cash; actual scaled cash={growthCash}");
+        Assert.Equal(3,growthSession.PreviewGrowthBudget(owner).EligibleWorkerCount);
         var growthPaths=growthSession.CaptureTerritorialPaths(owner,2,2L,int.MaxValue);
         var growthForecast=SuefTerritorialGrowthPreview.Compare(growthSession,growthPaths,owner,3,200,20000L);
         var projectedParentH=SuefTerritorialNetworkPreview.Compare(growthSession,growthPaths,owner,node,founder.Id,21,3200L)
