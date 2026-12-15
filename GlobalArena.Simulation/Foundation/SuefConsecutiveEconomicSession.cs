@@ -48,6 +48,10 @@ internal sealed class SuefConsecutiveEconomicSession
         (_visibility ??= SuefVisibilitySnapshot.Build(Current,_provider.Geography,_previous)).For(owner);
     internal bool IsKnownConstructionSite(CivilizationId owner,PhysicalTacticalEdgeId edge,PhysicalTacticalTileId node,StrategicCellId? riverBank=null)=>
         _physical.IsKnownConstructionSite(owner,edge,node,riverBank);
+    // Native owner-known land crossing census for bounded local discovery.
+    // No hidden edge enumeration or new access rights.
+    internal IReadOnlyList<(PhysicalTacticalEdgeId Edge,PhysicalTacticalTileId A,PhysicalTacticalTileId B)> KnownGroundCrossings(CivilizationId owner)
+        =>_physical.KnownLand(owner).Crossings.Select(c=>(c.Edge,c.A,c.B)).ToArray();
     internal IReadOnlyList<SuefFirstEconomicPublication> Accepted=>Array.AsReadOnly(_accepted.ToArray());
     internal SuefFirstEconomicPublication? LatestAccepted=>_previous;
 
