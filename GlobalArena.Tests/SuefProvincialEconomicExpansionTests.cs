@@ -169,6 +169,74 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.True(comparison.Arrived);
         Assert.Equal(comparison.ClosingCashScaled,funded.Current.Treasury.Get(owner).CashScaled);
         Assert.Same(opening,session.LatestAccepted);
+        // Full paired economic/player payload roundtrip on genuinely
+        // unfinished projects. Use the purchased-growth-capable profile
+        // required by the real player boundary; no purchases or cash grants.
+        var playableProvider=new SuefBoundNaturalLogistics(geography,rules.Logistics,primaryProduction:primary,
+            purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
+            settleExperimentalMaintenance:true,territorialProduction:projection);
+        var live=new SuefConsecutiveEconomicSession(genesis,rules.Time,playableProvider,rules.Settlement,rules.Cycle);
+        live.Advance(empty);
+        var pending=live.Advance(new[]{step},funding:new[]{comparison.Logistics.Funding},
+            productiveFunding:new[]{comparison.Productive.Funding});
+        Assert.False(Assert.Single(pending.State.Constructions.Projects).IsActivated);
+        Assert.False(Assert.Single(pending.State.ProductiveInfrastructure.Projects).IsActivated);
+        var carriedIdentity=new SuefProvincialExpansionCommitmentIdentity(pending.Hash,step,plan.Builder,1UL,1UL);
+        var pausedRequest=new SuefProvincialExpansionTurnRequest(policy,
+            permission with {Mode=SuefProvincialExpansionMode.Manual},100,0,0,0L,2,2L,2_000_000L,
+            investment,InvestmentSizes:sizes);
+        var seedController=new SuefPlayerSession(live,owner,Array.Empty<SuefAiGrowthRequest>());
+        var initialIntent=seedController.CaptureContinuation() with
+            {Expansion=new(pausedRequest,carriedIdentity)};
+        var livePlayer=SuefPlayerSession.RestoreContinuation(live,owner,Array.Empty<SuefAiGrowthRequest>(),initialIntent);
+        Assert.Throws<InvalidOperationException>(()=>livePlayer.ConfigureProvincialExpansion(null));
+        using var economicArchive=new MemoryStream();
+        using var playerArchive=new MemoryStream();
+        SuefEconomicReplayArchive.Write(economicArchive,live);
+        SuefPlayerContinuationArchive.Write(playerArchive,origin.FineGoldbergParameters,livePlayer.CaptureContinuation());
+        economicArchive.Position=0;playerArchive.Position=0;
+        var loaded=SuefEconomicReplayArchive.Read(economicArchive,geography,rules.Time,playableProvider,
+            rules.Settlement,rules.Cycle);
+        var loadedIntent=SuefPlayerContinuationArchive.Read(playerArchive,origin.FineGoldbergParameters);
+        Assert.Equal(pending.Hash,loaded.LatestAccepted!.Hash);
+        Assert.Equal(carriedIdentity,loadedIntent.Expansion!.Commitment);
+        Assert.Throws<InvalidDataException>(()=>SuefPlayerSession.RestoreContinuation(loaded,owner,
+            Array.Empty<SuefAiGrowthRequest>(),loadedIntent with
+            {Expansion=loadedIntent.Expansion with {Commitment=carriedIdentity with {ProductiveProjectId=999UL}}}));
+        Assert.Same(loaded.LatestAccepted.State,loaded.Current);
+        var loadedPlayer=SuefPlayerSession.RestoreContinuation(loaded,owner,Array.Empty<SuefAiGrowthRequest>(),loadedIntent);
+        var paused=livePlayer.AdvanceWithReceipt();
+        var restoredPause=loadedPlayer.AdvanceWithReceipt();
+        Assert.Equal(SuefProvincialExpansionTurnStatus.Disabled,restoredPause.Expansion!.Status);
+        Assert.Equal(paused.Publication.Hash,restoredPause.Publication.Hash);
+        Assert.Equal(carriedIdentity,loadedPlayer.CaptureContinuation().Expansion!.Commitment);
+        Assert.Empty(restoredPause.Publication.Witness.Funding);
+        Assert.Empty(restoredPause.Publication.Witness.ProductiveFunding);
+        Assert.False(Assert.Single(loaded.Current.Constructions.Projects).IsActivated);
+        Assert.False(Assert.Single(loaded.Current.ProductiveInfrastructure.Projects).IsActivated);
+        var resume=pausedRequest with {Permission=permission};
+        livePlayer.ConfigureProvincialExpansion(resume);
+        loadedPlayer.ConfigureProvincialExpansion(resume);
+        bool completed=false;
+        for(int i=0;i<5;i++)
+        {
+            int before=loaded.Accepted.Count;
+            var uninterrupted=livePlayer.AdvanceWithReceipt();
+            var afterLoad=loadedPlayer.AdvanceWithReceipt();
+            Assert.Equal(uninterrupted.Publication.Hash,afterLoad.Publication.Hash);
+            Assert.Equal(uninterrupted.Expansion!.Status,afterLoad.Expansion!.Status);
+            Assert.Equal(before+1,loaded.Accepted.Count);
+            Assert.Empty(afterLoad.Publication.Witness.Funding);
+            Assert.Empty(afterLoad.Publication.Witness.ProductiveFunding);
+            if(loadedPlayer.CaptureContinuation().Expansion!.Commitment is null)
+            {completed=true;break;}
+        }
+        Assert.True(completed);
+        Assert.True(Assert.Single(loaded.Current.Constructions.Projects).IsActivated);
+        Assert.True(Assert.Single(loaded.Current.ProductiveInfrastructure.Projects).IsActivated);
+        Assert.Equal(live.Current.Treasury.Get(owner).CashScaled,loaded.Current.Treasury.Get(owner).CashScaled);
+        loadedPlayer.ConfigureProvincialExpansion(null);
+        Assert.Null(loadedPlayer.CaptureContinuation().Expansion);
         _output.WriteLine($"PE6C3D RESULT strategy={execution.Strategy} combined_status={execution.Review.Status} opening_cash={opening.State.Treasury.Get(owner).CashScaled} investment={total} bare_delta={comparison.Bare.IncrementalClosingCashScaled} ground_delta={comparison.Logistics.IncrementalCashAgainstStayScaled} productive_delta={comparison.Productive.IncrementalCashAgainstStayScaled} combined_delta={comparison.IncrementalCashAgainstStayScaled} exact_selected=true exact_funded=true");
     }
 

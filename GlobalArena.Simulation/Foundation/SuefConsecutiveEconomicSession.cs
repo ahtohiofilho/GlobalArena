@@ -1289,7 +1289,7 @@ internal sealed class SuefConsecutiveEconomicSession
             throw new InvalidOperationException("Expansion identity does not match accepted movement.");
         var groundWork=new List<FoundationConstructionWorkerAssignment>();
         var productiveWork=new List<FoundationProductiveWorkerAssignment>();
-        bool pendingWork=false;
+        bool pendingWork=false,deferred=false;
         if(identity.GroundProjectId is { } groundId && identity.GroundBuilder is { } builderId)
         {
             var funded=publication.State.Constructions.Projects.SingleOrDefault(p=>p.Id==groundId);
@@ -1312,8 +1312,8 @@ internal sealed class SuefConsecutiveEconomicSession
                 var builder=Current.Workers.Workers.SingleOrDefault(w=>w.Id==builderId);
                 if(builder is null || builder.Owner!=step.Owner || builder.TacticalTileId!=step.Origin ||
                     builder.Activity==PhysicalWorkerActivity.Traveling)
-                    return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Deferred);
-                groundWork.Add(new(builderId,project.Id));
+                    deferred=true;
+                else groundWork.Add(new(builderId,project.Id));
             }
         }
         if(identity.ProductiveProjectId is { } productiveId)
@@ -1331,21 +1331,25 @@ internal sealed class SuefConsecutiveEconomicSession
             {
                 pendingWork=true;
                 var worker=Current.Workers.Workers.SingleOrDefault(w=>w.Id==step.Worker);
-                if(worker is null || worker.Owner!=step.Owner)
-                    return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Deferred);
-                var journey=Current.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==step.Worker);
-                if(journey is not null)
+                if(worker is null || worker.Owner!=step.Owner)deferred=true;
+                else
                 {
-                    if(journey.Destination!=step.Target)
-                        return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Deferred);
-                    if(journey.RemainingMicro<1_000_000UL)
+                    var journey=Current.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==step.Worker);
+                    if(journey is not null)
+                    {
+                        if(journey.Destination!=step.Target)deferred=true;
+                        else if(journey.RemainingMicro<1_000_000UL)
+                            productiveWork.Add(new(step.Worker,project.Id));
+                    }
+                    else if(worker.TacticalTileId==step.Target)
                         productiveWork.Add(new(step.Worker,project.Id));
+                    else deferred=true;
                 }
-                else if(worker.TacticalTileId==step.Target)
-                    productiveWork.Add(new(step.Worker,project.Id));
-                else return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Deferred);
             }
         }
+        // Validate both funded identities even when one worker is unavailable.
+        // A paused commitment must not hide a corrupted second project.
+        if(deferred)return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Deferred);
         if(!pendingWork)return SuefProvincialExpansionContinuationPlan.WithoutWork(SuefProvincialExpansionContinuationPlanStatus.Complete);
         return new(SuefProvincialExpansionContinuationPlanStatus.Ready,
             Array.AsReadOnly(groundWork.ToArray()),Array.AsReadOnly(productiveWork.ToArray()));
