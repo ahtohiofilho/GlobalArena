@@ -437,6 +437,39 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(SuefStrategicContinuationStatus.Deferred,paused.Status);
         Assert.Null(paused.Publication);
         Assert.Same(firstClose,committed.LatestAccepted);
+        Assert.Throws<InvalidOperationException>(()=>committed.PrepareStrategicExpansionContinuation(
+            identity with {Candidate=multiRoute with {FirstCrossingDurationMicro=multiRoute.FirstCrossingDurationMicro+1UL}},firstClose));
+
+        // Save the exact accepted replay and its separate bounded
+        // strategic intent. Reconstruct on a fresh session, not a fork
+        // sharing the in-memory commitment or native publication objects.
+        var mutableRoute=multiRoute.Route.ToArray();
+        var controller=SuefStrategicCommitmentController.Attach(committed,owner,
+            identity with {Candidate=multiRoute with {Route=mutableRoute}});
+        mutableRoute[^1]=mutableRoute[0];
+        Assert.Equal(multiRoute.Destination,controller.Commitment!.Candidate.Destination);
+        using var strategicReplay=new MemoryStream();
+        using var strategicArchive=new MemoryStream();
+        SuefEconomicReplayArchive.Write(strategicReplay,committed);
+        controller.Write(strategicArchive);
+        var payload=strategicArchive.ToArray();
+        strategicReplay.Position=0;strategicArchive.Position=0;
+        var restoredSession=SuefEconomicReplayArchive.Read(strategicReplay,geography,rules.Time,provider,
+            rules.Settlement,rules.Cycle);
+        var restored=SuefStrategicCommitmentArchive.Read(strategicArchive,restoredSession,owner);
+        Assert.Equal(firstClose.Hash,restoredSession.LatestAccepted!.Hash);
+        Assert.Equal(identity.FirstCloseHash,restored.Commitment!.FirstCloseHash);
+        Assert.Equal(identity.Candidate.Route.ToArray(),restored.Commitment.Candidate.Route.ToArray());
+        Assert.Equal(identity.GroundProjectId,restored.Commitment.GroundProjectId);
+        Assert.Equal(identity.ProductiveProjectId,restored.Commitment.ProductiveProjectId);
+        Assert.Equal(SuefStrategicContinuationStatus.Deferred,restored.Continue(true).Status);
+        Assert.Throws<InvalidDataException>(()=>SuefStrategicCommitmentArchive.Read(
+            new MemoryStream(payload),explored,owner));
+        var corrupted=payload.ToArray();corrupted[12]^=1;
+        Assert.Throws<InvalidDataException>(()=>SuefStrategicCommitmentArchive.Read(
+            new MemoryStream(corrupted),restoredSession,owner));
+        Assert.Throws<InvalidDataException>(()=>SuefStrategicCommitmentArchive.Read(
+            new MemoryStream(payload[..^1]),restoredSession,owner));
         var current=firstClose;
         for(int i=1;i<8;i++)
         {
@@ -446,11 +479,20 @@ public sealed class SuefProvincialEconomicExpansionTests
             var continuation=committed.ContinueStrategicExpansion(identity,current);
             current=continuation.Publication??committed.Advance(empty);
             Assert.Equal(middleArms.Combined[i].Close.Hash,current.Hash);
+            var resumed=restored.Continue();
+            var restoredClose=resumed.Publication??restoredSession.Advance(empty);
+            Assert.Equal(current.Hash,restoredClose.Hash);
+            Assert.Empty(restoredClose.Witness.Funding);
+            Assert.Empty(restoredClose.Witness.ProductiveFunding);
             Assert.Empty(current.Witness.Funding);
             Assert.Empty(current.Witness.ProductiveFunding);
         }
         Assert.Equal(SuefStrategicContinuationStatus.Complete,
             committed.PrepareStrategicExpansionContinuation(identity,current).Status);
+        Assert.Equal(SuefStrategicContinuationStatus.Complete,restored.Continue().Status);
+        Assert.Null(restored.Commitment);
+        Assert.Throws<InvalidOperationException>(()=>restored.Write(new MemoryStream()));
+        Assert.Equal(current.Hash,restoredSession.LatestAccepted!.Hash);
         Assert.True(Assert.Single(current.State.Constructions.Projects).IsActivated);
         Assert.True(Assert.Single(current.State.ProductiveInfrastructure.Projects).IsActivated);
         Assert.Equal(multiRoute.Destination,current.State.Workers.Workers.Single(w=>w.Id==multiRoute.FirstStep.Worker).TacticalTileId);
