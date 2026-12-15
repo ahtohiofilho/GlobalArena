@@ -82,6 +82,7 @@ internal sealed class SuefProvincialInvestmentRanking
     private readonly SuefFirstEconomicPublication _accepted;
     internal ulong SourceCycle=>_opening.Revision;
     internal CivilizationId Owner { get; }
+    internal int HorizonTurns { get; }
     internal IReadOnlyList<SuefProvincialInvestmentRankRow> Alternatives { get; }
     internal SuefProvincialInvestmentCandidate? Selected { get; }
     internal int QuoteCount { get; }
@@ -96,11 +97,11 @@ internal sealed class SuefProvincialInvestmentRanking
 
     internal SuefProvincialInvestmentRanking(SuefConsecutiveEconomicSession session,CivilizationId owner,
         IReadOnlyList<SuefProvincialInvestmentRankRow> alternatives,BigInteger marginScaled,
-        int quotes,long checks,int quoteBound,long checkBound,int captures,long pairs,long locations)
+        int quotes,long checks,int quoteBound,long checkBound,int captures,long pairs,long locations,int horizonTurns=2)
     {
         _session=session;_opening=session.Current;
         _accepted=session.LatestAccepted??throw new InvalidOperationException("Require accepted investment ranking opening.");
-        Owner=owner;Alternatives=Array.AsReadOnly(alternatives.ToArray());
+        Owner=owner;HorizonTurns=horizonTurns;Alternatives=Array.AsReadOnly(alternatives.ToArray());
         Selected=Alternatives.FirstOrDefault(a=>!a.IntroducesOwnZeroH && a.IncrementalCashScaled>marginScaled)?.Candidate;
         QuoteCount=quotes;BuyerChecks=checks;QuoteBound=quoteBound;BuyerCheckBound=checkBound;
         ConditionalCaptures=captures;ConditionalPairs=pairs;ConditionalGraphLocations=locations;
@@ -548,7 +549,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
         SuefConsecutiveEconomicSession session,SuefMultiOwnerTerritorialPaths paths,
         IReadOnlyList<SuefProvincialInvestmentCandidate> candidates,int maxCandidates,
         int maxQuotes,long maxBuyerChecks,int maxOrigins,int maxConditionalCaptures,
-        long maxConditionalPairs,long maxConditionalGraphLocations,BigInteger marginScaled)
+        long maxConditionalPairs,long maxConditionalGraphLocations,BigInteger marginScaled,int horizonTurns=2)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -557,6 +558,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
             marginScaled.Sign<0 || maxOrigins<=0 || maxConditionalCaptures<0 ||
             maxConditionalPairs<0L || maxConditionalGraphLocations<0L)
             throw new ArgumentException("Require bounded investment alternatives and nonnegative margin.");
+        if(horizonTurns is <2 or >8)throw new ArgumentOutOfRangeException(nameof(horizonTurns));
         var opening=session.Current;
         var accepted=session.LatestAccepted;
         _=paths.Read(session);
@@ -571,7 +573,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
                 .Distinct().Count()!=rows.Length)
             throw new ArgumentException("Require unique investment alternatives for one owner.");
         int producers=opening.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
-        int perArm=checked(2*producers);
+        int perArm=checked(horizonTurns*producers);
         int quoteBound=checked(perArm*(rows.Length+1));
         long perArmChecks=checked((long)perArm*paths.Nodes.Count);
         long checkBound=checked(perArmChecks*(rows.Length+1));
@@ -595,28 +597,41 @@ internal static class SuefMultiOwnerTerritorialBaseline
             .ThenBy(c=>c.Draft.Ground[0].MoneyMicro).ThenBy(c=>c.Draft.Spend.Single().Province.Value)
             .ThenBy(c=>c.Builder.Value)
             .Select(c=>(Candidate:c,Work:ValidateLogisticsCandidate(session,paths,c.Draft,c.Builder))).ToArray();
-        var baseline=CompareTwoCloses(session,paths,perArm,perArmChecks);
-        int quotes=baseline.QuoteCount,actualCaptures=0;
-        long checks=baseline.BuyerChecks,pairs=0L,locations=0L;
+        // One full stay trajectory for all alternatives. Retain only
+        // compact results after each invested trajectory is compared.
+        SuefMultiOwnerTerritorialReading[] ProjectArm(SuefProvincialInvestmentCandidate? candidate=null,
+            ulong work=0UL,SuefMultiOwnerTerritorialPaths? conditional=null)
+        {
+            var tail=new List<SuefMultiOwnerTerritorialReading>();
+            var draft=candidate?.Draft;
+            var head=ReadHorizon(CompareCore(session,paths,perArm,perArmChecks,true,
+                investment:draft?.Productive.SingleOrDefault(),builder:candidate?.Builder,builderWork:checked((uint)work),
+                road:draft?.Ground.SingleOrDefault(),conditionalPaths:conditional,
+                additionalCloses:horizonTurns-2,continuation:tail));
+            var trajectory=new[]{head.First,head.Second}.Concat(tail).ToArray();
+            if(trajectory.Length!=horizonTurns)throw new InvalidOperationException("Incomplete ranked horizon.");
+            return trajectory;
+        }
+        var baseline=ProjectArm();
+        int quotes=baseline.Sum(t=>t.QuoteCount),actualCaptures=0;
+        long checks=baseline.Sum(t=>t.BuyerChecks),pairs=0L,locations=0L;
         var alternatives=new List<SuefProvincialInvestmentRankRow>();
-        void Add(SuefProvincialInvestmentCandidate candidate,ulong work,SuefMultiOwnerTwoCloseReading alternative,
-            BigInteger operating,BigInteger cash,bool zeroH)
+        void Add(SuefProvincialInvestmentCandidate candidate,ulong work,SuefMultiOwnerTerritorialPaths? conditional=null)
         {
-            quotes=checked(quotes+alternative.QuoteCount);
-            checks=checked(checks+alternative.BuyerChecks);
-            alternatives.Add(new(candidate,work,operating,cash,zeroH));
+            var alternative=ProjectArm(candidate,work,conditional);
+            BigInteger operating=BigInteger.Zero;
+            bool zeroH=false;
+            for(int i=0;i<horizonTurns;i++)
+            {
+                operating+=alternative[i].OperatingResultsScaled[owner]-baseline[i].OperatingResultsScaled[owner];
+                zeroH|=baseline[i].Nutrition.Records.Where(h=>h.Owner==owner && h.EfficiencyMicro.Sign>0)
+                    .Any(h=>alternative[i].Nutrition.Records.Single(n=>n.Worker==h.Worker).EfficiencyMicro.IsZero);
+            }
+            quotes=checked(quotes+alternative.Sum(t=>t.QuoteCount));
+            checks=checked(checks+alternative.Sum(t=>t.BuyerChecks));
+            alternatives.Add(new(candidate,work,operating,operating-candidate.Draft.FundingScaled,zeroH));
         }
-        foreach(var entry in productive)
-        {
-            var candidate=entry.Candidate;
-            var funding=candidate.Draft.Productive[0];
-            var alternative=ReadHorizon(CompareCore(session,paths,perArm,perArmChecks,true,
-                investment:funding,builder:candidate.Builder,builderWork:checked((uint)entry.Work)));
-            var forecast=new SuefProvincialProductiveForecast(funding,candidate.Builder,entry.Work,
-                baseline,alternative,checked(2*perArm),checked(2*perArmChecks));
-            Add(candidate,entry.Work,alternative,forecast.IncrementalOperatingResultScaled,
-                forecast.IncrementalCashScaled,forecast.IntroducesOwnZeroH);
-        }
+        foreach(var entry in productive)Add(entry.Candidate,entry.Work);
         foreach(var group in roads.GroupBy(c=>c.Candidate.Draft.Ground[0]))
         {
             var road=group.Key;
@@ -627,16 +642,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
             actualCaptures=checked(actualCaptures+1);
             pairs=checked(pairs+conditional.PairCount);
             locations=checked(locations+conditional.GraphLocations);
-            foreach(var entry in group)
-            {
-                var candidate=entry.Candidate;
-                var alternative=ReadHorizon(CompareCore(session,paths,perArm,perArmChecks,true,
-                    builder:candidate.Builder,builderWork:checked((uint)entry.Work),road:road,conditionalPaths:conditional));
-                var forecast=new SuefProvincialLogisticsForecast(road,candidate.Builder,entry.Work,
-                    baseline,alternative,conditional,checked(2*perArm),checked(2*perArmChecks));
-                Add(candidate,entry.Work,alternative,forecast.IncrementalOperatingResultScaled,
-                    forecast.IncrementalCashScaled,forecast.IntroducesOwnZeroH);
-            }
+            foreach(var entry in group)Add(entry.Candidate,entry.Work,conditional);
         }
         // Stable order only breaks exact financial ties; no category bonus.
         var ranked=alternatives.OrderByDescending(a=>a.IncrementalCashScaled).ToArray();
@@ -645,7 +651,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
             !ReferenceEquals(accepted,session.LatestAccepted))
             throw new InvalidOperationException("Joint investment ranking violated opening or work bounds.");
         return new(session,owner,ranked,marginScaled,quotes,checks,quoteBound,checkBound,
-            actualCaptures,pairs,locations);
+            actualCaptures,pairs,locations,horizonTurns);
     }
 
     private static SuefMultiOwnerTwoCloseReading ReadHorizon(
