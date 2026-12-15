@@ -1,0 +1,9 @@
+# REC-TPD6C — Multi-owner stationary baseline
+
+Base #1317 6eb98afc07fa19bfdc6a3a376d17c5a014cfdc4f: four green workflows, 7/7 selected tests. The prior rate capture is homologated within its bounded zero-toll profile; the focused summary does not expose a positive remote-sales count.
+
+Reuse the exact native persistent temporal projector with one full stationary slice per actual resident and the installed-demand projection. Feed its canonical market inputs into the detached multi-owner commodity solver in native lot order, using seller-specific frozen routes. Filter the path matrix to actual positive demand destinations for each commodity; no synthetic demand. Bound technical quotes by productive worker count and buyer checks by productive workers times physical destinations. Require an accepted stationary opening, no carried travel, pending construction or automatic activity changes, maintenance settlement, canonical primary catalog and unit cargo. The snapshot remains session/publication-bound and rate-only (no external tolls).
+
+Validate against the next native close already present in the two-owner fixture, comparing exact demand and supply rows, per-shipment identities, quantities, gross, physical freight, seller taxes and net, per-owner receipt price/maintenance, and operating results. Reject stale opening and inadequate work budgets. No new native closes or world generation; no authoritative writes or new territorial sharing rights.
+
+The result is an unchanged one-close laboratory baseline, not yet a counterfactual occupation comparison, multi-close nutrition forecast or live planner. Positive international-trade coverage is not guaranteed by the existing fixture; record the actual remote-sales count before claiming such calibration. Subsequent gates: positive foreign trade calibration where needed, toll attribution, nutrition and counterfactual occupation planning. CI pending; no merge.
