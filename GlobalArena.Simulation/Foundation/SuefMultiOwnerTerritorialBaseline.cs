@@ -15,7 +15,22 @@ internal sealed record SuefMultiOwnerTwoCloseReading(SuefMultiOwnerTerritorialRe
     internal BigInteger Result(CivilizationId owner)=>First.OperatingResultsScaled[owner]+Second.OperatingResultsScaled[owner];
 }
 
-// Unchanged stationary occupations, not an occupation planner. Reuse the
+internal sealed record SuefMultiOwnerOccupationComparison(SuefLocalOccupationOrder Order,
+    SuefMultiOwnerTwoCloseReading Baseline,SuefMultiOwnerTwoCloseReading Alternative,
+    int QuoteCount,long BuyerChecks,long BuyerCheckBound)
+{
+    internal BigInteger GainScaled=>Alternative.Result(Order.Owner)-Baseline.Result(Order.Owner);
+    // Only the acting civilization's nutrition is a decision constraint;
+    // foreign changes remain visible in the full market evidence.
+    internal bool IntroducesOwnZeroH=>NewZero(Baseline.First,Alternative.First)||
+        NewZero(Baseline.Second,Alternative.Second);
+
+    private bool NewZero(SuefMultiOwnerTerritorialReading old,SuefMultiOwnerTerritorialReading next)
+        =>old.Nutrition.Records.Where(h=>h.Owner==Order.Owner && h.EfficiencyMicro.Sign>0)
+            .Any(h=>next.Nutrition.Records.Single(n=>n.Worker==h.Worker).EfficiencyMicro.IsZero);
+}
+
+// Stationary conditional comparisons, not live orders. Reuse the
 // native temporal projector and canonical lot order; no full market close,
 // state mutation, route search, or hidden player-facing information.
 internal static class SuefMultiOwnerTerritorialBaseline
@@ -27,14 +42,57 @@ internal static class SuefMultiOwnerTerritorialBaseline
     internal static SuefMultiOwnerTwoCloseReading CompareTwoCloses(SuefConsecutiveEconomicSession session,
         SuefMultiOwnerTerritorialPaths paths,int maxQuotes,long maxBuyerChecks)
     {
-        var (first,second)=CompareCore(session,paths,maxQuotes,maxBuyerChecks,true);
-        var next=second??throw new InvalidOperationException("Missing second projected close.");
+        return ReadHorizon(CompareCore(session,paths,maxQuotes,maxBuyerChecks,true));
+    }
+
+    private static SuefMultiOwnerTwoCloseReading ReadHorizon(
+        (SuefMultiOwnerTerritorialReading First,SuefMultiOwnerTerritorialReading? Second) reading)
+    {
+        var first=reading.First;
+        var next=reading.Second??throw new InvalidOperationException("Missing second projected close.");
         return new(first,next,checked(first.QuoteCount+next.QuoteCount),
             checked(first.BuyerChecks+next.BuyerChecks),checked(first.BuyerCheckBound+next.BuyerCheckBound));
     }
 
+    // Compare one explicitly requested occupation against the unchanged
+    // economy. Preflight both full horizons plus the native admission quote.
+    internal static SuefMultiOwnerOccupationComparison CompareOccupation(SuefConsecutiveEconomicSession session,
+        SuefMultiOwnerTerritorialPaths paths,SuefLocalOccupationOrder order,int maxQuotes,long maxBuyerChecks)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(order);
+        _=paths.Read(session);
+        var opening=session.Current;
+        var worker=opening.Workers.Workers.SingleOrDefault(w=>w.Id==order.Worker);
+        if(worker is null || worker.Owner!=order.Owner || worker.TacticalTileId!=order.Node ||
+            worker.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
+            !order.Commodity.IsValid || order.Occupation!=SuefLocalGrowthSurplus.Role(order.Commodity) ||
+            (worker.Activity==PhysicalWorkerActivity.Producing && worker.Commodity==order.Commodity))
+            throw new ArgumentException("Require a different primary occupation of an actual own stationary resident.");
+        if(session.LatestAccepted is not { } prior || !prior.Witness.Settlement.Demand.Commodities.Contains(order.Commodity) ||
+            session.CurrentProvider.PrimaryProduction is not { } primary)
+            throw new InvalidOperationException("Require configured primary commodity.");
+        int producers=opening.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+        int alternativeProducers=checked(producers+(worker.Activity==PhysicalWorkerActivity.Other?1:0));
+        int quoteBound=checked(1+2*producers+2*alternativeProducers);
+        long checkBound=checked(2L*(producers+alternativeProducers)*paths.Nodes.Count);
+        if(maxQuotes<quoteBound || maxBuyerChecks<checkBound)
+            throw new InvalidOperationException("Occupation comparison budget exceeded.");
+        // Match the authoritative local occupation admission without
+        // applying an order, altering census or publishing anything.
+        if(primary.QuoteWithCapital(opening,order.Owner,order.Node,order.Occupation,order.Commodity).WholeTurnOutput==0UL)
+            throw new InvalidOperationException("No viable local productive output for the requested commodity.");
+        var baseline=CompareTwoCloses(session,paths,2*producers,2L*producers*paths.Nodes.Count);
+        var alternative=ReadHorizon(CompareCore(session,paths,2*alternativeProducers,
+            2L*alternativeProducers*paths.Nodes.Count,true,order));
+        return new(order,baseline,alternative,checked(1+baseline.QuoteCount+alternative.QuoteCount),
+            checked(baseline.BuyerChecks+alternative.BuyerChecks),checkBound);
+    }
+
     private static (SuefMultiOwnerTerritorialReading First,SuefMultiOwnerTerritorialReading? Second) CompareCore(
-        SuefConsecutiveEconomicSession session,SuefMultiOwnerTerritorialPaths paths,int maxQuotes,long maxBuyerChecks,bool twoCloses)
+        SuefConsecutiveEconomicSession session,SuefMultiOwnerTerritorialPaths paths,int maxQuotes,long maxBuyerChecks,
+        bool twoCloses,SuefLocalOccupationOrder? order=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -62,7 +120,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
         if(items.Length!=20 || primary.Minerals is null ||
             items.Any(i=>prior.Witness.CyclePolicy.Cargo.CargoMicro(i,1_000_000UL)!=1_000_000UL))
             throw new InvalidOperationException("Require complete unit-cargo catalog.");
-        int quotes=people.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+        int quotes=people.Count(w=>w.Activity==PhysicalWorkerActivity.Producing || w.Id==order?.Worker);
         // Each productive worker yields at most one lot in one commodity.
         // Every lot can inspect at most the complete set of physical nodes.
         long bound=checked((long)quotes*paths.Nodes.Count);
@@ -82,9 +140,35 @@ internal static class SuefMultiOwnerTerritorialBaseline
         if(!foods.All(items.Contains) || installed.Any(d=>foods.Contains(d.Commodity)))
             throw new InvalidOperationException("Require resident-only six-crop nutrition demand.");
         var timeline=people.Select(w=>new FoundationPersistentWorkerSlice(w.Id,w.TacticalTileId!.Value,
-            0U,1_000_000U,w.Activity,w.Occupation!.Value,null)).ToArray();
-        var temporal=FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening,timeline,demand,
-            retainWorkerDemand:provider.InventoryDemand is not null,suefProduction:primary,territorial:projection);
+            0U,1_000_000U,w.Id==order?.Worker?PhysicalWorkerActivity.Producing:w.Activity,
+            w.Id==order?.Worker?order!.Occupation:w.Occupation!.Value,null)).ToArray();
+        var workers=people.ToDictionary(w=>w.Id);
+        var uses=timeline.Where(t=>t.Activity==PhysicalWorkerActivity.Producing).Select(t=>
+            new FoundationTerritorialProductiveUse(t.Worker,workers[t.Worker].Owner,t.Node,t.Occupation,
+                t.Worker==order?.Worker?order!.Commodity:workers[t.Worker].Commodity,t.DurationMicro)).ToArray();
+        var loads=FoundationTerritorialProductionLoads.FromUses(projection.Policy,uses);
+        FoundationTemporalEconomicTurnInputs temporal;
+        if(order is null)
+            temporal=FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening,timeline,demand,
+                retainWorkerDemand:provider.InventoryDemand is not null,suefProduction:primary,territorial:projection);
+        else
+        {
+            // Project real resident presence with the requested activity
+            // and role. Supply uses the same close-wide load and opening H
+            // law, with only the chosen worker's commodity overridden.
+            var slices=timeline.Select(t=>new FoundationWorkerTemporalNodeSlice(t.Worker,t.Node,t.DurationMicro,
+                t.Activity==PhysicalWorkerActivity.Producing?t.DurationMicro:0U,t.Activity,t.Occupation)).ToArray();
+            var presence=FoundationPhysicalPresenceDemographicProjector.Project(opening,slices,demand,
+                retainWorkerDemand:provider.InventoryDemand is not null);
+            var production=uses.Select(u=>
+            {
+                var quote=primary.QuoteTerritorial(opening,u.Owner,u.Node,u.Occupation,u.Item,projection,loads);
+                return new FoundationTemporalPhysicalProduction(u.Worker,u.Owner,u.Node,u.Item,checked((uint)u.EffortMicro),
+                    FoundationTemporalEconomicTurnProjector.ResolveProducedGoods(opening,workers[u.Worker],
+                        quote.WholeTurnOutput,u.EffortMicro),u.Occupation);
+            }).ToArray();
+            temporal=new FoundationTemporalEconomicTurnInputs(presence,slices,production);
+        }
         var taxes=prior.Witness.Settlement.TaxRates.ToDictionary(t=>t.Civilization,t=>t.GrossRevenueBasisPoints);
         SuefMultiOwnerTerritorialReading Close(FoundationTemporalEconomicTurnInputs projected,ulong cycle)
         {
@@ -142,14 +226,12 @@ internal static class SuefMultiOwnerTerritorialBaseline
         // Freeze technical stock, demand and seller routes at the accepted
         // opening. Only H changes. Requote once per productive worker using
         // the same native close-wide pressure and owner-specific asset load.
-        var loads=FoundationTerritorialProductionLoads.FromCalendar(projection.Policy,people,timeline);
         var h=first.Nutrition.Records.ToDictionary(row=>row.Worker,row=>row.EfficiencyMicro);
-        var workers=people.ToDictionary(w=>w.Id);
         var nextProduction=temporal.Production.Select(p=>
         {
             var worker=workers[p.Worker];
-            var quote=primary.QuoteTerritorial(opening,worker.Owner,p.Node,worker.Occupation!.Value,
-                worker.Commodity,projection,loads);
+            var quote=primary.QuoteTerritorial(opening,worker.Owner,p.Node,p.SliceOccupation!.Value,
+                p.Commodity,projection,loads);
             return p with {ProducedMicro=checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(
                 quote.WholeTurnOutput,p.EffortMicro,h[p.Worker]))};
         }).ToArray();
