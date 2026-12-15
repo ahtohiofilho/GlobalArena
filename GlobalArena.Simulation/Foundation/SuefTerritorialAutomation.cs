@@ -12,7 +12,7 @@ internal sealed record SuefTerritorialAutomationRequest(CivilizationId Owner,int
 internal enum SuefTerritorialAutomationTrigger
 {
     None=0, FirstAcceptedClose=1, IdleResident=2, WorkforceChanged=4,
-    SharedEconomicEvent=8, NutritionChanged=16, PlanningInputsChanged=32
+    SharedEconomicEvent=8, NutritionChanged=16, PlanningInputsChanged=32, PendingSweep=64
 }
 
 internal enum SuefTerritorialAutomationStatus
@@ -23,7 +23,62 @@ internal enum SuefTerritorialAutomationStatus
 internal sealed record SuefTerritorialAutomationReceipt(SuefFirstEconomicPublication Publication,
     SuefTerritorialAutomationStatus Status,SuefTerritorialAutomationTrigger Triggers,
     SuefMultiOwnerSequentialPlan? Plan,IReadOnlyList<SuefLocalOccupationOrder> SubmittedAutomaticOrders,
-    SuefTerritorialBudgetLimit? BudgetLimit=null);
+    SuefTerritorialBudgetLimit? BudgetLimit=null,
+    int RemainingCandidates=0);
+
+// Noncanonical, per-owner host scheduling only. Never retain market
+// evidence or orders across accepted openings. Drain a finite sweep
+// before replenishing it, even if the same idle resident persists.
+internal sealed class SuefTerritorialAutomationSweep
+{
+    private readonly PhysicalWorkerId[] _remaining;
+    private readonly bool _refresh;
+    internal static SuefTerritorialAutomationSweep Empty { get; }=new(Array.Empty<PhysicalWorkerId>(),false);
+    internal int RemainingCount=>_remaining.Length;
+
+    private SuefTerritorialAutomationSweep(PhysicalWorkerId[] remaining,bool refresh)
+    {
+        _remaining=remaining;_refresh=refresh;
+    }
+
+    internal SuefTerritorialAutomationSweep RequestRefresh()=>new(_remaining,true);
+
+    internal (SuefTerritorialAutomationSweep Sweep,PhysicalWorkerId[] Candidates,
+        SuefTerritorialAutomationTrigger Triggers) Select(
+        IReadOnlyList<(PhysicalWorkerId Worker,bool Idle)> eligible,int maxCandidates,
+        SuefTerritorialAutomationTrigger events)
+    {
+        if(maxCandidates<=0 || eligible.Select(w=>w.Worker).Distinct().Count()!=eligible.Count)
+            throw new ArgumentException("Require unique eligible residents and positive candidate cap.");
+        var ordered=eligible.OrderBy(w=>w.Idle?0:1).ThenBy(w=>w.Worker.Value).Select(w=>w.Worker).ToArray();
+        var pending=_remaining.ToHashSet();
+        var remaining=ordered.Where(pending.Contains).ToArray();
+        bool continuation=remaining.Length!=0 || _refresh;
+        bool refresh=_refresh;
+        if(remaining.Length==0)
+        {
+            if(events==SuefTerritorialAutomationTrigger.None && !refresh)
+                return (Empty,Array.Empty<PhysicalWorkerId>(),events);
+            remaining=ordered;
+            refresh=false;
+        }
+        else if((events & ~SuefTerritorialAutomationTrigger.IdleResident)!=SuefTerritorialAutomationTrigger.None)
+        {
+            // A new material event can request another sweep, but never
+            // put already assessed workers ahead of this sweep's tail.
+            refresh=true;
+        }
+        if(continuation)events|=SuefTerritorialAutomationTrigger.PendingSweep;
+        return (new(remaining,refresh),remaining.Take(maxCandidates).ToArray(),events);
+    }
+
+    internal SuefTerritorialAutomationSweep Complete(IReadOnlyList<PhysicalWorkerId> evaluated)
+    {
+        if(evaluated.Count==0 || !_remaining.Take(evaluated.Count).SequenceEqual(evaluated))
+            throw new InvalidOperationException("Require the exact evaluated sweep prefix.");
+        return new(_remaining.Skip(evaluated.Count).ToArray(),_refresh);
+    }
+}
 
 // Only explicit preflight budget failures may defer automatic planning.
 // Invariant, arithmetic, policy and native publication errors must surface.
