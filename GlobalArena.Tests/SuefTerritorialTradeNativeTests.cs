@@ -1441,8 +1441,14 @@ public sealed class SuefTerritorialTradeNativeTests
         Assert.Throws<InvalidOperationException>(()=>profitableSession.AdvanceWithProvincialInvestmentPlanning(
             coordinatedOccupation,commands,planningRequest with {MaxQuotes=7}));
         Assert.Same(profitableOpening.State,profitableSession.Current);
-        var profitableCoordinated=profitableSession.AdvanceWithProvincialInvestmentPlanning(
-            coordinatedOccupation,commands,planningRequest);
+        Assert.True(profitableSession.DetectProvincialInvestmentReview(owner)
+            .HasFlag(SuefTerritorialAutomationTrigger.FirstAcceptedClose));
+        Assert.True(profitableSession.DetectProvincialInvestmentReview(owner,true)
+            .HasFlag(SuefTerritorialAutomationTrigger.PlanningInputsChanged));
+        int investmentPreparations=0;
+        var profitableCoordinated=profitableSession.AdvanceWithProvincialInvestmentReview(
+            coordinatedOccupation,commands,owner,()=>{investmentPreparations++;return planningRequest;});
+        Assert.Equal(1,investmentPreparations);
         Assert.Equal(SuefProvincialInvestmentExecutionStatus.Submitted,profitableCoordinated.InvestmentStatus);
         Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,profitableCoordinated.Occupation.Status);
         Assert.Null(profitableCoordinated.Occupation.Plan);
