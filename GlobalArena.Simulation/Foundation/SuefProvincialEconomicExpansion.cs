@@ -251,7 +251,7 @@ internal sealed record SuefProvincialExpansionScheduledTurn(
 
 internal enum SuefProvincialExpansionTurnStatus
 {
-    ExplicitOrders,Disabled,UnsupportedOpening,CommitmentAdvanced,CommitmentDeferred,Ranked
+    ExplicitOrders,Disabled,UnsupportedOpening,CommitmentAdvanced,CommitmentDeferred,Ranked,CadenceDeferred
 }
 internal sealed record SuefProvincialExpansionTurn(SuefProvincialExpansionTurnStatus Status,
     SuefFirstEconomicPublication Publication,SuefProvincialExpansionRanking? Ranking,
