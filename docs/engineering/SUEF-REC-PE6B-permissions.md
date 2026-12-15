@@ -1,0 +1,5 @@
+# REC-PE6B — provincial expansion permissions
+
+Add explicit manual, bare and funded expansion modes. The existing civilization investment policy supplies local and aggregate per-submission caps and cash reserve; no new treasury. Manual commitments and disabled automation return without consuming a turn. Combined review requires both investment permissions, both requested sizes within shared caps and adequate cash/work budget; otherwise fall back to bare native review if budget allows. No standalone funded permission path yet: intentionally conservative. Existing resident-only investment draft cannot reserve unoccupied destination; native colonization comparison validates destination. This is an explicit kernel seam, not persistent UI/host automation. Tests cover manual priority, aggregate cap, overflow, bare fallback and budget refusal. Funded integration fixture and continuation hardening remain required.
+
+CI: SuefProvincialEconomicExpansionTests, SuefMatchedColonizationTests. Skip Godot, depth and cross-platform state hash execution: respective contracts unchanged. No merge.

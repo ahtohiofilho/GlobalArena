@@ -23,6 +23,12 @@ internal sealed record SuefProvincialEconomicExpansionReceipt(
 // above the same explicit margin are both required.
 internal static class SuefProvincialEconomicExpansion
 {
+    internal static bool FitsInvestmentLimit(ulong ground,ulong productive,ulong provinceLimit,ulong ownerLimit)
+    {
+        var total=(BigInteger)ground+productive;
+        return ground>0UL && productive>0UL && total<=provinceLimit && total<=ownerLimit;
+    }
+
     internal static bool CanArriveWithin(ulong durationMicro,int horizonTurns)
     {
         if(horizonTurns is <1 or >4)throw new ArgumentOutOfRangeException(nameof(horizonTurns));
@@ -155,3 +161,9 @@ internal sealed record SuefProvincialExpansionInvestmentExecution(SuefProvincial
 internal enum SuefProvincialExpansionContinuationStatus { Deferred,Complete,Advanced }
 internal sealed record SuefProvincialExpansionContinuation(SuefProvincialExpansionContinuationStatus Status,
     SuefFirstEconomicPublication? Publication);
+
+internal enum SuefProvincialExpansionMode { Manual,Bare,WithInvestments }
+internal sealed record SuefProvincialExpansionPermission(StrategicCellId Province,SuefProvincialExpansionMode Mode);
+internal enum SuefProvincialExpansionAutomationStatus { Deferred,BudgetLimited,BareReviewed,InvestmentReviewed }
+internal sealed record SuefProvincialExpansionAutomationReceipt(SuefProvincialExpansionAutomationStatus Status,
+    SuefProvincialEconomicExpansionReceipt? Bare,SuefProvincialExpansionInvestmentExecution? Investment);

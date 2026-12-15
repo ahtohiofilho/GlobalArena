@@ -113,6 +113,31 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(4,limited.QuoteBound);
         Assert.Equal(accepted.Hash,session.LatestAccepted!.Hash);
         var comparison=session.CompareAdjacentColonization(step,4);
+        var allowed=new SuefProvincialInvestmentPolicy(owner,new[]{
+            new SuefProvincialInvestmentPermission(founder.CellId,true,true,1UL)},1UL,0UL);
+        var manual=new SuefProvincialExpansionPermission(founder.CellId,SuefProvincialExpansionMode.Manual);
+        var enabled=manual with {Mode=SuefProvincialExpansionMode.WithInvestments};
+        var permissionSession=session.ForkForDiagnostics();
+        var off=permissionSession.AdvanceWithPermittedProvincialExpansion(discoveryPolicy,manual,allowed,step,
+            founder.Id,productiveTarget,1UL,1UL,20);
+        Assert.Equal(SuefProvincialExpansionAutomationStatus.Deferred,off.Status);
+        var manualPriority=permissionSession.AdvanceWithPermittedProvincialExpansion(discoveryPolicy,enabled,allowed,step,
+            founder.Id,productiveTarget,1UL,1UL,20,true);
+        Assert.Equal(SuefProvincialExpansionAutomationStatus.Deferred,manualPriority.Status);
+        var capped=permissionSession.AdvanceWithPermittedProvincialExpansion(discoveryPolicy,enabled,allowed,step,
+            founder.Id,productiveTarget,1UL,1UL,7);
+        Assert.Equal(SuefProvincialExpansionAutomationStatus.BudgetLimited,capped.Status);
+        Assert.Same(accepted.State,permissionSession.Current);
+        var fallback=permissionSession.AdvanceWithPermittedProvincialExpansion(discoveryPolicy,enabled,allowed,step,
+            founder.Id,productiveTarget,1UL,1UL,20);
+        Assert.Equal(SuefProvincialExpansionAutomationStatus.BareReviewed,fallback.Status);
+        Assert.Null(fallback.Investment);
+        Assert.NotNull(fallback.Bare);
+        Assert.Equal(accepted.State.Constructions.Projects.Count,permissionSession.Current.Constructions.Projects.Count);
+        Assert.Equal(accepted.State.ProductiveInfrastructure.Projects.Count,permissionSession.Current.ProductiveInfrastructure.Projects.Count);
+        Assert.True(SuefProvincialEconomicExpansion.FitsInvestmentLimit(1,2,3,4));
+        Assert.False(SuefProvincialEconomicExpansion.FitsInvestmentLimit(1,2,4,2));
+        Assert.False(SuefProvincialEconomicExpansion.FitsInvestmentLimit(ulong.MaxValue,1,ulong.MaxValue,ulong.MaxValue));
         var deniedSession=session.ForkForDiagnostics();
         var denied=deniedSession.AdvanceWithProvincialExpansionInvestment(discoveryPolicy,step,
             founder.Id,productiveTarget,1UL,1UL,BigInteger.Zero,19);
