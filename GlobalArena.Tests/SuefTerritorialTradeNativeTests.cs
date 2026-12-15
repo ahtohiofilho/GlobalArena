@@ -556,6 +556,70 @@ public sealed class SuefTerritorialTradeNativeTests
             threeActual.State.HumanEfficiency!.ReadProductionEfficiency(
                 threeActual.State.Workers.Workers.Single(w=>w.Id==d.Worker),threeActual.State.Revision)));
         _output.WriteLine($"TPD5C markets={threePaths.Nodes.Count} arms={three.Options.Count} quotes={three.QuoteCount} checks={three.BuyerChecks} bound={three.BuyerCheckBound} forecast_first_result={firstForecast.OperatingResultScaled} actual_first_result={threeFinance.ObservedOperatingResultScaled!.Value} max_h_error={hError} native_supply_demand_exact=true");
+        // Separate diagnostic session on the existing two-market census:
+        // two eligible parents at the founder tile, one at the supplier.
+        // Use a small explicit price to isolate weighting and affordability
+        // without altering the production candidate or injecting cash.
+        var growthProvider=new SuefBoundNaturalLogistics(geography,rules.Logistics,primaryProduction:primary,
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1UL),inventoryDemand:rules.InventoryDemand,
+            settleExperimentalMaintenance:true,territorialProduction:projection);
+        var growthSession=new SuefConsecutiveEconomicSession(idleGenesis,rules.Time,growthProvider,rules.Settlement,rules.Cycle);
+        var growthOpening=growthSession.Advance(commands);
+        var growthPaths=growthSession.CaptureTerritorialPaths(owner,2,2L,int.MaxValue);
+        var growthForecast=SuefTerritorialGrowthPreview.Compare(growthSession,growthPaths,owner,3,200,20000L);
+        var projectedParentH=SuefTerritorialNetworkPreview.Compare(growthSession,growthPaths,owner,node,founder.Id,21,3200L)
+            .Options[0].First.Diets.ToDictionary(d=>d.Worker,d=>d.EfficiencyMicro);
+        Assert.Equal(3,growthForecast.ParentCount);
+        Assert.Equal(2,growthForecast.Cohorts.Where(c=>c.Node==node).Sum(c=>c.ParentCount));
+        Assert.Equal(1,growthForecast.Cohorts.Where(c=>c.Node==source).Sum(c=>c.ParentCount));
+        Assert.Equal(2,growthForecast.Cohorts.Select(c=>c.Node).Distinct().Count());
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),growthForecast.PurchaseCostScaled);
+        BigInteger totalWeighted=growthForecast.Cohorts.Aggregate(BigInteger.Zero,
+            (sum,c)=>sum+c.ParentCount*c.IncrementalScaled);
+        var weightedMean=BigInteger.DivRem(totalWeighted,3,out var weightedRemainder);
+        if(weightedRemainder.Sign<0) weightedMean-=BigInteger.One;
+        Assert.Equal(weightedMean,growthForecast.ExpectedIncrementalScaled);
+        Assert.Equal(weightedMean-growthForecast.PurchaseCostScaled,growthForecast.ExpectedNetAfterPurchaseScaled);
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialGrowthPreview.Compare(growthSession,growthPaths,
+            owner,1,200,20000L));
+        Assert.Same(growthOpening.State,growthSession.Current);
+        Assert.Single(growthSession.Accepted);
+        var growthControl=new SuefConsecutiveEconomicSession(idleGenesis,rules.Time,growthProvider,rules.Settlement,rules.Cycle);
+        Assert.Equal(growthOpening.Hash,growthControl.AdvanceVerified(growthOpening.Witness).Hash);
+        var controlPurchaseClose=growthControl.Advance(commands);
+        var purchasedClose=growthSession.Advance(commands,growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL)});
+        BigInteger GrowthResult(SuefFirstEconomicPublication close)=>close.Sustainability!.Finances
+            .Single(f=>f.Owner==owner).OperatingResultScaled;
+        Assert.Equal(GrowthResult(controlPurchaseClose),GrowthResult(purchasedClose));
+        Assert.Equal(growthForecast.PurchaseCostScaled,controlPurchaseClose.State.Treasury.Get(owner).CashScaled-
+            purchasedClose.State.Treasury.Get(owner).CashScaled);
+        var actualChild=purchasedClose.State.Workers.Workers.Single(w=>w.Id.Value>idle.Id.Value);
+        var actualBirthNode=actualChild.TacticalTileId!.Value;
+        var actualBirthH=purchasedClose.State.HumanEfficiency!.ReadProductionEfficiency(actualChild,purchasedClose.State.Revision);
+        // Identify the precomputed cohort by the actual drawn parent
+        // and that parent's PRE-purchase projected H, not observed H.
+        var actualParent=Assert.Single(Assert.Single(purchasedClose.Witness.GrowthReservations).Parents);
+        Assert.Equal(actualParent.Node,actualBirthNode);
+        // The actual common-close parent diet is inherited exactly.
+        Assert.Equal(purchasedClose.State.HumanEfficiency.ReadProductionEfficiency(
+            purchasedClose.State.Workers.Workers.Single(w=>w.Id==actualParent.Worker),purchasedClose.State.Revision),actualBirthH);
+        var chosenCohort=growthForecast.Cohorts.Single(c=>c.Node==actualBirthNode &&
+            c.InheritedH==projectedParentH[actualParent.Worker]);
+        var childOrders=chosenCohort.Item is { } childItem?new[]{
+            new SuefLocalOccupationOrder(owner,actualChild.Id,actualBirthNode,SuefLocalGrowthSurplus.Role(childItem),childItem)}
+            :Array.Empty<SuefLocalOccupationOrder>();
+        var growthFirst=growthSession.Advance(commands,occupationOrders:childOrders);
+        var growthSecond=growthSession.Advance(commands);
+        var noGrowthFirst=growthControl.Advance(commands);
+        var noGrowthSecond=growthControl.Advance(commands);
+        var actualGrowthIncrement=GrowthResult(growthFirst)+GrowthResult(growthSecond)-
+            GrowthResult(noGrowthFirst)-GrowthResult(noGrowthSecond);
+        Assert.Equal(actualGrowthIncrement-growthForecast.PurchaseCostScaled,
+            growthSession.Current.Treasury.Get(owner).CashScaled-growthControl.Current.Treasury.Get(owner).CashScaled);
+        Assert.Equal(4,growthSession.Current.Workers.Workers.Count);
+        Assert.Equal(3,growthControl.Current.Workers.Workers.Count);
+        Assert.Equal(growthSession.Current.Revision,growthControl.Current.Revision);
+        _output.WriteLine($"TPD5K parents={growthForecast.ParentCount} cohorts={growthForecast.Cohorts.Count} nodes=2 founder_parents=2 supplier_parents=1 quotes={growthForecast.QuoteCount} checks={growthForecast.BuyerChecks} expected_incremental={growthForecast.ExpectedIncrementalScaled} realized_node={actualBirthNode.FineStrategicCellId.Value} predicted_h={chosenCohort.InheritedH} actual_h={actualBirthH} conditional_incremental={chosenCohort.IncrementalScaled} realized_incremental={actualGrowthIncrement} conditional_error={BigInteger.Abs(chosenCohort.IncrementalScaled-actualGrowthIncrement)}");
         Assert.Same(opening,genesis.Current);
         Assert.Equal(0UL,opening.Revision);
     }
