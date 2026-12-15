@@ -85,6 +85,51 @@ internal sealed class SuefPlayerSession
     private SuefProvincialExpansionSchedule? _expansionSchedule;
     private SuefStrategicExpansionCommitment? _strategicCommitment;
 
+    // Player-facing provincial permission. Resolve the province from an
+    // actual own resident, not from a hidden or caller-selected region ID.
+    internal (StrategicCellId Province,SuefProvincialExpansionMode Mode,ulong Limit,ulong Reserve)
+        ReadHumanProvinceExpansion(PhysicalWorkerId worker)
+    {
+        RequireOpening();
+        if(_session.CurrentProvider.TerritorialProduction is null || _expansionRoster is null)
+            throw new InvalidOperationException("Provincial automation requires the integrated territorial profile.");
+        var resident=_opening.Workers.Workers.SingleOrDefault(w=>w.Id==worker && w.Owner==Owner)
+            ??throw new ArgumentException("Select an owned worker in the province.");
+        var current=_expansionRoster.SingleOrDefault(r=>r.Policy.Owner==Owner && r.Policy.Province==resident.CellId);
+        return (resident.CellId,current?.Permission.Mode??SuefProvincialExpansionMode.Manual,
+            current?.InvestmentPolicy?.MaxMoneyMicro??0UL,current?.InvestmentPolicy?.MinimumCashReserveMoneyMicro??0UL);
+    }
+
+    internal void SetHumanProvinceExpansion(PhysicalWorkerId worker,SuefProvincialExpansionMode mode,
+        ulong limitMoneyMicro=0UL,ulong reserveMoneyMicro=0UL)
+    {
+        var current=ReadHumanProvinceExpansion(worker);
+        if(!Enum.IsDefined(mode) ||
+            (mode==SuefProvincialExpansionMode.WithInvestments?limitMoneyMicro<2UL:
+                limitMoneyMicro!=0UL || reserveMoneyMicro!=0UL))
+            throw new ArgumentException("Choose manual, bare, or an explicit investment limit of at least two micro-units.");
+        var scope=new SuefProvincialExpansionScope(Owner,current.Province);
+        var roster=_expansionRoster!;
+        // A manual scope remains present if already configured, so the
+        // existing scheduler can pause rather than discard funded work.
+        if(mode==SuefProvincialExpansionMode.Manual && !roster.Any(r=>SuefProvincialExpansionScope.From(r)==scope))
+            return;
+        SuefProvincialInvestmentPolicy? permission=null;
+        SuefProvincialExpansionInvestmentSizes? sizes=null;
+        if(mode==SuefProvincialExpansionMode.WithInvestments)
+        {
+            permission=new(Owner,new[]{new SuefProvincialInvestmentPermission(current.Province,true,true,limitMoneyMicro)},
+                limitMoneyMicro,reserveMoneyMicro);
+            ulong ground=limitMoneyMicro/2UL;
+            sizes=new(ground,limitMoneyMicro-ground,20);
+        }
+        var request=new SuefProvincialExpansionTurnRequest(
+            new(Owner,current.Province,4,BigInteger.Zero),new(current.Province,mode),
+            100,3,96,1536L,16,1024L,10_000_000L,InvestmentPolicy:permission,InvestmentSizes:sizes);
+        ConfigureCollectiveProvincialExpansion(roster.Where(r=>SuefProvincialExpansionScope.From(r)!=scope)
+            .Append(request).OrderBy(r=>r.Policy.Owner.Value).ThenBy(r=>r.Policy.Province.Value).ToArray());
+    }
+
     // Explicit trusted roster configuration, with a single world-wide
     // review slot. Preserve the cursor across edits and retain the funded
     // scope until its native commitment clears.
