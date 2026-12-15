@@ -909,7 +909,17 @@ public sealed class SuefTerritorialTradeNativeTests
             multiSession,occupationPaths,foreign,node,founder.Id,99,160L,BigInteger.Zero));
         Assert.Same(paidActual.State,multiSession.Current);
         Assert.Same(paidActual,multiSession.LatestAccepted);
-        var switchedActual=multiSession.Advance(commands,occupationOrders:new[]{occupationOrder});
+        var deferredOccupationDraft=SuefTerritorialOccupationDraft.Prepare(multiSession,occupationPaths,
+            owner,new[]{founder.Id},103,168L,BigInteger.Zero);
+        Assert.True(deferredOccupationDraft.IsCurrent);
+        Assert.Single(deferredOccupationDraft.Plan.ProposedOrders);
+        var deferredOccupationTurn=multiSession.AdvanceWithTerritorialOccupationDraft(
+            deferredOccupationDraft,commands,occupationOrders:new[]{occupationOrder});
+        Assert.True(deferredOccupationTurn.DeferredForExplicitOrders);
+        Assert.Empty(deferredOccupationTurn.SubmittedAutomaticOrders);
+        Assert.False(deferredOccupationDraft.IsCurrent);
+        var switchedActual=deferredOccupationTurn.Publication;
+        Assert.Equal(new[]{occupationOrder},switchedActual.Witness.OccupationOrders.ToArray());
         var switchForecast=occupationComparison.Alternative.First;
         Assert.Equal(switchedActual.Witness.Demand.ToArray(),switchForecast.Inputs.DemandByCivilization.ToArray());
         Assert.Equal(switchedActual.Witness.Supply.ToArray(),switchForecast.Inputs.SupplyLots.ToArray());
@@ -936,8 +946,13 @@ public sealed class SuefTerritorialTradeNativeTests
             new SuefLocalOccupationOrder(owner,founder.Id,node,SuefLocalGrowthSurplus.Role(selected),selected)});
         var sequentialPaths=sequentialSession.CaptureMultiOwnerTerritorialPaths(2,2L,int.MaxValue);
         var sequentialCandidates=new[]{founder.Id,idle.Id};
-        var sequentialPlan=SuefMultiOwnerTerritorialBaseline.PlanOccupations(sequentialSession,sequentialPaths,
+        var sequentialDraft=SuefTerritorialOccupationDraft.Prepare(sequentialSession,sequentialPaths,
             owner,sequentialCandidates,289,500L,BigInteger.Zero);
+        var sequentialPlan=sequentialDraft.Plan;
+        Assert.True(sequentialDraft.IsCurrent);
+        Assert.Equal(owner,sequentialDraft.Owner);
+        Assert.Throws<ArgumentException>(()=>multiSession.AdvanceWithTerritorialOccupationDraft(sequentialDraft,commands));
+        Assert.Same(switchedActual.State,multiSession.Current);
         Assert.Equal(new[]{idle.Id,founder.Id},sequentialPlan.Steps.Select(p=>p.Ranking.Worker).ToArray());
         Assert.Equal(sequentialPlan.Steps[0].AfterScaled,sequentialPlan.Steps[1].BeforeScaled);
         Assert.Equal(sequentialPlan.Steps[^1].AfterScaled,sequentialPlan.Final.Result(owner));
@@ -988,7 +1003,16 @@ public sealed class SuefTerritorialTradeNativeTests
             sequentialSession,sequentialPaths,owner,new[]{foreignWorker.Id},289,500L,BigInteger.Zero));
         Assert.Same(sequentialOpening.State,sequentialSession.Current);
         Assert.Same(sequentialOpening,sequentialSession.LatestAccepted);
-        var sequentialActual=sequentialSession.Advance(commands,occupationOrders:sequentialPlan.ProposedOrders);
+        Assert.Equal(2,sequentialPlan.ProposedOrders.Count);
+        var sequentialTurn=sequentialSession.AdvanceWithTerritorialOccupationDraft(sequentialDraft,commands);
+        Assert.False(sequentialTurn.DeferredForExplicitOrders);
+        Assert.Equal(sequentialPlan.ProposedOrders.ToArray(),sequentialTurn.SubmittedAutomaticOrders.ToArray());
+        var sequentialActual=sequentialTurn.Publication;
+        Assert.Equal(sequentialPlan.ProposedOrders.OrderBy(o=>o.Worker.Value).ToArray(),
+            sequentialActual.Witness.OccupationOrders.OrderBy(o=>o.Worker.Value).ToArray());
+        Assert.False(sequentialDraft.IsCurrent);
+        Assert.Throws<InvalidOperationException>(()=>sequentialSession.AdvanceWithTerritorialOccupationDraft(sequentialDraft,commands));
+        Assert.Same(sequentialActual.State,sequentialSession.Current);
         Assert.Equal(sequentialActual.Witness.Supply.ToArray(),sequentialPlan.Final.First.Inputs.SupplyLots.ToArray());
         Assert.Equal(sequentialActual.Witness.Demand.ToArray(),sequentialPlan.Final.First.Inputs.DemandByCivilization.ToArray());
         foreach(var sequentialFinance in sequentialActual.Sustainability!.Finances)
@@ -999,7 +1023,7 @@ public sealed class SuefTerritorialTradeNativeTests
             sequentialSession,sequentialPaths,owner,sequentialCandidates,289,500L,BigInteger.Zero));
         _output.WriteLine($"TPD6C quotes={multiBaseline.QuoteCount} checks={multiBaseline.BuyerChecks} bound={multiBaseline.BuyerCheckBound} owners={multiBaseline.OperatingResultsScaled.Count} sales={multiActual.Witness.Lines.Count} exact_native_inputs_receipts_finance=true");
         _output.WriteLine($"TPD6B owners=2 origins={multiPaths.Origins.Count} pairs={multiPaths.PairCount} searches={multiPaths.OriginSearches} admitted_rates={multiRates.Count} native_remote_sales={multiActual.Witness.Lines.Count(l=>l.SourceTile!=l.BuyerTile)}");
-        _output.WriteLine($"TPD5C markets={threePaths.Nodes.Count} arms={three.Options.Count} quotes={three.QuoteCount} checks={three.BuyerChecks} bound={three.BuyerCheckBound} forecast_first_result={firstForecast.OperatingResultScaled} actual_first_result={threeFinance.ObservedOperatingResultScaled!.Value} max_h_error={hError} native_supply_demand_exact=true tpd5k_parents={growthForecast.ParentCount} cohorts={growthForecast.Cohorts.Count} nodes=2 founder_parents=2 supplier_parents=1 quotes={growthForecast.QuoteCount} checks={growthForecast.BuyerChecks} expected_incremental={growthForecast.ExpectedIncrementalScaled} realized_node={actualBirthNode.FineStrategicCellId.Value} predicted_h={chosenCohort.InheritedH} actual_h={actualBirthH} conditional_incremental={chosenCohort.IncrementalScaled} realized_incremental={actualGrowthIncrement} conditional_error={BigInteger.Abs(chosenCohort.IncrementalScaled-actualGrowthIncrement)} tpd6d_international_sales={allInternational.Length} foreign_food_micro={foreignFoodMicro} foreign_fed_h={multiH} multi_owner_quotes={multiBaseline.QuoteCount} multi_owner_checks={multiBaseline.BuyerChecks} multi_owner_exact=true tpd6e_diets={forecastNutrition.Records.Count} nutrition_rows={forecastNutrition.Intake.Count} forecast_imported_h={forecastNutrition.Records.Single(h=>h.Worker==founder.Id).EfficiencyMicro} native_nutrition_exact=true tpd6g_paid_routes={paidTariffs.Count} paid_total_scaled={paidTotal} paid_finance_exact=true tpd6h_quotes={multiHorizon.QuoteCount} horizon_checks={multiHorizon.BuyerChecks} horizon_bound={multiHorizon.BuyerCheckBound} second_supply_exact=true horizon_finance_abs_error={secondMultiError} tpd6i_quotes={occupationComparison.QuoteCount} occupation_checks={occupationComparison.BuyerChecks} occupation_gain={occupationComparison.GainScaled} own_zero_h={occupationComparison.IntroducesOwnZeroH} occupation_first_exact=true tpd6j_catalog={occupationRank.Alternatives.Count} viable={occupationRank.Alternatives.Count(o=>o.Viable)} rank_quotes={occupationRank.QuoteCount} rank_quote_bound={occupationRank.QuoteBound} rank_checks={occupationRank.BuyerChecks} rank_check_bound={occupationRank.BuyerCheckBound} rank_selected={occupationRank.Candidate!.Commodity.Value} rank_gain={occupationRank.GainScaled} tpd6k_steps={sequentialPlan.Steps.Count} sequential_orders={sequentialPlan.ProposedOrders.Count} sequential_quotes={sequentialPlan.QuoteCount} sequential_checks={sequentialPlan.BuyerChecks} sequential_gain={sequentialPlan.Final.Result(owner)-sequentialPlan.Steps[0].BeforeScaled} sequential_first_exact=true tpd6l_rank_technical={occupationRank.TechnicalEvaluations} rank_uncached={retainedRank.TechnicalEvaluations} plan_technical={sequentialPlan.TechnicalEvaluations} plan_uncached={sequentialRepeat.TechnicalEvaluations} cache_parity=true tpd6m_rank_markets={occupationRank.MarketEvaluations} rank_markets_uncached={retainedRank.MarketEvaluations} rank_actual_checks={occupationRank.ActualBuyerChecks} plan_markets={sequentialPlan.MarketEvaluations} plan_markets_uncached={sequentialRepeat.MarketEvaluations} plan_actual_checks={sequentialPlan.ActualBuyerChecks} market_cache_parity=true");
+        _output.WriteLine($"TPD5C markets={threePaths.Nodes.Count} arms={three.Options.Count} quotes={three.QuoteCount} checks={three.BuyerChecks} bound={three.BuyerCheckBound} forecast_first_result={firstForecast.OperatingResultScaled} actual_first_result={threeFinance.ObservedOperatingResultScaled!.Value} max_h_error={hError} native_supply_demand_exact=true tpd5k_parents={growthForecast.ParentCount} cohorts={growthForecast.Cohorts.Count} nodes=2 founder_parents=2 supplier_parents=1 quotes={growthForecast.QuoteCount} checks={growthForecast.BuyerChecks} expected_incremental={growthForecast.ExpectedIncrementalScaled} realized_node={actualBirthNode.FineStrategicCellId.Value} predicted_h={chosenCohort.InheritedH} actual_h={actualBirthH} conditional_incremental={chosenCohort.IncrementalScaled} realized_incremental={actualGrowthIncrement} conditional_error={BigInteger.Abs(chosenCohort.IncrementalScaled-actualGrowthIncrement)} tpd6d_international_sales={allInternational.Length} foreign_food_micro={foreignFoodMicro} foreign_fed_h={multiH} multi_owner_quotes={multiBaseline.QuoteCount} multi_owner_checks={multiBaseline.BuyerChecks} multi_owner_exact=true tpd6e_diets={forecastNutrition.Records.Count} nutrition_rows={forecastNutrition.Intake.Count} forecast_imported_h={forecastNutrition.Records.Single(h=>h.Worker==founder.Id).EfficiencyMicro} native_nutrition_exact=true tpd6g_paid_routes={paidTariffs.Count} paid_total_scaled={paidTotal} paid_finance_exact=true tpd6h_quotes={multiHorizon.QuoteCount} horizon_checks={multiHorizon.BuyerChecks} horizon_bound={multiHorizon.BuyerCheckBound} second_supply_exact=true horizon_finance_abs_error={secondMultiError} tpd6i_quotes={occupationComparison.QuoteCount} occupation_checks={occupationComparison.BuyerChecks} occupation_gain={occupationComparison.GainScaled} own_zero_h={occupationComparison.IntroducesOwnZeroH} occupation_first_exact=true tpd6j_catalog={occupationRank.Alternatives.Count} viable={occupationRank.Alternatives.Count(o=>o.Viable)} rank_quotes={occupationRank.QuoteCount} rank_quote_bound={occupationRank.QuoteBound} rank_checks={occupationRank.BuyerChecks} rank_check_bound={occupationRank.BuyerCheckBound} rank_selected={occupationRank.Candidate!.Commodity.Value} rank_gain={occupationRank.GainScaled} tpd6k_steps={sequentialPlan.Steps.Count} sequential_orders={sequentialPlan.ProposedOrders.Count} sequential_quotes={sequentialPlan.QuoteCount} sequential_checks={sequentialPlan.BuyerChecks} sequential_gain={sequentialPlan.Final.Result(owner)-sequentialPlan.Steps[0].BeforeScaled} sequential_first_exact=true tpd6l_rank_technical={occupationRank.TechnicalEvaluations} rank_uncached={retainedRank.TechnicalEvaluations} plan_technical={sequentialPlan.TechnicalEvaluations} plan_uncached={sequentialRepeat.TechnicalEvaluations} cache_parity=true tpd6m_rank_markets={occupationRank.MarketEvaluations} rank_markets_uncached={retainedRank.MarketEvaluations} rank_actual_checks={occupationRank.ActualBuyerChecks} plan_markets={sequentialPlan.MarketEvaluations} plan_markets_uncached={sequentialRepeat.MarketEvaluations} plan_actual_checks={sequentialPlan.ActualBuyerChecks} market_cache_parity=true tpd6n_submitted={sequentialTurn.SubmittedAutomaticOrders.Count} explicit_deferred={deferredOccupationTurn.DeferredForExplicitOrders} draft_stale_rejected=true");
         Assert.Same(opening,genesis.Current);
         Assert.Equal(0UL,opening.Revision);
     }
