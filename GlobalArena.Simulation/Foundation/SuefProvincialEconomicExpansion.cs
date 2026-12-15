@@ -68,3 +68,7 @@ internal enum SuefProvincialExpansionScreenStatus
 internal sealed record SuefProvincialExpansionEconomicScreen(ulong CrossingDurationMicro,
     SuefProvincialExpansionMarketReading? Market,BigInteger? ScoreScaled,
     SuefProvincialExpansionScreenStatus Status);
+
+internal sealed record SuefProvincialExpansionCandidate(SuefFounderStep Step,ulong CrossingDurationMicro);
+internal sealed record SuefProvincialExpansionDiscovery(ulong SourceCycle,
+    IReadOnlyList<SuefProvincialExpansionCandidate> Candidates,int Examined,bool Truncated);

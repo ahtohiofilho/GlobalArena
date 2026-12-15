@@ -42,6 +42,28 @@ public sealed class SuefProvincialEconomicExpansionTests
                 session.Current.Workers.Workers.All(w=>w.TacticalTileId!=t))
             .OrderBy(t=>t.FineStrategicCellId.Value).First();
         var step=new SuefFounderStep(owner,second.Id,origin,target);
+        var discoveryPolicy=new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero);
+        var none=session.DiscoverProvincialExpansion(discoveryPolicy,0);
+        Assert.Empty(none.Candidates);
+        Assert.Equal(0,none.Examined);
+        Assert.True(none.Truncated);
+        var discovered=session.DiscoverProvincialExpansion(discoveryPolicy,100);
+        Assert.False(discovered.Truncated);
+        Assert.InRange(discovered.Examined,1,100);
+        Assert.Equal(accepted.State.Revision,discovered.SourceCycle);
+        var repeated=session.DiscoverProvincialExpansion(discoveryPolicy,100);
+        Assert.Equal(discovered.Candidates.ToArray(),repeated.Candidates.ToArray());
+        var one=session.DiscoverProvincialExpansion(discoveryPolicy,1);
+        Assert.Equal(1,one.Examined);
+        Assert.True(one.Truncated);
+        Assert.All(discovered.Candidates,c=>{
+            Assert.Equal(owner,c.Step.Owner);
+            Assert.Equal(origin,c.Step.Origin);
+            Assert.Contains(c.Step.Target.FineStrategicCellId,board);
+            Assert.DoesNotContain(session.Current.Workers.Workers,w=>w.TacticalTileId==c.Step.Target);
+            Assert.True(SuefProvincialEconomicExpansion.CanArriveWithin(c.CrossingDurationMicro,4));
+        });
+        Assert.Same(accepted,session.LatestAccepted);
         var preview=session.PreviewProvincialExpansionProduction(
             new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero),step,4);
         Assert.False(preview.BudgetExceeded);
@@ -56,6 +78,8 @@ public sealed class SuefProvincialEconomicExpansionTests
         Assert.Equal(accepted.Hash,session.LatestAccepted!.Hash);
         var comparison=session.CompareAdjacentColonization(step,4);
         Assert.Equal(comparison.CrossingDurationMicro,preview.CrossingDurationMicro);
+        if(SuefProvincialEconomicExpansion.CanArriveWithin(preview.CrossingDurationMicro,4))
+            Assert.Contains(discovered.Candidates,c=>c.Step==step && c.CrossingDurationMicro==preview.CrossingDurationMicro);
         if(SuefProvincialEconomicExpansion.CanArriveWithin(preview.CrossingDurationMicro,4))
         {
             var pathPolicy=new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero);
