@@ -1261,8 +1261,8 @@ internal sealed class SuefConsecutiveEconomicSession
         var topology=surface.Source.World.PhysicalTopology;
         if(funding.Edge.FineGoldbergParameters!=topology.Parameters)
             throw new ArgumentException("Require bound ground edge.");
-        var edge=topology.Edges.SingleOrDefault(e=>e.Id==funding.Edge.FineStrategicEdgeId);
-        if(edge is null || edge.IncidentCellIds.Any(id=>surface.SurfaceAt(id)!=FoundationFineSurfaceKind.Land) ||
+        var edges=topology.Edges.Where(e=>e.Id==funding.Edge.FineStrategicEdgeId).ToArray();
+        if(edges.Length!=1 || edges[0].IncidentCellIds.Any(id=>surface.SurfaceAt(id)!=FoundationFineSurfaceKind.Land) ||
             opening.Constructions.Projects.Any(p=>p.Edge==funding.Edge && !p.SuefRiverBank.HasValue))
             throw new ArgumentException("Initial reference requires a new land-land project.");
         ulong projectId=opening.Constructions.Projects.Count==0?1UL:
