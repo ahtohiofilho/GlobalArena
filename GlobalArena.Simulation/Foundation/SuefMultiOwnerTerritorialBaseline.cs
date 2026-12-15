@@ -9,6 +9,16 @@ internal sealed record SuefMultiOwnerTerritorialReading(ulong SourceCycle,
     IReadOnlyDictionary<CivilizationId,BigInteger> OperatingResultsScaled,SuefNutritionReading Nutrition,
     int QuoteCount,long BuyerChecks,long BuyerCheckBound);
 
+internal sealed record SuefProvincialExpansionMarketReading(SuefFounderStep Candidate,
+    SuefMultiOwnerTerritorialReading Stay,SuefMultiOwnerTerritorialReading Expanded,int QuoteBound,long BuyerCheckBound)
+{
+    internal BigInteger OperatingGainScaled=>Expanded.OperatingResultsScaled[Candidate.Owner]-Stay.OperatingResultsScaled[Candidate.Owner];
+    internal int QuoteCount=>checked(Stay.QuoteCount+Expanded.QuoteCount);
+    internal long BuyerChecks=>checked(Stay.BuyerChecks+Expanded.BuyerChecks);
+    internal bool IntroducesOwnZeroH=>Stay.Nutrition.Records.Where(h=>h.Owner==Candidate.Owner && h.EfficiencyMicro.Sign>0)
+        .Any(h=>Expanded.Nutrition.Records.Single(n=>n.Worker==h.Worker).EfficiencyMicro.IsZero);
+}
+
 internal sealed record SuefMultiOwnerTwoCloseReading(SuefMultiOwnerTerritorialReading First,
     SuefMultiOwnerTerritorialReading Second,int QuoteCount,long BuyerChecks,long BuyerCheckBound)
 {
@@ -867,18 +877,38 @@ internal static class SuefMultiOwnerTerritorialBaseline
             technical.MarketEvaluations,technical.ActualBuyerChecks);
     }
 
+    // Conditional steady-state comparison: one full productive close after
+    // arrival, with opening H, capital and routes held fixed. No travel-turn
+    // revenue estimate and no canonical state publication.
+    internal static SuefProvincialExpansionMarketReading CompareExpansion(
+        SuefConsecutiveEconomicSession session,SuefMultiOwnerTerritorialPaths baseline,
+        SuefMultiOwnerTerritorialPaths alternative,SuefFounderStep candidate,int maxQuotes,long maxBuyerChecks)
+    {
+        _=baseline.Read(session);
+        _=alternative.Read(session,expectedExpansion:candidate);
+        int producers=session.Current.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+        int quoteBound=checked(2*producers);
+        long buyerBound=checked((long)producers*(baseline.Nodes.Count+(long)alternative.Nodes.Count));
+        if(maxQuotes<quoteBound || maxBuyerChecks<buyerBound)
+            throw new InvalidOperationException("Expansion market forecast budget exceeded.");
+        var stay=CompareCore(session,baseline,producers,checked((long)producers*baseline.Nodes.Count),false).First;
+        var move=CompareCore(session,alternative,producers,checked((long)producers*alternative.Nodes.Count),false,
+            expansion:candidate).First;
+        return new(candidate,stay,move,quoteBound,buyerBound);
+    }
+
     private static (SuefMultiOwnerTerritorialReading First,SuefMultiOwnerTerritorialReading? Second) CompareCore(
         SuefConsecutiveEconomicSession session,SuefMultiOwnerTerritorialPaths paths,int maxQuotes,long maxBuyerChecks,
         bool twoCloses,SuefLocalOccupationOrder? order=null,
         IReadOnlyDictionary<PhysicalWorkerId,SuefLocalOccupationOrder>? planned=null,TechnicalQuotes? technical=null,
         SuefProductiveFundingOrder? investment=null,PhysicalWorkerId? builder=null,uint builderWork=0U,
         SuefEdgeFundingOrder? road=null,SuefMultiOwnerTerritorialPaths? conditionalPaths=null,
-        int additionalCloses=0,List<SuefMultiOwnerTerritorialReading>? continuation=null)
+        int additionalCloses=0,List<SuefMultiOwnerTerritorialReading>? continuation=null,SuefFounderStep? expansion=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
-        var rates=paths.Read(session);
-        var tolls=paths.ReadTolls(session);
+        var rates=paths.Read(session,expectedExpansion:expansion);
+        var tolls=paths.ReadTolls(session,expectedExpansion:expansion);
         var opening=session.Current;
         var prior=session.LatestAccepted;
         var provider=session.CurrentProvider;
@@ -892,9 +922,14 @@ internal static class SuefMultiOwnerTerritorialBaseline
             opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated))
             throw new InvalidOperationException("Require accepted stationary territorial economy without pending work or automatic changes.");
         var people=opening.Workers.Workers.OrderBy(w=>w.Id.Value).ToArray();
+        PhysicalTacticalTileId Node(PhysicalWorkerRuntimeRecord w)=>
+            expansion is { } move && w.Id==move.Worker?move.Target:w.TacticalTileId!.Value;
+        if(expansion is not null && (twoCloses || order is not null || planned is not null ||
+            technical is not null || investment is not null || road is not null || builder.HasValue))
+            throw new ArgumentException("Expansion forecast requires isolated post-arrival close.");
         if(people.Length==0 || people.Any(w=>!w.TacticalTileId.HasValue || !w.Occupation.HasValue ||
             w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)) ||
-            !people.Select(w=>(w.Owner,w.TacticalTileId!.Value)).ToHashSet().SetEquals(paths.Origins))
+            !people.Select(w=>(w.Owner,Node(w))).ToHashSet().SetEquals(paths.Origins))
             throw new InvalidOperationException("Require exact stationary resident origins.");
         var demand=prior.Witness.Settlement.Demand;
         var items=demand.Commodities.OrderBy(i=>i.Value).ToArray();
@@ -926,7 +961,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
         var foods=Enumerable.Range(3,6).Select(i=>new CommodityId((uint)i)).ToArray();
         if(!foods.All(items.Contains) || installed.Any(d=>foods.Contains(d.Commodity)))
             throw new InvalidOperationException("Require resident-only six-crop nutrition demand.");
-        var timeline=people.Select(w=>new FoundationPersistentWorkerSlice(w.Id,w.TacticalTileId!.Value,
+        var timeline=people.Select(w=>new FoundationPersistentWorkerSlice(w.Id,Node(w),
             0U,1_000_000U,assignments.ContainsKey(w.Id)?PhysicalWorkerActivity.Producing:w.Activity,
             assignments.TryGetValue(w.Id,out var assigned)?assigned.Occupation:w.Occupation!.Value,null)).ToArray();
         var workers=people.ToDictionary(w=>w.Id);
@@ -949,7 +984,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
             // projects production only after its nutrition and capital are known.
             temporal=new FoundationTemporalEconomicTurnInputs(presence,slices,Array.Empty<FoundationTemporalPhysicalProduction>());
         }
-        else if(assignments.Count==0 && technical is null)
+        else if(assignments.Count==0 && technical is null && expansion is null)
             temporal=FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening,timeline,demand,
                 retainWorkerDemand:provider.InventoryDemand is not null,suefProduction:primary,territorial:projection);
         else
