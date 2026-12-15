@@ -357,8 +357,11 @@ internal sealed class SuefBoundNaturalLogistics
         return CaptureCore(session,beginning,previous,detached);
     }
 
+    internal Opening CaptureConditionalGround(Session session,WorldState beginning,SuefFirstEconomicPublication previous,
+        SuefEdgeFundingOrder addition)=>CaptureCore(session,beginning,previous,null,addition);
+
     private Opening CaptureCore(Session session,WorldState? beginning,SuefFirstEconomicPublication? previous,
-        SuefSurvivingCapitalLedger? detached)
+        SuefSurvivingCapitalLedger? detached,SuefEdgeFundingOrder? groundAddition=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         var state=session.Current;
@@ -386,6 +389,14 @@ internal sealed class SuefBoundNaturalLogistics
                 Owner:g.First().Investor,Money:SuefCapitalRead.Surviving(state,
                     new(g.First().Investor,null,g.Key,null),
                     g.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro)),detached)));
+        if(groundAddition is { } addition)
+        {
+            if(addition.RiverBank.HasValue || addition.MoneyMicro==0UL || !roster.Contains(addition.Investor) ||
+                state.Constructions.Projects.Any(p=>p.Edge==addition.Edge && !p.SuefRiverBank.HasValue) ||
+                !_naturalRows.ContainsKey(addition.Edge))
+                throw new InvalidOperationException("Conditional ground capture requires a new bound asset.");
+            active.Add(addition.Edge,(addition.Investor,addition.MoneyMicro));
+        }
         if (active.Keys.Any(edge=>!_naturalRows.ContainsKey(edge)))
             throw new InvalidOperationException("Project outside the SUEF ground/coastal asset inventory.");
         var activeBanks=state.Constructions.Projects.Where(p=>p.IsActivated&&p.SuefRiverBank.HasValue)
