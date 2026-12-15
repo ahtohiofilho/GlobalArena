@@ -80,11 +80,11 @@ internal static class SuefExperimentalStartup
 
     // Opt-in playable laboratory, not a new candidate save recipe. Reuse
     // the existing territorial reference and bounded provincial controller.
-    internal static SuefExperimentalStartConfiguration TerritorialCandidate(ulong seed,int physical,int civilizationCount,bool allocateNewborns=true)
+    internal static SuefExperimentalStartConfiguration TerritorialCandidate(ulong seed,int physical,int civilizationCount,bool allocateNewborns=true,bool allocateArrivals=false)
     {
         var config=Candidate(seed,physical,civilizationCount,3U);
         return config with {Rules=config.Rules with {TerritorialProduction=new(
-            FoundationTerritorialProductionPolicy.SurfaceCandidate(),6_000_000UL,config.World.Physical){AllocateNewborns=allocateNewborns}},
+            FoundationTerritorialProductionPolicy.SurfaceCandidate(),6_000_000UL,config.World.Physical){AllocateNewborns=allocateNewborns,AutomaticArrivalOwner=allocateArrivals?config.Human:null}},
             Ai=Array.AsReadOnly(config.Ai.Select(r=>r with {EnableTerritorialBootstrap=true,EnableTerritorialStrategic=true}).ToArray())};
     }
 

@@ -60,6 +60,82 @@ public sealed class SuefTerritorialPlayableTraceTests
         Assert.Contains(changed.Witness.Timeline,s=>s.Worker==humanChild);
     }
 
+    [Fact]
+    public void CompletedHumanMoveReassessesDestinationAndAllowsExplicitOverride()
+    {
+        var recipe=new SuefCandidateRecipe(20261013UL,48,2,SuefCandidateSaveFile.TerritorialArrivalRecipeVersion);
+        var game=SuefCandidateGame.Start(recipe);
+        var session=game.Game.Session;
+        var player=game.Game.Player;
+        var owner=player.Owner;
+        Assert.Equal(owner,session.CurrentProvider.TerritorialProduction!.AutomaticArrivalOwner);
+        var oldRecipe=recipe with {Version=SuefCandidateSaveFile.TerritorialRecipeVersion};
+        var control=SuefCandidateGame.Start(oldRecipe);
+        Assert.Null(control.Game.Session.CurrentProvider.TerritorialProduction!.AutomaticArrivalOwner);
+        var worker=Assert.Single(session.Current.Workers.Workers,w=>w.Owner==owner);
+        var origin=worker.TacticalTileId!.Value;
+        var primary=session.CurrentProvider.PrimaryProduction!;
+        var target=session.KnownGroundCrossings(owner)
+            .Where(c=>c.A==origin || c.B==origin)
+            .Select(c=>c.A==origin?c.B:c.A)
+            .Where(n=>primary.QuoteWithCapital(session.Current,owner,n,worker.Occupation!.Value,worker.Commodity).WholeTurnOutput>0UL)
+            .First(n=>session.CurrentProvider.PrimaryProduction is not null &&
+                recipe.Compose().Rules.Settlement.Demand.Commodities.Count(i=>
+                    primary.QuoteWithCapital(session.Current,owner,n,SuefLocalGrowthSurplus.Role(i),i).WholeTurnOutput>0UL)>1);
+        player.QueueMove(worker.Id,target);
+        control.Game.Player.QueueMove(worker.Id,target);
+        SuefFirstEconomicPublication? arrival=null;
+        for(int i=0;i<8;i++)
+        {
+            var reference=session.ForkForDiagnostics();
+            var close=player.AdvanceWithReceipt().Publication;
+            var oldClose=control.Game.Player.AdvanceWithReceipt().Publication;
+            Assert.Equal(close.Hash,reference.AdvanceVerified(close.Witness).Hash);
+            Assert.Empty(oldClose.ArrivalReassessments);
+            Assert.Equal(oldClose.State.Revision,close.State.Revision);
+            Assert.Equal(oldClose.State.Treasury.Get(owner).CashScaled,close.State.Treasury.Get(owner).CashScaled);
+            Assert.Equal(oldClose.Witness.Timeline.ToArray(),close.Witness.Timeline.ToArray());
+            var resident=close.State.Workers.Workers.Single(w=>w.Id==worker.Id);
+            if(close.State.EdgeTravels.Pending.Any(p=>p.Worker==worker.Id))
+            {
+                Assert.Empty(close.ArrivalReassessments);
+                continue;
+            }
+            Assert.Equal(target,resident.TacticalTileId);
+            Assert.Equal(worker.Id,Assert.Single(close.ArrivalReassessments));
+            Assert.Equal(PhysicalWorkerActivity.Producing,resident.Activity);
+            var prior=control.Game.Session;
+            var paths=prior.CaptureMultiOwnerTerritorialPaths(16,1024L,10_000_000L);
+            var ranking=SuefMultiOwnerTerritorialBaseline.RankOccupations(prior,paths,owner,target,worker.Id,1024,100_000L,BigInteger.Zero);
+            var best=ranking.Alternatives.Where(r=>r.Viable && !r.IntroducesOwnZeroH && r.GainScaled.HasValue)
+                .OrderByDescending(r=>r.GainScaled).ThenBy(r=>r.Item.Value).First();
+            Assert.Equal(best.Item,resident.Commodity);
+            arrival=close;
+            _output.WriteLine($"LABOR01 ARRIVAL turn={close.State.Revision} worker={worker.Id.Value} old_item={worker.Commodity.Value} selected_item={resident.Commodity.Value} target={target.FineStrategicCellId.Value} verified=true");
+            break;
+        }
+        Assert.NotNull(arrival);
+        var selected=Assert.Single(player.Snapshot().Workers,w=>w.Worker==worker.Id);
+        var alternative=player.ProductionChoices(worker.Id).First(c=>c.Commodity!=selected.Commodity);
+        player.QueueProduction(worker.Id,alternative.Occupation,alternative.Commodity);
+        var changed=player.AdvanceWithReceipt().Publication;
+        Assert.Empty(changed.ArrivalReassessments);
+        Assert.Contains(changed.Witness.OccupationOrders,o=>o.Worker==worker.Id && o.Commodity==alternative.Commodity);
+        Assert.Equal(alternative.Commodity,changed.State.Workers.Workers.Single(w=>w.Id==worker.Id).Commodity);
+        var folder=Path.Combine(Path.GetTempPath(),"ga-arrival-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var file=Path.Combine(folder,"territorial.gasuef");
+            game.Save(file);
+            var restored=SuefCandidateGame.Load(file);
+            Assert.Equal(recipe,restored.Recipe);
+            Assert.Equal(session.Accepted.Select(p=>p.Hash).ToArray(),restored.Game.Session.Accepted.Select(p=>p.Hash).ToArray());
+            Assert.Equal(player.AdvanceWithReceipt().Publication.Hash,restored.Game.Player.AdvanceWithReceipt().Publication.Hash);
+        }
+        finally {Directory.Delete(folder,recursive:true);}
+    }
+
     // Measure native close and full trusted orchestration at the SAME
     // opening. Timings are diagnostic, never machine-dependent pass gates.
     [Theory]

@@ -109,10 +109,30 @@ public sealed partial class WorldState
 
         // Only trusted Simulation can attach a freshly verified publication
         // to the exact ending fork; no public arbitrary state replacement.
-        internal void AdoptVerifiedPublication(WorldState ending,WorldState published,bool allowAssignedNewborns=false)
+        internal void AdoptVerifiedPublication(WorldState ending,WorldState published,bool allowAssignedNewborns=false,
+            IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null)
         {
+            bool MatchesWorker(PhysicalWorkerRuntimeRecord before,PhysicalWorkerRuntimeRecord after)
+            {
+                if(before==after)return true;
+                if(reassignedArrivals?.Contains(before.Id)!=true ||
+                    before.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
+                    ending.EdgeTravels.Pending.Any(p=>p.Worker==before.Id) ||
+                    after.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other))
+                    return false;
+                if(after.Activity==PhysicalWorkerActivity.Other &&
+                    (after.Commodity!=before.Commodity || after.Occupation!=before.Occupation))return false;
+                if(after.Activity==PhysicalWorkerActivity.Producing &&
+                    after.Occupation is not (PhysicalWorkerOccupation.Agriculture or PhysicalWorkerOccupation.Forestry or PhysicalWorkerOccupation.Mining))
+                    return false;
+                return after==new PhysicalWorkerRuntimeRecord(before.Id,before.Owner,before.CellId,
+                    after.Commodity,before.OutputMicroPerTurn,after.Activity,before.DemandMultiplierMicro,
+                    before.TacticalTileId,after.Occupation,before.NatalNode,before.NatalCity,
+                    before.BirthWaitTurns,before.UniformCityDemography);
+            }
             if (!ReferenceEquals(Current,ending) || published.WorldBinding!=ending.WorldBinding ||
-                !published.Workers.Workers.Take(ending.Workers.Workers.Count).SequenceEqual(ending.Workers.Workers) ||
+                published.Workers.Workers.Count<ending.Workers.Workers.Count ||
+                !ending.Workers.Workers.Zip(published.Workers.Workers,MatchesWorker).All(ok=>ok) ||
                 !published.SuefExploration!.Observations.Take(ending.SuefExploration!.Observations.Count)
                     .SequenceEqual(ending.SuefExploration.Observations) ||
                 !ReferenceEquals(published.EdgeTravels,ending.EdgeTravels) ||

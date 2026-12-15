@@ -27,10 +27,13 @@ internal sealed class SuefFirstEconomicPublication
     internal IReadOnlyList<SuefLocalOccupationOrder> NewbornOccupations { get; private init; }=
         Array.Empty<SuefLocalOccupationOrder>();
 
-    internal SuefFirstEconomicPublication WithNewbornOccupations(WorldState state,
-        IReadOnlyList<SuefLocalOccupationOrder> orders)
+    internal IReadOnlyList<PhysicalWorkerId> ArrivalReassessments { get; private init; }=
+        Array.Empty<PhysicalWorkerId>();
+
+    internal SuefFirstEconomicPublication WithNextOccupations(WorldState state,
+        IReadOnlyList<SuefLocalOccupationOrder> orders,IReadOnlyList<PhysicalWorkerId> arrivals)
         =>new SuefFirstEconomicPublication(state,Witness,Economic,Maintenance,Sustainability,OpeningInstalledDemand)
-        {NewbornOccupations=Array.AsReadOnly(orders.ToArray())};
+        {NewbornOccupations=Array.AsReadOnly(orders.ToArray()),ArrivalReassessments=Array.AsReadOnly(arrivals.ToArray())};
     private SuefFirstEconomicPublication(WorldState state,SuefTimedCloseWitness witness,SuefEconomicCycle economic,
         SuefRealizedMaintenance.Reading? maintenance,SuefSustainabilityPressure.Reading? sustainability,SuefInstalledDemand.Reading? openingInstalledDemand)
     {
@@ -129,9 +132,10 @@ internal sealed class SuefFirstEconomicPublication
         }
         var publication=new SuefFirstEconomicPublication(state,verified.Witness,verified.Economic,
             maintenance,sustainability,verified.Physical.InstalledDemand);
-        return verified.EffectiveProvider.TerritorialProduction is {AllocateNewborns:true} &&
-            verified.Witness.GrowthReservations.Count!=0
-            ?SuefConsecutiveEconomicSession.AssignVerifiedNewborns(verified,publication):publication;
+        var arrivals=SuefConsecutiveEconomicSession.CompletedAutomaticArrivals(verified);
+        return (verified.EffectiveProvider.TerritorialProduction is {AllocateNewborns:true} &&
+            verified.Witness.GrowthReservations.Count!=0) || arrivals.Count!=0
+            ?SuefConsecutiveEconomicSession.AssignVerifiedNextOccupations(verified,publication,arrivals):publication;
     }
 
     // Deterministic evidence commitment; no policy object identity or

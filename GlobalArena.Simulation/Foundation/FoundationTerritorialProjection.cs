@@ -1,4 +1,5 @@
 using GlobalArena.World;
+using GlobalArena.Runtime;
 
 namespace GlobalArena.Simulation.Foundation;
 
@@ -12,6 +13,8 @@ internal sealed class FoundationTerritorialProjection
     internal GoldbergParameters PhysicalParameters { get; }
     // Explicit experimental playable rule; historical territorial contracts stay unchanged.
     internal bool AllocateNewborns { get; init; }
+    // Automatic destination assignment for the human owner only.
+    internal CivilizationId? AutomaticArrivalOwner { get; init; }
 
     internal FoundationTerritorialProjection(FoundationTerritorialProductionPolicy policy,
         ulong referenceCapacityMicro,GoldbergParameters physical)

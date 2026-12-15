@@ -185,7 +185,7 @@ public partial class SuefLab : Control
         {
             int physical=_newGameResolution.GetSelectedId();
             var recipe=new SuefCandidateRecipe(seed,physical,(int)_newGameCivilizations.Value,
-                TerritorialPreview?SuefCandidateSaveFile.TerritorialRecipeVersion:SuefCandidateSaveFile.RecipeVersion);
+                TerritorialPreview?SuefCandidateSaveFile.TerritorialArrivalRecipeVersion:SuefCandidateSaveFile.RecipeVersion);
             GD.Print($"GA_SUEF_RECJ3_CONFIG seed={seed} physical={physical} regional={physical/6} civilizations={recipe.Civilizations}");
             if(TerritorialPreview)
             {
@@ -218,7 +218,7 @@ public partial class SuefLab : Control
     private SuefCandidateGame ReadLocalSlot()
     {
         var loaded=SuefCandidateGame.Load(SavePath);
-        if((loaded.Recipe.Version==SuefCandidateSaveFile.TerritorialRecipeVersion)!=TerritorialPreview)
+        if(SuefCandidateSaveFile.IsTerritorialRecipe(loaded.Recipe.Version)!=TerritorialPreview)
             throw new System.IO.InvalidDataException("Save belongs to a different game profile.");
         return loaded;
     }
@@ -1369,7 +1369,9 @@ public partial class SuefLab : Control
             $"Committed activity: {CommittedWorkerActivity(worker)} | {worker.Occupation} | Tile {worker.Tile.FineStrategicCellId.Value}";
         _move.Disabled=_atlas || worker is null || worker.TravelDestination.HasValue || pendingProduction is not null ||
             _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingGroundWork.Any(o=>o.Worker==_selected);
-        _move.TooltipText=_moveArmed?"Move armed: right-click a known adjacent tile":"Move (G)";
+        _move.TooltipText=(_moveArmed?"Move armed: right-click a known adjacent tile":"Move (G)")+
+            (_candidateGame?.Recipe.Version==SuefCandidateSaveFile.TerritorialArrivalRecipeVersion
+                ?" — destination occupation selected automatically on arrival.":"");
         _cancelMove.Disabled=worker is null || !_state.PendingMoves.Any(m=>m.Worker==_selected);
         var tile=_selectedTile.HasValue?_state.Tiles.FirstOrDefault(t=>t.Tile==_selectedTile.Value):null;
         _column.Context.Present(tile is null?null:_contextCard);
