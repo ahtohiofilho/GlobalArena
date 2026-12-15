@@ -232,8 +232,14 @@ public sealed class SuefExperimentalStartConfigurationTests
         var human=Assert.Single(enabled.ExpansionRoster!.Requests,r=>r.Policy.Owner==player.Owner);
         Assert.Equal(province,human.Policy.Province);
         Assert.Null(human.InvestmentPolicy);
-        Assert.Equal(initial.ExpansionRoster!.Requests.Single(),
-            Assert.Single(enabled.ExpansionRoster.Requests,r=>r.Policy.Owner!=player.Owner));
+        var oldAi=Assert.Single(initial.ExpansionRoster!.Requests);
+        var newAi=Assert.Single(enabled.ExpansionRoster.Requests,r=>r.Policy.Owner!=player.Owner);
+        Assert.Equal(oldAi.Policy,newAi.Policy);
+        Assert.Equal(oldAi.Permission,newAi.Permission);
+        Assert.Equal(oldAi.InvestmentSizes,newAi.InvestmentSizes);
+        Assert.Equal(oldAi.InvestmentPolicy!.MaxMoneyMicro,newAi.InvestmentPolicy!.MaxMoneyMicro);
+        Assert.Equal(oldAi.InvestmentPolicy.MinimumCashReserveMoneyMicro,newAi.InvestmentPolicy.MinimumCashReserveMoneyMicro);
+        Assert.Equal(oldAi.InvestmentPolicy.Provinces.ToArray(),newAi.InvestmentPolicy.Provinces.ToArray());
         // Real native slot, not a second publication or forced winner.
         bool reviewed=false;
         for(int i=0;i<8;i++)
