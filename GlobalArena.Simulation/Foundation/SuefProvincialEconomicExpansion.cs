@@ -36,3 +36,16 @@ internal static class SuefProvincialEconomicExpansion
         return arrived && operatingDeltaScaled>marginScaled && cashDeltaScaled>marginScaled;
     }
 }
+
+ // Full-effort technical readings after arrival, not additive across goods.
+internal sealed record SuefProvincialExpansionProductionRow(PhysicalWorkerId Worker,CivilizationId Owner,
+    CommodityId Item,ulong Before,ulong After);
+internal sealed record SuefProvincialExpansionProductionReading(ulong CrossingDurationMicro,int QuoteCount,
+    int QuoteBound,IReadOnlyList<SuefProvincialExpansionProductionRow>? Rows)
+{
+    internal bool BudgetExceeded=>Rows is null;
+    internal BigInteger Delta(CivilizationId owner,CommodityId item)
+        =>(Rows??throw new InvalidOperationException("Production preview exceeded budget."))
+            .Where(r=>r.Owner==owner && r.Item==item)
+            .Aggregate(BigInteger.Zero,(sum,r)=>sum+(BigInteger)r.After-r.Before);
+}

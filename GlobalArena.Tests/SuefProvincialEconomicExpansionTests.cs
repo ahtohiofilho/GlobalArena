@@ -42,7 +42,20 @@ public sealed class SuefProvincialEconomicExpansionTests
                 session.Current.Workers.Workers.All(w=>w.TacticalTileId!=t))
             .OrderBy(t=>t.FineStrategicCellId.Value).First();
         var step=new SuefFounderStep(owner,second.Id,origin,target);
+        var preview=session.PreviewProvincialExpansionProduction(
+            new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero),step,4);
+        Assert.False(preview.BudgetExceeded);
+        Assert.Equal(4,preview.QuoteCount);
+        Assert.Equal(2,preview.Rows!.Count);
+        Assert.Equal(accepted.Hash,session.LatestAccepted!.Hash);
+        var limited=session.PreviewProvincialExpansionProduction(
+            new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero),step,3);
+        Assert.True(limited.BudgetExceeded);
+        Assert.Equal(0,limited.QuoteCount);
+        Assert.Equal(4,limited.QuoteBound);
+        Assert.Equal(accepted.Hash,session.LatestAccepted!.Hash);
         var comparison=session.CompareAdjacentColonization(step,4);
+        Assert.Equal(comparison.CrossingDurationMicro,preview.CrossingDurationMicro);
         var review=session.ForkForDiagnostics();
         var policy=new SuefProvincialEconomicExpansionPolicy(owner,founder.CellId,4,BigInteger.Zero);
         var receipt=review.AdvanceWithProvincialEconomicExpansion(policy,step);
