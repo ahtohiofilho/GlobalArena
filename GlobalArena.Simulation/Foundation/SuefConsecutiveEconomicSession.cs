@@ -806,6 +806,30 @@ internal sealed class SuefConsecutiveEconomicSession
 
     internal SuefMultiOwnerTerritorialPaths CaptureMultiOwnerTerritorialPaths(
         int maxOrigins,long maxPairs,long maxGraphLocations,bool distinguishBudget=false)
+        =>CaptureTerritorialPathsCore(maxOrigins,maxPairs,maxGraphLocations,distinguishBudget,null);
+
+    // Only the investment forecast consumes this conditional graph. It
+    // is never installed as the actual session's accepted path evidence.
+    internal SuefMultiOwnerTerritorialPaths CaptureConditionalGroundPaths(
+        SuefProvincialInvestmentDraft draft,int maxOrigins,long maxPairs,long maxGraphLocations)
+    {
+        draft.RequireMatches(this);
+        if(draft.Ground.Count!=1 || draft.Productive.Count!=0)
+            throw new ArgumentException("Require one authorized ground addition.");
+        var addition=draft.Ground[0];
+        var surface=_provider.Geography.Surface;
+        var topology=surface.Source.World.PhysicalTopology;
+        if(addition.RiverBank.HasValue || addition.Edge.FineGoldbergParameters!=topology.Parameters)
+            throw new ArgumentException("Require bound terrestrial edge.");
+        var edge=topology.Edges.Single(e=>e.Id==addition.Edge.FineStrategicEdgeId);
+        if(edge.IncidentCellIds.Any(id=>surface.SurfaceAt(id)!=FoundationFineSurfaceKind.Land) ||
+            Current.Constructions.Projects.Any(p=>p.Edge==addition.Edge && !p.SuefRiverBank.HasValue))
+            throw new ArgumentException("Require a new land-land asset.");
+        return CaptureTerritorialPathsCore(maxOrigins,maxPairs,maxGraphLocations,false,addition);
+    }
+
+    private SuefMultiOwnerTerritorialPaths CaptureTerritorialPathsCore(
+        int maxOrigins,long maxPairs,long maxGraphLocations,bool distinguishBudget,SuefEdgeFundingOrder? groundAddition)
     {
         var state=Current;
         var prior=_previous;
@@ -818,7 +842,7 @@ internal sealed class SuefConsecutiveEconomicSession
             throw new InvalidOperationException("Require stationary markets.");
         bool hasPaidServices=_provider.PaidGroundGrants.Count!=0 || _provider.PaidTerminalGrants.Count!=0;
         var installed=_provider.InventoryDemand is { } inventory
-            ? SuefInstalledDemand.Project(state,_provider,inventory).Demand
+            ? SuefInstalledDemand.Project(state,_provider,inventory,groundAddition:groundAddition).Demand
             : Array.Empty<FoundationPhysicalPresenceDemand>();
         var nodes=residents.Select(w=>w.TacticalTileId!.Value).Concat(installed.Select(r=>r.Node))
             .Distinct().OrderBy(n=>n.FineStrategicCellId.Value).ToArray();
@@ -831,7 +855,8 @@ internal sealed class SuefConsecutiveEconomicSession
             origins.Length>maxOrigins || pairs>maxPairs)
             throw SuefTerritorialBudgetExceededException.For(distinguishBudget,SuefTerritorialBudgetLimit.PathEndpoints,
                 "Multi-owner path endpoint budget exceeded.");
-        var captured=_provider.Capture(_physical,state,prior);
+        var captured=groundAddition is null?_provider.Capture(_physical,state,prior):
+            _provider.CaptureConditionalGround(_physical,state,prior,groundAddition);
         captured.Shared.RequireCyclePolicy(_policy);
         var history=captured.Shared.Restore(prior.Economic.History);
         var frozen=captured.Shared.Freeze(captured.Land,_policy.ReferenceAutonomyHalfEdges,
@@ -906,7 +931,7 @@ internal sealed class SuefConsecutiveEconomicSession
         }
         if(!ReferenceEquals(state,Current) || !ReferenceEquals(prior,_previous))
             throw new InvalidOperationException("Opening changed during multi-owner path preparation.");
-        return new(this,prior,nodes,origins,rates,pairs,locations,searches,tolls);
+        return new(this,prior,nodes,origins,rates,pairs,locations,searches,tolls,groundAddition);
     }
 
     // Explicit opt-in collective host boundary. The forecast assumes no

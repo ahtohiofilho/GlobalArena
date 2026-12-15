@@ -29,6 +29,20 @@ internal sealed record SuefProvincialProductiveForecast(SuefProductiveFundingOrd
             .Any(h=>after.Nutrition.Records.Single(n=>n.Worker==h.Worker).EfficiencyMicro.IsZero);
 }
 
+internal sealed record SuefProvincialLogisticsForecast(SuefEdgeFundingOrder Funding,PhysicalWorkerId Builder,
+    ulong RequiredWorkMicro,SuefMultiOwnerTwoCloseReading Baseline,SuefMultiOwnerTwoCloseReading Invested,
+    SuefMultiOwnerTerritorialPaths ConditionalPaths,int QuoteBound,long BuyerCheckBound)
+{
+    internal int QuoteCount=>checked(Baseline.QuoteCount+Invested.QuoteCount);
+    internal long BuyerChecks=>checked(Baseline.BuyerChecks+Invested.BuyerChecks);
+    internal BigInteger IncrementalOperatingResultScaled=>Invested.Result(Funding.Investor)-Baseline.Result(Funding.Investor);
+    internal BigInteger IncrementalCashScaled=>IncrementalOperatingResultScaled-GlobalArenaMoneyScale.FromMoneyMicro(Funding.MoneyMicro);
+    internal bool IntroducesOwnZeroH=>NewZero(Baseline.First,Invested.First)||NewZero(Baseline.Second,Invested.Second);
+    private bool NewZero(SuefMultiOwnerTerritorialReading before,SuefMultiOwnerTerritorialReading after)
+        =>before.Nutrition.Records.Where(h=>h.Owner==Funding.Investor && h.EfficiencyMicro.Sign>0)
+            .Any(h=>after.Nutrition.Records.Single(n=>n.Worker==h.Worker).EfficiencyMicro.IsZero);
+}
+
 internal sealed record SuefProvincialProductiveCandidate(SuefProvincialInvestmentDraft Draft,PhysicalWorkerId Builder);
 
 internal sealed record SuefProvincialProductiveRankRow(SuefProvincialProductiveCandidate Candidate,
@@ -169,6 +183,57 @@ internal static class SuefMultiOwnerTerritorialBaseline
             investment:draft.Productive[0],builder:builder,builderWork:checked((uint)work)));
         draft.RequireMatches(session);
         return new(draft.Productive[0],builder,work,baseline,alternative,quoteBound,checkBound);
+    }
+
+    internal static SuefProvincialLogisticsForecast CompareLogisticsInvestment(SuefConsecutiveEconomicSession session,
+        SuefMultiOwnerTerritorialPaths paths,SuefProvincialInvestmentDraft draft,PhysicalWorkerId builder,
+        int maxQuotes,long maxBuyerChecks,int maxOrigins,long maxPairs,long maxGraphLocations)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(draft);
+        draft.RequireMatches(session);
+        _=paths.Read(session);
+        if(draft.Ground.Count!=1 || draft.Productive.Count!=0 || draft.Ground[0].RiverBank.HasValue)
+            throw new ArgumentException("Require one authorized terrestrial funding proposal.");
+        var opening=session.Current;
+        var provider=session.CurrentProvider;
+        var road=draft.Ground[0];
+        var worker=opening.Workers.Workers.SingleOrDefault(w=>w.Id==builder);
+        if(worker is null || worker.Owner!=draft.Owner || worker.TacticalTileId is not { } node ||
+            worker.CellId!=draft.Spend.Single().Province || worker.Activity!=PhysicalWorkerActivity.Producing)
+            throw new ArgumentException("Require own producing builder in sponsoring province.");
+        if(provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } rate ||
+            provider.InventoryDemand is null || provider.LocalNutritionAllocationBudget.HasValue ||
+            provider.CapitalLossPreviewPolicy is {ApplyExperimentalLoss:true})
+            throw new InvalidOperationException("Require fixed surviving stock and inventory demand.");
+        var surface=provider.Geography.Surface;
+        var topology=surface.Source.World.PhysicalTopology;
+        var edge=topology.Edges.Single(e=>e.Id==road.Edge.FineStrategicEdgeId);
+        if(!edge.IncidentCellIds.Contains(node.FineStrategicCellId) ||
+            edge.IncidentCellIds.Any(id=>surface.SurfaceAt(id)!=FoundationFineSurfaceKind.Land) ||
+            opening.Constructions.Projects.Any(p=>p.Edge==road.Edge && !p.SuefRiverBank.HasValue))
+            throw new ArgumentException("Require new incident land-land asset.");
+        ulong work=FoundationConstructionWorkPolicy.RequiredWorkMicro(road.MoneyMicro,rate);
+        if(work>=1_000_000UL)
+            throw new InvalidOperationException("Initial logistics forecast requires a sub-turn project.");
+        int producers=opening.Workers.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing);
+        int quoteBound=checked(4*producers);
+        long checkBound=checked((long)quoteBound*paths.Nodes.Count);
+        if(maxQuotes<quoteBound || maxBuyerChecks<checkBound)
+            throw new InvalidOperationException("Logistics forecast budget exceeded.");
+        // Initially restrict to existing destinations, so both arms share
+        // the same buyer-check bound and no new maintenance-only node.
+        if(edge.IncidentCellIds.Any(id=>!paths.Nodes.Any(n=>n.FineStrategicCellId==id)))
+            throw new InvalidOperationException("Initial logistics forecast requires existing endpoint destinations.");
+        var conditional=session.CaptureConditionalGroundPaths(draft,maxOrigins,maxPairs,maxGraphLocations);
+        if(!conditional.Nodes.SequenceEqual(paths.Nodes) || !conditional.Origins.SequenceEqual(paths.Origins))
+            throw new InvalidOperationException("Conditional road changed market endpoints.");
+        var baseline=CompareTwoCloses(session,paths,2*producers,checkBound/2);
+        var alternative=ReadHorizon(CompareCore(session,paths,2*producers,checkBound/2,true,
+            builder:builder,builderWork:checked((uint)work),road:road,conditionalPaths:conditional));
+        draft.RequireMatches(session);
+        return new(road,builder,work,baseline,alternative,conditional,quoteBound,checkBound);
     }
 
     private static ulong ValidateProductiveCandidate(SuefConsecutiveEconomicSession session,
@@ -478,7 +543,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
         SuefConsecutiveEconomicSession session,SuefMultiOwnerTerritorialPaths paths,int maxQuotes,long maxBuyerChecks,
         bool twoCloses,SuefLocalOccupationOrder? order=null,
         IReadOnlyDictionary<PhysicalWorkerId,SuefLocalOccupationOrder>? planned=null,TechnicalQuotes? technical=null,
-        SuefProductiveFundingOrder? investment=null,PhysicalWorkerId? builder=null,uint builderWork=0U)
+        SuefProductiveFundingOrder? investment=null,PhysicalWorkerId? builder=null,uint builderWork=0U,
+        SuefEdgeFundingOrder? road=null,SuefMultiOwnerTerritorialPaths? conditionalPaths=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -531,14 +597,17 @@ internal static class SuefMultiOwnerTerritorialBaseline
             0U,1_000_000U,assignments.ContainsKey(w.Id)?PhysicalWorkerActivity.Producing:w.Activity,
             assignments.TryGetValue(w.Id,out var assigned)?assigned.Occupation:w.Occupation!.Value,null)).ToArray();
         var workers=people.ToDictionary(w=>w.Id);
-        if(investment is not null && (assignments.Count!=0 || technical is not null || !twoCloses || !builder.HasValue || builderWork==0U))
+        bool building=investment is not null || road is not null;
+        if((road is null)!=(conditionalPaths is null) || (road is not null && investment is not null))
+            throw new ArgumentException("Require exact conditional road evidence.");
+        if(building && (assignments.Count!=0 || technical is not null || !twoCloses || !builder.HasValue || builderWork==0U))
             throw new ArgumentException("Investment forecast is isolated from occupation changes and caches.");
         var uses=timeline.Where(t=>t.Activity==PhysicalWorkerActivity.Producing).Select(t=>
             new FoundationTerritorialProductiveUse(t.Worker,workers[t.Worker].Owner,t.Node,t.Occupation,
                 assignments.TryGetValue(t.Worker,out var assigned)?assigned.Commodity:workers[t.Worker].Commodity,t.DurationMicro)).ToArray();
         var loads=FoundationTerritorialProductionLoads.FromUses(projection.Policy,uses);
         FoundationTemporalEconomicTurnInputs temporal;
-        if(investment is not null)
+        if(building)
         {
             var slices=timeline.Select(t=>new FoundationWorkerTemporalNodeSlice(t.Worker,t.Node,t.DurationMicro,
                 t.Activity==PhysicalWorkerActivity.Producing?t.DurationMicro:0U,t.Activity,t.Occupation)).ToArray();
@@ -572,8 +641,10 @@ internal static class SuefMultiOwnerTerritorialBaseline
         }
         var taxes=prior.Witness.Settlement.TaxRates.ToDictionary(t=>t.Civilization,t=>t.GrossRevenueBasisPoints);
         SuefMultiOwnerTerritorialReading Close(FoundationTemporalEconomicTurnInputs projected,ulong cycle,
-            IReadOnlyList<FoundationPhysicalPresenceDemand>? installedOverride=null)
+            IReadOnlyList<FoundationPhysicalPresenceDemand>? installedOverride=null,bool commissionedRoad=false)
         {
+            var closeRates=commissionedRoad?conditionalPaths!.Read(session,road):rates;
+            var closeTolls=commissionedRoad?conditionalPaths!.ReadTolls(session,road):tolls;
             var inputs=FoundationTemporalNativeMarketInputs.FromTemporal(opening,projected,demand,installedOverride??installed);
             if(!inputs.DemandByCivilization.Select(d=>d.Tile).ToHashSet().SetEquals(paths.Nodes))
                 throw new InvalidOperationException("Market inputs do not match captured destinations.");
@@ -591,9 +662,9 @@ internal static class SuefMultiOwnerTerritorialBaseline
                     continue;
                 }
                 var destinations=rows.Select(d=>d.Node).ToHashSet();
-                var itemRates=rates.Where(p=>destinations.Contains(p.Key.Source)&&destinations.Contains(p.Key.Target))
+                var itemRates=closeRates.Where(p=>destinations.Contains(p.Key.Source)&&destinations.Contains(p.Key.Target))
                     .ToDictionary(p=>p.Key,p=>p.Value);
-                var itemTolls=tolls.Where(p=>itemRates.ContainsKey(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
+                var itemTolls=closeTolls.Where(p=>itemRates.ContainsKey(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
                 var result=technical is null
                     ?SuefMultiOwnerSequentialMarket.Evaluate(item,rows,lots,itemRates,taxes,bound-checks,itemTolls)
                         ??throw new InvalidOperationException("Multi-owner lot not admissible.")
@@ -625,10 +696,11 @@ internal static class SuefMultiOwnerTerritorialBaseline
             return new(cycle,inputs,results.AsReadOnly(),
                 new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,BigInteger>(finances),nextNutrition,quotes,checks,bound);
         }
-        if(investment is not null)
+        if(building)
         {
-            // Same neutral work and residual productive time as the native
-            // construction calendar; capital is inactive in the first close.
+            // Production and installed maintenance use opening stock.
+            // Settlement logistics instead uses the verified ending calendar:
+            // a road completed within this turn already serves its market.
             var builderId=builder??throw new InvalidOperationException("Investment forecast requires a builder.");
             var construction=timeline.Single(t=>t.Worker==builderId);
             var firstTimeline=timeline.Where(t=>t.Worker!=builderId).Append(
@@ -638,7 +710,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
                 .OrderBy(t=>t.Worker.Value).ThenBy(t=>t.StartMicro).ToArray();
             var firstInputs=FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening,firstTimeline,demand,
                 retainWorkerDemand:true,suefProduction:primary,territorial:projection);
-            var constructionClose=Close(firstInputs,opening.Revision);
+            var constructionClose=Close(firstInputs,opening.Revision,commissionedRoad:road is not null);
             var closingH=constructionClose.Nutrition.Records.ToDictionary(h=>h.Worker,h=>h.EfficiencyMicro);
             // At the next opening the completed asset contributes both
             // productive capacity and the full integrated maintenance basket.
@@ -650,12 +722,12 @@ internal static class SuefMultiOwnerTerritorialBaseline
                     checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(output,u.EffortMicro,closingH[u.Worker])),
                     u.Occupation);
             }).ToArray();
-            var nextInstalled=SuefInstalledDemand.Project(opening,provider,provider.InventoryDemand!,investment).Demand;
+            var nextInstalled=SuefInstalledDemand.Project(opening,provider,provider.InventoryDemand!,investment,road).Demand;
             if(nextInstalled.Any(d=>foods.Contains(d.Commodity)))
                 throw new InvalidOperationException("Conditional capital cannot add human food demand.");
             var secondInputs=new FoundationTemporalEconomicTurnInputs(temporal.Presence,temporal.Slices.ToArray(),
                 secondProduction,temporal.EffectiveOccupations);
-            return (constructionClose,Close(secondInputs,checked(opening.Revision+1UL),nextInstalled));
+            return (constructionClose,Close(secondInputs,checked(opening.Revision+1UL),nextInstalled,road is not null));
         }
         var first=Close(temporal,opening.Revision);
         if(!twoCloses)return (first,null);
