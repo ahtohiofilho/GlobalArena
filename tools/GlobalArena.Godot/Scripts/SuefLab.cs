@@ -296,9 +296,42 @@ public partial class SuefLab : Control
             if(session.CurrentProvider.TerritorialProduction is null || session.Current.Revision!=0UL ||
                 session.Current.Workers.Workers.Count!=7 || _player.CaptureContinuation().ExpansionRoster?.Requests.Count!=6)
                 throw new InvalidOperationException("Preview is not the real integrated territorial startup.");
+            // Real display capture is optional and never requested in the
+            // headless smoke. Use the existing viewport and actual widgets.
+            string? captureDir=System.Environment.GetEnvironmentVariable("GA_SUEF_TERRITORIAL_CAPTURE_DIR");
+            async System.Threading.Tasks.Task Capture(string name)
+            {
+                if(string.IsNullOrWhiteSpace(captureDir))return;
+                for(int frame=0;frame<3;frame++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+                var image=GetViewport().GetTexture().GetImage();
+                if(image is null || image.IsEmpty())throw new InvalidOperationException("Empty territorial visual capture.");
+                System.IO.Directory.CreateDirectory(captureDir);
+                var path=System.IO.Path.Combine(captureDir,name+".png");
+                if(image.SavePng(path)!=Error.Ok)throw new InvalidOperationException("Could not write "+path);
+                GD.Print($"GA_SUEF_TERRITORIAL_FRAME stage={name} width={image.GetWidth()} height={image.GetHeight()}");
+            }
+            for(int frame=0;frame<3;frame++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            var unitRect=_column.Unit.GetGlobalRect();
+            var contextRect=_column.Context.GetGlobalRect();
+            var planetRect=_column.Planet.GetGlobalRect();
+            if(unitRect.Size.Y<GaOperationalColumnLayout.SelectionHeight ||
+                contextRect.Size.Y<GaOperationalColumnLayout.SelectionHeight ||
+                planetRect.Size.Y<GaOperationalColumnLayout.PlanetMinimumHeight ||
+                _canvas.GetGlobalRect().End.X>unitRect.Position.X+1f)
+                throw new InvalidOperationException("Territorial map and stable column overlap.");
+            _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.Escape});
+            for(int frame=0;frame<2;frame++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            _column.Unit.AssertNeutralSelectionShell();
+            _column.Context.AssertNeutralSelectionShell();
+            if(_column.Unit.GetGlobalRect()!=unitRect || _column.Context.GetGlobalRect()!=contextRect ||
+                _column.Planet.GetGlobalRect()!=planetRect || !_column.Planet.IsVisibleInTree())
+                throw new InvalidOperationException("Territorial selection changed fixed layout.");
+            await Capture("01_tactical");
             bool atlas=_atlas;
             _mapMode.EmitSignal(Button.SignalName.Pressed);
             if(_atlas==atlas || _state.Turn!=0UL)throw new InvalidOperationException("Map mode changed native turn.");
+            await Capture("02_strategic");
             _mapMode.EmitSignal(Button.SignalName.Pressed);
             if(_atlas!=atlas)throw new InvalidOperationException("Map mode did not restore.");
             for(int i=1;i<=6;i++)
@@ -310,10 +343,13 @@ public partial class SuefLab : Control
             var workers=session.Current.Workers.Workers;
             if(workers.Count<=7 || workers.Count(w=>w.Owner==_player.Owner)!=1)
                 throw new InvalidOperationException("Expected actual AI founder growth, not human automation.");
+            await Capture("03_turn6");
             _economy.EmitSignal(Button.SignalName.Pressed);
             if(!_economyDialog.Visible || _report?.History.Count!=6 || _state.Turn!=6UL ||
                 session.Current.Revision!=6UL || _saveGame is not null || _loadGame is not null)
                 throw new InvalidOperationException("Economic report or preview save boundary failed.");
+            await Capture("04_economy");
+            GD.Print("GA_SUEF_TERRITORIAL_LAYOUT_PASS fixed_slots=true neutral=true no_overlap=true");
             GD.Print($"GA_SUEF_TERRITORIAL_PASS turn=6 workers={workers.Count} native=true map=true report=true save=false");
             GetTree().Quit();
         }
