@@ -645,8 +645,10 @@ public sealed class SuefTerritorialTradeNativeTests
             supplier.DemandMultiplierMicro,source,PhysicalWorkerOccupation.Agriculture);
         var multiGenesis=WorldState.SuefGenesisExploration.Create(geography,multiConfig.Roster,
             new PhysicalWorkerRuntimeState(new[]{founder,foreignWorker},true,true),rules.Nutrition);
-        var multiSession=new SuefConsecutiveEconomicSession(multiGenesis,rules.Time,provider,
-            multiConfig.Rules.Settlement,rules.Cycle);
+        // Settlement and cycle must retain the SAME immutable cargo policy
+        // instance, not just equivalent conversion coefficients.
+        var multiSession=new SuefConsecutiveEconomicSession(multiGenesis,multiConfig.Rules.Time,provider,
+            multiConfig.Rules.Settlement,multiConfig.Rules.Cycle);
         Assert.Throws<InvalidOperationException>(()=>multiSession.CaptureMultiOwnerTerritorialPaths(2,2L,int.MaxValue));
         var multiOpening=multiSession.Advance(commands);
         Assert.Throws<InvalidOperationException>(()=>multiSession.CaptureMultiOwnerTerritorialPaths(1,2L,int.MaxValue));
