@@ -23,6 +23,21 @@ internal static class SuefTerritorialNetworkPreview
         SuefTerritorialPathMatrix paths,CivilizationId owner,PhysicalTacticalTileId node,
         PhysicalWorkerId worker,int maxQuotes,long maxBuyerChecks,
         IReadOnlyDictionary<PhysicalWorkerId,CommodityId>? planned=null)
+        =>CompareCore(session,paths,owner,node,worker,maxQuotes,maxBuyerChecks,planned,null,null);
+
+    // Trusted detached evidence for the two closes AFTER a projected purchase
+    // close. No canonical census or efficiency records are manufactured.
+    internal static SuefTerritorialNetworkReading CompareFuture(SuefConsecutiveEconomicSession session,
+        SuefTerritorialPathMatrix paths,CivilizationId owner,PhysicalTacticalTileId node,
+        PhysicalWorkerId worker,int maxQuotes,long maxBuyerChecks,
+        IReadOnlyDictionary<PhysicalWorkerId,BigInteger> forecastH,PhysicalWorkerRuntimeRecord? hypothetical=null)
+        =>CompareCore(session,paths,owner,node,worker,maxQuotes,maxBuyerChecks,null,forecastH,hypothetical);
+
+    private static SuefTerritorialNetworkReading CompareCore(SuefConsecutiveEconomicSession session,
+        SuefTerritorialPathMatrix paths,CivilizationId owner,PhysicalTacticalTileId node,
+        PhysicalWorkerId worker,int maxQuotes,long maxBuyerChecks,
+        IReadOnlyDictionary<PhysicalWorkerId,CommodityId>? planned,
+        IReadOnlyDictionary<PhysicalWorkerId,BigInteger>? forecastH,PhysicalWorkerRuntimeRecord? hypothetical)
     {
         ArgumentNullException.ThrowIfNull(paths);
         var rates=paths.Read(session,owner);
@@ -60,6 +75,21 @@ internal static class SuefTerritorialNetworkPreview
                 .Any(g=>births.GetValueOrDefault(g.Key)!=g.Count()) ||
             (newborns.Length!=0 && (provider.PurchasedGrowth is null || !opening.PurchasedDemography.IsInitialized)))
             throw new InvalidOperationException("Require stationary census plus verified post-close purchased newborns.");
+        if(hypothetical is not null)
+        {
+            if(provider.PurchasedGrowth is null || hypothetical.Owner!=owner || hypothetical.Id!=worker ||
+                hypothetical.TacticalTileId!=node || hypothetical.NatalNode!=node ||
+                hypothetical.Activity!=PhysicalWorkerActivity.Other ||
+                hypothetical.Occupation!=PhysicalWorkerOccupation.Unassigned ||
+                hypothetical.DemandMultiplierMicro!=1_000_000UL || hypothetical.BirthWaitTurns.HasValue ||
+                hypothetical.UniformCityDemography || people.Any(w=>w.Id==worker) ||
+                !people.Any(w=>w.TacticalTileId==node) || forecastH is null)
+                throw new ArgumentException("Require a detached hypothetical purchased resident in an existing market.");
+            people=people.Append(hypothetical).ToArray();
+        }
+        if(forecastH is not null && (forecastH.Count!=people.Length ||
+            people.Any(w=>!forecastH.TryGetValue(w.Id,out var h) || h.Sign<0)))
+            throw new ArgumentException("Require a matched forecast efficiency census.");
         var residents=people.GroupBy(w=>w.TacticalTileId!.Value)
             .ToDictionary(g=>g.Key,g=>g.OrderBy(w=>w.Id.Value).ToArray());
         var nodes=paths.Nodes;
@@ -99,11 +129,11 @@ internal static class SuefTerritorialNetworkPreview
             throw new InvalidOperationException("Network quote or buyer-check budget exceeded.");
         uint tax=prior.Witness.Settlement.TaxRates.Single(t=>t.Civilization==owner).GrossRevenueBasisPoints;
         var rank=SuefTerritorialLocalMarginal.Rank(opening,primary,projection,demand,owner,node,worker,
-            maxQuotes-remoteProducers,installed:installed,planned:planned);
+            maxQuotes-remoteProducers,installed:installed,planned:planned,hypothetical:hypothetical,forecastH:forecastH);
         var baseline=rank.Alternatives.First().Reading;
         var fixedMarkets=nodes.Where(n=>n!=node && residents.ContainsKey(n)).ToDictionary(n=>n,n=>
             SuefTerritorialLocalMarginal.Baseline(opening,primary,projection,demand,owner,n,
-                residents[n][0].Id,Math.Max(1,residents[n].Count(Produces)),planned,installed));
+                residents[n][0].Id,Math.Max(1,residents[n].Count(Produces)),planned,installed,forecastH));
         var demands=fixedMarkets.ToDictionary(p=>p.Key,p=>p.Value.Items.ToDictionary(i=>i.Item,i=>i.DemandMicro));
         demands.Add(node,baseline.Items.ToDictionary(i=>i.Item,i=>i.DemandMicro));
         var production=fixedMarkets.ToDictionary(p=>p.Key,p=>p.Value.Before);
