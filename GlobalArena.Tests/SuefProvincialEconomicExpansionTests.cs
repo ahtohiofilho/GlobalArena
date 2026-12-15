@@ -71,6 +71,19 @@ public sealed class SuefProvincialEconomicExpansionTests
             Assert.Contains((owner,origin,target),rates.Keys);
             Assert.Contains((owner,target,origin),rates.Keys);
             Assert.Throws<InvalidOperationException>(()=>paths.Read(session.ForkForDiagnostics(),expectedExpansion:step));
+            var baseline=session.CaptureMultiOwnerTerritorialPaths(2,2L,1_000_000L);
+            Assert.Throws<InvalidOperationException>(()=>SuefMultiOwnerTerritorialBaseline.CompareExpansion(
+                session,baseline,paths,step,3,6L));
+            Assert.Throws<InvalidOperationException>(()=>SuefMultiOwnerTerritorialBaseline.CompareExpansion(
+                session,baseline,paths,step,4,5L));
+            var market=SuefMultiOwnerTerritorialBaseline.CompareExpansion(session,baseline,paths,step,4,6L);
+            Assert.Equal(4,market.QuoteCount);
+            Assert.Equal(6L,market.BuyerCheckBound);
+            Assert.InRange(market.BuyerChecks,0L,6L);
+            Assert.Contains(market.Expanded.Inputs.DemandByCivilization,d=>d.Tile==target && d.Owner==owner);
+            Assert.DoesNotContain(market.Stay.Inputs.DemandByCivilization,d=>d.Tile==target);
+            Assert.Equal(market.Expanded.OperatingResultsScaled[owner]-market.Stay.OperatingResultsScaled[owner],
+                market.OperatingGainScaled);
             Assert.Same(accepted,session.LatestAccepted);
         }
         var review=session.ForkForDiagnostics();
