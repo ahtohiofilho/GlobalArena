@@ -13,10 +13,80 @@ public sealed class SuefTerritorialPlayableTraceTests
     public SuefTerritorialPlayableTraceTests(ITestOutputHelper output)=>_output=output;
 
     [Fact]
+    public void OrdinaryGameSharesNativeTurnSlotWithStrategicAi()
+    {
+        var config=SuefExperimentalStartup.TerritorialCandidate(20261013UL,48,3);
+        Assert.All(config.Ai,r=>Assert.True(r.EnableTerritorialStrategic));
+        Assert.All(SuefExperimentalStartup.Candidate(20261013UL,48,3).Ai,r=>Assert.False(r.EnableTerritorialStrategic));
+        var game=config.Start();
+        var session=game.Session;
+        int strategicSlots=0,ranked=0;
+        var reviewed=new HashSet<CivilizationId>();
+        for(int i=0;i<16;i++)
+        {
+            var before=session.Current;
+            var old=game.Player.CaptureContinuation();
+            var timer=Stopwatch.StartNew();
+            var receipt=game.Player.AdvanceWithReceipt();
+            timer.Stop();
+            Assert.Same(receipt.Publication,session.LatestAccepted);
+            Assert.Equal(before.Revision+1UL,session.Current.Revision);
+            Assert.Equal(i+1,session.Accepted.Count);
+            var next=game.Player.CaptureContinuation();
+            if(receipt.StrategicExpansion is not { } turn)
+            {
+                Assert.NotNull(receipt.ScheduledExpansion);
+                Assert.Null(old.StrategicCommitment);
+                continue;
+            }
+            strategicSlots++;
+            Assert.Null(receipt.ScheduledExpansion);
+            Assert.Null(receipt.Expansion);
+            Assert.Equal(old.ExpansionRoster!.LastReviewed,next.ExpansionRoster!.LastReviewed);
+            Assert.Null(next.ExpansionRoster.Commitment);
+            Assert.Equal(turn.Commitment,next.StrategicCommitment);
+            Assert.Empty(receipt.Publication.Witness.Funding);
+            Assert.Empty(receipt.Publication.Witness.ProductiveFunding);
+            Assert.Empty(receipt.Publication.Witness.GrowthReservations);
+            Assert.All(receipt.Publication.Witness.Commands,c=>Assert.NotEqual(config.Human,c.Owner));
+            if(turn.Selection is { } selection)
+            {
+                ranked++;
+                Assert.Equal(0UL,before.Revision%4UL);
+                var ai=config.Ai.OrderBy(r=>r.Owner.Value).ToArray();
+                var owner=ai[(int)((before.Revision/4UL-1UL)%(ulong)ai.Length)].Owner;
+                reviewed.Add(owner);
+                Assert.InRange(selection.Shortlist.Discovery.EdgeChecks,0,128);
+                Assert.InRange(selection.Shortlist.Discovery.Candidates.Count,0,16);
+                Assert.InRange(selection.Shortlist.QuotesUsed,0,32);
+                Assert.InRange(selection.DetachedClosesUsed,0,16);
+                Assert.All(selection.Shortlist.Discovery.Candidates,c=>{
+                    Assert.Equal(owner,c.FirstStep.Owner);
+                    Assert.NotEqual(c.SourceProvince,c.DestinationProvince);
+                });
+                _output.WriteLine($"CONS03 STRATEGIC turn={session.Current.Revision} owner={owner.Value} elapsed_ms={timer.ElapsedMilliseconds} candidates={selection.Shortlist.Discovery.Candidates.Count} quotes={selection.Shortlist.QuotesUsed} detached={selection.DetachedClosesUsed} strategy={selection.Strategy} moves={receipt.Publication.Witness.Commands.Count}");
+            }
+            if(next.StrategicCommitment is not null)
+            {
+                using var stream=new MemoryStream();
+                Assert.Throws<InvalidDataException>(()=>SuefPlayerContinuationArchive.Write(stream,config.World.Physical,next));
+                // In-memory continuation validates the existing accepted route.
+                var restored=SuefPlayerSession.RestoreContinuation(session,config.Human,config.Ai,next);
+                Assert.Equal(next.StrategicCommitment!.FirstCloseHash,restored.CaptureContinuation().StrategicCommitment!.FirstCloseHash);
+            }
+        }
+        Assert.True(strategicSlots>0);
+        Assert.True(ranked>0);
+        Assert.Equal(1,session.Current.Workers.Workers.Count(w=>w.Owner==config.Human));
+        _output.WriteLine($"CONS03 STRATEGIC_RESULT slots={strategicSlots} ranked={ranked} owners={reviewed.Count}");
+    }
+
+    [Fact]
     public void OrdinaryFounderGameReportsActualMultiOwnerProgress()
     {
         const int turns=20;
-        var config=SuefExperimentalStartup.TerritorialCandidate(20261013UL,48,3);
+        var integrated=SuefExperimentalStartup.TerritorialCandidate(20261013UL,48,3);
+        var config=integrated with {Ai=Array.AsReadOnly(integrated.Ai.Select(r=>r with {EnableTerritorialStrategic=false}).ToArray())};
         var game=config.Start();
         var session=game.Session;
         var owners=config.Roster.Civilizations.OrderBy(o=>o.Value).ToArray();

@@ -22,6 +22,11 @@ internal static class SuefPlayerContinuationArchive
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(value);
         if(!physical.IsValid) throw new ArgumentException("Invalid continuation geography.");
+        // The opt-in integrated territorial laboratory has no approved
+        // candidate save recipe. Do not silently drop a strategic route.
+        // The existing standalone strategic archive remains available.
+        if(value.StrategicCommitment is not null)
+            throw new InvalidDataException("Integrated strategic commitment requires an explicit save envelope.");
         using var w=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
         int total=0;
         void Rows<T>(IReadOnlyList<T> rows,Action<T> write)
