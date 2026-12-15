@@ -698,8 +698,9 @@ internal static class SuefMultiOwnerTerritorialBaseline
         }
         if(building)
         {
-            // Same neutral work and residual productive time as the native
-            // construction calendar; capital is inactive in the first close.
+            // Production and installed maintenance use opening stock.
+            // Settlement logistics instead uses the verified ending calendar:
+            // a road completed within this turn already serves its market.
             var builderId=builder??throw new InvalidOperationException("Investment forecast requires a builder.");
             var construction=timeline.Single(t=>t.Worker==builderId);
             var firstTimeline=timeline.Where(t=>t.Worker!=builderId).Append(
@@ -709,7 +710,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
                 .OrderBy(t=>t.Worker.Value).ThenBy(t=>t.StartMicro).ToArray();
             var firstInputs=FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening,firstTimeline,demand,
                 retainWorkerDemand:true,suefProduction:primary,territorial:projection);
-            var constructionClose=Close(firstInputs,opening.Revision);
+            var constructionClose=Close(firstInputs,opening.Revision,commissionedRoad:road is not null);
             var closingH=constructionClose.Nutrition.Records.ToDictionary(h=>h.Worker,h=>h.EfficiencyMicro);
             // At the next opening the completed asset contributes both
             // productive capacity and the full integrated maintenance basket.
