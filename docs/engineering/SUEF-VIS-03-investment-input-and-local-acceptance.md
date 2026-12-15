@@ -1,0 +1,9 @@
+# VIS-03 — Local acceptance and monetary investment input
+
+VIS-02 (#1415 corrected head a9959b71) passed 19 focused tests; prior identical client code passed graphical newborn acceptance. Local Windows capture at turn 8 shows two workers, next purchase price 2, treasury 0.800018, and Worker 10 assigned Sorghum. User reports the requested sequence behaved as expected. This is local functional acceptance by report, not a screenshot of actual commissioned capital or a measured Windows performance result.
+
+Close the remaining construction evidence gap in the existing territorial graphical smoke. Use the normal Invest UI to fund 0.01 and assign the newborn to agricultural work. Require a native accepted funding debit and positive work, not a forced completion time. Capture draft investment and subsequent state. Keep the existing newborn evidence and fixed-slot checks. No new planner or kernel law.
+
+Both productive and ground investment input now use ordinary money, with comma or dot as decimal separator, exact conversion to unsigned micro-units, max six fractional digits, no grouping or rounding. Reject zero, negatives, invalid syntax and overflow. Adapt historical smoke literals so they still fund exactly one micro-unit. Same native authority. Validate conversion and productive execution in the targeted territorial graphical run; actual ground execution is not added to this gate.
+
+Deferred user-approved direction: automatic marginal occupation selection upon arrival, with manual choice an explicit override. Do not implement it in this increment. Returning to auto after construction remains a proposal, not approved policy. Retain current no-save preview boundary. No merge.

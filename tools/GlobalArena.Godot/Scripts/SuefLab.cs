@@ -369,6 +369,51 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Widget did not show newborn next activity.");
             await Capture("05_newborn");
             GD.Print($"GA_SUEF_TERRITORIAL_NEWBORN_PASS turn={birthTurn} item={newborn.Commodity.Value} next_cycle=true");
+            // Close the remaining investment acceptance gap with actual
+            // UI callbacks and native publication, not a synthetic ledger.
+            foreach(var (input,expected) in new[]{("0.01",10_000UL),("0,01",10_000UL),("1",1_000_000UL),
+                ("0.000001",1UL),("18446744073709.551615",ulong.MaxValue)})
+                if(!TryReadFundingMoney(input,out var parsed) || parsed!=expected)
+                    throw new InvalidOperationException("Funding money conversion failed: "+input);
+            foreach(var input in new[]{"","0","-1","1e-2","0.0000001","1,234.56","18446744073709.551616"})
+                if(TryReadFundingMoney(input,out _))
+                    throw new InvalidOperationException("Invalid funding amount accepted: "+input);
+            _investment.EmitSignal(Button.SignalName.Pressed);
+            int targetIndex=_fundChoices.ToList().FindIndex(t=>t.Activity==FoundationProductiveActivity.Agriculture);
+            if(!_investmentDialog.Visible || targetIndex<0 || _fund.Disabled)
+                throw new InvalidOperationException("Territorial agriculture investment unavailable.");
+            _fundActivity.Select(targetIndex);
+            var target=_fundChoices[targetIndex];
+            var cashBefore=_state.CashScaled;
+            _fundAmount.Text="0,01";
+            _fund.EmitSignal(Button.SignalName.Pressed);
+            if(_state.PendingProductiveFunding.Count!=1 ||
+                _state.PendingProductiveFunding[0].MoneyMicro!=10_000UL ||
+                _state.CashScaled!=cashBefore)
+                throw new InvalidOperationException("Territorial draft funding conversion or reservation failed.");
+            int workIndex=_workChoices.ToList().IndexOf(target);
+            if(workIndex<0)throw new InvalidOperationException("Territorial funded draft has no available work.");
+            _workTarget.Select(workIndex);
+            _queueWork.EmitSignal(Button.SignalName.Pressed);
+            if(_state.PendingProductiveWork.Count!=1 ||
+                _unitReadout.Text!=$"Build: {ProductiveName(target)} (pending)")
+                throw new InvalidOperationException("Next-cycle construction assignment missing.");
+            await Capture("06_investment");
+            _investmentDialog.Hide();
+            var buildTurn=_state.Turn+1UL;
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            var accepted=session.LatestAccepted!;
+            var project=_state.OwnProductiveProjects.Single(p=>p.Target==target);
+            var report=_player.EconomicReport().History[^1];
+            if(_state.Turn!=buildTurn || session.Current.Revision!=buildTurn ||
+                accepted.Witness.ProductiveFunding.Count(o=>o.Investor==_player.Owner && o.Target==target && o.MoneyMicro==10_000UL)!=1 ||
+                !accepted.Witness.ProductiveConstruction.Any(o=>o.Worker==newborn.Worker) ||
+                project.FundedMoneyMicro!=10_000UL || project.CompletedWorkMicro==0UL ||
+                report.InfrastructureDebitScaled!=GlobalArenaMoneyScale.FromMoneyMicro(10_000UL) ||
+                _state.PendingProductiveWork.Count!=0 || _state.PendingProductiveFunding.Count!=0)
+                throw new InvalidOperationException("Territorial construction was not natively financed and worked.");
+            await Capture("07_construction");
+            GD.Print($"GA_SUEF_TERRITORIAL_BUILD_PASS turn={buildTurn} funding_micro=10000 work={project.CompletedWorkMicro}/{project.RequiredWorkMicro} activated={project.IsActivated} decimal=true");
             GD.Print("GA_SUEF_TERRITORIAL_LAYOUT_PASS fixed_slots=true neutral=true no_overlap=true");
             GD.Print($"GA_SUEF_TERRITORIAL_PASS turn=6 workers={workers.Count} native=true map=true report=true save=false");
             GetTree().Quit();
@@ -615,7 +660,7 @@ public partial class SuefLab : Control
         body.AddChild(_investmentReadout);
         _fundActivity=new OptionButton {FitToLongestItem=false};
         body.AddChild(_fundActivity);
-        _fundAmount=new LineEdit {PlaceholderText="Amount in money micro (1,000,000 = 1 money)"};
+        _fundAmount=new LineEdit {PlaceholderText="Amount (e.g. 0.01)"};
         body.AddChild(_fundAmount);
         _groundOpen=new Button {Text="Edge logistics"};
         body.AddChild(_groundOpen);
@@ -646,8 +691,8 @@ public partial class SuefLab : Control
             var target=_fundChoices[_fundActivity.Selected];
             if(action.ToString()=="fund")
             {
-                if(!ulong.TryParse(_fundAmount.Text,out var amount) || amount==0UL)
-                { _investmentReadout.Text="Enter a positive whole number of money micro."; return; }
+                if(!TryReadFundingMoney(_fundAmount.Text,out var amount))
+                { _investmentReadout.Text="Enter a positive amount with up to six decimal places (e.g. 0.01)."; return; }
                 Execute(()=>_player.QueueProductiveFunding(_selected,target,amount));
             }
             else if(action.ToString()=="cancel") Execute(()=>_player.CancelProductiveFunding(_selected,target));
@@ -671,7 +716,7 @@ public partial class SuefLab : Control
         _groundPreview.Draw+=DrawGroundPreview;
         _groundPreview.Resized+=()=>_groundPreview.QueueRedraw();
         _groundDialog.VisibilityChanged+=()=>{_canvas.QueueRedraw(); _groundPreview.QueueRedraw();};
-        _groundAmount=new LineEdit {PlaceholderText="Amount in money micro"}; body.AddChild(_groundAmount);
+        _groundAmount=new LineEdit {PlaceholderText="Amount (e.g. 0.01)"}; body.AddChild(_groundAmount);
         Button ActionButton(string caption,Action action)
         {
             var button=new Button {Text=caption}; body.AddChild(button);
@@ -680,8 +725,8 @@ public partial class SuefLab : Control
         }
         SuefPlayerGroundChoice Choice()=>_groundChoices[_groundEdge.Selected];
         _groundFund=ActionButton("Queue funding",()=>{
-            if(!ulong.TryParse(_groundAmount.Text,out var amount) || amount==0UL)
-                throw new ArgumentException("Enter positive money micro.");
+            if(!TryReadFundingMoney(_groundAmount.Text,out var amount))
+                throw new ArgumentException("Enter a positive amount with up to six decimal places (e.g. 0.01).");
             _player.QueueGroundFunding(_selected,Choice().Edge,amount,Choice().RiverBank);
         });
         _groundCancel=ActionButton("Cancel funding draft",()=>_player.CancelGroundFunding(Choice().Edge,Choice().RiverBank));
@@ -1183,6 +1228,23 @@ public partial class SuefLab : Control
     {
         _canvas?.QueueRedraw();
         _planetCanvas?.QueueRedraw();
+    }
+
+    // Presentation units only. Accept either decimal separator, never
+    // grouping, exponent notation, rounding or fractional micro-units.
+    private static bool TryReadFundingMoney(string text,out ulong amount)
+    {
+        amount=0UL;
+        var parts=text.Trim().Replace(',','.').Split('.');
+        if(parts.Length>2 || parts[0].Length==0 ||
+            parts.Any(p=>p.Length==0 || p.Any(c=>c<'0' || c>'9')) ||
+            (parts.Length==2 && parts[1].Length>6))
+            return false;
+        if(!ulong.TryParse(parts[0],out ulong whole))return false;
+        ulong fraction=parts.Length==2?ulong.Parse(parts[1].PadRight(6,'0')):0UL;
+        if(whole>(ulong.MaxValue-fraction)/1_000_000UL)return false;
+        amount=whole*1_000_000UL+fraction;
+        return amount>0UL;
     }
 
     private static string FormatMicro(System.Numerics.BigInteger micro)
@@ -2556,7 +2618,7 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Productive investment dialog unavailable.");
             await AssertConstructionDialogLayout(_investmentDialog,_investmentReadout);
             var fundedTarget=_fundChoices[0];
-            _fundAmount.Text="1";
+            _fundAmount.Text="0.000001";
             _fund.EmitSignal(Button.SignalName.Pressed);
             if(!_map.ProductiveAssets.Any(a=>a.Phase==SuefInfrastructurePhase.Draft && a.Target==fundedTarget))
                 throw new InvalidOperationException("Productive draft map projection missing.");
@@ -2642,7 +2704,7 @@ public partial class SuefLab : Control
             if(_fundChoices.Count==0 || _fund.Disabled)
                 throw new InvalidOperationException("No local target for same-turn build.");
             var newTarget=_fundChoices[_fundActivity.Selected];
-            _fundAmount.Text="1";
+            _fundAmount.Text="0.000001";
             _fund.EmitSignal(Button.SignalName.Pressed);
             var workIndex=_workChoices.ToList().IndexOf(newTarget);
             if(workIndex<0) throw new InvalidOperationException("Draft project not available for work.");
@@ -2691,7 +2753,7 @@ public partial class SuefLab : Control
             _groundEdge.EmitSignal(OptionButton.SignalName.ItemSelected,(long)groundIndex);
             GD.Print("GA_SUEF_RECE1_EDGE_PASS native_geometry=true selection=true read_only=true camera_preserved=true");
             var cashBeforeGround=_state.CashScaled;
-            _groundAmount.Text="1";
+            _groundAmount.Text="0.000001";
             _groundFund.EmitSignal(Button.SignalName.Pressed);
             _groundAssign.EmitSignal(Button.SignalName.Pressed);
             if(_state.PendingGroundFunding.Count!=1 || _state.PendingGroundWork.Count!=1 ||
