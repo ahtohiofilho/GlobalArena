@@ -104,7 +104,9 @@ internal sealed class SuefDemographicInteractionHost
         SuefProvincialExpansionTurnRequest? expansion=null,
         SuefProvincialExpansionCommitment? expansionCommitment=null,
         IReadOnlyList<SuefProvincialExpansionTurnRequest>? expansionRoster=null,
-        SuefProvincialExpansionSchedule? expansionSchedule=null)
+        SuefProvincialExpansionSchedule? expansionSchedule=null,
+        SuefStrategicExpansionTurnRequest? strategic=null,
+        SuefStrategicExpansionCommitment? strategicCommitment=null)
     {
         RequireOpening();
         ArgumentNullException.ThrowIfNull(aiRequests);
@@ -127,7 +129,7 @@ internal sealed class SuefDemographicInteractionHost
         // the old control and creates the next quote only on demand.
         var receipt=_session.AdvanceWithAiGrowth(effective,drafts,commands,funding,construction,serviceOrders,
             activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive,expansion,expansionCommitment,
-            expansionRoster,expansionSchedule);
+            expansionRoster,expansionSchedule,strategic,strategicCommitment);
         _opening=receipt.Publication.State;
         _control=null;
         _lastRequests=nextRequests;

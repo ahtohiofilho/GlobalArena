@@ -239,7 +239,9 @@ internal sealed class SuefConsecutiveEconomicSession
         SuefProvincialExpansionTurnRequest? expansion=null,
         SuefProvincialExpansionCommitment? expansionCommitment=null,
         IReadOnlyList<SuefProvincialExpansionTurnRequest>? expansionRoster=null,
-        SuefProvincialExpansionSchedule? expansionSchedule=null)
+        SuefProvincialExpansionSchedule? expansionSchedule=null,
+        SuefStrategicExpansionTurnRequest? strategic=null,
+        SuefStrategicExpansionCommitment? strategicCommitment=null)
     {
         ArgumentNullException.ThrowIfNull(aiRequests);
         ArgumentNullException.ThrowIfNull(humanDrafts);
@@ -266,6 +268,24 @@ internal sealed class SuefConsecutiveEconomicSession
             throw new ArgumentException("Null collective order.");
         foreach(var human in humans) human.RequireMatches(this,steps,ground,productive);
 
+        if(strategic is null && strategicCommitment is not null)
+            throw new ArgumentException("A carried strategic commitment requires its AI scope.");
+        if(strategic is not null)
+        {
+            if(expansion is not null || expansionCommitment is not null ||
+                expansionRoster is not null || expansionSchedule is not null)
+                throw new ArgumentException("Strategic and provincial coordination cannot both own one close.");
+            RequireStrategicExpansionTurnRequest(strategic);
+            if(!ai.Contains(strategic.Policy.Owner))
+                throw new ArgumentException("Strategic automation requires a configured nonhuman owner.");
+            var growth=humans.Where(d=>d.PendingQuantity>0UL).OrderBy(d=>d.Owner.Value)
+                .Select(d=>d.Budget.Order(d.PendingQuantity)).ToArray();
+            var turn=AdvanceWithStrategicExpansionTurn(strategic,strategicCommitment,
+                steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
+            return new SuefAiGrowthTurnReceipt(turn.Publication,Array.Empty<SuefAiGrowthOwnerDecision>(),
+                Array.AsReadOnly(requests.Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray()))
+                {StrategicExpansion=turn};
+        }
         if(expansion is null && expansionCommitment is not null)
             throw new ArgumentException("A carried expansion requires its explicit review scope.");
         if((expansionRoster is null)!=(expansionSchedule is null) ||
@@ -754,6 +774,71 @@ internal sealed class SuefConsecutiveEconomicSession
         if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
             throw new InvalidOperationException("Strategic selection changed accepted opening.");
         return new(shortlist,funded,bare);
+    }
+
+    internal void RequireStrategicExpansionTurnRequest(SuefStrategicExpansionTurnRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Policy);
+        ArgumentNullException.ThrowIfNull(request.Investment);
+        if(_provider.TerritorialProduction is null || !_provider.SettleExperimentalMaintenance ||
+            _provider.AutomaticIdleAllocation || _provider.AutomaticMigration is not null)
+            throw new InvalidOperationException("Strategic automation requires explicit territorial production.");
+        if(!Current.Civilizations.Civilizations.Contains(request.Policy.Owner) ||
+            request.Investment.Owner!=request.Policy.Owner ||
+            request.Policy.MaxHops is <1 or >16 || request.Policy.MaxEdgeChecks<0 ||
+            request.Policy.MaxCandidates<0 || request.HorizonTurns is <1 or >8 ||
+            request.MaxQuotes<0 || request.MarginScaled.Sign<0 || request.MaxDetachedCloses<0 ||
+            request.LogisticsMoneyMicro==0UL || request.ProductiveMoneyMicro==0UL)
+            throw new ArgumentException("Require known strategic owner and bounded trial inputs.");
+    }
+
+    // Exactly one publication per host turn. Explicit orders (including
+    // verified purchases) take precedence over strategic review and labor.
+    // Existing commitment takes precedence over any new strategic review.
+    private SuefStrategicExpansionTurn AdvanceWithStrategicExpansionTurn(
+        SuefStrategicExpansionTurnRequest request,SuefStrategicExpansionCommitment? commitment,
+        SuefFounderStep[] steps,SuefEdgeFundingOrder[] ground,FoundationConstructionWorkerAssignment[] work,
+        SuefPaidServiceOrder[] services,SuefLocalActivityOrder[] local,SuefProductiveFundingOrder[] productive,
+        FoundationProductiveWorkerAssignment[] productiveWork,SuefLocalOccupationOrder[] occupations,
+        bool reassessActive,SuefGrowthPurchaseOrder[] growth)
+    {
+        bool explicitOrders=steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
+            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
+            occupations.Length!=0 || reassessActive || growth.Length!=0;
+        SuefStrategicContinuationPlan? plan=null;
+        if(commitment is not null)
+        {
+            if(commitment.Candidate.FirstStep.Owner!=request.Policy.Owner || _previous is null)
+                throw new InvalidOperationException("Strategic commitment scope differs from AI request.");
+            commitment=commitment with {Candidate=commitment.Candidate with {
+                Route=Array.AsReadOnly(commitment.Candidate.Route.ToArray())}};
+            plan=PrepareStrategicExpansionContinuation(commitment,_previous,explicitOrders || !request.Enabled);
+            if(plan.Status==SuefStrategicContinuationStatus.Complete)commitment=null;
+        }
+        if(explicitOrders)
+            return new(SuefStrategicExpansionTurnStatus.ExplicitOrders,
+                Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth),
+                null,commitment);
+        if(!request.Enabled)
+            return new(SuefStrategicExpansionTurnStatus.Disabled,Advance(steps),null,commitment);
+        if(plan is not null)
+        {
+            if(plan.Status==SuefStrategicContinuationStatus.Ready)
+                return new(SuefStrategicExpansionTurnStatus.CommitmentAdvanced,
+                    Advance(plan.Commands,construction:plan.Ground,productiveConstruction:plan.Productive),null,commitment);
+            return new(plan.Status==SuefStrategicContinuationStatus.Complete?
+                SuefStrategicExpansionTurnStatus.CommitmentComplete:SuefStrategicExpansionTurnStatus.CommitmentDeferred,
+                Advance(steps),null,commitment);
+        }
+        if(_previous is null || _previous.Maintenance is null || Current.EdgeTravels.Pending.Count!=0 ||
+            Current.Constructions.Projects.Any(p=>!p.IsActivated) ||
+            Current.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated))
+            return new(SuefStrategicExpansionTurnStatus.UnsupportedOpening,Advance(steps),null,null);
+        var execution=AdvanceWithStrategicExpansion(request.Policy,request.HorizonTurns,request.MaxQuotes,
+            request.MarginScaled,request.MaxDetachedCloses,request.Investment,
+            request.LogisticsMoneyMicro,request.ProductiveMoneyMicro);
+        return new(SuefStrategicExpansionTurnStatus.Ranked,execution.Publication,execution.Selection,execution.Commitment);
     }
 
     // Explicit single-owner opt-in. Recompute selection on the current
