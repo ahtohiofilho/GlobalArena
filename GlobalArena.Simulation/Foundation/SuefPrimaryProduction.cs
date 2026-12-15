@@ -141,7 +141,8 @@ internal sealed class SuefPrimaryProduction
     // enters the combined law once, before the separate duration/H step.
     internal (CommodityId Commodity,ulong WholeTurnOutput) QuoteTerritorial(WorldState opening,
         CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerOccupation occupation,CommodityId item,
-        FoundationTerritorialProjection projection,FoundationTerritorialProductionLoads loads)
+        FoundationTerritorialProjection projection,FoundationTerritorialProductionLoads loads,
+        SuefProductiveFundingOrder? commissionedAddition=null)
     {
         projection.Require(node);
         if(opening.WorldBinding!=Binding)
@@ -157,6 +158,8 @@ internal sealed class SuefPrimaryProduction
             reference=asset.ReferenceMoneyMicro;
             if(asset.ReservedOwner==owner)surviving=SuefCapitalRead.Productive(opening,asset);
         }
+        if(commissionedAddition is { } addition && addition.Investor==owner && addition.Target==load.Target)
+            surviving=checked(surviving+addition.MoneyMicro);
         ulong geographic;
         uint primitive=FoundationInfrastructureCapitalResponse.PrimitiveEfficiencyScale;
         if(load.Target.Mineral is { } mineral)
