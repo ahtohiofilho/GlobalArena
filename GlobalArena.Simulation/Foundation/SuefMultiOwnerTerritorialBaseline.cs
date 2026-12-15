@@ -58,10 +58,45 @@ internal sealed record SuefProvincialInvestmentRankRow(SuefProvincialInvestmentC
     ulong RequiredWorkMicro,BigInteger IncrementalOperatingResultScaled,BigInteger IncrementalCashScaled,
     bool IntroducesOwnZeroH);
 
-internal sealed record SuefProvincialInvestmentRanking(ulong SourceCycle,CivilizationId Owner,
-    IReadOnlyList<SuefProvincialInvestmentRankRow> Alternatives,SuefProvincialInvestmentCandidate? Selected,
-    int QuoteCount,long BuyerChecks,int QuoteBound,long BuyerCheckBound,
-    int ConditionalCaptures,long ConditionalPairs,long ConditionalGraphLocations);
+// Trusted kernel reading, immutable and bound to the exact live opening.
+// The host may inspect results but cannot use a record copy to change the selection.
+internal sealed class SuefProvincialInvestmentRanking
+{
+    private readonly SuefConsecutiveEconomicSession _session;
+    private readonly WorldState _opening;
+    private readonly SuefFirstEconomicPublication _accepted;
+    internal ulong SourceCycle=>_opening.Revision;
+    internal CivilizationId Owner { get; }
+    internal IReadOnlyList<SuefProvincialInvestmentRankRow> Alternatives { get; }
+    internal SuefProvincialInvestmentCandidate? Selected { get; }
+    internal int QuoteCount { get; }
+    internal long BuyerChecks { get; }
+    internal int QuoteBound { get; }
+    internal long BuyerCheckBound { get; }
+    internal int ConditionalCaptures { get; }
+    internal long ConditionalPairs { get; }
+    internal long ConditionalGraphLocations { get; }
+    internal bool IsCurrent=>ReferenceEquals(_opening,_session.Current) &&
+        ReferenceEquals(_accepted,_session.LatestAccepted);
+
+    internal SuefProvincialInvestmentRanking(SuefConsecutiveEconomicSession session,CivilizationId owner,
+        IReadOnlyList<SuefProvincialInvestmentRankRow> alternatives,BigInteger marginScaled,
+        int quotes,long checks,int quoteBound,long checkBound,int captures,long pairs,long locations)
+    {
+        _session=session;_opening=session.Current;
+        _accepted=session.LatestAccepted??throw new InvalidOperationException("Require accepted investment ranking opening.");
+        Owner=owner;Alternatives=Array.AsReadOnly(alternatives.ToArray());
+        Selected=Alternatives.FirstOrDefault(a=>!a.IntroducesOwnZeroH && a.IncrementalCashScaled>marginScaled)?.Candidate;
+        QuoteCount=quotes;BuyerChecks=checks;QuoteBound=quoteBound;BuyerCheckBound=checkBound;
+        ConditionalCaptures=captures;ConditionalPairs=pairs;ConditionalGraphLocations=locations;
+    }
+
+    internal void RequireMatches(SuefConsecutiveEconomicSession session)
+    {
+        if(!ReferenceEquals(session,_session))throw new ArgumentException("Investment ranking belongs to another session.");
+        if(!IsCurrent)throw new InvalidOperationException("Stale investment ranking.");
+    }
+}
 
 internal sealed record SuefProvincialProductiveCandidate(SuefProvincialInvestmentDraft Draft,PhysicalWorkerId Builder);
 
@@ -537,12 +572,11 @@ internal static class SuefMultiOwnerTerritorialBaseline
         }
         // Stable order only breaks exact financial ties; no category bonus.
         var ranked=alternatives.OrderByDescending(a=>a.IncrementalCashScaled).ToArray();
-        var selected=ranked.FirstOrDefault(a=>!a.IntroducesOwnZeroH && a.IncrementalCashScaled>marginScaled)?.Candidate;
         if(quotes>quoteBound || checks>checkBound || actualCaptures!=captures || pairs!=pairBound ||
             locations>maxConditionalGraphLocations || !ReferenceEquals(opening,session.Current) ||
             !ReferenceEquals(accepted,session.LatestAccepted))
             throw new InvalidOperationException("Joint investment ranking violated opening or work bounds.");
-        return new(opening.Revision,owner,Array.AsReadOnly(ranked),selected,quotes,checks,quoteBound,checkBound,
+        return new(session,owner,ranked,marginScaled,quotes,checks,quoteBound,checkBound,
             actualCaptures,pairs,locations);
     }
 
