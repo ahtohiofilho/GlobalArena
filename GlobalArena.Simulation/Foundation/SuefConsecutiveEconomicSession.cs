@@ -258,14 +258,14 @@ internal sealed class SuefConsecutiveEconomicSession
                 w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
             return (null,null);
         var enabled=requests.Where(r=>r.EnableTerritorialBootstrap &&
-            roster.Any(p=>p.Policy.Owner==r.Owner && p.Permission.Mode==SuefProvincialExpansionMode.Bare))
+            roster.Any(p=>p.Policy.Owner==r.Owner && p.Permission.Mode!=SuefProvincialExpansionMode.Manual))
             .OrderBy(r=>r.Owner.Value).ToArray();
         if(enabled.Length==0)return (null,null);
         var selected=enabled[(int)((opening.Revision-1UL)%(ulong)enabled.Length)];
         var people=opening.Workers.Workers.Where(w=>w.Owner==selected.Owner).ToArray();
         var account=opening.PurchasedDemography.Get(selected.Owner);
         bool InScope(PhysicalWorkerRuntimeRecord worker)=>roster.Any(p=>p.Policy.Owner==worker.Owner &&
-            p.Policy.Province==worker.CellId && p.Permission.Mode==SuefProvincialExpansionMode.Bare);
+            p.Policy.Province==worker.CellId && p.Permission.Mode!=SuefProvincialExpansionMode.Manual);
         const int maxQuotes=1024;
         const long maxChecks=100_000L;
         SuefMultiOwnerTerritorialPaths Paths(SuefConsecutiveEconomicSession source)=>

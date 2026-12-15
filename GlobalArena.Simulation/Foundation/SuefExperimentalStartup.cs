@@ -22,13 +22,20 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
             // Budget for up to 13 producers (seven founders plus six first
             // purchases), not only the initial singleton census. Three
             // complete comparisons stay bounded; no unbounded retry.
+            // Enable existing matched funded review for AI founders only.
+            // Trial amounts/reserve are explicit laboratory settings, not
+            // changes to construction prices or unconditional spending.
             var requests=game.Session.Current.Workers.Workers
                 .Where(w=>w.Owner!=Human).Select(w=>(w.Owner,w.CellId)).Distinct()
                 .OrderBy(p=>p.Owner.Value).ThenBy(p=>p.CellId.Value)
                 .Select(p=>new SuefProvincialExpansionTurnRequest(
                     new(p.Owner,p.CellId,4,System.Numerics.BigInteger.Zero),
-                    new(p.CellId,SuefProvincialExpansionMode.Bare),
-                    100,3,96,1536L,16,1024L,10_000_000L)).ToArray();
+                    new(p.CellId,SuefProvincialExpansionMode.WithInvestments),
+                    100,3,96,1536L,16,1024L,10_000_000L,
+                    InvestmentPolicy:new SuefProvincialInvestmentPolicy(p.Owner,
+                        new[]{new SuefProvincialInvestmentPermission(p.CellId,true,true,200_000UL)},
+                        200_000UL,100_000UL),
+                    InvestmentSizes:new SuefProvincialExpansionInvestmentSizes(100_000UL,100_000UL,20))).ToArray();
             if(requests.Length!=0)game.Player.ConfigureCollectiveProvincialExpansion(requests);
         }
         return game;
