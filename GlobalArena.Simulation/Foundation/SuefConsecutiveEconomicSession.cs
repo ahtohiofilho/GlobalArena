@@ -225,6 +225,17 @@ internal sealed class SuefConsecutiveEconomicSession
     // Operational SUEF turn boundary for an explicit AI roster. Decisions
     // are prepared only once in this call and submitted alongside human
     // drafts through the existing verified collective publication.
+    // One native explicit-order priority gate for territorial automation.
+    // Already collected arrays: no extra enumeration or planning policy.
+    private static bool HasExplicitEconomicOrders(SuefFounderStep[] steps,
+        SuefEdgeFundingOrder[] ground,FoundationConstructionWorkerAssignment[] work,
+        SuefPaidServiceOrder[] services,SuefLocalActivityOrder[] local,
+        SuefProductiveFundingOrder[] productive,FoundationProductiveWorkerAssignment[] productiveWork,
+        SuefLocalOccupationOrder[] occupations,SuefGrowthPurchaseOrder[] growth,bool reassessActive)
+        =>steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
+            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
+            occupations.Length!=0 || growth.Length!=0 || reassessActive;
+
     internal SuefAiGrowthTurnReceipt AdvanceWithAiGrowth(
         IEnumerable<SuefAiGrowthRequest> aiRequests,
         IEnumerable<SuefGrowthPurchaseDraft> humanDrafts,
@@ -268,58 +279,46 @@ internal sealed class SuefConsecutiveEconomicSession
             throw new ArgumentException("Null collective order.");
         foreach(var human in humans) human.RequireMatches(this,steps,ground,productive);
 
-        if(strategic is null && strategicCommitment is not null)
-            throw new ArgumentException("A carried strategic commitment requires its AI scope.");
-        if(strategic is not null)
+        // One dispatch boundary for the three existing expansion modes.
+        // Preserve native purchase validation and defer incompatible H7.
+        if(strategic is null && strategicCommitment is not null ||
+            expansion is null && expansionCommitment is not null ||
+            (expansionRoster is null)!=(expansionSchedule is null) ||
+            expansionRoster is not null && expansion is not null ||
+            strategic is not null && (expansion is not null || expansionRoster is not null))
+            throw new ArgumentException("Require one expansion coordination mode with matching commitment state.");
+
+        if(strategic is not null || expansionRoster is not null || expansion is not null)
         {
-            if(expansion is not null || expansionCommitment is not null ||
-                expansionRoster is not null || expansionSchedule is not null)
-                throw new ArgumentException("Strategic and provincial coordination cannot both own one close.");
-            RequireStrategicExpansionTurnRequest(strategic);
-            if(!ai.Contains(strategic.Policy.Owner))
-                throw new ArgumentException("Strategic automation requires a configured nonhuman owner.");
             var growth=humans.Where(d=>d.PendingQuantity>0UL).OrderBy(d=>d.Owner.Value)
                 .Select(d=>d.Budget.Order(d.PendingQuantity)).ToArray();
-            var turn=AdvanceWithStrategicExpansionTurn(strategic,strategicCommitment,
-                steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
-            return new SuefAiGrowthTurnReceipt(turn.Publication,Array.Empty<SuefAiGrowthOwnerDecision>(),
-                Array.AsReadOnly(requests.Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray()))
-                {StrategicExpansion=turn};
-        }
-        if(expansion is null && expansionCommitment is not null)
-            throw new ArgumentException("A carried expansion requires its explicit review scope.");
-        if((expansionRoster is null)!=(expansionSchedule is null) ||
-            expansionRoster is not null && expansion is not null)
-            throw new ArgumentException("Require exactly one expansion coordination mode and its scheduling state.");
-        if(expansionRoster is not null && expansionSchedule is not null)
-        {
-            // The same territorial estimator restriction applies to the
-            // roster. Preserve verified purchases and all explicit orders
-            // while the collective scheduler owns the single publication.
-            var scheduledGrowth=humans.Where(d=>d.PendingQuantity>0UL).OrderBy(d=>d.Owner.Value)
-                .Select(d=>d.Budget.Order(d.PendingQuantity)).ToArray();
-            var scheduled=AdvanceWithCollectiveProvincialExpansion(expansionRoster,expansionSchedule,
-                steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,scheduledGrowth);
-            return new SuefAiGrowthTurnReceipt(scheduled.Turn.Publication,Array.Empty<SuefAiGrowthOwnerDecision>(),
-                Array.AsReadOnly(requests.Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray()))
-                {Expansion=scheduled.Turn,ScheduledExpansion=scheduled};
-        }
-        if(expansion is not null)
-        {
-            RequireProvincialExpansionTurnRequest(expansion);
-            // Territorial growth estimation is not yet supported by H7.
-            // Do not run that competing planner or a second publication.
-            // Preserve all verified human purchase orders and native orders.
-            var growth=humans.Where(d=>d.PendingQuantity>0UL).OrderBy(d=>d.Owner.Value)
-                .Select(d=>d.Budget.Order(d.PendingQuantity)).ToArray();
-            var turn=AdvanceWithProvincialExpansionTurn(expansion.Policy,expansion.Permission,
-                expansion.MaxCandidates,expansion.MaxEvaluations,expansion.MaxQuotes,expansion.MaxBuyerChecks,
-                expansion.MaxOrigins,expansion.MaxPairs,expansion.MaxGraphLocations,
+            var deferredOwners=Array.AsReadOnly(requests.Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray());
+            SuefAiGrowthTurnReceipt Receipt(SuefFirstEconomicPublication publication)=>
+                new(publication,Array.Empty<SuefAiGrowthOwnerDecision>(),deferredOwners);
+            if(strategic is not null)
+            {
+                RequireStrategicExpansionTurnRequest(strategic);
+                if(!ai.Contains(strategic.Policy.Owner))
+                    throw new ArgumentException("Strategic automation requires a configured nonhuman owner.");
+                var turn=AdvanceWithStrategicExpansionTurn(strategic,strategicCommitment,
+                    steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
+                return Receipt(turn.Publication) with {StrategicExpansion=turn};
+            }
+            if(expansionRoster is not null && expansionSchedule is not null)
+            {
+                var scheduled=AdvanceWithCollectiveProvincialExpansion(expansionRoster,expansionSchedule,
+                    steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
+                return Receipt(scheduled.Turn.Publication) with {Expansion=scheduled.Turn,ScheduledExpansion=scheduled};
+            }
+            var scope=expansion!;
+            RequireProvincialExpansionTurnRequest(scope);
+            var provincial=AdvanceWithProvincialExpansionTurn(scope.Policy,scope.Permission,
+                scope.MaxCandidates,scope.MaxEvaluations,scope.MaxQuotes,scope.MaxBuyerChecks,
+                scope.MaxOrigins,scope.MaxPairs,scope.MaxGraphLocations,
                 steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,
-                growth,expansion.InvestmentPolicy,expansion.InvestmentPlan,expansionCommitment,
-                expansion.InvestmentSizes);
-            return new SuefAiGrowthTurnReceipt(turn.Publication,Array.Empty<SuefAiGrowthOwnerDecision>(),
-                Array.AsReadOnly(requests.Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray())) {Expansion=turn};
+                growth,scope.InvestmentPolicy,scope.InvestmentPlan,expansionCommitment,
+                scope.InvestmentSizes);
+            return Receipt(provincial.Publication) with {Expansion=provincial};
         }
 
         // H7 estimates assume no new same-owner commitments. Explicit
@@ -803,9 +802,7 @@ internal sealed class SuefConsecutiveEconomicSession
         FoundationProductiveWorkerAssignment[] productiveWork,SuefLocalOccupationOrder[] occupations,
         bool reassessActive,SuefGrowthPurchaseOrder[] growth)
     {
-        bool explicitOrders=steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
-            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
-            occupations.Length!=0 || reassessActive || growth.Length!=0;
+        bool explicitOrders=HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive);
         SuefStrategicContinuationPlan? plan=null;
         if(commitment is not null)
         {
@@ -1854,9 +1851,7 @@ internal sealed class SuefConsecutiveEconomicSession
         var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
         if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
             throw new InvalidOperationException("Opening changed during collective expansion collection.");
-        bool explicitOrders=steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
-            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 || occupations.Length!=0 ||
-            growth.Length!=0 || reassessActive;
+        bool explicitOrders=HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive);
         SuefProvincialExpansionTurnRequest? Rotate(IEnumerable<SuefProvincialExpansionTurnRequest> eligible)
         {
             var enabled=eligible.Where(r=>r.Permission.Mode!=SuefProvincialExpansionMode.Manual)
@@ -2024,9 +2019,7 @@ internal sealed class SuefConsecutiveEconomicSession
             else throw new InvalidOperationException("Missing expansion continuation identity.");
         }
 
-        if(steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
-            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
-            occupations.Length!=0 || growth.Length!=0 || reassessActive)
+        if(HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
         {
             var publication=Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
             return new(SuefProvincialExpansionTurnStatus.ExplicitOrders,publication,null,null,
@@ -2857,9 +2850,7 @@ internal sealed class SuefConsecutiveEconomicSession
                 services,local,productive,productiveWork,occupations,reassessActive,growth);
             return new(receipt,status,submitted);
         }
-        if(steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
-            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
-            occupations.Length!=0 || growth.Length!=0 || reassessActive)
+        if(HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
             return Publish(SuefProvincialInvestmentExecutionStatus.ExplicitOrders);
         if(ranking is null)return Publish(null);
         ranking.RequireMatches(this);
@@ -3098,9 +3089,7 @@ internal sealed class SuefConsecutiveEconomicSession
             }
             return Publish(status);
         }
-        if(steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
-            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
-            occupations.Length!=0 || growth.Length!=0 || reassessActive)
+        if(HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
             return Skip(SuefTerritorialAutomationStatus.ExplicitOrders,true);
         if(accepted is null)return Skip(SuefTerritorialAutomationStatus.NoAcceptedOpening,false);
         if(accepted.Maintenance is null || _provider.PrimaryProduction?.Minerals is null ||
@@ -3216,9 +3205,7 @@ internal sealed class SuefConsecutiveEconomicSession
                 RemainingCandidates:next.RemainingCount);
         }
         // Avoid any route capture or market planning when manual work wins.
-        if(steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
-            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
-            occupations.Length!=0 || growth.Length!=0 || reassessActive)
+        if(HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
             return Ordinary(SuefTerritorialAutomationStatus.ExplicitOrders,nextSweep:sweep.RequestRefresh());
         if(_previous is null)return Ordinary(SuefTerritorialAutomationStatus.NoAcceptedOpening);
         if(_previous.Maintenance is null || _provider.PrimaryProduction?.Minerals is null ||
@@ -3288,9 +3275,7 @@ internal sealed class SuefConsecutiveEconomicSession
         var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
         var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
         var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
-        bool defer=steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
-            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
-            occupations.Length!=0 || growth.Length!=0 || reassessActive;
+        bool defer=HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive);
         var automatic=defer?Array.Empty<SuefLocalOccupationOrder>():draft.Plan.ProposedOrders.ToArray();
         // Recheck after enumeration, before handing orders to the existing
         // authoritative proposal/replay/publication path.
@@ -3461,9 +3446,7 @@ internal sealed class SuefConsecutiveEconomicSession
         var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
         if(!ReferenceEquals(opening,Current) || !ReferenceEquals(accepted,_previous))
             throw new InvalidOperationException("Opening changed during investment order collection.");
-        if(steps.Length!=0 || ground.Length!=0 || work.Length!=0 || services.Length!=0 ||
-            local.Length!=0 || productive.Length!=0 || productiveWork.Length!=0 ||
-            occupations.Length!=0 || growth.Length!=0 || reassessActive)
+        if(HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
             return new(Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth),
                 SuefProvincialInvestmentExecutionStatus.ExplicitOrders,null);
         ranking.RequireMatches(this);
