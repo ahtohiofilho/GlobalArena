@@ -15,6 +15,20 @@ internal sealed record SuefMultiOwnerTwoCloseReading(SuefMultiOwnerTerritorialRe
     internal BigInteger Result(CivilizationId owner)=>First.OperatingResultsScaled[owner]+Second.OperatingResultsScaled[owner];
 }
 
+internal sealed record SuefProvincialProductiveForecast(SuefProductiveFundingOrder Funding,PhysicalWorkerId Builder,
+    ulong RequiredWorkMicro,SuefMultiOwnerTwoCloseReading Baseline,SuefMultiOwnerTwoCloseReading Invested,
+    int QuoteBound,long BuyerCheckBound)
+{
+    internal int QuoteCount=>checked(Baseline.QuoteCount+Invested.QuoteCount);
+    internal long BuyerChecks=>checked(Baseline.BuyerChecks+Invested.BuyerChecks);
+    internal BigInteger IncrementalOperatingResultScaled=>Invested.Result(Funding.Investor)-Baseline.Result(Funding.Investor);
+    internal BigInteger IncrementalCashScaled=>IncrementalOperatingResultScaled-GlobalArenaMoneyScale.FromMoneyMicro(Funding.MoneyMicro);
+    internal bool IntroducesOwnZeroH=>NewZero(Baseline.First,Invested.First)||NewZero(Baseline.Second,Invested.Second);
+    private bool NewZero(SuefMultiOwnerTerritorialReading before,SuefMultiOwnerTerritorialReading after)
+        =>before.Nutrition.Records.Where(h=>h.Owner==Funding.Investor && h.EfficiencyMicro.Sign>0)
+            .Any(h=>after.Nutrition.Records.Single(n=>n.Worker==h.Worker).EfficiencyMicro.IsZero);
+}
+
 internal sealed record SuefMultiOwnerOccupationComparison(SuefLocalOccupationOrder Order,
     SuefMultiOwnerTwoCloseReading Baseline,SuefMultiOwnerTwoCloseReading Alternative,
     int QuoteCount,long BuyerChecks,long BuyerCheckBound)
@@ -443,7 +457,16 @@ internal static class SuefMultiOwnerTerritorialBaseline
                 assignments.TryGetValue(t.Worker,out var assigned)?assigned.Commodity:workers[t.Worker].Commodity,t.DurationMicro)).ToArray();
         var loads=FoundationTerritorialProductionLoads.FromUses(projection.Policy,uses);
         FoundationTemporalEconomicTurnInputs temporal;
-        if(assignments.Count==0 && technical is null)
+        if(investment is not null)
+        {
+            var slices=timeline.Select(t=>new FoundationWorkerTemporalNodeSlice(t.Worker,t.Node,t.DurationMicro,
+                t.Activity==PhysicalWorkerActivity.Producing?t.DurationMicro:0U,t.Activity,t.Occupation)).ToArray();
+            var presence=FoundationPhysicalPresenceDemographicProjector.Project(opening,slices,demand,retainWorkerDemand:true);
+            // No unused full-effort technical quotes: the second close
+            // projects production only after its nutrition and capital are known.
+            temporal=new FoundationTemporalEconomicTurnInputs(presence,slices,Array.Empty<FoundationTemporalPhysicalProduction>());
+        }
+        else if(assignments.Count==0 && technical is null)
             temporal=FoundationTemporalEconomicTurnProjector.ProjectPersistent(opening,timeline,demand,
                 retainWorkerDemand:provider.InventoryDemand is not null,suefProduction:primary,territorial:projection);
         else
@@ -537,13 +560,13 @@ internal static class SuefMultiOwnerTerritorialBaseline
             var closingH=constructionClose.Nutrition.Records.ToDictionary(h=>h.Worker,h=>h.EfficiencyMicro);
             // At the next opening the completed asset contributes both
             // productive capacity and the full integrated maintenance basket.
-            var secondProduction=temporal.Production.Select(p=>
+            var secondProduction=uses.Select(u=>
             {
-                var worker=workers[p.Worker];
-                ulong output=primary.QuoteTerritorial(opening,worker.Owner,p.Node,p.SliceOccupation!.Value,
-                    p.Commodity,projection,loads,investment).WholeTurnOutput;
-                return p with {ProducedMicro=checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(
-                    output,p.EffortMicro,closingH[p.Worker]))};
+                ulong output=primary.QuoteTerritorial(opening,u.Owner,u.Node,u.Occupation,
+                    u.Item,projection,loads,investment).WholeTurnOutput;
+                return new FoundationTemporalPhysicalProduction(u.Worker,u.Owner,u.Node,u.Item,checked((uint)u.EffortMicro),
+                    checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(output,u.EffortMicro,closingH[u.Worker])),
+                    u.Occupation);
             }).ToArray();
             var nextInstalled=SuefInstalledDemand.Project(opening,provider,provider.InventoryDemand!,investment).Demand;
             if(nextInstalled.Any(d=>foods.Contains(d.Commodity)))
