@@ -721,6 +721,33 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(status,reading,bound);
     }
 
+    // Destination productive investment: native residual arrival labor only.
+    internal SuefProvincialExpansionProductiveReview ReviewProvincialExpansionWithProductive(
+        SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate,
+        FoundationProductiveTarget target,ulong moneyMicro,System.Numerics.BigInteger minimumCashScaled,
+        int maxDetachedCloses)
+    {
+        RequireProvincialExpansionCandidate(policy,candidate);
+        if(moneyMicro==0UL || minimumCashScaled.Sign<0 || maxDetachedCloses<0 ||
+            !target.IsValid || target.Node!=candidate.Target || target.Mineral.HasValue)
+            throw new ArgumentException("Require valid basic destination target, positive funding, nonnegative reserve and explicit close budget.");
+        var opening=Current;
+        int bound=checked(3*policy.HorizonTurns);
+        if(maxDetachedCloses<bound)
+            return new(SuefProvincialExpansionInvestmentStatus.BudgetExceeded,null,bound);
+        if(opening.Treasury.Get(policy.Owner).CashScaled-minimumCashScaled<
+            GlobalArenaMoneyScale.FromMoneyMicro(moneyMicro))
+            return new(SuefProvincialExpansionInvestmentStatus.InsufficientCash,null,bound);
+        var reading=CompareAdjacentColonizationWithProductive(candidate,target,moneyMicro,
+            policy.HorizonTurns,minimumCashScaled);
+        var status=SuefProvincialEconomicExpansion.EvaluateInvestment(reading.Arrived,reading.Activated,
+            reading.InvestedOperatingResultScaled-reading.Bare.Stay.OperatingResultScaled,
+            reading.IncrementalCashAgainstStayScaled,reading.IncrementalCashAgainstBareScaled,policy.MarginScaled);
+        if(!ReferenceEquals(opening,Current))
+            throw new InvalidOperationException("Expansion investment review changed opening.");
+        return new(status,reading,bound);
+    }
+
     // Three matched alternatives: ordinary stay, bare adjacent expansion,
     // and expansion with one new funded terrestrial crossing. A different
     // retained resident builds; the colonist follows the ordinary calendar.
