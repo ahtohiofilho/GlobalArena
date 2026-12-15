@@ -40,6 +40,7 @@ public sealed class SuefTerritorialCapitalNativeTests
         var loss=rules.CapitalLossPolicy!;
         var inventory=rules.InventoryDemand!;
         var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,primaryProduction:primary,
+            purchasedGrowth:new SuefPurchasedGrowthPricePolicy(1_000_000UL),
             inventoryDemand:inventory,capitalTrackingInertiaDenominator:loss.Inertia.Denominator,
             capitalLossPreviewPolicy:loss,settleExperimentalMaintenance:true,territorialProduction:projection);
         var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
@@ -243,6 +244,49 @@ public sealed class SuefTerritorialCapitalNativeTests
         // Preserve existing CI's one capital telemetry row, with additional
         // calibration fields. Frozen paths and stock are not exact forecasts.
         _output.WriteLine($"TPD3C funded={funded} surviving={surviving} next_stock={Stock(next.State)} frozen_supply={fixedCapitalSupply} actual_supply={actualSupply} frozen_surplus={frozen.Second.OperatingSurplusScaled} actual_surplus={refreshed.First.OperatingSurplusScaled} tpd5g_item={remoteItem.Value} predicted_delivery={predictedDelivery} actual_delivery={actualDelivery} predicted_price={predictedBucket.PriceMicro} actual_price={deliveredBucket.PriceMicro} predicted_burden={predictedBucket.Maintenance.BurdenScaled} actual_burden={deliveredBucket.Market.BurdenScaled} predicted_freight={predictedFreight} actual_freight={actualFreight} predicted_first={remoteOption.First.OperatingResultScaled} actual_first={Result(applied)} predicted_second={remoteOption.Second.OperatingResultScaled} actual_second={Result(appliedSecond)} estimated_gain={estimatedGain} realized_gain={realizedGain}");
+        // Purchase after the physical close: no retrospective demand,
+        // production or diet is attributed to the new resident.
+        var draft=session.PrepareGrowthDraft(owner).WithQuantity(1UL);
+        var birth=session.Advance(commands,growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL)});
+        var child=birth.State.Workers.Workers.Single(w=>w.Id!=founder.Id && w.Id!=second.Id);
+        Assert.False(draft.IsCurrent);
+        Assert.Equal(PhysicalWorkerActivity.Other,child.Activity);
+        Assert.Equal(node,child.TacticalTileId!.Value);
+        Assert.DoesNotContain(birth.Witness.Timeline,t=>t.Worker==child.Id);
+        Assert.Single(Assert.Single(birth.Witness.GrowthReservations).Parents);
+        Assert.Equal(1UL,birth.State.PurchasedDemography.Get(owner).PurchasedWorkers);
+        Assert.Throws<InvalidOperationException>(()=>SuefTerritorialNetworkPreview.Compare(session,roadPaths,owner,node,child.Id,62,3360L));
+        var birthPaths=session.CaptureTerritorialPaths(owner,2,2L,int.MaxValue);
+        var childNetwork=SuefTerritorialNetworkPreview.Compare(session,birthPaths,owner,node,child.Id,62,3360L);
+        Assert.Equal(62,childNetwork.QuoteCount);
+        Assert.Equal(3360L,childNetwork.BuyerCheckBound);
+        Assert.Null(childNetwork.Options[0].Item);
+        Assert.All(childNetwork.Options,o=>{
+            Assert.Equal(3,o.First.Diets.Count);
+            Assert.Equal(3,o.Second.Diets.Count);
+            Assert.Contains(o.First.Diets,d=>d.Worker==child.Id);
+            Assert.Contains(o.Second.Diets,d=>d.Worker==child.Id);
+        });
+        var assigned=childNetwork.Options.Skip(1).OrderByDescending(o=>o.TwoCloseResultScaled)
+            .ThenBy(o=>o.Item!.Value.Value).First();
+        var assignedItem=assigned.Item!.Value;
+        Assert.Same(birth.State,session.Current);
+        var childActual=session.Advance(commands,occupationOrders:new[]{
+            new SuefLocalOccupationOrder(owner,child.Id,node,SuefLocalGrowthSurplus.Role(assignedItem),assignedItem)});
+        Assert.Equal(assignedItem,childActual.State.Workers.Workers.Single(w=>w.Id==child.Id).Commodity);
+        foreach(var g in assigned.First.Goods)
+        foreach(var n in g.Nodes)
+        {
+            ulong childDemand=childActual.Witness.Demand.Where(v=>v.Owner==owner && v.Tile==n.Input.Node &&
+                v.Commodity==g.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.DemandMicro));
+            ulong childSupply=childActual.Witness.Supply.Where(v=>v.Owner==owner && v.Tile==n.Input.Node &&
+                v.Commodity==g.Item).Aggregate(0UL,(sum,v)=>checked(sum+v.CapacityMicroPerTurn));
+            Assert.Equal(n.Input.DemandMicro,childDemand);
+            Assert.Equal(n.Input.SupplyMicro,childSupply);
+        }
+        Assert.Equal(1_000_000UL,childActual.Witness.Timeline.Where(t=>t.Worker==child.Id)
+            .Aggregate(0UL,(sum,t)=>checked(sum+t.DurationMicro)));
+        _output.WriteLine($"TPD5H child={child.Id.Value} item={assignedItem.Value} quotes={childNetwork.QuoteCount} checks={childNetwork.BuyerChecks} predicted_first={assigned.First.OperatingResultScaled} actual_first={Result(childActual)} native_supply_demand_exact=true");
         Assert.Equal(0UL,genesis.Current.Revision);
 
         void Verify(SuefFirstEconomicPublication close,SuefLocalGrowthScenario predicted)
