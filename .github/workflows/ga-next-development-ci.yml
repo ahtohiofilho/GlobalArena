@@ -118,6 +118,7 @@ jobs:
               territorial_bilateral = set()
               territorial_network = set()
               territorial_network_plan = set()
+              territorial_expansion_funded = set()
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
@@ -145,6 +146,8 @@ jobs:
                               suef_colonization_productive.add(line.strip())
                           if line.strip().startswith('J6C4D3 RESULT '):
                               suef_colonization_combined.add(line.strip())
+                          if line.strip().startswith('PE6C3D RESULT '):
+                              territorial_expansion_funded.add(line.strip())
                           if line.strip().startswith('J6C4E1 RESULT '):
                               suef_adjacent_estimator.add(line.strip())
                           if line.strip().startswith('J6C4E2 RESULT '):
@@ -247,6 +250,10 @@ jobs:
                   print(row)
               if '.SuefColonizationProductiveTests.' in selected and len(suef_colonization_productive) != 1:
                   raise SystemExit('J6C4D2 expected matched productive summary')
+              for row in sorted(territorial_expansion_funded):
+                  print(row)
+              if '.SuefProvincialEconomicExpansionTests.' in selected and len(territorial_expansion_funded) != 1:
+                  raise SystemExit('PE6C3D expected affordable territorial summary')
               for row in sorted(suef_colonization_combined):
                   print(row)
               if '.SuefColonizationCombinedTests.' in selected and len(suef_colonization_combined) != 1:
