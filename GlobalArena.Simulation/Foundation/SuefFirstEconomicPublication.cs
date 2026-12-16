@@ -247,6 +247,8 @@ internal sealed class SuefFirstEconomicPublication
         if(witness.Provider.Electrical?.ManualOrders==true)
             SuefElectricalOrderEncoding.Write(writer,witness.ElectricalFunding,witness.ElectricalWork);
         if(witness.Electrical is { } electrical)writer.Write(electrical.Digest());
+        if(witness.Provider.IndustrialWorkMoneyMicro.HasValue)
+            SuefIndustrialOrderEncoding.Write(writer,witness.IndustrialFunding,witness.IndustrialWork);
         writer.Flush();
         return Convert.ToHexString(SHA256.HashData(stream.ToArray()));
     }

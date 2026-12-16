@@ -133,6 +133,8 @@ internal static class SuefEconomicReplayArchive
             }
         }
         if(provider.Electrical is { } electrical)electrical.WriteIdentity(w);
+        if(provider.IndustrialWorkMoneyMicro is { } factoryRate)
+        {w.Write("GA-SUEF-INDUSTRIAL-CONSTRUCTION-V1");w.Write(factoryRate);}
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 
@@ -144,10 +146,11 @@ internal static class SuefEconomicReplayArchive
         var accepted=session.Accepted; RequireCount(accepted.Count);
         int total=0;
         foreach(var row in accepted)
-        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count+row.Witness.Construction.Count+row.Witness.ServiceOrders.Count+row.Witness.ActivityOrders.Count+row.Witness.ProductiveFunding.Count+row.Witness.ProductiveConstruction.Count+row.Witness.OccupationOrders.Count+row.Witness.GrowthOrders.Count+row.Witness.ElectricalFunding.Count+row.Witness.ElectricalWork.Count); RequireCount(total); }
+        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count+row.Witness.Construction.Count+row.Witness.ServiceOrders.Count+row.Witness.ActivityOrders.Count+row.Witness.ProductiveFunding.Count+row.Witness.ProductiveConstruction.Count+row.Witness.OccupationOrders.Count+row.Witness.GrowthOrders.Count+row.Witness.ElectricalFunding.Count+row.Witness.ElectricalWork.Count+row.Witness.IndustrialFunding.Count+row.Witness.IndustrialWork.Count); RequireCount(total); }
         using var w=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
         bool manualEnergy=session.CurrentProvider.Electrical?.ManualOrders==true;
-        w.Write(Magic); w.Write(manualEnergy?25U:FormatVersion); w.Write(session.PolicyDigest());
+        bool industry=session.CurrentProvider.IndustrialWorkMoneyMicro.HasValue;
+        w.Write(Magic); w.Write(industry?26U:manualEnergy?25U:FormatVersion); w.Write(session.PolicyDigest());
         w.Write(checked((int)opening.Length)); w.Write(opening.ToArray());
         w.Write(accepted.Count);
         foreach(var row in accepted)
@@ -189,6 +192,7 @@ internal static class SuefEconomicReplayArchive
             w.Write(row.Witness.GrowthOrders.Count);
             foreach(var order in row.Witness.GrowthOrders) { w.Write(order.Owner.Value); w.Write(order.Quantity); }
             if(manualEnergy)SuefElectricalOrderEncoding.Write(w,row.Witness.ElectricalFunding,row.Witness.ElectricalWork);
+            if(industry)SuefIndustrialOrderEncoding.Write(w,row.Witness.IndustrialFunding,row.Witness.IndustrialWork);
             w.Write(row.Witness.ReassessActive);
             WriteHash(w,row.Hash);
         }
@@ -205,7 +209,8 @@ internal static class SuefEconomicReplayArchive
         try
         {
             bool manualEnergy=provider.Electrical?.ManualOrders==true;
-            if (!Exact(r,Magic.Length).SequenceEqual(Magic) || r.ReadUInt32()!=(manualEnergy?25U:FormatVersion) ||
+            bool industry=provider.IndustrialWorkMoneyMicro.HasValue;
+            if (!Exact(r,Magic.Length).SequenceEqual(Magic) || r.ReadUInt32()!=(industry?26U:manualEnergy?25U:FormatVersion) ||
                 !Exact(r,32).SequenceEqual(PolicyDigest(time,provider,settlement,cycle)))
                 throw new InvalidDataException("Economic archive format or fixed policy mismatch.");
             int length=r.ReadInt32();
@@ -274,10 +279,14 @@ internal static class SuefEconomicReplayArchive
                 if(manualEnergy)
                     (energyFunding,energyWork)=SuefElectricalOrderEncoding.Read(r,geography.PhysicalIdentity.PhysicalParameters,
                         rowCount=>{RequireCount(rowCount);total=checked(total+rowCount);RequireCount(total);});
+                var factoryFunding=Array.Empty<SuefIndustrialFundingOrder>();
+                var factoryWork=Array.Empty<SuefIndustrialWorkOrder>();
+                if(industry)(factoryFunding,factoryWork)=SuefIndustrialOrderEncoding.Read(r,geography.PhysicalIdentity.PhysicalParameters,
+                    rowCount=>{RequireCount(rowCount);total=checked(total+rowCount);RequireCount(total);});
                 byte trigger=r.ReadByte();
                 if(trigger>1) throw new InvalidDataException("Invalid active reassessment trigger.");
                 var expected=ReadHash(r);
-                if (result.Advance(steps,funding,assignments,changes,local,productive,productiveWork,occupations,trigger==1,growthOrders,energyFunding,energyWork).Hash!=expected)
+                if (result.Advance(steps,funding,assignments,changes,local,productive,productiveWork,occupations,trigger==1,growthOrders,energyFunding,energyWork,factoryFunding,factoryWork).Hash!=expected)
                     throw new InvalidDataException("Economic archive turn hash mismatch.");
             }
             if (new CanonicalWorldStateHasher().Compute(result.Current)!=ReadHash(r) || r.BaseStream.ReadByte()!=-1)

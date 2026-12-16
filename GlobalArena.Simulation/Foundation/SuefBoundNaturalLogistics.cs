@@ -62,6 +62,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal SuefCapitalLossPreviewPolicy? CapitalLossPreviewPolicy { get; }
     internal bool SettleExperimentalMaintenance { get; }
     internal SuefElectricalPolicy? Electrical { get; }
+    internal ulong? IndustrialWorkMoneyMicro { get; }
     internal long? LocalNutritionAllocationBudget { get; }
     internal FoundationTerritorialProjection? TerritorialProduction { get; }
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
@@ -83,7 +84,7 @@ internal sealed class SuefBoundNaturalLogistics
         SuefPurchasedGrowthPricePolicy? purchasedGrowth=null,FoundationInventoryDemandPolicy? inventoryDemand=null,ulong? capitalTrackingInertiaDenominator=null,
         SuefCapitalLossPreviewPolicy? capitalLossPreviewPolicy=null,bool settleExperimentalMaintenance=false,
         long? localNutritionAllocationBudget=null,FoundationTerritorialProjection? territorialProduction=null,
-        SuefElectricalPolicy? electrical=null)
+        SuefElectricalPolicy? electrical=null,ulong? industrialWorkMoneyMicro=null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -163,6 +164,9 @@ internal sealed class SuefBoundNaturalLogistics
             electrical.Physical!=geography.PhysicalIdentity.PhysicalParameters))
             throw new ArgumentException("Electrical scenario requires bound territorial economy and settled finance.");
         Electrical=electrical;
+        if(industrialWorkMoneyMicro.HasValue && (industrialWorkMoneyMicro.Value==0UL || !settleExperimentalMaintenance || territorialProduction is null))
+            throw new ArgumentException("Industrial construction requires positive work reference and settled territorial economy.");
+        IndustrialWorkMoneyMicro=industrialWorkMoneyMicro;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -257,6 +261,7 @@ internal sealed class SuefBoundNaturalLogistics
         LocalNutritionAllocationBudget=source.LocalNutritionAllocationBudget;
         TerritorialProduction=source.TerritorialProduction;
         Electrical=source.Electrical;
+        IndustrialWorkMoneyMicro=source.IndustrialWorkMoneyMicro;
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _paidRates=terminals; _groundRates=ground;
