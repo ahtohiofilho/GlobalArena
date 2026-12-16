@@ -55,7 +55,7 @@ public sealed class SuefIndustrialNativeTurnTests
         Assert.Equal(1_000_000UL,project.CompletedWorkMicro);
         Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(3UL),pending.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled-
             first.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
-        var slice=Assert.Single(pending.Witness.Timeline.Where(s=>s.Worker==second.Id));
+        var slice=Assert.Single(pending.Witness.Timeline,s=>s.Worker==second.Id);
         Assert.Equal(1UL,slice.IndustrialProjectId);
         Assert.Equal(PhysicalWorkerActivity.Other,slice.Activity);
         Assert.Equal(1_000_000U,slice.DurationMicro);
