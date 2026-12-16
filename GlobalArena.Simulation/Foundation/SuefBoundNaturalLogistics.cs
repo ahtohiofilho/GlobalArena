@@ -63,6 +63,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal bool SettleExperimentalMaintenance { get; }
     internal SuefElectricalPolicy? Electrical { get; }
     internal ulong? IndustrialWorkMoneyMicro { get; }
+    internal SuefIndustrialMaintenancePolicy? IndustrialMaintenance { get; }
     internal long? LocalNutritionAllocationBudget { get; }
     internal FoundationTerritorialProjection? TerritorialProduction { get; }
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
@@ -84,7 +85,8 @@ internal sealed class SuefBoundNaturalLogistics
         SuefPurchasedGrowthPricePolicy? purchasedGrowth=null,FoundationInventoryDemandPolicy? inventoryDemand=null,ulong? capitalTrackingInertiaDenominator=null,
         SuefCapitalLossPreviewPolicy? capitalLossPreviewPolicy=null,bool settleExperimentalMaintenance=false,
         long? localNutritionAllocationBudget=null,FoundationTerritorialProjection? territorialProduction=null,
-        SuefElectricalPolicy? electrical=null,ulong? industrialWorkMoneyMicro=null)
+        SuefElectricalPolicy? electrical=null,ulong? industrialWorkMoneyMicro=null,
+        SuefIndustrialMaintenancePolicy? industrialMaintenance=null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -167,6 +169,10 @@ internal sealed class SuefBoundNaturalLogistics
         if(industrialWorkMoneyMicro.HasValue && (industrialWorkMoneyMicro.Value==0UL || !settleExperimentalMaintenance || territorialProduction is null))
             throw new ArgumentException("Industrial construction requires positive work reference and settled territorial economy.");
         IndustrialWorkMoneyMicro=industrialWorkMoneyMicro;
+        if(industrialMaintenance is not null && (!industrialWorkMoneyMicro.HasValue || inventoryDemand is null ||
+            electrical?.ManualOrders!=true || primaryProduction?.Minerals is null))
+            throw new ArgumentException("Industrial maintenance requires native construction, twenty-item installed demand and manual electrical dispatch.");
+        IndustrialMaintenance=industrialMaintenance;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -262,6 +268,7 @@ internal sealed class SuefBoundNaturalLogistics
         TerritorialProduction=source.TerritorialProduction;
         Electrical=source.Electrical;
         IndustrialWorkMoneyMicro=source.IndustrialWorkMoneyMicro;
+        IndustrialMaintenance=source.IndustrialMaintenance;
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _paidRates=terminals; _groundRates=ground;

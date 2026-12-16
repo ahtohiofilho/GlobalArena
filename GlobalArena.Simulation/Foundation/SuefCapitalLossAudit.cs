@@ -41,7 +41,7 @@ internal static class SuefCapitalLossAudit
             basket.Select(w=>(w.Source,w.Item)).Distinct().Count()!=basket.Length)
             throw new ArgumentException("Explicit unique positive source/commodity weights required.");
         var byItem=basket.ToDictionary(w=>(w.Source,w.Item),w=>w.Value);
-        var materials=materialRows.Where(m=>!m.Asset.Worker.HasValue)
+        var materials=materialRows.Where(m=>!m.Asset.Worker.HasValue && !m.Asset.Industry.HasValue)
             .ToLookup(m=>m.Asset);
         var assets=new List<AssetReading>();
         foreach(var group in installed.Contributions.GroupBy(a=>new SuefSustainabilityPressure.AssetKey(
