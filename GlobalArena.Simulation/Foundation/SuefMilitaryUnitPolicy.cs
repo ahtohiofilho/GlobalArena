@@ -9,6 +9,7 @@ internal sealed record SuefMilitaryUnitNeed(CommodityId Item,ulong PerTurnMicro,
 internal sealed record SuefMilitaryUnitDefinition(uint Id,SuefIndustrialFamily Family,ulong PriceMoneyMicro,
     ulong RequiredIndustryMoneyMicro,IReadOnlyList<SuefMilitaryUnitNeed> Needs);
 internal sealed record SuefMilitaryPurchaseOrder(CivilizationId Owner,PhysicalTacticalTileId Node,StrategicCellId Province,uint Type);
+internal sealed record SuefMilitaryMoveOrder(CivilizationId Owner,MilitaryUnitId Unit,PhysicalTacticalTileId Origin,PhysicalTacticalTileId Target);
 internal sealed record SuefMilitaryUnitDemand(MilitaryUnitId Unit,CivilizationId Owner,PhysicalTacticalTileId Node,
     StrategicCellId Province,CommodityId Item,ulong DemandMicro);
 
@@ -18,11 +19,14 @@ internal sealed class SuefMilitaryUnitPolicy
     internal IReadOnlyList<SuefMilitaryUnitDefinition> Definitions {get;}
     private readonly IReadOnlyDictionary<uint,SuefMilitaryUnitDefinition> _types;
     internal SuefCapitalDegradationResponse.Inertia? LossInertia {get;}
+    internal uint? GroundEffortUnitsPerTurn {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
+        if(groundEffortUnitsPerTurn==0U)throw new ArgumentException("Explicit military movement speed must be positive.");
+        GroundEffortUnitsPerTurn=groundEffortUnitsPerTurn;
         LossInertia=lossInertia;
         ArgumentNullException.ThrowIfNull(definitions);
         var rows=definitions.ToArray();
@@ -60,6 +64,60 @@ internal sealed class SuefMilitaryUnitPolicy
             return type.Needs.Select(n=>new SuefMilitaryUnitDemand(u.Id,u.Owner,u.TacticalTile!.Value,
                 u.StrategicCellId,n.Item,n.PerTurnMicro));
         }).ToArray());
+
+    // Each order is one completed crossing during the opening cycle.
+    // Transit stays attributed to the origin, as in the civilian calendar;
+    // integer remainder goes to the arrival tile, conserving every basket.
+    internal IReadOnlyList<SuefMilitaryUnitDemand> Move(Session fork,WorldState opening,
+        IReadOnlyList<SuefMilitaryMoveOrder> orders)
+    {
+        if(orders.Count==0)return Project(opening);
+        if(GroundEffortUnitsPerTurn is not { } speed)
+            throw new InvalidOperationException("Military ground movement disabled.");
+        if(orders.Any(o=>o is null) || orders.Select(o=>o.Unit).Distinct().Count()!=orders.Count ||
+            orders.Select(o=>o.Target).Distinct().Count()!=orders.Count)
+            throw new ArgumentException("Require one move per unit and distinct targets.");
+        var units=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToDictionary(u=>u.Id);
+        var occupied=units.Values.Select(u=>u.TacticalTile!.Value).ToHashSet();
+        var moved=new Dictionary<MilitaryUnitId,(MilitaryUnitRuntimeState Unit,ulong Duration)>();
+        foreach(var o in orders)
+        {
+            if(!units.TryGetValue(o.Unit,out var unit) || unit.Owner!=o.Owner || unit.TacticalTile!=o.Origin ||
+                occupied.Contains(o.Target))
+                throw new InvalidOperationException("Require an opening unit and an unoccupied opening destination.");
+            var step=fork.ApplyVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target);
+            ulong duration=new SuefPhysicalCalendarPolicy(speed).DurationMicro(step.Effort);
+            if(duration>1_000_000UL)throw new InvalidOperationException("Cross-cycle military travel not yet admitted.");
+            moved.Add(o.Unit,(step.Moved,duration));
+        }
+        var rows=new List<SuefMilitaryUnitDemand>();
+        foreach(var d in Project(opening))
+        {
+            if(!moved.TryGetValue(d.Unit,out var step)){rows.Add(d);continue;}
+            ulong origin=checked((ulong)((UInt128)d.DemandMicro*step.Duration/1_000_000UL));
+            if(origin>0UL)rows.Add(d with {DemandMicro=origin});
+            if(origin<d.DemandMicro)rows.Add(d with {Node=step.Unit.TacticalTile!.Value,
+                Province=step.Unit.StrategicCellId,DemandMicro=d.DemandMicro-origin});
+        }
+        return rows.AsReadOnly();
+    }
+
+    internal static void WriteMoves(BinaryWriter w,IReadOnlyList<SuefMilitaryMoveOrder> orders)
+    {
+        w.Write(orders.Count);
+        foreach(var o in orders){w.Write(o.Owner.Value);w.Write(o.Unit.Value);
+            w.Write(o.Origin.FineStrategicCellId.Value);w.Write(o.Target.FineStrategicCellId.Value);}
+    }
+
+    internal static SuefMilitaryMoveOrder[] ReadMoves(BinaryReader r,GoldbergParameters physical,Action<int> requireCount)
+    {
+        int count=r.ReadInt32();requireCount(count);
+        var rows=new SuefMilitaryMoveOrder[count];
+        for(int i=0;i<count;i++)rows[i]=new(new CivilizationId(r.ReadUInt64()),new MilitaryUnitId(r.ReadUInt64()),
+            new PhysicalTacticalTileId(physical,new StrategicCellId(r.ReadUInt64())),
+            new PhysicalTacticalTileId(physical,new StrategicCellId(r.ReadUInt64())));
+        return rows;
+    }
 
     internal static IReadOnlyList<FoundationPhysicalPresenceDemand> MergeCargo(
         IReadOnlyList<FoundationPhysicalPresenceDemand> existing,IReadOnlyList<SuefMilitaryUnitDemand> military)
@@ -122,7 +180,7 @@ internal sealed class SuefMilitaryUnitPolicy
         return Array.AsReadOnly(ending.Warfare.Units.Select(u=>
         {
             if(!previous.TryGetValue(u.Id,out var before))return u;
-            if(!ReferenceEquals(before,u) || !_types.TryGetValue(u.UnitType,out var type) || type.Family!=u.Family)
+            if((!ReferenceEquals(before,u) && !MilitaryUnitRuntimeState.MatchesVerifiedRelocation(before,u)) || !_types.TryGetValue(u.UnitType,out var type) || type.Family!=u.Family)
                 throw new InvalidOperationException("Require unchanged opening unit and matching type.");
             var evidence=rows[u.Id].ToArray();
             if(evidence.Length!=type.Needs.Count || evidence.Any(m=>m.Asset.Owner!=u.Owner ||
@@ -140,7 +198,9 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
-        w.Write(LossInertia is null?"GA-SUEF-INDEPENDENT-MILITARY-V2":"GA-SUEF-INDEPENDENT-MILITARY-V3");
+        w.Write(GroundEffortUnitsPerTurn.HasValue?"GA-SUEF-INDEPENDENT-MILITARY-V4":
+            LossInertia is null?"GA-SUEF-INDEPENDENT-MILITARY-V2":"GA-SUEF-INDEPENDENT-MILITARY-V3");
+        if(GroundEffortUnitsPerTurn is { } speed){w.Write(speed);w.Write(LossInertia is not null);}
         if(LossInertia is { } inertia){w.Write(inertia.Numerator);w.Write(inertia.Denominator);}
         w.Write(Definitions.Count);
         foreach(var d in Definitions)

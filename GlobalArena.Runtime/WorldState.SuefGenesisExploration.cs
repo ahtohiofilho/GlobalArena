@@ -334,6 +334,46 @@ public sealed partial class WorldState
                 Current.PurchasedDemography,Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
         }
 
+        // Only known adjacent land, with the same revealed crossing and
+        // ordinal effort contract as civilian movement; no territorial claim.
+        internal (int Effort,MilitaryUnitRuntimeState Moved) ApplyVerifiedMilitaryMove(
+            CivilizationId owner,MilitaryUnitId id,PhysicalTacticalTileId origin,PhysicalTacticalTileId target)
+        {
+            var unit=Current.Warfare.Units.SingleOrDefault(u=>u.Id==id);
+            if(unit is null || !unit.IsActiveSuefUnit || unit.Owner!=owner || unit.TacticalTile!=origin ||
+                unit.Family is not (SuefIndustrialFamily.Infantry or SuefIndustrialFamily.HeavyLand) ||
+                target==origin || Current.Warfare.Units.Any(u=>u.IsActiveSuefUnit && u.TacticalTile==target))
+                throw new InvalidOperationException("Require own active land unit and empty distinct target.");
+            var crossing=KnownLand(owner).Crossings.SingleOrDefault(c=>(c.A==origin && c.B==target)||(c.B==origin && c.A==target));
+            if(!crossing.Edge.IsValid)
+                throw new InvalidOperationException("Military movement requires a revealed adjacent land crossing.");
+            // Most crossings are already fully known to an individual scout.
+            // Shared knowledge can also complete an edge; read the same mask
+            // only after the owner-known crossing check succeeds.
+            int? effort=null;
+            foreach(var scout in _scouts.Values.Where(s=>s.Owner==owner))
+            {
+                effort=scout.Scout.KnownStepEffort(origin,target);
+                if(effort.HasValue)break;
+            }
+            if(!effort.HasValue)
+            {
+                var surface=_geography.Surface;
+                bool river=surface.MaterializedRivers(Knowledge(owner).RiverCutoffRaw)
+                    .Any(r=>r.Residual.Edge==crossing.Edge.FineStrategicEdgeId);
+                effort=SuefTacticalMovementRules.StepEffort(surface.TerrainAt(origin.FineStrategicCellId),
+                    surface.TerrainAt(target.FineStrategicCellId),river?SuefTacticalCrossingKind.River:SuefTacticalCrossingKind.Ordinary);
+            }
+            if(effort is not >0)throw new InvalidOperationException("Missing positive land crossing effort.");
+            var moved=unit.WithVerifiedPosition(target,RegionAfterKnownStep(unit.StrategicCellId,target.FineStrategicCellId));
+            Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
+                new WarfareRuntimeState(Current.Warfare.Units.Select(u=>u.Id==id?moved:u)),Current.Workers,Current.Transport,Current.Treasury,
+                Current.CityResidences,Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,
+                Current.PurchasedDemography,Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
+            return (effort.Value,moved);
+        }
+
         internal void ApplyVerifiedLocalActivity(CivilizationId owner,PhysicalWorkerId id,
             PhysicalTacticalTileId node,PhysicalWorkerActivity activity)
         {

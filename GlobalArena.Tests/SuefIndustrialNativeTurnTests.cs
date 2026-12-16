@@ -49,7 +49,7 @@ public sealed class SuefIndustrialNativeTurnTests
             new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,2UL,
                 new[]{new SuefMilitaryUnitNeed(founder.Commodity,500_000UL),new SuefMilitaryUnitNeed(cargo,200_000UL),new SuefMilitaryUnitNeed(FoundationElectricityCommodity.Item,50UL)}),
             new SuefMilitaryUnitDefinition(2U,SuefIndustrialFamily.HeavyLand,1UL,2UL,
-                new[]{new SuefMilitaryUnitNeed(cargo,1_000_000UL)})},new SuefCapitalDegradationResponse.Inertia(1UL,10UL));
+                new[]{new SuefMilitaryUnitNeed(cargo,1_000_000UL)})},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:10U);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:game.Session.CurrentProvider.PrimaryProduction,purchasedGrowth:rules.Growth,
             inventoryDemand:rules.InventoryDemand,capitalTrackingInertiaDenominator:loss.Inertia.Denominator,
@@ -179,6 +179,34 @@ public sealed class SuefIndustrialNativeTurnTests
             Assert.Equal(damaged.IntegrityMicro,restoredUnit.IntegrityMicro);
             Assert.Equal(damaged.IntegrityResidual,restoredUnit.IntegrityResidual);
             Assert.Equal(militaryPlayer.AdvanceWithReceipt().Publication.Hash,replay.Advance(moves).Hash);
+            var crossing=militarySession.KnownGroundCrossings(owner).First(c=>c.A==node || c.B==node);
+            var target=crossing.A==node?crossing.B:crossing.A;
+            var beforeMove=militarySession.Current;
+            Assert.Throws<InvalidOperationException>(()=>militaryPlayer.AdvanceWithMilitaryMove(unit.Id,target,node));
+            Assert.Same(beforeMove,militarySession.Current);
+            var moved=militaryPlayer.AdvanceWithMilitaryMove(unit.Id,node,target).Publication;
+            var arrived=Assert.Single(militaryPlayer.OwnMilitaryUnits());
+            Assert.Equal(unit.Id,arrived.Id);
+            Assert.Equal(target,arrived.TacticalTile!.Value);
+            Assert.Equal(game.Geography.Boards[founder.CellId].Contains(target.FineStrategicCellId)?founder.CellId:
+                game.Geography.Boards.Where(b=>b.Value.Contains(target.FineStrategicCellId)).OrderBy(b=>b.Key.Value).First().Key,arrived.StrategicCellId);
+            Assert.Equal(unit.AcquisitionMoneyMicro,arrived.AcquisitionMoneyMicro);
+            Assert.Equal(beforeMove.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled,moved.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled);
+            Assert.Single(moved.Witness.MilitaryMoves);
+            foreach(var need in needs)
+            {
+                var portions=moved.Witness.MilitaryDemand.Where(d=>d.Item==need.Item).ToArray();
+                Assert.Equal(need.DemandMicro,portions.Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro)));
+                Assert.Equal(2,portions.Length);
+                Assert.Contains(portions,d=>d.Node==node && d.Province==founder.CellId);
+                Assert.Contains(portions,d=>d.Node==target && d.Province==arrived.StrategicCellId);
+            }
+            Assert.Equal(moved.Hash,replay.Advance(moves,militaryMoves:new[]{new SuefMilitaryMoveOrder(owner,unit.Id,node,target)}).Hash);
+            using var movementArchive=new MemoryStream();
+            SuefEconomicReplayArchive.Write(movementArchive,militarySession);movementArchive.Position=0;
+            var movementReplay=SuefEconomicReplayArchive.Read(movementArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            Assert.Equal(moved.Hash,movementReplay.LatestAccepted!.Hash);
+            Assert.All(militaryPolicy.Project(movementReplay.Current),d=>Assert.Equal(target,d.Node));
         }
         Assert.True(Assert.Single(commissioned.State.Treasury.SuefIndustrialProjects).Activated);
         Assert.Equal(pending.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled,

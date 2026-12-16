@@ -1,0 +1,9 @@
+# MILITARY-05 — Verified tactical ground movement
+
+Base #1441 green. Opt-in explicit positive ground effort units per turn; the existing known terrestrial crossing, terrain and river effort are reused, not freight cost. Infantry and heavy land only; each opening unit can complete one adjacent known crossing if its duration fits the cycle. No naval/air, multi-hop or cross-cycle movement, military exploration, combat, automatic repair or catalogue balance. No moves into occupied opening slots, swaps or duplicate destinations; purchases remain opening-capacity gated. Keep the existing province while the target belongs to its board, otherwise use the existing deterministic regional reference. This is not a claim or grant of territorial access.
+
+The full demand basket is conserved; movement time is attributed to the origin and remaining time to the destination, with the integer remainder at arrival. Actual cargo/grid receipts aggregate by unit and commodity for the same integrity response. Movement preserves owner, identity, acquisition debit, integrity and fractional carry before settlement. Orders are bound into witness and digest, replay format 29 only when configured; policy identity V4; old opt-out versions preserved.
+
+CI plan: focused native G48 industrial/military turn fixture, root degradation response, cross-platform hash validation and existing focused CI gates. Do not run full suite or merge. Tests cover rejected stale order, sticky province, per-good conservation, two nodes, unchanged acquisition debit, replay and destination next-turn demand. Explicit ground speed 10 used only by fixture; not a production balance value.
+
+CI correction: the nullable reference `LossInertia` uses a null test rather than `HasValue`. The exact head commit carries the mandatory GA-CI trailers. Godot and depth diagnostics are skipped because this increment does not change the viewer or world generation; cross-platform state hashes remain required.

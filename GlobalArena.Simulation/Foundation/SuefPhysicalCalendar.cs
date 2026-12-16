@@ -104,7 +104,7 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null,
         IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
         IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null,
-        IReadOnlyList<SuefMilitaryPurchaseOrder>? militaryPurchases=null)
+        IReadOnlyList<SuefMilitaryPurchaseOrder>? militaryPurchases=null,IReadOnlyList<SuefMilitaryMoveOrder>? militaryMoves=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -123,7 +123,6 @@ internal sealed class SuefPhysicalCalendar
         var industrialReading=fundingProvider?.IndustrialMaintenance?.Project(beginning.Treasury);
         installed=SuefIndustrialMaintenancePolicy.MergeCargo(installed,industrialReading);
         var militaryDemand=fundingProvider?.MilitaryUnits?.Project(beginning)??Array.Empty<SuefMilitaryUnitDemand>();
-        installed=SuefMilitaryUnitPolicy.MergeCargo(installed,militaryDemand);
         var steps=commands.ToArray();
         var fork=session.Fork();
         var hasher=new CanonicalWorldStateHasher();
@@ -137,6 +136,10 @@ internal sealed class SuefPhysicalCalendar
         }
         else if(beginning.Warfare.Units.Any(u=>u.UnitType!=0U) && fundingProvider?.MilitaryUnits is null)
             throw new InvalidOperationException("Military policy cannot disappear.");
+        if(militaryMoves is {Count:>0})
+            militaryDemand=(fundingProvider?.MilitaryUnits??throw new InvalidOperationException("Military movement disabled."))
+                .Move(fork,beginning,militaryMoves);
+        installed=SuefMilitaryUnitPolicy.MergeCargo(installed,militaryDemand);
         // Fund at time zero from opening cash, before any production or
         // movement. Failed batches remain private and are discarded.
         if (funding is { Count: >0 })

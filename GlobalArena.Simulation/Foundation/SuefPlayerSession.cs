@@ -890,10 +890,14 @@ internal sealed class SuefPlayerSession
         =>AdvanceWithConstructionOrders(_electricalFunding,_electricalWork,Array.Empty<SuefIndustrialFundingOrder>(),
             Array.Empty<SuefIndustrialWorkOrder>(),new SuefMilitaryPurchaseOrder(Owner,node,province,type));
 
+    internal SuefAiGrowthTurnReceipt AdvanceWithMilitaryMove(MilitaryUnitId unit,PhysicalTacticalTileId origin,PhysicalTacticalTileId target)
+        =>AdvanceWithConstructionOrders(_electricalFunding,_electricalWork,Array.Empty<SuefIndustrialFundingOrder>(),
+            Array.Empty<SuefIndustrialWorkOrder>(),move:new SuefMilitaryMoveOrder(Owner,unit,origin,target));
+
     private SuefAiGrowthTurnReceipt AdvanceWithConstructionOrders(
         IEnumerable<SuefElectricalFundingOrder> funding,IEnumerable<SuefElectricalWorkOrder> work,
         IEnumerable<SuefIndustrialFundingOrder> industrialFunding,IEnumerable<SuefIndustrialWorkOrder> industrialWork,
-        SuefMilitaryPurchaseOrder? purchase=null)
+        SuefMilitaryPurchaseOrder? purchase=null,SuefMilitaryMoveOrder? move=null)
     {
         ArgumentNullException.ThrowIfNull(funding);ArgumentNullException.ThrowIfNull(work);
         RequireOpening();
@@ -920,7 +924,7 @@ internal sealed class SuefPlayerSession
             expansion:_expansion,expansionCommitment:_expansionCommitment,
             expansionRoster:_expansionRoster,expansionSchedule:_expansionSchedule,
             strategicCommitment:_strategicCommitment,electricalFunding:energyFunding,electricalWork:energyWork,
-            industrialFunding:factoryFunding,industrialWork:factoryWork,militaryPurchases:purchase is null?null:new[]{purchase});
+            industrialFunding:factoryFunding,industrialWork:factoryWork,militaryPurchases:purchase is null?null:new[]{purchase},militaryMoves:move is null?null:new[]{move});
         // Only after accepted publication, retain scheduling metadata and
         // clear transient intent. Rejected closes leave both unchanged.
         if(result.StrategicExpansion is { } strategic)_strategicCommitment=strategic.Commitment;
