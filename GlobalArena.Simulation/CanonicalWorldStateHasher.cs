@@ -199,7 +199,7 @@ public sealed class CanonicalWorldStateHasher
         if(independent.Length!=0)wireVersion=SuefIndependentMilitaryFormatVersion;
         if(independent.Any(u=>u.IntegrityMicro!=MilitaryUnitRuntimeState.FullIntegrityMicro || !u.IntegrityResidual.IsZero))
             wireVersion=SuefMilitaryIntegrityFormatVersion;
-        if(independent.Any(u=>u.IsEmbarked))wireVersion=SuefMilitaryEmbarkationFormatVersion;
+        if(independent.Any(u=>u.IsAtSea))wireVersion=SuefMilitaryEmbarkationFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -1159,7 +1159,7 @@ public sealed class CanonicalWorldStateHasher
         }
         if(wireVersion==SuefMilitaryEmbarkationFormatVersion)
         {
-            var embarked=independent.Where(u=>u.IsEmbarked).ToArray();
+            var embarked=independent.Where(u=>u.IsAtSea).ToArray();
             AppendUInt32(hash,83U);AppendUInt32(hash,checked((uint)embarked.Length));
             foreach(var u in embarked)
             {
