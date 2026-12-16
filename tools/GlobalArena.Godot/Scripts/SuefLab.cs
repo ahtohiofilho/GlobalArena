@@ -358,6 +358,9 @@ public partial class SuefLab : Control
             _electricalOpen.EmitSignal(Button.SignalName.Pressed);
             int solar=Array.FindIndex(_electricalChoices.ToArray(),c=>c.NewFunding&&c.Family==FoundationGeneratorFamily.Solar);
             if(solar<0 || !_electricalDialog.Visible)throw new InvalidOperationException("No available solar construction.");
+            if(!_electricalReadout.Text.Contains("Natural resource indices") || !_electricalReadout.Text.Contains("Hydro:") ||
+                !_electricalReadout.Text.Contains("not mapped (historical world)"))
+                throw new InvalidOperationException("Owner-scoped natural energy preview not visible.");
             ulong opening=_state.Turn;
             _electricalTarget.Select(solar);UpdateElectricalButtons();_electricalAmount.Text="0.000001";
             _electricalQueue.EmitSignal(Button.SignalName.Pressed);
@@ -986,9 +989,21 @@ public partial class SuefLab : Control
             $" | {FormatMicro(p.FundedMoneyMicro)} | {(p.Activated?"Commissioned":$"Work {p.CompletedWorkMicro}/{p.RequiredWorkMicro}")}");
         _electricalReadout.Text=$"Available after ordinary drafts: {MoneyReading(_player.Growth.RemainingCashScaled)}\n"+
             (_player.ElectricalBlocked?"Finish the carried expansion commitment before electrical work.\n":"")+
-            $"Own electrical projects: {_state.OwnElectricalProjects.Count}\n"+string.Join("\n",rows)+
+            ElectricalSiteText()+$"Own electrical projects: {_state.OwnElectricalProjects.Count}\n"+string.Join("\n",rows)+
             (_state.PendingElectricalWork.Count==0?"":"\nElectrical construction queued for End Turn.");
         UpdateElectricalButtons();
+    }
+
+    private string ElectricalSiteText()
+    {
+        if(!_actorSelected || _player.ElectricalSite(_selected) is not { } site)return "";
+        string Percent(int micro)=>(micro/10_000).ToString()+"%";
+        var n=site.Natural;
+        string geothermal=n.GeothermalMicro is { } heat?Percent(heat):"not mapped (historical world)";
+        string hydro=site.KnownRivers.Count==0?"No suitable known river":
+            string.Join(", ",site.KnownRivers.Select(r=>$"edge {r.Edge.Value}: {Percent(r.PotentialMicro)}"));
+        return $"Natural resource indices (preview only)\nSolar {Percent(n.SolarMicro)} | Wind {Percent(n.WindMicro)} | Geothermal {geothermal}\n"+
+            $"Hydro: {hydro}\nThese indices do not change generation yet.\n\n";
     }
 
     private void UpdateElectricalButtons()

@@ -83,6 +83,36 @@ public sealed class FoundationPlanetaryVolcanismTests
         var identity=SuefPhysicalGeographySignature.Compute(surface);
         Assert.Equal(SuefPhysicalGeographySignature.VolcanicFormatVersion,identity.FormatVersion);
         SuefPhysicalGeographySignature.RequireExact(identity,surface);
+        var prepared=SuefPreparedWorldGeography.Prepare(surface,new GoldbergParameters(8,0));
+        var natural=prepared.NaturalEnergy;
+        Assert.Same(natural,prepared.NaturalEnergy);
+        Assert.Equal(final.Length,natural.Tiles.Count);
+        for(int i=0;i<final.Length;i++)
+        {
+            var site=natural.At(world.Tiles[i].Id);
+            Assert.InRange(site.SolarMicro,0,1_000_000);
+            Assert.InRange(site.WindMicro,0,1_000_000);
+            if(surface.SurfaceAt(world.Tiles[i].Id.FineStrategicCellId)==FoundationFineSurfaceKind.Land)
+                Assert.Equal(volcanism.GeothermalMicro[i],site.GeothermalMicro!.Value);
+            else
+            {
+                Assert.Equal(0,site.SolarMicro);Assert.Equal(0,site.WindMicro);
+                Assert.Equal(0,site.GeothermalMicro!.Value);
+            }
+        }
+        Assert.True(natural.Tiles.Select(s=>s.SolarMicro).Distinct().Count()>100);
+        Assert.True(natural.Tiles.Select(s=>s.WindMicro).Distinct().Count()>100);
+        Assert.NotEmpty(natural.Rivers);
+        var byEdge=surface.Edges.ToDictionary(r=>r.Residual.Edge);
+        foreach(var river in natural.Rivers)
+        {
+            var source=byEdge[river.Edge];
+            Assert.True(source.IsRiver);
+            Assert.Equal(source.Residual.FlowRaw,river.FlowRaw);
+            Assert.True(river.HeadRaw>0);
+            Assert.InRange(river.PotentialMicro,1,1_000_000);
+            Assert.Equal(river,natural.RiverAt(new PhysicalTacticalEdgeId(topology.Parameters,river.Edge))!.Value);
+        }
         int emerged=Enumerable.Range(0,final.Length).Count(i=>original.Elevation[i]<=original.SeaLevel && final[i]>world.SeaLevelRaw && volcanism.UpliftRaw[i]>0);
         int submerged=Enumerable.Range(0,final.Length).Count(i=>volcanism.UpliftRaw[i]>0 && final[i]<=world.SeaLevelRaw);
         _output.WriteLine($"WORLDGEN_VOLCANIC seed={seed} tiles={final.Length} foci={volcanism.Field.Foci.Count} emerged_uplift_tiles={emerged} submerged_uplift_tiles={submerged} uplift_max={volcanism.UpliftRaw.Max()} geothermal_max={volcanism.GeothermalMicro.Max()} sea_before={original.SeaLevel} sea_after={world.SeaLevelRaw}");
@@ -103,7 +133,15 @@ public sealed class FoundationPlanetaryVolcanismTests
         Assert.True(recipe.Compose().World.VolcanicGeography);
         var game=SuefCandidateGame.Start(recipe);
         Assert.NotNull(game.Game.Geography.Surface.Source.World.Volcanism);
-        var accepted=game.Game.Player.AdvanceWithReceipt().Publication;
+        var player=game.Game.Player;
+        var worker=Assert.Single(player.Snapshot().Workers);
+        var foreign=Assert.Single(game.Game.Session.Current.Workers.Workers,w=>w.Owner!=player.Owner);
+        Assert.Null(player.ElectricalSite(foreign.Id));
+        var local=Assert.IsType<SuefPlayerElectricalSite>(player.ElectricalSite(worker.Worker));
+        Assert.Equal(game.Game.Geography.NaturalEnergy.At(worker.Tile),local.Natural);
+        Assert.All(local.KnownRivers,r=>Assert.True(game.Game.Session.IsKnownConstructionSite(
+            player.Owner,new PhysicalTacticalEdgeId(worker.Tile.FineGoldbergParameters,r.Edge),worker.Tile)));
+        var accepted=player.AdvanceWithReceipt().Publication;
         var folder=Path.Combine(Path.GetTempPath(),"ga-volcanic-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
@@ -114,6 +152,8 @@ public sealed class FoundationPlanetaryVolcanismTests
             Assert.Equal(recipe,restored.Recipe);
             Assert.Equal(game.Game.Geography.Sha256Hex,restored.Game.Geography.Sha256Hex);
             Assert.Equal(accepted.Hash,restored.Game.Session.LatestAccepted!.Hash);
+            Assert.Equal(game.Game.Geography.NaturalEnergy.Tiles.ToArray(),restored.Game.Geography.NaturalEnergy.Tiles.ToArray());
+            Assert.Equal(game.Game.Geography.NaturalEnergy.Rivers.ToArray(),restored.Game.Geography.NaturalEnergy.Rivers.ToArray());
             Assert.Equal(game.Game.Geography.Surface.Source.World.Volcanism!.Field.Foci.ToArray(),
                 restored.Game.Geography.Surface.Source.World.Volcanism!.Field.Foci.ToArray());
         }

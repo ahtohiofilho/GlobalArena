@@ -22,6 +22,7 @@ internal sealed record SuefPlayerWorker(PhysicalWorkerId Worker,PhysicalTactical
     internal BigInteger? HumanEfficiencyMicro { get; init; }
 }
 internal sealed record SuefPlayerProductionChoice(PhysicalWorkerOccupation Occupation,CommodityId Commodity,string Name);
+internal sealed record SuefPlayerElectricalSite(SuefNaturalEnergySite Natural,IReadOnlyList<SuefHydroelectricSite> KnownRivers);
 internal sealed record SuefPlayerElectricalChoice(PhysicalTacticalTileId? Node,PhysicalTacticalEdgeId? Edge,
     FoundationGeneratorFamily? Family,ulong? GeneratorId,bool NewFunding);
 internal sealed record SuefPlayerElectricalProject(ulong GeneratorId,PhysicalTacticalTileId? Node,PhysicalTacticalEdgeId? Edge,
@@ -465,6 +466,29 @@ internal sealed class SuefPlayerSession
             demand.Aggregate(BigInteger.Zero,(s,r)=>s+r.Demand.Demand.RequestedMicro),
             demand.Aggregate(BigInteger.Zero,(s,r)=>s+r.Demand.DeliveredMicro),
             demand.Aggregate(BigInteger.Zero,(s,r)=>s+r.Maintenance.UnmetMicro));
+    }
+
+    // No arbitrary global resource query: scope this preview to a resident
+    // own worker, and disclose hydro readings only on known land crossings.
+    internal SuefPlayerElectricalSite? ElectricalSite(PhysicalWorkerId worker)
+    {
+        RequireOpening();
+        if(!ElectricalEnabled)return null;
+        var person=_opening.Workers.Workers.SingleOrDefault(w=>w.Id==worker && w.Owner==Owner);
+        if(person?.TacticalTileId is not { } node || _opening.EdgeTravels.Pending.Any(p=>p.Worker==worker))return null;
+        var geography=_session.CurrentProvider.Geography;
+        var surface=geography.Surface;
+        if(surface.SurfaceAt(node.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)return null;
+        var atlas=geography.NaturalEnergy;
+        var cell=surface.Source.World.PhysicalTopology.Cells[checked((int)node.FineStrategicCellId.Value-1)];
+        var rivers=new List<SuefHydroelectricSite>();
+        foreach(var id in cell.IncidentEdgeIds)
+        {
+            var edge=new PhysicalTacticalEdgeId(node.FineGoldbergParameters,id);
+            if(_session.IsKnownConstructionSite(Owner,edge,node) && atlas.RiverAt(edge) is { } river)
+                rivers.Add(river);
+        }
+        return new(atlas.At(node),Array.AsReadOnly(rivers.OrderByDescending(r=>r.PotentialMicro).ThenBy(r=>r.Edge.Value).ToArray()));
     }
 
     internal IReadOnlyList<SuefPlayerElectricalChoice> ElectricalChoices(PhysicalWorkerId worker)
