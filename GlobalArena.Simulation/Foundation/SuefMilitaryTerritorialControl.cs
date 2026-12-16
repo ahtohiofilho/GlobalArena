@@ -11,6 +11,8 @@ internal sealed record SuefMilitaryTileControl(PhysicalTacticalTileId Tile,Civil
     IReadOnlyList<CivilizationId> AssetOwners,IReadOnlyList<CivilizationId> OccupiedEconomicOwners)
 {
     internal bool IsHostileOccupation=>OccupiedEconomicOwners.Count!=0;
+    // Garrison remains the lowest active id for existing consumers.
+    internal IReadOnlyList<MilitaryUnitId> GarrisonIds {get;init;}=Array.AsReadOnly(new[]{Garrison});
 }
 
 internal static class SuefMilitaryTerritorialControl
@@ -45,17 +47,20 @@ internal static class SuefMilitaryTerritorialControl
             =>Array.AsReadOnly(ids.Distinct().OrderBy(o=>o.Value).ToArray());
         var rows=units.Where(u=>u.IsActiveSuefUnit && u.TacticalTile.HasValue &&
             u.Family is (SuefIndustrialFamily.Infantry or SuefIndustrialFamily.HeavyLand))
-            .OrderBy(u=>u.TacticalTile!.Value.FineStrategicCellId.Value).Select(u=>
+            .GroupBy(u=>u.TacticalTile!.Value).OrderBy(g=>g.Key.FineStrategicCellId.Value).Select(g=>
             {
-                var tile=u.TacticalTile!.Value;
+                var group=g.OrderBy(u=>u.Id.Value).ToArray();
+                if(!WarfareRuntimeState.ValidTacticalSlot(group,WarfareRuntimeState.MaxExperimentalGroundCapacity))
+                    throw new InvalidOperationException("Tactical control requires one compatible ground garrison per tile.");
+                var u=group[0];
+                var tile=g.Key;
                 var local=residents(tile);var titles=assets(tile);
                 var r=Owners(local);var a=Owners(titles);
                 var occupied=Owners(r.Concat(a).Where(o=>o!=u.Owner &&
                     diplomacy.GetRelation(u.Owner,o)==BaselineDiplomacyRelationKind.Enemy));
-                return new SuefMilitaryTileControl(tile,u.Owner,u.Id,r,a,occupied);
+                return new SuefMilitaryTileControl(tile,u.Owner,u.Id,r,a,occupied)
+                {GarrisonIds=Array.AsReadOnly(group.Select(member=>member.Id).ToArray())};
             }).ToArray();
-        if(rows.Select(r=>r.Tile).Distinct().Count()!=rows.Length)
-            throw new InvalidOperationException("Tactical control requires a unique active ground garrison per tile.");
         return Array.AsReadOnly(rows);
     }
 

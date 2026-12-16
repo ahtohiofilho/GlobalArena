@@ -317,12 +317,12 @@ public sealed partial class WorldState
         // Trusted local activity transition only: no change to occupation,
         // commodity, output quote, discovery or physical position.
         internal void ApplyVerifiedMilitaryPurchase(CivilizationId owner,PhysicalTacticalTileId node,StrategicCellId province,
-            uint type,SuefIndustrialFamily family,ulong price)
+            uint type,SuefIndustrialFamily family,ulong price,int groundCapacity=1)
         {
             if(!Current.Civilizations.Civilizations.Contains(owner) || !KnownLand(owner).Land.Contains(node) ||
                 !_geography.Boards.TryGetValue(province,out var board) || !board.Contains(node.FineStrategicCellId) ||
                 type==0U || !SuefIndustrialFamilies.IsMilitary(family) ||
-                Current.Warfare.Units.Any(u=>u.IsActiveSuefUnit && u.TacticalTile==node))
+                !WarfareRuntimeState.CanAdmitTacticalSlot(Current.Warfare.Units.Where(u=>u.TacticalTile==node),owner,family,groundCapacity))
                 throw new InvalidOperationException("Military purchase requires own known site, one administrative province and free slot.");
             ulong next=checked(Current.Warfare.Units.Select(u=>u.Id.Value).DefaultIfEmpty(0UL).Max()+1UL);
             var unit=new MilitaryUnitRuntimeState(new MilitaryUnitId(next),owner,province)
@@ -338,13 +338,13 @@ public sealed partial class WorldState
         // Only known adjacent land, with the same revealed crossing and
         // ordinal effort contract as civilian movement; no territorial claim.
         internal (int Effort,MilitaryUnitRuntimeState Moved) ApplyVerifiedMilitaryMove(
-            CivilizationId owner,MilitaryUnitId id,PhysicalTacticalTileId origin,PhysicalTacticalTileId target)
+            CivilizationId owner,MilitaryUnitId id,PhysicalTacticalTileId origin,PhysicalTacticalTileId target,int groundCapacity=1)
         {
             var unit=Current.Warfare.Units.SingleOrDefault(u=>u.Id==id);
             if(unit is null || !unit.IsActiveSuefUnit || unit.Owner!=owner || unit.TacticalTile!=origin ||
                 unit.Family is not (SuefIndustrialFamily.Infantry or SuefIndustrialFamily.HeavyLand) ||
-                target==origin || Current.Warfare.Units.Any(u=>u.IsActiveSuefUnit && u.TacticalTile==target))
-                throw new InvalidOperationException("Require own active land unit and empty distinct target.");
+                target==origin || !WarfareRuntimeState.CanAdmitTacticalSlot(Current.Warfare.Units.Where(u=>u.TacticalTile==target),owner,unit.Family,groundCapacity))
+                throw new InvalidOperationException("Require own active land unit and compatible distinct target with free capacity.");
             var crossing=KnownLand(owner).Crossings.SingleOrDefault(c=>(c.A==origin && c.B==target)||(c.B==origin && c.A==target));
             if(!crossing.Edge.IsValid)
                 throw new InvalidOperationException("Military movement requires a revealed adjacent land crossing.");

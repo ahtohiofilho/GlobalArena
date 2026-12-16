@@ -39,6 +39,30 @@ public sealed class SuefMilitaryTerritorialControlTests
     }
 
     [Fact]
+    public void FormationCapacityAndControlAreBoundedAndIgnoreInactiveUnits()
+    {
+        var a=Unit(1,A,1);var b=Unit(2,A,1,family:SuefIndustrialFamily.HeavyLand);
+        var c=Unit(3,A,1);var lost=Unit(4,B,1,0UL);
+        var units=new[]{c,lost,b,a};
+        Assert.True(WarfareRuntimeState.ValidTacticalSlot(units,3));
+        Assert.False(WarfareRuntimeState.ValidTacticalSlot(units,2));
+        Assert.False(WarfareRuntimeState.CanAdmitTacticalSlot(units,A,SuefIndustrialFamily.Infantry,3));
+        Assert.True(WarfareRuntimeState.CanAdmitTacticalSlot(new[]{a,lost},A,SuefIndustrialFamily.HeavyLand,3));
+        Assert.False(WarfareRuntimeState.CanAdmitTacticalSlot(new[]{a},A,SuefIndustrialFamily.Naval,3));
+        Assert.False(WarfareRuntimeState.CanAdmitTacticalSlot(new[]{a},B,SuefIndustrialFamily.Infantry,3));
+        Assert.False(WarfareRuntimeState.CanAdmitTacticalSlot(new[]{a},A,SuefIndustrialFamily.Infantry,1));
+        Assert.False(WarfareRuntimeState.ValidTacticalSlot(new[]{a,Unit(5,B,1)},3));
+        Assert.False(WarfareRuntimeState.ValidTacticalSlot(new[]{a,b,c,Unit(5,A,1)},3));
+        var diplomacy=BaselineDiplomacyRuntimeState.Empty.WithRelation(A,B,BaselineDiplomacyRelationKind.Enemy);
+        var row=Assert.Single(SuefMilitaryTerritorialControl.Project(units,diplomacy,_=>new[]{B},_=>new[]{B}));
+        Assert.Equal(new[]{a.Id,b.Id,c.Id},row.GarrisonIds.ToArray());
+        Assert.Equal(a.Id,row.Garrison);
+        Assert.True(row.IsHostileOccupation);
+        var after=Assert.Single(SuefMilitaryTerritorialControl.Project(new[]{lost,b,c},diplomacy,_=>new[]{B},_=>new[]{B}));
+        Assert.Equal(b.Id,after.Garrison);Assert.Equal(A,after.Controller);
+    }
+
+    [Fact]
     public void OwnerScopeDoesNotExposeRemoteGarrisonsOrExpandSight()
     {
         var a=Unit(1,A,1);var b=Unit(2,B,2);

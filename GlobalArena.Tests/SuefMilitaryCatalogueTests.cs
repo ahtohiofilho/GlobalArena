@@ -51,6 +51,20 @@ public sealed class SuefMilitaryCatalogueTests
     }
 
     [Fact]
+    public void ExpandedCapacityIsOptInBoundedAndPartOfPolicyIdentity()
+    {
+        var defs=new[]{Definition(1,Profile())};
+        var single=new SuefMilitaryUnitPolicy(defs);
+        var triple=new SuefMilitaryUnitPolicy(defs,groundCapacity:3);
+        Assert.Equal(1,single.GroundCapacity);
+        Assert.Equal(3,triple.GroundCapacity);
+        Assert.False(Identity(single).SequenceEqual(Identity(triple)));
+        Assert.Throws<ArgumentException>(()=>new SuefMilitaryUnitPolicy(defs,groundCapacity:4));
+        Assert.Throws<ArgumentException>(()=>new SuefMilitaryUnitPolicy(defs,groundCapacity:0));
+        Assert.Throws<ArgumentException>(()=>new SuefMilitaryUnitPolicy(new[]{Definition(1,null)},groundCapacity:3));
+    }
+
+    [Fact]
     public void ExplicitTargetGateControlsAttackAndReciprocalDamage()
     {
         var attacker=Unit(1,1,1,1);var defender=Unit(2,2,2,2);
