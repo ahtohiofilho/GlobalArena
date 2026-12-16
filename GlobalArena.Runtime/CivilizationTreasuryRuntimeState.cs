@@ -99,6 +99,7 @@ public sealed class CivilizationTreasuryRuntimeState
     public ulong? LastNavalSettlementCycleOrdinal { get; }
     internal ulong? LastSuefMaintenanceSettlementCycleOrdinal { get; }
     internal IReadOnlyList<SuefElectricalCapitalProject> SuefElectricalProjects { get; } = Array.Empty<SuefElectricalCapitalProject>();
+    internal IReadOnlyList<SuefIndustrialCapitalProject> SuefIndustrialProjects { get; } = Array.Empty<SuefIndustrialCapitalProject>();
     public string? LastSettledCargoUnitCode { get; }
     public IReadOnlyList<CivilizationSettledFreightQuote>
         LastSettledFreightQuotes { get; }
@@ -135,7 +136,8 @@ public sealed class CivilizationTreasuryRuntimeState
         IReadOnlyList<CivilizationSettledLogisticsResourceCargo>? logisticsCargo = null,
         CivilizationLogisticsCongestionMemory? congestionMemory = null,
         ulong? suefMaintenanceOrdinal = null,
-        IReadOnlyList<SuefElectricalCapitalProject>? suefElectricalProjects = null)
+        IReadOnlyList<SuefElectricalCapitalProject>? suefElectricalProjects = null,
+        IReadOnlyList<SuefIndustrialCapitalProject>? suefIndustrialProjects = null)
     {
         IsInitialized = source.IsInitialized;
         Accounts = Array.AsReadOnly(accounts);
@@ -148,6 +150,7 @@ public sealed class CivilizationTreasuryRuntimeState
         LastNavalSettlementCycleOrdinal = navalSettlementOrdinal ?? source.LastNavalSettlementCycleOrdinal;
         LastSuefMaintenanceSettlementCycleOrdinal = suefMaintenanceOrdinal ?? source.LastSuefMaintenanceSettlementCycleOrdinal;
         SuefElectricalProjects = suefElectricalProjects ?? source.SuefElectricalProjects;
+        SuefIndustrialProjects = suefIndustrialProjects ?? source.SuefIndustrialProjects;
     }
 
     public static CivilizationTreasuryRuntimeState CreateOpening(
@@ -277,6 +280,36 @@ public sealed class CivilizationTreasuryRuntimeState
         return new(treasury,treasury.Accounts.ToArray(),LastSettledEconomicCycleOrdinal,
             LastSettledCargoUnitCode!,LastSettledFreightQuotes.ToArray(),
             suefElectricalProjects:Array.AsReadOnly(rows));
+    }
+
+    // Future verified industrial calendar only. No player or replay entry
+    // point is enabled by this ledger contract.
+    internal CivilizationTreasuryRuntimeState ApplyVerifiedSuefIndustrialProjects(
+        IReadOnlyList<SuefIndustrialCapitalProject> projects)
+    {
+        ArgumentNullException.ThrowIfNull(projects);
+        if(!HasClosedEconomicCycle || projects.Any(p=>p is null || !p.IsValid ||
+            !Accounts.Any(a=>a.Civilization==p.Owner)) ||
+            projects.Select(p=>p.Id).Distinct().Count()!=projects.Count)
+            throw new InvalidOperationException("Require unique valid funded industrial projects.");
+        var rows=projects.OrderBy(p=>p.Id).ToArray();
+        var prior=SuefIndustrialProjects.ToDictionary(p=>p.Id);
+        var next=rows.ToDictionary(p=>p.Id);
+        foreach(var p in prior.Values)
+        {
+            if(!next.TryGetValue(p.Id,out var updated) || updated.Owner!=p.Owner ||
+                updated.Node!=p.Node || updated.Family!=p.Family ||
+                updated.FundedMoneyMicro!=p.FundedMoneyMicro || updated.RequiredWorkMicro!=p.RequiredWorkMicro ||
+                updated.CompletedWorkMicro<p.CompletedWorkMicro)
+                throw new InvalidOperationException("Industrial project identity or progress changed illegally.");
+        }
+        var treasury=this;
+        foreach(var p in rows.Where(p=>!prior.ContainsKey(p.Id)))
+            treasury=treasury.DebitConstruction(p.Owner,p.FundedMoneyMicro);
+        if(rows.SequenceEqual(SuefIndustrialProjects))return this;
+        return new(treasury,treasury.Accounts.ToArray(),LastSettledEconomicCycleOrdinal,
+            LastSettledCargoUnitCode!,LastSettledFreightQuotes.ToArray(),
+            suefIndustrialProjects:Array.AsReadOnly(rows));
     }
 
     /// <summary>

@@ -1,0 +1,64 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// A fixed maintenance rate per installed capital, not a physical recipe
+// per unit of output. Explicit coefficients only, no default balance.
+internal sealed record SuefIndustrialMaintenanceCoefficient(SuefIndustrialFamily Family,
+    CommodityId Item,ulong MicroGoodsPerWholeCapital);
+
+internal sealed class SuefIndustrialMaintenancePolicy
+{
+    internal IReadOnlyList<SuefIndustrialMaintenanceCoefficient> Coefficients {get;}
+    private readonly IReadOnlyDictionary<SuefIndustrialFamily,SuefIndustrialMaintenanceCoefficient[]> _families;
+    internal SuefIndustrialMaintenancePolicy(IEnumerable<SuefIndustrialMaintenanceCoefficient> coefficients)
+    {
+        ArgumentNullException.ThrowIfNull(coefficients);
+        var rows=coefficients.ToArray();
+        if(rows.Any(r=>r is null || !Enum.IsDefined(r.Family) || r.Item.Value is <1U or >21U ||
+            r.MicroGoodsPerWholeCapital==0UL) ||
+            rows.Select(r=>(r.Family,r.Item)).Distinct().Count()!=rows.Length ||
+            rows.Select(r=>r.Family).Distinct().Count()!=Enum.GetValues<SuefIndustrialFamily>().Length)
+            throw new ArgumentException("Require explicit unique nonempty maintenance basket for each industrial family.");
+        Coefficients=Array.AsReadOnly(rows.OrderBy(r=>r.Family).ThenBy(r=>r.Item.Value).ToArray());
+        _families=Coefficients.GroupBy(r=>r.Family).ToDictionary(g=>g.Key,g=>g.ToArray());
+    }
+
+    // Project ONLY the real commissioned capital in the opening treasury.
+    // Keep exact provenance by family, and floor after aggregation at each
+    // owner/node/item. Electricity is separated for the existing grid.
+    internal sealed record Contribution(CivilizationId Owner,PhysicalTacticalTileId Node,
+        SuefIndustrialFamily Family,CommodityId Item,BigInteger Numerator);
+    internal sealed record Reading(IReadOnlyList<FoundationPhysicalPresenceDemand> Cargo,
+        IReadOnlyList<FoundationElectricalDemand> Electricity,IReadOnlyList<Contribution> Contributions);
+
+    internal Reading Project(CivilizationTreasuryRuntimeState opening)
+    {
+        ArgumentNullException.ThrowIfNull(opening);
+        var raw=new List<Contribution>();
+        foreach(var pool in opening.SuefIndustrialProjects.Where(p=>p.Activated)
+            .GroupBy(p=>(p.Owner,p.Node,p.Family)))
+        {
+            var capital=pool.Aggregate(BigInteger.Zero,(sum,p)=>sum+p.FundedMoneyMicro);
+            foreach(var r in _families[pool.Key.Family])
+                raw.Add(new(pool.Key.Owner,pool.Key.Node,pool.Key.Family,r.Item,
+                    capital*r.MicroGoodsPerWholeCapital));
+        }
+        var cargo=new List<FoundationPhysicalPresenceDemand>();
+        var electricity=new List<FoundationElectricalDemand>();
+        foreach(var group in raw.GroupBy(r=>(r.Owner,r.Node,r.Item))
+            .OrderBy(g=>g.Key.Owner.Value).ThenBy(g=>g.Key.Node.FineStrategicCellId.Value)
+            .ThenBy(g=>g.Key.Item.Value))
+        {
+            ulong q=checked((ulong)(group.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Numerator)/1_000_000UL));
+            if(q==0UL)continue;
+            if(group.Key.Item==FoundationElectricityCommodity.Item)
+                electricity.Add(new(new FoundationElectricalEndpoint(group.Key.Owner,group.Key.Node),q));
+            else cargo.Add(new(group.Key.Owner,group.Key.Node,group.Key.Item,q));
+        }
+        return new(cargo.AsReadOnly(),electricity.AsReadOnly(),Array.AsReadOnly(raw.OrderBy(r=>r.Owner.Value)
+            .ThenBy(r=>r.Node.FineStrategicCellId.Value).ThenBy(r=>r.Item.Value).ThenBy(r=>r.Family).ToArray()));
+    }
+}

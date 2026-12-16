@@ -1199,6 +1199,9 @@ public sealed partial class WorldState
                 (p.Node is { } node && node.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters) ||
                 (p.Edge is { } edge && edge.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters)))
                 throw new InvalidOperationException("Invalid SUEF electrical construction ledger.");
+            if(treasuryState.SuefIndustrialProjects.Any(p=>!p.IsValid ||
+                !civilizations.Civilizations.Contains(p.Owner) || p.Node.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters))
+                throw new InvalidOperationException("Invalid SUEF industrial construction ledger.");
             foreach(var account in treasuryState.Accounts)
             {
                 if(!PurchasedDemography.IsInitialized && !account.TotalDemographicPurchaseDebitsScaled.IsZero)
@@ -1209,12 +1212,14 @@ public sealed partial class WorldState
                     .Aggregate(reserved,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
                 reserved=treasuryState.SuefElectricalProjects.Where(p=>p.Owner==account.Civilization)
                     .Aggregate(reserved,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
+                reserved=treasuryState.SuefIndustrialProjects.Where(p=>p.Owner==account.Civilization)
+                    .Aggregate(reserved,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
                 if (reserved!=account.TotalInfrastructureInvestmentScaled)
                     throw new InvalidOperationException("SUEF reserved projects must reconcile to exact treasury debits.");
             }
         }
-        else if(treasuryState.SuefElectricalProjects.Count!=0)
-            throw new InvalidOperationException("Electrical capital requires SUEF world.");
+        else if(treasuryState.SuefElectricalProjects.Count!=0 || treasuryState.SuefIndustrialProjects.Count!=0)
+            throw new InvalidOperationException("Electrical and industrial capital require SUEF world.");
         else if (Constructions.IsInitialized)
         {
             if (worldBinding is null || !treasuryState.IsInitialized || !transportState.HasMonetaryConstructionCosts)
