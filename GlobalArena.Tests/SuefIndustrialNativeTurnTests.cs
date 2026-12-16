@@ -147,10 +147,10 @@ public sealed class SuefIndustrialNativeTurnTests
             var nutrition=continued.ReadNutrition(efficiency.SubsistenceMicroPerWholeGood,efficiency.BetaNumerator,efficiency.BetaDenominator);
             Assert.Equal(food.Market.ReceivedMicro-actualMilitaryFood,nutrition.Intake.Where(i=>i.Commodity==founder.Commodity)
                 .Aggregate(0UL,(sum,i)=>checked(sum+i.ConsumedMicro)));
-            var materials=continued.Sustainability!.Materials.Where(m=>m.Asset.MilitaryUnit==unit.Id).ToArray();
-            Assert.Equal(3,materials.Length);
-            Assert.Equal(new BigInteger(50),materials.Single(m=>m.Item==FoundationElectricityCommodity.Item).DemandMicro);
-            Assert.Equal(new BigInteger(200_000),materials.Single(m=>m.Item==cargo).DemandMicro);
+            var militaryMaterials=continued.Sustainability!.Materials.Where(m=>m.Asset.MilitaryUnit==unit.Id).ToArray();
+            Assert.Equal(3,militaryMaterials.Length);
+            Assert.Equal(new BigInteger(50),militaryMaterials.Single(m=>m.Item==FoundationElectricityCommodity.Item).DemandMicro);
+            Assert.Equal(new BigInteger(200_000),militaryMaterials.Single(m=>m.Item==cargo).DemandMicro);
             var gridShare=Assert.Single(continued.Maintenance.IndustrialElectricityShares,s=>s.Asset.MilitaryUnit==unit.Id);
             Assert.Equal(50UL,gridShare.Asset.DemandMicro);
             var totalBurden=continued.Maintenance.Buckets.Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled)+
