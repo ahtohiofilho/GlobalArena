@@ -1558,7 +1558,7 @@ public sealed partial class WorldState
             tacticalUnits.Any(u=>u.UnitType==0U || u.Family is not { } f || !SuefIndustrialFamilies.IsMilitary(f) ||
                 u.TacticalTile is not { } t || !t.IsValid || t.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
                 t.FineStrategicCellId.Value>t.FineGoldbergParameters.StrategicCellCount || u.AcquisitionMoneyMicro==0UL ||
-                (u.Embarkation is { } e && (!WarfareRuntimeState.IsGroundFamily(f) || !e.Port.IsValid || e.Port==t ||
+                (u.Embarkation is { } e && (!WarfareRuntimeState.IsGroundFamily(f) && f!=SuefIndustrialFamily.Naval || !e.Port.IsValid || e.Port==t ||
                     e.Port.FineGoldbergParameters!=t.FineGoldbergParameters || e.LaunchCapitalMicro==0UL)) ||
                 u.IntegrityMicro>MilitaryUnitRuntimeState.FullIntegrityMicro || u.IntegrityResidual.Sign<0 ||
                 (u.IntegrityMicro==0UL && !u.IntegrityResidual.IsZero)) ||
