@@ -72,8 +72,9 @@ internal sealed class SuefElectricalPolicy
             w.Write(References.Count);
             foreach(var r in References)
             {w.Write((uint)r.Family);w.Write(r.ReferenceCapitalMoneyMicro);w.Write(r.ReferenceCapacityMicroPerTurn);w.Write(r.MoneyMicroPerWholeWork);}
-            var l=ManualLineReference!;
-            w.Write(l.CapitalMoneyMicro);w.Write(l.CapacityMicro);w.Write(l.MoneyMicroPerWholeWork);w.Write(l.RetentionMicro);
+            var lineReference=ManualLineReference!;
+            w.Write(lineReference.CapitalMoneyMicro);w.Write(lineReference.CapacityMicro);
+            w.Write(lineReference.MoneyMicroPerWholeWork);w.Write(lineReference.RetentionMicro);
             w.Write(DemandPerProducingWorkerMicro);w.Write(MaxRounds);w.Write(MaxPairChecks);
             return;
         }
