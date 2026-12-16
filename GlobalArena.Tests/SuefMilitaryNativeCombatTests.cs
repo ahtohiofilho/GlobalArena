@@ -166,9 +166,9 @@ public sealed class SuefMilitaryNativeCombatTests
         Assert.Equal(owners[1],Assert.Single(occupation.State.Constructions.Projects).Investor);
         Assert.Equal(beforeControl.Workers.Workers.Select(w=>(w.Id,w.Owner)).ToArray(),
             occupation.State.Workers.Workers.Select(w=>(w.Id,w.Owner)).ToArray());
-        var occupyingPlayer=new SuefPlayerSession(session,owners[0],Array.Empty<SuefAiGrowthRequest>());
+        var occupyingPlayer=new SuefPlayerSession(session,owners[0],config.Ai);
         Assert.Contains(occupyingPlayer.Snapshot().MilitaryTileControl,r=>r.Tile==target && r.IsHostileOccupation);
-        var occupiedPlayer=new SuefPlayerSession(session,owners[1],Array.Empty<SuefAiGrowthRequest>());
+        var occupiedPlayer=new SuefPlayerSession(session,owners[1],config.Ai.Select(r=>r with {Owner=owners[0]}));
         Assert.Contains(occupiedPlayer.Snapshot().MilitaryTileControl,r=>r.Tile==target && r.Controller==owners[0]);
         var retreat=enter with {Origin=target,Target=origin};
         var departed=session.Advance(moves,militaryMoves:new[]{retreat});
