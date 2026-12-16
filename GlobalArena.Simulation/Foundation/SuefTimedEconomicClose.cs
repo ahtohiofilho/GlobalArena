@@ -109,6 +109,9 @@ internal sealed class SuefTimedEconomicClose
         if(provider.MilitaryUnits?.SimultaneousGroundMovement==true)
             unitMoves=unitMoves.OrderBy(o=>o.Unit.Value).ToArray();
         var engagements=militaryEngagements?.ToArray()??Array.Empty<SuefMilitaryEngagementOrder>();
+        if(engagements.Any(o=>o is null))throw new ArgumentException("Null military engagement.");
+        if(provider.MilitaryUnits?.SimultaneousCombat==true)
+            engagements=engagements.OrderBy(o=>o.Attacker.Value).ThenBy(o=>o.Defender.Value).ToArray();
         var combat=provider.MilitaryUnits?.Combat;
         combat?.RequireRoster(roster);
         var declarations=militaryHostility?.ToArray()??Array.Empty<SuefMilitaryHostilityOrder>();
