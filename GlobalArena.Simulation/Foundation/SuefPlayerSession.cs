@@ -898,10 +898,14 @@ internal sealed class SuefPlayerSession
         =>AdvanceWithConstructionOrders(_electricalFunding,_electricalWork,Array.Empty<SuefIndustrialFundingOrder>(),
             Array.Empty<SuefIndustrialWorkOrder>(),engagement:new SuefMilitaryEngagementOrder(Owner,attacker,defender));
 
+    internal SuefAiGrowthTurnReceipt AdvanceWithMilitaryHostility(CivilizationId other)
+        =>AdvanceWithConstructionOrders(_electricalFunding,_electricalWork,Array.Empty<SuefIndustrialFundingOrder>(),
+            Array.Empty<SuefIndustrialWorkOrder>(),hostility:new SuefMilitaryHostilityOrder(Owner,other));
+
     private SuefAiGrowthTurnReceipt AdvanceWithConstructionOrders(
         IEnumerable<SuefElectricalFundingOrder> funding,IEnumerable<SuefElectricalWorkOrder> work,
         IEnumerable<SuefIndustrialFundingOrder> industrialFunding,IEnumerable<SuefIndustrialWorkOrder> industrialWork,
-        SuefMilitaryPurchaseOrder? purchase=null,SuefMilitaryMoveOrder? move=null,SuefMilitaryEngagementOrder? engagement=null)
+        SuefMilitaryPurchaseOrder? purchase=null,SuefMilitaryMoveOrder? move=null,SuefMilitaryEngagementOrder? engagement=null,SuefMilitaryHostilityOrder? hostility=null)
     {
         ArgumentNullException.ThrowIfNull(funding);ArgumentNullException.ThrowIfNull(work);
         RequireOpening();
@@ -928,7 +932,7 @@ internal sealed class SuefPlayerSession
             expansion:_expansion,expansionCommitment:_expansionCommitment,
             expansionRoster:_expansionRoster,expansionSchedule:_expansionSchedule,
             strategicCommitment:_strategicCommitment,electricalFunding:energyFunding,electricalWork:energyWork,
-            industrialFunding:factoryFunding,industrialWork:factoryWork,militaryPurchases:purchase is null?null:new[]{purchase},militaryMoves:move is null?null:new[]{move},militaryEngagements:engagement is null?null:new[]{engagement});
+            industrialFunding:factoryFunding,industrialWork:factoryWork,militaryPurchases:purchase is null?null:new[]{purchase},militaryMoves:move is null?null:new[]{move},militaryEngagements:engagement is null?null:new[]{engagement},militaryHostility:hostility is null?null:new[]{hostility});
         // Only after accepted publication, retain scheduling metadata and
         // clear transient intent. Rejected closes leave both unchanged.
         if(result.StrategicExpansion is { } strategic)_strategicCommitment=strategic.Commitment;
