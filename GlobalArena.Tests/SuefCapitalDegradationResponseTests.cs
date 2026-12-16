@@ -32,6 +32,32 @@ public sealed class SuefCapitalDegradationResponseTests
     }
 
     [Fact]
+    public void MilitaryBasketReusesWeightedRootAndSurvivingIntegrity()
+    {
+        var unit=new MilitaryUnitRuntimeState(new MilitaryUnitId(1UL),new CivilizationId(1UL),new StrategicCellId(1UL))
+        {UnitType=1U,Family=SuefIndustrialFamily.Infantry,
+            TacticalTile=new PhysicalTacticalTileId(new GoldbergParameters(3,0),new StrategicCellId(1UL)),AcquisitionMoneyMicro=100UL};
+        var key=new SuefSustainabilityPressure.AssetKey(unit.Owner,null,null,null,null,MilitaryUnit:unit.Id);
+        var rows=new[]{new SuefSustainabilityPressure.Material(key,Wood,100UL,9UL,7UL,16UL),
+            new SuefSustainabilityPressure.Material(key,Stone,1000UL,9UL,7UL,16UL)};
+        var weights=new[]{new SuefCapitalDegradationResponse.Weight(Wood,2UL),new SuefCapitalDegradationResponse.Weight(Stone,1UL)};
+        var response=SuefCapitalDegradationResponse.Evaluate(rows,weights);
+        Assert.Equal(Scale/4,response.IntensityScaled);
+        var first=SuefCapitalDegradationResponse.Advance(unit.IntegrityMicro,response,new(1UL,10UL));
+        var damaged=unit.WithVerifiedIntegrity(first.SurvivingCapitalMicro,first.Residual.Numerator);
+        Assert.Equal(975_000UL,damaged.IntegrityMicro);
+        var second=SuefCapitalDegradationResponse.Advance(damaged.IntegrityMicro,response,new(1UL,10UL),first.Residual);
+        Assert.Equal(950_625UL,second.SurvivingCapitalMicro);
+        var full=SuefCapitalDegradationResponse.Advance(damaged.IntegrityMicro,
+            SuefCapitalDegradationResponse.FromFulfillment(1UL,1UL),new(1UL,10UL),first.Residual);
+        Assert.Equal(damaged.IntegrityMicro,full.SurvivingCapitalMicro);
+        var lost=damaged.WithVerifiedIntegrity(0UL,BigInteger.Zero);
+        Assert.False(lost.IsActiveSuefUnit);
+        Assert.Equal(unit.AcquisitionMoneyMicro,lost.AcquisitionMoneyMicro);
+        Assert.Throws<InvalidOperationException>(()=>damaged.WithVerifiedIntegrity(unit.IntegrityMicro,BigInteger.Zero));
+    }
+
+    [Fact]
     public void RootResponseHasExactBoundsAndNoMildDeficitImmunity()
     {
         var empty=SuefCapitalDegradationResponse.Evaluate(Array.Empty<SuefSustainabilityPressure.Material>(),

@@ -136,7 +136,8 @@ public sealed partial class WorldState
                 !published.SuefExploration!.Observations.Take(ending.SuefExploration!.Observations.Count)
                     .SequenceEqual(ending.SuefExploration.Observations) ||
                 !ReferenceEquals(published.EdgeTravels,ending.EdgeTravels) ||
-                !ReferenceEquals(published.Warfare,ending.Warfare) ||
+                published.Warfare.Units.Count!=ending.Warfare.Units.Count ||
+                !ending.Warfare.Units.Zip(published.Warfare.Units,MilitaryUnitRuntimeState.MatchesVerifiedLoss).All(ok=>ok) ||
                 !ReferenceEquals(published.Constructions,ending.Constructions) ||
                 !ReferenceEquals(published.ProductiveInfrastructure,ending.ProductiveInfrastructure) ||
                 published.Treasury.SuefIndustrialProjects.Count!=ending.Treasury.SuefIndustrialProjects.Count ||
@@ -320,7 +321,7 @@ public sealed partial class WorldState
             if(!Current.Civilizations.Civilizations.Contains(owner) || !KnownLand(owner).Land.Contains(node) ||
                 !_geography.Boards.TryGetValue(province,out var board) || !board.Contains(node.FineStrategicCellId) ||
                 type==0U || !SuefIndustrialFamilies.IsMilitary(family) ||
-                Current.Warfare.Units.Any(u=>u.TacticalTile==node))
+                Current.Warfare.Units.Any(u=>u.IsActiveSuefUnit && u.TacticalTile==node))
                 throw new InvalidOperationException("Military purchase requires own known site, one administrative province and free slot.");
             ulong next=checked(Current.Warfare.Units.Select(u=>u.Id.Value).DefaultIfEmpty(0UL).Max()+1UL);
             var unit=new MilitaryUnitRuntimeState(new MilitaryUnitId(next),owner,province)

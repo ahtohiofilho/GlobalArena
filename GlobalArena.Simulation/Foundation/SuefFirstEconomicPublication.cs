@@ -139,6 +139,11 @@ internal sealed class SuefFirstEconomicPublication
             if(sustainability is null)throw new InvalidOperationException("Industrial loss requires settled maintenance.");
             state=state.PublishVerifiedSuefIndustrialLoss(industry.Close(verified.Physical.Beginning,verified.Physical.Ending,sustainability.Materials));
         }
+        if(verified.EffectiveProvider.MilitaryUnits is {LossInertia:not null} military)
+        {
+            if(sustainability is null)throw new InvalidOperationException("Military loss requires settled maintenance.");
+            state=state.PublishVerifiedSuefMilitaryLoss(military.Close(verified.Physical.Beginning,verified.Physical.Ending,sustainability.Materials));
+        }
         var publication=new SuefFirstEconomicPublication(state,verified.Witness,verified.Economic,
             maintenance,sustainability,verified.Physical.InstalledDemand);
         var arrivals=SuefConsecutiveEconomicSession.CompletedAutomaticArrivals(verified);

@@ -30,7 +30,7 @@ internal static class SuefCapitalDegradationResponse
         if(rows.Any(r=>r is null || !r.Item.IsValid || r.DemandMicro.Sign<=0 ||
             r.Denominator.Sign<=0 || r.FulfilledNumerator.Sign<0 || r.UnmetNumerator.Sign<0 ||
             r.FulfilledNumerator+r.UnmetNumerator!=r.Denominator ||
-            r.Asset.Worker.HasValue || (r.Asset.Target.HasValue?1:0)+(r.Asset.Edge.HasValue?1:0)+(r.Asset.Industry.HasValue?1:0)!=1 ||
+            r.Asset.Worker.HasValue || (r.Asset.Target.HasValue?1:0)+(r.Asset.Edge.HasValue?1:0)+(r.Asset.Industry.HasValue?1:0)+(r.Asset.MilitaryUnit.HasValue?1:0)!=1 ||
             r.Asset.Industry.HasValue!=r.Asset.IndustrialNode.HasValue) ||
             rows.Select(r=>r.Asset).Distinct().Count()>1 ||
             rows.Select(r=>r.Item).Distinct().Count()!=rows.Length ||

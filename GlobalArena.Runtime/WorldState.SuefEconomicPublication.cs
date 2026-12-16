@@ -106,6 +106,20 @@ public sealed partial class WorldState
             PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
     }
 
+    // A closing loss can alter only the integrity of existing units, not
+    // purchases, positions, population or financial balances.
+    internal WorldState PublishVerifiedSuefMilitaryLoss(IReadOnlyList<MilitaryUnitRuntimeState> units)
+    {
+        if(WorldBinding?.IsSuefWorld!=true || SuefEconomicCloseDigest is null ||
+            Revision!=Treasury.LastSettledEconomicCycleOrdinal || units.Count!=Warfare.Units.Count ||
+            !Warfare.Units.Zip(units,MilitaryUnitRuntimeState.MatchesVerifiedLoss).All(ok=>ok))
+            throw new InvalidOperationException("Require verified monotone military loss on the closing units.");
+        if(Warfare.Units.Zip(units,ReferenceEquals).All(ok=>ok))return this;
+        return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,
+            new WarfareRuntimeState(units),Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,
+            ProductiveInfrastructure,PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
+    }
+
     internal WorldState PublishVerifiedSuefIndustrialLoss(IReadOnlyList<SuefIndustrialCapitalProject> projects)
     {
         if(WorldBinding?.IsSuefWorld!=true || SuefEconomicCloseDigest is null ||

@@ -1,10 +1,11 @@
+using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 using Session=GlobalArena.Runtime.WorldState.SuefGenesisExploration;
 
 namespace GlobalArena.Simulation.Foundation;
 
-internal sealed record SuefMilitaryUnitNeed(CommodityId Item,ulong PerTurnMicro);
+internal sealed record SuefMilitaryUnitNeed(CommodityId Item,ulong PerTurnMicro,ulong LossWeight=1UL);
 internal sealed record SuefMilitaryUnitDefinition(uint Id,SuefIndustrialFamily Family,ulong PriceMoneyMicro,
     ulong RequiredIndustryMoneyMicro,IReadOnlyList<SuefMilitaryUnitNeed> Needs);
 internal sealed record SuefMilitaryPurchaseOrder(CivilizationId Owner,PhysicalTacticalTileId Node,StrategicCellId Province,uint Type);
@@ -16,13 +17,18 @@ internal sealed class SuefMilitaryUnitPolicy
 {
     internal IReadOnlyList<SuefMilitaryUnitDefinition> Definitions {get;}
     private readonly IReadOnlyDictionary<uint,SuefMilitaryUnitDefinition> _types;
-    internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions)
+    internal SuefCapitalDegradationResponse.Inertia? LossInertia {get;}
+    internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null)
     {
+        if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
+            throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
+        LossInertia=lossInertia;
         ArgumentNullException.ThrowIfNull(definitions);
         var rows=definitions.ToArray();
         if(rows.Length==0 || rows.Any(d=>d is null || d.Id==0U || !SuefIndustrialFamilies.IsMilitary(d.Family) ||
             d.PriceMoneyMicro==0UL || d.RequiredIndustryMoneyMicro==0UL || d.Needs is null ||
-            d.Needs.Count==0 || d.Needs.Any(n=>n is null || n.Item.Value is <1U or >21U || n.PerTurnMicro==0UL) ||
+            d.Needs.Count==0 || d.Needs.Any(n=>n is null || n.Item.Value is <1U or >21U || n.PerTurnMicro==0UL || n.LossWeight==0UL || (lossInertia is null && n.LossWeight!=1UL)) ||
             d.Needs.Select(n=>n.Item).Distinct().Count()!=d.Needs.Count) ||
             rows.Select(d=>d.Id).Distinct().Count()!=rows.Length)
             throw new ArgumentException("Require unique military definitions and explicit positive acquisition and maintenance parameters.");
@@ -47,7 +53,7 @@ internal sealed class SuefMilitaryUnitPolicy
     // administrative province even when the tile belongs to multiple boards.
     // The same immutable opening rows drive native demand and receipt attribution.
     internal IReadOnlyList<SuefMilitaryUnitDemand> Project(WorldState opening)
-        =>Array.AsReadOnly(opening.Warfare.Units.Where(u=>u.UnitType!=0U).SelectMany(u=>
+        =>Array.AsReadOnly(opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).SelectMany(u=>
         {
             if(!_types.TryGetValue(u.UnitType,out var type) || type.Family!=u.Family)
                 throw new InvalidOperationException("Military unit differs from configured catalogue.");
@@ -102,14 +108,46 @@ internal sealed class SuefMilitaryUnitPolicy
             food=>checked(produced(food)-militaryFood.GetValueOrDefault(food)));
     }
 
+    // Use actual normalized per-unit maintenance receipts, including grid
+    // receipts, with dimensionless explicit weights. Never add unlike goods.
+    // Acquisitions are not opening units and cannot degrade this cycle.
+    internal IReadOnlyList<MilitaryUnitRuntimeState> Close(WorldState opening,WorldState ending,
+        IEnumerable<SuefSustainabilityPressure.Material> materials)
+    {
+        if(LossInertia is not { } inertia)return ending.Warfare.Units;
+        var previous=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToDictionary(u=>u.Id);
+        var rows=materials.Where(m=>m.Asset.MilitaryUnit.HasValue).ToLookup(m=>m.Asset.MilitaryUnit!.Value);
+        if(rows.Any(g=>!previous.ContainsKey(g.Key)))
+            throw new InvalidOperationException("Military maintenance outside opening units.");
+        return Array.AsReadOnly(ending.Warfare.Units.Select(u=>
+        {
+            if(!previous.TryGetValue(u.Id,out var before))return u;
+            if(!ReferenceEquals(before,u) || !_types.TryGetValue(u.UnitType,out var type) || type.Family!=u.Family)
+                throw new InvalidOperationException("Require unchanged opening unit and matching type.");
+            var evidence=rows[u.Id].ToArray();
+            if(evidence.Length!=type.Needs.Count || evidence.Any(m=>m.Asset.Owner!=u.Owner ||
+                !type.Needs.Any(n=>n.Item==m.Item && m.DemandMicro==n.PerTurnMicro)))
+                throw new InvalidOperationException("Military loss requires exact complete opening basket.");
+            var response=SuefCapitalDegradationResponse.Evaluate(evidence,
+                type.Needs.Select(n=>new SuefCapitalDegradationResponse.Weight(n.Item,n.LossWeight)));
+            var denominator=SuefCapitalDegradationResponse.Scale*inertia.Denominator;
+            var step=SuefCapitalDegradationResponse.Advance(before.IntegrityMicro,response,inertia,
+                new SuefCapitalDegradationResponse.Carry(before.IntegrityResidual,denominator));
+            if(step.SurvivingCapitalMicro==before.IntegrityMicro && step.Residual.Numerator==before.IntegrityResidual)return u;
+            return u.WithVerifiedIntegrity(step.SurvivingCapitalMicro,step.Residual.Numerator);
+        }).ToArray());
+    }
+
     internal void WriteIdentity(BinaryWriter w)
     {
-        w.Write("GA-SUEF-INDEPENDENT-MILITARY-V2");w.Write(Definitions.Count);
+        w.Write(LossInertia is null?"GA-SUEF-INDEPENDENT-MILITARY-V2":"GA-SUEF-INDEPENDENT-MILITARY-V3");
+        if(LossInertia is { } inertia){w.Write(inertia.Numerator);w.Write(inertia.Denominator);}
+        w.Write(Definitions.Count);
         foreach(var d in Definitions)
         {
             w.Write(d.Id);w.Write((uint)d.Family);w.Write(d.PriceMoneyMicro);w.Write(d.RequiredIndustryMoneyMicro);
             w.Write(d.Needs.Count);
-            foreach(var n in d.Needs){w.Write(n.Item.Value);w.Write(n.PerTurnMicro);}
+            foreach(var n in d.Needs){w.Write(n.Item.Value);w.Write(n.PerTurnMicro);if(LossInertia is not null)w.Write(n.LossWeight);}
         }
     }
 

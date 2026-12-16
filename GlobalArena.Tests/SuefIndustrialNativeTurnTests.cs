@@ -49,7 +49,7 @@ public sealed class SuefIndustrialNativeTurnTests
             new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,2UL,
                 new[]{new SuefMilitaryUnitNeed(founder.Commodity,500_000UL),new SuefMilitaryUnitNeed(cargo,200_000UL),new SuefMilitaryUnitNeed(FoundationElectricityCommodity.Item,50UL)}),
             new SuefMilitaryUnitDefinition(2U,SuefIndustrialFamily.HeavyLand,1UL,2UL,
-                new[]{new SuefMilitaryUnitNeed(cargo,1_000_000UL)})});
+                new[]{new SuefMilitaryUnitNeed(cargo,1_000_000UL)})},new SuefCapitalDegradationResponse.Inertia(1UL,10UL));
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:game.Session.CurrentProvider.PrimaryProduction,purchasedGrowth:rules.Growth,
             inventoryDemand:rules.InventoryDemand,capitalTrackingInertiaDenominator:loss.Inertia.Denominator,
@@ -126,6 +126,8 @@ public sealed class SuefIndustrialNativeTurnTests
             var needs=militaryPolicy.Project(acquired.State);
             Assert.Equal(3,needs.Count);
             Assert.Empty(acquired.Witness.MilitaryDemand);
+            Assert.Equal(MilitaryUnitRuntimeState.FullIntegrityMicro,unit.IntegrityMicro);
+            Assert.Equal(BigInteger.Zero,unit.IntegrityResidual);
             Assert.All(needs,n=>{Assert.Equal(node,n.Node);Assert.Equal(founder.CellId,n.Province);Assert.Equal(unit.Id,n.Unit);});
             Assert.Equal(500_000UL,needs.Single(n=>n.Item==founder.Commodity).DemandMicro);
             Assert.Throws<InvalidOperationException>(()=>militaryPlayer.AdvanceWithMilitaryPurchase(node,founder.CellId,1U));
@@ -151,6 +153,17 @@ public sealed class SuefIndustrialNativeTurnTests
             Assert.Equal(3,militaryMaterials.Length);
             Assert.Equal(new BigInteger(50),militaryMaterials.Single(m=>m.Item==FoundationElectricityCommodity.Item).DemandMicro);
             Assert.Equal(new BigInteger(200_000),militaryMaterials.Single(m=>m.Item==cargo).DemandMicro);
+            var response=SuefCapitalDegradationResponse.Evaluate(militaryMaterials,militaryMaterials.Select(m=>new SuefCapitalDegradationResponse.Weight(m.Item,1UL)));
+            var lossStep=SuefCapitalDegradationResponse.Advance(unit.IntegrityMicro,response,militaryPolicy.LossInertia!);
+            var damaged=Assert.Single(continued.State.Warfare.Units);
+            Assert.Equal(lossStep.SurvivingCapitalMicro,damaged.IntegrityMicro);
+            Assert.True(damaged.IntegrityMicro<unit.IntegrityMicro);
+            Assert.Equal(lossStep.Residual.Numerator,damaged.IntegrityResidual);
+            Assert.Equal(unit.AcquisitionMoneyMicro,damaged.AcquisitionMoneyMicro);
+            Assert.Equal(CanonicalWorldStateHasher.SuefMilitaryIntegrityFormatVersion,continued.Hash.FormatVersion);
+            Assert.Equal(acquired.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled,
+                continued.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled);
+            Assert.Throws<InvalidOperationException>(()=>continued.State.PublishVerifiedSuefMilitaryLoss(new[]{unit}));
             var gridShare=Assert.Single(continued.Maintenance.IndustrialElectricityShares,s=>s.Asset.MilitaryUnit==unit.Id);
             Assert.Equal(50UL,gridShare.Asset.DemandMicro);
             var totalBurden=continued.Maintenance.Buckets.Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled)+
@@ -162,6 +175,9 @@ public sealed class SuefIndustrialNativeTurnTests
             var replay=SuefEconomicReplayArchive.Read(militaryArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
             Assert.Equal(continued.Hash,replay.LatestAccepted!.Hash);
             Assert.Equal(needs.ToArray(),militaryPolicy.Project(replay.Current).ToArray());
+            var restoredUnit=Assert.Single(replay.Current.Warfare.Units);
+            Assert.Equal(damaged.IntegrityMicro,restoredUnit.IntegrityMicro);
+            Assert.Equal(damaged.IntegrityResidual,restoredUnit.IntegrityResidual);
             Assert.Equal(militaryPlayer.AdvanceWithReceipt().Publication.Hash,replay.Advance(moves).Hash);
         }
         Assert.True(Assert.Single(commissioned.State.Treasury.SuefIndustrialProjects).Activated);
