@@ -48,9 +48,11 @@ public sealed class SuefMilitaryNativeCombatTests
             new SuefIndustrialMaintenanceCoefficient(f,new CommodityId(1U),1_000_000UL)));
         var effects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),maintenanceOnly:true);
         var combat=new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true,infrastructureDamageMicro:500_000U);
+        var environment=new SuefMilitaryEnvironmentPolicy(new[]{new SuefTerrainProtection(
+            game.Geography.Surface.TerrainAt(target.FineStrategicCellId),1_500_000U)},1000UL,500_000U);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
             new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)},
-             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true);
+             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment);
         SuefBoundNaturalLogistics Provider(SuefMilitaryUnitPolicy policy)=>new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -102,7 +104,7 @@ public sealed class SuefMilitaryNativeCombatTests
             Assert.Equal(full.State.Treasury.Get(owners[0]).TotalSuefMilitaryPurchaseDebitsScaled,
                 advanced.State.Treasury.Get(owners[0]).TotalSuefMilitaryPurchaseDebitsScaled);
             using var movedArchive=new MemoryStream();SuefEconomicReplayArchive.Write(movedArchive,formation);movedArchive.Position=0;
-            var singleSlot=new SuefMilitaryUnitPolicy(military.Definitions,military.LossInertia,military.GroundEffortUnitsPerTurn,combat,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true);
+            var singleSlot=new SuefMilitaryUnitPolicy(military.Definitions,military.LossInertia,military.GroundEffortUnitsPerTurn,combat,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment);
             Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(movedArchive,game.Geography,rules.Time,Provider(singleSlot),rules.Settlement,rules.Cycle));
             movedArchive.Position=0;
             var replayFormation=SuefEconomicReplayArchive.Read(movedArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
@@ -128,7 +130,7 @@ public sealed class SuefMilitaryNativeCombatTests
         using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
         var changedCatalogue=new SuefMilitaryUnitPolicy(military.Definitions.Select(d=>d with {
             TacticalProfile=new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,11U,10U,1U,10U)}),
-            military.LossInertia,military.GroundEffortUnitsPerTurn,combat,groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true);
+            military.LossInertia,military.GroundEffortUnitsPerTurn,combat,groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment);
         Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,Provider(changedCatalogue),rules.Settlement,rules.Cycle));
         archive.Position=0;
         var peaceful=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
@@ -136,7 +138,7 @@ public sealed class SuefMilitaryNativeCombatTests
         var actual=session.Advance(moves,militaryEngagements:new[]{order});
         var returnOrder=new SuefMilitaryEngagementOrder(owners[1],units[1].Id,units[0].Id);
         Assert.Equal(returnOrder,Assert.Single(actual.Witness.MilitaryRetaliations));
-        var expected=SuefSimultaneousCombat.Resolve(noExchange.State.Warfare.Units,declared.State.Warfare.Units,new[]{order},Array.Empty<SuefMilitaryMovementContact>(),Array.Empty<MilitaryUnitId>(),military,new[]{returnOrder});
+        var expected=SuefSimultaneousCombat.Resolve(noExchange.State.Warfare.Units,declared.State.Warfare.Units,new[]{order},Array.Empty<SuefMilitaryMovementContact>(),Array.Empty<MilitaryUnitId>(),military,new[]{returnOrder},tile=>game.Geography.Surface.TerrainAt(tile.FineStrategicCellId));
         Assert.Single(actual.Witness.MilitaryEngagements);
         Assert.Equal(noExchange.Witness.MilitaryDemand.ToArray(),actual.Witness.MilitaryDemand.ToArray());
         Assert.Equal(noExchange.Witness.Lines.ToArray(),actual.Witness.Lines.ToArray());
@@ -166,6 +168,22 @@ public sealed class SuefMilitaryNativeCombatTests
             productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(workers[3].Id,1UL)});
         Assert.True(Assert.Single(funded.State.Constructions.Projects).IsActivated);
         Assert.True(Assert.Single(funded.State.ProductiveInfrastructure.Projects).IsActivated);
+        Assert.Equal(1000UL,SuefMilitaryEnvironmentPolicy.OwnGroundCapital(funded.State)[groundAsset]);
+        Assert.False(SuefMilitaryEnvironmentPolicy.OwnGroundCapital(funded.State).ContainsKey(farmAsset));
+        // On a private replay branch, an own-road withdrawal and entry can
+        // execute together; demand remains individually conserved.
+        using(var roadArchive=new MemoryStream())
+        {
+            SuefEconomicReplayArchive.Write(roadArchive,session);roadArchive.Position=0;
+            var roadSession=SuefEconomicReplayArchive.Read(roadArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            var vacant=roadSession.KnownGroundCrossings(owners[0]).Where(c=>c.A==origin || c.B==origin)
+                .Select(c=>c.A==origin?c.B:c.A).Where(t=>t!=target).OrderBy(t=>t.FineStrategicCellId.Value).First();
+            var roadMove=new SuefMilitaryMoveOrder(owners[1],units[1].Id,target,origin);
+            var roadTurn=roadSession.Advance(moves,militaryMoves:new[]{roadMove,new SuefMilitaryMoveOrder(owners[0],units[0].Id,origin,vacant)});
+            Assert.Equal(origin,roadTurn.State.Warfare.Units.Single(u=>u.Id==units[1].Id).TacticalTile!.Value);
+            Assert.Equal(500_000UL,roadTurn.Witness.MilitaryDemand.Where(d=>d.Unit==units[1].Id)
+                .Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro)));
+        }
         var attack=new SuefMilitaryInfrastructureOrder(owners[0],units[0].Id,farmAsset);
         Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryInfrastructure:new[]{attack with {Owner=owners[1]}}));
         Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryEngagements:new[]{order},militaryInfrastructure:new[]{attack}));
@@ -186,6 +204,8 @@ public sealed class SuefMilitaryNativeCombatTests
         var damagedRoad=session.Advance(moves,militaryInfrastructure:new[]{attack with {Asset=groundAsset}});
         Assert.True(damagedRoad.State.SuefCapitalTracking!.Read(groundAsset,1000UL).SurvivingMoneyMicro<
             damagedFarm.State.SuefCapitalTracking.Read(groundAsset,1000UL).SurvivingMoneyMicro);
+        Assert.True(SuefMilitaryEnvironmentPolicy.OwnGroundCapital(damagedRoad.State)[groundAsset]<
+            SuefMilitaryEnvironmentPolicy.OwnGroundCapital(funded.State)[groundAsset]);
         Assert.Equal(1000UL,Assert.Single(damagedRoad.State.Constructions.Projects).FundedMoneyMicro);
         Assert.Equal(1000UL,Assert.Single(damagedRoad.State.ProductiveInfrastructure.Projects).FundedMoneyMicro);
         Assert.Equal(damagedRoad.State.SuefCapitalTracking.Entries.ToArray(),
