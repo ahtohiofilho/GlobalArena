@@ -1,0 +1,18 @@
+using GlobalArena.World;
+
+namespace GlobalArena.Runtime;
+
+// Canonical financed electrical asset. Generator and physical line have
+// disjoint identities; progress and commissioning are retained with funding.
+internal sealed record SuefElectricalCapitalProject(CivilizationId Owner,ulong GeneratorId,
+    PhysicalTacticalTileId? Node,PhysicalTacticalEdgeId? Edge,uint Family,
+    ulong FundedMoneyMicro,ulong RequiredWorkMicro,ulong CompletedWorkMicro,bool Activated)
+{
+    internal bool IsValid => Owner.IsValid && FundedMoneyMicro>0UL && RequiredWorkMicro>0UL &&
+        CompletedWorkMicro<=RequiredWorkMicro && Activated==(CompletedWorkMicro==RequiredWorkMicro) &&
+        (GeneratorId>0UL
+            ? Node is {IsValid:true} && !Edge.HasValue && Family is >=1U and <=6U
+            : !Node.HasValue && Edge is {IsValid:true} && Family==0U);
+
+    internal (ulong GeneratorId,PhysicalTacticalEdgeId? Edge) Key=>(GeneratorId,Edge);
+}

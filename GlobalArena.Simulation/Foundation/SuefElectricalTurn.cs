@@ -65,6 +65,12 @@ internal sealed class SuefElectricalPolicy
 internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Installation,
     FoundationElectricalClose Close,CivilizationId Owner,ulong FundedMoneyMicro,ulong UsedIdleWorkMicro)
 {
+    internal static SuefElectricalCapitalProject[] CapitalProjects(FoundationElectricalInstallation installation)
+        =>installation.Fleet.Projects.Select(p=>new SuefElectricalCapitalProject(p.Owner,p.Id,p.Node,null,
+            (uint)p.Family,p.Progress.FundedMoneyMicro,p.Progress.RequiredEffortMicro,p.Progress.CompletedEffortMicro,p.IsActivated))
+            .Concat(installation.LineProjects.Select(p=>new SuefElectricalCapitalProject(p.Line.Owner,0UL,null,p.Line.Edge,
+                0U,p.Progress.FundedMoneyMicro,p.Progress.RequiredEffortMicro,p.Progress.CompletedEffortMicro,p.Activated))).ToArray();
+
     // The accepted close digest commits every pending/active asset and
     // actual transfer. Replay reconstructs this rather than deserializing money.
     internal byte[] Digest()
@@ -137,6 +143,8 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
                 throw new InvalidOperationException("Electrical scenario supports land lines only.");
         }
         var installation=prior?.Installation??new FoundationElectricalInstallation(world.PhysicalTopology,taxes.Keys,policy.References);
+        if(!CapitalProjects(installation).SequenceEqual(physical.Beginning.Treasury.SuefElectricalProjects))
+            throw new InvalidOperationException("Electrical replay assets differ from canonical funded projects.");
         var owners=physical.Beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner);
         // Demand is a fraction of actual producing time at actual nodes,
         // not a fabricated buyer or fixed population at an arbitrary tile.

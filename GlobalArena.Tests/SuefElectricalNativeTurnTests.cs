@@ -50,11 +50,20 @@ public sealed class SuefElectricalNativeTurnTests
         Assert.Equal(1UL,funded.UsedIdleWorkMicro);
         Assert.True(Assert.Single(funded.Installation.Fleet.Projects).IsActivated);
         Assert.Empty(funded.Close.Sales);
+        var project=Assert.Single(second.State.Treasury.SuefElectricalProjects);
+        Assert.Equal(owner,project.Owner);
+        Assert.Equal(node,project.Node!.Value);
+        Assert.Equal(1UL,project.FundedMoneyMicro);
+        Assert.True(project.Activated);
+        Assert.Equal(project.RequiredWorkMicro,project.CompletedWorkMicro);
         Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),
             second.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled-first.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
         var third=session.Advance(commands);
         var active=third.Witness.Electrical!;
         Assert.Equal(0UL,active.FundedMoneyMicro);
+        Assert.Equal(project,Assert.Single(third.State.Treasury.SuefElectricalProjects));
+        Assert.Equal(second.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled,
+            third.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
         Assert.Equal(1000UL,Assert.Single(active.Close.Sales).Dispatch.Transfer.DeliveredMicro);
         Assert.Equal(0UL,Assert.Single(active.Close.Receipts).Maintenance.UnmetMicro);
         var native=third.Witness.Accounts.Single();
@@ -70,6 +79,7 @@ public sealed class SuefElectricalNativeTurnTests
         var restored=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
         Assert.Equal(third.Hash,restored.LatestAccepted!.Hash);
         Assert.Equal(active.Digest(),restored.LatestAccepted.Witness.Electrical!.Digest());
+        Assert.Equal(project,Assert.Single(restored.LatestAccepted.State.Treasury.SuefElectricalProjects));
         var next=session.Advance(commands);
         Assert.Equal(next.Hash,restored.Advance(commands).Hash);
     }

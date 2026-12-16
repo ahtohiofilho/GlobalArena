@@ -102,7 +102,7 @@ internal sealed class SuefFirstEconomicPublication
         var state=verified.Economic.Ordinal==1UL
             ? ending.PublishVerifiedSuefFirstClose(code,credits,digest,tracking)
             : ending.PublishVerifiedSuefNextClose(verified.Economic.Ordinal,code,credits,digest,tracking,
-                energy is {FundedMoneyMicro:>0UL}?new Dictionary<CivilizationId,ulong>{{energy.Owner,energy.FundedMoneyMicro}}:null);
+                energy is null?null:SuefElectricalTurn.CapitalProjects(energy.Installation));
         if(ending.HumanEfficiency is { } efficiency)
         {
             if(!ReferenceEquals(verified.Physical.Beginning.HumanEfficiency,efficiency) ||

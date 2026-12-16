@@ -1194,6 +1194,11 @@ public sealed partial class WorldState
                     p.Target.Node.FineStrategicCellId.Value>p.Target.Node.FineGoldbergParameters.StrategicCellCount ||
                     !civilizations.Civilizations.Contains(p.Investor))))
                 throw new InvalidOperationException("Invalid SUEF productive construction ledger.");
+            if(treasuryState.SuefElectricalProjects.Any(p=>!p.IsValid ||
+                !civilizations.Civilizations.Contains(p.Owner) ||
+                (p.Node is { } node && node.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters) ||
+                (p.Edge is { } edge && edge.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters)))
+                throw new InvalidOperationException("Invalid SUEF electrical construction ledger.");
             foreach(var account in treasuryState.Accounts)
             {
                 if(!PurchasedDemography.IsInitialized && !account.TotalDemographicPurchaseDebitsScaled.IsZero)
@@ -1202,10 +1207,14 @@ public sealed partial class WorldState
                     .Aggregate(System.Numerics.BigInteger.Zero,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
                 reserved=ProductiveInfrastructure.Projects.Where(p=>p.Investor==account.Civilization)
                     .Aggregate(reserved,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
+                reserved=treasuryState.SuefElectricalProjects.Where(p=>p.Owner==account.Civilization)
+                    .Aggregate(reserved,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
                 if (reserved!=account.TotalInfrastructureInvestmentScaled)
                     throw new InvalidOperationException("SUEF reserved projects must reconcile to exact treasury debits.");
             }
         }
+        else if(treasuryState.SuefElectricalProjects.Count!=0)
+            throw new InvalidOperationException("Electrical capital requires SUEF world.");
         else if (Constructions.IsInitialized)
         {
             if (worldBinding is null || !treasuryState.IsInitialized || !transportState.HasMonetaryConstructionCosts)

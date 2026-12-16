@@ -48,11 +48,8 @@ internal sealed record SuefPlayerEconomicReport(IReadOnlyList<SuefEconomicTurnRe
                 .Aggregate(BigInteger.Zero,(sum,p)=>sum+p.FundedMoneyMicro);
             var electrical=close.Witness.Electrical;
             var energyFinance=electrical?.Close.Finances.Single(f=>f.Owner==owner);
-            if(electrical is not null)
-                commissioned+=electrical.Installation.Fleet.Projects.Where(p=>p.Owner==owner&&p.IsActivated)
-                    .Aggregate(BigInteger.Zero,(sum,p)=>sum+p.Progress.FundedMoneyMicro)+
-                    electrical.Installation.LineProjects.Where(p=>p.Line.Owner==owner&&p.Activated)
-                    .Aggregate(BigInteger.Zero,(sum,p)=>sum+p.Progress.FundedMoneyMicro);
+            commissioned+=close.State.Treasury.SuefElectricalProjects.Where(p=>p.Owner==owner&&p.Activated)
+                .Aggregate(BigInteger.Zero,(sum,p)=>sum+p.FundedMoneyMicro);
             var cumulativeLoss=close.State.SuefCapitalTracking?.Entries.Where(e=>e.Asset.Owner==owner)
                 .Aggregate(BigInteger.Zero,(sum,e)=>sum+e.CumulativeLossMoneyMicro)??BigInteger.Zero;
             var burden=close.Sustainability?.Finances.Single(f=>f.Owner==owner).BurdenScaled;
