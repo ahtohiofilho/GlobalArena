@@ -38,10 +38,10 @@ internal sealed class SuefIndustrialMaintenancePolicy
     {
         ArgumentNullException.ThrowIfNull(opening);
         var raw=new List<Contribution>();
-        foreach(var pool in opening.SuefIndustrialProjects.Where(p=>p.Activated)
+        foreach(var pool in opening.SuefIndustrialProjects.Where(p=>p.Activated && p.SurvivingMoneyMicro>0UL)
             .GroupBy(p=>(p.Owner,p.Node,p.Family)))
         {
-            var capital=pool.Aggregate(BigInteger.Zero,(sum,p)=>sum+p.FundedMoneyMicro);
+            var capital=pool.Aggregate(BigInteger.Zero,(sum,p)=>sum+p.SurvivingMoneyMicro);
             foreach(var r in _families[pool.Key.Family])
                 raw.Add(new(pool.Key.Owner,pool.Key.Node,pool.Key.Family,r.Item,
                     capital*r.MicroGoodsPerWholeCapital));

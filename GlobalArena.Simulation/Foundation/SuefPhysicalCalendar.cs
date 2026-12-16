@@ -321,7 +321,7 @@ internal sealed class SuefPhysicalCalendar
         var ordered=timeline.OrderBy(s=>s.Worker.Value).ThenBy(s=>s.StartMicro).ToArray();
         var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(productionOpening,ordered,demand,
             retainWorkerDemand:installedReading is not null,suefProduction:fundingProvider?.PrimaryProduction,
-            territorial:fundingProvider?.TerritorialProduction);
+            territorial:fundingProvider?.TerritorialProduction,industry:fundingProvider?.IndustrialEffects);
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");

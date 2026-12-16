@@ -54,6 +54,8 @@ internal sealed record SuefPlayerEconomicReport(IReadOnlyList<SuefEconomicTurnRe
                 .Aggregate(BigInteger.Zero,(sum,p)=>sum+p.FundedMoneyMicro);
             var cumulativeLoss=close.State.SuefCapitalTracking?.Entries.Where(e=>e.Asset.Owner==owner)
                 .Aggregate(BigInteger.Zero,(sum,e)=>sum+e.CumulativeLossMoneyMicro)??BigInteger.Zero;
+            cumulativeLoss+=close.State.Treasury.SuefIndustrialProjects.Where(p=>p.Owner==owner)
+                .Aggregate(BigInteger.Zero,(sum,p)=>sum+p.LostMoneyMicro);
             var burden=close.Sustainability?.Finances.Single(f=>f.Owner==owner).BurdenScaled;
             history.Add(new(close.State.Revision,close.State.Workers.Workers.Count(w=>w.Owner==owner),
                 treasury.CashScaled,account.SellerNetScaled+(energyFinance?.SellerNetScaled??BigInteger.Zero),

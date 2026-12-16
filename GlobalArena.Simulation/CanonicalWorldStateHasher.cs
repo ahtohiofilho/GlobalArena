@@ -76,6 +76,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint SuefSignedMaintenanceSettlementFormatVersion = 59U;
     public const uint SuefElectricalCapitalFormatVersion = 60U;
     public const uint SuefIndustrialCapitalFormatVersion = 61U;
+    public const uint SuefIndustrialLossFormatVersion = 62U;
 
     private static readonly byte[] Magic =
     {
@@ -189,6 +190,8 @@ public sealed class CanonicalWorldStateHasher
             wireVersion = SuefElectricalCapitalFormatVersion;
         if(worldState.Treasury.SuefIndustrialProjects.Count!=0)
             wireVersion = SuefIndustrialCapitalFormatVersion;
+        if(worldState.Treasury.SuefIndustrialProjects.Any(p=>p.LostMoneyMicro!=0UL || !p.LossResidual.IsZero))
+            wireVersion = SuefIndustrialLossFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -635,7 +638,7 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt32(hash, checked((uint)project.Edge.FineGoldbergParameters.M));
                 AppendUInt32(hash, checked((uint)project.Edge.FineGoldbergParameters.N));
                 AppendUInt64(hash, project.Edge.FineStrategicEdgeId.Value);
-                if (wireVersion is SuefRiverBankConstructionFormatVersion or SuefProductiveConstructionFormatVersion or SuefNutritionFormatVersion or SuefCapitalTrackingFormatVersion or SuefMaintenanceSettlementFormatVersion or SuefSignedMaintenanceSettlementFormatVersion or SuefElectricalCapitalFormatVersion or SuefIndustrialCapitalFormatVersion)
+                if (wireVersion is SuefRiverBankConstructionFormatVersion or SuefProductiveConstructionFormatVersion or SuefNutritionFormatVersion or SuefCapitalTrackingFormatVersion or SuefMaintenanceSettlementFormatVersion or SuefSignedMaintenanceSettlementFormatVersion or SuefElectricalCapitalFormatVersion or SuefIndustrialCapitalFormatVersion or SuefIndustrialLossFormatVersion)
                     AppendUInt64(hash,project.SuefRiverBank?.Value ?? 0UL);
                 AppendUInt64(hash, project.Investor.Value);
                 AppendUInt64(hash, project.FundedMoneyMicro);
@@ -1042,7 +1045,7 @@ public sealed class CanonicalWorldStateHasher
             foreach(var account in worldState.Treasury.Accounts)
             {
                 AppendUInt64(hash,account.Civilization.Value);
-                if(wireVersion is SuefSignedMaintenanceSettlementFormatVersion or SuefElectricalCapitalFormatVersion or SuefIndustrialCapitalFormatVersion)
+                if(wireVersion is SuefSignedMaintenanceSettlementFormatVersion or SuefElectricalCapitalFormatVersion or SuefIndustrialCapitalFormatVersion or SuefIndustrialLossFormatVersion)
                 {
                     AppendUInt32(hash,account.CashScaled.Sign<0?1U:0U);
                     AppendNonnegativeBigInteger(hash,BigInteger.Abs(account.CashScaled));
@@ -1122,6 +1125,14 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt64(hash,p.RequiredWorkMicro);AppendUInt64(hash,p.CompletedWorkMicro);
                 AppendUInt32(hash,p.Activated?1U:0U);
             }
+        }
+
+        if(wireVersion==SuefIndustrialLossFormatVersion)
+        {
+            AppendUInt32(hash,79U);
+            AppendUInt32(hash,checked((uint)worldState.Treasury.SuefIndustrialProjects.Count));
+            foreach(var p in worldState.Treasury.SuefIndustrialProjects)
+            {AppendUInt64(hash,p.Id);AppendUInt64(hash,p.LostMoneyMicro);AppendNonnegativeBigInteger(hash,p.LossResidual);}
         }
 
         var digest =

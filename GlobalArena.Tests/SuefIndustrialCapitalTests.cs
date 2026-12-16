@@ -48,6 +48,34 @@ public sealed class SuefIndustrialCapitalTests
     }
 
     [Fact]
+    public void IndustrialBonusAndLossUseSurvivingCapitalAndPreserveFunding()
+    {
+        var owner=new CivilizationId(1UL);
+        var node=new PhysicalTacticalTileId(new GoldbergParameters(2,0),new StrategicCellId(1UL));
+        var treasury=CivilizationTreasuryRuntimeState.CreateOpening(new[]{(owner,0UL)})
+            .CloseVerifiedSuefFirstCycle("test",new Dictionary<CivilizationId,BigInteger>{{owner,GlobalArenaMoneyScale.FromMoneyMicro(100UL)}});
+        var p=new SuefIndustrialCapitalProject(owner,1UL,node,SuefIndustrialFamily.Metallurgy,100UL,1UL,1UL,true);
+        var active=treasury.ApplyVerifiedSuefIndustrialProjects(new[]{p});
+        var item=new CommodityId(13U);
+        var effects=new SuefIndustrialEffectsPolicy(new[]{new SuefIndustrialBenefit(p.Family,item,100UL,1_000_000U)},
+            new SuefCapitalDegradationResponse.Inertia(1UL,2UL));
+        Assert.Equal(500_000U,effects.Project(active)[(owner,node,item)]);
+        Assert.False(effects.Project(active).ContainsKey((new CivilizationId(2UL),node,item)));
+        var response=SuefCapitalDegradationResponse.FromFulfillment(BigInteger.Zero,BigInteger.One);
+        var step=SuefCapitalDegradationResponse.Advance(p.SurvivingMoneyMicro,response,effects.Inertia);
+        var damaged=p with {LostMoneyMicro=step.LostCapitalMicro,LossResidual=step.Residual.Numerator};
+        Assert.Throws<InvalidOperationException>(()=>active.ApplyVerifiedSuefIndustrialProjects(new[]{damaged}));
+        var next=active.ApplyVerifiedSuefIndustrialLoss(1UL,new[]{damaged});
+        Assert.Equal(active.Accounts.ToArray(),next.Accounts.ToArray());
+        Assert.Equal(50UL,Assert.Single(next.SuefIndustrialProjects).SurvivingMoneyMicro);
+        Assert.Equal(333_333U,effects.Project(next)[(owner,node,item)]);
+        Assert.Throws<InvalidOperationException>(()=>next.ApplyVerifiedSuefIndustrialLoss(1UL,new[]{p}));
+        var maintenance=new SuefIndustrialMaintenancePolicy(Enum.GetValues<SuefIndustrialFamily>()
+            .Select(f=>new SuefIndustrialMaintenanceCoefficient(f,item,1_000_000UL)));
+        Assert.Equal(50UL,Assert.Single(maintenance.Project(next).Cargo).DemandMicro);
+    }
+
+    [Fact]
     public void MaintenanceAggregatesFractionalCapitalBeforeRounding()
     {
         var owner=new CivilizationId(1UL);

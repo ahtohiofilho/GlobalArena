@@ -134,6 +134,11 @@ internal sealed class SuefFirstEconomicPublication
                     throw new InvalidOperationException("Verified realized maintenance debit does not reconcile.");
             }
         }
+        if(verified.EffectiveProvider.IndustrialEffects is { } industry)
+        {
+            if(sustainability is null)throw new InvalidOperationException("Industrial loss requires settled maintenance.");
+            state=state.PublishVerifiedSuefIndustrialLoss(industry.Close(verified.Physical.Beginning,verified.Physical.Ending,sustainability.Materials));
+        }
         var publication=new SuefFirstEconomicPublication(state,verified.Witness,verified.Economic,
             maintenance,sustainability,verified.Physical.InstalledDemand);
         var arrivals=SuefConsecutiveEconomicSession.CompletedAutomaticArrivals(verified);
