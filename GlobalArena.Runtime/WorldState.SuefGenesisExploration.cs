@@ -135,6 +135,7 @@ public sealed partial class WorldState
                 !ending.Workers.Workers.Zip(published.Workers.Workers,MatchesWorker).All(ok=>ok) ||
                 !published.SuefExploration!.Observations.Take(ending.SuefExploration!.Observations.Count)
                     .SequenceEqual(ending.SuefExploration.Observations) ||
+                !ReferenceEquals(published.Diplomacy,ending.Diplomacy) ||
                 !ReferenceEquals(published.EdgeTravels,ending.EdgeTravels) ||
                 published.Warfare.Units.Count!=ending.Warfare.Units.Count ||
                 !ending.Warfare.Units.Zip(published.Warfare.Units,MilitaryUnitRuntimeState.MatchesVerifiedLoss).All(ok=>ok) ||
@@ -372,6 +373,25 @@ public sealed partial class WorldState
                 Current.CityResidences,Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,
                 Current.PurchasedDemography,Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
             return (effort.Value,moved);
+        }
+
+        // Trusted simulation supplies a validated declaration result, not
+        // arbitrary changes to the closing publication. Retain all SUEF facts.
+        internal void ApplyVerifiedMilitaryHostility(BaselineDiplomacyRuntimeState diplomacy)
+        {
+            ArgumentNullException.ThrowIfNull(diplomacy);
+            if(ReferenceEquals(Current.Diplomacy,diplomacy))return;
+            var before=Current.Diplomacy;
+            if(before.Relations.Any(r=>diplomacy.GetRelation(r.First,r.Second)!=r.Relation &&
+                    diplomacy.GetRelation(r.First,r.Second)!=BaselineDiplomacyRelationKind.Enemy) ||
+                diplomacy.Relations.Any(r=>before.GetRelation(r.First,r.Second)!=r.Relation &&
+                    r.Relation!=BaselineDiplomacyRelationKind.Enemy))
+                throw new InvalidOperationException("Only new enemy relations may be declared.");
+            Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,diplomacy,Current.Economy,Current.Population,Current.Warfare,Current.Workers,
+                Current.Transport,Current.Treasury,Current.CityResidences,Current.EdgeTravels,Current.Constructions,
+                Current.WorkerOrders,Current.ProductiveInfrastructure,Current.PurchasedDemography,Current.HumanEfficiency,
+                Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
         }
 
         internal void ApplyVerifiedLocalActivity(CivilizationId owner,PhysicalWorkerId id,

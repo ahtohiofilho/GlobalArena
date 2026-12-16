@@ -112,7 +112,7 @@ internal sealed class SuefDemographicInteractionHost
         IEnumerable<SuefElectricalFundingOrder>? electricalFunding=null,
         IEnumerable<SuefElectricalWorkOrder>? electricalWork=null,
         IEnumerable<SuefIndustrialFundingOrder>? industrialFunding=null,
-        IEnumerable<SuefIndustrialWorkOrder>? industrialWork=null,IEnumerable<SuefMilitaryPurchaseOrder>? militaryPurchases=null,IEnumerable<SuefMilitaryMoveOrder>? militaryMoves=null,IEnumerable<SuefMilitaryEngagementOrder>? militaryEngagements=null)
+        IEnumerable<SuefIndustrialWorkOrder>? industrialWork=null,IEnumerable<SuefMilitaryPurchaseOrder>? militaryPurchases=null,IEnumerable<SuefMilitaryMoveOrder>? militaryMoves=null,IEnumerable<SuefMilitaryEngagementOrder>? militaryEngagements=null,IEnumerable<SuefMilitaryHostilityOrder>? militaryHostility=null)
     {
         RequireOpening();
         ArgumentNullException.ThrowIfNull(aiRequests);
@@ -135,7 +135,7 @@ internal sealed class SuefDemographicInteractionHost
         // the old control and creates the next quote only on demand.
         var receipt=_session.AdvanceWithAiGrowth(effective,drafts,commands,funding,construction,serviceOrders,
             activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive,expansion,expansionCommitment,
-            expansionRoster,expansionSchedule,strategic,strategicCommitment,electricalFunding,electricalWork,industrialFunding,industrialWork,militaryPurchases,militaryMoves,militaryEngagements);
+            expansionRoster,expansionSchedule,strategic,strategicCommitment,electricalFunding,electricalWork,industrialFunding,industrialWork,militaryPurchases,militaryMoves,militaryEngagements,militaryHostility);
         _opening=receipt.Publication.State;
         _control=null;
         _lastRequests=nextRequests;

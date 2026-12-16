@@ -45,6 +45,7 @@ internal sealed record SuefTimedCloseWitness(
     internal IReadOnlyList<SuefElectricalFundingOrder> ElectricalFunding { get; init; }=Array.Empty<SuefElectricalFundingOrder>();
     internal IReadOnlyList<SuefElectricalWorkOrder> ElectricalWork { get; init; }=Array.Empty<SuefElectricalWorkOrder>();
     internal IReadOnlyList<SuefMilitaryUnitDemand> MilitaryDemand {get;init;}=Array.Empty<SuefMilitaryUnitDemand>();
+    internal IReadOnlyList<SuefMilitaryHostilityOrder> MilitaryHostility {get;init;}=Array.Empty<SuefMilitaryHostilityOrder>();
     internal IReadOnlyList<SuefMilitaryEngagementOrder> MilitaryEngagements {get;init;}=Array.Empty<SuefMilitaryEngagementOrder>();
     internal IReadOnlyList<SuefMilitaryMoveOrder> MilitaryMoves {get;init;}=Array.Empty<SuefMilitaryMoveOrder>();
     internal IReadOnlyList<SuefMilitaryPurchaseOrder> MilitaryPurchases {get;init;}=Array.Empty<SuefMilitaryPurchaseOrder>();
@@ -85,7 +86,7 @@ internal sealed class SuefTimedEconomicClose
         IEnumerable<SuefElectricalFundingOrder>? electricalFunding=null,
         IEnumerable<SuefElectricalWorkOrder>? electricalWork=null,
         IEnumerable<SuefIndustrialFundingOrder>? industrialFunding=null,
-        IEnumerable<SuefIndustrialWorkOrder>? industrialWork=null,IEnumerable<SuefMilitaryPurchaseOrder>? militaryPurchases=null,IEnumerable<SuefMilitaryMoveOrder>? militaryMoves=null,IEnumerable<SuefMilitaryEngagementOrder>? militaryEngagements=null)
+        IEnumerable<SuefIndustrialWorkOrder>? industrialWork=null,IEnumerable<SuefMilitaryPurchaseOrder>? militaryPurchases=null,IEnumerable<SuefMilitaryMoveOrder>? militaryMoves=null,IEnumerable<SuefMilitaryEngagementOrder>? militaryEngagements=null,IEnumerable<SuefMilitaryHostilityOrder>? militaryHostility=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(provider);
@@ -106,6 +107,14 @@ internal sealed class SuefTimedEconomicClose
         var engagements=militaryEngagements?.ToArray()??Array.Empty<SuefMilitaryEngagementOrder>();
         var combat=provider.MilitaryUnits?.Combat;
         combat?.RequireRoster(roster);
+        var declarations=militaryHostility?.ToArray()??Array.Empty<SuefMilitaryHostilityOrder>();
+        var diplomacy=beginning.Diplomacy;
+        if(declarations.Length!=0)
+        {
+            if(combat is null || engagements.Length!=0)
+                throw new InvalidOperationException("Declare hostility separately from engagements.");
+            diplomacy=combat.Declare(diplomacy,roster,declarations);
+        }
         if(engagements.Length!=0)
         {
             if(combat is null)throw new InvalidOperationException("Military engagement disabled.");
@@ -117,7 +126,7 @@ internal sealed class SuefTimedEconomicClose
                         .SelectMany(c=>new[]{(c.A,c.B),(c.B,c.A)}).ToHashSet());
                 return crossings.Contains((a,b));
             }
-            combat.Validate(beginning.Warfare.Units,engagements,unitMoves.Select(o=>o.Unit),Known);
+            combat.Validate(beginning.Warfare.Units,engagements,unitMoves.Select(o=>o.Unit),Known,beginning.Diplomacy);
         }
         var purchases=militaryPurchases?.ToArray()??Array.Empty<SuefMilitaryPurchaseOrder>();
         if(purchases.Any(o=>o is null))throw new ArgumentException("Null military purchase.");
@@ -173,7 +182,7 @@ internal sealed class SuefTimedEconomicClose
             manualCommands.Length==0 && automaticCommands.Length==0 && orders.Length==0 &&
             assignments.Length==0 && changes.Length==0 && productive.Length==0 &&
             productiveWork.Length==0 && beginning.EdgeTravels.Pending.Count==0 ? previous:null;
-        var physical=SuefPhysicalCalendar.Evaluate(session,manualCommands.Concat(automaticCommands),time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation,reassessActive,affected.ToHashSet(),marketSignals,nutritionPrior,previous?.Witness.Electrical?.Installation,energyFunding,energyWork,factoryFunding,factoryWork,purchases,unitMoves);
+        var physical=SuefPhysicalCalendar.Evaluate(session,manualCommands.Concat(automaticCommands),time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation,reassessActive,affected.ToHashSet(),marketSignals,nutritionPrior,previous?.Witness.Electrical?.Installation,energyFunding,energyWork,factoryFunding,factoryWork,purchases,unitMoves,diplomacy);
         var growthReservations=Array.Empty<SuefGrowthPurchaseReservation>();
         if(effectiveProvider.PurchasedGrowth is { } growthPrice)
         {
@@ -220,7 +229,7 @@ internal sealed class SuefTimedEconomicClose
             Array.AsReadOnly(manualCommands),Array.AsReadOnly(automaticCommands),Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),reassessActive,Array.AsReadOnly(canonicalGrowth),Array.AsReadOnly(growthReservations),Array.AsReadOnly(affected),Array.AsReadOnly(marketEvents),Array.AsReadOnly(logisticsEvents),
             physical.Timeline,physical.MotionEvents,Array.AsReadOnly(work),
             Array.AsReadOnly(terminals),physical.Market.DemandByCivilization,
-            physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History) {Electrical=electrical,ElectricalFunding=Array.AsReadOnly(energyFunding),ElectricalWork=Array.AsReadOnly(energyWork),IndustrialFunding=Array.AsReadOnly(factoryFunding),IndustrialWork=Array.AsReadOnly(factoryWork),MilitaryPurchases=Array.AsReadOnly(purchases),MilitaryMoves=Array.AsReadOnly(unitMoves),MilitaryEngagements=Array.AsReadOnly(engagements),MilitaryDemand=physical.MilitaryDemand};
+            physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History) {Electrical=electrical,ElectricalFunding=Array.AsReadOnly(energyFunding),ElectricalWork=Array.AsReadOnly(energyWork),IndustrialFunding=Array.AsReadOnly(factoryFunding),IndustrialWork=Array.AsReadOnly(factoryWork),MilitaryPurchases=Array.AsReadOnly(purchases),MilitaryMoves=Array.AsReadOnly(unitMoves),MilitaryEngagements=Array.AsReadOnly(engagements),MilitaryHostility=Array.AsReadOnly(declarations),MilitaryDemand=physical.MilitaryDemand};
         if (!ReferenceEquals(session.Current,physical.Beginning))
             throw new InvalidOperationException("Source changed during close.");
         return new(physical,opening,economic,witness,effectiveProvider);
@@ -237,7 +246,7 @@ internal sealed class SuefTimedEconomicClose
         if (new CanonicalWorldStateHasher().Compute(session.Current)!=expected.Beginning)
             throw new InvalidOperationException("Close witness has a different beginning state.");
         var replay=Evaluate(session,expected.Commands,expected.TimePolicy,expected.Provider,
-            expected.Settlement,expected.CyclePolicy,previous,expected.Funding,expected.Construction,expected.ServiceOrders,expected.ActivityOrders,expected.ProductiveFunding,expected.ProductiveConstruction,expected.OccupationOrders,expected.ReassessActive,expected.GrowthOrders,expected.ElectricalFunding,expected.ElectricalWork,expected.IndustrialFunding,expected.IndustrialWork,expected.MilitaryPurchases,expected.MilitaryMoves,expected.MilitaryEngagements);
+            expected.Settlement,expected.CyclePolicy,previous,expected.Funding,expected.Construction,expected.ServiceOrders,expected.ActivityOrders,expected.ProductiveFunding,expected.ProductiveConstruction,expected.OccupationOrders,expected.ReassessActive,expected.GrowthOrders,expected.ElectricalFunding,expected.ElectricalWork,expected.IndustrialFunding,expected.IndustrialWork,expected.MilitaryPurchases,expected.MilitaryMoves,expected.MilitaryEngagements,expected.MilitaryHostility);
         var actual=replay.Witness;
         if (actual.Ending!=expected.Ending || actual.ScheduleDigest!=expected.ScheduleDigest ||
             !actual.AutomaticMigrationCommands.SequenceEqual(expected.AutomaticMigrationCommands) ||
@@ -255,6 +264,7 @@ internal sealed class SuefTimedEconomicClose
             !actual.MilitaryPurchases.SequenceEqual(expected.MilitaryPurchases) ||
             !actual.MilitaryMoves.SequenceEqual(expected.MilitaryMoves) ||
             !actual.MilitaryEngagements.SequenceEqual(expected.MilitaryEngagements) ||
+            !actual.MilitaryHostility.SequenceEqual(expected.MilitaryHostility) ||
             !actual.MilitaryDemand.SequenceEqual(expected.MilitaryDemand) ||
             !actual.IndustrialFunding.SequenceEqual(expected.IndustrialFunding) ||
             !actual.IndustrialWork.SequenceEqual(expected.IndustrialWork) ||

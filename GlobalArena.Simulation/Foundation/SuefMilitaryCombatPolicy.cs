@@ -5,6 +5,7 @@ using GlobalArena.World;
 namespace GlobalArena.Simulation.Foundation;
 
 internal sealed record SuefMilitaryEngagementOrder(CivilizationId Owner,MilitaryUnitId Attacker,MilitaryUnitId Defender);
+internal sealed record SuefMilitaryHostilityOrder(CivilizationId Owner,CivilizationId Other);
 internal sealed record SuefMilitaryHostilePair(CivilizationId A,CivilizationId B);
 
 // Explicit experimental game rule, not a declaration of war. The same
@@ -13,14 +14,18 @@ internal sealed record SuefMilitaryHostilePair(CivilizationId A,CivilizationId B
 internal sealed class SuefMilitaryCombatPolicy
 {
     internal uint ExchangeMicro {get;}
+    internal bool UseRuntimeDiplomacy {get;}
     internal IReadOnlyList<SuefMilitaryHostilePair> HostilePairs {get;}
     private readonly HashSet<(CivilizationId,CivilizationId)> _hostile;
 
-    internal SuefMilitaryCombatPolicy(uint exchangeMicro,IEnumerable<SuefMilitaryHostilePair> hostilePairs)
+    internal SuefMilitaryCombatPolicy(uint exchangeMicro,IEnumerable<SuefMilitaryHostilePair> hostilePairs,bool useRuntimeDiplomacy=false)
     {
         if(exchangeMicro is 0U or >1_000_000U)throw new ArgumentException("Require a positive bounded exchange coefficient.");
         ArgumentNullException.ThrowIfNull(hostilePairs);
         var pairs=hostilePairs.ToArray();
+        if(useRuntimeDiplomacy && pairs.Length!=0)
+            throw new ArgumentException("Runtime diplomacy cannot coexist with fixed hostile pairs.");
+        UseRuntimeDiplomacy=useRuntimeDiplomacy;
         if(pairs.Any(p=>p is null || !p.A.IsValid || !p.B.IsValid || p.A==p.B))
             throw new ArgumentException("Require distinct valid hostile owners.");
         _hostile=pairs.Select(p=>Key(p.A,p.B)).ToHashSet();
@@ -47,20 +52,58 @@ internal sealed class SuefMilitaryCombatPolicy
     // attacks or unconfigured hostility. Caller supplies owner-known edges.
     internal void Validate(IReadOnlyList<MilitaryUnitRuntimeState> units,
         IReadOnlyList<SuefMilitaryEngagementOrder> orders,IEnumerable<MilitaryUnitId> moving,
-        Func<CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId,bool> knownAdjacent)
+        Func<CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId,bool> knownAdjacent,
+        BaselineDiplomacyRuntimeState? diplomacy=null)
     {
         if(orders.Count==0)return;
+        if(UseRuntimeDiplomacy && diplomacy is null)
+            throw new InvalidOperationException("Engagement requires opening canonical diplomacy.");
         var active=units.Where(Ground).ToDictionary(u=>u.Id);
         var busy=moving.ToHashSet();
         foreach(var order in orders)
         {
             if(order is null || !active.TryGetValue(order.Attacker,out var a) ||
                 !active.TryGetValue(order.Defender,out var b) || a.Owner!=order.Owner ||
-                a.Owner==b.Owner || !_hostile.Contains(Key(a.Owner,b.Owner)) ||
+                a.Owner==b.Owner || !(UseRuntimeDiplomacy?diplomacy!.GetRelation(a.Owner,b.Owner)==BaselineDiplomacyRelationKind.Enemy:
+                    _hostile.Contains(Key(a.Owner,b.Owner))) ||
                 a.TacticalTile==b.TacticalTile || !busy.Add(a.Id) || !busy.Add(b.Id) ||
                 !knownAdjacent(a.Owner,a.TacticalTile!.Value,b.TacticalTile!.Value))
                 throw new InvalidOperationException("Require own stationary active ground unit, authorized opponent and a known adjacent crossing.");
         }
+    }
+
+    // A declaration changes the existing canonical relation only; it does
+    // not attack, grant territory, change commercial access or spend cash.
+    internal BaselineDiplomacyRuntimeState Declare(BaselineDiplomacyRuntimeState opening,
+        IEnumerable<CivilizationId> roster,IReadOnlyList<SuefMilitaryHostilityOrder> orders)
+    {
+        if(orders.Count==0)return opening;
+        if(!UseRuntimeDiplomacy)throw new InvalidOperationException("Runtime diplomacy disabled.");
+        var owners=roster.ToHashSet();
+        var seen=new HashSet<(CivilizationId,CivilizationId)>();
+        var next=opening;
+        foreach(var order in orders)
+        {
+            if(order is null || order.Owner==order.Other || !owners.Contains(order.Owner) ||
+                !owners.Contains(order.Other) || !seen.Add(Key(order.Owner,order.Other)) ||
+                opening.GetRelation(order.Owner,order.Other)==BaselineDiplomacyRelationKind.Enemy)
+                throw new InvalidOperationException("Require a unique new hostility declaration between roster members.");
+            next=next.WithRelation(order.Owner,order.Other,BaselineDiplomacyRelationKind.Enemy);
+        }
+        return next;
+    }
+
+    internal static void WriteHostility(BinaryWriter w,IReadOnlyList<SuefMilitaryHostilityOrder> orders)
+    {
+        w.Write(orders.Count);
+        foreach(var o in orders){w.Write(o.Owner.Value);w.Write(o.Other.Value);}
+    }
+    internal static SuefMilitaryHostilityOrder[] ReadHostility(BinaryReader r,Action<int> requireCount)
+    {
+        int count=r.ReadInt32();requireCount(count);
+        var orders=new SuefMilitaryHostilityOrder[count];
+        for(int i=0;i<count;i++)orders[i]=new(new CivilizationId(r.ReadUInt64()),new CivilizationId(r.ReadUInt64()));
+        return orders;
     }
 
     // Both losses read the same post-maintenance snapshot. A unit already

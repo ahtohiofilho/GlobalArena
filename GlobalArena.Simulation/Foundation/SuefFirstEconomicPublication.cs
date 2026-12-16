@@ -271,6 +271,8 @@ internal sealed class SuefFirstEconomicPublication
                 SuefMilitaryUnitPolicy.WriteMoves(writer,witness.MilitaryMoves);
             if(effectiveProvider.MilitaryUnits.Combat is not null)
                 SuefMilitaryCombatPolicy.WriteOrders(writer,witness.MilitaryEngagements);
+            if(effectiveProvider.MilitaryUnits.Combat?.UseRuntimeDiplomacy==true)
+                SuefMilitaryCombatPolicy.WriteHostility(writer,witness.MilitaryHostility);
             writer.Write(witness.MilitaryDemand.Count);
             foreach(var d in witness.MilitaryDemand)
             {writer.Write(d.Unit.Value);writer.Write(d.Owner.Value);writer.Write(d.Node.FineStrategicCellId.Value);
