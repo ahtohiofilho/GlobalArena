@@ -7,7 +7,7 @@ namespace GlobalArena.Simulation.Foundation;
 
 internal sealed record SuefMilitaryUnitNeed(CommodityId Item,ulong PerTurnMicro,ulong LossWeight=1UL);
 internal sealed record SuefMilitaryUnitDefinition(uint Id,SuefIndustrialFamily Family,ulong PriceMoneyMicro,
-    ulong RequiredIndustryMoneyMicro,IReadOnlyList<SuefMilitaryUnitNeed> Needs);
+    ulong RequiredIndustryMoneyMicro,IReadOnlyList<SuefMilitaryUnitNeed> Needs,SuefMilitaryTacticalProfile? TacticalProfile=null);
 internal sealed record SuefMilitaryPurchaseOrder(CivilizationId Owner,PhysicalTacticalTileId Node,StrategicCellId Province,uint Type);
 internal sealed record SuefMilitaryMoveOrder(CivilizationId Owner,MilitaryUnitId Unit,PhysicalTacticalTileId Origin,PhysicalTacticalTileId Target);
 internal sealed record SuefMilitaryUnitDemand(MilitaryUnitId Unit,CivilizationId Owner,PhysicalTacticalTileId Node,
@@ -20,6 +20,7 @@ internal sealed class SuefMilitaryUnitPolicy
     private readonly IReadOnlyDictionary<uint,SuefMilitaryUnitDefinition> _types;
     internal SuefCapitalDegradationResponse.Inertia? LossInertia {get;}
     internal uint? GroundEffortUnitsPerTurn {get;}
+    internal bool HasTacticalProfiles {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
         SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null)
@@ -38,10 +39,39 @@ internal sealed class SuefMilitaryUnitPolicy
             d.Needs.Select(n=>n.Item).Distinct().Count()!=d.Needs.Count) ||
             rows.Select(d=>d.Id).Distinct().Count()!=rows.Length)
             throw new ArgumentException("Require unique military definitions and explicit positive acquisition and maintenance parameters.");
+        HasTacticalProfiles=rows.Any(d=>d.TacticalProfile is not null);
+        if(HasTacticalProfiles && rows.Any(d=>d.TacticalProfile is null))
+            throw new ArgumentException("An explicit tactical catalogue requires a profile for every type.");
         Definitions=Array.AsReadOnly(rows.OrderBy(d=>d.Id).Select(d=>d with {
             Needs=Array.AsReadOnly(d.Needs.OrderBy(n=>n.Item.Value).ToArray())}).ToArray());
         _types=Definitions.ToDictionary(d=>d.Id);
     }
+
+    private SuefMilitaryUnitDefinition DefinitionFor(MilitaryUnitRuntimeState unit)
+    {
+        if(!_types.TryGetValue(unit.UnitType,out var type) || type.Family!=unit.Family)
+            throw new InvalidOperationException("Military unit differs from configured catalogue.");
+        return type;
+    }
+
+    internal SuefMilitaryTacticalProfile? ProfileFor(MilitaryUnitRuntimeState unit)=>DefinitionFor(unit).TacticalProfile;
+
+    internal uint GroundSpeedFor(MilitaryUnitRuntimeState unit)
+    {
+        if(GroundEffortUnitsPerTurn is not { } legacySpeed)
+            throw new InvalidOperationException("Military ground movement disabled.");
+        var profile=ProfileFor(unit);
+        if(profile is null)return legacySpeed;
+        if(profile.Domain!=SuefMilitaryDomain.Land || profile.Mobility==0U)
+            throw new InvalidOperationException("Require mobile land profile for current ground movement.");
+        return profile.Mobility;
+    }
+
+    internal bool CanEngage(MilitaryUnitRuntimeState attacker,MilitaryUnitRuntimeState target)
+        =>!HasTacticalProfiles || ProfileFor(attacker)!.CanTargetDomain(ProfileFor(target)!);
+
+    internal bool CanAttackGroundAsset(MilitaryUnitRuntimeState unit)
+        =>!HasTacticalProfiles || (ProfileFor(unit)!.EngageableDomains & SuefMilitaryDomain.Land)!=0;
 
     internal void Purchase(Session fork,WorldState opening,IReadOnlyList<SuefMilitaryPurchaseOrder> orders)
     {
@@ -51,6 +81,9 @@ internal sealed class SuefMilitaryUnitPolicy
             if(!_types.TryGetValue(o.Type,out var type) || !capacities[o.Owner].Any(c=>c.Node==o.Node &&
                 c.Family==type.Family && c.SurvivingMoneyMicro>=type.RequiredIndustryMoneyMicro))
                 throw new InvalidOperationException("Require matching commissioned opening military industrial capacity.");
+            if(type.TacticalProfile is { } profile && (profile.Domain!=SuefMilitaryDomain.Land ||
+                type.Family is not (SuefIndustrialFamily.Infantry or SuefIndustrialFamily.HeavyLand)))
+                throw new InvalidOperationException("Explicit non-ground deployment awaits verified domain placement.");
             fork.ApplyVerifiedMilitaryPurchase(o.Owner,o.Node,o.Province,type.Id,type.Family,type.PriceMoneyMicro);
         }
     }
@@ -61,8 +94,7 @@ internal sealed class SuefMilitaryUnitPolicy
     internal IReadOnlyList<SuefMilitaryUnitDemand> Project(WorldState opening)
         =>Array.AsReadOnly(opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).SelectMany(u=>
         {
-            if(!_types.TryGetValue(u.UnitType,out var type) || type.Family!=u.Family)
-                throw new InvalidOperationException("Military unit differs from configured catalogue.");
+            var type=DefinitionFor(u);
             return type.Needs.Select(n=>new SuefMilitaryUnitDemand(u.Id,u.Owner,u.TacticalTile!.Value,
                 u.StrategicCellId,n.Item,n.PerTurnMicro));
         }).ToArray());
@@ -74,7 +106,7 @@ internal sealed class SuefMilitaryUnitPolicy
         IReadOnlyList<SuefMilitaryMoveOrder> orders)
     {
         if(orders.Count==0)return Project(opening);
-        if(GroundEffortUnitsPerTurn is not { } speed)
+        if(!GroundEffortUnitsPerTurn.HasValue)
             throw new InvalidOperationException("Military ground movement disabled.");
         if(orders.Any(o=>o is null) || orders.Select(o=>o.Unit).Distinct().Count()!=orders.Count ||
             orders.Select(o=>o.Target).Distinct().Count()!=orders.Count)
@@ -87,6 +119,7 @@ internal sealed class SuefMilitaryUnitPolicy
             if(!units.TryGetValue(o.Unit,out var unit) || unit.Owner!=o.Owner || unit.TacticalTile!=o.Origin ||
                 occupied.Contains(o.Target))
                 throw new InvalidOperationException("Require an opening unit and an unoccupied opening destination.");
+            uint speed=GroundSpeedFor(unit);
             var step=fork.ApplyVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target);
             ulong duration=new SuefPhysicalCalendarPolicy(speed).DurationMicro(step.Effort);
             if(duration>1_000_000UL)throw new InvalidOperationException("Cross-cycle military travel not yet admitted.");
@@ -200,6 +233,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(HasTacticalProfiles)w.Write("GA-SUEF-TACTICAL-CATALOGUE-V1");
         w.Write(Combat?.InfrastructureDamageMicro.HasValue==true?"GA-SUEF-INDEPENDENT-MILITARY-V7":
             Combat?.UseRuntimeDiplomacy==true?"GA-SUEF-INDEPENDENT-MILITARY-V6":
             Combat is not null?"GA-SUEF-INDEPENDENT-MILITARY-V5":
@@ -214,6 +248,8 @@ internal sealed class SuefMilitaryUnitPolicy
             w.Write(d.Id);w.Write((uint)d.Family);w.Write(d.PriceMoneyMicro);w.Write(d.RequiredIndustryMoneyMicro);
             w.Write(d.Needs.Count);
             foreach(var n in d.Needs){w.Write(n.Item.Value);w.Write(n.PerTurnMicro);if(LossInertia is not null)w.Write(n.LossWeight);}
+            if(d.TacticalProfile is { } p)
+            {w.Write((byte)p.Domain);w.Write((byte)p.EngageableDomains);w.Write(p.Attack);w.Write(p.Protection);w.Write(p.Range);w.Write(p.Mobility);}
         }
     }
 
