@@ -47,7 +47,7 @@ public sealed class SuefIndustrialNativeTurnTests
             new SuefCapitalDegradationResponse.Inertia(1UL,1UL),maintenanceOnly:military);
         var militaryPolicy=new SuefMilitaryUnitPolicy(new[]{
             new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,2UL,
-                new[]{new SuefMilitaryUnitNeed(founder.Commodity,500_000UL),new SuefMilitaryUnitNeed(cargo,200_000UL)}),
+                new[]{new SuefMilitaryUnitNeed(founder.Commodity,500_000UL),new SuefMilitaryUnitNeed(cargo,200_000UL),new SuefMilitaryUnitNeed(FoundationElectricityCommodity.Item,50UL)}),
             new SuefMilitaryUnitDefinition(2U,SuefIndustrialFamily.HeavyLand,1UL,2UL,
                 new[]{new SuefMilitaryUnitNeed(cargo,1_000_000UL)})});
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
@@ -124,13 +124,39 @@ public sealed class SuefIndustrialNativeTurnTests
             Assert.Equal(opening.Treasury.Get(owner).TotalInfrastructureInvestmentScaled,acquired.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
             Assert.Equal(CanonicalWorldStateHasher.SuefIndependentMilitaryFormatVersion,acquired.Hash.FormatVersion);
             var needs=militaryPolicy.Project(acquired.State);
-            Assert.Equal(2,needs.Count);
+            Assert.Equal(3,needs.Count);
+            Assert.Empty(acquired.Witness.MilitaryDemand);
             Assert.All(needs,n=>{Assert.Equal(node,n.Node);Assert.Equal(founder.CellId,n.Province);Assert.Equal(unit.Id,n.Unit);});
             Assert.Equal(500_000UL,needs.Single(n=>n.Item==founder.Commodity).DemandMicro);
             Assert.Throws<InvalidOperationException>(()=>militaryPlayer.AdvanceWithMilitaryPurchase(node,founder.CellId,1U));
             Assert.Same(acquired.State,militarySession.Current);
+            var pathsForMilitary=militarySession.CaptureMultiOwnerTerritorialPaths(16,1024L,10_000_000L);
+            var forecastForMilitary=SuefMultiOwnerTerritorialBaseline.Compare(militarySession,pathsForMilitary,1024,100_000L);
             var continued=militaryPlayer.AdvanceWithReceipt().Publication;
             Assert.Single(continued.State.Warfare.Units);
+            Assert.Equal(needs.ToArray(),continued.Witness.MilitaryDemand.ToArray());
+            Assert.Equal(forecastForMilitary.Inputs.DemandByCivilization.ToArray(),continued.Witness.Demand.ToArray());
+            Assert.Equal(forecastForMilitary.Inputs.SupplyLots.ToArray(),continued.Witness.Supply.ToArray());
+            var food=continued.Maintenance!.Buckets.Single(b=>b.Owner==owner && b.Node==node && b.Item==founder.Commodity);
+            var militaryShare=Assert.Single(food.Shares,s=>s.Asset.MilitaryUnit==unit.Id);
+            Assert.Equal(500_000UL,militaryShare.Asset.DemandMicro);
+            Assert.True(militaryShare.MaintainedNumerator>BigInteger.Zero);
+            var actualMilitaryFood=(ulong)((UInt128)food.Market.ReceivedMicro*militaryShare.Asset.DemandMicro/food.Market.DemandMicro);
+            Assert.True(actualMilitaryFood>0UL);
+            var efficiency=continued.State.HumanEfficiency!;
+            var nutrition=continued.ReadNutrition(efficiency.SubsistenceMicroPerWholeGood,efficiency.BetaNumerator,efficiency.BetaDenominator);
+            Assert.Equal(food.Market.ReceivedMicro-actualMilitaryFood,nutrition.Intake.Where(i=>i.Commodity==founder.Commodity)
+                .Aggregate(0UL,(sum,i)=>checked(sum+i.ConsumedMicro)));
+            var militaryMaterials=continued.Sustainability!.Materials.Where(m=>m.Asset.MilitaryUnit==unit.Id).ToArray();
+            Assert.Equal(3,militaryMaterials.Length);
+            Assert.Equal(new BigInteger(50),militaryMaterials.Single(m=>m.Item==FoundationElectricityCommodity.Item).DemandMicro);
+            Assert.Equal(new BigInteger(200_000),militaryMaterials.Single(m=>m.Item==cargo).DemandMicro);
+            var gridShare=Assert.Single(continued.Maintenance.IndustrialElectricityShares,s=>s.Asset.MilitaryUnit==unit.Id);
+            Assert.Equal(50UL,gridShare.Asset.DemandMicro);
+            var totalBurden=continued.Maintenance.Buckets.Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled)+
+                continued.Witness.Electrical!.Close.Finances.Single().BurdenScaled;
+            Assert.Equal(totalBurden,continued.State.Treasury.Get(owner).TotalSuefMaintenanceDebitsScaled-
+                acquired.State.Treasury.Get(owner).TotalSuefMaintenanceDebitsScaled);
             using var militaryArchive=new MemoryStream();
             SuefEconomicReplayArchive.Write(militaryArchive,militarySession);militaryArchive.Position=0;
             var replay=SuefEconomicReplayArchive.Read(militaryArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);

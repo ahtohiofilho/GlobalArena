@@ -45,7 +45,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     // Opening unit demand retains one physical destination and exactly one
     // administrative province even when the tile belongs to multiple boards.
-    // This is provenance only until the next native settlement integration.
+    // The same immutable opening rows drive native demand and receipt attribution.
     internal IReadOnlyList<SuefMilitaryUnitDemand> Project(WorldState opening)
         =>Array.AsReadOnly(opening.Warfare.Units.Where(u=>u.UnitType!=0U).SelectMany(u=>
         {
@@ -55,9 +55,56 @@ internal sealed class SuefMilitaryUnitPolicy
                 u.StrategicCellId,n.Item,n.PerTurnMicro));
         }).ToArray());
 
+    internal static IReadOnlyList<FoundationPhysicalPresenceDemand> MergeCargo(
+        IReadOnlyList<FoundationPhysicalPresenceDemand> existing,IReadOnlyList<SuefMilitaryUnitDemand> military)
+    {
+        if(!military.Any(d=>d.Item!=FoundationElectricityCommodity.Item))return existing;
+        return Array.AsReadOnly(existing.Concat(military.Where(d=>d.Item!=FoundationElectricityCommodity.Item)
+                .Select(d=>new FoundationPhysicalPresenceDemand(d.Owner,d.Node,d.Item,d.DemandMicro)))
+            .GroupBy(d=>(d.Owner,d.Node,d.Commodity))
+            .OrderBy(g=>g.Key.Owner.Value).ThenBy(g=>g.Key.Node.FineStrategicCellId.Value).ThenBy(g=>g.Key.Commodity.Value)
+            .Select(g=>new FoundationPhysicalPresenceDemand(g.Key.Owner,g.Key.Node,g.Key.Commodity,
+                g.Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro)))).ToArray());
+    }
+
+    // Food delivery includes any excess under the all-output-sold law.
+    // Divide raw crop receipts between the two consumer classes by actual
+    // demand at the same owner/node/item. Keep exact integer conservation,
+    // then apply the historical within-civilian presence attribution.
+    // Fractional remainder belongs to the civilian class unless absent.
+    internal static FoundationWorkerFoodIntake[] AttributeCivilianFood(
+        IReadOnlyList<PhysicalWorkerRuntimeRecord> census,
+        IEnumerable<(PhysicalWorkerId Worker,PhysicalTacticalTileId Node,ulong PresenceMicro)> slices,
+        IEnumerable<(CivilizationId Buyer,PhysicalTacticalTileId BuyerTile,CommodityId Commodity,ulong GoodsMicro)> deliveries,
+        IReadOnlyCollection<CommodityId> foods,Func<CommodityId,ulong> produced,
+        IReadOnlyList<FoundationPhysicalCommodityDemandLine> marketDemand,IReadOnlyList<SuefMilitaryUnitDemand> military)
+    {
+        if(!military.Any(d=>foods.Contains(d.Item)))
+            return FoundationSettledFoodIntake.AttributeByPresence(census,slices,deliveries,foods,produced);
+        var claims=military.Where(d=>foods.Contains(d.Item)).GroupBy(d=>(d.Owner,d.Node,d.Item))
+            .ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro)));
+        var totals=marketDemand.Where(d=>foods.Contains(d.Commodity)).ToDictionary(d=>(d.Owner,d.Tile,d.Commodity),d=>d.DemandMicro);
+        if(claims.Any(p=>!totals.TryGetValue(p.Key,out var total) || p.Value>total))
+            throw new InvalidOperationException("Military food claim exceeds admitted demand.");
+        var civilian=new List<(CivilizationId Buyer,PhysicalTacticalTileId BuyerTile,CommodityId Commodity,ulong GoodsMicro)>();
+        var militaryFood=new Dictionary<CommodityId,ulong>();
+        foreach(var g in deliveries.Where(d=>foods.Contains(d.Commodity)).GroupBy(d=>(d.Buyer,d.BuyerTile,d.Commodity)))
+        {
+            ulong q=g.Aggregate(0UL,(sum,d)=>checked(sum+d.GoodsMicro));
+            ulong m=claims.GetValueOrDefault(g.Key);
+            if(!totals.TryGetValue(g.Key,out var total) || total==0UL)
+                throw new InvalidOperationException("Food receipt without admitted demand.");
+            ulong used=checked((ulong)((UInt128)q*m/total));
+            militaryFood[g.Key.Commodity]=checked(militaryFood.GetValueOrDefault(g.Key.Commodity)+used);
+            if(q>used)civilian.Add((g.Key.Buyer,g.Key.BuyerTile,g.Key.Commodity,q-used));
+        }
+        return FoundationSettledFoodIntake.AttributeByPresence(census,slices,civilian,foods,
+            food=>checked(produced(food)-militaryFood.GetValueOrDefault(food)));
+    }
+
     internal void WriteIdentity(BinaryWriter w)
     {
-        w.Write("GA-SUEF-INDEPENDENT-MILITARY-V1");w.Write(Definitions.Count);
+        w.Write("GA-SUEF-INDEPENDENT-MILITARY-V2");w.Write(Definitions.Count);
         foreach(var d in Definitions)
         {
             w.Write(d.Id);w.Write((uint)d.Family);w.Write(d.PriceMoneyMicro);w.Write(d.RequiredIndustryMoneyMicro);

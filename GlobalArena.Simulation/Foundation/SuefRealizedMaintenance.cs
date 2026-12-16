@@ -11,7 +11,7 @@ internal static class SuefRealizedMaintenance
 {
     internal sealed record Asset(CivilizationId Owner,PhysicalTacticalTileId Node,CommodityId Item,
         PhysicalWorkerId? Worker,FoundationProductiveTarget? Target,PhysicalTacticalEdgeId? Edge,
-        StrategicCellId? RiverBank,ulong DemandMicro,SuefIndustrialFamily? Industry=null);
+        StrategicCellId? RiverBank,ulong DemandMicro,SuefIndustrialFamily? Industry=null,MilitaryUnitId? MilitaryUnit=null);
     internal sealed record Share(Asset Asset,ulong Denominator,BigInteger MaintainedNumerator,
         BigInteger UnmetNumerator,BigInteger BurdenNumerator);
     internal sealed record Bucket(CivilizationId Owner,PhysicalTacticalTileId Node,CommodityId Item,
@@ -27,10 +27,10 @@ internal static class SuefRealizedMaintenance
     {
         var rows=assets.ToArray();
         if(rows.Any(a=>a.DemandMicro==0UL ||
-            (a.Worker.HasValue?1:0)+(a.Target.HasValue?1:0)+(a.Edge.HasValue?1:0)+(a.Industry.HasValue?1:0)!=1 ||
+            (a.Worker.HasValue?1:0)+(a.Target.HasValue?1:0)+(a.Edge.HasValue?1:0)+(a.Industry.HasValue?1:0)+(a.MilitaryUnit.HasValue?1:0)!=1 ||
             (a.Industry is { } family && !Enum.IsDefined(family)) ||
             (a.RiverBank.HasValue && (!a.Edge.HasValue || a.RiverBank.Value!=a.Node.FineStrategicCellId))) ||
-            rows.Select(a=>(a.Worker,a.Target,a.Edge,a.RiverBank,a.Industry)).Distinct().Count()!=rows.Length ||
+            rows.Select(a=>(a.Worker,a.Target,a.Edge,a.RiverBank,a.Industry,a.MilitaryUnit)).Distinct().Count()!=rows.Length ||
             rows.Select(a=>(a.Owner,a.Node,a.Item)).Distinct().Count()>1 ||
             rows.Aggregate(BigInteger.Zero,(sum,a)=>sum+a.DemandMicro)!=market.DemandMicro)
             throw new InvalidOperationException("Invalid SUEF maintenance demand attribution.");
@@ -67,6 +67,8 @@ internal static class SuefRealizedMaintenance
             .Concat((physical.IndustrialDemand?.Contributions??Array.Empty<SuefIndustrialMaintenancePolicy.Contribution>())
                 .Where(a=>a.DemandMicro>0UL && a.Item!=FoundationElectricityCommodity.Item)
                 .Select(a=>new Asset(a.Owner,a.Node,a.Item,null,null,null,null,a.DemandMicro,a.Family)))
+            .Concat(physical.MilitaryDemand.Where(a=>a.Item!=FoundationElectricityCommodity.Item)
+                .Select(a=>new Asset(a.Owner,a.Node,a.Item,null,null,null,null,a.DemandMicro,MilitaryUnit:a.Unit)))
             .GroupBy(a=>(a.Owner,a.Node,a.Item)).ToDictionary(g=>g.Key,g=>g.ToArray());
         var receipts=witness.Lines.GroupBy(l=>(l.Buyer,l.BuyerTile,l.Commodity))
             .ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,l)=>checked(sum+l.GoodsMicro)));
@@ -103,6 +105,19 @@ internal static class SuefRealizedMaintenance
                         (BigInteger)a.DemandMicro*receipt.Maintenance.MaintainedMicro,
                         (BigInteger)a.DemandMicro*receipt.Maintenance.UnmetMicro,
                         a.DemandMicro*receipt.Maintenance.BurdenScaled));
+            }
+        }
+        if(physical.MilitaryDemand.Any(a=>a.Item==FoundationElectricityCommodity.Item))
+        {
+            var grid=(witness.Electrical??throw new InvalidOperationException("Missing military grid close."))
+                .Close.Receipts.ToDictionary(r=>r.Demand.Demand.Site);
+            foreach(var a in physical.MilitaryDemand.Where(a=>a.Item==FoundationElectricityCommodity.Item))
+            {
+                var r=grid[new FoundationElectricalEndpoint(a.Owner,a.Node)].Maintenance;
+                if(r.DemandMicro<a.DemandMicro)throw new InvalidOperationException("Military power claim exceeds grid demand.");
+                electricity.Add(new(new Asset(a.Owner,a.Node,a.Item,null,null,null,null,a.DemandMicro,MilitaryUnit:a.Unit),
+                    r.DemandMicro,(BigInteger)a.DemandMicro*r.MaintainedMicro,
+                    (BigInteger)a.DemandMicro*r.UnmetMicro,a.DemandMicro*r.BurdenScaled));
             }
         }
         return new(verified.Economic.Ordinal,buckets.AsReadOnly()){IndustrialElectricityShares=electricity.AsReadOnly()};

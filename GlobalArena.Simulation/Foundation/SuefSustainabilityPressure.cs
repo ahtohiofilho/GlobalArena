@@ -10,7 +10,7 @@ internal static class SuefSustainabilityPressure
 {
     internal sealed record AssetKey(CivilizationId Owner,PhysicalWorkerId? Worker,
         FoundationProductiveTarget? Target,PhysicalTacticalEdgeId? Edge,StrategicCellId? RiverBank,
-        PhysicalTacticalTileId? IndustrialNode=null,SuefIndustrialFamily? Industry=null);
+        PhysicalTacticalTileId? IndustrialNode=null,SuefIndustrialFamily? Industry=null,MilitaryUnitId? MilitaryUnit=null);
     // Same-good aggregation across actual presence nodes or edge endpoints.
     // Fulfilled and unmet have the same exact denominator; no rounding.
     internal sealed record Material(AssetKey Asset,CommodityId Item,BigInteger DemandMicro,
@@ -44,13 +44,13 @@ internal static class SuefSustainabilityPressure
     {
         var result=new List<Material>();
         foreach(var group in shares.GroupBy(s=>(Asset:new AssetKey(s.Asset.Owner,s.Asset.Worker,
-            s.Asset.Target,s.Asset.Edge,s.Asset.RiverBank,s.Asset.Industry.HasValue?s.Asset.Node:null,s.Asset.Industry),s.Asset.Item))
+            s.Asset.Target,s.Asset.Edge,s.Asset.RiverBank,s.Asset.Industry.HasValue?s.Asset.Node:null,s.Asset.Industry,s.Asset.MilitaryUnit),s.Asset.Item))
             .OrderBy(g=>g.Key.Asset.Owner.Value).ThenBy(g=>g.Key.Asset.Worker?.Value??0UL)
             .ThenBy(g=>g.Key.Asset.Target?.Node.FineStrategicCellId.Value??0UL)
             .ThenBy(g=>g.Key.Asset.Target?.Activity).ThenBy(g=>g.Key.Asset.Target?.Mineral)
             .ThenBy(g=>g.Key.Asset.Edge?.FineStrategicEdgeId.Value??0UL)
             .ThenBy(g=>g.Key.Asset.RiverBank?.Value??0UL).ThenBy(g=>g.Key.Asset.IndustrialNode?.FineStrategicCellId.Value??0UL)
-            .ThenBy(g=>g.Key.Asset.Industry).ThenBy(g=>g.Key.Item.Value))
+            .ThenBy(g=>g.Key.Asset.Industry).ThenBy(g=>g.Key.Asset.MilitaryUnit?.Value??0UL).ThenBy(g=>g.Key.Item.Value))
         {
             BigInteger need=BigInteger.Zero,n=BigInteger.Zero,d=BigInteger.One;
             var nodes=new HashSet<PhysicalTacticalTileId>();
