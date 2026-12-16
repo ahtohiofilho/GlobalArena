@@ -128,11 +128,11 @@ internal sealed class SuefTimedEconomicClose
                         .SelectMany(c=>new[]{(c.A,c.B),(c.B,c.A)}).ToHashSet());
                 return crossings.Contains((a,b));
             }
-            combat.Validate(beginning.Warfare.Units,engagements,unitMoves.Select(o=>o.Unit),Known,beginning.Diplomacy);
+            combat.Validate(beginning.Warfare.Units,engagements,unitMoves.Select(o=>o.Unit),Known,beginning.Diplomacy,provider.MilitaryUnits);
         }
         if(infrastructure.Length!=0)
             SuefMilitaryInfrastructureDamage.Validate(session,combat,infrastructure,unitMoves.Select(o=>o.Unit)
-                .Concat(engagements.SelectMany(o=>new[]{o.Attacker,o.Defender})));
+                .Concat(engagements.SelectMany(o=>new[]{o.Attacker,o.Defender})),provider.MilitaryUnits);
         var purchases=militaryPurchases?.ToArray()??Array.Empty<SuefMilitaryPurchaseOrder>();
         if(purchases.Any(o=>o is null))throw new ArgumentException("Null military purchase.");
         var factoryFunding=industrialFunding?.ToArray()??Array.Empty<SuefIndustrialFundingOrder>();
