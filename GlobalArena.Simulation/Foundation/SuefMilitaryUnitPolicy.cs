@@ -28,9 +28,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal SuefMilitaryEnvironmentPolicy? Environment {get;}
     internal bool AdvanceAfterVictory {get;}
     internal SuefMilitaryCoastalTransportPolicy? CoastalTransport {get;}
+    internal bool PersistentEmbarkation {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -64,6 +65,9 @@ internal sealed class SuefMilitaryUnitPolicy
             throw new ArgumentException("Post-combat advance requires simultaneous combat.");
         if(coastalTransport is not null && !simultaneousGroundMovement)
             throw new ArgumentException("Coastal transport requires simultaneous movement.");
+        if(persistentEmbarkation && coastalTransport is null)
+            throw new ArgumentException("Persistent embarkation requires coastal transport.");
+        PersistentEmbarkation=persistentEmbarkation;
         CoastalTransport=coastalTransport;
         AdvanceAfterVictory=advanceAfterVictory;
         Environment=environment;
@@ -125,10 +129,12 @@ internal sealed class SuefMilitaryUnitPolicy
         var active=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToArray();
         if(active.GroupBy(u=>u.TacticalTile).Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,GroundCapacity)))
             throw new InvalidOperationException("Opening military occupancy differs from configured capacity.");
+        if(!PersistentEmbarkation && active.Any(u=>u.IsEmbarked))
+            throw new InvalidOperationException("Embarked units require the persistent maritime policy.");
         return Array.AsReadOnly(active.SelectMany(u=>
         {
             var type=DefinitionFor(u);
-            return type.Needs.Select(n=>new SuefMilitaryUnitDemand(u.Id,u.Owner,u.TacticalTile!.Value,
+            return type.Needs.Select(n=>new SuefMilitaryUnitDemand(u.Id,u.Owner,u.SupplyTile,
                 u.StrategicCellId,n.Item,n.PerTurnMicro));
         }).ToArray());
     }
@@ -154,6 +160,7 @@ internal sealed class SuefMilitaryUnitPolicy
             var previews=new Dictionary<MilitaryUnitId,(MilitaryUnitRuntimeState Unit,ulong Duration)>();
             var capital=Environment is null?null:SuefMilitaryEnvironmentPolicy.OwnGroundCapital(opening);
             var coastal=new HashSet<MilitaryUnitId>();
+            var maritime=new HashSet<MilitaryUnitId>();
             var arrivals=orders.ToLookup(o=>o.Target);
             var occupied=fork.Current.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToLookup(u=>u.TacticalTile!.Value);
             var knownEdges=new Dictionary<CivilizationId,Dictionary<(PhysicalTacticalTileId,PhysicalTacticalTileId),PhysicalTacticalEdgeId>>();
@@ -164,6 +171,15 @@ internal sealed class SuefMilitaryUnitPolicy
                 uint speed=GroundSpeedFor(unit);
                 if(CoastalTransport is { } sea)
                 {
+                    if(PersistentEmbarkation && (unit.IsEmbarked || fork.IsKnownMilitaryOcean(o.Owner,o.Target)))
+                    {
+                        if(occupied[o.Target].Any(u=>u.Owner!=o.Owner) || arrivals[o.Target].Any(a=>a.Owner!=o.Owner))
+                            throw new InvalidOperationException("Opposed maritime movement awaits naval combat.");
+                        var stepAtSea=fork.PreviewVerifiedMilitaryMaritimeStep(o.Owner,o.Unit,o.Origin,o.Target);
+                        previews.Add(o.Unit,(stepAtSea.Moved,sea.DurationMicro(stepAtSea.PortCapital)));
+                        maritime.Add(o.Unit);
+                        continue;
+                    }
                     if(!knownEdges.TryGetValue(o.Owner,out var known))
                     {
                         known=fork.KnownLand(o.Owner).Crossings.SelectMany(c=>new[]{(From:c.A,To:c.B,c.Edge),(From:c.B,To:c.A,c.Edge)})
@@ -200,15 +216,16 @@ internal sealed class SuefMilitaryUnitPolicy
                 previews.Add(o.Unit,(step.Moved,duration));
             }
             var result=SuefSimultaneousGroundMovement.Resolve(fork.Current.Warfare.Units,orders,GroundCapacity,opening.Diplomacy);
-            contacts=result.Contacts;
+            contacts=maritime.Count==0?result.Contacts:Array.AsReadOnly(result.Contacts
+                .Where(c=>!maritime.Contains(c.First) && !maritime.Contains(c.Second)).ToArray());
             if(AdvanceAfterVictory && contacts.Count!=0)
             {
                 var accepted=result.Accepted.ToHashSet();
                 var engaged=contacts.SelectMany(c=>new[]{c.First,c.Second}).ToHashSet();
-                deferredAdvances=Array.AsReadOnly(previews.Where(p=>!accepted.Contains(p.Key) && engaged.Contains(p.Key) && !coastal.Contains(p.Key))
+                deferredAdvances=Array.AsReadOnly(previews.Where(p=>!accepted.Contains(p.Key) && engaged.Contains(p.Key) && !coastal.Contains(p.Key) && !maritime.Contains(p.Key))
                     .OrderBy(p=>p.Key.Value).Select(p=>p.Value.Unit).ToArray());
             }
-            fork.PublishVerifiedMilitaryMoves(result.Accepted.Select(id=>previews[id].Unit).ToArray(),GroundCapacity,coastal);
+            fork.PublishVerifiedMilitaryMoves(result.Accepted.Select(id=>previews[id].Unit).ToArray(),GroundCapacity,coastal,maritime);
             return AttributeMoves(opening,result.Accepted.ToDictionary(id=>id,id=>previews[id]));
         }
         // Reserve all arrivals against the post-purchase opening positions.
@@ -246,9 +263,10 @@ internal sealed class SuefMilitaryUnitPolicy
         foreach(var d in Project(opening))
         {
             if(!moved.TryGetValue(d.Unit,out var step)){rows.Add(d);continue;}
+            if(step.Unit.SupplyTile==d.Node && step.Unit.StrategicCellId==d.Province){rows.Add(d);continue;}
             ulong origin=checked((ulong)((UInt128)d.DemandMicro*step.Duration/1_000_000UL));
             if(origin>0UL)rows.Add(d with {DemandMicro=origin});
-            if(origin<d.DemandMicro)rows.Add(d with {Node=step.Unit.TacticalTile!.Value,
+            if(origin<d.DemandMicro)rows.Add(d with {Node=step.Unit.SupplyTile,
                 Province=step.Unit.StrategicCellId,DemandMicro=d.DemandMicro-origin});
         }
         return rows.AsReadOnly();
@@ -350,6 +368,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(PersistentEmbarkation)w.Write("GA-SUEF-PERSISTENT-EMBARKATION-V1");
         if(CoastalTransport is { } sea){w.Write("GA-SUEF-COASTAL-TRANSPORT-V1");sea.WriteIdentity(w);}
         if(AdvanceAfterVictory)w.Write("GA-SUEF-POST-COMBAT-ADVANCE-V1");
         if(Environment is { } environment){w.Write("GA-SUEF-MILITARY-ENVIRONMENT-V1");environment.WriteIdentity(w);}
