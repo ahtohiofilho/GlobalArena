@@ -149,7 +149,8 @@ internal sealed class SuefFirstEconomicPublication
             if(verified.Witness.MilitaryEngagements.Count!=0 || verified.Witness.MilitaryContacts.Count!=0)
                 state=state.PublishVerifiedSuefMilitaryLoss(SuefSimultaneousCombat.Resolve(state.Warfare.Units,
                     verified.Physical.Beginning.Warfare.Units,verified.Witness.MilitaryEngagements,
-                    verified.Witness.MilitaryContacts,verified.Witness.MilitaryInfrastructure.Select(o=>o.Unit),simultaneous));
+                    verified.Witness.MilitaryContacts,verified.Witness.MilitaryInfrastructure.Select(o=>o.Unit),simultaneous,
+                    verified.Witness.MilitaryRetaliations));
         }
         else if(verified.Witness.MilitaryEngagements.Count!=0)
         {
@@ -287,6 +288,8 @@ internal sealed class SuefFirstEconomicPublication
                 writer.Write(witness.MilitaryContacts.Count);
                 foreach(var c in witness.MilitaryContacts){writer.Write(c.First.Value);writer.Write(c.Second.Value);}
             }
+            if(effectiveProvider.MilitaryUnits.GroundRangeEnabled)
+                SuefMilitaryCombatPolicy.WriteOrders(writer,witness.MilitaryRetaliations);
             writer.Write(witness.MilitaryDemand.Count);
             foreach(var d in witness.MilitaryDemand)
             {writer.Write(d.Unit.Value);writer.Write(d.Owner.Value);writer.Write(d.Node.FineStrategicCellId.Value);

@@ -57,7 +57,8 @@ internal sealed class SuefMilitaryCombatPolicy
     internal void Validate(IReadOnlyList<MilitaryUnitRuntimeState> units,
         IReadOnlyList<SuefMilitaryEngagementOrder> orders,IEnumerable<MilitaryUnitId> moving,
         Func<CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId,bool> knownAdjacent,
-        BaselineDiplomacyRuntimeState? diplomacy=null,SuefMilitaryUnitPolicy? catalogue=null)
+        BaselineDiplomacyRuntimeState? diplomacy=null,SuefMilitaryUnitPolicy? catalogue=null,
+        Func<MilitaryUnitRuntimeState,MilitaryUnitRuntimeState,bool>? inRange=null)
     {
         if(orders.Count==0)return;
         if(UseRuntimeDiplomacy && diplomacy is null)
@@ -74,9 +75,11 @@ internal sealed class SuefMilitaryCombatPolicy
                 a.TacticalTile==b.TacticalTile || (catalogue?.SimultaneousCombat==true
                     ? busy.Contains(a.Id) || busy.Contains(b.Id) || !explicitAttackers.Add(a.Id)
                     : !busy.Add(a.Id) || !busy.Add(b.Id)) ||
-                !knownAdjacent(a.Owner,a.TacticalTile!.Value,b.TacticalTile!.Value) ||
+                !(catalogue?.GroundRangeEnabled==true
+                    ? inRange?.Invoke(a,b)==true
+                    : knownAdjacent(a.Owner,a.TacticalTile!.Value,b.TacticalTile!.Value)) ||
                 catalogue?.CanEngage(a,b)==false)
-                throw new InvalidOperationException("Require own stationary active ground unit, authorized opponent and a known adjacent crossing.");
+                throw new InvalidOperationException("Require own stationary active ground unit, authorized opponent and verified engagement range.");
         }
     }
 
