@@ -88,6 +88,18 @@ internal static class SuefExperimentalStartup
             Ai=Array.AsReadOnly(config.Ai.Select(r=>r with {EnableTerritorialBootstrap=true,EnableTerritorialStrategic=true}).ToArray())};
     }
 
+    // Explicit opt-in playable energy profile. The technical values are
+    // QA sizing references, not differentiated generator balance.
+    internal static SuefExperimentalStartConfiguration ElectricalCandidate(ulong seed,int physical,int civilizationCount)
+    {
+        var config=TerritorialCandidate(seed,physical,civilizationCount,allocateArrivals:true);
+        var electrical=new SuefElectricalPolicy(config.World.Physical,
+            Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new FoundationGeneratorReference(f,100_000UL,1_000_000UL,1_000_000UL)),
+            new FoundationElectricalLineReference(100_000UL,1_000_000UL,1_000_000UL,950_000U),
+            100_000UL,4,1_000_000L);
+        return config with {Rules=config.Rules with {Electrical=electrical}};
+    }
+
     // Composition alone creates no geography, session or accepted turn.
     // World options and roster size are explicit; no environment is read here.
     internal static SuefExperimentalStartConfiguration Compose(SuefExperimentalStartProfile profile,

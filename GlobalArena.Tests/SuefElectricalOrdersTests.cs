@@ -66,8 +66,25 @@ public sealed class SuefElectricalOrdersTests
         Assert.Equal(1500UL,Assert.Single(built.Witness.Electrical!.Close.Receipts).Demand.Demand.RequestedMicro);
         Assert.Empty(built.Witness.Electrical.Close.Sales);
         Assert.Equal(2,player.Snapshot().OwnElectricalProjects.Count);
-        var finished=player.AdvanceWithElectricalOrders(Array.Empty<SuefElectricalFundingOrder>(),
-            new[]{new SuefElectricalWorkOrder(second.Id,null,edge)}).Publication;
+        // Exercise the real UI-neutral queued draft and its separate save
+        // envelope on the same accepted world, not another generated map.
+        var lineChoice=player.ElectricalChoices(second.Id).Single(c=>c.Edge==edge && !c.NewFunding);
+        player.QueueElectricalConstruction(second.Id,lineChoice,0UL);
+        Assert.Same(built.State,session.Current);
+        Assert.Single(player.Snapshot().PendingElectricalWork);
+        Assert.Empty(player.ProductionChoices(second.Id));
+        player.CancelElectricalConstruction();
+        Assert.Empty(player.Snapshot().PendingElectricalWork);
+        player.QueueElectricalConstruction(second.Id,lineChoice,0UL);
+        var intent=player.CaptureContinuation();
+        using var draftArchive=new MemoryStream();
+        SuefElectricalContinuationEnvelope.Write(draftArchive,node.FineGoldbergParameters,intent);
+        draftArchive.Position=0;
+        var decoded=SuefElectricalContinuationEnvelope.Read(draftArchive,node.FineGoldbergParameters,session);
+        player=SuefPlayerSession.RestoreContinuation(session,owner,Array.Empty<SuefAiGrowthRequest>(),decoded);
+        Assert.Equal(intent.ElectricalWork.ToArray(),player.Snapshot().PendingElectricalWork.ToArray());
+        var finished=player.AdvanceWithReceipt().Publication;
+        Assert.Empty(player.Snapshot().PendingElectricalWork);
         Assert.True(finished.State.Treasury.SuefElectricalProjects.Single(p=>p.Edge==edge).Activated);
         Assert.Equal(built.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled,
             finished.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
