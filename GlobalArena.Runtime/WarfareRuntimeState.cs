@@ -1,3 +1,5 @@
+using GlobalArena.World;
+
 namespace GlobalArena.Runtime;
 
 public sealed class WarfareRuntimeState
@@ -10,6 +12,29 @@ public sealed class WarfareRuntimeState
         EmptyInstance;
 
     public IReadOnlyList<MilitaryUnitRuntimeState> Units { get; }
+
+    // Current native placement implements only the ground part of the
+    // surface band. Other domains still require verified placement rules.
+    internal const int MaxExperimentalGroundCapacity=3;
+    internal static bool IsGroundFamily(SuefIndustrialFamily? family)
+        =>family is SuefIndustrialFamily.Infantry or SuefIndustrialFamily.HeavyLand;
+
+    internal static bool ValidTacticalSlot(IEnumerable<MilitaryUnitRuntimeState> occupants,int capacity)
+    {
+        var active=occupants.Where(u=>u.IsActiveSuefUnit).ToArray();
+        return capacity is >=1 and <=MaxExperimentalGroundCapacity && active.Length<=capacity &&
+            (active.Length<=1 || (active.All(u=>IsGroundFamily(u.Family)) &&
+                active.All(u=>u.Owner==active[0].Owner)));
+    }
+
+    internal static bool CanAdmitTacticalSlot(IEnumerable<MilitaryUnitRuntimeState> occupants,
+        CivilizationId owner,SuefIndustrialFamily? family,int capacity)
+    {
+        var active=occupants.Where(u=>u.IsActiveSuefUnit).ToArray();
+        return capacity is >=1 and <=MaxExperimentalGroundCapacity && active.Length<capacity &&
+            (active.Length==0 || (IsGroundFamily(family) &&
+                active.All(u=>u.Owner==owner && IsGroundFamily(u.Family))));
+    }
 
     public WarfareRuntimeState(
         IEnumerable<MilitaryUnitRuntimeState> units)
