@@ -114,7 +114,8 @@ public sealed class SuefMilitaryCoastalTransportTests
             new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),groundEffortUnitsPerTurn:1U,
             simultaneousGroundMovement:true,coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U),persistentEmbarkation:true,
             combat:navalEnabled?new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true):null,
-            simultaneousCombat:navalEnabled,groundRangeEnabled:navalEnabled,surfaceNavalEnabled:navalEnabled,submarineEnabled:navalEnabled,airEnabled:navalEnabled);
+            simultaneousCombat:navalEnabled,groundRangeEnabled:navalEnabled,surfaceNavalEnabled:navalEnabled,submarineEnabled:navalEnabled,airEnabled:navalEnabled,
+            detection:navalEnabled?new SuefMilitaryDetectionPolicy(new[]{3U}):null);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -241,6 +242,13 @@ public sealed class SuefMilitaryCoastalTransportTests
             var allBands=seaSession.Advance(moves,militaryMoves:new[]{overFleet});
             Assert.Equal(allBands.Hash,airReplay.Advance(moves,militaryMoves:new[]{overFleet}).Hash);
             Assert.Equal(3,allBands.State.Warfare.Units.Count(u=>u.IsActiveSuefUnit && u.TacticalTile==nextWater));
+            var view=seaSession.VisibilityFor(owner);
+            Assert.Contains(nextWater,view.UnitVisible);
+            foreach(var n in topology.Cells[checked((int)coast.NextWater.Value-1)].AdjacentCellIds)
+                Assert.Contains(Tile(n),view.UnitVisible);
+            Assert.Empty(view.DetectedMilitary);
+            Assert.Equal(airReplay.VisibilityFor(owner).UnitVisible.ToArray(),view.UnitVisible.ToArray());
+            Assert.Equal(airReplay.VisibilityFor(owner).KnownByScouts.ToArray(),view.KnownByScouts.ToArray());
             Assert.Equal(origin,Assert.Single(allBands.Witness.MilitaryDemand,d=>d.Unit==aircraft.Id).Node);
             Assert.DoesNotContain(SuefMilitaryTerritorialControl.Read(allBands.State),c=>c.Tile==nextWater);
             return;
