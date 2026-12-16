@@ -22,9 +22,13 @@ public sealed class WarfareRuntimeState
     internal static bool ValidTacticalSlot(IEnumerable<MilitaryUnitRuntimeState> occupants,int capacity)
     {
         var active=occupants.Where(u=>u.IsActiveSuefUnit).ToArray();
-        return capacity is >=1 and <=MaxExperimentalGroundCapacity && active.Length<=capacity &&
-            (active.Length<=1 || (active.All(u=>IsGroundFamily(u.Family) || u.IsSurfaceWarship) &&
-                active.All(u=>u.Owner==active[0].Owner)));
+        if(capacity is <1 or >MaxExperimentalGroundCapacity)return false;
+        var surface=active.Where(u=>!u.IsSubmerged).ToArray();
+        var submerged=active.Where(u=>u.IsSubmerged).ToArray();
+        return surface.Length<=capacity &&
+            (surface.Length<=1 || (surface.All(u=>IsGroundFamily(u.Family) || u.IsSurfaceWarship) &&
+                surface.All(u=>u.Owner==surface[0].Owner))) &&
+            submerged.Length<=1 && submerged.All(u=>u.IsPermanentNaval);
     }
 
     internal static bool CanAdmitTacticalSlot(IEnumerable<MilitaryUnitRuntimeState> occupants,

@@ -72,7 +72,8 @@ internal sealed class SuefMilitaryCombatPolicy
                 !active.TryGetValue(order.Defender,out var b) || a.Owner!=order.Owner ||
                 a.Owner==b.Owner || !(UseRuntimeDiplomacy?diplomacy!.GetRelation(a.Owner,b.Owner)==BaselineDiplomacyRelationKind.Enemy:
                     _hostile.Contains(Key(a.Owner,b.Owner))) ||
-                a.TacticalTile==b.TacticalTile || (catalogue?.SimultaneousCombat==true
+                (a.TacticalTile==b.TacticalTile && !(catalogue?.SubmarineEnabled==true && a.IsAtSea && b.IsAtSea &&
+                    a.IsSubmerged!=b.IsSubmerged)) || (catalogue?.SimultaneousCombat==true
                     ? busy.Contains(a.Id) || busy.Contains(b.Id) || !explicitAttackers.Add(a.Id)
                     : !busy.Add(a.Id) || !busy.Add(b.Id)) ||
                 !(catalogue?.GroundRangeEnabled==true

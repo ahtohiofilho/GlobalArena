@@ -17,11 +17,30 @@ internal static class SuefSimultaneousGroundMovement
     internal static SuefSimultaneousGroundResult Resolve(IReadOnlyList<MilitaryUnitRuntimeState> opening,
         IReadOnlyList<SuefMilitaryMoveOrder> orders,int capacity,BaselineDiplomacyRuntimeState diplomacy)
     {
+        // Bands share geometry, but neither occupancy nor collision contacts.
+        // Partition only when submerged units exist; preserve the original
+        // surface resolution and canonical ordering otherwise.
+        if(opening.Any(u=>u.IsActiveSuefUnit && u.IsSubmerged))
+        {
+            var submerged=opening.Where(u=>u.IsSubmerged).ToArray();
+            var ids=submerged.Select(u=>u.Id).ToHashSet();
+            var surface=ResolveBand(opening.Where(u=>!u.IsSubmerged).ToArray(),
+                orders.Where(o=>!ids.Contains(o.Unit)).ToArray(),capacity,diplomacy);
+            var under=ResolveBand(submerged,orders.Where(o=>ids.Contains(o.Unit)).ToArray(),1,diplomacy);
+            return new(Array.AsReadOnly(surface.Accepted.Concat(under.Accepted).OrderBy(id=>id.Value).ToArray()),
+                Array.AsReadOnly(surface.Contacts.Concat(under.Contacts).OrderBy(c=>c.First.Value).ThenBy(c=>c.Second.Value).ToArray()));
+        }
+        return ResolveBand(opening,orders,capacity,diplomacy);
+    }
+
+    private static SuefSimultaneousGroundResult ResolveBand(IReadOnlyList<MilitaryUnitRuntimeState> opening,
+        IReadOnlyList<SuefMilitaryMoveOrder> orders,int capacity,BaselineDiplomacyRuntimeState diplomacy)
+    {
         var units=opening.Where(u=>u.IsActiveSuefUnit).ToDictionary(u=>u.Id);
         var requested=orders.ToDictionary(o=>o.Unit);
         foreach(var o in orders)
             if(!units.TryGetValue(o.Unit,out var u) || u.Owner!=o.Owner || u.TacticalTile!=o.Origin ||
-                o.Origin==o.Target || !(WarfareRuntimeState.IsGroundFamily(u.Family) || u.IsSurfaceWarship))
+                o.Origin==o.Target || !(WarfareRuntimeState.IsGroundFamily(u.Family) || u.IsPermanentNaval))
                 throw new InvalidOperationException("Require verified opening movement intent.");
         var incoming=orders.ToLookup(o=>o.Target);
         var edges=orders.ToLookup(o=>(o.Origin,o.Target));

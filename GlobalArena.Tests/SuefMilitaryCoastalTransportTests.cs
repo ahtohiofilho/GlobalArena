@@ -104,11 +104,14 @@ public sealed class SuefMilitaryCoastalTransportTests
             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U)),
             new SuefMilitaryUnitDefinition(2U,SuefIndustrialFamily.Naval,1UL,1UL,
                 new[]{new SuefMilitaryUnitNeed(coast.OriginCrop,500_000UL)},
-                new SuefMilitaryTacticalProfile(SuefMilitaryDomain.SurfaceNaval,SuefMilitaryDomain.SurfaceNaval,20U,10U,1U,2U))},
+                new SuefMilitaryTacticalProfile(SuefMilitaryDomain.SurfaceNaval,SuefMilitaryDomain.SurfaceNaval,20U,10U,1U,2U)),
+            new SuefMilitaryUnitDefinition(3U,SuefIndustrialFamily.Naval,1UL,1UL,
+                new[]{new SuefMilitaryUnitNeed(coast.OriginCrop,500_000UL)},
+                new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Submarine,SuefMilitaryDomain.SurfaceNaval|SuefMilitaryDomain.Submarine,20U,10U,1U,2U))},
             new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),groundEffortUnitsPerTurn:1U,
             simultaneousGroundMovement:true,coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U),persistentEmbarkation:true,
             combat:navalEnabled?new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true):null,
-            simultaneousCombat:navalEnabled,groundRangeEnabled:navalEnabled,surfaceNavalEnabled:navalEnabled);
+            simultaneousCombat:navalEnabled,groundRangeEnabled:navalEnabled,surfaceNavalEnabled:navalEnabled,submarineEnabled:navalEnabled);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -187,11 +190,27 @@ public sealed class SuefMilitaryCoastalTransportTests
                 bought.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled-yard.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled);
             Assert.Throws<InvalidOperationException>(()=>seaSession.Advance(moves,militaryMoves:new[]{
                 new SuefMilitaryMoveOrder(owner,ship.Id,water,target)}));
+            var subPurchase=new SuefMilitaryPurchaseOrder(owner,origin,Province(origin),3U);
+            var flotilla=seaSession.Advance(moves,militaryPurchases:new[]{subPurchase});
+            var submarine=Assert.Single(flotilla.State.Warfare.Units,u=>u.IsSubmerged);
+            Assert.Equal(water,submarine.TacticalTile!.Value);
+            Assert.Equal(water,flotilla.State.Warfare.Units.Single(u=>u.Id==ship.Id).TacticalTile!.Value);
+            Assert.Equal(origin,submarine.SupplyTile);
+            Assert.True(submarine.IsPermanentNaval);Assert.False(submarine.IsSurfaceWarship);
+            Assert.Equal(67U,flotilla.Hash.FormatVersion);
+            Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),
+                flotilla.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled-bought.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled);
+            Assert.Throws<InvalidOperationException>(()=>seaSession.Advance(moves,militaryPurchases:new[]{subPurchase}));
+            Assert.Same(flotilla.State,seaSession.Current);
             using var fleetArchive=new MemoryStream();SuefEconomicReplayArchive.Write(fleetArchive,seaSession);fleetArchive.Position=0;
             var fleetReplay=SuefEconomicReplayArchive.Read(fleetArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
             var cruise=new SuefMilitaryMoveOrder(owner,ship.Id,water,nextWater);
-            var cruising=seaSession.Advance(moves,militaryMoves:new[]{cruise});
-            Assert.Equal(cruising.Hash,fleetReplay.Advance(moves,militaryMoves:new[]{cruise}).Hash);
+            var dive=new SuefMilitaryMoveOrder(owner,submarine.Id,water,nextWater);
+            var cruising=seaSession.Advance(moves,militaryMoves:new[]{cruise,dive});
+            Assert.Equal(cruising.Hash,fleetReplay.Advance(moves,militaryMoves:new[]{dive,cruise}).Hash);
+            var submerged=cruising.State.Warfare.Units.Single(u=>u.Id==submarine.Id);
+            Assert.True(submerged.IsSubmerged);Assert.Equal(nextWater,submerged.TacticalTile!.Value);
+            Assert.Equal(origin,Assert.Single(cruising.Witness.MilitaryDemand,d=>d.Unit==submarine.Id).Node);
             Assert.Equal(nextWater,cruising.State.Warfare.Units.Single(u=>u.Id==ship.Id).TacticalTile!.Value);
             Assert.Equal(origin,Assert.Single(cruising.Witness.MilitaryDemand,d=>d.Unit==ship.Id).Node);
             Assert.DoesNotContain(SuefMilitaryTerritorialControl.Read(cruising.State),c=>c.Tile==nextWater);
