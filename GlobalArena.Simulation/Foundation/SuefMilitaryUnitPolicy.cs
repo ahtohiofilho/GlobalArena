@@ -21,9 +21,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal SuefCapitalDegradationResponse.Inertia? LossInertia {get;}
     internal uint? GroundEffortUnitsPerTurn {get;}
     internal bool HasTacticalProfiles {get;}
+    internal int GroundCapacity {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -42,6 +43,10 @@ internal sealed class SuefMilitaryUnitPolicy
         HasTacticalProfiles=rows.Any(d=>d.TacticalProfile is not null);
         if(HasTacticalProfiles && rows.Any(d=>d.TacticalProfile is null))
             throw new ArgumentException("An explicit tactical catalogue requires a profile for every type.");
+        if(groundCapacity is <1 or >WarfareRuntimeState.MaxExperimentalGroundCapacity ||
+            (groundCapacity>1 && !HasTacticalProfiles))
+            throw new ArgumentException("Expanded ground capacity requires an explicit tactical catalogue and a bounded value.");
+        GroundCapacity=groundCapacity;
         Definitions=Array.AsReadOnly(rows.OrderBy(d=>d.Id).Select(d=>d with {
             Needs=Array.AsReadOnly(d.Needs.OrderBy(n=>n.Item.Value).ToArray())}).ToArray());
         _types=Definitions.ToDictionary(d=>d.Id);
@@ -84,7 +89,7 @@ internal sealed class SuefMilitaryUnitPolicy
             if(type.TacticalProfile is { } profile && (profile.Domain!=SuefMilitaryDomain.Land ||
                 type.Family is not (SuefIndustrialFamily.Infantry or SuefIndustrialFamily.HeavyLand)))
                 throw new InvalidOperationException("Explicit non-ground deployment awaits verified domain placement.");
-            fork.ApplyVerifiedMilitaryPurchase(o.Owner,o.Node,o.Province,type.Id,type.Family,type.PriceMoneyMicro);
+            fork.ApplyVerifiedMilitaryPurchase(o.Owner,o.Node,o.Province,type.Id,type.Family,type.PriceMoneyMicro,GroundCapacity);
         }
     }
 
@@ -92,12 +97,17 @@ internal sealed class SuefMilitaryUnitPolicy
     // administrative province even when the tile belongs to multiple boards.
     // The same immutable opening rows drive native demand and receipt attribution.
     internal IReadOnlyList<SuefMilitaryUnitDemand> Project(WorldState opening)
-        =>Array.AsReadOnly(opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).SelectMany(u=>
+    {
+        var active=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToArray();
+        if(active.GroupBy(u=>u.TacticalTile).Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,GroundCapacity)))
+            throw new InvalidOperationException("Opening military occupancy differs from configured capacity.");
+        return Array.AsReadOnly(active.SelectMany(u=>
         {
             var type=DefinitionFor(u);
             return type.Needs.Select(n=>new SuefMilitaryUnitDemand(u.Id,u.Owner,u.TacticalTile!.Value,
                 u.StrategicCellId,n.Item,n.PerTurnMicro));
         }).ToArray());
+    }
 
     // Each order is one completed crossing during the opening cycle.
     // Transit stays attributed to the origin, as in the civilian calendar;
@@ -109,18 +119,30 @@ internal sealed class SuefMilitaryUnitPolicy
         if(!GroundEffortUnitsPerTurn.HasValue)
             throw new InvalidOperationException("Military ground movement disabled.");
         if(orders.Any(o=>o is null) || orders.Select(o=>o.Unit).Distinct().Count()!=orders.Count ||
-            orders.Select(o=>o.Target).Distinct().Count()!=orders.Count)
+            (GroundCapacity==1 && orders.Select(o=>o.Target).Distinct().Count()!=orders.Count))
             throw new ArgumentException("Require one move per unit and distinct targets.");
         var units=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToDictionary(u=>u.Id);
-        var occupied=units.Values.Select(u=>u.TacticalTile!.Value).ToHashSet();
+        // Reserve all arrivals against the post-purchase opening positions.
+        // No departure frees a slot until next cycle. This preserves the
+        // conservative movement contract and removes order-dependent admission.
+        var reserved=fork.Current.Warfare.Units.Where(u=>u.IsActiveSuefUnit)
+            .GroupBy(u=>u.TacticalTile!.Value).ToDictionary(g=>g.Key,g=>g.ToList());
         var moved=new Dictionary<MilitaryUnitId,(MilitaryUnitRuntimeState Unit,ulong Duration)>();
         foreach(var o in orders)
         {
             if(!units.TryGetValue(o.Unit,out var unit) || unit.Owner!=o.Owner || unit.TacticalTile!=o.Origin ||
-                occupied.Contains(o.Target))
-                throw new InvalidOperationException("Require an opening unit and an unoccupied opening destination.");
+                o.Target==o.Origin)
+                throw new InvalidOperationException("Require an opening unit and distinct destination.");
+            if(!reserved.TryGetValue(o.Target,out var slot))reserved.Add(o.Target,slot=new());
+            if(!WarfareRuntimeState.CanAdmitTacticalSlot(slot,o.Owner,unit.Family,GroundCapacity))
+                throw new InvalidOperationException("Opening destination lacks compatible capacity.");
+            slot.Add(unit);
+        }
+        foreach(var o in orders)
+        {
+            var unit=units[o.Unit];
             uint speed=GroundSpeedFor(unit);
-            var step=fork.ApplyVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target);
+            var step=fork.ApplyVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target,GroundCapacity);
             ulong duration=new SuefPhysicalCalendarPolicy(speed).DurationMicro(step.Effort);
             if(duration>1_000_000UL)throw new InvalidOperationException("Cross-cycle military travel not yet admitted.");
             moved.Add(o.Unit,(step.Moved,duration));
@@ -233,6 +255,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(GroundCapacity>1){w.Write("GA-SUEF-GROUND-CAPACITY-V1");w.Write(GroundCapacity);}
         if(HasTacticalProfiles)w.Write("GA-SUEF-TACTICAL-CATALOGUE-V1");
         w.Write(Combat?.InfrastructureDamageMicro.HasValue==true?"GA-SUEF-INDEPENDENT-MILITARY-V7":
             Combat?.UseRuntimeDiplomacy==true?"GA-SUEF-INDEPENDENT-MILITARY-V6":
