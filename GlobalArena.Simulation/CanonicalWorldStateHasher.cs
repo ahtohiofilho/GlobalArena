@@ -80,6 +80,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint SuefIndependentMilitaryFormatVersion = 64U;
     public const uint SuefMilitaryIntegrityFormatVersion = 65U;
     public const uint SuefMilitaryEmbarkationFormatVersion = 66U;
+    public const uint SuefMilitarySubmergedFormatVersion = 67U;
 
     private static readonly byte[] Magic =
     {
@@ -200,6 +201,7 @@ public sealed class CanonicalWorldStateHasher
         if(independent.Any(u=>u.IntegrityMicro!=MilitaryUnitRuntimeState.FullIntegrityMicro || !u.IntegrityResidual.IsZero))
             wireVersion=SuefMilitaryIntegrityFormatVersion;
         if(independent.Any(u=>u.IsAtSea))wireVersion=SuefMilitaryEmbarkationFormatVersion;
+        if(independent.Any(u=>u.IsSubmerged))wireVersion=SuefMilitarySubmergedFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -646,7 +648,7 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt32(hash, checked((uint)project.Edge.FineGoldbergParameters.M));
                 AppendUInt32(hash, checked((uint)project.Edge.FineGoldbergParameters.N));
                 AppendUInt64(hash, project.Edge.FineStrategicEdgeId.Value);
-                if (wireVersion is SuefRiverBankConstructionFormatVersion or SuefProductiveConstructionFormatVersion or SuefNutritionFormatVersion or SuefCapitalTrackingFormatVersion or SuefMaintenanceSettlementFormatVersion or SuefSignedMaintenanceSettlementFormatVersion or SuefElectricalCapitalFormatVersion or SuefIndustrialCapitalFormatVersion or SuefIndustrialLossFormatVersion or SuefIndependentMilitaryFormatVersion or SuefMilitaryIntegrityFormatVersion or SuefMilitaryEmbarkationFormatVersion)
+                if (wireVersion is SuefRiverBankConstructionFormatVersion or SuefProductiveConstructionFormatVersion or SuefNutritionFormatVersion or SuefCapitalTrackingFormatVersion or SuefMaintenanceSettlementFormatVersion or SuefSignedMaintenanceSettlementFormatVersion or SuefElectricalCapitalFormatVersion or SuefIndustrialCapitalFormatVersion or SuefIndustrialLossFormatVersion or SuefIndependentMilitaryFormatVersion or SuefMilitaryIntegrityFormatVersion or SuefMilitaryEmbarkationFormatVersion or SuefMilitarySubmergedFormatVersion)
                     AppendUInt64(hash,project.SuefRiverBank?.Value ?? 0UL);
                 AppendUInt64(hash, project.Investor.Value);
                 AppendUInt64(hash, project.FundedMoneyMicro);
@@ -1053,7 +1055,7 @@ public sealed class CanonicalWorldStateHasher
             foreach(var account in worldState.Treasury.Accounts)
             {
                 AppendUInt64(hash,account.Civilization.Value);
-                if(wireVersion is SuefSignedMaintenanceSettlementFormatVersion or SuefElectricalCapitalFormatVersion or SuefIndustrialCapitalFormatVersion or SuefIndustrialLossFormatVersion or SuefIndependentMilitaryFormatVersion or SuefMilitaryIntegrityFormatVersion or SuefMilitaryEmbarkationFormatVersion)
+                if(wireVersion is SuefSignedMaintenanceSettlementFormatVersion or SuefElectricalCapitalFormatVersion or SuefIndustrialCapitalFormatVersion or SuefIndustrialLossFormatVersion or SuefIndependentMilitaryFormatVersion or SuefMilitaryIntegrityFormatVersion or SuefMilitaryEmbarkationFormatVersion or SuefMilitarySubmergedFormatVersion)
                 {
                     AppendUInt32(hash,account.CashScaled.Sign<0?1U:0U);
                     AppendNonnegativeBigInteger(hash,BigInteger.Abs(account.CashScaled));
@@ -1135,7 +1137,7 @@ public sealed class CanonicalWorldStateHasher
             }
         }
 
-        if(wireVersion is SuefIndustrialLossFormatVersion or SuefIndependentMilitaryFormatVersion or SuefMilitaryIntegrityFormatVersion or SuefMilitaryEmbarkationFormatVersion)
+        if(wireVersion is SuefIndustrialLossFormatVersion or SuefIndependentMilitaryFormatVersion or SuefMilitaryIntegrityFormatVersion or SuefMilitaryEmbarkationFormatVersion or SuefMilitarySubmergedFormatVersion)
         {
             AppendUInt32(hash,79U);
             AppendUInt32(hash,checked((uint)worldState.Treasury.SuefIndustrialProjects.Count));
@@ -1151,13 +1153,13 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt64(hash,u.TacticalTile!.Value.FineStrategicCellId.Value);AppendUInt64(hash,u.AcquisitionMoneyMicro);}
             foreach(var a in worldState.Treasury.Accounts)AppendNonnegativeBigInteger(hash,a.TotalSuefMilitaryPurchaseDebitsScaled);
         }
-        if(wireVersion is SuefMilitaryIntegrityFormatVersion or SuefMilitaryEmbarkationFormatVersion)
+        if(wireVersion is SuefMilitaryIntegrityFormatVersion or SuefMilitaryEmbarkationFormatVersion or SuefMilitarySubmergedFormatVersion)
         {
             AppendUInt32(hash,82U);AppendUInt32(hash,checked((uint)independent.Length));
             foreach(var u in independent)
             {AppendUInt64(hash,u.Id.Value);AppendUInt64(hash,u.IntegrityMicro);AppendNonnegativeBigInteger(hash,u.IntegrityResidual);}
         }
-        if(wireVersion==SuefMilitaryEmbarkationFormatVersion)
+        if(wireVersion is SuefMilitaryEmbarkationFormatVersion or SuefMilitarySubmergedFormatVersion)
         {
             var embarked=independent.Where(u=>u.IsAtSea).ToArray();
             AppendUInt32(hash,83U);AppendUInt32(hash,checked((uint)embarked.Length));
@@ -1166,6 +1168,7 @@ public sealed class CanonicalWorldStateHasher
                 var embarkation=u.Embarkation!;
                 AppendUInt64(hash,u.Id.Value);AppendUInt64(hash,embarkation.Port.FineStrategicCellId.Value);
                 AppendUInt64(hash,embarkation.LaunchCapitalMicro);
+                if(wireVersion==SuefMilitarySubmergedFormatVersion)AppendUInt32(hash,embarkation.Submerged?1U:0U);
             }
         }
         var digest =
