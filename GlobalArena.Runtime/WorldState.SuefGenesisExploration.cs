@@ -367,7 +367,7 @@ public sealed partial class WorldState
         {
             var unit=Current.Warfare.Units.SingleOrDefault(u=>u.Id==id);
             if(unit is null || !unit.IsActiveSuefUnit || unit.Owner!=owner || unit.TacticalTile!=origin ||
-                !WarfareRuntimeState.IsGroundFamily(unit.Family) || target==origin)
+                !WarfareRuntimeState.IsGroundFamily(unit.Family) || unit.IsEmbarked || target==origin)
                 throw new InvalidOperationException("Require own active land unit and distinct target.");
             var crossing=KnownLand(owner).Crossings.SingleOrDefault(c=>(c.A==origin && c.B==target)||(c.B==origin && c.A==target));
             if(!crossing.Edge.IsValid)
@@ -394,6 +394,54 @@ public sealed partial class WorldState
             return (effort.Value,moved);
         }
 
+        internal bool IsKnownMilitaryOcean(CivilizationId owner,PhysicalTacticalTileId tile)
+        {
+            var surface=_geography.Surface;
+            var topology=surface.Source.World.PhysicalTopology;
+            return tile.IsValid && tile.FineGoldbergParameters==topology.Parameters &&
+                tile.FineStrategicCellId.Value<=(ulong)topology.Cells.Count &&
+                Knowledge(owner).KnownTiles.Contains(tile) &&
+                surface.SurfaceAt(tile.FineStrategicCellId)==FoundationFineSurfaceKind.OpenWater &&
+                !surface.IsProposedLake(tile.FineStrategicCellId);
+        }
+
+        // A temporary transport is represented by its passenger's actual
+        // water position, launch anchor and frozen launch quality.
+        internal (ulong PortCapital,MilitaryUnitRuntimeState Moved) PreviewVerifiedMilitaryMaritimeStep(
+            CivilizationId owner,MilitaryUnitId id,PhysicalTacticalTileId origin,PhysicalTacticalTileId target)
+        {
+            var unit=Current.Warfare.Units.SingleOrDefault(u=>u.Id==id);
+            var surface=_geography.Surface;
+            var topology=surface.Source.World.PhysicalTopology;
+            if(unit is null || !unit.IsActiveSuefUnit || unit.Owner!=owner || unit.TacticalTile!=origin ||
+                !WarfareRuntimeState.IsGroundFamily(unit.Family) || !target.IsValid ||
+                target.FineGoldbergParameters!=topology.Parameters ||
+                target.FineStrategicCellId.Value>(ulong)topology.Cells.Count ||
+                !topology.Cells[checked((int)origin.FineStrategicCellId.Value-1)].AdjacentCellIds.Contains(target.FineStrategicCellId))
+                throw new InvalidOperationException("Require an active own unit and adjacent maritime step.");
+            bool water=IsKnownMilitaryOcean(owner,target);
+            if(unit.Embarkation is { } embarkation)
+            {
+                if(!IsKnownMilitaryOcean(owner,origin))
+                    throw new InvalidOperationException("Embarked origin must be known ocean.");
+                if(water)return (embarkation.LaunchCapitalMicro,unit.WithVerifiedPosition(target,unit.StrategicCellId,embarkation));
+                if(!KnownLand(owner).Land.Contains(target))
+                    throw new InvalidOperationException("Landing requires known land or sailing requires known ocean.");
+                return (embarkation.LaunchCapitalMicro,unit.WithVerifiedPosition(target,
+                    RegionAfterKnownStep(unit.StrategicCellId,target.FineStrategicCellId)));
+            }
+            if(!water || !KnownLand(owner).Land.Contains(origin))
+                throw new InvalidOperationException("Embarkation requires known land and open ocean.");
+            var edgeId=topology.Cells[checked((int)origin.FineStrategicCellId.Value-1)].IncidentEdgeIds
+                .Single(e=>topology.Edges[checked((int)e.Value-1)].IncidentCellIds.Contains(target.FineStrategicCellId));
+            var edge=new PhysicalTacticalEdgeId(topology.Parameters,edgeId);
+            ulong gross=Current.Constructions.Projects.Where(p=>p.Investor==owner && p.IsActivated &&
+                !p.SuefRiverBank.HasValue && p.Edge==edge).Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro));
+            ulong capital=Current.SuefCapitalTracking?.Read(new(owner,null,edge,null),gross).SurvivingMoneyMicro??gross;
+            if(capital==0UL)throw new InvalidOperationException("Embarkation requires surviving own port on the launch crossing.");
+            return (capital,unit.WithVerifiedPosition(target,unit.StrategicCellId,new(origin,capital)));
+        }
+
         // First bounded maritime transport: one known ocean tile between
         // two land sites. The launching port is commissioned, owned and
         // surviving; the landing shore may be natural. No ship is spawned.
@@ -404,7 +452,7 @@ public sealed partial class WorldState
             var surface=_geography.Surface;
             var topology=surface.Source.World.PhysicalTopology;
             if(unit is null || !unit.IsActiveSuefUnit || unit.Owner!=owner || unit.TacticalTile!=origin ||
-                !WarfareRuntimeState.IsGroundFamily(unit.Family) || target==origin ||
+                !WarfareRuntimeState.IsGroundFamily(unit.Family) || unit.IsEmbarked || target==origin ||
                 !target.IsValid || target.FineGoldbergParameters!=topology.Parameters ||
                 surface.SurfaceAt(origin.FineStrategicCellId)!=FoundationFineSurfaceKind.Land ||
                 surface.SurfaceAt(target.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)
@@ -434,7 +482,7 @@ public sealed partial class WorldState
         // Trusted preview results, published atomically so a valid swap or
         // rotation never creates an invalid intermediate occupancy.
         internal void PublishVerifiedMilitaryMoves(IReadOnlyList<MilitaryUnitRuntimeState> moves,int groundCapacity,
-            IReadOnlySet<MilitaryUnitId>? coastalMoves=null)
+            IReadOnlySet<MilitaryUnitId>? coastalMoves=null,IReadOnlySet<MilitaryUnitId>? maritimeMoves=null)
         {
             if(moves.Count==0)return;
             var byId=moves.ToDictionary(u=>u.Id);
@@ -445,10 +493,12 @@ public sealed partial class WorldState
                     !MilitaryUnitRuntimeState.MatchesVerifiedRelocation(before,moved) ||
                     !before.TacticalTile.HasValue || !moved.TacticalTile.HasValue)
                     throw new InvalidOperationException("Require verified relocation of an opening unit.");
-                var expected=coastalMoves?.Contains(moved.Id)==true
+                var expected=maritimeMoves?.Contains(moved.Id)==true
+                    ? PreviewVerifiedMilitaryMaritimeStep(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved
+                    : coastalMoves?.Contains(moved.Id)==true
                     ? PreviewVerifiedMilitaryCoastalMove(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved
                     : PreviewVerifiedMilitaryMove(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved;
-                if(expected.StrategicCellId!=moved.StrategicCellId)
+                if(expected.StrategicCellId!=moved.StrategicCellId || expected.Embarkation!=moved.Embarkation)
                     throw new InvalidOperationException("Military relocation province differs from verified crossing.");
             }
             var next=Current.Warfare.Units.Select(u=>byId.GetValueOrDefault(u.Id,u)).ToArray();
