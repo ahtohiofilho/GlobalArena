@@ -20,13 +20,15 @@ internal sealed class SuefMilitaryUnitPolicy
     private readonly IReadOnlyDictionary<uint,SuefMilitaryUnitDefinition> _types;
     internal SuefCapitalDegradationResponse.Inertia? LossInertia {get;}
     internal uint? GroundEffortUnitsPerTurn {get;}
+    internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
         if(groundEffortUnitsPerTurn==0U)throw new ArgumentException("Explicit military movement speed must be positive.");
         GroundEffortUnitsPerTurn=groundEffortUnitsPerTurn;
+        Combat=combat;
         LossInertia=lossInertia;
         ArgumentNullException.ThrowIfNull(definitions);
         var rows=definitions.ToArray();
@@ -198,9 +200,11 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
-        w.Write(GroundEffortUnitsPerTurn.HasValue?"GA-SUEF-INDEPENDENT-MILITARY-V4":
+        w.Write(Combat is not null?"GA-SUEF-INDEPENDENT-MILITARY-V5":
+            GroundEffortUnitsPerTurn.HasValue?"GA-SUEF-INDEPENDENT-MILITARY-V4":
             LossInertia is null?"GA-SUEF-INDEPENDENT-MILITARY-V2":"GA-SUEF-INDEPENDENT-MILITARY-V3");
-        if(GroundEffortUnitsPerTurn is { } speed){w.Write(speed);w.Write(LossInertia is not null);}
+        if(Combat is not null){w.Write(GroundEffortUnitsPerTurn.HasValue);w.Write(LossInertia is not null);Combat.WriteIdentity(w);}
+        if(GroundEffortUnitsPerTurn is { } speed){w.Write(speed);if(Combat is null)w.Write(LossInertia is not null);}
         if(LossInertia is { } inertia){w.Write(inertia.Numerator);w.Write(inertia.Denominator);}
         w.Write(Definitions.Count);
         foreach(var d in Definitions)
