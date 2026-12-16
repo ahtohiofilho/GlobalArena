@@ -49,7 +49,7 @@ public sealed class SuefIndustrialNativeTurnTests
             primaryProduction:game.Session.CurrentProvider.PrimaryProduction,purchasedGrowth:rules.Growth,
             inventoryDemand:rules.InventoryDemand,capitalTrackingInertiaDenominator:loss.Inertia.Denominator,
             capitalLossPreviewPolicy:loss,settleExperimentalMaintenance:true,territorialProduction:territorial,
-            electrical:energy,industrialWorkMoneyMicro:2UL,industrialMaintenance:maintenance,industrialEffects:effectsEnabled?effects:null);
+            electrical:energy,industrialWorkMoneyMicro:2UL,industrialMaintenance:maintenance,industrialEffects:effectsEnabled?effects:null,mobilizationCapitalMicro:military?2UL:null);
         var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
         var moves=Array.Empty<SuefFounderStep>();
         var order=new SuefIndustrialFundingOrder(owner,node,family,3UL);
@@ -75,7 +75,12 @@ public sealed class SuefIndustrialNativeTurnTests
         }
         var pending=player is null?session.Advance(moves,industrialFunding:new[]{order},industrialWork:new[]{work}):
             player.AdvanceWithMilitaryIndustryOrders(new[]{order},new[]{work}).Publication;
-        if(player is not null)Assert.Empty(player.MilitaryIndustryCapacity());
+        if(player is not null)
+        {
+            Assert.Empty(player.MilitaryIndustryCapacity());
+            Assert.Throws<InvalidOperationException>(()=>player.AdvanceWithMobilization(second.Id,family));
+            Assert.Same(pending.State,session.Current);
+        }
         var project=Assert.Single(pending.State.Treasury.SuefIndustrialProjects);
         Assert.False(project.Activated);
         Assert.DoesNotContain(pending.Sustainability!.Materials,m=>m.Asset.Industry.HasValue);
@@ -94,6 +99,37 @@ public sealed class SuefIndustrialNativeTurnTests
         {
             var capacity=Assert.Single(player.MilitaryIndustryCapacity());
             Assert.Equal(family,capacity.Family);Assert.Equal(new BigInteger(3),capacity.SurvivingMoneyMicro);
+            // Independent continuation of the actual commissioned opening,
+            // leaving the existing construction/maintenance fixture intact.
+            using var beforeMobilization=new MemoryStream();
+            SuefEconomicReplayArchive.Write(beforeMobilization,session);beforeMobilization.Position=0;
+            var militarySession=SuefEconomicReplayArchive.Read(beforeMobilization,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            var militaryPlayer=new SuefPlayerSession(militarySession,owner,Array.Empty<SuefAiGrowthRequest>());
+            var opening=militarySession.Current;
+            Assert.Throws<InvalidOperationException>(()=>militaryPlayer.AdvanceWithMobilization(second.Id,SuefIndustrialFamily.HeavyLand));
+            Assert.Same(opening,militarySession.Current);
+            var mobilized=militaryPlayer.AdvanceWithMobilization(second.Id,family).Publication;
+            var unit=Assert.Single(militaryPlayer.OwnMilitaryUnits());
+            Assert.Equal(second.Id,unit.Personnel!.Value);
+            Assert.Equal(family,unit.Family!.Value);
+            Assert.Equal(node,unit.TacticalTile!.Value);
+            Assert.Equal(opening.Workers.Workers.Count,mobilized.State.Workers.Workers.Count);
+            Assert.Equal(PhysicalWorkerActivity.Military,mobilized.State.Workers.Workers.Single(w=>w.Id==second.Id).Activity);
+            Assert.Equal(PhysicalWorkerActivity.Military,Assert.Single(mobilized.Witness.Timeline,s=>s.Worker==second.Id).Activity);
+            Assert.Equal(1300UL,Assert.Single(mobilized.Witness.Electrical!.Close.Receipts).Demand.Demand.RequestedMicro);
+            Assert.Equal(CanonicalWorldStateHasher.SuefMobilizationFormatVersion,mobilized.Hash.FormatVersion);
+            Assert.Throws<InvalidOperationException>(()=>militaryPlayer.AdvanceWithMobilization(founder.Id,family));
+            Assert.Same(mobilized.State,militarySession.Current);
+            var sustained=militaryPlayer.AdvanceWithReceipt().Publication;
+            Assert.Single(sustained.State.Warfare.Units);
+            using var militaryArchive=new MemoryStream();
+            SuefEconomicReplayArchive.Write(militaryArchive,militarySession);militaryArchive.Position=0;
+            var replay=SuefEconomicReplayArchive.Read(militaryArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            Assert.Equal(sustained.Hash,replay.LatestAccepted!.Hash);
+            var replayUnit=Assert.Single(replay.Current.Warfare.Units);
+            Assert.Equal(unit.Personnel,replayUnit.Personnel);Assert.Equal(unit.Family,replayUnit.Family);
+            Assert.Equal(unit.TacticalTile,replayUnit.TacticalTile);
+            Assert.Equal(militaryPlayer.AdvanceWithReceipt().Publication.Hash,replay.Advance(moves).Hash);
         }
         Assert.True(Assert.Single(commissioned.State.Treasury.SuefIndustrialProjects).Activated);
         Assert.Equal(pending.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled,

@@ -65,6 +65,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal ulong? IndustrialWorkMoneyMicro { get; }
     internal SuefIndustrialMaintenancePolicy? IndustrialMaintenance { get; }
     internal SuefIndustrialEffectsPolicy? IndustrialEffects { get; }
+    internal ulong? MobilizationCapitalMicro {get;}
     internal long? LocalNutritionAllocationBudget { get; }
     internal FoundationTerritorialProjection? TerritorialProduction { get; }
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
@@ -87,7 +88,7 @@ internal sealed class SuefBoundNaturalLogistics
         SuefCapitalLossPreviewPolicy? capitalLossPreviewPolicy=null,bool settleExperimentalMaintenance=false,
         long? localNutritionAllocationBudget=null,FoundationTerritorialProjection? territorialProduction=null,
         SuefElectricalPolicy? electrical=null,ulong? industrialWorkMoneyMicro=null,
-        SuefIndustrialMaintenancePolicy? industrialMaintenance=null,SuefIndustrialEffectsPolicy? industrialEffects=null)
+        SuefIndustrialMaintenancePolicy? industrialMaintenance=null,SuefIndustrialEffectsPolicy? industrialEffects=null,ulong? mobilizationCapitalMicro=null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -182,6 +183,10 @@ internal sealed class SuefBoundNaturalLogistics
         if(industrialEffects is not null && (industrialMaintenance is null || territorialProduction is null))
             throw new ArgumentException("Industrial effects require verified maintenance.");
         IndustrialEffects=industrialEffects;
+        if(mobilizationCapitalMicro.HasValue && (mobilizationCapitalMicro.Value==0UL || industrialEffects is null ||
+            industrialMaintenance is null || !SuefIndustrialFamilies.Military.All(industrialMaintenance.Supports)))
+            throw new ArgumentException("Mobilization requires explicit positive capital and military maintenance.");
+        MobilizationCapitalMicro=mobilizationCapitalMicro;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -279,6 +284,7 @@ internal sealed class SuefBoundNaturalLogistics
         IndustrialWorkMoneyMicro=source.IndustrialWorkMoneyMicro;
         IndustrialMaintenance=source.IndustrialMaintenance;
         IndustrialEffects=source.IndustrialEffects;
+        MobilizationCapitalMicro=source.MobilizationCapitalMicro;
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _paidRates=terminals; _groundRates=ground;

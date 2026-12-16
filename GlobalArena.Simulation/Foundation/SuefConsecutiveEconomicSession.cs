@@ -429,7 +429,9 @@ internal sealed class SuefConsecutiveEconomicSession
         var factoryWork=industrialWork?.ToArray()??Array.Empty<SuefIndustrialWorkOrder>();
         bool hasEnergy=energyFunding.Length!=0 || energyWork.Length!=0;
         bool hasIndustry=factoryFunding.Length!=0 || factoryWork.Length!=0;
-        if(hasEnergy || hasIndustry)
+        // Existing stationary AI forecasts cannot handle a mobilized census.
+        // Defer rather than crash or invent a second economic close.
+        if(hasEnergy || hasIndustry || local.Any(o=>o.MilitaryFamily.HasValue) || opening.Warfare.Units.Any(u=>u.Personnel.HasValue))
         {
             // Explicit human construction gets the native collective slot;
             // do not discard an already-funded AI expansion commitment.

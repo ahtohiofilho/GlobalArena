@@ -169,7 +169,8 @@ internal sealed class SuefFirstEconomicPublication
         writer.Write(witness.ActivityOrders.Count);
         foreach(var order in witness.ActivityOrders)
         { writer.Write(order.Owner.Value); writer.Write(order.Worker.Value);
-          writer.Write(order.Node.FineStrategicCellId.Value); writer.Write((uint)order.Activity); }
+          writer.Write(order.Node.FineStrategicCellId.Value); writer.Write((uint)order.Activity);
+          if(effectiveProvider.MobilizationCapitalMicro.HasValue)writer.Write((uint)(order.MilitaryFamily??0)); }
         writer.Write(witness.ProductiveFunding.Count);
         foreach(var order in witness.ProductiveFunding)
         { writer.Write(order.Investor.Value); writer.Write(order.Target.Node.FineStrategicCellId.Value);

@@ -1552,6 +1552,20 @@ public sealed partial class WorldState
                     "Hashed physical transport references a foreign civilization.");
         }
 
+        var tacticalUnits=warfare.Units.Where(u=>u.Personnel.HasValue || u.Family.HasValue || u.TacticalTile.HasValue).ToArray();
+        if(tacticalUnits.Length!=0)
+        {
+            var census=workers.Workers.ToDictionary(w=>w.Id);
+            if(worldBinding?.IsSuefWorld!=true ||
+                tacticalUnits.Any(u=>u.Personnel is not { } person || u.Family is not { } family ||
+                    !SuefIndustrialFamilies.IsMilitary(family) || !u.TacticalTile.HasValue ||
+                    !census.TryGetValue(person,out var w) || w.Owner!=u.Owner ||
+                    w.Activity!=PhysicalWorkerActivity.Military || w.TacticalTileId!=u.TacticalTile ||
+                    w.CellId!=u.StrategicCellId) ||
+                tacticalUnits.Select(u=>u.Personnel).Distinct().Count()!=tacticalUnits.Length ||
+                tacticalUnits.Select(u=>u.TacticalTile).Distinct().Count()!=tacticalUnits.Length)
+                throw new InvalidOperationException("Require unique tactical military units backed by real personnel.");
+        }
         foreach (var unit in
             warfare.Units)
         {
