@@ -48,7 +48,7 @@ internal sealed class SuefMilitaryCombatPolicy
             throw new InvalidOperationException("Hostility must refer to the configured civilization roster.");
     }
 
-    private static bool Ground(MilitaryUnitRuntimeState u)=>u.IsActiveSuefUnit &&
+    private static bool Ground(MilitaryUnitRuntimeState u)=>u.IsActiveSuefUnit && !u.IsEmbarked &&
         u.TacticalTile.HasValue && u.Family is (SuefIndustrialFamily.Infantry or SuefIndustrialFamily.HeavyLand);
 
     // Validate from opening units, before purchases, movement or economy.

@@ -1553,11 +1553,13 @@ public sealed partial class WorldState
                     "Hashed physical transport references a foreign civilization.");
         }
 
-        var tacticalUnits=warfare.Units.Where(u=>u.UnitType!=0U || u.Family.HasValue || u.TacticalTile.HasValue || u.AcquisitionMoneyMicro!=0UL || u.IntegrityMicro!=MilitaryUnitRuntimeState.FullIntegrityMicro || !u.IntegrityResidual.IsZero).ToArray();
+        var tacticalUnits=warfare.Units.Where(u=>u.UnitType!=0U || u.Family.HasValue || u.TacticalTile.HasValue || u.Embarkation is not null || u.AcquisitionMoneyMicro!=0UL || u.IntegrityMicro!=MilitaryUnitRuntimeState.FullIntegrityMicro || !u.IntegrityResidual.IsZero).ToArray();
         if(tacticalUnits.Length!=0 && (worldBinding?.IsSuefWorld!=true ||
             tacticalUnits.Any(u=>u.UnitType==0U || u.Family is not { } f || !SuefIndustrialFamilies.IsMilitary(f) ||
                 u.TacticalTile is not { } t || !t.IsValid || t.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
                 t.FineStrategicCellId.Value>t.FineGoldbergParameters.StrategicCellCount || u.AcquisitionMoneyMicro==0UL ||
+                (u.Embarkation is { } e && (!WarfareRuntimeState.IsGroundFamily(f) || !e.Port.IsValid || e.Port==t ||
+                    e.Port.FineGoldbergParameters!=t.FineGoldbergParameters || e.LaunchCapitalMicro==0UL)) ||
                 u.IntegrityMicro>MilitaryUnitRuntimeState.FullIntegrityMicro || u.IntegrityResidual.Sign<0 ||
                 (u.IntegrityMicro==0UL && !u.IntegrityResidual.IsZero)) ||
             tacticalUnits.Where(u=>u.IsActiveSuefUnit).GroupBy(u=>u.TacticalTile)

@@ -21,6 +21,26 @@ public sealed class SuefMilitaryCoastalTransportTests
     }
 
     [Fact]
+    public void EmbarkedIntegrityTransitionPreservesFrozenLaunchIdentity()
+    {
+        var owner=new CivilizationId(1UL);
+        var province=new StrategicCellId(1UL);
+        var port=new PhysicalTacticalTileId(new GoldbergParameters(3,0),new StrategicCellId(1UL));
+        var water=new PhysicalTacticalTileId(port.FineGoldbergParameters,new StrategicCellId(2UL));
+        var unit=new MilitaryUnitRuntimeState(new MilitaryUnitId(1UL),owner,province)
+        {UnitType=1U,Family=SuefIndustrialFamily.Infantry,TacticalTile=port,AcquisitionMoneyMicro=1UL};
+        var embarked=unit.WithVerifiedPosition(water,province,new SuefMilitaryEmbarkation(port,1000UL));
+        var damaged=embarked.WithVerifiedIntegrity(500_000UL,System.Numerics.BigInteger.Zero);
+        Assert.Equal(embarked.Embarkation,damaged.Embarkation);
+        Assert.True(MilitaryUnitRuntimeState.MatchesVerifiedLoss(embarked,damaged));
+        Assert.False(MilitaryUnitRuntimeState.MatchesVerifiedLoss(unit,embarked));
+        Assert.Equal(port,damaged.SupplyTile);
+        var landed=damaged.WithVerifiedPosition(port,province);
+        Assert.False(landed.IsEmbarked);
+        Assert.Equal(500_000UL,landed.IntegrityMicro);
+    }
+
+    [Fact]
     public void KnownCoastalTransferRequiresOpeningPortAndReplaysWithoutVesselPurchase()
     {
         var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
@@ -38,18 +58,22 @@ public sealed class SuefMilitaryCoastalTransportTests
         var crops=Enumerable.Range(3,6).Select(i=>new CommodityId((uint)i)).ToArray();
         CommodityId? Crop(StrategicCellId id)=>crops.Where(c=>primary.Quote(Tile(id),PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput>2_000_000UL)
             .Select(c=>(CommodityId?)c).FirstOrDefault();
-        var coast=(from water in topology.Cells
-            let waterId=water.Id
+        var coast=(from seaCell in topology.Cells
+            let waterId=seaCell.Id
             where surface.SurfaceAt(waterId)==FoundationFineSurfaceKind.OpenWater && !surface.IsProposedLake(waterId)
-            from a in water.AdjacentCellIds
+            from a in seaCell.AdjacentCellIds
             where surface.SurfaceAt(a)==FoundationFineSurfaceKind.Land
-            from b in water.AdjacentCellIds
+            from b in seaCell.AdjacentCellIds
             where a!=b && surface.SurfaceAt(b)==FoundationFineSurfaceKind.Land &&
                 !topology.Cells[checked((int)a.Value-1)].AdjacentCellIds.Contains(b)
+            from neighborWaterId in seaCell.AdjacentCellIds
+            where surface.SurfaceAt(neighborWaterId)==FoundationFineSurfaceKind.OpenWater && !surface.IsProposedLake(neighborWaterId) &&
+                (topology.Cells[checked((int)a.Value-1)].AdjacentCellIds.Contains(neighborWaterId) ||
+                 topology.Cells[checked((int)b.Value-1)].AdjacentCellIds.Contains(neighborWaterId))
             let ac=Crop(a)
             let bc=Crop(b)
             where ac.HasValue && bc.HasValue
-            select (Water:waterId,Origin:a,Target:b,OriginCrop:ac!.Value,TargetCrop:bc!.Value)).First();
+            select (Water:waterId,NextWater:neighborWaterId,Origin:a,Target:b,OriginCrop:ac!.Value,TargetCrop:bc!.Value)).First();
         var origin=Tile(coast.Origin);var target=Tile(coast.Target);
         StrategicCellId Province(PhysicalTacticalTileId tile)=>game.Geography.Boards.OrderBy(b=>b.Key.Value)
             .First(b=>b.Value.Contains(tile.FineStrategicCellId)).Key;
@@ -77,7 +101,7 @@ public sealed class SuefMilitaryCoastalTransportTests
             new[]{new SuefMilitaryUnitNeed(coast.OriginCrop,500_000UL)},
             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},
             new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),groundEffortUnitsPerTurn:1U,
-            simultaneousGroundMovement:true,coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U));
+            simultaneousGroundMovement:true,coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U),persistentEmbarkation:true);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -98,6 +122,48 @@ public sealed class SuefMilitaryCoastalTransportTests
         Assert.True(Assert.Single(port.State.Constructions.Projects).IsActivated);
         using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
         var replay=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+        // Independent branch exercises actual water occupancy, stationary
+        // supply, sailing, natural landing and replay of embarked hashes.
+        archive.Position=0;
+        var seaSession=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var water=Tile(coast.Water);var nextWater=Tile(coast.NextWater);
+        var launch=seaSession.Advance(moves,militaryMoves:new[]{transfer with {Target=water}});
+        var passenger=Assert.Single(launch.State.Warfare.Units);
+        Assert.True(passenger.IsEmbarked);
+        Assert.Equal(water,passenger.TacticalTile!.Value);
+        Assert.Equal(origin,passenger.SupplyTile);
+        Assert.Equal(Province(origin),passenger.StrategicCellId);
+        Assert.Equal(66U,launch.Hash.FormatVersion);
+        Assert.Empty(SuefMilitaryTerritorialControl.Read(launch.State));
+        Assert.Equal(origin,Assert.Single(launch.Witness.MilitaryDemand).Node);
+        Assert.Equal(500_000UL,Assert.Single(launch.Witness.MilitaryDemand).DemandMicro);
+        var waiting=seaSession.Advance(moves);
+        Assert.Equal(passenger.Embarkation,Assert.Single(waiting.State.Warfare.Units).Embarkation);
+        Assert.Equal(origin,Assert.Single(waiting.Witness.MilitaryDemand).Node);
+        using var seaArchive=new MemoryStream();SuefEconomicReplayArchive.Write(seaArchive,seaSession);seaArchive.Position=0;
+        var seaReplay=SuefEconomicReplayArchive.Read(seaArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+        Assert.Equal(waiting.Hash,seaReplay.LatestAccepted!.Hash);
+        var sail=transfer with {Origin=water,Target=nextWater};
+        var sailed=seaSession.Advance(moves,militaryMoves:new[]{sail});
+        Assert.Equal(sailed.Hash,seaReplay.Advance(moves,militaryMoves:new[]{sail}).Hash);
+        Assert.Equal(nextWater,Assert.Single(sailed.State.Warfare.Units).TacticalTile!.Value);
+        Assert.Equal(passenger.Embarkation,Assert.Single(sailed.State.Warfare.Units).Embarkation);
+        Assert.Equal(origin,Assert.Single(sailed.Witness.MilitaryDemand).Node);
+        var back=sail with {Origin=nextWater,Target=water};
+        Assert.Equal(seaSession.Advance(moves,militaryMoves:new[]{back}).Hash,
+            seaReplay.Advance(moves,militaryMoves:new[]{back}).Hash);
+        var land=transfer with {Origin=water};
+        var landed=seaSession.Advance(moves,militaryMoves:new[]{land});
+        Assert.Equal(landed.Hash,seaReplay.Advance(moves,militaryMoves:new[]{land}).Hash);
+        var disembarked=Assert.Single(landed.State.Warfare.Units);
+        Assert.False(disembarked.IsEmbarked);
+        Assert.Equal(target,disembarked.TacticalTile!.Value);
+        Assert.Equal(target,disembarked.SupplyTile);
+        Assert.Equal(500_000UL,landed.Witness.MilitaryDemand.Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro)));
+        Assert.Equal(target,Assert.Single(SuefMilitaryTerritorialControl.Read(landed.State)).Tile);
+        Assert.Equal(port.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled,
+            landed.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled);
+
         var result=session.Advance(moves,militaryMoves:new[]{transfer});
         Assert.Equal(result.Hash,replay.Advance(moves,militaryMoves:new[]{transfer}).Hash);
         Assert.Equal(target,Assert.Single(result.State.Warfare.Units).TacticalTile!.Value);

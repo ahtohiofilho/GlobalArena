@@ -20,7 +20,7 @@ internal static class SuefSimultaneousCombat
         if(catalogue.Environment is not null && terrainAt is null)
             throw new InvalidOperationException("Environmental combat needs bound terrain.");
         var eligible=opening.Where(u=>u.IsActiveSuefUnit).Select(u=>u.Id).ToHashSet();
-        var active=units.Where(u=>u.IsActiveSuefUnit && eligible.Contains(u.Id) &&
+        var active=units.Where(u=>u.IsActiveSuefUnit && !u.IsEmbarked && eligible.Contains(u.Id) &&
             u.TacticalTile.HasValue && WarfareRuntimeState.IsGroundFamily(u.Family)).ToDictionary(u=>u.Id);
         var reserved=infrastructureAttackers.ToHashSet();
         var outgoing=new Dictionary<MilitaryUnitId,HashSet<MilitaryUnitId>>();

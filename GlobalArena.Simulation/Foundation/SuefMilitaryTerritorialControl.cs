@@ -20,7 +20,7 @@ internal static class SuefMilitaryTerritorialControl
     internal static IReadOnlyList<SuefMilitaryTileControl> Read(WorldState state)
     {
         if(state.WorldBinding?.IsSuefWorld!=true)return Array.Empty<SuefMilitaryTileControl>();
-        var garrisons=state.Warfare.Units.Where(u=>u.IsActiveSuefUnit && u.TacticalTile.HasValue &&
+        var garrisons=state.Warfare.Units.Where(u=>u.IsActiveSuefUnit && !u.IsEmbarked && u.TacticalTile.HasValue &&
             u.Family is (SuefIndustrialFamily.Infantry or SuefIndustrialFamily.HeavyLand)).ToArray();
         if(garrisons.Length==0)return Array.Empty<SuefMilitaryTileControl>();
         var pending=state.EdgeTravels.Pending.Select(p=>p.Worker).ToHashSet();
@@ -45,7 +45,7 @@ internal static class SuefMilitaryTerritorialControl
     {
         static IReadOnlyList<CivilizationId> Owners(IEnumerable<CivilizationId> ids)
             =>Array.AsReadOnly(ids.Distinct().OrderBy(o=>o.Value).ToArray());
-        var rows=units.Where(u=>u.IsActiveSuefUnit && u.TacticalTile.HasValue &&
+        var rows=units.Where(u=>u.IsActiveSuefUnit && !u.IsEmbarked && u.TacticalTile.HasValue &&
             u.Family is (SuefIndustrialFamily.Infantry or SuefIndustrialFamily.HeavyLand))
             .GroupBy(u=>u.TacticalTile!.Value).OrderBy(g=>g.Key.FineStrategicCellId.Value).Select(g=>
             {

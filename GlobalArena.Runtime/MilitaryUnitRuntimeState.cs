@@ -3,6 +3,8 @@ using GlobalArena.World;
 
 namespace GlobalArena.Runtime;
 
+internal sealed record SuefMilitaryEmbarkation(PhysicalTacticalTileId Port,ulong LaunchCapitalMicro);
+
 public sealed class MilitaryUnitRuntimeState
 {
     public MilitaryUnitId Id { get; }
@@ -16,18 +18,21 @@ public sealed class MilitaryUnitRuntimeState
     internal SuefIndustrialFamily? Family {get;init;}
     internal PhysicalTacticalTileId? TacticalTile {get;init;}
     internal ulong AcquisitionMoneyMicro {get;init;}
+    internal SuefMilitaryEmbarkation? Embarkation {get;init;}
+    internal bool IsEmbarked=>Embarkation is not null;
+    internal PhysicalTacticalTileId SupplyTile=>Embarkation?.Port??TacticalTile!.Value;
     internal const ulong FullIntegrityMicro=1_000_000UL;
     internal ulong IntegrityMicro {get;init;}=FullIntegrityMicro;
     internal BigInteger IntegrityResidual {get;init;}
     internal bool IsActiveSuefUnit=>UnitType!=0U && IntegrityMicro>0UL;
 
-    internal MilitaryUnitRuntimeState WithVerifiedPosition(PhysicalTacticalTileId target,StrategicCellId province)
+    internal MilitaryUnitRuntimeState WithVerifiedPosition(PhysicalTacticalTileId target,StrategicCellId province,SuefMilitaryEmbarkation? embarkation=null)
     {
         if(!IsActiveSuefUnit || !target.IsValid || !province.IsValid || target==TacticalTile)
             throw new InvalidOperationException("Require active unit and a distinct valid target.");
         return new MilitaryUnitRuntimeState(Id,Owner,province)
         {UnitType=UnitType,Family=Family,TacticalTile=target,AcquisitionMoneyMicro=AcquisitionMoneyMicro,
-            IntegrityMicro=IntegrityMicro,IntegrityResidual=IntegrityResidual};
+            IntegrityMicro=IntegrityMicro,IntegrityResidual=IntegrityResidual,Embarkation=embarkation};
     }
 
     internal static bool MatchesVerifiedRelocation(MilitaryUnitRuntimeState before,MilitaryUnitRuntimeState after)
@@ -40,7 +45,7 @@ public sealed class MilitaryUnitRuntimeState
     {
         var next=new MilitaryUnitRuntimeState(Id,Owner,StrategicCellId)
         {UnitType=UnitType,Family=Family,TacticalTile=TacticalTile,AcquisitionMoneyMicro=AcquisitionMoneyMicro,
-            IntegrityMicro=integrity,IntegrityResidual=residual};
+            IntegrityMicro=integrity,IntegrityResidual=residual,Embarkation=Embarkation};
         if(!MatchesVerifiedLoss(this,next))throw new InvalidOperationException("Invalid military integrity transition.");
         return next;
     }
@@ -48,7 +53,7 @@ public sealed class MilitaryUnitRuntimeState
     internal static bool MatchesVerifiedLoss(MilitaryUnitRuntimeState before,MilitaryUnitRuntimeState after)
         =>ReferenceEquals(before,after) || (before.IsActiveSuefUnit && before.Id==after.Id &&
             before.Owner==after.Owner && before.StrategicCellId==after.StrategicCellId &&
-            before.UnitType==after.UnitType && before.Family==after.Family && before.TacticalTile==after.TacticalTile &&
+            before.UnitType==after.UnitType && before.Family==after.Family && before.TacticalTile==after.TacticalTile && before.Embarkation==after.Embarkation &&
             before.AcquisitionMoneyMicro==after.AcquisitionMoneyMicro && after.IntegrityMicro<=before.IntegrityMicro &&
             after.IntegrityResidual.Sign>=0 && (after.IntegrityMicro!=0UL || after.IntegrityResidual.IsZero));
 

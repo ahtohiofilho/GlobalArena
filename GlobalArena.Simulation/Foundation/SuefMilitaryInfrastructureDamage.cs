@@ -22,7 +22,7 @@ internal static class SuefMilitaryInfrastructureDamage
             throw new InvalidOperationException("Infrastructure damage requires canonical hostility and tracked capital.");
         var opening=session.Current;
         var commissioned=SuefSurvivingCapitalLedger.Commissioned(opening.Constructions,opening.ProductiveInfrastructure);
-        var units=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit &&
+        var units=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit && !u.IsEmbarked &&
             u.Family is (SuefIndustrialFamily.Infantry or SuefIndustrialFamily.HeavyLand)).ToDictionary(u=>u.Id);
         var busy=busyUnits.ToHashSet();
         var targets=new HashSet<SuefCapitalAssetKey>();
