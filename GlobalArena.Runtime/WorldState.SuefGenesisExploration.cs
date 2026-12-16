@@ -330,16 +330,36 @@ public sealed partial class WorldState
         // Trusted local activity transition only: no change to occupation,
         // commodity, output quote, discovery or physical position.
         internal void ApplyVerifiedMilitaryPurchase(CivilizationId owner,PhysicalTacticalTileId node,StrategicCellId province,
-            uint type,SuefIndustrialFamily family,ulong price,int groundCapacity=1)
+            uint type,SuefIndustrialFamily family,ulong price,int groundCapacity=1,bool surfaceNaval=false)
         {
             if(!Current.Civilizations.Civilizations.Contains(owner) || !KnownLand(owner).Land.Contains(node) ||
                 !_geography.Boards.TryGetValue(province,out var board) || !board.Contains(node.FineStrategicCellId) ||
                 type==0U || !SuefIndustrialFamilies.IsMilitary(family) ||
-                !WarfareRuntimeState.CanAdmitTacticalSlot(Current.Warfare.Units.Where(u=>u.TacticalTile==node),owner,family,groundCapacity))
+                (surfaceNaval && family!=SuefIndustrialFamily.Naval))
                 throw new InvalidOperationException("Military purchase requires own known site, one administrative province and free slot.");
             ulong next=checked(Current.Warfare.Units.Select(u=>u.Id.Value).DefaultIfEmpty(0UL).Max()+1UL);
+            var position=node;
+            SuefMilitaryEmbarkation? anchor=null;
+            if(surfaceNaval)
+            {
+                var topology=_geography.Surface.Source.World.PhysicalTopology;
+                foreach(var waterId in topology.Cells[checked((int)node.FineStrategicCellId.Value-1)].AdjacentCellIds.OrderBy(n=>n.Value))
+                {
+                    var water=new PhysicalTacticalTileId(topology.Parameters,waterId);
+                    if(!IsKnownMilitaryOcean(owner,water))continue;
+                    ulong capital=MilitaryLaunchCapital(owner,node,water);
+                    if(capital==0UL)continue;
+                    var candidate=new MilitaryUnitRuntimeState(new MilitaryUnitId(next),owner,province)
+                        {UnitType=type,Family=family,TacticalTile=water,AcquisitionMoneyMicro=price,Embarkation=new(node,capital)};
+                    if(!WarfareRuntimeState.ValidTacticalSlot(Current.Warfare.Units.Where(u=>u.TacticalTile==water).Append(candidate),groundCapacity))continue;
+                    position=water;anchor=candidate.Embarkation;break;
+                }
+                if(anchor is null)throw new InvalidOperationException("Naval deployment requires a surviving own port and compatible known ocean slot.");
+            }
+            else if(!WarfareRuntimeState.CanAdmitTacticalSlot(Current.Warfare.Units.Where(u=>u.TacticalTile==node),owner,family,groundCapacity))
+                throw new InvalidOperationException("Military purchase requires free slot.");
             var unit=new MilitaryUnitRuntimeState(new MilitaryUnitId(next),owner,province)
-                {UnitType=type,Family=family,TacticalTile=node,AcquisitionMoneyMicro=price};
+                {UnitType=type,Family=family,TacticalTile=position,AcquisitionMoneyMicro=price,Embarkation=anchor};
             var treasury=Current.Treasury.DebitVerifiedSuefMilitaryPurchase(owner,price);
             Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
@@ -405,6 +425,22 @@ public sealed partial class WorldState
                 !surface.IsProposedLake(tile.FineStrategicCellId);
         }
 
+        internal bool IsKnownMilitarySeaCrossing(CivilizationId owner,PhysicalTacticalTileId a,PhysicalTacticalTileId b)
+            =>IsKnownMilitaryOcean(owner,a) && IsKnownMilitaryOcean(owner,b) &&
+                _geography.Surface.Source.World.PhysicalTopology.Cells[checked((int)a.FineStrategicCellId.Value-1)]
+                    .AdjacentCellIds.Contains(b.FineStrategicCellId);
+
+        private ulong MilitaryLaunchCapital(CivilizationId owner,PhysicalTacticalTileId land,PhysicalTacticalTileId water)
+        {
+            var topology=_geography.Surface.Source.World.PhysicalTopology;
+            var edgeId=topology.Cells[checked((int)land.FineStrategicCellId.Value-1)].IncidentEdgeIds
+                .Single(e=>topology.Edges[checked((int)e.Value-1)].IncidentCellIds.Contains(water.FineStrategicCellId));
+            var edge=new PhysicalTacticalEdgeId(topology.Parameters,edgeId);
+            ulong gross=Current.Constructions.Projects.Where(p=>p.Investor==owner && p.IsActivated &&
+                !p.SuefRiverBank.HasValue && p.Edge==edge).Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro));
+            return Current.SuefCapitalTracking?.Read(new(owner,null,edge,null),gross).SurvivingMoneyMicro??gross;
+        }
+
         // A temporary transport is represented by its passenger's actual
         // water position, launch anchor and frozen launch quality.
         internal (ulong PortCapital,MilitaryUnitRuntimeState Moved) PreviewVerifiedMilitaryMaritimeStep(
@@ -414,7 +450,7 @@ public sealed partial class WorldState
             var surface=_geography.Surface;
             var topology=surface.Source.World.PhysicalTopology;
             if(unit is null || !unit.IsActiveSuefUnit || unit.Owner!=owner || unit.TacticalTile!=origin ||
-                !WarfareRuntimeState.IsGroundFamily(unit.Family) || !target.IsValid ||
+                !(WarfareRuntimeState.IsGroundFamily(unit.Family) || unit.IsSurfaceWarship) || !target.IsValid ||
                 target.FineGoldbergParameters!=topology.Parameters ||
                 target.FineStrategicCellId.Value>(ulong)topology.Cells.Count ||
                 !topology.Cells[checked((int)origin.FineStrategicCellId.Value-1)].AdjacentCellIds.Contains(target.FineStrategicCellId))
@@ -425,19 +461,14 @@ public sealed partial class WorldState
                 if(!IsKnownMilitaryOcean(owner,origin))
                     throw new InvalidOperationException("Embarked origin must be known ocean.");
                 if(water)return (embarkation.LaunchCapitalMicro,unit.WithVerifiedPosition(target,unit.StrategicCellId,embarkation));
-                if(!KnownLand(owner).Land.Contains(target))
+                if(unit.IsSurfaceWarship || !KnownLand(owner).Land.Contains(target))
                     throw new InvalidOperationException("Landing requires known land or sailing requires known ocean.");
                 return (embarkation.LaunchCapitalMicro,unit.WithVerifiedPosition(target,
                     RegionAfterKnownStep(unit.StrategicCellId,target.FineStrategicCellId)));
             }
             if(!water || !KnownLand(owner).Land.Contains(origin))
                 throw new InvalidOperationException("Embarkation requires known land and open ocean.");
-            var edgeId=topology.Cells[checked((int)origin.FineStrategicCellId.Value-1)].IncidentEdgeIds
-                .Single(e=>topology.Edges[checked((int)e.Value-1)].IncidentCellIds.Contains(target.FineStrategicCellId));
-            var edge=new PhysicalTacticalEdgeId(topology.Parameters,edgeId);
-            ulong gross=Current.Constructions.Projects.Where(p=>p.Investor==owner && p.IsActivated &&
-                !p.SuefRiverBank.HasValue && p.Edge==edge).Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro));
-            ulong capital=Current.SuefCapitalTracking?.Read(new(owner,null,edge,null),gross).SurvivingMoneyMicro??gross;
+            ulong capital=MilitaryLaunchCapital(owner,origin,target);
             if(capital==0UL)throw new InvalidOperationException("Embarkation requires surviving own port on the launch crossing.");
             return (capital,unit.WithVerifiedPosition(target,unit.StrategicCellId,new(origin,capital)));
         }

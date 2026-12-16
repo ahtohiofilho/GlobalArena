@@ -29,9 +29,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal bool AdvanceAfterVictory {get;}
     internal SuefMilitaryCoastalTransportPolicy? CoastalTransport {get;}
     internal bool PersistentEmbarkation {get;}
+    internal bool SurfaceNavalEnabled {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -67,6 +68,9 @@ internal sealed class SuefMilitaryUnitPolicy
             throw new ArgumentException("Coastal transport requires simultaneous movement.");
         if(persistentEmbarkation && coastalTransport is null)
             throw new ArgumentException("Persistent embarkation requires coastal transport.");
+        if(surfaceNavalEnabled && (!persistentEmbarkation || !groundRangeEnabled))
+            throw new ArgumentException("Surface naval operations require persistent embarkation and simultaneous ranged combat.");
+        SurfaceNavalEnabled=surfaceNavalEnabled;
         PersistentEmbarkation=persistentEmbarkation;
         CoastalTransport=coastalTransport;
         AdvanceAfterVictory=advanceAfterVictory;
@@ -101,7 +105,20 @@ internal sealed class SuefMilitaryUnitPolicy
     }
 
     internal bool CanEngage(MilitaryUnitRuntimeState attacker,MilitaryUnitRuntimeState target)
-        =>!HasTacticalProfiles || ProfileFor(attacker)!.CanTargetDomain(ProfileFor(target)!);
+    {
+        if(!SurfaceNavalEnabled)return !HasTacticalProfiles || ProfileFor(attacker)!.CanTargetDomain(ProfileFor(target)!);
+        // A temporary transport is an unarmed surface target, not a land
+        // combatant firing its passenger's weapon at sea.
+        if(attacker.IsEmbarked || attacker.IsAtSea!=target.IsAtSea)return false;
+        if(attacker.IsAtSea)return attacker.IsSurfaceWarship && (target.IsEmbarked || target.IsSurfaceWarship) &&
+            (ProfileFor(attacker)!.EngageableDomains & SuefMilitaryDomain.SurfaceNaval)!=0;
+        return ProfileFor(attacker)!.CanTargetDomain(ProfileFor(target)!);
+    }
+
+    internal bool CanParticipateInCombat(MilitaryUnitRuntimeState unit)
+        =>unit.IsActiveSuefUnit && unit.TacticalTile.HasValue &&
+            ((!unit.IsAtSea && WarfareRuntimeState.IsGroundFamily(unit.Family)) ||
+                (SurfaceNavalEnabled && (unit.IsSurfaceWarship || unit.IsEmbarked)));
 
     internal bool CanAttackGroundAsset(MilitaryUnitRuntimeState unit)
         =>!HasTacticalProfiles || (ProfileFor(unit)!.EngageableDomains & SuefMilitaryDomain.Land)!=0;
@@ -114,10 +131,12 @@ internal sealed class SuefMilitaryUnitPolicy
             if(!_types.TryGetValue(o.Type,out var type) || !capacities[o.Owner].Any(c=>c.Node==o.Node &&
                 c.Family==type.Family && c.SurvivingMoneyMicro>=type.RequiredIndustryMoneyMicro))
                 throw new InvalidOperationException("Require matching commissioned opening military industrial capacity.");
-            if(type.TacticalProfile is { } profile && (profile.Domain!=SuefMilitaryDomain.Land ||
+            bool naval=SurfaceNavalEnabled && type.Family==SuefIndustrialFamily.Naval &&
+                type.TacticalProfile?.Domain==SuefMilitaryDomain.SurfaceNaval;
+            if(!naval && type.TacticalProfile is { } profile && (profile.Domain!=SuefMilitaryDomain.Land ||
                 type.Family is not (SuefIndustrialFamily.Infantry or SuefIndustrialFamily.HeavyLand)))
                 throw new InvalidOperationException("Explicit non-ground deployment awaits verified domain placement.");
-            fork.ApplyVerifiedMilitaryPurchase(o.Owner,o.Node,o.Province,type.Id,type.Family,type.PriceMoneyMicro,GroundCapacity);
+            fork.ApplyVerifiedMilitaryPurchase(o.Owner,o.Node,o.Province,type.Id,type.Family,type.PriceMoneyMicro,GroundCapacity,naval);
         }
     }
 
@@ -129,7 +148,8 @@ internal sealed class SuefMilitaryUnitPolicy
         var active=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToArray();
         if(active.GroupBy(u=>u.TacticalTile).Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,GroundCapacity)))
             throw new InvalidOperationException("Opening military occupancy differs from configured capacity.");
-        if(!PersistentEmbarkation && active.Any(u=>u.IsEmbarked))
+        if((!PersistentEmbarkation && active.Any(u=>u.IsEmbarked)) ||
+            (!SurfaceNavalEnabled && active.Any(u=>u.IsSurfaceWarship)))
             throw new InvalidOperationException("Embarked units require the persistent maritime policy.");
         return Array.AsReadOnly(active.SelectMany(u=>
         {
@@ -168,15 +188,18 @@ internal sealed class SuefMilitaryUnitPolicy
             {
                 if(!units.TryGetValue(o.Unit,out var unit) || unit.Owner!=o.Owner || unit.TacticalTile!=o.Origin)
                     throw new InvalidOperationException("Require an opening military unit.");
-                uint speed=GroundSpeedFor(unit);
+                uint speed=unit.IsSurfaceWarship && SurfaceNavalEnabled?ProfileFor(unit)!.Mobility:GroundSpeedFor(unit);
+                if(speed==0U)throw new InvalidOperationException("Require mobile military unit.");
                 if(CoastalTransport is { } sea)
                 {
-                    if(PersistentEmbarkation && (unit.IsEmbarked || fork.IsKnownMilitaryOcean(o.Owner,o.Target)))
+                    if(PersistentEmbarkation && (unit.IsAtSea || fork.IsKnownMilitaryOcean(o.Owner,o.Target)))
                     {
-                        if(occupied[o.Target].Any(u=>u.Owner!=o.Owner) || arrivals[o.Target].Any(a=>a.Owner!=o.Owner))
-                            throw new InvalidOperationException("Opposed maritime movement awaits naval combat.");
+                        bool openSea=SurfaceNavalEnabled && unit.IsAtSea && fork.IsKnownMilitaryOcean(o.Owner,o.Target);
+                        if(!openSea && (occupied[o.Target].Any(u=>u.Owner!=o.Owner) || arrivals[o.Target].Any(a=>a.Owner!=o.Owner)))
+                            throw new InvalidOperationException("Opposed embarkation or landing awaits amphibious assault rules.");
                         var stepAtSea=fork.PreviewVerifiedMilitaryMaritimeStep(o.Owner,o.Unit,o.Origin,o.Target);
-                        previews.Add(o.Unit,(stepAtSea.Moved,sea.DurationMicro(stepAtSea.PortCapital)));
+                        previews.Add(o.Unit,(stepAtSea.Moved,unit.IsSurfaceWarship
+                            ?new SuefPhysicalCalendarPolicy(speed).DurationMicro(1):sea.DurationMicro(stepAtSea.PortCapital)));
                         maritime.Add(o.Unit);
                         continue;
                     }
@@ -188,6 +211,7 @@ internal sealed class SuefMilitaryUnitPolicy
                     }
                     if(!known.ContainsKey((o.Origin,o.Target)))
                     {
+                        if(SurfaceNavalEnabled)throw new InvalidOperationException("Naval mode requires physical embarkation and landing steps.");
                         // No opposed landing or enemy convergence through
                         // this initial completed-hop abstraction.
                         if(occupied[o.Target].Any(u=>u.Owner!=o.Owner) || arrivals[o.Target].Any(a=>a.Owner!=o.Owner))
@@ -217,7 +241,9 @@ internal sealed class SuefMilitaryUnitPolicy
             }
             var result=SuefSimultaneousGroundMovement.Resolve(fork.Current.Warfare.Units,orders,GroundCapacity,opening.Diplomacy);
             contacts=maritime.Count==0?result.Contacts:Array.AsReadOnly(result.Contacts
-                .Where(c=>!maritime.Contains(c.First) && !maritime.Contains(c.Second)).ToArray());
+                .Where(c=>(!maritime.Contains(c.First) && !maritime.Contains(c.Second)) ||
+                    (SurfaceNavalEnabled && units.TryGetValue(c.First,out var a) && units.TryGetValue(c.Second,out var b) &&
+                        a.IsAtSea && b.IsAtSea)).ToArray());
             if(AdvanceAfterVictory && contacts.Count!=0)
             {
                 var accepted=result.Accepted.ToHashSet();
@@ -368,6 +394,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(SurfaceNavalEnabled)w.Write("GA-SUEF-SURFACE-NAVAL-V1");
         if(PersistentEmbarkation)w.Write("GA-SUEF-PERSISTENT-EMBARKATION-V1");
         if(CoastalTransport is { } sea){w.Write("GA-SUEF-COASTAL-TRANSPORT-V1");sea.WriteIdentity(w);}
         if(AdvanceAfterVictory)w.Write("GA-SUEF-POST-COMBAT-ADVANCE-V1");

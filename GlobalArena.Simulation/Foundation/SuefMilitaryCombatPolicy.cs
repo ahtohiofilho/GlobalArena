@@ -63,7 +63,7 @@ internal sealed class SuefMilitaryCombatPolicy
         if(orders.Count==0)return;
         if(UseRuntimeDiplomacy && diplomacy is null)
             throw new InvalidOperationException("Engagement requires opening canonical diplomacy.");
-        var active=units.Where(Ground).ToDictionary(u=>u.Id);
+        var active=units.Where(u=>catalogue?.SurfaceNavalEnabled==true?catalogue.CanParticipateInCombat(u):Ground(u)).ToDictionary(u=>u.Id);
         var busy=moving.ToHashSet();
         var explicitAttackers=new HashSet<MilitaryUnitId>();
         foreach(var order in orders)

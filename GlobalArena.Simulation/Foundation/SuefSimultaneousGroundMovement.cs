@@ -21,7 +21,7 @@ internal static class SuefSimultaneousGroundMovement
         var requested=orders.ToDictionary(o=>o.Unit);
         foreach(var o in orders)
             if(!units.TryGetValue(o.Unit,out var u) || u.Owner!=o.Owner || u.TacticalTile!=o.Origin ||
-                o.Origin==o.Target || !WarfareRuntimeState.IsGroundFamily(u.Family))
+                o.Origin==o.Target || !(WarfareRuntimeState.IsGroundFamily(u.Family) || u.IsSurfaceWarship))
                 throw new InvalidOperationException("Require verified opening movement intent.");
         var incoming=orders.ToLookup(o=>o.Target);
         var edges=orders.ToLookup(o=>(o.Origin,o.Target));

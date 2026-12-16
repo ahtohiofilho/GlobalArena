@@ -20,8 +20,7 @@ internal static class SuefSimultaneousCombat
         if(catalogue.Environment is not null && terrainAt is null)
             throw new InvalidOperationException("Environmental combat needs bound terrain.");
         var eligible=opening.Where(u=>u.IsActiveSuefUnit).Select(u=>u.Id).ToHashSet();
-        var active=units.Where(u=>u.IsActiveSuefUnit && !u.IsEmbarked && eligible.Contains(u.Id) &&
-            u.TacticalTile.HasValue && WarfareRuntimeState.IsGroundFamily(u.Family)).ToDictionary(u=>u.Id);
+        var active=units.Where(u=>eligible.Contains(u.Id) && catalogue.CanParticipateInCombat(u)).ToDictionary(u=>u.Id);
         var reserved=infrastructureAttackers.ToHashSet();
         var outgoing=new Dictionary<MilitaryUnitId,HashSet<MilitaryUnitId>>();
         void Add(MilitaryUnitId a,MilitaryUnitId b)
@@ -58,7 +57,7 @@ internal static class SuefSimultaneousCombat
                 // magnitude. The multiplier is bounded in [0,2). Each unit
                 // divides its single phase budget equally over eligible targets.
                 // Floor per contribution, then saturate at target integrity.
-                uint cover=catalogue.Environment is { } environment
+                uint cover=!target.IsAtSea && catalogue.Environment is { } environment
                     ? environment.Cover(terrainAt!(target.TacticalTile!.Value)):SuefMilitaryEnvironmentPolicy.Scale;
                 UInt128 numerator=(UInt128)source.IntegrityMicro*combat.ExchangeMicro*2U*attack*SuefMilitaryEnvironmentPolicy.Scale;
                 UInt128 denominator=(UInt128)1_000_000U*((ulong)attack*SuefMilitaryEnvironmentPolicy.Scale+
