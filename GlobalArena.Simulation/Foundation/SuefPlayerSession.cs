@@ -22,6 +22,12 @@ internal sealed record SuefPlayerWorker(PhysicalWorkerId Worker,PhysicalTactical
     internal BigInteger? HumanEfficiencyMicro { get; init; }
 }
 internal sealed record SuefPlayerProductionChoice(PhysicalWorkerOccupation Occupation,CommodityId Commodity,string Name);
+internal sealed record SuefPlayerElectricalChoice(PhysicalTacticalTileId? Node,PhysicalTacticalEdgeId? Edge,
+    FoundationGeneratorFamily? Family,ulong? GeneratorId,bool NewFunding);
+internal sealed record SuefPlayerElectricalProject(ulong GeneratorId,PhysicalTacticalTileId? Node,PhysicalTacticalEdgeId? Edge,
+    uint Family,ulong FundedMoneyMicro,ulong RequiredWorkMicro,ulong CompletedWorkMicro,bool Activated);
+internal sealed record SuefPlayerElectricalReading(BigInteger Available,BigInteger Injected,BigInteger DeliveredByOwnPlants,
+    BigInteger OwnPlantLoss,BigInteger Demand,BigInteger Received,BigInteger Unmet);
 internal sealed record SuefPlayerProductiveWork(PhysicalWorkerId Worker,FoundationProductiveTarget Target);
 internal sealed record SuefPlayerGroundChoice(PhysicalTacticalEdgeId Edge,PhysicalTacticalTileId Neighbor,bool CanFund,bool CanWork,bool IsCoastal=false,StrategicCellId? RiverBank=null);
 internal sealed record SuefPlayerGroundWork(PhysicalWorkerId Worker,PhysicalTacticalEdgeId Edge,StrategicCellId? RiverBank=null);
@@ -45,7 +51,9 @@ internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInt
     internal IReadOnlyList<SuefPlayerCapital> OwnCapital { get; init; }=Array.Empty<SuefPlayerCapital>();
     internal IReadOnlyList<FoundationConstructionProject> OwnGroundProjects { get; init; }=Array.Empty<FoundationConstructionProject>();
     internal IReadOnlyList<FoundationProductiveConstructionProject> OwnProductiveProjects { get; init; }=Array.Empty<FoundationProductiveConstructionProject>();
-    internal IReadOnlyList<SuefElectricalCapitalProject> OwnElectricalProjects { get; init; }=Array.Empty<SuefElectricalCapitalProject>();
+    internal IReadOnlyList<SuefPlayerElectricalProject> OwnElectricalProjects { get; init; }=Array.Empty<SuefPlayerElectricalProject>();
+    internal IReadOnlyList<SuefElectricalFundingOrder> PendingElectricalFunding { get; init; }=Array.Empty<SuefElectricalFundingOrder>();
+    internal IReadOnlyList<SuefElectricalWorkOrder> PendingElectricalWork { get; init; }=Array.Empty<SuefElectricalWorkOrder>();
 }
 
 // Typed in-memory continuation, bound to an exact accepted opening.
@@ -60,6 +68,8 @@ internal sealed record SuefPlayerContinuation(WorldStateHash OpeningHash,Civiliz
     internal SuefProvincialExpansionSavedState? Expansion { get; init; }
     internal SuefProvincialExpansionSavedRoster? ExpansionRoster { get; init; }
     internal SuefStrategicExpansionCommitment? StrategicCommitment { get; init; }
+    internal IReadOnlyList<SuefElectricalFundingOrder> ElectricalFunding { get; init; }=Array.Empty<SuefElectricalFundingOrder>();
+    internal IReadOnlyList<SuefElectricalWorkOrder> ElectricalWork { get; init; }=Array.Empty<SuefElectricalWorkOrder>();
 }
 
 /// <summary>UI-neutral single-human session boundary. Trusted composition
@@ -79,6 +89,8 @@ internal sealed class SuefPlayerSession
     private SuefPlayerProductiveWork[] _productiveWork=Array.Empty<SuefPlayerProductiveWork>();
     private SuefEdgeFundingOrder[] _groundFunding=Array.Empty<SuefEdgeFundingOrder>();
     private SuefPlayerGroundWork[] _groundWork=Array.Empty<SuefPlayerGroundWork>();
+    private SuefElectricalFundingOrder[] _electricalFunding=Array.Empty<SuefElectricalFundingOrder>();
+    private SuefElectricalWorkOrder[] _electricalWork=Array.Empty<SuefElectricalWorkOrder>();
     private SuefPlayerCartography? _cartography;
     private SuefProvincialExpansionTurnRequest? _expansion;
     private SuefProvincialExpansionCommitment? _expansionCommitment;
@@ -227,7 +239,8 @@ internal sealed class SuefPlayerSession
             Array.AsReadOnly(_groundFunding),Array.AsReadOnly(_groundWork),
             _demography.CaptureFixedContinuation(_ai))
         {Expansion=_expansion is null?null:new(_expansion,identity),ExpansionRoster=roster,
-            StrategicCommitment=_strategicCommitment};
+            StrategicCommitment=_strategicCommitment,ElectricalFunding=Array.AsReadOnly(_electricalFunding),
+            ElectricalWork=Array.AsReadOnly(_electricalWork)};
     }
 
     // Only a fresh controller is edited. Neither replayed accepted state nor
@@ -319,6 +332,7 @@ internal sealed class SuefPlayerSession
             catch(Exception ex) when(ex is ArgumentException or InvalidOperationException)
             { throw new InvalidDataException("Invalid strategic continuation.",ex); }
         }
+        result.RestoreElectricalDraft(continuation.ElectricalFunding,continuation.ElectricalWork);
         var actual=result.CaptureContinuation();
         if(!actual.Moves.SequenceEqual(continuation.Moves) ||
             !actual.Production.SequenceEqual(continuation.Production) ||
@@ -326,6 +340,8 @@ internal sealed class SuefPlayerSession
             !actual.ProductiveWork.SequenceEqual(continuation.ProductiveWork) ||
             !actual.GroundFunding.SequenceEqual(continuation.GroundFunding) ||
             !actual.GroundWork.SequenceEqual(continuation.GroundWork) ||
+            !actual.ElectricalFunding.SequenceEqual(continuation.ElectricalFunding) ||
+            !actual.ElectricalWork.SequenceEqual(continuation.ElectricalWork) ||
             actual.PendingPurchases!=continuation.PendingPurchases ||
             actual.Ai.HasPriorRequests!=continuation.Ai.HasPriorRequests ||
             !actual.Ai.DeferredOwners.SequenceEqual(continuation.Ai.DeferredOwners))
@@ -395,7 +411,9 @@ internal sealed class SuefPlayerSession
                 OwnGroundProjects=Array.AsReadOnly(_opening.Constructions.Projects.Where(p=>p.Investor==Owner).ToArray()),
                 OwnProductiveProjects=Array.AsReadOnly(_opening.ProductiveInfrastructure.Projects
                     .Where(p=>p.Investor==Owner).ToArray()),
-                OwnElectricalProjects=Array.AsReadOnly(_opening.Treasury.SuefElectricalProjects.Where(p=>p.Owner==Owner).ToArray())
+                OwnElectricalProjects=Array.AsReadOnly(_opening.Treasury.SuefElectricalProjects.Where(p=>p.Owner==Owner)
+                    .Select(p=>new SuefPlayerElectricalProject(p.GeneratorId,p.Node,p.Edge,p.Family,p.FundedMoneyMicro,p.RequiredWorkMicro,p.CompletedWorkMicro,p.Activated)).ToArray()),
+                PendingElectricalFunding=Array.AsReadOnly(_electricalFunding),PendingElectricalWork=Array.AsReadOnly(_electricalWork)
             };
     }
 
@@ -417,9 +435,109 @@ internal sealed class SuefPlayerSession
     {
         get { RequireOpening(); return _demography.Growth; }
     }
-    internal bool TryBuyWorker() { RequireOpening(); return _demography.TryAddOne(); }
+    internal bool TryBuyWorker()
+    {
+        RequireOpening();
+        if(_electricalFunding.Length!=0 &&
+            (Growth.NextPrice.ExactMoneyMicro is not { } price ||
+             Growth.RemainingCashScaled<(price+_electricalFunding[0].MoneyMicro)*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro))
+            return false;
+        return _demography.TryAddOne();
+    }
     internal bool RemoveWorkerPurchase() { RequireOpening(); return _demography.RemoveOne(); }
     internal void CancelPurchases() { RequireOpening(); _demography.CancelAll(); }
+
+    internal bool ElectricalEnabled=>_session.CurrentProvider.Electrical?.ManualOrders==true;
+    internal bool ElectricalBlocked=>_strategicCommitment is not null || _expansionCommitment is not null ||
+        _expansionSchedule?.Commitment is not null;
+
+    internal SuefPlayerElectricalReading? ElectricalReading()
+    {
+        RequireOpening();
+        if(_session.LatestAccepted?.Witness.Electrical?.Close is not { } close)return null;
+        var supply=close.Balance.Supply.Where(r=>r.Supply.Site.Owner==Owner).ToArray();
+        var sales=close.Sales.Where(s=>s.Dispatch.Seller.Owner==Owner).ToArray();
+        var demand=close.Receipts.Where(r=>r.Demand.Demand.Site.Owner==Owner).ToArray();
+        return new(supply.Aggregate(BigInteger.Zero,(s,r)=>s+r.Supply.AvailableMicro),
+            supply.Aggregate(BigInteger.Zero,(s,r)=>s+r.InjectedMicro),
+            sales.Aggregate(BigInteger.Zero,(s,r)=>s+r.Dispatch.Transfer.DeliveredMicro),
+            sales.Aggregate(BigInteger.Zero,(s,r)=>s+r.Dispatch.Transfer.LossMicro),
+            demand.Aggregate(BigInteger.Zero,(s,r)=>s+r.Demand.Demand.RequestedMicro),
+            demand.Aggregate(BigInteger.Zero,(s,r)=>s+r.Demand.DeliveredMicro),
+            demand.Aggregate(BigInteger.Zero,(s,r)=>s+r.Maintenance.UnmetMicro));
+    }
+
+    internal IReadOnlyList<SuefPlayerElectricalChoice> ElectricalChoices(PhysicalWorkerId worker)
+    {
+        RequireOpening();
+        var person=_opening.Workers.Workers.SingleOrDefault(w=>w.Id==worker && w.Owner==Owner);
+        if(!ElectricalEnabled || ElectricalBlocked || person?.TacticalTileId is not { } node ||
+            person.Activity is not (PhysicalWorkerActivity.Other or PhysicalWorkerActivity.Producing) ||
+            _opening.EdgeTravels.Pending.Any(p=>p.Worker==worker) || _moves.Any(p=>p.Worker==worker) ||
+            _production.Any(p=>p.Worker==worker) || _productiveWork.Any(p=>p.Worker==worker) ||
+            _groundWork.Any(p=>p.Worker==worker))return Array.Empty<SuefPlayerElectricalChoice>();
+        var provider=_session.CurrentProvider;
+        var surface=provider.Geography.Surface;
+        var topology=surface.Source.World.PhysicalTopology;
+        var projects=_opening.Treasury.SuefElectricalProjects;
+        var choices=new List<SuefPlayerElectricalChoice>();
+        foreach(var project in projects.Where(p=>p.Owner==Owner && p.Node==node && !p.Activated))
+            choices.Add(new(node,null,(FoundationGeneratorFamily)project.Family,project.GeneratorId,false));
+        if(_opening.Treasury.HasClosedEconomicCycle && Growth.RemainingCashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(1UL))
+            choices.AddRange(Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new SuefPlayerElectricalChoice(node,null,f,null,true)));
+        foreach(var id in topology.Cells[checked((int)node.FineStrategicCellId.Value-1)].IncidentEdgeIds.OrderBy(e=>e.Value))
+        {
+            var edge=new PhysicalTacticalEdgeId(topology.Parameters,id);
+            // Check own disclosed crossing before reading its surface.
+            if(!_session.IsKnownConstructionSite(Owner,edge,node) ||
+                !topology.Edges[checked((int)id.Value-1)].IncidentCellIds.All(n=>surface.SurfaceAt(n)==FoundationFineSurfaceKind.Land))continue;
+            var p=projects.SingleOrDefault(x=>x.Edge==edge);
+            if(p is {Activated:false} && p.Owner==Owner)choices.Add(new(null,edge,null,null,false));
+            else if(p is null && _opening.Treasury.HasClosedEconomicCycle &&
+                Growth.RemainingCashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(1UL))choices.Add(new(null,edge,null,null,true));
+        }
+        return choices.AsReadOnly();
+    }
+
+    // One UI draft at a time, no debit or turn on a click. The native
+    // construction orders remain general and accept multiple projects.
+    internal void QueueElectricalConstruction(PhysicalWorkerId worker,SuefPlayerElectricalChoice choice,ulong money)
+    {
+        RequireOpening();
+        if(!ElectricalChoices(worker).Contains(choice) || choice.NewFunding!=(money>0UL) ||
+            (money>0UL && Growth.RemainingCashScaled<GlobalArenaMoneyScale.FromMoneyMicro(money)))
+            throw new ArgumentException("Choose an available own local project and affordable positive funding for new construction.");
+        var generator=choice.GeneratorId;
+        if(choice.NewFunding && choice.Node.HasValue)
+        {
+            ulong last=_opening.Treasury.SuefElectricalProjects.Select(p=>p.GeneratorId).DefaultIfEmpty(0UL).Max();
+            generator=checked(last+1UL);
+        }
+        _electricalFunding=choice.NewFunding?new[]{new SuefElectricalFundingOrder(Owner,choice.Node,choice.Edge,choice.Family,money)}:
+            Array.Empty<SuefElectricalFundingOrder>();
+        _electricalWork=new[]{new SuefElectricalWorkOrder(worker,generator,choice.Edge)};
+    }
+
+    internal void CancelElectricalConstruction()
+    {
+        RequireOpening();_electricalFunding=Array.Empty<SuefElectricalFundingOrder>();_electricalWork=Array.Empty<SuefElectricalWorkOrder>();
+    }
+
+    private void RestoreElectricalDraft(IReadOnlyList<SuefElectricalFundingOrder> funding,IReadOnlyList<SuefElectricalWorkOrder> work)
+    {
+        if(funding.Count==0 && work.Count==0)return;
+        if(work.Count!=1 || funding.Count>1)throw new InvalidDataException("Invalid electrical draft cardinality.");
+        var w=work[0];
+        var choices=ElectricalChoices(w.Worker);
+        var f=funding.SingleOrDefault();
+        var choice=choices.SingleOrDefault(c=>f is null
+            ?!c.NewFunding && c.GeneratorId==w.GeneratorId && c.Edge==w.Edge
+            :c.NewFunding && c.Node==f.Node && c.Edge==f.Edge && c.Family==f.Family);
+        if(choice is null)throw new InvalidDataException("Electrical draft no longer admissible.");
+        QueueElectricalConstruction(w.Worker,choice,f?.MoneyMicro??0UL);
+        if(!_electricalFunding.SequenceEqual(funding) || !_electricalWork.SequenceEqual(work))
+            throw new InvalidDataException("Electrical draft identity differs after admission.");
+    }
 
     // Local primary options are scoped to the actual owned worker. No
     // arbitrary node lookup, yield disclosure or ranking. Opt-in mineral choices
@@ -432,7 +550,7 @@ internal sealed class SuefPlayerSession
         if(row?.TacticalTileId is not { } node || primary is null ||
             row.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
             _opening.EdgeTravels.Pending.Any(p=>p.Worker==worker) || _moves.Any(m=>m.Worker==worker) ||
-            _productiveWork.Any(o=>o.Worker==worker) || _groundWork.Any(o=>o.Worker==worker))
+            _productiveWork.Any(o=>o.Worker==worker) || _groundWork.Any(o=>o.Worker==worker) || _electricalWork.Any(o=>o.Worker==worker))
             return Array.Empty<SuefPlayerProductionChoice>();
         var choices=primary.Crops.Select(c=>new SuefPlayerProductionChoice(PhysicalWorkerOccupation.Agriculture,c.Value,c.Key.ToString()))
             .Append(new(PhysicalWorkerOccupation.Forestry,primary.Wood,"Wood"))
@@ -540,7 +658,7 @@ internal sealed class SuefPlayerSession
         if(row?.TacticalTileId is not { } node ||
             row.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
             _opening.EdgeTravels.Pending.Any(p=>p.Worker==worker) ||
-            _moves.Any(m=>m.Worker==worker) || _production.Any(o=>o.Worker==worker) || _groundWork.Any(o=>o.Worker==worker))
+            _moves.Any(m=>m.Worker==worker) || _production.Any(o=>o.Worker==worker) || _groundWork.Any(o=>o.Worker==worker) || _electricalWork.Any(o=>o.Worker==worker))
             return Array.Empty<FoundationProductiveTarget>();
         return Array.AsReadOnly(_opening.ProductiveInfrastructure.Projects.Where(p=>p.Investor==Owner &&
                 !p.IsActivated && !p.IsComplete && p.Target.Node==node).Select(p=>p.Target)
@@ -594,7 +712,7 @@ internal sealed class SuefPlayerSession
         var known=_session.VisibilityFor(Owner).KnownByScouts.ToHashSet();
         var choices=new List<SuefPlayerGroundChoice>();
         bool free=!_moves.Any(o=>o.Worker==worker) && !_production.Any(o=>o.Worker==worker) &&
-            !_productiveWork.Any(o=>o.Worker==worker);
+            !_productiveWork.Any(o=>o.Worker==worker) && !_electricalWork.Any(o=>o.Worker==worker);
         foreach(var id in topology.Cells[checked((int)node.FineStrategicCellId.Value-1)].IncidentEdgeIds.OrderBy(e=>e.Value))
         {
             var edge=new PhysicalTacticalEdgeId(topology.Parameters,id);
@@ -672,7 +790,7 @@ internal sealed class SuefPlayerSession
     internal void QueueMove(PhysicalWorkerId worker,PhysicalTacticalTileId destination)
     {
         RequireOpening();
-        if(_production.Any(o=>o.Worker==worker) || _productiveWork.Any(o=>o.Worker==worker) || _groundWork.Any(o=>o.Worker==worker))
+        if(_production.Any(o=>o.Worker==worker) || _productiveWork.Any(o=>o.Worker==worker) || _groundWork.Any(o=>o.Worker==worker) || _electricalWork.Any(o=>o.Worker==worker))
             throw new InvalidOperationException("Cancel the pending production or construction assignment before moving this worker.");
         var row=_opening.Workers.Workers.SingleOrDefault(w=>w.Id==worker && w.Owner==Owner);
         if(row?.TacticalTileId is not { } origin || !destination.IsValid ||
@@ -707,7 +825,7 @@ internal sealed class SuefPlayerSession
     // Same native publication path, with the existing orchestration
     // receipt exposed for trusted diagnostics. No second planning pass.
     internal SuefAiGrowthTurnReceipt AdvanceWithReceipt()
-        =>AdvanceWithElectricalOrders(Array.Empty<SuefElectricalFundingOrder>(),Array.Empty<SuefElectricalWorkOrder>());
+        =>AdvanceWithElectricalOrders(_electricalFunding,_electricalWork);
 
     // Explicit owner-scoped submission alongside ordinary pending orders.
     // Electrical orders are submitted atomically, not retained UI drafts.
@@ -739,6 +857,7 @@ internal sealed class SuefPlayerSession
         _productiveWork=Array.Empty<SuefPlayerProductiveWork>();
         _groundFunding=Array.Empty<SuefEdgeFundingOrder>();
         _groundWork=Array.Empty<SuefPlayerGroundWork>();
+        CancelElectricalConstruction();
         return result;
     }
 }

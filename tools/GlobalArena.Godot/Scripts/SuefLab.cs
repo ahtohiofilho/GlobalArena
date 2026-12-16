@@ -23,6 +23,12 @@ public partial class SuefLab : Control
     private MenuButton _productionMenu=null!;
     private IReadOnlyList<SuefPlayerProductionChoice> _productionChoices=Array.Empty<SuefPlayerProductionChoice>();
     private AcceptDialog _inspector=null!,_investmentDialog=null!,_groundDialog=null!;
+    private AcceptDialog _electricalDialog=null!;
+    private Button _electricalOpen=null!,_electricalQueue=null!,_electricalCancel=null!;
+    private OptionButton _electricalTarget=null!;
+    private LineEdit _electricalAmount=null!;
+    private Label _electricalReadout=null!;
+    private IReadOnlyList<SuefPlayerElectricalChoice> _electricalChoices=Array.Empty<SuefPlayerElectricalChoice>();
     private Button _groundOpen=null!,_groundFund=null!,_groundCancel=null!,_groundAssign=null!,_groundCancelWork=null!;
     private OptionButton _groundEdge=null!;
     private LineEdit _groundAmount=null!;
@@ -53,7 +59,7 @@ public partial class SuefLab : Control
     private string? _savePathOverride;
     private bool HasSaveControls=>ApplicationCandidate || TerritorialPreview;
     private string SavePath=>_savePathOverride??ProjectSettings.GlobalizePath(
-        TerritorialPreview?"user://saves/territorial.gasuef":"user://saves/game.gasuef");
+        ElectricalPreview?"user://saves/electrical.gasuef":TerritorialPreview?"user://saves/territorial.gasuef":"user://saves/game.gasuef");
     private bool _returningToMenu;
     private Label _economySummary=null!;
     private GridContainer _economyMetrics=null!;
@@ -64,7 +70,8 @@ public partial class SuefLab : Control
     // Serialized by the explicit application candidate scene, never by Main.
     [Export] public bool ApplicationCandidate { get; set; }
     [Export] public bool TerritorialPreview { get; set; }
-    private bool _smoke,_nutritionSmoke,_territorialSmoke;
+    [Export] public bool ElectricalPreview { get; set; }
+    private bool _smoke,_nutritionSmoke,_territorialSmoke,_electricalSmoke;
     // Candidate session owns its immutable save recipe and trusted state.
     private SuefCandidateGame? _candidateGame;
     private Control _newGameSetup=null!;
@@ -90,20 +97,31 @@ public partial class SuefLab : Control
         try
         {
             _territorialSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_TERRITORIAL_SMOKE")=="1";
+            _electricalSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_ELECTRICAL_SMOKE")=="1";
+            if(ElectricalPreview&&!TerritorialPreview || _electricalSmoke&&(!ElectricalPreview||_territorialSmoke||_smoke||_nutritionSmoke))
+                throw new InvalidOperationException("Select compatible electrical preview.");
             if(_smoke && _nutritionSmoke || _territorialSmoke && (_smoke || _nutritionSmoke || !TerritorialPreview) ||
                 TerritorialPreview && (ApplicationCandidate || _smoke || _nutritionSmoke))
                 throw new InvalidOperationException("Select one compatible SUEF preview or smoke mode.");
             Theme=GaVisualFoundation.BuildTheme();
             if(TerritorialPreview)
             {
-                if(SceneFilePath!="res://Scenes/SuefTerritorialPreview.tscn")
+                if(SceneFilePath!=(ElectricalPreview?"res://Scenes/SuefElectricalPreview.tscn":"res://Scenes/SuefTerritorialPreview.tscn"))
                     throw new InvalidOperationException("Territorial preview requires its dedicated scene.");
                 // CI must never touch either real player slot.
                 if(_territorialSmoke)
                     _savePathOverride=System.IO.Path.Combine(System.IO.Path.GetTempPath(),
                         "ga-suef-territorial-"+Guid.NewGuid().ToString("N"),"territorial.gasuef");
+                if(_electricalSmoke)
+                    _savePathOverride=System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                        "ga-suef-electrical-"+Guid.NewGuid().ToString("N"),"electrical.gasuef");
                 ComposeNewGameSetup();
-                if(_territorialSmoke)Callable.From(ExerciseTerritorialSetup).CallDeferred();
+                if(_electricalSmoke)
+                {
+                    _newGameCivilizations.Value=2;
+                    Callable.From(ExerciseTerritorialSetup).CallDeferred();
+                }
+                else if(_territorialSmoke)Callable.From(ExerciseTerritorialSetup).CallDeferred();
             }
             else if(ApplicationCandidate)
             {
@@ -133,10 +151,10 @@ public partial class SuefLab : Control
         var body=new VBoxContainer();
         body.AddThemeConstantOverride("separation",10);
         panel.AddChild(body);
-        var title=new Label {Text=TerritorialPreview?"GLOBAL ARENA — Territorial preview":"GLOBAL ARENA — New SUEF game"};
+        var title=new Label {Text=ElectricalPreview?"GLOBAL ARENA — Electrical preview":TerritorialPreview?"GLOBAL ARENA — Territorial preview":"GLOBAL ARENA — New SUEF game"};
         title.AddThemeFontSizeOverride("font_size",24);
         body.AddChild(title);
-        body.AddChild(new Label {Text=TerritorialPreview
+        body.AddChild(new Label {Text=ElectricalPreview?"Territorial economy + electrical construction. Provisional references; separate local save slot.":TerritorialPreview
             ?"Territorial economy + AI. Experimental; separate local save slot."
             :"Experimental economic profile. Balance is provisional.",AutowrapMode=TextServer.AutowrapMode.WordSmart});
         body.AddChild(new Label {Text="World seed (unsigned whole number)"});
@@ -166,6 +184,15 @@ public partial class SuefLab : Control
                 ?"res://Scenes/SuefCandidate.tscn":"res://Scenes/SuefTerritorialPreview.tscn");
             if(result!=Error.Ok)_newGameError.Text=$"Unable to open: {result}";
         };
+        if(TerritorialPreview)
+        {
+            var energy=new Button {Text=ElectricalPreview?"Open territorial economy preview":"Open electrical preview"};
+            body.AddChild(energy);
+            energy.Pressed+=()=>{
+                var result=GetTree().ChangeSceneToFile(ElectricalPreview?"res://Scenes/SuefTerritorialPreview.tscn":"res://Scenes/SuefElectricalPreview.tscn");
+                if(result!=Error.Ok)_newGameError.Text=$"Unable to open: {result}";
+            };
+        }
         var back=new Button {Text="Open legacy mode (new session)"};
         body.AddChild(back);
         back.Pressed+=()=>{
@@ -189,6 +216,7 @@ public partial class SuefLab : Control
         {
             int physical=_newGameResolution.GetSelectedId();
             var recipe=new SuefCandidateRecipe(seed,physical,(int)_newGameCivilizations.Value,
+                ElectricalPreview?SuefCandidateSaveFile.ElectricalRecipeVersion:
                 TerritorialPreview?SuefCandidateSaveFile.TerritorialArrivalRecipeVersion:SuefCandidateSaveFile.RecipeVersion);
             GD.Print($"GA_SUEF_RECJ3_CONFIG seed={seed} physical={physical} regional={physical/6} civilizations={recipe.Civilizations}");
             if(TerritorialPreview)
@@ -209,7 +237,7 @@ public partial class SuefLab : Control
         {
             _newGameError.Text=e.Message;
             _newGameStart.Disabled=false;
-            if(_nutritionSmoke || _territorialSmoke) Fail(e);
+            if(_nutritionSmoke || _territorialSmoke || _electricalSmoke) Fail(e);
             return;
         }
         _newGameSetup.Hide();
@@ -222,7 +250,8 @@ public partial class SuefLab : Control
     private SuefCandidateGame ReadLocalSlot()
     {
         var loaded=SuefCandidateGame.Load(SavePath);
-        if(SuefCandidateSaveFile.IsTerritorialRecipe(loaded.Recipe.Version)!=TerritorialPreview)
+        if(SuefCandidateSaveFile.IsTerritorialRecipe(loaded.Recipe.Version)!=TerritorialPreview ||
+            (loaded.Recipe.Version==SuefCandidateSaveFile.ElectricalRecipeVersion)!=ElectricalPreview)
             throw new System.IO.InvalidDataException("Save belongs to a different game profile.");
         return loaded;
     }
@@ -287,7 +316,8 @@ public partial class SuefLab : Control
         else if(CalibrationCandidate && !_nutritionSmoke)
             _status.Text="Experimental economic calibration candidate. End turn to publish orders.";
         GD.Print($"GA_SUEF_LAB_READY turn={_state.Turn} workers={_state.Workers.Count} tiles={_map.Tiles.Count}");
-        if(_territorialSmoke) Callable.From(RunTerritorialSmoke).CallDeferred();
+        if(_electricalSmoke) Callable.From(RunElectricalSmoke).CallDeferred();
+        else if(_territorialSmoke) Callable.From(RunTerritorialSmoke).CallDeferred();
         else if(_nutritionSmoke) Callable.From(RunNutritionSmoke).CallDeferred();
         else if(_smoke) Callable.From(RunSmoke).CallDeferred();
     }
@@ -300,6 +330,64 @@ public partial class SuefLab : Control
             if(!_continueGame.Disabled || !_continueGame.Visible || _player is not null)
                 throw new InvalidOperationException("Territorial setup empty slot state is incorrect.");
             _newGameStart.EmitSignal(Button.SignalName.Pressed);
+        }
+        catch(Exception e){Fail(e);}
+    }
+
+    private async void RunElectricalSmoke()
+    {
+        try
+        {
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(!_player.ElectricalEnabled || _state.Turn!=0UL || _candidateGame?.Recipe.Version!=SuefCandidateSaveFile.ElectricalRecipeVersion)
+                throw new InvalidOperationException("Incorrect electrical preview entry.");
+            _selected=_state.Workers[0].Worker;_actorSelected=true;RefreshSelection();
+            for(int i=0;i<12 && !_player.ElectricalChoices(_selected).Any(c=>c.NewFunding&&c.Family==FoundationGeneratorFamily.Solar);i++)
+            {
+                ulong turn=_state.Turn+1UL;
+                _advance.EmitSignal(Button.SignalName.Pressed);
+                if(_state.Turn!=turn)throw new InvalidOperationException("Electrical preview turn failed.");
+            }
+            _investment.EmitSignal(Button.SignalName.Pressed);
+            _electricalOpen.EmitSignal(Button.SignalName.Pressed);
+            int solar=Array.FindIndex(_electricalChoices.ToArray(),c=>c.NewFunding&&c.Family==FoundationGeneratorFamily.Solar);
+            if(solar<0 || !_electricalDialog.Visible)throw new InvalidOperationException("No available solar construction.");
+            ulong opening=_state.Turn;
+            _electricalTarget.Select(solar);UpdateElectricalButtons();_electricalAmount.Text="0.000001";
+            _electricalQueue.EmitSignal(Button.SignalName.Pressed);
+            if(_state.Turn!=opening || _state.PendingElectricalFunding.Count!=1 || _state.PendingElectricalWork.Count!=1 ||
+                !_unitReadout.Text.Contains("electrical") || _state.OwnElectricalProjects.Count!=0)
+                throw new InvalidOperationException("Electrical queue must not publish a turn or debit.");
+            _electricalDialog.Hide();
+            _menu.EmitSignal(Button.SignalName.Pressed);_saveGame.EmitSignal(Button.SignalName.Pressed);
+            if(!System.IO.File.Exists(SavePath))throw new InvalidOperationException("Electrical save failed.");
+            _menu.EmitSignal(Button.SignalName.Pressed);_loadGame.EmitSignal(Button.SignalName.Pressed);
+            _loadConfirm.GetOkButton().EmitSignal(Button.SignalName.Pressed);
+            if(_state.Turn!=opening || _state.PendingElectricalFunding.Count!=1 || _state.PendingElectricalWork.Count!=1 ||
+                !_status.Text.StartsWith("Loaded saved game"))throw new InvalidOperationException("Electrical draft restoration failed.");
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            if(_state.Turn!=opening+1UL || !_state.OwnElectricalProjects.Single().Activated ||
+                _state.PendingElectricalWork.Count!=0 || _player.ElectricalReading()?.Injected!=System.Numerics.BigInteger.Zero)
+                throw new InvalidOperationException("Electrical construction publication or activation boundary failed.");
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            if(_state.Turn!=opening+2UL || _player.ElectricalReading() is not { } reading ||
+                reading.Injected<=0 || reading.Received<=0)
+                throw new InvalidOperationException("Commissioned electrical plant did not serve demand.");
+            _economy.EmitSignal(Button.SignalName.Pressed);
+            if(!_economyDialog.Visible || !HasEconomicMetric("Electrical generation") ||
+                _report?.Commodities.All(c=>c.Item!=FoundationElectricityCommodity.Item)!=false)
+                throw new InvalidOperationException("Electrical economic report unavailable.");
+            string? capture=System.Environment.GetEnvironmentVariable("GA_SUEF_ELECTRICAL_CAPTURE_DIR");
+            if(!string.IsNullOrWhiteSpace(capture))
+            {
+                for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+                System.IO.Directory.CreateDirectory(capture);
+                if(GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(capture,"economy.png"))!=Error.Ok)
+                    throw new InvalidOperationException("Electrical capture failed.");
+            }
+            GD.Print("GA_SUEF_ELECTRICAL_PASS draft=true replay=true commissioned=true economy=true");
+            GetTree().Quit();
         }
         catch(Exception e){Fail(e);}
     }
@@ -582,10 +670,12 @@ public partial class SuefLab : Control
         _remove=_ordersDialog.AddButton("Remove one purchase",true,"remove_purchase");
         _cancelPurchases=_ordersDialog.AddButton("Cancel purchases",true,"cancel_purchases");
         _cancelAllFunding=_ordersDialog.AddButton("Cancel productive drafts",true,"cancel_funding");
+        if(ElectricalPreview)_ordersDialog.AddButton("Cancel electrical draft",true,"cancel_electrical");
         _ordersDialog.CustomAction+=action=>{
             if(action.ToString()=="remove_purchase") Execute(()=>_player.RemoveWorkerPurchase());
             else if(action.ToString()=="cancel_purchases") Execute(_player.CancelPurchases);
             else if(action.ToString()=="cancel_funding") Execute(_player.CancelAllProductiveFunding);
+            else if(action.ToString()=="cancel_electrical") Execute(_player.CancelElectricalConstruction);
         };
         _economy=Add(row,"Economy",OpenEconomy);
         ComposeEconomyDialog();
@@ -762,6 +852,13 @@ public partial class SuefLab : Control
         _groundOpen=new Button {Text="Edge logistics"};
         body.AddChild(_groundOpen);
         _groundOpen.Pressed+=()=>{_investmentDialog.Hide(); OpenGround();};
+        if(ElectricalPreview)
+        {
+            _electricalOpen=new Button {Text="Electricity"};
+            body.AddChild(_electricalOpen);
+            _electricalOpen.Pressed+=()=>{_investmentDialog.Hide(); OpenElectrical();};
+            ComposeElectricalDialog();
+        }
         body.AddChild(new Label {Text="Construction this turn"});
         _workTarget=new OptionButton {FitToLongestItem=false};
         body.AddChild(_workTarget);
@@ -829,6 +926,72 @@ public partial class SuefLab : Control
             else if(action.ToString()=="cancel") Execute(()=>_player.CancelProductiveFunding(_selected,target));
             RefreshInvestment();
         };
+    }
+
+    private static string ElectricalChoiceName(SuefPlayerElectricalChoice choice)
+        =>choice.Edge is { } edge
+            ?(choice.NewFunding?"New transmission line":"Continue transmission line")+$" | edge {edge.FineStrategicEdgeId.Value}"
+            :choice.NewFunding?$"New {choice.Family} plant":$"Continue {choice.Family} plant #{choice.GeneratorId}";
+
+    private void ComposeElectricalDialog()
+    {
+        _electricalDialog=new AcceptDialog {Title="Electrical infrastructure",Exclusive=true};
+        AddChild(_electricalDialog);
+        var body=ComposeConstructionBody(_electricalDialog);
+        _electricalReadout=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
+        body.AddChild(_electricalReadout);
+        _electricalTarget=new OptionButton {FitToLongestItem=false};body.AddChild(_electricalTarget);
+        _electricalAmount=new LineEdit {PlaceholderText="Funding (money, e.g. 0.01)"};body.AddChild(_electricalAmount);
+        _electricalQueue=new Button {Text="Queue construction for selected worker"};body.AddChild(_electricalQueue);
+        _electricalCancel=new Button {Text="Cancel electrical draft"};body.AddChild(_electricalCancel);
+        body.AddChild(new Label {Text="One electrical construction draft at a time. End Turn finances and performs work. New capacity is available next turn. Technical references are provisional.",
+            AutowrapMode=TextServer.AutowrapMode.WordSmart});
+        _electricalTarget.ItemSelected+=_=>UpdateElectricalButtons();
+        _electricalQueue.Pressed+=()=>{
+            Execute(()=>{
+                if(_electricalTarget.Selected<0||_electricalTarget.Selected>=_electricalChoices.Count)
+                    throw new InvalidOperationException("Select an electrical project.");
+                var choice=_electricalChoices[_electricalTarget.Selected];
+                ulong amount=0UL;
+                if(choice.NewFunding && !TryReadFundingMoney(_electricalAmount.Text,out amount))
+                    throw new ArgumentException("Enter positive funding with up to six decimal places.");
+                _player.QueueElectricalConstruction(_selected,choice,amount);_moveArmed=false;
+            });
+            RefreshElectrical();
+        };
+        _electricalCancel.Pressed+=()=>{Execute(_player.CancelElectricalConstruction);RefreshElectrical();};
+    }
+
+    private void OpenElectrical()
+    {
+        _electricalAmount.Text="";
+        RefreshElectrical();
+        OpenConstructionDialog(_electricalDialog,620);
+    }
+
+    private void RefreshElectrical()
+    {
+        _electricalChoices=_actorSelected?_player.ElectricalChoices(_selected):Array.Empty<SuefPlayerElectricalChoice>();
+        _electricalTarget.Clear();
+        foreach(var choice in _electricalChoices)_electricalTarget.AddItem(ElectricalChoiceName(choice));
+        if(_electricalChoices.Count!=0)_electricalTarget.Select(0);
+        var rows=_state.OwnElectricalProjects.Select(p=>
+            (p.Edge is { } edge?$"Line {edge.FineStrategicEdgeId.Value}":$"{(FoundationGeneratorFamily)p.Family} #{p.GeneratorId} @ {p.Node!.Value.FineStrategicCellId.Value}")+
+            $" | {FormatMicro(p.FundedMoneyMicro)} | {(p.Activated?"Commissioned":$"Work {p.CompletedWorkMicro}/{p.RequiredWorkMicro}")}");
+        _electricalReadout.Text=$"Available after ordinary drafts: {MoneyReading(_player.Growth.RemainingCashScaled)}\n"+
+            (_player.ElectricalBlocked?"Finish the carried expansion commitment before electrical work.\n":"")+
+            $"Own electrical projects: {_state.OwnElectricalProjects.Count}\n"+string.Join("\n",rows)+
+            (_state.PendingElectricalWork.Count==0?"":"\nElectrical construction queued for End Turn.");
+        UpdateElectricalButtons();
+    }
+
+    private void UpdateElectricalButtons()
+    {
+        var index=_electricalTarget.Selected;
+        bool available=index>=0 && index<_electricalChoices.Count;
+        _electricalQueue.Disabled=!available;
+        _electricalAmount.Editable=available&&_electricalChoices[index].NewFunding;
+        _electricalCancel.Disabled=_state.PendingElectricalWork.Count==0;
     }
 
     private void ComposeGroundDialog()
@@ -1211,7 +1374,7 @@ public partial class SuefLab : Control
         return (scaled.Sign<0?"-":"")+digits[0]+"."+digits.Substring(1,2)+"e"+(digits.Length-7);
     }
     private static string ItemReading(CommodityId item)
-        =>FoundationMineralCommodityCatalog.TryGetMineral(item,out var mineral)?mineral.ToString():
+        =>item==FoundationElectricityCommodity.Item?"Electricity":FoundationMineralCommodityCatalog.TryGetMineral(item,out var mineral)?mineral.ToString():
             item.Value==1U?"Wood":item.Value==2U?"Stone":
             GlobalArena.Foundation.Agriculture.CropCatalog.All.First(c=>(uint)c.Id+2U==item.Value).Id.ToString();
 
@@ -1254,6 +1417,16 @@ public partial class SuefLab : Control
             CapitalMetric("Surviving capital",latest.SurvivingCapitalMicro);
             CapitalMetric("Commissioned",latest.CommissionedCapitalMicro);
             CapitalMetric("Turn loss",latest.CapitalLossMicro);
+            if(_player.ElectricalReading() is { } electricity)
+            {
+                Metric("Electrical available",ReportMicro(electricity.Available),"Opening commissioned capacity");
+                Metric("Electrical generation",ReportMicro(electricity.Injected),"Actual energy injected");
+                Metric("Own plant delivery",ReportMicro(electricity.DeliveredByOwnPlants),"Delivered from own generation");
+                Metric("Own plant losses",ReportMicro(electricity.OwnPlantLoss),"Transmission losses on own sales");
+                Metric("Electrical demand",ReportMicro(electricity.Demand),"Demand from actual producing duration");
+                Metric("Electrical received",ReportMicro(electricity.Received),"Own received energy");
+                Metric("Electrical unmet",ReportMicro(electricity.Unmet),"Own unmet electrical demand");
+            }
             if(latest.ObservedMaintenanceBurdenScaled is { } burden && !latest.MaintenanceSettled)
                 MoneyMetric("Observed maintenance (not booked)",burden);
         }
@@ -1329,11 +1502,12 @@ public partial class SuefLab : Control
         var growth=_player.Growth;
         var total=(System.Numerics.BigInteger)growth.PendingQuantity+_state.PendingMoves.Count+
             _state.PendingProduction.Count+_state.PendingProductiveFunding.Count+_state.PendingProductiveWork.Count+
-            _state.PendingGroundFunding.Count+_state.PendingGroundWork.Count;
+            _state.PendingGroundFunding.Count+_state.PendingGroundWork.Count+_state.PendingElectricalFunding.Count+_state.PendingElectricalWork.Count;
         _orders.Text=$"Orders ({total})";
         _orders.TooltipText=$"Purchases {growth.PendingQuantity} | Moves {_state.PendingMoves.Count} | Production {_state.PendingProduction.Count}\n"+
             $"Productive funding {_state.PendingProductiveFunding.Count} | Work {_state.PendingProductiveWork.Count}\n"+
-            $"Edge funding {_state.PendingGroundFunding.Count} | Work {_state.PendingGroundWork.Count}";
+            $"Edge funding {_state.PendingGroundFunding.Count} | Work {_state.PendingGroundWork.Count}"+
+            (ElectricalPreview?$" | Electrical work {_state.PendingElectricalWork.Count}":"");
         _remove.Disabled=!growth.CanRemoveOne;
         _cancelPurchases.Disabled=!growth.CanRemoveOne;
         _cancelAllFunding.Disabled=_state.PendingProductiveFunding.Count==0;
@@ -1352,6 +1526,8 @@ public partial class SuefLab : Control
             $"Edge funding: {_state.PendingGroundFunding.Count} | Edge work: {_state.PendingGroundWork.Count}\n"+
             string.Join("\n",_state.PendingGroundFunding.Select(o=>$"{EdgeOrderName(o.Edge,o.RiverBank)}: {FormatMicro(o.MoneyMicro)}"))+"\n"+
             string.Join("\n",_state.PendingGroundWork.Select(o=>$"Worker {o.Worker.Value}: {EdgeOrderName(o.Edge,o.RiverBank)}"))+"\n"+
+            (ElectricalPreview?$"Electrical funding: {_state.PendingElectricalFunding.Count} | Electrical work: {_state.PendingElectricalWork.Count}\n"+
+                string.Join("\n",_state.PendingElectricalWork.Select(w=>$"Worker {w.Worker.Value}: electrical construction"))+"\n":"")+
             "All orders remain drafts until End Turn.\n"+
             "Cancel a movement using the selected worker's cancel action.";
     }
@@ -1422,6 +1598,7 @@ public partial class SuefLab : Control
         if(productive is not null) return $"Build: {ProductiveName(productive.Target)} (pending)";
         var ground=_state.PendingGroundWork.FirstOrDefault(o=>o.Worker==id);
         if(ground is not null) return $"Build: edge {ground.Edge.FineStrategicEdgeId.Value} (pending)";
+        if(_state.PendingElectricalWork.Any(o=>o.Worker==id))return "Build: electrical (pending)";
         return CommittedWorkerActivity(worker);
     }
 
@@ -1449,9 +1626,10 @@ public partial class SuefLab : Control
         _unitReadout.TooltipText=worker is null?"":$"Next planned activity: {_unitReadout.Text}\n"+
             $"Committed activity: {CommittedWorkerActivity(worker)} | {worker.Occupation} | Tile {worker.Tile.FineStrategicCellId.Value}";
         _move.Disabled=_atlas || worker is null || worker.TravelDestination.HasValue || pendingProduction is not null ||
-            _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingGroundWork.Any(o=>o.Worker==_selected);
+            _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingGroundWork.Any(o=>o.Worker==_selected) ||
+            _state.PendingElectricalWork.Any(o=>o.Worker==_selected);
         _move.TooltipText=(_moveArmed?"Move armed: right-click a known adjacent tile":"Move (G)")+
-            (_candidateGame?.Recipe.Version==SuefCandidateSaveFile.TerritorialArrivalRecipeVersion
+            (_candidateGame?.Recipe.Version is SuefCandidateSaveFile.TerritorialArrivalRecipeVersion or SuefCandidateSaveFile.ElectricalRecipeVersion
                 ?" — destination occupation selected automatically on arrival.":"");
         _cancelMove.Disabled=worker is null || !_state.PendingMoves.Any(m=>m.Worker==_selected);
         var tile=_selectedTile.HasValue?_state.Tiles.FirstOrDefault(t=>t.Tile==_selectedTile.Value):null;
@@ -1556,7 +1734,7 @@ public partial class SuefLab : Control
     private void Execute(Action action)
     {
         try { action(); Refresh(); _status.Text=_moveArmed?"Move armed: right-click an adjacent known land tile.":"Accepted input. End turn to publish pending orders."; }
-        catch(Exception e) { _status.Text=e.Message; if(_smoke || _nutritionSmoke || _territorialSmoke) GD.PushError("GA_SUEF_LAB_FAIL "+e); }
+        catch(Exception e) { _status.Text=e.Message; if(_smoke || _nutritionSmoke || _territorialSmoke || _electricalSmoke) GD.PushError("GA_SUEF_LAB_FAIL "+e); }
     }
 
     private void Refresh()
@@ -1617,7 +1795,7 @@ public partial class SuefLab : Control
 
     private void ArmMove()
     {
-        if(_atlas || !_actorSelected || _state.PendingGroundWork.Any(o=>o.Worker==_selected) || _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingProduction.Any(o=>o.Worker==_selected) || _state.Workers.Single(w=>w.Worker==_selected).TravelDestination.HasValue) return;
+        if(_atlas || !_actorSelected || _state.PendingElectricalWork.Any(o=>o.Worker==_selected) || _state.PendingGroundWork.Any(o=>o.Worker==_selected) || _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingProduction.Any(o=>o.Worker==_selected) || _state.Workers.Single(w=>w.Worker==_selected).TravelDestination.HasValue) return;
         _moveArmed=!_moveArmed;
     }
 
@@ -2040,7 +2218,7 @@ public partial class SuefLab : Control
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (HasSaveControls && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
+        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (HasSaveControls && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || (ElectricalPreview && _electricalDialog.Visible) || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
         if(key.Keycode==Key.E) Execute(()=>{ _player.Advance(); _moveArmed=false; });
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.G) Execute(ArmMove);
@@ -2992,6 +3170,6 @@ public partial class SuefLab : Control
     {
         GD.PushError("GA_SUEF_LAB_FAIL "+e);
         if(_status is not null) _status.Text=e.Message;
-        if(_smoke || _nutritionSmoke || _territorialSmoke) GetTree().Quit(1);
+        if(_smoke || _nutritionSmoke || _territorialSmoke || _electricalSmoke) GetTree().Quit(1);
     }
 }

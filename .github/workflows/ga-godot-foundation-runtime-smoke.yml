@@ -717,6 +717,21 @@ jobs:
             test -s "$GA_SUEF_TERRITORIAL_CAPTURE_DIR/$stage.png"
           done
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-territorial.log"; then exit 1; fi
+      - name: Run electrical preview with native construction and save
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-electrical'
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_ELECTRICAL_SMOKE: '1'
+          GA_SUEF_ELECTRICAL_CAPTURE_DIR: ${{ runner.temp }}/ga-godot/suef-electrical
+        run: |
+          set -euo pipefail
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility res://Scenes/SuefElectricalPreview.tscn --quit-after 1800 \
+            2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-electrical.log"
+          grep -q 'GA_SUEF_ELECTRICAL_PASS draft=true replay=true commissioned=true economy=true' "$RUNNER_TEMP/ga-godot/suef-electrical.log"
+          test -s "$GA_SUEF_ELECTRICAL_CAPTURE_DIR/economy.png"
+          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-electrical.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'
         uses: actions/upload-artifact@v4
@@ -732,6 +747,8 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-mineral-nutrition.log
             ${{ runner.temp }}/ga-godot/suef-territorial.log
             ${{ runner.temp }}/ga-godot/suef-territorial/*.png
+            ${{ runner.temp }}/ga-godot/suef-electrical.log
+            ${{ runner.temp }}/ga-godot/suef-electrical/*.png
             ${{ runner.temp }}/ga-godot/version.log
             ${{ runner.temp }}/ga-godot/import.log
             ${{ runner.temp }}/ga-godot/smoke.log
