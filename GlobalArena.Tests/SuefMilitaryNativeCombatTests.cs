@@ -49,7 +49,8 @@ public sealed class SuefMilitaryNativeCombatTests
         var effects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),maintenanceOnly:true);
         var combat=new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true,infrastructureDamageMicro:500_000U);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
-            new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)})},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:10U,combat:combat);
+            new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)},
+             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -69,6 +70,7 @@ public sealed class SuefMilitaryNativeCombatTests
             new SuefMilitaryPurchaseOrder(owners[1],target,province,1U)});
         var units=acquired.State.Warfare.Units.OrderBy(u=>u.Owner.Value).ToArray();
         Assert.Equal(2,units.Length);
+        Assert.All(units,u=>{Assert.Equal(SuefMilitaryDomain.Land,military.ProfileFor(u)!.Domain);Assert.Equal(10U,military.GroundSpeedFor(u));});
         var order=new SuefMilitaryEngagementOrder(owners[0],units[0].Id,units[1].Id);
         Assert.Equal(BaselineDiplomacyRelationKind.Neutral,acquired.State.Diplomacy.GetRelation(owners[0],owners[1]));
         Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryEngagements:new[]{order}));
