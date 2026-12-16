@@ -387,7 +387,7 @@ internal sealed class SuefConsecutiveEconomicSession
         IEnumerable<SuefElectricalFundingOrder>? electricalFunding=null,
         IEnumerable<SuefElectricalWorkOrder>? electricalWork=null,
         IEnumerable<SuefIndustrialFundingOrder>? industrialFunding=null,
-        IEnumerable<SuefIndustrialWorkOrder>? industrialWork=null)
+        IEnumerable<SuefIndustrialWorkOrder>? industrialWork=null,IEnumerable<SuefMilitaryPurchaseOrder>? militaryPurchases=null)
     {
         ArgumentNullException.ThrowIfNull(aiRequests);
         ArgumentNullException.ThrowIfNull(humanDrafts);
@@ -429,20 +429,19 @@ internal sealed class SuefConsecutiveEconomicSession
         var factoryWork=industrialWork?.ToArray()??Array.Empty<SuefIndustrialWorkOrder>();
         bool hasEnergy=energyFunding.Length!=0 || energyWork.Length!=0;
         bool hasIndustry=factoryFunding.Length!=0 || factoryWork.Length!=0;
-        // Existing stationary AI forecasts cannot handle a mobilized census.
-        // Defer rather than crash or invent a second economic close.
-        if(hasEnergy || hasIndustry || local.Any(o=>o.MilitaryFamily.HasValue) || opening.Warfare.Units.Any(u=>u.Personnel.HasValue))
+        var purchases=militaryPurchases?.ToArray()??Array.Empty<SuefMilitaryPurchaseOrder>();
+        if(hasEnergy || hasIndustry || purchases.Length!=0)
         {
             // Explicit human construction gets the native collective slot;
             // do not discard an already-funded AI expansion commitment.
             if((hasEnergy && _provider.Electrical?.ManualOrders!=true) ||
-                (hasIndustry && !_provider.IndustrialWorkMoneyMicro.HasValue) || strategicCommitment is not null ||
+                (hasIndustry && !_provider.IndustrialWorkMoneyMicro.HasValue) || (purchases.Length!=0 && _provider.MilitaryUnits is null) || strategicCommitment is not null ||
                 expansionCommitment is not null || expansionSchedule?.Commitment is not null)
                 throw new InvalidOperationException("Explicit construction requires its native policy and no carried expansion commitment.");
             var energyGrowth=humans.Where(d=>d.PendingQuantity>0UL).OrderBy(d=>d.Owner.Value)
                 .Select(d=>d.Budget.Order(d.PendingQuantity)).ToArray();
             var energyPublication=Advance(steps,ground,work,services,local,productive,productiveWork,occupations,
-                reassessActive,energyGrowth,energyFunding,energyWork,factoryFunding,factoryWork);
+                reassessActive,energyGrowth,energyFunding,energyWork,factoryFunding,factoryWork,purchases);
             return new(energyPublication,Array.Empty<SuefAiGrowthOwnerDecision>(),
                 Array.AsReadOnly(requests.Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray()));
         }
@@ -3849,11 +3848,11 @@ internal sealed class SuefConsecutiveEconomicSession
         IEnumerable<SuefElectricalFundingOrder>? electricalFunding=null,
         IEnumerable<SuefElectricalWorkOrder>? electricalWork=null,
         IEnumerable<SuefIndustrialFundingOrder>? industrialFunding=null,
-        IEnumerable<SuefIndustrialWorkOrder>? industrialWork=null)
+        IEnumerable<SuefIndustrialWorkOrder>? industrialWork=null,IEnumerable<SuefMilitaryPurchaseOrder>? militaryPurchases=null)
     {
         long at=MeasureTurnPhases?Stopwatch.GetTimestamp():0L;
         long allocated=MeasureTurnPhases?GC.GetAllocatedBytesForCurrentThread():0L;
-        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive,growthOrders,electricalFunding,electricalWork,industrialFunding,industrialWork);
+        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive,growthOrders,electricalFunding,electricalWork,industrialFunding,industrialWork,militaryPurchases);
         return AdvanceVerifiedCore(proposal.Witness,MeasureTurnPhases?Sample(at,allocated):null);
     }
 

@@ -20,7 +20,7 @@ internal sealed record SuefPhysicalCalendarPolicy(uint EffortUnitsPerTurn)
 
 // Local whole-turn activity change. No caller-provided production quote.
 internal sealed record SuefLocalActivityOrder(CivilizationId Owner,PhysicalWorkerId Worker,
-    PhysicalTacticalTileId Node,PhysicalWorkerActivity Activity,SuefIndustrialFamily? MilitaryFamily=null);
+    PhysicalTacticalTileId Node,PhysicalWorkerActivity Activity);
 
 // Explicit primary intent, no quoted yield or automatic economic ranking.
 internal sealed record SuefLocalOccupationOrder(CivilizationId Owner,PhysicalWorkerId Worker,
@@ -102,7 +102,8 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
         IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null,
         IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
-        IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null)
+        IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null,
+        IReadOnlyList<SuefMilitaryPurchaseOrder>? militaryPurchases=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -125,6 +126,14 @@ internal sealed class SuefPhysicalCalendar
         var hasher=new CanonicalWorldStateHasher();
         if (hasher.Compute(fork.Current)!=hasher.Compute(beginning))
             throw new InvalidOperationException("Fork does not reconstruct opening.");
+        var purchases=militaryPurchases??Array.Empty<SuefMilitaryPurchaseOrder>();
+        if(purchases.Count!=0)
+        {
+            var military=fundingProvider?.MilitaryUnits??throw new InvalidOperationException("Military unit purchases disabled.");
+            military.Purchase(fork,beginning,purchases);
+        }
+        else if(beginning.Warfare.Units.Any(u=>u.UnitType!=0U) && fundingProvider?.MilitaryUnits is null)
+            throw new InvalidOperationException("Military policy cannot disappear.");
         // Fund at time zero from opening cash, before any production or
         // movement. Failed batches remain private and are discarded.
         if (funding is { Count: >0 })
@@ -183,19 +192,7 @@ internal sealed class SuefPhysicalCalendar
                 (construction?.Any(a=>a.Worker==o.Worker) ?? false) || productiveWork.Any(a=>a.Worker==o.Worker)))
             throw new ArgumentException("Conflicting local activity orders.",nameof(activityOrders));
         foreach(var order in local.OrderBy(o=>o.Worker.Value))
-        {
-            if(order.MilitaryFamily is { } family)
-            {
-                if(order.Activity!=PhysicalWorkerActivity.Military ||
-                    fundingProvider?.MobilizationCapitalMicro is not { } reference ||
-                    !SuefIndustrialFamilies.IsMilitary(family) ||
-                    !SuefMilitaryIndustry.Read(beginning.Treasury,order.Owner).Any(r=>r.Node==order.Node &&
-                        r.Family==family && r.SurvivingMoneyMicro>=reference))
-                    throw new InvalidOperationException("Mobilization requires commissioned opening military capability at the worker site.");
-                fork.ApplyVerifiedMobilization(order.Owner,order.Worker,order.Node,family);
-            }
-            else fork.ApplyVerifiedLocalActivity(order.Owner,order.Worker,order.Node,order.Activity);
-        }
+            fork.ApplyVerifiedLocalActivity(order.Owner,order.Worker,order.Node,order.Activity);
         var occupations=occupationOrders ?? Array.Empty<SuefLocalOccupationOrder>();
         if(occupations.Any(o=>o is null) || occupations.Select(o=>o.Worker).Distinct().Count()!=occupations.Count ||
             occupations.Any(o=>!o.Worker.IsValid || !o.Commodity.IsValid ||

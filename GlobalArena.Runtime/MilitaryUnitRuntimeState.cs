@@ -10,9 +10,11 @@ public sealed class MilitaryUnitRuntimeState
 
     public StrategicCellId StrategicCellId { get; }
 
-    internal PhysicalWorkerId? Personnel {get;init;}
+    // SUEF optional independent unit identity. No physical worker reference.
+    internal uint UnitType {get;init;}
     internal SuefIndustrialFamily? Family {get;init;}
     internal PhysicalTacticalTileId? TacticalTile {get;init;}
+    internal ulong AcquisitionMoneyMicro {get;init;}
 
     public MilitaryUnitRuntimeState(
         MilitaryUnitId id,

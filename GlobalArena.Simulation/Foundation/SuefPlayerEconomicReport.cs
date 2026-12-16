@@ -10,6 +10,7 @@ internal sealed record SuefEconomicTurnReading(ulong Turn,int Population,BigInte
     BigInteger InfrastructureDebitScaled,BigInteger GrowthDebitScaled)
 {
     internal BigInteger MaintenanceDebitScaled { get; init; }
+    internal BigInteger MilitaryPurchaseDebitScaled {get;init;}
     internal BigInteger? ObservedMaintenanceBurdenScaled { get; init; }
     internal bool MaintenanceSettled { get; init; }
     internal BigInteger OperatingResultScaled=>SellerNetScaled+RevenueTaxScaled+TollIncomeScaled-MaintenanceDebitScaled;
@@ -37,7 +38,7 @@ internal sealed record SuefPlayerEconomicReport(IReadOnlyList<SuefEconomicTurnRe
     {
         var history=new List<SuefEconomicTurnReading>();
         BigInteger infrastructure=BigInteger.Zero,growth=BigInteger.Zero,
-            maintenance=BigInteger.Zero,loss=BigInteger.Zero;
+            maintenance=BigInteger.Zero,loss=BigInteger.Zero,military=BigInteger.Zero;
         foreach(var close in accepted)
         {
             var account=close.Witness.Accounts.Single(a=>a.Civilization==owner);
@@ -63,6 +64,7 @@ internal sealed record SuefPlayerEconomicReport(IReadOnlyList<SuefEconomicTurnRe
                 treasury.TotalInfrastructureInvestmentScaled-infrastructure,treasury.TotalDemographicPurchaseDebitsScaled-growth)
             {
                 MaintenanceDebitScaled=treasury.TotalSuefMaintenanceDebitsScaled-maintenance,
+                MilitaryPurchaseDebitScaled=treasury.TotalSuefMilitaryPurchaseDebitsScaled-military,
                 ObservedMaintenanceBurdenScaled=burden,
                 MaintenanceSettled=close.State.Treasury.LastSuefMaintenanceSettlementCycleOrdinal==close.State.Revision,
                 CommissionedCapitalMicro=commissioned,
@@ -73,6 +75,7 @@ internal sealed record SuefPlayerEconomicReport(IReadOnlyList<SuefEconomicTurnRe
             infrastructure=treasury.TotalInfrastructureInvestmentScaled;
             growth=treasury.TotalDemographicPurchaseDebitsScaled;
             maintenance=treasury.TotalSuefMaintenanceDebitsScaled;
+            military=treasury.TotalSuefMilitaryPurchaseDebitsScaled;
             loss=cumulativeLoss;
         }
         if(accepted.Count==0) return new(history.AsReadOnly(),Array.Empty<SuefEconomicCommodityReading>());
