@@ -59,6 +59,11 @@ public sealed class SuefIndustrialCapitalTests
         var policy=new SuefIndustrialMaintenancePolicy(Enum.GetValues<SuefIndustrialFamily>()
             .Select(f=>new SuefIndustrialMaintenanceCoefficient(f,new CommodityId(13U),500_000UL)));
         Assert.Empty(policy.Project(treasury.ApplyVerifiedSuefIndustrialProjects(new[]{first})).Cargo);
-        Assert.Equal(1UL,Assert.Single(policy.Project(treasury.ApplyVerifiedSuefIndustrialProjects(new[]{first,second})).Cargo).DemandMicro);
+        var combined=policy.Project(treasury.ApplyVerifiedSuefIndustrialProjects(new[]{first,second}));
+        Assert.Equal(1UL,Assert.Single(combined.Cargo).DemandMicro);
+        Assert.Equal(1UL,combined.Contributions.Single(r=>r.Family==SuefIndustrialFamily.Metallurgy).DemandMicro);
+        Assert.Equal(0UL,combined.Contributions.Single(r=>r.Family==SuefIndustrialFamily.Mechanical).DemandMicro);
+        Assert.Throws<ArgumentException>(()=>new SuefIndustrialMaintenancePolicy(Enum.GetValues<SuefIndustrialFamily>()
+            .Select(f=>new SuefIndustrialMaintenanceCoefficient(f,new CommodityId(3U),500_000UL))));
     }
 }

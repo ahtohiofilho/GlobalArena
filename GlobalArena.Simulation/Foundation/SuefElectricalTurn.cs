@@ -190,6 +190,10 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
                 !CapitalProjects(ending).SequenceEqual(physical.Ending.Treasury.SuefElectricalProjects))
                 throw new InvalidOperationException("Electrical calendar differs from canonical project ledger.");
             var manualDemand=DemandFromCalendar(physical,policy);
+            if(physical.IndustrialDemand is {Electricity.Count:>0} industry)
+                manualDemand=manualDemand.Concat(industry.Electricity).GroupBy(d=>d.Site)
+                    .OrderBy(g=>g.Key.Owner.Value).ThenBy(g=>g.Key.Node.FineStrategicCellId.Value)
+                    .Select(g=>new FoundationElectricalDemand(g.Key,g.Aggregate(0UL,(sum,d)=>checked(sum+d.RequestedMicro)))).ToArray();
             return new(ending,opening.Close(manualDemand,taxes,policy.MaxRounds,policy.MaxPairChecks,
                 availableCapacity:policy.NaturalGeneration?p=>SuefNaturalGeneration.Available(opening.Fleet,p,provider.Geography.NaturalEnergy):null),default,0UL,0UL);
         }

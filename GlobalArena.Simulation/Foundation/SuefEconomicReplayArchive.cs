@@ -135,6 +135,13 @@ internal static class SuefEconomicReplayArchive
         if(provider.Electrical is { } electrical)electrical.WriteIdentity(w);
         if(provider.IndustrialWorkMoneyMicro is { } factoryRate)
         {w.Write("GA-SUEF-INDUSTRIAL-CONSTRUCTION-V1");w.Write(factoryRate);}
+        if(provider.IndustrialMaintenance is { } industry)
+        {
+            w.Write("GA-SUEF-INDUSTRIAL-MAINTENANCE-V1");
+            w.Write(industry.Coefficients.Count);
+            foreach(var r in industry.Coefficients)
+            {w.Write((uint)r.Family);w.Write(r.Item.Value);w.Write(r.MicroGoodsPerWholeCapital);}
+        }
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 

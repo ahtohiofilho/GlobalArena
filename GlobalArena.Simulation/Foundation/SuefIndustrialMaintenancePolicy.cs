@@ -17,7 +17,7 @@ internal sealed class SuefIndustrialMaintenancePolicy
     {
         ArgumentNullException.ThrowIfNull(coefficients);
         var rows=coefficients.ToArray();
-        if(rows.Any(r=>r is null || !Enum.IsDefined(r.Family) || r.Item.Value is <1U or >21U ||
+        if(rows.Any(r=>r is null || !Enum.IsDefined(r.Family) || r.Item.Value is not (1U or 2U or >=9U and <=21U) ||
             r.MicroGoodsPerWholeCapital==0UL) ||
             rows.Select(r=>(r.Family,r.Item)).Distinct().Count()!=rows.Length ||
             rows.Select(r=>r.Family).Distinct().Count()!=Enum.GetValues<SuefIndustrialFamily>().Length)
@@ -30,7 +30,7 @@ internal sealed class SuefIndustrialMaintenancePolicy
     // Keep exact provenance by family, and floor after aggregation at each
     // owner/node/item. Electricity is separated for the existing grid.
     internal sealed record Contribution(CivilizationId Owner,PhysicalTacticalTileId Node,
-        SuefIndustrialFamily Family,CommodityId Item,BigInteger Numerator);
+        SuefIndustrialFamily Family,CommodityId Item,BigInteger Numerator,ulong DemandMicro=0UL);
     internal sealed record Reading(IReadOnlyList<FoundationPhysicalPresenceDemand> Cargo,
         IReadOnlyList<FoundationElectricalDemand> Electricity,IReadOnlyList<Contribution> Contributions);
 
@@ -48,17 +48,25 @@ internal sealed class SuefIndustrialMaintenancePolicy
         }
         var cargo=new List<FoundationPhysicalPresenceDemand>();
         var electricity=new List<FoundationElectricalDemand>();
+        var attributed=new List<Contribution>();
         foreach(var group in raw.GroupBy(r=>(r.Owner,r.Node,r.Item))
             .OrderBy(g=>g.Key.Owner.Value).ThenBy(g=>g.Key.Node.FineStrategicCellId.Value)
             .ThenBy(g=>g.Key.Item.Value))
         {
-            ulong q=checked((ulong)(group.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Numerator)/1_000_000UL));
+            // Largest remainder preserves the group floor and gives each
+            // family an exact integer claim on the same market receipt.
+            var ordered=group.OrderByDescending(r=>r.Numerator%1_000_000UL).ThenBy(r=>r.Family).ToArray();
+            var residual=ordered.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Numerator%1_000_000UL)/1_000_000UL;
+            for(int i=0;i<ordered.Length;i++)
+                attributed.Add(ordered[i] with {DemandMicro=checked((ulong)(ordered[i].Numerator/1_000_000UL+
+                    (i<residual?BigInteger.One:BigInteger.Zero)))});
+            ulong q=checked((ulong)(ordered.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Numerator)/1_000_000UL));
             if(q==0UL)continue;
             if(group.Key.Item==FoundationElectricityCommodity.Item)
                 electricity.Add(new(new FoundationElectricalEndpoint(group.Key.Owner,group.Key.Node),q));
             else cargo.Add(new(group.Key.Owner,group.Key.Node,group.Key.Item,q));
         }
-        return new(cargo.AsReadOnly(),electricity.AsReadOnly(),Array.AsReadOnly(raw.OrderBy(r=>r.Owner.Value)
+        return new(cargo.AsReadOnly(),electricity.AsReadOnly(),Array.AsReadOnly(attributed.OrderBy(r=>r.Owner.Value)
             .ThenBy(r=>r.Node.FineStrategicCellId.Value).ThenBy(r=>r.Item.Value).ThenBy(r=>r.Family).ToArray()));
     }
 }
