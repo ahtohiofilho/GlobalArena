@@ -25,9 +25,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal bool SimultaneousGroundMovement {get;}
     internal bool SimultaneousCombat {get;}
     internal bool GroundRangeEnabled {get;}
+    internal SuefMilitaryEnvironmentPolicy? Environment {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -55,6 +56,9 @@ internal sealed class SuefMilitaryUnitPolicy
             throw new ArgumentException("Simultaneous combat requires simultaneous movement and canonical diplomacy.");
         if(groundRangeEnabled && !simultaneousCombat)
             throw new ArgumentException("Ground range requires simultaneous combat.");
+        if(environment is not null && !groundRangeEnabled)
+            throw new ArgumentException("Military environment requires verified ground range and simultaneous combat.");
+        Environment=environment;
         GroundRangeEnabled=groundRangeEnabled;
         SimultaneousCombat=simultaneousCombat;
         GroundCapacity=groundCapacity;
@@ -138,12 +142,27 @@ internal sealed class SuefMilitaryUnitPolicy
         if(SimultaneousGroundMovement)
         {
             var previews=new Dictionary<MilitaryUnitId,(MilitaryUnitRuntimeState Unit,ulong Duration)>();
+            var capital=Environment is null?null:SuefMilitaryEnvironmentPolicy.OwnGroundCapital(opening);
+            var knownEdges=new Dictionary<CivilizationId,Dictionary<(PhysicalTacticalTileId,PhysicalTacticalTileId),PhysicalTacticalEdgeId>>();
             foreach(var o in orders)
             {
                 if(!units.TryGetValue(o.Unit,out var unit) || unit.Owner!=o.Owner || unit.TacticalTile!=o.Origin)
                     throw new InvalidOperationException("Require an opening military unit.");
                 var step=fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target);
-                ulong duration=new SuefPhysicalCalendarPolicy(GroundSpeedFor(unit)).DurationMicro(step.Effort);
+                uint speed=GroundSpeedFor(unit);
+                ulong duration;
+                if(Environment is { } environment && capital is not null)
+                {
+                    if(!knownEdges.TryGetValue(o.Owner,out var crossings))
+                    {
+                        crossings=fork.KnownLand(o.Owner).Crossings.SelectMany(c=>new[]{(From:c.A,To:c.B,c.Edge),(From:c.B,To:c.A,c.Edge)})
+                            .ToDictionary(c=>(c.From,c.To),c=>c.Edge);
+                        knownEdges.Add(o.Owner,crossings);
+                    }
+                    var edge=crossings[(o.Origin,o.Target)];
+                    duration=environment.DurationMicro(step.Effort,speed,capital.GetValueOrDefault(new(o.Owner,null,edge,null)));
+                }
+                else duration=new SuefPhysicalCalendarPolicy(speed).DurationMicro(step.Effort);
                 if(duration>1_000_000UL)throw new InvalidOperationException("Cross-cycle military travel not yet admitted.");
                 previews.Add(o.Unit,(step.Moved,duration));
             }
@@ -291,6 +310,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(Environment is { } environment){w.Write("GA-SUEF-MILITARY-ENVIRONMENT-V1");environment.WriteIdentity(w);}
         if(GroundRangeEnabled)w.Write("GA-SUEF-GROUND-RANGE-V1");
         if(SimultaneousCombat)w.Write("GA-SUEF-SIMULTANEOUS-COMBAT-V1");
         if(SimultaneousGroundMovement)w.Write("GA-SUEF-SIMULTANEOUS-GROUND-V1");
