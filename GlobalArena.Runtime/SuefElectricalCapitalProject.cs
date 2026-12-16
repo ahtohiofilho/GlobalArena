@@ -11,7 +11,8 @@ internal sealed record SuefElectricalCapitalProject(CivilizationId Owner,ulong G
     internal bool IsValid => Owner.IsValid && FundedMoneyMicro>0UL && RequiredWorkMicro>0UL &&
         CompletedWorkMicro<=RequiredWorkMicro && Activated==(CompletedWorkMicro==RequiredWorkMicro) &&
         (GeneratorId>0UL
-            ? Node is {IsValid:true} && !Edge.HasValue && Family is >=1U and <=6U
+            ? Node is {IsValid:true} && Family is >=1U and <=6U &&
+                (!Edge.HasValue || (Family==3U && Edge is {IsValid:true} && Edge.Value.FineGoldbergParameters==Node.Value.FineGoldbergParameters))
             : !Node.HasValue && Edge is {IsValid:true} && Family==0U);
 
     internal (ulong GeneratorId,PhysicalTacticalEdgeId? Edge) Key=>(GeneratorId,Edge);

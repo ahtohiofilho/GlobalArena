@@ -90,13 +90,13 @@ internal static class SuefExperimentalStartup
 
     // Explicit opt-in playable energy profile. The technical values are
     // QA sizing references, not differentiated generator balance.
-    internal static SuefExperimentalStartConfiguration ElectricalCandidate(ulong seed,int physical,int civilizationCount,bool volcanicGeography=false)
+    internal static SuefExperimentalStartConfiguration ElectricalCandidate(ulong seed,int physical,int civilizationCount,bool volcanicGeography=false,bool naturalGeneration=false)
     {
         var config=TerritorialCandidate(seed,physical,civilizationCount,allocateArrivals:true);
         var electrical=new SuefElectricalPolicy(config.World.Physical,
             Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new FoundationGeneratorReference(f,100_000UL,1_000_000UL,1_000_000UL)),
             new FoundationElectricalLineReference(100_000UL,1_000_000UL,1_000_000UL,950_000U),
-            100_000UL,4,1_000_000L);
+            100_000UL,4,1_000_000L,naturalGeneration);
         return config with {World=config.World with {VolcanicGeography=volcanicGeography},Rules=config.Rules with {Electrical=electrical}};
     }
 

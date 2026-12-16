@@ -25,7 +25,7 @@ internal sealed record FoundationGeneratorReference(
 
 internal sealed record FoundationGeneratorProject(
     ulong Id,CivilizationId Owner,PhysicalTacticalTileId Node,
-    FoundationGeneratorFamily Family,FoundationConstructionProgress Progress,bool IsActivated=false);
+    FoundationGeneratorFamily Family,FoundationConstructionProgress Progress,bool IsActivated=false,PhysicalTacticalEdgeId? HydroEdge=null);
 
 // Detached immutable installation ledger. Reserve means a proposed
 // already-financed project in this reference experiment, not a treasury
@@ -61,16 +61,19 @@ internal sealed class FoundationGeneratorFleet
     }
 
     internal FoundationGeneratorFleet Reserve(CivilizationId owner,PhysicalTacticalTileId node,
-        FoundationGeneratorFamily family,ulong capitalMoneyMicro)
+        FoundationGeneratorFamily family,ulong capitalMoneyMicro,PhysicalTacticalEdgeId? hydroEdge=null)
     {
         if(!owner.IsValid || !node.IsValid || node.FineGoldbergParameters!=Physical ||
             !_references.TryGetValue(family,out var reference))
             throw new ArgumentException("Require an actual owner, compatible tile and configured generator family.");
+        if(hydroEdge is { } edge && (family!=FoundationGeneratorFamily.Hydro || !edge.IsValid ||
+            edge.FineGoldbergParameters!=Physical || Projects.Any(p=>p.HydroEdge==edge)))
+            throw new ArgumentException("Hydroelectric river edge must be unique and compatible.");
         var progress=FoundationConstructionWorkPolicy.Quote(capitalMoneyMicro,reference.MoneyMicroPerWholeWork);
         ulong id=Projects.Count==0?1UL:checked(Projects[^1].Id+1UL);
         // Each expansion is a new immutable sizing commitment, including
         // on the same tile. No resizing or free initial capacity.
-        return new(this,Projects.Append(new(id,owner,node,family,progress)));
+        return new(this,Projects.Append(new(id,owner,node,family,progress,HydroEdge:hydroEdge)));
     }
 
     internal (FoundationGeneratorFleet Fleet,ulong UsedWorkMicro,ulong UnusedWorkMicro)
@@ -110,7 +113,7 @@ internal sealed class FoundationGeneratorFleet
     // reference capacity / reference capital. Zero commissioned capital
     // means zero capacity. This is not a change to the universal primitive
     // productivity curve, and no plant can deliver energy yet.
-    private ulong RatedCapacity(FoundationGeneratorProject project)
+    internal ulong RatedCapacity(FoundationGeneratorProject project)
     {
         var r=_references[project.Family];
         return checked((ulong)((BigInteger)project.Progress.FundedMoneyMicro*

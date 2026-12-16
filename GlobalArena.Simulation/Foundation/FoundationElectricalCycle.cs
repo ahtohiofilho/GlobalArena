@@ -46,11 +46,11 @@ internal sealed class FoundationElectricalInstallation
 
     internal (FoundationElectricalInstallation Installation,CivilizationTreasuryRuntimeState Treasury)
         FundGenerator(CivilizationTreasuryRuntimeState treasury,CivilizationId owner,PhysicalTacticalTileId node,
-            FoundationGeneratorFamily family,ulong capital)
+            FoundationGeneratorFamily family,ulong capital,PhysicalTacticalEdgeId? hydroEdge=null)
     {
         RequireTreasury(treasury);
         Network().RequireEndpoint(owner,node);
-        var next=Fleet.Reserve(owner,node,family,capital);
+        var next=Fleet.Reserve(owner,node,family,capital,hydroEdge);
         return (new(this,next,LineProjects),treasury.DebitConstruction(owner,capital));
     }
 
@@ -114,13 +114,13 @@ internal sealed class FoundationElectricalInstallation
     // provisional inputs until bound to native activity and availability.
     internal FoundationElectricalClose Close(IEnumerable<FoundationElectricalDemand> demand,
         IReadOnlyDictionary<CivilizationId,uint> taxes,int maxRounds,long maxPairChecks,
-        IEnumerable<FoundationElectricalAccessGrant>? grants=null)
+        IEnumerable<FoundationElectricalAccessGrant>? grants=null,Func<FoundationGeneratorProject,ulong>? availableCapacity=null)
     {
         ArgumentNullException.ThrowIfNull(taxes);
         if(!_owners.ToHashSet().SetEquals(taxes.Keys) || taxes.Values.Any(t=>t>10_000U))
             throw new ArgumentException("Require complete native revenue-tax roster.");
-        var supply=Fleet.Projects.Where(p=>p.IsActivated).Select(p=>new FoundationElectricalEndpoint(p.Owner,p.Node))
-            .Distinct().Select(s=>new FoundationElectricalSupply(s,Fleet.CapacityAt(s.Owner,s.Node)));
+        var supply=Fleet.Projects.Where(p=>p.IsActivated).GroupBy(p=>new FoundationElectricalEndpoint(p.Owner,p.Node))
+            .Select(g=>new FoundationElectricalSupply(g.Key,g.Aggregate(0UL,(sum,p)=>checked(sum+(availableCapacity?.Invoke(p)??Fleet.RatedCapacity(p))))));
         var balance=FoundationElectricalBalancing.Dispatch(Network(grants),supply,demand,maxRounds,maxPairChecks);
         return FoundationElectricalClose.FromDispatch(balance,taxes);
     }
