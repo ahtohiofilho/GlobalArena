@@ -1347,6 +1347,7 @@ public sealed partial class WorldState
                     account.TotalInfrastructureInvestmentScaled.Sign < 0 ||
                     account.TotalSettledEconomicIncomeScaled.Sign < 0 ||
                     account.TotalSuefMaintenanceDebitsScaled.Sign < 0 ||
+                     account.TotalSuefMilitaryPurchaseDebitsScaled.Sign < 0 ||
                     (!account.TotalSuefMaintenanceDebitsScaled.IsZero && !treasury.LastSuefMaintenanceSettlementCycleOrdinal.HasValue)))
                 throw new InvalidOperationException(
                     "Authoritative treasury must match all real civilization " +
@@ -1377,7 +1378,7 @@ public sealed partial class WorldState
                         treasury.LastNavalSettlementCycleOrdinal.HasValue || treasury.LocalPriceHistory is not null ||
                         treasury.Accounts.Any(a=>a.TotalDemographicPurchaseDebitsScaled.Sign<0 ||
                             a.CashScaled+a.TotalInfrastructureInvestmentScaled+a.TotalDemographicPurchaseDebitsScaled+
-                                a.TotalSuefMaintenanceDebitsScaled!=a.TotalSettledEconomicIncomeScaled)
+                                a.TotalSuefMaintenanceDebitsScaled+a.TotalSuefMilitaryPurchaseDebitsScaled!=a.TotalSettledEconomicIncomeScaled)
                     : !transport.IsInitialized) ||
                 string.IsNullOrWhiteSpace(treasury.LastSettledCargoUnitCode) ||
                 quotes.Count != known.Count ||
