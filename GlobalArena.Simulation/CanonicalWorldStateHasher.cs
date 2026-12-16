@@ -1162,8 +1162,11 @@ public sealed class CanonicalWorldStateHasher
             var embarked=independent.Where(u=>u.IsEmbarked).ToArray();
             AppendUInt32(hash,83U);AppendUInt32(hash,checked((uint)embarked.Length));
             foreach(var u in embarked)
-            {AppendUInt64(hash,u.Id.Value);AppendUInt64(hash,u.Embarkation!.Port.FineStrategicCellId.Value);
-                AppendUInt64(hash,u.Embarkation.LaunchCapitalMicro);}
+            {
+                var embarkation=u.Embarkation!;
+                AppendUInt64(hash,u.Id.Value);AppendUInt64(hash,embarkation.Port.FineStrategicCellId.Value);
+                AppendUInt64(hash,embarkation.LaunchCapitalMicro);
+            }
         }
         var digest =
             hash.GetHashAndReset();
