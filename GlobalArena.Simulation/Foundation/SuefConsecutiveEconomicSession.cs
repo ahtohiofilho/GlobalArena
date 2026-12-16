@@ -385,7 +385,9 @@ internal sealed class SuefConsecutiveEconomicSession
         SuefStrategicExpansionTurnRequest? strategic=null,
         SuefStrategicExpansionCommitment? strategicCommitment=null,
         IEnumerable<SuefElectricalFundingOrder>? electricalFunding=null,
-        IEnumerable<SuefElectricalWorkOrder>? electricalWork=null)
+        IEnumerable<SuefElectricalWorkOrder>? electricalWork=null,
+        IEnumerable<SuefIndustrialFundingOrder>? industrialFunding=null,
+        IEnumerable<SuefIndustrialWorkOrder>? industrialWork=null)
     {
         ArgumentNullException.ThrowIfNull(aiRequests);
         ArgumentNullException.ThrowIfNull(humanDrafts);
@@ -423,17 +425,22 @@ internal sealed class SuefConsecutiveEconomicSession
 
         var energyFunding=electricalFunding?.ToArray()??Array.Empty<SuefElectricalFundingOrder>();
         var energyWork=electricalWork?.ToArray()??Array.Empty<SuefElectricalWorkOrder>();
-        if(energyFunding.Length!=0 || energyWork.Length!=0)
+        var factoryFunding=industrialFunding?.ToArray()??Array.Empty<SuefIndustrialFundingOrder>();
+        var factoryWork=industrialWork?.ToArray()??Array.Empty<SuefIndustrialWorkOrder>();
+        bool hasEnergy=energyFunding.Length!=0 || energyWork.Length!=0;
+        bool hasIndustry=factoryFunding.Length!=0 || factoryWork.Length!=0;
+        if(hasEnergy || hasIndustry)
         {
             // Explicit human construction gets the native collective slot;
             // do not discard an already-funded AI expansion commitment.
-            if(_provider.Electrical?.ManualOrders!=true || strategicCommitment is not null ||
+            if((hasEnergy && _provider.Electrical?.ManualOrders!=true) ||
+                (hasIndustry && !_provider.IndustrialWorkMoneyMicro.HasValue) || strategicCommitment is not null ||
                 expansionCommitment is not null || expansionSchedule?.Commitment is not null)
-                throw new InvalidOperationException("Electrical player orders require manual energy and no carried expansion commitment.");
+                throw new InvalidOperationException("Explicit construction requires its native policy and no carried expansion commitment.");
             var energyGrowth=humans.Where(d=>d.PendingQuantity>0UL).OrderBy(d=>d.Owner.Value)
                 .Select(d=>d.Budget.Order(d.PendingQuantity)).ToArray();
             var energyPublication=Advance(steps,ground,work,services,local,productive,productiveWork,occupations,
-                reassessActive,energyGrowth,energyFunding,energyWork);
+                reassessActive,energyGrowth,energyFunding,energyWork,factoryFunding,factoryWork);
             return new(energyPublication,Array.Empty<SuefAiGrowthOwnerDecision>(),
                 Array.AsReadOnly(requests.Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray()));
         }

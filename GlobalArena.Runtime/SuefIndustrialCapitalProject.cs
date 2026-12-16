@@ -7,7 +7,19 @@ namespace GlobalArena.Runtime;
 // The existing twenty primary goods and electricity remain unchanged.
 internal enum SuefIndustrialFamily : uint
 {
-    Metallurgy=1U, Mechanical=2U, Chemical=3U, Electronics=4U, EnergyStorage=5U
+    Metallurgy=1U, Mechanical=2U, Chemical=3U, Electronics=4U, EnergyStorage=5U,
+    Infantry=101U, HeavyLand=102U, Naval=103U, Aeronautics=104U
+}
+
+internal static class SuefIndustrialFamilies
+{
+    internal static bool IsMilitary(SuefIndustrialFamily family)=>family is
+        SuefIndustrialFamily.Infantry or SuefIndustrialFamily.HeavyLand or
+        SuefIndustrialFamily.Naval or SuefIndustrialFamily.Aeronautics;
+    internal static IReadOnlyList<SuefIndustrialFamily> Civilian {get;}=
+        Array.AsReadOnly(Enum.GetValues<SuefIndustrialFamily>().Where(f=>!IsMilitary(f)).ToArray());
+    internal static IReadOnlyList<SuefIndustrialFamily> Military {get;}=
+        Array.AsReadOnly(Enum.GetValues<SuefIndustrialFamily>().Where(IsMilitary).ToArray());
 }
 
 internal sealed record SuefIndustrialCapitalProject(CivilizationId Owner,ulong Id,

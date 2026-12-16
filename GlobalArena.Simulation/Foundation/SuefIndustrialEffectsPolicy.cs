@@ -15,12 +15,12 @@ internal sealed class SuefIndustrialEffectsPolicy
     internal SuefCapitalDegradationResponse.Inertia Inertia {get;}
 
     internal SuefIndustrialEffectsPolicy(IEnumerable<SuefIndustrialBenefit> benefits,
-        SuefCapitalDegradationResponse.Inertia inertia)
+        SuefCapitalDegradationResponse.Inertia inertia,bool maintenanceOnly=false)
     {
         ArgumentNullException.ThrowIfNull(benefits);
         ArgumentNullException.ThrowIfNull(inertia);
         var rows=benefits.ToArray();
-        if(rows.Length==0 || rows.Any(r=>r is null || !Enum.IsDefined(r.Family) ||
+        if(maintenanceOnly!=(rows.Length==0) || rows.Any(r=>r is null || !SuefIndustrialFamilies.Civilian.Contains(r.Family) ||
             r.Item.Value is <1U or >20U || r.ReferenceCapitalMicro==0UL || r.MaximumBonusMicro is 0U or >1_000_000U) ||
             rows.Select(r=>(r.Family,r.Item)).Distinct().Count()!=rows.Length ||
             inertia.Numerator==0UL || inertia.Denominator==0UL || inertia.Numerator>inertia.Denominator)

@@ -9,9 +9,10 @@ namespace GlobalArena.Tests;
 public sealed class SuefIndustrialNativeTurnTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void NativeCalendarFundsBuildsAndReplaysIndustrialCapitalWithActualWorkerTime(bool effectsEnabled)
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(true,true)]
+    public void NativeCalendarFundsBuildsAndReplaysIndustrialCapitalWithActualWorkerTime(bool effectsEnabled,bool military)
     {
         var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
         var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),template.World,1);
@@ -37,11 +38,13 @@ public sealed class SuefIndustrialNativeTurnTests
             ?new CommodityId(2U):new CommodityId(1U);
         var occupation=cargo.Value==2U?PhysicalWorkerOccupation.Mining:PhysicalWorkerOccupation.Forestry;
         Assert.True(primary.Quote(node,occupation,cargo).WholeTurnOutput>0UL);
-        var maintenance=new SuefIndustrialMaintenancePolicy(Enum.GetValues<SuefIndustrialFamily>()
+        var family=military?SuefIndustrialFamily.Infantry:SuefIndustrialFamily.Metallurgy;
+        var maintenance=new SuefIndustrialMaintenancePolicy((military?SuefIndustrialFamilies.Military:SuefIndustrialFamilies.Civilian)
             .Select(f=>new SuefIndustrialMaintenanceCoefficient(f,cargo,1_000_000UL))
-            .Append(new(SuefIndustrialFamily.Metallurgy,FoundationElectricityCommodity.Item,100_000_000UL)));
-        var effects=new SuefIndustrialEffectsPolicy(new[]{new SuefIndustrialBenefit(SuefIndustrialFamily.Metallurgy,
-            founder.Commodity,1UL,1_000_000U)},new SuefCapitalDegradationResponse.Inertia(1UL,1UL));
+            .Append(new(family,FoundationElectricityCommodity.Item,100_000_000UL)));
+        var effects=new SuefIndustrialEffectsPolicy(military?Array.Empty<SuefIndustrialBenefit>():
+            new[]{new SuefIndustrialBenefit(family,founder.Commodity,1UL,1_000_000U)},
+            new SuefCapitalDegradationResponse.Inertia(1UL,1UL),maintenanceOnly:military);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:game.Session.CurrentProvider.PrimaryProduction,purchasedGrowth:rules.Growth,
             inventoryDemand:rules.InventoryDemand,capitalTrackingInertiaDenominator:loss.Inertia.Denominator,
@@ -49,7 +52,7 @@ public sealed class SuefIndustrialNativeTurnTests
             electrical:energy,industrialWorkMoneyMicro:2UL,industrialMaintenance:maintenance,industrialEffects:effectsEnabled?effects:null);
         var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
         var moves=Array.Empty<SuefFounderStep>();
-        var order=new SuefIndustrialFundingOrder(owner,node,SuefIndustrialFamily.Metallurgy,3UL);
+        var order=new SuefIndustrialFundingOrder(owner,node,family,3UL);
         var work=new SuefIndustrialWorkOrder(second.Id,1UL);
         Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,industrialFunding:new[]{order}));
         Assert.Equal(0UL,session.Current.Revision);
@@ -62,7 +65,17 @@ public sealed class SuefIndustrialNativeTurnTests
             electricalWork:new[]{new SuefElectricalWorkOrder(second.Id,1UL,null)}));
         Assert.Throws<ArgumentException>(()=>session.Advance(moves,industrialFunding:new[]{order with {Owner=new CivilizationId(999UL)}}));
         Assert.Same(first.State,session.Current);
-        var pending=session.Advance(moves,industrialFunding:new[]{order},industrialWork:new[]{work});
+        var player=military?new SuefPlayerSession(session,owner,Array.Empty<SuefAiGrowthRequest>()):null;
+        if(player is not null)
+        {
+            Assert.Empty(player.MilitaryIndustryCapacity());
+            Assert.Throws<ArgumentException>(()=>player.AdvanceWithMilitaryIndustryOrders(
+                new[]{order with {Family=SuefIndustrialFamily.Metallurgy}},new[]{work}));
+            Assert.Same(first.State,session.Current);
+        }
+        var pending=player is null?session.Advance(moves,industrialFunding:new[]{order},industrialWork:new[]{work}):
+            player.AdvanceWithMilitaryIndustryOrders(new[]{order},new[]{work}).Publication;
+        if(player is not null)Assert.Empty(player.MilitaryIndustryCapacity());
         var project=Assert.Single(pending.State.Treasury.SuefIndustrialProjects);
         Assert.False(project.Activated);
         Assert.DoesNotContain(pending.Sustainability!.Materials,m=>m.Asset.Industry.HasValue);
@@ -75,7 +88,13 @@ public sealed class SuefIndustrialNativeTurnTests
         Assert.Equal(PhysicalWorkerActivity.Other,slice.Activity);
         Assert.Equal(1_000_000U,slice.DurationMicro);
         Assert.Equal(1000UL,Assert.Single(pending.Witness.Electrical!.Close.Receipts).Demand.Demand.RequestedMicro);
-        var commissioned=session.Advance(moves,industrialWork:new[]{work});
+        var commissioned=player is null?session.Advance(moves,industrialWork:new[]{work}):
+            player.AdvanceWithMilitaryIndustryOrders(Array.Empty<SuefIndustrialFundingOrder>(),new[]{work}).Publication;
+        if(player is not null)
+        {
+            var capacity=Assert.Single(player.MilitaryIndustryCapacity());
+            Assert.Equal(family,capacity.Family);Assert.Equal(new BigInteger(3),capacity.SurvivingMoneyMicro);
+        }
         Assert.True(Assert.Single(commissioned.State.Treasury.SuefIndustrialProjects).Activated);
         Assert.Equal(pending.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled,
             commissioned.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
@@ -98,7 +117,7 @@ public sealed class SuefIndustrialNativeTurnTests
             electricalFunding:new[]{new SuefElectricalFundingOrder(owner,node,null,FoundationGeneratorFamily.Solar,1UL)},
             electricalWork:new[]{new SuefElectricalWorkOrder(second.Id,1UL,null)});
         var share=Assert.Single(suppliedCargo.Maintenance!.Buckets.SelectMany(b=>b.Shares),
-            s=>s.Asset.Industry==SuefIndustrialFamily.Metallurgy);
+            s=>s.Asset.Industry==family);
         Assert.Equal(3UL,share.Asset.DemandMicro);
         Assert.True(share.MaintainedNumerator>BigInteger.Zero);
         Assert.True(share.BurdenNumerator>BigInteger.Zero);
@@ -130,7 +149,8 @@ public sealed class SuefIndustrialNativeTurnTests
                 active.Witness.Timeline,rules.Settlement.Demand,suefProduction:primary,territorial:territorial);
             var ordinary=Assert.Single(baseline.Production,p=>p.Worker==second.Id);
             var enhanced=Assert.Single(active.Witness.Supply,p=>p.Commodity==second.Commodity);
-            Assert.True(enhanced.CapacityMicroPerTurn>ordinary.ProducedMicro);
+            if(military)Assert.Equal(ordinary.ProducedMicro,enhanced.CapacityMicroPerTurn);
+            else Assert.True(enhanced.CapacityMicroPerTurn>ordinary.ProducedMicro);
             var after=Assert.Single(active.State.Treasury.SuefIndustrialProjects);
             Assert.True(after.LostMoneyMicro>=prior.LostMoneyMicro);
             Assert.True(after.SurvivingMoneyMicro<=prior.SurvivingMoneyMicro);
@@ -138,13 +158,19 @@ public sealed class SuefIndustrialNativeTurnTests
         }
         Assert.True(power.MaintainedNumerator>BigInteger.Zero);
         Assert.True(power.UnmetNumerator>BigInteger.Zero);
-        var materials=active.Sustainability!.Materials.Where(m=>m.Asset.Industry==SuefIndustrialFamily.Metallurgy).ToArray();
+        var materials=active.Sustainability!.Materials.Where(m=>m.Asset.Industry==family).ToArray();
         Assert.Equal(2,materials.Length);
         Assert.Equal(new BigInteger(expectedPower),materials.Single(m=>m.Item==FoundationElectricityCommodity.Item).DemandMicro);
         var actualBurden=active.Maintenance.Buckets.Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled)+
             active.Witness.Electrical!.Close.Finances.Single().BurdenScaled;
         Assert.Equal(actualBurden,active.State.Treasury.Get(owner).TotalSuefMaintenanceDebitsScaled-
             suppliedCargo.State.Treasury.Get(owner).TotalSuefMaintenanceDebitsScaled);
+        if(military)
+        {
+            var remaining=Assert.Single(SuefMilitaryIndustry.Read(active.State.Treasury,owner));
+            Assert.Equal(new BigInteger(Assert.Single(active.State.Treasury.SuefIndustrialProjects).SurvivingMoneyMicro),remaining.SurvivingMoneyMicro);
+            Assert.Empty(SuefMilitaryIndustry.Read(active.State.Treasury,new CivilizationId(999UL)));
+        }
         var report=SuefPlayerEconomicReport.Read(owner,session.Accepted);
         Assert.Equal(new BigInteger(4),report.History[^1].CommissionedCapitalMicro);
         Assert.Equal(new BigInteger(2000UL+expectedPower),report.Commodities.Single(c=>c.Item==FoundationElectricityCommodity.Item).DemandMicro);

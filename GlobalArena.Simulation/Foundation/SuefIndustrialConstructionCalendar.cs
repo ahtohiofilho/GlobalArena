@@ -23,6 +23,12 @@ internal static class SuefIndustrialConstructionCalendar
                 !fork.Current.Civilizations.Civilizations.Contains(o.Owner) ||
                 !fork.KnownLand(o.Owner).Land.Contains(o.Node))
                 throw new ArgumentException("Industrial funding requires own known land and positive capital.");
+            if(provider.IndustrialMaintenance is { } maintenance && !maintenance.Supports(o.Family))
+                throw new ArgumentException("Industrial family is not admitted by this maintenance policy.");
+            if(SuefIndustrialFamilies.IsMilitary(o.Family) &&
+                (provider.IndustrialMaintenance?.Supports(o.Family)!=true || provider.IndustrialEffects is null ||
+                    !SuefMilitaryIndustry.IsSite(fork,provider.Geography,o.Owner,o.Node,o.Family)))
+                throw new InvalidOperationException("Military industry requires a maintained policy and admitted site.");
             var progress=FoundationConstructionWorkPolicy.Quote(o.MoneyMicro,rate);
             last=checked(last+1UL);
             projects.Add(new(o.Owner,last,o.Node,o.Family,o.MoneyMicro,progress.RequiredEffortMicro,0UL,false));

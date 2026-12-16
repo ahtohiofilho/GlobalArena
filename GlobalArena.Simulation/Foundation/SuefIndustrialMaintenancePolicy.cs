@@ -17,14 +17,22 @@ internal sealed class SuefIndustrialMaintenancePolicy
     {
         ArgumentNullException.ThrowIfNull(coefficients);
         var rows=coefficients.ToArray();
-        if(rows.Any(r=>r is null || !Enum.IsDefined(r.Family) || r.Item.Value is not (1U or 2U or >=9U and <=21U) ||
+        if(rows.Length==0 || rows.Any(r=>r is null || !Enum.IsDefined(r.Family) || r.Item.Value is not (1U or 2U or >=9U and <=21U) ||
             r.MicroGoodsPerWholeCapital==0UL) ||
             rows.Select(r=>(r.Family,r.Item)).Distinct().Count()!=rows.Length ||
-            rows.Select(r=>r.Family).Distinct().Count()!=Enum.GetValues<SuefIndustrialFamily>().Length)
+            !CompleteFamilyDomains(rows.Select(r=>r.Family)))
             throw new ArgumentException("Require explicit unique nonempty maintenance basket for each industrial family.");
         Coefficients=Array.AsReadOnly(rows.OrderBy(r=>r.Family).ThenBy(r=>r.Item.Value).ToArray());
         _families=Coefficients.GroupBy(r=>r.Family).ToDictionary(g=>g.Key,g=>g.ToArray());
     }
+
+    private static bool CompleteFamilyDomains(IEnumerable<SuefIndustrialFamily> families)
+    {
+        var set=families.ToHashSet();
+        return (set.Overlaps(SuefIndustrialFamilies.Civilian)?SuefIndustrialFamilies.Civilian.All(set.Contains):true) &&
+            (set.Overlaps(SuefIndustrialFamilies.Military)?SuefIndustrialFamilies.Military.All(set.Contains):true);
+    }
+    internal bool Supports(SuefIndustrialFamily family)=>_families.ContainsKey(family);
 
     // Project ONLY the real commissioned capital in the opening treasury.
     // Keep exact provenance by family, and floor after aggregation at each
