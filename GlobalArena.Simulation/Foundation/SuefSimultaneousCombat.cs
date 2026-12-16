@@ -57,7 +57,7 @@ internal static class SuefSimultaneousCombat
                 // magnitude. The multiplier is bounded in [0,2). Each unit
                 // divides its single phase budget equally over eligible targets.
                 // Floor per contribution, then saturate at target integrity.
-                uint cover=!target.IsAtSea && catalogue.Environment is { } environment
+                uint cover=!target.IsAtSea && !target.IsAir && catalogue.Environment is { } environment
                     ? environment.Cover(terrainAt!(target.TacticalTile!.Value)):SuefMilitaryEnvironmentPolicy.Scale;
                 UInt128 numerator=(UInt128)source.IntegrityMicro*combat.ExchangeMicro*2U*attack*SuefMilitaryEnvironmentPolicy.Scale;
                 UInt128 denominator=(UInt128)1_000_000U*((ulong)attack*SuefMilitaryEnvironmentPolicy.Scale+
