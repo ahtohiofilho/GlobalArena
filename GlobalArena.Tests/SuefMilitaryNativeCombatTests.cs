@@ -47,7 +47,7 @@ public sealed class SuefMilitaryNativeCombatTests
         var maintenance=new SuefIndustrialMaintenancePolicy(SuefIndustrialFamilies.Military.Select(f=>
             new SuefIndustrialMaintenanceCoefficient(f,new CommodityId(1U),1_000_000UL)));
         var effects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),maintenanceOnly:true);
-        var combat=new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true);
+        var combat=new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true,infrastructureDamageMicro:500_000U);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
             new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)})},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),combat:combat);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
@@ -106,5 +106,43 @@ public sealed class SuefMilitaryNativeCombatTests
         var restored=SuefEconomicReplayArchive.Read(combatArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
         Assert.Equal(actual.Hash,restored.LatestAccepted!.Hash);
         Assert.Equal(BaselineDiplomacyRelationKind.Enemy,restored.Current.Diplomacy.GetRelation(owners[0],owners[1]));
+        var edge=session.KnownGroundCrossings(owners[1]).Single(c=>(c.A==origin && c.B==target)||(c.B==origin && c.A==target)).Edge;
+        var farm=new FoundationProductiveTarget(target,FoundationProductiveActivity.Agriculture);
+        var groundAsset=new SuefCapitalAssetKey(owners[1],null,edge,null);
+        var farmAsset=new SuefCapitalAssetKey(owners[1],farm,null,null);
+        var funded=session.Advance(moves,funding:new[]{new SuefEdgeFundingOrder(owners[1],edge,1000UL)},
+            construction:new[]{new FoundationConstructionWorkerAssignment(workers[2].Id,1UL)},
+            productiveFunding:new[]{new SuefProductiveFundingOrder(owners[1],farm,1000UL)},
+            productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(workers[3].Id,1UL)});
+        Assert.True(Assert.Single(funded.State.Constructions.Projects).IsActivated);
+        Assert.True(Assert.Single(funded.State.ProductiveInfrastructure.Projects).IsActivated);
+        var attack=new SuefMilitaryInfrastructureOrder(owners[0],units[0].Id,farmAsset);
+        Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryInfrastructure:new[]{attack with {Owner=owners[1]}}));
+        Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryEngagements:new[]{order},militaryInfrastructure:new[]{attack}));
+        Assert.Same(funded.State,session.Current);
+        using var fundedArchive=new MemoryStream();SuefEconomicReplayArchive.Write(fundedArchive,session);fundedArchive.Position=0;
+        var referenceSession=SuefEconomicReplayArchive.Read(fundedArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var referenceTurn=referenceSession.Advance(moves);
+        var damagedFarm=session.Advance(moves,militaryInfrastructure:new[]{attack});
+        Assert.Single(damagedFarm.Witness.MilitaryInfrastructure);
+        Assert.Equal(referenceTurn.Witness.Lines.ToArray(),damagedFarm.Witness.Lines.ToArray());
+        Assert.Equal(referenceTurn.State.Treasury.Get(owners[1]).CashScaled,damagedFarm.State.Treasury.Get(owners[1]).CashScaled);
+        ulong referenceFarm=referenceTurn.State.SuefCapitalTracking!.Read(farmAsset,1000UL).SurvivingMoneyMicro;
+        ulong farmRemaining=damagedFarm.State.SuefCapitalTracking!.Read(farmAsset,1000UL).SurvivingMoneyMicro;
+        Assert.True(farmRemaining<referenceFarm);
+        Assert.Equal(referenceTurn.State.SuefCapitalTracking.Read(groundAsset,1000UL),damagedFarm.State.SuefCapitalTracking.Read(groundAsset,1000UL));
+        Assert.Equal(damagedFarm.State.SuefCapitalTracking.Entries.ToArray(),
+            SuefVerifiedCapitalLossTransition.Preview(funded.State,damagedFarm).Entries.ToArray());
+        var damagedRoad=session.Advance(moves,militaryInfrastructure:new[]{attack with {Asset=groundAsset}});
+        Assert.True(damagedRoad.State.SuefCapitalTracking!.Read(groundAsset,1000UL).SurvivingMoneyMicro<
+            damagedFarm.State.SuefCapitalTracking.Read(groundAsset,1000UL).SurvivingMoneyMicro);
+        Assert.Equal(1000UL,Assert.Single(damagedRoad.State.Constructions.Projects).FundedMoneyMicro);
+        Assert.Equal(1000UL,Assert.Single(damagedRoad.State.ProductiveInfrastructure.Projects).FundedMoneyMicro);
+        Assert.Equal(damagedRoad.State.SuefCapitalTracking.Entries.ToArray(),
+            SuefVerifiedCapitalLossTransition.Preview(damagedFarm.State,damagedRoad).Entries.ToArray());
+        using var damageArchive=new MemoryStream();SuefEconomicReplayArchive.Write(damageArchive,session);damageArchive.Position=0;
+        var damageReplay=SuefEconomicReplayArchive.Read(damageArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+        Assert.Equal(damagedRoad.Hash,damageReplay.LatestAccepted!.Hash);
+        Assert.Equal(session.Advance(moves).Hash,damageReplay.Advance(moves).Hash);
     }
 }

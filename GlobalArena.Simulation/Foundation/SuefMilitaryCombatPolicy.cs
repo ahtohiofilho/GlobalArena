@@ -15,17 +15,21 @@ internal sealed class SuefMilitaryCombatPolicy
 {
     internal uint ExchangeMicro {get;}
     internal bool UseRuntimeDiplomacy {get;}
+    internal uint? InfrastructureDamageMicro {get;}
     internal IReadOnlyList<SuefMilitaryHostilePair> HostilePairs {get;}
     private readonly HashSet<(CivilizationId,CivilizationId)> _hostile;
 
-    internal SuefMilitaryCombatPolicy(uint exchangeMicro,IEnumerable<SuefMilitaryHostilePair> hostilePairs,bool useRuntimeDiplomacy=false)
+    internal SuefMilitaryCombatPolicy(uint exchangeMicro,IEnumerable<SuefMilitaryHostilePair> hostilePairs,bool useRuntimeDiplomacy=false,uint? infrastructureDamageMicro=null)
     {
         if(exchangeMicro is 0U or >1_000_000U)throw new ArgumentException("Require a positive bounded exchange coefficient.");
         ArgumentNullException.ThrowIfNull(hostilePairs);
         var pairs=hostilePairs.ToArray();
         if(useRuntimeDiplomacy && pairs.Length!=0)
             throw new ArgumentException("Runtime diplomacy cannot coexist with fixed hostile pairs.");
+        if(infrastructureDamageMicro.HasValue && (!useRuntimeDiplomacy || infrastructureDamageMicro.Value is 0U or >1_000_000U))
+            throw new ArgumentException("Infrastructure damage needs runtime diplomacy and an explicit bounded coefficient.");
         UseRuntimeDiplomacy=useRuntimeDiplomacy;
+        InfrastructureDamageMicro=infrastructureDamageMicro;
         if(pairs.Any(p=>p is null || !p.A.IsValid || !p.B.IsValid || p.A==p.B))
             throw new ArgumentException("Require distinct valid hostile owners.");
         _hostile=pairs.Select(p=>Key(p.A,p.B)).ToHashSet();
@@ -137,6 +141,7 @@ internal sealed class SuefMilitaryCombatPolicy
     {
         w.Write(ExchangeMicro);w.Write(HostilePairs.Count);
         foreach(var p in HostilePairs){w.Write(p.A.Value);w.Write(p.B.Value);}
+        if(InfrastructureDamageMicro is { } damage)w.Write(damage);
     }
     internal static void WriteOrders(BinaryWriter w,IReadOnlyList<SuefMilitaryEngagementOrder> orders)
     {

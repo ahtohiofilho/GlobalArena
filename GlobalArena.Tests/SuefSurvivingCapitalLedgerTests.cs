@@ -88,6 +88,27 @@ public sealed class SuefSurvivingCapitalLedgerTests
     }
 
     [Fact]
+    public void AdditionalVerifiedLossPreservesCycleGrossNewStockAndOtherAssets()
+    {
+        var opening=Stocks((Ground,100),(Productive,20));
+        var closing=Stocks((Ground,150),(Productive,20));
+        var before=SuefSurvivingCapitalLedger.Create(100).Advance(1,Stocks(),opening,Array.Empty<SuefSurvivingCapitalLedger.Loss>());
+        var maintained=before.Advance(2,opening,closing,new SuefSurvivingCapitalLedger.Loss[]{
+            new(Ground,10,7),new(Productive,0,9)});
+        var damaged=maintained.ApplyAdditionalLoss(opening,new Dictionary<SuefCapitalAssetKey,ulong>{{Ground,90}});
+        Assert.Equal(2UL,damaged.SourceCycle);
+        Assert.Equal(100UL,damaged.Read(Ground,150).CumulativeLossMoneyMicro);
+        Assert.Equal(50UL,damaged.Read(Ground,150).SurvivingMoneyMicro);
+        Assert.Equal(BigInteger.Zero,damaged.Read(Ground,150).ResidualNumerator);
+        Assert.Equal(maintained.Read(Productive,20),damaged.Read(Productive,20));
+        Assert.Equal(140UL,maintained.Read(Ground,150).SurvivingMoneyMicro);
+        Assert.Throws<InvalidOperationException>(()=>maintained.ApplyAdditionalLoss(opening,
+            new Dictionary<SuefCapitalAssetKey,ulong>{{Ground,91}}));
+        Assert.Throws<InvalidOperationException>(()=>maintained.ApplyAdditionalLoss(opening,
+            new Dictionary<SuefCapitalAssetKey,ulong>{{BankA,1}}));
+    }
+
+    [Fact]
     public void DestroyedAssetRetainsHistoricalLossWithoutResidualOrFreeReconstruction()
     {
         var opening=Stocks((Productive,10));

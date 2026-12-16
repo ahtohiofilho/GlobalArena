@@ -186,6 +186,9 @@ internal sealed class SuefBoundNaturalLogistics
         if(militaryUnits is not null && (industrialEffects is null || industrialMaintenance is null ||
             !SuefIndustrialFamilies.Military.All(industrialMaintenance.Supports)))
             throw new ArgumentException("Military units require the native military industry policy.");
+        if(militaryUnits?.Combat?.InfrastructureDamageMicro.HasValue==true &&
+            (capitalLossPreviewPolicy?.ApplyExperimentalLoss!=true || !capitalTrackingInertiaDenominator.HasValue))
+            throw new ArgumentException("Military infrastructure damage requires active canonical capital loss tracking.");
         MilitaryUnits=militaryUnits;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
