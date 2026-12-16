@@ -48,6 +48,7 @@ internal sealed record SuefTimedCloseWitness(
     internal IReadOnlyList<SuefMilitaryInfrastructureOrder> MilitaryInfrastructure {get;init;}=Array.Empty<SuefMilitaryInfrastructureOrder>();
     internal IReadOnlyList<SuefMilitaryHostilityOrder> MilitaryHostility {get;init;}=Array.Empty<SuefMilitaryHostilityOrder>();
     internal IReadOnlyList<SuefMilitaryEngagementOrder> MilitaryEngagements {get;init;}=Array.Empty<SuefMilitaryEngagementOrder>();
+    internal IReadOnlyList<SuefMilitaryEngagementOrder> MilitaryRetaliations {get;init;}=Array.Empty<SuefMilitaryEngagementOrder>();
     internal IReadOnlyList<SuefMilitaryMoveOrder> MilitaryMoves {get;init;}=Array.Empty<SuefMilitaryMoveOrder>();
     internal IReadOnlyList<SuefMilitaryMovementContact> MilitaryContacts {get;init;}=Array.Empty<SuefMilitaryMovementContact>();
     internal IReadOnlyList<SuefMilitaryPurchaseOrder> MilitaryPurchases {get;init;}=Array.Empty<SuefMilitaryPurchaseOrder>();
@@ -123,6 +124,7 @@ internal sealed class SuefTimedEconomicClose
                 throw new InvalidOperationException("Declare hostility separately from engagements.");
             diplomacy=combat.Declare(diplomacy,roster,declarations);
         }
+        IReadOnlyList<SuefMilitaryEngagementOrder> retaliations=Array.Empty<SuefMilitaryEngagementOrder>();
         if(engagements.Length!=0)
         {
             if(combat is null)throw new InvalidOperationException("Military engagement disabled.");
@@ -134,7 +136,29 @@ internal sealed class SuefTimedEconomicClose
                         .SelectMany(c=>new[]{(c.A,c.B),(c.B,c.A)}).ToHashSet());
                 return crossings.Contains((a,b));
             }
-            combat.Validate(beginning.Warfare.Units,engagements,unitMoves.Select(o=>o.Unit),Known,beginning.Diplomacy,provider.MilitaryUnits);
+            var catalogue=provider.MilitaryUnits;
+            var rangeGraphs=new Dictionary<CivilizationId,SuefGroundEngagementRange>();
+            SuefVisibilitySnapshot? visibility=null;
+            bool InRange(MilitaryUnitRuntimeState a,MilitaryUnitRuntimeState b)
+            {
+                if(!rangeGraphs.TryGetValue(a.Owner,out var graph))
+                {
+                    visibility??=SuefVisibilitySnapshot.Build(previous?.State??beginning,provider.Geography,previous);
+                    graph=new SuefGroundEngagementRange(session.KnownLand(a.Owner).Crossings.Select(c=>(c.A,c.B)),
+                        visibility.For(a.Owner).UnitVisible);
+                    rangeGraphs.Add(a.Owner,graph);
+                }
+                return graph.CanReach(a.TacticalTile!.Value,b.TacticalTile!.Value,catalogue!.ProfileFor(a)!.Range);
+            }
+            combat.Validate(beginning.Warfare.Units,engagements,unitMoves.Select(o=>o.Unit),Known,beginning.Diplomacy,catalogue,InRange);
+            if(catalogue?.GroundRangeEnabled==true)
+            {
+                var units=beginning.Warfare.Units.ToDictionary(u=>u.Id);
+                retaliations=Array.AsReadOnly(engagements.Select(o=>(Source:units[o.Defender],Target:units[o.Attacker]))
+                    .Where(p=>catalogue.CanEngage(p.Source,p.Target) && InRange(p.Source,p.Target))
+                    .Select(p=>new SuefMilitaryEngagementOrder(p.Source.Owner,p.Source.Id,p.Target.Id))
+                    .Distinct().OrderBy(o=>o.Attacker.Value).ThenBy(o=>o.Defender.Value).ToArray());
+            }
         }
         if(infrastructure.Length!=0)
             SuefMilitaryInfrastructureDamage.Validate(session,combat,infrastructure,unitMoves.Select(o=>o.Unit)
@@ -240,7 +264,7 @@ internal sealed class SuefTimedEconomicClose
             Array.AsReadOnly(manualCommands),Array.AsReadOnly(automaticCommands),Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),reassessActive,Array.AsReadOnly(canonicalGrowth),Array.AsReadOnly(growthReservations),Array.AsReadOnly(affected),Array.AsReadOnly(marketEvents),Array.AsReadOnly(logisticsEvents),
             physical.Timeline,physical.MotionEvents,Array.AsReadOnly(work),
             Array.AsReadOnly(terminals),physical.Market.DemandByCivilization,
-            physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History) {Electrical=electrical,ElectricalFunding=Array.AsReadOnly(energyFunding),ElectricalWork=Array.AsReadOnly(energyWork),IndustrialFunding=Array.AsReadOnly(factoryFunding),IndustrialWork=Array.AsReadOnly(factoryWork),MilitaryPurchases=Array.AsReadOnly(purchases),MilitaryMoves=Array.AsReadOnly(unitMoves),MilitaryEngagements=Array.AsReadOnly(engagements),MilitaryHostility=Array.AsReadOnly(declarations),MilitaryInfrastructure=Array.AsReadOnly(infrastructure),MilitaryDemand=physical.MilitaryDemand,MilitaryContacts=physical.MilitaryContacts};
+            physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History) {Electrical=electrical,ElectricalFunding=Array.AsReadOnly(energyFunding),ElectricalWork=Array.AsReadOnly(energyWork),IndustrialFunding=Array.AsReadOnly(factoryFunding),IndustrialWork=Array.AsReadOnly(factoryWork),MilitaryPurchases=Array.AsReadOnly(purchases),MilitaryMoves=Array.AsReadOnly(unitMoves),MilitaryEngagements=Array.AsReadOnly(engagements),MilitaryHostility=Array.AsReadOnly(declarations),MilitaryInfrastructure=Array.AsReadOnly(infrastructure),MilitaryDemand=physical.MilitaryDemand,MilitaryContacts=physical.MilitaryContacts,MilitaryRetaliations=retaliations};
         if (!ReferenceEquals(session.Current,physical.Beginning))
             throw new InvalidOperationException("Source changed during close.");
         return new(physical,opening,economic,witness,effectiveProvider);
@@ -276,6 +300,7 @@ internal sealed class SuefTimedEconomicClose
             !actual.MilitaryMoves.SequenceEqual(expected.MilitaryMoves) ||
             !actual.MilitaryContacts.SequenceEqual(expected.MilitaryContacts) ||
             !actual.MilitaryEngagements.SequenceEqual(expected.MilitaryEngagements) ||
+            !actual.MilitaryRetaliations.SequenceEqual(expected.MilitaryRetaliations) ||
             !actual.MilitaryHostility.SequenceEqual(expected.MilitaryHostility) ||
             !actual.MilitaryInfrastructure.SequenceEqual(expected.MilitaryInfrastructure) ||
             !actual.MilitaryDemand.SequenceEqual(expected.MilitaryDemand) ||
