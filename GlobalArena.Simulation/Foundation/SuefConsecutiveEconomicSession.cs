@@ -52,7 +52,7 @@ internal sealed class SuefConsecutiveEconomicSession
     // Derived only from the current accepted world and its latest audited
     // sales. No caller-supplied observations, routes or geography.
     internal SuefOwnerVisibility VisibilityFor(CivilizationId owner)=>
-        (_visibility ??= SuefVisibilitySnapshot.Build(Current,_provider.Geography,_previous)).For(owner);
+        (_visibility ??= SuefVisibilitySnapshot.Build(Current,_provider.Geography,_previous,_provider.MilitaryUnits?.Detection)).For(owner);
     internal bool IsKnownConstructionSite(CivilizationId owner,PhysicalTacticalEdgeId edge,PhysicalTacticalTileId node,StrategicCellId? riverBank=null)=>
         _physical.IsKnownConstructionSite(owner,edge,node,riverBank);
     // Native owner-known land crossing census for bounded local discovery.
