@@ -724,12 +724,15 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
           GA_FOUNDATION_GODOT_SMOKE: '0'
           GA_SUEF_ELECTRICAL_SMOKE: '1'
+          GA_SUEF_NATURAL_ELECTRICAL_SMOKE: '1'
           GA_SUEF_ELECTRICAL_CAPTURE_DIR: ${{ runner.temp }}/ga-godot/suef-electrical
         run: |
           set -euo pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility res://Scenes/SuefElectricalPreview.tscn --quit-after 1800 \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-electrical.log"
           grep -q 'GA_SUEF_ELECTRICAL_PASS draft=true replay=true commissioned=true economy=true' "$RUNNER_TEMP/ga-godot/suef-electrical.log"
+          grep -Eq 'GA_SUEF_ELECTRICAL_NATURAL profile=9 factor=[1-9][0-9]* rated=[1-9][0-9]* available=[1-9][0-9]*' "$RUNNER_TEMP/ga-godot/suef-electrical.log"
+          test -s "$GA_SUEF_ELECTRICAL_CAPTURE_DIR/investment.png"
           test -s "$GA_SUEF_ELECTRICAL_CAPTURE_DIR/economy.png"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-electrical.log"; then exit 1; fi
       - name: Keep actual runtime evidence

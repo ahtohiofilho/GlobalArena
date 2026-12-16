@@ -71,7 +71,7 @@ public partial class SuefLab : Control
     [Export] public bool ApplicationCandidate { get; set; }
     [Export] public bool TerritorialPreview { get; set; }
     [Export] public bool ElectricalPreview { get; set; }
-    private bool _smoke,_nutritionSmoke,_territorialSmoke,_electricalSmoke;
+    private bool _smoke,_nutritionSmoke,_territorialSmoke,_electricalSmoke,_naturalElectricalSmoke;
     // Candidate session owns its immutable save recipe and trusted state.
     private SuefCandidateGame? _candidateGame;
     private Control _newGameSetup=null!;
@@ -99,6 +99,7 @@ public partial class SuefLab : Control
         {
             _territorialSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_TERRITORIAL_SMOKE")=="1";
             _electricalSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_ELECTRICAL_SMOKE")=="1";
+            _naturalElectricalSmoke=_electricalSmoke && System.Environment.GetEnvironmentVariable("GA_SUEF_NATURAL_ELECTRICAL_SMOKE")=="1";
             if(ElectricalPreview&&!TerritorialPreview || _electricalSmoke&&(!ElectricalPreview||_territorialSmoke||_smoke||_nutritionSmoke))
                 throw new InvalidOperationException("Select compatible electrical preview.");
             if(_smoke && _nutritionSmoke || _territorialSmoke && (_smoke || _nutritionSmoke || !TerritorialPreview) ||
@@ -120,6 +121,7 @@ public partial class SuefLab : Control
                 if(_electricalSmoke)
                 {
                     _newGameCivilizations.Value=2;
+                    _newGameVolcanism.ButtonPressed=_naturalElectricalSmoke;
                     Callable.From(ExerciseTerritorialSetup).CallDeferred();
                 }
                 else if(_territorialSmoke)Callable.From(ExerciseTerritorialSetup).CallDeferred();
@@ -172,7 +174,7 @@ public partial class SuefLab : Control
         body.AddChild(_newGameCivilizations);
         if(ElectricalPreview)
         {
-            _newGameVolcanism=new CheckBox {Text="Volcanic geography (experimental)",ButtonPressed=false};
+            _newGameVolcanism=new CheckBox {Text="Volcanic geography + natural generation (experimental)",ButtonPressed=false};
             body.AddChild(_newGameVolcanism);
         }
         _newGameError=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
@@ -345,7 +347,8 @@ public partial class SuefLab : Control
         try
         {
             await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
-            if(!_player.ElectricalEnabled || _state.Turn!=0UL || _candidateGame?.Recipe.Version!=SuefCandidateSaveFile.ElectricalRecipeVersion)
+            uint recipe=_naturalElectricalSmoke?SuefCandidateSaveFile.NaturalGenerationRecipeVersion:SuefCandidateSaveFile.ElectricalRecipeVersion;
+            if(!_player.ElectricalEnabled || _state.Turn!=0UL || _candidateGame?.Recipe.Version!=recipe || _player.NaturalGenerationEnabled!=_naturalElectricalSmoke)
                 throw new InvalidOperationException("Incorrect electrical preview entry.");
             _selected=_state.Workers[0].Worker;_actorSelected=true;RefreshSelection();
             for(int i=0;i<12 && !_player.ElectricalChoices(_selected).Any(c=>c.NewFunding&&c.Family==FoundationGeneratorFamily.Solar);i++)
@@ -359,10 +362,33 @@ public partial class SuefLab : Control
             int solar=Array.FindIndex(_electricalChoices.ToArray(),c=>c.NewFunding&&c.Family==FoundationGeneratorFamily.Solar);
             if(solar<0 || !_electricalDialog.Visible)throw new InvalidOperationException("No available solar construction.");
             if(!_electricalReadout.Text.Contains("Natural resource indices") || !_electricalReadout.Text.Contains("Hydro:") ||
-                !_electricalReadout.Text.Contains("not mapped (historical world)"))
+                !_electricalReadout.Text.Contains(_naturalElectricalSmoke?"Natural indices limit commissioned output":"not mapped (historical world)"))
                 throw new InvalidOperationException("Owner-scoped natural energy preview not visible.");
             ulong opening=_state.Turn;
-            _electricalTarget.Select(solar);UpdateElectricalButtons();_electricalAmount.Text="0.000001";
+            var site=_player.ElectricalSite(_selected)??throw new InvalidOperationException("Missing local resource index.");
+            // A one-micro funding order has nameplate 10 micro; ensure the
+            // natural-site derate is visible without adding fixture cash.
+            ulong funding=1UL;
+            if(_naturalElectricalSmoke)
+            {
+                if(site.Natural.SolarMicro<=0)throw new InvalidOperationException("Selected solar site has no potential.");
+                funding=(1_000_000UL+10UL*(uint)site.Natural.SolarMicro-1UL)/(10UL*(uint)site.Natural.SolarMicro);
+            }
+            ulong rated=funding*10UL;
+            ulong expectedAvailable=_naturalElectricalSmoke?rated*(uint)site.Natural.SolarMicro/1_000_000UL:rated;
+            string? capture=System.Environment.GetEnvironmentVariable("GA_SUEF_ELECTRICAL_CAPTURE_DIR");
+            async System.Threading.Tasks.Task Capture(string name)
+            {
+                if(string.IsNullOrWhiteSpace(capture))return;
+                for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+                System.IO.Directory.CreateDirectory(capture);
+                if(GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(capture,name))!=Error.Ok)
+                    throw new InvalidOperationException("Electrical capture failed.");
+            }
+            _electricalTarget.Select(solar);UpdateElectricalButtons();
+            _electricalAmount.Text=(funding/1_000_000m).ToString("0.000000",System.Globalization.CultureInfo.InvariantCulture);
+            await Capture("investment.png");
             _electricalQueue.EmitSignal(Button.SignalName.Pressed);
             if(_state.Turn!=opening || _state.PendingElectricalFunding.Count!=1 || _state.PendingElectricalWork.Count!=1 ||
                 !_unitReadout.Text.Contains("electrical") || _state.OwnElectricalProjects.Count!=0)
@@ -380,21 +406,14 @@ public partial class SuefLab : Control
                 throw new InvalidOperationException("Electrical construction publication or activation boundary failed.");
             _advance.EmitSignal(Button.SignalName.Pressed);
             if(_state.Turn!=opening+2UL || _player.ElectricalReading() is not { } reading ||
-                reading.Injected<=0 || reading.Received<=0)
+                reading.Injected<=0 || reading.Received<=0 || reading.Available!=expectedAvailable)
                 throw new InvalidOperationException("Commissioned electrical plant did not serve demand.");
             _economy.EmitSignal(Button.SignalName.Pressed);
             if(!_economyDialog.Visible || !HasEconomicMetric("Electrical generation") ||
                 _report?.Commodities.All(c=>c.Item!=FoundationElectricityCommodity.Item)!=false)
                 throw new InvalidOperationException("Electrical economic report unavailable.");
-            string? capture=System.Environment.GetEnvironmentVariable("GA_SUEF_ELECTRICAL_CAPTURE_DIR");
-            if(!string.IsNullOrWhiteSpace(capture))
-            {
-                for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
-                await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
-                System.IO.Directory.CreateDirectory(capture);
-                if(GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(capture,"economy.png"))!=Error.Ok)
-                    throw new InvalidOperationException("Electrical capture failed.");
-            }
+            await Capture("economy.png");
+            GD.Print($"GA_SUEF_ELECTRICAL_NATURAL profile={recipe} factor={site.Natural.SolarMicro} rated={rated} available={expectedAvailable}");
             GD.Print("GA_SUEF_ELECTRICAL_PASS draft=true replay=true commissioned=true economy=true");
             GetTree().Quit();
         }

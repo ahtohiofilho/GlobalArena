@@ -1,0 +1,7 @@
+# ENERGY-09A — Native hydro and natural-generation UI acceptance
+
+Base ENERGY-09 (#1430), all four workflows green. Final focused acceptance before industry. Reuse the native construction/dispatch fixture, adding a third arm with an actual viable physical river bank and ordinary producing workers. Assert that the typed hydro draft survives continuation, missing river fails atomically, the generator and transmission line share the edge without conflating asset identities, duplicate hydro funding fails atomically, actual availability uses the river index, commissioned output begins next cycle, and replay preserves projects and hashes. Historical solar and natural solar arms are retained. The physical river chosen is from the real atlas; no fabricated flow or treasury credit.
+
+The existing Godot electrical smoke now selects recipe 9 in the actual setup checkbox, verifies the local resource readout, chooses solar with minimum positive generation, queues and saves/restores, checks commissioned output against the geographic factor and captures investment and economy screens. Historical smoke remains available by omitting the natural-smoke environment flag. No additional graphical job, no full regression.
+
+No production-law changes. The GUI smoke tests solar, not a live hydro button click; hydro choice/draft/native close are covered by the UI-neutral player contract. Hydro expansion and watershed water competition, thermal/nuclear fuel and cooling remain outside the present scope. Manual review remains necessary. No merge.
