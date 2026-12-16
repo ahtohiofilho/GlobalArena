@@ -64,13 +64,16 @@ internal sealed class SuefMilitaryCombatPolicy
             throw new InvalidOperationException("Engagement requires opening canonical diplomacy.");
         var active=units.Where(Ground).ToDictionary(u=>u.Id);
         var busy=moving.ToHashSet();
+        var explicitAttackers=new HashSet<MilitaryUnitId>();
         foreach(var order in orders)
         {
             if(order is null || !active.TryGetValue(order.Attacker,out var a) ||
                 !active.TryGetValue(order.Defender,out var b) || a.Owner!=order.Owner ||
                 a.Owner==b.Owner || !(UseRuntimeDiplomacy?diplomacy!.GetRelation(a.Owner,b.Owner)==BaselineDiplomacyRelationKind.Enemy:
                     _hostile.Contains(Key(a.Owner,b.Owner))) ||
-                a.TacticalTile==b.TacticalTile || !busy.Add(a.Id) || !busy.Add(b.Id) ||
+                a.TacticalTile==b.TacticalTile || (catalogue?.SimultaneousCombat==true
+                    ? busy.Contains(a.Id) || busy.Contains(b.Id) || !explicitAttackers.Add(a.Id)
+                    : !busy.Add(a.Id) || !busy.Add(b.Id)) ||
                 !knownAdjacent(a.Owner,a.TacticalTile!.Value,b.TacticalTile!.Value) ||
                 catalogue?.CanEngage(a,b)==false)
                 throw new InvalidOperationException("Require own stationary active ground unit, authorized opponent and a known adjacent crossing.");
