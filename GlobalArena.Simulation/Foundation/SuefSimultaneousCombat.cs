@@ -10,7 +10,8 @@ internal static class SuefSimultaneousCombat
     internal static IReadOnlyList<MilitaryUnitRuntimeState> Resolve(
         IReadOnlyList<MilitaryUnitRuntimeState> units,IReadOnlyList<MilitaryUnitRuntimeState> opening,
         IReadOnlyList<SuefMilitaryEngagementOrder> engagements,IReadOnlyList<SuefMilitaryMovementContact> contacts,
-        IEnumerable<MilitaryUnitId> infrastructureAttackers,SuefMilitaryUnitPolicy catalogue)
+        IEnumerable<MilitaryUnitId> infrastructureAttackers,SuefMilitaryUnitPolicy catalogue,
+        IReadOnlyList<SuefMilitaryEngagementOrder>? verifiedRetaliations=null)
     {
         if(!catalogue.SimultaneousCombat || catalogue.Combat is not { } combat)
             throw new InvalidOperationException("Require enabled simultaneous combat.");
@@ -28,7 +29,15 @@ internal static class SuefSimultaneousCombat
             targets.Add(b);
         }
         void Pair(MilitaryUnitId a,MilitaryUnitId b){Add(a,b);Add(b,a);}
-        foreach(var o in engagements)Pair(o.Attacker,o.Defender);
+        if(catalogue.GroundRangeEnabled && verifiedRetaliations is null)
+            throw new InvalidOperationException("Ranged combat requires opening retaliation evidence.");
+        foreach(var o in engagements)
+        {
+            Add(o.Attacker,o.Defender);
+            if(!catalogue.GroundRangeEnabled)Add(o.Defender,o.Attacker);
+        }
+        if(catalogue.GroundRangeEnabled)
+            foreach(var o in verifiedRetaliations!)Add(o.Attacker,o.Defender);
         foreach(var c in contacts)Pair(c.First,c.Second);
         if(outgoing.Count==0)return units;
 
