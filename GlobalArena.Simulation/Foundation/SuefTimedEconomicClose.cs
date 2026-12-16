@@ -139,8 +139,19 @@ internal sealed class SuefTimedEconomicClose
             var catalogue=provider.MilitaryUnits;
             var rangeGraphs=new Dictionary<CivilizationId,SuefGroundEngagementRange>();
             SuefVisibilitySnapshot? visibility=null;
+            var detectedByOwner=new Dictionary<CivilizationId,HashSet<MilitaryUnitId>>();
             bool InRange(MilitaryUnitRuntimeState a,MilitaryUnitRuntimeState b)
             {
+                if(catalogue?.Detection is { } detection)
+                {
+                    if(!detectedByOwner.TryGetValue(a.Owner,out var detected))
+                    {
+                        visibility??=SuefVisibilitySnapshot.Build(previous?.State??beginning,provider.Geography,previous,detection);
+                        detected=visibility.For(a.Owner).DetectedMilitary.Select(u=>u.Unit).ToHashSet();
+                        detectedByOwner.Add(a.Owner,detected);
+                    }
+                    if(!detected.Contains(b.Id))return false;
+                }
                 if(catalogue?.AirEnabled==true && (a.IsAir || b.IsAir))
                     return catalogue.ProfileFor(a)!.Range>0U && (a.TacticalTile==b.TacticalTile
                         ?session.IsKnownMilitaryAirTile(a.Owner,a.TacticalTile!.Value)
@@ -152,7 +163,7 @@ internal sealed class SuefTimedEconomicClose
                             :session.IsKnownMilitarySeaCrossing(a.Owner,a.TacticalTile!.Value,b.TacticalTile!.Value));
                 if(!rangeGraphs.TryGetValue(a.Owner,out var graph))
                 {
-                    visibility??=SuefVisibilitySnapshot.Build(previous?.State??beginning,provider.Geography,previous);
+                    visibility??=SuefVisibilitySnapshot.Build(previous?.State??beginning,provider.Geography,previous,catalogue?.Detection);
                     graph=new SuefGroundEngagementRange(session.KnownLand(a.Owner).Crossings.Select(c=>(c.A,c.B)),
                         visibility.For(a.Owner).UnitVisible);
                     rangeGraphs.Add(a.Owner,graph);

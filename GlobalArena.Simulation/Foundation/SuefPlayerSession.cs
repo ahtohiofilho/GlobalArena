@@ -49,6 +49,7 @@ internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInt
     internal IReadOnlyList<SuefPlayerProductiveWork> PendingProductiveWork { get; init; }=Array.Empty<SuefPlayerProductiveWork>();
     internal IReadOnlyList<SuefEdgeFundingOrder> PendingGroundFunding { get; init; }=Array.Empty<SuefEdgeFundingOrder>();
     internal IReadOnlyList<SuefPlayerGroundWork> PendingGroundWork { get; init; }=Array.Empty<SuefPlayerGroundWork>();
+    internal IReadOnlyList<SuefDetectedMilitaryUnit> DetectedMilitaryUnits {get;init;}=Array.Empty<SuefDetectedMilitaryUnit>();
     internal IReadOnlyList<SuefMilitaryTileControl> MilitaryTileControl {get;init;}=Array.Empty<SuefMilitaryTileControl>();
     internal IReadOnlyList<SuefPlayerCapital> OwnCapital { get; init; }=Array.Empty<SuefPlayerCapital>();
     internal IReadOnlyList<FoundationConstructionProject> OwnGroundProjects { get; init; }=Array.Empty<FoundationConstructionProject>();
@@ -409,6 +410,7 @@ internal sealed class SuefPlayerSession
                 PendingProductiveWork=Array.AsReadOnly(_productiveWork),
                 PendingGroundFunding=Array.AsReadOnly(_groundFunding),
                 PendingGroundWork=Array.AsReadOnly(_groundWork),
+                DetectedMilitaryUnits=view.DetectedMilitary,
                 MilitaryTileControl=SuefMilitaryTerritorialControl.ForOwner(
                     SuefMilitaryTerritorialControl.Read(_opening),Owner,view.UnitVisible),
                 OwnCapital=ReadOwnCapital(_opening,Owner),

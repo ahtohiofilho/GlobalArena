@@ -54,7 +54,7 @@ public sealed class SuefMilitaryNativeCombatTests
             game.Geography.Surface.TerrainAt(target.FineStrategicCellId),1_500_000U)},1000UL,500_000U);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
             new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)},
-             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true);
+             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true,detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()));
         SuefBoundNaturalLogistics Provider(SuefMilitaryUnitPolicy policy)=>new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -128,6 +128,10 @@ public sealed class SuefMilitaryNativeCombatTests
         Assert.Equal(BaselineDiplomacyRelationKind.Enemy,declared.State.Diplomacy.GetRelation(owners[1],owners[0]));
         Assert.Single(declared.Witness.MilitaryHostility);
         Assert.Empty(declared.Witness.MilitaryEngagements);
+        var contact=Assert.Single(session.VisibilityFor(owners[0]).DetectedMilitary);
+        Assert.Equal(units[1].Id,contact.Unit);Assert.Equal(target,contact.Tile);
+        Assert.Equal(SuefMilitaryDomain.Land,contact.Domain);
+        Assert.Equal(units[0].Id,Assert.Single(session.VisibilityFor(owners[1]).DetectedMilitary).Unit);
         if(victoryScenario)
         {
             var purchase=new SuefMilitaryPurchaseOrder(owners[0],origin,a.CellId,1U);
@@ -142,6 +146,7 @@ public sealed class SuefMilitaryNativeCombatTests
             Assert.Equal(victory.Hash,replayVictory.Advance(moves,militaryMoves:advanceOrders.Reverse().ToArray()).Hash);
             Assert.Equal(3,victory.Witness.MilitaryContacts.Count);
             Assert.Equal(0UL,victory.State.Warfare.Units.Single(u=>u.Id==units[1].Id).IntegrityMicro);
+            Assert.Empty(session.VisibilityFor(owners[0]).DetectedMilitary);
             var control=Assert.Single(SuefMilitaryTerritorialControl.Read(victory.State),c=>c.Tile==target);
             Assert.Equal(owners[0],control.Controller);Assert.Equal(3,control.GarrisonIds.Count);
             Assert.True(control.IsHostileOccupation);
