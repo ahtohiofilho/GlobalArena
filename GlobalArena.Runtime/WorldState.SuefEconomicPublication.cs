@@ -120,6 +120,27 @@ public sealed partial class WorldState
             ProductiveInfrastructure,PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
     }
 
+    // Trusted closing relocation of surviving units only. No change to the
+    // already settled demand, finance, integrity or civilian state.
+    internal WorldState PublishVerifiedSuefMilitaryAdvances(IReadOnlyList<MilitaryUnitRuntimeState> advances,int capacity)
+    {
+        if(advances.Count==0)return this;
+        if(WorldBinding?.IsSuefWorld!=true || SuefEconomicCloseDigest is null || Revision!=Treasury.LastSettledEconomicCycleOrdinal)
+            throw new InvalidOperationException("Military advances require a settled SUEF close.");
+        var byId=advances.ToDictionary(u=>u.Id);
+        var before=Warfare.Units.ToDictionary(u=>u.Id);
+        if(advances.Any(u=>!before.TryGetValue(u.Id,out var prior) ||
+            !MilitaryUnitRuntimeState.MatchesVerifiedRelocation(prior,u) || prior.TacticalTile==u.TacticalTile))
+            throw new InvalidOperationException("Require verified relocation of surviving closing units.");
+        var next=Warfare.Units.Select(u=>byId.GetValueOrDefault(u.Id,u)).ToArray();
+        if(next.Where(u=>u.IsActiveSuefUnit).GroupBy(u=>u.TacticalTile)
+            .Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,capacity)))
+            throw new InvalidOperationException("Post-combat advance exceeds compatible occupancy.");
+        return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,
+            new WarfareRuntimeState(next),Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,
+            ProductiveInfrastructure,PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
+    }
+
     internal WorldState PublishVerifiedSuefIndustrialLoss(IReadOnlyList<SuefIndustrialCapitalProject> projects)
     {
         if(WorldBinding?.IsSuefWorld!=true || SuefEconomicCloseDigest is null ||

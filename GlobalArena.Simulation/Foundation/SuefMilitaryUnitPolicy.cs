@@ -26,9 +26,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal bool SimultaneousCombat {get;}
     internal bool GroundRangeEnabled {get;}
     internal SuefMilitaryEnvironmentPolicy? Environment {get;}
+    internal bool AdvanceAfterVictory {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -58,6 +59,9 @@ internal sealed class SuefMilitaryUnitPolicy
             throw new ArgumentException("Ground range requires simultaneous combat.");
         if(environment is not null && !groundRangeEnabled)
             throw new ArgumentException("Military environment requires verified ground range and simultaneous combat.");
+        if(advanceAfterVictory && !simultaneousCombat)
+            throw new ArgumentException("Post-combat advance requires simultaneous combat.");
+        AdvanceAfterVictory=advanceAfterVictory;
         Environment=environment;
         GroundRangeEnabled=groundRangeEnabled;
         SimultaneousCombat=simultaneousCombat;
@@ -129,9 +133,11 @@ internal sealed class SuefMilitaryUnitPolicy
     // Transit stays attributed to the origin, as in the civilian calendar;
     // integer remainder goes to the arrival tile, conserving every basket.
     internal IReadOnlyList<SuefMilitaryUnitDemand> Move(Session fork,WorldState opening,
-        IReadOnlyList<SuefMilitaryMoveOrder> orders,out IReadOnlyList<SuefMilitaryMovementContact> contacts)
+        IReadOnlyList<SuefMilitaryMoveOrder> orders,out IReadOnlyList<SuefMilitaryMovementContact> contacts,
+        out IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances)
     {
         contacts=Array.Empty<SuefMilitaryMovementContact>();
+        deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
         if(orders.Count==0)return Project(opening);
         if(!GroundEffortUnitsPerTurn.HasValue)
             throw new InvalidOperationException("Military ground movement disabled.");
@@ -168,6 +174,13 @@ internal sealed class SuefMilitaryUnitPolicy
             }
             var result=SuefSimultaneousGroundMovement.Resolve(fork.Current.Warfare.Units,orders,GroundCapacity,opening.Diplomacy);
             contacts=result.Contacts;
+            if(AdvanceAfterVictory && contacts.Count!=0)
+            {
+                var accepted=result.Accepted.ToHashSet();
+                var engaged=contacts.SelectMany(c=>new[]{c.First,c.Second}).ToHashSet();
+                deferredAdvances=Array.AsReadOnly(previews.Where(p=>!accepted.Contains(p.Key) && engaged.Contains(p.Key))
+                    .OrderBy(p=>p.Key.Value).Select(p=>p.Value.Unit).ToArray());
+            }
             fork.PublishVerifiedMilitaryMoves(result.Accepted.Select(id=>previews[id].Unit).ToArray(),GroundCapacity);
             return AttributeMoves(opening,result.Accepted.ToDictionary(id=>id,id=>previews[id]));
         }
@@ -310,6 +323,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(AdvanceAfterVictory)w.Write("GA-SUEF-POST-COMBAT-ADVANCE-V1");
         if(Environment is { } environment){w.Write("GA-SUEF-MILITARY-ENVIRONMENT-V1");environment.WriteIdentity(w);}
         if(GroundRangeEnabled)w.Write("GA-SUEF-GROUND-RANGE-V1");
         if(SimultaneousCombat)w.Write("GA-SUEF-SIMULTANEOUS-COMBAT-V1");

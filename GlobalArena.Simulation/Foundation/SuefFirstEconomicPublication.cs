@@ -147,11 +147,18 @@ internal sealed class SuefFirstEconomicPublication
         if(verified.EffectiveProvider.MilitaryUnits is {SimultaneousCombat:true} simultaneous)
         {
             if(verified.Witness.MilitaryEngagements.Count!=0 || verified.Witness.MilitaryContacts.Count!=0)
+            {
+                var beforeCombat=state.Warfare.Units;
                 state=state.PublishVerifiedSuefMilitaryLoss(SuefSimultaneousCombat.Resolve(state.Warfare.Units,
                     verified.Physical.Beginning.Warfare.Units,verified.Witness.MilitaryEngagements,
                     verified.Witness.MilitaryContacts,verified.Witness.MilitaryInfrastructure.Select(o=>o.Unit),simultaneous,
                     verified.Witness.MilitaryRetaliations,
                     tile=>verified.EffectiveProvider.Geography.Surface.TerrainAt(tile.FineStrategicCellId)));
+                if(simultaneous.AdvanceAfterVictory)
+                    state=state.PublishVerifiedSuefMilitaryAdvances(SuefPostCombatAdvance.Resolve(beforeCombat,state.Warfare.Units,
+                        verified.Physical.DeferredMilitaryAdvances,verified.Witness.MilitaryContacts,simultaneous.GroundCapacity),
+                        simultaneous.GroundCapacity);
+            }
         }
         else if(verified.Witness.MilitaryEngagements.Count!=0)
         {

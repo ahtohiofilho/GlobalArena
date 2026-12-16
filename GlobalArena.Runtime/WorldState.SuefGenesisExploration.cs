@@ -110,8 +110,21 @@ public sealed partial class WorldState
         // Only trusted Simulation can attach a freshly verified publication
         // to the exact ending fork; no public arbitrary state replacement.
         internal void AdoptVerifiedPublication(WorldState ending,WorldState published,bool allowAssignedNewborns=false,
-            IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null)
+            IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null,
+            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null)
         {
+            var deferred=deferredMilitaryAdvances?.ToDictionary(u=>u.Id);
+            bool MatchesMilitary(MilitaryUnitRuntimeState before,MilitaryUnitRuntimeState after)
+            {
+                if(MilitaryUnitRuntimeState.MatchesVerifiedLoss(before,after))return true;
+                if(deferred is null || !deferred.TryGetValue(before.Id,out var preview) ||
+                    !before.IsActiveSuefUnit || !after.IsActiveSuefUnit ||
+                    preview.TacticalTile!=after.TacticalTile || preview.StrategicCellId!=after.StrategicCellId ||
+                    !after.TacticalTile.HasValue || !before.TacticalTile.HasValue || before.TacticalTile==after.TacticalTile)
+                    return false;
+                var expected=PreviewVerifiedMilitaryMove(before.Owner,before.Id,before.TacticalTile.Value,after.TacticalTile.Value).Moved;
+                return expected.StrategicCellId==after.StrategicCellId && MilitaryUnitRuntimeState.MatchesVerifiedLoss(expected,after);
+            }
             bool MatchesWorker(PhysicalWorkerRuntimeRecord before,PhysicalWorkerRuntimeRecord after)
             {
                 if(before==after)return true;
@@ -138,7 +151,7 @@ public sealed partial class WorldState
                 !ReferenceEquals(published.Diplomacy,ending.Diplomacy) ||
                 !ReferenceEquals(published.EdgeTravels,ending.EdgeTravels) ||
                 published.Warfare.Units.Count!=ending.Warfare.Units.Count ||
-                !ending.Warfare.Units.Zip(published.Warfare.Units,MilitaryUnitRuntimeState.MatchesVerifiedLoss).All(ok=>ok) ||
+                !ending.Warfare.Units.Zip(published.Warfare.Units,MatchesMilitary).All(ok=>ok) ||
                 !ReferenceEquals(published.Constructions,ending.Constructions) ||
                 !ReferenceEquals(published.ProductiveInfrastructure,ending.ProductiveInfrastructure) ||
                 published.Treasury.SuefIndustrialProjects.Count!=ending.Treasury.SuefIndustrialProjects.Count ||

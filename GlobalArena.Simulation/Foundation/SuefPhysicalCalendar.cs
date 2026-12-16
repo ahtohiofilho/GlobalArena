@@ -54,6 +54,7 @@ internal sealed class SuefPhysicalCalendar
     internal SuefIndustrialMaintenancePolicy.Reading? IndustrialDemand { get; private init; }
     internal IReadOnlyList<SuefMilitaryUnitDemand> MilitaryDemand {get;private init;}=Array.Empty<SuefMilitaryUnitDemand>();
     internal IReadOnlyList<SuefMilitaryMovementContact> MilitaryContacts {get;private init;}=Array.Empty<SuefMilitaryMovementContact>();
+    internal IReadOnlyList<MilitaryUnitRuntimeState> DeferredMilitaryAdvances {get;private init;}=Array.Empty<MilitaryUnitRuntimeState>();
     internal FoundationElectricalInstallation? ElectricalInstallation { get; private init; }
 
     private SuefPhysicalCalendar(WorldState beginning,Session ending,SuefFounderStep[] commands,
@@ -86,7 +87,7 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null)
     {
         var fork=_endingSession.Fork();
-        fork.AdoptVerifiedPublication(Ending,published,allowAssignedNewborns,reassignedArrivals);
+        fork.AdoptVerifiedPublication(Ending,published,allowAssignedNewborns,reassignedArrivals,DeferredMilitaryAdvances);
         return fork;
     }
 
@@ -138,9 +139,10 @@ internal sealed class SuefPhysicalCalendar
         else if(beginning.Warfare.Units.Any(u=>u.UnitType!=0U) && fundingProvider?.MilitaryUnits is null)
             throw new InvalidOperationException("Military policy cannot disappear.");
         IReadOnlyList<SuefMilitaryMovementContact> militaryContacts=Array.Empty<SuefMilitaryMovementContact>();
+        IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
         if(militaryMoves is {Count:>0})
             militaryDemand=(fundingProvider?.MilitaryUnits??throw new InvalidOperationException("Military movement disabled."))
-                .Move(fork,beginning,militaryMoves,out militaryContacts);
+                .Move(fork,beginning,militaryMoves,out militaryContacts,out deferredAdvances);
         installed=SuefMilitaryUnitPolicy.MergeCargo(installed,militaryDemand);
         // Fund at time zero from opening cash, before any production or
         // movement. Failed batches remain private and are discarded.
@@ -338,6 +340,6 @@ internal sealed class SuefPhysicalCalendar
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");
-        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,MilitaryContacts=militaryContacts};
+        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,MilitaryContacts=militaryContacts,DeferredMilitaryAdvances=deferredAdvances};
     }
 }
