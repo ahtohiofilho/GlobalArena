@@ -58,22 +58,22 @@ public sealed class SuefMilitaryCoastalTransportTests
         var crops=Enumerable.Range(3,6).Select(i=>new CommodityId((uint)i)).ToArray();
         CommodityId? Crop(StrategicCellId id)=>crops.Where(c=>primary.Quote(Tile(id),PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput>2_000_000UL)
             .Select(c=>(CommodityId?)c).FirstOrDefault();
-        var coast=(from water in topology.Cells
-            let waterId=water.Id
+        var coast=(from seaCell in topology.Cells
+            let waterId=seaCell.Id
             where surface.SurfaceAt(waterId)==FoundationFineSurfaceKind.OpenWater && !surface.IsProposedLake(waterId)
-            from a in water.AdjacentCellIds
+            from a in seaCell.AdjacentCellIds
             where surface.SurfaceAt(a)==FoundationFineSurfaceKind.Land
-            from b in water.AdjacentCellIds
+            from b in seaCell.AdjacentCellIds
             where a!=b && surface.SurfaceAt(b)==FoundationFineSurfaceKind.Land &&
                 !topology.Cells[checked((int)a.Value-1)].AdjacentCellIds.Contains(b)
-            from nextWater in water.AdjacentCellIds
-            where surface.SurfaceAt(nextWater)==FoundationFineSurfaceKind.OpenWater && !surface.IsProposedLake(nextWater) &&
-                (topology.Cells[checked((int)a.Value-1)].AdjacentCellIds.Contains(nextWater) ||
-                 topology.Cells[checked((int)b.Value-1)].AdjacentCellIds.Contains(nextWater))
+            from neighborWaterId in seaCell.AdjacentCellIds
+            where surface.SurfaceAt(neighborWaterId)==FoundationFineSurfaceKind.OpenWater && !surface.IsProposedLake(neighborWaterId) &&
+                (topology.Cells[checked((int)a.Value-1)].AdjacentCellIds.Contains(neighborWaterId) ||
+                 topology.Cells[checked((int)b.Value-1)].AdjacentCellIds.Contains(neighborWaterId))
             let ac=Crop(a)
             let bc=Crop(b)
             where ac.HasValue && bc.HasValue
-            select (Water:waterId,NextWater:nextWater,Origin:a,Target:b,OriginCrop:ac!.Value,TargetCrop:bc!.Value)).First();
+            select (Water:waterId,NextWater:neighborWaterId,Origin:a,Target:b,OriginCrop:ac!.Value,TargetCrop:bc!.Value)).First();
         var origin=Tile(coast.Origin);var target=Tile(coast.Target);
         StrategicCellId Province(PhysicalTacticalTileId tile)=>game.Geography.Boards.OrderBy(b=>b.Key.Value)
             .First(b=>b.Value.Contains(tile.FineStrategicCellId)).Key;
