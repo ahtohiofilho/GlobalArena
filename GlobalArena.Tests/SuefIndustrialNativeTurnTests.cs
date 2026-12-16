@@ -49,7 +49,7 @@ public sealed class SuefIndustrialNativeTurnTests
             new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,2UL,
                 new[]{new SuefMilitaryUnitNeed(founder.Commodity,500_000UL),new SuefMilitaryUnitNeed(cargo,200_000UL),new SuefMilitaryUnitNeed(FoundationElectricityCommodity.Item,50UL)}),
             new SuefMilitaryUnitDefinition(2U,SuefIndustrialFamily.HeavyLand,1UL,2UL,
-                new[]{new SuefMilitaryUnitNeed(cargo,1_000_000UL)})},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:10U);
+                new[]{new SuefMilitaryUnitNeed(cargo,1_000_000UL)})},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:10U,combat:new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>()));
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:game.Session.CurrentProvider.PrimaryProduction,purchasedGrowth:rules.Growth,
             inventoryDemand:rules.InventoryDemand,capitalTrackingInertiaDenominator:loss.Inertia.Denominator,
@@ -183,6 +183,8 @@ public sealed class SuefIndustrialNativeTurnTests
             var target=crossing.A==node?crossing.B:crossing.A;
             var beforeMove=militarySession.Current;
             Assert.Throws<InvalidOperationException>(()=>militaryPlayer.AdvanceWithMilitaryMove(unit.Id,target,node));
+            Assert.Same(beforeMove,militarySession.Current);
+            Assert.Throws<InvalidOperationException>(()=>militaryPlayer.AdvanceWithMilitaryEngagement(unit.Id,unit.Id));
             Assert.Same(beforeMove,militarySession.Current);
             var moved=militaryPlayer.AdvanceWithMilitaryMove(unit.Id,node,target).Publication;
             var arrived=Assert.Single(militaryPlayer.OwnMilitaryUnits());

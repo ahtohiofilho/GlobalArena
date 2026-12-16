@@ -144,6 +144,11 @@ internal sealed class SuefFirstEconomicPublication
             if(sustainability is null)throw new InvalidOperationException("Military loss requires settled maintenance.");
             state=state.PublishVerifiedSuefMilitaryLoss(military.Close(verified.Physical.Beginning,verified.Physical.Ending,sustainability.Materials));
         }
+        if(verified.Witness.MilitaryEngagements.Count!=0)
+        {
+            var combat=verified.EffectiveProvider.MilitaryUnits?.Combat??throw new InvalidOperationException("Missing verified combat policy.");
+            state=state.PublishVerifiedSuefMilitaryLoss(combat.Resolve(state.Warfare.Units,verified.Witness.MilitaryEngagements));
+        }
         var publication=new SuefFirstEconomicPublication(state,verified.Witness,verified.Economic,
             maintenance,sustainability,verified.Physical.InstalledDemand);
         var arrivals=SuefConsecutiveEconomicSession.CompletedAutomaticArrivals(verified);
@@ -264,6 +269,8 @@ internal sealed class SuefFirstEconomicPublication
             SuefMilitaryUnitPolicy.WriteOrders(writer,witness.MilitaryPurchases);
             if(effectiveProvider.MilitaryUnits.GroundEffortUnitsPerTurn.HasValue)
                 SuefMilitaryUnitPolicy.WriteMoves(writer,witness.MilitaryMoves);
+            if(effectiveProvider.MilitaryUnits.Combat is not null)
+                SuefMilitaryCombatPolicy.WriteOrders(writer,witness.MilitaryEngagements);
             writer.Write(witness.MilitaryDemand.Count);
             foreach(var d in witness.MilitaryDemand)
             {writer.Write(d.Unit.Value);writer.Write(d.Owner.Value);writer.Write(d.Node.FineStrategicCellId.Value);
