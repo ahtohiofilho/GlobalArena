@@ -17,18 +17,18 @@ internal static class SuefSimultaneousGroundMovement
     internal static SuefSimultaneousGroundResult Resolve(IReadOnlyList<MilitaryUnitRuntimeState> opening,
         IReadOnlyList<SuefMilitaryMoveOrder> orders,int capacity,BaselineDiplomacyRuntimeState diplomacy)
     {
-        // Bands share geometry, but neither occupancy nor collision contacts.
-        // Partition only when submerged units exist; preserve the original
-        // surface resolution and canonical ordering otherwise.
-        if(opening.Any(u=>u.IsActiveSuefUnit && u.IsSubmerged))
+        // Independent bands share one geometry and one resolver. Surface
+        // remains the historical default when no other band is occupied.
+        if(opening.Any(u=>u.IsActiveSuefUnit && (u.IsSubmerged || u.IsAir)))
         {
-            var submerged=opening.Where(u=>u.IsSubmerged).ToArray();
-            var ids=submerged.Select(u=>u.Id).ToHashSet();
-            var surface=ResolveBand(opening.Where(u=>!u.IsSubmerged).ToArray(),
-                orders.Where(o=>!ids.Contains(o.Unit)).ToArray(),capacity,diplomacy);
-            var under=ResolveBand(submerged,orders.Where(o=>ids.Contains(o.Unit)).ToArray(),1,diplomacy);
-            return new(Array.AsReadOnly(surface.Accepted.Concat(under.Accepted).OrderBy(id=>id.Value).ToArray()),
-                Array.AsReadOnly(surface.Contacts.Concat(under.Contacts).OrderBy(c=>c.First.Value).ThenBy(c=>c.Second.Value).ToArray()));
+            var byId=opening.ToDictionary(u=>u.Id);
+            int Band(MilitaryUnitRuntimeState u)=>u.IsAir?2:u.IsSubmerged?1:0;
+            int OrderBand(SuefMilitaryMoveOrder o)=>byId.TryGetValue(o.Unit,out var u)?Band(u):0;
+            var results=Enumerable.Range(0,3).Select(b=>ResolveBand(
+                opening.Where(u=>Band(u)==b).ToArray(),orders.Where(o=>OrderBand(o)==b).ToArray(),
+                b==0?capacity:1,diplomacy)).ToArray();
+            return new(Array.AsReadOnly(results.SelectMany(r=>r.Accepted).OrderBy(id=>id.Value).ToArray()),
+                Array.AsReadOnly(results.SelectMany(r=>r.Contacts).OrderBy(c=>c.First.Value).ThenBy(c=>c.Second.Value).ToArray()));
         }
         return ResolveBand(opening,orders,capacity,diplomacy);
     }
@@ -40,7 +40,7 @@ internal static class SuefSimultaneousGroundMovement
         var requested=orders.ToDictionary(o=>o.Unit);
         foreach(var o in orders)
             if(!units.TryGetValue(o.Unit,out var u) || u.Owner!=o.Owner || u.TacticalTile!=o.Origin ||
-                o.Origin==o.Target || !(WarfareRuntimeState.IsGroundFamily(u.Family) || u.IsPermanentNaval))
+                o.Origin==o.Target || !(WarfareRuntimeState.IsGroundFamily(u.Family) || u.IsPermanentNaval || u.IsAir))
                 throw new InvalidOperationException("Require verified opening movement intent.");
         var incoming=orders.ToLookup(o=>o.Target);
         var edges=orders.ToLookup(o=>(o.Origin,o.Target));

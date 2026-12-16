@@ -330,12 +330,12 @@ public sealed partial class WorldState
         // Trusted local activity transition only: no change to occupation,
         // commodity, output quote, discovery or physical position.
         internal void ApplyVerifiedMilitaryPurchase(CivilizationId owner,PhysicalTacticalTileId node,StrategicCellId province,
-            uint type,SuefIndustrialFamily family,ulong price,int groundCapacity=1,bool surfaceNaval=false,bool submerged=false)
+            uint type,SuefIndustrialFamily family,ulong price,int groundCapacity=1,bool surfaceNaval=false,bool submerged=false,bool air=false)
         {
             if(!Current.Civilizations.Civilizations.Contains(owner) || !KnownLand(owner).Land.Contains(node) ||
                 !_geography.Boards.TryGetValue(province,out var board) || !board.Contains(node.FineStrategicCellId) ||
                 type==0U || !SuefIndustrialFamilies.IsMilitary(family) ||
-                ((surfaceNaval || submerged) && family!=SuefIndustrialFamily.Naval) || (submerged && !surfaceNaval))
+                ((surfaceNaval || submerged) && family!=SuefIndustrialFamily.Naval) || (submerged && !surfaceNaval) || (air && (surfaceNaval || family!=SuefIndustrialFamily.Aeronautics)))
                 throw new InvalidOperationException("Military purchase requires own known site, one administrative province and free slot.");
             ulong next=checked(Current.Warfare.Units.Select(u=>u.Id.Value).DefaultIfEmpty(0UL).Max()+1UL);
             var position=node;
@@ -356,10 +356,11 @@ public sealed partial class WorldState
                 }
                 if(anchor is null)throw new InvalidOperationException("Naval deployment requires a surviving own port and compatible known ocean slot.");
             }
-            else if(!WarfareRuntimeState.CanAdmitTacticalSlot(Current.Warfare.Units.Where(u=>u.TacticalTile==node),owner,family,groundCapacity))
+            else if(air ? Current.Warfare.Units.Any(u=>u.IsActiveSuefUnit && u.IsAir && u.TacticalTile==node) :
+                !WarfareRuntimeState.CanAdmitTacticalSlot(Current.Warfare.Units.Where(u=>u.TacticalTile==node),owner,family,groundCapacity))
                 throw new InvalidOperationException("Military purchase requires free slot.");
             var unit=new MilitaryUnitRuntimeState(new MilitaryUnitId(next),owner,province)
-                {UnitType=type,Family=family,TacticalTile=position,AcquisitionMoneyMicro=price,Embarkation=anchor};
+                {UnitType=type,Family=family,TacticalTile=position,AcquisitionMoneyMicro=price,Embarkation=anchor,AirBase=air?node:null};
             var treasury=Current.Treasury.DebitVerifiedSuefMilitaryPurchase(owner,price);
             Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
@@ -412,6 +413,28 @@ public sealed partial class WorldState
             if(effort is not >0)throw new InvalidOperationException("Missing positive land crossing effort.");
             var moved=unit.WithVerifiedPosition(target,RegionAfterKnownStep(unit.StrategicCellId,target.FineStrategicCellId));
             return (effort.Value,moved);
+        }
+
+        internal bool IsKnownMilitaryAirTile(CivilizationId owner,PhysicalTacticalTileId tile)
+        {
+            var topology=_geography.Surface.Source.World.PhysicalTopology;
+            return tile.IsValid && tile.FineGoldbergParameters==topology.Parameters &&
+                tile.FineStrategicCellId.Value<=(ulong)topology.Cells.Count && Knowledge(owner).KnownTiles.Contains(tile);
+        }
+
+        internal bool IsKnownMilitaryAirCrossing(CivilizationId owner,PhysicalTacticalTileId a,PhysicalTacticalTileId b)
+            =>IsKnownMilitaryAirTile(owner,a) && IsKnownMilitaryAirTile(owner,b) &&
+                _geography.Surface.Source.World.PhysicalTopology.Cells[checked((int)a.FineStrategicCellId.Value-1)]
+                    .AdjacentCellIds.Contains(b.FineStrategicCellId);
+
+        internal MilitaryUnitRuntimeState PreviewVerifiedMilitaryAirStep(CivilizationId owner,MilitaryUnitId id,
+            PhysicalTacticalTileId origin,PhysicalTacticalTileId target)
+        {
+            var unit=Current.Warfare.Units.SingleOrDefault(u=>u.Id==id);
+            if(unit is null || !unit.IsActiveSuefUnit || !unit.IsAir || unit.Owner!=owner || unit.TacticalTile!=origin ||
+                !IsKnownMilitaryAirCrossing(owner,origin,target))
+                throw new InvalidOperationException("Require own active aircraft and a known adjacent overflight.");
+            return unit.WithVerifiedPosition(target,unit.StrategicCellId);
         }
 
         internal bool IsKnownMilitaryOcean(CivilizationId owner,PhysicalTacticalTileId tile)
@@ -513,7 +536,7 @@ public sealed partial class WorldState
         // Trusted preview results, published atomically so a valid swap or
         // rotation never creates an invalid intermediate occupancy.
         internal void PublishVerifiedMilitaryMoves(IReadOnlyList<MilitaryUnitRuntimeState> moves,int groundCapacity,
-            IReadOnlySet<MilitaryUnitId>? coastalMoves=null,IReadOnlySet<MilitaryUnitId>? maritimeMoves=null)
+            IReadOnlySet<MilitaryUnitId>? coastalMoves=null,IReadOnlySet<MilitaryUnitId>? maritimeMoves=null,IReadOnlySet<MilitaryUnitId>? airMoves=null)
         {
             if(moves.Count==0)return;
             var byId=moves.ToDictionary(u=>u.Id);
@@ -524,12 +547,14 @@ public sealed partial class WorldState
                     !MilitaryUnitRuntimeState.MatchesVerifiedRelocation(before,moved) ||
                     !before.TacticalTile.HasValue || !moved.TacticalTile.HasValue)
                     throw new InvalidOperationException("Require verified relocation of an opening unit.");
-                var expected=maritimeMoves?.Contains(moved.Id)==true
+                var expected=airMoves?.Contains(moved.Id)==true
+                    ? PreviewVerifiedMilitaryAirStep(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value)
+                    : maritimeMoves?.Contains(moved.Id)==true
                     ? PreviewVerifiedMilitaryMaritimeStep(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved
                     : coastalMoves?.Contains(moved.Id)==true
                     ? PreviewVerifiedMilitaryCoastalMove(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved
                     : PreviewVerifiedMilitaryMove(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved;
-                if(expected.StrategicCellId!=moved.StrategicCellId || expected.Embarkation!=moved.Embarkation)
+                if(expected.StrategicCellId!=moved.StrategicCellId || expected.Embarkation!=moved.Embarkation || expected.AirBase!=moved.AirBase)
                     throw new InvalidOperationException("Military relocation province differs from verified crossing.");
             }
             var next=Current.Warfare.Units.Select(u=>byId.GetValueOrDefault(u.Id,u)).ToArray();

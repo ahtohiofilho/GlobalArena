@@ -23,18 +23,20 @@ public sealed class WarfareRuntimeState
     {
         var active=occupants.Where(u=>u.IsActiveSuefUnit).ToArray();
         if(capacity is <1 or >MaxExperimentalGroundCapacity)return false;
-        var surface=active.Where(u=>!u.IsSubmerged).ToArray();
+        var surface=active.Where(u=>!u.IsSubmerged && !u.IsAir).ToArray();
+        var air=active.Where(u=>u.IsAir).ToArray();
         var submerged=active.Where(u=>u.IsSubmerged).ToArray();
         return surface.Length<=capacity &&
             (surface.Length<=1 || (surface.All(u=>IsGroundFamily(u.Family) || u.IsSurfaceWarship) &&
                 surface.All(u=>u.Owner==surface[0].Owner))) &&
-            submerged.Length<=1 && submerged.All(u=>u.IsPermanentNaval);
+            submerged.Length<=1 && submerged.All(u=>u.IsPermanentNaval) &&
+            air.Length<=1 && air.All(u=>u.Family==SuefIndustrialFamily.Aeronautics && !u.IsAtSea);
     }
 
     internal static bool CanAdmitTacticalSlot(IEnumerable<MilitaryUnitRuntimeState> occupants,
         CivilizationId owner,SuefIndustrialFamily? family,int capacity)
     {
-        var active=occupants.Where(u=>u.IsActiveSuefUnit).ToArray();
+        var active=occupants.Where(u=>u.IsActiveSuefUnit && !u.IsAir && !u.IsSubmerged).ToArray();
         return capacity is >=1 and <=MaxExperimentalGroundCapacity && active.Length<capacity &&
             (active.Length==0 || (IsGroundFamily(family) &&
                 active.All(u=>u.Owner==owner && IsGroundFamily(u.Family))));
