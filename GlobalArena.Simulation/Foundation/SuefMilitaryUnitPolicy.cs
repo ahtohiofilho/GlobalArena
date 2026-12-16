@@ -27,9 +27,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal bool GroundRangeEnabled {get;}
     internal SuefMilitaryEnvironmentPolicy? Environment {get;}
     internal bool AdvanceAfterVictory {get;}
+    internal SuefMilitaryCoastalTransportPolicy? CoastalTransport {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -61,6 +62,9 @@ internal sealed class SuefMilitaryUnitPolicy
             throw new ArgumentException("Military environment requires verified ground range and simultaneous combat.");
         if(advanceAfterVictory && !simultaneousCombat)
             throw new ArgumentException("Post-combat advance requires simultaneous combat.");
+        if(coastalTransport is not null && !simultaneousGroundMovement)
+            throw new ArgumentException("Coastal transport requires simultaneous movement.");
+        CoastalTransport=coastalTransport;
         AdvanceAfterVictory=advanceAfterVictory;
         Environment=environment;
         GroundRangeEnabled=groundRangeEnabled;
@@ -149,13 +153,36 @@ internal sealed class SuefMilitaryUnitPolicy
         {
             var previews=new Dictionary<MilitaryUnitId,(MilitaryUnitRuntimeState Unit,ulong Duration)>();
             var capital=Environment is null?null:SuefMilitaryEnvironmentPolicy.OwnGroundCapital(opening);
+            var coastal=new HashSet<MilitaryUnitId>();
+            var arrivals=orders.ToLookup(o=>o.Target);
+            var occupied=fork.Current.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToLookup(u=>u.TacticalTile!.Value);
             var knownEdges=new Dictionary<CivilizationId,Dictionary<(PhysicalTacticalTileId,PhysicalTacticalTileId),PhysicalTacticalEdgeId>>();
             foreach(var o in orders)
             {
                 if(!units.TryGetValue(o.Unit,out var unit) || unit.Owner!=o.Owner || unit.TacticalTile!=o.Origin)
                     throw new InvalidOperationException("Require an opening military unit.");
-                var step=fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target);
                 uint speed=GroundSpeedFor(unit);
+                if(CoastalTransport is { } sea)
+                {
+                    if(!knownEdges.TryGetValue(o.Owner,out var known))
+                    {
+                        known=fork.KnownLand(o.Owner).Crossings.SelectMany(c=>new[]{(From:c.A,To:c.B,c.Edge),(From:c.B,To:c.A,c.Edge)})
+                            .ToDictionary(c=>(c.From,c.To),c=>c.Edge);
+                        knownEdges.Add(o.Owner,known);
+                    }
+                    if(!known.ContainsKey((o.Origin,o.Target)))
+                    {
+                        // No opposed landing or enemy convergence through
+                        // this initial completed-hop abstraction.
+                        if(occupied[o.Target].Any(u=>u.Owner!=o.Owner) || arrivals[o.Target].Any(a=>a.Owner!=o.Owner))
+                            throw new InvalidOperationException("Opposed coastal landing awaits naval interception and assault rules.");
+                        var crossing=fork.PreviewVerifiedMilitaryCoastalMove(o.Owner,o.Unit,o.Origin,o.Target);
+                        previews.Add(o.Unit,(crossing.Moved,sea.DurationMicro(crossing.PortCapital)));
+                        coastal.Add(o.Unit);
+                        continue;
+                    }
+                }
+                var step=fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target);
                 ulong duration;
                 if(Environment is { } environment && capital is not null)
                 {
@@ -178,10 +205,10 @@ internal sealed class SuefMilitaryUnitPolicy
             {
                 var accepted=result.Accepted.ToHashSet();
                 var engaged=contacts.SelectMany(c=>new[]{c.First,c.Second}).ToHashSet();
-                deferredAdvances=Array.AsReadOnly(previews.Where(p=>!accepted.Contains(p.Key) && engaged.Contains(p.Key))
+                deferredAdvances=Array.AsReadOnly(previews.Where(p=>!accepted.Contains(p.Key) && engaged.Contains(p.Key) && !coastal.Contains(p.Key))
                     .OrderBy(p=>p.Key.Value).Select(p=>p.Value.Unit).ToArray());
             }
-            fork.PublishVerifiedMilitaryMoves(result.Accepted.Select(id=>previews[id].Unit).ToArray(),GroundCapacity);
+            fork.PublishVerifiedMilitaryMoves(result.Accepted.Select(id=>previews[id].Unit).ToArray(),GroundCapacity,coastal);
             return AttributeMoves(opening,result.Accepted.ToDictionary(id=>id,id=>previews[id]));
         }
         // Reserve all arrivals against the post-purchase opening positions.
@@ -323,6 +350,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(CoastalTransport is { } sea){w.Write("GA-SUEF-COASTAL-TRANSPORT-V1");sea.WriteIdentity(w);}
         if(AdvanceAfterVictory)w.Write("GA-SUEF-POST-COMBAT-ADVANCE-V1");
         if(Environment is { } environment){w.Write("GA-SUEF-MILITARY-ENVIRONMENT-V1");environment.WriteIdentity(w);}
         if(GroundRangeEnabled)w.Write("GA-SUEF-GROUND-RANGE-V1");

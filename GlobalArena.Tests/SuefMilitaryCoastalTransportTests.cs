@@ -1,0 +1,111 @@
+using GlobalArena.Runtime;
+using GlobalArena.Simulation;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefMilitaryCoastalTransportTests
+{
+    [Fact]
+    public void PortQualityDeterminesBoundedCompletedTransferDuration()
+    {
+        var p=new SuefMilitaryCoastalTransportPolicy(1000UL,250_000U);
+        Assert.Throws<InvalidOperationException>(()=>p.DurationMicro(0UL));
+        Assert.Throws<InvalidOperationException>(()=>p.DurationMicro(999UL));
+        Assert.Equal(1_000_000UL,p.DurationMicro(1000UL));
+        Assert.Equal(500_000UL,p.DurationMicro(2000UL));
+        Assert.Equal(333_334UL,p.DurationMicro(3000UL));
+        Assert.Equal(250_000UL,p.DurationMicro(ulong.MaxValue));
+        Assert.Throws<ArgumentException>(()=>new SuefMilitaryCoastalTransportPolicy(0UL,250_000U));
+    }
+
+    [Fact]
+    public void KnownCoastalTransferRequiresOpeningPortAndReplaysWithoutVesselPurchase()
+    {
+        var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
+        var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),template.World,1);
+        config=config with {Rules=config.Rules with {
+            Production=config.Rules.Production with {CropYieldMicro=25_000_000UL},
+            FounderMinimumCropOutputMicro=2_000_000UL}};
+        var game=config.Start();var rules=config.Rules;
+        var founder=game.Session.Current.Workers.Workers.Single();
+        var owner=founder.Owner;
+        var primary=game.Session.CurrentProvider.PrimaryProduction!;
+        var surface=game.Geography.Surface;
+        var topology=surface.Source.World.PhysicalTopology;
+        PhysicalTacticalTileId Tile(StrategicCellId id)=>new(topology.Parameters,id);
+        var crops=Enumerable.Range(3,6).Select(i=>new CommodityId((uint)i)).ToArray();
+        CommodityId? Crop(StrategicCellId id)=>crops.Where(c=>primary.Quote(Tile(id),PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput>2_000_000UL)
+            .Select(c=>(CommodityId?)c).FirstOrDefault();
+        var coast=(from water in topology.Cells
+            let waterId=water.Id
+            where surface.SurfaceAt(waterId)==FoundationFineSurfaceKind.OpenWater && !surface.IsProposedLake(waterId)
+            from a in water.AdjacentCellIds
+            where surface.SurfaceAt(a)==FoundationFineSurfaceKind.Land
+            from b in water.AdjacentCellIds
+            where a!=b && surface.SurfaceAt(b)==FoundationFineSurfaceKind.Land &&
+                !topology.Cells[checked((int)a.Value-1)].AdjacentCellIds.Contains(b)
+            let ac=Crop(a)
+            let bc=Crop(b)
+            where ac.HasValue && bc.HasValue
+            select (Water:waterId,Origin:a,Target:b,OriginCrop:ac!.Value,TargetCrop:bc!.Value)).First();
+        var origin=Tile(coast.Origin);var target=Tile(coast.Target);
+        StrategicCellId Province(PhysicalTacticalTileId tile)=>game.Geography.Boards.OrderBy(b=>b.Key.Value)
+            .First(b=>b.Value.Contains(tile.FineStrategicCellId)).Key;
+        PhysicalWorkerRuntimeRecord Worker(ulong id,PhysicalTacticalTileId tile,CommodityId item)
+            =>new(new PhysicalWorkerId(id),owner,Province(tile),item,primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput,
+                PhysicalWorkerActivity.Producing,founder.DemandMultiplierMicro,tile,PhysicalWorkerOccupation.Agriculture,tile);
+        var workers=new[]{Worker(1,origin,coast.OriginCrop),Worker(2,origin,coast.OriginCrop),
+            Worker(3,target,coast.TargetCrop)};
+        var genesis=WorldState.SuefGenesisExploration.Create(game.Geography,config.Roster,
+            new PhysicalWorkerRuntimeState(workers,true,true),rules.Nutrition);
+        var edgeId=topology.Cells[checked((int)coast.Origin.Value-1)].IncidentEdgeIds
+            .Single(id=>topology.Edges[checked((int)id.Value-1)].IncidentCellIds.Contains(coast.Water));
+        var edge=new PhysicalTacticalEdgeId(topology.Parameters,edgeId);
+        Assert.True(genesis.IsKnownConstructionSite(owner,edge,origin));
+        var loss=rules.CapitalLossPolicy!;
+        var territorial=new FoundationTerritorialProjection(FoundationTerritorialProductionPolicy.SurfaceCandidate(),6_000_000UL,topology.Parameters);
+        var energy=new SuefElectricalPolicy(topology.Parameters,
+            Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new FoundationGeneratorReference(f,1UL,1000UL,2UL)),
+            new FoundationElectricalLineReference(1UL,1000UL,2UL,500_000U),1000UL,4,16L);
+        var maintenance=new SuefIndustrialMaintenancePolicy(SuefIndustrialFamilies.Military.Select(f=>
+            new SuefIndustrialMaintenanceCoefficient(f,new CommodityId(1U),1_000_000UL)));
+        var effects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),
+            new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),maintenanceOnly:true);
+        var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
+            new[]{new SuefMilitaryUnitNeed(coast.OriginCrop,500_000UL)},
+            new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},
+            new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),groundEffortUnitsPerTurn:1U,
+            simultaneousGroundMovement:true,coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U));
+        var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
+            primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
+            capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
+            settleExperimentalMaintenance:true,territorialProduction:territorial,electrical:energy,industrialWorkMoneyMicro:2UL,
+            industrialMaintenance:maintenance,industrialEffects:effects,militaryUnits:military);
+        var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var moves=Array.Empty<SuefFounderStep>();
+        session.Advance(moves);
+        session.Advance(moves,industrialFunding:new[]{new SuefIndustrialFundingOrder(owner,origin,SuefIndustrialFamily.Infantry,2UL)},
+            industrialWork:new[]{new SuefIndustrialWorkOrder(workers[1].Id,1UL)});
+        var acquired=session.Advance(moves,militaryPurchases:new[]{new SuefMilitaryPurchaseOrder(owner,origin,Province(origin),1U)});
+        var unit=Assert.Single(acquired.State.Warfare.Units);
+        var transfer=new SuefMilitaryMoveOrder(owner,unit.Id,origin,target);
+        Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryMoves:new[]{transfer}));
+        Assert.Same(acquired.State,session.Current);
+        var port=session.Advance(moves,funding:new[]{new SuefEdgeFundingOrder(owner,edge,1000UL)},
+            construction:new[]{new FoundationConstructionWorkerAssignment(workers[1].Id,1UL)});
+        Assert.True(Assert.Single(port.State.Constructions.Projects).IsActivated);
+        using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
+        var replay=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var result=session.Advance(moves,militaryMoves:new[]{transfer});
+        Assert.Equal(result.Hash,replay.Advance(moves,militaryMoves:new[]{transfer}).Hash);
+        Assert.Equal(target,Assert.Single(result.State.Warfare.Units).TacticalTile!.Value);
+        Assert.Equal(500_000UL,result.Witness.MilitaryDemand.Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro)));
+        Assert.Equal(port.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled,
+            result.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled);
+        Assert.Equal(target,Assert.Single(military.Project(result.State)).Node);
+        Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryMoves:new[]{transfer with {Origin=target,Target=origin}}));
+        Assert.Same(result.State,session.Current);
+    }
+}
