@@ -13,6 +13,8 @@ public sealed record FoundationPersistentWorkerSlice(
 {
     // ProjectId is the legacy transport namespace. Productive work is distinct.
     public ulong? ProductiveProjectId { get; init; }
+    internal ulong? ElectricalGeneratorId { get; init; }
+    internal PhysicalTacticalEdgeId? ElectricalLineEdge { get; init; }
     public FoundationMineralId? Mineral { get; init; }
 }
 

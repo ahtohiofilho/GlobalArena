@@ -1,0 +1,11 @@
+# ENERGY-06 — Explicit electrical construction in native calendar
+
+ENERGY-05A (#1425, a7950eb4) passed all four workflow gates. Preserve its canonical capital and accounting, replace the fixed scenario for the opt-in order policy with typed generator/line funding and worker construction orders.
+
+Funding uses known land or known land crossing, positive configured technical references and the existing pre-sale treasury. Multiple owners/sites can coexist; one physical line per crossing, generator IDs ordered by reservation. Electrical work is allocated by the existing simultaneous neutral construction calendar using actual remaining worker time after movement; exclusive across typed construction and occupation orders. Work consumes actual production time, leaving the residual for the worker's base activity. Electrical demand derives only from producing duration. Completed stock enters dispatch on the next cycle, not retroactively. No new capital, free construction, freight route or price law.
+
+Both native and owner-scoped player submission APIs are wired. The explicit submission uses the same turn, not a second advance; automatic expansion decisions defer in that turn. A carried expansion commitment currently blocks this submission instead of being discarded. Electrical orders are immediate atomic submissions, not persistent UI drafts; pending birth/other investment budgets remain subject to joint authoritative admission. The official Godot controls and unified draft/continuation integration are still required. No automatic electrical investment, foreign line grants, generation fuel/weather or industrial consumption/productivity calibration.
+
+Accepted replay encodes manual electrical orders with opt-in format 25 and reconstructs the work, project identity, financial close and hashes. Existing fixed-scenario and nonenergy archive format 24 stays unchanged. Owner snapshot exposes accepted electrical projects. Explicit technical values in test are fixtures, not gameplay defaults.
+
+Focused test exercises an actual player funding generator and line, rejection/atomicity, half-turn construction and residual production, delayed commissioning, continued line work, one debit per project and save/replay. Existing electrical, territorial, native finance and canonical hash tests remain selected. No merge.

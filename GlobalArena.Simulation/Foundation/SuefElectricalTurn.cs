@@ -22,6 +22,9 @@ internal sealed class SuefElectricalPolicy
     internal ulong DemandPerProducingWorkerMicro { get; }
     internal int MaxRounds { get; }
     internal long MaxPairChecks { get; }
+    internal bool ManualOrders { get; }
+    internal GoldbergParameters Physical { get; }
+    internal FoundationElectricalLineReference? ManualLineReference { get; }
 
     internal SuefElectricalPolicy(CivilizationId owner,PhysicalTacticalTileId node,
         FoundationGeneratorFamily family,ulong capital,IEnumerable<FoundationGeneratorReference> references,
@@ -37,14 +40,43 @@ internal sealed class SuefElectricalPolicy
                 line.Reference.RetentionMicro is 0U or >1_000_000U)))
             throw new ArgumentException("Require explicit valid electrical scenario and work/demand limits.");
         _=new FoundationGeneratorFleet(node.FineGoldbergParameters,rows);
-        Owner=owner;Node=node;Family=family;Capital=capital;
+        Owner=owner;Node=node;Family=family;Capital=capital;Physical=node.FineGoldbergParameters;
         References=Array.AsReadOnly(rows.OrderBy(r=>r.Family).ToArray());
         Line=line;DemandPerProducingWorkerMicro=demandPerProducingWorkerMicro;
         MaxRounds=maxRounds;MaxPairChecks=maxPairChecks;
     }
 
+    // General explicit order policy; no predetermined owner, site or project.
+    internal SuefElectricalPolicy(GoldbergParameters physical,
+        IEnumerable<FoundationGeneratorReference> references,FoundationElectricalLineReference lineReference,
+        ulong demandPerProducingWorkerMicro,int maxRounds,long maxPairChecks)
+    {
+        ArgumentNullException.ThrowIfNull(references);
+        ArgumentNullException.ThrowIfNull(lineReference);
+        var rows=references.ToArray();
+        if(!physical.IsValid || demandPerProducingWorkerMicro==0UL || maxRounds is <1 or >8 || maxPairChecks<0L ||
+            lineReference.CapitalMoneyMicro==0UL || lineReference.CapacityMicro==0UL ||
+            lineReference.MoneyMicroPerWholeWork==0UL || lineReference.RetentionMicro is 0U or >1_000_000U)
+            throw new ArgumentException("Require explicit electrical references and bounded dispatch.");
+        _=new FoundationGeneratorFleet(physical,rows);
+        ManualOrders=true;Physical=physical;ManualLineReference=lineReference;
+        References=Array.AsReadOnly(rows.OrderBy(r=>r.Family).ToArray());
+        DemandPerProducingWorkerMicro=demandPerProducingWorkerMicro;MaxRounds=maxRounds;MaxPairChecks=maxPairChecks;
+    }
+
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(ManualOrders)
+        {
+            w.Write("GA-SUEF-ELECTRICAL-ORDERS-V1");w.Write(Physical.M);w.Write(Physical.N);
+            w.Write(References.Count);
+            foreach(var r in References)
+            {w.Write((uint)r.Family);w.Write(r.ReferenceCapitalMoneyMicro);w.Write(r.ReferenceCapacityMicroPerTurn);w.Write(r.MoneyMicroPerWholeWork);}
+            var l=ManualLineReference!;
+            w.Write(l.CapitalMoneyMicro);w.Write(l.CapacityMicro);w.Write(l.MoneyMicroPerWholeWork);w.Write(l.RetentionMicro);
+            w.Write(DemandPerProducingWorkerMicro);w.Write(MaxRounds);w.Write(MaxPairChecks);
+            return;
+        }
         w.Write("GA-SUEF-ELECTRICAL-POLICY-V1");
         w.Write(Owner.Value);w.Write(Node.FineGoldbergParameters.M);w.Write(Node.FineGoldbergParameters.N);
         w.Write(Node.FineStrategicCellId.Value);w.Write((uint)Family);w.Write(Capital);
@@ -77,7 +109,7 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
     {
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,leaveOpen:true);
-        w.Write("GA-SUEF-ELECTRICAL-TURN-V1");w.Write(Owner.Value);
+        w.Write("GA-SUEF-ELECTRICAL-TURN-V1");w.Write(Owner.IsValid?Owner.Value:0UL);
         w.Write(FundedMoneyMicro);w.Write(UsedIdleWorkMicro);
         void Progress(FoundationConstructionProgress p)
         {w.Write(p.FundedMoneyMicro);w.Write(p.RequiredEffortMicro);w.Write(p.CompletedEffortMicro);}
@@ -124,12 +156,32 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
         w.Flush();return SHA256.HashData(stream.ToArray());
     }
 
+    private static FoundationElectricalDemand[] DemandFromCalendar(SuefPhysicalCalendar physical,SuefElectricalPolicy policy)
+    {
+        var owners=physical.Beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner);
+        return physical.Timeline.Where(s=>s.Activity==PhysicalWorkerActivity.Producing)
+            .GroupBy(s=>new FoundationElectricalEndpoint(owners[s.Worker],s.Node))
+            .Select(g=>new FoundationElectricalDemand(g.Key,checked((ulong)(g.Aggregate(BigInteger.Zero,
+                (sum,s)=>sum+(BigInteger)s.DurationMicro*policy.DemandPerProducingWorkerMicro)/1_000_000UL))))
+            .Where(d=>d.RequestedMicro>0UL).ToArray();
+    }
+
     internal static SuefElectricalTurn Evaluate(Session session,SuefPhysicalCalendar physical,
         SuefBoundNaturalLogistics provider,SuefElectricalTurn? prior,
         IReadOnlyDictionary<CivilizationId,uint> taxes,BigInteger reservedGrowthScaled)
     {
         var policy=provider.Electrical??throw new InvalidOperationException("Electrical policy missing.");
         var world=provider.Geography.Surface.Source.World;
+        if(policy.ManualOrders)
+        {
+            var opening=prior?.Installation??new FoundationElectricalInstallation(world.PhysicalTopology,taxes.Keys,policy.References);
+            var ending=physical.ElectricalInstallation??throw new InvalidOperationException("Missing electrical calendar.");
+            if(!CapitalProjects(opening).SequenceEqual(physical.Beginning.Treasury.SuefElectricalProjects) ||
+                !CapitalProjects(ending).SequenceEqual(physical.Ending.Treasury.SuefElectricalProjects))
+                throw new InvalidOperationException("Electrical calendar differs from canonical project ledger.");
+            var manualDemand=DemandFromCalendar(physical,policy);
+            return new(ending,opening.Close(manualDemand,taxes,policy.MaxRounds,policy.MaxPairChecks),default,0UL,0UL);
+        }
         if(policy.Node.FineGoldbergParameters!=world.PhysicalTopology.Parameters ||
             !taxes.ContainsKey(policy.Owner) || !session.KnownLand(policy.Owner).Land.Contains(policy.Node))
             throw new InvalidOperationException("Electrical installation must use an actual known land site.");
@@ -146,13 +198,7 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
         if(!CapitalProjects(installation).SequenceEqual(physical.Beginning.Treasury.SuefElectricalProjects))
             throw new InvalidOperationException("Electrical replay assets differ from canonical funded projects.");
         var owners=physical.Beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner);
-        // Demand is a fraction of actual producing time at actual nodes,
-        // not a fabricated buyer or fixed population at an arbitrary tile.
-        var demand=physical.Timeline.Where(s=>s.Activity==PhysicalWorkerActivity.Producing)
-            .GroupBy(s=>new FoundationElectricalEndpoint(owners[s.Worker],s.Node))
-            .Select(g=>new FoundationElectricalDemand(g.Key,checked((ulong)(g.Aggregate(BigInteger.Zero,
-                (sum,s)=>sum+(BigInteger)s.DurationMicro*policy.DemandPerProducingWorkerMicro)/1_000_000UL))))
-            .Where(d=>d.RequestedMicro>0UL).ToArray();
+        var demand=DemandFromCalendar(physical,policy);
         // Freeze the opening commissioned stock for this turn. Construction
         // completed now supplies electricity only from the next cycle.
         var close=installation.Close(demand,taxes,policy.MaxRounds,policy.MaxPairChecks);

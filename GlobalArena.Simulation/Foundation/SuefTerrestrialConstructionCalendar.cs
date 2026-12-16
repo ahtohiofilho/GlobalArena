@@ -88,7 +88,7 @@ internal static class SuefTerrestrialConstructionCalendar
     }
 
     // Same deterministic neutral construction effort for both asset domains.
-    private static (Dictionary<PhysicalWorkerId,ulong> Spent,ulong Total) Allocate(
+    internal static (Dictionary<PhysicalWorkerId,ulong> Spent,ulong Total) Allocate(
         PhysicalWorkerId[] team,Dictionary<PhysicalWorkerId,uint> cursor,FoundationConstructionProgress initial)
     {
         const uint whole=FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro;

@@ -45,6 +45,7 @@ internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInt
     internal IReadOnlyList<SuefPlayerCapital> OwnCapital { get; init; }=Array.Empty<SuefPlayerCapital>();
     internal IReadOnlyList<FoundationConstructionProject> OwnGroundProjects { get; init; }=Array.Empty<FoundationConstructionProject>();
     internal IReadOnlyList<FoundationProductiveConstructionProject> OwnProductiveProjects { get; init; }=Array.Empty<FoundationProductiveConstructionProject>();
+    internal IReadOnlyList<SuefElectricalCapitalProject> OwnElectricalProjects { get; init; }=Array.Empty<SuefElectricalCapitalProject>();
 }
 
 // Typed in-memory continuation, bound to an exact accepted opening.
@@ -393,7 +394,8 @@ internal sealed class SuefPlayerSession
                 OwnCapital=ReadOwnCapital(_opening,Owner),
                 OwnGroundProjects=Array.AsReadOnly(_opening.Constructions.Projects.Where(p=>p.Investor==Owner).ToArray()),
                 OwnProductiveProjects=Array.AsReadOnly(_opening.ProductiveInfrastructure.Projects
-                    .Where(p=>p.Investor==Owner).ToArray())
+                    .Where(p=>p.Investor==Owner).ToArray()),
+                OwnElectricalProjects=Array.AsReadOnly(_opening.Treasury.SuefElectricalProjects.Where(p=>p.Owner==Owner).ToArray())
             };
     }
 
@@ -705,13 +707,25 @@ internal sealed class SuefPlayerSession
     // Same native publication path, with the existing orchestration
     // receipt exposed for trusted diagnostics. No second planning pass.
     internal SuefAiGrowthTurnReceipt AdvanceWithReceipt()
+        =>AdvanceWithElectricalOrders(Array.Empty<SuefElectricalFundingOrder>(),Array.Empty<SuefElectricalWorkOrder>());
+
+    // Explicit owner-scoped submission alongside ordinary pending orders.
+    // Electrical orders are submitted atomically, not retained UI drafts.
+    internal SuefAiGrowthTurnReceipt AdvanceWithElectricalOrders(
+        IEnumerable<SuefElectricalFundingOrder> funding,IEnumerable<SuefElectricalWorkOrder> work)
     {
+        ArgumentNullException.ThrowIfNull(funding);ArgumentNullException.ThrowIfNull(work);
+        RequireOpening();
+        var energyFunding=funding.ToArray();var energyWork=work.ToArray();
+        if(energyFunding.Any(o=>o is null || o.Owner!=Owner) ||
+            energyWork.Any(o=>o is null || !_opening.Workers.Workers.Any(w=>w.Id==o.Worker && w.Owner==Owner)))
+            throw new ArgumentException("Electrical player orders must belong to the human owner.");
         RequireOpening();
         var result=_demography.Advance(_ai,_moves,funding:_groundFunding,construction:ResolveGroundWork(),productiveFunding:_productiveFunding,
             productiveConstruction:ResolveProductiveWork(),occupationOrders:_production,
             expansion:_expansion,expansionCommitment:_expansionCommitment,
             expansionRoster:_expansionRoster,expansionSchedule:_expansionSchedule,
-            strategicCommitment:_strategicCommitment);
+            strategicCommitment:_strategicCommitment,electricalFunding:energyFunding,electricalWork:energyWork);
         // Only after accepted publication, retain scheduling metadata and
         // clear transient intent. Rejected closes leave both unchanged.
         if(result.StrategicExpansion is { } strategic)_strategicCommitment=strategic.Commitment;

@@ -160,7 +160,7 @@ internal sealed class SuefBoundNaturalLogistics
             throw new ArgumentException("Territorial close currently requires matching primary geography and explicit manual laboratory policy without legacy planners.");
         TerritorialProduction=territorialProduction;
         if(electrical is not null && (!settleExperimentalMaintenance || territorialProduction is null ||
-            electrical.Node.FineGoldbergParameters!=geography.PhysicalIdentity.PhysicalParameters))
+            electrical.Physical!=geography.PhysicalIdentity.PhysicalParameters))
             throw new ArgumentException("Electrical scenario requires bound territorial economy and settled finance.");
         Electrical=electrical;
         _geography=geography; _policy=policy;
