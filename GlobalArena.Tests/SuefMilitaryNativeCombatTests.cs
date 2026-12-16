@@ -8,8 +8,10 @@ namespace GlobalArena.Tests;
 
 public sealed class SuefMilitaryNativeCombatTests
 {
-    [Fact]
-    public void TwoOwnersFundAcquireDeclareAndFightThroughVerifiedNativeTurns()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TwoOwnersFundAcquireDeclareAndFightThroughVerifiedNativeTurns(bool victoryScenario)
     {
         var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
         var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),template.World,2);
@@ -47,12 +49,12 @@ public sealed class SuefMilitaryNativeCombatTests
         var maintenance=new SuefIndustrialMaintenancePolicy(SuefIndustrialFamilies.Military.Select(f=>
             new SuefIndustrialMaintenanceCoefficient(f,new CommodityId(1U),1_000_000UL)));
         var effects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),maintenanceOnly:true);
-        var combat=new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true,infrastructureDamageMicro:500_000U);
+        var combat=new SuefMilitaryCombatPolicy(victoryScenario?1_000_000U:250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true,infrastructureDamageMicro:500_000U);
         var environment=new SuefMilitaryEnvironmentPolicy(new[]{new SuefTerrainProtection(
             game.Geography.Surface.TerrainAt(target.FineStrategicCellId),1_500_000U)},1000UL,500_000U);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
             new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)},
-             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment);
+             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true);
         SuefBoundNaturalLogistics Provider(SuefMilitaryUnitPolicy policy)=>new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -76,6 +78,7 @@ public sealed class SuefMilitaryNativeCombatTests
         Assert.All(units,u=>{Assert.Equal(SuefMilitaryDomain.Land,military.ProfileFor(u)!.Domain);Assert.Equal(10U,military.GroundSpeedFor(u));});
         // Independent native branch exercises formation purchase, movement,
         // fiscal identity, control and replay without altering combat fixture.
+        if(!victoryScenario)
         using(var formationArchive=new MemoryStream())
         {
             SuefEconomicReplayArchive.Write(formationArchive,session);formationArchive.Position=0;
@@ -104,7 +107,7 @@ public sealed class SuefMilitaryNativeCombatTests
             Assert.Equal(full.State.Treasury.Get(owners[0]).TotalSuefMilitaryPurchaseDebitsScaled,
                 advanced.State.Treasury.Get(owners[0]).TotalSuefMilitaryPurchaseDebitsScaled);
             using var movedArchive=new MemoryStream();SuefEconomicReplayArchive.Write(movedArchive,formation);movedArchive.Position=0;
-            var singleSlot=new SuefMilitaryUnitPolicy(military.Definitions,military.LossInertia,military.GroundEffortUnitsPerTurn,combat,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment);
+            var singleSlot=new SuefMilitaryUnitPolicy(military.Definitions,military.LossInertia,military.GroundEffortUnitsPerTurn,combat,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true);
             Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(movedArchive,game.Geography,rules.Time,Provider(singleSlot),rules.Settlement,rules.Cycle));
             movedArchive.Position=0;
             var replayFormation=SuefEconomicReplayArchive.Read(movedArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
@@ -125,12 +128,44 @@ public sealed class SuefMilitaryNativeCombatTests
         Assert.Equal(BaselineDiplomacyRelationKind.Enemy,declared.State.Diplomacy.GetRelation(owners[1],owners[0]));
         Assert.Single(declared.Witness.MilitaryHostility);
         Assert.Empty(declared.Witness.MilitaryEngagements);
+        if(victoryScenario)
+        {
+            var purchase=new SuefMilitaryPurchaseOrder(owners[0],origin,a.CellId,1U);
+            var formation=session.Advance(moves,militaryPurchases:new[]{purchase,purchase});
+            var attackers=formation.State.Warfare.Units.Where(u=>u.Owner==owners[0] && u.IsActiveSuefUnit).ToArray();
+            Assert.Equal(3,attackers.Length);
+            var advanceOrders=attackers.Select(u=>new SuefMilitaryMoveOrder(u.Owner,u.Id,origin,target)).ToArray();
+            using var victoryArchive=new MemoryStream();
+            SuefEconomicReplayArchive.Write(victoryArchive,session);victoryArchive.Position=0;
+            var replayVictory=SuefEconomicReplayArchive.Read(victoryArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            var victory=session.Advance(moves,militaryMoves:advanceOrders);
+            Assert.Equal(victory.Hash,replayVictory.Advance(moves,militaryMoves:advanceOrders.Reverse().ToArray()).Hash);
+            Assert.Equal(3,victory.Witness.MilitaryContacts.Count);
+            Assert.Equal(0UL,victory.State.Warfare.Units.Single(u=>u.Id==units[1].Id).IntegrityMicro);
+            var control=Assert.Single(SuefMilitaryTerritorialControl.Read(victory.State),c=>c.Tile==target);
+            Assert.Equal(owners[0],control.Controller);Assert.Equal(3,control.GarrisonIds.Count);
+            Assert.True(control.IsHostileOccupation);
+            foreach(var attacker in attackers)
+            {
+                var demand=Assert.Single(victory.Witness.MilitaryDemand,d=>d.Unit==attacker.Id);
+                Assert.Equal(origin,demand.Node);Assert.Equal(500_000UL,demand.DemandMicro);
+            }
+            using var settledArchive=new MemoryStream();
+            SuefEconomicReplayArchive.Write(settledArchive,session);settledArchive.Position=0;
+            var settledReplay=SuefEconomicReplayArchive.Read(settledArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            Assert.Equal(victory.Hash,settledReplay.LatestAccepted!.Hash);
+            var nextTurn=session.Advance(moves);
+            Assert.Equal(nextTurn.Hash,settledReplay.Advance(moves).Hash);
+            foreach(var attacker in attackers)
+                Assert.Equal(target,Assert.Single(nextTurn.Witness.MilitaryDemand,d=>d.Unit==attacker.Id).Node);
+            return;
+        }
         Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryHostility:new[]{declaration}));
         Assert.Same(declared.State,session.Current);
         using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
         var changedCatalogue=new SuefMilitaryUnitPolicy(military.Definitions.Select(d=>d with {
             TacticalProfile=new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,11U,10U,1U,10U)}),
-            military.LossInertia,military.GroundEffortUnitsPerTurn,combat,groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment);
+            military.LossInertia,military.GroundEffortUnitsPerTurn,combat,groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true);
         Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,Provider(changedCatalogue),rules.Settlement,rules.Cycle));
         archive.Position=0;
         var peaceful=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
