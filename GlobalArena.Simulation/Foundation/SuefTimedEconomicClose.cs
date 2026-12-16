@@ -141,6 +141,10 @@ internal sealed class SuefTimedEconomicClose
             SuefVisibilitySnapshot? visibility=null;
             bool InRange(MilitaryUnitRuntimeState a,MilitaryUnitRuntimeState b)
             {
+                if(catalogue?.AirEnabled==true && (a.IsAir || b.IsAir))
+                    return catalogue.ProfileFor(a)!.Range>0U && (a.TacticalTile==b.TacticalTile
+                        ?session.IsKnownMilitaryAirTile(a.Owner,a.TacticalTile!.Value)
+                        :session.IsKnownMilitaryAirCrossing(a.Owner,a.TacticalTile!.Value,b.TacticalTile!.Value));
                 if(catalogue?.SurfaceNavalEnabled==true && (a.IsAtSea || b.IsAtSea))
                     return a.IsAtSea && b.IsAtSea && catalogue.ProfileFor(a)!.Range>0U &&
                         (catalogue.SubmarineEnabled && a.IsSubmerged!=b.IsSubmerged && a.TacticalTile==b.TacticalTile
