@@ -63,7 +63,7 @@ internal sealed class SuefMilitaryCombatPolicy
         if(orders.Count==0)return;
         if(UseRuntimeDiplomacy && diplomacy is null)
             throw new InvalidOperationException("Engagement requires opening canonical diplomacy.");
-        var active=units.Where(u=>catalogue?.SurfaceNavalEnabled==true?catalogue.CanParticipateInCombat(u):Ground(u)).ToDictionary(u=>u.Id);
+        var active=units.Where(u=>catalogue is not null && (catalogue.SurfaceNavalEnabled || catalogue.AirEnabled)?catalogue.CanParticipateInCombat(u):Ground(u)).ToDictionary(u=>u.Id);
         var busy=moving.ToHashSet();
         var explicitAttackers=new HashSet<MilitaryUnitId>();
         foreach(var order in orders)
@@ -72,8 +72,8 @@ internal sealed class SuefMilitaryCombatPolicy
                 !active.TryGetValue(order.Defender,out var b) || a.Owner!=order.Owner ||
                 a.Owner==b.Owner || !(UseRuntimeDiplomacy?diplomacy!.GetRelation(a.Owner,b.Owner)==BaselineDiplomacyRelationKind.Enemy:
                     _hostile.Contains(Key(a.Owner,b.Owner))) ||
-                (a.TacticalTile==b.TacticalTile && !(catalogue?.SubmarineEnabled==true && a.IsAtSea && b.IsAtSea &&
-                    a.IsSubmerged!=b.IsSubmerged)) || (catalogue?.SimultaneousCombat==true
+                (a.TacticalTile==b.TacticalTile && !((catalogue?.AirEnabled==true && a.IsAir!=b.IsAir) ||
+                    (catalogue?.SubmarineEnabled==true && a.IsAtSea && b.IsAtSea && a.IsSubmerged!=b.IsSubmerged))) || (catalogue?.SimultaneousCombat==true
                     ? busy.Contains(a.Id) || busy.Contains(b.Id) || !explicitAttackers.Add(a.Id)
                     : !busy.Add(a.Id) || !busy.Add(b.Id)) ||
                 !(catalogue?.GroundRangeEnabled==true
