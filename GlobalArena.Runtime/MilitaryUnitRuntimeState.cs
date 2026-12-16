@@ -21,6 +21,21 @@ public sealed class MilitaryUnitRuntimeState
     internal BigInteger IntegrityResidual {get;init;}
     internal bool IsActiveSuefUnit=>UnitType!=0U && IntegrityMicro>0UL;
 
+    internal MilitaryUnitRuntimeState WithVerifiedPosition(PhysicalTacticalTileId target,StrategicCellId province)
+    {
+        if(!IsActiveSuefUnit || !target.IsValid || !province.IsValid || target==TacticalTile)
+            throw new InvalidOperationException("Require active unit and a distinct valid target.");
+        return new MilitaryUnitRuntimeState(Id,Owner,province)
+        {UnitType=UnitType,Family=Family,TacticalTile=target,AcquisitionMoneyMicro=AcquisitionMoneyMicro,
+            IntegrityMicro=IntegrityMicro,IntegrityResidual=IntegrityResidual};
+    }
+
+    internal static bool MatchesVerifiedRelocation(MilitaryUnitRuntimeState before,MilitaryUnitRuntimeState after)
+        => before.IsActiveSuefUnit && after.IsActiveSuefUnit && before.Id==after.Id && before.Owner==after.Owner &&
+            before.UnitType==after.UnitType && before.Family==after.Family &&
+            before.AcquisitionMoneyMicro==after.AcquisitionMoneyMicro && before.IntegrityMicro==after.IntegrityMicro &&
+            before.IntegrityResidual==after.IntegrityResidual;
+
     internal MilitaryUnitRuntimeState WithVerifiedIntegrity(ulong integrity,BigInteger residual)
     {
         var next=new MilitaryUnitRuntimeState(Id,Owner,StrategicCellId)
