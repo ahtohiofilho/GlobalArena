@@ -144,7 +144,14 @@ internal sealed class SuefFirstEconomicPublication
             if(sustainability is null)throw new InvalidOperationException("Military loss requires settled maintenance.");
             state=state.PublishVerifiedSuefMilitaryLoss(military.Close(verified.Physical.Beginning,verified.Physical.Ending,sustainability.Materials));
         }
-        if(verified.Witness.MilitaryEngagements.Count!=0)
+        if(verified.EffectiveProvider.MilitaryUnits is {SimultaneousCombat:true} simultaneous)
+        {
+            if(verified.Witness.MilitaryEngagements.Count!=0 || verified.Witness.MilitaryContacts.Count!=0)
+                state=state.PublishVerifiedSuefMilitaryLoss(SuefSimultaneousCombat.Resolve(state.Warfare.Units,
+                    verified.Physical.Beginning.Warfare.Units,verified.Witness.MilitaryEngagements,
+                    verified.Witness.MilitaryContacts,verified.Witness.MilitaryInfrastructure.Select(o=>o.Unit),simultaneous));
+        }
+        else if(verified.Witness.MilitaryEngagements.Count!=0)
         {
             var combat=verified.EffectiveProvider.MilitaryUnits?.Combat??throw new InvalidOperationException("Missing verified combat policy.");
             state=state.PublishVerifiedSuefMilitaryLoss(combat.Resolve(state.Warfare.Units,verified.Witness.MilitaryEngagements,verified.EffectiveProvider.MilitaryUnits));
