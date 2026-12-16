@@ -19,7 +19,9 @@ public sealed class MilitaryUnitRuntimeState
     internal PhysicalTacticalTileId? TacticalTile {get;init;}
     internal ulong AcquisitionMoneyMicro {get;init;}
     internal SuefMilitaryEmbarkation? Embarkation {get;init;}
-    internal bool IsEmbarked=>Embarkation is not null;
+    internal bool IsAtSea=>Embarkation is not null;
+    internal bool IsEmbarked=>IsAtSea && WarfareRuntimeState.IsGroundFamily(Family);
+    internal bool IsSurfaceWarship=>IsAtSea && Family==SuefIndustrialFamily.Naval;
     internal PhysicalTacticalTileId SupplyTile=>Embarkation?.Port??TacticalTile!.Value;
     internal const ulong FullIntegrityMicro=1_000_000UL;
     internal ulong IntegrityMicro {get;init;}=FullIntegrityMicro;
