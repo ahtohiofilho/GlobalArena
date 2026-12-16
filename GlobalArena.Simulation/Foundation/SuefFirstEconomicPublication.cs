@@ -150,7 +150,8 @@ internal sealed class SuefFirstEconomicPublication
                 state=state.PublishVerifiedSuefMilitaryLoss(SuefSimultaneousCombat.Resolve(state.Warfare.Units,
                     verified.Physical.Beginning.Warfare.Units,verified.Witness.MilitaryEngagements,
                     verified.Witness.MilitaryContacts,verified.Witness.MilitaryInfrastructure.Select(o=>o.Unit),simultaneous,
-                    verified.Witness.MilitaryRetaliations));
+                    verified.Witness.MilitaryRetaliations,
+                    tile=>verified.EffectiveProvider.Geography.Surface.TerrainAt(tile.FineStrategicCellId)));
         }
         else if(verified.Witness.MilitaryEngagements.Count!=0)
         {
