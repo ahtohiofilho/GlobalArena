@@ -1,5 +1,6 @@
 using System.Numerics;
 using GlobalArena.Runtime;
+using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
@@ -11,10 +12,13 @@ internal static class SuefSimultaneousCombat
         IReadOnlyList<MilitaryUnitRuntimeState> units,IReadOnlyList<MilitaryUnitRuntimeState> opening,
         IReadOnlyList<SuefMilitaryEngagementOrder> engagements,IReadOnlyList<SuefMilitaryMovementContact> contacts,
         IEnumerable<MilitaryUnitId> infrastructureAttackers,SuefMilitaryUnitPolicy catalogue,
-        IReadOnlyList<SuefMilitaryEngagementOrder>? verifiedRetaliations=null)
+        IReadOnlyList<SuefMilitaryEngagementOrder>? verifiedRetaliations=null,
+        Func<PhysicalTacticalTileId,SuefTerrainKind>? terrainAt=null)
     {
         if(!catalogue.SimultaneousCombat || catalogue.Combat is not { } combat)
             throw new InvalidOperationException("Require enabled simultaneous combat.");
+        if(catalogue.Environment is not null && terrainAt is null)
+            throw new InvalidOperationException("Environmental combat needs bound terrain.");
         var eligible=opening.Where(u=>u.IsActiveSuefUnit).Select(u=>u.Id).ToHashSet();
         var active=units.Where(u=>u.IsActiveSuefUnit && eligible.Contains(u.Id) &&
             u.TacticalTile.HasValue && WarfareRuntimeState.IsGroundFamily(u.Family)).ToDictionary(u=>u.Id);
@@ -54,8 +58,11 @@ internal static class SuefSimultaneousCombat
                 // magnitude. The multiplier is bounded in [0,2). Each unit
                 // divides its single phase budget equally over eligible targets.
                 // Floor per contribution, then saturate at target integrity.
-                UInt128 numerator=(UInt128)source.IntegrityMicro*combat.ExchangeMicro*2U*attack;
-                UInt128 denominator=(UInt128)1_000_000U*((ulong)attack+protection)*(uint)targets.Count;
+                uint cover=catalogue.Environment is { } environment
+                    ? environment.Cover(terrainAt!(target.TacticalTile!.Value)):SuefMilitaryEnvironmentPolicy.Scale;
+                UInt128 numerator=(UInt128)source.IntegrityMicro*combat.ExchangeMicro*2U*attack*SuefMilitaryEnvironmentPolicy.Scale;
+                UInt128 denominator=(UInt128)1_000_000U*((ulong)attack*SuefMilitaryEnvironmentPolicy.Scale+
+                    (ulong)protection*cover)*(uint)targets.Count;
                 ulong contribution=checked((ulong)(numerator/denominator));
                 ulong prior=losses.GetValueOrDefault(targetId);
                 losses[targetId]=prior+Math.Min(target.IntegrityMicro-prior,contribution);
