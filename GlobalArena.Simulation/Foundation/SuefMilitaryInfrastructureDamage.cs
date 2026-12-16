@@ -13,7 +13,8 @@ internal sealed record SuefMilitaryInfrastructureOrder(CivilizationId Owner,Mili
 internal static class SuefMilitaryInfrastructureDamage
 {
     internal static void Validate(Session session,SuefMilitaryCombatPolicy? combat,
-        IReadOnlyList<SuefMilitaryInfrastructureOrder> orders,IEnumerable<MilitaryUnitId> busyUnits)
+        IReadOnlyList<SuefMilitaryInfrastructureOrder> orders,IEnumerable<MilitaryUnitId> busyUnits,
+        SuefMilitaryUnitPolicy? catalogue=null)
     {
         if(orders.Count==0)return;
         if(combat?.InfrastructureDamageMicro is null || !combat.UseRuntimeDiplomacy ||
@@ -29,7 +30,7 @@ internal static class SuefMilitaryInfrastructureDamage
         foreach(var o in orders)
         {
             if(o is null || !units.TryGetValue(o.Unit,out var u) || u.Owner!=o.Owner ||
-                !u.TacticalTile.HasValue || !o.Asset.IsValid || o.Asset.RiverBank.HasValue ||
+                !u.TacticalTile.HasValue || catalogue?.CanAttackGroundAsset(u)==false || !o.Asset.IsValid || o.Asset.RiverBank.HasValue ||
                 o.Owner==o.Asset.Owner ||
                 opening.Diplomacy.GetRelation(o.Owner,o.Asset.Owner)!=BaselineDiplomacyRelationKind.Enemy ||
                 !busy.Add(o.Unit) || !targets.Add(o.Asset) ||
