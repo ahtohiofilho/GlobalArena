@@ -57,7 +57,7 @@ internal sealed class SuefMilitaryCombatPolicy
     internal void Validate(IReadOnlyList<MilitaryUnitRuntimeState> units,
         IReadOnlyList<SuefMilitaryEngagementOrder> orders,IEnumerable<MilitaryUnitId> moving,
         Func<CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId,bool> knownAdjacent,
-        BaselineDiplomacyRuntimeState? diplomacy=null)
+        BaselineDiplomacyRuntimeState? diplomacy=null,SuefMilitaryUnitPolicy? catalogue=null)
     {
         if(orders.Count==0)return;
         if(UseRuntimeDiplomacy && diplomacy is null)
@@ -71,7 +71,8 @@ internal sealed class SuefMilitaryCombatPolicy
                 a.Owner==b.Owner || !(UseRuntimeDiplomacy?diplomacy!.GetRelation(a.Owner,b.Owner)==BaselineDiplomacyRelationKind.Enemy:
                     _hostile.Contains(Key(a.Owner,b.Owner))) ||
                 a.TacticalTile==b.TacticalTile || !busy.Add(a.Id) || !busy.Add(b.Id) ||
-                !knownAdjacent(a.Owner,a.TacticalTile!.Value,b.TacticalTile!.Value))
+                !knownAdjacent(a.Owner,a.TacticalTile!.Value,b.TacticalTile!.Value) ||
+                catalogue?.CanEngage(a,b)==false)
                 throw new InvalidOperationException("Require own stationary active ground unit, authorized opponent and a known adjacent crossing.");
         }
     }
@@ -114,7 +115,7 @@ internal sealed class SuefMilitaryCombatPolicy
     // inactive due to lack of supply does not exchange damage. No treasury
     // effect, movement, repair, population conversion or extra HP ledger.
     internal IReadOnlyList<MilitaryUnitRuntimeState> Resolve(IReadOnlyList<MilitaryUnitRuntimeState> units,
-        IReadOnlyList<SuefMilitaryEngagementOrder> validated)
+        IReadOnlyList<SuefMilitaryEngagementOrder> validated,SuefMilitaryUnitPolicy? catalogue=null)
     {
         if(validated.Count==0)return units;
         var census=units.ToDictionary(u=>u.Id);
@@ -123,8 +124,8 @@ internal sealed class SuefMilitaryCombatPolicy
         {
             var a=census[o.Attacker];var b=census[o.Defender];
             if(!Ground(a)||!Ground(b))continue;
-            changed.Add(a.Id,Apply(a,b.IntegrityMicro));
-            changed.Add(b.Id,Apply(b,a.IntegrityMicro));
+            if(catalogue?.CanEngage(b,a)!=false)changed.Add(a.Id,Apply(a,b.IntegrityMicro));
+            if(catalogue?.CanEngage(a,b)!=false)changed.Add(b.Id,Apply(b,a.IntegrityMicro));
         }
         return Array.AsReadOnly(units.Select(u=>changed.GetValueOrDefault(u.Id,u)).ToArray());
     }
