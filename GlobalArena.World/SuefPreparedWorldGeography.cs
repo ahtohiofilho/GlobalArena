@@ -23,6 +23,8 @@ public sealed class SuefPreparedWorldGeography
     private readonly Lazy<StrategicSphericalGeometry> _regionalGeometry;
     public StrategicSphericalGeometry PhysicalGeometry=>_physicalGeometry.Value;
     public StrategicSphericalGeometry RegionalGeometry=>_regionalGeometry.Value;
+    private readonly Lazy<SuefNaturalEnergyGeography> _naturalEnergy;
+    public SuefNaturalEnergyGeography NaturalEnergy=>_naturalEnergy.Value;
 
     private SuefPreparedWorldGeography(SuefRetentionIntegratedCandidate surface,
         SuefPhysicalGeographyIdentity physical,StrategicTopology regions,
@@ -32,6 +34,7 @@ public sealed class SuefPreparedWorldGeography
         Boards=boards; Sha256Hex=digest;
         _physicalGeometry=new(()=>StrategicSphericalGeometryGenerator.Generate(surface.Source.World.PhysicalTopology));
         _regionalGeometry=new(()=>StrategicSphericalGeometryGenerator.Generate(regions));
+        _naturalEnergy=new(()=>SuefNaturalEnergyGeography.Generate(Surface,PhysicalGeometry));
     }
 
     /// <summary>Compute from the actual surface and canonical regional
