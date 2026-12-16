@@ -200,7 +200,7 @@ internal sealed class SuefMilitaryUnitPolicy
     {
         w.Write(GroundEffortUnitsPerTurn.HasValue?"GA-SUEF-INDEPENDENT-MILITARY-V4":
             LossInertia is null?"GA-SUEF-INDEPENDENT-MILITARY-V2":"GA-SUEF-INDEPENDENT-MILITARY-V3");
-        if(GroundEffortUnitsPerTurn is { } speed){w.Write(speed);w.Write(LossInertia.HasValue);}
+        if(GroundEffortUnitsPerTurn is { } speed){w.Write(speed);w.Write(LossInertia is not null);}
         if(LossInertia is { } inertia){w.Write(inertia.Numerator);w.Write(inertia.Denominator);}
         w.Write(Definitions.Count);
         foreach(var d in Definitions)
