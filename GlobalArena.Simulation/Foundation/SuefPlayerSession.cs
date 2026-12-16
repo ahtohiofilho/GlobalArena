@@ -870,10 +870,37 @@ internal sealed class SuefPlayerSession
     // Electrical orders are submitted atomically, not retained UI drafts.
     internal SuefAiGrowthTurnReceipt AdvanceWithElectricalOrders(
         IEnumerable<SuefElectricalFundingOrder> funding,IEnumerable<SuefElectricalWorkOrder> work)
+        =>AdvanceWithConstructionOrders(funding,work,Array.Empty<SuefIndustrialFundingOrder>(),Array.Empty<SuefIndustrialWorkOrder>());
+
+    internal IReadOnlyList<SuefMilitaryIndustryCapacity> MilitaryIndustryCapacity()
+    {
+        RequireOpening();return SuefMilitaryIndustry.Read(_opening.Treasury,Owner);
+    }
+
+    internal SuefAiGrowthTurnReceipt AdvanceWithMilitaryIndustryOrders(
+        IEnumerable<SuefIndustrialFundingOrder> funding,IEnumerable<SuefIndustrialWorkOrder> work)
+        =>AdvanceWithConstructionOrders(_electricalFunding,_electricalWork,funding,work);
+
+    private SuefAiGrowthTurnReceipt AdvanceWithConstructionOrders(
+        IEnumerable<SuefElectricalFundingOrder> funding,IEnumerable<SuefElectricalWorkOrder> work,
+        IEnumerable<SuefIndustrialFundingOrder> industrialFunding,IEnumerable<SuefIndustrialWorkOrder> industrialWork)
     {
         ArgumentNullException.ThrowIfNull(funding);ArgumentNullException.ThrowIfNull(work);
         RequireOpening();
         var energyFunding=funding.ToArray();var energyWork=work.ToArray();
+        ArgumentNullException.ThrowIfNull(industrialFunding);ArgumentNullException.ThrowIfNull(industrialWork);
+        var factoryFunding=industrialFunding.ToArray();var factoryWork=industrialWork.ToArray();
+        if(factoryFunding.Any(o=>o is null || o.Owner!=Owner || !SuefIndustrialFamilies.IsMilitary(o.Family)) ||
+            factoryWork.Any(o=>o is null || !_opening.Workers.Workers.Any(w=>w.Id==o.Worker && w.Owner==Owner)))
+            throw new ArgumentException("Military industry player orders must belong to the human owner.");
+        if(factoryWork.Length!=0)
+        {
+            var projects=_opening.Treasury.SuefIndustrialProjects.ToDictionary(p=>p.Id,p=>(p.Owner,p.Family));
+            ulong last=projects.Keys.DefaultIfEmpty(0UL).Max();
+            foreach(var o in factoryFunding)projects.Add(checked(++last),(o.Owner,o.Family));
+            if(factoryWork.Any(o=>!projects.TryGetValue(o.ProjectId,out var p) || p.Owner!=Owner || !SuefIndustrialFamilies.IsMilitary(p.Family)))
+                throw new ArgumentException("Military industry work requires an own military project.");
+        }
         if(energyFunding.Any(o=>o is null || o.Owner!=Owner) ||
             energyWork.Any(o=>o is null || !_opening.Workers.Workers.Any(w=>w.Id==o.Worker && w.Owner==Owner)))
             throw new ArgumentException("Electrical player orders must belong to the human owner.");
@@ -882,7 +909,8 @@ internal sealed class SuefPlayerSession
             productiveConstruction:ResolveProductiveWork(),occupationOrders:_production,
             expansion:_expansion,expansionCommitment:_expansionCommitment,
             expansionRoster:_expansionRoster,expansionSchedule:_expansionSchedule,
-            strategicCommitment:_strategicCommitment,electricalFunding:energyFunding,electricalWork:energyWork);
+            strategicCommitment:_strategicCommitment,electricalFunding:energyFunding,electricalWork:energyWork,
+            industrialFunding:factoryFunding,industrialWork:factoryWork);
         // Only after accepted publication, retain scheduling metadata and
         // clear transient intent. Rejected closes leave both unchanged.
         if(result.StrategicExpansion is { } strategic)_strategicCommitment=strategic.Commitment;
