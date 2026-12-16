@@ -124,13 +124,16 @@ public sealed class FoundationPlanetaryVolcanismTests
         }
     }
 
-    [Fact]
-    public void VolcanicSaveRecipeReconstructsTheAcceptedWorldAndKeepsPriorRecipe()
+    [Theory]
+    [InlineData(SuefCandidateSaveFile.VolcanicRecipeVersion)]
+    [InlineData(SuefCandidateSaveFile.NaturalGenerationRecipeVersion)]
+    public void VolcanicSaveRecipeReconstructsTheAcceptedWorldAndKeepsPriorRecipe(uint version)
     {
-        var recipe=new SuefCandidateRecipe(20261013UL,48,2,SuefCandidateSaveFile.VolcanicRecipeVersion);
+        var recipe=new SuefCandidateRecipe(20261013UL,48,2,version);
         var historical=recipe with {Version=SuefCandidateSaveFile.ElectricalRecipeVersion};
         Assert.False(historical.Compose().World.VolcanicGeography);
         Assert.True(recipe.Compose().World.VolcanicGeography);
+        Assert.Equal(version==SuefCandidateSaveFile.NaturalGenerationRecipeVersion,recipe.Compose().Rules.Electrical!.NaturalGeneration);
         var game=SuefCandidateGame.Start(recipe);
         Assert.NotNull(game.Game.Geography.Surface.Source.World.Volcanism);
         var player=game.Game.Player;
@@ -142,6 +145,25 @@ public sealed class FoundationPlanetaryVolcanismTests
         Assert.All(local.KnownRivers,r=>Assert.True(game.Game.Session.IsKnownConstructionSite(
             player.Owner,new PhysicalTacticalEdgeId(worker.Tile.FineGoldbergParameters,r.Edge),worker.Tile)));
         var accepted=player.AdvanceWithReceipt().Publication;
+        if(version==SuefCandidateSaveFile.NaturalGenerationRecipeVersion)
+        {
+            // Use the actual atlas river and both physical banks to verify
+            // global uniqueness, independent of the generator's owner/node.
+            var atlas=game.Game.Geography.NaturalEnergy;
+            var river=atlas.Rivers.First();
+            var topology=game.Game.Geography.Surface.Source.World.PhysicalTopology;
+            var edge=new PhysicalTacticalEdgeId(topology.Parameters,river.Edge);
+            var banks=topology.Edges[checked((int)river.Edge.Value-1)].IncidentCellIds;
+            var node=new PhysicalTacticalTileId(topology.Parameters,banks[0]);
+            var other=new PhysicalTacticalTileId(topology.Parameters,banks[1]);
+            var refs=Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new FoundationGeneratorReference(f,1UL,1_000_000UL,1_000_000UL));
+            var fleet=new FoundationGeneratorFleet(topology.Parameters,refs).Reserve(player.Owner,node,FoundationGeneratorFamily.Hydro,1UL,edge);
+            var plant=fleet.Projects.Single();
+            Assert.Equal((ulong)river.PotentialMicro,SuefNaturalGeneration.Available(fleet,plant,atlas));
+            Assert.Throws<ArgumentException>(()=>fleet.Reserve(foreign.Owner,other,FoundationGeneratorFamily.Hydro,1UL,edge));
+            Assert.Throws<ArgumentException>(()=>fleet.Reserve(player.Owner,node,FoundationGeneratorFamily.Solar,1UL,edge));
+            Assert.Equal(0,SuefNaturalGeneration.Factor(FoundationGeneratorFamily.Hydro,node,null,atlas));
+        }
         var folder=Path.Combine(Path.GetTempPath(),"ga-volcanic-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try

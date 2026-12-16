@@ -23,13 +23,21 @@ internal static class SuefElectricalConstructionCalendar
         foreach(var o in orders)
         {
             if(o is null || o.MoneyMicro==0UL || !fork.Current.Civilizations.Civilizations.Contains(o.Owner) ||
-                (o.Node.HasValue==o.Edge.HasValue) || o.Node.HasValue!=o.Family.HasValue)
+                (!o.Node.HasValue && !o.Edge.HasValue) || o.Node.HasValue!=o.Family.HasValue ||
+                (o.Node.HasValue && o.Edge.HasValue && (!policy.NaturalGeneration || o.Family!=FoundationGeneratorFamily.Hydro)))
                 throw new ArgumentException("Require one typed electrical funding target and positive money.");
             if(o.Node is { } node)
             {
                 if(!fork.KnownLand(o.Owner).Land.Contains(node))
                     throw new InvalidOperationException("Generator funding requires known land.");
-                installation=installation.FundGenerator(fork.Current.Treasury,o.Owner,node,o.Family!.Value,o.MoneyMicro).Installation;
+                if(policy.NaturalGeneration)
+                {
+                    if((o.Family==FoundationGeneratorFamily.Hydro)!=o.Edge.HasValue ||
+                        (o.Edge is { } hydro && !fork.IsKnownConstructionSite(o.Owner,hydro,node)) ||
+                        SuefNaturalGeneration.Factor(o.Family!.Value,node,o.Edge,provider.Geography.NaturalEnergy)<=0)
+                        throw new InvalidOperationException("Require a viable natural site and a known river edge for hydro.");
+                }
+                installation=installation.FundGenerator(fork.Current.Treasury,o.Owner,node,o.Family!.Value,o.MoneyMicro,o.Edge).Installation;
             }
             else
             {

@@ -222,7 +222,7 @@ public partial class SuefLab : Control
         {
             int physical=_newGameResolution.GetSelectedId();
             var recipe=new SuefCandidateRecipe(seed,physical,(int)_newGameCivilizations.Value,
-                ElectricalPreview?(_newGameVolcanism.ButtonPressed?SuefCandidateSaveFile.VolcanicRecipeVersion:SuefCandidateSaveFile.ElectricalRecipeVersion):
+                ElectricalPreview?(_newGameVolcanism.ButtonPressed?SuefCandidateSaveFile.NaturalGenerationRecipeVersion:SuefCandidateSaveFile.ElectricalRecipeVersion):
                 TerritorialPreview?SuefCandidateSaveFile.TerritorialArrivalRecipeVersion:SuefCandidateSaveFile.RecipeVersion);
             GD.Print($"GA_SUEF_RECJ3_CONFIG seed={seed} physical={physical} regional={physical/6} civilizations={recipe.Civilizations}");
             if(TerritorialPreview)
@@ -938,7 +938,9 @@ public partial class SuefLab : Control
     }
 
     private static string ElectricalChoiceName(SuefPlayerElectricalChoice choice)
-        =>choice.Edge is { } edge
+        =>choice.Node.HasValue && choice.Edge is { } hydro
+            ?(choice.NewFunding?"New hydro plant":"Continue hydro plant")+$" | river edge {hydro.FineStrategicEdgeId.Value}"
+            :choice.Edge is { } edge
             ?(choice.NewFunding?"New transmission line":"Continue transmission line")+$" | edge {edge.FineStrategicEdgeId.Value}"
             :choice.NewFunding?$"New {choice.Family} plant":$"Continue {choice.Family} plant #{choice.GeneratorId}";
 
@@ -985,7 +987,7 @@ public partial class SuefLab : Control
         foreach(var choice in _electricalChoices)_electricalTarget.AddItem(ElectricalChoiceName(choice));
         if(_electricalChoices.Count!=0)_electricalTarget.Select(0);
         var rows=_state.OwnElectricalProjects.Select(p=>
-            (p.Edge is { } edge?$"Line {edge.FineStrategicEdgeId.Value}":$"{(FoundationGeneratorFamily)p.Family} #{p.GeneratorId} @ {p.Node!.Value.FineStrategicCellId.Value}")+
+            (p.GeneratorId==0UL && p.Edge is { } edge?$"Line {edge.FineStrategicEdgeId.Value}":$"{(FoundationGeneratorFamily)p.Family} #{p.GeneratorId} @ {p.Node!.Value.FineStrategicCellId.Value}")+
             $" | {FormatMicro(p.FundedMoneyMicro)} | {(p.Activated?"Commissioned":$"Work {p.CompletedWorkMicro}/{p.RequiredWorkMicro}")}");
         _electricalReadout.Text=$"Available after ordinary drafts: {MoneyReading(_player.Growth.RemainingCashScaled)}\n"+
             (_player.ElectricalBlocked?"Finish the carried expansion commitment before electrical work.\n":"")+
@@ -1003,7 +1005,7 @@ public partial class SuefLab : Control
         string hydro=site.KnownRivers.Count==0?"No suitable known river":
             string.Join(", ",site.KnownRivers.Select(r=>$"edge {r.Edge.Value}: {Percent(r.PotentialMicro)}"));
         return $"Natural resource indices (preview only)\nSolar {Percent(n.SolarMicro)} | Wind {Percent(n.WindMicro)} | Geothermal {geothermal}\n"+
-            $"Hydro: {hydro}\nThese indices do not change generation yet.\n\n";
+            $"Hydro: {hydro}\n"+(_player.NaturalGenerationEnabled?"Natural indices limit commissioned output.\n\n":"These indices do not change generation in this historical profile.\n\n");
     }
 
     private void UpdateElectricalButtons()
@@ -1650,7 +1652,7 @@ public partial class SuefLab : Control
             _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingGroundWork.Any(o=>o.Worker==_selected) ||
             _state.PendingElectricalWork.Any(o=>o.Worker==_selected);
         _move.TooltipText=(_moveArmed?"Move armed: right-click a known adjacent tile":"Move (G)")+
-            (_candidateGame?.Recipe.Version is SuefCandidateSaveFile.TerritorialArrivalRecipeVersion or SuefCandidateSaveFile.ElectricalRecipeVersion or SuefCandidateSaveFile.VolcanicRecipeVersion
+            (_candidateGame?.Recipe.Version is SuefCandidateSaveFile.TerritorialArrivalRecipeVersion or SuefCandidateSaveFile.ElectricalRecipeVersion or SuefCandidateSaveFile.VolcanicRecipeVersion or SuefCandidateSaveFile.NaturalGenerationRecipeVersion
                 ?" — destination occupation selected automatically on arrival.":"");
         _cancelMove.Disabled=worker is null || !_state.PendingMoves.Any(m=>m.Worker==_selected);
         var tile=_selectedTile.HasValue?_state.Tiles.FirstOrDefault(t=>t.Tile==_selectedTile.Value):null;

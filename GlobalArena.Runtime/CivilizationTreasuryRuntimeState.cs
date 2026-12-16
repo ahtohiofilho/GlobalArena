@@ -254,7 +254,9 @@ public sealed class CivilizationTreasuryRuntimeState
         ArgumentNullException.ThrowIfNull(projects);
         if(!HasClosedEconomicCycle || projects.Any(p=>p is null || !p.IsValid ||
             !Accounts.Any(a=>a.Civilization==p.Owner)) ||
-            projects.Select(p=>p.Key).Distinct().Count()!=projects.Count)
+            projects.Select(p=>p.Key).Distinct().Count()!=projects.Count ||
+            projects.Where(p=>p.GeneratorId>0UL).Select(p=>p.GeneratorId).Distinct().Count()!=projects.Count(p=>p.GeneratorId>0UL) ||
+            projects.Where(p=>p.GeneratorId>0UL && p.Edge.HasValue).Select(p=>p.Edge).Distinct().Count()!=projects.Count(p=>p.GeneratorId>0UL && p.Edge.HasValue))
             throw new InvalidOperationException("Require unique valid funded electrical projects.");
         var rows=projects.OrderBy(p=>p.GeneratorId==0UL?1:0).ThenBy(p=>p.GeneratorId)
             .ThenBy(p=>p.Edge?.FineStrategicEdgeId.Value??0UL).ToArray();

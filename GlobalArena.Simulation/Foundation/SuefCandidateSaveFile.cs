@@ -13,7 +13,8 @@ internal sealed record SuefCandidateRecipe(ulong Seed,int Physical,int Civilizat
 {
     internal SuefExperimentalStartConfiguration Compose()
         =>SuefCandidateSaveFile.IsElectricalRecipe(Version)
-            ?SuefExperimentalStartup.ElectricalCandidate(Seed,Physical,Civilizations,volcanicGeography:Version==SuefCandidateSaveFile.VolcanicRecipeVersion)
+            ?SuefExperimentalStartup.ElectricalCandidate(Seed,Physical,Civilizations,volcanicGeography:Version is SuefCandidateSaveFile.VolcanicRecipeVersion or SuefCandidateSaveFile.NaturalGenerationRecipeVersion,
+                naturalGeneration:Version==SuefCandidateSaveFile.NaturalGenerationRecipeVersion)
             :SuefCandidateSaveFile.IsTerritorialRecipe(Version)
             ?SuefExperimentalStartup.TerritorialCandidate(Seed,Physical,Civilizations,
                 allocateArrivals:Version==SuefCandidateSaveFile.TerritorialArrivalRecipeVersion)
@@ -80,8 +81,9 @@ internal static class SuefCandidateSaveFile
     internal const uint TerritorialArrivalRecipeVersion=6U;
     internal const uint ElectricalRecipeVersion=7U;
     internal const uint VolcanicRecipeVersion=8U;
-    internal static bool IsElectricalRecipe(uint version)=>version is ElectricalRecipeVersion or VolcanicRecipeVersion;
-    internal static bool IsTerritorialRecipe(uint version)=>version is TerritorialRecipeVersion or TerritorialArrivalRecipeVersion or ElectricalRecipeVersion or VolcanicRecipeVersion;
+    internal const uint NaturalGenerationRecipeVersion=9U;
+    internal static bool IsElectricalRecipe(uint version)=>version is ElectricalRecipeVersion or VolcanicRecipeVersion or NaturalGenerationRecipeVersion;
+    internal static bool IsTerritorialRecipe(uint version)=>version is TerritorialRecipeVersion or TerritorialArrivalRecipeVersion or ElectricalRecipeVersion or VolcanicRecipeVersion or NaturalGenerationRecipeVersion;
     private const int MaxReplayBytes=256*1024*1024;
     private const int MaxContinuationBytes=8*1024*1024;
     private const int HeaderBytes=40;
@@ -129,7 +131,7 @@ internal static class SuefCandidateSaveFile
             if(!h.ReadBytes(Magic.Length).SequenceEqual(Magic) || h.ReadUInt32()!=FormatVersion)
                 throw new InvalidDataException("Unsupported SUEF save format.");
             uint version=h.ReadUInt32();
-            if(version is not (1U or 2U or 3U or 4U or TerritorialRecipeVersion or TerritorialArrivalRecipeVersion or ElectricalRecipeVersion or VolcanicRecipeVersion))
+            if(version is not (1U or 2U or 3U or 4U or TerritorialRecipeVersion or TerritorialArrivalRecipeVersion or ElectricalRecipeVersion or VolcanicRecipeVersion or NaturalGenerationRecipeVersion))
                 throw new InvalidDataException("Unsupported SUEF candidate recipe version.");
             var recipe=new SuefCandidateRecipe(h.ReadUInt64(),h.ReadInt32(),h.ReadInt32(),version);
             int replayLength=h.ReadInt32(),continuationLength=h.ReadInt32();

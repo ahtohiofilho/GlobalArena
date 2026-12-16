@@ -23,6 +23,7 @@ internal sealed class SuefElectricalPolicy
     internal int MaxRounds { get; }
     internal long MaxPairChecks { get; }
     internal bool ManualOrders { get; }
+    internal bool NaturalGeneration { get; }
     internal GoldbergParameters Physical { get; }
     internal FoundationElectricalLineReference? ManualLineReference { get; }
 
@@ -49,7 +50,7 @@ internal sealed class SuefElectricalPolicy
     // General explicit order policy; no predetermined owner, site or project.
     internal SuefElectricalPolicy(GoldbergParameters physical,
         IEnumerable<FoundationGeneratorReference> references,FoundationElectricalLineReference lineReference,
-        ulong demandPerProducingWorkerMicro,int maxRounds,long maxPairChecks)
+        ulong demandPerProducingWorkerMicro,int maxRounds,long maxPairChecks,bool naturalGeneration=false)
     {
         ArgumentNullException.ThrowIfNull(references);
         ArgumentNullException.ThrowIfNull(lineReference);
@@ -59,7 +60,7 @@ internal sealed class SuefElectricalPolicy
             lineReference.MoneyMicroPerWholeWork==0UL || lineReference.RetentionMicro is 0U or >1_000_000U)
             throw new ArgumentException("Require explicit electrical references and bounded dispatch.");
         _=new FoundationGeneratorFleet(physical,rows);
-        ManualOrders=true;Physical=physical;ManualLineReference=lineReference;
+        ManualOrders=true;NaturalGeneration=naturalGeneration;Physical=physical;ManualLineReference=lineReference;
         References=Array.AsReadOnly(rows.OrderBy(r=>r.Family).ToArray());
         DemandPerProducingWorkerMicro=demandPerProducingWorkerMicro;MaxRounds=maxRounds;MaxPairChecks=maxPairChecks;
     }
@@ -68,7 +69,8 @@ internal sealed class SuefElectricalPolicy
     {
         if(ManualOrders)
         {
-            w.Write("GA-SUEF-ELECTRICAL-ORDERS-V1");w.Write(Physical.M);w.Write(Physical.N);
+            w.Write(NaturalGeneration?"GA-SUEF-ELECTRICAL-ORDERS-V2":"GA-SUEF-ELECTRICAL-ORDERS-V1");
+            if(NaturalGeneration)w.Write(SuefNaturalEnergyGeography.AlgorithmVersion);w.Write(Physical.M);w.Write(Physical.N);
             w.Write(References.Count);
             foreach(var r in References)
             {w.Write((uint)r.Family);w.Write(r.ReferenceCapitalMoneyMicro);w.Write(r.ReferenceCapacityMicroPerTurn);w.Write(r.MoneyMicroPerWholeWork);}
@@ -99,7 +101,7 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
     FoundationElectricalClose Close,CivilizationId Owner,ulong FundedMoneyMicro,ulong UsedIdleWorkMicro)
 {
     internal static SuefElectricalCapitalProject[] CapitalProjects(FoundationElectricalInstallation installation)
-        =>installation.Fleet.Projects.Select(p=>new SuefElectricalCapitalProject(p.Owner,p.Id,p.Node,null,
+        =>installation.Fleet.Projects.Select(p=>new SuefElectricalCapitalProject(p.Owner,p.Id,p.Node,p.HydroEdge,
             (uint)p.Family,p.Progress.FundedMoneyMicro,p.Progress.RequiredEffortMicro,p.Progress.CompletedEffortMicro,p.IsActivated))
             .Concat(installation.LineProjects.Select(p=>new SuefElectricalCapitalProject(p.Line.Owner,0UL,null,p.Line.Edge,
                 0U,p.Progress.FundedMoneyMicro,p.Progress.RequiredEffortMicro,p.Progress.CompletedEffortMicro,p.Activated))).ToArray();
@@ -120,6 +122,13 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
         w.Write(Installation.Fleet.Projects.Count);
         foreach(var p in Installation.Fleet.Projects)
         {w.Write(p.Id);w.Write(p.Owner.Value);w.Write(p.Node.FineStrategicCellId.Value);w.Write((uint)p.Family);Progress(p.Progress);w.Write(p.IsActivated);}
+        // Optional trailing hydro identity domain preserves old digests when absent.
+        if(Installation.Fleet.Projects.Any(p=>p.HydroEdge.HasValue))
+        {
+            w.Write("GA-HYDRO-SITES-V1");
+            var sites=Installation.Fleet.Projects.Where(p=>p.HydroEdge.HasValue).ToArray();w.Write(sites.Length);
+            foreach(var p in sites){w.Write(p.Id);w.Write(p.HydroEdge!.Value.FineStrategicEdgeId.Value);}
+        }
         w.Write(Installation.LineProjects.Count);
         foreach(var p in Installation.LineProjects)
         {
@@ -181,7 +190,8 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
                 !CapitalProjects(ending).SequenceEqual(physical.Ending.Treasury.SuefElectricalProjects))
                 throw new InvalidOperationException("Electrical calendar differs from canonical project ledger.");
             var manualDemand=DemandFromCalendar(physical,policy);
-            return new(ending,opening.Close(manualDemand,taxes,policy.MaxRounds,policy.MaxPairChecks),default,0UL,0UL);
+            return new(ending,opening.Close(manualDemand,taxes,policy.MaxRounds,policy.MaxPairChecks,
+                availableCapacity:policy.NaturalGeneration?p=>SuefNaturalGeneration.Available(opening.Fleet,p,provider.Geography.NaturalEnergy):null),default,0UL,0UL);
         }
         if(policy.Node.FineGoldbergParameters!=world.PhysicalTopology.Parameters ||
             !taxes.ContainsKey(policy.Owner) || !session.KnownLand(policy.Owner).Land.Contains(policy.Node))

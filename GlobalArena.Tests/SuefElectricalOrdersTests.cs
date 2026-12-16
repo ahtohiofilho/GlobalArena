@@ -7,8 +7,10 @@ namespace GlobalArena.Tests;
 
 public sealed class SuefElectricalOrdersTests
 {
-    [Fact]
-    public void ExplicitPlayerOrdersUseActualWorkerTimeAndReplayGeneratorAndLine()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExplicitPlayerOrdersUseActualWorkerTimeAndReplayGeneratorAndLine(bool natural)
     {
         var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
         var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),template.World,1);
@@ -30,7 +32,7 @@ public sealed class SuefElectricalOrdersTests
             6_000_000UL,node.FineGoldbergParameters);
         var policy=new SuefElectricalPolicy(node.FineGoldbergParameters,
             Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new FoundationGeneratorReference(f,1UL,1000UL,2UL)),
-            new FoundationElectricalLineReference(1UL,1000UL,2UL,500_000U),1000UL,4,16L);
+            new FoundationElectricalLineReference(1UL,1000UL,2UL,500_000U),1000UL,4,16L,natural);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:game.Session.CurrentProvider.PrimaryProduction,purchasedGrowth:rules.Growth,
             inventoryDemand:rules.InventoryDemand,capitalTrackingInertiaDenominator:loss.Inertia.Denominator,
@@ -88,7 +90,10 @@ public sealed class SuefElectricalOrdersTests
         Assert.True(finished.State.Treasury.SuefElectricalProjects.Single(p=>p.Edge==edge).Activated);
         Assert.Equal(built.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled,
             finished.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
-        Assert.Equal(1000UL,Assert.Single(finished.Witness.Electrical!.Close.Sales).Dispatch.Transfer.DeliveredMicro);
+        ulong available=natural?(ulong)game.Geography.NaturalEnergy.At(node).SolarMicro*1000UL/1_000_000UL:1000UL;
+        Assert.True(available>0UL);
+        Assert.Equal(available,Assert.Single(finished.Witness.Electrical!.Close.Balance.Supply).Supply.AvailableMicro);
+        Assert.Equal(available,Assert.Single(finished.Witness.Electrical.Close.Sales).Dispatch.Transfer.DeliveredMicro);
         Assert.Empty(finished.Witness.Electrical.Close.Balance.Lines);
         var next=player.AdvanceWithReceipt().Publication;
         Assert.Single(next.Witness.Electrical!.Close.Balance.Lines);

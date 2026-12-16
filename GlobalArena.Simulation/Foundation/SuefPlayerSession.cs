@@ -448,6 +448,7 @@ internal sealed class SuefPlayerSession
     internal bool RemoveWorkerPurchase() { RequireOpening(); return _demography.RemoveOne(); }
     internal void CancelPurchases() { RequireOpening(); _demography.CancelAll(); }
 
+    internal bool NaturalGenerationEnabled=>_session.CurrentProvider.Electrical?.NaturalGeneration==true;
     internal bool ElectricalEnabled=>_session.CurrentProvider.Electrical?.ManualOrders==true;
     internal bool ElectricalBlocked=>_strategicCommitment is not null || _expansionCommitment is not null ||
         _expansionSchedule?.Commitment is not null;
@@ -506,16 +507,30 @@ internal sealed class SuefPlayerSession
         var projects=_opening.Treasury.SuefElectricalProjects;
         var choices=new List<SuefPlayerElectricalChoice>();
         foreach(var project in projects.Where(p=>p.Owner==Owner && p.Node==node && !p.Activated))
-            choices.Add(new(node,null,(FoundationGeneratorFamily)project.Family,project.GeneratorId,false));
+            choices.Add(new(node,project.Edge,(FoundationGeneratorFamily)project.Family,project.GeneratorId,false));
         if(_opening.Treasury.HasClosedEconomicCycle && Growth.RemainingCashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(1UL))
-            choices.AddRange(Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new SuefPlayerElectricalChoice(node,null,f,null,true)));
+        {
+            foreach(var f in Enum.GetValues<FoundationGeneratorFamily>())
+            {
+                if(!NaturalGenerationEnabled || (f!=FoundationGeneratorFamily.Hydro &&
+                    SuefNaturalGeneration.Factor(f,node,null,provider.Geography.NaturalEnergy)>0))
+                    choices.Add(new(node,null,f,null,true));
+            }
+            if(NaturalGenerationEnabled && ElectricalSite(worker) is { } site)
+                foreach(var river in site.KnownRivers)
+                {
+                    var edge=new PhysicalTacticalEdgeId(topology.Parameters,river.Edge);
+                    if(!projects.Any(p=>p.GeneratorId>0UL && p.Edge==edge))
+                        choices.Add(new(node,edge,FoundationGeneratorFamily.Hydro,null,true));
+                }
+        }
         foreach(var id in topology.Cells[checked((int)node.FineStrategicCellId.Value-1)].IncidentEdgeIds.OrderBy(e=>e.Value))
         {
             var edge=new PhysicalTacticalEdgeId(topology.Parameters,id);
             // Check own disclosed crossing before reading its surface.
             if(!_session.IsKnownConstructionSite(Owner,edge,node) ||
                 !topology.Edges[checked((int)id.Value-1)].IncidentCellIds.All(n=>surface.SurfaceAt(n)==FoundationFineSurfaceKind.Land))continue;
-            var p=projects.SingleOrDefault(x=>x.Edge==edge);
+            var p=projects.SingleOrDefault(x=>x.GeneratorId==0UL && x.Edge==edge);
             if(p is {Activated:false} && p.Owner==Owner)choices.Add(new(null,edge,null,null,false));
             else if(p is null && _opening.Treasury.HasClosedEconomicCycle &&
                 Growth.RemainingCashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(1UL))choices.Add(new(null,edge,null,null,true));
@@ -539,7 +554,7 @@ internal sealed class SuefPlayerSession
         }
         _electricalFunding=choice.NewFunding?new[]{new SuefElectricalFundingOrder(Owner,choice.Node,choice.Edge,choice.Family,money)}:
             Array.Empty<SuefElectricalFundingOrder>();
-        _electricalWork=new[]{new SuefElectricalWorkOrder(worker,generator,choice.Edge)};
+        _electricalWork=new[]{new SuefElectricalWorkOrder(worker,generator,generator.HasValue?null:choice.Edge)};
     }
 
     internal void CancelElectricalConstruction()
@@ -555,7 +570,7 @@ internal sealed class SuefPlayerSession
         var choices=ElectricalChoices(w.Worker);
         var f=funding.SingleOrDefault();
         var choice=choices.SingleOrDefault(c=>f is null
-            ?!c.NewFunding && c.GeneratorId==w.GeneratorId && c.Edge==w.Edge
+            ?!c.NewFunding && c.GeneratorId==w.GeneratorId && (w.GeneratorId.HasValue || c.Edge==w.Edge)
             :c.NewFunding && c.Node==f.Node && c.Edge==f.Edge && c.Family==f.Family);
         if(choice is null)throw new InvalidDataException("Electrical draft no longer admissible.");
         QueueElectricalConstruction(w.Worker,choice,f?.MoneyMicro??0UL);
