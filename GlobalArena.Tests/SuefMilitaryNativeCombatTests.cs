@@ -49,7 +49,7 @@ public sealed class SuefMilitaryNativeCombatTests
         var effects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),maintenanceOnly:true);
         var combat=new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true,infrastructureDamageMicro:500_000U);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
-            new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)})},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),combat:combat);
+            new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)})},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:10U,combat:combat);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -144,5 +144,36 @@ public sealed class SuefMilitaryNativeCombatTests
         var damageReplay=SuefEconomicReplayArchive.Read(damageArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
         Assert.Equal(damagedRoad.Hash,damageReplay.LatestAccepted!.Hash);
         Assert.Equal(session.Advance(moves).Hash,damageReplay.Advance(moves).Hash);
+        var beforeControl=session.Current;
+        Assert.DoesNotContain(SuefMilitaryTerritorialControl.Read(beforeControl),r=>r.IsHostileOccupation);
+        var withdrawal=session.KnownGroundCrossings(owners[1]).Where(c=>c.A==target || c.B==target)
+            .Select(c=>c.A==target?c.B:c.A).Where(t=>t!=origin).OrderBy(t=>t.FineStrategicCellId.Value).First();
+        var enter=new SuefMilitaryMoveOrder(owners[0],units[0].Id,origin,target);
+        var leave=new SuefMilitaryMoveOrder(owners[1],units[1].Id,target,withdrawal);
+        Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryMoves:new[]{enter,leave}));
+        Assert.Same(beforeControl,session.Current);
+        Assert.Equal(session.Advance(moves,militaryMoves:new[]{leave}).Hash,
+            damageReplay.Advance(moves,militaryMoves:new[]{leave}).Hash);
+        var occupation=session.Advance(moves,militaryMoves:new[]{enter});
+        Assert.Equal(occupation.Hash,damageReplay.Advance(moves,militaryMoves:new[]{enter}).Hash);
+        var controlled=Assert.Single(SuefMilitaryTerritorialControl.Read(occupation.State),r=>r.Tile==target);
+        Assert.Equal(owners[0],controlled.Controller);Assert.True(controlled.IsHostileOccupation);
+        Assert.Contains(owners[1],controlled.ResidentOwners);
+        Assert.Contains(owners[1],controlled.AssetOwners);
+        Assert.Equal(new[]{owners[1]},controlled.OccupiedEconomicOwners.ToArray());
+        Assert.Empty(occupation.State.Territory.Controls);
+        Assert.Equal(owners[1],Assert.Single(occupation.State.ProductiveInfrastructure.Projects).Investor);
+        Assert.Equal(owners[1],Assert.Single(occupation.State.Constructions.Projects).Investor);
+        Assert.Equal(beforeControl.Workers.Workers.Select(w=>(w.Id,w.Owner)).ToArray(),
+            occupation.State.Workers.Workers.Select(w=>(w.Id,w.Owner)).ToArray());
+        var occupyingPlayer=new SuefPlayerSession(session,owners[0],config.Ai);
+        Assert.Contains(occupyingPlayer.Snapshot().MilitaryTileControl,r=>r.Tile==target && r.IsHostileOccupation);
+        var occupiedPlayer=new SuefPlayerSession(session,owners[1],config.Ai.Select(r=>r with {Owner=owners[0]}));
+        Assert.Contains(occupiedPlayer.Snapshot().MilitaryTileControl,r=>r.Tile==target && r.Controller==owners[0]);
+        var retreat=enter with {Origin=target,Target=origin};
+        var departed=session.Advance(moves,militaryMoves:new[]{retreat});
+        Assert.Equal(departed.Hash,damageReplay.Advance(moves,militaryMoves:new[]{retreat}).Hash);
+        Assert.DoesNotContain(SuefMilitaryTerritorialControl.Read(departed.State),r=>r.Tile==target);
+        Assert.Equal(owners[1],Assert.Single(departed.State.ProductiveInfrastructure.Projects).Investor);
     }
 }
