@@ -107,11 +107,14 @@ public sealed class SuefMilitaryCoastalTransportTests
                 new SuefMilitaryTacticalProfile(SuefMilitaryDomain.SurfaceNaval,SuefMilitaryDomain.SurfaceNaval,20U,10U,1U,2U)),
             new SuefMilitaryUnitDefinition(3U,SuefIndustrialFamily.Naval,1UL,1UL,
                 new[]{new SuefMilitaryUnitNeed(coast.OriginCrop,500_000UL)},
-                new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Submarine,SuefMilitaryDomain.SurfaceNaval|SuefMilitaryDomain.Submarine,20U,10U,1U,2U))},
+                new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Submarine,SuefMilitaryDomain.SurfaceNaval|SuefMilitaryDomain.Submarine,20U,10U,1U,2U)),
+            new SuefMilitaryUnitDefinition(4U,SuefIndustrialFamily.Aeronautics,1UL,1UL,
+                new[]{new SuefMilitaryUnitNeed(coast.OriginCrop,500_000UL)},
+                new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Air,SuefMilitaryDomain.Air|SuefMilitaryDomain.Land,20U,10U,1U,3U))},
             new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),groundEffortUnitsPerTurn:1U,
             simultaneousGroundMovement:true,coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U),persistentEmbarkation:true,
             combat:navalEnabled?new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true):null,
-            simultaneousCombat:navalEnabled,groundRangeEnabled:navalEnabled,surfaceNavalEnabled:navalEnabled,submarineEnabled:navalEnabled);
+            simultaneousCombat:navalEnabled,groundRangeEnabled:navalEnabled,surfaceNavalEnabled:navalEnabled,submarineEnabled:navalEnabled,airEnabled:navalEnabled);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -214,6 +217,32 @@ public sealed class SuefMilitaryCoastalTransportTests
             Assert.Equal(nextWater,cruising.State.Warfare.Units.Single(u=>u.Id==ship.Id).TacticalTile!.Value);
             Assert.Equal(origin,Assert.Single(cruising.Witness.MilitaryDemand,d=>d.Unit==ship.Id).Node);
             Assert.DoesNotContain(SuefMilitaryTerritorialControl.Read(cruising.State),c=>c.Tile==nextWater);
+            var airOrder=new SuefMilitaryPurchaseOrder(owner,origin,Province(origin),4U);
+            Assert.Throws<InvalidOperationException>(()=>seaSession.Advance(moves,militaryPurchases:new[]{airOrder}));
+            Assert.Same(cruising.State,seaSession.Current);
+            var airFactory=seaSession.Advance(moves,
+                industrialFunding:new[]{new SuefIndustrialFundingOrder(owner,origin,SuefIndustrialFamily.Aeronautics,2UL)},
+                industrialWork:new[]{new SuefIndustrialWorkOrder(workers[1].Id,3UL)});
+            Assert.True(Assert.Single(airFactory.State.Treasury.SuefIndustrialProjects,p=>p.Family==SuefIndustrialFamily.Aeronautics).Activated);
+            var airBought=seaSession.Advance(moves,militaryPurchases:new[]{airOrder});
+            var aircraft=Assert.Single(airBought.State.Warfare.Units,u=>u.IsAir);
+            Assert.Equal(origin,aircraft.TacticalTile!.Value);Assert.Equal(origin,aircraft.AirBase!.Value);
+            Assert.Equal(68U,airBought.Hash.FormatVersion);
+            Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),
+                airBought.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled-airFactory.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled);
+            Assert.Throws<InvalidOperationException>(()=>seaSession.Advance(moves,militaryPurchases:new[]{airOrder}));
+            Assert.Same(airBought.State,seaSession.Current);
+            using var airArchive=new MemoryStream();SuefEconomicReplayArchive.Write(airArchive,seaSession);airArchive.Position=0;
+            var airReplay=SuefEconomicReplayArchive.Read(airArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            var flight=new SuefMilitaryMoveOrder(owner,aircraft.Id,origin,water);
+            var overWater=seaSession.Advance(moves,militaryMoves:new[]{flight});
+            Assert.Equal(overWater.Hash,airReplay.Advance(moves,militaryMoves:new[]{flight}).Hash);
+            var overFleet=flight with {Origin=water,Target=nextWater};
+            var allBands=seaSession.Advance(moves,militaryMoves:new[]{overFleet});
+            Assert.Equal(allBands.Hash,airReplay.Advance(moves,militaryMoves:new[]{overFleet}).Hash);
+            Assert.Equal(3,allBands.State.Warfare.Units.Count(u=>u.IsActiveSuefUnit && u.TacticalTile==nextWater));
+            Assert.Equal(origin,Assert.Single(allBands.Witness.MilitaryDemand,d=>d.Unit==aircraft.Id).Node);
+            Assert.DoesNotContain(SuefMilitaryTerritorialControl.Read(allBands.State),c=>c.Tile==nextWater);
             return;
         }
         var result=session.Advance(moves,militaryMoves:new[]{transfer});
