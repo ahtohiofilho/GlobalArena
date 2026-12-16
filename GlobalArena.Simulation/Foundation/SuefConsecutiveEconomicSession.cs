@@ -3836,11 +3836,13 @@ internal sealed class SuefConsecutiveEconomicSession
         IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
         IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null,
         IEnumerable<SuefElectricalFundingOrder>? electricalFunding=null,
-        IEnumerable<SuefElectricalWorkOrder>? electricalWork=null)
+        IEnumerable<SuefElectricalWorkOrder>? electricalWork=null,
+        IEnumerable<SuefIndustrialFundingOrder>? industrialFunding=null,
+        IEnumerable<SuefIndustrialWorkOrder>? industrialWork=null)
     {
         long at=MeasureTurnPhases?Stopwatch.GetTimestamp():0L;
         long allocated=MeasureTurnPhases?GC.GetAllocatedBytesForCurrentThread():0L;
-        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive,growthOrders,electricalFunding,electricalWork);
+        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive,growthOrders,electricalFunding,electricalWork,industrialFunding,industrialWork);
         return AdvanceVerifiedCore(proposal.Witness,MeasureTurnPhases?Sample(at,allocated):null);
     }
 

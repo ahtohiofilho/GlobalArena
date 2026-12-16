@@ -99,7 +99,9 @@ internal sealed class SuefPhysicalCalendar
         SuefFirstEconomicPublication? nutritionPrior=null,
         FoundationElectricalInstallation? electricalPrior=null,
         IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
-        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null)
+        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null,
+        IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
+        IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -154,6 +156,20 @@ internal sealed class SuefPhysicalCalendar
         }
         else if(energyFunding.Count!=0 || energyWork.Count!=0)
             throw new InvalidOperationException("Manual electrical orders are disabled.");
+        var factoryFunding=industrialFunding??Array.Empty<SuefIndustrialFundingOrder>();
+        var factoryWork=industrialWork??Array.Empty<SuefIndustrialWorkOrder>();
+        if(factoryWork.Any(o=>o is null || !o.Worker.IsValid || o.ProjectId==0UL) ||
+            factoryWork.Select(o=>o.Worker).Distinct().Count()!=factoryWork.Count ||
+            factoryWork.Any(o=>energyWork.Any(a=>a.Worker==o.Worker) ||
+                construction?.Any(a=>a.Worker==o.Worker)==true ||
+                productiveConstruction?.Any(a=>a.Worker==o.Worker)==true ||
+                activityOrders?.Any(a=>a.Worker==o.Worker)==true ||
+                occupationOrders?.Any(a=>a.Worker==o.Worker)==true))
+            throw new ArgumentException("Conflicting industrial construction assignments.");
+        if(fundingProvider?.IndustrialWorkMoneyMicro is not null)
+            SuefIndustrialConstructionCalendar.Reserve(fork,fundingProvider,factoryFunding);
+        else if(factoryFunding.Count!=0 || factoryWork.Count!=0 || beginning.Treasury.SuefIndustrialProjects.Count!=0)
+            throw new InvalidOperationException("Industrial construction is disabled.");
         var productiveWork=productiveConstruction ?? Array.Empty<FoundationProductiveWorkerAssignment>();
         if(productiveWork.Any(a=>a is null) || productiveWork.Select(a=>a.Worker).Distinct().Count()!=productiveWork.Count ||
             productiveWork.Any(a=>construction?.Any(b=>b is not null && b.Worker==a.Worker)==true))
@@ -281,6 +297,7 @@ internal sealed class SuefPhysicalCalendar
             Array.Empty<FoundationConstructionWorkerAssignment>(),cursor,timeline);
         SuefTerrestrialConstructionCalendar.ApplyProductive(fork,productiveWork,cursor,timeline);
         if(electrical is not null)electrical=SuefElectricalConstructionCalendar.Work(fork,electrical,energyWork,cursor,timeline);
+        SuefIndustrialConstructionCalendar.Work(fork,factoryWork,cursor,timeline);
         // Independent clocks, no global serial worker time. A pending
         // journey consumes all available time; only arrival resumes work.
         foreach(var worker in beginning.Workers.Workers)

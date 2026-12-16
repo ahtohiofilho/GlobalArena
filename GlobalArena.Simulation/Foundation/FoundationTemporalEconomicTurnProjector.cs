@@ -203,6 +203,10 @@ public static class FoundationTemporalEconomicTurnProjector
                          slice.ProjectId.HasValue || slice.ProductiveProjectId.HasValue || slice.Crop.HasValue ||
                          slice.Mineral.HasValue || slice.Activity!=PhysicalWorkerActivity.Other ||
                          slice.Occupation!=PhysicalWorkerOccupation.Unassigned)) ||
+                    (slice.IndustrialProjectId.HasValue && (slice.IndustrialProjectId.Value==0UL ||
+                        slice.ProjectId.HasValue || slice.ProductiveProjectId.HasValue || slice.ElectricalGeneratorId.HasValue ||
+                        slice.ElectricalLineEdge.HasValue || slice.Crop.HasValue || slice.Mineral.HasValue ||
+                        slice.Activity!=PhysicalWorkerActivity.Other || slice.Occupation!=PhysicalWorkerOccupation.Unassigned)) ||
                     (slice.ProductiveProjectId.HasValue && (slice.ProjectId.HasValue || slice.Crop.HasValue ||
                         slice.Activity != PhysicalWorkerActivity.Other || slice.Occupation != PhysicalWorkerOccupation.Unassigned)))
                     throw new InvalidOperationException("Invalid persistent worker timeline.");

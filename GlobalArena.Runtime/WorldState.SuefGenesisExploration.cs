@@ -138,6 +138,7 @@ public sealed partial class WorldState
                 !ReferenceEquals(published.EdgeTravels,ending.EdgeTravels) ||
                 !ReferenceEquals(published.Constructions,ending.Constructions) ||
                 !ReferenceEquals(published.ProductiveInfrastructure,ending.ProductiveInfrastructure) ||
+                !published.Treasury.SuefIndustrialProjects.SequenceEqual(ending.Treasury.SuefIndustrialProjects) ||
                 published.Revision!=checked(ending.Revision+1UL) ||
                 published.Treasury.LastSettledEconomicCycleOrdinal!=published.Revision ||
                 published.SuefEconomicCloseDigest is null)
@@ -259,6 +260,16 @@ public sealed partial class WorldState
         internal void ApplyVerifiedElectricalProjects(IReadOnlyList<SuefElectricalCapitalProject> projects)
         {
             var treasury=Current.Treasury.ApplyVerifiedSuefElectricalProjects(projects);
+            Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
+                Current.Workers,Current.Transport,treasury,Current.CityResidences,Current.EdgeTravels,
+                Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,Current.PurchasedDemography,
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
+        }
+
+        internal void ApplyVerifiedIndustrialProjects(IReadOnlyList<SuefIndustrialCapitalProject> projects)
+        {
+            var treasury=Current.Treasury.ApplyVerifiedSuefIndustrialProjects(projects);
             Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
                 Current.Workers,Current.Transport,treasury,Current.CityResidences,Current.EdgeTravels,
