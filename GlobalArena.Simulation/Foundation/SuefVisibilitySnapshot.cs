@@ -7,7 +7,10 @@ internal sealed record SuefOwnerVisibility(
     IReadOnlyList<PhysicalTacticalTileId> KnownByScouts,
     IReadOnlyList<PhysicalTacticalTileId> UnitVisible,
     IReadOnlyList<PhysicalTacticalTileId> CommercialVisible,
-    IReadOnlyList<PhysicalTacticalTileId> Visible);
+    IReadOnlyList<PhysicalTacticalTileId> Visible)
+{
+    internal IReadOnlyList<SuefDetectedMilitaryUnit> DetectedMilitary {get;init;}=Array.Empty<SuefDetectedMilitaryUnit>();
+}
 
 /// <summary>Owner-scoped fog read model, not a new exploration or transport
 /// authority. Actual settled sales maintain visibility for their seller only.
@@ -23,7 +26,7 @@ internal sealed class SuefVisibilitySnapshot
         _owners.TryGetValue(owner,out var value)?value:throw new ArgumentException("Unknown civilization visibility scope.",nameof(owner));
 
     internal static SuefVisibilitySnapshot Build(WorldState state,SuefPreparedWorldGeography geography,
-        SuefFirstEconomicPublication? previous)
+        SuefFirstEconomicPublication? previous,SuefMilitaryDetectionPolicy? detection=null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(geography);
@@ -47,6 +50,20 @@ internal sealed class SuefVisibilitySnapshot
             foreach(var neighbor in topology.Cells[checked((int)node.FineStrategicCellId.Value-1)].AdjacentCellIds)
                 visible.Add(Tile(neighbor.Value));
         }
+        var submergedSight=state.Civilizations.Civilizations.ToDictionary(c=>c,_=>new HashSet<PhysicalTacticalTileId>());
+        var military=state.Warfare.Units.Where(u=>u.IsActiveSuefUnit && u.TacticalTile.HasValue).ToLookup(u=>u.TacticalTile!.Value);
+        if(detection is not null)
+            foreach(var group in military)
+            {
+                var node=group.Key;
+                var ring=topology.Cells[checked((int)node.FineStrategicCellId.Value-1)].AdjacentCellIds
+                    .Select(n=>Tile(n.Value)).Append(node).ToArray();
+                foreach(var unit in group)
+                {
+                    units[unit.Owner].UnionWith(ring);
+                    if(detection.DetectsSubmerged(unit))submergedSight[unit.Owner].UnionWith(ring);
+                }
+            }
         void AddLocation(HashSet<PhysicalTacticalTileId> footprint,FoundationMixedLocation location)
         {
             switch(location.Kind)
@@ -78,6 +95,8 @@ internal sealed class SuefVisibilitySnapshot
             Array.AsReadOnly(nodes.Distinct().OrderBy(n=>n.FineStrategicCellId.Value).ToArray());
         return new(units.ToDictionary(p=>p.Key,p=>new SuefOwnerVisibility(
             Ordered(state.SuefExploration.Observations.Where(o=>o.Owner==p.Key).SelectMany(o=>o.KnownTiles)),
-            Ordered(p.Value),Ordered(trade[p.Key]),Ordered(p.Value.Concat(trade[p.Key])))));
+            Ordered(p.Value),Ordered(trade[p.Key]),Ordered(p.Value.Concat(trade[p.Key])))
+            {DetectedMilitary=detection is null?Array.Empty<SuefDetectedMilitaryUnit>():
+                SuefMilitaryDetection.Read(p.Key,p.Value,submergedSight[p.Key],military)}));
     }
 }
