@@ -40,7 +40,9 @@ internal static class SuefVerifiedCapitalLossTransition
             accepted.State.SuefCapitalTracking?.ResidualDenominator!=denominator)
             throw new InvalidOperationException("Loss preview requires consecutive tracked closes.");
         var evidence=SuefCapitalLossAudit.Read(accepted,weights,inertia);
-        return AdvanceEvidence(opening,accepted.State,ledger,evidence,inertia,cycle);
+        var maintained=AdvanceEvidence(opening,accepted.State,ledger,evidence,inertia,cycle);
+        return SuefMilitaryInfrastructureDamage.Apply(opening,maintained,accepted.Witness.Provider.MilitaryUnits?.Combat,
+            accepted.Witness.MilitaryInfrastructure);
     }
 
     internal static SuefSurvivingCapitalLedger AdvanceEvidence(WorldState opening,WorldState ending,

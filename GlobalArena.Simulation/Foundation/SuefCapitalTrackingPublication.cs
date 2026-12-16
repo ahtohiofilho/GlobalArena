@@ -37,7 +37,9 @@ internal static class SuefCapitalTrackingPublication
             var evidence=SuefCapitalLossAudit.ReadEvidence(verified.Physical.InstalledDemand,cycle,
                 SuefSustainabilityPressure.ReadMaterials(maintenance.Buckets.SelectMany(b=>b.Shares)),
                 policy.Weights,policy.Inertia);
-            return SuefVerifiedCapitalLossTransition.AdvanceEvidence(beginning,ending,ledger,evidence,policy.Inertia,cycle);
+            var maintained=SuefVerifiedCapitalLossTransition.AdvanceEvidence(beginning,ending,ledger,evidence,policy.Inertia,cycle);
+            return SuefMilitaryInfrastructureDamage.Apply(beginning,maintained,verified.EffectiveProvider.MilitaryUnits?.Combat,
+                verified.Witness.MilitaryInfrastructure);
         }
         if(ledger.Entries.Count!=0)
             throw new InvalidOperationException("Cannot disable material loss on a damaged ledger.");

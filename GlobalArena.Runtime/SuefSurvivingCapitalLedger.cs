@@ -81,6 +81,30 @@ internal sealed class SuefSurvivingCapitalLedger
         return new(asset,commissioned,lost,commissioned-lost,residual);
     }
 
+    // Attach an independently verified additional loss to the same close.
+    // Use opening gross stock, never this cycle's new commissioning.
+    // Existing material loss and historical cost remain intact.
+    internal SuefSurvivingCapitalLedger ApplyAdditionalLoss(
+        IReadOnlyDictionary<SuefCapitalAssetKey,ulong> openingGross,
+        IReadOnlyDictionary<SuefCapitalAssetKey,ulong> losses)
+    {
+        if(SourceCycle==0UL)throw new InvalidOperationException("Additional loss requires a closed capital cycle.");
+        if(losses.Count==0)return this;
+        var next=_entries.ToDictionary(p=>p.Key,p=>p.Value);
+        foreach(var p in losses)
+        {
+            if(!openingGross.TryGetValue(p.Key,out ulong gross) || gross==0UL)
+                throw new InvalidOperationException("Additional loss must target opening commissioned stock.");
+            var stock=Read(p.Key,gross);
+            if(p.Value>stock.SurvivingMoneyMicro)
+                throw new InvalidOperationException("Additional loss exceeds surviving opening stock.");
+            if(p.Value==0UL)continue;
+            next[p.Key]=new(p.Key,checked(stock.CumulativeLossMoneyMicro+p.Value),
+                p.Value==stock.SurvivingMoneyMicro?BigInteger.Zero:stock.ResidualNumerator);
+        }
+        return new(SourceCycle,ResidualDenominator,next.Values);
+    }
+
     // Only a detached transition: the caller must later bind the exact
     // verified economic response, policy, history and publication authority.
     // Loss applies to opening surviving stock; new commissioning is exempt.

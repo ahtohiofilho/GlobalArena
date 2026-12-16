@@ -155,7 +155,7 @@ internal static class SuefEconomicReplayArchive
         var accepted=session.Accepted; RequireCount(accepted.Count);
         int total=0;
         foreach(var row in accepted)
-        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count+row.Witness.Construction.Count+row.Witness.ServiceOrders.Count+row.Witness.ActivityOrders.Count+row.Witness.ProductiveFunding.Count+row.Witness.ProductiveConstruction.Count+row.Witness.OccupationOrders.Count+row.Witness.GrowthOrders.Count+row.Witness.ElectricalFunding.Count+row.Witness.ElectricalWork.Count+row.Witness.IndustrialFunding.Count+row.Witness.IndustrialWork.Count+row.Witness.MilitaryPurchases.Count+row.Witness.MilitaryMoves.Count+row.Witness.MilitaryEngagements.Count+row.Witness.MilitaryHostility.Count); RequireCount(total); }
+        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count+row.Witness.Construction.Count+row.Witness.ServiceOrders.Count+row.Witness.ActivityOrders.Count+row.Witness.ProductiveFunding.Count+row.Witness.ProductiveConstruction.Count+row.Witness.OccupationOrders.Count+row.Witness.GrowthOrders.Count+row.Witness.ElectricalFunding.Count+row.Witness.ElectricalWork.Count+row.Witness.IndustrialFunding.Count+row.Witness.IndustrialWork.Count+row.Witness.MilitaryPurchases.Count+row.Witness.MilitaryMoves.Count+row.Witness.MilitaryEngagements.Count+row.Witness.MilitaryHostility.Count+row.Witness.MilitaryInfrastructure.Count); RequireCount(total); }
         using var w=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
         bool manualEnergy=session.CurrentProvider.Electrical?.ManualOrders==true;
         bool industry=session.CurrentProvider.IndustrialWorkMoneyMicro.HasValue;
@@ -163,7 +163,8 @@ internal static class SuefEconomicReplayArchive
         bool militaryMovement=session.CurrentProvider.MilitaryUnits?.GroundEffortUnitsPerTurn.HasValue==true;
         bool militaryCombat=session.CurrentProvider.MilitaryUnits?.Combat is not null;
         bool diplomacy=session.CurrentProvider.MilitaryUnits?.Combat?.UseRuntimeDiplomacy==true;
-        w.Write(Magic); w.Write(diplomacy?31U:militaryCombat?30U:militaryMovement?29U:military?28U:industry?26U:manualEnergy?25U:FormatVersion); w.Write(session.PolicyDigest());
+        bool infrastructure=session.CurrentProvider.MilitaryUnits?.Combat?.InfrastructureDamageMicro.HasValue==true;
+        w.Write(Magic); w.Write(infrastructure?32U:diplomacy?31U:militaryCombat?30U:militaryMovement?29U:military?28U:industry?26U:manualEnergy?25U:FormatVersion); w.Write(session.PolicyDigest());
         w.Write(checked((int)opening.Length)); w.Write(opening.ToArray());
         w.Write(accepted.Count);
         foreach(var row in accepted)
@@ -210,6 +211,7 @@ internal static class SuefEconomicReplayArchive
             if(militaryMovement)SuefMilitaryUnitPolicy.WriteMoves(w,row.Witness.MilitaryMoves);
             if(militaryCombat)SuefMilitaryCombatPolicy.WriteOrders(w,row.Witness.MilitaryEngagements);
             if(diplomacy)SuefMilitaryCombatPolicy.WriteHostility(w,row.Witness.MilitaryHostility);
+            if(infrastructure)SuefMilitaryInfrastructureDamage.WriteOrders(w,row.Witness.MilitaryInfrastructure);
             w.Write(row.Witness.ReassessActive);
             WriteHash(w,row.Hash);
         }
@@ -231,7 +233,8 @@ internal static class SuefEconomicReplayArchive
             bool militaryMovement=provider.MilitaryUnits?.GroundEffortUnitsPerTurn.HasValue==true;
             bool militaryCombat=provider.MilitaryUnits?.Combat is not null;
             bool diplomacy=provider.MilitaryUnits?.Combat?.UseRuntimeDiplomacy==true;
-            if (!Exact(r,Magic.Length).SequenceEqual(Magic) || r.ReadUInt32()!=(diplomacy?31U:militaryCombat?30U:militaryMovement?29U:military?28U:industry?26U:manualEnergy?25U:FormatVersion) ||
+            bool infrastructure=provider.MilitaryUnits?.Combat?.InfrastructureDamageMicro.HasValue==true;
+            if (!Exact(r,Magic.Length).SequenceEqual(Magic) || r.ReadUInt32()!=(infrastructure?32U:diplomacy?31U:militaryCombat?30U:militaryMovement?29U:military?28U:industry?26U:manualEnergy?25U:FormatVersion) ||
                 !Exact(r,32).SequenceEqual(PolicyDigest(time,provider,settlement,cycle)))
                 throw new InvalidDataException("Economic archive format or fixed policy mismatch.");
             int length=r.ReadInt32();
@@ -312,10 +315,12 @@ internal static class SuefEconomicReplayArchive
                     n=>{RequireCount(n);total=checked(total+n);RequireCount(total);}):Array.Empty<SuefMilitaryEngagementOrder>();
                 var declarations=diplomacy?SuefMilitaryCombatPolicy.ReadHostility(r,
                     n=>{RequireCount(n);total=checked(total+n);RequireCount(total);}):Array.Empty<SuefMilitaryHostilityOrder>();
+                var damage=infrastructure?SuefMilitaryInfrastructureDamage.ReadOrders(r,geography.PhysicalIdentity.PhysicalParameters,
+                    n=>{RequireCount(n);total=checked(total+n);RequireCount(total);}):Array.Empty<SuefMilitaryInfrastructureOrder>();
                 byte trigger=r.ReadByte();
                 if(trigger>1) throw new InvalidDataException("Invalid active reassessment trigger.");
                 var expected=ReadHash(r);
-                if (result.Advance(steps,funding,assignments,changes,local,productive,productiveWork,occupations,trigger==1,growthOrders,energyFunding,energyWork,factoryFunding,factoryWork,purchases,unitMoves,engagements,declarations).Hash!=expected)
+                if (result.Advance(steps,funding,assignments,changes,local,productive,productiveWork,occupations,trigger==1,growthOrders,energyFunding,energyWork,factoryFunding,factoryWork,purchases,unitMoves,engagements,declarations,damage).Hash!=expected)
                     throw new InvalidDataException("Economic archive turn hash mismatch.");
             }
             if (new CanonicalWorldStateHasher().Compute(result.Current)!=ReadHash(r) || r.BaseStream.ReadByte()!=-1)

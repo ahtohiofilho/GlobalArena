@@ -200,7 +200,8 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
-        w.Write(Combat?.UseRuntimeDiplomacy==true?"GA-SUEF-INDEPENDENT-MILITARY-V6":
+        w.Write(Combat?.InfrastructureDamageMicro.HasValue==true?"GA-SUEF-INDEPENDENT-MILITARY-V7":
+            Combat?.UseRuntimeDiplomacy==true?"GA-SUEF-INDEPENDENT-MILITARY-V6":
             Combat is not null?"GA-SUEF-INDEPENDENT-MILITARY-V5":
             GroundEffortUnitsPerTurn.HasValue?"GA-SUEF-INDEPENDENT-MILITARY-V4":
             LossInertia is null?"GA-SUEF-INDEPENDENT-MILITARY-V2":"GA-SUEF-INDEPENDENT-MILITARY-V3");

@@ -273,6 +273,8 @@ internal sealed class SuefFirstEconomicPublication
                 SuefMilitaryCombatPolicy.WriteOrders(writer,witness.MilitaryEngagements);
             if(effectiveProvider.MilitaryUnits.Combat?.UseRuntimeDiplomacy==true)
                 SuefMilitaryCombatPolicy.WriteHostility(writer,witness.MilitaryHostility);
+            if(effectiveProvider.MilitaryUnits.Combat?.InfrastructureDamageMicro.HasValue==true)
+                SuefMilitaryInfrastructureDamage.WriteOrders(writer,witness.MilitaryInfrastructure);
             writer.Write(witness.MilitaryDemand.Count);
             foreach(var d in witness.MilitaryDemand)
             {writer.Write(d.Unit.Value);writer.Write(d.Owner.Value);writer.Write(d.Node.FineStrategicCellId.Value);
