@@ -23,9 +23,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal bool HasTacticalProfiles {get;}
     internal int GroundCapacity {get;}
     internal bool SimultaneousGroundMovement {get;}
+    internal bool SimultaneousCombat {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -49,6 +50,9 @@ internal sealed class SuefMilitaryUnitPolicy
             throw new ArgumentException("Expanded ground capacity requires an explicit tactical catalogue and a bounded value.");
         if(simultaneousGroundMovement && (!HasTacticalProfiles || !groundEffortUnitsPerTurn.HasValue))
             throw new ArgumentException("Simultaneous ground movement requires an explicit mobile catalogue.");
+        if(simultaneousCombat && (!simultaneousGroundMovement || combat?.UseRuntimeDiplomacy!=true))
+            throw new ArgumentException("Simultaneous combat requires simultaneous movement and canonical diplomacy.");
+        SimultaneousCombat=simultaneousCombat;
         GroundCapacity=groundCapacity;
         SimultaneousGroundMovement=simultaneousGroundMovement;
         Definitions=Array.AsReadOnly(rows.OrderBy(d=>d.Id).Select(d=>d with {
@@ -283,6 +287,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(SimultaneousCombat)w.Write("GA-SUEF-SIMULTANEOUS-COMBAT-V1");
         if(SimultaneousGroundMovement)w.Write("GA-SUEF-SIMULTANEOUS-GROUND-V1");
         if(GroundCapacity>1){w.Write("GA-SUEF-GROUND-CAPACITY-V1");w.Write(GroundCapacity);}
         if(HasTacticalProfiles)w.Write("GA-SUEF-TACTICAL-CATALOGUE-V1");
