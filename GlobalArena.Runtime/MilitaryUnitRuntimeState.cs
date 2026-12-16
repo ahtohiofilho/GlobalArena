@@ -10,6 +10,10 @@ public sealed class MilitaryUnitRuntimeState
 
     public StrategicCellId StrategicCellId { get; }
 
+    internal PhysicalWorkerId? Personnel {get;init;}
+    internal SuefIndustrialFamily? Family {get;init;}
+    internal PhysicalTacticalTileId? TacticalTile {get;init;}
+
     public MilitaryUnitRuntimeState(
         MilitaryUnitId id,
         CivilizationId owner,

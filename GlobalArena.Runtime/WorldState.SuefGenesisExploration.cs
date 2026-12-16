@@ -136,6 +136,7 @@ public sealed partial class WorldState
                 !published.SuefExploration!.Observations.Take(ending.SuefExploration!.Observations.Count)
                     .SequenceEqual(ending.SuefExploration.Observations) ||
                 !ReferenceEquals(published.EdgeTravels,ending.EdgeTravels) ||
+                !ReferenceEquals(published.Warfare,ending.Warfare) ||
                 !ReferenceEquals(published.Constructions,ending.Constructions) ||
                 !ReferenceEquals(published.ProductiveInfrastructure,ending.ProductiveInfrastructure) ||
                 published.Treasury.SuefIndustrialProjects.Count!=ending.Treasury.SuefIndustrialProjects.Count ||
@@ -313,6 +314,27 @@ public sealed partial class WorldState
 
         // Trusted local activity transition only: no change to occupation,
         // commodity, output quote, discovery or physical position.
+        internal void ApplyVerifiedMobilization(CivilizationId owner,PhysicalWorkerId id,PhysicalTacticalTileId node,SuefIndustrialFamily family)
+        {
+            var worker=Current.Workers.Workers.SingleOrDefault(w=>w.Id==id);
+            if(worker is null || worker.Owner!=owner || worker.TacticalTileId!=node || Scout(owner,id).Position!=node ||
+                Current.EdgeTravels.Pending.Any(p=>p.Worker==id) ||
+                worker.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
+                !SuefIndustrialFamilies.IsMilitary(family) || Current.Warfare.Units.Any(u=>u.TacticalTile==node))
+                throw new InvalidOperationException("Mobilization requires an available resident and unoccupied military site.");
+            ulong next=checked(Current.Warfare.Units.Select(u=>u.Id.Value).DefaultIfEmpty(0UL).Max()+1UL);
+            var unit=new MilitaryUnitRuntimeState(new MilitaryUnitId(next),owner,worker.CellId)
+                {Personnel=id,Family=family,TacticalTile=node};
+            var updated=worker.WithTacticalLocationAndActivity(node,worker.CellId,PhysicalWorkerActivity.Military);
+            var census=new PhysicalWorkerRuntimeState(Current.Workers.Workers.Select(w=>w.Id==id?updated:w),true,true);
+            Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
+                new WarfareRuntimeState(Current.Warfare.Units.Append(unit)),census,Current.Transport,Current.Treasury,
+                Current.CityResidences,Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,
+                Current.ProductiveInfrastructure,Current.PurchasedDemography,Current.HumanEfficiency,
+                Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
+        }
+
         internal void ApplyVerifiedLocalActivity(CivilizationId owner,PhysicalWorkerId id,
             PhysicalTacticalTileId node,PhysicalWorkerActivity activity)
         {
@@ -434,6 +456,8 @@ public sealed partial class WorldState
         // edge as the scout, no observation or movement until arrival.
         internal (int Effort,PhysicalTacticalEdgeId Edge) QuoteTimedStep(SuefFounderStep step)
         {
+            if(Current.Warfare.Units.Any(u=>u.Personnel==step.Worker))
+                throw new InvalidOperationException("Mobilized units require their own tactical movement policy.");
             var scout=Scout(step.Owner,step.Worker);
             var effort=scout.Position==step.Origin?scout.KnownStepEffort(step.Origin,step.Target):null;
             if (!effort.HasValue || _geography.Surface.SurfaceAt(step.Target.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)

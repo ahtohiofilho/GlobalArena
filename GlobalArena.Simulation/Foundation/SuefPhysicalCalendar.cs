@@ -20,7 +20,7 @@ internal sealed record SuefPhysicalCalendarPolicy(uint EffortUnitsPerTurn)
 
 // Local whole-turn activity change. No caller-provided production quote.
 internal sealed record SuefLocalActivityOrder(CivilizationId Owner,PhysicalWorkerId Worker,
-    PhysicalTacticalTileId Node,PhysicalWorkerActivity Activity);
+    PhysicalTacticalTileId Node,PhysicalWorkerActivity Activity,SuefIndustrialFamily? MilitaryFamily=null);
 
 // Explicit primary intent, no quoted yield or automatic economic ranking.
 internal sealed record SuefLocalOccupationOrder(CivilizationId Owner,PhysicalWorkerId Worker,
@@ -183,7 +183,19 @@ internal sealed class SuefPhysicalCalendar
                 (construction?.Any(a=>a.Worker==o.Worker) ?? false) || productiveWork.Any(a=>a.Worker==o.Worker)))
             throw new ArgumentException("Conflicting local activity orders.",nameof(activityOrders));
         foreach(var order in local.OrderBy(o=>o.Worker.Value))
-            fork.ApplyVerifiedLocalActivity(order.Owner,order.Worker,order.Node,order.Activity);
+        {
+            if(order.MilitaryFamily is { } family)
+            {
+                if(order.Activity!=PhysicalWorkerActivity.Military ||
+                    fundingProvider?.MobilizationCapitalMicro is not { } reference ||
+                    !SuefIndustrialFamilies.IsMilitary(family) ||
+                    !SuefMilitaryIndustry.Read(beginning.Treasury,order.Owner).Any(r=>r.Node==order.Node &&
+                        r.Family==family && r.SurvivingMoneyMicro>=reference))
+                    throw new InvalidOperationException("Mobilization requires commissioned opening military capability at the worker site.");
+                fork.ApplyVerifiedMobilization(order.Owner,order.Worker,order.Node,family);
+            }
+            else fork.ApplyVerifiedLocalActivity(order.Owner,order.Worker,order.Node,order.Activity);
+        }
         var occupations=occupationOrders ?? Array.Empty<SuefLocalOccupationOrder>();
         if(occupations.Any(o=>o is null) || occupations.Select(o=>o.Worker).Distinct().Count()!=occupations.Count ||
             occupations.Any(o=>!o.Worker.IsValid || !o.Commodity.IsValid ||

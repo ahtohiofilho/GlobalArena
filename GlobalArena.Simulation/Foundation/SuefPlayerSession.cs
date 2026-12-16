@@ -881,9 +881,24 @@ internal sealed class SuefPlayerSession
         IEnumerable<SuefIndustrialFundingOrder> funding,IEnumerable<SuefIndustrialWorkOrder> work)
         =>AdvanceWithConstructionOrders(_electricalFunding,_electricalWork,funding,work);
 
+    internal IReadOnlyList<MilitaryUnitRuntimeState> OwnMilitaryUnits()
+    {
+        RequireOpening();return Array.AsReadOnly(_opening.Warfare.Units.Where(u=>u.Owner==Owner && u.Personnel.HasValue).ToArray());
+    }
+    internal SuefAiGrowthTurnReceipt AdvanceWithMobilization(PhysicalWorkerId worker,SuefIndustrialFamily family)
+    {
+        RequireOpening();
+        var person=_opening.Workers.Workers.SingleOrDefault(w=>w.Id==worker && w.Owner==Owner);
+        if(person?.TacticalTileId is not { } node || !SuefIndustrialFamilies.IsMilitary(family))
+            throw new ArgumentException("Require own resident and military family.");
+        return AdvanceWithConstructionOrders(_electricalFunding,_electricalWork,Array.Empty<SuefIndustrialFundingOrder>(),
+            Array.Empty<SuefIndustrialWorkOrder>(),new SuefLocalActivityOrder(Owner,worker,node,PhysicalWorkerActivity.Military,family));
+    }
+
     private SuefAiGrowthTurnReceipt AdvanceWithConstructionOrders(
         IEnumerable<SuefElectricalFundingOrder> funding,IEnumerable<SuefElectricalWorkOrder> work,
-        IEnumerable<SuefIndustrialFundingOrder> industrialFunding,IEnumerable<SuefIndustrialWorkOrder> industrialWork)
+        IEnumerable<SuefIndustrialFundingOrder> industrialFunding,IEnumerable<SuefIndustrialWorkOrder> industrialWork,
+        SuefLocalActivityOrder? mobilization=null)
     {
         ArgumentNullException.ThrowIfNull(funding);ArgumentNullException.ThrowIfNull(work);
         RequireOpening();
@@ -905,7 +920,8 @@ internal sealed class SuefPlayerSession
             energyWork.Any(o=>o is null || !_opening.Workers.Workers.Any(w=>w.Id==o.Worker && w.Owner==Owner)))
             throw new ArgumentException("Electrical player orders must belong to the human owner.");
         RequireOpening();
-        var result=_demography.Advance(_ai,_moves,funding:_groundFunding,construction:ResolveGroundWork(),productiveFunding:_productiveFunding,
+        var result=_demography.Advance(_ai,_moves,funding:_groundFunding,construction:ResolveGroundWork(),
+            activityOrders:mobilization is null?null:new[]{mobilization},productiveFunding:_productiveFunding,
             productiveConstruction:ResolveProductiveWork(),occupationOrders:_production,
             expansion:_expansion,expansionCommitment:_expansionCommitment,
             expansionRoster:_expansionRoster,expansionSchedule:_expansionSchedule,
