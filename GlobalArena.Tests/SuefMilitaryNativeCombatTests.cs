@@ -94,7 +94,7 @@ public sealed class SuefMilitaryNativeCombatTests
             var orders=members.Take(2).Select(u=>new SuefMilitaryMoveOrder(owners[0],u.Id,origin,neighbor)).ToArray();
             var advanced=formation.Advance(moves,militaryMoves:orders);
             Assert.Equal(2,advanced.State.Warfare.Units.Count(u=>u.IsActiveSuefUnit && u.TacticalTile==neighbor));
-            Assert.Single(advanced.State.Warfare.Units.Where(u=>u.IsActiveSuefUnit && u.TacticalTile==origin));
+            Assert.Single(advanced.State.Warfare.Units,u=>u.IsActiveSuefUnit && u.TacticalTile==origin);
             Assert.Equal(2,Assert.Single(SuefMilitaryTerritorialControl.Read(advanced.State),c=>c.Tile==neighbor).GarrisonIds.Count);
             foreach(var member in members)
                 Assert.Equal(500_000UL,advanced.Witness.MilitaryDemand.Where(d=>d.Unit==member.Id)
