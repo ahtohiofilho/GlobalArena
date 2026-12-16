@@ -33,6 +33,7 @@ public sealed record CivilizationCashAccount(
     public BigInteger TotalNavalFareDebitsScaled { get; init; }
     public BigInteger TotalDemographicPurchaseDebitsScaled { get; init; }
     public BigInteger TotalSuefMaintenanceDebitsScaled { get; init; }
+    public BigInteger TotalSuefMilitaryPurchaseDebitsScaled { get; init; }
 }
 
 /// <summary>
@@ -218,6 +219,16 @@ public sealed class CivilizationTreasuryRuntimeState
         return new(this,next,LastSettledEconomicCycleOrdinal,LastSettledCargoUnitCode!,LastSettledFreightQuotes.ToArray());
     }
 
+    internal CivilizationTreasuryRuntimeState DebitVerifiedSuefMilitaryPurchase(CivilizationId owner,ulong moneyMicro)
+    {
+        var amount=GlobalArenaMoneyScale.FromMoneyMicro(moneyMicro);
+        if(!HasClosedEconomicCycle || moneyMicro==0UL || Get(owner).CashScaled<amount)
+            throw new InvalidOperationException("Military purchase requires earned available cash.");
+        var next=Accounts.Select(a=>a.Civilization!=owner?a:a with {
+            CashScaled=a.CashScaled-amount,TotalSuefMilitaryPurchaseDebitsScaled=a.TotalSuefMilitaryPurchaseDebitsScaled+amount}).ToArray();
+        return new(this,next,LastSettledEconomicCycleOrdinal,LastSettledCargoUnitCode!,LastSettledFreightQuotes.ToArray());
+    }
+
     public CivilizationTreasuryRuntimeState DebitConstruction(
         CivilizationId civilization, ulong moneyMicro)
     {
@@ -393,7 +404,7 @@ public sealed class CivilizationTreasuryRuntimeState
             creditsScaled.Count!=Accounts.Count || Accounts.Any(a=>
                 !creditsScaled.TryGetValue(a.Civilization,out var credit) || credit.Sign<0 ||
                 a.CashScaled+a.TotalInfrastructureInvestmentScaled+a.TotalDemographicPurchaseDebitsScaled+
-                    a.TotalSuefMaintenanceDebitsScaled!=a.TotalSettledEconomicIncomeScaled) ||
+                    a.TotalSuefMaintenanceDebitsScaled+a.TotalSuefMilitaryPurchaseDebitsScaled!=a.TotalSettledEconomicIncomeScaled) ||
             (LastSuefMaintenanceSettlementCycleOrdinal is { } prior && prior!=LastSettledEconomicCycleOrdinal))
             throw new InvalidOperationException("SUEF next close requires consecutive verified credits and unchanged cargo.");
         return new(this,ApplyVerifiedCredits(creditsScaled),ordinal,cargoUnitCode,

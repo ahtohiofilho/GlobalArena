@@ -34,7 +34,7 @@ internal sealed record SuefNewGameRules(SuefPhysicalCalendarPolicy Time,
     internal ulong? IndustrialWorkMoneyMicro { get; init; }
     internal SuefIndustrialMaintenancePolicy? IndustrialMaintenance { get; init; }
     internal SuefIndustrialEffectsPolicy? IndustrialEffects { get; init; }
-    internal ulong? MobilizationCapitalMicro {get;init;}
+    internal SuefMilitaryUnitPolicy? MilitaryUnits {get;init;}
 }
 
 // Trusted composition result only. A presentation consumer receives Player,
@@ -133,7 +133,7 @@ internal static class SuefNewGame
             localNutritionAllocationBudget:rules.LocalNutritionAllocationBudget,
             territorialProduction:rules.TerritorialProduction,electrical:rules.Electrical,
             industrialWorkMoneyMicro:rules.IndustrialWorkMoneyMicro,industrialMaintenance:rules.IndustrialMaintenance,
-            industrialEffects:rules.IndustrialEffects,mobilizationCapitalMicro:rules.MobilizationCapitalMicro);
+            industrialEffects:rules.IndustrialEffects,militaryUnits:rules.MilitaryUnits);
         return (genesis,provider);
     }
 

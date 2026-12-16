@@ -1347,6 +1347,7 @@ public sealed partial class WorldState
                     account.TotalInfrastructureInvestmentScaled.Sign < 0 ||
                     account.TotalSettledEconomicIncomeScaled.Sign < 0 ||
                     account.TotalSuefMaintenanceDebitsScaled.Sign < 0 ||
+                     account.TotalSuefMilitaryPurchaseDebitsScaled.Sign < 0 ||
                     (!account.TotalSuefMaintenanceDebitsScaled.IsZero && !treasury.LastSuefMaintenanceSettlementCycleOrdinal.HasValue)))
                 throw new InvalidOperationException(
                     "Authoritative treasury must match all real civilization " +
@@ -1377,7 +1378,7 @@ public sealed partial class WorldState
                         treasury.LastNavalSettlementCycleOrdinal.HasValue || treasury.LocalPriceHistory is not null ||
                         treasury.Accounts.Any(a=>a.TotalDemographicPurchaseDebitsScaled.Sign<0 ||
                             a.CashScaled+a.TotalInfrastructureInvestmentScaled+a.TotalDemographicPurchaseDebitsScaled+
-                                a.TotalSuefMaintenanceDebitsScaled!=a.TotalSettledEconomicIncomeScaled)
+                                a.TotalSuefMaintenanceDebitsScaled+a.TotalSuefMilitaryPurchaseDebitsScaled!=a.TotalSettledEconomicIncomeScaled)
                     : !transport.IsInitialized) ||
                 string.IsNullOrWhiteSpace(treasury.LastSettledCargoUnitCode) ||
                 quotes.Count != known.Count ||
@@ -1552,20 +1553,17 @@ public sealed partial class WorldState
                     "Hashed physical transport references a foreign civilization.");
         }
 
-        var tacticalUnits=warfare.Units.Where(u=>u.Personnel.HasValue || u.Family.HasValue || u.TacticalTile.HasValue).ToArray();
-        if(tacticalUnits.Length!=0)
-        {
-            var census=workers.Workers.ToDictionary(w=>w.Id);
-            if(worldBinding?.IsSuefWorld!=true ||
-                tacticalUnits.Any(u=>u.Personnel is not { } person || u.Family is not { } family ||
-                    !SuefIndustrialFamilies.IsMilitary(family) || !u.TacticalTile.HasValue ||
-                    !census.TryGetValue(person,out var w) || w.Owner!=u.Owner ||
-                    w.Activity!=PhysicalWorkerActivity.Military || w.TacticalTileId!=u.TacticalTile ||
-                    w.CellId!=u.StrategicCellId) ||
-                tacticalUnits.Select(u=>u.Personnel).Distinct().Count()!=tacticalUnits.Length ||
-                tacticalUnits.Select(u=>u.TacticalTile).Distinct().Count()!=tacticalUnits.Length)
-                throw new InvalidOperationException("Require unique tactical military units backed by real personnel.");
-        }
+        var tacticalUnits=warfare.Units.Where(u=>u.UnitType!=0U || u.Family.HasValue || u.TacticalTile.HasValue || u.AcquisitionMoneyMicro!=0UL).ToArray();
+        if(tacticalUnits.Length!=0 && (worldBinding?.IsSuefWorld!=true ||
+            tacticalUnits.Any(u=>u.UnitType==0U || u.Family is not { } f || !SuefIndustrialFamilies.IsMilitary(f) ||
+                u.TacticalTile is not { } t || !t.IsValid || t.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
+                t.FineStrategicCellId.Value>t.FineGoldbergParameters.StrategicCellCount || u.AcquisitionMoneyMicro==0UL) ||
+            tacticalUnits.Select(u=>u.TacticalTile).Distinct().Count()!=tacticalUnits.Length))
+            throw new InvalidOperationException("Invalid independent SUEF military unit.");
+        foreach(var a in treasury.Accounts)
+            if(a.TotalSuefMilitaryPurchaseDebitsScaled!=tacticalUnits.Where(u=>u.Owner==a.Civilization)
+                .Aggregate(System.Numerics.BigInteger.Zero,(sum,u)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(u.AcquisitionMoneyMicro)))
+                throw new InvalidOperationException("Military purchases must reconcile with acquired units.");
         foreach (var unit in
             warfare.Units)
         {

@@ -169,8 +169,7 @@ internal sealed class SuefFirstEconomicPublication
         writer.Write(witness.ActivityOrders.Count);
         foreach(var order in witness.ActivityOrders)
         { writer.Write(order.Owner.Value); writer.Write(order.Worker.Value);
-          writer.Write(order.Node.FineStrategicCellId.Value); writer.Write((uint)order.Activity);
-          if(effectiveProvider.MobilizationCapitalMicro.HasValue)writer.Write((uint)(order.MilitaryFamily??0)); }
+          writer.Write(order.Node.FineStrategicCellId.Value); writer.Write((uint)order.Activity); }
         writer.Write(witness.ProductiveFunding.Count);
         foreach(var order in witness.ProductiveFunding)
         { writer.Write(order.Investor.Value); writer.Write(order.Target.Node.FineStrategicCellId.Value);
@@ -255,6 +254,7 @@ internal sealed class SuefFirstEconomicPublication
         if(witness.Electrical is { } electrical)writer.Write(electrical.Digest());
         if(witness.Provider.IndustrialWorkMoneyMicro.HasValue)
             SuefIndustrialOrderEncoding.Write(writer,witness.IndustrialFunding,witness.IndustrialWork);
+        if(effectiveProvider.MilitaryUnits is not null)SuefMilitaryUnitPolicy.WriteOrders(writer,witness.MilitaryPurchases);
         writer.Flush();
         return Convert.ToHexString(SHA256.HashData(stream.ToArray()));
     }
