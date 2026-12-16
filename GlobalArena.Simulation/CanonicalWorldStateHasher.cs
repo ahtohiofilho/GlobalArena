@@ -75,6 +75,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint SuefMaintenanceSettlementFormatVersion = 58U;
     public const uint SuefSignedMaintenanceSettlementFormatVersion = 59U;
     public const uint SuefElectricalCapitalFormatVersion = 60U;
+    public const uint SuefIndustrialCapitalFormatVersion = 61U;
 
     private static readonly byte[] Magic =
     {
@@ -186,6 +187,8 @@ public sealed class CanonicalWorldStateHasher
             wireVersion = SuefSignedMaintenanceSettlementFormatVersion;
         if(worldState.Treasury.SuefElectricalProjects.Count!=0)
             wireVersion = SuefElectricalCapitalFormatVersion;
+        if(worldState.Treasury.SuefIndustrialProjects.Count!=0)
+            wireVersion = SuefIndustrialCapitalFormatVersion;
         using var hash = new BufferedCanonicalHash();
 
         hash.AppendData(
@@ -632,7 +635,7 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt32(hash, checked((uint)project.Edge.FineGoldbergParameters.M));
                 AppendUInt32(hash, checked((uint)project.Edge.FineGoldbergParameters.N));
                 AppendUInt64(hash, project.Edge.FineStrategicEdgeId.Value);
-                if (wireVersion is SuefRiverBankConstructionFormatVersion or SuefProductiveConstructionFormatVersion or SuefNutritionFormatVersion or SuefCapitalTrackingFormatVersion or SuefMaintenanceSettlementFormatVersion or SuefSignedMaintenanceSettlementFormatVersion or SuefElectricalCapitalFormatVersion)
+                if (wireVersion is SuefRiverBankConstructionFormatVersion or SuefProductiveConstructionFormatVersion or SuefNutritionFormatVersion or SuefCapitalTrackingFormatVersion or SuefMaintenanceSettlementFormatVersion or SuefSignedMaintenanceSettlementFormatVersion or SuefElectricalCapitalFormatVersion or SuefIndustrialCapitalFormatVersion)
                     AppendUInt64(hash,project.SuefRiverBank?.Value ?? 0UL);
                 AppendUInt64(hash, project.Investor.Value);
                 AppendUInt64(hash, project.FundedMoneyMicro);
@@ -1039,13 +1042,13 @@ public sealed class CanonicalWorldStateHasher
             foreach(var account in worldState.Treasury.Accounts)
             {
                 AppendUInt64(hash,account.Civilization.Value);
-                if(wireVersion is SuefSignedMaintenanceSettlementFormatVersion or SuefElectricalCapitalFormatVersion)
+                if(wireVersion is SuefSignedMaintenanceSettlementFormatVersion or SuefElectricalCapitalFormatVersion or SuefIndustrialCapitalFormatVersion)
                 {
                     AppendUInt32(hash,account.CashScaled.Sign<0?1U:0U);
                     AppendNonnegativeBigInteger(hash,BigInteger.Abs(account.CashScaled));
                 }
                 else AppendNonnegativeBigInteger(hash,account.CashScaled);
-                if (worldState.Constructions.IsInitialized || worldState.PurchasedDemography.IsInitialized || worldState.Treasury.SuefElectricalProjects.Count!=0)
+                if (worldState.Constructions.IsInitialized || worldState.PurchasedDemography.IsInitialized || worldState.Treasury.SuefElectricalProjects.Count!=0 || worldState.Treasury.SuefIndustrialProjects.Count!=0)
                 {
                     AppendNonnegativeBigInteger(hash,account.TotalInfrastructureInvestmentScaled);
                     AppendNonnegativeBigInteger(hash,account.TotalSettledEconomicIncomeScaled);
@@ -1102,6 +1105,20 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt64(hash,p.Node?.FineStrategicCellId.Value??0UL);
                 AppendUInt64(hash,p.Edge?.FineStrategicEdgeId.Value??0UL);
                 AppendUInt32(hash,p.Family);AppendUInt64(hash,p.FundedMoneyMicro);
+                AppendUInt64(hash,p.RequiredWorkMicro);AppendUInt64(hash,p.CompletedWorkMicro);
+                AppendUInt32(hash,p.Activated?1U:0U);
+            }
+        }
+
+        if(worldState.Treasury.SuefIndustrialProjects.Count!=0)
+        {
+            AppendUInt32(hash,78U);
+            AppendUInt32(hash,checked((uint)worldState.Treasury.SuefIndustrialProjects.Count));
+            foreach(var p in worldState.Treasury.SuefIndustrialProjects)
+            {
+                AppendUInt64(hash,p.Owner.Value);AppendUInt64(hash,p.Id);
+                AppendUInt64(hash,p.Node.FineStrategicCellId.Value);
+                AppendUInt32(hash,(uint)p.Family);AppendUInt64(hash,p.FundedMoneyMicro);
                 AppendUInt64(hash,p.RequiredWorkMicro);AppendUInt64(hash,p.CompletedWorkMicro);
                 AppendUInt32(hash,p.Activated?1U:0U);
             }
