@@ -1553,12 +1553,14 @@ public sealed partial class WorldState
                     "Hashed physical transport references a foreign civilization.");
         }
 
-        var tacticalUnits=warfare.Units.Where(u=>u.UnitType!=0U || u.Family.HasValue || u.TacticalTile.HasValue || u.AcquisitionMoneyMicro!=0UL).ToArray();
+        var tacticalUnits=warfare.Units.Where(u=>u.UnitType!=0U || u.Family.HasValue || u.TacticalTile.HasValue || u.AcquisitionMoneyMicro!=0UL || u.IntegrityMicro!=MilitaryUnitRuntimeState.FullIntegrityMicro || !u.IntegrityResidual.IsZero).ToArray();
         if(tacticalUnits.Length!=0 && (worldBinding?.IsSuefWorld!=true ||
             tacticalUnits.Any(u=>u.UnitType==0U || u.Family is not { } f || !SuefIndustrialFamilies.IsMilitary(f) ||
                 u.TacticalTile is not { } t || !t.IsValid || t.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
-                t.FineStrategicCellId.Value>t.FineGoldbergParameters.StrategicCellCount || u.AcquisitionMoneyMicro==0UL) ||
-            tacticalUnits.Select(u=>u.TacticalTile).Distinct().Count()!=tacticalUnits.Length))
+                t.FineStrategicCellId.Value>t.FineGoldbergParameters.StrategicCellCount || u.AcquisitionMoneyMicro==0UL ||
+                u.IntegrityMicro>MilitaryUnitRuntimeState.FullIntegrityMicro || u.IntegrityResidual.Sign<0 ||
+                (u.IntegrityMicro==0UL && !u.IntegrityResidual.IsZero)) ||
+            tacticalUnits.Where(u=>u.IsActiveSuefUnit).Select(u=>u.TacticalTile).Distinct().Count()!=tacticalUnits.Count(u=>u.IsActiveSuefUnit)))
             throw new InvalidOperationException("Invalid independent SUEF military unit.");
         foreach(var a in treasury.Accounts)
             if(a.TotalSuefMilitaryPurchaseDebitsScaled!=tacticalUnits.Where(u=>u.Owner==a.Civilization)

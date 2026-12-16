@@ -883,7 +883,7 @@ internal sealed class SuefPlayerSession
 
     internal IReadOnlyList<MilitaryUnitRuntimeState> OwnMilitaryUnits()
     {
-        RequireOpening();return Array.AsReadOnly(_opening.Warfare.Units.Where(u=>u.Owner==Owner && u.UnitType!=0U).ToArray());
+        RequireOpening();return Array.AsReadOnly(_opening.Warfare.Units.Where(u=>u.Owner==Owner && u.IsActiveSuefUnit).ToArray());
     }
 
     internal SuefAiGrowthTurnReceipt AdvanceWithMilitaryPurchase(PhysicalTacticalTileId node,StrategicCellId province,uint type)
