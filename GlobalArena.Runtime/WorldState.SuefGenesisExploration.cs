@@ -340,11 +340,22 @@ public sealed partial class WorldState
         internal (int Effort,MilitaryUnitRuntimeState Moved) ApplyVerifiedMilitaryMove(
             CivilizationId owner,MilitaryUnitId id,PhysicalTacticalTileId origin,PhysicalTacticalTileId target,int groundCapacity=1)
         {
+            var step=PreviewVerifiedMilitaryMove(owner,id,origin,target);
+            if(!WarfareRuntimeState.CanAdmitTacticalSlot(Current.Warfare.Units.Where(u=>u.TacticalTile==target),owner,step.Moved.Family,groundCapacity))
+                throw new InvalidOperationException("Require compatible distinct target with free capacity.");
+            PublishVerifiedMilitaryMoves(new[]{step.Moved},groundCapacity);
+            return step;
+        }
+
+        // Preview reads one common physical opening, without any occupancy
+        // decision or mutation. The simulation admits the batch separately.
+        internal (int Effort,MilitaryUnitRuntimeState Moved) PreviewVerifiedMilitaryMove(
+            CivilizationId owner,MilitaryUnitId id,PhysicalTacticalTileId origin,PhysicalTacticalTileId target)
+        {
             var unit=Current.Warfare.Units.SingleOrDefault(u=>u.Id==id);
             if(unit is null || !unit.IsActiveSuefUnit || unit.Owner!=owner || unit.TacticalTile!=origin ||
-                unit.Family is not (SuefIndustrialFamily.Infantry or SuefIndustrialFamily.HeavyLand) ||
-                target==origin || !WarfareRuntimeState.CanAdmitTacticalSlot(Current.Warfare.Units.Where(u=>u.TacticalTile==target),owner,unit.Family,groundCapacity))
-                throw new InvalidOperationException("Require own active land unit and compatible distinct target with free capacity.");
+                !WarfareRuntimeState.IsGroundFamily(unit.Family) || target==origin)
+                throw new InvalidOperationException("Require own active land unit and distinct target.");
             var crossing=KnownLand(owner).Crossings.SingleOrDefault(c=>(c.A==origin && c.B==target)||(c.B==origin && c.A==target));
             if(!crossing.Edge.IsValid)
                 throw new InvalidOperationException("Military movement requires a revealed adjacent land crossing.");
@@ -367,12 +378,35 @@ public sealed partial class WorldState
             }
             if(effort is not >0)throw new InvalidOperationException("Missing positive land crossing effort.");
             var moved=unit.WithVerifiedPosition(target,RegionAfterKnownStep(unit.StrategicCellId,target.FineStrategicCellId));
+            return (effort.Value,moved);
+        }
+
+        // Trusted preview results, published atomically so a valid swap or
+        // rotation never creates an invalid intermediate occupancy.
+        internal void PublishVerifiedMilitaryMoves(IReadOnlyList<MilitaryUnitRuntimeState> moves,int groundCapacity)
+        {
+            if(moves.Count==0)return;
+            var byId=moves.ToDictionary(u=>u.Id);
+            var opening=Current.Warfare.Units.ToDictionary(u=>u.Id);
+            foreach(var moved in moves)
+            {
+                if(!opening.TryGetValue(moved.Id,out var before) ||
+                    !MilitaryUnitRuntimeState.MatchesVerifiedRelocation(before,moved) ||
+                    !before.TacticalTile.HasValue || !moved.TacticalTile.HasValue)
+                    throw new InvalidOperationException("Require verified relocation of an opening unit.");
+                var expected=PreviewVerifiedMilitaryMove(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved;
+                if(expected.StrategicCellId!=moved.StrategicCellId)
+                    throw new InvalidOperationException("Military relocation province differs from verified crossing.");
+            }
+            var next=Current.Warfare.Units.Select(u=>byId.GetValueOrDefault(u.Id,u)).ToArray();
+            if(next.Where(u=>u.IsActiveSuefUnit).GroupBy(u=>u.TacticalTile)
+                .Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,groundCapacity)))
+                throw new InvalidOperationException("Resolved military movement exceeds compatible occupancy.");
             Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
-                new WarfareRuntimeState(Current.Warfare.Units.Select(u=>u.Id==id?moved:u)),Current.Workers,Current.Transport,Current.Treasury,
+                new WarfareRuntimeState(next),Current.Workers,Current.Transport,Current.Treasury,
                 Current.CityResidences,Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,
                 Current.PurchasedDemography,Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
-            return (effort.Value,moved);
         }
 
         // Trusted simulation supplies a validated declaration result, not
