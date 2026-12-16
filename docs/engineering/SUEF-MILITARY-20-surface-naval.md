@@ -1,0 +1,14 @@
+# MILITARY-20 — Permanent surface ships and transport interception
+
+Base #1456 homologated at 5c5bf6dd4f2c81ba93ab39a67a30e93744ffe0a0 with four successful workflows.
+
+## Native contract
+Opt-in surface naval mode requires persistent maritime movement, simultaneous combat and the existing range contract. A naval catalogue entry must use the SurfaceNaval profile and commissioned surviving naval industry. Purchase at a known shipyard land site requires a surviving own port on an adjacent known ocean crossing and a compatible water slot; choose the first eligible ocean tile in canonical order. The usual purchase debit and permanent unit identity apply. The ship occupies the water tile, has a land supply anchor, and cannot land. Its movement duration uses catalogue Mobility, not the port-quality duration of temporary transports. No extra unit attribute, ship-specific HP ledger or new physical map.
+
+Ships and embarked passengers share the surface occupancy contract. Existing same-owner capacity and deterministic simultaneous blocking apply. Surface ships can engage hostile ships or embarked passengers on a known adjacent ocean crossing when their target mask permits surface naval targets. Passengers have no outgoing fire at sea. Existing attack/protection/integrity damage is simultaneous, including movement contacts between at-sea participants. No land terrain cover at sea; no cross-domain shore fire, automatic advance after naval victory or opposed amphibious landing. The direct coastal shortcut is disabled in this mode so transports must occupy real sea tiles between embarkation and landing.
+
+## Economy and replay
+Permanent ships use ordinary military commodity demand at their launch port, as with the preceding provisional transport contract. This is a procurement anchor, not modeled sea delivery; no distance cost or blockade is implemented. Same policy identity and command archive architecture; optional mode marker changes policy digest. Existing maritime hash format 66 includes the ship's anchor metadata, catalogue and family distinguish permanent ships from temporary passenger transports. The old opt-out contract remains available.
+
+## Verification and limitations
+Focused tests: native shipyard commissioning, purchase debit, water deployment, movement, no land movement, supply anchor, replay and old coastal modes; pure simultaneous surface combat, one-way interception, domain rejection, compatible occupancy and contact order invariance. Native two-owner naval engagement scenario is not included in this increment; interception is covered at combat and movement resolver boundaries. Naval range currently admits only adjacent ocean tiles even if catalogue Range exceeds one; longer naval range and visibility require subsequent integration. No naval exploration, empty transport persistence after landing, blockade, supply rerouting, submarines, air operations, UI or final balance. No local compile, full suite or merge.
