@@ -144,9 +144,10 @@ internal static class SuefEconomicReplayArchive
         var accepted=session.Accepted; RequireCount(accepted.Count);
         int total=0;
         foreach(var row in accepted)
-        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count+row.Witness.Construction.Count+row.Witness.ServiceOrders.Count+row.Witness.ActivityOrders.Count+row.Witness.ProductiveFunding.Count+row.Witness.ProductiveConstruction.Count+row.Witness.OccupationOrders.Count+row.Witness.GrowthOrders.Count); RequireCount(total); }
+        { total=checked(total+row.Witness.Commands.Count+row.Witness.Funding.Count+row.Witness.Construction.Count+row.Witness.ServiceOrders.Count+row.Witness.ActivityOrders.Count+row.Witness.ProductiveFunding.Count+row.Witness.ProductiveConstruction.Count+row.Witness.OccupationOrders.Count+row.Witness.GrowthOrders.Count+row.Witness.ElectricalFunding.Count+row.Witness.ElectricalWork.Count); RequireCount(total); }
         using var w=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
-        w.Write(Magic); w.Write(FormatVersion); w.Write(session.PolicyDigest());
+        bool manualEnergy=session.CurrentProvider.Electrical?.ManualOrders==true;
+        w.Write(Magic); w.Write(manualEnergy?25U:FormatVersion); w.Write(session.PolicyDigest());
         w.Write(checked((int)opening.Length)); w.Write(opening.ToArray());
         w.Write(accepted.Count);
         foreach(var row in accepted)
@@ -187,6 +188,7 @@ internal static class SuefEconomicReplayArchive
               w.Write((uint)order.Occupation); w.Write(order.Commodity.Value); }
             w.Write(row.Witness.GrowthOrders.Count);
             foreach(var order in row.Witness.GrowthOrders) { w.Write(order.Owner.Value); w.Write(order.Quantity); }
+            if(manualEnergy)SuefElectricalOrderEncoding.Write(w,row.Witness.ElectricalFunding,row.Witness.ElectricalWork);
             w.Write(row.Witness.ReassessActive);
             WriteHash(w,row.Hash);
         }
@@ -202,7 +204,8 @@ internal static class SuefEconomicReplayArchive
         using var r=new BinaryReader(source,Encoding.UTF8,leaveOpen:true);
         try
         {
-            if (!Exact(r,Magic.Length).SequenceEqual(Magic) || r.ReadUInt32()!=FormatVersion ||
+            bool manualEnergy=provider.Electrical?.ManualOrders==true;
+            if (!Exact(r,Magic.Length).SequenceEqual(Magic) || r.ReadUInt32()!=(manualEnergy?25U:FormatVersion) ||
                 !Exact(r,32).SequenceEqual(PolicyDigest(time,provider,settlement,cycle)))
                 throw new InvalidDataException("Economic archive format or fixed policy mismatch.");
             int length=r.ReadInt32();
@@ -266,10 +269,15 @@ internal static class SuefEconomicReplayArchive
                 int growthCount=r.ReadInt32(); RequireCount(growthCount); total=checked(total+growthCount); RequireCount(total);
                 var growthOrders=new SuefGrowthPurchaseOrder[growthCount];
                 for(int j=0;j<growthCount;j++) growthOrders[j]=new(new CivilizationId(r.ReadUInt64()),r.ReadUInt64());
+                var energyFunding=Array.Empty<SuefElectricalFundingOrder>();
+                var energyWork=Array.Empty<SuefElectricalWorkOrder>();
+                if(manualEnergy)
+                    (energyFunding,energyWork)=SuefElectricalOrderEncoding.Read(r,geography.PhysicalIdentity.PhysicalParameters,
+                        rowCount=>{RequireCount(rowCount);total=checked(total+rowCount);RequireCount(total);});
                 byte trigger=r.ReadByte();
                 if(trigger>1) throw new InvalidDataException("Invalid active reassessment trigger.");
                 var expected=ReadHash(r);
-                if (result.Advance(steps,funding,assignments,changes,local,productive,productiveWork,occupations,trigger==1,growthOrders).Hash!=expected)
+                if (result.Advance(steps,funding,assignments,changes,local,productive,productiveWork,occupations,trigger==1,growthOrders,energyFunding,energyWork).Hash!=expected)
                     throw new InvalidDataException("Economic archive turn hash mismatch.");
             }
             if (new CanonicalWorldStateHasher().Compute(result.Current)!=ReadHash(r) || r.BaseStream.ReadByte()!=-1)

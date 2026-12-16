@@ -254,6 +254,18 @@ public sealed partial class WorldState
                 Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
         }
 
+        // Private calendar transition. The same canonical ledger and
+        // treasury invariant applies before and after each electrical order.
+        internal void ApplyVerifiedElectricalProjects(IReadOnlyList<SuefElectricalCapitalProject> projects)
+        {
+            var treasury=Current.Treasury.ApplyVerifiedSuefElectricalProjects(projects);
+            Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
+                Current.Workers,Current.Transport,treasury,Current.CityResidences,Current.EdgeTravels,
+                Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,Current.PurchasedDemography,
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
+        }
+
         internal void RecordVerifiedProductiveWork(ulong projectId,ulong workMicro)
         {
             if(!Current.Treasury.HasClosedEconomicCycle)

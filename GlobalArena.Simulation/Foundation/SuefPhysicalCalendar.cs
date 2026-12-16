@@ -51,6 +51,7 @@ internal sealed class SuefPhysicalCalendar
     internal FoundationTemporalEconomicTurnInputs Calendar { get; }
     internal FoundationPhysicalCommodityMarketInputs Market { get; }
     internal SuefInstalledDemand.Reading? InstalledDemand { get; }
+    internal FoundationElectricalInstallation? ElectricalInstallation { get; private init; }
 
     private SuefPhysicalCalendar(WorldState beginning,Session ending,SuefFounderStep[] commands,
         FoundationPersistentWorkerSlice[] timeline,SuefCalendarMotionEvent[] motionEvents,
@@ -95,7 +96,10 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
         IReadOnlySet<PhysicalTacticalTileId>? affectedNodes=null,SuefMarketSignals? marketSignals=null,
-        SuefFirstEconomicPublication? nutritionPrior=null)
+        SuefFirstEconomicPublication? nutritionPrior=null,
+        FoundationElectricalInstallation? electricalPrior=null,
+        IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
+        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -130,6 +134,26 @@ internal sealed class SuefPhysicalCalendar
         }
         // Match the native local-event whole-turn boundary: local activity
         // cannot share a worker's turn with travel or explicit construction.
+        var energyFunding=electricalFunding??Array.Empty<SuefElectricalFundingOrder>();
+        var energyWork=electricalWork??Array.Empty<SuefElectricalWorkOrder>();
+        if(energyWork.Any(o=>o is null || !o.Worker.IsValid) ||
+            energyWork.Select(o=>o.Worker).Distinct().Count()!=energyWork.Count ||
+            energyWork.Any(o=>construction?.Any(a=>a.Worker==o.Worker)==true ||
+                productiveConstruction?.Any(a=>a.Worker==o.Worker)==true ||
+                activityOrders?.Any(a=>a.Worker==o.Worker)==true || occupationOrders?.Any(a=>a.Worker==o.Worker)==true))
+            throw new ArgumentException("Conflicting electrical construction assignments.");
+        FoundationElectricalInstallation? electrical=null;
+        if(fundingProvider?.Electrical?.ManualOrders==true)
+        {
+            // Native close always supplies the accepted installation after
+            // genesis. Pure primary/growth previews without prior electrical
+            // evidence need no electrical work or dispatch.
+            if(electricalPrior is not null || beginning.Treasury.SuefElectricalProjects.Count==0 ||
+                energyFunding.Count!=0 || energyWork.Count!=0)
+                electrical=SuefElectricalConstructionCalendar.Reserve(fork,fundingProvider,electricalPrior,energyFunding);
+        }
+        else if(energyFunding.Count!=0 || energyWork.Count!=0)
+            throw new InvalidOperationException("Manual electrical orders are disabled.");
         var productiveWork=productiveConstruction ?? Array.Empty<FoundationProductiveWorkerAssignment>();
         if(productiveWork.Any(a=>a is null) || productiveWork.Select(a=>a.Worker).Distinct().Count()!=productiveWork.Count ||
             productiveWork.Any(a=>construction?.Any(b=>b is not null && b.Worker==a.Worker)==true))
@@ -256,6 +280,7 @@ internal sealed class SuefPhysicalCalendar
         SuefTerrestrialConstructionCalendar.Apply(fork,construction ??
             Array.Empty<FoundationConstructionWorkerAssignment>(),cursor,timeline);
         SuefTerrestrialConstructionCalendar.ApplyProductive(fork,productiveWork,cursor,timeline);
+        if(electrical is not null)electrical=SuefElectricalConstructionCalendar.Work(fork,electrical,energyWork,cursor,timeline);
         // Independent clocks, no global serial worker time. A pending
         // journey consumes all available time; only arrival resumes work.
         foreach(var worker in beginning.Workers.Workers)
@@ -275,6 +300,6 @@ internal sealed class SuefPhysicalCalendar
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");
-        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading);
+        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical};
     }
 }

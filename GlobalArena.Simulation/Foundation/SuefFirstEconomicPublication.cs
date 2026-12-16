@@ -244,6 +244,8 @@ internal sealed class SuefFirstEconomicPublication
             writer.Write(p.ActivatedCapitalMoneyMicro); writer.Write(p.ReferenceConstructionMoneyMicro.HasValue);
             if(p.ReferenceConstructionMoneyMicro.HasValue) writer.Write(p.ReferenceConstructionMoneyMicro.Value);
         }
+        if(witness.Provider.Electrical?.ManualOrders==true)
+            SuefElectricalOrderEncoding.Write(writer,witness.ElectricalFunding,witness.ElectricalWork);
         if(witness.Electrical is { } electrical)writer.Write(electrical.Digest());
         writer.Flush();
         return Convert.ToHexString(SHA256.HashData(stream.ToArray()));

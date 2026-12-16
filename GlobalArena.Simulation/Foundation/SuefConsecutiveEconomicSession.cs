@@ -383,7 +383,9 @@ internal sealed class SuefConsecutiveEconomicSession
         IReadOnlyList<SuefProvincialExpansionTurnRequest>? expansionRoster=null,
         SuefProvincialExpansionSchedule? expansionSchedule=null,
         SuefStrategicExpansionTurnRequest? strategic=null,
-        SuefStrategicExpansionCommitment? strategicCommitment=null)
+        SuefStrategicExpansionCommitment? strategicCommitment=null,
+        IEnumerable<SuefElectricalFundingOrder>? electricalFunding=null,
+        IEnumerable<SuefElectricalWorkOrder>? electricalWork=null)
     {
         ArgumentNullException.ThrowIfNull(aiRequests);
         ArgumentNullException.ThrowIfNull(humanDrafts);
@@ -418,6 +420,23 @@ internal sealed class SuefConsecutiveEconomicSession
             expansionRoster is not null && expansion is not null ||
             strategic is not null && (expansion is not null || expansionRoster is not null))
             throw new ArgumentException("Require one expansion coordination mode with matching commitment state.");
+
+        var energyFunding=electricalFunding?.ToArray()??Array.Empty<SuefElectricalFundingOrder>();
+        var energyWork=electricalWork?.ToArray()??Array.Empty<SuefElectricalWorkOrder>();
+        if(energyFunding.Length!=0 || energyWork.Length!=0)
+        {
+            // Explicit human construction gets the native collective slot;
+            // do not discard an already-funded AI expansion commitment.
+            if(_provider.Electrical?.ManualOrders!=true || strategicCommitment is not null ||
+                expansionCommitment is not null || expansionSchedule?.Commitment is not null)
+                throw new InvalidOperationException("Electrical player orders require manual energy and no carried expansion commitment.");
+            var energyGrowth=humans.Where(d=>d.PendingQuantity>0UL).OrderBy(d=>d.Owner.Value)
+                .Select(d=>d.Budget.Order(d.PendingQuantity)).ToArray();
+            var energyPublication=Advance(steps,ground,work,services,local,productive,productiveWork,occupations,
+                reassessActive,energyGrowth,energyFunding,energyWork);
+            return new(energyPublication,Array.Empty<SuefAiGrowthOwnerDecision>(),
+                Array.AsReadOnly(requests.Select(r=>r.Owner).OrderBy(o=>o.Value).ToArray()));
+        }
 
         if(_provider.TerritorialProduction is not null || strategic is not null || expansionRoster is not null || expansion is not null)
         {
@@ -3815,11 +3834,13 @@ internal sealed class SuefConsecutiveEconomicSession
         IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
         IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
-        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null,
+        IEnumerable<SuefElectricalFundingOrder>? electricalFunding=null,
+        IEnumerable<SuefElectricalWorkOrder>? electricalWork=null)
     {
         long at=MeasureTurnPhases?Stopwatch.GetTimestamp():0L;
         long allocated=MeasureTurnPhases?GC.GetAllocatedBytesForCurrentThread():0L;
-        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive,growthOrders);
+        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive,growthOrders,electricalFunding,electricalWork);
         return AdvanceVerifiedCore(proposal.Witness,MeasureTurnPhases?Sample(at,allocated):null);
     }
 
