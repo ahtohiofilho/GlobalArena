@@ -14,6 +14,7 @@ public sealed record SuefPhysicalGeographyIdentity(
 public static class SuefPhysicalGeographySignature
 {
     public const int CurrentFormatVersion = 1;
+    public const int VolcanicFormatVersion = 2;
 
     /// <summary>Compute once per immutable physical surface. Do not call
     /// per seller, route or economic close. Regional membership, dynamic
@@ -35,7 +36,8 @@ public static class SuefPhysicalGeographySignature
         void S(long value) => U(unchecked((ulong)value));
         // Distinct domain from every existing worldgen/runtime format.
         U(0x5355454650485931UL); // SUEFPHY1
-        U(CurrentFormatVersion);
+        int version=world.Volcanism is null?CurrentFormatVersion:VolcanicFormatVersion;
+        U((ulong)version);
         U(world.Seed);
         S(topology.Parameters.M); S(topology.Parameters.N);
         S(world.SeaLevelRaw);
@@ -100,8 +102,22 @@ public static class SuefPhysicalGeographySignature
         S(drainage.TotalLiquidRunoffRaw); S(drainage.CoastalRunoffRaw);
         S(surface.Loss.TotalRequestedLossRaw); S(surface.Loss.Flow.TotalAppliedLossRaw);
         S(surface.Loss.Flow.CoastalRunoffRaw);
+        if(world.Volcanism is { } volcanic)
+        {
+            U(0x564F4C43414E4F31UL); // VOLCANO1
+            S(FoundationPlanetaryVolcanism.AlgorithmVersion);
+            S(volcanic.Field.Foci.Count);
+            foreach(var f in volcanic.Field.Foci)
+            {
+                U((ulong)f.Origin);S(f.Chain);S(f.Ordinal);S(f.X);S(f.Y);S(f.Z);
+                S(f.AgeMicro);S(f.RadiusMicro);S(f.PeakUpliftRaw);S(f.HeatMicro);S(f.SubsidenceRaw);
+            }
+            S(volcanic.UpliftRaw.Count);
+            for(int i=0;i<volcanic.UpliftRaw.Count;i++)
+            {S(volcanic.UpliftRaw[i]);S(volcanic.DepressionRaw[i]);S(volcanic.GeothermalMicro[i]);}
+        }
         string digest = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
-        return new(CurrentFormatVersion, digest, topology.Parameters, world.Seed, world.Tiles.Count);
+        return new(version, digest, topology.Parameters, world.Seed, world.Tiles.Count);
     }
 
     /// <summary>Explicit verification boundary, not a per-query check.

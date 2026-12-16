@@ -59,6 +59,7 @@ jobs:
         shell: bash
         env:
           GA_SUITE: ${{ inputs.suite || 'focused' }}
+          GA_VOLCANIC_REVIEW_DIR: ${{ runner.temp }}/ga-volcanic-review
         run: |
           set -euo pipefail
           if [[ "${GA_IMPACT_FULL:-0}" == "1" ]]; then
@@ -364,5 +365,12 @@ jobs:
               if len(workload) != expected:
                   print('Telemetry coverage differs; inspect the selected test results.')
           PY
+      - name: Upload volcanic geography review
+        if: always() && contains(env.GA_TEST_FILTER, 'FoundationPlanetaryVolcanismTests')
+        uses: actions/upload-artifact@v4
+        with:
+          name: ga-volcanic-world-review
+          path: ${{ runner.temp }}/ga-volcanic-review/*.svg
+          if-no-files-found: warn
       - name: Build executable console
         run: dotnet build GlobalArena.Console/GlobalArena.Console.csproj -c Release

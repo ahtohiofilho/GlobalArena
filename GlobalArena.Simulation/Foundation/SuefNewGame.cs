@@ -8,7 +8,10 @@ namespace GlobalArena.Simulation.Foundation;
 // Explicit experimental configuration: no implicit production balance.
 internal sealed record SuefNewWorldOptions(ulong Seed,GoldbergParameters Physical,
     GoldbergParameters Regional,int LandTargetPercent,SuefRetentionProjectionProfile Retention,
-    long RetentionLossRaw);
+    long RetentionLossRaw)
+{
+    internal bool VolcanicGeography { get; init; }
+}
 internal sealed record SuefNewGameRules(SuefPhysicalCalendarPolicy Time,
     SuefNaturalOpeningPolicy Logistics,SuefPrimaryProductionReferences Production,
     FoundationAuthoritativeEconomicSettlementPolicy Settlement,SuefEconomicCyclePolicy Cycle,
@@ -50,7 +53,7 @@ internal static class SuefNewGame
             options.LandTargetPercent is <=0 or >=100)
             throw new ArgumentException("Require valid independent physical and regional resolutions and land target.");
         var topology=GoldbergStrategicTopologyGenerator.Generate(options.Physical);
-        var terrain=SuefFineTerrainCandidate.Generate(topology,options.Seed,options.LandTargetPercent);
+        var terrain=SuefFineTerrainCandidate.Generate(topology,options.Seed,options.LandTargetPercent,options.VolcanicGeography);
         var drainage=SuefEdgeDrainageCandidate.Generate(terrain);
         var surface=SuefRetentionIntegratedCandidate.Generate(drainage,options.Retention,options.RetentionLossRaw);
         return SuefPreparedWorldGeography.Prepare(surface,options.Regional);

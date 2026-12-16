@@ -78,6 +78,7 @@ public partial class SuefLab : Control
     private LineEdit _newGameSeed=null!;
     private OptionButton _newGameResolution=null!;
     private SpinBox _newGameCivilizations=null!;
+    private CheckBox _newGameVolcanism=null!;
     private Label _newGameError=null!;
     private Button _newGameStart=null!;
     // Same north-up controller used by GlobePreview/TacticalContextPreview.
@@ -169,6 +170,11 @@ public partial class SuefLab : Control
         body.AddChild(new Label {Text="Civilizations (including player)"});
         _newGameCivilizations=new SpinBox {MinValue=2,MaxValue=7,Step=1,Value=7};
         body.AddChild(_newGameCivilizations);
+        if(ElectricalPreview)
+        {
+            _newGameVolcanism=new CheckBox {Text="Volcanic geography (experimental)",ButtonPressed=false};
+            body.AddChild(_newGameVolcanism);
+        }
         _newGameError=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
         body.AddChild(_newGameError);
         _newGameStart=new Button {Text="Start new game"};
@@ -216,7 +222,7 @@ public partial class SuefLab : Control
         {
             int physical=_newGameResolution.GetSelectedId();
             var recipe=new SuefCandidateRecipe(seed,physical,(int)_newGameCivilizations.Value,
-                ElectricalPreview?SuefCandidateSaveFile.ElectricalRecipeVersion:
+                ElectricalPreview?(_newGameVolcanism.ButtonPressed?SuefCandidateSaveFile.VolcanicRecipeVersion:SuefCandidateSaveFile.ElectricalRecipeVersion):
                 TerritorialPreview?SuefCandidateSaveFile.TerritorialArrivalRecipeVersion:SuefCandidateSaveFile.RecipeVersion);
             GD.Print($"GA_SUEF_RECJ3_CONFIG seed={seed} physical={physical} regional={physical/6} civilizations={recipe.Civilizations}");
             if(TerritorialPreview)
@@ -251,7 +257,7 @@ public partial class SuefLab : Control
     {
         var loaded=SuefCandidateGame.Load(SavePath);
         if(SuefCandidateSaveFile.IsTerritorialRecipe(loaded.Recipe.Version)!=TerritorialPreview ||
-            (loaded.Recipe.Version==SuefCandidateSaveFile.ElectricalRecipeVersion)!=ElectricalPreview)
+            SuefCandidateSaveFile.IsElectricalRecipe(loaded.Recipe.Version)!=ElectricalPreview)
             throw new System.IO.InvalidDataException("Save belongs to a different game profile.");
         return loaded;
     }
@@ -1629,7 +1635,7 @@ public partial class SuefLab : Control
             _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingGroundWork.Any(o=>o.Worker==_selected) ||
             _state.PendingElectricalWork.Any(o=>o.Worker==_selected);
         _move.TooltipText=(_moveArmed?"Move armed: right-click a known adjacent tile":"Move (G)")+
-            (_candidateGame?.Recipe.Version is SuefCandidateSaveFile.TerritorialArrivalRecipeVersion or SuefCandidateSaveFile.ElectricalRecipeVersion
+            (_candidateGame?.Recipe.Version is SuefCandidateSaveFile.TerritorialArrivalRecipeVersion or SuefCandidateSaveFile.ElectricalRecipeVersion or SuefCandidateSaveFile.VolcanicRecipeVersion
                 ?" — destination occupation selected automatically on arrival.":"");
         _cancelMove.Disabled=worker is null || !_state.PendingMoves.Any(m=>m.Worker==_selected);
         var tile=_selectedTile.HasValue?_state.Tiles.FirstOrDefault(t=>t.Tile==_selectedTile.Value):null;
