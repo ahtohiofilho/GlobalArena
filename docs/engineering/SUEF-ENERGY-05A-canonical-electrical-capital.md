@@ -1,0 +1,7 @@
+# ENERGY-05A — Canonical electrical construction provenance
+
+The ENERGY-05 focused CI compiled successfully; 17 of 18 tests passed. The native turn failed on the second close with "SUEF reserved projects must reconcile to exact treasury debits" (WorldState constructor). The existing treasury correctly rejected a construction debit whose electrical project was present only in the simulation witness.
+
+Fix the root cause rather than relax the invariant. Carry typed electrical project identity, funded amount and monotone work/commissioning in the canonical treasury snapshot, with one debit only when a new project is admitted. Validate its owner and fine geography in WorldState and reconcile the exact total of terrestrial, productive and electrical projects against the existing cumulative infrastructure debit. The canonical hash includes the optional project ledger under format 60 only when projects exist; older states retain their bytes. The reconstructed electrical witness must match the opening canonical asset ledger before using installed capacity. Reporting reads funded electrical capital from accepted state. No independent cash ledger, no new grant, no duplicate charge.
+
+Focused regression repeats native construction, sale, canonical funding, replay and continuity plus direct illegal rewrite/deletion/duplicate/insufficient-cash tests. ENERGY-06 waits for a green native integration gate. No merge.

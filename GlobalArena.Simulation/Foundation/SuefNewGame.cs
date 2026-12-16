@@ -27,6 +27,7 @@ internal sealed record SuefNewGameRules(SuefPhysicalCalendarPolicy Time,
     internal long? LocalNutritionAllocationBudget { get; init; }
     // Explicit laboratory composition; historical candidate recipes stay unchanged.
     internal FoundationTerritorialProjection? TerritorialProduction { get; init; }
+    internal SuefElectricalPolicy? Electrical { get; init; }
 }
 
 // Trusted composition result only. A presentation consumer receives Player,
@@ -123,7 +124,7 @@ internal static class SuefNewGame
             capitalLossPreviewPolicy:rules.CapitalLossPolicy,
             settleExperimentalMaintenance:rules.SettleExperimentalMaintenance,
             localNutritionAllocationBudget:rules.LocalNutritionAllocationBudget,
-            territorialProduction:rules.TerritorialProduction);
+            territorialProduction:rules.TerritorialProduction,electrical:rules.Electrical);
         return (genesis,provider);
     }
 

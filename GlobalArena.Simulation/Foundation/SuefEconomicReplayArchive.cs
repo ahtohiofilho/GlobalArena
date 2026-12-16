@@ -132,6 +132,7 @@ internal static class SuefEconomicReplayArchive
                 w.Write("GA-SUEF-ARRIVAL-OCCUPATION-V1");w.Write(autoOwner.Value);
             }
         }
+        if(provider.Electrical is { } electrical)electrical.WriteIdentity(w);
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 
