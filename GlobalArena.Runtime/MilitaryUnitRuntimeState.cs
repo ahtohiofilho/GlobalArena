@@ -3,7 +3,7 @@ using GlobalArena.World;
 
 namespace GlobalArena.Runtime;
 
-internal sealed record SuefMilitaryEmbarkation(PhysicalTacticalTileId Port,ulong LaunchCapitalMicro);
+internal sealed record SuefMilitaryEmbarkation(PhysicalTacticalTileId Port,ulong LaunchCapitalMicro,bool Submerged=false);
 
 public sealed class MilitaryUnitRuntimeState
 {
@@ -21,7 +21,9 @@ public sealed class MilitaryUnitRuntimeState
     internal SuefMilitaryEmbarkation? Embarkation {get;init;}
     internal bool IsAtSea=>Embarkation is not null;
     internal bool IsEmbarked=>IsAtSea && WarfareRuntimeState.IsGroundFamily(Family);
-    internal bool IsSurfaceWarship=>IsAtSea && Family==SuefIndustrialFamily.Naval;
+    internal bool IsPermanentNaval=>IsAtSea && Family==SuefIndustrialFamily.Naval;
+    internal bool IsSubmerged=>Embarkation?.Submerged==true;
+    internal bool IsSurfaceWarship=>IsPermanentNaval && !IsSubmerged;
     internal PhysicalTacticalTileId SupplyTile=>Embarkation?.Port??TacticalTile!.Value;
     internal const ulong FullIntegrityMicro=1_000_000UL;
     internal ulong IntegrityMicro {get;init;}=FullIntegrityMicro;
