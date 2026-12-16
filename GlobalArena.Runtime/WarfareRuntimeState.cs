@@ -23,7 +23,7 @@ public sealed class WarfareRuntimeState
     {
         var active=occupants.Where(u=>u.IsActiveSuefUnit).ToArray();
         return capacity is >=1 and <=MaxExperimentalGroundCapacity && active.Length<=capacity &&
-            (active.Length<=1 || (active.All(u=>IsGroundFamily(u.Family)) &&
+            (active.Length<=1 || (active.All(u=>IsGroundFamily(u.Family) || u.IsSurfaceWarship) &&
                 active.All(u=>u.Owner==active[0].Owner)));
     }
 
