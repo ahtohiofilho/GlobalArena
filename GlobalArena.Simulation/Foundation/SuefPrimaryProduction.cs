@@ -169,8 +169,9 @@ internal sealed class SuefPrimaryProduction
             primitive=FoundationTechnicalProductionCatalog.For(item).PrimitiveEfficiencyMicro;
         }
         else geographic=Quote(node,occupation,item).WholeTurnOutput;
-        return (item,FoundationTerritorialProductionResponse.Project(geographic,surviving,reference,
-            primitive,load.AssetEffortMicro,load.PressureNumerator,projection.CapacityMicro,load.ExposureMicro));
+        ulong output=FoundationTerritorialProductionResponse.Project(geographic,surviving,reference,
+            primitive,load.AssetEffortMicro,load.PressureNumerator,projection.CapacityMicro,load.ExposureMicro);
+        return (item,projection.IndustrialEffects?.Apply(opening.Treasury,owner,node,item,output)??output);
     }
 
     internal (CommodityId Commodity,ulong WholeTurnOutput) Quote(PhysicalTacticalTileId node,

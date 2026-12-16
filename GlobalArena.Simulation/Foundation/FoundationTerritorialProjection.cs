@@ -15,6 +15,7 @@ internal sealed class FoundationTerritorialProjection
     internal bool AllocateNewborns { get; init; }
     // Automatic destination assignment for the human owner only.
     internal CivilizationId? AutomaticArrivalOwner { get; init; }
+    internal SuefIndustrialEffectsPolicy? IndustrialEffects { get; init; }
 
     internal FoundationTerritorialProjection(FoundationTerritorialProductionPolicy policy,
         ulong referenceCapacityMicro,GoldbergParameters physical)

@@ -119,12 +119,7 @@ internal sealed class SuefPhysicalCalendar
             ? SuefInstalledDemand.Project(beginning,fundingProvider,inventory):null;
         var installed=installedReading?.Demand??Array.Empty<FoundationPhysicalPresenceDemand>();
         var industrialReading=fundingProvider?.IndustrialMaintenance?.Project(beginning.Treasury);
-        if(industrialReading is {Cargo.Count:>0})
-            installed=Array.AsReadOnly(installed.Concat(industrialReading.Cargo)
-                .GroupBy(d=>(d.Owner,d.Node,d.Commodity))
-                .OrderBy(g=>g.Key.Owner.Value).ThenBy(g=>g.Key.Node.FineStrategicCellId.Value).ThenBy(g=>g.Key.Commodity.Value)
-                .Select(g=>new FoundationPhysicalPresenceDemand(g.Key.Owner,g.Key.Node,g.Key.Commodity,
-                    g.Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro)))).ToArray());
+        installed=SuefIndustrialMaintenancePolicy.MergeCargo(installed,industrialReading);
         var steps=commands.ToArray();
         var fork=session.Fork();
         var hasher=new CanonicalWorldStateHasher();
@@ -321,7 +316,7 @@ internal sealed class SuefPhysicalCalendar
         var ordered=timeline.OrderBy(s=>s.Worker.Value).ThenBy(s=>s.StartMicro).ToArray();
         var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(productionOpening,ordered,demand,
             retainWorkerDemand:installedReading is not null,suefProduction:fundingProvider?.PrimaryProduction,
-            territorial:fundingProvider?.TerritorialProduction,industry:fundingProvider?.IndustrialEffects);
+            territorial:fundingProvider?.TerritorialProduction);
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");

@@ -60,6 +60,9 @@ public sealed class SuefIndustrialCapitalTests
         var effects=new SuefIndustrialEffectsPolicy(new[]{new SuefIndustrialBenefit(p.Family,item,100UL,1_000_000U)},
             new SuefCapitalDegradationResponse.Inertia(1UL,2UL));
         Assert.Equal(500_000U,effects.Project(active)[(owner,node,item)]);
+        Assert.Same(effects.Project(active),effects.Project(active));
+        Assert.Equal(150UL,effects.Apply(active,owner,node,item,100UL));
+        Assert.Equal(100UL,effects.Apply(active,new CivilizationId(2UL),node,item,100UL));
         Assert.False(effects.Project(active).ContainsKey((new CivilizationId(2UL),node,item)));
         var response=SuefCapitalDegradationResponse.FromFulfillment(BigInteger.Zero,BigInteger.One);
         var step=SuefCapitalDegradationResponse.Advance(p.SurvivingMoneyMicro,response,effects.Inertia);
@@ -69,6 +72,8 @@ public sealed class SuefIndustrialCapitalTests
         Assert.Equal(active.Accounts.ToArray(),next.Accounts.ToArray());
         Assert.Equal(50UL,Assert.Single(next.SuefIndustrialProjects).SurvivingMoneyMicro);
         Assert.Equal(333_333U,effects.Project(next)[(owner,node,item)]);
+        Assert.Equal(133UL,effects.Apply(next,owner,node,item,100UL));
+        Assert.NotSame(effects.Project(active),effects.Project(next));
         Assert.Throws<InvalidOperationException>(()=>next.ApplyVerifiedSuefIndustrialLoss(1UL,new[]{p}));
         var maintenance=new SuefIndustrialMaintenancePolicy(Enum.GetValues<SuefIndustrialFamily>()
             .Select(f=>new SuefIndustrialMaintenanceCoefficient(f,item,1_000_000UL)));

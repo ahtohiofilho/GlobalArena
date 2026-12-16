@@ -29,10 +29,24 @@ internal sealed class SuefIndustrialEffectsPolicy
         Inertia=inertia;
     }
 
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<CivilizationTreasuryRuntimeState,
+        IReadOnlyDictionary<(CivilizationId Owner,PhysicalTacticalTileId Node,CommodityId Item),uint>> _openingBonuses=new();
+
+    internal ulong Apply(CivilizationTreasuryRuntimeState opening,CivilizationId owner,PhysicalTacticalTileId node,
+        CommodityId item,ulong output)
+    {
+        if(output==0UL || opening.SuefIndustrialProjects.Count==0)return output;
+        uint bonus=Project(opening).GetValueOrDefault((owner,node,item));
+        return checked((ulong)((UInt128)output*(1_000_000U+bonus)/1_000_000U));
+    }
+
     // One sparse opening atlas. The bounded diminishing return applies
     // to the existing technical output, before time and human efficiency.
     internal IReadOnlyDictionary<(CivilizationId Owner,PhysicalTacticalTileId Node,CommodityId Item),uint>
-        Project(CivilizationTreasuryRuntimeState opening)
+        Project(CivilizationTreasuryRuntimeState opening)=>_openingBonuses.GetValue(opening,Build);
+
+    private IReadOnlyDictionary<(CivilizationId Owner,PhysicalTacticalTileId Node,CommodityId Item),uint>
+        Build(CivilizationTreasuryRuntimeState opening)
     {
         var result=new Dictionary<(CivilizationId,PhysicalTacticalTileId,CommodityId),uint>();
         var links=Benefits.ToLookup(r=>r.Family);
@@ -47,7 +61,7 @@ internal sealed class SuefIndustrialEffectsPolicy
                 result[key]=Math.Min(1_000_000U,checked(result.GetValueOrDefault(key)+bonus));
             }
         }
-        return result;
+        return new System.Collections.ObjectModel.ReadOnlyDictionary<(CivilizationId,PhysicalTacticalTileId,CommodityId),uint>(result);
     }
 
     // Equal weights across positive actual needs are a provisional policy
