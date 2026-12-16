@@ -52,7 +52,8 @@ public sealed class FoundationPlanetaryVolcanismTests
     public void ActualFineWorldComposesVolcanismBeforeClimateAndHydrology(ulong seed)
     {
         var topology=GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(48,0));
-        var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
+        var geometry=new DeterministicWorldGenerator().Generate(new WorldGenerationRequest(
+            new WorldSeed(seed),WorldGenerationVersion.Initial,topology.Parameters)).StrategicSphericalGeometry;
         var original=WorldGenerationV2PhysicalComposition.Generate(geometry,seed);
         Assert.Null(original.Volcanism);
         var world=SuefFineTerrainCandidate.Generate(topology,seed,35,true);
