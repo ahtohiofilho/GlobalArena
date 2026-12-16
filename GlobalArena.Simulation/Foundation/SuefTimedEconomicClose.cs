@@ -141,6 +141,9 @@ internal sealed class SuefTimedEconomicClose
             SuefVisibilitySnapshot? visibility=null;
             bool InRange(MilitaryUnitRuntimeState a,MilitaryUnitRuntimeState b)
             {
+                if(catalogue?.SurfaceNavalEnabled==true && (a.IsAtSea || b.IsAtSea))
+                    return a.IsAtSea && b.IsAtSea && catalogue.ProfileFor(a)!.Range>0U &&
+                        session.IsKnownMilitarySeaCrossing(a.Owner,a.TacticalTile!.Value,b.TacticalTile!.Value);
                 if(!rangeGraphs.TryGetValue(a.Owner,out var graph))
                 {
                     visibility??=SuefVisibilitySnapshot.Build(previous?.State??beginning,provider.Geography,previous);
