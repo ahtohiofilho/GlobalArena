@@ -15,23 +15,25 @@ public sealed class SuefFineTerrainCandidate
     public ulong Seed { get; }
     public long SeaLevelRaw { get; }
     public IReadOnlyList<Tile> Tiles { get; }
+    public FoundationVolcanicProjection? Volcanism { get; }
 
     private SuefFineTerrainCandidate(StrategicTopology physicalTopology,
-        ulong seed, long seaLevelRaw, Tile[] tiles)
+        ulong seed, long seaLevelRaw, Tile[] tiles,FoundationVolcanicProjection? volcanism)
     {
         PhysicalTopology = physicalTopology;
         Seed = seed;
         SeaLevelRaw = seaLevelRaw;
         Tiles = Array.AsReadOnly(tiles);
+        Volcanism = volcanism;
     }
 
     public static SuefFineTerrainCandidate Generate(StrategicTopology physical,
-        ulong seed, int landTargetPercent = 35)
+        ulong seed, int landTargetPercent = 35,bool volcanicGeography=false)
     {
         ArgumentNullException.ThrowIfNull(physical);
         var geometry = StrategicSphericalGeometryGenerator.Generate(physical);
         var reference = WorldGenerationV2PhysicalComposition.Generate(
-            geometry, seed, landTargetPercent);
+            geometry, seed, landTargetPercent,volcanicGeography);
         var moistureThresholds = ExperimentalPlanetMoistureQuartiles.Calculate(reference.Moisture);
         var tiles = new Tile[physical.Cells.Count];
         for (int i = 0; i < tiles.Length; i++)
@@ -63,6 +65,6 @@ public sealed class SuefFineTerrainCandidate
                 height, reference.Moisture[i], thermal, relief, terrain,
                 SuefTerrainClassifier.Surface(terrain));
         }
-        return new SuefFineTerrainCandidate(physical, seed, reference.SeaLevel, tiles);
+        return new SuefFineTerrainCandidate(physical, seed, reference.SeaLevel, tiles,reference.Volcanism);
     }
 }
