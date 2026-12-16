@@ -64,11 +64,11 @@ internal sealed class SuefFirstEconomicPublication
         if(census.Length!=times.Count || times.Values.Any(t=>t!=1_000_000UL) ||
             state.Workers.Workers.Count-census.Length!=excludedBirths)
             throw new InvalidOperationException("Nutrition must cover the closing census, excluding post-close births.");
-        var intake=FoundationSettledFoodIntake.AttributeByPresence(census,
+        var intake=SuefMilitaryUnitPolicy.AttributeCivilianFood(census,
             witness.Timeline.Select(s=>(s.Worker,s.Node,(ulong)s.DurationMicro)),
             witness.Lines.Select(l=>(l.Buyer,l.BuyerTile,l.Commodity,l.GoodsMicro)),foods,
             food=>witness.Supply.Where(l=>l.Commodity==food)
-                .Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)));
+                .Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)),witness.Demand,witness.MilitaryDemand);
         var grouped=intake.ToLookup(r=>r.Worker);
         var records=census.Select(w=>new FoundationWorkerEfficiencyRecord(w.Id,w.Owner,
             FoundationRootNutritionFixedPoint.Evaluate(times[w.Id],grouped[w.Id].Select(r=>
@@ -254,7 +254,14 @@ internal sealed class SuefFirstEconomicPublication
         if(witness.Electrical is { } electrical)writer.Write(electrical.Digest());
         if(witness.Provider.IndustrialWorkMoneyMicro.HasValue)
             SuefIndustrialOrderEncoding.Write(writer,witness.IndustrialFunding,witness.IndustrialWork);
-        if(effectiveProvider.MilitaryUnits is not null)SuefMilitaryUnitPolicy.WriteOrders(writer,witness.MilitaryPurchases);
+        if(effectiveProvider.MilitaryUnits is not null)
+        {
+            SuefMilitaryUnitPolicy.WriteOrders(writer,witness.MilitaryPurchases);
+            writer.Write(witness.MilitaryDemand.Count);
+            foreach(var d in witness.MilitaryDemand)
+            {writer.Write(d.Unit.Value);writer.Write(d.Owner.Value);writer.Write(d.Node.FineStrategicCellId.Value);
+                writer.Write(d.Province.Value);writer.Write(d.Item.Value);writer.Write(d.DemandMicro);}
+        }
         writer.Flush();
         return Convert.ToHexString(SHA256.HashData(stream.ToArray()));
     }

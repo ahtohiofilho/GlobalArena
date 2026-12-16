@@ -2985,6 +2985,7 @@ internal sealed class SuefConsecutiveEconomicSession
             ? SuefInstalledDemand.Project(state,_provider,inventory).Demand
             : Array.Empty<FoundationPhysicalPresenceDemand>();
         installed=SuefIndustrialMaintenancePolicy.MergeCargo(installed,_provider.IndustrialMaintenance?.Project(state.Treasury));
+        installed=SuefMilitaryUnitPolicy.MergeCargo(installed,_provider.MilitaryUnits?.Project(state)??Array.Empty<SuefMilitaryUnitDemand>());
         if(installed.Any(r=>r.Owner!=owner))
             throw new InvalidOperationException("Require own installed demand.");
         // Include maintenance-only markets, even if no worker lives there.
@@ -3080,6 +3081,7 @@ internal sealed class SuefConsecutiveEconomicSession
             ? SuefInstalledDemand.Project(state,_provider,inventory,groundAddition:groundAddition).Demand
             : Array.Empty<FoundationPhysicalPresenceDemand>();
         installed=SuefIndustrialMaintenancePolicy.MergeCargo(installed,_provider.IndustrialMaintenance?.Project(state.Treasury));
+        installed=SuefMilitaryUnitPolicy.MergeCargo(installed,_provider.MilitaryUnits?.Project(state)??Array.Empty<SuefMilitaryUnitDemand>());
         var residentNodes=residents.Select(w=>w.TacticalTileId!.Value);
         if(expansion is { } move)residentNodes=residentNodes.Append(move.Target);
         var nodes=residentNodes.Concat(installed.Select(r=>r.Node))

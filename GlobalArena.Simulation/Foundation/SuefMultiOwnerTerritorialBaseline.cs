@@ -970,6 +970,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
         var foods=Enumerable.Range(3,6).Select(i=>new CommodityId((uint)i)).ToArray();
         if(!foods.All(items.Contains) || installed.Any(d=>foods.Contains(d.Commodity)))
             throw new InvalidOperationException("Require resident-only six-crop nutrition demand.");
+        var military=provider.MilitaryUnits?.Project(opening)??Array.Empty<SuefMilitaryUnitDemand>();
+        installed=SuefMilitaryUnitPolicy.MergeCargo(installed,military);
         var timeline=people.Select(w=>new FoundationPersistentWorkerSlice(w.Id,Node(w),
             0U,1_000_000U,assignments.ContainsKey(w.Id)?PhysicalWorkerActivity.Producing:w.Activity,
             assignments.TryGetValue(w.Id,out var assigned)?assigned.Occupation:w.Occupation!.Value,null)).ToArray();
@@ -1055,11 +1057,11 @@ internal static class SuefMultiOwnerTerritorialBaseline
             // Imported food contributes exactly like domestic food; seller
             // ownership never changes the receiving worker's diet. The result
             // belongs to the projected closing cycle, not the opening H.
-            var intake=FoundationSettledFoodIntake.AttributeByPresence(people,
+            var intake=SuefMilitaryUnitPolicy.AttributeCivilianFood(people,
                 timeline.Select(s=>(s.Worker,s.Node,(ulong)s.DurationMicro)),
                 results.SelectMany(g=>g.Shipments.Select(s=>(s.Buyer,s.Target,g.Item,s.GoodsMicro))),foods,
                 food=>inputs.SupplyLots.Where(l=>l.Commodity==food)
-                    .Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)));
+                    .Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)),inputs.DemandByCivilization,military);
             var byWorker=intake.ToLookup(r=>r.Worker);
             var records=people.Select(w=>new FoundationWorkerEfficiencyRecord(w.Id,w.Owner,
                 FoundationRootNutritionFixedPoint.Evaluate(1_000_000UL,byWorker[w.Id].Select(r=>
@@ -1125,6 +1127,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
                 SuefInstalledDemand.Project(opening,provider,provider.InventoryDemand!,investment,road).Demand,industrial);
             if(nextInstalled.Any(d=>foods.Contains(d.Commodity)))
                 throw new InvalidOperationException("Conditional capital cannot add human food demand.");
+            nextInstalled=SuefMilitaryUnitPolicy.MergeCargo(nextInstalled,military);
             var secondInputs=new FoundationTemporalEconomicTurnInputs(temporal.Presence,temporal.Slices.ToArray(),
                 secondProduction,temporal.EffectiveOccupations);
             var commissioned=Close(secondInputs,checked(opening.Revision+1UL),nextInstalled,road is not null);

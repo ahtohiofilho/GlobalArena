@@ -44,6 +44,7 @@ internal sealed record SuefTimedCloseWitness(
     internal SuefElectricalTurn? Electrical { get; init; }
     internal IReadOnlyList<SuefElectricalFundingOrder> ElectricalFunding { get; init; }=Array.Empty<SuefElectricalFundingOrder>();
     internal IReadOnlyList<SuefElectricalWorkOrder> ElectricalWork { get; init; }=Array.Empty<SuefElectricalWorkOrder>();
+    internal IReadOnlyList<SuefMilitaryUnitDemand> MilitaryDemand {get;init;}=Array.Empty<SuefMilitaryUnitDemand>();
     internal IReadOnlyList<SuefMilitaryPurchaseOrder> MilitaryPurchases {get;init;}=Array.Empty<SuefMilitaryPurchaseOrder>();
     internal IReadOnlyList<SuefIndustrialFundingOrder> IndustrialFunding { get; init; }=Array.Empty<SuefIndustrialFundingOrder>();
     internal IReadOnlyList<SuefIndustrialWorkOrder> IndustrialWork { get; init; }=Array.Empty<SuefIndustrialWorkOrder>();
@@ -199,7 +200,7 @@ internal sealed class SuefTimedEconomicClose
             Array.AsReadOnly(manualCommands),Array.AsReadOnly(automaticCommands),Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),reassessActive,Array.AsReadOnly(canonicalGrowth),Array.AsReadOnly(growthReservations),Array.AsReadOnly(affected),Array.AsReadOnly(marketEvents),Array.AsReadOnly(logisticsEvents),
             physical.Timeline,physical.MotionEvents,Array.AsReadOnly(work),
             Array.AsReadOnly(terminals),physical.Market.DemandByCivilization,
-            physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History) {Electrical=electrical,ElectricalFunding=Array.AsReadOnly(energyFunding),ElectricalWork=Array.AsReadOnly(energyWork),IndustrialFunding=Array.AsReadOnly(factoryFunding),IndustrialWork=Array.AsReadOnly(factoryWork),MilitaryPurchases=Array.AsReadOnly(purchases)};
+            physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History) {Electrical=electrical,ElectricalFunding=Array.AsReadOnly(energyFunding),ElectricalWork=Array.AsReadOnly(energyWork),IndustrialFunding=Array.AsReadOnly(factoryFunding),IndustrialWork=Array.AsReadOnly(factoryWork),MilitaryPurchases=Array.AsReadOnly(purchases),MilitaryDemand=physical.MilitaryDemand};
         if (!ReferenceEquals(session.Current,physical.Beginning))
             throw new InvalidOperationException("Source changed during close.");
         return new(physical,opening,economic,witness,effectiveProvider);
@@ -232,6 +233,7 @@ internal sealed class SuefTimedEconomicClose
             !actual.ElectricalFunding.SequenceEqual(expected.ElectricalFunding) ||
             !actual.ElectricalWork.SequenceEqual(expected.ElectricalWork) ||
             !actual.MilitaryPurchases.SequenceEqual(expected.MilitaryPurchases) ||
+            !actual.MilitaryDemand.SequenceEqual(expected.MilitaryDemand) ||
             !actual.IndustrialFunding.SequenceEqual(expected.IndustrialFunding) ||
             !actual.IndustrialWork.SequenceEqual(expected.IndustrialWork) ||
             actual.GrowthReservations.Count!=expected.GrowthReservations.Count ||
