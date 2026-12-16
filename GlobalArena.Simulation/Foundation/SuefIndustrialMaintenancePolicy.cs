@@ -34,6 +34,18 @@ internal sealed class SuefIndustrialMaintenancePolicy
     internal sealed record Reading(IReadOnlyList<FoundationPhysicalPresenceDemand> Cargo,
         IReadOnlyList<FoundationElectricalDemand> Electricity,IReadOnlyList<Contribution> Contributions);
 
+    // Shared native/forecast cargo admission. The grid remains separate.
+    internal static IReadOnlyList<FoundationPhysicalPresenceDemand> MergeCargo(
+        IReadOnlyList<FoundationPhysicalPresenceDemand> installed,Reading? industry)
+    {
+        if(industry is not {Cargo.Count:>0})return installed;
+        return Array.AsReadOnly(installed.Concat(industry.Cargo)
+            .GroupBy(d=>(d.Owner,d.Node,d.Commodity))
+            .OrderBy(g=>g.Key.Owner.Value).ThenBy(g=>g.Key.Node.FineStrategicCellId.Value).ThenBy(g=>g.Key.Commodity.Value)
+            .Select(g=>new FoundationPhysicalPresenceDemand(g.Key.Owner,g.Key.Node,g.Key.Commodity,
+                g.Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro)))).ToArray());
+    }
+
     internal Reading Project(CivilizationTreasuryRuntimeState opening)
     {
         ArgumentNullException.ThrowIfNull(opening);

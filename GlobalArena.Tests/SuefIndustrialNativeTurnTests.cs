@@ -115,7 +115,12 @@ public sealed class SuefIndustrialNativeTurnTests
             Assert.Equal(CanonicalWorldStateHasher.SuefIndustrialLossFormatVersion,suppliedCargo.Hash.FormatVersion);
         }
         else Assert.Equal(3UL,prior.SurvivingMoneyMicro);
+        var paths=session.CaptureMultiOwnerTerritorialPaths(16,1024L,10_000_000L);
+        var forecast=SuefMultiOwnerTerritorialBaseline.Compare(session,paths,1024,100_000L);
+        Assert.Same(suppliedCargo.State,session.Current);
         var active=session.Advance(moves);
+        Assert.Equal(active.Witness.Supply.ToArray(),forecast.Inputs.SupplyLots.ToArray());
+        Assert.Equal(active.Witness.Demand.ToArray(),forecast.Inputs.DemandByCivilization.ToArray());
         power=Assert.Single(active.Maintenance!.IndustrialElectricityShares);
         Assert.Equal(expectedPower,power.Asset.DemandMicro);
         Assert.Equal(2000UL+expectedPower,power.Denominator);

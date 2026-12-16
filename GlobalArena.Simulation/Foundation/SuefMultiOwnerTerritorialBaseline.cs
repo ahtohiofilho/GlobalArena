@@ -962,6 +962,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
         var installed=provider.InventoryDemand is { } inventory
             ? SuefInstalledDemand.Project(opening,provider,inventory).Demand
             : Array.Empty<FoundationPhysicalPresenceDemand>();
+        var industrial=provider.IndustrialMaintenance?.Project(opening.Treasury);
+        installed=SuefIndustrialMaintenancePolicy.MergeCargo(installed,industrial);
         // The current six-crop nutrition model assigns all food receipts
         // to real residents. Do not silently treat installed food demand
         // as human consumption if a future inventory profile adds it.
@@ -1119,7 +1121,8 @@ internal static class SuefMultiOwnerTerritorialBaseline
                     checked((ulong)FoundationRootNutritionFixedPoint.ProjectGoods(output,u.EffortMicro,closingH[u.Worker])),
                     u.Occupation);
             }).ToArray();
-            var nextInstalled=SuefInstalledDemand.Project(opening,provider,provider.InventoryDemand!,investment,road).Demand;
+            var nextInstalled=SuefIndustrialMaintenancePolicy.MergeCargo(
+                SuefInstalledDemand.Project(opening,provider,provider.InventoryDemand!,investment,road).Demand,industrial);
             if(nextInstalled.Any(d=>foods.Contains(d.Commodity)))
                 throw new InvalidOperationException("Conditional capital cannot add human food demand.");
             var secondInputs=new FoundationTemporalEconomicTurnInputs(temporal.Presence,temporal.Slices.ToArray(),

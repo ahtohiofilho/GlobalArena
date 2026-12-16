@@ -162,7 +162,12 @@ internal sealed class SuefBoundNaturalLogistics
             automaticIdleAllocation || automaticLocalEvents || automaticMigration is not null ||
             localNutritionAllocationBudget.HasValue))
             throw new ArgumentException("Territorial close currently requires matching primary geography and explicit manual laboratory policy without legacy planners.");
-        TerritorialProduction=territorialProduction;
+        if(territorialProduction?.IndustrialEffects is not null)
+            throw new ArgumentException("Bind industrial effects through the native provider only.");
+        TerritorialProduction=industrialEffects is null?territorialProduction:
+            new FoundationTerritorialProjection(territorialProduction!.Policy,territorialProduction.CapacityMicro,territorialProduction.PhysicalParameters)
+            {AllocateNewborns=territorialProduction.AllocateNewborns,AutomaticArrivalOwner=territorialProduction.AutomaticArrivalOwner,
+                IndustrialEffects=industrialEffects};
         if(electrical is not null && (!settleExperimentalMaintenance || territorialProduction is null ||
             electrical.Physical!=geography.PhysicalIdentity.PhysicalParameters))
             throw new ArgumentException("Electrical scenario requires bound territorial economy and settled finance.");
@@ -174,7 +179,7 @@ internal sealed class SuefBoundNaturalLogistics
             electrical?.ManualOrders!=true || primaryProduction?.Minerals is null))
             throw new ArgumentException("Industrial maintenance requires native construction, twenty-item installed demand and manual electrical dispatch.");
         IndustrialMaintenance=industrialMaintenance;
-        if(industrialEffects is not null && industrialMaintenance is null)
+        if(industrialEffects is not null && (industrialMaintenance is null || territorialProduction is null))
             throw new ArgumentException("Industrial effects require verified maintenance.");
         IndustrialEffects=industrialEffects;
         _geography=geography; _policy=policy;
