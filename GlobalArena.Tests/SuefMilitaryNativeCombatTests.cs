@@ -51,11 +51,12 @@ public sealed class SuefMilitaryNativeCombatTests
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
             new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)},
              new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat);
-        var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
+        SuefBoundNaturalLogistics Provider(SuefMilitaryUnitPolicy policy)=>new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
             settleExperimentalMaintenance:true,territorialProduction:territorial,electrical:energy,industrialWorkMoneyMicro:2UL,
-            industrialMaintenance:maintenance,industrialEffects:effects,militaryUnits:military);
+            industrialMaintenance:maintenance,industrialEffects:effects,militaryUnits:policy);
+        var provider=Provider(military);
         var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
         var moves=Array.Empty<SuefFounderStep>();
         session.Advance(moves);
@@ -85,10 +86,15 @@ public sealed class SuefMilitaryNativeCombatTests
         Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryHostility:new[]{declaration}));
         Assert.Same(declared.State,session.Current);
         using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
+        var changedCatalogue=new SuefMilitaryUnitPolicy(military.Definitions.Select(d=>d with {
+            TacticalProfile=new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,11U,10U,1U,10U)}),
+            military.LossInertia,military.GroundEffortUnitsPerTurn,combat);
+        Assert.Throws<InvalidDataException>(()=>SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,Provider(changedCatalogue),rules.Settlement,rules.Cycle));
+        archive.Position=0;
         var peaceful=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
         var noExchange=peaceful.Advance(moves);
         var actual=session.Advance(moves,militaryEngagements:new[]{order});
-        var expected=combat.Resolve(noExchange.State.Warfare.Units,new[]{order});
+        var expected=combat.Resolve(noExchange.State.Warfare.Units,new[]{order},military);
         Assert.Single(actual.Witness.MilitaryEngagements);
         Assert.Equal(noExchange.Witness.MilitaryDemand.ToArray(),actual.Witness.MilitaryDemand.ToArray());
         Assert.Equal(noExchange.Witness.Lines.ToArray(),actual.Witness.Lines.ToArray());
