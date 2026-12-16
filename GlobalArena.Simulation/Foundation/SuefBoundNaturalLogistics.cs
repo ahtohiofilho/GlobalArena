@@ -64,6 +64,7 @@ internal sealed class SuefBoundNaturalLogistics
     internal SuefElectricalPolicy? Electrical { get; }
     internal ulong? IndustrialWorkMoneyMicro { get; }
     internal SuefIndustrialMaintenancePolicy? IndustrialMaintenance { get; }
+    internal SuefIndustrialEffectsPolicy? IndustrialEffects { get; }
     internal long? LocalNutritionAllocationBudget { get; }
     internal FoundationTerritorialProjection? TerritorialProduction { get; }
     internal IReadOnlyList<SuefPaidTerminalGrant> PaidTerminalGrants { get; }
@@ -86,7 +87,7 @@ internal sealed class SuefBoundNaturalLogistics
         SuefCapitalLossPreviewPolicy? capitalLossPreviewPolicy=null,bool settleExperimentalMaintenance=false,
         long? localNutritionAllocationBudget=null,FoundationTerritorialProjection? territorialProduction=null,
         SuefElectricalPolicy? electrical=null,ulong? industrialWorkMoneyMicro=null,
-        SuefIndustrialMaintenancePolicy? industrialMaintenance=null)
+        SuefIndustrialMaintenancePolicy? industrialMaintenance=null,SuefIndustrialEffectsPolicy? industrialEffects=null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(policy);
@@ -173,6 +174,9 @@ internal sealed class SuefBoundNaturalLogistics
             electrical?.ManualOrders!=true || primaryProduction?.Minerals is null))
             throw new ArgumentException("Industrial maintenance requires native construction, twenty-item installed demand and manual electrical dispatch.");
         IndustrialMaintenance=industrialMaintenance;
+        if(industrialEffects is not null && industrialMaintenance is null)
+            throw new ArgumentException("Industrial effects require verified maintenance.");
+        IndustrialEffects=industrialEffects;
         _geography=geography; _policy=policy;
         var surface=geography.Surface;
         var world=surface.Source.World;
@@ -269,6 +273,7 @@ internal sealed class SuefBoundNaturalLogistics
         Electrical=source.Electrical;
         IndustrialWorkMoneyMicro=source.IndustrialWorkMoneyMicro;
         IndustrialMaintenance=source.IndustrialMaintenance;
+        IndustrialEffects=source.IndustrialEffects;
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _paidRates=terminals; _groundRates=ground;

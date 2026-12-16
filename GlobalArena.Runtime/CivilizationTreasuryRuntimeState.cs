@@ -300,17 +300,39 @@ public sealed class CivilizationTreasuryRuntimeState
             if(!next.TryGetValue(p.Id,out var updated) || updated.Owner!=p.Owner ||
                 updated.Node!=p.Node || updated.Family!=p.Family ||
                 updated.FundedMoneyMicro!=p.FundedMoneyMicro || updated.RequiredWorkMicro!=p.RequiredWorkMicro ||
-                updated.CompletedWorkMicro<p.CompletedWorkMicro)
-                throw new InvalidOperationException("Industrial project identity or progress changed illegally.");
+                updated.CompletedWorkMicro<p.CompletedWorkMicro || updated.LostMoneyMicro!=p.LostMoneyMicro ||
+                updated.LossResidual!=p.LossResidual)
+                throw new InvalidOperationException("Industrial project identity, loss or progress changed illegally.");
         }
         var treasury=this;
         foreach(var p in rows.Where(p=>!prior.ContainsKey(p.Id)))
+        {
+            if(p.LostMoneyMicro!=0UL || !p.LossResidual.IsZero)throw new InvalidOperationException("New industrial capital cannot carry loss.");
             treasury=treasury.DebitConstruction(p.Owner,p.FundedMoneyMicro);
+        }
         if(rows.SequenceEqual(SuefIndustrialProjects))return this;
         return new(treasury,treasury.Accounts.ToArray(),LastSettledEconomicCycleOrdinal,
             LastSettledCargoUnitCode!,LastSettledFreightQuotes.ToArray(),
             suefIndustrialProjects:Array.AsReadOnly(rows));
     }
+
+    internal CivilizationTreasuryRuntimeState ApplyVerifiedSuefIndustrialLoss(ulong ordinal,
+        IReadOnlyList<SuefIndustrialCapitalProject> projects)
+    {
+        if(!HasClosedEconomicCycle || ordinal!=LastSettledEconomicCycleOrdinal ||
+            projects.Count!=SuefIndustrialProjects.Count ||
+            !SuefIndustrialProjects.Zip(projects,MatchesIndustrialLoss).All(ok=>ok))
+            throw new InvalidOperationException("Industrial loss must preserve exact commissioned capital identities.");
+        if(projects.SequenceEqual(SuefIndustrialProjects))return this;
+        return new(this,Accounts.ToArray(),LastSettledEconomicCycleOrdinal,
+            LastSettledCargoUnitCode!,LastSettledFreightQuotes.ToArray(),
+            suefIndustrialProjects:Array.AsReadOnly(projects.ToArray()));
+    }
+
+    internal static bool MatchesIndustrialLoss(SuefIndustrialCapitalProject prior,SuefIndustrialCapitalProject next)
+        =>next.IsValid && next.LostMoneyMicro>=prior.LostMoneyMicro &&
+            (prior.Activated || prior==next) &&
+            prior==(next with {LostMoneyMicro=prior.LostMoneyMicro,LossResidual=prior.LossResidual});
 
     /// <summary>
     /// Internal capability, available only to the simulation's validated

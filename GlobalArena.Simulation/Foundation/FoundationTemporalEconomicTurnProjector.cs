@@ -145,7 +145,8 @@ public static class FoundationTemporalEconomicTurnProjector
         FoundationActivityCommodityDemandPolicy demandPolicy, FoundationAgriculturalProductionPolicy? agriculture = null,
         FoundationMineralProductionPolicy? minerals = null, bool allowAutomaticMinerals = false,
         WorldState? verifiedCalendarOpening = null, bool retainWorkerDemand = false,
-        SuefPrimaryProduction? suefProduction = null,FoundationTerritorialProjection? territorial = null)
+        SuefPrimaryProduction? suefProduction = null,FoundationTerritorialProjection? territorial = null,
+        SuefIndustrialEffectsPolicy? industry=null)
     {
         if(territorial is not null && suefProduction is null)
             throw new ArgumentException("Territorial projection requires SUEF primary production.");
@@ -221,6 +222,7 @@ public static class FoundationTemporalEconomicTurnProjector
             s.Activity == PhysicalWorkerActivity.Producing ? s.DurationMicro : 0U,
             s.Activity, s.Occupation)).ToArray();
         var presence = FoundationPhysicalPresenceDemographicProjector.Project(start, schedule, demandPolicy, retainWorkerDemand: retainWorkerDemand);
+        var industrialBonuses=industry?.Project(start.Treasury);
         var production = timeline.Where(s => s.Activity == PhysicalWorkerActivity.Producing)
             .GroupBy(s => (s.Worker, s.Node, SliceOccupation: s.Occupation, s.Crop, s.Mineral))
             .OrderBy(g => g.Key.Worker.Value).ThenBy(g => g.Key.Node.FineStrategicCellId.Value)
@@ -234,9 +236,11 @@ public static class FoundationTemporalEconomicTurnProjector
                     : territorial is null
                         ? suefProduction.QuoteWithCapital(start,worker.Owner,g.Key.Node,g.Key.SliceOccupation,worker.Commodity)
                         : suefProduction.QuoteTerritorial(start,worker.Owner,g.Key.Node,g.Key.SliceOccupation,worker.Commodity,territorial,loads!);
+                uint bonus=industrialBonuses?.GetValueOrDefault((worker.Owner,g.Key.Node,output.Commodity))??0U;
+                ulong enhanced=checked((ulong)((UInt128)output.WholeTurnOutput*(1_000_000U+bonus)/1_000_000U));
                 return new FoundationTemporalPhysicalProduction(worker.Id, worker.Owner, g.Key.Node,
                     output.Commodity, checked((uint)effort),
-                    ResolveProducedGoods(start, worker, output.WholeTurnOutput, effort),
+                    ResolveProducedGoods(start, worker, enhanced, effort),
                     g.Key.SliceOccupation);
             }).ToArray();
         return new FoundationTemporalEconomicTurnInputs(presence, schedule, production);

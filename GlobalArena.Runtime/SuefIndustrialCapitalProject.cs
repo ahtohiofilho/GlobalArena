@@ -1,3 +1,4 @@
+using System.Numerics;
 using GlobalArena.World;
 
 namespace GlobalArena.Runtime;
@@ -13,8 +14,14 @@ internal sealed record SuefIndustrialCapitalProject(CivilizationId Owner,ulong I
     PhysicalTacticalTileId Node,SuefIndustrialFamily Family,ulong FundedMoneyMicro,
     ulong RequiredWorkMicro,ulong CompletedWorkMicro,bool Activated)
 {
+    internal ulong LostMoneyMicro {get;init;}
+    internal BigInteger LossResidual {get;init;}
+    internal ulong SurvivingMoneyMicro=>FundedMoneyMicro-LostMoneyMicro;
     internal bool IsValid=>Owner.IsValid && Id>0UL && Node.IsValid &&
         Node.FineStrategicCellId.Value<=Node.FineGoldbergParameters.StrategicCellCount &&
         Enum.IsDefined(Family) && FundedMoneyMicro>0UL && RequiredWorkMicro>0UL &&
-        CompletedWorkMicro<=RequiredWorkMicro && Activated==(CompletedWorkMicro==RequiredWorkMicro);
+        CompletedWorkMicro<=RequiredWorkMicro && Activated==(CompletedWorkMicro==RequiredWorkMicro) &&
+        LostMoneyMicro<=FundedMoneyMicro && LossResidual.Sign>=0 &&
+        (Activated || (LostMoneyMicro==0UL && LossResidual.IsZero)) &&
+        (LostMoneyMicro<FundedMoneyMicro || LossResidual.IsZero);
 }

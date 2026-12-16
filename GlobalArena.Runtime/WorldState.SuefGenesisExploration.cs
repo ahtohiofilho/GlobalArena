@@ -138,7 +138,9 @@ public sealed partial class WorldState
                 !ReferenceEquals(published.EdgeTravels,ending.EdgeTravels) ||
                 !ReferenceEquals(published.Constructions,ending.Constructions) ||
                 !ReferenceEquals(published.ProductiveInfrastructure,ending.ProductiveInfrastructure) ||
-                !published.Treasury.SuefIndustrialProjects.SequenceEqual(ending.Treasury.SuefIndustrialProjects) ||
+                published.Treasury.SuefIndustrialProjects.Count!=ending.Treasury.SuefIndustrialProjects.Count ||
+                !ending.Treasury.SuefIndustrialProjects.Zip(published.Treasury.SuefIndustrialProjects,
+                    CivilizationTreasuryRuntimeState.MatchesIndustrialLoss).All(ok=>ok) ||
                 published.Revision!=checked(ending.Revision+1UL) ||
                 published.Treasury.LastSettledEconomicCycleOrdinal!=published.Revision ||
                 published.SuefEconomicCloseDigest is null)

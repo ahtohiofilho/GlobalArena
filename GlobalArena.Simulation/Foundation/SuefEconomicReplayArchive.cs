@@ -142,6 +142,7 @@ internal static class SuefEconomicReplayArchive
             foreach(var r in industry.Coefficients)
             {w.Write((uint)r.Family);w.Write(r.Item.Value);w.Write(r.MicroGoodsPerWholeCapital);}
         }
+        provider.IndustrialEffects?.WriteIdentity(w);
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 
