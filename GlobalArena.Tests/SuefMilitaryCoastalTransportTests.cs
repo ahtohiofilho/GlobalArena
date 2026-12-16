@@ -21,6 +21,26 @@ public sealed class SuefMilitaryCoastalTransportTests
     }
 
     [Fact]
+    public void EmbarkedIntegrityTransitionPreservesFrozenLaunchIdentity()
+    {
+        var owner=new CivilizationId(1UL);
+        var province=new StrategicCellId(1UL);
+        var port=new PhysicalTacticalTileId(new GoldbergParameters(3,0),new StrategicCellId(1UL));
+        var water=new PhysicalTacticalTileId(port.FineGoldbergParameters,new StrategicCellId(2UL));
+        var unit=new MilitaryUnitRuntimeState(new MilitaryUnitId(1UL),owner,province)
+        {UnitType=1U,Family=SuefIndustrialFamily.Infantry,TacticalTile=port,AcquisitionMoneyMicro=1UL};
+        var embarked=unit.WithVerifiedPosition(water,province,new SuefMilitaryEmbarkation(port,1000UL));
+        var damaged=embarked.WithVerifiedIntegrity(500_000UL,System.Numerics.BigInteger.Zero);
+        Assert.Equal(embarked.Embarkation,damaged.Embarkation);
+        Assert.True(MilitaryUnitRuntimeState.MatchesVerifiedLoss(embarked,damaged));
+        Assert.False(MilitaryUnitRuntimeState.MatchesVerifiedLoss(unit,embarked));
+        Assert.Equal(port,damaged.SupplyTile);
+        var landed=damaged.WithVerifiedPosition(port,province);
+        Assert.False(landed.IsEmbarked);
+        Assert.Equal(500_000UL,landed.IntegrityMicro);
+    }
+
+    [Fact]
     public void KnownCoastalTransferRequiresOpeningPortAndReplaysWithoutVesselPurchase()
     {
         var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
