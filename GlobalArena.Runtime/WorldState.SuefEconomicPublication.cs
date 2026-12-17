@@ -147,7 +147,8 @@ public sealed partial class WorldState
         IReadOnlyList<SuefIndustrialCapitalProject>? industrialEvidence=null,
         IReadOnlyList<FoundationProductiveConstructionProject>? productiveEvidence=null,
         IReadOnlyList<SuefElectricalCapitalProject>? electricalEvidence=null,
-        bool captureEdges=false,IReadOnlyList<FoundationConstructionProject>? constructionEvidence=null)
+        bool captureEdges=false,IReadOnlyList<FoundationConstructionProject>? constructionEvidence=null,
+        IReadOnlyList<SuefConquestTitle>? landArrivals=null)
     {
         if(WorldBinding!=RuntimeWorldBinding.FromSuef(geography))
             throw new InvalidOperationException("Conquest requires the exact bound physical world.");
@@ -164,17 +165,26 @@ public sealed partial class WorldState
             .Concat((electricalEvidence??Treasury.SuefElectricalProjects).Where(p=>p.GeneratorId==0UL && p.Edge.HasValue)
                 .SelectMany(p=>SuefEdgeConquest.LandAnchors(geography,p.Edge!.Value,null).Select(t=>(Node:t,Owner:p.Owner))))
             .ToLookup(p=>p.Node,p=>p.Owner):null;
-        return SuefConquestTitles.Resolve(prior,Warfare.Units,Diplomacy,
-            t=>geography.Surface.SurfaceAt(t.FineStrategicCellId)==FoundationFineSurfaceKind.Land,
-            t=>owners.Contains(t)?owners[t]:edgeOwners?[t]??Enumerable.Empty<CivilizationId>());
+        bool IsLand(PhysicalTacticalTileId t)=>geography.Surface.SurfaceAt(t.FineStrategicCellId)==FoundationFineSurfaceKind.Land;
+        IEnumerable<CivilizationId> Owners(PhysicalTacticalTileId t)=>owners.Contains(t)?owners[t]:edgeOwners?[t]??Enumerable.Empty<CivilizationId>();
+        if(landArrivals is null)return SuefConquestTitles.Resolve(prior,Warfare.Units,Diplomacy,IsLand,Owners);
+        // Unambiguous local economic occupation establishes a first title;
+        // a connection alone does not establish a civilian tile claim.
+        var civilianClaims=owners.Select(g=>(Tile:g.Key,Owners:g.Distinct().Take(2).ToArray()))
+            .Where(g=>g.Owners.Length==1).Select(g=>new SuefConquestTitle(g.Tile,g.Owners[0]));
+        return SuefConquestTitles.ResolveTerritory(prior,civilianClaims,landArrivals,Warfare.Units,Diplomacy,IsLand,Owners);
     }
 
+    private ILookup<PhysicalTacticalTileId,CivilizationId> ConquestOccupants(IReadOnlyList<SuefConquestTitle>? arrivals)
+        =>Warfare.Units.Where(u=>u.IsActiveSuefUnit && !u.IsAtSea && !u.IsAir &&
+            WarfareRuntimeState.IsGroundFamily(u.Family)).Select(u=>new SuefConquestTitle(u.TacticalTile!.Value,u.Owner))
+            .Concat(arrivals??Array.Empty<SuefConquestTitle>()).ToLookup(t=>t.Tile,t=>t.Owner);
+
     internal IReadOnlyDictionary<PhysicalWorkerId,CivilizationId> DeriveSuefWorkerTransfers(
-        IReadOnlyList<PhysicalWorkerRuntimeRecord> census,IReadOnlyList<SuefConquestTitle> titles)
+        IReadOnlyList<PhysicalWorkerRuntimeRecord> census,IReadOnlyList<SuefConquestTitle> titles,IReadOnlyList<SuefConquestTitle>? landArrivals=null)
     {
         var owners=titles.ToDictionary(t=>t.Tile,t=>t.Owner);
-        var garrisons=Warfare.Units.Where(u=>u.IsActiveSuefUnit && !u.IsAtSea && !u.IsAir &&
-            WarfareRuntimeState.IsGroundFamily(u.Family)).ToLookup(u=>u.TacticalTile!.Value,u=>u.Owner);
+        var garrisons=ConquestOccupants(landArrivals);
         var pending=EdgeTravels.Pending.Select(p=>p.Worker).ToHashSet();
         var result=new Dictionary<PhysicalWorkerId,CivilizationId>();
         foreach(var w in census)
@@ -186,11 +196,10 @@ public sealed partial class WorldState
     }
 
     internal IReadOnlyDictionary<ulong,CivilizationId> DeriveSuefIndustrialTransfers(
-        IReadOnlyList<SuefIndustrialCapitalProject> projects,IReadOnlyList<SuefConquestTitle> titles)
+        IReadOnlyList<SuefIndustrialCapitalProject> projects,IReadOnlyList<SuefConquestTitle> titles,IReadOnlyList<SuefConquestTitle>? landArrivals=null)
     {
         var owners=titles.ToDictionary(t=>t.Tile,t=>t.Owner);
-        var garrisons=Warfare.Units.Where(u=>u.IsActiveSuefUnit && !u.IsAtSea && !u.IsAir &&
-            WarfareRuntimeState.IsGroundFamily(u.Family)).ToLookup(u=>u.TacticalTile!.Value,u=>u.Owner);
+        var garrisons=ConquestOccupants(landArrivals);
         var result=new Dictionary<ulong,CivilizationId>();
         foreach(var p in projects)
             if(owners.TryGetValue(p.Node,out var owner) && owner!=p.Owner && garrisons[p.Node].Contains(owner) &&
@@ -200,11 +209,10 @@ public sealed partial class WorldState
     }
 
     internal IReadOnlyDictionary<FoundationProductiveTarget,CivilizationId> DeriveSuefProductiveTransfers(
-        IReadOnlyList<FoundationProductiveConstructionProject> projects,IReadOnlyList<SuefConquestTitle> titles)
+        IReadOnlyList<FoundationProductiveConstructionProject> projects,IReadOnlyList<SuefConquestTitle> titles,IReadOnlyList<SuefConquestTitle>? landArrivals=null)
     {
         var owners=titles.ToDictionary(t=>t.Tile,t=>t.Owner);
-        var garrisons=Warfare.Units.Where(u=>u.IsActiveSuefUnit && !u.IsAtSea && !u.IsAir &&
-            WarfareRuntimeState.IsGroundFamily(u.Family)).ToLookup(u=>u.TacticalTile!.Value,u=>u.Owner);
+        var garrisons=ConquestOccupants(landArrivals);
         var result=new Dictionary<FoundationProductiveTarget,CivilizationId>();
         foreach(var group in projects.GroupBy(p=>p.Target))
         {
@@ -217,11 +225,10 @@ public sealed partial class WorldState
     }
 
     internal IReadOnlyDictionary<ulong,CivilizationId> DeriveSuefGeneratorTransfers(
-        IReadOnlyList<SuefElectricalCapitalProject> projects,IReadOnlyList<SuefConquestTitle> titles)
+        IReadOnlyList<SuefElectricalCapitalProject> projects,IReadOnlyList<SuefConquestTitle> titles,IReadOnlyList<SuefConquestTitle>? landArrivals=null)
     {
         var owners=titles.ToDictionary(t=>t.Tile,t=>t.Owner);
-        var garrisons=Warfare.Units.Where(u=>u.IsActiveSuefUnit && !u.IsAtSea && !u.IsAir &&
-            WarfareRuntimeState.IsGroundFamily(u.Family)).ToLookup(u=>u.TacticalTile!.Value,u=>u.Owner);
+        var garrisons=ConquestOccupants(landArrivals);
         var result=new Dictionary<ulong,CivilizationId>();
         foreach(var p in projects)
             if(p.GeneratorId!=0UL && p.Node is { } tile && owners.TryGetValue(tile,out var owner) &&
@@ -233,11 +240,10 @@ public sealed partial class WorldState
     internal (IReadOnlyDictionary<(PhysicalTacticalEdgeId Edge,StrategicCellId? Bank),CivilizationId> Logistics,
         IReadOnlyDictionary<PhysicalTacticalEdgeId,CivilizationId> Lines) DeriveSuefEdgeTransfers(
         SuefPreparedWorldGeography geography,IReadOnlyList<FoundationConstructionProject> projects,
-        IReadOnlyList<SuefElectricalCapitalProject> electrical,IReadOnlyList<SuefConquestTitle> titles)
+        IReadOnlyList<SuefElectricalCapitalProject> electrical,IReadOnlyList<SuefConquestTitle> titles,IReadOnlyList<SuefConquestTitle>? landArrivals=null)
     {
         var titleOwners=titles.ToDictionary(t=>t.Tile,t=>t.Owner);
-        var garrisons=Warfare.Units.Where(u=>u.IsActiveSuefUnit && !u.IsAtSea && !u.IsAir &&
-            WarfareRuntimeState.IsGroundFamily(u.Family)).ToLookup(u=>u.TacticalTile!.Value,u=>u.Owner);
+        var garrisons=ConquestOccupants(landArrivals);
         var pending=EdgeTravels.Pending.Select(p=>p.Worker).ToHashSet();
         var local=Workers.Workers.Where(w=>w.TacticalTileId.HasValue &&
                 w.Activity is (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) && !pending.Contains(w.Id))
@@ -259,19 +265,19 @@ public sealed partial class WorldState
         return (logistics,lines);
     }
 
-    internal WorldState PublishVerifiedSuefConquests(SuefPreparedWorldGeography geography,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false,bool captureEdges=false)
+    internal WorldState PublishVerifiedSuefConquests(SuefPreparedWorldGeography geography,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false,bool captureEdges=false,IReadOnlyList<SuefConquestTitle>? landArrivals=null)
     {
         if(SuefEconomicCloseDigest is null || Revision!=Treasury.LastSettledEconomicCycleOrdinal)
             throw new InvalidOperationException("Conquest requires a settled close.");
-        var titles=DeriveSuefConquestTitles(Warfare.ConquestTitles,geography,captureEdges:captureEdges);
-        var transfers=captureWorkers?DeriveSuefWorkerTransfers(Workers.Workers,titles):new Dictionary<PhysicalWorkerId,CivilizationId>();
-        var industrialTransfers=captureIndustry?DeriveSuefIndustrialTransfers(Treasury.SuefIndustrialProjects,titles):
+        var titles=DeriveSuefConquestTitles(Warfare.ConquestTitles,geography,captureEdges:captureEdges,landArrivals:landArrivals);
+        var transfers=captureWorkers?DeriveSuefWorkerTransfers(Workers.Workers,titles,landArrivals):new Dictionary<PhysicalWorkerId,CivilizationId>();
+        var industrialTransfers=captureIndustry?DeriveSuefIndustrialTransfers(Treasury.SuefIndustrialProjects,titles,landArrivals):
             new Dictionary<ulong,CivilizationId>();
-        var productiveTransfers=captureProductive?DeriveSuefProductiveTransfers(ProductiveInfrastructure.Projects,titles):
+        var productiveTransfers=captureProductive?DeriveSuefProductiveTransfers(ProductiveInfrastructure.Projects,titles,landArrivals):
             new Dictionary<FoundationProductiveTarget,CivilizationId>();
-        var generatorTransfers=captureGenerators?DeriveSuefGeneratorTransfers(Treasury.SuefElectricalProjects,titles):
+        var generatorTransfers=captureGenerators?DeriveSuefGeneratorTransfers(Treasury.SuefElectricalProjects,titles,landArrivals):
             new Dictionary<ulong,CivilizationId>();
-        var (edgeTransfers,lineTransfers)=captureEdges?DeriveSuefEdgeTransfers(geography,Constructions.Projects,Treasury.SuefElectricalProjects,titles):
+        var (edgeTransfers,lineTransfers)=captureEdges?DeriveSuefEdgeTransfers(geography,Constructions.Projects,Treasury.SuefElectricalProjects,titles,landArrivals):
             ((IReadOnlyDictionary<(PhysicalTacticalEdgeId Edge,StrategicCellId? Bank),CivilizationId>)new Dictionary<(PhysicalTacticalEdgeId,StrategicCellId?),CivilizationId>(),
              (IReadOnlyDictionary<PhysicalTacticalEdgeId,CivilizationId>)new Dictionary<PhysicalTacticalEdgeId,CivilizationId>());
         if(titles.SequenceEqual(Warfare.ConquestTitles) && transfers.Count==0 && industrialTransfers.Count==0 && productiveTransfers.Count==0 && generatorTransfers.Count==0 && edgeTransfers.Count==0 && lineTransfers.Count==0)return this;

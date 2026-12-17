@@ -26,6 +26,9 @@ public sealed partial class WorldState
         private readonly SuefPreparedWorldGeography _geography;
         private readonly Lazy<Dictionary<StrategicCellId,StrategicCellId>> _primaryRegions;
         private readonly List<SuefFounderStep> _acceptedSteps=new();
+        // Private current-turn evidence, never a second persistent title ledger.
+        private readonly List<SuefConquestTitle> _landArrivals=new();
+        internal IReadOnlyList<SuefConquestTitle> VerifiedLandArrivals=>_landArrivals.AsReadOnly();
         public IReadOnlyList<SuefFounderStep> AcceptedSteps => Array.AsReadOnly(_acceptedSteps.ToArray());
         public WorldState Genesis { get; }
         public WorldState Current { get; private set; }
@@ -98,6 +101,7 @@ public sealed partial class WorldState
                     throw new InvalidOperationException("Reconstructed scout differs from canonical observation.");
             }
             fork.Current=Current;
+            fork._landArrivals.AddRange(_landArrivals);
             return fork;
         }
 
@@ -125,8 +129,9 @@ public sealed partial class WorldState
         // to the exact ending fork; no public arbitrary state replacement.
         internal void AdoptVerifiedPublication(WorldState ending,WorldState published,bool allowAssignedNewborns=false,
             IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null,
-            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false,bool captureEdges=false)
+            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false,bool captureEdges=false,bool territorialTitles=false)
         {
+            var landArrivals=territorialTitles?_landArrivals.AsReadOnly():null;
             var deferred=deferredMilitaryAdvances?.ToDictionary(u=>u.Id);
             bool MatchesMilitary(MilitaryUnitRuntimeState before,MilitaryUnitRuntimeState after)
             {
@@ -139,22 +144,22 @@ public sealed partial class WorldState
                 var expected=PreviewVerifiedMilitaryMove(before.Owner,before.Id,before.TacticalTile.Value,after.TacticalTile.Value).Moved;
                 return expected.StrategicCellId==after.StrategicCellId && MilitaryUnitRuntimeState.MatchesVerifiedLoss(expected,after);
             }
-            var expectedTitles=persistentConquest?published.DeriveSuefConquestTitles(ending.Warfare.ConquestTitles,_geography,ending.Workers.Workers,ending.Treasury.SuefIndustrialProjects,ending.ProductiveInfrastructure.Projects,ending.Treasury.SuefElectricalProjects,captureEdges,ending.Constructions.Projects):ending.Warfare.ConquestTitles;
-            var (edgeTransfers,lineTransfers)=captureEdges?published.DeriveSuefEdgeTransfers(_geography,ending.Constructions.Projects,ending.Treasury.SuefElectricalProjects,expectedTitles):
+            var expectedTitles=persistentConquest?published.DeriveSuefConquestTitles(ending.Warfare.ConquestTitles,_geography,ending.Workers.Workers,ending.Treasury.SuefIndustrialProjects,ending.ProductiveInfrastructure.Projects,ending.Treasury.SuefElectricalProjects,captureEdges,ending.Constructions.Projects,landArrivals):ending.Warfare.ConquestTitles;
+            var (edgeTransfers,lineTransfers)=captureEdges?published.DeriveSuefEdgeTransfers(_geography,ending.Constructions.Projects,ending.Treasury.SuefElectricalProjects,expectedTitles,landArrivals):
                 ((IReadOnlyDictionary<(PhysicalTacticalEdgeId Edge,StrategicCellId? Bank),CivilizationId>)new Dictionary<(PhysicalTacticalEdgeId,StrategicCellId?),CivilizationId>(),
                  (IReadOnlyDictionary<PhysicalTacticalEdgeId,CivilizationId>)new Dictionary<PhysicalTacticalEdgeId,CivilizationId>());
             var expectedConstructions=ending.Constructions.AfterConquest(edgeTransfers);
-            var generatorTransfers=captureGenerators?published.DeriveSuefGeneratorTransfers(ending.Treasury.SuefElectricalProjects,expectedTitles):
+            var generatorTransfers=captureGenerators?published.DeriveSuefGeneratorTransfers(ending.Treasury.SuefElectricalProjects,expectedTitles,landArrivals):
                 new Dictionary<ulong,CivilizationId>();
-            var productiveTransfers=captureProductive?published.DeriveSuefProductiveTransfers(ending.ProductiveInfrastructure.Projects,expectedTitles):
+            var productiveTransfers=captureProductive?published.DeriveSuefProductiveTransfers(ending.ProductiveInfrastructure.Projects,expectedTitles,landArrivals):
                 new Dictionary<FoundationProductiveTarget,CivilizationId>();
             var expectedProductive=ending.ProductiveInfrastructure.AfterConquest(productiveTransfers);
-            var industrialTransfers=captureIndustry?published.DeriveSuefIndustrialTransfers(ending.Treasury.SuefIndustrialProjects,expectedTitles):
+            var industrialTransfers=captureIndustry?published.DeriveSuefIndustrialTransfers(ending.Treasury.SuefIndustrialProjects,expectedTitles,landArrivals):
                 new Dictionary<ulong,CivilizationId>();
             var observations=published.SuefExploration!.Observations.ToDictionary(r=>r.Worker);
             var originalChildren=published.Workers.Workers.Skip(ending.Workers.Workers.Count)
                 .Select(w=>w.WithConquestOwner(observations[w.Id].AcquisitionOwner)).ToArray();
-            var transfers=captureWorkers?published.DeriveSuefWorkerTransfers(ending.Workers.Workers.Concat(originalChildren).ToArray(),expectedTitles):
+            var transfers=captureWorkers?published.DeriveSuefWorkerTransfers(ending.Workers.Workers.Concat(originalChildren).ToArray(),expectedTitles,landArrivals):
                 new Dictionary<PhysicalWorkerId,CivilizationId>();
             bool MatchesWorker(PhysicalWorkerRuntimeRecord before,PhysicalWorkerRuntimeRecord after)
             {
@@ -232,6 +237,7 @@ public sealed partial class WorldState
             foreach(var child in children) RegisterNewScout(child,child.NatalNode!.Value);
             if(transfers.Count!=0)RebindScouts(published.Workers.Workers);
             Current=published;
+            _landArrivals.Clear();
         }
 
         // Internal, geography-bound reservation only. No activated stock
@@ -623,6 +629,9 @@ public sealed partial class WorldState
                 Current.Warfare.WithUnits(next),Current.Workers,Current.Transport,Current.Treasury,
                 Current.CityResidences,Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,
                 Current.PurchasedDemography,Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
+            foreach(var moved in moves.Where(u=>u.IsActiveSuefUnit && !u.IsAtSea && !u.IsAir &&
+                WarfareRuntimeState.IsGroundFamily(u.Family)).OrderBy(u=>u.Id.Value))
+                _landArrivals.Add(new(moved.TacticalTile!.Value,moved.Owner));
         }
 
         // Empty transports are abstract, nonblocking and unarmed. An eligible

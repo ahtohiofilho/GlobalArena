@@ -47,9 +47,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal bool CaptureProductive {get;}
     internal bool CaptureGenerators {get;}
     internal bool CaptureEdges {get;}
+    internal bool TerritorialTitles {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null,bool retainTemporaryTransport=false,bool multiStepGround=false,bool temporalGroundContacts=false,bool temporalFixedDomains=false,bool unifiedTemporalMovement=false,bool singleCombatTarget=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false,bool captureEdges=false)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null,bool retainTemporaryTransport=false,bool multiStepGround=false,bool temporalGroundContacts=false,bool temporalFixedDomains=false,bool unifiedTemporalMovement=false,bool singleCombatTarget=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false,bool captureEdges=false,bool territorialTitles=false)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -118,6 +119,8 @@ internal sealed class SuefMilitaryUnitPolicy
         if(captureProductive && !captureIndustry)throw new ArgumentException("Productive capture requires industrial conquest.");
         if(captureGenerators && !captureProductive)throw new ArgumentException("Generator capture requires productive conquest.");
         if(captureEdges && !captureGenerators)throw new ArgumentException("Edge capture requires generator conquest.");
+        if(territorialTitles && !captureEdges)throw new ArgumentException("Territorial titles require integrated conquest.");
+        TerritorialTitles=territorialTitles;
         CaptureEdges=captureEdges;
         CaptureGenerators=captureGenerators;
         CaptureProductive=captureProductive;
@@ -634,6 +637,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(TerritorialTitles)w.Write("GA-SUEF-TERRITORIAL-TITLES-V1");
         if(CaptureEdges)w.Write("GA-SUEF-CONQUEST-EDGES-V1");
         if(CaptureGenerators)w.Write("GA-SUEF-CONQUEST-GENERATORS-V1");
         if(CaptureProductive)w.Write("GA-SUEF-CONQUEST-PRODUCTIVE-V1");
