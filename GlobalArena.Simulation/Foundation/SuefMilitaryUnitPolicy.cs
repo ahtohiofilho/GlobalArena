@@ -61,9 +61,10 @@ internal sealed class SuefMilitaryUnitPolicy
         HasTacticalProfiles=rows.Any(d=>d.TacticalProfile is not null);
         if(HasTacticalProfiles && rows.Any(d=>d.TacticalProfile is null))
             throw new ArgumentException("An explicit tactical catalogue requires a profile for every type.");
-        if(groundCapacity is <1 or >WarfareRuntimeState.MaxExperimentalGroundCapacity ||
-            (groundCapacity>1 && !HasTacticalProfiles))
-            throw new ArgumentException("Expanded ground capacity requires an explicit tactical catalogue and a bounded value.");
+        if(groundCapacity is <0 or >WarfareRuntimeState.MaxExperimentalGroundCapacity ||
+            (groundCapacity!=1 && !HasTacticalProfiles) ||
+            (groundCapacity==WarfareRuntimeState.UnboundedFriendlyCapacity && !unifiedTemporalMovement))
+            throw new ArgumentException("Require explicit tactical catalogue for expanded capacity and unified movement for unbounded friendly concentration.");
         if(simultaneousGroundMovement && (!HasTacticalProfiles || !groundEffortUnitsPerTurn.HasValue))
             throw new ArgumentException("Simultaneous ground movement requires an explicit mobile catalogue.");
         if(simultaneousCombat && (!simultaneousGroundMovement || combat?.UseRuntimeDiplomacy!=true))
@@ -628,6 +629,7 @@ internal sealed class SuefMilitaryUnitPolicy
         if(GroundRangeEnabled)w.Write("GA-SUEF-GROUND-RANGE-V1");
         if(SimultaneousCombat)w.Write("GA-SUEF-SIMULTANEOUS-COMBAT-V1");
         if(SimultaneousGroundMovement)w.Write("GA-SUEF-SIMULTANEOUS-GROUND-V1");
+        if(GroundCapacity==WarfareRuntimeState.UnboundedFriendlyCapacity)w.Write("GA-SUEF-UNBOUNDED-FRIENDLY-CONCENTRATION-V1");
         if(GroundCapacity>1){w.Write("GA-SUEF-GROUND-CAPACITY-V1");w.Write(GroundCapacity);}
         if(HasTacticalProfiles)w.Write("GA-SUEF-TACTICAL-CATALOGUE-V1");
         w.Write(Combat?.InfrastructureDamageMicro.HasValue==true?"GA-SUEF-INDEPENDENT-MILITARY-V7":
