@@ -308,7 +308,7 @@ public sealed class CivilizationTreasuryRuntimeState
         var next=rows.ToDictionary(p=>p.Id);
         foreach(var p in prior.Values)
         {
-            if(!next.TryGetValue(p.Id,out var updated) || updated.Owner!=p.Owner ||
+            if(!next.TryGetValue(p.Id,out var updated) || updated.Owner!=p.Owner || updated.OriginalInvestor!=p.OriginalInvestor ||
                 updated.Node!=p.Node || updated.Family!=p.Family ||
                 updated.FundedMoneyMicro!=p.FundedMoneyMicro || updated.RequiredWorkMicro!=p.RequiredWorkMicro ||
                 updated.CompletedWorkMicro<p.CompletedWorkMicro || updated.LostMoneyMicro!=p.LostMoneyMicro ||
@@ -318,7 +318,8 @@ public sealed class CivilizationTreasuryRuntimeState
         var treasury=this;
         foreach(var p in rows.Where(p=>!prior.ContainsKey(p.Id)))
         {
-            if(p.LostMoneyMicro!=0UL || !p.LossResidual.IsZero)throw new InvalidOperationException("New industrial capital cannot carry loss.");
+            if(p.OriginalInvestor.HasValue || p.LostMoneyMicro!=0UL || !p.LossResidual.IsZero)
+                throw new InvalidOperationException("New industrial capital cannot carry prior investment identity or loss.");
             treasury=treasury.DebitConstruction(p.Owner,p.FundedMoneyMicro);
         }
         if(rows.SequenceEqual(SuefIndustrialProjects))return this;
@@ -338,6 +339,18 @@ public sealed class CivilizationTreasuryRuntimeState
         return new(this,Accounts.ToArray(),LastSettledEconomicCycleOrdinal,
             LastSettledCargoUnitCode!,LastSettledFreightQuotes.ToArray(),
             suefIndustrialProjects:Array.AsReadOnly(projects.ToArray()));
+    }
+
+    internal CivilizationTreasuryRuntimeState ApplyVerifiedSuefIndustrialTransfers(
+        IReadOnlyDictionary<ulong,CivilizationId> transfers)
+    {
+        if(transfers.Count==0)return this;
+        if(!HasClosedEconomicCycle || transfers.Any(t=>!Accounts.Any(a=>a.Civilization==t.Value) ||
+            !SuefIndustrialProjects.Any(p=>p.Id==t.Key)))
+            throw new InvalidOperationException("Require verified industrial transfer identities.");
+        var rows=SuefIndustrialProjects.Select(p=>p.WithConquestOwner(transfers.GetValueOrDefault(p.Id,p.Owner))).ToArray();
+        return new(this,Accounts.ToArray(),LastSettledEconomicCycleOrdinal,
+            LastSettledCargoUnitCode!,LastSettledFreightQuotes.ToArray(),suefIndustrialProjects:Array.AsReadOnly(rows));
     }
 
     internal static bool MatchesIndustrialLoss(SuefIndustrialCapitalProject prior,SuefIndustrialCapitalProject next)
