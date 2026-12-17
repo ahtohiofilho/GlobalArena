@@ -38,9 +38,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal bool RetainTemporaryTransport {get;}
     internal bool MultiStepGround {get;}
     internal bool TemporalGroundContacts {get;}
+    internal bool TemporalFixedDomains {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null,bool retainTemporaryTransport=false,bool multiStepGround=false,bool temporalGroundContacts=false)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null,bool retainTemporaryTransport=false,bool multiStepGround=false,bool temporalGroundContacts=false,bool temporalFixedDomains=false)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -95,6 +96,9 @@ internal sealed class SuefMilitaryUnitPolicy
             throw new ArgumentException("Multi-step ground itineraries require continuous travel and simultaneous movement.");
         if(temporalGroundContacts && !multiStepGround)
             throw new ArgumentException("Temporal contacts require multi-step ground movement.");
+        if(temporalFixedDomains && (!temporalGroundContacts || (!surfaceNavalEnabled && !airEnabled)))
+            throw new ArgumentException("Fixed-domain temporal routes require temporal contacts and naval or air operations.");
+        TemporalFixedDomains=temporalFixedDomains;
         TemporalGroundContacts=temporalGroundContacts;
         MultiStepGround=multiStepGround;
         RetainTemporaryTransport=retainTemporaryTransport;
@@ -355,36 +359,62 @@ internal sealed class SuefMilitaryUnitPolicy
         var legs=new List<SuefTimedGroundLeg>();
         foreach(var route in orders.GroupBy(o=>o.Unit).OrderBy(g=>g.Key.Value))
         {
-            if(!units.TryGetValue(route.Key,out var unit) || unit.IsAtSea || unit.IsAir ||
-                !WarfareRuntimeState.IsGroundFamily(unit.Family))
-                throw new InvalidOperationException("Temporal itineraries currently require opening land units.");
-            if(!edges.TryGetValue(unit.Owner,out var known))
+            if(!units.TryGetValue(route.Key,out var unit))
+                throw new InvalidOperationException("Temporal itineraries require opening units.");
+            bool air=TemporalFixedDomains && AirEnabled && unit.IsAir;
+            bool sea=TemporalFixedDomains && SurfaceNavalEnabled && unit.IsAtSea;
+            if(!air && !sea && (unit.IsAtSea || unit.IsAir || !WarfareRuntimeState.IsGroundFamily(unit.Family)))
+                throw new InvalidOperationException("Require enabled fixed-domain itinerary.");
+            Dictionary<(PhysicalTacticalTileId,PhysicalTacticalTileId),PhysicalTacticalEdgeId>? known=null;
+            if(!air && !sea && !edges.TryGetValue(unit.Owner,out known))
             {
                 known=fork.KnownLand(unit.Owner).Crossings.SelectMany(c=>new[]{(From:c.A,To:c.B,c.Edge),(From:c.B,To:c.A,c.Edge)})
                     .ToDictionary(c=>(c.From,c.To),c=>c.Edge);
                 edges.Add(unit.Owner,known);
             }
             var at=unit.TacticalTile!.Value;
-            uint speed=GroundSpeedFor(unit);
+            uint speed=air || (sea && unit.IsPermanentNaval)?ProfileFor(unit)!.Mobility:GroundSpeedFor(unit);
+            if(speed==0U)throw new InvalidOperationException("Require mobile unit.");
             ulong elapsed=0;
             foreach(var order in route)
             {
-                if(order.Owner!=unit.Owner || order.Origin!=at || !known.TryGetValue((order.Origin,order.Target),out var edge))
-                    throw new InvalidOperationException("Require continuous opening-known land itinerary.");
-                int effort=fork.KnownMilitaryGroundEffort(unit.Owner,order.Origin,order.Target);
-                ulong duration=Environment!.DurationMicro(effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)));
+                if(order.Owner!=unit.Owner || order.Origin!=at || order.Target==at)
+                    throw new InvalidOperationException("Require continuous opening-known itinerary.");
+                ulong duration;
+                if(air || sea)
+                {
+                    if(!(air?fork.IsKnownMilitaryAirCrossing(unit.Owner,at,order.Target):
+                        fork.IsKnownMilitarySeaCrossing(unit.Owner,at,order.Target)))
+                        throw new InvalidOperationException("Require known adjacent crossing within the fixed domain.");
+                    duration=unit.IsEmbarked?CoastalTransport!.DurationMicro(unit.Embarkation!.LaunchCapitalMicro):
+                        new SuefPhysicalCalendarPolicy(speed).DurationMicro(1);
+                }
+                else
+                {
+                    if(!known!.TryGetValue((at,order.Target),out var edge))
+                        throw new InvalidOperationException("Require known land crossing; domain transitions remain separate.");
+                    int effort=fork.KnownMilitaryGroundEffort(unit.Owner,at,order.Target);
+                    duration=Environment!.DurationMicro(effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)));
+                }
                 if(duration>SuefMilitaryPresenceCalendar.Whole-elapsed)
                     throw new InvalidOperationException("Military itinerary exceeds the turn; partial crossings are not yet admitted.");
                 legs.Add(new(order,duration));elapsed+=duration;at=order.Target;
             }
         }
-        var resolved=SuefTemporalGroundMovement.Resolve(fork.Current.Warfare.Units,legs,GroundCapacity,opening.Diplomacy);
+        var resolved=SuefTemporalGroundMovement.Resolve(fork.Current.Warfare.Units,legs,GroundCapacity,opening.Diplomacy,TemporalFixedDomains);
         contacts=resolved.Contacts;
         var arrivals=new Dictionary<MilitaryUnitId,List<SuefMilitaryTimedArrival>>();
         foreach(var batch in resolved.Arrivals)
         {
-            var moved=batch.Legs.Select(l=>fork.PreviewVerifiedMilitaryMove(l.Order.Owner,l.Order.Unit,l.Order.Origin,l.Order.Target).Moved).ToArray();
-            fork.PublishVerifiedMilitaryMoves(moved,GroundCapacity);
+            var airIds=new HashSet<MilitaryUnitId>();var seaIds=new HashSet<MilitaryUnitId>();
+            var moved=batch.Legs.Select(l=>
+            {
+                var o=l.Order;var u=units[o.Unit];
+                if(u.IsAir){airIds.Add(o.Unit);return fork.PreviewVerifiedMilitaryAirStep(o.Owner,o.Unit,o.Origin,o.Target);}
+                if(u.IsAtSea){seaIds.Add(o.Unit);return fork.PreviewVerifiedMilitaryMaritimeStep(o.Owner,o.Unit,o.Origin,o.Target,RetainTemporaryTransport).Moved;}
+                return fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target).Moved;
+            }).ToArray();
+            fork.PublishVerifiedMilitaryMoves(moved,GroundCapacity,maritimeMoves:seaIds,airMoves:airIds,retainTransport:RetainTemporaryTransport);
             for(int i=0;i<moved.Length;i++)
             {
                 var u=moved[i];
@@ -552,6 +582,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(TemporalFixedDomains)w.Write("GA-SUEF-TEMPORAL-FIXED-DOMAINS-V1");
         if(TemporalGroundContacts)w.Write("GA-SUEF-TEMPORAL-GROUND-CONTACTS-V1");
         if(MultiStepGround)w.Write("GA-SUEF-MULTI-STEP-GROUND-V1");
         if(RetainTemporaryTransport)w.Write("GA-SUEF-WAITING-TRANSPORT-V1");
