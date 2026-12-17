@@ -29,6 +29,12 @@ public sealed class SuefRevealedTerritorySnapshot
             .OrderBy(t=>t.FineStrategicCellId.Value).ToArray()));
     }
 
+    public static SuefRevealedTerritorySnapshot EmptyFromScout(SuefMovementExplorationCandidate scout)
+    {
+        ArgumentNullException.ThrowIfNull(scout);
+        return new(scout.PhysicalSurface,scout.RiverCutoffRaw,Array.Empty<PhysicalTacticalTileId>());
+    }
+
     public static SuefRevealedTerritorySnapshot FromScout(SuefMovementExplorationCandidate scout)
     {
         ArgumentNullException.ThrowIfNull(scout);
