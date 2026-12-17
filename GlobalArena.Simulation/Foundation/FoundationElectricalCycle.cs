@@ -45,6 +45,14 @@ internal sealed class FoundationElectricalInstallation
         return new(this,Fleet.WithOwners(owners),LineProjects);
     }
 
+    internal FoundationElectricalInstallation WithLineOwners(IReadOnlyDictionary<PhysicalTacticalEdgeId,CivilizationId> owners)
+    {
+        if(owners.Count==0)return this;
+        if(owners.Any(p=>!_owners.Contains(p.Value) || !LineProjects.Any(l=>l.Line.Edge==p.Key)))
+            throw new InvalidOperationException("Require known transmission line and owner.");
+        return new(this,Fleet,LineProjects.Select(p=>p with {Line=p.Line with {Owner=owners.GetValueOrDefault(p.Line.Edge,p.Line.Owner)}}));
+    }
+
     private void RequireTreasury(CivilizationTreasuryRuntimeState treasury)
     {
         ArgumentNullException.ThrowIfNull(treasury);

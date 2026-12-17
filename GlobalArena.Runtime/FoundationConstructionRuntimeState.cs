@@ -9,6 +9,10 @@ public sealed record FoundationConstructionProject(
     // SUEF river bank is (reach edge, incident land cell). Null preserves
     // the legacy ground/coastal edge identity and serialization.
     public StrategicCellId? SuefRiverBank { get; init; }
+    internal CivilizationId? OriginalInvestor {get;init;}
+    internal CivilizationId HistoricalInvestor=>OriginalInvestor??Investor;
+    internal FoundationConstructionProject WithConquestOwner(CivilizationId owner)
+        =>owner==Investor?this:this with {Investor=owner,OriginalInvestor=owner==HistoricalInvestor?null:HistoricalInvestor};
     public ulong RemainingWorkMicro => RequiredWorkMicro - CompletedWorkMicro;
     public bool IsComplete => CompletedWorkMicro == RequiredWorkMicro;
 }
@@ -25,11 +29,15 @@ public sealed class FoundationConstructionRuntimeState
     public FoundationConstructionRuntimeState(IEnumerable<FoundationConstructionProject> projects)
         : this(true, (projects ?? throw new ArgumentNullException(nameof(projects))).ToArray()) { }
 
+    internal FoundationConstructionRuntimeState AfterConquest(IReadOnlyDictionary<(PhysicalTacticalEdgeId Edge,StrategicCellId? Bank),CivilizationId> transfers)
+        =>transfers.Count==0?this:new(IsInitialized,Projects.Select(p=>p.WithConquestOwner(
+            transfers.GetValueOrDefault((p.Edge,p.SuefRiverBank),p.Investor))).ToArray());
+
     private FoundationConstructionRuntimeState(bool initialized, FoundationConstructionProject[] projects)
     {
         if (projects.Any(p => p is null || p.Id == 0UL || !p.Edge.IsValid ||
             (p.SuefRiverBank is { } bank && !bank.IsValid) ||
-            !p.Investor.IsValid || p.FundedMoneyMicro == 0UL ||
+            !p.Investor.IsValid || !p.HistoricalInvestor.IsValid || (p.OriginalInvestor.HasValue && p.OriginalInvestor.Value==p.Investor) || p.FundedMoneyMicro == 0UL ||
             p.RequiredWorkMicro == 0UL || p.CompletedWorkMicro > p.RequiredWorkMicro ||
             (p.IsActivated && !p.IsComplete)))
             throw new ArgumentException("Invalid construction project.", nameof(projects));

@@ -1182,7 +1182,7 @@ public sealed partial class WorldState
                 Constructions.Projects.Any(p=>p.IsActivated!=p.IsComplete ||
                     p.Edge.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
                     (p.SuefRiverBank is { } bank && bank.Value>p.Edge.FineGoldbergParameters.StrategicCellCount) ||
-                    !civilizations.Civilizations.Contains(p.Investor))))
+                    !civilizations.Civilizations.Contains(p.Investor) || !civilizations.Civilizations.Contains(p.HistoricalInvestor))))
                 throw new InvalidOperationException("Invalid SUEF construction ledger.");
             foreach(var group in Constructions.Projects.GroupBy(p=>(p.Edge,p.SuefRiverBank)))
             {
@@ -1211,7 +1211,7 @@ public sealed partial class WorldState
             {
                 if(!PurchasedDemography.IsInitialized && !account.TotalDemographicPurchaseDebitsScaled.IsZero)
                     throw new InvalidOperationException("SUEF demographic outflow needs its historical ledger.");
-                var reserved=Constructions.Projects.Where(p=>p.Investor==account.Civilization)
+                var reserved=Constructions.Projects.Where(p=>p.HistoricalInvestor==account.Civilization)
                     .Aggregate(System.Numerics.BigInteger.Zero,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
                 reserved=ProductiveInfrastructure.Projects.Where(p=>p.HistoricalInvestor==account.Civilization)
                     .Aggregate(reserved,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
@@ -1232,7 +1232,7 @@ public sealed partial class WorldState
             var edges = transportState.Edges.ToDictionary(e => e.Edge);
             var owners = civilizations.Civilizations.ToHashSet();
             foreach (var project in Constructions.Projects)
-                if (project.SuefRiverBank.HasValue || !owners.Contains(project.Investor) || !edges.TryGetValue(project.Edge, out var edge) ||
+                if (project.OriginalInvestor.HasValue || project.SuefRiverBank.HasValue || !owners.Contains(project.Investor) || !edges.TryGetValue(project.Edge, out var edge) ||
                     edge.NaturalConstructionCostMoneyMicro is not > 0UL || edge.CargoMicroAtReferenceLoad == ulong.MaxValue)
                     throw new InvalidOperationException("Construction project must reference a real financeable edge and civilization.");
         }

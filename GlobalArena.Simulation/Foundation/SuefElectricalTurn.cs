@@ -116,7 +116,11 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
         var current=treasury.SuefElectricalProjects.Where(p=>p.GeneratorId!=0UL).ToDictionary(p=>p.GeneratorId);
         var owners=installation.Fleet.Projects.Where(p=>current.TryGetValue(p.Id,out var q) && p.Owner!=q.Owner)
             .ToDictionary(p=>p.Id,p=>current[p.Id].Owner);
-        return installation.WithGeneratorOwners(owners);
+        var currentLines=treasury.SuefElectricalProjects.Where(p=>p.GeneratorId==0UL && p.Edge.HasValue)
+            .ToDictionary(p=>p.Edge!.Value);
+        var lineOwners=installation.LineProjects.Where(p=>currentLines.TryGetValue(p.Line.Edge,out var q) && p.Line.Owner!=q.Owner)
+            .ToDictionary(p=>p.Line.Edge,p=>currentLines[p.Line.Edge].Owner);
+        return installation.WithGeneratorOwners(owners).WithLineOwners(lineOwners);
     }
 
     // The accepted close digest commits every pending/active asset and

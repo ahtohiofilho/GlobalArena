@@ -49,12 +49,20 @@ internal static class SuefVerifiedCapitalLossTransition
         var transfers=accepted.State.ProductiveInfrastructure.Projects.GroupBy(p=>p.Target)
             .Where(g=>priorOwners.TryGetValue(g.Key,out var owner) && owner!=g.First().Investor)
             .ToDictionary(g=>g.Key,g=>g.First().Investor);
+        var priorEdges=opening.Constructions.Projects.GroupBy(p=>(p.Edge,p.SuefRiverBank))
+            .ToDictionary(g=>g.Key,g=>g.First().Investor);
+        foreach(var p in accepted.State.Constructions.Projects)
+            priorEdges.TryAdd((p.Edge,p.SuefRiverBank),p.HistoricalInvestor);
+        var edgeTransfers=accepted.State.Constructions.Projects.GroupBy(p=>(p.Edge,p.SuefRiverBank))
+            .Where(g=>priorEdges[g.Key]!=g.First().Investor).ToDictionary(g=>g.Key,g=>g.First().Investor);
         var closingGross=SuefSurvivingCapitalLedger.Commissioned(accepted.State.Constructions,accepted.State.ProductiveInfrastructure)
             .ToDictionary(p=>p.Key.Target is { } target && transfers.ContainsKey(target)
-                ?p.Key with {Owner=priorOwners[target]}:p.Key,p=>p.Value);
+                ?p.Key with {Owner=priorOwners[target]}:
+                p.Key.Edge is { } edge && edgeTransfers.ContainsKey((edge,p.Key.RiverBank))
+                ?p.Key with {Owner=priorEdges[(edge,p.Key.RiverBank)]}:p.Key,p=>p.Value);
         var maintained=AdvanceEvidence(opening,accepted.State,ledger,evidence,inertia,cycle,closingGross);
         return SuefMilitaryInfrastructureDamage.Apply(opening,maintained,accepted.Witness.Provider.MilitaryUnits?.Combat,
-            accepted.Witness.MilitaryInfrastructure).AfterProductiveConquest(transfers);
+            accepted.Witness.MilitaryInfrastructure).AfterProductiveConquest(transfers).AfterEdgeConquest(edgeTransfers);
     }
 
     internal static SuefSurvivingCapitalLedger AdvanceEvidence(WorldState opening,WorldState ending,

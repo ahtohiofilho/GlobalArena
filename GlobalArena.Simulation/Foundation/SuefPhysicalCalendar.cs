@@ -62,6 +62,7 @@ internal sealed class SuefPhysicalCalendar
     internal bool CaptureIndustry {get;private init;}
     internal bool CaptureProductive {get;private init;}
     internal bool CaptureGenerators {get;private init;}
+    internal bool CaptureEdges {get;private init;}
 
     private SuefPhysicalCalendar(WorldState beginning,Session ending,SuefFounderStep[] commands,
         FoundationPersistentWorkerSlice[] timeline,SuefCalendarMotionEvent[] motionEvents,
@@ -93,7 +94,7 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null)
     {
         var fork=_endingSession.Fork();
-        fork.AdoptVerifiedPublication(Ending,published,allowAssignedNewborns,reassignedArrivals,DeferredMilitaryAdvances,MilitaryExploration,PersistentConquest,CaptureWorkers,CaptureIndustry,CaptureProductive,CaptureGenerators);
+        fork.AdoptVerifiedPublication(Ending,published,allowAssignedNewborns,reassignedArrivals,DeferredMilitaryAdvances,MilitaryExploration,PersistentConquest,CaptureWorkers,CaptureIndustry,CaptureProductive,CaptureGenerators,CaptureEdges);
         return fork;
     }
 
@@ -353,6 +354,6 @@ internal sealed class SuefPhysicalCalendar
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");
-        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,MilitaryContacts=militaryContacts,DeferredMilitaryAdvances=deferredAdvances,MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true,CaptureWorkers=fundingProvider?.MilitaryUnits?.CaptureWorkers==true,CaptureIndustry=fundingProvider?.MilitaryUnits?.CaptureIndustry==true,CaptureProductive=fundingProvider?.MilitaryUnits?.CaptureProductive==true,CaptureGenerators=fundingProvider?.MilitaryUnits?.CaptureGenerators==true};
+        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,MilitaryContacts=militaryContacts,DeferredMilitaryAdvances=deferredAdvances,MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true,CaptureWorkers=fundingProvider?.MilitaryUnits?.CaptureWorkers==true,CaptureIndustry=fundingProvider?.MilitaryUnits?.CaptureIndustry==true,CaptureProductive=fundingProvider?.MilitaryUnits?.CaptureProductive==true,CaptureGenerators=fundingProvider?.MilitaryUnits?.CaptureGenerators==true,CaptureEdges=fundingProvider?.MilitaryUnits?.CaptureEdges==true};
     }
 }
