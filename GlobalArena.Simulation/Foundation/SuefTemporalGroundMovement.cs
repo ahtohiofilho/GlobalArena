@@ -6,7 +6,10 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed record SuefTimedGroundLeg(SuefMilitaryMoveOrder Order,ulong DurationMicro);
 internal sealed record SuefGroundArrivalBatch(ulong AtMicro,IReadOnlyList<SuefTimedGroundLeg> Legs);
 internal sealed record SuefTemporalGroundResult(IReadOnlyList<SuefGroundArrivalBatch> Arrivals,
-    IReadOnlyList<SuefMilitaryMovementContact> Contacts);
+    IReadOnlyList<SuefMilitaryMovementContact> Contacts)
+{
+    internal IReadOnlyList<SuefMilitaryMoveOrder> ContestedArrivals {get;init;}=Array.Empty<SuefMilitaryMoveOrder>();
+}
 
 // One clock, no combat loop. A unit holds its departure tile until arrival;
 // simultaneous arrivals use the existing compatible-occupancy resolver.
@@ -41,6 +44,7 @@ internal static class SuefTemporalGroundMovement
         var contacts=new HashSet<SuefMilitaryMovementContact>();
         var stopped=new HashSet<MilitaryUnitId>();
         var batches=new List<SuefGroundArrivalBatch>();
+        var contestedArrivals=new List<SuefMilitaryMoveOrder>();
         void Remove(MilitaryUnitId id)
         {
             if(!active.Remove(id,out var f))return;
@@ -93,6 +97,8 @@ internal static class SuefTemporalGroundMovement
             var orders=due.Select(f=>f.Leg.Order).OrderBy(o=>o.Unit.Value).ToArray();
             var resolved=SuefSimultaneousGroundMovement.Resolve(units.Values.ToArray(),orders,capacity,diplomacy);
             var accepted=resolved.Accepted.ToHashSet();
+            var engaged=resolved.Contacts.SelectMany(c=>new[]{c.First,c.Second}).ToHashSet();
+            contestedArrivals.AddRange(orders.Where(o=>!accepted.Contains(o.Unit) && engaged.Contains(o.Unit)));
             foreach(var o in orders.Where(o=>!accepted.Contains(o.Unit)))Stop(o.Unit);
             foreach(var c in resolved.Contacts)
             {
@@ -111,6 +117,7 @@ internal static class SuefTemporalGroundMovement
             Start(arrived.Select(l=>l.Order.Unit),now);
         }
         return new(batches.AsReadOnly(),Array.AsReadOnly(contacts.OrderBy(c=>c.First.Value)
-            .ThenBy(c=>c.Second.Value).ToArray()));
+            .ThenBy(c=>c.Second.Value).ToArray()))
+            {ContestedArrivals=Array.AsReadOnly(contestedArrivals.OrderBy(o=>o.Unit.Value).ToArray())};
     }
 }

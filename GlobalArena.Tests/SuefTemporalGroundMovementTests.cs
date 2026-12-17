@@ -25,6 +25,7 @@ public sealed class SuefTemporalGroundMovementTests
         var batch=Assert.Single(result.Arrivals);
         Assert.Equal(200_000UL,batch.AtMicro);Assert.Equal(first,Assert.Single(batch.Legs));
         Assert.Equal(new SuefMilitaryMovementContact(a.Id,b.Id),Assert.Single(result.Contacts));
+        Assert.Empty(result.ContestedArrivals); // Interrupted in flight, not at arrival.
         var reordered=SuefTemporalGroundMovement.Resolve(new[]{b,a},new[]{slow,first,reverse},3,Enemies);
         Assert.Equal(batch.AtMicro,Assert.Single(reordered.Arrivals).AtMicro);
         Assert.Equal(first,Assert.Single(reordered.Arrivals[0].Legs));
@@ -41,10 +42,12 @@ public sealed class SuefTemporalGroundMovementTests
         var result=SuefTemporalGroundMovement.Resolve(new[]{a,b},new[]{first,second},3,Enemies);
         Assert.Empty(result.Arrivals);
         Assert.Equal(new SuefMilitaryMovementContact(a.Id,b.Id),Assert.Single(result.Contacts));
+        Assert.Equal(new[]{first.Order,second.Order},result.ContestedArrivals.ToArray());
         var faster=first with {DurationMicro=100_000UL};
         var staggered=SuefTemporalGroundMovement.Resolve(new[]{a,b},new[]{second,faster},3,Enemies);
         Assert.Equal(faster,Assert.Single(Assert.Single(staggered.Arrivals).Legs));
         Assert.Single(staggered.Contacts);
+        Assert.Equal(second.Order,Assert.Single(staggered.ContestedArrivals));
         // A completes both crossings before B arrives; no contact at tile 2.
         var onward=Leg(a,2,4,100_000UL);
         var clear=SuefTemporalGroundMovement.Resolve(new[]{a,b},new[]{faster,second,onward},3,Enemies);
