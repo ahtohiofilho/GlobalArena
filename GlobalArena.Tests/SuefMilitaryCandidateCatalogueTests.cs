@@ -33,6 +33,7 @@ public sealed class SuefMilitaryCandidateCatalogueTests
         Assert.True(policy.SingleCombatTarget);
         Assert.True(policy.PersistentConquest);
         Assert.True(policy.CaptureWorkers);
+        Assert.True(policy.CaptureIndustry);
         Assert.Equal(WarfareRuntimeState.UnboundedFriendlyCapacity,policy.GroundCapacity);
         byte[] Identity(SuefMilitaryUnitPolicy p)
         {
