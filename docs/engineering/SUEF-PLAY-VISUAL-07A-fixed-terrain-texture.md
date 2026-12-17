@@ -1,0 +1,7 @@
+# PLAY-VISUAL-07A — Globe-fixed surface material
+
+Base #1501 ab447c61afb88649fbf345ecba86ad7f442484f1 green; local Windows launcher opened. User's 5-second video on Intel UHD shows terrain grain staying in projected local space as tiles pan and rectangular tonal discontinuities. Source confirmed previous player shader used VERTEX.xz while relief geometry is rebuilt around camera. Trigonometric fragment hash is a suspected contributor to rectangular artifacts, not proven GPU diagnosis.
+
+Use independent canonical spherical coordinates for each shared boundary and center, interpolated along the same ring geometry. Carry through UV/UV2 to separate player shader, never use camera-local position for grain. CPU builds deterministic 256x256 periodic L8 noise atlas once per adapter, with mipmaps, two scales combined; shader uses three smooth globe-fixed samples with repeat/linear mipmap filtering. Remove GPU sine hash from terrain grain; only intentional water ripples animate. No terrain, kernel, tile IDs, fog, picking, rules or lab shader change. Geometry still reprojects on pan; this is material anchoring, not a full renderer refactor.
+
+Focused real Godot smoke verifies texture anchors remain identical on overlapping tiles after actual drag and wheel callbacks, takes pan/zoom frames, restores focus, asserts unchanged opening. Existing electrical and military scenario regressions retained. Hardware-specific block artifacts and visual texture fidelity require user re-test on Intel UHD; no performance claim. No merge.
