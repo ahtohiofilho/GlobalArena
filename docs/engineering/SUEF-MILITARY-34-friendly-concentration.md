@@ -8,3 +8,7 @@ Concentration retains independent unit IDs, individual maintenance claims, acqui
 
 Remaining combat limitation: collision/contact battles still form pairwise contacts with eligible enemies and share each unit's single damage budget across targets. They are not yet a player-directed formation battle. Their potential quadratic contact count needs attention before large-scale AI. No claim that economic pressure alone is sufficient to balance concentrated formations; test operational performance and gameplay before finalizing. No stacking bonus, arbitrary numeric congestion penalty or new economic law. Amphibious temporal unification, conquest/worker/asset transfer, native supply replacement, industrial capacity, repair and UI remain outstanding. No local compilation, full suite or merge. Mandatory review gate remains.
 
+
+## CI correction
+
+Initial focused run 50045318901: 19 passed, one failed in the native five-unit victory scenario. Territorial control still applied the former three-unit cap to already verified garrisons. The projection now checks only structural ownership and domain compatibility, as does WorldState. The configured military policy continues to enforce numerical limits for older recipes. Added a direct regression for an eight-unit garrison with an inactive opponent and rejection of mixed active owners. Re-run focused contracts including territorial projection and cross-platform hashes.
