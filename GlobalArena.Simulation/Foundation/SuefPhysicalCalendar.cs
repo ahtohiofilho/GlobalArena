@@ -57,6 +57,7 @@ internal sealed class SuefPhysicalCalendar
     internal IReadOnlyList<MilitaryUnitRuntimeState> DeferredMilitaryAdvances {get;private init;}=Array.Empty<MilitaryUnitRuntimeState>();
     internal FoundationElectricalInstallation? ElectricalInstallation { get; private init; }
     internal bool MilitaryExploration {get;private init;}
+    internal bool PersistentConquest {get;private init;}
 
     private SuefPhysicalCalendar(WorldState beginning,Session ending,SuefFounderStep[] commands,
         FoundationPersistentWorkerSlice[] timeline,SuefCalendarMotionEvent[] motionEvents,
@@ -88,7 +89,7 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null)
     {
         var fork=_endingSession.Fork();
-        fork.AdoptVerifiedPublication(Ending,published,allowAssignedNewborns,reassignedArrivals,DeferredMilitaryAdvances,MilitaryExploration);
+        fork.AdoptVerifiedPublication(Ending,published,allowAssignedNewborns,reassignedArrivals,DeferredMilitaryAdvances,MilitaryExploration,PersistentConquest);
         return fork;
     }
 
@@ -348,6 +349,6 @@ internal sealed class SuefPhysicalCalendar
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");
-        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,MilitaryContacts=militaryContacts,DeferredMilitaryAdvances=deferredAdvances,MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true};
+        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,MilitaryContacts=militaryContacts,DeferredMilitaryAdvances=deferredAdvances,MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true};
     }
 }
