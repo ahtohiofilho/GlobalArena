@@ -1112,7 +1112,11 @@ public sealed partial class WorldState
                 throw new InvalidOperationException("Purchased demography requires the complete signed persistent individual workforce.");
             if (treasuryState.Accounts.Any(a => a.TotalDemographicPurchaseDebitsScaled.Sign < 0))
                 throw new InvalidOperationException("Invalid demographic outflow.");
-            foreach (var group in workerState.Workers.GroupBy(w => w.Owner))
+            // Current population can change through conquest; lifetime
+            // purchase indices still belong to the original acquirer.
+            var acquisitionOwners=suefPurchased?suefExploration!.Observations.Select(r=>r.AcquisitionOwner):
+                workerState.Workers.Select(w=>w.Owner);
+            foreach (var group in acquisitionOwners.GroupBy(owner=>owner))
                 if ((ulong)group.Count() > PurchasedDemography.Get(group.Key).HistoricalAcquisitions)
                     throw new InvalidOperationException("Living population exceeds historical acquisitions.");
         }
