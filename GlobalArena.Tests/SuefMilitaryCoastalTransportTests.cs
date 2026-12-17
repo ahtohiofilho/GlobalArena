@@ -127,7 +127,7 @@ public sealed class SuefMilitaryCoastalTransportTests
             detection:navalEnabled?new SuefMilitaryDetectionPolicy(new[]{3U}):null,militaryExploration:explorationEnabled,
             supply:explorationEnabled?new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U):null,retainTemporaryTransport:explorationEnabled,
             environment:explorationEnabled?new SuefMilitaryEnvironmentPolicy(Array.Empty<SuefTerrainProtection>(),1000UL,0U,continuousGroundCapital:true):null,
-            multiStepGround:explorationEnabled,temporalGroundContacts:explorationEnabled,temporalFixedDomains:explorationEnabled);
+            multiStepGround:explorationEnabled,temporalGroundContacts:explorationEnabled,temporalFixedDomains:explorationEnabled,unifiedTemporalMovement:explorationEnabled);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -346,6 +346,29 @@ public sealed class SuefMilitaryCoastalTransportTests
                     Assert.Equal(origin,demand.Node);Assert.Equal(500_000UL,demand.DemandMicro);
                 }
                 Assert.DoesNotContain(SuefMilitaryTerritorialControl.Read(circuit.State),c=>c.Tile==nextWater);
+
+                // The passenger's quarter-turn crossing and the warship's
+                // half-turn crossing cannot swap an occupied surface slot.
+                // A single-hop batch must obey the very same arrival clock
+                // as a batch containing an unrelated aircraft itinerary.
+                var embark=land with {Origin=target,Target=water};
+                var embarkedAgain=seaSession.Advance(moves,militaryMoves:new[]{embark});
+                Assert.Equal(embarkedAgain.Hash,airReplay.Advance(moves,militaryMoves:new[]{embark}).Hash);
+                var shipSwap=cruise with {Origin=nextWater,Target=water};
+                var passengerSwap=sail;
+                using var swapArchive=new MemoryStream();
+                SuefEconomicReplayArchive.Write(swapArchive,seaSession);swapArchive.Position=0;
+                var withFlight=SuefEconomicReplayArchive.Read(swapArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+                var blocked=seaSession.Advance(moves,militaryMoves:new[]{passengerSwap,shipSwap});
+                Assert.Equal(blocked.Hash,airReplay.Advance(moves,militaryMoves:new[]{shipSwap,passengerSwap}).Hash);
+                var sameConflict=withFlight.Advance(moves,militaryMoves:new[]{shipSwap,planeOut,passengerSwap,overFleet});
+                foreach(var p in new[]{blocked,sameConflict})
+                {
+                    Assert.Equal(water,p.State.Warfare.Units.Single(u=>u.Id==passenger.Id).TacticalTile!.Value);
+                    Assert.Equal(nextWater,p.State.Warfare.Units.Single(u=>u.Id==ship.Id).TacticalTile!.Value);
+                    Assert.Empty(p.Witness.MilitaryContacts);
+                    Assert.Equal(origin,Assert.Single(p.Witness.MilitaryDemand,d=>d.Unit==passenger.Id).Node);
+                }
             }
             return;
         }
