@@ -1,0 +1,111 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// Provisional last-leg delivery, not a new market or a stockpile. All
+// routes use the opening, so order permutations cannot alter procurement.
+internal sealed class SuefMilitarySupplyPolicy
+{
+    internal const uint Scale=1_000_000U;
+    internal uint SeaCostPerHopMicro {get;}
+    internal uint AirCostPerHopMicro {get;}
+    internal uint MaximumSeaHops {get;}
+    internal uint MaximumAirHops {get;}
+    internal SuefMilitarySupplyPolicy(uint seaCostPerHopMicro,uint airCostPerHopMicro,
+        uint maximumSeaHops,uint maximumAirHops)
+    {
+        if(seaCostPerHopMicro==0U || airCostPerHopMicro==0U ||
+            maximumSeaHops==0U || maximumAirHops==0U)
+            throw new ArgumentException("Require positive delivery costs and bounded reach.");
+        SeaCostPerHopMicro=seaCostPerHopMicro;AirCostPerHopMicro=airCostPerHopMicro;
+        MaximumSeaHops=maximumSeaHops;MaximumAirHops=maximumAirHops;
+    }
+
+    internal static uint DeliveryMicro(uint? hops,uint costPerHopMicro)
+        =>hops is { } distance?checked((uint)((UInt128)Scale*Scale/
+            ((UInt128)Scale+(UInt128)distance*costPerHopMicro))):0U;
+
+    // Breadth-first, bounded, one graph per owner/base/domain. Callers supply
+    // only the verified opening's legal next tiles.
+    internal static Dictionary<PhysicalTacticalTileId,uint> Distances(PhysicalTacticalTileId origin,uint maximum,
+        Func<PhysicalTacticalTileId,IEnumerable<PhysicalTacticalTileId>> neighbors)
+    {
+        var result=new Dictionary<PhysicalTacticalTileId,uint>{{origin,0U}};
+        var pending=new Queue<PhysicalTacticalTileId>();pending.Enqueue(origin);
+        while(pending.TryDequeue(out var at))
+        {
+            uint depth=result[at];
+            if(depth>=maximum)continue;
+            foreach(var n in neighbors(at))
+                if(result.TryAdd(n,depth+1U))pending.Enqueue(n);
+        }
+        return result;
+    }
+
+    internal sealed record Delivery(PhysicalTacticalTileId Anchor,uint FractionMicro);
+
+    internal IReadOnlyDictionary<MilitaryUnitId,Delivery> Project(WorldState opening,
+        SuefPreparedWorldGeography geography,SuefMilitaryUnitPolicy catalogue)
+    {
+        var remote=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit && (u.IsAtSea || u.IsAir)).ToArray();
+        var result=new Dictionary<MilitaryUnitId,Delivery>();
+        if(remote.Length==0)return result;
+        if(opening.WorldBinding!=RuntimeWorldBinding.FromSuef(geography) || opening.SuefExploration is null)
+            throw new InvalidOperationException("Supply requires exact bound opening.");
+        var surface=geography.Surface;
+        var topology=surface.Source.World.PhysicalTopology;
+        IEnumerable<PhysicalTacticalTileId> Neighbors(PhysicalTacticalTileId at)
+            =>topology.Cells[checked((int)at.FineStrategicCellId.Value-1)].AdjacentCellIds
+                .Select(n=>new PhysicalTacticalTileId(topology.Parameters,n));
+        bool Ocean(PhysicalTacticalTileId tile)=>surface.SurfaceAt(tile.FineStrategicCellId)==FoundationFineSurfaceKind.OpenWater &&
+            !surface.IsProposedLake(tile.FineStrategicCellId);
+        var ports=opening.Constructions.Projects.Where(p=>p.IsActivated && !p.SuefRiverBank.HasValue)
+            .GroupBy(p=>(p.Investor,p.Edge)).ToDictionary(g=>g.Key,g=>SuefCapitalRead.Surviving(opening,
+                new(g.Key.Investor,null,g.Key.Edge,null),g.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro))));
+        var hostiles=remote.Where(u=>u.IsSurfaceWarship &&
+            (catalogue.ProfileFor(u)!.EngageableDomains & SuefMilitaryDomain.SurfaceNaval)!=0).ToArray();
+        foreach(var ownerGroup in remote.GroupBy(u=>u.Owner))
+        {
+            var owner=ownerGroup.Key;
+            var known=opening.SuefExploration.KnownByOwner(owner).ToHashSet();
+            var blocked=hostiles.Where(u=>opening.Diplomacy.GetRelation(owner,u.Owner)==BaselineDiplomacyRelationKind.Enemy)
+                .Select(u=>u.TacticalTile!.Value).ToHashSet();
+            var industry=SuefMilitaryIndustry.Read(opening.Treasury,owner);
+            foreach(var group in ownerGroup.GroupBy(u=>(Anchor:u.SupplyTile,Air:u.IsAir)))
+            {
+                var anchor=group.Key.Anchor;
+                var launch=new HashSet<PhysicalTacticalTileId>();
+                if(!group.Key.Air)
+                    foreach(var id in topology.Cells[checked((int)anchor.FineStrategicCellId.Value-1)].IncidentEdgeIds)
+                    {
+                        var edge=new PhysicalTacticalEdgeId(topology.Parameters,id);
+                        if(ports.GetValueOrDefault((owner,edge))==0UL)continue;
+                        foreach(var cell in topology.Edges[checked((int)id.Value-1)].IncidentCellIds)
+                        {
+                            var n=new PhysicalTacticalTileId(topology.Parameters,cell);
+                            if(n!=anchor && known.Contains(n) && Ocean(n) && !blocked.Contains(n))launch.Add(n);
+                        }
+                    }
+                bool operating=group.Key.Air
+                    ?industry.Any(c=>c.Node==anchor && c.Family==SuefIndustrialFamily.Aeronautics && c.SurvivingMoneyMicro>0)
+                    :launch.Count!=0;
+                var distances=operating && known.Contains(anchor)
+                    ?Distances(anchor,group.Key.Air?MaximumAirHops:MaximumSeaHops,at=>
+                        group.Key.Air?Neighbors(at).Where(known.Contains):
+                        at==anchor?launch:Neighbors(at).Where(n=>known.Contains(n) && Ocean(n) && !blocked.Contains(n)))
+                    :new Dictionary<PhysicalTacticalTileId,uint>();
+                foreach(var u in group)
+                {
+                    uint? hops=distances.TryGetValue(u.TacticalTile!.Value,out var distance)?distance:null;
+                    result.Add(u.Id,new(anchor,DeliveryMicro(hops,group.Key.Air?AirCostPerHopMicro:SeaCostPerHopMicro)));
+                }
+            }
+        }
+        return result;
+    }
+
+    internal void WriteIdentity(BinaryWriter w)
+    {w.Write(SeaCostPerHopMicro);w.Write(AirCostPerHopMicro);w.Write(MaximumSeaHops);w.Write(MaximumAirHops);}
+}
