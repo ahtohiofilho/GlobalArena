@@ -55,7 +55,7 @@ public sealed class SuefMilitaryNativeCombatTests
             game.Geography.Surface.TerrainAt(target.FineStrategicCellId),1_500_000U)},1000UL,victoryScenario && !unified?500_000U:0U,continuousGroundCapital:!victoryScenario || unified);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
             new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)},
-             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:unified?WarfareRuntimeState.UnboundedFriendlyCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true,detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),militaryExploration:victoryScenario,multiStepGround:!victoryScenario || unified,temporalGroundContacts:!victoryScenario || unified,unifiedTemporalMovement:unified,singleCombatTarget:unified,persistentConquest:unified);
+             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:unified?WarfareRuntimeState.UnboundedFriendlyCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true,detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),militaryExploration:victoryScenario,multiStepGround:!victoryScenario || unified,temporalGroundContacts:!victoryScenario || unified,unifiedTemporalMovement:unified,singleCombatTarget:unified,persistentConquest:unified,captureWorkers:unified);
         SuefBoundNaturalLogistics Provider(SuefMilitaryUnitPolicy policy)=>new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -221,14 +221,36 @@ public sealed class SuefMilitaryNativeCombatTests
             Assert.Equal(0UL,victory.State.Warfare.Units.Single(u=>u.Id==units[1].Id).IntegrityMicro);
             Assert.Empty(session.VisibilityFor(owners[0]).DetectedMilitary);
             var closedKnowledge=victory.State.SuefExploration!;
-            Assert.Equal(unified?71U:69U,victory.Hash.FormatVersion);
+            Assert.Equal(unified?72U:69U,victory.Hash.FormatVersion);
             if(unified)Assert.Equal(new SuefConquestTitle(target,owners[0]),Assert.Single(victory.State.Warfare.ConquestTitles));
             else Assert.Empty(victory.State.Warfare.ConquestTitles);
-            Assert.Equal(defenderKnowledge.ToArray(),Assert.Single(closedKnowledge.MilitaryObservations,r=>r.Owner==owners[1]).KnownTiles.ToArray());
+            if(unified)
+                Assert.All(priorKnowledge.KnownByOwner(owners[1]),t=>Assert.Contains(t,closedKnowledge.KnownByOwner(owners[1])));
+            else Assert.Equal(defenderKnowledge.ToArray(),Assert.Single(closedKnowledge.MilitaryObservations,r=>r.Owner==owners[1]).KnownTiles.ToArray());
             var attackerKnowledge=Assert.Single(closedKnowledge.MilitaryObservations,r=>r.Owner==owners[0]).KnownTiles;
             Assert.All(defenderKnowledge,t=>Assert.Contains(t,attackerKnowledge));
             Assert.All(priorKnowledge.KnownByOwner(owners[0]),t=>Assert.Contains(t,closedKnowledge.KnownByOwner(owners[0])));
-            Assert.Equal(priorKnowledge.KnownByWorkers(owners[0]).ToArray(),closedKnowledge.KnownByWorkers(owners[0]).ToArray());
+            if(unified)
+            {
+                Assert.Equal(4,victory.State.Workers.Workers.Count);
+                Assert.All(victory.State.Workers.Workers,w=>Assert.Equal(owners[0],w.Owner));
+                Assert.Equal(formation.State.PurchasedDemography.Accounts.ToArray(),victory.State.PurchasedDemography.Accounts.ToArray());
+                Assert.Empty(closedKnowledge.KnownByWorkers(owners[1]));
+                Assert.All(priorKnowledge.KnownByWorkers(owners[1]),t=>Assert.Contains(t,closedKnowledge.KnownByWorkers(owners[0])));
+                var h=victory.State.HumanEfficiency!;
+                var diet=victory.ReadNutrition(h.SubsistenceMicroPerWholeGood,h.BetaNumerator,h.BetaDenominator);
+                foreach(var original in formation.State.Workers.Workers)
+                {
+                    var captured=victory.State.Workers.Workers.Single(w=>w.Id==original.Id);
+                    Assert.Equal(original.WithConquestOwner(owners[0]),captured);
+                    Assert.Equal(original.Owner,closedKnowledge.Observations.Single(r=>r.Worker==original.Id).AcquisitionOwner);
+                    var record=h.Records.Single(r=>r.Worker==original.Id);
+                    var settled=diet.Records.Single(r=>r.Worker==original.Id);
+                    Assert.Equal(original.Owner,settled.Owner);Assert.Equal(owners[0],record.Owner);
+                    Assert.Equal(settled.EfficiencyMicro,record.EfficiencyMicro);
+                }
+            }
+            else Assert.Equal(priorKnowledge.KnownByWorkers(owners[0]).ToArray(),closedKnowledge.KnownByWorkers(owners[0]).ToArray());
             var control=Assert.Single(SuefMilitaryTerritorialControl.Read(victory.State),c=>c.Tile==target);
             Assert.Equal(owners[0],control.Controller);
             var survivors=victory.State.Warfare.Units.Where(u=>u.Owner==owners[0] && u.IsActiveSuefUnit).ToArray();
@@ -259,8 +281,8 @@ public sealed class SuefMilitaryNativeCombatTests
                 Assert.Equal(new SuefConquestTitle(target,owners[0]),Assert.Single(withdrawn.State.Warfare.ConquestTitles));
                 Assert.DoesNotContain(SuefMilitaryTerritorialControl.Read(withdrawn.State),c=>c.Tile==target);
                 Assert.Equal(owners[1],Assert.Single(withdrawn.State.Treasury.SuefIndustrialProjects,p=>p.Node==target).Owner);
-                Assert.All(withdrawn.State.Workers.Workers.Where(w=>w.TacticalTileId==target),w=>Assert.Equal(owners[1],w.Owner));
-                Assert.Equal(71U,withdrawn.Hash.FormatVersion);
+                Assert.All(withdrawn.State.Workers.Workers.Where(w=>w.TacticalTileId==target),w=>Assert.Equal(owners[0],w.Owner));
+                Assert.Equal(72U,withdrawn.Hash.FormatVersion);
             }
             return;
         }

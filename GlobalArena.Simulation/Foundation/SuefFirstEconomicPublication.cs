@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using GlobalArena.Runtime;
+using GlobalArena.World;
 using Session = GlobalArena.Runtime.WorldState.SuefGenesisExploration;
 
 namespace GlobalArena.Simulation.Foundation;
@@ -16,6 +17,7 @@ internal sealed record SuefNutritionReading(ulong SourceCycle,IReadOnlyList<Foun
 internal sealed class SuefFirstEconomicPublication
 {
     internal WorldState State { get; }
+    private IReadOnlyDictionary<PhysicalWorkerId,CivilizationId>? SettledWorkerOwners {get;init;}
     internal WorldStateHash Hash { get; }
     internal SuefTimedCloseWitness Witness { get; }
     internal SuefEconomicCycle Economic { get; }
@@ -33,7 +35,7 @@ internal sealed class SuefFirstEconomicPublication
     internal SuefFirstEconomicPublication WithNextOccupations(WorldState state,
         IReadOnlyList<SuefLocalOccupationOrder> orders,IReadOnlyList<PhysicalWorkerId> arrivals)
         =>new SuefFirstEconomicPublication(state,Witness,Economic,Maintenance,Sustainability,OpeningInstalledDemand)
-        {NewbornOccupations=Array.AsReadOnly(orders.ToArray()),ArrivalReassessments=Array.AsReadOnly(arrivals.ToArray())};
+        {NewbornOccupations=Array.AsReadOnly(orders.ToArray()),ArrivalReassessments=Array.AsReadOnly(arrivals.ToArray()),SettledWorkerOwners=SettledWorkerOwners};
     private SuefFirstEconomicPublication(WorldState state,SuefTimedCloseWitness witness,SuefEconomicCycle economic,
         SuefRealizedMaintenance.Reading? maintenance,SuefSustainabilityPressure.Reading? sustainability,SuefInstalledDemand.Reading? openingInstalledDemand)
     {
@@ -47,10 +49,11 @@ internal sealed class SuefFirstEconomicPublication
     // Post-close newborns have no own diet until their first actual close.
     internal SuefNutritionReading ReadNutrition(ulong conversion,ulong betaNumerator,ulong betaDenominator)
         => ReadClosingNutrition(State,Witness,Economic.Ordinal,conversion,betaNumerator,betaDenominator,
-            Witness.GrowthReservations.Sum(r=>r.Parents.Count));
+            Witness.GrowthReservations.Sum(r=>r.Parents.Count),SettledWorkerOwners);
 
     private static SuefNutritionReading ReadClosingNutrition(WorldState state,SuefTimedCloseWitness witness,
-        ulong ordinal,ulong conversion,ulong betaNumerator,ulong betaDenominator,int excludedBirths)
+        ulong ordinal,ulong conversion,ulong betaNumerator,ulong betaDenominator,int excludedBirths,
+        IReadOnlyDictionary<PhysicalWorkerId,CivilizationId>? settledOwners=null)
     {
         if(conversion==0UL || betaDenominator==0UL)
             throw new ArgumentOutOfRangeException(nameof(conversion));
@@ -60,7 +63,8 @@ internal sealed class SuefFirstEconomicPublication
             throw new InvalidOperationException("Nutrition requires the bound six-crop market.");
         var times=witness.Timeline.GroupBy(s=>s.Worker).ToDictionary(g=>g.Key,
             g=>g.Aggregate(0UL,(sum,s)=>checked(sum+s.DurationMicro)));
-        var census=state.Workers.Workers.Where(w=>times.ContainsKey(w.Id)).ToArray();
+        var census=state.Workers.Workers.Where(w=>times.ContainsKey(w.Id)).Select(w=>settledOwners is null?w:
+            w.WithConquestOwner(settledOwners.GetValueOrDefault(w.Id,w.Owner))).ToArray();
         if(census.Length!=times.Count || times.Values.Any(t=>t!=1_000_000UL) ||
             state.Workers.Workers.Count-census.Length!=excludedBirths)
             throw new InvalidOperationException("Nutrition must cover the closing census, excluding post-close births.");
@@ -167,10 +171,14 @@ internal sealed class SuefFirstEconomicPublication
         }
         if(verified.EffectiveProvider.MilitaryUnits?.MilitaryExploration==true)
             state=state.PublishVerifiedSuefMilitaryExploration(verified.EffectiveProvider.Geography);
-        if(verified.EffectiveProvider.MilitaryUnits?.PersistentConquest==true)
-            state=state.PublishVerifiedSuefConquests(verified.EffectiveProvider.Geography);
+        IReadOnlyDictionary<PhysicalWorkerId,CivilizationId>? settledOwners=null;
+        if(verified.EffectiveProvider.MilitaryUnits is {PersistentConquest:true} conquest)
+        {
+            if(conquest.CaptureWorkers)settledOwners=ending.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner);
+            state=state.PublishVerifiedSuefConquests(verified.EffectiveProvider.Geography,conquest.CaptureWorkers);
+        }
         var publication=new SuefFirstEconomicPublication(state,verified.Witness,verified.Economic,
-            maintenance,sustainability,verified.Physical.InstalledDemand);
+            maintenance,sustainability,verified.Physical.InstalledDemand){SettledWorkerOwners=settledOwners};
         var arrivals=SuefConsecutiveEconomicSession.CompletedAutomaticArrivals(verified);
         return (verified.EffectiveProvider.TerritorialProduction is {AllocateNewborns:true} &&
             verified.Witness.GrowthReservations.Count!=0) || arrivals.Count!=0

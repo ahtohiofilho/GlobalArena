@@ -42,7 +42,8 @@ internal static class SuefPurchasedGrowthAdmission
         var before=opening.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner);
         if(ending.Workers.Workers.Count!=before.Count ||
             ending.Workers.Workers.Any(w=>!before.TryGetValue(w.Id,out var owner)||owner!=w.Owner) ||
-            opening.Workers.Workers.GroupBy(w=>w.Owner).Any(g=>(ulong)g.Count()>ledger.Get(g.Key).HistoricalAcquisitions))
+            opening.SuefExploration.Observations.GroupBy(w=>w.AcquisitionOwner)
+                .Any(g=>(ulong)g.Count()>ledger.Get(g.Key).HistoricalAcquisitions))
             throw new InvalidOperationException("Population must reconcile with opening and lifetime acquisitions.");
         var requests=orders.ToArray();
         if(requests.Any(o=>o is null || !roster.Contains(o.Owner) || o.Quantity==0UL))
