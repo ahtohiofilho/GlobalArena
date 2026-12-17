@@ -1,5 +1,6 @@
 using Godot;
 using GlobalArena.Simulation.Foundation;
+using GlobalArena.Runtime;
 using GlobalArena.World;
 
 namespace GlobalArena.Godot;
@@ -19,7 +20,7 @@ public partial class SuefLab
         internal ReviewProjectionIndex(SuefPlayerMap source)
         {
             Source=source;
-            _bins=Math.Clamp((int)source.Physical.M,8,128);
+            _bins=Math.Clamp((int)source.Physical.M/2,8,64);
             Vertices=source.PhysicalVertices.ToDictionary(v=>v.Id);
             float max=0f;
             for(int i=0;i<source.Tiles.Count;i++)
@@ -80,7 +81,7 @@ public partial class SuefLab
         var size=_canvas.Size;
         foreach(var center in new[]{_navigation.Center(NorthAxis),new Vector3(0.01f,0.02f,1f).Normalized(),new Vector3(-0.02f,0.01f,-1f).Normalized()})
         {
-            var nav=new GlobalArena.Runtime.CanonicalNorthUpNavigation();
+            var nav=new CanonicalNorthUpNavigation();
             nav.SetCenter(center,NorthAxis);
             foreach(float zoom in new[]{0.4f,1f,2.5f})
             {
