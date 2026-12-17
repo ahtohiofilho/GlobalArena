@@ -53,6 +53,8 @@ internal sealed class SuefPhysicalCalendar
     internal SuefInstalledDemand.Reading? InstalledDemand { get; }
     internal SuefIndustrialMaintenancePolicy.Reading? IndustrialDemand { get; private init; }
     internal IReadOnlyList<SuefMilitaryUnitDemand> MilitaryDemand {get;private init;}=Array.Empty<SuefMilitaryUnitDemand>();
+    internal IReadOnlyList<SuefMilitaryUnitDemand> UnreachableMilitaryDemand {get;private init;}=Array.Empty<SuefMilitaryUnitDemand>();
+    internal IReadOnlyList<SuefMilitaryUnitDemand> MilitaryProcurement=>SuefMilitarySupplyPolicy.AdmittedClaims(MilitaryDemand,UnreachableMilitaryDemand);
     internal IReadOnlyList<SuefMilitaryMovementContact> MilitaryContacts {get;private init;}=Array.Empty<SuefMilitaryMovementContact>();
     internal IReadOnlyList<MilitaryUnitRuntimeState> DeferredMilitaryAdvances {get;private init;}=Array.Empty<MilitaryUnitRuntimeState>();
     internal FoundationElectricalInstallation? ElectricalInstallation { get; private init; }
@@ -157,7 +159,11 @@ internal sealed class SuefPhysicalCalendar
                 .Select(u=>u.Id).ToHashSet();
             fork.ResolveVerifiedWaitingTransportInterception(interceptors);
         }
-        installed=SuefMilitaryUnitPolicy.MergeCargo(installed,militaryDemand);
+        var supplyPolicy=fundingProvider?.MilitaryUnits?.Supply;
+        var unreachable=supplyPolicy?.NativeProcurement==true
+            ?SuefMilitarySupplyPolicy.UnreachableClaims(militaryDemand,supplyPolicy.Project(beginning,fundingProvider!.Geography,fundingProvider.MilitaryUnits!))
+            :Array.Empty<SuefMilitaryUnitDemand>();
+        installed=SuefMilitaryUnitPolicy.MergeCargo(installed,SuefMilitarySupplyPolicy.AdmittedClaims(militaryDemand,unreachable));
         // Fund at time zero from opening cash, before any production or
         // movement. Failed batches remain private and are discarded.
         if (funding is { Count: >0 })
@@ -354,6 +360,6 @@ internal sealed class SuefPhysicalCalendar
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");
-        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,MilitaryContacts=militaryContacts,DeferredMilitaryAdvances=deferredAdvances,MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true,CaptureWorkers=fundingProvider?.MilitaryUnits?.CaptureWorkers==true,CaptureIndustry=fundingProvider?.MilitaryUnits?.CaptureIndustry==true,CaptureProductive=fundingProvider?.MilitaryUnits?.CaptureProductive==true,CaptureGenerators=fundingProvider?.MilitaryUnits?.CaptureGenerators==true,CaptureEdges=fundingProvider?.MilitaryUnits?.CaptureEdges==true};
+        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,UnreachableMilitaryDemand=unreachable,MilitaryContacts=militaryContacts,DeferredMilitaryAdvances=deferredAdvances,MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true,CaptureWorkers=fundingProvider?.MilitaryUnits?.CaptureWorkers==true,CaptureIndustry=fundingProvider?.MilitaryUnits?.CaptureIndustry==true,CaptureProductive=fundingProvider?.MilitaryUnits?.CaptureProductive==true,CaptureGenerators=fundingProvider?.MilitaryUnits?.CaptureGenerators==true,CaptureEdges=fundingProvider?.MilitaryUnits?.CaptureEdges==true};
     }
 }
