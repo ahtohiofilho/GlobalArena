@@ -4,7 +4,18 @@ using GlobalArena.World;
 namespace GlobalArena.Runtime;
 
 internal sealed record SuefMilitaryEmbarkation(PhysicalTacticalTileId Port,ulong LaunchCapitalMicro,bool Submerged=false);
-internal sealed record SuefWaitingTransport(PhysicalTacticalTileId Water,SuefMilitaryEmbarkation Launch);
+internal sealed record SuefWaitingTransport(PhysicalTacticalTileId Water,SuefMilitaryEmbarkation Launch)
+{
+    internal static MilitaryUnitRuntimeState[] Intercept(IReadOnlyList<MilitaryUnitRuntimeState> units,
+        IReadOnlySet<MilitaryUnitId> interceptors,BaselineDiplomacyRuntimeState diplomacy)
+    {
+        var occupied=units.Where(u=>u.IsActiveSuefUnit && u.IsSurfaceWarship && interceptors.Contains(u.Id))
+            .ToLookup(u=>u.TacticalTile!.Value);
+        return units.Select(u=>u.IsActiveSuefUnit && u.WaitingTransport is { } waiting &&
+            occupied[waiting.Water].Any(v=>diplomacy.GetRelation(u.Owner,v.Owner)==BaselineDiplomacyRelationKind.Enemy)
+                ?u.WithoutWaitingTransport():u).ToArray();
+    }
+}
 
 public sealed class MilitaryUnitRuntimeState
 {
