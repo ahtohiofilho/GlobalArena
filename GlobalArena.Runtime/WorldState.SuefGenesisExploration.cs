@@ -581,11 +581,7 @@ public sealed partial class WorldState
         // Resolve against the accepted movement positions, before combat.
         internal void ResolveVerifiedWaitingTransportInterception(IReadOnlySet<MilitaryUnitId> interceptors)
         {
-            var occupied=Current.Warfare.Units.Where(u=>u.IsActiveSuefUnit && u.IsSurfaceWarship && interceptors.Contains(u.Id))
-                .ToLookup(u=>u.TacticalTile!.Value);
-            var next=Current.Warfare.Units.Select(u=>u.IsActiveSuefUnit && u.WaitingTransport is { } waiting &&
-                occupied[waiting.Water].Any(v=>Current.Diplomacy.GetRelation(u.Owner,v.Owner)==BaselineDiplomacyRelationKind.Enemy)
-                    ?u.WithoutWaitingTransport():u).ToArray();
+            var next=SuefWaitingTransport.Intercept(Current.Warfare.Units,interceptors,Current.Diplomacy);
             if(Current.Warfare.Units.Zip(next,ReferenceEquals).All(ok=>ok))return;
             Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
