@@ -251,11 +251,11 @@ public sealed class SuefMilitaryNativeCombatTests
                 Assert.Equal(target,Assert.Single(nextTurn.Witness.MilitaryDemand,d=>d.Unit==attacker.Id).Node);
             if(unified)
             {
-                var withdrawal=survivors.Where(u=>nextTurn.State.Warfare.Units.Single(v=>v.Id==u.Id).IsActiveSuefUnit)
+                var conquestWithdrawal=survivors.Where(u=>nextTurn.State.Warfare.Units.Single(v=>v.Id==u.Id).IsActiveSuefUnit)
                     .Select(u=>new SuefMilitaryMoveOrder(u.Owner,u.Id,target,origin)).ToArray();
-                Assert.NotEmpty(withdrawal);
-                var withdrawn=session.Advance(moves,militaryMoves:withdrawal);
-                Assert.Equal(withdrawn.Hash,settledReplay.Advance(moves,militaryMoves:withdrawal.Reverse().ToArray()).Hash);
+                Assert.NotEmpty(conquestWithdrawal);
+                var withdrawn=session.Advance(moves,militaryMoves:conquestWithdrawal);
+                Assert.Equal(withdrawn.Hash,settledReplay.Advance(moves,militaryMoves:conquestWithdrawal.Reverse().ToArray()).Hash);
                 Assert.Equal(new SuefConquestTitle(target,owners[0]),Assert.Single(withdrawn.State.Warfare.ConquestTitles));
                 Assert.DoesNotContain(SuefMilitaryTerritorialControl.Read(withdrawn.State),c=>c.Tile==target);
                 Assert.Equal(owners[1],Assert.Single(withdrawn.State.Treasury.SuefIndustrialProjects,p=>p.Node==target).Owner);
