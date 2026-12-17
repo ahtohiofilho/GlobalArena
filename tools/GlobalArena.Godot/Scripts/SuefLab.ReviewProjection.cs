@@ -15,6 +15,7 @@ public partial class SuefLab
         internal Dictionary<StrategicVertexId,SuefMapVertex> Vertices {get;}
         private readonly Dictionary<(int,int,int),List<int>> _buckets=new();
         private readonly int _bins;
+        private readonly Dictionary<StrategicVertexId,SuefMapRiver[]> _riversByFrom;
         internal float MaxCornerChord {get;}
 
         internal ReviewProjectionIndex(SuefPlayerMap source)
@@ -22,6 +23,7 @@ public partial class SuefLab
             Source=source;
             _bins=Math.Clamp((int)source.Physical.M/2,8,64);
             Vertices=source.PhysicalVertices.ToDictionary(v=>v.Id);
+            _riversByFrom=source.Rivers.GroupBy(r=>r.From).ToDictionary(g=>g.Key,g=>g.ToArray());
             float max=0f;
             for(int i=0;i<source.Tiles.Count;i++)
             {
@@ -34,6 +36,14 @@ public partial class SuefLab
                     max=Math.Max(max,p.DistanceTo(V(Vertices[id].Position)));
             }
             MaxCornerChord=max;
+        }
+
+        internal IEnumerable<SuefMapRiver> RiversFor(IReadOnlyDictionary<StrategicVertexId,Vector2> vertices)
+        {
+            foreach(var from in vertices.Keys)
+                if(_riversByFrom.TryGetValue(from,out var rows))
+                    foreach(var row in rows)
+                        if(vertices.ContainsKey(row.To))yield return row;
         }
 
         private int Bin(float x)=>Math.Clamp((int)MathF.Floor((x+1f)*0.5f*_bins),0,_bins-1);
@@ -98,6 +108,9 @@ public partial class SuefLab
                 if(expected.Any(t=>!by.TryGetValue(t.Tile.State.Tile,out var row)||
                     row.Center!=t.Center||!row.Polygon.SequenceEqual(t.Polygon)))
                     throw new InvalidOperationException("Bounded review lost a local polygon or incident neighbor.");
+                var expectedRivers=source.Rivers.Where(r=>bounded.Vertices.ContainsKey(r.From)&&bounded.Vertices.ContainsKey(r.To)).Select(r=>r.Edge).ToHashSet();
+                if(!expectedRivers.SetEquals(index.RiversFor(bounded.Vertices).Select(r=>r.Edge)))
+                    throw new InvalidOperationException("Local river index differs from full scan.");
                 if(index.WindowRadius(size,scale)<0.7f&&bounded.Tiles.Count>=full.Tiles.Count)
                     throw new InvalidOperationException("Bounded review did not reduce the hemisphere projection.");
             }
