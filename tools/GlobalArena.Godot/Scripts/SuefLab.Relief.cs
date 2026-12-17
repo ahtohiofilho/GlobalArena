@@ -84,7 +84,13 @@ public partial class SuefLab
             _broadleaf=Batch(new SphereMesh{Radius=0.14f,Height=0.28f,RadialSegments=7,Rings=3},leaves,true);
         }
 
-        internal void Suspend()=>_viewport.RenderTargetUpdateMode=SubViewport.UpdateMode.Disabled;
+        private bool _suspended=true;
+        internal bool ReviewRenderOnDemand=>_reviewGeography&&_viewport.RenderTargetUpdateMode!=SubViewport.UpdateMode.Always;
+        internal void Suspend()
+        {
+            _suspended=true;
+            _viewport.RenderTargetUpdateMode=SubViewport.UpdateMode.Disabled;
+        }
         internal void Invalidate()
         {
             _source=null;_frame=null;_faces.Clear();_mesh.Mesh=null;_trees.Clear();
@@ -96,6 +102,7 @@ public partial class SuefLab
         {
             _vegetation=!_vegetation;
             _trunks.Visible=_conifers.Visible=_broadleaf.Visible=_vegetation;
+            if(_reviewGeography&&!_suspended)_viewport.RenderTargetUpdateMode=SubViewport.UpdateMode.Once;
         }
 
         private MultiMeshInstance3D Batch(Mesh mesh,Material material,bool colors)
@@ -192,9 +199,12 @@ public partial class SuefLab
 
         internal LocalView Frame(SuefPlayerMap source,Vector2 size,Vector3 center,Vector3 north,float zoom,Func<LocalView> project)
         {
-            _viewport.RenderTargetUpdateMode=SubViewport.UpdateMode.Always;
             if(ReferenceEquals(source,_source)&&size==_size&&center==_center&&north==_north&&zoom==_zoom&&_frame is not null)
+            {
+                if(_suspended)_viewport.RenderTargetUpdateMode=source.GeographyReview?SubViewport.UpdateMode.Once:SubViewport.UpdateMode.Always;
+                _suspended=false;
                 return _frame;
+            }
             _reviewGeography=source.GeographyReview;
             var flat=project();
             _size=new Vector2(Math.Max(2,size.X),Math.Max(2,size.Y));
@@ -309,6 +319,10 @@ public partial class SuefLab
             BuildMilitary(source,sites);
             _frame=new LocalView(rendered,positions.ToDictionary(p=>p.Key,p=>Screen(p.Value)),Array.Empty<Vector2[]>(),flat.Origin,flat.Scale);
             _source=source;_center=center;_north=north;_zoom=zoom;
+            // Diagnostic view is static between input events; water animation
+            // pauses there only. Normal gameplay retains continuous rendering.
+            _viewport.RenderTargetUpdateMode=_reviewGeography?SubViewport.UpdateMode.Once:SubViewport.UpdateMode.Always;
+            _suspended=false;
             return _frame;
         }
 
