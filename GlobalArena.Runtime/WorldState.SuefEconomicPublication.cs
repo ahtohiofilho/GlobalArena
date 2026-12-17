@@ -116,7 +116,7 @@ public sealed partial class WorldState
             throw new InvalidOperationException("Require verified monotone military loss on the closing units.");
         if(Warfare.Units.Zip(units,ReferenceEquals).All(ok=>ok))return this;
         return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,
-            new WarfareRuntimeState(units),Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,
+            Warfare.WithUnits(units),Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,
             ProductiveInfrastructure,PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
     }
 
@@ -137,7 +137,7 @@ public sealed partial class WorldState
             .Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,capacity)))
             throw new InvalidOperationException("Post-combat advance exceeds compatible occupancy.");
         return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,
-            new WarfareRuntimeState(next),Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,
+            Warfare.WithUnits(next),Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,
             ProductiveInfrastructure,PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
     }
 
