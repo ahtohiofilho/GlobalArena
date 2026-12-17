@@ -44,6 +44,7 @@ internal sealed record SuefPlayerMap(ulong Turn,GoldbergParameters Physical,
     internal IReadOnlyList<SuefMapIndustrialAsset> IndustrialAssets {get;init;}=Array.Empty<SuefMapIndustrialAsset>();
     internal IReadOnlyList<SuefMapGeneratorAsset> Generators {get;init;}=Array.Empty<SuefMapGeneratorAsset>();
     internal IReadOnlyList<SuefMapElectricalLine> ElectricalLines {get;init;}=Array.Empty<SuefMapElectricalLine>();
+    internal IReadOnlyList<SuefMapMilitaryUnit> MilitaryUnits {get;init;}=Array.Empty<SuefMapMilitaryUnit>();
     internal IReadOnlyList<SuefMapTradeSegment> TradeSegments { get; init; }=Array.Empty<SuefMapTradeSegment>();
 }
 
@@ -215,6 +216,8 @@ internal sealed class SuefPlayerCartography
             Array.AsReadOnly(regions),Vertices(coarse,regions.SelectMany(r=>r.Boundary)),
             Array.AsReadOnly(rivers)) {ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly(),
                 IndustrialAssets=Array.AsReadOnly(industry),Generators=Array.AsReadOnly(generators),ElectricalLines=Array.AsReadOnly(lines),
+                MilitaryUnits=SuefMilitaryFigures.Project(snapshot.Owner,snapshot.OwnMilitaryFigures,snapshot.DetectedMilitaryUnits,
+                    snapshot.Tiles.Select(t=>t.Tile).ToHashSet()),
                 TradeSegments=ReadTradeSegments(snapshot.Owner,disclosed,close)};
     }
 }

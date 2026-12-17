@@ -74,6 +74,7 @@ public partial class SuefLab
             _mesh=new MeshInstance3D{MaterialOverride=new ShaderMaterial{Shader=GD.Load<Shader>("res://Shaders/SuefReliefSurface.gdshader")}};
             _viewport.AddChild(_mesh);
             _infrastructureMesh=CreateInfrastructureMesh();
+            _militaryLayer=new Node3D();_viewport.AddChild(_militaryLayer);
             _trunks=Batch(new CylinderMesh{TopRadius=0.023f,BottomRadius=0.03f,Height=0.13f,RadialSegments=5,Rings=0},
                 new StandardMaterial3D{AlbedoColor=new Color("#74523a"),Roughness=1f},false);
             var leaves=new StandardMaterial3D{VertexColorUseAsAlbedo=true,Roughness=1f};
@@ -85,7 +86,7 @@ public partial class SuefLab
         internal void Invalidate()
         {
             _source=null;_frame=null;_faces.Clear();_mesh.Mesh=null;_trees.Clear();
-            _infrastructureMesh.Mesh=null;_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();
+            _infrastructureMesh.Mesh=null;_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
 
@@ -287,6 +288,7 @@ public partial class SuefLab
             _mesh.Mesh=_faces.Count>0?mesh.Commit():null;
             UpdateTrees();
             BuildInfrastructure(source,sites,halves);
+            BuildMilitary(source,sites);
             _frame=new LocalView(rendered,positions.ToDictionary(p=>p.Key,p=>Screen(p.Value)),Array.Empty<Vector2[]>(),flat.Origin,flat.Scale);
             _source=source;_center=center;_north=north;_zoom=zoom;
             return _frame;
