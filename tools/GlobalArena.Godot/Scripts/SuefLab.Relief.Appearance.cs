@@ -61,7 +61,7 @@ public partial class SuefLab
         });
         private Color ReliefTileColor(SuefPlayerTile tile)
         {
-            if(!EnvironmentalPalette)return TileColor(tile);
+            if(!EnvironmentalPalette)return Visible(tile)?Terrain(tile.Terrain):TileColor(tile);
             var color=EnvironmentalTint(tile.Terrain);
             return Visible(tile)?color:color.Darkened(0.45f);
         }

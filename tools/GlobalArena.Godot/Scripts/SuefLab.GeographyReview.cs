@@ -1,0 +1,78 @@
+using Godot;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+
+namespace GlobalArena.Godot;
+
+public partial class SuefLab
+{
+    // Only the explicit unsaved military preview exposes this diagnostic.
+    // _map remains the normal owner projection for all decisions and UI.
+    private bool _geographyReview;
+    private SuefPlayerMap? _reviewMap;
+    private SuefPlayerMap DisplayMap=>_geographyReview?
+        (_reviewMap??=_player.ReviewGeography(RiverCutoff,_map)):_map;
+    private Color DisplayTileColor(SuefPlayerTile tile)=>_geographyReview?Terrain(tile.Terrain):TileColor(tile);
+
+    private void RefreshReviewReadout()
+    {
+        _planetReadout.Text=_geographyReview?
+            $"FULL GEOGRAPHY (F8) | {DisplayMap.Tiles.Count} tiles":
+            $"Known / visible: {_map.Tiles.Count} tiles | {_map.Regions.Count} regions";
+        _planetReadout.TooltipText=_geographyReview?
+            "Review only. Real knowledge and orders unchanged. F8 restores player view.":"";
+    }
+
+    private void ToggleGeographyReview()
+    {
+        if(!MilitaryPreview)return;
+        _geographyReview=!_geographyReview;
+        _dragging=false;_dragMoved=false;_hoverTile=null;_moveArmed=false;_militaryMoveArmed=false;
+        // Prevent panel controls from changing worker/selection while
+        // inspecting unknown geography. Existing drafts are preserved.
+        _column.MouseFilter=_geographyReview?MouseFilterEnum.Ignore:MouseFilterEnum.Pass;
+        _advance.Disabled=_geographyReview;
+        _militaryOpen.Disabled=_geographyReview;
+        RefreshReviewReadout();RequestMapRedraw();
+        _status.Text=_geographyReview?
+            "GEOGRAPHY REVIEW — full terrain and rivers; F8 returns to gameplay. M/V/H/P/B, drag and zoom available.":
+            "Player view restored. All knowledge and pending orders preserved.";
+    }
+
+    private async System.Threading.Tasks.Task VerifyGeographyReview(Func<string,System.Threading.Tasks.Task> capture)
+    {
+        var normal=_map;var before=_player.CaptureContinuation();
+        var selected=_selectedTile;var worker=_selected;var draft=_militaryDraft;
+        var center=_navigation.Center(NorthAxis);
+        var normalTiles=normal.Tiles.Select(t=>t.State.Tile).ToHashSet();
+        _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.F8});
+        if(!_geographyReview||!DisplayMap.GeographyReview||DisplayMap.Tiles.Count<=normal.Tiles.Count||
+            (ulong)DisplayMap.Tiles.Count!=DisplayMap.Physical.StrategicCellCount||!ReferenceEquals(normal,_map)||
+            DisplayMap.Tiles.Where(t=>!normalTiles.Contains(t.State.Tile)).Any(t=>t.State.KnownByScouts||
+                t.State.UnitVisible||t.State.CommercialVisible||t.State.LocalMinerals is not null)||
+            !ReferenceEquals(DisplayMap.MilitaryUnits,normal.MilitaryUnits)||
+            !ReferenceEquals(DisplayMap.ProductiveAssets,normal.ProductiveAssets))
+            throw new InvalidOperationException("Review geography leaked into player scope or missed world tiles.");
+        var frame=ReliefPresentation();
+        var extra=frame.Tiles.FirstOrDefault(t=>!normalTiles.Contains(t.Tile.State.Tile)&&
+            _playerRelief!.Pick(t.Center)==t.Tile.State.Tile&&t.Center.X>=0&&t.Center.X<_canvas.Size.X&&t.Center.Y>=0&&t.Center.Y<_canvas.Size.Y);
+        if(extra is null)throw new InvalidOperationException("No review-only tile in local frame.");
+        OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=extra.Center});
+        OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=extra.Center});
+        if(_selectedTile!=selected||_selected!=worker)throw new InvalidOperationException("Review click changed gameplay selection.");
+        await capture("15_review_relief");
+        _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
+        if(!_atlas||ReliefActive)throw new InvalidOperationException("Review strategic mode failed.");
+        await capture("16_review_atlas");
+        _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
+        _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.F8});
+        if(_geographyReview||!ReferenceEquals(DisplayMap,normal)||_selectedTile!=selected||_selected!=worker||
+            _militaryDraft!=draft||_navigation.Center(NorthAxis).DistanceSquaredTo(center)>1e-10f||
+            _player.CaptureContinuation().OpeningHash!=before.OpeningHash||
+            _player.Snapshot().Tiles.Count!=normal.Tiles.Count)
+            throw new InvalidOperationException("Review changed authoritative state, discovery or focus.");
+        ReliefPresentation();
+        await capture("17_review_restored");
+        GD.Print($"GA_SUEF_GEOGRAPHY_REVIEW_PASS full=true normal=true authority=true known={normal.Tiles.Count}");
+    }
+}

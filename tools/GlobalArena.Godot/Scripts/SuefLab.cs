@@ -737,7 +737,7 @@ public partial class SuefLab : Control
         _economy=Add(row,"Economy",OpenEconomy);
         ComposeEconomyDialog();
         _mapMode=Add(row,"Map (M)",ToggleMap);
-        _mapMode.TooltipText="M: tactical / strategic. V: experimental tactical relief / flat. B: vegetation. H: relief height. P: compare palettes.";
+        _mapMode.TooltipText="M: tactical / strategic. V: experimental tactical relief / flat. B: vegetation. H: relief height. P: compare palettes. F8: full geography (military preview only).";
         Add(row,"Panels (Tab)",TogglePanels);
         _advance=Add(row,"End Turn (E)",AdvanceInteractive);
         if(MilitaryPreview){_militaryOpen=Add(row,"Military",OpenMilitaryOrders);ComposeMilitaryOrders();}
@@ -1319,7 +1319,7 @@ public partial class SuefLab : Control
         _player=game.Game.Player;
         // UI-only state is deliberately reset, not carried across worlds.
         _navigationReady=false; _atlas=false; _dragging=false; _dragMoved=false; _moveArmed=false;
-        _playerRelief?.Invalidate();
+        _playerRelief?.Invalidate();_geographyReview=false;_reviewMap=null;
         _tacticalZoom=1f; _atlasZoom=1f;
         _hoverTile=null; _selectedTile=null; _selected=default; _actorSelected=false; _report=null;
         Refresh();
@@ -1715,7 +1715,7 @@ public partial class SuefLab : Control
         _terrainPortrait.TooltipText=tile is null?"":tile.Terrain.ToString();
         _terrainReadout.Text=tile is null?"":$"{tile.Terrain} | Tile {tile.Tile.FineStrategicCellId.Value}\n"+
             (tile.UnitVisible?"Unit visibility":tile.CommercialVisible?"Commercial visibility":"Previously explored");
-        _planetReadout.Text=$"Known / visible: {_map.Tiles.Count} tiles | {_map.Regions.Count} regions";
+        RefreshReviewReadout();
         if(MilitaryPreview)RefreshMilitaryButton();
     }
 
@@ -1772,10 +1772,10 @@ public partial class SuefLab : Control
         var size=_planetCanvas.Size;
         var origin=size*0.5f;
         var scale=Math.Max(1f,Math.Min(size.X,size.Y)*0.45f);
-        var view=ProjectAt(origin,scale,true);
+        var view=ProjectAt(origin,scale,true,source:DisplayMap);
         _planetCanvas.DrawCircle(origin,scale,GaGraphiteTokens.Recess);
         foreach(var tile in view.Tiles)
-            _planetCanvas.DrawColoredPolygon(tile.Polygon,TileColor(tile.Tile.State));
+            _planetCanvas.DrawColoredPolygon(tile.Polygon,DisplayTileColor(tile.Tile.State));
         foreach(var region in view.Regions)
             _planetCanvas.DrawPolyline(region.Append(region[0]).ToArray(),GaGraphiteTokens.SecondaryText,1f,true);
         _planetCanvas.DrawCircle(origin,3f,Colors.White);
@@ -1810,6 +1810,9 @@ public partial class SuefLab : Control
 
     private void Execute(Action action)
     {
+        if(_geographyReview && action!= (Action)ToggleMap && action!=(Action)TogglePanels)
+        { _status.Text="GEOGRAPHY REVIEW — F8 returns to gameplay.";return; }
+        if(_geographyReview){action();RefreshReviewReadout();return;}
         try { action(); Refresh(); _status.Text=_moveArmed?"Move armed: right-click an adjacent known land tile.":"Accepted input. End turn to publish pending orders."; }
         catch(Exception e) { _status.Text=e.Message; if(_smoke || _nutritionSmoke || _territorialSmoke || _electricalSmoke) GD.PushError("GA_SUEF_LAB_FAIL "+e); }
     }
@@ -1825,7 +1828,7 @@ public partial class SuefLab : Control
             var tile=prior is null?null:_map.Tiles.FirstOrDefault(t=>t.State.Tile==prior.Tile);
             follow=tile is not null && _navigation.Center(NorthAxis).DistanceSquaredTo(V(tile.Center))<1e-10f;
         }
-        _state=_player.Snapshot(); _map=_player.Map(RiverCutoff);
+        _state=_player.Snapshot(); _map=_player.Map(RiverCutoff);_reviewMap=null;
         if(!_state.Workers.Any(w=>w.Worker==_selected))
         { _selected=_state.Workers[0].Worker; _actorSelected=false; follow=true; }
         if(follow) FocusSelected();
@@ -1872,7 +1875,7 @@ public partial class SuefLab : Control
 
     private void ArmMove()
     {
-        if(_atlas || !_actorSelected || _state.PendingElectricalWork.Any(o=>o.Worker==_selected) || _state.PendingGroundWork.Any(o=>o.Worker==_selected) || _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingProduction.Any(o=>o.Worker==_selected) || _state.Workers.Single(w=>w.Worker==_selected).TravelDestination.HasValue) return;
+        if(_geographyReview || _atlas || !_actorSelected || _state.PendingElectricalWork.Any(o=>o.Worker==_selected) || _state.PendingGroundWork.Any(o=>o.Worker==_selected) || _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingProduction.Any(o=>o.Worker==_selected) || _state.Workers.Single(w=>w.Worker==_selected).TravelDestination.HasValue) return;
         _moveArmed=!_moveArmed;
     }
 
@@ -1887,12 +1890,13 @@ public partial class SuefLab : Control
         var size=_canvas.Size;
         var extent=Math.Max(20f,Math.Min(size.X,size.Y));
         var scale=_atlas?extent*0.45f*_atlasZoom:extent*_map.Physical.M*0.15f*_tacticalZoom;
-        return ProjectAt(size*0.5f,scale,_atlas);
+        return ProjectAt(size*0.5f,scale,_atlas,source:DisplayMap);
     }
 
     private LocalView ProjectAt(Vector2 origin,float scale,bool atlas,CanonicalNorthUpNavigation? navigation=null,
-        IReadOnlySet<PhysicalTacticalTileId>? subset=null)
+        IReadOnlySet<PhysicalTacticalTileId>? subset=null,SuefPlayerMap? source=null)
     {
+        source??=_map;
         var projection=navigation??_navigation;
         var normal=projection.Center(NorthAxis);
         var up=projection.North(NorthAxis);
@@ -1900,16 +1904,16 @@ public partial class SuefLab : Control
         Vector2 Point(SphericalPoint3 p)
         { var v=V(p); return origin+new Vector2(v.Dot(right),-v.Dot(up))*scale; }
         bool Front(SphericalPoint3 p)=>V(p).Dot(normal)>0f;
-        var candidates=_map.Tiles.Where(t=>subset is null || subset.Contains(t.State.Tile)).ToArray();
+        var candidates=source.Tiles.Where(t=>subset is null || subset.Contains(t.State.Tile)).ToArray();
         var needed=subset is null?null:candidates.SelectMany(t=>t.Boundary).ToHashSet();
-        var vertices=_map.PhysicalVertices.Where(v=>(needed is null || needed.Contains(v.Id))&&Front(v.Position)).ToDictionary(v=>v.Id,v=>Point(v.Position));
+        var vertices=source.PhysicalVertices.Where(v=>(needed is null || needed.Contains(v.Id))&&Front(v.Position)).ToDictionary(v=>v.Id,v=>Point(v.Position));
         var tiles=candidates.Where(t=>Front(t.Center)&&t.Boundary.All(vertices.ContainsKey))
             .Select(t=>new ViewTile(t,Point(t.Center),t.Boundary.Select(id=>vertices[id]).ToArray())).ToArray();
         var regions=Array.Empty<Vector2[]>();
         if(atlas)
         {
-            var regionalVertices=_map.RegionalVertices.Where(v=>Front(v.Position)).ToDictionary(v=>v.Id,v=>Point(v.Position));
-            regions=_map.Regions.Where(r=>Front(r.Center)&&r.Boundary.All(regionalVertices.ContainsKey))
+            var regionalVertices=source.RegionalVertices.Where(v=>Front(v.Position)).ToDictionary(v=>v.Id,v=>Point(v.Position));
+            regions=source.Regions.Where(r=>Front(r.Center)&&r.Boundary.All(regionalVertices.ContainsKey))
                 .Select(r=>r.Boundary.Select(id=>regionalVertices[id]).ToArray()).ToArray();
         }
         return new(tiles,vertices,regions,origin,scale);
@@ -2033,7 +2037,7 @@ public partial class SuefLab : Control
         if(_atlas) _canvas.DrawCircle(view.Origin,view.Scale,GaGraphiteTokens.Recess);
         foreach(var tile in view.Tiles)
         {
-            if(!ReliefActive)_canvas.DrawColoredPolygon(tile.Polygon,TileColor(tile.Tile.State));
+            if(!ReliefActive)_canvas.DrawColoredPolygon(tile.Polygon,DisplayTileColor(tile.Tile.State));
             if(!_atlas)
             {
                 if(!ReliefActive)DrawTerrainGlyphs(tile);
@@ -2046,7 +2050,7 @@ public partial class SuefLab : Control
             if(tile.Tile.State.Tile==_hoverTile)
                 _canvas.DrawPolyline(outline,Colors.White,2f,true);
         }
-        foreach(var river in _map.Rivers)
+        foreach(var river in DisplayMap.Rivers)
             if(view.Vertices.TryGetValue(river.From,out var from)&&view.Vertices.TryGetValue(river.To,out var to))
                 _canvas.DrawLine(from,to,new Color("#53c5ef"),2.5f,true);
         foreach(var region in view.Regions)
@@ -2222,7 +2226,7 @@ public partial class SuefLab : Control
         if(size<10f) return;
         var center=tile.Center+(inhabited?new Vector2(0,-radius*0.58f):Vector2.Zero);
         var tint=new Color(0.08f,0.13f,0.12f,
-            tile.Tile.State.UnitVisible||tile.Tile.State.CommercialVisible?0.88f:0.50f);
+            _geographyReview||tile.Tile.State.UnitVisible||tile.Tile.State.CommercialVisible?0.88f:0.50f);
         for(int i=0;i<glyphs.Count;i++)
         {
             float x=(i-(glyphs.Count-1)*0.5f)*size*0.84f;
@@ -2290,6 +2294,13 @@ public partial class SuefLab : Control
                     var hit=Hit(click.Position);
                     if(hit is not null)
                     {
+                        // Unknown terrain is available for navigation only.
+                        if(_geographyReview)
+                        {
+                            _status.Text=$"GEOGRAPHY REVIEW | {hit.Tile.State.Terrain} | tile {hit.Tile.State.Tile.FineStrategicCellId.Value} | F8 returns to player view";
+                            if(_atlas)RecenterAt(click.Position);
+                            RequestMapRedraw();_canvas.AcceptEvent();return;
+                        }
                         _selectedTile=hit.Tile.State.Tile;
                         if(_atlas) RecenterAt(click.Position);
                         else
@@ -2312,7 +2323,8 @@ public partial class SuefLab : Control
         }
         else if(click.Pressed && click.ButtonIndex==MouseButton.Right)
         {
-            if(!_atlas && MilitaryPreview && _militaryMoveArmed)
+            if(_geographyReview){RecenterAt(click.Position);RequestMapRedraw();}
+            else if(!_atlas && MilitaryPreview && _militaryMoveArmed)
             {
                 var hit=Hit(click.Position);
                 if(hit is not null)TryMilitaryUi(()=>QueueMilitaryMove(hit.Tile.State.Tile));
@@ -2332,7 +2344,8 @@ public partial class SuefLab : Control
     public override void _UnhandledKeyInput(InputEvent @event)
     {
         if(_player is null || (MilitaryPreview&&_militaryDialog?.Visible==true) || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (HasSaveControls && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || (ElectricalPreview && _electricalDialog.Visible) || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
-        if(key.Keycode==Key.E) Execute(AdvanceInteractive);
+        if(key.Keycode==Key.F8 && MilitaryPreview) ToggleGeographyReview();
+        else if(key.Keycode==Key.E) Execute(AdvanceInteractive);
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.V) ToggleRelief();
         else if(key.Keycode==Key.B && ReliefActive) ToggleReliefVegetation();

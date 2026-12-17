@@ -34,7 +34,7 @@ public partial class SuefLab
     private LocalView ReliefPresentation()
     {
         EnsurePlayerRelief();
-        return _playerRelief!.Frame(_map,_canvas.Size,_navigation.Center(NorthAxis),_navigation.North(NorthAxis),
+        return _playerRelief!.Frame(DisplayMap,_canvas.Size,_navigation.Center(NorthAxis),_navigation.North(NorthAxis),
             _tacticalZoom,Project);
     }
 
@@ -185,7 +185,8 @@ public partial class SuefLab
             _=>0.12f
         };
         private static bool Water(SuefTerrainKind t)=>t is SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater;
-        private static bool Visible(SuefPlayerTile t)=>t.UnitVisible||t.CommercialVisible;
+        private bool _reviewGeography;
+        private bool Visible(SuefPlayerTile t)=>_reviewGeography||t.UnitVisible||t.CommercialVisible;
         private Vector2 ToCanvas(Vector2 p)=>p*_size/new Vector2(_viewport.Size.X,_viewport.Size.Y);
         private Vector2 ToViewport(Vector2 p)=>p*new Vector2(_viewport.Size.X,_viewport.Size.Y)/_size;
 
@@ -194,6 +195,7 @@ public partial class SuefLab
             _viewport.RenderTargetUpdateMode=SubViewport.UpdateMode.Always;
             if(ReferenceEquals(source,_source)&&size==_size&&center==_center&&north==_north&&zoom==_zoom&&_frame is not null)
                 return _frame;
+            _reviewGeography=source.GeographyReview;
             var flat=project();
             _size=new Vector2(Math.Max(2,size.X),Math.Max(2,size.Y));
             _viewport.Size=new Vector2I((int)Mathf.Ceil(_size.X),(int)Mathf.Ceil(_size.Y));

@@ -439,6 +439,14 @@ internal sealed class SuefPlayerSession
         return _cartography.Project(Snapshot(),riverCutoffRaw,_session.LatestAccepted);
     }
 
+    internal SuefPlayerMap ReviewGeography(long riverCutoffRaw,SuefPlayerMap normal)
+    {
+        RequireOpening();
+        if(normal.Turn!=_opening.Revision)throw new ArgumentException("Require current player projection.");
+        _cartography??=new SuefPlayerCartography(_session.CurrentProvider.Geography);
+        return _cartography.ReviewGeography(normal,riverCutoffRaw);
+    }
+
     private SuefPlayerEconomicReport? _economicReport;
     internal SuefPlayerEconomicReport EconomicReport()
     {
