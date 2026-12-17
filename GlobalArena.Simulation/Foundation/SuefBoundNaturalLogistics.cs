@@ -50,6 +50,12 @@ internal sealed class SuefBoundNaturalLogistics
     private readonly SuefPreparedWorldGeography _geography;
     private readonly SuefNaturalOpeningPolicy _policy;
     internal SuefNaturalOpeningPolicy Policy=>_policy;
+    internal ulong MilitaryDepartureRate(PhysicalTacticalEdgeId edge,ulong capital)
+    {
+        var row=_naturalRows[edge];
+        return FoundationInfrastructureCapitalResponse.ProjectUnitCost(row.FreePhysicalCostMicroPerWholeCargoUnit,
+            capital,row.NaturalConstructionCostMoneyMicro!.Value);
+    }
     internal SuefPreparedWorldGeography Geography=>_geography;
     internal SuefPrimaryProduction? PrimaryProduction { get; }
     internal bool AutomaticIdleAllocation { get; }

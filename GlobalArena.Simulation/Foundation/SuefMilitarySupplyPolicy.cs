@@ -11,23 +11,25 @@ internal sealed class SuefMilitarySupplyPolicy
     internal const uint Scale=1_000_000U;
     internal bool NativeProcurement {get;}
     internal bool LastLegWork {get;}
+    internal bool SettleSeaFreight {get;}
     internal uint SeaCostPerHopMicro {get;}
     internal uint AirCostPerHopMicro {get;}
     internal uint MaximumSeaHops {get;}
     internal uint MaximumAirHops {get;}
     internal SuefMilitarySupplyPolicy(uint seaCostPerHopMicro,uint airCostPerHopMicro,
-        uint maximumSeaHops,uint maximumAirHops,bool nativeProcurement=false,bool lastLegWork=false)
+        uint maximumSeaHops,uint maximumAirHops,bool nativeProcurement=false,bool lastLegWork=false,bool settleSeaFreight=false)
     {
         if(nativeProcurement ? seaCostPerHopMicro!=0U || airCostPerHopMicro!=0U || maximumSeaHops!=uint.MaxValue || maximumAirHops!=uint.MaxValue:
             seaCostPerHopMicro==0U || airCostPerHopMicro==0U || maximumSeaHops==0U || maximumAirHops==0U)
             throw new ArgumentException("Require positive delivery costs and bounded reach.");
         if(lastLegWork && !nativeProcurement)throw new ArgumentException("Last-leg workload requires native procurement.");
-        NativeProcurement=nativeProcurement;LastLegWork=lastLegWork;
+        if(settleSeaFreight && !lastLegWork)throw new ArgumentException("Sea freight requires last-leg workload.");
+        NativeProcurement=nativeProcurement;LastLegWork=lastLegWork;SettleSeaFreight=settleSeaFreight;
         SeaCostPerHopMicro=seaCostPerHopMicro;AirCostPerHopMicro=airCostPerHopMicro;
         MaximumSeaHops=maximumSeaHops;MaximumAirHops=maximumAirHops;
     }
 
-    internal static SuefMilitarySupplyPolicy Native(bool lastLegWork=false)=>new(0U,0U,uint.MaxValue,uint.MaxValue,true,lastLegWork);
+    internal static SuefMilitarySupplyPolicy Native(bool lastLegWork=false,bool settleSeaFreight=false)=>new(0U,0U,uint.MaxValue,uint.MaxValue,true,lastLegWork,settleSeaFreight);
 
     internal static uint DeliveryMicro(uint? hops,uint costPerHopMicro)
         =>hops is { } distance?checked((uint)((UInt128)Scale*Scale/
@@ -36,7 +38,8 @@ internal sealed class SuefMilitarySupplyPolicy
     // Breadth-first, bounded, one graph per owner/base/domain. Callers supply
     // only the verified opening's legal next tiles.
     internal static Dictionary<PhysicalTacticalTileId,uint> Distances(PhysicalTacticalTileId origin,uint maximum,
-        Func<PhysicalTacticalTileId,IEnumerable<PhysicalTacticalTileId>> neighbors)
+        Func<PhysicalTacticalTileId,IEnumerable<PhysicalTacticalTileId>> neighbors,
+        Action<PhysicalTacticalTileId,PhysicalTacticalTileId>? discovered=null)
     {
         var result=new Dictionary<PhysicalTacticalTileId,uint>{{origin,0U}};
         var pending=new Queue<PhysicalTacticalTileId>();pending.Enqueue(origin);
@@ -45,15 +48,16 @@ internal sealed class SuefMilitarySupplyPolicy
             uint depth=result[at];
             if(depth>=maximum)continue;
             foreach(var n in neighbors(at))
-                if(result.TryAdd(n,depth+1U))pending.Enqueue(n);
+                if(result.TryAdd(n,depth+1U)){discovered?.Invoke(at,n);pending.Enqueue(n);}
         }
         return result;
     }
 
-    internal sealed record Delivery(PhysicalTacticalTileId Anchor,uint FractionMicro,uint? Hops=null,bool Air=false);
+    internal sealed record Launch(PhysicalTacticalEdgeId Edge,ulong Capital);
+    internal sealed record Delivery(PhysicalTacticalTileId Anchor,uint FractionMicro,uint? Hops=null,bool Air=false,Launch? Port=null);
 
     // Requested cargo workload, not actual receipts or monetary charges.
-    internal sealed record LastLegClaim(SuefMilitaryUnitDemand Need,uint Hops,bool Air)
+    internal sealed record LastLegClaim(SuefMilitaryUnitDemand Need,uint Hops,bool Air,Launch? Port=null)
     {
         internal UInt128 CargoHopMicro=>(UInt128)Need.DemandMicro*Hops;
     }
@@ -68,7 +72,7 @@ internal sealed class SuefMilitarySupplyPolicy
                 !access.TryGetValue(need.Unit,out var route) || route.Anchor!=need.Node)continue;
             if(route.FractionMicro!=Scale || !route.Hops.HasValue)
                 throw new InvalidOperationException("Admitted remote cargo lacks a verified last-leg distance.");
-            result.Add(new(need,route.Hops.Value,route.Air));
+            result.Add(new(need,route.Hops.Value,route.Air,route.Port));
         }
         return Array.AsReadOnly(result.OrderBy(r=>r.Need.Unit.Value)
             .ThenBy(r=>r.Need.Node.FineStrategicCellId.Value).ThenBy(r=>r.Need.Province.Value)
@@ -120,6 +124,8 @@ internal sealed class SuefMilitarySupplyPolicy
             {
                 var anchor=group.Key.Anchor;
                 var launch=new HashSet<PhysicalTacticalTileId>();
+                var launchPorts=new Dictionary<PhysicalTacticalTileId,Launch>();
+                var selectedPorts=new Dictionary<PhysicalTacticalTileId,Launch>();
                 if(!group.Key.Air)
                     foreach(var id in topology.Cells[checked((int)anchor.FineStrategicCellId.Value-1)].IncidentEdgeIds)
                     {
@@ -128,7 +134,11 @@ internal sealed class SuefMilitarySupplyPolicy
                         foreach(var cell in topology.Edges[checked((int)id.Value-1)].IncidentCellIds)
                         {
                             var n=new PhysicalTacticalTileId(topology.Parameters,cell);
-                            if(n!=anchor && known.Contains(n) && Ocean(n) && !blocked.Contains(n))launch.Add(n);
+                            if(n!=anchor && known.Contains(n) && Ocean(n) && !blocked.Contains(n))
+                            {
+                                launch.Add(n);
+                                if(SettleSeaFreight)launchPorts.Add(n,new(edge,ports[(owner,edge)]));
+                            }
                         }
                     }
                 bool operating=(operationalAccess is null || operationalAccess.Allows(owner,owner,new[]{anchor})) && (group.Key.Air
@@ -137,12 +147,13 @@ internal sealed class SuefMilitarySupplyPolicy
                 var distances=operating && known.Contains(anchor)
                     ?Distances(anchor,group.Key.Air?MaximumAirHops:MaximumSeaHops,at=>
                         group.Key.Air?Neighbors(at).Where(known.Contains):
-                        at==anchor?launch:Neighbors(at).Where(n=>known.Contains(n) && Ocean(n) && !blocked.Contains(n)))
+                        at==anchor?(SettleSeaFreight?launch.OrderByDescending(n=>launchPorts[n].Capital).ThenBy(n=>n.FineStrategicCellId.Value):launch):Neighbors(at).Where(n=>known.Contains(n) && Ocean(n) && !blocked.Contains(n)),
+                        SettleSeaFreight && !group.Key.Air?(at,n)=>selectedPorts.Add(n,at==anchor?launchPorts[n]:selectedPorts[at]):null)
                     :new Dictionary<PhysicalTacticalTileId,uint>();
                 foreach(var u in group)
                 {
                     uint? hops=distances.TryGetValue(u.TacticalTile!.Value,out var distance)?distance:null;
-                    result.Add(u.Id,new(anchor,DeliveryMicro(hops,group.Key.Air?AirCostPerHopMicro:SeaCostPerHopMicro),LastLegWork?hops:null,LastLegWork && group.Key.Air));
+                    result.Add(u.Id,new(anchor,DeliveryMicro(hops,group.Key.Air?AirCostPerHopMicro:SeaCostPerHopMicro),LastLegWork?hops:null,LastLegWork && group.Key.Air,selectedPorts.GetValueOrDefault(u.TacticalTile!.Value)));
                 }
             }
         }
@@ -154,5 +165,6 @@ internal sealed class SuefMilitarySupplyPolicy
         w.Write(SeaCostPerHopMicro);w.Write(AirCostPerHopMicro);w.Write(MaximumSeaHops);w.Write(MaximumAirHops);
         if(NativeProcurement)w.Write("GA-SUEF-NATIVE-SUPPLY-ADMISSION-V1");
         if(LastLegWork)w.Write("GA-SUEF-MILITARY-LAST-LEG-WORK-V1");
+        if(SettleSeaFreight)w.Write("GA-SUEF-MILITARY-SEA-FREIGHT-V1");
     }
 }
