@@ -151,6 +151,22 @@ internal sealed class SuefAquaticResourceScope
         }
     }
 
+    // Apply only to a freshly prepared private scope, before sharing or
+    // repricing. Retain physical profiles/references for dormant history.
+    internal void RestrictTerminals(Func<FoundationAquaticBankAccess,bool> allowed)
+    {
+        foreach(var access in _capabilities.Keys.Concat(_scales.Keys).Distinct().Where(a=>!allowed(a)).ToArray())
+        {
+            _capabilities.Remove(access);_scales.Remove(access);
+        }
+        foreach(var service in _services.Where(s=>s.Link.PortAccess is { } a && !allowed(a)).ToArray())
+        {
+            _services.Remove(service);
+            _serviceIndex.Remove((service.Link.A,service.Link.B));
+            _serviceIndex.Remove((service.Link.B,service.Link.A));
+        }
+    }
+
     internal sealed class SuefAquaticHistory
     {
         internal SuefAquaticResourceScope Scope { get; }
