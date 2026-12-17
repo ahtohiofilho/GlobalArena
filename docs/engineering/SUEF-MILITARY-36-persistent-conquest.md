@@ -9,3 +9,7 @@ The closing adoption boundary independently derives the title list from prior ve
 Scope is closing garrison evidence only, not transient passage along a multi-leg route. Initial civilian ownership, title transfer during traversals, UI/visibility of persistent title, worker affiliation and asset reassignment are not finalized here. The next increment must integrate ownership changes into economic ledgers while preserving historical purchase debits, worker integrity, geography knowledge, capital losses, and maintenance. No arbitrary penalty or treasury appropriation. Pairwise contact representation remains a deferred optimization, not a prerequisite to economic conquest. No local compilation, full suite, performance benchmark or merge.
 
 Tests cover hostile conquest, withdrawal, recapture, neutral passage, inactive units, canonical title ordering, and native victory/withdrawal with unchanged economic ownership and replay hashes. Mandatory military-cycle review gate remains.
+
+## CI correction
+
+Initial focused and cross-platform hash jobs failed at compilation, CS0136 in the native test: the local withdrawal variable conflicted with another declaration in the enclosing method. Renamed the new local to `conquestWithdrawal`, with no production logic change. Re-run the original focused contracts and hash validation before using this branch as the next base.
