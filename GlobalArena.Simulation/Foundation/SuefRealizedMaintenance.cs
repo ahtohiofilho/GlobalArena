@@ -26,6 +26,7 @@ internal static class SuefRealizedMaintenance
         // Electricity is already billed by the grid close. These shares
         // expose industrial receipt provenance, never another finance debit.
         internal IReadOnlyList<Share> IndustrialElectricityShares {get;init;}=Array.Empty<Share>();
+        internal IReadOnlyList<SuefMilitarySeaFreight.Charge> MilitarySeaFreight {get;init;}=Array.Empty<SuefMilitarySeaFreight.Charge>();
     }
 
     internal static Share[] Attribute(FoundationRealizedMaintenanceReading market,IEnumerable<Asset> assets)
@@ -125,6 +126,6 @@ internal static class SuefRealizedMaintenance
                     (BigInteger)a.DemandMicro*r.UnmetMicro,a.DemandMicro*r.BurdenScaled));
             }
         }
-        return new(verified.Economic.Ordinal,buckets.AsReadOnly()){IndustrialElectricityShares=electricity.AsReadOnly()};
+        return new(verified.Economic.Ordinal,buckets.AsReadOnly()){IndustrialElectricityShares=electricity.AsReadOnly(),MilitarySeaFreight=SuefMilitarySeaFreight.Read(verified,buckets)};
     }
 }

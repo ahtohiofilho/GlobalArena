@@ -1,0 +1,9 @@
+# MILITARY-46 — Realized maritime last-leg operating cost
+
+Base #1482 at 969593eb2e5cd69cee99d6696b744d5526612c33: four successful workflows.
+
+Candidate opt-in. Reuses the opening reachability BFS and records the actual launch edge and surviving port capital (shortest route, stronger launch port first on equal distance, then stable tile ID). Maritime cost uses the native port capital response and native sea autonomy curve, with the existing cargo conversion and half-money scale. The first hop pays the departure service only; subsequent hops pay open-sea movement. The market delivery ends at the anchor and remains unchanged.
+
+Only maintained goods attributed to the remote claim incur this additional operating burden; fractional goods are rounded down once per unit/anchor/commodity/route before native cargo conversion. No charge for unreachable claims or electricity. The additional exact scaled money is booked once through the existing maintenance settlement; no new cash ledger, price distortion or integrity multiplier. The witness digest binds launch provenance. Legacy and workload-only policies retain their old behavior.
+
+This increment includes operating costs, not sea consolidation or port congestion/resource load admission. Same-anchor landing remains approximate, and route attribution uses opening positions. Air freight remains unpriced: no native air cost reference exists, so none is invented. No market capacity reservation, rebase or new gameplay attribute. Focused CI includes native opposing-domain blockade, replay and exact arithmetic. No local compile, full suite, benchmark or merge. Mandatory military-cycle owner review gate remains.

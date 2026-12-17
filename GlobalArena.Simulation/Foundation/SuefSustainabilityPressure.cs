@@ -100,6 +100,8 @@ internal static class SuefSustainabilityPressure
             throw new InvalidOperationException("Sustainability evidence requires the matching accepted cycle.");
         var burdens=maintenance.Buckets.GroupBy(b=>b.Owner).ToDictionary(g=>g.Key,
             g=>g.Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled));
+        var seaFreight=maintenance.MilitarySeaFreight.GroupBy(r=>r.Owner).ToDictionary(g=>g.Key,
+            g=>g.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.BurdenScaled));
         var growth=verified.Witness.GrowthReservations.ToDictionary(r=>r.Owner,
             r=>r.MoneyMicro*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
         var finances=new List<Finance>();
@@ -112,7 +114,7 @@ internal static class SuefSustainabilityPressure
                 throw new InvalidOperationException("Missing pre-credit treasury.");
             var cash=ending.Treasury.IsInitialized?ending.Treasury.Get(owner).CashScaled:BigInteger.Zero;
             var credit=account.SellerNetScaled+account.RevenueTaxScaled+account.TollIncomeScaled;
-            var burden=burdens.GetValueOrDefault(owner);
+            var burden=burdens.GetValueOrDefault(owner)+seaFreight.GetValueOrDefault(owner);
             if(verified.Witness.Electrical is { } electrical)
             {
                 var finance=electrical.Close.Finances.Single(f=>f.Owner==owner);
