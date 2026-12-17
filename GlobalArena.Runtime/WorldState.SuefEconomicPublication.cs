@@ -145,7 +145,8 @@ public sealed partial class WorldState
         IReadOnlyList<SuefConquestTitle> prior,SuefPreparedWorldGeography geography,
         IReadOnlyList<PhysicalWorkerRuntimeRecord>? workerEvidence=null,
         IReadOnlyList<SuefIndustrialCapitalProject>? industrialEvidence=null,
-        IReadOnlyList<FoundationProductiveConstructionProject>? productiveEvidence=null)
+        IReadOnlyList<FoundationProductiveConstructionProject>? productiveEvidence=null,
+        IReadOnlyList<SuefElectricalCapitalProject>? electricalEvidence=null)
     {
         if(WorldBinding!=RuntimeWorldBinding.FromSuef(geography))
             throw new InvalidOperationException("Conquest requires the exact bound physical world.");
@@ -155,7 +156,7 @@ public sealed partial class WorldState
             .Select(w=>(Node:w.TacticalTileId!.Value,Owner:w.Owner))
             .Concat((productiveEvidence??ProductiveInfrastructure.Projects).Select(p=>(Node:p.Target.Node,Owner:p.Investor)))
             .Concat((industrialEvidence??Treasury.SuefIndustrialProjects).Select(p=>(Node:p.Node,Owner:p.Owner)))
-            .Concat(Treasury.SuefElectricalProjects.Where(p=>p.Node.HasValue)
+            .Concat((electricalEvidence??Treasury.SuefElectricalProjects).Where(p=>p.Node.HasValue)
                 .Select(p=>(Node:p.Node!.Value,Owner:p.Owner))).ToLookup(p=>p.Node,p=>p.Owner);
         return SuefConquestTitles.Resolve(prior,Warfare.Units,Diplomacy,
             t=>geography.Surface.SurfaceAt(t.FineStrategicCellId)==FoundationFineSurfaceKind.Land,
@@ -209,7 +210,21 @@ public sealed partial class WorldState
         return result;
     }
 
-    internal WorldState PublishVerifiedSuefConquests(SuefPreparedWorldGeography geography,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false)
+    internal IReadOnlyDictionary<ulong,CivilizationId> DeriveSuefGeneratorTransfers(
+        IReadOnlyList<SuefElectricalCapitalProject> projects,IReadOnlyList<SuefConquestTitle> titles)
+    {
+        var owners=titles.ToDictionary(t=>t.Tile,t=>t.Owner);
+        var garrisons=Warfare.Units.Where(u=>u.IsActiveSuefUnit && !u.IsAtSea && !u.IsAir &&
+            WarfareRuntimeState.IsGroundFamily(u.Family)).ToLookup(u=>u.TacticalTile!.Value,u=>u.Owner);
+        var result=new Dictionary<ulong,CivilizationId>();
+        foreach(var p in projects)
+            if(p.GeneratorId!=0UL && p.Node is { } tile && owners.TryGetValue(tile,out var owner) &&
+                owner!=p.Owner && garrisons[tile].Contains(owner) && Diplomacy.GetRelation(owner,p.Owner)==BaselineDiplomacyRelationKind.Enemy)
+                result.Add(p.GeneratorId,owner);
+        return result;
+    }
+
+    internal WorldState PublishVerifiedSuefConquests(SuefPreparedWorldGeography geography,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false)
     {
         if(SuefEconomicCloseDigest is null || Revision!=Treasury.LastSettledEconomicCycleOrdinal)
             throw new InvalidOperationException("Conquest requires a settled close.");
@@ -219,10 +234,12 @@ public sealed partial class WorldState
             new Dictionary<ulong,CivilizationId>();
         var productiveTransfers=captureProductive?DeriveSuefProductiveTransfers(ProductiveInfrastructure.Projects,titles):
             new Dictionary<FoundationProductiveTarget,CivilizationId>();
-        if(titles.SequenceEqual(Warfare.ConquestTitles) && transfers.Count==0 && industrialTransfers.Count==0 && productiveTransfers.Count==0)return this;
+        var generatorTransfers=captureGenerators?DeriveSuefGeneratorTransfers(Treasury.SuefElectricalProjects,titles):
+            new Dictionary<ulong,CivilizationId>();
+        if(titles.SequenceEqual(Warfare.ConquestTitles) && transfers.Count==0 && industrialTransfers.Count==0 && productiveTransfers.Count==0 && generatorTransfers.Count==0)return this;
         var productive=ProductiveInfrastructure.AfterConquest(productiveTransfers);
         var capital=SuefCapitalTracking?.AfterProductiveConquest(productiveTransfers);
-        var treasury=Treasury.ApplyVerifiedSuefIndustrialTransfers(industrialTransfers);
+        var treasury=Treasury.ApplyVerifiedSuefIndustrialTransfers(industrialTransfers).ApplyVerifiedSuefGeneratorTransfers(generatorTransfers);
         var census=transfers.Count==0?Workers:new PhysicalWorkerRuntimeState(Workers.Workers.Select(w=>
             w.WithConquestOwner(transfers.GetValueOrDefault(w.Id,w.Owner))),true,true);
         return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,
