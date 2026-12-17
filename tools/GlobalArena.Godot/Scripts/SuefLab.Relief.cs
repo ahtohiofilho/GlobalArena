@@ -14,7 +14,7 @@ public partial class SuefLab
         // Initialize outside Draw when possible. No new game or map query.
         if(ReliefActive)EnsurePlayerRelief();
         RequestMapRedraw();
-        _status.Text=_reliefMode?"Experimental 45° relief enabled for tactical view (V to revert).":"Flat tactical view restored.";
+        _status.Text=_reliefMode?"Experimental 45° relief: H adjusts height; P compares palettes; V reverts.":"Flat tactical view restored.";
     }
 
     private void ToggleReliefVegetation()
@@ -201,7 +201,7 @@ public partial class SuefLab
             _camera.Size=_size.Y/tilePixels;
             _camera.Position=new Vector3(0,70.71068f,70.71068f);
             _camera.LookAt(Vector3.Zero,Vector3.Up);
-            Vector3 Position(Vector2 p,float height)=>new((p.X-flat.Origin.X)/tilePixels,height*1.8f,(p.Y-flat.Origin.Y)/tilePixels);
+            Vector3 Position(Vector2 p,float height)=>new((p.X-flat.Origin.X)/tilePixels,height*ReliefAmplitude,(p.Y-flat.Origin.Y)/tilePixels);
             Vector2 Screen(Vector3 p)=>ToCanvas(_camera.UnprojectPosition(p));
 
             // A local window with buffer for tilt and raised peaks. Shared
@@ -234,7 +234,7 @@ public partial class SuefLab
                 // Preserve shoreline and the remembered/visible distinction.
                 foreach(var group in rows.GroupBy(t=>(Water(t.Terrain),Visible(t))))
                 {
-                    var tint=group.Select(TileColor).ToArray();
+                    var tint=group.Select(ReliefTileColor).ToArray();
                     colors[(id,group.Key.Item1,group.Key.Item2)]=new Color(tint.Average(c=>c.R),tint.Average(c=>c.G),tint.Average(c=>c.B));
                 }
             }
@@ -249,7 +249,7 @@ public partial class SuefLab
                 var t=row.Tile.State;
                 var top=Position(row.Center,Height(t.Terrain));
                 var textureTop=V(row.Tile.Center)*textureScale;
-                var tint=TileColor(t);
+                var tint=ReliefTileColor(t);
                 var ids=row.Tile.Boundary;
                 bool water=Water(t.Terrain),visible=Visible(t);
                 float footprint=ids.Average(id=>new Vector2(positions[id].X-top.X,positions[id].Z-top.Z).Length())*1.75f;
@@ -391,6 +391,7 @@ public partial class SuefLab
                 throw new InvalidOperationException("Vegetation changed terrain picking.");
             await Capture("02_relief");
             await VerifyReliefTextureNavigation(Capture);
+            await VerifyReliefAppearance(Capture);
             GD.Print($"GA_SUEF_RELIEF_VEGETATION_PASS disclosed=true deterministic=true remembered=true trees={count} forest_tiles={tiles.Count}");
             // Selecting a worker can intentionally recenter; the mode switch
             // itself must retain the resulting focus.
@@ -489,7 +490,7 @@ public partial class SuefLab
             if(!_playerRelief.HasGeneratorFigure(worker.Tile))throw new InvalidOperationException("Commissioned generator missing.");
             await Capture("09_electrical_active");
             GD.Print("GA_SUEF_RELIEF_ENERGY_PASS draft=true active=true disclosed=true");
-            GD.Print("GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=12");
+            GD.Print("GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=16");
             GetTree().Quit();
         }
         catch(Exception e){Fail(e);}
