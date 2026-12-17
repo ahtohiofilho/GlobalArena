@@ -28,6 +28,7 @@ public sealed class SuefMilitaryCandidateCatalogueTests
         Assert.Equal(4,policy.Definitions.Select(d=>d.TacticalProfile!.Domain).Distinct().Count());
         Assert.All(policy.Definitions,d=>Assert.All(d.Needs,n=>Assert.InRange(n.Item.Value,1U,20U)));
         Assert.True(policy.RetainTemporaryTransport && policy.MilitaryExploration && policy.Supply is not null);
+        Assert.True(policy.Environment!.ContinuousGroundCapital);
         byte[] Identity(SuefMilitaryUnitPolicy p)
         {
             using var stream=new MemoryStream();using var writer=new BinaryWriter(stream);
