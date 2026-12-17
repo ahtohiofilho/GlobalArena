@@ -17,6 +17,15 @@ public partial class SuefReliefLab : Node3D
     private CheckButton _textureToggle=null!,_treesToggle=null!,_shadowToggle=null!;
     private bool _textured=true,_trees=true,_shadows=false;
     private int _treeCount;
+    private MeshInstance3D _roads=null!,_regionBoundary=null!,_hoverOutline=null!,_selectedOutline=null!;
+    private CheckButton _infrastructureToggle=null!;
+    private Label _selectionReadout=null!;
+    private bool _infrastructure=true;
+    private StrategicCellId? _hovered,_selected;
+    private Vector2? _press;
+    private IReadOnlyList<Face> _pickFaces=Array.Empty<Face>();
+    private readonly Dictionary<StrategicCellId,Vector3[]> _outlines=new();
+    private int _roadLinks,_boundaryLinks;
     private Node3D _unitLayer=null!;
     private OptionButton _unitModeChoice=null!,_unitScaleChoice=null!;
     private enum UnitMode { Hidden, Tokens, Sprites }
@@ -32,7 +41,7 @@ public partial class SuefReliefLab : Node3D
     private enum ReliefStyle { Faceted, Smooth, Terraced }
     private ReliefStyle _style=ReliefStyle.Smooth;
     private float _amplitude=1.8f;
-    private sealed record Face(Vector3 A,Vector3 B,Vector3 C,Color Tint,Vector3 Normal,bool Water);
+    private sealed record Face(Vector3 A,Vector3 B,Vector3 C,Color Tint,Vector3 Normal,bool Water,StrategicCellId Tile);
     private sealed record TreeSite(Vector3 Ground,float Scale,float Rotation);
     private StrategicCellId[] _focus=null!;
     private int _patch;
@@ -77,6 +86,11 @@ public partial class SuefReliefLab : Node3D
             _grid=new MeshInstance3D{MaterialOverride=LineMaterial(new Color("#46544d"))};
             _rivers=new MeshInstance3D{MaterialOverride=LineMaterial(new Color("#5db2d0"))};
             AddChild(_terrain);AddChild(_grid);AddChild(_rivers);
+            _roads=new MeshInstance3D{MaterialOverride=LineMaterial(new Color("#d5b17a"))};
+            _regionBoundary=new MeshInstance3D{MaterialOverride=LineMaterial(new Color("#b56a5e"))};
+            _hoverOutline=new MeshInstance3D{MaterialOverride=LineMaterial(Colors.White)};
+            _selectedOutline=new MeshInstance3D{MaterialOverride=LineMaterial(new Color("#ffcd63"))};
+            AddChild(_roads);AddChild(_regionBoundary);AddChild(_hoverOutline);AddChild(_selectedOutline);
             ComposeControls();
             Build();
             if(System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_CAPTURE_DIR") is {Length:>0} capture)
@@ -95,7 +109,7 @@ public partial class SuefReliefLab : Node3D
         var layer=new CanvasLayer();AddChild(layer);
         var panel=new PanelContainer{Position=new Vector2(14,14)};layer.AddChild(panel);
         var body=new VBoxContainer();panel.AddChild(body);
-        body.AddChild(new Label{Text="GLOBAL ARENA  /  VISUAL-04"});
+        body.AddChild(new Label{Text="GLOBAL ARENA  /  VISUAL-05"});
         body.AddChild(new Label{Text="Read-only canonical terrain study"});
         _patchChoice=new OptionButton();
         foreach(var title in new[]{"Coast","Mountain","Forest"})_patchChoice.AddItem(title);
@@ -131,7 +145,11 @@ public partial class SuefReliefLab : Node3D
         foreach(var size in new[]{"Unit size ×0.8","Unit size ×1.0","Unit size ×1.3"})_unitScaleChoice.AddItem(size);
         _unitScaleChoice.Select(1);body.AddChild(_unitScaleChoice);
         _unitScaleChoice.ItemSelected+=i=>{_unitScale=i==0?0.8f:i==1?1f:1.3f;UpdateUnitPresentation();};
-        body.AddChild(new Label{Text="Illustrative units only — no orders"});
+        _infrastructureToggle=new CheckButton{Text="Road / board-boundary samples",ButtonPressed=_infrastructure};body.AddChild(_infrastructureToggle);
+        _infrastructureToggle.Toggled+=enabled=>{_infrastructure=enabled;ApplyDecoration();};
+        body.AddChild(new Label{Text="Illustrative assets — no orders"});
+        body.AddChild(new Label{Text="Hover / click terrain to inspect"});
+        _selectionReadout=new Label{Text="Selected: none"};body.AddChild(_selectionReadout);
         _status=new Label();body.AddChild(_status);
     }
 
@@ -198,6 +216,9 @@ public partial class SuefReliefLab : Node3D
         var grid=new SurfaceTool();grid.Begin(Mesh.PrimitiveType.Lines);
         var edges=new HashSet<(StrategicVertexId,StrategicVertexId)>();
         var faces=new List<Face>();
+        _outlines.Clear();
+        StrategicCellId currentTile=default;
+        var roadHalves=new Dictionary<(StrategicCellId,StrategicVertexId,StrategicVertexId),Vector3[]>();
         var normals=new Dictionary<Vector3,Vector3>();
         bool smooth=_raised&&_style==ReliefStyle.Smooth;
         bool water=false;
@@ -208,7 +229,7 @@ public partial class SuefReliefLab : Node3D
             var weighted=(c-a).Cross(b-a);
             if(weighted.Y<0){(b,c)=(c,b);weighted=-weighted;}
             if(weighted.LengthSquared()<1e-12f)throw new InvalidOperationException("Degenerate relief face.");
-            faces.Add(new(a,b,c,tint,weighted.Normalized(),water));
+            faces.Add(new(a,b,c,tint,weighted.Normalized(),water,currentTile));
             if(smooth)foreach(var v in new[]{a,b,c})
                 normals[v]=normals.GetValueOrDefault(v)+weighted;
         }
@@ -221,6 +242,7 @@ public partial class SuefReliefLab : Node3D
         _triangles=0;
         foreach(var id in ids.OrderBy(id=>id.Value))
         {
+            currentTile=id;
             var cell=geometry.GetCell(id);
             var terrain=surface.TerrainAt(id);
             water=terrain==SuefTerrainKind.OpenWater;
@@ -228,11 +250,14 @@ public partial class SuefReliefLab : Node3D
             var top=Place(cell.Center,Height(terrain));
             tileCenters.Add(id,top);
             var boundary=cell.BoundaryVertexIds;
+            _outlines[id]=boundary.Select(v=>vertices[v]).ToArray();
             for(int i=0;i<boundary.Count;i++)
             {
                 var a=boundary[i];var b=boundary[(i+1)%boundary.Count];
                 var p=vertices[a];var q=vertices[b];
                 var tint=Tint(terrain);
+                var ordered=a.Value<b.Value?(a,b):(b,a);
+                var half=new List<Vector3>{top};
                 if(!_raised||_style==ReliefStyle.Faceted||Height(terrain)==0f)
                     Triangle(top,p,q,tint);
                 else
@@ -245,10 +270,13 @@ public partial class SuefReliefLab : Node3D
                     float h1=smooth?0.42525f:0.06f,h2=smooth?0.876096f:0.82f;
                     var p1=Ring(top,p,r1,h1);var q1=Ring(top,q,r1,h1);
                     var p2=Ring(top,p,r2,h2);var q2=Ring(top,q,r2,h2);
+                    half.Add((p1+q1)*0.5f);half.Add((p2+q2)*0.5f);
                     Triangle(top,p1,q1,tint);
                     Triangle(p1,p2,q2,tint);Triangle(p1,q2,q1,tint);
                     Triangle(p2,p,q,tint);Triangle(p2,q,q2,tint);
                 }
+                half.Add((p+q)*0.5f);
+                roadHalves.Add((id,ordered.Item1,ordered.Item2),half.ToArray());
                 // Three small silhouettes per forest tile; leave the
                 // central area free for future units. Base is interpolated
                 // on the actual rendered triangle, not an arbitrary Y.
@@ -274,7 +302,7 @@ public partial class SuefReliefLab : Node3D
                 triangles.SetNormal(smooth?normals[v].Normalized():f.Normal);
                 triangles.SetColor(f.Tint);triangles.SetUV(new Vector2(f.Water?1f:0f,0));triangles.AddVertex(v);
             }
-        _triangles=faces.Count;
+        _triangles=faces.Count;_pickFaces=faces;
         _terrain.Mesh=triangles.Commit();_grid.Mesh=grid.Commit();
         var riverLines=new SurfaceTool();riverLines.Begin(Mesh.PrimitiveType.Lines);
         int riverCount=0;
@@ -287,6 +315,9 @@ public partial class SuefReliefLab : Node3D
         _tiles=ids.Count;
         BuildTrees(treeSites);
         BuildUnitFixtures(tileCenters);
+        BuildInfrastructure(tileCenters,vertices,roadHalves);
+        if(_selected.HasValue&&!_outlines.ContainsKey(_selected.Value))_selected=null;
+        _hovered=null;_press=null;RefreshOutlines();
         ApplyDecoration();
         _size=Math.Max(9.5f,vertices.Values.Max(v=>new Vector2(v.X,v.Z).Length())*1.85f);
         UpdateCamera();
@@ -319,6 +350,7 @@ public partial class SuefReliefLab : Node3D
         _terrain.MaterialOverride=_textured?_texturedMaterial:_plainMaterial;
         _trunks.Visible=_crowns.Visible=_trees;
         _sun.ShadowEnabled=_shadows;
+        _roads.Visible=_regionBoundary.Visible=_infrastructure;
     }
 
     private void BuildUnitFixtures(IReadOnlyDictionary<StrategicCellId,Vector3> centers)
@@ -384,6 +416,138 @@ public partial class SuefReliefLab : Node3D
         }
     }
 
+    // Thin continuous ribbons are decorative only. The centerline follows
+    // the actual mesh sector, including every bevel ring and shared edge.
+    private static void Ribbon(SurfaceTool mesh,Vector3 a,Vector3 b,float width,float lift)
+    {
+        var lateral=new Vector3(b.Z-a.Z,0,a.X-b.X).Normalized()*width*0.5f;
+        var offset=Vector3.Up*lift;
+        var p=a-lateral+offset;var q=a+lateral+offset;var r=b-lateral+offset;var s=b+lateral+offset;
+        foreach(var v in new[]{p,q,r,q,s,r})mesh.AddVertex(v);
+    }
+
+    private void BuildInfrastructure(IReadOnlyDictionary<StrategicCellId,Vector3> centers,
+        IReadOnlyDictionary<StrategicVertexId,Vector3> vertices,
+        IReadOnlyDictionary<(StrategicCellId,StrategicVertexId,StrategicVertexId),Vector3[]> halves)
+    {
+        var topology=_geography.Surface.Source.World.PhysicalTopology;
+        var geometry=_geography.PhysicalGeometry;
+        var surface=_geography.Surface;
+        // A known canonical regional board is not a sovereignty claim.
+        // Its overlap is visualized as one sample outline, not as ownership.
+        var focus=_focus[_patch];
+        var board=_geography.Boards.Where(p=>p.Value.Contains(focus))
+            .OrderBy(p=>p.Key.Value).First().Value.ToHashSet();
+        var road=new SurfaceTool();road.Begin(Mesh.PrimitiveType.Triangles);
+        var border=new SurfaceTool();border.Begin(Mesh.PrimitiveType.Triangles);
+        _roadLinks=0;_boundaryLinks=0;
+        // Short connected land-only illustrative road between two mock
+        // formations. If disconnected, retain a single adjacent land link.
+        var start=_fixtures.First(f=>f.Kind=="infantry").Tile;
+        var goal=_fixtures.First(f=>f.Kind=="armor").Tile;
+        var previous=new Dictionary<StrategicCellId,StrategicCellId>{{start,start}};
+        var queue=new Queue<StrategicCellId>();queue.Enqueue(start);
+        while(queue.Count>0&&!previous.ContainsKey(goal))
+        {
+            var at=queue.Dequeue();
+            foreach(var n in topology.Cells[checked((int)at.Value-1)].AdjacentCellIds.OrderBy(n=>n.Value))
+                if(centers.ContainsKey(n)&&surface.SurfaceAt(n)==FoundationFineSurfaceKind.Land&&previous.TryAdd(n,at))
+                    queue.Enqueue(n);
+        }
+        if(!previous.ContainsKey(goal))goal=previous.Keys.FirstOrDefault(n=>n!=start);
+        if(goal.IsValid&&previous.ContainsKey(goal))
+            for(var at=goal;at!=start;at=previous[at])
+            {
+                var prior=previous[at];
+                var shared=geometry.GetCell(at).BoundaryVertexIds.Intersect(geometry.GetCell(prior).BoundaryVertexIds)
+                    .OrderBy(v=>v.Value).ToArray();
+                if(shared.Length!=2)throw new InvalidOperationException("Road must use a canonical shared edge.");
+                var from=halves[(prior,shared[0],shared[1])];
+                var to=halves[(at,shared[0],shared[1])];
+                if(from[^1]!=to[^1])throw new InvalidOperationException("Road crossing has a discontinuous midpoint.");
+                foreach(var half in new[]{from,to})
+                    for(int i=1;i<half.Length;i++)Ribbon(road,half[i-1],half[i],0.045f,0.028f);
+                _roadLinks++;
+            }
+        foreach(var edge in topology.Edges)
+        {
+            var cells=edge.IncidentCellIds;
+            if(cells.Count!=2||!centers.ContainsKey(cells[0])||!centers.ContainsKey(cells[1])||
+                board.Contains(cells[0])==board.Contains(cells[1]))continue;
+            var shared=geometry.GetCell(cells[0]).BoundaryVertexIds.Intersect(geometry.GetCell(cells[1]).BoundaryVertexIds).ToArray();
+            if(shared.Length!=2)throw new InvalidOperationException("Board edge must be canonical.");
+            Ribbon(border,vertices[shared[0]],vertices[shared[1]],0.025f,0.044f);
+            _boundaryLinks++;
+        }
+        _roads.Mesh=_roadLinks>0?road.Commit():null;
+        _regionBoundary.Mesh=_boundaryLinks>0?border.Commit():null;
+    }
+
+    // Ray intersects the very same triangles submitted to the renderer.
+    // Decorative units and vegetation do not replace the tile hit identity.
+    // No physics server or independent flattened picking polygon.
+    private StrategicCellId? Pick(Vector2 point)
+    {
+        var origin=_camera.ProjectRayOrigin(point);
+        var direction=_camera.ProjectRayNormal(point);
+        float best=float.PositiveInfinity;
+        StrategicCellId? hit=null;
+        foreach(var f in _pickFaces)
+        {
+            var edge1=f.B-f.A;var edge2=f.C-f.A;
+            var p=direction.Cross(edge2);float det=edge1.Dot(p);
+            if(Mathf.Abs(det)<1e-7f)continue;
+            var t=origin-f.A;float u=t.Dot(p)/det;
+            if(u<0f||u>1f)continue;
+            var q=t.Cross(edge1);float v=direction.Dot(q)/det;
+            if(v<0f||u+v>1f)continue;
+            float distance=edge2.Dot(q)/det;
+            if(distance>=0f&&distance<best){best=distance;hit=f.Tile;}
+        }
+        return hit;
+    }
+
+    private void RefreshOutlines()
+    {
+        Mesh? Outline(StrategicCellId? id,float lift)
+        {
+            if(!id.HasValue||!_outlines.TryGetValue(id.Value,out var points))return null;
+            var tool=new SurfaceTool();tool.Begin(Mesh.PrimitiveType.Triangles);
+            for(int i=0;i<points.Length;i++)Ribbon(tool,points[i],points[(i+1)%points.Length],0.025f,lift);
+            return tool.Commit();
+        }
+        _hoverOutline.Mesh=Outline(_hovered,0.07f);
+        _selectedOutline.Mesh=Outline(_selected,0.055f);
+        _selectionReadout.Text=_selected is { } id?$"Tile {id.Value}: {_geography.Surface.TerrainAt(id)}":"Selected: none";
+    }
+
+    public override void _UnhandledInput(InputEvent input)
+    {
+        if(_camera is null)return;
+        if(input is InputEventMouseMotion motion)
+        {
+            if((motion.ButtonMask&MouseButtonMask.Left)==0)_press=null;
+            var hit=Pick(motion.Position);
+            if(hit!=_hovered){_hovered=hit;RefreshOutlines();}
+        }
+        else if(input is InputEventMouseButton button && button.ButtonIndex==MouseButton.Left)
+        {
+            if(button.Pressed)_press=button.Position;
+            else
+            {
+                if(_press is { } p&&p.DistanceTo(button.Position)<=6f)
+                {
+                    _selected=Pick(button.Position);RefreshOutlines();
+                }
+                _press=null;
+            }
+        }
+        else if(input is InputEventKey key&&key.Pressed&&key.Keycode==Key.Escape)
+        {
+            _hovered=null;_selected=null;_press=null;RefreshOutlines();
+        }
+    }
+
     private void UpdateCamera()
     {
         float radians=Mathf.DegToRad(_angle);
@@ -391,7 +555,8 @@ public partial class SuefReliefLab : Node3D
         _camera.Position=new Vector3(0,24f*Mathf.Sin(radians),24f*Mathf.Cos(radians));
         _camera.LookAt(Vector3.Zero,_angle==90f?Vector3.Forward:Vector3.Up);
         UpdateUnitPresentation();
-        _status.Text=$"G48 | focus {_focus[_patch].Value}\n{_tiles} tiles / {_triangles} triangles\n{_treeCount} forest miniatures available\n{_angle:0}° | {(_raised?_style.ToString():"flat")} ×{_amplitude:0.0}";
+        _hovered=null;_press=null;RefreshOutlines();
+        _status.Text=$"G48 | focus {_focus[_patch].Value}\n{_tiles} tiles / {_triangles} triangles\n{_treeCount} forest miniatures available\n{_roadLinks} road / {_boundaryLinks} board links\n{_angle:0}° | {(_raised?_style.ToString():"flat")} ×{_amplitude:0.0}";
     }
 
     private async void Capture(string path)
@@ -408,33 +573,44 @@ public partial class SuefReliefLab : Node3D
                     throw new InvalidOperationException("Could not capture "+name);
             }
             _angle=45;_angleChoice.Select(0);_raised=true;_relief.SetPressedNoSignal(true);
-            _amplitude=1.8f;_amplitudeChoice.Select(1);
-            _style=ReliefStyle.Smooth;_styleChoice.Select(1);
+            _amplitude=1.8f;_amplitudeChoice.Select(1);_style=ReliefStyle.Smooth;_styleChoice.Select(1);
             _showGrid.SetPressedNoSignal(false);_grid.Visible=false;
-            _textured=true;_trees=true;_shadows=false;
-            _textureToggle.SetPressedNoSignal(true);_treesToggle.SetPressedNoSignal(true);_shadowToggle.SetPressedNoSignal(false);
-            void Mode(UnitMode mode,float scale,int index)
+            _unitMode=UnitMode.Sprites;_unitModeChoice.Select((int)_unitMode);
+            _unitScale=1.3f;_unitScaleChoice.Select(2);
+            _patch=2;_patchChoice.Select(2);Build();
+            if(_roadLinks==0||_boundaryLinks==0)throw new InvalidOperationException("Forest fixture lacks sample connections.");
+            _infrastructure=false;_infrastructureToggle.SetPressedNoSignal(false);ApplyDecoration();
+            await Frame("forest_01_control");
+            _infrastructure=true;_infrastructureToggle.SetPressedNoSignal(true);ApplyDecoration();
+            await Frame("forest_02_connections");
+            void SelectVisible()
             {
-                _unitMode=mode;_unitModeChoice.Select((int)mode);_unitScale=scale;_unitScaleChoice.Select(index);
-                UpdateUnitPresentation();
+                // Search for a visible interior face; a back face behind a
+                // hill must not win. Use the same mouse callback as manual use.
+                var probe=_pickFaces.Where(f=>!f.Water)
+                    .OrderBy(f=>((f.A+f.B+f.C)/3f).LengthSquared())
+                    .Select(f=>(f,screen:_camera.UnprojectPosition((f.A+f.B+f.C)/3f)))
+                    .First(p=>Pick(p.screen)==p.f.Tile);
+                _UnhandledInput(new InputEventMouseMotion{Position=probe.screen});
+                _UnhandledInput(new InputEventMouseButton{Position=probe.screen,ButtonIndex=MouseButton.Left,Pressed=true});
+                _UnhandledInput(new InputEventMouseButton{Position=probe.screen,ButtonIndex=MouseButton.Left,Pressed=false});
+                if(_selected!=probe.f.Tile||_hovered!=probe.f.Tile||_selectedOutline.Mesh is null)
+                    throw new InvalidOperationException("Terrain picking did not preserve identity.");
+                var before=_selected;
+                _UnhandledInput(new InputEventMouseButton{Position=probe.screen,ButtonIndex=MouseButton.Left,Pressed=true});
+                _UnhandledInput(new InputEventMouseButton{Position=probe.screen+new Vector2(40,0),ButtonIndex=MouseButton.Left,Pressed=false});
+                if(_selected!=before)throw new InvalidOperationException("Drag must not select.");
+                if(Pick(new Vector2(-10000,-10000)).HasValue)throw new InvalidOperationException("Background hit.");
             }
-            _patch=0;_patchChoice.Select(0);Build();
-            if(_fixtures.Count!=4)throw new InvalidOperationException("Coastal fixture requires all four art types.");
-            Mode(UnitMode.Hidden,1f,1);await Frame("coast_01_control");
-            Mode(UnitMode.Tokens,1f,1);await Frame("coast_02_tokens");
-            Mode(UnitMode.Sprites,1f,1);await Frame("coast_03_sprites");
-            Mode(UnitMode.Sprites,1.3f,2);await Frame("coast_04_large");
-            _angle=55;_angleChoice.Select(1);UpdateCamera();
-            Mode(UnitMode.Sprites,1f,1);await Frame("coast_05_angle55");
-            _angle=45;_angleChoice.Select(0);_patch=2;_patchChoice.Select(2);Build();
-            Mode(UnitMode.Tokens,1f,1);await Frame("forest_01_tokens");
-            Mode(UnitMode.Sprites,1f,1);await Frame("forest_02_sprites");
-            Mode(UnitMode.Sprites,0.8f,0);await Frame("forest_03_small");
-            _angle=55;_angleChoice.Select(1);UpdateCamera();
-            Mode(UnitMode.Sprites,1f,1);await Frame("forest_04_angle55");
-            _angle=45;_angleChoice.Select(0);_patch=1;_patchChoice.Select(1);_style=ReliefStyle.Terraced;_styleChoice.Select(2);Build();
-            await Frame("mountain_terraced_units");
-            GD.Print("GA_SUEF_RELIEF_PASS canonical=true units=illustrative modes=hidden,tokens,sprites frames=10");
+            SelectVisible();await Frame("forest_03_selected45");
+            _angle=55;_angleChoice.Select(1);UpdateCamera();SelectVisible();await Frame("forest_04_selected55");
+            _angle=45;_angleChoice.Select(0);_patch=0;_patchChoice.Select(0);_selected=null;Build();
+            SelectVisible();await Frame("coast_selected");
+            _patch=1;_patchChoice.Select(1);_style=ReliefStyle.Terraced;_styleChoice.Select(2);_selected=null;Build();
+            SelectVisible();await Frame("mountain_terraced_selected");
+            _UnhandledInput(new InputEventKey{Keycode=Key.Escape,Pressed=true});
+            if(_selected.HasValue||_selectedOutline.Mesh is not null)throw new InvalidOperationException("Escape did not clear selection.");
+            GD.Print("GA_SUEF_RELIEF_PASS canonical=true roads=illustrative board=true raypick=true drag_guard=true escape=true frames=6");
             GetTree().Quit();
         }
         catch(Exception e){Fail(e);}
