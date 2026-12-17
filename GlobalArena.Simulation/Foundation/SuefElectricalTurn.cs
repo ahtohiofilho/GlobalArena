@@ -102,11 +102,14 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
 {
     internal static SuefElectricalCapitalProject[] CapitalProjects(FoundationElectricalInstallation installation,
         CivilizationTreasuryRuntimeState? treasury=null)
-        =>installation.Fleet.Projects.Select(p=>new SuefElectricalCapitalProject(p.Owner,p.Id,p.Node,p.HydroEdge,
+    {
+        var history=treasury?.SuefElectricalProjects.Where(p=>p.OriginalInvestor.HasValue).ToDictionary(p=>p.Key,p=>p.OriginalInvestor);
+        return installation.Fleet.Projects.Select(p=>new SuefElectricalCapitalProject(p.Owner,p.Id,p.Node,p.HydroEdge,
             (uint)p.Family,p.Progress.FundedMoneyMicro,p.Progress.RequiredEffortMicro,p.Progress.CompletedEffortMicro,p.IsActivated))
             .Concat(installation.LineProjects.Select(p=>new SuefElectricalCapitalProject(p.Line.Owner,0UL,null,p.Line.Edge,
                 0U,p.Progress.FundedMoneyMicro,p.Progress.RequiredEffortMicro,p.Progress.CompletedEffortMicro,p.Activated)))
-            .Select(p=>p with {OriginalInvestor=treasury?.SuefElectricalProjects.SingleOrDefault(q=>q.Key==p.Key)?.OriginalInvestor}).ToArray();
+            .Select(p=>p with {OriginalInvestor=history?.GetValueOrDefault(p.Key)}).ToArray();
+    }
 
     internal static FoundationElectricalInstallation RebindOpening(FoundationElectricalInstallation installation,CivilizationTreasuryRuntimeState treasury)
     {
