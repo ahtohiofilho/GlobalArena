@@ -41,9 +41,10 @@ public sealed class SuefMilitaryCoastalTransportTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void KnownCoastalTransferRequiresOpeningPortAndReplaysWithoutVesselPurchase(bool navalEnabled)
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(true,true)]
+    public void KnownCoastalTransferRequiresOpeningPortAndReplaysWithoutVesselPurchase(bool navalEnabled,bool explorationEnabled)
     {
         var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
         var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),template.World,1);
@@ -60,6 +61,10 @@ public sealed class SuefMilitaryCoastalTransportTests
         var crops=Enumerable.Range(3,6).Select(i=>new CommodityId((uint)i)).ToArray();
         CommodityId? Crop(StrategicCellId id)=>crops.Where(c=>primary.Quote(Tile(id),PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput>2_000_000UL)
             .Select(c=>(CommodityId?)c).FirstOrDefault();
+        bool Frontier(StrategicCellId n,StrategicCellId a,StrategicCellId b)
+            =>n!=a && n!=b && !topology.Cells[checked((int)a.Value-1)].AdjacentCellIds.Contains(n) &&
+                !topology.Cells[checked((int)b.Value-1)].AdjacentCellIds.Contains(n) &&
+                surface.SurfaceAt(n)==FoundationFineSurfaceKind.OpenWater && !surface.IsProposedLake(n);
         var coast=(from seaCell in topology.Cells
             let waterId=seaCell.Id
             where surface.SurfaceAt(waterId)==FoundationFineSurfaceKind.OpenWater && !surface.IsProposedLake(waterId)
@@ -72,6 +77,7 @@ public sealed class SuefMilitaryCoastalTransportTests
             where surface.SurfaceAt(neighborWaterId)==FoundationFineSurfaceKind.OpenWater && !surface.IsProposedLake(neighborWaterId) &&
                 (topology.Cells[checked((int)a.Value-1)].AdjacentCellIds.Contains(neighborWaterId) ||
                  topology.Cells[checked((int)b.Value-1)].AdjacentCellIds.Contains(neighborWaterId))
+            where !explorationEnabled || topology.Cells[checked((int)neighborWaterId.Value-1)].AdjacentCellIds.Any(n=>Frontier(n,a,b))
             let ac=Crop(a)
             let bc=Crop(b)
             where ac.HasValue && bc.HasValue
@@ -86,6 +92,9 @@ public sealed class SuefMilitaryCoastalTransportTests
             Worker(3,target,coast.TargetCrop)};
         var genesis=WorldState.SuefGenesisExploration.Create(game.Geography,config.Roster,
             new PhysicalWorkerRuntimeState(workers,true,true),rules.Nutrition);
+        var frontier=explorationEnabled?Tile(topology.Cells[checked((int)coast.NextWater.Value-1)].AdjacentCellIds
+            .First(n=>Frontier(n,coast.Origin,coast.Target))):default;
+        if(explorationEnabled)Assert.DoesNotContain(frontier,genesis.Current.SuefExploration!.KnownByOwner(owner));
         var edgeId=topology.Cells[checked((int)coast.Origin.Value-1)].IncidentEdgeIds
             .Single(id=>topology.Edges[checked((int)id.Value-1)].IncidentCellIds.Contains(coast.Water));
         var edge=new PhysicalTacticalEdgeId(topology.Parameters,edgeId);
@@ -115,7 +124,7 @@ public sealed class SuefMilitaryCoastalTransportTests
             simultaneousGroundMovement:true,coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U),persistentEmbarkation:true,
             combat:navalEnabled?new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true):null,
             simultaneousCombat:navalEnabled,groundRangeEnabled:navalEnabled,surfaceNavalEnabled:navalEnabled,submarineEnabled:navalEnabled,airEnabled:navalEnabled,
-            detection:navalEnabled?new SuefMilitaryDetectionPolicy(new[]{3U}):null);
+            detection:navalEnabled?new SuefMilitaryDetectionPolicy(new[]{3U}):null,militaryExploration:explorationEnabled);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -147,7 +156,7 @@ public sealed class SuefMilitaryCoastalTransportTests
         Assert.Equal(water,passenger.TacticalTile!.Value);
         Assert.Equal(origin,passenger.SupplyTile);
         Assert.Equal(Province(origin),passenger.StrategicCellId);
-        Assert.Equal(66U,launch.Hash.FormatVersion);
+        Assert.Equal(explorationEnabled?69U:66U,launch.Hash.FormatVersion);
         Assert.Empty(SuefMilitaryTerritorialControl.Read(launch.State));
         Assert.Equal(origin,Assert.Single(launch.Witness.MilitaryDemand).Node);
         Assert.Equal(500_000UL,Assert.Single(launch.Witness.MilitaryDemand).DemandMicro);
@@ -163,6 +172,19 @@ public sealed class SuefMilitaryCoastalTransportTests
         Assert.Equal(nextWater,Assert.Single(sailed.State.Warfare.Units).TacticalTile!.Value);
         Assert.Equal(passenger.Embarkation,Assert.Single(sailed.State.Warfare.Units).Embarkation);
         Assert.Equal(origin,Assert.Single(sailed.Witness.MilitaryDemand).Node);
+        if(explorationEnabled)
+        {
+            Assert.Contains(frontier,sailed.State.SuefExploration!.KnownByOwner(owner));
+            Assert.DoesNotContain(frontier,sailed.State.SuefExploration.KnownByWorkers(owner));
+            Assert.Contains(frontier,seaSession.VisibilityFor(owner).KnownByScouts);
+            var explore=sail with {Origin=nextWater,Target=frontier};
+            var advanced=seaSession.Advance(moves,militaryMoves:new[]{explore});
+            Assert.Equal(advanced.Hash,seaReplay.Advance(moves,militaryMoves:new[]{explore}).Hash);
+            Assert.Equal(frontier,Assert.Single(advanced.State.Warfare.Units).TacticalTile!.Value);
+            var returnStep=explore with {Origin=frontier,Target=nextWater};
+            Assert.Equal(seaSession.Advance(moves,militaryMoves:new[]{returnStep}).Hash,
+                seaReplay.Advance(moves,militaryMoves:new[]{returnStep}).Hash);
+        }
         var back=sail with {Origin=nextWater,Target=water};
         Assert.Equal(seaSession.Advance(moves,militaryMoves:new[]{back}).Hash,
             seaReplay.Advance(moves,militaryMoves:new[]{back}).Hash);
@@ -173,6 +195,13 @@ public sealed class SuefMilitaryCoastalTransportTests
         Assert.False(disembarked.IsEmbarked);
         Assert.Equal(target,disembarked.TacticalTile!.Value);
         Assert.Equal(target,disembarked.SupplyTile);
+        if(explorationEnabled)
+        {
+            Assert.Contains(frontier,landed.State.SuefExploration!.KnownByOwner(owner));
+            Assert.Contains(frontier,seaSession.VisibilityFor(owner).KnownByScouts);
+            Assert.DoesNotContain(frontier,seaSession.VisibilityFor(owner).UnitVisible);
+            Assert.Equal(genesis.Current.SuefExploration!.KnownByWorkers(owner).ToArray(),landed.State.SuefExploration.KnownByWorkers(owner).ToArray());
+        }
         Assert.Equal(500_000UL,landed.Witness.MilitaryDemand.Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro)));
         Assert.Equal(target,Assert.Single(SuefMilitaryTerritorialControl.Read(landed.State)).Tile);
         Assert.Equal(port.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled,
@@ -201,7 +230,7 @@ public sealed class SuefMilitaryCoastalTransportTests
             Assert.Equal(water,flotilla.State.Warfare.Units.Single(u=>u.Id==ship.Id).TacticalTile!.Value);
             Assert.Equal(origin,submarine.SupplyTile);
             Assert.True(submarine.IsPermanentNaval);Assert.False(submarine.IsSurfaceWarship);
-            Assert.Equal(67U,flotilla.Hash.FormatVersion);
+            Assert.Equal(explorationEnabled?69U:67U,flotilla.Hash.FormatVersion);
             Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),
                 flotilla.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled-bought.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled);
             Assert.Throws<InvalidOperationException>(()=>seaSession.Advance(moves,militaryPurchases:new[]{subPurchase}));
@@ -228,7 +257,7 @@ public sealed class SuefMilitaryCoastalTransportTests
             var airBought=seaSession.Advance(moves,militaryPurchases:new[]{airOrder});
             var aircraft=Assert.Single(airBought.State.Warfare.Units,u=>u.IsAir);
             Assert.Equal(origin,aircraft.TacticalTile!.Value);Assert.Equal(origin,aircraft.AirBase!.Value);
-            Assert.Equal(68U,airBought.Hash.FormatVersion);
+            Assert.Equal(explorationEnabled?69U:68U,airBought.Hash.FormatVersion);
             Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),
                 airBought.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled-airFactory.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled);
             Assert.Throws<InvalidOperationException>(()=>seaSession.Advance(moves,militaryPurchases:new[]{airOrder}));
