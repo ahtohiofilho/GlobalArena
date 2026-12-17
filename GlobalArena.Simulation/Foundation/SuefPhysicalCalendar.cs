@@ -54,6 +54,7 @@ internal sealed class SuefPhysicalCalendar
     internal SuefIndustrialMaintenancePolicy.Reading? IndustrialDemand { get; private init; }
     internal IReadOnlyList<SuefMilitaryUnitDemand> MilitaryDemand {get;private init;}=Array.Empty<SuefMilitaryUnitDemand>();
     internal IReadOnlyList<SuefMilitaryUnitDemand> UnreachableMilitaryDemand {get;private init;}=Array.Empty<SuefMilitaryUnitDemand>();
+    internal IReadOnlyList<SuefMilitarySupplyPolicy.LastLegClaim> MilitaryLastLeg {get;private init;}=Array.Empty<SuefMilitarySupplyPolicy.LastLegClaim>();
     internal IReadOnlyList<SuefMilitaryUnitDemand> MilitaryProcurement=>SuefMilitarySupplyPolicy.AdmittedClaims(MilitaryDemand,UnreachableMilitaryDemand);
     internal IReadOnlyList<SuefMilitaryMovementContact> MilitaryContacts {get;private init;}=Array.Empty<SuefMilitaryMovementContact>();
     internal IReadOnlyList<MilitaryUnitRuntimeState> DeferredMilitaryAdvances {get;private init;}=Array.Empty<MilitaryUnitRuntimeState>();
@@ -162,10 +163,16 @@ internal sealed class SuefPhysicalCalendar
             fork.ResolveVerifiedWaitingTransportInterception(interceptors);
         }
         var supplyPolicy=fundingProvider?.MilitaryUnits?.Supply;
-        var unreachable=supplyPolicy?.NativeProcurement==true
-            ?SuefMilitarySupplyPolicy.UnreachableClaims(militaryDemand,supplyPolicy.Project(beginning,fundingProvider!.Geography,fundingProvider.MilitaryUnits!))
+        var access=supplyPolicy?.NativeProcurement==true
+            ?supplyPolicy.Project(beginning,fundingProvider!.Geography,fundingProvider.MilitaryUnits!):null;
+        var unreachable=access is not null
+            ?SuefMilitarySupplyPolicy.UnreachableClaims(militaryDemand,access)
             :Array.Empty<SuefMilitaryUnitDemand>();
-        installed=SuefMilitaryUnitPolicy.MergeCargo(installed,SuefMilitarySupplyPolicy.AdmittedClaims(militaryDemand,unreachable));
+        var admittedMilitary=SuefMilitarySupplyPolicy.AdmittedClaims(militaryDemand,unreachable);
+        var lastLeg=supplyPolicy?.LastLegWork==true && access is not null
+            ?SuefMilitarySupplyPolicy.RequestedLastLeg(admittedMilitary,access)
+            :Array.Empty<SuefMilitarySupplyPolicy.LastLegClaim>();
+        installed=SuefMilitaryUnitPolicy.MergeCargo(installed,admittedMilitary);
         // Fund at time zero from opening cash, before any production or
         // movement. Failed batches remain private and are discarded.
         if (funding is { Count: >0 })
@@ -362,6 +369,6 @@ internal sealed class SuefPhysicalCalendar
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");
-        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,UnreachableMilitaryDemand=unreachable,MilitaryContacts=militaryContacts,DeferredMilitaryAdvances=deferredAdvances,MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true,CaptureWorkers=fundingProvider?.MilitaryUnits?.CaptureWorkers==true,CaptureIndustry=fundingProvider?.MilitaryUnits?.CaptureIndustry==true,CaptureProductive=fundingProvider?.MilitaryUnits?.CaptureProductive==true,CaptureGenerators=fundingProvider?.MilitaryUnits?.CaptureGenerators==true,CaptureEdges=fundingProvider?.MilitaryUnits?.CaptureEdges==true,TerritorialTitles=fundingProvider?.MilitaryUnits?.TerritorialTitles==true};
+        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,UnreachableMilitaryDemand=unreachable,MilitaryLastLeg=lastLeg,MilitaryContacts=militaryContacts,DeferredMilitaryAdvances=deferredAdvances,MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true,CaptureWorkers=fundingProvider?.MilitaryUnits?.CaptureWorkers==true,CaptureIndustry=fundingProvider?.MilitaryUnits?.CaptureIndustry==true,CaptureProductive=fundingProvider?.MilitaryUnits?.CaptureProductive==true,CaptureGenerators=fundingProvider?.MilitaryUnits?.CaptureGenerators==true,CaptureEdges=fundingProvider?.MilitaryUnits?.CaptureEdges==true,TerritorialTitles=fundingProvider?.MilitaryUnits?.TerritorialTitles==true};
     }
 }

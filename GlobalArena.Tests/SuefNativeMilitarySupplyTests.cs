@@ -23,6 +23,26 @@ public sealed class SuefNativeMilitarySupplyTests
     }
 
     [Fact]
+    public void LastLegWorkUsesAdmittedCargoDistanceWithoutAnExtraDebit()
+    {
+        var owner=new CivilizationId(1UL);var unit=new MilitaryUnitId(1UL);
+        var anchor=Tile(1);var landing=Tile(2);var province=new StrategicCellId(1UL);
+        var need=new SuefMilitaryUnitDemand(unit,owner,anchor,province,new CommodityId(3U),ulong.MaxValue);
+        var electricity=need with {Item=FoundationElectricityCommodity.Item,DemandMicro=1UL};
+        var local=need with {Node=landing,DemandMicro=1UL};
+        var access=new Dictionary<MilitaryUnitId,SuefMilitarySupplyPolicy.Delivery>
+            {{unit,new(anchor,SuefMilitarySupplyPolicy.Scale,3U,true)}};
+        var work=Assert.Single(SuefMilitarySupplyPolicy.RequestedLastLeg(new[]{electricity,local,need},access));
+        Assert.Equal(need,work.Need);Assert.True(work.Air);Assert.Equal(3U,work.Hops);
+        Assert.Equal((UInt128)ulong.MaxValue*3U,work.CargoHopMicro);
+        access[unit]=new(anchor,0U);
+        Assert.Throws<InvalidOperationException>(()=>SuefMilitarySupplyPolicy.RequestedLastLeg(new[]{need},access));
+        Assert.Empty(SuefMilitarySupplyPolicy.RequestedLastLeg(Array.Empty<SuefMilitaryUnitDemand>(),access));
+        Assert.False(SuefMilitarySupplyPolicy.Native().LastLegWork);
+        Assert.Throws<ArgumentException>(()=>new SuefMilitarySupplyPolicy(1U,1U,1U,1U,lastLegWork:true));
+    }
+
+    [Fact]
     public void InaccessibleAnchorClaimsAreRetainedAsNeedsButNotProcured()
     {
         var owner=new CivilizationId(1UL);
