@@ -57,7 +57,7 @@ public partial class SuefLab
         private Vector3 _center,_north;
         private float _zoom;
         private LocalView? _frame;
-        private sealed record Face(PhysicalTacticalTileId Tile,Vector3 A,Vector3 B,Vector3 C,Vector3 Normal,bool Water,Color CA,Color CB,Color CC);
+        private sealed record Face(PhysicalTacticalTileId Tile,Vector3 A,Vector3 B,Vector3 C,Vector3 Normal,bool Water,Color CA,Color CB,Color CC,Vector3 TA,Vector3 TB,Vector3 TC);
         private readonly List<Face> _faces=new();
         internal Texture2D Texture=>_viewport.GetTexture();
         internal PlayerRelief(Control owner)
@@ -71,7 +71,9 @@ public partial class SuefLab
             _viewport.AddChild(new DirectionalLight3D{RotationDegrees=new Vector3(-48,-35,0),LightEnergy=0.95f,ShadowEnabled=false});
             _camera=new Camera3D{Projection=Camera3D.ProjectionType.Orthogonal,Current=true,Near=0.1f,Far=500f};
             _viewport.AddChild(_camera);
-            _mesh=new MeshInstance3D{MaterialOverride=new ShaderMaterial{Shader=GD.Load<Shader>("res://Shaders/SuefReliefSurface.gdshader")}};
+            var material=new ShaderMaterial{Shader=GD.Load<Shader>("res://Shaders/SuefPlayerReliefSurface.gdshader")};
+            material.SetShaderParameter("grain_atlas",CreateGrainAtlas());
+            _mesh=new MeshInstance3D{MaterialOverride=material};
             _viewport.AddChild(_mesh);
             _infrastructureMesh=CreateInfrastructureMesh();
             _militaryLayer=new Node3D();_viewport.AddChild(_militaryLayer);
@@ -218,6 +220,11 @@ public partial class SuefLab
                         list.Add(row.Tile.State);
                     }
             var positions=new Dictionary<StrategicVertexId,Vector3>();
+            // Canonical unit-sphere positions are independent of camera,
+            // zoom, screen, world-window origin and terrain visibility.
+            float textureScale=source.Physical.M/1.1f;
+            var textureVertices=source.PhysicalVertices.Where(v=>needed.Contains(v.Id))
+                .ToDictionary(v=>v.Id,v=>V(v.Position)*textureScale);
             var colors=new Dictionary<(StrategicVertexId,bool,bool),Color>();
             foreach(var id in needed)
             {
@@ -241,17 +248,18 @@ public partial class SuefLab
             {
                 var t=row.Tile.State;
                 var top=Position(row.Center,Height(t.Terrain));
+                var textureTop=V(row.Tile.Center)*textureScale;
                 var tint=TileColor(t);
                 var ids=row.Tile.Boundary;
                 bool water=Water(t.Terrain),visible=Visible(t);
                 float footprint=ids.Average(id=>new Vector2(positions[id].X-top.X,positions[id].Z-top.Z).Length())*1.75f;
                 sites.Add(t.Tile,new SiteGeometry(top,footprint,visible,ids.Select(id=>positions[id]).ToArray()));
-                void Triangle(Vector3 a,Vector3 b,Vector3 c,Color ca,Color cb,Color cc)
+                void Triangle(Vector3 a,Vector3 b,Vector3 c,Color ca,Color cb,Color cc,Vector3 ta,Vector3 tb,Vector3 tc)
                 {
                     var n=(c-a).Cross(b-a);
-                    if(n.Y<0){(b,c)=(c,b);(cb,cc)=(cc,cb);n=-n;}
+                    if(n.Y<0){(b,c)=(c,b);(cb,cc)=(cc,cb);(tb,tc)=(tc,tb);n=-n;}
                     if(n.LengthSquared()<1e-12f)return;
-                    _faces.Add(new(t.Tile,a,b,c,n,t.Terrain==SuefTerrainKind.OpenWater,ca,cb,cc));
+                    _faces.Add(new(t.Tile,a,b,c,n,t.Terrain==SuefTerrainKind.OpenWater,ca,cb,cc,ta,tb,tc));
                     foreach(var v in new[]{a,b,c})normals[v]=normals.GetValueOrDefault(v)+n;
                 }
                 Vector3 Ring(Vector3 edge,float radius,float fraction)
@@ -262,28 +270,36 @@ public partial class SuefLab
                 {
                     var ia=ids[i];var ib=ids[(i+1)%ids.Count];
                     var a=positions[ia];var b=positions[ib];
+                    var ta=textureVertices[ia];var tb=textureVertices[ib];
                     var ca=colors[(ia,water,visible)];var cb=colors[(ib,water,visible)];
                     var ordered=ia.Value<ib.Value?(ia,ib):(ib,ia);
                     var midpoint=(a+b)*0.5f;
-                    if(water){Triangle(top,a,b,tint,ca,cb);halves.Add((t.Tile,ordered.Item1,ordered.Item2),new[]{top,midpoint});continue;}
+                    if(water){Triangle(top,a,b,tint,ca,cb,textureTop,ta,tb);halves.Add((t.Tile,ordered.Item1,ordered.Item2),new[]{top,midpoint});continue;}
                     var a1=Ring(a,0.45f,0.42525f);var b1=Ring(b,0.45f,0.42525f);
                     var a2=Ring(a,0.78f,0.876096f);var b2=Ring(b,0.78f,0.876096f);
+                    var ta1=textureTop.Lerp(ta,0.45f);var tb1=textureTop.Lerp(tb,0.45f);
+                    var ta2=textureTop.Lerp(ta,0.78f);var tb2=textureTop.Lerp(tb,0.78f);
                     halves.Add((t.Tile,ordered.Item1,ordered.Item2),new[]{top,(a1+b1)*0.5f,(a2+b2)*0.5f,midpoint});
                     if(Tree(t.Tile,t.Terrain,visible,i,a2,b2,footprint) is { } tree)_trees.Add(tree);
                     var ca1=tint.Lerp(ca,0.1f);var cb1=tint.Lerp(cb,0.1f);
                     var ca2=tint.Lerp(ca,0.65f);var cb2=tint.Lerp(cb,0.65f);
-                    Triangle(top,a1,b1,tint,ca1,cb1);
-                    Triangle(a1,a2,b2,ca1,ca2,cb2);Triangle(a1,b2,b1,ca1,cb2,cb1);
-                    Triangle(a2,a,b,ca2,ca,cb);Triangle(a2,b,b2,ca2,cb,cb2);
+                    Triangle(top,a1,b1,tint,ca1,cb1,textureTop,ta1,tb1);
+                    Triangle(a1,a2,b2,ca1,ca2,cb2,ta1,ta2,tb2);Triangle(a1,b2,b1,ca1,cb2,cb1,ta1,tb2,tb1);
+                    Triangle(a2,a,b,ca2,ca,cb,ta2,ta,tb);Triangle(a2,b,b2,ca2,cb,cb2,ta2,tb,tb2);
                 }
                 rendered.Add(new(row.Tile,Screen(top),ids.Select(id=>Screen(positions[id])).ToArray()));
             }
             var mesh=new SurfaceTool();mesh.Begin(Mesh.PrimitiveType.Triangles);
             foreach(var f in _faces)
-                foreach(var (v,col) in new[]{(f.A,f.CA),(f.B,f.CB),(f.C,f.CC)})
+                foreach(var (v,col,tex) in new[]{(f.A,f.CA,f.TA),(f.B,f.CB,f.TB),(f.C,f.CC,f.TC)})
                 {
                     mesh.SetNormal(normals[v].Normalized());
-                    mesh.SetColor(col);mesh.SetUV(new Vector2(f.Water?1f:0f,0));mesh.AddVertex(v);
+                    mesh.SetColor(col);
+                    // UV carries material flag and canonical X; UV2 carries
+                    // canonical Y/Z, not projected local vertex coordinates.
+                    mesh.SetUV(new Vector2(f.Water?1f:0f,tex.X));
+                    mesh.SetUV2(new Vector2(tex.Y,tex.Z));
+                    mesh.AddVertex(v);
                 }
             _mesh.Mesh=_faces.Count>0?mesh.Commit():null;
             UpdateTrees();
@@ -374,6 +390,7 @@ public partial class SuefLab
             if(!_playerRelief.Vegetation||_playerRelief.Pick(probe.Point)!=probe.Tile)
                 throw new InvalidOperationException("Vegetation changed terrain picking.");
             await Capture("02_relief");
+            await VerifyReliefTextureNavigation(Capture);
             GD.Print($"GA_SUEF_RELIEF_VEGETATION_PASS disclosed=true deterministic=true remembered=true trees={count} forest_tiles={tiles.Count}");
             // Selecting a worker can intentionally recenter; the mode switch
             // itself must retain the resulting focus.
@@ -472,7 +489,7 @@ public partial class SuefLab
             if(!_playerRelief.HasGeneratorFigure(worker.Tile))throw new InvalidOperationException("Commissioned generator missing.");
             await Capture("09_electrical_active");
             GD.Print("GA_SUEF_RELIEF_ENERGY_PASS draft=true active=true disclosed=true");
-            GD.Print("GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=10");
+            GD.Print("GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=12");
             GetTree().Quit();
         }
         catch(Exception e){Fail(e);}
