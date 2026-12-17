@@ -735,6 +735,23 @@ jobs:
           test -s "$GA_SUEF_ELECTRICAL_CAPTURE_DIR/investment.png"
           test -s "$GA_SUEF_ELECTRICAL_CAPTURE_DIR/economy.png"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-electrical.log"; then exit 1; fi
+      - name: Render canonical tactical relief laboratory
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-relief'
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_SUEF_RELIEF_CAPTURE_DIR: ${{ runner.temp }}/ga-godot/suef-relief
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libgl1
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility res://Scenes/SuefReliefLab.tscn \
+            2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-relief.log"
+          grep -q 'GA_SUEF_RELIEF_PASS' "$RUNNER_TEMP/ga-godot/suef-relief.log"
+          for frame in 01_flat_90 02_flat_55 03_relief_45 03_relief_55 03_relief_65 04_coast_55 05_forest_55; do
+            test -s "$GA_SUEF_RELIEF_CAPTURE_DIR/$frame.png"
+          done
+          if grep -E 'GA_SUEF_RELIEF_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-relief.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'
         uses: actions/upload-artifact@v4
@@ -750,6 +767,8 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-mineral-nutrition.log
             ${{ runner.temp }}/ga-godot/suef-territorial.log
             ${{ runner.temp }}/ga-godot/suef-territorial/*.png
+            ${{ runner.temp }}/ga-godot/suef-relief.log
+            ${{ runner.temp }}/ga-godot/suef-relief/*.png
             ${{ runner.temp }}/ga-godot/suef-electrical.log
             ${{ runner.temp }}/ga-godot/suef-electrical/*.png
             ${{ runner.temp }}/ga-godot/version.log
