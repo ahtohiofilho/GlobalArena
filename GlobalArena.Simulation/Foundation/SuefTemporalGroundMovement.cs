@@ -15,14 +15,15 @@ internal static class SuefTemporalGroundMovement
 {
     private sealed record Flight(SuefTimedGroundLeg Leg,ulong End);
     internal static SuefTemporalGroundResult Resolve(IReadOnlyList<MilitaryUnitRuntimeState> opening,
-        IReadOnlyList<SuefTimedGroundLeg> legs,int capacity,BaselineDiplomacyRuntimeState diplomacy)
+        IReadOnlyList<SuefTimedGroundLeg> legs,int capacity,BaselineDiplomacyRuntimeState diplomacy,bool fixedDomains=false)
     {
         var units=opening.Where(u=>u.IsActiveSuefUnit).ToDictionary(u=>u.Id);
         var routes=legs.GroupBy(l=>l.Order.Unit).ToDictionary(g=>g.Key,g=>new Queue<SuefTimedGroundLeg>(g));
         foreach(var (id,route) in routes)
         {
-            if(!units.TryGetValue(id,out var u) || !WarfareRuntimeState.IsGroundFamily(u.Family) || u.IsAtSea || u.IsAir)
-                throw new InvalidOperationException("Require opening ground mover.");
+            if(!units.TryGetValue(id,out var u) || (!(WarfareRuntimeState.IsGroundFamily(u.Family) && !u.IsAtSea && !u.IsAir) &&
+                    !(fixedDomains && (u.IsPermanentNaval || u.IsEmbarked || u.IsAir))))
+                throw new InvalidOperationException("Require opening mover in an enabled fixed domain.");
             var at=u.TacticalTile!.Value;
             ulong elapsed=0;
             foreach(var l in route)
@@ -35,14 +36,15 @@ internal static class SuefTemporalGroundMovement
         }
         var queue=new PriorityQueue<Flight,ulong>();
         var active=new Dictionary<MilitaryUnitId,Flight>();
-        var edges=new Dictionary<(PhysicalTacticalTileId,PhysicalTacticalTileId),HashSet<MilitaryUnitId>>();
+        int Band(MilitaryUnitId id)=>units[id].IsAir?2:units[id].IsSubmerged?1:0;
+        var edges=new Dictionary<(int,PhysicalTacticalTileId,PhysicalTacticalTileId),HashSet<MilitaryUnitId>>();
         var contacts=new HashSet<SuefMilitaryMovementContact>();
         var stopped=new HashSet<MilitaryUnitId>();
         var batches=new List<SuefGroundArrivalBatch>();
         void Remove(MilitaryUnitId id)
         {
             if(!active.Remove(id,out var f))return;
-            var edge=(f.Leg.Order.Origin,f.Leg.Order.Target);
+            var edge=(Band(id),f.Leg.Order.Origin,f.Leg.Order.Target);
             var set=edges[edge];set.Remove(id);
             if(set.Count==0)edges.Remove(edge);
         }
@@ -61,7 +63,7 @@ internal static class SuefTemporalGroundMovement
                 var leg=route.Dequeue();
                 var f=new Flight(leg,now+leg.DurationMicro);
                 active.Add(id,f);queue.Enqueue(f,f.End);started.Add(f);
-                var edge=(leg.Order.Origin,leg.Order.Target);
+                var edge=(Band(id),leg.Order.Origin,leg.Order.Target);
                 if(!edges.TryGetValue(edge,out var set))edges.Add(edge,set=new());
                 set.Add(id);
             }
@@ -69,7 +71,7 @@ internal static class SuefTemporalGroundMovement
             foreach(var f in started)
             {
                 var o=f.Leg.Order;
-                if(!edges.TryGetValue((o.Target,o.Origin),out var reverse))continue;
+                if(!edges.TryGetValue((Band(o.Unit),o.Target,o.Origin),out var reverse))continue;
                 foreach(var other in reverse.Where(id=>units[id].Owner!=o.Owner))
                 {
                     conflicts.Add(o.Unit);conflicts.Add(other);Contact(o.Unit,other);
@@ -103,7 +105,7 @@ internal static class SuefTemporalGroundMovement
                 var u=units[l.Order.Unit];
                 // The detached model needs only occupancy. Runtime verifies
                 // the real administrative province on every accepted leg.
-                units[u.Id]=u.WithVerifiedPosition(l.Order.Target,u.StrategicCellId);
+                units[u.Id]=u.WithVerifiedPosition(l.Order.Target,u.StrategicCellId,u.Embarkation);
             }
             if(arrived.Length!=0)batches.Add(new(now,Array.AsReadOnly(arrived)));
             Start(arrived.Select(l=>l.Order.Unit),now);
