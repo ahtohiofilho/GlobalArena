@@ -127,8 +127,15 @@ internal static class SuefSustainabilityPressure
             finances.Add(row);
         }
         var catalogue=verified.EffectiveProvider.MilitaryUnits;
-        var supply=catalogue?.Supply?.Project(verified.Physical.Beginning,verified.EffectiveProvider.Geography,catalogue);
+        var supply=catalogue?.Supply is {NativeProcurement:false} legacy
+            ?legacy.Project(verified.Physical.Beginning,verified.EffectiveProvider.Geography,catalogue):null;
+        var shares=maintenance.Buckets.SelectMany(b=>b.Shares).Concat(maintenance.IndustrialElectricityShares);
+        // Unreachable needs are real physical insufficiency, not market
+        // claims or billed receipts. Include them only in integrity evidence.
+        var unreachable=SuefRealizedMaintenance.PhysicalMilitaryClaims(verified.Physical.UnreachableMilitaryDemand)
+            .Select(d=>new SuefRealizedMaintenance.Share(new SuefRealizedMaintenance.Asset(d.Owner,d.Node,d.Item,
+                null,null,null,null,d.DemandMicro,MilitaryUnit:d.Unit),1UL,BigInteger.Zero,d.DemandMicro,BigInteger.Zero));
         return new(maintenance.SourceCycle,
-            Array.AsReadOnly(ReadMaterials(maintenance.Buckets.SelectMany(b=>b.Shares).Concat(maintenance.IndustrialElectricityShares),supply)),finances.AsReadOnly());
+            Array.AsReadOnly(ReadMaterials(shares.Concat(unreachable),supply)),finances.AsReadOnly());
     }
 }
