@@ -1,0 +1,9 @@
+# PLAY-VISUAL-08A — Presentation work reduction
+
+Base #1504 (a78e660), automated CI green; user local F8 captures show severe interaction latency at turn zero. Adopt 1.0x relief by default, retain H comparison. Cache flat projection by display source, camera, canvas size, scale and mode. Hover redraws only the main canvas; drag reads scale without a projection. Review relief renders on demand, with water animation paused in the static diagnostic only. Normal gameplay retains its continuous viewport update. No worldgen or authoritative game changes.
+
+Validation: run the selected existing spherical geometry and SUEF terrain contracts, plus actual Godot relief-player/military review smoke. Confirm projection identity with unchanged input, invalidation across scale modes, restoration of normal scope and render mode, picking and appearance contracts. Depth and cross-platform state-hash workloads are not selected because no kernel behavior is modified. The focused CI gate requires explicit fully qualified test classes; `skip` is not a valid Tests value.
+
+Local acceptance: compare #1504 and #1505 at the same seed, G48/G8, turn zero, identical window size and camera/zoom. Compare F8 on/off, hover, drag, zoom and M in each; compare V flat/relief to isolate mesh and GPU overhead. Record observed responsiveness, ideally FPS/frame time. No hardware throughput claim until local measurement. Remaining priorities: bounded tactical projection, minimap/atlas cache and LOD where justified. Do not change worldgen to disguise render bottlenecks.
+
+Worldgen follow-up: quantify ties, clipping, directional bias and drainage convergence; experiment with macro strength before introducing any further topographic band. Additional detail must justify itself through tactical value. Initial generation may cost more; avoid recurring cost in turns or presentation. Audit thermal runoff versus ice classification independently. No merge.
