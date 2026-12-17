@@ -13,6 +13,7 @@ public sealed class SuefExplorationRuntimeState
     {
         public PhysicalWorkerId Worker { get; }
         public CivilizationId Owner { get; }
+        internal CivilizationId AcquisitionOwner {get;}
         public PhysicalTacticalTileId Position { get; }
         public int StepCount { get; }
         public long EffortSpent { get; }
@@ -20,9 +21,10 @@ public sealed class SuefExplorationRuntimeState
         public IReadOnlyList<PhysicalTacticalTileId> VisitedTiles { get; }
 
         internal Observation(PhysicalWorkerId worker,CivilizationId owner,PhysicalTacticalTileId position,
-            int steps,long effort,IEnumerable<PhysicalTacticalTileId> known,IEnumerable<PhysicalTacticalTileId> visited)
+            int steps,long effort,IEnumerable<PhysicalTacticalTileId> known,IEnumerable<PhysicalTacticalTileId> visited,
+            CivilizationId? acquisitionOwner=null)
         {
-            Worker=worker; Owner=owner; Position=position; StepCount=steps; EffortSpent=effort;
+            Worker=worker; Owner=owner; AcquisitionOwner=acquisitionOwner??owner; Position=position; StepCount=steps; EffortSpent=effort;
             KnownTiles=Ordered(known);
             VisitedTiles=Ordered(visited);
         }
@@ -88,7 +90,7 @@ public sealed class SuefExplorationRuntimeState
             throw new InvalidOperationException("Exploration command does not match canonical observation.");
         var next=new Observation(prior.Worker,prior.Owner,step.Target,checked(prior.StepCount+1),
             checked(prior.EffortSpent+effort),prior.KnownTiles.Concat(Ring(geography,step.Target)),
-            prior.VisitedTiles.Append(step.Target));
+            prior.VisitedTiles.Append(step.Target),prior.AcquisitionOwner);
         return new(Observations.Select(r=>r.Worker==step.Worker?next:r),MilitaryObservations);
     }
 
@@ -97,6 +99,29 @@ public sealed class SuefExplorationRuntimeState
         => children.Count==0?this:new(Observations.Concat(children.Select(w=>
             new Observation(w.Id,w.Owner,w.TacticalTileId!.Value,0,0L,
                 Ring(geography,w.TacticalTileId.Value),new[]{w.TacticalTileId.Value}))),MilitaryObservations);
+
+    // Preserve the previous civilization's geography even after its last
+    // worker changes sides. The existing owner-level discovery union stores
+    // this geography; it does not grant sight or a visited anchor.
+    internal SuefExplorationRuntimeState AfterWorkerTransfers(IReadOnlyDictionary<PhysicalWorkerId,CivilizationId> transfers)
+    {
+        if(transfers.Count==0)return this;
+        var retained=MilitaryObservations.ToDictionary(r=>r.Owner,r=>r.KnownTiles.ToHashSet());
+        var rows=Observations.Select(r=>
+        {
+            if(!transfers.TryGetValue(r.Worker,out var owner) || owner==r.Owner)return r;
+            if(!retained.TryGetValue(r.Owner,out var known))retained.Add(r.Owner,known=new());
+            known.UnionWith(r.KnownTiles);
+            return new Observation(r.Worker,owner,r.Position,r.StepCount,r.EffortSpent,r.KnownTiles,r.VisitedTiles,r.AcquisitionOwner);
+        }).ToArray();
+        return new(rows,retained.Select(p=>new MilitaryObservation(p.Key,Ordered(p.Value))));
+    }
+
+    internal bool SameWorkerKnowledge(SuefExplorationRuntimeState other)
+        =>Observations.Count==other.Observations.Count && Observations.Zip(other.Observations,(a,b)=>
+            a.Worker==b.Worker && a.Owner==b.Owner && a.AcquisitionOwner==b.AcquisitionOwner && a.Position==b.Position &&
+            a.StepCount==b.StepCount && a.EffortSpent==b.EffortSpent && a.KnownTiles.SequenceEqual(b.KnownTiles) &&
+            a.VisitedTiles.SequenceEqual(b.VisitedTiles)).All(ok=>ok);
 
     internal void RequireMatches(PhysicalWorkerRuntimeState workers)
     {
@@ -113,7 +138,8 @@ public sealed class SuefExplorationRuntimeState
     internal IReadOnlyList<PhysicalTacticalTileId> KnownByWorkers(CivilizationId owner)
     {
         var rows=Observations.Where(r=>r.Owner==owner).ToArray();
-        if (rows.Length==0) throw new ArgumentException("Unknown civilization scope.",nameof(owner));
+        if (rows.Length==0 && !MilitaryObservations.Any(r=>r.Owner==owner))
+            throw new ArgumentException("Unknown civilization scope.",nameof(owner));
         return Ordered(rows.SelectMany(r=>r.KnownTiles));
     }
 
