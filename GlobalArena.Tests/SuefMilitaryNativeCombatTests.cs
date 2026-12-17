@@ -51,10 +51,10 @@ public sealed class SuefMilitaryNativeCombatTests
         var effects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),maintenanceOnly:true);
         var combat=new SuefMilitaryCombatPolicy(victoryScenario?1_000_000U:250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true,infrastructureDamageMicro:500_000U);
         var environment=new SuefMilitaryEnvironmentPolicy(new[]{new SuefTerrainProtection(
-            game.Geography.Surface.TerrainAt(target.FineStrategicCellId),1_500_000U)},1000UL,500_000U);
+            game.Geography.Surface.TerrainAt(target.FineStrategicCellId),1_500_000U)},1000UL,victoryScenario?500_000U:0U,continuousGroundCapital:!victoryScenario);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
             new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)},
-             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true,detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),militaryExploration:victoryScenario);
+             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true,detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),militaryExploration:victoryScenario,multiStepGround:!victoryScenario);
         SuefBoundNaturalLogistics Provider(SuefMilitaryUnitPolicy policy)=>new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -116,6 +116,24 @@ public sealed class SuefMilitaryNativeCombatTests
             Assert.Equal(formation.Advance(moves,militaryMoves:new[]{join}).Hash,
                 replayFormation.Advance(moves,militaryMoves:new[]{join}).Hash);
             Assert.Equal(3,Assert.Single(SuefMilitaryTerritorialControl.Read(formation.Current),c=>c.Tile==neighbor).GarrisonIds.Count);
+            var start=formation.Current;
+            var outbound=new SuefMilitaryMoveOrder(owners[0],members[0].Id,neighbor,origin);
+            var inbound=outbound with {Origin=origin,Target=neighbor};
+            Assert.Throws<InvalidOperationException>(()=>formation.Advance(moves,militaryMoves:new[]{outbound,
+                inbound with {Target=target}}));
+            Assert.Same(start,formation.Current);
+            var tooLong=Enumerable.Range(0,11).Select(i=>i%2==0?outbound:inbound).ToArray();
+            Assert.Throws<InvalidOperationException>(()=>formation.Advance(moves,militaryMoves:tooLong));
+            Assert.Same(start,formation.Current);
+            var circuit=formation.Advance(moves,militaryMoves:new[]{outbound,inbound});
+            Assert.Equal(circuit.Hash,replayFormation.Advance(moves,militaryMoves:new[]{outbound,inbound}).Hash);
+            Assert.Empty(circuit.Witness.MilitaryContacts);
+            Assert.Equal(neighbor,circuit.State.Warfare.Units.Single(u=>u.Id==members[0].Id).TacticalTile!.Value);
+            var demand=circuit.Witness.MilitaryDemand.Where(d=>d.Unit==members[0].Id).ToArray();
+            Assert.Equal(500_000UL,demand.Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro)));
+            Assert.Contains(demand,d=>d.Node==origin && d.DemandMicro>0UL);
+            Assert.Contains(demand,d=>d.Node==neighbor && d.DemandMicro>0UL);
+            Assert.Equal(circuit.Hash,new GlobalArena.Simulation.CanonicalWorldStateHasher().Compute(circuit.State));
         }
         var order=new SuefMilitaryEngagementOrder(owners[0],units[0].Id,units[1].Id);
         Assert.Equal(BaselineDiplomacyRelationKind.Neutral,acquired.State.Diplomacy.GetRelation(owners[0],owners[1]));
