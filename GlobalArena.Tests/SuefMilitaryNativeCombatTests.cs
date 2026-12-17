@@ -247,6 +247,26 @@ public sealed class SuefMilitaryNativeCombatTests
             var priorKnowledge=formation.State.SuefExploration!;
             var defenderKnowledge=Assert.Single(priorKnowledge.MilitaryObservations,r=>r.Owner==owners[1]).KnownTiles;
             Assert.Equal(2,priorKnowledge.MilitaryObservations.Count);
+            if(unified)
+            {
+                // A complete outward-and-return itinerary leaves no unit
+                // on the intermediate tile. Its title must nevertheless persist.
+                using var transitArchive=new MemoryStream();
+                SuefEconomicReplayArchive.Write(transitArchive,session);transitArchive.Position=0;
+                var transit=SuefEconomicReplayArchive.Read(transitArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+                var transitTile=transit.KnownGroundCrossings(owners[0]).Where(c=>c.A==origin || c.B==origin)
+                    .Select(c=>c.A==origin?c.B:c.A).Where(t=>t!=target).OrderBy(t=>t.FineStrategicCellId.Value).First();
+                Assert.DoesNotContain(transit.Current.Warfare.ConquestTitles,t=>t.Tile==transitTile);
+                var outLeg=new SuefMilitaryMoveOrder(owners[0],attackers[0].Id,origin,transitTile);
+                var homeLeg=outLeg with {Origin=transitTile,Target=origin};
+                var circuitClose=transit.Advance(moves,militaryMoves:new[]{outLeg,homeLeg});
+                Assert.Equal(owners[0],Assert.Single(circuitClose.State.Warfare.ConquestTitles,t=>t.Tile==transitTile).Owner);
+                Assert.DoesNotContain(circuitClose.State.Warfare.Units,u=>u.IsActiveSuefUnit && u.TacticalTile==transitTile);
+                transitArchive.Position=0;
+                var transitReplay=SuefEconomicReplayArchive.Read(transitArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+                Assert.Equal(circuitClose.Hash,transitReplay.Advance(moves,militaryMoves:new[]{outLeg,homeLeg}).Hash);
+                Assert.Equal(owners[0],Assert.Single(transit.Advance(moves).State.Warfare.ConquestTitles,t=>t.Tile==transitTile).Owner);
+            }
             var advanceOrders=attackers.Select(u=>new SuefMilitaryMoveOrder(u.Owner,u.Id,origin,target)).ToArray();
             using var victoryArchive=new MemoryStream();
             SuefEconomicReplayArchive.Write(victoryArchive,session);victoryArchive.Position=0;
