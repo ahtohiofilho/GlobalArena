@@ -16,6 +16,11 @@ internal static class SuefRealizedMaintenance
         BigInteger UnmetNumerator,BigInteger BurdenNumerator);
     internal sealed record Bucket(CivilizationId Owner,PhysicalTacticalTileId Node,CommodityId Item,
         ulong? PriceMicro,FoundationRealizedMaintenanceReading Market,IReadOnlyList<Share> Shares);
+    // Shared province boundaries must not duplicate a unit's physical claim.
+    internal static IEnumerable<SuefMilitaryUnitDemand> PhysicalMilitaryClaims(IEnumerable<SuefMilitaryUnitDemand> demands)
+        =>demands.GroupBy(d=>(d.Unit,d.Owner,d.Node,d.Item)).Select(g=>g.First() with {
+            DemandMicro=g.Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro))});
+
     internal sealed record Reading(ulong SourceCycle,IReadOnlyList<Bucket> Buckets)
     {
         // Electricity is already billed by the grid close. These shares
@@ -67,7 +72,7 @@ internal static class SuefRealizedMaintenance
             .Concat((physical.IndustrialDemand?.Contributions??Array.Empty<SuefIndustrialMaintenancePolicy.Contribution>())
                 .Where(a=>a.DemandMicro>0UL && a.Item!=FoundationElectricityCommodity.Item)
                 .Select(a=>new Asset(a.Owner,a.Node,a.Item,null,null,null,null,a.DemandMicro,a.Family)))
-            .Concat(physical.MilitaryDemand.Where(a=>a.Item!=FoundationElectricityCommodity.Item)
+            .Concat(PhysicalMilitaryClaims(physical.MilitaryDemand).Where(a=>a.Item!=FoundationElectricityCommodity.Item)
                 .Select(a=>new Asset(a.Owner,a.Node,a.Item,null,null,null,null,a.DemandMicro,MilitaryUnit:a.Unit)))
             .GroupBy(a=>(a.Owner,a.Node,a.Item)).ToDictionary(g=>g.Key,g=>g.ToArray());
         var receipts=witness.Lines.GroupBy(l=>(l.Buyer,l.BuyerTile,l.Commodity))
@@ -111,7 +116,7 @@ internal static class SuefRealizedMaintenance
         {
             var grid=(witness.Electrical??throw new InvalidOperationException("Missing military grid close."))
                 .Close.Receipts.ToDictionary(r=>r.Demand.Demand.Site);
-            foreach(var a in physical.MilitaryDemand.Where(a=>a.Item==FoundationElectricityCommodity.Item))
+            foreach(var a in PhysicalMilitaryClaims(physical.MilitaryDemand).Where(a=>a.Item==FoundationElectricityCommodity.Item))
             {
                 var r=grid[new FoundationElectricalEndpoint(a.Owner,a.Node)].Maintenance;
                 if(r.DemandMicro<a.DemandMicro)throw new InvalidOperationException("Military power claim exceeds grid demand.");
