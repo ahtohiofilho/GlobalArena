@@ -120,6 +120,9 @@ internal sealed class FoundationGeneratorFleet
             r.ReferenceCapacityMicroPerTurn/r.ReferenceCapitalMoneyMicro));
     }
 
+    internal FoundationGeneratorFleet WithOwners(IReadOnlyDictionary<ulong,CivilizationId> owners)
+        =>new(this,Projects.Select(p=>p with {Owner=owners.GetValueOrDefault(p.Id,p.Owner)}));
+
     private FoundationGeneratorProject RequirePending(CivilizationId owner,ulong id)
     {
         var project=Projects.SingleOrDefault(p=>p.Id==id && p.Owner==owner);

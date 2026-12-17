@@ -37,6 +37,14 @@ internal sealed class FoundationElectricalInstallation
         LineProjects=Array.AsReadOnly(lines.OrderBy(p=>p.Line.Edge.FineStrategicEdgeId.Value).ToArray());
     }
 
+    internal FoundationElectricalInstallation WithGeneratorOwners(IReadOnlyDictionary<ulong,CivilizationId> owners)
+    {
+        if(owners.Count==0)return this;
+        if(owners.Any(p=>!_owners.Contains(p.Value) || !Fleet.Projects.Any(g=>g.Id==p.Key)))
+            throw new InvalidOperationException("Require known generator and owner.");
+        return new(this,Fleet.WithOwners(owners),LineProjects);
+    }
+
     private void RequireTreasury(CivilizationTreasuryRuntimeState treasury)
     {
         ArgumentNullException.ThrowIfNull(treasury);

@@ -278,7 +278,7 @@ public sealed class CivilizationTreasuryRuntimeState
         var next=rows.ToDictionary(p=>p.Key);
         foreach(var p in prior.Values)
         {
-            if(!next.TryGetValue(p.Key,out var updated) || updated.Owner!=p.Owner ||
+            if(!next.TryGetValue(p.Key,out var updated) || updated.Owner!=p.Owner || updated.OriginalInvestor!=p.OriginalInvestor ||
                 updated.Node!=p.Node || updated.Edge!=p.Edge || updated.Family!=p.Family ||
                 updated.FundedMoneyMicro!=p.FundedMoneyMicro || updated.RequiredWorkMicro!=p.RequiredWorkMicro ||
                 updated.CompletedWorkMicro<p.CompletedWorkMicro)
@@ -286,11 +286,25 @@ public sealed class CivilizationTreasuryRuntimeState
         }
         var treasury=this;
         foreach(var p in rows.Where(p=>!prior.ContainsKey(p.Key)))
+        {
+            if(p.OriginalInvestor.HasValue)throw new InvalidOperationException("New electrical capital cannot carry historical investor.");
             treasury=treasury.DebitConstruction(p.Owner,p.FundedMoneyMicro);
+        }
         if(rows.SequenceEqual(SuefElectricalProjects))return this;
         return new(treasury,treasury.Accounts.ToArray(),LastSettledEconomicCycleOrdinal,
             LastSettledCargoUnitCode!,LastSettledFreightQuotes.ToArray(),
             suefElectricalProjects:Array.AsReadOnly(rows));
+    }
+
+    internal CivilizationTreasuryRuntimeState ApplyVerifiedSuefGeneratorTransfers(IReadOnlyDictionary<ulong,CivilizationId> transfers)
+    {
+        if(transfers.Count==0)return this;
+        if(!HasClosedEconomicCycle || transfers.Any(t=>t.Key==0UL || !Accounts.Any(a=>a.Civilization==t.Value) ||
+            !SuefElectricalProjects.Any(p=>p.GeneratorId==t.Key)))
+            throw new InvalidOperationException("Require verified generator identities.");
+        var rows=SuefElectricalProjects.Select(p=>p.WithConquestOwner(transfers.GetValueOrDefault(p.GeneratorId,p.Owner))).ToArray();
+        return new(this,Accounts.ToArray(),LastSettledEconomicCycleOrdinal,LastSettledCargoUnitCode!,
+            LastSettledFreightQuotes.ToArray(),suefElectricalProjects:Array.AsReadOnly(rows));
     }
 
     // Future verified industrial calendar only. No player or replay entry

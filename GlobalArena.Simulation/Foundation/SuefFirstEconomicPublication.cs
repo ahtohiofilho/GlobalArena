@@ -106,7 +106,7 @@ internal sealed class SuefFirstEconomicPublication
         var state=verified.Economic.Ordinal==1UL
             ? ending.PublishVerifiedSuefFirstClose(code,credits,digest,tracking)
             : ending.PublishVerifiedSuefNextClose(verified.Economic.Ordinal,code,credits,digest,tracking,
-                energy is null?null:SuefElectricalTurn.CapitalProjects(energy.Installation));
+                energy is null?null:SuefElectricalTurn.CapitalProjects(energy.Installation,ending.Treasury));
         if(ending.HumanEfficiency is { } efficiency)
         {
             if(!ReferenceEquals(verified.Physical.Beginning.HumanEfficiency,efficiency) ||
@@ -175,7 +175,7 @@ internal sealed class SuefFirstEconomicPublication
         if(verified.EffectiveProvider.MilitaryUnits is {PersistentConquest:true} conquest)
         {
             if(conquest.CaptureWorkers)settledOwners=ending.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner);
-            state=state.PublishVerifiedSuefConquests(verified.EffectiveProvider.Geography,conquest.CaptureWorkers,conquest.CaptureIndustry,conquest.CaptureProductive);
+            state=state.PublishVerifiedSuefConquests(verified.EffectiveProvider.Geography,conquest.CaptureWorkers,conquest.CaptureIndustry,conquest.CaptureProductive,conquest.CaptureGenerators);
         }
         var publication=new SuefFirstEconomicPublication(state,verified.Witness,verified.Economic,
             maintenance,sustainability,verified.Physical.InstalledDemand){SettledWorkerOwners=settledOwners};

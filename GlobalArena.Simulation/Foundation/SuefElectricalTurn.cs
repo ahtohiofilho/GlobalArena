@@ -100,11 +100,24 @@ internal sealed class SuefElectricalPolicy
 internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Installation,
     FoundationElectricalClose Close,CivilizationId Owner,ulong FundedMoneyMicro,ulong UsedIdleWorkMicro)
 {
-    internal static SuefElectricalCapitalProject[] CapitalProjects(FoundationElectricalInstallation installation)
-        =>installation.Fleet.Projects.Select(p=>new SuefElectricalCapitalProject(p.Owner,p.Id,p.Node,p.HydroEdge,
+    internal static SuefElectricalCapitalProject[] CapitalProjects(FoundationElectricalInstallation installation,
+        CivilizationTreasuryRuntimeState? treasury=null)
+    {
+        var history=treasury?.SuefElectricalProjects.Where(p=>p.OriginalInvestor.HasValue).ToDictionary(p=>p.Key,p=>p.OriginalInvestor);
+        return installation.Fleet.Projects.Select(p=>new SuefElectricalCapitalProject(p.Owner,p.Id,p.Node,p.HydroEdge,
             (uint)p.Family,p.Progress.FundedMoneyMicro,p.Progress.RequiredEffortMicro,p.Progress.CompletedEffortMicro,p.IsActivated))
             .Concat(installation.LineProjects.Select(p=>new SuefElectricalCapitalProject(p.Line.Owner,0UL,null,p.Line.Edge,
-                0U,p.Progress.FundedMoneyMicro,p.Progress.RequiredEffortMicro,p.Progress.CompletedEffortMicro,p.Activated))).ToArray();
+                0U,p.Progress.FundedMoneyMicro,p.Progress.RequiredEffortMicro,p.Progress.CompletedEffortMicro,p.Activated)))
+            .Select(p=>p with {OriginalInvestor=history?.GetValueOrDefault(p.Key)}).ToArray();
+    }
+
+    internal static FoundationElectricalInstallation RebindOpening(FoundationElectricalInstallation installation,CivilizationTreasuryRuntimeState treasury)
+    {
+        var current=treasury.SuefElectricalProjects.Where(p=>p.GeneratorId!=0UL).ToDictionary(p=>p.GeneratorId);
+        var owners=installation.Fleet.Projects.Where(p=>current.TryGetValue(p.Id,out var q) && p.Owner!=q.Owner)
+            .ToDictionary(p=>p.Id,p=>current[p.Id].Owner);
+        return installation.WithGeneratorOwners(owners);
+    }
 
     // The accepted close digest commits every pending/active asset and
     // actual transfer. Replay reconstructs this rather than deserializing money.
@@ -184,10 +197,10 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
         var world=provider.Geography.Surface.Source.World;
         if(policy.ManualOrders)
         {
-            var opening=prior?.Installation??new FoundationElectricalInstallation(world.PhysicalTopology,taxes.Keys,policy.References);
+            var opening=RebindOpening(prior?.Installation??new FoundationElectricalInstallation(world.PhysicalTopology,taxes.Keys,policy.References),physical.Beginning.Treasury);
             var ending=physical.ElectricalInstallation??throw new InvalidOperationException("Missing electrical calendar.");
-            if(!CapitalProjects(opening).SequenceEqual(physical.Beginning.Treasury.SuefElectricalProjects) ||
-                !CapitalProjects(ending).SequenceEqual(physical.Ending.Treasury.SuefElectricalProjects))
+            if(!CapitalProjects(opening,physical.Beginning.Treasury).SequenceEqual(physical.Beginning.Treasury.SuefElectricalProjects) ||
+                !CapitalProjects(ending,physical.Ending.Treasury).SequenceEqual(physical.Ending.Treasury.SuefElectricalProjects))
                 throw new InvalidOperationException("Electrical calendar differs from canonical project ledger.");
             var manualDemand=DemandFromCalendar(physical,policy);
             if(physical.IndustrialDemand is {Electricity.Count:>0} || physical.MilitaryDemand.Any(d=>d.Item==FoundationElectricityCommodity.Item))

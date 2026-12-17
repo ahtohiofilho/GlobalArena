@@ -55,7 +55,7 @@ public sealed class SuefMilitaryNativeCombatTests
             game.Geography.Surface.TerrainAt(target.FineStrategicCellId),1_500_000U)},1000UL,victoryScenario && !unified?500_000U:0U,continuousGroundCapital:!victoryScenario || unified);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
             new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)},
-             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:unified?WarfareRuntimeState.UnboundedFriendlyCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true,detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),militaryExploration:victoryScenario,multiStepGround:!victoryScenario || unified,temporalGroundContacts:!victoryScenario || unified,unifiedTemporalMovement:unified,singleCombatTarget:unified,persistentConquest:unified,captureWorkers:unified,captureIndustry:unified,captureProductive:unified);
+             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:unified?WarfareRuntimeState.UnboundedFriendlyCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true,detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),militaryExploration:victoryScenario,multiStepGround:!victoryScenario || unified,temporalGroundContacts:!victoryScenario || unified,unifiedTemporalMovement:unified,singleCombatTarget:unified,persistentConquest:unified,captureWorkers:unified,captureIndustry:unified,captureProductive:unified,captureGenerators:unified);
         SuefBoundNaturalLogistics Provider(SuefMilitaryUnitPolicy policy)=>new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -208,6 +208,12 @@ public sealed class SuefMilitaryNativeCombatTests
             var newFarmKey=formerFarmKey with {Owner=owners[0]};
             if(unified)
             {
+                var builtPower=session.Advance(moves,electricalFunding:new[]{
+                    new SuefElectricalFundingOrder(owners[1],target,null,FoundationGeneratorFamily.Solar,1UL),
+                    new SuefElectricalFundingOrder(owners[1],target,null,FoundationGeneratorFamily.Solar,1UL)},
+                    electricalWork:new[]{new SuefElectricalWorkOrder(workers[3].Id,1UL,null)});
+                Assert.True(builtPower.State.Treasury.SuefElectricalProjects[0].Activated);
+                Assert.False(builtPower.State.Treasury.SuefElectricalProjects[1].Activated);
                 var built=session.Advance(moves,productiveFunding:new[]{new SuefProductiveFundingOrder(owners[1],capturedFarm,1000UL)},
                     productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(workers[3].Id,1UL)});
                 Assert.True(Assert.Single(built.State.ProductiveInfrastructure.Projects).IsActivated);
@@ -232,7 +238,7 @@ public sealed class SuefMilitaryNativeCombatTests
             Assert.Equal(0UL,victory.State.Warfare.Units.Single(u=>u.Id==units[1].Id).IntegrityMicro);
             Assert.Empty(session.VisibilityFor(owners[0]).DetectedMilitary);
             var closedKnowledge=victory.State.SuefExploration!;
-            Assert.Equal(unified?74U:69U,victory.Hash.FormatVersion);
+            Assert.Equal(unified?75U:69U,victory.Hash.FormatVersion);
             if(unified)Assert.Equal(new SuefConquestTitle(target,owners[0]),Assert.Single(victory.State.Warfare.ConquestTitles));
             else Assert.Empty(victory.State.Warfare.ConquestTitles);
             if(unified)
@@ -280,6 +286,13 @@ public sealed class SuefMilitaryNativeCombatTests
                 Assert.Empty(SuefMilitaryIndustry.Read(victory.State.Treasury,owners[1]));
                 foreach(var owner in owners)
                     Assert.Equal(formation.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled,victory.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
+                Assert.Equal(2,victory.State.Treasury.SuefElectricalProjects.Count);
+                foreach(var plant in victory.State.Treasury.SuefElectricalProjects)
+                {
+                    Assert.Equal(owners[0],plant.Owner);Assert.Equal(owners[1],plant.Investor);
+                    Assert.Equal(formation.State.Treasury.SuefElectricalProjects.Single(p=>p.Key==plant.Key),plant.WithConquestOwner(owners[1]));
+                }
+                Assert.All(victory.Witness.Electrical!.Close.Balance.Supply,p=>Assert.Equal(owners[1],p.Supply.Site.Owner));
                 var farmBefore=Assert.Single(formation.State.ProductiveInfrastructure.Projects);
                 var farmAfter=Assert.Single(victory.State.ProductiveInfrastructure.Projects);
                 Assert.Equal(farmBefore,farmAfter.WithConquestOwner(owners[1]));
@@ -304,8 +317,15 @@ public sealed class SuefMilitaryNativeCombatTests
             SuefEconomicReplayArchive.Write(settledArchive,session);settledArchive.Position=0;
             var settledReplay=SuefEconomicReplayArchive.Read(settledArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
             Assert.Equal(victory.Hash,settledReplay.LatestAccepted!.Hash);
-            var nextTurn=session.Advance(moves);
-            Assert.Equal(nextTurn.Hash,settledReplay.Advance(moves).Hash);
+            var resumedPower=unified?new[]{new SuefElectricalWorkOrder(workers[3].Id,2UL,null)}:Array.Empty<SuefElectricalWorkOrder>();
+            var nextTurn=session.Advance(moves,electricalWork:resumedPower);
+            Assert.Equal(nextTurn.Hash,settledReplay.Advance(moves,electricalWork:resumedPower).Hash);
+            if(unified)
+            {
+                Assert.All(nextTurn.State.Treasury.SuefElectricalProjects,p=>{Assert.True(p.Activated);Assert.Equal(owners[0],p.Owner);Assert.Equal(owners[1],p.Investor);});
+                var supply=Assert.Single(nextTurn.Witness.Electrical!.Close.Balance.Supply);
+                Assert.Equal(owners[0],supply.Supply.Site.Owner);Assert.Equal(1000UL,supply.Supply.AvailableMicro);
+            }
             foreach(var attacker in survivors)
                 Assert.Equal(target,Assert.Single(nextTurn.Witness.MilitaryDemand,d=>d.Unit==attacker.Id).Node);
             if(unified)
@@ -322,7 +342,9 @@ public sealed class SuefMilitaryNativeCombatTests
                 Assert.All(withdrawn.State.Workers.Workers.Where(w=>w.TacticalTileId==target),w=>Assert.Equal(owners[0],w.Owner));
                 Assert.Equal(owners[0],Assert.Single(withdrawn.State.ProductiveInfrastructure.Projects).Investor);
                 Assert.Equal(owners[1],Assert.Single(withdrawn.State.ProductiveInfrastructure.Projects).HistoricalInvestor);
-                Assert.Equal(74U,withdrawn.Hash.FormatVersion);
+                Assert.All(withdrawn.State.Treasury.SuefElectricalProjects,p=>{Assert.Equal(owners[0],p.Owner);Assert.Equal(owners[1],p.Investor);});
+                Assert.Equal(2000UL,Assert.Single(withdrawn.Witness.Electrical!.Close.Balance.Supply).Supply.AvailableMicro);
+                Assert.Equal(75U,withdrawn.Hash.FormatVersion);
             }
             return;
         }

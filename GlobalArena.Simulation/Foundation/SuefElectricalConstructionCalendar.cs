@@ -17,8 +17,8 @@ internal static class SuefElectricalConstructionCalendar
         var policy=provider.Electrical;
         if(policy?.ManualOrders!=true)throw new InvalidOperationException("Explicit electrical orders require the manual policy.");
         var topology=provider.Geography.Surface.Source.World.PhysicalTopology;
-        var installation=prior??new FoundationElectricalInstallation(topology,fork.Current.Civilizations.Civilizations,policy.References);
-        if(!SuefElectricalTurn.CapitalProjects(installation).SequenceEqual(fork.Current.Treasury.SuefElectricalProjects))
+        var installation=SuefElectricalTurn.RebindOpening(prior??new FoundationElectricalInstallation(topology,fork.Current.Civilizations.Civilizations,policy.References),fork.Current.Treasury);
+        if(!SuefElectricalTurn.CapitalProjects(installation,fork.Current.Treasury).SequenceEqual(fork.Current.Treasury.SuefElectricalProjects))
             throw new InvalidOperationException("Electrical opening does not match canonical projects.");
         foreach(var o in orders)
         {
@@ -49,7 +49,7 @@ internal static class SuefElectricalConstructionCalendar
                 installation=installation.FundLine(fork.Current.Treasury,o.Owner,edge,o.MoneyMicro,policy.ManualLineReference!).Installation;
             }
             // The private calendar fork books each new capital reservation once.
-            fork.ApplyVerifiedElectricalProjects(SuefElectricalTurn.CapitalProjects(installation));
+            fork.ApplyVerifiedElectricalProjects(SuefElectricalTurn.CapitalProjects(installation,fork.Current.Treasury));
         }
         return installation;
     }
@@ -108,7 +108,7 @@ internal static class SuefElectricalConstructionCalendar
                 cursor[worker]=checked(cursor[worker]+duration);
             }
         }
-        fork.ApplyVerifiedElectricalProjects(SuefElectricalTurn.CapitalProjects(installation));
+        fork.ApplyVerifiedElectricalProjects(SuefElectricalTurn.CapitalProjects(installation,fork.Current.Treasury));
         return installation;
     }
 }

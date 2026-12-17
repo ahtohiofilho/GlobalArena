@@ -8,7 +8,11 @@ internal sealed record SuefElectricalCapitalProject(CivilizationId Owner,ulong G
     PhysicalTacticalTileId? Node,PhysicalTacticalEdgeId? Edge,uint Family,
     ulong FundedMoneyMicro,ulong RequiredWorkMicro,ulong CompletedWorkMicro,bool Activated)
 {
-    internal bool IsValid => Owner.IsValid && FundedMoneyMicro>0UL && RequiredWorkMicro>0UL &&
+    internal CivilizationId? OriginalInvestor {get;init;}
+    internal CivilizationId Investor=>OriginalInvestor??Owner;
+    internal SuefElectricalCapitalProject WithConquestOwner(CivilizationId owner)
+        =>owner==Owner?this:this with {Owner=owner,OriginalInvestor=owner==Investor?null:Investor};
+    internal bool IsValid => Owner.IsValid && Investor.IsValid && (!OriginalInvestor.HasValue || OriginalInvestor.Value!=Owner) && FundedMoneyMicro>0UL && RequiredWorkMicro>0UL &&
         CompletedWorkMicro<=RequiredWorkMicro && Activated==(CompletedWorkMicro==RequiredWorkMicro) &&
         (GeneratorId>0UL
             ? Node is {IsValid:true} && Family is >=1U and <=6U &&
