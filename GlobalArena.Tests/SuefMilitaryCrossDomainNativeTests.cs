@@ -79,7 +79,7 @@ public sealed class SuefMilitaryCrossDomainNativeTests
             coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U),persistentEmbarkation:true,
             surfaceNavalEnabled:true,submarineEnabled:true,airEnabled:true,
             detection:new SuefMilitaryDetectionPolicy(new[]{4U}),militaryExploration:true,
-            supply:nativeProcurement?SuefMilitarySupplyPolicy.Native(lastLegWork:true,settleSeaFreight:true,sharedSeaHistory:true):new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U),retainTemporaryTransport:true);
+            supply:nativeProcurement?SuefMilitarySupplyPolicy.Native(lastLegWork:true,settleSeaFreight:true,sharedSeaHistory:true,temporalSupply:true):new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U),retainTemporaryTransport:true);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -109,6 +109,14 @@ public sealed class SuefMilitaryCrossDomainNativeTests
         Assert.Equal(seaA,sub.TacticalTile!.Value);Assert.Equal(seaB,ship.TacticalTile!.Value);
         var launched=session.Advance(steps,militaryMoves:new[]{new SuefMilitaryMoveOrder(a,passenger.Id,landA,seaA)});
         Assert.True(Unit(launched,passenger.Id).IsEmbarked);
+        if(nativeProcurement)
+        {
+            var needs=launched.Witness.MilitaryDemand.Where(d=>d.Unit==passenger.Id).ToArray();
+            Assert.Contains(needs,d=>d.Remote is null);
+            Assert.Contains(needs,d=>d.Remote?.Tile==seaA);
+            var remote=Assert.Single(needs,d=>d.Remote is not null);
+            Assert.Equal(remote,Assert.Single(launched.Witness.MilitaryLastLeg,r=>r.Need.Unit==passenger.Id).Need);
+        }
         Assert.Contains(session.VisibilityFor(b).DetectedMilitary,c=>c.Unit==passenger.Id && c.Domain==SuefMilitaryDomain.SurfaceNaval);
         Assert.DoesNotContain(session.VisibilityFor(b).DetectedMilitary,c=>c.Unit==sub.Id);
         Assert.True(military.CanEngage(ship,sub)); // Capability alone is not detection.
@@ -161,6 +169,13 @@ public sealed class SuefMilitaryCrossDomainNativeTests
         Assert.Equal(occupied.Hash,replay.Advance(steps,militaryMoves:new[]{recon,blockade,landing}).Hash);
         Assert.Equal(landA,Unit(occupied,passenger.Id).TacticalTile!.Value);
         Assert.False(Unit(occupied,passenger.Id).IsEmbarked);Assert.Null(Unit(occupied,passenger.Id).WaitingTransport);
+        if(nativeProcurement)
+        {
+            var needs=occupied.Witness.MilitaryDemand.Where(d=>d.Unit==passenger.Id).ToArray();
+            Assert.Contains(needs,d=>d.Remote is null);
+            var remote=Assert.Single(needs,d=>d.Remote is not null);
+            Assert.Equal(remote,Assert.Single(occupied.Witness.MilitaryLastLeg,r=>r.Need.Unit==passenger.Id).Need);
+        }
         Assert.Equal(seaA,Unit(occupied,ship.Id).TacticalTile!.Value);
         Assert.Equal(seaA,Unit(occupied,sub.Id).TacticalTile!.Value);
         Assert.Contains(session.VisibilityFor(b).DetectedMilitary,c=>c.Unit==sub.Id && c.Domain==SuefMilitaryDomain.Submarine);

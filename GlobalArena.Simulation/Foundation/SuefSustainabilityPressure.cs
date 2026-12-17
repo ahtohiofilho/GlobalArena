@@ -41,7 +41,7 @@ internal static class SuefSustainabilityPressure
     }
 
     internal static Material[] ReadMaterials(IEnumerable<SuefRealizedMaintenance.Share> shares,
-        IReadOnlyDictionary<MilitaryUnitId,SuefMilitarySupplyPolicy.Delivery>? supply=null)
+        IReadOnlyDictionary<MilitaryUnitId,SuefMilitarySupplyPolicy.Delivery>? supply=null,bool temporalSupply=false)
     {
         var result=new List<Material>();
         foreach(var group in shares.GroupBy(s=>(Asset:new AssetKey(s.Asset.Owner,s.Asset.Worker,
@@ -58,7 +58,7 @@ internal static class SuefSustainabilityPressure
             foreach(var share in group)
             {
                 if(share.Denominator==0UL || share.Asset.DemandMicro==0UL ||
-                    !nodes.Add(share.Asset.Node) || share.MaintainedNumerator.Sign<0 ||
+                    (!nodes.Add(share.Asset.Node) && !(temporalSupply && share.Asset.MilitaryUnit.HasValue)) || share.MaintainedNumerator.Sign<0 ||
                     share.UnmetNumerator.Sign<0 ||
                     share.MaintainedNumerator+share.UnmetNumerator!=(BigInteger)share.Asset.DemandMicro*share.Denominator)
                     throw new InvalidOperationException("Invalid same-good maintenance share.");
@@ -138,6 +138,6 @@ internal static class SuefSustainabilityPressure
             .Select(d=>new SuefRealizedMaintenance.Share(new SuefRealizedMaintenance.Asset(d.Owner,d.Node,d.Item,
                 null,null,null,null,d.DemandMicro,MilitaryUnit:d.Unit),1UL,BigInteger.Zero,d.DemandMicro,BigInteger.Zero));
         return new(maintenance.SourceCycle,
-            Array.AsReadOnly(ReadMaterials(shares.Concat(unreachable),supply)),finances.AsReadOnly());
+            Array.AsReadOnly(ReadMaterials(shares.Concat(unreachable),supply,catalogue?.Supply?.TemporalSupply==true)),finances.AsReadOnly());
     }
 }
