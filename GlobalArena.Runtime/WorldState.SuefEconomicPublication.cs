@@ -141,6 +141,18 @@ public sealed partial class WorldState
             ProductiveInfrastructure,PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
     }
 
+    internal WorldState PublishVerifiedSuefMilitaryExploration(SuefPreparedWorldGeography geography)
+    {
+        if(WorldBinding!=RuntimeWorldBinding.FromSuef(geography) || SuefExploration is null ||
+            SuefEconomicCloseDigest is null || Revision!=Treasury.LastSettledEconomicCycleOrdinal)
+            throw new InvalidOperationException("Military discovery requires an exact bound closing state.");
+        var knowledge=SuefExploration.AfterMilitaryObservation(geography,Warfare.Units);
+        if(ReferenceEquals(knowledge,SuefExploration))return this;
+        return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,Warfare,
+            Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,ProductiveInfrastructure,
+            PurchasedDemography,HumanEfficiency,knowledge,SuefEconomicCloseDigest,SuefCapitalTracking);
+    }
+
     internal WorldState PublishVerifiedSuefIndustrialLoss(IReadOnlyList<SuefIndustrialCapitalProject> projects)
     {
         if(WorldBinding?.IsSuefWorld!=true || SuefEconomicCloseDigest is null ||

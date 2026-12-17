@@ -165,6 +165,8 @@ internal sealed class SuefFirstEconomicPublication
             var combat=verified.EffectiveProvider.MilitaryUnits?.Combat??throw new InvalidOperationException("Missing verified combat policy.");
             state=state.PublishVerifiedSuefMilitaryLoss(combat.Resolve(state.Warfare.Units,verified.Witness.MilitaryEngagements,verified.EffectiveProvider.MilitaryUnits));
         }
+        if(verified.EffectiveProvider.MilitaryUnits?.MilitaryExploration==true)
+            state=state.PublishVerifiedSuefMilitaryExploration(verified.EffectiveProvider.Geography);
         var publication=new SuefFirstEconomicPublication(state,verified.Witness,verified.Economic,
             maintenance,sustainability,verified.Physical.InstalledDemand);
         var arrivals=SuefConsecutiveEconomicSession.CompletedAutomaticArrivals(verified);

@@ -111,7 +111,7 @@ public sealed partial class WorldState
         // to the exact ending fork; no public arbitrary state replacement.
         internal void AdoptVerifiedPublication(WorldState ending,WorldState published,bool allowAssignedNewborns=false,
             IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null,
-            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null)
+            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false)
         {
             var deferred=deferredMilitaryAdvances?.ToDictionary(u=>u.Id);
             bool MatchesMilitary(MilitaryUnitRuntimeState before,MilitaryUnitRuntimeState after)
@@ -143,7 +143,10 @@ public sealed partial class WorldState
                     before.TacticalTileId,after.Occupation,before.NatalNode,before.NatalCity,
                     before.BirthWaitTurns,before.UniformCityDemography);
             }
+            var expectedKnowledge=militaryExploration
+                ?ending.SuefExploration!.AfterMilitaryObservation(_geography,published.Warfare.Units):ending.SuefExploration!;
             if (!ReferenceEquals(Current,ending) || published.WorldBinding!=ending.WorldBinding ||
+                !expectedKnowledge.SameMilitaryKnowledge(published.SuefExploration!) ||
                 published.Workers.Workers.Count<ending.Workers.Workers.Count ||
                 !ending.Workers.Workers.Zip(published.Workers.Workers,MatchesWorker).All(ok=>ok) ||
                 !published.SuefExploration!.Observations.Take(ending.SuefExploration!.Observations.Count)
@@ -758,9 +761,11 @@ public sealed partial class WorldState
             if (!_territories.TryGetValue(owner,out var territory))
                 throw new ArgumentException("Unknown civilization scope.",nameof(owner));
             var observed=territory.Freeze();
-            if (!observed.KnownTiles.SequenceEqual(Current.SuefExploration!.KnownByOwner(owner)))
+            var exploration=Current.SuefExploration!;
+            if (!observed.KnownTiles.SequenceEqual(exploration.KnownByWorkers(owner)))
                 throw new InvalidOperationException("Exploration projection diverged from canonical state.");
-            return observed;
+            var military=exploration.MilitaryObservations.SingleOrDefault(r=>r.Owner==owner);
+            return military is null?observed:observed.WithAdditionalKnownTiles(military.KnownTiles);
         }
 
         public (IReadOnlyList<PhysicalTacticalTileId> Land,IReadOnlyList<SuefPreparedLandCrossing> Crossings)

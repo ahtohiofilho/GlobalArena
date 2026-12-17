@@ -16,6 +16,19 @@ public sealed class SuefRevealedTerritorySnapshot
         KnownTiles = known;
     }
 
+    // Detached projection only; the caller owns authoritative admission.
+    public SuefRevealedTerritorySnapshot WithAdditionalKnownTiles(IEnumerable<PhysicalTacticalTileId> tiles)
+    {
+        ArgumentNullException.ThrowIfNull(tiles);
+        var topology=PhysicalSurface.Source.World.PhysicalTopology;
+        var extra=tiles.ToArray();
+        if(extra.Any(t=>!t.IsValid || t.FineGoldbergParameters!=topology.Parameters ||
+            t.FineStrategicCellId.Value>(ulong)topology.Cells.Count))
+            throw new ArgumentException("Knowledge outside bound physical topology.",nameof(tiles));
+        return new(PhysicalSurface,RiverCutoffRaw,Array.AsReadOnly(KnownTiles.Concat(extra).Distinct()
+            .OrderBy(t=>t.FineStrategicCellId.Value).ToArray()));
+    }
+
     public static SuefRevealedTerritorySnapshot FromScout(SuefMovementExplorationCandidate scout)
     {
         ArgumentNullException.ThrowIfNull(scout);

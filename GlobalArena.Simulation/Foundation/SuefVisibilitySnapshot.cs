@@ -94,7 +94,8 @@ internal sealed class SuefVisibilitySnapshot
         static IReadOnlyList<PhysicalTacticalTileId> Ordered(IEnumerable<PhysicalTacticalTileId> nodes)=>
             Array.AsReadOnly(nodes.Distinct().OrderBy(n=>n.FineStrategicCellId.Value).ToArray());
         return new(units.ToDictionary(p=>p.Key,p=>new SuefOwnerVisibility(
-            Ordered(state.SuefExploration.Observations.Where(o=>o.Owner==p.Key).SelectMany(o=>o.KnownTiles)),
+            Ordered(state.SuefExploration.Observations.Where(o=>o.Owner==p.Key).SelectMany(o=>o.KnownTiles)
+                .Concat(state.SuefExploration.MilitaryObservations.Where(o=>o.Owner==p.Key).SelectMany(o=>o.KnownTiles))),
             Ordered(p.Value),Ordered(trade[p.Key]),Ordered(p.Value.Concat(trade[p.Key])))
             {DetectedMilitary=detection is null?Array.Empty<SuefDetectedMilitaryUnit>():
                 SuefMilitaryDetection.Read(p.Key,p.Value,submergedSight[p.Key],military)}));
