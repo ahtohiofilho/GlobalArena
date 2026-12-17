@@ -17,6 +17,14 @@ public partial class SuefReliefLab : Node3D
     private CheckButton _textureToggle=null!,_treesToggle=null!,_shadowToggle=null!;
     private bool _textured=true,_trees=true,_shadows=false;
     private int _treeCount;
+    private Node3D _unitLayer=null!;
+    private OptionButton _unitModeChoice=null!,_unitScaleChoice=null!;
+    private enum UnitMode { Hidden, Tokens, Sprites }
+    private UnitMode _unitMode=UnitMode.Sprites;
+    private float _unitScale=1f;
+    private sealed record UnitFixture(string Kind,StrategicCellId Tile,Vector3 Anchor,int Count,Sprite3D Sprite,Label3D Badge);
+    private readonly List<UnitFixture> _fixtures=new();
+    private readonly Dictionary<string,Texture2D> _unitTextures=new();
     private Label _status=null!;
     private OptionButton _patchChoice=null!,_angleChoice=null!;
     private CheckButton _relief=null!,_showGrid=null!;
@@ -63,6 +71,9 @@ public partial class SuefReliefLab : Node3D
             _crowns=new MultiMeshInstance3D{MaterialOverride=new StandardMaterial3D{AlbedoColor=new Color("#355b39"),Roughness=1f}};
             _trunks=new MultiMeshInstance3D{MaterialOverride=new StandardMaterial3D{AlbedoColor=new Color("#74523a"),Roughness=1f}};
             AddChild(_crowns);AddChild(_trunks);
+            _unitLayer=new Node3D();AddChild(_unitLayer);
+            foreach(var name in new[]{"infantry","armor","naval","air","token"})
+                _unitTextures.Add(name,GD.Load<Texture2D>($"res://Art/ReliefLab/{name}.svg")??throw new InvalidOperationException("Missing test sprite "+name));
             _grid=new MeshInstance3D{MaterialOverride=LineMaterial(new Color("#46544d"))};
             _rivers=new MeshInstance3D{MaterialOverride=LineMaterial(new Color("#5db2d0"))};
             AddChild(_terrain);AddChild(_grid);AddChild(_rivers);
@@ -84,7 +95,7 @@ public partial class SuefReliefLab : Node3D
         var layer=new CanvasLayer();AddChild(layer);
         var panel=new PanelContainer{Position=new Vector2(14,14)};layer.AddChild(panel);
         var body=new VBoxContainer();panel.AddChild(body);
-        body.AddChild(new Label{Text="GLOBAL ARENA  /  VISUAL-03"});
+        body.AddChild(new Label{Text="GLOBAL ARENA  /  VISUAL-04"});
         body.AddChild(new Label{Text="Read-only canonical terrain study"});
         _patchChoice=new OptionButton();
         foreach(var title in new[]{"Coast","Mountain","Forest"})_patchChoice.AddItem(title);
@@ -112,6 +123,15 @@ public partial class SuefReliefLab : Node3D
         _treesToggle.Toggled+=enabled=>{_trees=enabled;ApplyDecoration();};
         _shadowToggle=new CheckButton{Text="Cast shadows",ButtonPressed=_shadows};body.AddChild(_shadowToggle);
         _shadowToggle.Toggled+=enabled=>{_shadows=enabled;ApplyDecoration();};
+        _unitModeChoice=new OptionButton();
+        foreach(var mode in Enum.GetValues<UnitMode>())_unitModeChoice.AddItem("Units: "+mode,(int)mode);
+        _unitModeChoice.Select((int)_unitMode);body.AddChild(_unitModeChoice);
+        _unitModeChoice.ItemSelected+=i=>{_unitMode=(UnitMode)i;UpdateUnitPresentation();};
+        _unitScaleChoice=new OptionButton();
+        foreach(var size in new[]{"Unit size ×0.8","Unit size ×1.0","Unit size ×1.3"})_unitScaleChoice.AddItem(size);
+        _unitScaleChoice.Select(1);body.AddChild(_unitScaleChoice);
+        _unitScaleChoice.ItemSelected+=i=>{_unitScale=i==0?0.8f:i==1?1f:1.3f;UpdateUnitPresentation();};
+        body.AddChild(new Label{Text="Illustrative units only — no orders"});
         _status=new Label();body.AddChild(_status);
     }
 
@@ -182,6 +202,7 @@ public partial class SuefReliefLab : Node3D
         bool smooth=_raised&&_style==ReliefStyle.Smooth;
         bool water=false;
         var treeSites=new List<TreeSite>();
+        var tileCenters=new Dictionary<StrategicCellId,Vector3>();
         void Triangle(Vector3 a,Vector3 b,Vector3 c,Color tint)
         {
             var weighted=(c-a).Cross(b-a);
@@ -205,6 +226,7 @@ public partial class SuefReliefLab : Node3D
             water=terrain==SuefTerrainKind.OpenWater;
             bool forest=terrain is SuefTerrainKind.ForestPlain or SuefTerrainKind.ForestHill;
             var top=Place(cell.Center,Height(terrain));
+            tileCenters.Add(id,top);
             var boundary=cell.BoundaryVertexIds;
             for(int i=0;i<boundary.Count;i++)
             {
@@ -264,6 +286,7 @@ public partial class SuefReliefLab : Node3D
         _rivers.Mesh=riverCount>0?riverLines.Commit():null;
         _tiles=ids.Count;
         BuildTrees(treeSites);
+        BuildUnitFixtures(tileCenters);
         ApplyDecoration();
         _size=Math.Max(9.5f,vertices.Values.Max(v=>new Vector2(v.X,v.Z).Length())*1.85f);
         UpdateCamera();
@@ -298,12 +321,76 @@ public partial class SuefReliefLab : Node3D
         _sun.ShadowEnabled=_shadows;
     }
 
+    private void BuildUnitFixtures(IReadOnlyDictionary<StrategicCellId,Vector3> centers)
+    {
+        foreach(var child in _unitLayer.GetChildren()){_unitLayer.RemoveChild(child);child.QueueFree();}
+        _fixtures.Clear();
+        var surface=_geography.Surface;
+        var land=centers.Keys.Where(id=>surface.SurfaceAt(id)==FoundationFineSurfaceKind.Land)
+            .OrderBy(id=>centers[id].LengthSquared()).ThenBy(id=>id.Value).ToArray();
+        var water=centers.Keys.Where(id=>surface.TerrainAt(id)==SuefTerrainKind.OpenWater)
+            .OrderBy(id=>centers[id].LengthSquared()).ThenBy(id=>id.Value).ToArray();
+        if(land.Length<3)throw new InvalidOperationException("Unit study requires three land anchors.");
+        float Distance(StrategicCellId a,StrategicCellId b)
+        {
+            var d=centers[a]-centers[b];return new Vector2(d.X,d.Z).Length();
+        }
+        var infantry=land.FirstOrDefault(id=>surface.TerrainAt(id) is SuefTerrainKind.ForestPlain or SuefTerrainKind.ForestHill);
+        if(!infantry.IsValid)infantry=land[0];
+        var armor=land.FirstOrDefault(id=>Distance(id,infantry)>1.6f);
+        if(!armor.IsValid)armor=land.First(id=>id!=infantry);
+        var air=land.FirstOrDefault(id=>Distance(id,infantry)>1.4f && Distance(id,armor)>1.4f);
+        if(!air.IsValid)air=land.First(id=>id!=infantry&&id!=armor);
+
+        void Add(string kind,StrategicCellId tile,int count,float altitude)
+        {
+            // A single visual token per fixture/formation, not a unit
+            // created in the kernel. The center is an actual mesh vertex.
+            var sprite=new Sprite3D{Texture=_unitTextures[kind],Billboard=BaseMaterial3D.BillboardModeEnum.Enabled,
+                PixelSize=0.006f,Shaded=false,Centered=true,NoDepthTest=false};
+            var badge=new Label3D{Text=count>1?$"×{count}":"",Billboard=BaseMaterial3D.BillboardModeEnum.Enabled,
+                FontSize=28,OutlineSize=8,PixelSize=0.004f,Modulate=new Color("#fff5d8"),NoDepthTest=false};
+            _unitLayer.AddChild(sprite);_unitLayer.AddChild(badge);
+            _fixtures.Add(new(kind,tile,centers[tile]+Vector3.Up*altitude,count,sprite,badge));
+        }
+        Add("infantry",infantry,1,0f);
+        Add("armor",armor,3,0f);
+        if(water.Length>0)Add("naval",water[0],1,0f);
+        Add("air",air,1,0.85f);
+        if(_fixtures.Any(f=>!centers.ContainsKey(f.Tile)))throw new InvalidOperationException("Invalid unit anchor.");
+    }
+
+    private void UpdateUnitPresentation()
+    {
+        if(_camera is null)return;
+        _unitLayer.Visible=_unitMode!=UnitMode.Hidden;
+        var up=_camera.GlobalTransform.Basis.Y.Normalized();
+        var toward=_camera.GlobalTransform.Basis.Z.Normalized();
+        float pixel=0.006f*_unitScale;
+        foreach(var f in _fixtures)
+        {
+            f.Sprite.Texture=_unitTextures[_unitMode==UnitMode.Tokens?"token":f.Kind];
+            f.Sprite.PixelSize=pixel;
+            f.Sprite.Modulate=_unitMode==UnitMode.Tokens?new Color(f.Kind switch
+            {
+                "infantry"=>"#c8e0a0","armor"=>"#c8bf98","naval"=>"#99d9f8",_=>"#e4c5ff"
+            }):Colors.White;
+            // The artwork's foot is at row 112 of its 128-pixel canvas.
+            // Offset in camera-up direction so it stays on the exact
+            // ground anchor as the orthographic inclination changes.
+            f.Sprite.Position=f.Anchor+up*(48f*pixel)+toward*0.012f;
+            f.Badge.Position=f.Anchor+up*(118f*pixel)+toward*0.02f;
+            f.Badge.Visible=f.Count>1;
+        }
+    }
+
     private void UpdateCamera()
     {
         float radians=Mathf.DegToRad(_angle);
         _camera.Size=_size;
         _camera.Position=new Vector3(0,24f*Mathf.Sin(radians),24f*Mathf.Cos(radians));
         _camera.LookAt(Vector3.Zero,_angle==90f?Vector3.Forward:Vector3.Up);
+        UpdateUnitPresentation();
         _status.Text=$"G48 | focus {_focus[_patch].Value}\n{_tiles} tiles / {_triangles} triangles\n{_treeCount} forest miniatures available\n{_angle:0}° | {(_raised?_style.ToString():"flat")} ×{_amplitude:0.0}";
     }
 
@@ -324,27 +411,30 @@ public partial class SuefReliefLab : Node3D
             _amplitude=1.8f;_amplitudeChoice.Select(1);
             _style=ReliefStyle.Smooth;_styleChoice.Select(1);
             _showGrid.SetPressedNoSignal(false);_grid.Visible=false;
-            void Layers(bool texture,bool trees,bool shadows)
+            _textured=true;_trees=true;_shadows=false;
+            _textureToggle.SetPressedNoSignal(true);_treesToggle.SetPressedNoSignal(true);_shadowToggle.SetPressedNoSignal(false);
+            void Mode(UnitMode mode,float scale,int index)
             {
-                _textured=texture;_trees=trees;_shadows=shadows;
-                _textureToggle.SetPressedNoSignal(texture);_treesToggle.SetPressedNoSignal(trees);_shadowToggle.SetPressedNoSignal(shadows);
-                ApplyDecoration();
+                _unitMode=mode;_unitModeChoice.Select((int)mode);_unitScale=scale;_unitScaleChoice.Select(index);
+                UpdateUnitPresentation();
             }
-            _patch=2;_patchChoice.Select(2);Build();
-            if(_treeCount==0)throw new InvalidOperationException("Forest control has no visual trees.");
-            Layers(false,false,false);await Frame("forest_01_control");
-            Layers(true,false,false);await Frame("forest_02_surface");
-            Layers(true,true,false);await Frame("forest_03_trees");
-            Layers(true,true,true);await Frame("forest_04_shadows");
-            _angle=55;_angleChoice.Select(1);UpdateCamera();await Frame("forest_05_angle55");
-            _angle=45;_angleChoice.Select(0);_patch=0;_patchChoice.Select(0);Build();
-            Layers(false,false,false);await Frame("coast_01_control");
-            Layers(true,true,false);await Frame("coast_02_surface");
-            Layers(true,true,true);await Frame("coast_03_shadows");
-            _patch=1;_patchChoice.Select(1);_style=ReliefStyle.Terraced;_styleChoice.Select(2);Build();
-            Layers(true,true,false);await Frame("mountain_terraced");
-            _style=ReliefStyle.Smooth;_styleChoice.Select(1);Build();await Frame("mountain_smooth");
-            GD.Print("GA_SUEF_RELIEF_PASS canonical=true layers=texture,water,trees,shadows frames=10");
+            _patch=0;_patchChoice.Select(0);Build();
+            if(_fixtures.Count!=4)throw new InvalidOperationException("Coastal fixture requires all four art types.");
+            Mode(UnitMode.Hidden,1f,1);await Frame("coast_01_control");
+            Mode(UnitMode.Tokens,1f,1);await Frame("coast_02_tokens");
+            Mode(UnitMode.Sprites,1f,1);await Frame("coast_03_sprites");
+            Mode(UnitMode.Sprites,1.3f,2);await Frame("coast_04_large");
+            _angle=55;_angleChoice.Select(1);UpdateCamera();
+            Mode(UnitMode.Sprites,1f,1);await Frame("coast_05_angle55");
+            _angle=45;_angleChoice.Select(0);_patch=2;_patchChoice.Select(2);Build();
+            Mode(UnitMode.Tokens,1f,1);await Frame("forest_01_tokens");
+            Mode(UnitMode.Sprites,1f,1);await Frame("forest_02_sprites");
+            Mode(UnitMode.Sprites,0.8f,0);await Frame("forest_03_small");
+            _angle=55;_angleChoice.Select(1);UpdateCamera();
+            Mode(UnitMode.Sprites,1f,1);await Frame("forest_04_angle55");
+            _angle=45;_angleChoice.Select(0);_patch=1;_patchChoice.Select(1);_style=ReliefStyle.Terraced;_styleChoice.Select(2);Build();
+            await Frame("mountain_terraced_units");
+            GD.Print("GA_SUEF_RELIEF_PASS canonical=true units=illustrative modes=hidden,tokens,sprites frames=10");
             GetTree().Quit();
         }
         catch(Exception e){Fail(e);}
