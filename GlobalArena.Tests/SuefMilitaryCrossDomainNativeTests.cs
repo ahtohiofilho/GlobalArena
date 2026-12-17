@@ -68,7 +68,7 @@ public sealed class SuefMilitaryCrossDomainNativeTests
                 new SuefMilitaryTacticalProfile(domain,mask,20U,10U,1U,10U));
         var military=new SuefMilitaryUnitPolicy(new[]{
             Type(1U,SuefIndustrialFamily.Infantry,SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,coast.CropA),
-            Type(2U,SuefIndustrialFamily.Naval,SuefMilitaryDomain.SurfaceNaval,SuefMilitaryDomain.SurfaceNaval,coast.CropB),
+            Type(2U,SuefIndustrialFamily.Naval,SuefMilitaryDomain.SurfaceNaval,SuefMilitaryDomain.SurfaceNaval|SuefMilitaryDomain.Submarine,coast.CropB),
             Type(3U,SuefIndustrialFamily.Naval,SuefMilitaryDomain.Submarine,SuefMilitaryDomain.SurfaceNaval,coast.CropA),
             Type(4U,SuefIndustrialFamily.Aeronautics,SuefMilitaryDomain.Air,SuefMilitaryDomain.Land|SuefMilitaryDomain.Air,coast.CropB)},
             new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),groundEffortUnitsPerTurn:1U,
@@ -109,6 +109,7 @@ public sealed class SuefMilitaryCrossDomainNativeTests
         Assert.True(Unit(launched,passenger.Id).IsEmbarked);
         Assert.Contains(session.VisibilityFor(b).DetectedMilitary,c=>c.Unit==passenger.Id && c.Domain==SuefMilitaryDomain.SurfaceNaval);
         Assert.DoesNotContain(session.VisibilityFor(b).DetectedMilitary,c=>c.Unit==sub.Id);
+        Assert.True(military.CanEngage(ship,sub)); // Capability alone is not detection.
         var fire=new SuefMilitaryEngagementOrder(a,sub.Id,ship.Id);
         Assert.Throws<InvalidOperationException>(()=>session.Advance(steps,militaryEngagements:new[]{fire}));
         Assert.Same(launched.State,session.Current);
@@ -146,9 +147,12 @@ public sealed class SuefMilitaryCrossDomainNativeTests
         Assert.True(material.FulfilledNumerator.IsZero);
         Assert.DoesNotContain(SuefMilitaryTerritorialControl.Read(allBands.State),c=>c.Tile==seaA);
         var airAttack=new SuefMilitaryEngagementOrder(b,plane.Id,passenger.Id);
-        var struck=session.Advance(steps,militaryEngagements:new[]{airAttack});
-        Assert.Equal(struck.Hash,replay.Advance(steps,militaryEngagements:new[]{airAttack}).Hash);
-        Assert.Empty(struck.Witness.MilitaryRetaliations);
+        var antiSub=new SuefMilitaryEngagementOrder(b,ship.Id,sub.Id);
+        var struck=session.Advance(steps,militaryEngagements:new[]{airAttack,antiSub});
+        Assert.Equal(struck.Hash,replay.Advance(steps,militaryEngagements:new[]{antiSub,airAttack}).Hash);
+        Assert.Equal(new SuefMilitaryEngagementOrder(a,sub.Id,ship.Id),Assert.Single(struck.Witness.MilitaryRetaliations));
+        Assert.True(Unit(struck,sub.Id).IntegrityMicro<Unit(allBands,sub.Id).IntegrityMicro);
+        Assert.True(Unit(struck,ship.Id).IntegrityMicro<Unit(allBands,ship.Id).IntegrityMicro);
         Assert.True(Unit(struck,passenger.Id).IntegrityMicro<Unit(allBands,passenger.Id).IntegrityMicro);
         Assert.Equal(landB,Unit(struck,plane.Id).SupplyTile);
         Assert.Equal(struck.State.Treasury.Get(a).TotalSuefMilitaryPurchaseDebitsScaled,
