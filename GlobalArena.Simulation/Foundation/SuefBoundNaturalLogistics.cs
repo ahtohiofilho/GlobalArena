@@ -452,7 +452,7 @@ internal sealed class SuefBoundNaturalLogistics
         activeBanks=activeBanks.Where(p=>p.Value.Money>0UL).ToDictionary(p=>p.Key,p=>p.Value);
         // Titles are frozen from the accepted opening; a declaration
         // already verified by the private calendar can close access now.
-        var access=MilitaryUnits?.HostileBorderAccess==true
+        var operationalAccess=MilitaryUnits?.HostileBorderAccess==true
             ?new SuefOperationalAccess(_geography,beginning.Warfare.ConquestTitles,state.Diplomacy):null;
         foreach(var owner in state.Civilizations.Civilizations)
         {
@@ -461,7 +461,7 @@ internal sealed class SuefBoundNaturalLogistics
             // are checked by the existing session and prepared providers.
             var territory=new SuefCivilizationTerritorySnapshot(owner,revealed);
             land.Add(owner,_ground.FreezeActivatedTerritory(revealed,owner,active,_groundRates,
-                access is null?null:(edge,assetOwner)=>access.Allows(owner,assetOwner,new[]{edge.A,edge.B})));
+                operationalAccess is null?null:(edge,assetOwner)=>operationalAccess.Allows(owner,assetOwner,new[]{edge.A,edge.B})));
             // Keep natural coverage own-only. Paid built eligibility is
             // separate, directional and frozen for the entire session.
             var builtOwners=PaidTerminalGrants.Where(g=>g.Seller==owner).Select(g=>g.Owner).Append(owner);
@@ -481,6 +481,7 @@ internal sealed class SuefBoundNaturalLogistics
             // activated project map. No all-world copy or second stock.
             var coastAssets=new Dictionary<PhysicalTacticalEdgeId,PhysicalTransportEdgeRuntimeRecord>();
             var coastStock=new List<SuefAquaticTerminalStock>();
+            var coastOwners=new Dictionary<FoundationAquaticBankAccess,CivilizationId?>();
             foreach(var access in _admission.KnownCoastalAccesses(revealed))
             {
                 var edge=_admission.CoastalInventoryEdge(access) ??
@@ -491,6 +492,7 @@ internal sealed class SuefBoundNaturalLogistics
                         InfrastructureOwner=capital.Owner,CommittedInvestmentMoneyMicro=capital.Money,
                         ExternalTariffMicroPerWholeCargoUnit=_paidRates.GetValueOrDefault((capital.Owner,owner)) };
                 coastAssets.Add(edge,row);
+                if(operationalAccess is not null)coastOwners.Add(access,row.InfrastructureOwner);
                 var quote=new FoundationAquaticPortQuote(access,row.FreePhysicalCostMicroPerWholeCargoUnit,
                     row.NaturalConstructionCostMoneyMicro!.Value,row.CargoMicroAtReferenceLoad);
                 coastStock.Add(new(quote,row.OwnershipKind,row.InfrastructureOwner,
@@ -499,10 +501,9 @@ internal sealed class SuefBoundNaturalLogistics
             var scope=prior.CapturePaidAquaticScope(territory,coastStock,null,banks,
                 _policy.Sensitivity,_policy.RiverReferenceFlow,_policy.RiverReferenceCargo,_policy.SeaLearningCargo,
                 includeCoastalScales:true,boundCoastalAssets:coastAssets);
-            if(access is not null)
+            if(operationalAccess is not null)
             {
-                var coastOwners=coastStock.ToDictionary(s=>s.NaturalQuote.Access,s=>s.Owner);
-                scope.RestrictTerminals(a=>access.Terminal(owner,
+                scope.RestrictTerminals(a=>operationalAccess.Terminal(owner,
                     a.Water.Kind==FoundationAquaticLocationKind.RiverEdge
                         ?activeBanks.TryGetValue(a,out var bank)?bank.Owner:null
                         :coastOwners.GetValueOrDefault(a),a.Land));
