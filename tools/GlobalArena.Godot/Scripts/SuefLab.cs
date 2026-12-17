@@ -2005,7 +2005,7 @@ public partial class SuefLab : Control
             _groundPreview.DrawPolyline(poly.Append(poly[0]).ToArray(),
                 tile.Tile.State.Tile==choice?.Neighbor?gold:new Color("#243743"),2f,true);
         }
-        foreach(var river in DisplayMap.Rivers)
+        foreach(var river in _map.Rivers)
             if(view.Vertices.TryGetValue(river.From,out var a)&&view.Vertices.TryGetValue(river.To,out var b))
                 _groundPreview.DrawLine(Fit(a),Fit(b),new Color("#53c5ef"),1.5f,true);
         if(choice is not null && TryGroundBoundary(view,choice,out var from,out var to))
@@ -2050,7 +2050,7 @@ public partial class SuefLab : Control
             if(tile.Tile.State.Tile==_hoverTile)
                 _canvas.DrawPolyline(outline,Colors.White,2f,true);
         }
-        foreach(var river in _map.Rivers)
+        foreach(var river in DisplayMap.Rivers)
             if(view.Vertices.TryGetValue(river.From,out var from)&&view.Vertices.TryGetValue(river.To,out var to))
                 _canvas.DrawLine(from,to,new Color("#53c5ef"),2.5f,true);
         foreach(var region in view.Regions)
