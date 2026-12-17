@@ -1553,6 +1553,11 @@ public sealed partial class WorldState
                     "Hashed physical transport references a foreign civilization.");
         }
 
+        if(warfare.ConquestTitles.Count!=0 && (worldBinding?.IsSuefWorld!=true ||
+            warfare.ConquestTitles.Any(t=>!civilizationIds.Contains(t.Owner) ||
+                t.Tile.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
+                t.Tile.FineStrategicCellId.Value>t.Tile.FineGoldbergParameters.StrategicCellCount)))
+            throw new InvalidOperationException("Conquest title outside bound physical world or civilization roster.");
         var tacticalUnits=warfare.Units.Where(u=>u.UnitType!=0U || u.Family.HasValue || u.TacticalTile.HasValue || u.Embarkation is not null || u.AirBase.HasValue || u.WaitingTransport is not null || u.AcquisitionMoneyMicro!=0UL || u.IntegrityMicro!=MilitaryUnitRuntimeState.FullIntegrityMicro || !u.IntegrityResidual.IsZero).ToArray();
         if(tacticalUnits.Length!=0 && (worldBinding?.IsSuefWorld!=true ||
             tacticalUnits.Any(u=>u.UnitType==0U || u.Family is not { } f || !SuefIndustrialFamilies.IsMilitary(f) ||
