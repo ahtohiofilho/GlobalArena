@@ -64,7 +64,7 @@ internal static class SuefMilitaryCandidateCatalogue
         },new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:5U,
             combat:new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),
                 useRuntimeDiplomacy:true,infrastructureDamageMicro:250_000U),
-            groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,
+            groundCapacity:WarfareRuntimeState.UnboundedFriendlyCapacity,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,
             environment:new SuefMilitaryEnvironmentPolicy(new[]{
                 new SuefTerrainProtection(SuefTerrainKind.ForestPlain,1_250_000U),
                 new SuefTerrainProtection(SuefTerrainKind.ForestHill,1_500_000U),
