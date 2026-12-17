@@ -14,6 +14,11 @@ public partial class SuefReliefLab : Node3D
     private Label _status=null!;
     private OptionButton _patchChoice=null!,_angleChoice=null!;
     private CheckButton _relief=null!,_showGrid=null!;
+    private OptionButton _styleChoice=null!,_amplitudeChoice=null!;
+    private enum ReliefStyle { Faceted, Smooth, Terraced }
+    private ReliefStyle _style=ReliefStyle.Smooth;
+    private float _amplitude=1.8f;
+    private sealed record Face(Vector3 A,Vector3 B,Vector3 C,Color Tint,Vector3 Normal);
     private StrategicCellId[] _focus=null!;
     private int _patch;
     private float _angle=55f;
@@ -67,7 +72,7 @@ public partial class SuefReliefLab : Node3D
         var layer=new CanvasLayer();AddChild(layer);
         var panel=new PanelContainer{Position=new Vector2(14,14)};layer.AddChild(panel);
         var body=new VBoxContainer();panel.AddChild(body);
-        body.AddChild(new Label{Text="GLOBAL ARENA  /  VISUAL-01"});
+        body.AddChild(new Label{Text="GLOBAL ARENA  /  VISUAL-02"});
         body.AddChild(new Label{Text="Read-only canonical terrain study"});
         _patchChoice=new OptionButton();
         foreach(var title in new[]{"Coast","Mountain","Forest"})_patchChoice.AddItem(title);
@@ -81,6 +86,14 @@ public partial class SuefReliefLab : Node3D
         _relief.Toggled+=enabled=>{_raised=enabled;Build();};
         _showGrid=new CheckButton{Text="Canonical tile edges",ButtonPressed=true};body.AddChild(_showGrid);
         _showGrid.Toggled+=enabled=>_grid.Visible=enabled;
+        _styleChoice=new OptionButton();
+        foreach(var style in Enum.GetValues<ReliefStyle>())_styleChoice.AddItem(style.ToString(),(int)style);
+        _styleChoice.Select((int)_style);body.AddChild(_styleChoice);
+        _styleChoice.ItemSelected+=i=>{_style=(ReliefStyle)i;Build();};
+        _amplitudeChoice=new OptionButton();
+        foreach(var value in new[]{"Relief ×1.0","Relief ×1.8","Relief ×2.5"})_amplitudeChoice.AddItem(value);
+        _amplitudeChoice.Select(1);body.AddChild(_amplitudeChoice);
+        _amplitudeChoice.ItemSelected+=i=>{_amplitude=i==0?1f:i==1?1.8f:2.5f;Build();};
         _status=new Label();body.AddChild(_status);
     }
 
@@ -130,7 +143,7 @@ public partial class SuefReliefLab : Node3D
         Vector3 Place(SphericalPoint3 point,float height)
         {
             var v=V(point);
-            return new(v.Dot(east)/width,_raised?height:0f,-v.Dot(north)/width);
+            return new(v.Dot(east)/width,_raised?height*_amplitude:0f,-v.Dot(north)/width);
         }
         var vertices=new Dictionary<StrategicVertexId,Vector3>();
         foreach(var id in ids.SelectMany(id=>geometry.GetCell(id).BoundaryVertexIds).Distinct())
@@ -146,6 +159,24 @@ public partial class SuefReliefLab : Node3D
         var triangles=new SurfaceTool();triangles.Begin(Mesh.PrimitiveType.Triangles);
         var grid=new SurfaceTool();grid.Begin(Mesh.PrimitiveType.Lines);
         var edges=new HashSet<(StrategicVertexId,StrategicVertexId)>();
+        var faces=new List<Face>();
+        var normals=new Dictionary<Vector3,Vector3>();
+        bool smooth=_raised&&_style==ReliefStyle.Smooth;
+        void Triangle(Vector3 a,Vector3 b,Vector3 c,Color tint)
+        {
+            var weighted=(c-a).Cross(b-a);
+            if(weighted.Y<0){(b,c)=(c,b);weighted=-weighted;}
+            if(weighted.LengthSquared()<1e-12f)throw new InvalidOperationException("Degenerate relief face.");
+            faces.Add(new(a,b,c,tint,weighted.Normalized()));
+            if(smooth)foreach(var v in new[]{a,b,c})
+                normals[v]=normals.GetValueOrDefault(v)+weighted;
+        }
+        Vector3 Ring(Vector3 top,Vector3 border,float radius,float heightFraction)
+        {
+            var v=top.Lerp(border,radius);
+            v.Y=Mathf.Lerp(top.Y,border.Y,heightFraction);
+            return v;
+        }
         _triangles=0;
         foreach(var id in ids.OrderBy(id=>id.Value))
         {
@@ -157,13 +188,23 @@ public partial class SuefReliefLab : Node3D
             {
                 var a=boundary[i];var b=boundary[(i+1)%boundary.Count];
                 var p=vertices[a];var q=vertices[b];
-                // Godot front faces use clockwise winding. Explicit upward
-                // normals also keep lighting independent of polygon order.
-                var normal=(q-top).Cross(p-top).Normalized();
-                if(normal.Y<0){(p,q)=(q,p);normal=-normal;}
-                foreach(var v in new[]{top,p,q})
-                {triangles.SetNormal(normal);triangles.SetColor(Tint(terrain));triangles.AddVertex(v);}
-                _triangles++;
+                var tint=Tint(terrain);
+                if(!_raised||_style==ReliefStyle.Faceted||Height(terrain)==0f)
+                    Triangle(top,p,q,tint);
+                else
+                {
+                    // Continuous shared outer edge. Internal rings are only
+                    // render geometry; no new tile, collision or gameplay.
+                    // Smooth: rounded profile with area-weighted normals.
+                    // Terrace: broad top, steep bevel and outer apron.
+                    float r1=smooth?0.45f:0.62f,r2=smooth?0.78f:0.79f;
+                    float h1=smooth?0.42525f:0.06f,h2=smooth?0.876096f:0.82f;
+                    var p1=Ring(top,p,r1,h1);var q1=Ring(top,q,r1,h1);
+                    var p2=Ring(top,p,r2,h2);var q2=Ring(top,q,r2,h2);
+                    Triangle(top,p1,q1,tint);
+                    Triangle(p1,p2,q2,tint);Triangle(p1,q2,q1,tint);
+                    Triangle(p2,p,q,tint);Triangle(p2,q,q2,tint);
+                }
                 if(edges.Add(a.Value<b.Value?(a,b):(b,a)))
                 {
                     grid.AddVertex(vertices[a]+Vector3.Up*0.008f);
@@ -171,6 +212,13 @@ public partial class SuefReliefLab : Node3D
                 }
             }
         }
+        foreach(var f in faces)
+            foreach(var v in new[]{f.A,f.B,f.C})
+            {
+                triangles.SetNormal(smooth?normals[v].Normalized():f.Normal);
+                triangles.SetColor(f.Tint);triangles.AddVertex(v);
+            }
+        _triangles=faces.Count;
         _terrain.Mesh=triangles.Commit();_grid.Mesh=grid.Commit();
         var riverLines=new SurfaceTool();riverLines.Begin(Mesh.PrimitiveType.Lines);
         int riverCount=0;
@@ -181,7 +229,7 @@ public partial class SuefReliefLab : Node3D
             }
         _rivers.Mesh=riverCount>0?riverLines.Commit():null;
         _tiles=ids.Count;
-        _size=Math.Max(14f,vertices.Values.Max(v=>new Vector2(v.X,v.Z).Length())*2.8f);
+        _size=Math.Max(11f,vertices.Values.Max(v=>new Vector2(v.X,v.Z).Length())*2.25f);
         UpdateCamera();
         if(_terrain.Mesh.GetSurfaceCount()!=1 || _triangles<3*_tiles)
             throw new InvalidOperationException("Incomplete tactical relief geometry.");
@@ -193,7 +241,7 @@ public partial class SuefReliefLab : Node3D
         _camera.Size=_size;
         _camera.Position=new Vector3(0,24f*Mathf.Sin(radians),24f*Mathf.Cos(radians));
         _camera.LookAt(Vector3.Zero,_angle==90f?Vector3.Forward:Vector3.Up);
-        _status.Text=$"G48 | focus {_focus[_patch].Value}\n{_tiles} tiles / {_triangles} triangles\n{_angle:0}° | {(_raised?"relief":"flat")}";
+        _status.Text=$"G48 | focus {_focus[_patch].Value}\n{_tiles} tiles / {_triangles} triangles\n{_angle:0}° | {(_raised?_style.ToString():"flat")} ×{_amplitude:0.0}";
     }
 
     private async void Capture(string path)
@@ -209,19 +257,24 @@ public partial class SuefReliefLab : Node3D
                 if(image.IsEmpty()||image.SavePng(System.IO.Path.Combine(path,name+".png"))!=Error.Ok)
                     throw new InvalidOperationException("Could not capture "+name);
             }
-            // Same exact terrain and framing across the first comparisons.
-            _patch=1;_patchChoice.Select(1);
-            _angle=90;_angleChoice.Select(3);_raised=false;_relief.SetPressedNoSignal(false);Build();await Frame("01_flat_90");
-            _angle=55;_angleChoice.Select(1);UpdateCamera();await Frame("02_flat_55");
-            _raised=true;_relief.SetPressedNoSignal(true);Build();
-            foreach(var angle in new[]{45,55,65})
+            // Match terrain, elevation multiplier, camera and light across
+            // all three geometric styles. No ornamentation confounds.
+            _angle=55;_angleChoice.Select(1);_raised=true;_relief.SetPressedNoSignal(true);
+            _amplitude=1.8f;_amplitudeChoice.Select(1);
+            _showGrid.SetPressedNoSignal(false);_grid.Visible=false;
+            foreach(var patch in new[]{1,2})
             {
-                _angle=angle;_angleChoice.Select(angle==45?0:angle==55?1:2);UpdateCamera();
-                await Frame($"03_relief_{angle}");
+                _patch=patch;_patchChoice.Select(patch);
+                foreach(var style in Enum.GetValues<ReliefStyle>())
+                {
+                    _style=style;_styleChoice.Select((int)style);Build();
+                    await Frame($"{(patch==1?"mountain":"forest")}_{style.ToString().ToLowerInvariant()}");
+                }
             }
-            _angle=55;_angleChoice.Select(1);_patch=0;_patchChoice.Select(0);Build();await Frame("04_coast_55");
-            _patch=2;_patchChoice.Select(2);Build();await Frame("05_forest_55");
-            GD.Print("GA_SUEF_RELIEF_PASS canonical=true modes=flat,relief angles=45,55,65,90 patches=3 frames=7");
+            _patch=0;_patchChoice.Select(0);_style=ReliefStyle.Smooth;_styleChoice.Select(1);Build();
+            await Frame("coast_smooth");
+            _showGrid.SetPressedNoSignal(true);_grid.Visible=true;await Frame("coast_smooth_grid");
+            GD.Print("GA_SUEF_RELIEF_PASS canonical=true styles=faceted,smooth,terraced patches=3 frames=8");
             GetTree().Quit();
         }
         catch(Exception e){Fail(e);}
