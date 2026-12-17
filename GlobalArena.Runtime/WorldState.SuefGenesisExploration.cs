@@ -393,6 +393,13 @@ public sealed partial class WorldState
             if(unit is null || !unit.IsActiveSuefUnit || unit.Owner!=owner || unit.TacticalTile!=origin ||
                 !WarfareRuntimeState.IsGroundFamily(unit.Family) || unit.IsEmbarked || target==origin)
                 throw new InvalidOperationException("Require own active land unit and distinct target.");
+            int effort=KnownMilitaryGroundEffort(owner,origin,target);
+            var moved=unit.WithVerifiedPosition(target,RegionAfterKnownStep(unit.StrategicCellId,target.FineStrategicCellId));
+            return (effort,moved);
+        }
+
+        internal int KnownMilitaryGroundEffort(CivilizationId owner,PhysicalTacticalTileId origin,PhysicalTacticalTileId target)
+        {
             var crossing=KnownLand(owner).Crossings.SingleOrDefault(c=>(c.A==origin && c.B==target)||(c.B==origin && c.A==target));
             if(!crossing.Edge.IsValid)
                 throw new InvalidOperationException("Military movement requires a revealed adjacent land crossing.");
@@ -414,8 +421,7 @@ public sealed partial class WorldState
                     surface.TerrainAt(target.FineStrategicCellId),river?SuefTacticalCrossingKind.River:SuefTacticalCrossingKind.Ordinary);
             }
             if(effort is not >0)throw new InvalidOperationException("Missing positive land crossing effort.");
-            var moved=unit.WithVerifiedPosition(target,RegionAfterKnownStep(unit.StrategicCellId,target.FineStrategicCellId));
-            return (effort.Value,moved);
+            return effort.Value;
         }
 
         internal bool IsKnownMilitaryAirTile(CivilizationId owner,PhysicalTacticalTileId tile)
