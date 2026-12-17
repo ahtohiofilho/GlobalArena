@@ -53,6 +53,35 @@ public sealed class SuefTemporalGroundMovementTests
     }
 
     [Fact]
+    public void FixedDomainsShareTheClockWithoutCrossBandReverseContacts()
+    {
+        MilitaryUnitRuntimeState Sea(ulong id,CivilizationId owner,ulong tile,bool submerged)
+            =>new(new MilitaryUnitId(id),owner,new StrategicCellId(1UL))
+            {UnitType=2U,Family=SuefIndustrialFamily.Naval,TacticalTile=Tile(tile),AcquisitionMoneyMicro=1UL,
+                Embarkation=new SuefMilitaryEmbarkation(Tile(9),1000UL,submerged)};
+        var ship=Sea(1,A,1,false);
+        var sub=Sea(2,B,2,true);
+        var plane=new MilitaryUnitRuntimeState(new MilitaryUnitId(3UL),B,new StrategicCellId(1UL))
+        {UnitType=3U,Family=SuefIndustrialFamily.Aeronautics,TacticalTile=Tile(2),AcquisitionMoneyMicro=1UL,AirBase=Tile(8)};
+        var ground=Unit(4,A,3);
+        var outShip=Leg(ship,1,2,500_000UL);var backShip=Leg(ship,2,1,500_000UL);
+        var dive=Leg(sub,2,1,300_000UL);var fly=Leg(plane,2,1,100_000UL);
+        var move=Leg(ground,3,4,200_000UL);
+        var legs=new[]{outShip,dive,fly,move,backShip};
+        var units=new[]{ship,sub,plane,ground};
+        Assert.Throws<InvalidOperationException>(()=>SuefTemporalGroundMovement.Resolve(units,legs,3,Enemies));
+        var result=SuefTemporalGroundMovement.Resolve(units,legs,3,Enemies,fixedDomains:true);
+        Assert.Empty(result.Contacts);
+        Assert.Equal(new[]{100_000UL,200_000UL,300_000UL,500_000UL,1_000_000UL},result.Arrivals.Select(b=>b.AtMicro));
+        Assert.Equal(new[]{fly,move,dive,outShip,backShip},result.Arrivals.SelectMany(b=>b.Legs));
+        var other=Sea(5,B,2,false);
+        var opposite=Leg(other,2,1,250_000UL);
+        var encounter=SuefTemporalGroundMovement.Resolve(new[]{ship,other,sub},new[]{outShip,opposite,dive},3,Enemies,fixedDomains:true);
+        Assert.Equal(dive,Assert.Single(Assert.Single(encounter.Arrivals).Legs));
+        Assert.Equal(new SuefMilitaryMovementContact(ship.Id,other.Id),Assert.Single(encounter.Contacts));
+    }
+
+    [Fact]
     public void ContactAtAnOriginStopsAUnitStillInTransit()
     {
         var a=Unit(1,A,1);var b=Unit(2,B,2);
