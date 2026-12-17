@@ -450,13 +450,18 @@ internal sealed class SuefBoundNaturalLogistics
         // a destroyed installation as an operating built asset.
         active=active.Where(p=>p.Value.Money>0UL).ToDictionary(p=>p.Key,p=>p.Value);
         activeBanks=activeBanks.Where(p=>p.Value.Money>0UL).ToDictionary(p=>p.Key,p=>p.Value);
+        // Titles are frozen from the accepted opening; a declaration
+        // already verified by the private calendar can close access now.
+        var access=MilitaryUnits?.HostileBorderAccess==true
+            ?new SuefOperationalAccess(_geography,beginning.Warfare.ConquestTitles,state.Diplomacy):null;
         foreach(var owner in state.Civilizations.Civilizations)
         {
             var revealed=session.Knowledge(owner);
             // Exact surface reference and canonical observation comparison
             // are checked by the existing session and prepared providers.
             var territory=new SuefCivilizationTerritorySnapshot(owner,revealed);
-            land.Add(owner,_ground.FreezeActivatedTerritory(revealed,owner,active,_groundRates));
+            land.Add(owner,_ground.FreezeActivatedTerritory(revealed,owner,active,_groundRates,
+                access is null?null:(edge,assetOwner)=>access.Allows(owner,assetOwner,new[]{edge.A,edge.B})));
             // Keep natural coverage own-only. Paid built eligibility is
             // separate, directional and frozen for the entire session.
             var builtOwners=PaidTerminalGrants.Where(g=>g.Seller==owner).Select(g=>g.Owner).Append(owner);
@@ -491,9 +496,18 @@ internal sealed class SuefBoundNaturalLogistics
                 coastStock.Add(new(quote,row.OwnershipKind,row.InfrastructureOwner,
                     row.CommittedInvestmentMoneyMicro.GetValueOrDefault()));
             }
-            aquatic.Add(owner,prior.CapturePaidAquaticScope(territory,coastStock,null,banks,
+            var scope=prior.CapturePaidAquaticScope(territory,coastStock,null,banks,
                 _policy.Sensitivity,_policy.RiverReferenceFlow,_policy.RiverReferenceCargo,_policy.SeaLearningCargo,
-                includeCoastalScales:true,boundCoastalAssets:coastAssets));
+                includeCoastalScales:true,boundCoastalAssets:coastAssets);
+            if(access is not null)
+            {
+                var coastOwners=coastStock.ToDictionary(s=>s.NaturalQuote.Access,s=>s.Owner);
+                scope.RestrictTerminals(a=>access.Terminal(owner,
+                    a.Water.Kind==FoundationAquaticLocationKind.RiverEdge
+                        ?activeBanks.TryGetValue(a,out var bank)?bank.Owner:null
+                        :coastOwners.GetValueOrDefault(a),a.Land));
+            }
+            aquatic.Add(owner,scope);
         }
         if (!ReferenceEquals(state,session.Current))
             throw new InvalidOperationException("Session changed during logistics capture.");
