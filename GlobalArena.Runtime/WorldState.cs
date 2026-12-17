@@ -1573,7 +1573,7 @@ public sealed partial class WorldState
                 u.IntegrityMicro>MilitaryUnitRuntimeState.FullIntegrityMicro || u.IntegrityResidual.Sign<0 ||
                 (u.IntegrityMicro==0UL && !u.IntegrityResidual.IsZero)) ||
             tacticalUnits.Where(u=>u.IsActiveSuefUnit).GroupBy(u=>u.TacticalTile)
-                .Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,WarfareRuntimeState.MaxExperimentalGroundCapacity))))
+                .Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,WarfareRuntimeState.UnboundedFriendlyCapacity))))
             throw new InvalidOperationException("Invalid independent SUEF military unit.");
         foreach(var a in treasury.Accounts)
             if(a.TotalSuefMilitaryPurchaseDebitsScaled!=tacticalUnits.Where(u=>u.Owner==a.Civilization)
