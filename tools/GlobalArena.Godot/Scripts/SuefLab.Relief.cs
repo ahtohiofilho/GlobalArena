@@ -230,7 +230,8 @@ public partial class SuefLab
                     throw new InvalidOperationException("Relief player capture failed.");
             }
             for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
-            var before=_state;var center=_navigation.Center(NorthAxis);
+            var before=_player.Snapshot();var opening=_player.CaptureContinuation();
+            var center=_navigation.Center(NorthAxis);
             var known=_map.Tiles.Select(t=>t.State.Tile).ToHashSet();
             await Capture("01_flat");
             _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.V});
@@ -254,10 +255,32 @@ public partial class SuefLab
             await Capture("04_relief_return");
             _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.V});
             var after=_player.Snapshot();
-            if(ReliefActive||after.Turn!=before.Turn||after.CashScaled!=before.CashScaled||
-                !after.Tiles.SequenceEqual(before.Tiles)||!after.Workers.SequenceEqual(before.Workers)||
-                !after.PendingMoves.SequenceEqual(before.PendingMoves))
-                throw new InvalidOperationException("Presentation changed player authority.");
+            var continuation=_player.CaptureContinuation();
+            // Snapshot allocates fresh read-only mineral lists. Record
+            // equality alone would compare those collection references,
+            // even when all disclosed values are exactly unchanged.
+            static bool SameTile(SuefPlayerTile a,SuefPlayerTile b)
+                =>(a with {LocalMinerals=null})==(b with {LocalMinerals=null}) &&
+                    (a.LocalMinerals is null?b.LocalMinerals is null:
+                        b.LocalMinerals is not null&&a.LocalMinerals.SequenceEqual(b.LocalMinerals));
+            if(ReliefActive)throw new InvalidOperationException("Flat mode was not restored.");
+            if(continuation.OpeningHash!=opening.OpeningHash || after.Owner!=before.Owner ||
+                after.Turn!=before.Turn || after.CashScaled!=before.CashScaled ||
+                !after.Workers.SequenceEqual(before.Workers))
+                throw new InvalidOperationException("Presentation changed the accepted opening or own workers.");
+            if(after.Tiles.Count!=before.Tiles.Count ||
+                !after.Tiles.Zip(before.Tiles,SameTile).All(equal=>equal))
+                throw new InvalidOperationException("Presentation changed disclosed tile values.");
+            if(continuation.PendingPurchases!=opening.PendingPurchases ||
+                !after.PendingMoves.SequenceEqual(before.PendingMoves) ||
+                !after.PendingProduction.SequenceEqual(before.PendingProduction) ||
+                !after.PendingProductiveFunding.SequenceEqual(before.PendingProductiveFunding) ||
+                !after.PendingProductiveWork.SequenceEqual(before.PendingProductiveWork) ||
+                !after.PendingGroundFunding.SequenceEqual(before.PendingGroundFunding) ||
+                !after.PendingGroundWork.SequenceEqual(before.PendingGroundWork) ||
+                !after.PendingElectricalFunding.SequenceEqual(before.PendingElectricalFunding) ||
+                !after.PendingElectricalWork.SequenceEqual(before.PendingElectricalWork))
+                throw new InvalidOperationException("Presentation changed pending intentions.");
             await Capture("05_flat_return");
             GD.Print("GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=5");
             GetTree().Quit();
