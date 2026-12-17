@@ -5,7 +5,8 @@ namespace GlobalArena.Simulation.Foundation;
 
 // Derived, not player-supplied timing. As with workers, a crossing is
 // attributed to its departure procurement node until actual arrival.
-internal sealed record SuefMilitaryTimedPosition(PhysicalTacticalTileId Node,StrategicCellId Province);
+internal sealed record SuefMilitaryRemotePosition(PhysicalTacticalTileId Tile,bool Air);
+internal sealed record SuefMilitaryTimedPosition(PhysicalTacticalTileId Node,StrategicCellId Province,SuefMilitaryRemotePosition? Remote=null);
 internal sealed record SuefMilitaryTimedArrival(SuefMilitaryTimedPosition Position,ulong DurationMicro);
 internal sealed record SuefMilitaryPresenceSlice(SuefMilitaryTimedPosition Position,ulong StartMicro,ulong DurationMicro);
 
@@ -46,11 +47,11 @@ internal static class SuefMilitaryPresenceCalendar
             cursor+=slice.DurationMicro;
             ulong next=checked((ulong)((UInt128)demand.DemandMicro*cursor/Whole));
             if(next>allocated)rows.Add(demand with {Node=slice.Position.Node,Province=slice.Position.Province,
-                DemandMicro=next-allocated});
+                DemandMicro=next-allocated,Remote=slice.Position.Remote});
             allocated=next;
         }
         if(cursor!=Whole)throw new InvalidOperationException("Military presence must cover the full turn.");
-        return Array.AsReadOnly(rows.GroupBy(r=>(r.Node,r.Province))
+        return Array.AsReadOnly(rows.GroupBy(r=>(r.Node,r.Province,r.Remote))
             .Select(g=>g.First() with {DemandMicro=g.Aggregate(0UL,(sum,r)=>checked(sum+r.DemandMicro))}).ToArray());
     }
 }

@@ -310,17 +310,23 @@ internal sealed class SuefFirstEconomicPublication
             }
             if(effectiveProvider.MilitaryUnits.GroundRangeEnabled)
                 SuefMilitaryCombatPolicy.WriteOrders(writer,witness.MilitaryRetaliations);
+            void Remote(SuefMilitaryUnitDemand d)
+            {
+                if(effectiveProvider.MilitaryUnits.Supply?.TemporalSupply!=true)return;
+                writer.Write(d.Remote is not null);
+                if(d.Remote is { } r){writer.Write(r.Tile.FineStrategicCellId.Value);writer.Write(r.Air);}
+            }
             writer.Write(witness.MilitaryDemand.Count);
             foreach(var d in witness.MilitaryDemand)
             {writer.Write(d.Unit.Value);writer.Write(d.Owner.Value);writer.Write(d.Node.FineStrategicCellId.Value);
-                writer.Write(d.Province.Value);writer.Write(d.Item.Value);writer.Write(d.DemandMicro);}
+                writer.Write(d.Province.Value);writer.Write(d.Item.Value);writer.Write(d.DemandMicro);Remote(d);}
             if(effectiveProvider.MilitaryUnits.Supply?.SettleSeaFreight==true)
             {
                 writer.Write(witness.MilitaryLastLeg.Count);
                 foreach(var r in witness.MilitaryLastLeg)
                 {
                     var d=r.Need;writer.Write(d.Unit.Value);writer.Write(d.Owner.Value);writer.Write(d.Node.FineStrategicCellId.Value);
-                    writer.Write(d.Province.Value);writer.Write(d.Item.Value);writer.Write(d.DemandMicro);writer.Write(r.Hops);writer.Write(r.Air);
+                    writer.Write(d.Province.Value);writer.Write(d.Item.Value);writer.Write(d.DemandMicro);Remote(d);writer.Write(r.Hops);writer.Write(r.Air);
                     writer.Write(r.Port is not null);
                     if(r.Port is { } p){writer.Write(p.Edge.FineStrategicEdgeId.Value);writer.Write(p.Capital);}
                     if(effectiveProvider.MilitaryUnits.Supply.SharedSeaHistory)
@@ -335,7 +341,7 @@ internal sealed class SuefFirstEconomicPublication
                 writer.Write(witness.UnreachableMilitaryDemand.Count);
                 foreach(var d in witness.UnreachableMilitaryDemand)
                 {writer.Write(d.Unit.Value);writer.Write(d.Owner.Value);writer.Write(d.Node.FineStrategicCellId.Value);
-                    writer.Write(d.Province.Value);writer.Write(d.Item.Value);writer.Write(d.DemandMicro);}
+                    writer.Write(d.Province.Value);writer.Write(d.Item.Value);writer.Write(d.DemandMicro);Remote(d);}
             }
         }
         writer.Flush();

@@ -31,6 +31,27 @@ public sealed class SuefMilitaryPresenceCalendarTests
     }
 
     [Fact]
+    public void LocalAndRemotePresenceAtSameAnchorPreserveDistinctClaims()
+    {
+        var port=At(1);
+        var sea=port with {Remote=new SuefMilitaryRemotePosition(At(2).Node,false)};
+        var farther=port with {Remote=new SuefMilitaryRemotePosition(At(3).Node,false)};
+        var timeline=SuefMilitaryPresenceCalendar.Build(port,new[]{
+            new SuefMilitaryTimedArrival(sea,250_000UL),
+            new SuefMilitaryTimedArrival(farther,250_000UL),
+            new SuefMilitaryTimedArrival(port,250_000UL)});
+        var rows=SuefMilitaryPresenceCalendar.Attribute(Need(100UL),timeline);
+        Assert.Equal(3,rows.Count);
+        Assert.Equal(50UL,Assert.Single(rows,r=>r.Remote is null).DemandMicro);
+        Assert.Equal(25UL,Assert.Single(rows,r=>r.Remote==sea.Remote).DemandMicro);
+        Assert.Equal(25UL,Assert.Single(rows,r=>r.Remote==farther.Remote).DemandMicro);
+        Assert.Equal(100UL,Assert.Single(SuefRealizedMaintenance.PhysicalMilitaryClaims(rows)).DemandMicro);
+        var unreachable=rows.Where(r=>r.Remote==farther.Remote).ToArray();
+        var admitted=SuefMilitarySupplyPolicy.AdmittedClaims(rows,unreachable);
+        Assert.Equal(75UL,Assert.Single(SuefRealizedMaintenance.PhysicalMilitaryClaims(admitted)).DemandMicro);
+    }
+
+    [Fact]
     public void RevisitsAndSharedProvincialBoundariesDoNotDuplicatePhysicalMaintenance()
     {
         var timeline=SuefMilitaryPresenceCalendar.Build(At(1),new[]{

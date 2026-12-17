@@ -163,15 +163,18 @@ internal sealed class SuefPhysicalCalendar
             fork.ResolveVerifiedWaitingTransportInterception(interceptors);
         }
         var supplyPolicy=fundingProvider?.MilitaryUnits?.Supply;
-        var access=supplyPolicy?.NativeProcurement==true
+        var temporal=supplyPolicy?.TemporalSupply==true
+            ?supplyPolicy.TemporalClaims(beginning,fundingProvider!.Geography,fundingProvider.MilitaryUnits!,militaryDemand,declaredDiplomacy)
+            :((IReadOnlyList<SuefMilitaryUnitDemand> Unreachable,IReadOnlyList<SuefMilitarySupplyPolicy.LastLegClaim> LastLeg)?)null;
+        var access=supplyPolicy?.NativeProcurement==true && temporal is null
             ?supplyPolicy.Project(beginning,fundingProvider!.Geography,fundingProvider.MilitaryUnits!,declaredDiplomacy):null;
-        var unreachable=access is not null
+        var unreachable=temporal?.Unreachable??(access is not null
             ?SuefMilitarySupplyPolicy.UnreachableClaims(militaryDemand,access)
-            :Array.Empty<SuefMilitaryUnitDemand>();
+            :Array.Empty<SuefMilitaryUnitDemand>());
         var admittedMilitary=SuefMilitarySupplyPolicy.AdmittedClaims(militaryDemand,unreachable);
-        var lastLeg=supplyPolicy?.LastLegWork==true && access is not null
+        var lastLeg=temporal?.LastLeg??(supplyPolicy?.LastLegWork==true && access is not null
             ?SuefMilitarySupplyPolicy.RequestedLastLeg(admittedMilitary,access)
-            :Array.Empty<SuefMilitarySupplyPolicy.LastLegClaim>();
+            :Array.Empty<SuefMilitarySupplyPolicy.LastLegClaim>());
         installed=SuefMilitaryUnitPolicy.MergeCargo(installed,admittedMilitary);
         // Fund at time zero from opening cash, before any production or
         // movement. Failed batches remain private and are discarded.

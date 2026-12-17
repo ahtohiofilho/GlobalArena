@@ -11,7 +11,7 @@ internal sealed record SuefMilitaryUnitDefinition(uint Id,SuefIndustrialFamily F
 internal sealed record SuefMilitaryPurchaseOrder(CivilizationId Owner,PhysicalTacticalTileId Node,StrategicCellId Province,uint Type);
 internal sealed record SuefMilitaryMoveOrder(CivilizationId Owner,MilitaryUnitId Unit,PhysicalTacticalTileId Origin,PhysicalTacticalTileId Target);
 internal sealed record SuefMilitaryUnitDemand(MilitaryUnitId Unit,CivilizationId Owner,PhysicalTacticalTileId Node,
-    StrategicCellId Province,CommodityId Item,ulong DemandMicro);
+    StrategicCellId Province,CommodityId Item,ulong DemandMicro,SuefMilitaryRemotePosition? Remote=null);
 
 // Trusted parameterized catalogue. No default game unit, balance, or worker conversion.
 internal sealed class SuefMilitaryUnitPolicy
@@ -230,6 +230,9 @@ internal sealed class SuefMilitaryUnitPolicy
     // Opening unit demand retains one physical destination and exactly one
     // administrative province even when the tile belongs to multiple boards.
     // The same immutable opening rows drive native demand and receipt attribution.
+    private SuefMilitaryTimedPosition TimedPosition(MilitaryUnitRuntimeState u)=>new(u.SupplyTile,u.StrategicCellId,
+        Supply?.TemporalSupply==true && (u.IsAir || u.IsAtSea)?new SuefMilitaryRemotePosition(u.TacticalTile!.Value,u.IsAir):null);
+
     internal IReadOnlyList<SuefMilitaryUnitDemand> Project(WorldState opening)
     {
         var active=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToArray();
@@ -243,7 +246,7 @@ internal sealed class SuefMilitaryUnitPolicy
         {
             var type=DefinitionFor(u);
             return type.Needs.Select(n=>new SuefMilitaryUnitDemand(u.Id,u.Owner,u.SupplyTile,
-                u.StrategicCellId,n.Item,n.PerTurnMicro));
+                u.StrategicCellId,n.Item,n.PerTurnMicro,TimedPosition(u).Remote));
         }).ToArray());
     }
 
@@ -470,7 +473,7 @@ internal sealed class SuefMilitaryUnitPolicy
             {
                 var u=moved[i];
                 if(!arrivals.TryGetValue(u.Id,out var history))arrivals.Add(u.Id,history=new());
-                history.Add(new(new(u.SupplyTile,u.StrategicCellId),batch.Legs[i].DurationMicro));
+                history.Add(new(TimedPosition(u),batch.Legs[i].DurationMicro));
             }
         }
         // Only a leg whose arrival was actually reached and contested can
@@ -481,7 +484,7 @@ internal sealed class SuefMilitaryUnitPolicy
                 .Where(o=>!units[o.Unit].IsAtSea && !units[o.Unit].IsAir)
                 .Select(o=>fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target).Moved).ToArray());
         var timelines=arrivals.ToDictionary(p=>p.Key,p=>SuefMilitaryPresenceCalendar.Build(
-            new(units[p.Key].SupplyTile,units[p.Key].StrategicCellId),p.Value));
+            TimedPosition(units[p.Key]),p.Value));
         return Array.AsReadOnly(Project(opening).SelectMany(d=>timelines.TryGetValue(d.Unit,out var timeline)
             ?SuefMilitaryPresenceCalendar.Attribute(d,timeline):new[]{d}).ToArray());
     }
@@ -504,7 +507,7 @@ internal sealed class SuefMilitaryUnitPolicy
             .ToDictionary(c=>(c.From,c.To),c=>c.Edge);
         var capital=SuefMilitaryEnvironmentPolicy.OwnGroundCapital(opening);
         uint speed=GroundSpeedFor(unit);
-        var initial=new SuefMilitaryTimedPosition(unit.SupplyTile,unit.StrategicCellId);
+        var initial=TimedPosition(unit);
         var arrivals=new List<SuefMilitaryTimedArrival>();
         ulong elapsed=0;
         foreach(var order in orders)
@@ -522,7 +525,7 @@ internal sealed class SuefMilitaryUnitPolicy
             elapsed+=duration;
             fork.PublishVerifiedMilitaryMoves(new[]{step.Moved},GroundCapacity);
             unit=step.Moved;
-            arrivals.Add(new(new(unit.SupplyTile,unit.StrategicCellId),duration));
+            arrivals.Add(new(TimedPosition(unit),duration));
         }
         var timeline=SuefMilitaryPresenceCalendar.Build(initial,arrivals);
         return Array.AsReadOnly(Project(opening).SelectMany(d=>d.Unit==unit.Id
@@ -536,9 +539,11 @@ internal sealed class SuefMilitaryUnitPolicy
         foreach(var d in Project(opening))
         {
             if(!moved.TryGetValue(d.Unit,out var step)){rows.Add(d);continue;}
-            if(step.Unit.SupplyTile==d.Node && step.Unit.StrategicCellId==d.Province){rows.Add(d);continue;}
-            var timeline=SuefMilitaryPresenceCalendar.Build(new(d.Node,d.Province),new[]{
-                new SuefMilitaryTimedArrival(new(step.Unit.SupplyTile,step.Unit.StrategicCellId),step.Duration)});
+            var initial=new SuefMilitaryTimedPosition(d.Node,d.Province,d.Remote);
+            var arrival=TimedPosition(step.Unit);
+            if(arrival==initial){rows.Add(d);continue;}
+            var timeline=SuefMilitaryPresenceCalendar.Build(initial,new[]{
+                new SuefMilitaryTimedArrival(arrival,step.Duration)});
             rows.AddRange(SuefMilitaryPresenceCalendar.Attribute(d,timeline));
         }
         return rows.AsReadOnly();
