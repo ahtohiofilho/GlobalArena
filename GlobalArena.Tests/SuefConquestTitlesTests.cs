@@ -37,6 +37,27 @@ public sealed class SuefConquestTitlesTests
     }
 
     [Fact]
+    public void TerritorialTitleFollowsCompletedLandArrivalWithoutClosingGarrison()
+    {
+        var diplomacy=BaselineDiplomacyRuntimeState.Empty.WithRelation(A,B,BaselineDiplomacyRelationKind.Enemy)
+            .WithRelation(B,C,BaselineDiplomacyRelationKind.Enemy);
+        var civilian=new[]{new SuefConquestTitle(Tile(1),B),new SuefConquestTitle(Tile(2),C)};
+        var arrivals=new[]{new SuefConquestTitle(Tile(1),A),new SuefConquestTitle(Tile(2),A),
+            new SuefConquestTitle(Tile(3),A),new SuefConquestTitle(Tile(4),A)};
+        var titles=SuefConquestTitles.ResolveTerritory(Array.Empty<SuefConquestTitle>(),civilian,arrivals,
+            Array.Empty<MilitaryUnitRuntimeState>(),diplomacy,t=>t!=Tile(4),_=>Array.Empty<CivilizationId>());
+        Assert.Equal(new[]{new SuefConquestTitle(Tile(1),A),new SuefConquestTitle(Tile(2),C),
+            new SuefConquestTitle(Tile(3),A)},titles.ToArray());
+        var recaptured=SuefConquestTitles.ResolveTerritory(titles,Array.Empty<SuefConquestTitle>(),
+            new[]{new SuefConquestTitle(Tile(1),B),new SuefConquestTitle(Tile(1),A)},
+            Array.Empty<MilitaryUnitRuntimeState>(),diplomacy,_=>true,_=>Array.Empty<CivilizationId>());
+        Assert.Equal(titles.ToArray(),recaptured.ToArray());
+        var neutral=SuefConquestTitles.ResolveTerritory(titles,new[]{new SuefConquestTitle(Tile(1),C)},
+            Array.Empty<SuefConquestTitle>(),new[]{Unit(1,C,1)},diplomacy,_=>true,_=>Array.Empty<CivilizationId>());
+        Assert.Equal(titles.ToArray(),neutral.ToArray());
+    }
+
+    [Fact]
     public void TitlesAreCanonicalAndSurviveUnitReplacement()
     {
         var a=Unit(1,A,1);
