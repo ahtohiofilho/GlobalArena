@@ -53,7 +53,8 @@ internal sealed class SuefEconomicCycle
         SuefEconomicCyclePolicy policy,SuefAquaticResourceScope.Shared scope,
         IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight> land,
         FoundationPhysicalCommodityMarketInputs market,IReadOnlyDictionary<CivilizationId,uint> taxes,
-        IEnumerable<CivilizationId> civilizations,ulong expectedProductionMicro)
+        IEnumerable<CivilizationId> civilizations,ulong expectedProductionMicro,
+        SuefBoundNaturalLogistics? provider=null,IReadOnlyList<SuefMilitarySupplyPolicy.LastLegClaim>? lastLeg=null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(scope);
@@ -66,7 +67,9 @@ internal sealed class SuefEconomicCycle
         var opening=scope.Freeze(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,
             prior,policy.PenaltyMicro);
         var result=SuefEconomicClose.Evaluate(opening,market,policy.Cargo,taxes,civilizations,
-            expectedProductionMicro,policy.CongestionRelaxation,policy.LearningRelaxation);
+            expectedProductionMicro,policy.CongestionRelaxation,policy.LearningRelaxation,
+            provider?.MilitaryUnits?.Supply?.SharedSeaHistory==true
+                ?(f,a)=>SuefMilitarySeaFreight.ReadShared(f,market,a,provider,policy,lastLeg??throw new InvalidOperationException("Missing military last leg.")):null);
         return new(ordinal,policy,result);
     }
 }

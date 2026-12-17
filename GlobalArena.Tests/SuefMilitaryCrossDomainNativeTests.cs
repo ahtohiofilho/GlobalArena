@@ -79,7 +79,7 @@ public sealed class SuefMilitaryCrossDomainNativeTests
             coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U),persistentEmbarkation:true,
             surfaceNavalEnabled:true,submarineEnabled:true,airEnabled:true,
             detection:new SuefMilitaryDetectionPolicy(new[]{4U}),militaryExploration:true,
-            supply:nativeProcurement?SuefMilitarySupplyPolicy.Native(lastLegWork:true,settleSeaFreight:true):new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U),retainTemporaryTransport:true);
+            supply:nativeProcurement?SuefMilitarySupplyPolicy.Native(lastLegWork:true,settleSeaFreight:true,sharedSeaHistory:true):new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U),retainTemporaryTransport:true);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -139,10 +139,14 @@ public sealed class SuefMilitaryCrossDomainNativeTests
             Assert.False(leg.Air);Assert.Equal(1U,leg.Hops);
             Assert.Equal((UInt128)leg.Need.DemandMicro,leg.CargoHopMicro);
             Assert.Equal(edgeA,leg.Port!.Edge);
+            Assert.Equal(seaA,Assert.Single(leg.Path!.Water));
             var raw=battle.Maintenance!.Buckets.SelectMany(x=>x.Shares).Single(s=>s.Asset.MilitaryUnit==sub.Id);
             var freight=Assert.Single(battle.Maintenance.MilitarySeaFreight,r=>r.Unit==sub.Id);
             Assert.Equal(SuefMilitarySeaFreight.ReceivedGoods(leg.Need.DemandMicro,raw),freight.GoodsMicro);
             Assert.True(freight.BurdenScaled>0);
+            Assert.Equal(leg.Path,freight.Path);
+            var portKey=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,landA.FineStrategicCellId.Value,seaA.FineStrategicCellId.Value);
+            Assert.True(battle.Witness.History.ReadResiduals().ContainsKey(FoundationUniversalUseConsolidationPreview.Finite(portKey)));
             Assert.Equal(battle.Maintenance.MilitarySeaFreight.ToArray(),replayBattle.Maintenance!.MilitarySeaFreight.ToArray());
             var fulfilled=Assert.Single(battle.Sustainability!.Materials,m=>m.Asset.MilitaryUnit==sub.Id);
             Assert.Equal(raw.MaintainedNumerator*fulfilled.Denominator,

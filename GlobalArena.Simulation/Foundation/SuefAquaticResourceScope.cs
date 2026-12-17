@@ -648,7 +648,7 @@ internal sealed class SuefAquaticResourceScope
 
         internal History Next(Opening opening,string cargoUnitCode,
             IReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>> deliveries,
-            uint congestionRelaxation,uint learningRelaxation)
+            uint congestionRelaxation,uint learningRelaxation,IReadOnlyList<SuefMilitarySeaFreight.Charge>? militaryFreight=null)
         {
             ArgumentNullException.ThrowIfNull(opening);
             ArgumentNullException.ThrowIfNull(deliveries);
@@ -686,6 +686,26 @@ internal sealed class SuefAquaticResourceScope
                         var key=FoundationUniversalUseConsolidationPreview.Finite(resource);
                         observed[key]=checked(observed.GetValueOrDefault(key)+row.CargoMicro);
                     }
+                }
+            }
+            // Remote military receipts use the same finite port and
+            // open-sea learning keys, once per actual cargo traversal.
+            foreach(var row in militaryFreight??Array.Empty<SuefMilitarySeaFreight.Charge>())
+            {
+                if(row.CargoMicro==0UL)continue;
+                var scope=_scopes[row.Owner];
+                var path=row.Path??throw new InvalidOperationException("Missing verified sea path.");
+                var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,
+                    row.Anchor.FineStrategicCellId.Value,path.Water[0].FineStrategicCellId.Value);
+                var portKey=FoundationUniversalUseConsolidationPreview.Finite(resource);
+                if(!scope._profiles.ContainsKey(resource) || !scope._references.ContainsKey(portKey))
+                    throw new InvalidOperationException("Military port is outside shared physical scope.");
+                loads[resource]=checked(loads.GetValueOrDefault(resource)+row.CargoMicro);
+                observed[portKey]=checked(observed.GetValueOrDefault(portKey)+row.CargoMicro);
+                foreach(var key in SuefMilitarySeaFreight.SeaKeys(path))
+                {
+                    if(!scope._references.ContainsKey(key))throw new InvalidOperationException("Military sea crossing is outside shared physical scope.");
+                    observed[key]=checked(observed.GetValueOrDefault(key)+row.CargoMicro);
                 }
             }
             // The inactive part of prior history has no admissible load,
