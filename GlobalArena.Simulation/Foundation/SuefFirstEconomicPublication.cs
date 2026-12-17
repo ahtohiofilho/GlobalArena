@@ -175,7 +175,7 @@ internal sealed class SuefFirstEconomicPublication
         if(verified.EffectiveProvider.MilitaryUnits is {PersistentConquest:true} conquest)
         {
             if(conquest.CaptureWorkers)settledOwners=ending.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner);
-            state=state.PublishVerifiedSuefConquests(verified.EffectiveProvider.Geography,conquest.CaptureWorkers);
+            state=state.PublishVerifiedSuefConquests(verified.EffectiveProvider.Geography,conquest.CaptureWorkers,conquest.CaptureIndustry);
         }
         var publication=new SuefFirstEconomicPublication(state,verified.Witness,verified.Economic,
             maintenance,sustainability,verified.Physical.InstalledDemand){SettledWorkerOwners=settledOwners};
