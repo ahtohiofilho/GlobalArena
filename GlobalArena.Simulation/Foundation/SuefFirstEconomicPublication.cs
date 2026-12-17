@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using GlobalArena.Runtime;
+using GlobalArena.World;
 using Session = GlobalArena.Runtime.WorldState.SuefGenesisExploration;
 
 namespace GlobalArena.Simulation.Foundation;
