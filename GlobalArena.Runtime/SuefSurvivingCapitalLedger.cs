@@ -92,6 +92,15 @@ internal sealed class SuefSurvivingCapitalLedger
         return rows.SequenceEqual(Entries)?this:new(SourceCycle,ResidualDenominator,rows);
     }
 
+    internal SuefSurvivingCapitalLedger AfterEdgeConquest(
+        IReadOnlyDictionary<(PhysicalTacticalEdgeId Edge,StrategicCellId? Bank),CivilizationId> transfers)
+    {
+        if(transfers.Count==0)return this;
+        var rows=Entries.Select(e=>e.Asset.Edge is { } edge && transfers.TryGetValue((edge,e.Asset.RiverBank),out var owner)
+            ?e with {Asset=e.Asset with {Owner=owner}}:e).ToArray();
+        return rows.SequenceEqual(Entries)?this:new(SourceCycle,ResidualDenominator,rows);
+    }
+
     // Attach an independently verified additional loss to the same close.
     // Use opening gross stock, never this cycle's new commissioning.
     // Existing material loss and historical cost remain intact.
