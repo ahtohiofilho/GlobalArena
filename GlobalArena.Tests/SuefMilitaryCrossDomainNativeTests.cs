@@ -1,0 +1,157 @@
+using GlobalArena.Runtime;
+using GlobalArena.Simulation;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefMilitaryCrossDomainNativeTests
+{
+    [Fact]
+    public void OpposingCivilizationsConcealInterceptBlockSupplyAndEngageAcrossBands()
+    {
+        var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
+        var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),template.World,2);
+        config=config with {Rules=config.Rules with {
+            Production=config.Rules.Production with {CropYieldMicro=25_000_000UL},
+            FounderMinimumCropOutputMicro=2_000_000UL}};
+        var game=config.Start();var rules=config.Rules;
+        var owners=config.Roster.Civilizations.OrderBy(o=>o.Value).ToArray();
+        var a=owners[0];var b=owners[1];
+        var founder=game.Session.Current.Workers.Workers.First(w=>w.Owner==a);
+        var primary=game.Session.CurrentProvider.PrimaryProduction!;
+        var surface=game.Geography.Surface;var topology=surface.Source.World.PhysicalTopology;
+        PhysicalTacticalTileId Tile(StrategicCellId id)=>new(topology.Parameters,id);
+        IReadOnlyList<StrategicCellId> Neighbors(StrategicCellId id)=>topology.Cells[checked((int)id.Value-1)].AdjacentCellIds;
+        bool Ocean(StrategicCellId id)=>surface.SurfaceAt(id)==FoundationFineSurfaceKind.OpenWater && !surface.IsProposedLake(id);
+        CommodityId? Crop(StrategicCellId id)=>Enumerable.Range(3,6).Select(i=>new CommodityId((uint)i))
+            .Where(c=>primary.Quote(Tile(id),PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput>2_000_000UL)
+            .Select(c=>(CommodityId?)c).FirstOrDefault();
+        var coast=(from sea in topology.Cells
+            where Ocean(sea.Id)
+            from other in sea.AdjacentCellIds
+            where Ocean(other)
+            from left in sea.AdjacentCellIds
+            where surface.SurfaceAt(left)==FoundationFineSurfaceKind.Land && !Neighbors(other).Contains(left)
+            from right in Neighbors(other)
+            where surface.SurfaceAt(right)==FoundationFineSurfaceKind.Land && right!=left && !Neighbors(sea.Id).Contains(right)
+            let lc=Crop(left)
+            let rc=Crop(right)
+            where lc.HasValue && rc.HasValue
+            select (Left:left,Right:right,SeaA:sea.Id,SeaB:other,CropA:lc!.Value,CropB:rc!.Value)).First();
+        var landA=Tile(coast.Left);var landB=Tile(coast.Right);
+        var seaA=Tile(coast.SeaA);var seaB=Tile(coast.SeaB);
+        StrategicCellId Province(PhysicalTacticalTileId t)=>game.Geography.Boards.OrderBy(p=>p.Key.Value)
+            .First(p=>p.Value.Contains(t.FineStrategicCellId)).Key;
+        PhysicalWorkerRuntimeRecord Worker(ulong id,CivilizationId owner,PhysicalTacticalTileId tile,CommodityId item)
+            =>new(new PhysicalWorkerId(id),owner,Province(tile),item,primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput,
+                PhysicalWorkerActivity.Producing,founder.DemandMultiplierMicro,tile,PhysicalWorkerOccupation.Agriculture,tile);
+        var workers=new[]{Worker(1,a,landA,coast.CropA),Worker(2,a,landA,coast.CropA),
+            Worker(3,b,landB,coast.CropB),Worker(4,b,landB,coast.CropB)};
+        var genesis=WorldState.SuefGenesisExploration.Create(game.Geography,config.Roster,
+            new PhysicalWorkerRuntimeState(workers,true,true),rules.Nutrition);
+        PhysicalTacticalEdgeId Edge(PhysicalTacticalTileId land,PhysicalTacticalTileId water)
+            =>new(topology.Parameters,topology.Cells[checked((int)land.FineStrategicCellId.Value-1)].IncidentEdgeIds
+                .Single(e=>topology.Edges[checked((int)e.Value-1)].IncidentCellIds.Contains(water.FineStrategicCellId)));
+        var edgeA=Edge(landA,seaA);var edgeB=Edge(landB,seaB);
+        var loss=rules.CapitalLossPolicy!;
+        var territorial=new FoundationTerritorialProjection(FoundationTerritorialProductionPolicy.SurfaceCandidate(),6_000_000UL,topology.Parameters);
+        var energy=new SuefElectricalPolicy(topology.Parameters,
+            Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new FoundationGeneratorReference(f,1UL,1000UL,2UL)),
+            new FoundationElectricalLineReference(1UL,1000UL,2UL,500_000U),1000UL,4,16L);
+        var maintenance=new SuefIndustrialMaintenancePolicy(SuefIndustrialFamilies.Military.Select(f=>
+            new SuefIndustrialMaintenanceCoefficient(f,new CommodityId(1U),1_000_000UL)));
+        var effects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),
+            new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),maintenanceOnly:true);
+        SuefMilitaryUnitDefinition Type(uint id,SuefIndustrialFamily family,SuefMilitaryDomain domain,SuefMilitaryDomain mask,CommodityId crop)
+            =>new(id,family,1UL,1UL,new[]{new SuefMilitaryUnitNeed(crop,500_000UL)},
+                new SuefMilitaryTacticalProfile(domain,mask,20U,10U,1U,10U));
+        var military=new SuefMilitaryUnitPolicy(new[]{
+            Type(1U,SuefIndustrialFamily.Infantry,SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,coast.CropA),
+            Type(2U,SuefIndustrialFamily.Naval,SuefMilitaryDomain.SurfaceNaval,SuefMilitaryDomain.SurfaceNaval,coast.CropB),
+            Type(3U,SuefIndustrialFamily.Naval,SuefMilitaryDomain.Submarine,SuefMilitaryDomain.SurfaceNaval,coast.CropA),
+            Type(4U,SuefIndustrialFamily.Aeronautics,SuefMilitaryDomain.Air,SuefMilitaryDomain.Land|SuefMilitaryDomain.Air,coast.CropB)},
+            new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),groundEffortUnitsPerTurn:1U,
+            combat:new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true),
+            simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,
+            coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U),persistentEmbarkation:true,
+            surfaceNavalEnabled:true,submarineEnabled:true,airEnabled:true,
+            detection:new SuefMilitaryDetectionPolicy(new[]{4U}),militaryExploration:true,
+            supply:new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U),retainTemporaryTransport:true);
+        var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
+            primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
+            capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
+            settleExperimentalMaintenance:true,territorialProduction:territorial,electrical:energy,industrialWorkMoneyMicro:2UL,
+            industrialMaintenance:maintenance,industrialEffects:effects,militaryUnits:military);
+        var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var steps=Array.Empty<SuefFounderStep>();
+        session.Advance(steps);
+        session.Advance(steps,funding:new[]{new SuefEdgeFundingOrder(a,edgeA,1000UL),new SuefEdgeFundingOrder(b,edgeB,1000UL)},
+            construction:new[]{new FoundationConstructionWorkerAssignment(workers[1].Id,1UL),new FoundationConstructionWorkerAssignment(workers[3].Id,2UL)});
+        session.Advance(steps,industrialFunding:new[]{new SuefIndustrialFundingOrder(a,landA,SuefIndustrialFamily.Infantry,2UL),
+            new SuefIndustrialFundingOrder(b,landB,SuefIndustrialFamily.Naval,2UL)},
+            industrialWork:new[]{new SuefIndustrialWorkOrder(workers[1].Id,1UL),new SuefIndustrialWorkOrder(workers[3].Id,2UL)});
+        session.Advance(steps,industrialFunding:new[]{new SuefIndustrialFundingOrder(a,landA,SuefIndustrialFamily.Naval,2UL),
+            new SuefIndustrialFundingOrder(b,landB,SuefIndustrialFamily.Aeronautics,2UL)},
+            industrialWork:new[]{new SuefIndustrialWorkOrder(workers[1].Id,3UL),new SuefIndustrialWorkOrder(workers[3].Id,4UL)});
+        var fleet=session.Advance(steps,militaryPurchases:new[]{
+            new SuefMilitaryPurchaseOrder(a,landA,Province(landA),1U),
+            new SuefMilitaryPurchaseOrder(a,landA,Province(landA),3U),
+            new SuefMilitaryPurchaseOrder(b,landB,Province(landB),2U),
+            new SuefMilitaryPurchaseOrder(b,landB,Province(landB),4U)});
+        var passenger=fleet.State.Warfare.Units.Single(u=>u.UnitType==1U);
+        var ship=fleet.State.Warfare.Units.Single(u=>u.UnitType==2U);
+        var sub=fleet.State.Warfare.Units.Single(u=>u.UnitType==3U);
+        var plane=fleet.State.Warfare.Units.Single(u=>u.UnitType==4U);
+        MilitaryUnitRuntimeState Unit(SuefFirstEconomicPublication p,MilitaryUnitId id)=>p.State.Warfare.Units.Single(u=>u.Id==id);
+        Assert.Equal(seaA,sub.TacticalTile!.Value);Assert.Equal(seaB,ship.TacticalTile!.Value);
+        var launched=session.Advance(steps,militaryMoves:new[]{new SuefMilitaryMoveOrder(a,passenger.Id,landA,seaA)});
+        Assert.True(Unit(launched,passenger.Id).IsEmbarked);
+        Assert.Contains(session.VisibilityFor(b).DetectedMilitary,c=>c.Unit==passenger.Id && c.Domain==SuefMilitaryDomain.SurfaceNaval);
+        Assert.DoesNotContain(session.VisibilityFor(b).DetectedMilitary,c=>c.Unit==sub.Id);
+        var fire=new SuefMilitaryEngagementOrder(a,sub.Id,ship.Id);
+        Assert.Throws<InvalidOperationException>(()=>session.Advance(steps,militaryEngagements:new[]{fire}));
+        Assert.Same(launched.State,session.Current);
+        var hostile=session.Advance(steps,militaryHostility:new[]{new SuefMilitaryHostilityOrder(a,b)});
+        Assert.Throws<InvalidOperationException>(()=>session.Advance(steps,militaryEngagements:new[]{new SuefMilitaryEngagementOrder(b,ship.Id,sub.Id)}));
+        Assert.Same(hostile.State,session.Current);
+        using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
+        var replay=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var intercept=new SuefMilitaryEngagementOrder(b,ship.Id,passenger.Id);
+        var battle=session.Advance(steps,militaryEngagements:new[]{fire,intercept});
+        Assert.Equal(battle.Hash,replay.Advance(steps,militaryEngagements:new[]{intercept,fire}).Hash);
+        Assert.Empty(battle.Witness.MilitaryRetaliations);
+        Assert.True(Unit(battle,ship.Id).IntegrityMicro+100_000UL<Unit(hostile,ship.Id).IntegrityMicro);
+        Assert.True(Unit(battle,passenger.Id).IntegrityMicro+100_000UL<Unit(hostile,passenger.Id).IntegrityMicro);
+        Assert.InRange(Unit(hostile,sub.Id).IntegrityMicro-Unit(battle,sub.Id).IntegrityMicro,0UL,1000UL);
+        Assert.True(military.Supply!.Project(battle.State,game.Geography,military)[sub.Id].FractionMicro>0U);
+        // The passenger leaves the surface slot, the ship enters it and
+        // the aircraft observes the submerged unit from the neighboring tile.
+        var landing=new SuefMilitaryMoveOrder(a,passenger.Id,seaA,landA);
+        var blockade=new SuefMilitaryMoveOrder(b,ship.Id,seaB,seaA);
+        var recon=new SuefMilitaryMoveOrder(b,plane.Id,landB,seaB);
+        var occupied=session.Advance(steps,militaryMoves:new[]{landing,blockade,recon});
+        Assert.Equal(occupied.Hash,replay.Advance(steps,militaryMoves:new[]{recon,blockade,landing}).Hash);
+        Assert.Equal(landA,Unit(occupied,passenger.Id).TacticalTile!.Value);
+        Assert.False(Unit(occupied,passenger.Id).IsEmbarked);Assert.Null(Unit(occupied,passenger.Id).WaitingTransport);
+        Assert.Equal(seaA,Unit(occupied,ship.Id).TacticalTile!.Value);
+        Assert.Equal(seaA,Unit(occupied,sub.Id).TacticalTile!.Value);
+        Assert.Contains(session.VisibilityFor(b).DetectedMilitary,c=>c.Unit==sub.Id && c.Domain==SuefMilitaryDomain.Submarine);
+        Assert.Equal(0U,military.Supply.Project(occupied.State,game.Geography,military)[sub.Id].FractionMicro);
+        var overflight=new SuefMilitaryMoveOrder(b,plane.Id,seaB,seaA);
+        var allBands=session.Advance(steps,militaryMoves:new[]{overflight});
+        Assert.Equal(allBands.Hash,replay.Advance(steps,militaryMoves:new[]{overflight}).Hash);
+        Assert.Equal(3,allBands.State.Warfare.Units.Count(u=>u.IsActiveSuefUnit && u.TacticalTile==seaA));
+        var material=Assert.Single(allBands.Sustainability!.Materials,m=>m.Asset.MilitaryUnit==sub.Id);
+        Assert.True(material.FulfilledNumerator.IsZero);
+        Assert.DoesNotContain(SuefMilitaryTerritorialControl.Read(allBands.State),c=>c.Tile==seaA);
+        var airAttack=new SuefMilitaryEngagementOrder(b,plane.Id,passenger.Id);
+        var struck=session.Advance(steps,militaryEngagements:new[]{airAttack});
+        Assert.Equal(struck.Hash,replay.Advance(steps,militaryEngagements:new[]{airAttack}).Hash);
+        Assert.Empty(struck.Witness.MilitaryRetaliations);
+        Assert.True(Unit(struck,passenger.Id).IntegrityMicro<Unit(allBands,passenger.Id).IntegrityMicro);
+        Assert.Equal(landB,Unit(struck,plane.Id).SupplyTile);
+        Assert.Equal(struck.State.Treasury.Get(a).TotalSuefMilitaryPurchaseDebitsScaled,
+            fleet.State.Treasury.Get(a).TotalSuefMilitaryPurchaseDebitsScaled);
+    }
+}
