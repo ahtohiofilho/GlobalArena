@@ -40,7 +40,8 @@ internal static class SuefSustainabilityPressure
             covered,remaining,uncovered);
     }
 
-    internal static Material[] ReadMaterials(IEnumerable<SuefRealizedMaintenance.Share> shares)
+    internal static Material[] ReadMaterials(IEnumerable<SuefRealizedMaintenance.Share> shares,
+        IReadOnlyDictionary<MilitaryUnitId,SuefMilitarySupplyPolicy.Delivery>? supply=null)
     {
         var result=new List<Material>();
         foreach(var group in shares.GroupBy(s=>(Asset:new AssetKey(s.Asset.Owner,s.Asset.Worker,
@@ -62,8 +63,21 @@ internal static class SuefSustainabilityPressure
                     share.MaintainedNumerator+share.UnmetNumerator!=(BigInteger)share.Asset.DemandMicro*share.Denominator)
                     throw new InvalidOperationException("Invalid same-good maintenance share.");
                 need+=share.Asset.DemandMicro;
-                n=n*share.Denominator+share.MaintainedNumerator*d;
-                d*=share.Denominator;
+                // Only the remote anchor share needs last-leg delivery. A
+                // landed unit's destination share is already local. Keep
+                // procurement and its financial debit intact.
+                uint fraction=share.Asset.MilitaryUnit is { } id && supply is not null &&
+                    supply.TryGetValue(id,out var delivery) && delivery.Anchor==share.Asset.Node
+                    ?delivery.FractionMicro:SuefMilitarySupplyPolicy.Scale;
+                BigInteger delivered=share.MaintainedNumerator;
+                BigInteger denominator=share.Denominator;
+                if(fraction!=SuefMilitarySupplyPolicy.Scale)
+                {
+                    delivered*=fraction;
+                    denominator*=SuefMilitarySupplyPolicy.Scale;
+                }
+                n=n*denominator+delivered*d;
+                d*=denominator;
                 var gcd=BigInteger.GreatestCommonDivisor(n,d);
                 n/=gcd; d/=gcd;
             }
@@ -112,7 +126,9 @@ internal static class SuefSustainabilityPressure
                 throw new InvalidOperationException("Sustainability shadow must reconcile existing cash and burden.");
             finances.Add(row);
         }
+        var catalogue=verified.EffectiveProvider.MilitaryUnits;
+        var supply=catalogue?.Supply?.Project(verified.Physical.Beginning,verified.EffectiveProvider.Geography,catalogue);
         return new(maintenance.SourceCycle,
-            Array.AsReadOnly(ReadMaterials(maintenance.Buckets.SelectMany(b=>b.Shares).Concat(maintenance.IndustrialElectricityShares))),finances.AsReadOnly());
+            Array.AsReadOnly(ReadMaterials(maintenance.Buckets.SelectMany(b=>b.Shares).Concat(maintenance.IndustrialElectricityShares),supply)),finances.AsReadOnly());
     }
 }
