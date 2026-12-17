@@ -30,6 +30,7 @@ public sealed class SuefMilitaryCandidateCatalogueTests
         Assert.True(policy.RetainTemporaryTransport && policy.MilitaryExploration && policy.Supply is not null);
         Assert.True(policy.Environment!.ContinuousGroundCapital);
         Assert.True(policy.UnifiedTemporalMovement);
+        Assert.True(policy.SingleCombatTarget);
         Assert.Equal(WarfareRuntimeState.UnboundedFriendlyCapacity,policy.GroundCapacity);
         byte[] Identity(SuefMilitaryUnitPolicy p)
         {
