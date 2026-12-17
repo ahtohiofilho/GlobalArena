@@ -86,6 +86,9 @@ public sealed class SuefIndustrialNativeTurnTests
             Assert.Throws<InvalidOperationException>(()=>player.AdvanceWithMilitaryPurchase(node,founder.CellId,1U));
             Assert.Same(pending.State,session.Current);
         }
+        var pendingView=new SuefPlayerSession(session,owner,Array.Empty<SuefAiGrowthRequest>()).Map(1L);
+        Assert.Contains(pendingView.IndustrialAssets,a=>a.Node==node&&a.Family==family&&a.Phase==SuefInfrastructurePhase.Funded);
+        Assert.DoesNotContain(pendingView.IndustrialAssets,a=>a.Phase==SuefInfrastructurePhase.Active);
         var project=Assert.Single(pending.State.Treasury.SuefIndustrialProjects);
         Assert.False(project.Activated);
         Assert.DoesNotContain(pending.Sustainability!.Materials,m=>m.Asset.Industry.HasValue);
@@ -100,6 +103,8 @@ public sealed class SuefIndustrialNativeTurnTests
         Assert.Equal(1000UL,Assert.Single(pending.Witness.Electrical!.Close.Receipts).Demand.Demand.RequestedMicro);
         var commissioned=player is null?session.Advance(moves,industrialWork:new[]{work}):
             player.AdvanceWithMilitaryIndustryOrders(Array.Empty<SuefIndustrialFundingOrder>(),new[]{work}).Publication;
+        var commissionedView=new SuefPlayerSession(session,owner,Array.Empty<SuefAiGrowthRequest>()).Map(1L);
+        Assert.Contains(commissionedView.IndustrialAssets,a=>a.Node==node&&a.Family==family&&a.Phase==SuefInfrastructurePhase.Active);
         if(player is not null)
         {
             var capacity=Assert.Single(player.MilitaryIndustryCapacity());

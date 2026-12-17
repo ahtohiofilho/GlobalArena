@@ -13,6 +13,10 @@ public partial class SuefLab
         private sealed record SiteGeometry(Vector3 Center,float Footprint,bool Visible,Vector3[] Boundary);
         private readonly HashSet<(PhysicalTacticalTileId Tile,FoundationProductiveActivity Activity)> _activeSites=new();
         private readonly HashSet<(PhysicalTacticalEdgeId Edge,StrategicCellId? Bank)> _activeEdges=new();
+        private readonly HashSet<PhysicalTacticalTileId> _factorySites=new(),_generatorSites=new();
+        private readonly HashSet<PhysicalTacticalEdgeId> _powerLines=new();
+        internal bool HasGeneratorFigure(PhysicalTacticalTileId tile)=>_generatorSites.Contains(tile);
+        private void ClearAdvanced(){_factorySites.Clear();_generatorSites.Clear();_powerLines.Clear();}
 
         private MeshInstance3D CreateInfrastructureMesh()
         {
@@ -60,7 +64,7 @@ public partial class SuefLab
             IReadOnlyDictionary<PhysicalTacticalTileId,SiteGeometry> sites,
             IReadOnlyDictionary<(PhysicalTacticalTileId,StrategicVertexId,StrategicVertexId),Vector3[]> halves)
         {
-            _activeSites.Clear();_activeEdges.Clear();
+            _activeSites.Clear();_activeEdges.Clear();ClearAdvanced();
             var tool=new SurfaceTool();tool.Begin(Mesh.PrimitiveType.Triangles);
             // Projected rows already filter ownership, knowledge and
             // surviving commissioned capital. No direct ledger reads.
@@ -123,7 +127,66 @@ public partial class SuefLab
                 }
                 _activeEdges.Add((asset.Edge,asset.RiverBank));
             }
-            _infrastructureMesh.Mesh=_activeSites.Count+_activeEdges.Count>0?tool.Commit():null;
+            BuildAdvanced(tool,source,sites,halves);
+            _infrastructureMesh.Mesh=_activeSites.Count+_activeEdges.Count+_factorySites.Count+_generatorSites.Count+_powerLines.Count>0?tool.Commit():null;
+        }
+
+        private static Vector3 SiteAnchor(SiteGeometry site,int sector)
+        {
+            var edge=site.Boundary[sector%site.Boundary.Length];
+            var ground=site.Center.Lerp(edge,0.45f);
+            ground.Y=Mathf.Lerp(site.Center.Y,edge.Y,0.42525f);
+            return ground+Vector3.Up*0.022f;
+        }
+
+        private void BuildAdvanced(SurfaceTool tool,SuefPlayerMap source,
+            IReadOnlyDictionary<PhysicalTacticalTileId,SiteGeometry> sites,
+            IReadOnlyDictionary<(PhysicalTacticalTileId,StrategicVertexId,StrategicVertexId),Vector3[]> halves)
+        {
+            foreach(var group in source.IndustrialAssets.Where(a=>a.Phase==SuefInfrastructurePhase.Active).GroupBy(a=>a.Node))
+            {
+                if(!sites.TryGetValue(group.Key,out var site))continue;
+                float k=site.Footprint;var p=SiteAnchor(site,1);
+                var color=new Color(group.Any(a=>SuefIndustrialFamilies.IsMilitary(a.Family))?"#78817a":"#a5a3a1");
+                if(!site.Visible)color=color.Darkened(0.4f);
+                Block(tool,p,0.105f*k,0.085f*k,0.10f*k,color);
+                Block(tool,p+new Vector3(-0.06f*k,0.10f*k,0),0.022f*k,0.022f*k,0.15f*k,color.Lightened(0.15f));
+                Block(tool,p+new Vector3(0.05f*k,0.10f*k,0),0.022f*k,0.022f*k,0.10f*k,color.Lightened(0.15f));
+                _factorySites.Add(group.Key);
+            }
+            foreach(var group in source.Generators.Where(a=>a.Phase==SuefInfrastructurePhase.Active).GroupBy(a=>a.Node))
+            {
+                if(!sites.TryGetValue(group.Key,out var site))continue;
+                float k=site.Footprint;var p=SiteAnchor(site,3);
+                var family=group.OrderBy(a=>a.Family).First().Family;
+                Color Tint(string hex)=>site.Visible?new Color(hex):new Color(hex).Darkened(0.4f);
+                if(family==FoundationGeneratorFamily.Solar)
+                {
+                    for(int i=-1;i<=1;i++)Block(tool,p+new Vector3(i*0.07f*k,0,0),0.027f*k,0.085f*k,0.035f*k,Tint("#3c688a"));
+                }
+                else if(family==FoundationGeneratorFamily.Wind)
+                {
+                    Block(tool,p,0.018f*k,0.018f*k,0.24f*k,Tint("#d9e3e7"));
+                    Block(tool,p+Vector3.Up*(0.22f*k),0.095f*k,0.015f*k,0.023f*k,Tint("#f1f1df"));
+                }
+                else
+                {
+                    Block(tool,p,0.085f*k,0.085f*k,0.09f*k,Tint("#92a7ae"));
+                    Block(tool,p+Vector3.Up*(0.09f*k),0.045f*k,0.045f*k,0.11f*k,Tint("#d9d6b8"));
+                }
+                _generatorSites.Add(group.Key);
+            }
+            foreach(var line in source.ElectricalLines.Where(a=>a.Phase==SuefInfrastructurePhase.Active).DistinctBy(a=>a.Edge))
+            {
+                if(!halves.TryGetValue((line.A,line.From,line.To),out var a)||!halves.TryGetValue((line.B,line.From,line.To),out var b))continue;
+                if(a[^1]!=b[^1])throw new InvalidOperationException("Electrical edge discontinuity.");
+                float k=Math.Min(sites[line.A].Footprint,sites[line.B].Footprint);
+                var tint=new Color("#90bbdc");
+                foreach(var half in new[]{a,b})
+                    for(int i=1;i<half.Length;i++)Ribbon(tool,half[i-1]+Vector3.Up*(0.08f*k),half[i]+Vector3.Up*(0.08f*k),0.022f*k,tint);
+                Block(tool,a[^1],0.015f*k,0.015f*k,0.10f*k,tint);
+                _powerLines.Add(line.Edge);
+            }
         }
 
         internal void VerifyInfrastructureContract(SuefPlayerMap source,LocalView view)
@@ -133,8 +196,12 @@ public partial class SuefLab
                 .Select(a=>(a.Target.Node,a.Target.Activity)).ToHashSet();
             var edges=source.EdgeAssets.Where(a=>a.Phase==SuefInfrastructurePhase.Active&&local.Contains(a.A)&&local.Contains(a.B))
                 .Select(a=>(a.Edge,a.RiverBank)).ToHashSet();
-            if(!_activeSites.SetEquals(sites)||!_activeEdges.SetEquals(edges)||
-                ((_infrastructureMesh.Mesh is null)!=(sites.Count+edges.Count==0)))
+            var factories=source.IndustrialAssets.Where(a=>a.Phase==SuefInfrastructurePhase.Active&&local.Contains(a.Node)).Select(a=>a.Node).ToHashSet();
+            var generators=source.Generators.Where(a=>a.Phase==SuefInfrastructurePhase.Active&&local.Contains(a.Node)).Select(a=>a.Node).ToHashSet();
+            var lines=source.ElectricalLines.Where(a=>a.Phase==SuefInfrastructurePhase.Active&&local.Contains(a.A)&&local.Contains(a.B)).Select(a=>a.Edge).ToHashSet();
+            if(!_activeSites.SetEquals(sites)||!_activeEdges.SetEquals(edges)||!_factorySites.SetEquals(factories)||
+                !_generatorSites.SetEquals(generators)||!_powerLines.SetEquals(lines)||
+                ((_infrastructureMesh.Mesh is null)!=(sites.Count+edges.Count+factories.Count+generators.Count+lines.Count==0)))
                 throw new InvalidOperationException("Infrastructure rendering exceeded or lost active disclosed scope.");
         }
     }

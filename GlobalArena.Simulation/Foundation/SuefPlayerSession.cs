@@ -27,6 +27,7 @@ internal sealed record SuefPlayerElectricalChoice(PhysicalTacticalTileId? Node,P
     FoundationGeneratorFamily? Family,ulong? GeneratorId,bool NewFunding);
 internal sealed record SuefPlayerElectricalProject(ulong GeneratorId,PhysicalTacticalTileId? Node,PhysicalTacticalEdgeId? Edge,
     uint Family,ulong FundedMoneyMicro,ulong RequiredWorkMicro,ulong CompletedWorkMicro,bool Activated);
+internal sealed record SuefPlayerIndustrialProject(ulong Id,PhysicalTacticalTileId Node,SuefIndustrialFamily Family,ulong SurvivingMoneyMicro,bool Activated);
 internal sealed record SuefPlayerElectricalReading(BigInteger Available,BigInteger Injected,BigInteger DeliveredByOwnPlants,
     BigInteger OwnPlantLoss,BigInteger Demand,BigInteger Received,BigInteger Unmet);
 internal sealed record SuefPlayerProductiveWork(PhysicalWorkerId Worker,FoundationProductiveTarget Target);
@@ -54,6 +55,7 @@ internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInt
     internal IReadOnlyList<SuefPlayerCapital> OwnCapital { get; init; }=Array.Empty<SuefPlayerCapital>();
     internal IReadOnlyList<FoundationConstructionProject> OwnGroundProjects { get; init; }=Array.Empty<FoundationConstructionProject>();
     internal IReadOnlyList<FoundationProductiveConstructionProject> OwnProductiveProjects { get; init; }=Array.Empty<FoundationProductiveConstructionProject>();
+    internal IReadOnlyList<SuefPlayerIndustrialProject> OwnIndustrialProjects {get;init;}=Array.Empty<SuefPlayerIndustrialProject>();
     internal IReadOnlyList<SuefPlayerElectricalProject> OwnElectricalProjects { get; init; }=Array.Empty<SuefPlayerElectricalProject>();
     internal IReadOnlyList<SuefElectricalFundingOrder> PendingElectricalFunding { get; init; }=Array.Empty<SuefElectricalFundingOrder>();
     internal IReadOnlyList<SuefElectricalWorkOrder> PendingElectricalWork { get; init; }=Array.Empty<SuefElectricalWorkOrder>();
@@ -417,6 +419,8 @@ internal sealed class SuefPlayerSession
                 OwnGroundProjects=Array.AsReadOnly(_opening.Constructions.Projects.Where(p=>p.Investor==Owner).ToArray()),
                 OwnProductiveProjects=Array.AsReadOnly(_opening.ProductiveInfrastructure.Projects
                     .Where(p=>p.Investor==Owner).ToArray()),
+                OwnIndustrialProjects=Array.AsReadOnly(_opening.Treasury.SuefIndustrialProjects.Where(p=>p.Owner==Owner)
+                    .Select(p=>new SuefPlayerIndustrialProject(p.Id,p.Node,p.Family,p.SurvivingMoneyMicro,p.Activated)).ToArray()),
                 OwnElectricalProjects=Array.AsReadOnly(_opening.Treasury.SuefElectricalProjects.Where(p=>p.Owner==Owner)
                     .Select(p=>new SuefPlayerElectricalProject(p.GeneratorId,p.Node,p.Edge,p.Family,p.FundedMoneyMicro,p.RequiredWorkMicro,p.CompletedWorkMicro,p.Activated)).ToArray()),
                 PendingElectricalFunding=Array.AsReadOnly(_electricalFunding),PendingElectricalWork=Array.AsReadOnly(_electricalWork)
