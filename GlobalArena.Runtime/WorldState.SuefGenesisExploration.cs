@@ -82,12 +82,14 @@ public sealed partial class WorldState
                 fork.RegisterNewScout(child,child.NatalNode??throw new InvalidOperationException("Missing newborn origin."));
             foreach(var step in _acceptedSteps)
             {
-                var scout=fork.Scout(step.Owner,step.Worker);
+                // Accepted steps retain their historical command owner; a
+                // captured scout's path is independent of that affiliation.
+                var scout=fork._scouts[step.Worker].Scout;
                 if(scout.Position!=step.Origin || scout.TryStep(step.Target)!=SuefExplorationStepResult.Moved)
                     throw new InvalidOperationException("Accepted scout history no longer reconstructs.");
-                fork._territories[step.Owner].Observe(scout);
                 fork._acceptedSteps.Add(step);
             }
+            fork.RebindScouts(Current.Workers.Workers);
             foreach(var row in Current.SuefExploration!.Observations)
             {
                 var scout=fork.Scout(row.Owner,row.Worker);
@@ -107,11 +109,23 @@ public sealed partial class WorldState
             else _territories.Add(worker.Owner,new SuefRevealedTerritoryCandidate(scout));
         }
 
+        private void RebindScouts(IReadOnlyList<PhysicalWorkerRuntimeRecord> workers)
+        {
+            _territories.Clear();
+            foreach(var worker in workers)
+            {
+                var scout=_scouts[worker.Id].Scout;
+                _scouts[worker.Id]=(worker.Owner,scout);
+                if(_territories.TryGetValue(worker.Owner,out var territory))territory.Observe(scout);
+                else _territories.Add(worker.Owner,new SuefRevealedTerritoryCandidate(scout));
+            }
+        }
+
         // Only trusted Simulation can attach a freshly verified publication
         // to the exact ending fork; no public arbitrary state replacement.
         internal void AdoptVerifiedPublication(WorldState ending,WorldState published,bool allowAssignedNewborns=false,
             IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null,
-            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false,bool persistentConquest=false)
+            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false,bool persistentConquest=false,bool captureWorkers=false)
         {
             var deferred=deferredMilitaryAdvances?.ToDictionary(u=>u.Id);
             bool MatchesMilitary(MilitaryUnitRuntimeState before,MilitaryUnitRuntimeState after)
@@ -125,8 +139,15 @@ public sealed partial class WorldState
                 var expected=PreviewVerifiedMilitaryMove(before.Owner,before.Id,before.TacticalTile.Value,after.TacticalTile.Value).Moved;
                 return expected.StrategicCellId==after.StrategicCellId && MilitaryUnitRuntimeState.MatchesVerifiedLoss(expected,after);
             }
+            var expectedTitles=persistentConquest?published.DeriveSuefConquestTitles(ending.Warfare.ConquestTitles,_geography,ending.Workers.Workers):ending.Warfare.ConquestTitles;
+            var observations=published.SuefExploration!.Observations.ToDictionary(r=>r.Worker);
+            var originalChildren=published.Workers.Workers.Skip(ending.Workers.Workers.Count)
+                .Select(w=>w.WithConquestOwner(observations[w.Id].AcquisitionOwner)).ToArray();
+            var transfers=captureWorkers?published.DeriveSuefWorkerTransfers(ending.Workers.Workers.Concat(originalChildren).ToArray(),expectedTitles):
+                new Dictionary<PhysicalWorkerId,CivilizationId>();
             bool MatchesWorker(PhysicalWorkerRuntimeRecord before,PhysicalWorkerRuntimeRecord after)
             {
+                before=before.WithConquestOwner(transfers.GetValueOrDefault(before.Id,before.Owner));
                 if(before==after)return true;
                 if(reassignedArrivals?.Contains(before.Id)!=true ||
                     before.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) ||
@@ -145,14 +166,13 @@ public sealed partial class WorldState
             }
             var expectedKnowledge=militaryExploration
                 ?ending.SuefExploration!.AfterMilitaryObservation(_geography,published.Warfare.Units):ending.SuefExploration!;
-            var expectedTitles=persistentConquest?published.DeriveSuefConquestTitles(ending.Warfare.ConquestTitles,_geography):ending.Warfare.ConquestTitles;
+            expectedKnowledge=expectedKnowledge.AppendNewborns(_geography,originalChildren).AfterWorkerTransfers(transfers);
             if (!ReferenceEquals(Current,ending) || published.WorldBinding!=ending.WorldBinding ||
                 !expectedTitles.SequenceEqual(published.Warfare.ConquestTitles) ||
                 !expectedKnowledge.SameMilitaryKnowledge(published.SuefExploration!) ||
                 published.Workers.Workers.Count<ending.Workers.Workers.Count ||
                 !ending.Workers.Workers.Zip(published.Workers.Workers,MatchesWorker).All(ok=>ok) ||
-                !published.SuefExploration!.Observations.Take(ending.SuefExploration!.Observations.Count)
-                    .SequenceEqual(ending.SuefExploration.Observations) ||
+                !expectedKnowledge.SameWorkerKnowledge(published.SuefExploration!) ||
                 !ReferenceEquals(published.Diplomacy,ending.Diplomacy) ||
                 !ReferenceEquals(published.EdgeTravels,ending.EdgeTravels) ||
                 published.Warfare.Units.Count!=ending.Warfare.Units.Count ||
@@ -191,6 +211,7 @@ public sealed partial class WorldState
                     w.BirthWaitTurns.HasValue || _scouts.ContainsKey(w.Id))))
                 throw new InvalidOperationException("Publication appended invalid newborns.");
             foreach(var child in children) RegisterNewScout(child,child.NatalNode!.Value);
+            if(transfers.Count!=0)RebindScouts(published.Workers.Workers);
             Current=published;
         }
 
@@ -786,10 +807,11 @@ public sealed partial class WorldState
 
         public SuefRevealedTerritorySnapshot Knowledge(CivilizationId owner)
         {
-            if (!_territories.TryGetValue(owner,out var territory))
+            if(!Current.Civilizations.Civilizations.Contains(owner))
                 throw new ArgumentException("Unknown civilization scope.",nameof(owner));
-            var observed=territory.Freeze();
             var exploration=Current.SuefExploration!;
+            var observed=_territories.TryGetValue(owner,out var territory)?territory.Freeze():
+                SuefRevealedTerritorySnapshot.EmptyFromScout(_scouts.Values.First().Scout);
             if (!observed.KnownTiles.SequenceEqual(exploration.KnownByWorkers(owner)))
                 throw new InvalidOperationException("Exploration projection diverged from canonical state.");
             var military=exploration.MilitaryObservations.SingleOrDefault(r=>r.Owner==owner);
