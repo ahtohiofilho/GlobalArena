@@ -74,6 +74,9 @@ public sealed class SuefIndustrialNativeTurnTests
         if(player is not null)
         {
             Assert.Empty(player.MilitaryIndustryCapacity());
+            Assert.Equal(order,player.MilitaryIndustryFundingForUnit(node,1U,3UL));
+            Assert.Throws<ArgumentException>(()=>player.MilitaryIndustryFundingForUnit(node,999U,3UL));
+            Assert.Same(first.State,session.Current);
             Assert.Throws<ArgumentException>(()=>player.AdvanceWithMilitaryIndustryOrders(
                 new[]{order with {Family=SuefIndustrialFamily.Metallurgy}},new[]{work}));
             Assert.Same(first.State,session.Current);

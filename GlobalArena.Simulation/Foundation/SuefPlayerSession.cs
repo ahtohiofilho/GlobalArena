@@ -27,7 +27,10 @@ internal sealed record SuefPlayerElectricalChoice(PhysicalTacticalTileId? Node,P
     FoundationGeneratorFamily? Family,ulong? GeneratorId,bool NewFunding);
 internal sealed record SuefPlayerElectricalProject(ulong GeneratorId,PhysicalTacticalTileId? Node,PhysicalTacticalEdgeId? Edge,
     uint Family,ulong FundedMoneyMicro,ulong RequiredWorkMicro,ulong CompletedWorkMicro,bool Activated);
-internal sealed record SuefPlayerIndustrialProject(ulong Id,PhysicalTacticalTileId Node,SuefIndustrialFamily Family,ulong SurvivingMoneyMicro,bool Activated);
+internal sealed record SuefPlayerIndustrialProject(ulong Id,PhysicalTacticalTileId Node,SuefIndustrialFamily Family,ulong SurvivingMoneyMicro,bool Activated)
+{
+    internal bool Matches(SuefIndustrialFundingOrder order)=>Node==order.Node&&Family==order.Family;
+}
 internal sealed record SuefPlayerElectricalReading(BigInteger Available,BigInteger Injected,BigInteger DeliveredByOwnPlants,
     BigInteger OwnPlantLoss,BigInteger Demand,BigInteger Received,BigInteger Unmet);
 internal sealed record SuefPlayerProductiveWork(PhysicalWorkerId Worker,FoundationProductiveTarget Target);
@@ -886,6 +889,16 @@ internal sealed class SuefPlayerSession
     internal IReadOnlyList<SuefMilitaryIndustryCapacity> MilitaryIndustryCapacity()
     {
         RequireOpening();return SuefMilitaryIndustry.Read(_opening.Treasury,Owner);
+    }
+
+    // Resolve catalogue family at the simulation boundary. Creating an
+    // order is not admission, funding or a state mutation.
+    internal SuefIndustrialFundingOrder MilitaryIndustryFundingForUnit(PhysicalTacticalTileId node,uint type,ulong money)
+    {
+        RequireOpening();
+        var definition=_session.CurrentProvider.MilitaryUnits?.Definitions.SingleOrDefault(d=>d.Id==type)
+            ??throw new ArgumentException("Unknown military catalogue type.");
+        return new(Owner,node,definition.Family,money);
     }
 
     internal SuefAiGrowthTurnReceipt AdvanceWithMilitaryIndustryOrders(

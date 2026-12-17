@@ -109,14 +109,14 @@ public partial class SuefLab
             if(_state.CashScaled<required)throw new InvalidOperationException("Military fixture did not earn purchase and construction cash.");
             var worker=_state.Workers.First(w=>w.Activity==PhysicalWorkerActivity.Producing);
             var tile=_map.Tiles.Single(t=>t.State.Tile==worker.Tile);
-            var family=SuefIndustrialFamily.Infantry;
-            _player.AdvanceWithMilitaryIndustryOrders(new[]{new SuefIndustrialFundingOrder(_state.Owner,worker.Tile,family,capital)},
+            var funding=_player.MilitaryIndustryFundingForUnit(worker.Tile,1U,capital);
+            _player.AdvanceWithMilitaryIndustryOrders(new[]{funding},
                 new[]{new SuefIndustrialWorkOrder(worker.Worker,1UL)});Refresh();
-            for(int i=0;i<6&&!_state.OwnIndustrialProjects.Any(p=>p.Node==worker.Tile&&p.Family==family&&p.Activated);i++)
+            for(int i=0;i<6&&!_state.OwnIndustrialProjects.Any(p=>p.Matches(funding)&&p.Activated);i++)
             {
                 _player.AdvanceWithMilitaryIndustryOrders(Array.Empty<SuefIndustrialFundingOrder>(),new[]{new SuefIndustrialWorkOrder(worker.Worker,1UL)});Refresh();
             }
-            if(!_state.OwnIndustrialProjects.Any(p=>p.Node==worker.Tile&&p.Family==family&&p.Activated))
+            if(!_state.OwnIndustrialProjects.Any(p=>p.Matches(funding)&&p.Activated))
                 throw new InvalidOperationException("Military factory did not commission.");
             _selected=worker.Worker;FocusSelected();
             _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.V});
