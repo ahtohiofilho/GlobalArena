@@ -72,7 +72,7 @@ internal static class SuefRealizedMaintenance
             .Concat((physical.IndustrialDemand?.Contributions??Array.Empty<SuefIndustrialMaintenancePolicy.Contribution>())
                 .Where(a=>a.DemandMicro>0UL && a.Item!=FoundationElectricityCommodity.Item)
                 .Select(a=>new Asset(a.Owner,a.Node,a.Item,null,null,null,null,a.DemandMicro,a.Family)))
-            .Concat(PhysicalMilitaryClaims(physical.MilitaryDemand).Where(a=>a.Item!=FoundationElectricityCommodity.Item)
+            .Concat(PhysicalMilitaryClaims(physical.MilitaryProcurement).Where(a=>a.Item!=FoundationElectricityCommodity.Item)
                 .Select(a=>new Asset(a.Owner,a.Node,a.Item,null,null,null,null,a.DemandMicro,MilitaryUnit:a.Unit)))
             .GroupBy(a=>(a.Owner,a.Node,a.Item)).ToDictionary(g=>g.Key,g=>g.ToArray());
         var receipts=witness.Lines.GroupBy(l=>(l.Buyer,l.BuyerTile,l.Commodity))
@@ -112,11 +112,11 @@ internal static class SuefRealizedMaintenance
                         a.DemandMicro*receipt.Maintenance.BurdenScaled));
             }
         }
-        if(physical.MilitaryDemand.Any(a=>a.Item==FoundationElectricityCommodity.Item))
+        if(physical.MilitaryProcurement.Any(a=>a.Item==FoundationElectricityCommodity.Item))
         {
             var grid=(witness.Electrical??throw new InvalidOperationException("Missing military grid close."))
                 .Close.Receipts.ToDictionary(r=>r.Demand.Demand.Site);
-            foreach(var a in PhysicalMilitaryClaims(physical.MilitaryDemand).Where(a=>a.Item==FoundationElectricityCommodity.Item))
+            foreach(var a in PhysicalMilitaryClaims(physical.MilitaryProcurement).Where(a=>a.Item==FoundationElectricityCommodity.Item))
             {
                 var r=grid[new FoundationElectricalEndpoint(a.Owner,a.Node)].Maintenance;
                 if(r.DemandMicro<a.DemandMicro)throw new InvalidOperationException("Military power claim exceeds grid demand.");

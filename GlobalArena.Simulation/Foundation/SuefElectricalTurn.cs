@@ -207,9 +207,9 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
                 !CapitalProjects(ending,physical.Ending.Treasury).SequenceEqual(physical.Ending.Treasury.SuefElectricalProjects))
                 throw new InvalidOperationException("Electrical calendar differs from canonical project ledger.");
             var manualDemand=DemandFromCalendar(physical,policy);
-            if(physical.IndustrialDemand is {Electricity.Count:>0} || physical.MilitaryDemand.Any(d=>d.Item==FoundationElectricityCommodity.Item))
+            if(physical.IndustrialDemand is {Electricity.Count:>0} || physical.MilitaryProcurement.Any(d=>d.Item==FoundationElectricityCommodity.Item))
                 manualDemand=manualDemand.Concat(physical.IndustrialDemand?.Electricity??Array.Empty<FoundationElectricalDemand>())
-                    .Concat(physical.MilitaryDemand.Where(d=>d.Item==FoundationElectricityCommodity.Item)
+                    .Concat(physical.MilitaryProcurement.Where(d=>d.Item==FoundationElectricityCommodity.Item)
                         .Select(d=>new FoundationElectricalDemand(new FoundationElectricalEndpoint(d.Owner,d.Node),d.DemandMicro)))
                     .GroupBy(d=>d.Site)
                     .OrderBy(g=>g.Key.Owner.Value).ThenBy(g=>g.Key.Node.FineStrategicCellId.Value)
