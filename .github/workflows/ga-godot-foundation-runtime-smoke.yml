@@ -799,7 +799,8 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefMilitaryPreview.tscn \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-military-visual.log"
           grep -q 'GA_SUEF_MILITARY_VISUAL_PASS native_purchase=true projection=true strategic=true authority=true' "$RUNNER_TEMP/ga-godot/suef-military-visual.log"
-          for frame in 10_military_factory 11_military_infantry 12_military_atlas; do
+          grep -q 'GA_SUEF_MILITARY_ORDERS_PASS factory=true purchase=true draft=true cancel=true move=true' "$RUNNER_TEMP/ga-godot/suef-military-visual.log"
+          for frame in 10_military_factory 11_military_infantry 12_military_atlas 13_military_move_draft 14_military_moved; do
             test -s "$GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR/$frame.png"
           done
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-military-visual.log"; then exit 1; fi

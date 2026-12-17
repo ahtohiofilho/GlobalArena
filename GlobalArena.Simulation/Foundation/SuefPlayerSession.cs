@@ -901,6 +901,33 @@ internal sealed class SuefPlayerSession
         return new(Owner,node,definition.Family,money);
     }
 
+    internal IReadOnlyList<SuefPlayerMilitaryType> MilitaryTypes()
+    {
+        RequireOpening();
+        return Array.AsReadOnly((_session.CurrentProvider.MilitaryUnits?.Definitions??Array.Empty<SuefMilitaryUnitDefinition>())
+            .Select(t=>new SuefPlayerMilitaryType(t.Id,Enum.IsDefined(typeof(SuefMilitaryCandidateType),t.Id)?
+                ((SuefMilitaryCandidateType)t.Id).ToString():$"Type {t.Id}",t.Family.ToString(),t.PriceMoneyMicro,t.RequiredIndustryMoneyMicro)).ToArray());
+    }
+
+    // Resolve project identities from the accepted opening, not from
+    // UI guesses. A zero funding amount means continue the oldest own
+    // unfinished project at this site/family.
+    internal SuefAiGrowthTurnReceipt AdvanceWithMilitaryFactory(PhysicalWorkerId worker,PhysicalTacticalTileId node,uint type,ulong money)
+    {
+        var funding=MilitaryIndustryFundingForUnit(node,type,money);
+        if(!_opening.Workers.Workers.Any(w=>w.Id==worker&&w.Owner==Owner&&w.TacticalTileId==node))
+            throw new ArgumentException("Select an own worker at the construction site.");
+        var projects=_opening.Treasury.SuefIndustrialProjects;
+        if(money==0UL)
+        {
+            var project=projects.Where(p=>p.Owner==Owner&&p.Node==node&&p.Family==funding.Family&&!p.Activated)
+                .OrderBy(p=>p.Id).FirstOrDefault()??throw new InvalidOperationException("No unfinished matching factory.");
+            return AdvanceWithMilitaryIndustryOrders(Array.Empty<SuefIndustrialFundingOrder>(),new[]{new SuefIndustrialWorkOrder(worker,project.Id)});
+        }
+        var id=checked(projects.Select(p=>p.Id).DefaultIfEmpty(0UL).Max()+1UL);
+        return AdvanceWithMilitaryIndustryOrders(new[]{funding},new[]{new SuefIndustrialWorkOrder(worker,id)});
+    }
+
     internal SuefAiGrowthTurnReceipt AdvanceWithMilitaryIndustryOrders(
         IEnumerable<SuefIndustrialFundingOrder> funding,IEnumerable<SuefIndustrialWorkOrder> work)
         =>AdvanceWithConstructionOrders(_electricalFunding,_electricalWork,funding,work);

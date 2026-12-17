@@ -120,7 +120,7 @@ public partial class SuefLab : Control
                 if(SceneFilePath!="res://Scenes/SuefMilitaryPreview.tscn"||_smoke||_nutritionSmoke||_territorialSmoke||_electricalSmoke||_reliefPlayerSmoke)
                     throw new InvalidOperationException("Military visual preview requires its isolated scene.");
                 BeginSession(SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,7).Start().Player);
-                _status.Text="Military preview — in-memory session. V: relief. Military orders not yet exposed.";
+                _status.Text="Military preview — in-memory session. V: relief. Military: plan orders; E: publish.";
                 return;
             }
             if(_militaryVisualSmoke)throw new InvalidOperationException("Military smoke requires military preview.");
@@ -726,18 +726,21 @@ public partial class SuefLab : Control
         _cancelPurchases=_ordersDialog.AddButton("Cancel purchases",true,"cancel_purchases");
         _cancelAllFunding=_ordersDialog.AddButton("Cancel productive drafts",true,"cancel_funding");
         if(ElectricalPreview)_ordersDialog.AddButton("Cancel electrical draft",true,"cancel_electrical");
+        if(MilitaryPreview)_ordersDialog.AddButton("Cancel military draft",true,"cancel_military");
         _ordersDialog.CustomAction+=action=>{
             if(action.ToString()=="remove_purchase") Execute(()=>_player.RemoveWorkerPurchase());
             else if(action.ToString()=="cancel_purchases") Execute(_player.CancelPurchases);
             else if(action.ToString()=="cancel_funding") Execute(_player.CancelAllProductiveFunding);
             else if(action.ToString()=="cancel_electrical") Execute(_player.CancelElectricalConstruction);
+            else if(action.ToString()=="cancel_military") Execute(CancelMilitaryDraft);
         };
         _economy=Add(row,"Economy",OpenEconomy);
         ComposeEconomyDialog();
         _mapMode=Add(row,"Map (M)",ToggleMap);
         _mapMode.TooltipText="M: tactical / strategic. V: experimental tactical relief / flat. B: vegetation.";
         Add(row,"Panels (Tab)",TogglePanels);
-        _advance=Add(row,"End Turn (E)",()=>{ _player.Advance(); _moveArmed=false; });
+        _advance=Add(row,"End Turn (E)",AdvanceInteractive);
+        if(MilitaryPreview){_militaryOpen=Add(row,"Military",OpenMilitaryOrders);ComposeMilitaryOrders();}
         _menu=Add(row,"Menu",OpenSessionMenu);
         ComposeSessionMenu();
 
@@ -1573,7 +1576,7 @@ public partial class SuefLab : Control
         var growth=_player.Growth;
         var total=(System.Numerics.BigInteger)growth.PendingQuantity+_state.PendingMoves.Count+
             _state.PendingProduction.Count+_state.PendingProductiveFunding.Count+_state.PendingProductiveWork.Count+
-            _state.PendingGroundFunding.Count+_state.PendingGroundWork.Count+_state.PendingElectricalFunding.Count+_state.PendingElectricalWork.Count;
+            _state.PendingGroundFunding.Count+_state.PendingGroundWork.Count+_state.PendingElectricalFunding.Count+_state.PendingElectricalWork.Count+(_militaryDraft is null?0:1);
         _orders.Text=$"Orders ({total})";
         _orders.TooltipText=$"Purchases {growth.PendingQuantity} | Moves {_state.PendingMoves.Count} | Production {_state.PendingProduction.Count}\n"+
             $"Productive funding {_state.PendingProductiveFunding.Count} | Work {_state.PendingProductiveWork.Count}\n"+
@@ -1599,6 +1602,7 @@ public partial class SuefLab : Control
             string.Join("\n",_state.PendingGroundWork.Select(o=>$"Worker {o.Worker.Value}: {EdgeOrderName(o.Edge,o.RiverBank)}"))+"\n"+
             (ElectricalPreview?$"Electrical funding: {_state.PendingElectricalFunding.Count} | Electrical work: {_state.PendingElectricalWork.Count}\n"+
                 string.Join("\n",_state.PendingElectricalWork.Select(w=>$"Worker {w.Worker.Value}: electrical construction"))+"\n":"")+
+            (MilitaryPreview?$"Military draft: {_militaryDraft?.Description??\"None\"}\n":"")+
             "All orders remain drafts until End Turn.\n"+
             "Cancel a movement using the selected worker's cancel action.";
     }
@@ -1712,6 +1716,7 @@ public partial class SuefLab : Control
         _terrainReadout.Text=tile is null?"":$"{tile.Terrain} | Tile {tile.Tile.FineStrategicCellId.Value}\n"+
             (tile.UnitVisible?"Unit visibility":tile.CommercialVisible?"Commercial visibility":"Previously explored");
         _planetReadout.Text=$"Known / visible: {_map.Tiles.Count} tiles | {_map.Regions.Count} regions";
+        if(MilitaryPreview)RefreshMilitaryButton();
     }
 
     // Inspect only the last owner-scoped projection. No commands, full-world
@@ -1859,7 +1864,7 @@ public partial class SuefLab : Control
 
     private void ToggleMap()
     {
-        _atlas=!_atlas; _moveArmed=false; _dragging=false; _hoverTile=null;
+        _atlas=!_atlas; _moveArmed=false; _militaryMoveArmed=false; _dragging=false; _hoverTile=null;
         // No reanchor or change of selected worker; both modes use the
         // exact same geographical center and meridian.
         RequestMapRedraw();
@@ -2064,6 +2069,7 @@ public partial class SuefLab : Control
                     _canvas.DrawArc(tile.Center,12f,0,Mathf.Tau,32,Colors.White,2f,true);
             }
         if(!ReliefActive)DrawMilitaryTokens(byTile);
+        if(MilitaryPreview)DrawMilitarySelection(byTile);
         foreach(var move in _state.PendingMoves)
             if(byTile.TryGetValue(move.Origin,out var a)&&byTile.TryGetValue(move.Target,out var b))
                 _canvas.DrawLine(a.Center,b.Center,Colors.White,3f,true);
@@ -2288,6 +2294,7 @@ public partial class SuefLab : Control
                         if(_atlas) RecenterAt(click.Position);
                         else
                         {
+                            if(MilitaryPreview)SelectMilitaryAt(hit.Tile.State.Tile);
                             var own=_state.Workers.FirstOrDefault(w=>w.Tile==hit.Tile.State.Tile);
                             if(own is not null) { _selected=own.Worker; _actorSelected=true; Refresh(); }
                         }
@@ -2305,7 +2312,12 @@ public partial class SuefLab : Control
         }
         else if(click.Pressed && click.ButtonIndex==MouseButton.Right)
         {
-            if(!_atlas && _moveArmed)
+            if(!_atlas && MilitaryPreview && _militaryMoveArmed)
+            {
+                var hit=Hit(click.Position);
+                if(hit is not null)TryMilitaryUi(()=>QueueMilitaryMove(hit.Tile.State.Tile));
+            }
+            else if(!_atlas && _moveArmed)
             {
                 var hit=Hit(click.Position);
                 if(hit is not null) Execute(()=>{ _player.QueueMove(_selected,hit.Tile.State.Tile); _moveArmed=false; });
@@ -2319,13 +2331,13 @@ public partial class SuefLab : Control
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if(_player is null || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (HasSaveControls && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || (ElectricalPreview && _electricalDialog.Visible) || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
-        if(key.Keycode==Key.E) Execute(()=>{ _player.Advance(); _moveArmed=false; });
+        if(_player is null || (MilitaryPreview&&_militaryDialog?.Visible==true) || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (HasSaveControls && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || (ElectricalPreview && _electricalDialog.Visible) || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
+        if(key.Keycode==Key.E) Execute(AdvanceInteractive);
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.V) ToggleRelief();
         else if(key.Keycode==Key.B && ReliefActive) ToggleReliefVegetation();
         else if(key.Keycode==Key.G) Execute(ArmMove);
-        else if(key.Keycode==Key.Escape) Execute(()=>{ _moveArmed=false; _selectedTile=null; _actorSelected=false; });
+        else if(key.Keycode==Key.Escape) Execute(()=>{ _moveArmed=false; _militaryMoveArmed=false; _militarySelected=null; _selectedTile=null; _actorSelected=false; });
         else if(key.Keycode==Key.Tab) Execute(TogglePanels);
         else if(key.Keycode==Key.X && _actorSelected) Execute(CancelSelectedMove);
         else return;
