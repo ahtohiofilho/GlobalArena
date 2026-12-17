@@ -1319,7 +1319,7 @@ public partial class SuefLab : Control
         _player=game.Game.Player;
         // UI-only state is deliberately reset, not carried across worlds.
         _navigationReady=false; _atlas=false; _dragging=false; _dragMoved=false; _moveArmed=false;
-        _playerRelief?.Invalidate();_geographyReview=false;_reviewMap=null;
+        _playerRelief?.Invalidate();_geographyReview=false;_reviewMap=null;_reviewProjectionIndex=null;
         _tacticalZoom=1f; _atlasZoom=1f;
         _hoverTile=null; _selectedTile=null; _selected=default; _actorSelected=false; _report=null;
         Refresh();
@@ -1828,7 +1828,7 @@ public partial class SuefLab : Control
             var tile=prior is null?null:_map.Tiles.FirstOrDefault(t=>t.State.Tile==prior.Tile);
             follow=tile is not null && _navigation.Center(NorthAxis).DistanceSquaredTo(V(tile.Center))<1e-10f;
         }
-        _state=_player.Snapshot(); _map=_player.Map(RiverCutoff);_reviewMap=null;
+        _state=_player.Snapshot(); _map=_player.Map(RiverCutoff);_reviewMap=null;_reviewProjectionIndex=null;
         if(!_state.Workers.Any(w=>w.Worker==_selected))
         { _selected=_state.Workers[0].Worker; _actorSelected=false; follow=true; }
         if(follow) FocusSelected();
@@ -1902,13 +1902,13 @@ public partial class SuefLab : Control
         var source=DisplayMap;
         var key=(_canvas.Size,_navigation.Center(NorthAxis),_navigation.North(NorthAxis),ProjectionScale(),_atlas);
         if(ReferenceEquals(source,_projectedMap)&&key==_projectionKey&&_projectedView is not null)return _projectedView;
-        _projectedView=ProjectAt(key.Item1*0.5f,key.Item4,_atlas,source:source);
+        _projectedView=ProjectAt(key.Item1*0.5f,key.Item4,_atlas,source:source,tacticalSize:key.Item1);
         _projectedMap=source;_projectionKey=key;
         return _projectedView;
     }
 
     private LocalView ProjectAt(Vector2 origin,float scale,bool atlas,CanonicalNorthUpNavigation? navigation=null,
-        IReadOnlySet<PhysicalTacticalTileId>? subset=null,SuefPlayerMap? source=null)
+        IReadOnlySet<PhysicalTacticalTileId>? subset=null,SuefPlayerMap? source=null,Vector2? tacticalSize=null)
     {
         source??=_map;
         var projection=navigation??_navigation;
@@ -1918,9 +1918,14 @@ public partial class SuefLab : Control
         Vector2 Point(SphericalPoint3 p)
         { var v=V(p); return origin+new Vector2(v.Dot(right),-v.Dot(up))*scale; }
         bool Front(SphericalPoint3 p)=>V(p).Dot(normal)>0f;
-        var candidates=source.Tiles.Where(t=>subset is null || subset.Contains(t.State.Tile)).ToArray();
-        var needed=subset is null?null:candidates.SelectMany(t=>t.Boundary).ToHashSet();
-        var vertices=source.PhysicalVertices.Where(v=>(needed is null || needed.Contains(v.Id))&&Front(v.Position)).ToDictionary(v=>v.Id,v=>Point(v.Position));
+        // Keep all ordinary and strategic projections unchanged. Only the
+        // explicit full-geography tactical view uses the bounded index.
+        var index=source.GeographyReview&&!atlas&&subset is null&&tacticalSize.HasValue?ReviewIndex(source):null;
+        var candidates=index is null?source.Tiles.Where(t=>subset is null||subset.Contains(t.State.Tile)).ToArray():
+            index.Candidates(normal,tacticalSize!.Value,scale).ToArray();
+        var needed=subset is null&&index is null?null:candidates.SelectMany(t=>t.Boundary).ToHashSet();
+        var vertexRows=index is null?source.PhysicalVertices.AsEnumerable():needed!.Select(id=>index.Vertices[id]);
+        var vertices=vertexRows.Where(v=>(needed is null||needed.Contains(v.Id))&&Front(v.Position)).ToDictionary(v=>v.Id,v=>Point(v.Position));
         var tiles=candidates.Where(t=>Front(t.Center)&&t.Boundary.All(vertices.ContainsKey))
             .Select(t=>new ViewTile(t,Point(t.Center),t.Boundary.Select(id=>vertices[id]).ToArray())).ToArray();
         var regions=Array.Empty<Vector2[]>();
