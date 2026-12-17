@@ -35,9 +35,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal SuefMilitaryDetectionPolicy? Detection {get;}
     internal bool MilitaryExploration {get;}
     internal SuefMilitarySupplyPolicy? Supply {get;}
+    internal bool RetainTemporaryTransport {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null,bool retainTemporaryTransport=false)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -86,6 +87,9 @@ internal sealed class SuefMilitaryUnitPolicy
             throw new ArgumentException("Military exploration requires current military observation.");
         if(supply is not null && (lossInertia is null || !militaryExploration || (!persistentEmbarkation && !airEnabled)))
             throw new ArgumentException("Remote supply requires military maintenance, exploration and maritime or air operations.");
+        if(retainTemporaryTransport && !surfaceNavalEnabled)
+            throw new ArgumentException("Waiting transport requires persistent naval operations.");
+        RetainTemporaryTransport=retainTemporaryTransport;
         Supply=supply;
         MilitaryExploration=militaryExploration;
         Detection=detection;
@@ -245,7 +249,7 @@ internal sealed class SuefMilitaryUnitPolicy
                         if(!openSea && (occupied[o.Target].Any(u=>!u.IsSubmerged && !u.IsAir && u.Owner!=o.Owner) ||
                             arrivals[o.Target].Any(a=>a.Owner!=o.Owner && (!units.TryGetValue(a.Unit,out var arriving) || (!arriving.IsSubmerged && !arriving.IsAir)))))
                             throw new InvalidOperationException("Opposed embarkation or landing awaits amphibious assault rules.");
-                        var stepAtSea=fork.PreviewVerifiedMilitaryMaritimeStep(o.Owner,o.Unit,o.Origin,o.Target);
+                        var stepAtSea=fork.PreviewVerifiedMilitaryMaritimeStep(o.Owner,o.Unit,o.Origin,o.Target,RetainTemporaryTransport);
                         previews.Add(o.Unit,(stepAtSea.Moved,unit.IsPermanentNaval
                             ?new SuefPhysicalCalendarPolicy(speed).DurationMicro(1):sea.DurationMicro(stepAtSea.PortCapital)));
                         maritime.Add(o.Unit);
@@ -299,7 +303,7 @@ internal sealed class SuefMilitaryUnitPolicy
                 deferredAdvances=Array.AsReadOnly(previews.Where(p=>!accepted.Contains(p.Key) && engaged.Contains(p.Key) && !coastal.Contains(p.Key) && !maritime.Contains(p.Key) && !airborne.Contains(p.Key))
                     .OrderBy(p=>p.Key.Value).Select(p=>p.Value.Unit).ToArray());
             }
-            fork.PublishVerifiedMilitaryMoves(result.Accepted.Select(id=>previews[id].Unit).ToArray(),GroundCapacity,coastal,maritime,airborne);
+            fork.PublishVerifiedMilitaryMoves(result.Accepted.Select(id=>previews[id].Unit).ToArray(),GroundCapacity,coastal,maritime,airborne,RetainTemporaryTransport);
             return AttributeMoves(opening,result.Accepted.ToDictionary(id=>id,id=>previews[id]));
         }
         // Reserve all arrivals against the post-purchase opening positions.
@@ -442,6 +446,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(RetainTemporaryTransport)w.Write("GA-SUEF-WAITING-TRANSPORT-V1");
         if(Supply is { } supply){w.Write("GA-SUEF-MILITARY-SUPPLY-V1");supply.WriteIdentity(w);}
         if(MilitaryExploration)w.Write("GA-SUEF-MILITARY-EXPLORATION-V1");
         if(Detection is { } detection){w.Write("GA-SUEF-MILITARY-DETECTION-V1");detection.WriteIdentity(w);}

@@ -144,6 +144,13 @@ internal sealed class SuefPhysicalCalendar
         if(militaryMoves is {Count:>0})
             militaryDemand=(fundingProvider?.MilitaryUnits??throw new InvalidOperationException("Military movement disabled."))
                 .Move(fork,beginning,militaryMoves,out militaryContacts,out deferredAdvances);
+        if(fundingProvider?.MilitaryUnits is {RetainTemporaryTransport:true} transport)
+        {
+            var interceptors=beginning.Warfare.Units.Where(u=>u.IsActiveSuefUnit && u.IsSurfaceWarship &&
+                (transport.ProfileFor(u)!.EngageableDomains & SuefMilitaryDomain.SurfaceNaval)!=0)
+                .Select(u=>u.Id).ToHashSet();
+            fork.ResolveVerifiedWaitingTransportInterception(interceptors);
+        }
         installed=SuefMilitaryUnitPolicy.MergeCargo(installed,militaryDemand);
         // Fund at time zero from opening cash, before any production or
         // movement. Failed batches remain private and are discarded.

@@ -125,7 +125,7 @@ public sealed class SuefMilitaryCoastalTransportTests
             combat:navalEnabled?new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true):null,
             simultaneousCombat:navalEnabled,groundRangeEnabled:navalEnabled,surfaceNavalEnabled:navalEnabled,submarineEnabled:navalEnabled,airEnabled:navalEnabled,
             detection:navalEnabled?new SuefMilitaryDetectionPolicy(new[]{3U}):null,militaryExploration:explorationEnabled,
-            supply:explorationEnabled?new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U):null);
+            supply:explorationEnabled?new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U):null,retainTemporaryTransport:explorationEnabled);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -211,6 +211,25 @@ public sealed class SuefMilitaryCoastalTransportTests
         Assert.Equal(target,disembarked.SupplyTile);
         if(explorationEnabled)
         {
+            var waitingTransport=Assert.IsType<SuefWaitingTransport>(disembarked.WaitingTransport);
+            Assert.Equal(water,waitingTransport.Water);
+            Assert.Equal(passenger.Embarkation,waitingTransport.Launch);
+            Assert.Equal(70U,landed.Hash.FormatVersion);
+            using var waitingArchive=new MemoryStream();
+            SuefEconomicReplayArchive.Write(waitingArchive,seaSession);waitingArchive.Position=0;
+            var returning=SuefEconomicReplayArchive.Read(waitingArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            Assert.Equal(landed.Hash,returning.LatestAccepted!.Hash);
+            var reused=returning.Advance(moves,militaryMoves:new[]{land with {Origin=target,Target=water}});
+            var reembarked=Assert.Single(reused.State.Warfare.Units);
+            Assert.True(reembarked.IsEmbarked);Assert.Null(reembarked.WaitingTransport);
+            Assert.Equal(waitingTransport.Launch,reembarked.Embarkation);
+            Assert.Equal(origin,reembarked.SupplyTile);
+            Assert.Equal(landed.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled,
+                reused.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled);
+        }
+        else Assert.Null(disembarked.WaitingTransport);
+        if(explorationEnabled)
+        {
             Assert.Contains(frontier,landed.State.SuefExploration!.KnownByOwner(owner));
             Assert.Contains(frontier,seaSession.VisibilityFor(owner).KnownByScouts);
             Assert.DoesNotContain(frontier,seaSession.VisibilityFor(owner).UnitVisible);
@@ -244,7 +263,7 @@ public sealed class SuefMilitaryCoastalTransportTests
             Assert.Equal(water,flotilla.State.Warfare.Units.Single(u=>u.Id==ship.Id).TacticalTile!.Value);
             Assert.Equal(origin,submarine.SupplyTile);
             Assert.True(submarine.IsPermanentNaval);Assert.False(submarine.IsSurfaceWarship);
-            Assert.Equal(explorationEnabled?69U:67U,flotilla.Hash.FormatVersion);
+            Assert.Equal(explorationEnabled?70U:67U,flotilla.Hash.FormatVersion);
             Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),
                 flotilla.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled-bought.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled);
             Assert.Throws<InvalidOperationException>(()=>seaSession.Advance(moves,militaryPurchases:new[]{subPurchase}));
@@ -271,7 +290,7 @@ public sealed class SuefMilitaryCoastalTransportTests
             var airBought=seaSession.Advance(moves,militaryPurchases:new[]{airOrder});
             var aircraft=Assert.Single(airBought.State.Warfare.Units,u=>u.IsAir);
             Assert.Equal(origin,aircraft.TacticalTile!.Value);Assert.Equal(origin,aircraft.AirBase!.Value);
-            Assert.Equal(explorationEnabled?69U:68U,airBought.Hash.FormatVersion);
+            Assert.Equal(explorationEnabled?70U:68U,airBought.Hash.FormatVersion);
             Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),
                 airBought.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled-airFactory.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled);
             Assert.Throws<InvalidOperationException>(()=>seaSession.Advance(moves,militaryPurchases:new[]{airOrder}));
