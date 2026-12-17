@@ -359,7 +359,8 @@ public sealed partial class WorldState
                 }
                 if(anchor is null)throw new InvalidOperationException("Naval deployment requires a surviving own port and compatible known ocean slot.");
             }
-            else if(air ? Current.Warfare.Units.Any(u=>u.IsActiveSuefUnit && u.IsAir && u.TacticalTile==node) :
+            else if(air ? Current.Warfare.Units.Any(u=>u.IsActiveSuefUnit && u.IsAir && u.TacticalTile==node &&
+                    (groundCapacity!=WarfareRuntimeState.UnboundedFriendlyCapacity || u.Owner!=owner)) :
                 !WarfareRuntimeState.CanAdmitTacticalSlot(Current.Warfare.Units.Where(u=>u.TacticalTile==node),owner,family,groundCapacity))
                 throw new InvalidOperationException("Military purchase requires free slot.");
             var unit=new MilitaryUnitRuntimeState(new MilitaryUnitId(next),owner,province)

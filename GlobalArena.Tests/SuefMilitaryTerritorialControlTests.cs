@@ -60,6 +60,12 @@ public sealed class SuefMilitaryTerritorialControlTests
         Assert.True(row.IsHostileOccupation);
         var after=Assert.Single(SuefMilitaryTerritorialControl.Project(new[]{lost,b,c},diplomacy,_=>new[]{B},_=>new[]{B}));
         Assert.Equal(b.Id,after.Garrison);Assert.Equal(A,after.Controller);
+        var expanded=units.Concat(Enumerable.Range(5,5).Select(i=>Unit((ulong)i,A,1))).ToArray();
+        var large=Assert.Single(SuefMilitaryTerritorialControl.Project(expanded,diplomacy,_=>new[]{B},_=>new[]{B}));
+        Assert.Equal(8,large.GarrisonIds.Count);
+        Assert.Equal(a.Id,large.Garrison);Assert.Equal(A,large.Controller);Assert.True(large.IsHostileOccupation);
+        Assert.Throws<InvalidOperationException>(()=>SuefMilitaryTerritorialControl.Project(expanded.Append(Unit(10,B,1)),
+            diplomacy,_=>new[]{B},_=>new[]{B}));
     }
 
     [Fact]
