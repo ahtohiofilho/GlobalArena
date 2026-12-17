@@ -40,14 +40,27 @@ internal static class SuefVerifiedCapitalLossTransition
             accepted.State.SuefCapitalTracking?.ResidualDenominator!=denominator)
             throw new InvalidOperationException("Loss preview requires consecutive tracked closes.");
         var evidence=SuefCapitalLossAudit.Read(accepted,weights,inertia);
-        var maintained=AdvanceEvidence(opening,accepted.State,ledger,evidence,inertia,cycle);
+        // The diagnostic observes post-conquest titles. Reconstruct the
+        // pre-transfer gross keys before evaluating this cycle's losses.
+        var priorOwners=opening.ProductiveInfrastructure.Projects.GroupBy(p=>p.Target)
+            .ToDictionary(g=>g.Key,g=>g.First().Investor);
+        foreach(var order in accepted.Witness.ProductiveFunding)
+            priorOwners.TryAdd(order.Target,order.Investor);
+        var transfers=accepted.State.ProductiveInfrastructure.Projects.GroupBy(p=>p.Target)
+            .Where(g=>priorOwners.TryGetValue(g.Key,out var owner) && owner!=g.First().Investor)
+            .ToDictionary(g=>g.Key,g=>g.First().Investor);
+        var closingGross=SuefSurvivingCapitalLedger.Commissioned(accepted.State.Constructions,accepted.State.ProductiveInfrastructure)
+            .ToDictionary(p=>p.Key.Target is { } target && transfers.ContainsKey(target)
+                ?p.Key with {Owner=priorOwners[target]}:p.Key,p=>p.Value);
+        var maintained=AdvanceEvidence(opening,accepted.State,ledger,evidence,inertia,cycle,closingGross);
         return SuefMilitaryInfrastructureDamage.Apply(opening,maintained,accepted.Witness.Provider.MilitaryUnits?.Combat,
-            accepted.Witness.MilitaryInfrastructure);
+            accepted.Witness.MilitaryInfrastructure).AfterProductiveConquest(transfers);
     }
 
     internal static SuefSurvivingCapitalLedger AdvanceEvidence(WorldState opening,WorldState ending,
         SuefSurvivingCapitalLedger ledger,SuefCapitalLossAudit.Reading evidence,
-        SuefCapitalDegradationResponse.Inertia inertia,ulong cycle)
+        SuefCapitalDegradationResponse.Inertia inertia,ulong cycle,
+        IReadOnlyDictionary<SuefCapitalAssetKey,ulong>? closingGross=null)
     {
         var denominator=SuefCapitalDegradationResponse.Scale*inertia.Denominator;
         if(evidence.SourceCycle!=cycle || ledger.SourceCycle!=opening.Revision ||
@@ -56,7 +69,7 @@ internal static class SuefVerifiedCapitalLossTransition
         var readings=evidence.Assets.ToDictionary(r=>new SuefCapitalAssetKey(r.Asset.Owner,
             r.Asset.Target,r.Asset.Edge,r.Asset.RiverBank));
         var before=SuefSurvivingCapitalLedger.Commissioned(opening.Constructions,opening.ProductiveInfrastructure);
-        var after=SuefSurvivingCapitalLedger.Commissioned(ending.Constructions,ending.ProductiveInfrastructure);
+        var after=closingGross??SuefSurvivingCapitalLedger.Commissioned(ending.Constructions,ending.ProductiveInfrastructure);
         var losses=new List<SuefSurvivingCapitalLedger.Loss>();
         foreach(var p in before)
         {
