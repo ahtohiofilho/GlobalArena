@@ -117,6 +117,10 @@ public sealed record PhysicalWorkerRuntimeRecord
         UniformCityDemography = uniformCityDemography;
     }
 
+    internal PhysicalWorkerRuntimeRecord WithConquestOwner(CivilizationId owner)
+        =>owner==Owner?this:new(Id,owner,CellId,Commodity,OutputMicroPerTurn,Activity,DemandMultiplierMicro,
+            TacticalTileId,Occupation,NatalNode,NatalCity,BirthWaitTurns,UniformCityDemography);
+
     public PhysicalWorkerRuntimeRecord WithUniformCityDemography() =>
         new(Id, Owner, CellId, Commodity, OutputMicroPerTurn, Activity, DemandMultiplierMicro,
             TacticalTileId, Occupation, NatalNode, NatalCity, uniformCityDemography: true);
