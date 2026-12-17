@@ -159,12 +159,13 @@ internal sealed class SuefAquaticResourceScope
         {
             _capabilities.Remove(access);_scales.Remove(access);
         }
-        foreach(var service in _services.Where(s=>s.Link.PortAccess is { } a && !allowed(a)).ToArray())
+        _services.RemoveAll(service=>
         {
-            _services.Remove(service);
+            if(service.Link.PortAccess is not { } a || allowed(a))return false;
             _serviceIndex.Remove((service.Link.A,service.Link.B));
             _serviceIndex.Remove((service.Link.B,service.Link.A));
-        }
+            return true;
+        });
     }
 
     internal sealed class SuefAquaticHistory
