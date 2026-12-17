@@ -53,6 +53,7 @@ public partial class SuefLab
         internal int TreeCount=>_trees.Count;
         internal IReadOnlySet<PhysicalTacticalTileId> TreeTiles=>_trees.Select(t=>t.Tile).ToHashSet();
         private SuefPlayerMap? _source;
+        private Dictionary<StrategicVertexId,Vector3>? _reviewTextureVertices;
         private Vector2 _size;
         private Vector3 _center,_north;
         private float _zoom;
@@ -93,7 +94,7 @@ public partial class SuefLab
         }
         internal void Invalidate()
         {
-            _source=null;_frame=null;_faces.Clear();_mesh.Mesh=null;_trees.Clear();
+            _source=null;_frame=null;_reviewTextureVertices=null;_faces.Clear();_mesh.Mesh=null;_trees.Clear();
             _infrastructureMesh.Mesh=null;_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
@@ -235,8 +236,12 @@ public partial class SuefLab
             // Canonical unit-sphere positions are independent of camera,
             // zoom, screen, world-window origin and terrain visibility.
             float textureScale=source.Physical.M/1.1f;
-            var textureVertices=source.PhysicalVertices.Where(v=>needed.Contains(v.Id))
-                .ToDictionary(v=>v.Id,v=>V(v.Position)*textureScale);
+            if(_reviewGeography&&(!ReferenceEquals(source,_source)||_reviewTextureVertices is null))
+                _reviewTextureVertices=source.PhysicalVertices.ToDictionary(v=>v.Id,v=>V(v.Position)*textureScale);
+            if(!_reviewGeography)_reviewTextureVertices=null;
+            var textureVertices=_reviewTextureVertices is not null?
+                needed.ToDictionary(id=>id,id=>_reviewTextureVertices[id]):
+                source.PhysicalVertices.Where(v=>needed.Contains(v.Id)).ToDictionary(v=>v.Id,v=>V(v.Position)*textureScale);
             var colors=new Dictionary<(StrategicVertexId,bool,bool),Color>();
             foreach(var id in needed)
             {
