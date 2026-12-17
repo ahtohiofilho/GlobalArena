@@ -57,7 +57,7 @@ public partial class SuefLab : Control
     private ConfirmationDialog _exitConfirm=null!,_loadConfirm=null!;
     private Button _saveGame=null!,_loadGame=null!,_continueGame=null!;
     private string? _savePathOverride;
-    private bool HasSaveControls=>ApplicationCandidate || TerritorialPreview;
+    private bool HasSaveControls=>!MilitaryPreview&&(ApplicationCandidate || TerritorialPreview);
     private string SavePath=>_savePathOverride??ProjectSettings.GlobalizePath(
         ElectricalPreview?"user://saves/electrical.gasuef":TerritorialPreview?"user://saves/territorial.gasuef":"user://saves/game.gasuef");
     private bool _returningToMenu;
@@ -71,6 +71,8 @@ public partial class SuefLab : Control
     [Export] public bool ApplicationCandidate { get; set; }
     [Export] public bool TerritorialPreview { get; set; }
     [Export] public bool ElectricalPreview { get; set; }
+    [Export] public bool MilitaryPreview { get; set; }
+    private bool _militaryVisualSmoke;
     private bool _smoke,_nutritionSmoke,_territorialSmoke,_electricalSmoke,_naturalElectricalSmoke,_reliefPlayerSmoke;
     private bool _reliefMode;
     private PlayerRelief? _playerRelief;
@@ -100,6 +102,7 @@ public partial class SuefLab : Control
         _nutritionSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_NUTRITION_SMOKE")=="1";
         try
         {
+            _militaryVisualSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_MILITARY_VISUAL_SMOKE")=="1";
             _reliefPlayerSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PLAYER_SMOKE")=="1";
             if(_reliefPlayerSmoke&&(!(ApplicationCandidate||TerritorialPreview)||_smoke||_nutritionSmoke))throw new InvalidOperationException("Relief smoke requires candidate setup.");
             _territorialSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_TERRITORIAL_SMOKE")=="1";
@@ -112,6 +115,15 @@ public partial class SuefLab : Control
                 TerritorialPreview && (ApplicationCandidate || _smoke || _nutritionSmoke))
                 throw new InvalidOperationException("Select one compatible SUEF preview or smoke mode.");
             Theme=GaVisualFoundation.BuildTheme();
+            if(MilitaryPreview)
+            {
+                if(SceneFilePath!="res://Scenes/SuefMilitaryPreview.tscn"||_smoke||_nutritionSmoke||_territorialSmoke||_electricalSmoke||_reliefPlayerSmoke)
+                    throw new InvalidOperationException("Military visual preview requires its isolated scene.");
+                BeginSession(SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,7).Start().Player);
+                _status.Text="Military preview — in-memory session. V: relief. Military orders not yet exposed.";
+                return;
+            }
+            if(_militaryVisualSmoke)throw new InvalidOperationException("Military smoke requires military preview.");
             if(TerritorialPreview)
             {
                 if(SceneFilePath!=(ElectricalPreview?"res://Scenes/SuefElectricalPreview.tscn":"res://Scenes/SuefTerritorialPreview.tscn"))
@@ -200,6 +212,11 @@ public partial class SuefLab : Control
                 ?"res://Scenes/SuefCandidate.tscn":"res://Scenes/SuefTerritorialPreview.tscn");
             if(result!=Error.Ok)_newGameError.Text=$"Unable to open: {result}";
         };
+        if(ElectricalPreview)
+        {
+            var military=new Button {Text="Open military visual preview (no save)"};body.AddChild(military);
+            military.Pressed+=()=>{var result=GetTree().ChangeSceneToFile("res://Scenes/SuefMilitaryPreview.tscn");if(result!=Error.Ok)_newGameError.Text=$"Unable to open: {result}";};
+        }
         if(TerritorialPreview)
         {
             var energy=new Button {Text=ElectricalPreview?"Open territorial economy preview":"Open electrical preview"};
@@ -332,7 +349,8 @@ public partial class SuefLab : Control
         else if(CalibrationCandidate && !_nutritionSmoke)
             _status.Text="Experimental economic calibration candidate. End turn to publish orders.";
         GD.Print($"GA_SUEF_LAB_READY turn={_state.Turn} workers={_state.Workers.Count} tiles={_map.Tiles.Count}");
-        if(_reliefPlayerSmoke)Callable.From(RunReliefPlayerSmoke).CallDeferred();
+        if(_militaryVisualSmoke)Callable.From(RunMilitaryVisualSmoke).CallDeferred();
+        else if(_reliefPlayerSmoke)Callable.From(RunReliefPlayerSmoke).CallDeferred();
         else if(_electricalSmoke) Callable.From(RunElectricalSmoke).CallDeferred();
         else if(_territorialSmoke) Callable.From(RunTerritorialSmoke).CallDeferred();
         else if(_nutritionSmoke) Callable.From(RunNutritionSmoke).CallDeferred();
@@ -2045,6 +2063,7 @@ public partial class SuefLab : Control
                 if(_actorSelected && group.Any(w=>w.Worker==_selected))
                     _canvas.DrawArc(tile.Center,12f,0,Mathf.Tau,32,Colors.White,2f,true);
             }
+        if(!ReliefActive)DrawMilitaryTokens(byTile);
         foreach(var move in _state.PendingMoves)
             if(byTile.TryGetValue(move.Origin,out var a)&&byTile.TryGetValue(move.Target,out var b))
                 _canvas.DrawLine(a.Center,b.Center,Colors.White,3f,true);
@@ -3254,6 +3273,6 @@ public partial class SuefLab : Control
     {
         GD.PushError("GA_SUEF_LAB_FAIL "+e);
         if(_status is not null) _status.Text=e.Message;
-        if(_smoke || _nutritionSmoke || _territorialSmoke || _electricalSmoke || _reliefPlayerSmoke) GetTree().Quit(1);
+        if(_smoke || _nutritionSmoke || _territorialSmoke || _electricalSmoke || _reliefPlayerSmoke || _militaryVisualSmoke) GetTree().Quit(1);
     }
 }

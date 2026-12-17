@@ -786,6 +786,23 @@ jobs:
             test -s "$GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR/$frame.png"
           done
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-relief-player.log"; then exit 1; fi
+      - name: Render native military purchase in isolated military preview
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-relief-player'
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_MILITARY_VISUAL_SMOKE: '1'
+          GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR: ${{ runner.temp }}/ga-godot/suef-relief-player
+        run: |
+          set -euo pipefail
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefMilitaryPreview.tscn \
+            2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-military-visual.log"
+          grep -q 'GA_SUEF_MILITARY_VISUAL_PASS native_purchase=true projection=true strategic=true authority=true' "$RUNNER_TEMP/ga-godot/suef-military-visual.log"
+          for frame in 10_military_factory 11_military_infantry 12_military_atlas; do
+            test -s "$GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR/$frame.png"
+          done
+          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-military-visual.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'
         uses: actions/upload-artifact@v4
@@ -804,6 +821,7 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-relief.log
             ${{ runner.temp }}/ga-godot/suef-relief/*.png
             ${{ runner.temp }}/ga-godot/suef-relief-player.log
+            ${{ runner.temp }}/ga-godot/suef-military-visual.log
             ${{ runner.temp }}/ga-godot/suef-relief-player/*.png
             ${{ runner.temp }}/ga-godot/suef-electrical.log
             ${{ runner.temp }}/ga-godot/suef-electrical/*.png

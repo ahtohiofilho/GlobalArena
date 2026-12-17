@@ -43,6 +43,12 @@ public sealed class SuefMilitaryDetectionTests
         Assert.Equal(detected.ToArray(),SuefMilitaryDetection.Read(A,sight.Reverse(),sonar,
             all.Reverse().ToLookup(u=>u.TacticalTile!.Value)).ToArray());
         Assert.Empty(SuefMilitaryDetection.Read(A,new[]{Tile(1)},sonar,byTile));
+        var figures=SuefMilitaryFigures.Project(A,new[]{SuefMilitaryFigures.Own(detector)},optical,sight.ToHashSet());
+        Assert.Equal(new[]{detector.Id,ship.Id,transport.Id,air.Id},figures.Select(u=>u.Unit).ToArray());
+        Assert.All(figures.Where(u=>u.Owner==B),u=>{Assert.Null(u.OwnType);Assert.Null(u.OwnIntegrityMicro);});
+        Assert.DoesNotContain(figures,u=>u.Unit==sub.Id||u.Unit==remote.Id||u.Unit==destroyed.Id);
+        var detectedFigures=SuefMilitaryFigures.Project(A,new[]{SuefMilitaryFigures.Own(detector)},detected,sight.ToHashSet());
+        Assert.Contains(detectedFigures,u=>u.Unit==sub.Id&&u.Kind==SuefMilitaryFigureKind.Submarine);
     }
 
     [Fact]

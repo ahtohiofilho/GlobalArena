@@ -123,6 +123,8 @@ public sealed class SuefIndustrialNativeTurnTests
             var acquired=militaryPlayer.AdvanceWithMilitaryPurchase(node,founder.CellId,1U).Publication;
             var unit=Assert.Single(militaryPlayer.OwnMilitaryUnits());
             Assert.Equal(1U,unit.UnitType);Assert.Equal(family,unit.Family!.Value);
+            var figure=Assert.Single(militaryPlayer.Map(1L).MilitaryUnits);
+            Assert.Equal(unit.Id,figure.Unit);Assert.Equal(unit.TacticalTile!.Value,figure.Tile);Assert.Equal(1U,figure.OwnType);Assert.Equal(SuefMilitaryFigureKind.Infantry,figure.Kind);
             Assert.Equal(node,unit.TacticalTile!.Value);Assert.Equal(founder.CellId,unit.StrategicCellId);
             Assert.Equal(opening.Workers.Workers.ToArray(),acquired.State.Workers.Workers.ToArray());
             Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(1UL),acquired.State.Treasury.Get(owner).TotalSuefMilitaryPurchaseDebitsScaled);
