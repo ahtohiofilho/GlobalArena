@@ -27,7 +27,7 @@ public partial class SuefLab
     private sealed partial class PlayerRelief
     {
         // Provisional comparison, not a worldgen or physical slope parameter.
-        private static readonly float[] Amplitudes={1.2f,1.0f,1.8f};
+        private static readonly float[] Amplitudes={1.0f,1.2f,1.8f};
         private int _amplitudeIndex;
         internal float ReliefAmplitude=>Amplitudes[_amplitudeIndex];
         internal bool EnvironmentalPalette{get;private set;}=true;
@@ -89,7 +89,7 @@ public partial class SuefLab
         var baseline=relief.AppearanceVertices();
         var anchors=relief.TextureAnchors();
         relief.VerifyEnvironmentalPalette();
-        if(relief.ReliefAmplitude!=1.2f||!relief.EnvironmentalPalette||baseline.Length==0||!baseline.Any(v=>v.Position.Y>0))
+        if(relief.ReliefAmplitude!=1.0f||!relief.EnvironmentalPalette||baseline.Length==0||!baseline.Any(v=>v.Position.Y>0))
             throw new InvalidOperationException("Missing default appearance control.");
         void Compare(float factor,bool colors)
         {
@@ -109,13 +109,13 @@ public partial class SuefLab
             var probe=relief.Probe();
             if(relief.Pick(probe.Point)!=probe.Tile)throw new InvalidOperationException("Appearance changed picking contract.");
         }
-        await capture("02d_relief_height12");
+        await capture("02e_relief_height10");
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.H});
-        if(relief.ReliefAmplitude!=1.0f)throw new InvalidOperationException("Height comparison failed.");
-        Compare(1.0f/1.2f,true);await capture("02e_relief_height10");
+        if(relief.ReliefAmplitude!=1.2f)throw new InvalidOperationException("Height comparison failed.");
+        Compare(1.2f,true);await capture("02d_relief_height12");
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.H});
         if(relief.ReliefAmplitude!=1.8f)throw new InvalidOperationException("Height comparison failed.");
-        Compare(1.8f/1.2f,true);await capture("02f_relief_height18");
+        Compare(1.8f,true);await capture("02f_relief_height18");
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.H});Compare(1f,true);
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.P});
         if(relief.EnvironmentalPalette)throw new InvalidOperationException("Palette comparison failed.");
