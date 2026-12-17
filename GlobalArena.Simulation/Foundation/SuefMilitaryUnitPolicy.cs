@@ -34,9 +34,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal bool AirEnabled {get;}
     internal SuefMilitaryDetectionPolicy? Detection {get;}
     internal bool MilitaryExploration {get;}
+    internal SuefMilitarySupplyPolicy? Supply {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -83,6 +84,9 @@ internal sealed class SuefMilitaryUnitPolicy
             throw new ArgumentException("Detection requires ranged combat and explicit naval or air detector types.");
         if(militaryExploration && detection is null)
             throw new ArgumentException("Military exploration requires current military observation.");
+        if(supply is not null && (lossInertia is null || !militaryExploration || (!persistentEmbarkation && !airEnabled)))
+            throw new ArgumentException("Remote supply requires military maintenance, exploration and maritime or air operations.");
+        Supply=supply;
         MilitaryExploration=militaryExploration;
         Detection=detection;
         AirEnabled=airEnabled;
@@ -438,6 +442,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(Supply is { } supply){w.Write("GA-SUEF-MILITARY-SUPPLY-V1");supply.WriteIdentity(w);}
         if(MilitaryExploration)w.Write("GA-SUEF-MILITARY-EXPLORATION-V1");
         if(Detection is { } detection){w.Write("GA-SUEF-MILITARY-DETECTION-V1");detection.WriteIdentity(w);}
         if(AirEnabled)w.Write("GA-SUEF-AIR-V1");
