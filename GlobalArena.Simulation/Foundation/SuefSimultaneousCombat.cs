@@ -43,6 +43,13 @@ internal static class SuefSimultaneousCombat
             foreach(var o in verifiedRetaliations!)Add(o.Attacker,o.Defender);
         foreach(var c in contacts)Pair(c.First,c.Second);
         if(outgoing.Count==0)return units;
+        if(catalogue.SingleCombatTarget)
+        {
+            var chosen=SuefMilitaryTargetSelection.Select(active,outgoing,engagements,
+                catalogue.GroundRangeEnabled?verifiedRetaliations!:engagements.Select(o=>
+                    new SuefMilitaryEngagementOrder(active.TryGetValue(o.Defender,out var defender)?defender.Owner:default,o.Defender,o.Attacker)));
+            outgoing=chosen.ToDictionary(p=>p.Key,p=>new HashSet<MilitaryUnitId>{p.Value});
+        }
 
         var losses=new Dictionary<MilitaryUnitId,ulong>();
         foreach(var (id,targets) in outgoing)
@@ -55,7 +62,8 @@ internal static class SuefSimultaneousCombat
                 var protection=catalogue.ProfileFor(target)!.Protection;
                 // Equal attack/protection preserves the reference exchange
                 // magnitude. The multiplier is bounded in [0,2). Each unit
-                // divides its single phase budget equally over eligible targets.
+                // divides its single phase budget equally over selected targets
+                // (exactly one under the opt-in single-target contract).
                 // Floor per contribution, then saturate at target integrity.
                 uint cover=!target.IsAtSea && !target.IsAir && catalogue.Environment is { } environment
                     ? environment.Cover(terrainAt!(target.TacticalTile!.Value)):SuefMilitaryEnvironmentPolicy.Scale;
