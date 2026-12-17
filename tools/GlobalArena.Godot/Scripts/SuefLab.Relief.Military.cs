@@ -110,11 +110,21 @@ public partial class SuefLab
             var worker=_state.Workers.First(w=>w.Activity==PhysicalWorkerActivity.Producing);
             var tile=_map.Tiles.Single(t=>t.State.Tile==worker.Tile);
             var funding=_player.MilitaryIndustryFundingForUnit(worker.Tile,1U,capital);
-            _player.AdvanceWithMilitaryIndustryOrders(new[]{funding},
-                new[]{new SuefIndustrialWorkOrder(worker.Worker,1UL)});Refresh();
+            _selected=worker.Worker;_selectedTile=worker.Tile;_actorSelected=true;
+            var draftOpening=_player.CaptureContinuation().OpeningHash;
+            _militaryOpen.EmitSignal(Button.SignalName.Pressed);
+            _militaryType.Select(0);_militaryMoney.Text="0.5";
+            _militaryFactory.EmitSignal(Button.SignalName.Pressed);
+            if(_militaryDraft is null||_player.CaptureContinuation().OpeningHash!=draftOpening||_state.OwnIndustrialProjects.Count!=0)
+                throw new InvalidOperationException("Factory UI did not create an inert draft.");
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            if(_militaryDraft is not null)throw new InvalidOperationException("Factory draft failed to publish: "+_status.Text);
             for(int i=0;i<6&&!_state.OwnIndustrialProjects.Any(p=>p.Matches(funding)&&p.Activated);i++)
             {
-                _player.AdvanceWithMilitaryIndustryOrders(Array.Empty<SuefIndustrialFundingOrder>(),new[]{new SuefIndustrialWorkOrder(worker.Worker,1UL)});Refresh();
+                _militaryOpen.EmitSignal(Button.SignalName.Pressed);_militaryType.Select(0);
+                _militaryContinue.EmitSignal(Button.SignalName.Pressed);
+                _advance.EmitSignal(Button.SignalName.Pressed);
+                if(_militaryDraft is not null)throw new InvalidOperationException("Factory work failed: "+_status.Text);
             }
             if(!_state.OwnIndustrialProjects.Any(p=>p.Matches(funding)&&p.Activated))
                 throw new InvalidOperationException("Military factory did not commission.");
@@ -125,7 +135,13 @@ public partial class SuefLab
             await Capture("10_military_factory");
             // The native purchase validates province membership, money and
             // installed opening throughput. No fixture grant or fake unit.
-            _player.AdvanceWithMilitaryPurchase(worker.Tile,tile.Regions[0],1U);Refresh();
+            draftOpening=_player.CaptureContinuation().OpeningHash;
+            _militaryOpen.EmitSignal(Button.SignalName.Pressed);_militaryType.Select(0);_militaryProvince.Select(0);
+            _militaryBuy.EmitSignal(Button.SignalName.Pressed);
+            if(_militaryDraft is null||_map.MilitaryUnits.Count!=0||_player.CaptureContinuation().OpeningHash!=draftOpening)
+                throw new InvalidOperationException("Purchase UI mutated opening.");
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            if(_militaryDraft is not null)throw new InvalidOperationException("Purchase draft failed: "+_status.Text);
             var unit=_map.MilitaryUnits.Single(u=>u.Owner==_state.Owner);
             if(unit.OwnType!=1U||unit.Tile!=worker.Tile||unit.Kind!=SuefMilitaryFigureKind.Infantry)
                 throw new InvalidOperationException("Native purchase not projected.");
@@ -137,6 +153,49 @@ public partial class SuefLab
             _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
             _playerRelief.VerifyMilitary(_map,ReliefPresentation());
             if(_player.CaptureContinuation().OpeningHash!=before)throw new InvalidOperationException("Military presentation changed authority.");
+            // Select a real own unit through the military dialog, arm
+            // movement, use the same right-click handler as the player.
+            var origin=_map.Tiles.Single(t=>t.State.Tile==unit.Tile);
+            var candidates=ReliefPresentation().Tiles.Where(t=>t.Tile.State.Tile!=unit.Tile&&
+                t.Tile.Boundary.Intersect(origin.Boundary).Count()==2&&
+                t.Tile.State.Terrain is not (SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater))
+                .Where(t=>_playerRelief.Pick(t.Center)==t.Tile.State.Tile).ToArray();
+            if(candidates.Length==0)throw new InvalidOperationException("No known adjacent land for military UI smoke.");
+            _militaryOpen.EmitSignal(Button.SignalName.Pressed);_militaryOwn.Select(0);
+            _militaryArm.EmitSignal(Button.SignalName.Pressed);
+            OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Right,Position=candidates[0].Center});
+            if(_militaryDraft is null||_player.CaptureContinuation().OpeningHash!=before)
+                throw new InvalidOperationException("Military right-click failed to queue inert draft.");
+            await Capture("13_military_move_draft");
+            // Cancellation must not advance or relocate. Requeue and
+            // publish using the normal end-turn button.
+            _militaryOpen.EmitSignal(Button.SignalName.Pressed);_militaryCancel.EmitSignal(Button.SignalName.Pressed);_militaryDialog.Hide();
+            if(_militaryDraft is not null||_player.CaptureContinuation().OpeningHash!=before)
+                throw new InvalidOperationException("Military cancellation mutated authority.");
+            bool moved=false;
+            foreach(var candidate in candidates)
+            {
+                _militaryOpen.EmitSignal(Button.SignalName.Pressed);_militaryOwn.Select(0);_militaryArm.EmitSignal(Button.SignalName.Pressed);
+                OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Right,Position=candidate.Center});
+                if(_militaryDraft is null)throw new InvalidOperationException("Military requeue failed.");
+                var turn=_state.Turn;
+                _advance.EmitSignal(Button.SignalName.Pressed);
+                if(_state.Turn==turn)
+                {
+                    if(_militaryDraft is null||_player.CaptureContinuation().OpeningHash!=before)
+                        throw new InvalidOperationException("Rejected military turn lost intent or changed authority.");
+                    GD.Print("GA_SUEF_MILITARY_MOVE_REJECT "+_status.Text);
+                    CancelMilitaryDraft();RefreshOrders();RefreshMilitaryButton();continue;
+                }
+                if(_state.Turn!=turn+1UL||_militaryDraft is not null||
+                    !_map.MilitaryUnits.Any(u=>u.Unit==unit.Unit&&u.Tile==candidate.Tile.State.Tile))
+                    throw new InvalidOperationException("Accepted military movement differs from destination.");
+                moved=true;break;
+            }
+            if(!moved)throw new InvalidOperationException("No admitted adjacent military movement.");
+            _playerRelief.VerifyMilitary(_map,ReliefPresentation());
+            await Capture("14_military_moved");
+            GD.Print("GA_SUEF_MILITARY_ORDERS_PASS factory=true purchase=true draft=true cancel=true move=true");
             GD.Print("GA_SUEF_MILITARY_VISUAL_PASS native_purchase=true projection=true strategic=true authority=true");
             GetTree().Quit();
         }
