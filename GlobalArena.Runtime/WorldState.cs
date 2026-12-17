@@ -1131,7 +1131,7 @@ public sealed partial class WorldState
             var fine = transportState.Edges[0].Edge.FineGoldbergParameters;
             var owners = civilizations.Civilizations.ToHashSet();
             foreach (var project in ProductiveInfrastructure.Projects)
-                if (!owners.Contains(project.Investor) || project.Target.Node.FineGoldbergParameters != fine ||
+                if (!owners.Contains(project.Investor) || project.OriginalInvestor.HasValue || project.Target.Node.FineGoldbergParameters != fine ||
                     project.Target.Node.FineStrategicCellId.Value > fine.StrategicCellCount)
                     throw new InvalidOperationException("Productive project must reference real physical node and civilization.");
         }
@@ -1196,7 +1196,7 @@ public sealed partial class WorldState
                     p.IsActivated!=p.IsComplete ||
                     p.Target.Node.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
                     p.Target.Node.FineStrategicCellId.Value>p.Target.Node.FineGoldbergParameters.StrategicCellCount ||
-                    !civilizations.Civilizations.Contains(p.Investor))))
+                    !civilizations.Civilizations.Contains(p.Investor) || !civilizations.Civilizations.Contains(p.HistoricalInvestor))))
                 throw new InvalidOperationException("Invalid SUEF productive construction ledger.");
             if(treasuryState.SuefElectricalProjects.Any(p=>!p.IsValid ||
                 !civilizations.Civilizations.Contains(p.Owner) ||
@@ -1213,7 +1213,7 @@ public sealed partial class WorldState
                     throw new InvalidOperationException("SUEF demographic outflow needs its historical ledger.");
                 var reserved=Constructions.Projects.Where(p=>p.Investor==account.Civilization)
                     .Aggregate(System.Numerics.BigInteger.Zero,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
-                reserved=ProductiveInfrastructure.Projects.Where(p=>p.Investor==account.Civilization)
+                reserved=ProductiveInfrastructure.Projects.Where(p=>p.HistoricalInvestor==account.Civilization)
                     .Aggregate(reserved,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
                 reserved=treasuryState.SuefElectricalProjects.Where(p=>p.Owner==account.Civilization)
                     .Aggregate(reserved,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));

@@ -81,6 +81,17 @@ internal sealed class SuefSurvivingCapitalLedger
         return new(asset,commissioned,lost,commissioned-lost,residual);
     }
 
+    // Transfer a whole physical capital pool, including its loss and
+    // residual; never merge losses across unrelated pools or reset them.
+    internal SuefSurvivingCapitalLedger AfterProductiveConquest(
+        IReadOnlyDictionary<FoundationProductiveTarget,CivilizationId> transfers)
+    {
+        if(transfers.Count==0)return this;
+        var rows=Entries.Select(e=>e.Asset.Target is { } target && transfers.TryGetValue(target,out var owner)
+            ?e with {Asset=e.Asset with {Owner=owner}}:e).ToArray();
+        return rows.SequenceEqual(Entries)?this:new(SourceCycle,ResidualDenominator,rows);
+    }
+
     // Attach an independently verified additional loss to the same close.
     // Use opening gross stock, never this cycle's new commissioning.
     // Existing material loss and historical cost remain intact.
