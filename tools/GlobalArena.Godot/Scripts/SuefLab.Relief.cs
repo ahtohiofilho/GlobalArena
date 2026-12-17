@@ -17,6 +17,15 @@ public partial class SuefLab
         _status.Text=_reliefMode?"Experimental 45° relief enabled for tactical view (V to revert).":"Flat tactical view restored.";
     }
 
+    private void ToggleReliefVegetation()
+    {
+        if(!ReliefActive)return;
+        EnsurePlayerRelief();
+        _playerRelief!.ToggleVegetation();
+        _status.Text=_playerRelief.Vegetation?"Tactical vegetation enabled (B).":"Tactical vegetation hidden (B).";
+        RequestMapRedraw();
+    }
+
     private void EnsurePlayerRelief()
     {
         if(_playerRelief is null)_playerRelief=new PlayerRelief(_canvas);
@@ -36,6 +45,13 @@ public partial class SuefLab
         private readonly SubViewport _viewport;
         private readonly Camera3D _camera;
         private readonly MeshInstance3D _mesh;
+        private readonly MultiMeshInstance3D _trunks,_conifers,_broadleaf;
+        private sealed record TreeSite(PhysicalTacticalTileId Tile,Vector3 Ground,float Scale,float Rotation,bool Broadleaf,Color Tint);
+        private readonly List<TreeSite> _trees=new();
+        private bool _vegetation=true;
+        internal bool Vegetation=>_vegetation;
+        internal int TreeCount=>_trees.Count;
+        internal IReadOnlySet<PhysicalTacticalTileId> TreeTiles=>_trees.Select(t=>t.Tile).ToHashSet();
         private SuefPlayerMap? _source;
         private Vector2 _size;
         private Vector3 _center,_north;
@@ -57,10 +73,102 @@ public partial class SuefLab
             _viewport.AddChild(_camera);
             _mesh=new MeshInstance3D{MaterialOverride=new ShaderMaterial{Shader=GD.Load<Shader>("res://Shaders/SuefReliefSurface.gdshader")}};
             _viewport.AddChild(_mesh);
+            _trunks=Batch(new CylinderMesh{TopRadius=0.023f,BottomRadius=0.03f,Height=0.13f,RadialSegments=5,Rings=0},
+                new StandardMaterial3D{AlbedoColor=new Color("#74523a"),Roughness=1f},false);
+            var leaves=new StandardMaterial3D{VertexColorUseAsAlbedo=true,Roughness=1f};
+            _conifers=Batch(new CylinderMesh{TopRadius=0f,BottomRadius=0.12f,Height=0.32f,RadialSegments=6,Rings=0},leaves,true);
+            _broadleaf=Batch(new SphereMesh{Radius=0.14f,Height=0.28f,RadialSegments=7,Rings=3},leaves,true);
         }
 
         internal void Suspend()=>_viewport.RenderTargetUpdateMode=SubViewport.UpdateMode.Disabled;
-        internal void Invalidate(){_source=null;_frame=null;_faces.Clear();_mesh.Mesh=null;}
+        internal void Invalidate()
+        {
+            _source=null;_frame=null;_faces.Clear();_mesh.Mesh=null;_trees.Clear();
+            foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
+        }
+
+        internal void ToggleVegetation()
+        {
+            _vegetation=!_vegetation;
+            _trunks.Visible=_conifers.Visible=_broadleaf.Visible=_vegetation;
+        }
+
+        private MultiMeshInstance3D Batch(Mesh mesh,Material material,bool colors)
+        {
+            var node=new MultiMeshInstance3D{MaterialOverride=material,
+                Multimesh=new MultiMesh{TransformFormat=MultiMesh.TransformFormatEnum.Transform3D,UseColors=colors,Mesh=mesh}};
+            _viewport.AddChild(node);
+            return node;
+        }
+
+        private static bool Forest(SuefTerrainKind terrain)=>terrain is SuefTerrainKind.ForestPlain or SuefTerrainKind.ForestHill;
+
+        // Stable variation based on physical tile identity and sector, not
+        // turn, owner, camera or hidden world data. Position interpolates
+        // along the exact second-ring edge of the rendered sector.
+        private static TreeSite? Tree(PhysicalTacticalTileId tile,SuefTerrainKind terrain,
+            bool visible,int sector,Vector3 a,Vector3 b,float footprint)
+        {
+            if(!Forest(terrain))return null;
+            ulong seed=(tile.FineStrategicCellId.Value*31UL+(ulong)sector*17UL)%97UL;
+            if(seed%5UL>=3UL)return null;
+            float variation=(float)seed/96f;
+            var tint=new Color("#304d35").Lerp(new Color("#77945b"),variation);
+            if(!visible)tint=tint.Darkened(0.45f);
+            // Scale to the actual local cell, not the projection's
+            // nominal diameter. Keeps the center clear for the site icon.
+            return new(tile,a.Lerp(b,0.18f+0.64f*variation),
+                footprint*(0.65f+0.60f*variation),Mathf.Tau*variation,seed%3UL!=0,tint);
+        }
+
+        private void UpdateTrees()
+        {
+            void Fill(MultiMeshInstance3D node,IReadOnlyList<TreeSite> rows,float offset,bool colors)
+            {
+                var mm=node.Multimesh;
+                mm.InstanceCount=rows.Count;
+                for(int i=0;i<rows.Count;i++)
+                {
+                    var t=rows[i];
+                    var basis=new Basis(Vector3.Up,t.Rotation).Scaled(Vector3.One*t.Scale);
+                    mm.SetInstanceTransform(i,new Transform3D(basis,t.Ground+Vector3.Up*(offset*t.Scale)));
+                    if(colors)mm.SetInstanceColor(i,t.Tint);
+                }
+            }
+            Fill(_trunks,_trees,0.065f,false);
+            Fill(_conifers,_trees.Where(t=>!t.Broadleaf).ToArray(),0.25f,true);
+            Fill(_broadleaf,_trees.Where(t=>t.Broadleaf).ToArray(),0.22f,true);
+        }
+
+        internal void VerifyTreeContract(LocalView view)
+        {
+            var rows=view.Tiles.ToDictionary(t=>t.Tile.State.Tile,t=>t.Tile.State);
+            if(_trees.Any(t=>!rows.TryGetValue(t.Tile,out var row)||!Forest(row.Terrain)))
+                throw new InvalidOperationException("Vegetation exceeds disclosed forest scope.");
+            foreach(var row in rows.Values)
+            {
+                var expected=Forest(row.Terrain)?view.Tiles.Single(t=>t.Tile.State.Tile==row.Tile).Tile.Boundary
+                    .Select((_,i)=>(row.Tile.FineStrategicCellId.Value*31UL+(ulong)i*17UL)%97UL)
+                    .Count(seed=>seed%5UL<3UL):0;
+                if(_trees.Count(t=>t.Tile==row.Tile)!=expected)
+                    throw new InvalidOperationException("Vegetation count differs from canonical forest sectors.");
+            }
+            if(_trunks.Multimesh.InstanceCount!=_trees.Count||
+                _conifers.Multimesh.InstanceCount+_broadleaf.Multimesh.InstanceCount!=_trees.Count)
+                throw new InvalidOperationException("Instanced vegetation count mismatch.");
+            // Explicit positive and remembered-forest controls even if the
+            // opening player happens to know no forests. No fake map rows
+            // are added to the player or the renderer.
+            var tile=rows.Keys.First();
+            int sector=Enumerable.Range(0,6).First(i=>(tile.FineStrategicCellId.Value*31UL+(ulong)i*17UL)%97UL%5UL<3UL);
+            var a=new Vector3(1,2,3);var b=new Vector3(2,4,5);
+            var live=Tree(tile,SuefTerrainKind.ForestPlain,true,sector,a,b,1f)!;
+            var remembered=Tree(tile,SuefTerrainKind.ForestPlain,false,sector,a,b,1f)!;
+            if(live!=Tree(tile,SuefTerrainKind.ForestPlain,true,sector,a,b,1f)||
+                live.Ground!=remembered.Ground||remembered.Tint!=live.Tint.Darkened(0.45f)||
+                Tree(tile,SuefTerrainKind.GrasslandPlain,true,sector,a,b,1f) is not null)
+                throw new InvalidOperationException("Vegetation identity or fog contract failed.");
+        }
 
         private static float Height(SuefTerrainKind t)=>t switch
         {
@@ -121,7 +229,7 @@ public partial class SuefLab
                 }
             }
 
-            _faces.Clear();
+            _faces.Clear();_trees.Clear();
             var normals=new Dictionary<Vector3,Vector3>();
             var rendered=new List<ViewTile>();
             foreach(var row in local)
@@ -131,6 +239,7 @@ public partial class SuefLab
                 var tint=TileColor(t);
                 var ids=row.Tile.Boundary;
                 bool water=Water(t.Terrain),visible=Visible(t);
+                float footprint=ids.Average(id=>new Vector2(positions[id].X-top.X,positions[id].Z-top.Z).Length())*1.75f;
                 void Triangle(Vector3 a,Vector3 b,Vector3 c,Color ca,Color cb,Color cc)
                 {
                     var n=(c-a).Cross(b-a);
@@ -151,6 +260,7 @@ public partial class SuefLab
                     if(water){Triangle(top,a,b,tint,ca,cb);continue;}
                     var a1=Ring(a,0.45f,0.42525f);var b1=Ring(b,0.45f,0.42525f);
                     var a2=Ring(a,0.78f,0.876096f);var b2=Ring(b,0.78f,0.876096f);
+                    if(Tree(t.Tile,t.Terrain,visible,i,a2,b2,footprint) is { } tree)_trees.Add(tree);
                     var ca1=tint.Lerp(ca,0.1f);var cb1=tint.Lerp(cb,0.1f);
                     var ca2=tint.Lerp(ca,0.65f);var cb2=tint.Lerp(cb,0.65f);
                     Triangle(top,a1,b1,tint,ca1,cb1);
@@ -167,6 +277,7 @@ public partial class SuefLab
                     mesh.SetColor(col);mesh.SetUV(new Vector2(f.Water?1f:0f,0));mesh.AddVertex(v);
                 }
             _mesh.Mesh=_faces.Count>0?mesh.Commit():null;
+            UpdateTrees();
             _frame=new LocalView(rendered,positions.ToDictionary(p=>p.Key,p=>Screen(p.Value)),Array.Empty<Vector2[]>(),flat.Origin,flat.Scale);
             _source=source;_center=center;_north=north;_zoom=zoom;
             return _frame;
@@ -242,7 +353,17 @@ public partial class SuefLab
             OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=probe.Point});
             OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=probe.Point});
             if(_selectedTile!=probe.Tile)throw new InvalidOperationException("Relief click lost canonical tile identity.");
+            _playerRelief.VerifyTreeContract(ReliefPresentation());
+            var count=_playerRelief.TreeCount;var tiles=_playerRelief.TreeTiles;
+            _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.B});
+            if(_playerRelief.Vegetation||_playerRelief.TreeCount!=count||!tiles.SetEquals(_playerRelief.TreeTiles))
+                throw new InvalidOperationException("Vegetation toggle changed geometry.");
+            await Capture("02a_relief_no_trees");
+            _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.B});
+            if(!_playerRelief.Vegetation||_playerRelief.Pick(probe.Point)!=probe.Tile)
+                throw new InvalidOperationException("Vegetation changed terrain picking.");
             await Capture("02_relief");
+            GD.Print($"GA_SUEF_RELIEF_VEGETATION_PASS disclosed=true deterministic=true remembered=true trees={count} forest_tiles={tiles.Count}");
             // Selecting a worker can intentionally recenter; the mode switch
             // itself must retain the resulting focus.
             center=_navigation.Center(NorthAxis);
@@ -282,7 +403,7 @@ public partial class SuefLab
                 !after.PendingElectricalWork.SequenceEqual(before.PendingElectricalWork))
                 throw new InvalidOperationException("Presentation changed pending intentions.");
             await Capture("05_flat_return");
-            GD.Print("GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=5");
+            GD.Print("GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=6");
             GetTree().Quit();
         }
         catch(Exception e){Fail(e);}

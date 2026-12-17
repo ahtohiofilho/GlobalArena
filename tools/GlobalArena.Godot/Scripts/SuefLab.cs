@@ -715,7 +715,7 @@ public partial class SuefLab : Control
         _economy=Add(row,"Economy",OpenEconomy);
         ComposeEconomyDialog();
         _mapMode=Add(row,"Map (M)",ToggleMap);
-        _mapMode.TooltipText="M: tactical / strategic. V: experimental tactical relief / flat.";
+        _mapMode.TooltipText="M: tactical / strategic. V: experimental tactical relief / flat. B: vegetation.";
         Add(row,"Panels (Tab)",TogglePanels);
         _advance=Add(row,"End Turn (E)",()=>{ _player.Advance(); _moveArmed=false; });
         _menu=Add(row,"Menu",OpenSessionMenu);
@@ -1307,7 +1307,7 @@ public partial class SuefLab : Control
         if(HasSaveControls) _loadGame.Disabled=!System.IO.File.Exists(SavePath);
         _sessionMenu.DialogText=$"Turn {_state.Turn} | Population {_state.Workers.Count}\n"+
             "Session controls\n\n"+
-            "E — End Turn\nM — Tactical / strategic map\nV — Experimental relief / flat tactical view\nTab — Toggle side panels\n"+
+            "E — End Turn\nM — Tactical / strategic map\nV — Experimental relief / flat tactical view\nB — Toggle relief vegetation\nTab — Toggle side panels\n"+
             "G — Arm movement\nX — Cancel selected movement\nEsc — Clear map selection\n\n"+
             "Economy: accepted turn analysis. Orders: pending actions.\n"+
             "Resume preserves the current session and every draft.\n"+
@@ -2288,6 +2288,7 @@ public partial class SuefLab : Control
         if(key.Keycode==Key.E) Execute(()=>{ _player.Advance(); _moveArmed=false; });
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.V) ToggleRelief();
+        else if(key.Keycode==Key.B && ReliefActive) ToggleReliefVegetation();
         else if(key.Keycode==Key.G) Execute(ArmMove);
         else if(key.Keycode==Key.Escape) Execute(()=>{ _moveArmed=false; _selectedTile=null; _actorSelected=false; });
         else if(key.Keycode==Key.Tab) Execute(TogglePanels);
