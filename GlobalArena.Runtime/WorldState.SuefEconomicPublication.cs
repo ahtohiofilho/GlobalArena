@@ -143,7 +143,8 @@ public sealed partial class WorldState
 
     internal IReadOnlyList<SuefConquestTitle> DeriveSuefConquestTitles(
         IReadOnlyList<SuefConquestTitle> prior,SuefPreparedWorldGeography geography,
-        IReadOnlyList<PhysicalWorkerRuntimeRecord>? workerEvidence=null)
+        IReadOnlyList<PhysicalWorkerRuntimeRecord>? workerEvidence=null,
+        IReadOnlyList<SuefIndustrialCapitalProject>? industrialEvidence=null)
     {
         if(WorldBinding!=RuntimeWorldBinding.FromSuef(geography))
             throw new InvalidOperationException("Conquest requires the exact bound physical world.");
@@ -152,7 +153,7 @@ public sealed partial class WorldState
                 w.Activity is (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) && !pending.Contains(w.Id))
             .Select(w=>(Node:w.TacticalTileId!.Value,Owner:w.Owner))
             .Concat(ProductiveInfrastructure.Projects.Select(p=>(Node:p.Target.Node,Owner:p.Investor)))
-            .Concat(Treasury.SuefIndustrialProjects.Select(p=>(Node:p.Node,Owner:p.Owner)))
+            .Concat((industrialEvidence??Treasury.SuefIndustrialProjects).Select(p=>(Node:p.Node,Owner:p.Owner)))
             .Concat(Treasury.SuefElectricalProjects.Where(p=>p.Node.HasValue)
                 .Select(p=>(Node:p.Node!.Value,Owner:p.Owner))).ToLookup(p=>p.Node,p=>p.Owner);
         return SuefConquestTitles.Resolve(prior,Warfare.Units,Diplomacy,
@@ -176,17 +177,34 @@ public sealed partial class WorldState
         return result;
     }
 
-    internal WorldState PublishVerifiedSuefConquests(SuefPreparedWorldGeography geography,bool captureWorkers=false)
+    internal IReadOnlyDictionary<ulong,CivilizationId> DeriveSuefIndustrialTransfers(
+        IReadOnlyList<SuefIndustrialCapitalProject> projects,IReadOnlyList<SuefConquestTitle> titles)
+    {
+        var owners=titles.ToDictionary(t=>t.Tile,t=>t.Owner);
+        var garrisons=Warfare.Units.Where(u=>u.IsActiveSuefUnit && !u.IsAtSea && !u.IsAir &&
+            WarfareRuntimeState.IsGroundFamily(u.Family)).ToLookup(u=>u.TacticalTile!.Value,u=>u.Owner);
+        var result=new Dictionary<ulong,CivilizationId>();
+        foreach(var p in projects)
+            if(owners.TryGetValue(p.Node,out var owner) && owner!=p.Owner && garrisons[p.Node].Contains(owner) &&
+                Diplomacy.GetRelation(owner,p.Owner)==BaselineDiplomacyRelationKind.Enemy)
+                result.Add(p.Id,owner);
+        return result;
+    }
+
+    internal WorldState PublishVerifiedSuefConquests(SuefPreparedWorldGeography geography,bool captureWorkers=false,bool captureIndustry=false)
     {
         if(SuefEconomicCloseDigest is null || Revision!=Treasury.LastSettledEconomicCycleOrdinal)
             throw new InvalidOperationException("Conquest requires a settled close.");
         var titles=DeriveSuefConquestTitles(Warfare.ConquestTitles,geography);
         var transfers=captureWorkers?DeriveSuefWorkerTransfers(Workers.Workers,titles):new Dictionary<PhysicalWorkerId,CivilizationId>();
-        if(titles.SequenceEqual(Warfare.ConquestTitles) && transfers.Count==0)return this;
+        var industrialTransfers=captureIndustry?DeriveSuefIndustrialTransfers(Treasury.SuefIndustrialProjects,titles):
+            new Dictionary<ulong,CivilizationId>();
+        if(titles.SequenceEqual(Warfare.ConquestTitles) && transfers.Count==0 && industrialTransfers.Count==0)return this;
+        var treasury=Treasury.ApplyVerifiedSuefIndustrialTransfers(industrialTransfers);
         var census=transfers.Count==0?Workers:new PhysicalWorkerRuntimeState(Workers.Workers.Select(w=>
             w.WithConquestOwner(transfers.GetValueOrDefault(w.Id,w.Owner))),true,true);
         return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,
-            Warfare.WithConquestTitles(titles),census,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,
+            Warfare.WithConquestTitles(titles),census,Transport,treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,
             ProductiveInfrastructure,PurchasedDemography,HumanEfficiency?.AfterWorkerTransfers(transfers),
             SuefExploration!.AfterWorkerTransfers(transfers),SuefEconomicCloseDigest,SuefCapitalTracking);
     }

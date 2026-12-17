@@ -125,7 +125,7 @@ public sealed partial class WorldState
         // to the exact ending fork; no public arbitrary state replacement.
         internal void AdoptVerifiedPublication(WorldState ending,WorldState published,bool allowAssignedNewborns=false,
             IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null,
-            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false,bool persistentConquest=false,bool captureWorkers=false)
+            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false)
         {
             var deferred=deferredMilitaryAdvances?.ToDictionary(u=>u.Id);
             bool MatchesMilitary(MilitaryUnitRuntimeState before,MilitaryUnitRuntimeState after)
@@ -139,7 +139,9 @@ public sealed partial class WorldState
                 var expected=PreviewVerifiedMilitaryMove(before.Owner,before.Id,before.TacticalTile.Value,after.TacticalTile.Value).Moved;
                 return expected.StrategicCellId==after.StrategicCellId && MilitaryUnitRuntimeState.MatchesVerifiedLoss(expected,after);
             }
-            var expectedTitles=persistentConquest?published.DeriveSuefConquestTitles(ending.Warfare.ConquestTitles,_geography,ending.Workers.Workers):ending.Warfare.ConquestTitles;
+            var expectedTitles=persistentConquest?published.DeriveSuefConquestTitles(ending.Warfare.ConquestTitles,_geography,ending.Workers.Workers,ending.Treasury.SuefIndustrialProjects):ending.Warfare.ConquestTitles;
+            var industrialTransfers=captureIndustry?published.DeriveSuefIndustrialTransfers(ending.Treasury.SuefIndustrialProjects,expectedTitles):
+                new Dictionary<ulong,CivilizationId>();
             var observations=published.SuefExploration!.Observations.ToDictionary(r=>r.Worker);
             var originalChildren=published.Workers.Workers.Skip(ending.Workers.Workers.Count)
                 .Select(w=>w.WithConquestOwner(observations[w.Id].AcquisitionOwner)).ToArray();
@@ -181,7 +183,9 @@ public sealed partial class WorldState
                 !ReferenceEquals(published.ProductiveInfrastructure,ending.ProductiveInfrastructure) ||
                 published.Treasury.SuefIndustrialProjects.Count!=ending.Treasury.SuefIndustrialProjects.Count ||
                 !ending.Treasury.SuefIndustrialProjects.Zip(published.Treasury.SuefIndustrialProjects,
-                    CivilizationTreasuryRuntimeState.MatchesIndustrialLoss).All(ok=>ok) ||
+                    (prior,next)=>CivilizationTreasuryRuntimeState.MatchesIndustrialLoss(
+                        prior,next.WithConquestOwner(prior.Owner)) &&
+                        next.Owner==industrialTransfers.GetValueOrDefault(prior.Id,prior.Owner) && next.Investor==prior.Investor).All(ok=>ok) ||
                 published.Revision!=checked(ending.Revision+1UL) ||
                 published.Treasury.LastSettledEconomicCycleOrdinal!=published.Revision ||
                 published.SuefEconomicCloseDigest is null)

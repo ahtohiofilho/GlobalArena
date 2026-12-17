@@ -1204,7 +1204,8 @@ public sealed partial class WorldState
                 (p.Edge is { } edge && edge.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters)))
                 throw new InvalidOperationException("Invalid SUEF electrical construction ledger.");
             if(treasuryState.SuefIndustrialProjects.Any(p=>!p.IsValid ||
-                !civilizations.Civilizations.Contains(p.Owner) || p.Node.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters))
+                !civilizations.Civilizations.Contains(p.Owner) || !civilizations.Civilizations.Contains(p.Investor) ||
+                 p.Node.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters))
                 throw new InvalidOperationException("Invalid SUEF industrial construction ledger.");
             foreach(var account in treasuryState.Accounts)
             {
@@ -1216,7 +1217,7 @@ public sealed partial class WorldState
                     .Aggregate(reserved,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
                 reserved=treasuryState.SuefElectricalProjects.Where(p=>p.Owner==account.Civilization)
                     .Aggregate(reserved,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
-                reserved=treasuryState.SuefIndustrialProjects.Where(p=>p.Owner==account.Civilization)
+                reserved=treasuryState.SuefIndustrialProjects.Where(p=>p.Investor==account.Civilization)
                     .Aggregate(reserved,(sum,p)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(p.FundedMoneyMicro));
                 if (reserved!=account.TotalInfrastructureInvestmentScaled)
                     throw new InvalidOperationException("SUEF reserved projects must reconcile to exact treasury debits.");
