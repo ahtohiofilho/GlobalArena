@@ -58,8 +58,9 @@ public sealed class SuefPreparedLandFreight
     // per close and no second persistent capital balance.
     internal SuefFrozenLandFreight FreezeActivatedTerritory(SuefRevealedTerritorySnapshot territory,
         CivilizationId seller,IReadOnlyDictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)> active,
-        IReadOnlyDictionary<(CivilizationId Owner,CivilizationId Seller),ulong>? paidRates=null)
-        => FreezeCore(territory,seller,null,null,0U,active,paidRates);
+        IReadOnlyDictionary<(CivilizationId Owner,CivilizationId Seller),ulong>? paidRates=null,
+        Func<SuefPreparedLandCrossing,CivilizationId?,bool>? access=null)
+        => FreezeCore(territory,seller,null,null,0U,active,paidRates,access);
 
     /// <summary>Experimental opening history, scoped to this physical identity
     /// and explicit inventory. Histories are shared physical resources, not
@@ -95,7 +96,8 @@ public sealed class SuefPreparedLandFreight
         IReadOnlyDictionary<FoundationLogisticsResourceKey, (ulong Forward, ulong Reverse)>? congestion,
         IReadOnlyDictionary<FoundationUseConsolidationKey, uint>? memory, uint groundPenaltyMicro,
         IReadOnlyDictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)>? active=null,
-        IReadOnlyDictionary<(CivilizationId Owner,CivilizationId Seller),ulong>? paidRates=null)
+        IReadOnlyDictionary<(CivilizationId Owner,CivilizationId Seller),ulong>? paidRates=null,
+        Func<SuefPreparedLandCrossing,CivilizationId?,bool>? access=null)
     {
         if (!seller.IsValid) throw new ArgumentException("Valid seller required.", nameof(seller));
         var known = _topology.CaptureTerritory(territory);
@@ -115,6 +117,7 @@ public sealed class SuefPreparedLandFreight
                 row=row with { OwnershipKind=PhysicalTransportOwnershipKind.Owned,
                     InfrastructureOwner=capital.Owner,CommittedInvestmentMoneyMicro=capital.Money };
             }
+            if(access is not null && !access(edge,row.InfrastructureOwner))continue;
             if (row.CargoMicroAtReferenceLoad == ulong.MaxValue)
                 throw new ArgumentException("Land crossing cannot have unbounded capacity.");
             ulong free = checked(2UL * FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(row));

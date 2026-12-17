@@ -214,8 +214,11 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
                     .GroupBy(d=>d.Site)
                     .OrderBy(g=>g.Key.Owner.Value).ThenBy(g=>g.Key.Node.FineStrategicCellId.Value)
                     .Select(g=>new FoundationElectricalDemand(g.Key,g.Aggregate(0UL,(sum,d)=>checked(sum+d.RequestedMicro)))).ToArray();
+            var access=provider.MilitaryUnits?.HostileBorderAccess==true
+                ?new SuefOperationalAccess(provider.Geography,physical.Beginning.Warfare.ConquestTitles,physical.Ending.Diplomacy):null;
             return new(ending,opening.Close(manualDemand,taxes,policy.MaxRounds,policy.MaxPairChecks,
-                availableCapacity:policy.NaturalGeneration?p=>SuefNaturalGeneration.Available(opening.Fleet,p,provider.Geography.NaturalEnergy):null),default,0UL,0UL);
+                availableCapacity:policy.NaturalGeneration?p=>SuefNaturalGeneration.Available(opening.Fleet,p,provider.Geography.NaturalEnergy):null,
+                lineAccess:access is null?null:l=>access.Edge(l.Owner,l.Owner,l.Edge)),default,0UL,0UL);
         }
         if(policy.Node.FineGoldbergParameters!=world.PhysicalTopology.Parameters ||
             !taxes.ContainsKey(policy.Owner) || !session.KnownLand(policy.Owner).Land.Contains(policy.Node))
