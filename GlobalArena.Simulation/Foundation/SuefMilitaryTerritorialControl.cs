@@ -50,7 +50,9 @@ internal static class SuefMilitaryTerritorialControl
             .GroupBy(u=>u.TacticalTile!.Value).OrderBy(g=>g.Key.FineStrategicCellId.Value).Select(g=>
             {
                 var group=g.OrderBy(u=>u.Id.Value).ToArray();
-                if(!WarfareRuntimeState.ValidTacticalSlot(group,WarfareRuntimeState.MaxExperimentalGroundCapacity))
+                // This projection reads a verified state; numerical admission is
+                // owned by the selected military policy, not territorial control.
+                if(!WarfareRuntimeState.ValidTacticalSlot(group,WarfareRuntimeState.UnboundedFriendlyCapacity))
                     throw new InvalidOperationException("Tactical control requires one compatible ground garrison per tile.");
                 var u=group[0];
                 var tile=g.Key;
