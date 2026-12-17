@@ -39,6 +39,7 @@ internal sealed record SuefPlayerMap(ulong Turn,GoldbergParameters Physical,
     IReadOnlyList<SuefMapVertex> PhysicalVertices,IReadOnlyList<SuefMapRegion> Regions,
     IReadOnlyList<SuefMapVertex> RegionalVertices,IReadOnlyList<SuefMapRiver> Rivers)
 {
+    internal bool GeographyReview {get;init;}
     internal IReadOnlyList<SuefMapProductiveAsset> ProductiveAssets { get; init; }=Array.Empty<SuefMapProductiveAsset>();
     internal IReadOnlyList<SuefMapEdgeAsset> EdgeAssets { get; init; }=Array.Empty<SuefMapEdgeAsset>();
     internal IReadOnlyList<SuefMapIndustrialAsset> IndustrialAssets {get;init;}=Array.Empty<SuefMapIndustrialAsset>();
@@ -115,6 +116,51 @@ internal sealed class SuefPlayerCartography
         return Array.AsReadOnly(loads.OrderBy(p=>p.Key.A.Kind).ThenBy(p=>p.Key.A.Ordinal)
             .ThenBy(p=>p.Key.B.Kind).ThenBy(p=>p.Key.B.Ordinal).ThenBy(p=>p.Key.Kind)
             .Select(p=>new SuefMapTradeSegment(points[p.Key.A]!,points[p.Key.B]!,p.Key.Kind,p.Value)).ToArray());
+    }
+
+    // Explicit diagnostic geography, never a player observation. Cache the
+    // immutable full-world geometry; keep only already disclosed player
+    // assets and mineral assessments. No world state or knowledge mutation.
+    private SuefPlayerMap? _reviewGeometry;
+    private long _reviewCutoff;
+    internal SuefPlayerMap ReviewGeography(SuefPlayerMap player,long riverCutoffRaw)
+    {
+        if(riverCutoffRaw<=0L)throw new ArgumentOutOfRangeException(nameof(riverCutoffRaw));
+        var topology=_geography.Surface.Source.World.PhysicalTopology;
+        if(player.Physical!=topology.Parameters||player.Regional!=_geography.RegionalTopology.Parameters||player.GeographyReview)
+            throw new ArgumentException("Require normal player projection.",nameof(player));
+        if(_reviewGeometry is null||_reviewCutoff!=riverCutoffRaw)
+        {
+            var fine=_geography.PhysicalGeometry;var coarse=_geography.RegionalGeometry;
+            var tiles=topology.Cells.Select(c=>{
+                var id=new PhysicalTacticalTileId(topology.Parameters,c.Id);
+                var cell=fine.GetCell(c.Id);
+                // These rows are not known/visible to the player. Render
+                // the explicit review flag without fog; never fake scouting.
+                var state=new SuefPlayerTile(id,_geography.Surface.TerrainAt(c.Id),false,false,false);
+                return new SuefMapTile(state,cell.Center,cell.BoundaryVertexIds,_membership[c.Id]);
+            }).ToArray();
+            var regions=_geography.RegionalTopology.Cells.Select(r=>{
+                var cell=coarse.GetCell(r.Id);
+                return new SuefMapRegion(r.Id,cell.Center,cell.BoundaryVertexIds,
+                    Array.AsReadOnly(_geography.Boards[r.Id].Select(id=>new PhysicalTacticalTileId(topology.Parameters,id)).ToArray()));
+            }).ToArray();
+            var rivers=_rivers.Values.Where(r=>r.Residual.FlowRaw>=riverCutoffRaw)
+                .OrderBy(r=>r.Residual.Edge.Value).Select(r=>new SuefMapRiver(new(topology.Parameters,r.Residual.Edge),
+                    r.Residual.From,r.Residual.To,r.Residual.FlowRaw,r.Role)).ToArray();
+            _reviewGeometry=new(0UL,topology.Parameters,_geography.RegionalTopology.Parameters,
+                Array.AsReadOnly(tiles),Array.AsReadOnly(topology.Vertices.Select(v=>new SuefMapVertex(v.Id,fine.GetVertex(v.Id).Position)).ToArray()),
+                Array.AsReadOnly(regions),Array.AsReadOnly(_geography.RegionalTopology.Vertices.Select(v=>new SuefMapVertex(v.Id,coarse.GetVertex(v.Id).Position)).ToArray()),
+                Array.AsReadOnly(rivers)){GeographyReview=true};
+            _reviewCutoff=riverCutoffRaw;
+        }
+        var known=player.Tiles.ToDictionary(t=>t.State.Tile);
+        return player with {
+            GeographyReview=true,
+            Tiles=Array.AsReadOnly(_reviewGeometry.Tiles.Select(t=>known.GetValueOrDefault(t.State.Tile,t)).ToArray()),
+            PhysicalVertices=_reviewGeometry.PhysicalVertices,Regions=_reviewGeometry.Regions,
+            RegionalVertices=_reviewGeometry.RegionalVertices,Rivers=_reviewGeometry.Rivers
+        };
     }
 
     internal SuefPlayerMap Project(SuefPlayerSnapshot snapshot,long riverCutoffRaw,SuefFirstEconomicPublication? close=null)

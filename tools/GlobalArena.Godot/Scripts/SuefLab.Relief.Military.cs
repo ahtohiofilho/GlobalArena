@@ -195,6 +195,7 @@ public partial class SuefLab
             if(!moved)throw new InvalidOperationException("No admitted adjacent military movement.");
             _playerRelief.VerifyMilitary(_map,ReliefPresentation());
             await Capture("14_military_moved");
+            await VerifyGeographyReview(Capture);
             GD.Print("GA_SUEF_MILITARY_ORDERS_PASS factory=true purchase=true draft=true cancel=true move=true");
             GD.Print("GA_SUEF_MILITARY_VISUAL_PASS native_purchase=true projection=true strategic=true authority=true");
             GetTree().Quit();
