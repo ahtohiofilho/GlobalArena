@@ -16,16 +16,23 @@ public sealed class WarfareRuntimeState
     // Current native placement implements only the ground part of the
     // surface band. Other domains still require verified placement rules.
     internal const int MaxExperimentalGroundCapacity=3;
+    // Zero means no numerical limit, not an empty slot. Ownership and
+    // domain compatibility remain authoritative in every occupancy band.
+    internal const int UnboundedFriendlyCapacity=0;
     internal static bool IsGroundFamily(SuefIndustrialFamily? family)
         =>family is SuefIndustrialFamily.Infantry or SuefIndustrialFamily.HeavyLand;
 
     internal static bool ValidTacticalSlot(IEnumerable<MilitaryUnitRuntimeState> occupants,int capacity)
     {
         var active=occupants.Where(u=>u.IsActiveSuefUnit).ToArray();
-        if(capacity is <1 or >MaxExperimentalGroundCapacity)return false;
+        if(capacity is <0 or >MaxExperimentalGroundCapacity)return false;
         var surface=active.Where(u=>!u.IsSubmerged && !u.IsAir).ToArray();
         var air=active.Where(u=>u.IsAir).ToArray();
         var submerged=active.Where(u=>u.IsSubmerged).ToArray();
+        if(capacity==UnboundedFriendlyCapacity)
+            return (surface.Length<=1 || (surface.All(u=>IsGroundFamily(u.Family) || u.IsSurfaceWarship) && SameOwner(surface))) &&
+                SameOwner(submerged) && submerged.All(u=>u.IsPermanentNaval) &&
+                SameOwner(air) && air.All(u=>u.Family==SuefIndustrialFamily.Aeronautics && !u.IsAtSea);
         return surface.Length<=capacity &&
             (surface.Length<=1 || (surface.All(u=>IsGroundFamily(u.Family) || u.IsSurfaceWarship) &&
                 surface.All(u=>u.Owner==surface[0].Owner))) &&
@@ -33,11 +40,15 @@ public sealed class WarfareRuntimeState
             air.Length<=1 && air.All(u=>u.Family==SuefIndustrialFamily.Aeronautics && !u.IsAtSea);
     }
 
+    private static bool SameOwner(MilitaryUnitRuntimeState[] band)
+        =>band.Length<=1 || band.All(u=>u.Owner==band[0].Owner);
+
     internal static bool CanAdmitTacticalSlot(IEnumerable<MilitaryUnitRuntimeState> occupants,
         CivilizationId owner,SuefIndustrialFamily? family,int capacity)
     {
         var active=occupants.Where(u=>u.IsActiveSuefUnit && !u.IsAir && !u.IsSubmerged).ToArray();
-        return capacity is >=1 and <=MaxExperimentalGroundCapacity && active.Length<capacity &&
+        return capacity is >=0 and <=MaxExperimentalGroundCapacity &&
+            (capacity==UnboundedFriendlyCapacity || active.Length<capacity) &&
             (active.Length==0 || (IsGroundFamily(family) &&
                 active.All(u=>u.Owner==owner && IsGroundFamily(u.Family))));
     }
