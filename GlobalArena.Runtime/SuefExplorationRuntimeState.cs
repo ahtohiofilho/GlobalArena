@@ -30,8 +30,37 @@ public sealed class SuefExplorationRuntimeState
 
     public IReadOnlyList<Observation> Observations { get; }
 
-    private SuefExplorationRuntimeState(IEnumerable<Observation> rows)
-        => Observations=Array.AsReadOnly(rows.OrderBy(r=>r.Worker.Value).ToArray());
+    // Sparse owner-level discoveries from verified military closes. These
+    // are geography only: no worker position, visited anchor or title.
+    internal sealed record MilitaryObservation(CivilizationId Owner,IReadOnlyList<PhysicalTacticalTileId> KnownTiles);
+    internal IReadOnlyList<MilitaryObservation> MilitaryObservations {get;}
+
+    private SuefExplorationRuntimeState(IEnumerable<Observation> rows,
+        IEnumerable<MilitaryObservation>? military=null)
+    {
+        Observations=Array.AsReadOnly(rows.OrderBy(r=>r.Worker.Value).ToArray());
+        MilitaryObservations=Array.AsReadOnly((military??Array.Empty<MilitaryObservation>())
+            .OrderBy(r=>r.Owner.Value).ToArray());
+    }
+
+    internal SuefExplorationRuntimeState AfterMilitaryObservation(SuefPreparedWorldGeography geography,
+        IReadOnlyList<MilitaryUnitRuntimeState> units)
+    {
+        var known=MilitaryObservations.ToDictionary(r=>r.Owner,r=>r.KnownTiles.ToHashSet());
+        bool changed=false;
+        foreach(var u in units.Where(u=>u.IsActiveSuefUnit && u.TacticalTile.HasValue))
+        {
+            if(!known.TryGetValue(u.Owner,out var tiles))known.Add(u.Owner,tiles=new());
+            foreach(var tile in Ring(geography,u.TacticalTile!.Value))
+                changed|=tiles.Add(tile);
+        }
+        return changed?new(Observations,known.Select(p=>new MilitaryObservation(p.Key,Ordered(p.Value)))):this;
+    }
+
+    internal bool SameMilitaryKnowledge(SuefExplorationRuntimeState other)
+        =>MilitaryObservations.Count==other.MilitaryObservations.Count &&
+            MilitaryObservations.Zip(other.MilitaryObservations,(a,b)=>a.Owner==b.Owner &&
+                a.KnownTiles.SequenceEqual(b.KnownTiles)).All(ok=>ok);
 
     private static IReadOnlyList<PhysicalTacticalTileId> Ordered(IEnumerable<PhysicalTacticalTileId> tiles)
         => Array.AsReadOnly(tiles.Distinct().OrderBy(t=>t.FineStrategicCellId.Value).ToArray());
@@ -60,14 +89,14 @@ public sealed class SuefExplorationRuntimeState
         var next=new Observation(prior.Worker,prior.Owner,step.Target,checked(prior.StepCount+1),
             checked(prior.EffortSpent+effort),prior.KnownTiles.Concat(Ring(geography,step.Target)),
             prior.VisitedTiles.Append(step.Target));
-        return new(Observations.Select(r=>r.Worker==step.Worker?next:r));
+        return new(Observations.Select(r=>r.Worker==step.Worker?next:r),MilitaryObservations);
     }
 
     internal SuefExplorationRuntimeState AppendNewborns(SuefPreparedWorldGeography geography,
         IReadOnlyList<PhysicalWorkerRuntimeRecord> children)
         => children.Count==0?this:new(Observations.Concat(children.Select(w=>
             new Observation(w.Id,w.Owner,w.TacticalTileId!.Value,0,0L,
-                Ring(geography,w.TacticalTileId.Value),new[]{w.TacticalTileId.Value}))));
+                Ring(geography,w.TacticalTileId.Value),new[]{w.TacticalTileId.Value}))),MilitaryObservations);
 
     internal void RequireMatches(PhysicalWorkerRuntimeState workers)
     {
@@ -81,10 +110,13 @@ public sealed class SuefExplorationRuntimeState
         }
     }
 
-    public IReadOnlyList<PhysicalTacticalTileId> KnownByOwner(CivilizationId owner)
+    internal IReadOnlyList<PhysicalTacticalTileId> KnownByWorkers(CivilizationId owner)
     {
         var rows=Observations.Where(r=>r.Owner==owner).ToArray();
         if (rows.Length==0) throw new ArgumentException("Unknown civilization scope.",nameof(owner));
         return Ordered(rows.SelectMany(r=>r.KnownTiles));
     }
+
+    public IReadOnlyList<PhysicalTacticalTileId> KnownByOwner(CivilizationId owner)
+        =>Ordered(KnownByWorkers(owner).Concat(MilitaryObservations.Where(r=>r.Owner==owner).SelectMany(r=>r.KnownTiles)));
 }
