@@ -40,6 +40,7 @@ public sealed class SuefMilitaryCandidateCatalogueTests
         Assert.True(policy.TerritorialTitles);
         Assert.True(policy.HostileBorderAccess);
         Assert.True(policy.Supply!.NativeProcurement);
+        Assert.True(policy.Supply.LastLegWork);
         Assert.Equal(WarfareRuntimeState.UnboundedFriendlyCapacity,policy.GroundCapacity);
         byte[] Identity(SuefMilitaryUnitPolicy p)
         {

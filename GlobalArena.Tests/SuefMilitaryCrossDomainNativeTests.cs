@@ -79,7 +79,7 @@ public sealed class SuefMilitaryCrossDomainNativeTests
             coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U),persistentEmbarkation:true,
             surfaceNavalEnabled:true,submarineEnabled:true,airEnabled:true,
             detection:new SuefMilitaryDetectionPolicy(new[]{4U}),militaryExploration:true,
-            supply:nativeProcurement?SuefMilitarySupplyPolicy.Native():new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U),retainTemporaryTransport:true);
+            supply:nativeProcurement?SuefMilitarySupplyPolicy.Native(lastLegWork:true):new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U),retainTemporaryTransport:true);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -122,7 +122,9 @@ public sealed class SuefMilitaryCrossDomainNativeTests
         var replay=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
         var intercept=new SuefMilitaryEngagementOrder(b,ship.Id,passenger.Id);
         var battle=session.Advance(steps,militaryEngagements:new[]{fire,intercept});
-        Assert.Equal(battle.Hash,replay.Advance(steps,militaryEngagements:new[]{intercept,fire}).Hash);
+        var replayBattle=replay.Advance(steps,militaryEngagements:new[]{intercept,fire});
+        Assert.Equal(battle.Hash,replayBattle.Hash);
+        Assert.Equal(battle.Witness.MilitaryLastLeg.ToArray(),replayBattle.Witness.MilitaryLastLeg.ToArray());
         Assert.Empty(battle.Witness.MilitaryRetaliations);
         Assert.True(Unit(battle,ship.Id).IntegrityMicro+100_000UL<Unit(hostile,ship.Id).IntegrityMicro);
         Assert.True(Unit(battle,passenger.Id).IntegrityMicro+100_000UL<Unit(hostile,passenger.Id).IntegrityMicro);
@@ -132,6 +134,10 @@ public sealed class SuefMilitaryCrossDomainNativeTests
         if(nativeProcurement)
         {
             Assert.Equal(SuefMilitarySupplyPolicy.Scale,accessible.FractionMicro);
+            Assert.Equal(1U,accessible.Hops!.Value);
+            var leg=Assert.Single(battle.Witness.MilitaryLastLeg,r=>r.Need.Unit==sub.Id);
+            Assert.False(leg.Air);Assert.Equal(1U,leg.Hops);
+            Assert.Equal((UInt128)leg.Need.DemandMicro,leg.CargoHopMicro);
             var raw=battle.Maintenance!.Buckets.SelectMany(x=>x.Shares).Single(s=>s.Asset.MilitaryUnit==sub.Id);
             var fulfilled=Assert.Single(battle.Sustainability!.Materials,m=>m.Asset.MilitaryUnit==sub.Id);
             Assert.Equal(raw.MaintainedNumerator*fulfilled.Denominator,
@@ -162,6 +168,7 @@ public sealed class SuefMilitaryCrossDomainNativeTests
             Assert.Equal(500_000UL,blocked.DemandMicro);Assert.Equal(landA,blocked.Node);
             Assert.Equal(blocked,Assert.Single(allBands.Witness.MilitaryDemand,d=>d.Unit==sub.Id));
             Assert.DoesNotContain(allBands.Witness.MilitaryProcurement,d=>d.Unit==sub.Id);
+            Assert.DoesNotContain(allBands.Witness.MilitaryLastLeg,d=>d.Need.Unit==sub.Id);
             Assert.DoesNotContain(allBands.Maintenance!.Buckets.SelectMany(x=>x.Shares),s=>s.Asset.MilitaryUnit==sub.Id);
             Assert.Equal(material.Denominator,material.UnmetNumerator);
             Assert.Equal(new System.Numerics.BigInteger(blocked.DemandMicro),material.DemandMicro);
@@ -169,6 +176,7 @@ public sealed class SuefMilitaryCrossDomainNativeTests
         else
         {
             Assert.Empty(allBands.Witness.UnreachableMilitaryDemand);
+            Assert.Empty(allBands.Witness.MilitaryLastLeg);
             Assert.Contains(allBands.Maintenance!.Buckets.SelectMany(x=>x.Shares),s=>s.Asset.MilitaryUnit==sub.Id);
         }
         Assert.DoesNotContain(SuefMilitaryTerritorialControl.Read(allBands.State),c=>c.Tile==seaA);
