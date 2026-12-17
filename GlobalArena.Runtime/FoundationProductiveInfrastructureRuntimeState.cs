@@ -25,6 +25,12 @@ public sealed record FoundationProductiveConstructionProject(
     ulong FundedMoneyMicro, ulong RequiredWorkMicro, ulong CompletedWorkMicro,
     bool IsActivated = false)
 {
+    // Investor is the current operational title for existing readers.
+    // HistoricalInvestor retains the original construction payer.
+    internal CivilizationId? OriginalInvestor {get;init;}
+    internal CivilizationId HistoricalInvestor=>OriginalInvestor??Investor;
+    internal FoundationProductiveConstructionProject WithConquestOwner(CivilizationId owner)
+        =>owner==Investor?this:this with {Investor=owner,OriginalInvestor=owner==HistoricalInvestor?null:HistoricalInvestor};
     public bool IsComplete => CompletedWorkMicro == RequiredWorkMicro;
     public ulong RemainingWorkMicro => RequiredWorkMicro - CompletedWorkMicro;
 }
@@ -70,7 +76,8 @@ public sealed class FoundationProductiveInfrastructureRuntimeState
             references.Select(r => (r.Activity, r.Mineral)).Distinct().Count() != references.Length))
             throw new ArgumentException("Every basic productive activity and, if enabled, every mineral needs one positive construction reference.");
         _references = references.ToDictionary(r => (r.Activity, r.Mineral), r => r.ConstructionMoneyMicro);
-        if (projects.Any(p => p is null || p.Id == 0UL || !p.Target.IsValid || !p.Investor.IsValid ||
+        if (projects.Any(p => p is null || p.Id == 0UL || !p.Target.IsValid || !p.Investor.IsValid || !p.HistoricalInvestor.IsValid ||
+            (p.OriginalInvestor.HasValue && p.OriginalInvestor.Value==p.Investor) ||
             !_references.ContainsKey((p.Target.Activity, p.Target.Mineral)) || p.FundedMoneyMicro == 0UL ||
             p.RequiredWorkMicro == 0UL || p.CompletedWorkMicro > p.RequiredWorkMicro ||
             (p.IsActivated && !p.IsComplete)) ||
@@ -136,6 +143,15 @@ public sealed class FoundationProductiveInfrastructureRuntimeState
         if (project is null || project.IsActivated || !project.IsComplete)
             throw new InvalidOperationException("Only completed pending productive capital may activate.");
         return Copy(Projects.Select(p => p.Id == projectId ? p with { IsActivated = true } : p));
+    }
+
+    internal FoundationProductiveInfrastructureRuntimeState AfterConquest(
+        IReadOnlyDictionary<FoundationProductiveTarget,CivilizationId> transfers)
+    {
+        if(transfers.Count==0)return this;
+        if(transfers.Any(p=>!p.Value.IsValid || !_capital.ContainsKey(p.Key)))
+            throw new InvalidOperationException("Require existing productive target and valid conquest owner.");
+        return Copy(Projects.Select(p=>p.WithConquestOwner(transfers.GetValueOrDefault(p.Target,p.Investor))));
     }
 
     private FoundationProductiveInfrastructureRuntimeState Copy(
