@@ -21,7 +21,7 @@ public partial class SuefReliefLab : Node3D
     private sealed record Face(Vector3 A,Vector3 B,Vector3 C,Color Tint,Vector3 Normal);
     private StrategicCellId[] _focus=null!;
     private int _patch;
-    private float _angle=55f;
+    private float _angle=45f;
     private float _size=16f;
     private bool _raised=true;
     private int _tiles,_triangles;
@@ -80,7 +80,7 @@ public partial class SuefReliefLab : Node3D
         _patchChoice.ItemSelected+=i=>{_patch=(int)i;Build();};
         _angleChoice=new OptionButton();
         foreach(var angle in new[]{45,55,65,90})_angleChoice.AddItem($"{angle}° above horizontal",angle);
-        _angleChoice.Select(1);body.AddChild(_angleChoice);
+        _angleChoice.Select(0);body.AddChild(_angleChoice);
         _angleChoice.ItemSelected+=i=>{_angle=_angleChoice.GetItemId((int)i);UpdateCamera();};
         _relief=new CheckButton{Text="Procedural relief",ButtonPressed=true};body.AddChild(_relief);
         _relief.Toggled+=enabled=>{_raised=enabled;Build();};
@@ -271,10 +271,26 @@ public partial class SuefReliefLab : Node3D
                     await Frame($"{(patch==1?"mountain":"forest")}_{style.ToString().ToLowerInvariant()}");
                 }
             }
+            // Owner's initial preference is 45 degrees, not an approval.
+            // Pair every geometry at 45 and 55 using the very same patches,
+            // height multiplier, framing, light and grid visibility.
+            _angle=45;_angleChoice.Select(0);
+            foreach(var patch in new[]{1,2})
+            {
+                _patch=patch;_patchChoice.Select(patch);
+                foreach(var style in Enum.GetValues<ReliefStyle>())
+                {
+                    _style=style;_styleChoice.Select((int)style);Build();
+                    await Frame($"{(patch==1?"mountain":"forest")}_{style.ToString().ToLowerInvariant()}_45");
+                }
+            }
+            _angle=55;_angleChoice.Select(1);
             _patch=0;_patchChoice.Select(0);_style=ReliefStyle.Smooth;_styleChoice.Select(1);Build();
             await Frame("coast_smooth");
             _showGrid.SetPressedNoSignal(true);_grid.Visible=true;await Frame("coast_smooth_grid");
-            GD.Print("GA_SUEF_RELIEF_PASS canonical=true styles=faceted,smooth,terraced patches=3 frames=8");
+            _angle=45;_angleChoice.Select(0);_showGrid.SetPressedNoSignal(false);_grid.Visible=false;UpdateCamera();
+            await Frame("coast_smooth_45");
+            GD.Print("GA_SUEF_RELIEF_PASS canonical=true styles=faceted,smooth,terraced angles=45,55 patches=3 frames=15");
             GetTree().Quit();
         }
         catch(Exception e){Fail(e);}
