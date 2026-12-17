@@ -314,6 +314,13 @@ internal sealed class SuefFirstEconomicPublication
             foreach(var d in witness.MilitaryDemand)
             {writer.Write(d.Unit.Value);writer.Write(d.Owner.Value);writer.Write(d.Node.FineStrategicCellId.Value);
                 writer.Write(d.Province.Value);writer.Write(d.Item.Value);writer.Write(d.DemandMicro);}
+            if(effectiveProvider.MilitaryUnits.Supply?.NativeProcurement==true)
+            {
+                writer.Write(witness.UnreachableMilitaryDemand.Count);
+                foreach(var d in witness.UnreachableMilitaryDemand)
+                {writer.Write(d.Unit.Value);writer.Write(d.Owner.Value);writer.Write(d.Node.FineStrategicCellId.Value);
+                    writer.Write(d.Province.Value);writer.Write(d.Item.Value);writer.Write(d.DemandMicro);}
+            }
         }
         writer.Flush();
         return Convert.ToHexString(SHA256.HashData(stream.ToArray()));
