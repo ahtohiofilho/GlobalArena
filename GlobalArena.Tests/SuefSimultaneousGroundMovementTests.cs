@@ -47,6 +47,39 @@ public sealed class SuefSimultaneousGroundMovementTests
     }
 
     [Fact]
+    public void UnboundedFriendlyConcentrationRetainsExclusiveOwnershipPerBand()
+    {
+        int unlimited=WarfareRuntimeState.UnboundedFriendlyCapacity;
+        var ground=Enumerable.Range(1,8).Select(i=>Unit((ulong)i,A,1)).ToArray();
+        var moves=ground.Select(u=>Move(u,2)).ToArray();
+        Assert.True(WarfareRuntimeState.ValidTacticalSlot(ground,unlimited));
+        Assert.False(WarfareRuntimeState.ValidTacticalSlot(ground,3));
+        Assert.True(WarfareRuntimeState.CanAdmitTacticalSlot(ground,A,SuefIndustrialFamily.Infantry,unlimited));
+        Assert.False(WarfareRuntimeState.CanAdmitTacticalSlot(ground,B,SuefIndustrialFamily.Infantry,unlimited));
+        var result=SuefSimultaneousGroundMovement.Resolve(ground,moves,unlimited,Enemy);
+        Assert.Equal(ground.Select(u=>u.Id),result.Accepted);Assert.Empty(result.Contacts);
+        var hostile=Unit(9,B,2);
+        var blocked=SuefSimultaneousGroundMovement.Resolve(ground.Append(hostile).ToArray(),moves,unlimited,Enemy);
+        Assert.Empty(blocked.Accepted);Assert.Equal(ground.Length,blocked.Contacts.Count);
+        var neutral=SuefSimultaneousGroundMovement.Resolve(ground.Append(hostile).ToArray(),moves,unlimited,BaselineDiplomacyRuntimeState.Empty);
+        Assert.Empty(neutral.Accepted);Assert.Empty(neutral.Contacts);
+
+        MilitaryUnitRuntimeState Remote(ulong id,CivilizationId owner,bool air,bool sub)
+            =>new(new MilitaryUnitId(id),owner,new StrategicCellId(1UL))
+            {UnitType=2U,Family=air?SuefIndustrialFamily.Aeronautics:SuefIndustrialFamily.Naval,
+                TacticalTile=Tile(1),AcquisitionMoneyMicro=1UL,AirBase=air?Tile(4):null,
+                Embarkation=air?null:new SuefMilitaryEmbarkation(Tile(4),1000UL,sub)};
+        var fleet=Enumerable.Range(10,4).Select(i=>Remote((ulong)i,A,false,false))
+            .Concat(Enumerable.Range(20,4).Select(i=>Remote((ulong)i,B,false,true)))
+            .Concat(Enumerable.Range(30,4).Select(i=>Remote((ulong)i,B,true,false))).ToArray();
+        Assert.True(WarfareRuntimeState.ValidTacticalSlot(fleet,unlimited));
+        Assert.False(WarfareRuntimeState.ValidTacticalSlot(fleet.Append(Remote(40,A,true,false)),unlimited));
+        Assert.False(WarfareRuntimeState.ValidTacticalSlot(fleet.Append(Remote(41,A,false,true)),unlimited));
+        var sailing=SuefSimultaneousGroundMovement.Resolve(fleet,fleet.Select(u=>Move(u,2)).ToArray(),unlimited,Enemy);
+        Assert.Equal(fleet.Select(u=>u.Id),sailing.Accepted);Assert.Empty(sailing.Contacts);
+    }
+
+    [Fact]
     public void SaturationCancelsAllArrivalsAndPropagatesBlockedDepartureWithoutPriority()
     {
         var a=Unit(1,A,1);var b=Unit(2,A,2);var c=Unit(3,A,3);var d=Unit(4,A,4);
