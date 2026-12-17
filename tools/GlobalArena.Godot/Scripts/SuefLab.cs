@@ -737,7 +737,7 @@ public partial class SuefLab : Control
         _economy=Add(row,"Economy",OpenEconomy);
         ComposeEconomyDialog();
         _mapMode=Add(row,"Map (M)",ToggleMap);
-        _mapMode.TooltipText="M: tactical / strategic. V: experimental tactical relief / flat. B: vegetation.";
+        _mapMode.TooltipText="M: tactical / strategic. V: experimental tactical relief / flat. B: vegetation. H: relief height. P: compare palettes.";
         Add(row,"Panels (Tab)",TogglePanels);
         _advance=Add(row,"End Turn (E)",AdvanceInteractive);
         if(MilitaryPreview){_militaryOpen=Add(row,"Military",OpenMilitaryOrders);ComposeMilitaryOrders();}
@@ -2336,6 +2336,8 @@ public partial class SuefLab : Control
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.V) ToggleRelief();
         else if(key.Keycode==Key.B && ReliefActive) ToggleReliefVegetation();
+        else if(key.Keycode==Key.H && ReliefActive) CycleReliefAmplitude();
+        else if(key.Keycode==Key.P && ReliefActive) ToggleReliefPalette();
         else if(key.Keycode==Key.G) Execute(ArmMove);
         else if(key.Keycode==Key.Escape) Execute(()=>{ _moveArmed=false; _militaryMoveArmed=false; _militarySelected=null; _selectedTile=null; _actorSelected=false; });
         else if(key.Keycode==Key.Tab) Execute(TogglePanels);
