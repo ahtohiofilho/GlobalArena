@@ -54,7 +54,7 @@ public sealed class SuefMilitaryNativeCombatTests
             game.Geography.Surface.TerrainAt(target.FineStrategicCellId),1_500_000U)},1000UL,victoryScenario?500_000U:0U,continuousGroundCapital:!victoryScenario);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
             new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)},
-             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true,detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),militaryExploration:victoryScenario,multiStepGround:!victoryScenario);
+             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true,detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),militaryExploration:victoryScenario,multiStepGround:!victoryScenario,temporalGroundContacts:!victoryScenario);
         SuefBoundNaturalLogistics Provider(SuefMilitaryUnitPolicy policy)=>new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -120,7 +120,7 @@ public sealed class SuefMilitaryNativeCombatTests
             var outbound=new SuefMilitaryMoveOrder(owners[0],members[0].Id,neighbor,origin);
             var inbound=outbound with {Origin=origin,Target=neighbor};
             Assert.Throws<InvalidOperationException>(()=>formation.Advance(moves,militaryMoves:new[]{outbound,
-                inbound with {Target=target}}));
+                inbound with {Origin=neighbor,Target=target}}));
             Assert.Same(start,formation.Current);
             var tooLong=Enumerable.Range(0,11).Select(i=>i%2==0?outbound:inbound).ToArray();
             Assert.Throws<InvalidOperationException>(()=>formation.Advance(moves,militaryMoves:tooLong));
@@ -134,6 +134,20 @@ public sealed class SuefMilitaryNativeCombatTests
             Assert.Contains(demand,d=>d.Node==origin && d.DemandMicro>0UL);
             Assert.Contains(demand,d=>d.Node==neighbor && d.DemandMicro>0UL);
             Assert.Equal(circuit.Hash,new GlobalArena.Simulation.CanonicalWorldStateHasher().Compute(circuit.State));
+            var otherOut=outbound with {Unit=members[1].Id};
+            var otherIn=inbound with {Unit=members[1].Id};
+            var concurrent=formation.Advance(moves,militaryMoves:new[]{outbound,otherOut,inbound,otherIn});
+            Assert.Equal(concurrent.Hash,replayFormation.Advance(moves,
+                militaryMoves:new[]{otherOut,otherIn,outbound,inbound}).Hash);
+            Assert.Empty(concurrent.Witness.MilitaryContacts);
+            foreach(var member in members)
+            {
+                Assert.Equal(neighbor,concurrent.State.Warfare.Units.Single(u=>u.Id==member.Id).TacticalTile!.Value);
+                Assert.Equal(500_000UL,concurrent.Witness.MilitaryDemand.Where(d=>d.Unit==member.Id)
+                    .Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro)));
+            }
+            Assert.All(members.Take(2),member=>Assert.Contains(concurrent.Witness.MilitaryDemand,
+                d=>d.Unit==member.Id && d.Node==origin));
         }
         var order=new SuefMilitaryEngagementOrder(owners[0],units[0].Id,units[1].Id);
         Assert.Equal(BaselineDiplomacyRelationKind.Neutral,acquired.State.Diplomacy.GetRelation(owners[0],owners[1]));
@@ -192,6 +206,26 @@ public sealed class SuefMilitaryNativeCombatTests
             foreach(var attacker in attackers)
                 Assert.Equal(target,Assert.Single(nextTurn.Witness.MilitaryDemand,d=>d.Unit==attacker.Id).Node);
             return;
+        }
+        using(var temporalArchive=new MemoryStream())
+        {
+            SuefEconomicReplayArchive.Write(temporalArchive,session);temporalArchive.Position=0;
+            var temporal=SuefEconomicReplayArchive.Read(temporalArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            temporalArchive.Position=0;
+            var baseline=SuefEconomicReplayArchive.Read(temporalArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            var charge=new SuefMilitaryMoveOrder(owners[0],units[0].Id,origin,target);
+            var back=charge with {Origin=target,Target=origin};
+            var encounter=temporal.Advance(moves,militaryMoves:new[]{charge,back});
+            var quiet=baseline.Advance(moves);
+            Assert.Single(encounter.Witness.MilitaryContacts);
+            Assert.Equal(origin,encounter.State.Warfare.Units.Single(u=>u.Id==units[0].Id).TacticalTile!.Value);
+            Assert.Equal(target,encounter.State.Warfare.Units.Single(u=>u.Id==units[1].Id).TacticalTile!.Value);
+            Assert.Equal(quiet.Witness.MilitaryDemand.ToArray(),encounter.Witness.MilitaryDemand.ToArray());
+            Assert.All(encounter.State.Warfare.Units,u=>Assert.True(u.IntegrityMicro<
+                quiet.State.Warfare.Units.Single(v=>v.Id==u.Id).IntegrityMicro));
+            temporalArchive.Position=0;
+            var repeat=SuefEconomicReplayArchive.Read(temporalArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            Assert.Equal(encounter.Hash,repeat.Advance(moves,militaryMoves:new[]{charge,back}).Hash);
         }
         Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryHostility:new[]{declaration}));
         Assert.Same(declared.State,session.Current);
