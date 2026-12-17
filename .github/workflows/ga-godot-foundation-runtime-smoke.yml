@@ -748,10 +748,10 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefReliefLab.tscn \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-relief.log"
           grep -q 'GA_SUEF_RELIEF_PASS' "$RUNNER_TEMP/ga-godot/suef-relief.log"
-          for frame in mountain_faceted mountain_smooth mountain_terraced forest_faceted forest_smooth forest_terraced coast_smooth coast_smooth_grid mountain_faceted_45 mountain_smooth_45 mountain_terraced_45 forest_faceted_45 forest_smooth_45 forest_terraced_45 coast_smooth_45; do
+          for frame in forest_01_control forest_02_surface forest_03_trees forest_04_shadows forest_05_angle55 coast_01_control coast_02_surface coast_03_shadows mountain_terraced mountain_smooth; do
             test -s "$GA_SUEF_RELIEF_CAPTURE_DIR/$frame.png"
           done
-          if grep -E 'GA_SUEF_RELIEF_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-relief.log"; then exit 1; fi
+          if grep -E 'GA_SUEF_RELIEF_FAIL|SCRIPT ERROR|SHADER ERROR|Shader compilation failed|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-relief.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'
         uses: actions/upload-artifact@v4
