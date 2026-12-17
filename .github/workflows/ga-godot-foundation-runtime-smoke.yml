@@ -748,7 +748,9 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefReliefLab.tscn \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-relief.log"
           grep -q 'GA_SUEF_RELIEF_PASS' "$RUNNER_TEMP/ga-godot/suef-relief.log"
-          for frame in forest_01_control forest_02_connections forest_03_selected45 forest_04_selected55 coast_selected mountain_terraced_selected; do
+          grep -q 'GA_SUEF_RELIEF_METRIC profile=control' "$RUNNER_TEMP/ga-godot/suef-relief.log"
+          grep -q 'GA_SUEF_RELIEF_METRIC profile=organic' "$RUNNER_TEMP/ga-godot/suef-relief.log"
+          for frame in forest_01_control forest_02_blended forest_03_organic forest_04_angle55 coast_01_control coast_02_organic mountain_01_control mountain_02_organic; do
             test -s "$GA_SUEF_RELIEF_CAPTURE_DIR/$frame.png"
           done
           if grep -E 'GA_SUEF_RELIEF_FAIL|SCRIPT ERROR|SHADER ERROR|Shader compilation failed|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-relief.log"; then exit 1; fi
