@@ -82,6 +82,15 @@ public sealed class FoundationHumanEfficiencyRuntimeState
         return row.EfficiencyMicro;
     }
 
+    internal FoundationHumanEfficiencyRuntimeState AfterWorkerTransfers(IReadOnlyDictionary<PhysicalWorkerId,CivilizationId> transfers)
+    {
+        if(transfers.Count==0)return this;
+        return new(SourceCycle,SubsistenceMicroPerWholeGood,BetaNumerator,BetaDenominator,
+            Records.Select(r=>r with {Owner=transfers.GetValueOrDefault(r.Worker,r.Owner)}),
+            AppliesToProduction,InheritsNewbornEfficiency,
+            Inherited.Select(r=>r with {Owner=transfers.GetValueOrDefault(r.Worker,r.Owner)}));
+    }
+
     internal FoundationHumanEfficiencyRuntimeState RecordClose(ulong cycle,
         IReadOnlyList<PhysicalWorkerRuntimeRecord> workers,
         IEnumerable<FoundationWorkerEfficiencyRecord> records)
