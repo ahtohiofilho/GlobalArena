@@ -328,7 +328,7 @@ public partial class SuefLab
         try
         {
             await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
-            _newGameCivilizations.Value=2;
+            _newGameCivilizations.Value=TerritorialPreview?7:2;
             _newGameStart.EmitSignal(Button.SignalName.Pressed);
         }
         catch(Exception e){Fail(e);}
@@ -414,11 +414,25 @@ public partial class SuefLab
             await Capture("05_flat_return");
             // A real funded project, not fabricated visible capital. The
             // navigation-only authority assertion above remains unchanged.
-            _advance.EmitSignal(Button.SignalName.Pressed);
-            if(_state.Turn!=before.Turn+1UL)throw new InvalidOperationException("Infrastructure fixture could not advance.");
-            var worker=_state.Workers.First();
+            const ulong investment=10_000UL;
+            // The founder can begin with no investable cash. Use the
+            // ordinary territorial scenario and wait for actual earnings,
+            // never grant funds or weaken the authoritative cash gate.
+            var required=GlobalArenaMoneyScale.FromMoneyMicro(investment);
+            while(_state.CashScaled<required && _state.Turn<16UL)
+            {
+                var next=_state.Turn+1UL;
+                _advance.EmitSignal(Button.SignalName.Pressed);
+                if(_state.Turn!=next)throw new InvalidOperationException("Infrastructure fixture could not advance: "+_status.Text);
+            }
+            if(_state.CashScaled<required)
+                throw new InvalidOperationException("Infrastructure fixture has no earned construction cash.");
+            var worker=_state.Workers.First(w=>_player.ProductiveFundingChoices(w.Worker).Count>0);
             var target=_player.ProductiveFundingChoices(worker.Worker).First();
-            _player.QueueProductiveFunding(worker.Worker,target,10_000UL);
+            _selected=worker.Worker;FocusSelected();RequestMapRedraw();
+            var buildTurn=_state.Turn+1UL;
+            GD.Print($"GA_SUEF_RELIEF_INFRA_BUDGET turn={_state.Turn} cash_scaled={_state.CashScaled} investment_micro={investment}");
+            _player.QueueProductiveFunding(worker.Worker,target,investment);
             _player.QueueProductiveWork(worker.Worker,target);
             Refresh();
             _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.V});
@@ -428,7 +442,7 @@ public partial class SuefLab
                 throw new InvalidOperationException("Unfunded draft rendered as commissioned asset.");
             await Capture("06_infrastructure_draft");
             _advance.EmitSignal(Button.SignalName.Pressed);
-            if(_state.Turn!=before.Turn+2UL)throw new InvalidOperationException("Infrastructure construction turn failed.");
+            if(_state.Turn!=buildTurn)throw new InvalidOperationException("Infrastructure construction turn failed: "+_status.Text);
             var active=_map.ProductiveAssets.Any(a=>a.Target==target&&a.Phase==SuefInfrastructurePhase.Active);
             if(!active)throw new InvalidOperationException("Expected small productive project to commission.");
             var commissioned=ReliefPresentation();

@@ -776,7 +776,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri libgl1
-          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefCandidate.tscn \
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefTerritorialPreview.tscn \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-relief-player.log"
           grep -q 'GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=8' "$RUNNER_TEMP/ga-godot/suef-relief-player.log"
           grep -q 'GA_SUEF_RELIEF_VEGETATION_PASS disclosed=true deterministic=true remembered=true' "$RUNNER_TEMP/ga-godot/suef-relief-player.log"

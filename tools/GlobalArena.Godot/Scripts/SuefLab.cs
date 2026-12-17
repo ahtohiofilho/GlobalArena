@@ -101,10 +101,11 @@ public partial class SuefLab : Control
         try
         {
             _reliefPlayerSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PLAYER_SMOKE")=="1";
-            if(_reliefPlayerSmoke&&(!ApplicationCandidate||_smoke||_nutritionSmoke))throw new InvalidOperationException("Relief smoke requires candidate setup.");
+            if(_reliefPlayerSmoke&&(!(ApplicationCandidate||TerritorialPreview)||_smoke||_nutritionSmoke))throw new InvalidOperationException("Relief smoke requires candidate setup.");
             _territorialSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_TERRITORIAL_SMOKE")=="1";
             _electricalSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_ELECTRICAL_SMOKE")=="1";
             _naturalElectricalSmoke=_electricalSmoke && System.Environment.GetEnvironmentVariable("GA_SUEF_NATURAL_ELECTRICAL_SMOKE")=="1";
+            if(_reliefPlayerSmoke&&(_territorialSmoke||_electricalSmoke))throw new InvalidOperationException("Select one graphical smoke.");
             if(ElectricalPreview&&!TerritorialPreview || _electricalSmoke&&(!ElectricalPreview||_territorialSmoke||_smoke||_nutritionSmoke))
                 throw new InvalidOperationException("Select compatible electrical preview.");
             if(_smoke && _nutritionSmoke || _territorialSmoke && (_smoke || _nutritionSmoke || !TerritorialPreview) ||
@@ -116,7 +117,7 @@ public partial class SuefLab : Control
                 if(SceneFilePath!=(ElectricalPreview?"res://Scenes/SuefElectricalPreview.tscn":"res://Scenes/SuefTerritorialPreview.tscn"))
                     throw new InvalidOperationException("Territorial preview requires its dedicated scene.");
                 // CI must never touch either real player slot.
-                if(_territorialSmoke)
+                if(_territorialSmoke||_reliefPlayerSmoke)
                     _savePathOverride=System.IO.Path.Combine(System.IO.Path.GetTempPath(),
                         "ga-suef-territorial-"+Guid.NewGuid().ToString("N"),"territorial.gasuef");
                 if(_electricalSmoke)
@@ -130,6 +131,7 @@ public partial class SuefLab : Control
                     Callable.From(ExerciseTerritorialSetup).CallDeferred();
                 }
                 else if(_territorialSmoke)Callable.From(ExerciseTerritorialSetup).CallDeferred();
+                else if(_reliefPlayerSmoke)Callable.From(ExerciseReliefSetup).CallDeferred();
             }
             else if(ApplicationCandidate)
             {
@@ -3239,6 +3241,6 @@ public partial class SuefLab : Control
     {
         GD.PushError("GA_SUEF_LAB_FAIL "+e);
         if(_status is not null) _status.Text=e.Message;
-        if(_smoke || _nutritionSmoke || _territorialSmoke || _electricalSmoke) GetTree().Quit(1);
+        if(_smoke || _nutritionSmoke || _territorialSmoke || _electricalSmoke || _reliefPlayerSmoke) GetTree().Quit(1);
     }
 }
