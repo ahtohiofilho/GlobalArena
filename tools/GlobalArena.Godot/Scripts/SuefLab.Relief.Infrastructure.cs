@@ -147,7 +147,7 @@ public partial class SuefLab
             {
                 if(!sites.TryGetValue(group.Key,out var site))continue;
                 float k=site.Footprint;var p=SiteAnchor(site,1);
-                var color=new Color(group.Any(a=>SuefIndustrialFamilies.IsMilitary(a.Family))?"#78817a":"#a5a3a1");
+                var color=new Color(group.Any(a=>a.IsMilitary)?"#78817a":"#a5a3a1");
                 if(!site.Visible)color=color.Darkened(0.4f);
                 Block(tool,p,0.105f*k,0.085f*k,0.10f*k,color);
                 Block(tool,p+new Vector3(-0.06f*k,0.10f*k,0),0.022f*k,0.022f*k,0.15f*k,color.Lightened(0.15f));

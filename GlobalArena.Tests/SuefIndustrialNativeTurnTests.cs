@@ -104,7 +104,7 @@ public sealed class SuefIndustrialNativeTurnTests
         var commissioned=player is null?session.Advance(moves,industrialWork:new[]{work}):
             player.AdvanceWithMilitaryIndustryOrders(Array.Empty<SuefIndustrialFundingOrder>(),new[]{work}).Publication;
         var commissionedView=new SuefPlayerSession(session,owner,Array.Empty<SuefAiGrowthRequest>()).Map(1L);
-        Assert.Contains(commissionedView.IndustrialAssets,a=>a.Node==node&&a.Family==family&&a.Phase==SuefInfrastructurePhase.Active);
+        Assert.Contains(commissionedView.IndustrialAssets,a=>a.Node==node&&a.Family==family&&a.Phase==SuefInfrastructurePhase.Active&&a.IsMilitary==military);
         if(player is not null)
         {
             var capacity=Assert.Single(player.MilitaryIndustryCapacity());

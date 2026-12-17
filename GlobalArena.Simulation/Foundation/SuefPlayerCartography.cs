@@ -19,7 +19,12 @@ internal sealed record SuefMapProductiveAsset(FoundationProductiveTarget Target,
 internal sealed record SuefMapEdgeAsset(PhysicalTacticalEdgeId Edge,StrategicCellId? RiverBank,
     PhysicalTacticalTileId A,PhysicalTacticalTileId B,StrategicVertexId From,StrategicVertexId To,
     PhysicalTacticalTileId? PortLand,SuefInfrastructurePhase Phase);
-internal sealed record SuefMapIndustrialAsset(PhysicalTacticalTileId Node,SuefIndustrialFamily Family,SuefInfrastructurePhase Phase);
+internal sealed record SuefMapIndustrialAsset(PhysicalTacticalTileId Node,SuefIndustrialFamily Family,SuefInfrastructurePhase Phase)
+{
+    // Classify within the simulation projection; the Godot assembly must
+    // not depend on the internal Runtime family catalogue helper.
+    internal bool IsMilitary=>SuefIndustrialFamilies.IsMilitary(Family);
+}
 internal sealed record SuefMapGeneratorAsset(PhysicalTacticalTileId Node,FoundationGeneratorFamily Family,PhysicalTacticalEdgeId? HydroEdge,SuefInfrastructurePhase Phase);
 internal sealed record SuefMapElectricalLine(PhysicalTacticalEdgeId Edge,PhysicalTacticalTileId A,PhysicalTacticalTileId B,
     StrategicVertexId From,StrategicVertexId To,SuefInfrastructurePhase Phase);
