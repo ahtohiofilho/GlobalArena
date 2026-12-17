@@ -47,7 +47,7 @@ public partial class SuefLab
         var normalTiles=normal.Tiles.Select(t=>t.State.Tile).ToHashSet();
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.F8});
         if(!_geographyReview||!DisplayMap.GeographyReview||DisplayMap.Tiles.Count<=normal.Tiles.Count||
-            DisplayMap.Tiles.Count!=DisplayMap.Physical.StrategicCellCount||!ReferenceEquals(normal,_map)||
+            (ulong)DisplayMap.Tiles.Count!=DisplayMap.Physical.StrategicCellCount||!ReferenceEquals(normal,_map)||
             DisplayMap.Tiles.Where(t=>!normalTiles.Contains(t.State.Tile)).Any(t=>t.State.KnownByScouts||
                 t.State.UnitVisible||t.State.CommercialVisible||t.State.LocalMinerals is not null)||
             !ReferenceEquals(DisplayMap.MilitaryUnits,normal.MilitaryUnits)||
