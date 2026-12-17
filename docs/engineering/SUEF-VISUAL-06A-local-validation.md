@@ -1,0 +1,9 @@
+# VISUAL-06A — Local hardware validation handoff
+
+Base #1493 at 19f0d777e7b4a9987641df25b0f5e244f8eb10d1: focused CI and real Godot compatibility render passed. Depth and state hash skipped per scope. The eight screenshots and software measurements are baseline evidence, not hardware certification.
+
+The new Windows PowerShell launcher follows the established Godot preview launcher convention: validate the Godot .NET executable and SDK, clear old GA smoke/capture flags, build once, await resource import, launch the detached read-only relief scene automatically, write a dedicated Godot log, restore caller environment. No repository checkout, gameplay, save, worldgen or scene changes inside the launcher. Default executable matches previous project launchers; override with -Godot if installed elsewhere. Audio Dummy is deliberate (no audio study). The log path is printed on launch. Use a separate git worktree to avoid altering existing local changes.
+
+Local acceptance protocol: Forest, 45 degrees, smooth, relief 1.8x, shadows off, fixed window dimensions. Disable both organic toggles and click Measure local scene; then enable both and repeat. Record GA_SUEF_RELIEF_METRIC lines and GPU/renderer line from the log. Compare 45/55 degrees, smooth/terraced, sprites/tokens and hover/click manually. No hard performance threshold chosen without hardware evidence. Do not mistake frame intervals (VSync included) for GPU timestamp measurements. Art approval and target hardware run remain required before official integration.
+
+CI: syntax-parse the PowerShell script on the hosted runner; retain one narrow canonical geometry test class under mandatory focused CI. Skip expensive Godot/depth/hash reruns because the scene and kernel are unchanged. Windows launch and Intel UHD measurement are not executed by the connector. No merge.
