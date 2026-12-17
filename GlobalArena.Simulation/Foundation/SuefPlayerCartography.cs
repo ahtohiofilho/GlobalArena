@@ -19,6 +19,15 @@ internal sealed record SuefMapProductiveAsset(FoundationProductiveTarget Target,
 internal sealed record SuefMapEdgeAsset(PhysicalTacticalEdgeId Edge,StrategicCellId? RiverBank,
     PhysicalTacticalTileId A,PhysicalTacticalTileId B,StrategicVertexId From,StrategicVertexId To,
     PhysicalTacticalTileId? PortLand,SuefInfrastructurePhase Phase);
+internal sealed record SuefMapIndustrialAsset(PhysicalTacticalTileId Node,SuefIndustrialFamily Family,SuefInfrastructurePhase Phase)
+{
+    // Classify within the simulation projection; the Godot assembly must
+    // not depend on the internal Runtime family catalogue helper.
+    internal bool IsMilitary=>SuefIndustrialFamilies.IsMilitary(Family);
+}
+internal sealed record SuefMapGeneratorAsset(PhysicalTacticalTileId Node,FoundationGeneratorFamily Family,PhysicalTacticalEdgeId? HydroEdge,SuefInfrastructurePhase Phase);
+internal sealed record SuefMapElectricalLine(PhysicalTacticalEdgeId Edge,PhysicalTacticalTileId A,PhysicalTacticalTileId B,
+    StrategicVertexId From,StrategicVertexId To,SuefInfrastructurePhase Phase);
 // Actual accepted seller traversals, aggregated by undirected physical link.
 // The cargo unit is the bound common transport conversion, not raw goods.
 internal sealed record SuefMapTradePoint(FoundationMixedLocation Location,
@@ -32,6 +41,9 @@ internal sealed record SuefPlayerMap(ulong Turn,GoldbergParameters Physical,
 {
     internal IReadOnlyList<SuefMapProductiveAsset> ProductiveAssets { get; init; }=Array.Empty<SuefMapProductiveAsset>();
     internal IReadOnlyList<SuefMapEdgeAsset> EdgeAssets { get; init; }=Array.Empty<SuefMapEdgeAsset>();
+    internal IReadOnlyList<SuefMapIndustrialAsset> IndustrialAssets {get;init;}=Array.Empty<SuefMapIndustrialAsset>();
+    internal IReadOnlyList<SuefMapGeneratorAsset> Generators {get;init;}=Array.Empty<SuefMapGeneratorAsset>();
+    internal IReadOnlyList<SuefMapElectricalLine> ElectricalLines {get;init;}=Array.Empty<SuefMapElectricalLine>();
     internal IReadOnlyList<SuefMapTradeSegment> TradeSegments { get; init; }=Array.Empty<SuefMapTradeSegment>();
 }
 
@@ -170,6 +182,31 @@ internal sealed class SuefPlayerCartography
             else if(_geography.Surface.SurfaceAt(ends[1])==FoundationFineSurfaceKind.OpenWater) port=a;
             assets.Add(new(key.Edge,key.Bank,a,b,shared[0],shared[1],port,key.Phase));
         }
+        bool KnownEdge(PhysicalTacticalEdgeId e)=>e.FineGoldbergParameters==topology.Parameters&&e.IsValid&&
+            e.FineStrategicEdgeId.Value<=(ulong)topology.Edges.Count&&
+            topology.Edges[checked((int)e.FineStrategicEdgeId.Value-1)].IncidentCellIds.All(disclosed.Contains);
+        var industry=snapshot.OwnIndustrialProjects.Where(p=>disclosed.Contains(p.Node.FineStrategicCellId)&&
+            (!p.Activated||p.SurvivingMoneyMicro>0UL))
+            .Select(p=>new SuefMapIndustrialAsset(p.Node,p.Family,p.Activated?SuefInfrastructurePhase.Active:SuefInfrastructurePhase.Funded))
+            .Distinct().OrderBy(p=>p.Node.FineStrategicCellId.Value).ThenBy(p=>p.Family).ThenBy(p=>p.Phase).ToArray();
+        var generators=snapshot.OwnElectricalProjects.Where(p=>p.GeneratorId>0UL&&p.Node.HasValue)
+            .Select(p=>new SuefMapGeneratorAsset(p.Node!.Value,(FoundationGeneratorFamily)p.Family,p.Edge,
+                p.Activated?SuefInfrastructurePhase.Active:SuefInfrastructurePhase.Funded))
+            .Concat(snapshot.PendingElectricalFunding.Where(p=>p.Owner==snapshot.Owner&&p.Node.HasValue&&p.Family.HasValue)
+                .Select(p=>new SuefMapGeneratorAsset(p.Node!.Value,p.Family!.Value,p.Edge,SuefInfrastructurePhase.Draft)))
+            .Where(p=>disclosed.Contains(p.Node.FineStrategicCellId)&&(!p.HydroEdge.HasValue||KnownEdge(p.HydroEdge.Value)))
+            .Distinct().OrderBy(p=>p.Node.FineStrategicCellId.Value).ThenBy(p=>p.Family).ThenBy(p=>p.HydroEdge?.FineStrategicEdgeId.Value).ThenBy(p=>p.Phase).ToArray();
+        var lines=snapshot.OwnElectricalProjects.Where(p=>p.GeneratorId==0UL&&p.Edge.HasValue)
+            .Select(p=>(Edge:p.Edge!.Value,Phase:p.Activated?SuefInfrastructurePhase.Active:SuefInfrastructurePhase.Funded))
+            .Concat(snapshot.PendingElectricalFunding.Where(p=>p.Owner==snapshot.Owner&&!p.Node.HasValue&&p.Edge.HasValue)
+                .Select(p=>(Edge:p.Edge!.Value,Phase:SuefInfrastructurePhase.Draft)))
+            .Distinct().Where(p=>KnownEdge(p.Edge)).OrderBy(p=>p.Edge.FineStrategicEdgeId.Value).ThenBy(p=>p.Phase)
+            .Select(p=>{
+                var ends=topology.Edges[checked((int)p.Edge.FineStrategicEdgeId.Value-1)].IncidentCellIds;
+                var shared=fine.GetCell(ends[0]).BoundaryVertexIds.Intersect(fine.GetCell(ends[1]).BoundaryVertexIds).OrderBy(v=>v.Value).ToArray();
+                if(shared.Length!=2)throw new InvalidOperationException("Electrical line must have canonical shared edge.");
+                return new SuefMapElectricalLine(p.Edge,new(topology.Parameters,ends[0]),new(topology.Parameters,ends[1]),shared[0],shared[1],p.Phase);
+            }).ToArray();
         static IReadOnlyList<SuefMapVertex> Vertices(StrategicSphericalGeometry geometry,
             IEnumerable<StrategicVertexId> ids)=>Array.AsReadOnly(ids.Distinct().OrderBy(id=>id.Value)
                 .Select(id=>new SuefMapVertex(id,geometry.GetVertex(id).Position)).ToArray());
@@ -177,6 +214,7 @@ internal sealed class SuefPlayerCartography
             Array.AsReadOnly(tiles),Vertices(fine,tiles.SelectMany(t=>t.Boundary)),
             Array.AsReadOnly(regions),Vertices(coarse,regions.SelectMany(r=>r.Boundary)),
             Array.AsReadOnly(rivers)) {ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly(),
+                IndustrialAssets=Array.AsReadOnly(industry),Generators=Array.AsReadOnly(generators),ElectricalLines=Array.AsReadOnly(lines),
                 TradeSegments=ReadTradeSegments(snapshot.Owner,disclosed,close)};
     }
 }

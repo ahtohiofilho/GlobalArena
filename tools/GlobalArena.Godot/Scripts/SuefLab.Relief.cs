@@ -85,7 +85,7 @@ public partial class SuefLab
         internal void Invalidate()
         {
             _source=null;_frame=null;_faces.Clear();_mesh.Mesh=null;_trees.Clear();
-            _infrastructureMesh.Mesh=null;_activeSites.Clear();_activeEdges.Clear();
+            _infrastructureMesh.Mesh=null;_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
 
@@ -451,7 +451,26 @@ public partial class SuefLab
                 throw new InvalidOperationException("Commissioned asset missing from relief.");
             await Capture("07_infrastructure_active");
             GD.Print("GA_SUEF_RELIEF_INFRA_PASS actual_draft=true actual_active=true disclosed=true");
-            GD.Print("GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=8");
+            var solar=_player.ElectricalChoices(worker.Worker).FirstOrDefault(c=>c.NewFunding&&c.Family==FoundationGeneratorFamily.Solar);
+            while(solar is null&&_state.Turn<16UL)
+            {
+                var next=_state.Turn+1UL;_advance.EmitSignal(Button.SignalName.Pressed);
+                if(_state.Turn!=next)throw new InvalidOperationException("Solar fixture turn failed: "+_status.Text);
+                solar=_player.ElectricalChoices(worker.Worker).FirstOrDefault(c=>c.NewFunding&&c.Family==FoundationGeneratorFamily.Solar);
+            }
+            if(solar is null)throw new InvalidOperationException("No admissible solar project.");
+            _player.QueueElectricalConstruction(worker.Worker,solar,1UL);Refresh();ReliefPresentation();
+            if(!_map.Generators.Any(a=>a.Node==worker.Tile&&a.Phase==SuefInfrastructurePhase.Draft)||
+                _playerRelief.HasGeneratorFigure(worker.Tile))throw new InvalidOperationException("Draft generator rendered as active.");
+            await Capture("08_electrical_draft");
+            var energyTurn=_state.Turn+1UL;_advance.EmitSignal(Button.SignalName.Pressed);
+            if(_state.Turn!=energyTurn||!_map.Generators.Any(a=>a.Node==worker.Tile&&a.Phase==SuefInfrastructurePhase.Active))
+                throw new InvalidOperationException("Solar commissioning failed: "+_status.Text);
+            _playerRelief.VerifyInfrastructureContract(_map,ReliefPresentation());
+            if(!_playerRelief.HasGeneratorFigure(worker.Tile))throw new InvalidOperationException("Commissioned generator missing.");
+            await Capture("09_electrical_active");
+            GD.Print("GA_SUEF_RELIEF_ENERGY_PASS draft=true active=true disclosed=true");
+            GD.Print("GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=10");
             GetTree().Quit();
         }
         catch(Exception e){Fail(e);}

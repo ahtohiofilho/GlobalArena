@@ -2128,6 +2128,19 @@ public partial class SuefLab : Control
                     AssetMarker(middle+axis*(i-(phases.Length-1)*0.5f)*size*2.8f,size,phases[i]);
             }
         }
+        foreach(var group in _map.IndustrialAssets.Select(a=>(a.Node,a.Phase,Kind:0))
+            .Concat(_map.Generators.Select(a=>(a.Node,a.Phase,Kind:1))).GroupBy(a=>(a.Node,a.Kind)))
+        {
+            if(!tiles.TryGetValue(group.Key.Node,out var tile))continue;
+            float radius=tile.Polygon.Min(v=>v.DistanceTo(tile.Center));
+            float size=Math.Min(5f,radius*0.09f);if(size<2.5f)continue;
+            var phases=group.Select(a=>a.Phase).Distinct().OrderBy(p=>p).ToArray();
+            for(int i=0;i<phases.Length;i++)
+                AssetMarker(tile.Center+new Vector2((group.Key.Kind==0?-1:1)*radius*0.44f,(i-(phases.Length-1)*0.5f)*size*2.8f),size,phases[i]);
+        }
+        foreach(var line in _map.ElectricalLines)
+            if(view.Vertices.TryGetValue(line.From,out var l)&&view.Vertices.TryGetValue(line.To,out var r))
+                AssetMarker((l+r)*0.5f,3f,line.Phase);
         foreach(var group in _map.ProductiveAssets.GroupBy(a=>a.Target.Node))
         {
             if(!tiles.TryGetValue(group.Key,out var tile)) continue;
