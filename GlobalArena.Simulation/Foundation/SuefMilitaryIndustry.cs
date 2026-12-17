@@ -6,13 +6,46 @@ using Session=GlobalArena.Runtime.WorldState.SuefGenesisExploration;
 namespace GlobalArena.Simulation.Foundation;
 
 // No weapons commodity, stockpile, invented troop count or automatic spawn.
-// This is the actual surviving installed capability available to the future
-// mobilization law. One physical site and family per reading.
+// Actual surviving installed capability. One physical site and family per reading.
 internal sealed record SuefMilitaryIndustryCapacity(PhysicalTacticalTileId Node,SuefIndustrialFamily Family,
     BigInteger FundedMoneyMicro,BigInteger SurvivingMoneyMicro);
 
 internal static class SuefMilitaryIndustry
 {
+    // Capacity is a renewable per-turn service, not a debit against capital.
+    // Reuse the existing catalogue industrial requirement as the work
+    // equivalent per completed unit. A family/site pool is shared by all
+    // types; province labels never duplicate physical capacity.
+    internal sealed record Throughput(CivilizationId Owner,PhysicalTacticalTileId Node,
+        SuefIndustrialFamily Family,BigInteger Available,BigInteger Committed)
+    {
+        internal BigInteger Remaining=>Available-Committed;
+    }
+
+    internal static IReadOnlyList<Throughput> PlanThroughput(
+        IReadOnlyDictionary<CivilizationId,IReadOnlyList<SuefMilitaryIndustryCapacity>> capacities,
+        IReadOnlyDictionary<uint,SuefMilitaryUnitDefinition> definitions,
+        IReadOnlyList<SuefMilitaryPurchaseOrder> orders)
+    {
+        var available=capacities.SelectMany(p=>p.Value.Select(c=>
+            (Key:(Owner:p.Key,c.Node,c.Family),c.SurvivingMoneyMicro)))
+            .ToDictionary(p=>p.Key,p=>p.SurvivingMoneyMicro);
+        var committed=new Dictionary<(CivilizationId Owner,PhysicalTacticalTileId Node,SuefIndustrialFamily Family),BigInteger>();
+        foreach(var order in orders)
+        {
+            if(!definitions.TryGetValue(order.Type,out var type))
+                throw new InvalidOperationException("Unknown military production type.");
+            var key=(order.Owner,order.Node,type.Family);
+            var requested=committed.GetValueOrDefault(key)+type.RequiredIndustryMoneyMicro;
+            if(!available.TryGetValue(key,out var capacity) || requested>capacity)
+                throw new InvalidOperationException("Military production batch exceeds surviving opening industrial throughput.");
+            committed[key]=requested;
+        }
+        return Array.AsReadOnly(committed.OrderBy(p=>p.Key.Owner.Value)
+            .ThenBy(p=>p.Key.Node.FineStrategicCellId.Value).ThenBy(p=>p.Key.Family)
+            .Select(p=>new Throughput(p.Key.Owner,p.Key.Node,p.Key.Family,available[p.Key],p.Value)).ToArray());
+    }
+
     internal static bool IsSite(Session fork,SuefPreparedWorldGeography geography,CivilizationId owner,
         PhysicalTacticalTileId node,SuefIndustrialFamily family)
     {
