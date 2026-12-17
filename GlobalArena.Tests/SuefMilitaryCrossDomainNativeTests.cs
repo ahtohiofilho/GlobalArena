@@ -7,8 +7,10 @@ namespace GlobalArena.Tests;
 
 public sealed class SuefMilitaryCrossDomainNativeTests
 {
-    [Fact]
-    public void OpposingCivilizationsConcealInterceptBlockSupplyAndEngageAcrossBands()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OpposingCivilizationsConcealInterceptBlockSupplyAndEngageAcrossBands(bool nativeProcurement)
     {
         var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
         var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),template.World,2);
@@ -77,7 +79,7 @@ public sealed class SuefMilitaryCrossDomainNativeTests
             coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U),persistentEmbarkation:true,
             surfaceNavalEnabled:true,submarineEnabled:true,airEnabled:true,
             detection:new SuefMilitaryDetectionPolicy(new[]{4U}),militaryExploration:true,
-            supply:new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U),retainTemporaryTransport:true);
+            supply:nativeProcurement?SuefMilitarySupplyPolicy.Native():new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U),retainTemporaryTransport:true);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -125,7 +127,16 @@ public sealed class SuefMilitaryCrossDomainNativeTests
         Assert.True(Unit(battle,ship.Id).IntegrityMicro+100_000UL<Unit(hostile,ship.Id).IntegrityMicro);
         Assert.True(Unit(battle,passenger.Id).IntegrityMicro+100_000UL<Unit(hostile,passenger.Id).IntegrityMicro);
         Assert.InRange(Unit(hostile,sub.Id).IntegrityMicro-Unit(battle,sub.Id).IntegrityMicro,0UL,1000UL);
-        Assert.True(military.Supply!.Project(battle.State,game.Geography,military)[sub.Id].FractionMicro>0U);
+        var accessible=military.Supply!.Project(battle.State,game.Geography,military)[sub.Id];
+        Assert.True(accessible.FractionMicro>0U);
+        if(nativeProcurement)
+        {
+            Assert.Equal(SuefMilitarySupplyPolicy.Scale,accessible.FractionMicro);
+            var raw=battle.Maintenance!.Buckets.SelectMany(x=>x.Shares).Single(s=>s.Asset.MilitaryUnit==sub.Id);
+            var fulfilled=Assert.Single(battle.Sustainability!.Materials,m=>m.Asset.MilitaryUnit==sub.Id);
+            Assert.Equal(raw.MaintainedNumerator*fulfilled.Denominator,
+                fulfilled.FulfilledNumerator*raw.Denominator*raw.Asset.DemandMicro);
+        }
         // The passenger leaves the surface slot, the ship enters it and
         // the aircraft observes the submerged unit from the neighboring tile.
         var landing=new SuefMilitaryMoveOrder(a,passenger.Id,seaA,landA);
@@ -145,6 +156,21 @@ public sealed class SuefMilitaryCrossDomainNativeTests
         Assert.Equal(3,allBands.State.Warfare.Units.Count(u=>u.IsActiveSuefUnit && u.TacticalTile==seaA));
         var material=Assert.Single(allBands.Sustainability!.Materials,m=>m.Asset.MilitaryUnit==sub.Id);
         Assert.True(material.FulfilledNumerator.IsZero);
+        if(nativeProcurement)
+        {
+            var blocked=Assert.Single(allBands.Witness.UnreachableMilitaryDemand,d=>d.Unit==sub.Id);
+            Assert.Equal(500_000UL,blocked.DemandMicro);Assert.Equal(landA,blocked.Node);
+            Assert.Equal(blocked,Assert.Single(allBands.Witness.MilitaryDemand,d=>d.Unit==sub.Id));
+            Assert.DoesNotContain(allBands.Witness.MilitaryProcurement,d=>d.Unit==sub.Id);
+            Assert.DoesNotContain(allBands.Maintenance!.Buckets.SelectMany(x=>x.Shares),s=>s.Asset.MilitaryUnit==sub.Id);
+            Assert.Equal(material.Denominator,material.UnmetNumerator);
+            Assert.Equal(new System.Numerics.BigInteger(blocked.DemandMicro),material.DemandMicro);
+        }
+        else
+        {
+            Assert.Empty(allBands.Witness.UnreachableMilitaryDemand);
+            Assert.Contains(allBands.Maintenance!.Buckets.SelectMany(x=>x.Shares),s=>s.Asset.MilitaryUnit==sub.Id);
+        }
         Assert.DoesNotContain(SuefMilitaryTerritorialControl.Read(allBands.State),c=>c.Tile==seaA);
         var airAttack=new SuefMilitaryEngagementOrder(b,plane.Id,passenger.Id);
         var antiSub=new SuefMilitaryEngagementOrder(b,ship.Id,sub.Id);
