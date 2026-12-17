@@ -15,20 +15,23 @@ internal sealed class SuefMilitaryEnvironmentPolicy
     private readonly IReadOnlyDictionary<SuefTerrainKind,uint> _cover;
     internal ulong GroundCapitalReferenceMicro {get;}
     internal uint MaxTravelReductionMicro {get;}
+    internal bool ContinuousGroundCapital {get;}
 
     internal SuefMilitaryEnvironmentPolicy(IEnumerable<SuefTerrainProtection> cover,
-        ulong groundCapitalReferenceMicro,uint maxTravelReductionMicro)
+        ulong groundCapitalReferenceMicro,uint maxTravelReductionMicro,bool continuousGroundCapital=false)
     {
         ArgumentNullException.ThrowIfNull(cover);
         var rows=cover.ToArray();
         if(rows.Any(r=>r is null || !Enum.IsDefined(r.Terrain) || r.MultiplierMicro is <Scale or >2*Scale) ||
             rows.Select(r=>r.Terrain).Distinct().Count()!=rows.Length ||
-            groundCapitalReferenceMicro==0UL || maxTravelReductionMicro>Scale/2U)
+            groundCapitalReferenceMicro==0UL || maxTravelReductionMicro>Scale/2U ||
+            (continuousGroundCapital && maxTravelReductionMicro!=0U))
             throw new ArgumentException("Require unique bounded cover and positive ground capital reference.");
         TerrainProtection=Array.AsReadOnly(rows.OrderBy(r=>r.Terrain).ToArray());
         _cover=rows.ToDictionary(r=>r.Terrain,r=>r.MultiplierMicro);
         GroundCapitalReferenceMicro=groundCapitalReferenceMicro;
         MaxTravelReductionMicro=maxTravelReductionMicro;
+        ContinuousGroundCapital=continuousGroundCapital;
     }
 
     internal uint Cover(SuefTerrainKind terrain)=>_cover.GetValueOrDefault(terrain,Scale);
@@ -36,6 +39,15 @@ internal sealed class SuefMilitaryEnvironmentPolicy
     internal ulong DurationMicro(int naturalEffort,uint speed,ulong survivingCapitalMicro)
     {
         if(naturalEffort<=0 || speed==0U)throw new ArgumentException("Positive effort and mobility required.");
+        // A reference amount halves natural travel time, not a maximum
+        // benefit. More surviving capital keeps reducing time with
+        // diminishing marginal returns; the calendar rounds up to one tick.
+        if(ContinuousGroundCapital)
+        {
+            UInt128 n=(UInt128)(uint)naturalEffort*Scale*GroundCapitalReferenceMicro;
+            UInt128 d=(UInt128)speed*((UInt128)GroundCapitalReferenceMicro+survivingCapitalMicro);
+            return checked((ulong)((n+d-1U)/d));
+        }
         uint reduction=checked((uint)((UInt128)Math.Min(survivingCapitalMicro,GroundCapitalReferenceMicro)*
             MaxTravelReductionMicro/GroundCapitalReferenceMicro));
         UInt128 numerator=(UInt128)(uint)naturalEffort*(Scale-reduction);
@@ -53,5 +65,6 @@ internal sealed class SuefMilitaryEnvironmentPolicy
         w.Write(GroundCapitalReferenceMicro);w.Write(MaxTravelReductionMicro);
         w.Write(TerrainProtection.Count);
         foreach(var row in TerrainProtection){w.Write((uint)row.Terrain);w.Write(row.MultiplierMicro);}
+        if(ContinuousGroundCapital)w.Write("GA-SUEF-CONTINUOUS-GROUND-TRAVEL-V1");
     }
 }
