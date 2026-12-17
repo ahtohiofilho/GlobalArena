@@ -46,6 +46,16 @@ jobs:
           [void][System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
           if ($errors.Count -gt 0) { $errors | Out-String | Write-Error; exit 1 }
           Write-Host "GA_SUEF_RELIEF_LAUNCHER_PARSE_PASS"
+      - name: Parse integrated military preview PowerShell launcher
+        if: hashFiles('tools/GlobalArena.Godot/Launchers/GA-SUEF-Military-Abrir-Visual.ps1') != ''
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          $path = Join-Path (Get-Location) "tools/GlobalArena.Godot/Launchers/GA-SUEF-Military-Abrir-Visual.ps1"
+          [void][System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) { $errors | Out-String | Write-Error; exit 1 }
+          Write-Host "GA_SUEF_MILITARY_LAUNCHER_PARSE_PASS"
       - uses: actions/setup-dotnet@v4
         if: steps.impact.outputs.run == 'true'
         with:
