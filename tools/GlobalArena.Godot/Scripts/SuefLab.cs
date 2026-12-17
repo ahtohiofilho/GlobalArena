@@ -1772,7 +1772,14 @@ public partial class SuefLab : Control
         var size=_planetCanvas.Size;
         var origin=size*0.5f;
         var scale=Math.Max(1f,Math.Min(size.X,size.Y)*0.45f);
-        var view=ProjectAt(origin,scale,true,source:DisplayMap);
+        var source=DisplayMap;
+        var key=(size,_navigation.Center(NorthAxis),_navigation.North(NorthAxis),scale,true);
+        if(!ReferenceEquals(source,_insetSource)||key!=_insetKey||_insetView is null)
+        {
+            _insetView=ProjectAt(origin,scale,true,source:source);
+            _insetSource=source;_insetKey=key;
+        }
+        var view=_insetView;
         _planetCanvas.DrawCircle(origin,scale,GaGraphiteTokens.Recess);
         foreach(var tile in view.Tiles)
             _planetCanvas.DrawColoredPolygon(tile.Polygon,DisplayTileColor(tile.Tile.State));
@@ -1889,6 +1896,9 @@ public partial class SuefLab : Control
     private SuefPlayerMap? _projectedMap;
     private LocalView? _projectedView;
     private (Vector2 Size,Vector3 Center,Vector3 North,float Scale,bool Atlas) _projectionKey;
+    private SuefPlayerMap? _insetSource;
+    private LocalView? _insetView;
+    private (Vector2 Size,Vector3 Center,Vector3 North,float Scale,bool Atlas) _insetKey;
 
     private float ProjectionScale()
     {
@@ -2069,7 +2079,8 @@ public partial class SuefLab : Control
             if(tile.Tile.State.Tile==_hoverTile)
                 _canvas.DrawPolyline(outline,Colors.White,2f,true);
         }
-        foreach(var river in DisplayMap.Rivers)
+        var rivers=_geographyReview&&!_atlas?ReviewIndex(DisplayMap).RiversFor(view.Vertices):DisplayMap.Rivers;
+        foreach(var river in rivers)
             if(view.Vertices.TryGetValue(river.From,out var from)&&view.Vertices.TryGetValue(river.To,out var to))
                 _canvas.DrawLine(from,to,new Color("#53c5ef"),2.5f,true);
         foreach(var region in view.Regions)
