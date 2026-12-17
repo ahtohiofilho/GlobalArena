@@ -100,6 +100,23 @@ internal static class SuefExperimentalStartup
         return config with {World=config.World with {VolcanicGeography=volcanicGeography},Rules=config.Rules with {Electrical=electrical}};
     }
 
+    // Explicit military laboratory only. Historical save recipes and the
+    // existing electrical/territorial startup are left unchanged.
+    internal static SuefExperimentalStartConfiguration MilitaryCandidate(ulong seed,int physical,int civilizationCount)
+    {
+        var config=ElectricalCandidate(seed,physical,civilizationCount);
+        var iron=FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Iron);
+        var copper=FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Copper);
+        var maintenance=new SuefIndustrialMaintenancePolicy(SuefIndustrialFamilies.Military.SelectMany(f=>
+            new[]{new SuefIndustrialMaintenanceCoefficient(f,new CommodityId(1U),50_000UL),
+                new SuefIndustrialMaintenanceCoefficient(f,f==SuefIndustrialFamily.Aeronautics?copper:iron,50_000UL)}));
+        return config with {Rules=config.Rules with {
+            IndustrialWorkMoneyMicro=1_000_000UL,IndustrialMaintenance=maintenance,
+            IndustrialEffects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),
+                new SuefCapitalDegradationResponse.Inertia(1UL,10UL),maintenanceOnly:true),
+            MilitaryUnits=SuefMilitaryCandidateCatalogue.Create()}};
+    }
+
     // Composition alone creates no geography, session or accepted turn.
     // World options and roster size are explicit; no environment is read here.
     internal static SuefExperimentalStartConfiguration Compose(SuefExperimentalStartProfile profile,
