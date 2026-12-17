@@ -15,10 +15,10 @@ public sealed class SuefSimultaneousCombatTests
         =>new(new MilitaryUnitId(id),owner,new StrategicCellId(1UL))
         {UnitType=type,Family=SuefIndustrialFamily.Infantry,TacticalTile=new PhysicalTacticalTileId(new GoldbergParameters(3,0),new StrategicCellId(id)),
             AcquisitionMoneyMicro=1UL,IntegrityMicro=integrity};
-    private static SuefMilitaryUnitPolicy Policy(uint rate=250_000U)
+    private static SuefMilitaryUnitPolicy Policy(uint rate=250_000U,bool singleTarget=false)
         =>new(new[]{Type(1,10,10),Type(2,30,10),Type(3,10,30),Type(4,0,10)},
             groundEffortUnitsPerTurn:2U,combat:new SuefMilitaryCombatPolicy(rate,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true),
-            groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true);
+            groundCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,singleCombatTarget:singleTarget);
     private static SuefMilitaryMovementContact Contact(MilitaryUnitRuntimeState a,MilitaryUnitRuntimeState b)=>new(a.Id,b.Id);
     private static IReadOnlyList<MilitaryUnitRuntimeState> Fight(MilitaryUnitRuntimeState[] units,
         SuefMilitaryMovementContact[] contacts,SuefMilitaryUnitPolicy? policy=null,
@@ -53,6 +53,49 @@ public sealed class SuefSimultaneousCombatTests
         Assert.Equal(875_000UL,Integrity(result,b));Assert.Equal(875_000UL,Integrity(result,c));
         var reverse=Fight(units.Reverse().ToArray(),contacts.Reverse().ToArray(),orders:orders);
         foreach(var u in units)Assert.Equal(Integrity(result,u),Integrity(reverse,u));
+    }
+
+    [Fact]
+    public void SingleTargetPreservesExplicitFocusAndRetaliationWithoutAreaDamage()
+    {
+        var a=Unit(1,A,1);var b=Unit(2,B,1);var c=Unit(3,B,1);
+        var units=new[]{a,b,c};
+        var contacts=new[]{Contact(a,b),Contact(a,c),Contact(b,a)};
+        var order=new SuefMilitaryEngagementOrder(A,a.Id,c.Id);
+        var result=Fight(units,contacts,Policy(singleTarget:true),orders:new[]{order});
+        Assert.Equal(500_000UL,Integrity(result,a));
+        Assert.Equal(1_000_000UL,Integrity(result,b));
+        Assert.Equal(750_000UL,Integrity(result,c));
+        var d=Unit(4,A,1);
+        var focused=Fight(new[]{a,b,c,d},new[]{Contact(a,b),Contact(d,b)},Policy(singleTarget:true),
+            orders:new[]{order,new SuefMilitaryEngagementOrder(A,d.Id,c.Id)});
+        Assert.Equal(500_000UL,Integrity(focused,c));Assert.Equal(1_000_000UL,Integrity(focused,b));
+        Assert.Equal(750_000UL,Integrity(focused,a));Assert.Equal(750_000UL,Integrity(focused,d));
+    }
+
+    [Fact]
+    public void AutomaticEncountersDistributeSingleTargetsDeterministically()
+    {
+        var a=Unit(1,A,1);var b=Unit(2,B,1);var c=Unit(3,A,1);var d=Unit(4,B,1);
+        var units=new[]{a,b,c,d};var contacts=new[]{Contact(a,b),Contact(a,d),Contact(c,b),Contact(c,d)};
+        var policy=Policy(singleTarget:true);
+        var result=Fight(units,contacts,policy);
+        Assert.All(result,u=>Assert.Equal(750_000UL,u.IntegrityMicro));
+        var reverse=Fight(units.Reverse().ToArray(),contacts.Reverse().ToArray(),policy);
+        foreach(var u in units)Assert.Equal(Integrity(result,u),Integrity(reverse,u));
+        // An explicit order is allowed to concentrate fire; the remaining
+        // automatic attacker prefers the less-assigned eligible opponent.
+        var focus=Fight(units,contacts,policy,orders:new[]{new SuefMilitaryEngagementOrder(A,a.Id,d.Id)});
+        Assert.All(focus,u=>Assert.Equal(750_000UL,u.IntegrityMicro));
+
+        var active=units.ToDictionary(u=>u.Id);
+        var eligible=new Dictionary<MilitaryUnitId,HashSet<MilitaryUnitId>>
+        {{a.Id,new(){b.Id,d.Id}},{c.Id,new(){b.Id,d.Id}},{b.Id,new(){a.Id,c.Id}},{d.Id,new(){a.Id,c.Id}}};
+        var selected=SuefMilitaryTargetSelection.Select(active,eligible,
+            new[]{new SuefMilitaryEngagementOrder(A,a.Id,d.Id)},new[]{new SuefMilitaryEngagementOrder(B,d.Id,a.Id)});
+        Assert.Equal(d.Id,selected[a.Id]);Assert.Equal(b.Id,selected[c.Id]);
+        Assert.Equal(a.Id,selected[d.Id]);Assert.Equal(c.Id,selected[b.Id]);
+        Assert.Equal(4,selected.Count);
     }
 
     [Fact]
