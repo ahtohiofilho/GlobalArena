@@ -470,7 +470,7 @@ public sealed partial class WorldState
         // A temporary transport is represented by its passenger's actual
         // water position, launch anchor and frozen launch quality.
         internal (ulong PortCapital,MilitaryUnitRuntimeState Moved) PreviewVerifiedMilitaryMaritimeStep(
-            CivilizationId owner,MilitaryUnitId id,PhysicalTacticalTileId origin,PhysicalTacticalTileId target)
+            CivilizationId owner,MilitaryUnitId id,PhysicalTacticalTileId origin,PhysicalTacticalTileId target,bool retainTransport=false)
         {
             var unit=Current.Warfare.Units.SingleOrDefault(u=>u.Id==id);
             var surface=_geography.Surface;
@@ -490,13 +490,17 @@ public sealed partial class WorldState
                 if(unit.IsPermanentNaval || !KnownLand(owner).Land.Contains(target))
                     throw new InvalidOperationException("Landing requires known land or sailing requires known ocean.");
                 return (embarkation.LaunchCapitalMicro,unit.WithVerifiedPosition(target,
-                    RegionAfterKnownStep(unit.StrategicCellId,target.FineStrategicCellId)));
+                    RegionAfterKnownStep(unit.StrategicCellId,target.FineStrategicCellId),waiting:
+                        retainTransport?new SuefWaitingTransport(origin,embarkation):null,replaceWaiting:true));
             }
             if(!water || !KnownLand(owner).Land.Contains(origin))
                 throw new InvalidOperationException("Embarkation requires known land and open ocean.");
+            if(retainTransport && unit.WaitingTransport is { } waiting && waiting.Water==target)
+                return (waiting.Launch.LaunchCapitalMicro,unit.WithVerifiedPosition(target,unit.StrategicCellId,
+                    waiting.Launch,replaceWaiting:true));
             ulong capital=MilitaryLaunchCapital(owner,origin,target);
             if(capital==0UL)throw new InvalidOperationException("Embarkation requires surviving own port on the launch crossing.");
-            return (capital,unit.WithVerifiedPosition(target,unit.StrategicCellId,new(origin,capital)));
+            return (capital,unit.WithVerifiedPosition(target,unit.StrategicCellId,new(origin,capital),replaceWaiting:true));
         }
 
         // First bounded maritime transport: one known ocean tile between
@@ -539,7 +543,7 @@ public sealed partial class WorldState
         // Trusted preview results, published atomically so a valid swap or
         // rotation never creates an invalid intermediate occupancy.
         internal void PublishVerifiedMilitaryMoves(IReadOnlyList<MilitaryUnitRuntimeState> moves,int groundCapacity,
-            IReadOnlySet<MilitaryUnitId>? coastalMoves=null,IReadOnlySet<MilitaryUnitId>? maritimeMoves=null,IReadOnlySet<MilitaryUnitId>? airMoves=null)
+            IReadOnlySet<MilitaryUnitId>? coastalMoves=null,IReadOnlySet<MilitaryUnitId>? maritimeMoves=null,IReadOnlySet<MilitaryUnitId>? airMoves=null,bool retainTransport=false)
         {
             if(moves.Count==0)return;
             var byId=moves.ToDictionary(u=>u.Id);
@@ -553,17 +557,35 @@ public sealed partial class WorldState
                 var expected=airMoves?.Contains(moved.Id)==true
                     ? PreviewVerifiedMilitaryAirStep(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value)
                     : maritimeMoves?.Contains(moved.Id)==true
-                    ? PreviewVerifiedMilitaryMaritimeStep(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved
+                    ? PreviewVerifiedMilitaryMaritimeStep(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value,retainTransport).Moved
                     : coastalMoves?.Contains(moved.Id)==true
                     ? PreviewVerifiedMilitaryCoastalMove(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved
                     : PreviewVerifiedMilitaryMove(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved;
-                if(expected.StrategicCellId!=moved.StrategicCellId || expected.Embarkation!=moved.Embarkation || expected.AirBase!=moved.AirBase)
+                if(expected.StrategicCellId!=moved.StrategicCellId || expected.Embarkation!=moved.Embarkation || expected.AirBase!=moved.AirBase || expected.WaitingTransport!=moved.WaitingTransport)
                     throw new InvalidOperationException("Military relocation province differs from verified crossing.");
             }
             var next=Current.Warfare.Units.Select(u=>byId.GetValueOrDefault(u.Id,u)).ToArray();
             if(next.Where(u=>u.IsActiveSuefUnit).GroupBy(u=>u.TacticalTile)
                 .Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,groundCapacity)))
                 throw new InvalidOperationException("Resolved military movement exceeds compatible occupancy.");
+            Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
+                new WarfareRuntimeState(next),Current.Workers,Current.Transport,Current.Treasury,
+                Current.CityResidences,Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,
+                Current.PurchasedDemography,Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
+        }
+
+        // Empty transports are abstract, nonblocking and unarmed. An eligible
+        // hostile surface warship occupying their water tile removes them.
+        // Resolve against the accepted movement positions, before combat.
+        internal void ResolveVerifiedWaitingTransportInterception(IReadOnlySet<MilitaryUnitId> interceptors)
+        {
+            var occupied=Current.Warfare.Units.Where(u=>u.IsActiveSuefUnit && u.IsSurfaceWarship && interceptors.Contains(u.Id))
+                .ToLookup(u=>u.TacticalTile!.Value);
+            var next=Current.Warfare.Units.Select(u=>u.IsActiveSuefUnit && u.WaitingTransport is { } waiting &&
+                occupied[waiting.Water].Any(v=>Current.Diplomacy.GetRelation(u.Owner,v.Owner)==BaselineDiplomacyRelationKind.Enemy)
+                    ?u.WithoutWaitingTransport():u).ToArray();
+            if(Current.Warfare.Units.Zip(next,ReferenceEquals).All(ok=>ok))return;
             Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
                 new WarfareRuntimeState(next),Current.Workers,Current.Transport,Current.Treasury,
