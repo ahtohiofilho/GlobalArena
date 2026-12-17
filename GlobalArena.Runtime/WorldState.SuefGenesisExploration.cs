@@ -496,7 +496,8 @@ public sealed partial class WorldState
             if(!water || !KnownLand(owner).Land.Contains(origin))
                 throw new InvalidOperationException("Embarkation requires known land and open ocean.");
             if(retainTransport && unit.WaitingTransport is { } waiting && waiting.Water==target)
-                return (waiting.Launch.LaunchCapitalMicro,unit.WithVerifiedPosition(target,unit.StrategicCellId,
+                return (waiting.Launch.LaunchCapitalMicro,unit.WithVerifiedPosition(target,
+                    RegionAfterKnownStep(unit.StrategicCellId,waiting.Launch.Port.FineStrategicCellId),
                     waiting.Launch,replaceWaiting:true));
             ulong capital=MilitaryLaunchCapital(owner,origin,target);
             if(capital==0UL)throw new InvalidOperationException("Embarkation requires surviving own port on the launch crossing.");
