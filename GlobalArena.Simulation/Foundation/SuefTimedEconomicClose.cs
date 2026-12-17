@@ -45,6 +45,8 @@ internal sealed record SuefTimedCloseWitness(
     internal IReadOnlyList<SuefElectricalFundingOrder> ElectricalFunding { get; init; }=Array.Empty<SuefElectricalFundingOrder>();
     internal IReadOnlyList<SuefElectricalWorkOrder> ElectricalWork { get; init; }=Array.Empty<SuefElectricalWorkOrder>();
     internal IReadOnlyList<SuefMilitaryUnitDemand> MilitaryDemand {get;init;}=Array.Empty<SuefMilitaryUnitDemand>();
+    internal IReadOnlyList<SuefMilitaryUnitDemand> UnreachableMilitaryDemand {get;init;}=Array.Empty<SuefMilitaryUnitDemand>();
+    internal IReadOnlyList<SuefMilitaryUnitDemand> MilitaryProcurement=>SuefMilitarySupplyPolicy.AdmittedClaims(MilitaryDemand,UnreachableMilitaryDemand);
     internal IReadOnlyList<SuefMilitaryInfrastructureOrder> MilitaryInfrastructure {get;init;}=Array.Empty<SuefMilitaryInfrastructureOrder>();
     internal IReadOnlyList<SuefMilitaryHostilityOrder> MilitaryHostility {get;init;}=Array.Empty<SuefMilitaryHostilityOrder>();
     internal IReadOnlyList<SuefMilitaryEngagementOrder> MilitaryEngagements {get;init;}=Array.Empty<SuefMilitaryEngagementOrder>();
@@ -284,7 +286,7 @@ internal sealed class SuefTimedEconomicClose
             Array.AsReadOnly(manualCommands),Array.AsReadOnly(automaticCommands),Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),reassessActive,Array.AsReadOnly(canonicalGrowth),Array.AsReadOnly(growthReservations),Array.AsReadOnly(affected),Array.AsReadOnly(marketEvents),Array.AsReadOnly(logisticsEvents),
             physical.Timeline,physical.MotionEvents,Array.AsReadOnly(work),
             Array.AsReadOnly(terminals),physical.Market.DemandByCivilization,
-            physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History) {Electrical=electrical,ElectricalFunding=Array.AsReadOnly(energyFunding),ElectricalWork=Array.AsReadOnly(energyWork),IndustrialFunding=Array.AsReadOnly(factoryFunding),IndustrialWork=Array.AsReadOnly(factoryWork),MilitaryPurchases=Array.AsReadOnly(purchases),MilitaryMoves=Array.AsReadOnly(unitMoves),MilitaryEngagements=Array.AsReadOnly(engagements),MilitaryHostility=Array.AsReadOnly(declarations),MilitaryInfrastructure=Array.AsReadOnly(infrastructure),MilitaryDemand=physical.MilitaryDemand,MilitaryContacts=physical.MilitaryContacts,MilitaryRetaliations=retaliations};
+            physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History) {Electrical=electrical,ElectricalFunding=Array.AsReadOnly(energyFunding),ElectricalWork=Array.AsReadOnly(energyWork),IndustrialFunding=Array.AsReadOnly(factoryFunding),IndustrialWork=Array.AsReadOnly(factoryWork),MilitaryPurchases=Array.AsReadOnly(purchases),MilitaryMoves=Array.AsReadOnly(unitMoves),MilitaryEngagements=Array.AsReadOnly(engagements),MilitaryHostility=Array.AsReadOnly(declarations),MilitaryInfrastructure=Array.AsReadOnly(infrastructure),MilitaryDemand=physical.MilitaryDemand,UnreachableMilitaryDemand=physical.UnreachableMilitaryDemand,MilitaryContacts=physical.MilitaryContacts,MilitaryRetaliations=retaliations};
         if (!ReferenceEquals(session.Current,physical.Beginning))
             throw new InvalidOperationException("Source changed during close.");
         return new(physical,opening,economic,witness,effectiveProvider);
@@ -324,6 +326,7 @@ internal sealed class SuefTimedEconomicClose
             !actual.MilitaryHostility.SequenceEqual(expected.MilitaryHostility) ||
             !actual.MilitaryInfrastructure.SequenceEqual(expected.MilitaryInfrastructure) ||
             !actual.MilitaryDemand.SequenceEqual(expected.MilitaryDemand) ||
+            !actual.UnreachableMilitaryDemand.SequenceEqual(expected.UnreachableMilitaryDemand) ||
             !actual.IndustrialFunding.SequenceEqual(expected.IndustrialFunding) ||
             !actual.IndustrialWork.SequenceEqual(expected.IndustrialWork) ||
             actual.GrowthReservations.Count!=expected.GrowthReservations.Count ||
