@@ -53,7 +53,10 @@ public partial class SuefLab
             !ReferenceEquals(DisplayMap.MilitaryUnits,normal.MilitaryUnits)||
             !ReferenceEquals(DisplayMap.ProductiveAssets,normal.ProductiveAssets))
             throw new InvalidOperationException("Review geography leaked into player scope or missed world tiles.");
+        var projected=Project();
+        if(!ReferenceEquals(projected,Project()))throw new InvalidOperationException("Unchanged flat projection was rebuilt.");
         var frame=ReliefPresentation();
+        if(!_playerRelief!.ReviewRenderOnDemand)throw new InvalidOperationException("Review relief renders continuously.");
         var extra=frame.Tiles.FirstOrDefault(t=>!normalTiles.Contains(t.Tile.State.Tile)&&
             _playerRelief!.Pick(t.Center)==t.Tile.State.Tile&&t.Center.X>=0&&t.Center.X<_canvas.Size.X&&t.Center.Y>=0&&t.Center.Y<_canvas.Size.Y);
         if(extra is null)throw new InvalidOperationException("No review-only tile in local frame.");
@@ -62,7 +65,7 @@ public partial class SuefLab
         if(_selectedTile!=selected||_selected!=worker)throw new InvalidOperationException("Review click changed gameplay selection.");
         await capture("15_review_relief");
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
-        if(!_atlas||ReliefActive)throw new InvalidOperationException("Review strategic mode failed.");
+        if(!_atlas||ReliefActive||ReferenceEquals(projected,Project()))throw new InvalidOperationException("Review strategic mode or projection invalidation failed.");
         await capture("16_review_atlas");
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.F8});
@@ -72,6 +75,8 @@ public partial class SuefLab
             _player.Snapshot().Tiles.Count!=normal.Tiles.Count)
             throw new InvalidOperationException("Review changed authoritative state, discovery or focus.");
         ReliefPresentation();
+        if(_playerRelief!.ReviewRenderOnDemand||ReferenceEquals(projected,Project()))
+            throw new InvalidOperationException("Review presentation cache or viewport leaked into normal mode.");
         await capture("17_review_restored");
         GD.Print($"GA_SUEF_GEOGRAPHY_REVIEW_PASS full=true normal=true authority=true known={normal.Tiles.Count}");
     }
