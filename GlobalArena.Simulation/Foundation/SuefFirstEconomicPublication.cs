@@ -72,7 +72,7 @@ internal sealed class SuefFirstEconomicPublication
             witness.Timeline.Select(s=>(s.Worker,s.Node,(ulong)s.DurationMicro)),
             witness.Lines.Select(l=>(l.Buyer,l.BuyerTile,l.Commodity,l.GoodsMicro)),foods,
             food=>witness.Supply.Where(l=>l.Commodity==food)
-                .Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)),witness.Demand,witness.MilitaryDemand);
+                .Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)),witness.Demand,witness.MilitaryProcurement);
         var grouped=intake.ToLookup(r=>r.Worker);
         var records=census.Select(w=>new FoundationWorkerEfficiencyRecord(w.Id,w.Owner,
             FoundationRootNutritionFixedPoint.Evaluate(times[w.Id],grouped[w.Id].Select(r=>
