@@ -323,6 +323,11 @@ internal sealed class SuefFirstEconomicPublication
                     writer.Write(d.Province.Value);writer.Write(d.Item.Value);writer.Write(d.DemandMicro);writer.Write(r.Hops);writer.Write(r.Air);
                     writer.Write(r.Port is not null);
                     if(r.Port is { } p){writer.Write(p.Edge.FineStrategicEdgeId.Value);writer.Write(p.Capital);}
+                    if(effectiveProvider.MilitaryUnits.Supply.SharedSeaHistory)
+                    {
+                        writer.Write(r.Path?.Water.Count??0);
+                        if(r.Path is { } path)foreach(var tile in path.Water)writer.Write(tile.FineStrategicCellId.Value);
+                    }
                 }
             }
             if(effectiveProvider.MilitaryUnits.Supply?.NativeProcurement==true)

@@ -1,0 +1,9 @@
+# MILITARY-47 — Shared maritime operating history
+
+Base #1483 at 13087e197b86c4dc7d609ff456875cfc39c84153: four successful workflows.
+
+Candidate opt-in. The existing opening BFS preserves the chosen sea path only for actual remote destinations, with value equality for replay. Current declarations affect opening maritime supply access in this candidate, consistently with the economic frontier rule. The existing market allocates once; proportional actual maintained receipts are calculated before shared history close from audited demand and received goods (same floor as MILITARY-46). The exact military charges are then reused by maintenance settlement.
+
+Each realized cargo traverses its departure port once (same finite congestion and consolidation resource as trade) and each sea edge once (same undirected open-sea learning key as trade). The single shared next-history close combines military and commercial flows, using existing relaxation and capacity laws; open sea has no finite congestion. The military quote uses opening port capital, prior port surcharge and prior port/sea consolidation; no intra-turn repricing. No new ledger or market, no extra civil receipt, no cost on blocked needs. Policy identity and evidence digest bind paths; legacy profiles retain earlier behavior.
+
+No hard capacity admission, airborne freight pricing, dynamic path re-routing by price, movement-time supply or same-anchor landing correction. Shortest physically admissible path remains the deliberate provisional route criterion. Focused native blockade/replay, shared port memory and path tests; no local compile, full suite, benchmark or merge. Mandatory military-cycle review gate retained.

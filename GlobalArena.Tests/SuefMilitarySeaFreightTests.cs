@@ -21,6 +21,19 @@ public sealed class SuefMilitarySeaFreightTests
     }
 
     [Fact]
+    public void SeaPathIsValueEqualAndUsesNativeUndirectedMemoryKeys()
+    {
+        PhysicalTacticalTileId Tile(ulong id)=>new(new GoldbergParameters(3,0),new StrategicCellId(id));
+        var path=new SuefMilitarySupplyPolicy.SeaPath(new[]{Tile(3),Tile(2),Tile(4)});
+        Assert.Equal(path,new SuefMilitarySupplyPolicy.SeaPath(new[]{Tile(3),Tile(2),Tile(4)}));
+        Assert.Equal(new[]{new FoundationUseConsolidationKey(FoundationUseConsolidationKind.OpenSeaEdge,2,3),
+            new FoundationUseConsolidationKey(FoundationUseConsolidationKind.OpenSeaEdge,2,4)},
+            SuefMilitarySeaFreight.SeaKeys(path).ToArray());
+        Assert.Throws<ArgumentException>(()=>new SuefMilitarySupplyPolicy.SeaPath(new[]{Tile(3),Tile(3)}));
+        Assert.Throws<ArgumentException>(()=>SuefMilitarySupplyPolicy.Native(sharedSeaHistory:true));
+    }
+
+    [Fact]
     public void OnlyActualMaintainedProportionalGoodsAreCosted()
     {
         var asset=new SuefRealizedMaintenance.Asset(new CivilizationId(1UL),

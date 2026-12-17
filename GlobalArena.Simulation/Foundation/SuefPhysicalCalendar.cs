@@ -164,7 +164,7 @@ internal sealed class SuefPhysicalCalendar
         }
         var supplyPolicy=fundingProvider?.MilitaryUnits?.Supply;
         var access=supplyPolicy?.NativeProcurement==true
-            ?supplyPolicy.Project(beginning,fundingProvider!.Geography,fundingProvider.MilitaryUnits!):null;
+            ?supplyPolicy.Project(beginning,fundingProvider!.Geography,fundingProvider.MilitaryUnits!,declaredDiplomacy):null;
         var unreachable=access is not null
             ?SuefMilitarySupplyPolicy.UnreachableClaims(militaryDemand,access)
             :Array.Empty<SuefMilitaryUnitDemand>();

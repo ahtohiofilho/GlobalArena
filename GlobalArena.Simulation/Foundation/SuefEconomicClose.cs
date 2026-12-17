@@ -11,7 +11,10 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed record SuefEconomicCloseResult(
     FoundationRiverShadowArm Market,
     FoundationPhysicalEconomicAccountingProposal Accounting,
-    SuefAquaticResourceScope.Shared.History NextAquaticHistory);
+    SuefAquaticResourceScope.Shared.History NextAquaticHistory)
+{
+    internal IReadOnlyList<SuefMilitarySeaFreight.Charge> MilitarySeaFreight {get;init;}=Array.Empty<SuefMilitarySeaFreight.Charge>();
+}
 
 internal static class SuefEconomicClose
 {
@@ -19,7 +22,8 @@ internal static class SuefEconomicClose
         SuefAquaticResourceScope.Shared.Opening opening,
         FoundationPhysicalCommodityMarketInputs market,FoundationCommodityCargoConversionPolicy cargo,
         IReadOnlyDictionary<CivilizationId,uint> taxes,IEnumerable<CivilizationId> civilizations,
-        ulong expectedProductionMicro,uint congestionRelaxation,uint learningRelaxation)
+        ulong expectedProductionMicro,uint congestionRelaxation,uint learningRelaxation,
+        Func<SuefAquaticResourceScope.Shared.Opening,FoundationPhysicalEconomicAccountingProposal,IReadOnlyList<SuefMilitarySeaFreight.Charge>>? militaryFreight=null)
     {
         ArgumentNullException.ThrowIfNull(opening);
         ArgumentNullException.ThrowIfNull(market);
@@ -44,7 +48,8 @@ internal static class SuefEconomicClose
                     cargo.CargoUnitCode,FoundationMixedLocation.Ground(s.Source.FineStrategicCellId),
                     FoundationMixedLocation.Ground(s.Destination.FineStrategicCellId),
                     s.AutonomyRoute ?? throw new InvalidOperationException("Missing allocated nonlinear witness."))).ToArray());
-        var history=opening.Owner.Next(opening,cargo.CargoUnitCode,deliveries,congestionRelaxation,learningRelaxation);
-        return new(arm,accounting,history);
+        var freight=militaryFreight?.Invoke(opening,accounting)??Array.Empty<SuefMilitarySeaFreight.Charge>();
+        var history=opening.Owner.Next(opening,cargo.CargoUnitCode,deliveries,congestionRelaxation,learningRelaxation,freight);
+        return new(arm,accounting,history){MilitarySeaFreight=freight};
     }
 }
