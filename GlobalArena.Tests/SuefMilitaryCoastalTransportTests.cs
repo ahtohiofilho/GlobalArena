@@ -124,7 +124,8 @@ public sealed class SuefMilitaryCoastalTransportTests
             simultaneousGroundMovement:true,coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U),persistentEmbarkation:true,
             combat:navalEnabled?new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true):null,
             simultaneousCombat:navalEnabled,groundRangeEnabled:navalEnabled,surfaceNavalEnabled:navalEnabled,submarineEnabled:navalEnabled,airEnabled:navalEnabled,
-            detection:navalEnabled?new SuefMilitaryDetectionPolicy(new[]{3U}):null,militaryExploration:explorationEnabled);
+            detection:navalEnabled?new SuefMilitaryDetectionPolicy(new[]{3U}):null,militaryExploration:explorationEnabled,
+            supply:explorationEnabled?new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U):null);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -161,6 +162,18 @@ public sealed class SuefMilitaryCoastalTransportTests
         Assert.Equal(origin,Assert.Single(launch.Witness.MilitaryDemand).Node);
         Assert.Equal(500_000UL,Assert.Single(launch.Witness.MilitaryDemand).DemandMicro);
         var waiting=seaSession.Advance(moves);
+        if(explorationEnabled)
+        {
+            var delivery=military.Supply!.Project(launch.State,game.Geography,military)[passenger.Id];
+            Assert.Equal(origin,delivery.Anchor);
+            Assert.Equal(909_090U,delivery.FractionMicro);
+            var raw=Assert.Single(SuefSustainabilityPressure.ReadMaterials(waiting.Maintenance!.Buckets.SelectMany(b=>b.Shares)),
+                m=>m.Asset.MilitaryUnit==passenger.Id);
+            var delivered=Assert.Single(waiting.Sustainability!.Materials,m=>m.Asset.MilitaryUnit==passenger.Id);
+            Assert.Equal(raw.DemandMicro,delivered.DemandMicro);
+            Assert.Equal(raw.FulfilledNumerator*delivery.FractionMicro*delivered.Denominator,
+                delivered.FulfilledNumerator*raw.Denominator*SuefMilitarySupplyPolicy.Scale);
+        }
         Assert.Equal(passenger.Embarkation,Assert.Single(waiting.State.Warfare.Units).Embarkation);
         Assert.Equal(origin,Assert.Single(waiting.Witness.MilitaryDemand).Node);
         using var seaArchive=new MemoryStream();SuefEconomicReplayArchive.Write(seaArchive,seaSession);seaArchive.Position=0;
@@ -170,6 +183,7 @@ public sealed class SuefMilitaryCoastalTransportTests
         var sailed=seaSession.Advance(moves,militaryMoves:new[]{sail});
         Assert.Equal(sailed.Hash,seaReplay.Advance(moves,militaryMoves:new[]{sail}).Hash);
         Assert.Equal(nextWater,Assert.Single(sailed.State.Warfare.Units).TacticalTile!.Value);
+        if(explorationEnabled)Assert.Equal(833_333U,military.Supply!.Project(sailed.State,game.Geography,military)[passenger.Id].FractionMicro);
         Assert.Equal(passenger.Embarkation,Assert.Single(sailed.State.Warfare.Units).Embarkation);
         Assert.Equal(origin,Assert.Single(sailed.Witness.MilitaryDemand).Node);
         if(explorationEnabled)
@@ -271,6 +285,15 @@ public sealed class SuefMilitaryCoastalTransportTests
             var allBands=seaSession.Advance(moves,militaryMoves:new[]{overFleet});
             Assert.Equal(allBands.Hash,airReplay.Advance(moves,militaryMoves:new[]{overFleet}).Hash);
             Assert.Equal(3,allBands.State.Warfare.Units.Count(u=>u.IsActiveSuefUnit && u.TacticalTile==nextWater));
+            if(explorationEnabled)
+            {
+                var deliveries=military.Supply!.Project(allBands.State,game.Geography,military);
+                Assert.Equal(833_333U,deliveries[ship.Id].FractionMicro);
+                Assert.Equal(deliveries[ship.Id],deliveries[submarine.Id]);
+                var air=deliveries[aircraft.Id];
+                Assert.Equal(origin,air.Anchor);
+                Assert.InRange(air.FractionMicro,714_285U,833_333U);
+            }
             var view=seaSession.VisibilityFor(owner);
             Assert.Contains(nextWater,view.UnitVisible);
             foreach(var n in topology.Cells[checked((int)coast.NextWater.Value-1)].AdjacentCellIds)
