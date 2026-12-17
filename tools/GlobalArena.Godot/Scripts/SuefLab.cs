@@ -2116,7 +2116,8 @@ public partial class SuefLab : Control
             else
             {
                 var start=middle.Lerp(a.Center,0.55f); var end=middle.Lerp(b.Center,0.55f);
-                if(phases.Contains(SuefInfrastructurePhase.Active))
+                if(phases.Contains(SuefInfrastructurePhase.Active) &&
+                    (!ReliefActive||_playerRelief?.HasConnectionFigure(asset.Edge,asset.RiverBank)!=true))
                 {
                     _canvas.DrawLine(start,end,new Color("#26323a"),5f,true);
                     _canvas.DrawLine(start,end,AssetColor(SuefInfrastructurePhase.Active),2.5f,true);

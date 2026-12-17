@@ -40,7 +40,7 @@ public partial class SuefLab
 
     // A presentation adapter over the existing disclosed map, never the
     // prepared world. There is no alternate player or hidden geography.
-    private sealed class PlayerRelief
+    private sealed partial class PlayerRelief
     {
         private readonly SubViewport _viewport;
         private readonly Camera3D _camera;
@@ -73,6 +73,7 @@ public partial class SuefLab
             _viewport.AddChild(_camera);
             _mesh=new MeshInstance3D{MaterialOverride=new ShaderMaterial{Shader=GD.Load<Shader>("res://Shaders/SuefReliefSurface.gdshader")}};
             _viewport.AddChild(_mesh);
+            _infrastructureMesh=CreateInfrastructureMesh();
             _trunks=Batch(new CylinderMesh{TopRadius=0.023f,BottomRadius=0.03f,Height=0.13f,RadialSegments=5,Rings=0},
                 new StandardMaterial3D{AlbedoColor=new Color("#74523a"),Roughness=1f},false);
             var leaves=new StandardMaterial3D{VertexColorUseAsAlbedo=true,Roughness=1f};
@@ -84,6 +85,7 @@ public partial class SuefLab
         internal void Invalidate()
         {
             _source=null;_frame=null;_faces.Clear();_mesh.Mesh=null;_trees.Clear();
+            _infrastructureMesh.Mesh=null;_activeSites.Clear();_activeEdges.Clear();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
 
@@ -232,6 +234,8 @@ public partial class SuefLab
             _faces.Clear();_trees.Clear();
             var normals=new Dictionary<Vector3,Vector3>();
             var rendered=new List<ViewTile>();
+            var sites=new Dictionary<PhysicalTacticalTileId,SiteGeometry>();
+            var halves=new Dictionary<(PhysicalTacticalTileId,StrategicVertexId,StrategicVertexId),Vector3[]>();
             foreach(var row in local)
             {
                 var t=row.Tile.State;
@@ -240,6 +244,7 @@ public partial class SuefLab
                 var ids=row.Tile.Boundary;
                 bool water=Water(t.Terrain),visible=Visible(t);
                 float footprint=ids.Average(id=>new Vector2(positions[id].X-top.X,positions[id].Z-top.Z).Length())*1.75f;
+                sites.Add(t.Tile,new SiteGeometry(top,footprint,visible,ids.Select(id=>positions[id]).ToArray()));
                 void Triangle(Vector3 a,Vector3 b,Vector3 c,Color ca,Color cb,Color cc)
                 {
                     var n=(c-a).Cross(b-a);
@@ -257,9 +262,12 @@ public partial class SuefLab
                     var ia=ids[i];var ib=ids[(i+1)%ids.Count];
                     var a=positions[ia];var b=positions[ib];
                     var ca=colors[(ia,water,visible)];var cb=colors[(ib,water,visible)];
-                    if(water){Triangle(top,a,b,tint,ca,cb);continue;}
+                    var ordered=ia.Value<ib.Value?(ia,ib):(ib,ia);
+                    var midpoint=(a+b)*0.5f;
+                    if(water){Triangle(top,a,b,tint,ca,cb);halves.Add((t.Tile,ordered.Item1,ordered.Item2),new[]{top,midpoint});continue;}
                     var a1=Ring(a,0.45f,0.42525f);var b1=Ring(b,0.45f,0.42525f);
                     var a2=Ring(a,0.78f,0.876096f);var b2=Ring(b,0.78f,0.876096f);
+                    halves.Add((t.Tile,ordered.Item1,ordered.Item2),new[]{top,(a1+b1)*0.5f,(a2+b2)*0.5f,midpoint});
                     if(Tree(t.Tile,t.Terrain,visible,i,a2,b2,footprint) is { } tree)_trees.Add(tree);
                     var ca1=tint.Lerp(ca,0.1f);var cb1=tint.Lerp(cb,0.1f);
                     var ca2=tint.Lerp(ca,0.65f);var cb2=tint.Lerp(cb,0.65f);
@@ -278,6 +286,7 @@ public partial class SuefLab
                 }
             _mesh.Mesh=_faces.Count>0?mesh.Commit():null;
             UpdateTrees();
+            BuildInfrastructure(source,sites,halves);
             _frame=new LocalView(rendered,positions.ToDictionary(p=>p.Key,p=>Screen(p.Value)),Array.Empty<Vector2[]>(),flat.Origin,flat.Scale);
             _source=source;_center=center;_north=north;_zoom=zoom;
             return _frame;
@@ -403,7 +412,32 @@ public partial class SuefLab
                 !after.PendingElectricalWork.SequenceEqual(before.PendingElectricalWork))
                 throw new InvalidOperationException("Presentation changed pending intentions.");
             await Capture("05_flat_return");
-            GD.Print("GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=6");
+            // A real funded project, not fabricated visible capital. The
+            // navigation-only authority assertion above remains unchanged.
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            if(_state.Turn!=before.Turn+1UL)throw new InvalidOperationException("Infrastructure fixture could not advance.");
+            var worker=_state.Workers.First();
+            var target=_player.ProductiveFundingChoices(worker.Worker).First();
+            _player.QueueProductiveFunding(worker.Worker,target,10_000UL);
+            _player.QueueProductiveWork(worker.Worker,target);
+            Refresh();
+            _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.V});
+            ReliefPresentation();
+            if(!_map.ProductiveAssets.Any(a=>a.Target==target&&a.Phase==SuefInfrastructurePhase.Draft)||
+                _playerRelief!.HasProductiveFigure(target.Node,target.Activity))
+                throw new InvalidOperationException("Unfunded draft rendered as commissioned asset.");
+            await Capture("06_infrastructure_draft");
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            if(_state.Turn!=before.Turn+2UL)throw new InvalidOperationException("Infrastructure construction turn failed.");
+            var active=_map.ProductiveAssets.Any(a=>a.Target==target&&a.Phase==SuefInfrastructurePhase.Active);
+            if(!active)throw new InvalidOperationException("Expected small productive project to commission.");
+            var commissioned=ReliefPresentation();
+            _playerRelief.VerifyInfrastructureContract(_map,commissioned);
+            if(!_playerRelief.HasProductiveFigure(target.Node,target.Activity))
+                throw new InvalidOperationException("Commissioned asset missing from relief.");
+            await Capture("07_infrastructure_active");
+            GD.Print("GA_SUEF_RELIEF_INFRA_PASS actual_draft=true actual_active=true disclosed=true");
+            GD.Print("GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=8");
             GetTree().Quit();
         }
         catch(Exception e){Fail(e);}
