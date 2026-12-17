@@ -40,9 +40,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal bool TemporalGroundContacts {get;}
     internal bool TemporalFixedDomains {get;}
     internal bool UnifiedTemporalMovement {get;}
+    internal bool SingleCombatTarget {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null,bool retainTemporaryTransport=false,bool multiStepGround=false,bool temporalGroundContacts=false,bool temporalFixedDomains=false,bool unifiedTemporalMovement=false)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null,bool retainTemporaryTransport=false,bool multiStepGround=false,bool temporalGroundContacts=false,bool temporalFixedDomains=false,bool unifiedTemporalMovement=false,bool singleCombatTarget=false)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -102,6 +103,9 @@ internal sealed class SuefMilitaryUnitPolicy
             throw new ArgumentException("Fixed-domain temporal routes require temporal contacts and naval or air operations.");
         if(unifiedTemporalMovement && !temporalGroundContacts)
             throw new ArgumentException("Unified temporal movement requires temporal route resolution.");
+        if(singleCombatTarget && !simultaneousCombat)
+            throw new ArgumentException("Single-target combat requires simultaneous combat.");
+        SingleCombatTarget=singleCombatTarget;
         UnifiedTemporalMovement=unifiedTemporalMovement;
         TemporalFixedDomains=temporalFixedDomains;
         TemporalGroundContacts=temporalGroundContacts;
@@ -611,6 +615,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(SingleCombatTarget)w.Write("GA-SUEF-SINGLE-COMBAT-TARGET-V1");
         if(UnifiedTemporalMovement)w.Write("GA-SUEF-UNIFIED-TEMPORAL-MOVEMENT-V1");
         if(TemporalFixedDomains)w.Write("GA-SUEF-TEMPORAL-FIXED-DOMAINS-V1");
         if(TemporalGroundContacts)w.Write("GA-SUEF-TEMPORAL-GROUND-CONTACTS-V1");
