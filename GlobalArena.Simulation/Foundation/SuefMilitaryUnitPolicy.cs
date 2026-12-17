@@ -49,9 +49,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal bool CaptureEdges {get;}
     internal bool TerritorialTitles {get;}
     internal bool HostileBorderAccess {get;}
+    internal bool SharedIndustrialThroughput {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null,bool retainTemporaryTransport=false,bool multiStepGround=false,bool temporalGroundContacts=false,bool temporalFixedDomains=false,bool unifiedTemporalMovement=false,bool singleCombatTarget=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false,bool captureEdges=false,bool territorialTitles=false,bool hostileBorderAccess=false)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null,bool retainTemporaryTransport=false,bool multiStepGround=false,bool temporalGroundContacts=false,bool temporalFixedDomains=false,bool unifiedTemporalMovement=false,bool singleCombatTarget=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false,bool captureEdges=false,bool territorialTitles=false,bool hostileBorderAccess=false,bool sharedIndustrialThroughput=false)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -123,6 +124,7 @@ internal sealed class SuefMilitaryUnitPolicy
         if(territorialTitles && !captureEdges)throw new ArgumentException("Territorial titles require integrated conquest.");
         if(hostileBorderAccess && !territorialTitles)throw new ArgumentException("Hostile access requires territorial titles.");
         HostileBorderAccess=hostileBorderAccess;
+        SharedIndustrialThroughput=sharedIndustrialThroughput;
         TerritorialTitles=territorialTitles;
         CaptureEdges=captureEdges;
         CaptureGenerators=captureGenerators;
@@ -210,6 +212,8 @@ internal sealed class SuefMilitaryUnitPolicy
     internal void Purchase(Session fork,WorldState opening,IReadOnlyList<SuefMilitaryPurchaseOrder> orders)
     {
         var capacities=orders.Select(o=>o.Owner).Distinct().ToDictionary(o=>o,o=>SuefMilitaryIndustry.Read(opening.Treasury,o));
+        // Preflight the complete batch before reserving any cash or spawn slot.
+        if(SharedIndustrialThroughput)SuefMilitaryIndustry.PlanThroughput(capacities,_types,orders);
         foreach(var o in orders)
         {
             if(!_types.TryGetValue(o.Type,out var type) || !capacities[o.Owner].Any(c=>c.Node==o.Node &&
@@ -645,6 +649,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(SharedIndustrialThroughput)w.Write("GA-SUEF-MILITARY-SHARED-INDUSTRIAL-THROUGHPUT-V1");
         if(HostileBorderAccess)w.Write("GA-SUEF-HOSTILE-BORDER-ACCESS-V1");
         if(TerritorialTitles)w.Write("GA-SUEF-TERRITORIAL-TITLES-V1");
         if(CaptureEdges)w.Write("GA-SUEF-CONQUEST-EDGES-V1");

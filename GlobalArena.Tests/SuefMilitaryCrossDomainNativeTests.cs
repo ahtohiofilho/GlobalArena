@@ -79,7 +79,7 @@ public sealed class SuefMilitaryCrossDomainNativeTests
             coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U),persistentEmbarkation:true,
             surfaceNavalEnabled:true,submarineEnabled:true,airEnabled:true,
             detection:new SuefMilitaryDetectionPolicy(new[]{4U}),militaryExploration:true,
-            supply:nativeProcurement?SuefMilitarySupplyPolicy.Native(lastLegWork:true,settleSeaFreight:true,sharedSeaHistory:true,temporalSupply:true):new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U),retainTemporaryTransport:true);
+            supply:nativeProcurement?SuefMilitarySupplyPolicy.Native(lastLegWork:true,settleSeaFreight:true,sharedSeaHistory:true,temporalSupply:true):new SuefMilitarySupplyPolicy(100_000U,200_000U,12U,12U),retainTemporaryTransport:true,sharedIndustrialThroughput:nativeProcurement);
         var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -96,6 +96,15 @@ public sealed class SuefMilitaryCrossDomainNativeTests
         session.Advance(steps,industrialFunding:new[]{new SuefIndustrialFundingOrder(a,landA,SuefIndustrialFamily.Naval,2UL),
             new SuefIndustrialFundingOrder(b,landB,SuefIndustrialFamily.Aeronautics,2UL)},
             industrialWork:new[]{new SuefIndustrialWorkOrder(workers[1].Id,3UL),new SuefIndustrialWorkOrder(workers[3].Id,4UL)});
+        if(nativeProcurement)
+        {
+            var before=session.Current;
+            var purchase=new SuefMilitaryPurchaseOrder(a,landA,Province(landA),3U);
+            var failure=Assert.Throws<InvalidOperationException>(()=>session.Advance(steps,
+                militaryPurchases:new[]{purchase,purchase,purchase}));
+            Assert.Contains("industrial throughput",failure.Message);
+            Assert.Same(before,session.Current);
+        }
         var fleet=session.Advance(steps,militaryPurchases:new[]{
             new SuefMilitaryPurchaseOrder(a,landA,Province(landA),1U),
             new SuefMilitaryPurchaseOrder(a,landA,Province(landA),3U),

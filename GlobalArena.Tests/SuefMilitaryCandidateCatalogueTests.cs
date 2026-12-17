@@ -39,6 +39,7 @@ public sealed class SuefMilitaryCandidateCatalogueTests
         Assert.True(policy.CaptureEdges);
         Assert.True(policy.TerritorialTitles);
         Assert.True(policy.HostileBorderAccess);
+        Assert.True(policy.SharedIndustrialThroughput);
         Assert.True(policy.Supply!.NativeProcurement);
         Assert.True(policy.Supply.LastLegWork);
         Assert.True(policy.Supply.SettleSeaFreight);

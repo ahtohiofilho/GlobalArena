@@ -1,0 +1,7 @@
+# MILITARY-49 — Shared military industrial throughput
+
+Base #1485 at f3831e2e5971569adac191e71d77ee26c3cfa36c: four successful workflows.
+
+Candidate opt-in. Opening surviving commissioned capital is the renewable per-cycle production budget of each physical owner/site/family pool. The existing RequiredIndustryMoneyMicro catalogue value is reused as the production-work equivalent of one completed unit (provisional one-to-one scale, no new numerical balancing parameter). Multiple unit types share the same pool. Province labels do not multiply capacity. Aggregate admission occurs before any purchase reservation or deployment; an excessive batch fails atomically. Money, placement and ownership checks remain authoritative. Capital is not consumed by production, unused throughput does not accumulate, and next-cycle degradation or capture changes the next opening capacity naturally. Legacy policies retain their individual acquisition threshold.
+
+This closes the unlimited repeated-purchase loophole without introducing a construction queue, weapons inventory, new commodity or worker conversion. Unit production remains indivisible, with existing purchase timing; no partial multi-turn builds or direct incremental production-input basket beyond the existing industrial maintenance and purchase cost. Final balance deferred. Focused tests include mixed types, independent physical pools, degraded capacity, renewal, atomic rejection and native replay; no local compile, full suite, benchmark or merge. Owner review remains mandatory before closing military cycle.

@@ -75,6 +75,6 @@ internal static class SuefMilitaryCandidateCatalogue
             detection:new SuefMilitaryDetectionPolicy(new[]{(uint)SuefMilitaryCandidateType.Escort,
                 (uint)SuefMilitaryCandidateType.Submarine,(uint)SuefMilitaryCandidateType.Reconnaissance}),
             militaryExploration:true,supply:SuefMilitarySupplyPolicy.Native(lastLegWork:true,settleSeaFreight:true,sharedSeaHistory:true,temporalSupply:true),
-            retainTemporaryTransport:true,multiStepGround:true,temporalGroundContacts:true,temporalFixedDomains:true,unifiedTemporalMovement:true,singleCombatTarget:true,persistentConquest:true,captureWorkers:true,captureIndustry:true,captureProductive:true,captureGenerators:true,captureEdges:true,territorialTitles:true,hostileBorderAccess:true);
+            retainTemporaryTransport:true,multiStepGround:true,temporalGroundContacts:true,temporalFixedDomains:true,unifiedTemporalMovement:true,singleCombatTarget:true,persistentConquest:true,captureWorkers:true,captureIndustry:true,captureProductive:true,captureGenerators:true,captureEdges:true,territorialTitles:true,hostileBorderAccess:true,sharedIndustrialThroughput:true);
     }
 }
