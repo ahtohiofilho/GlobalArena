@@ -111,7 +111,7 @@ public sealed partial class WorldState
         // to the exact ending fork; no public arbitrary state replacement.
         internal void AdoptVerifiedPublication(WorldState ending,WorldState published,bool allowAssignedNewborns=false,
             IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null,
-            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false)
+            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false,bool persistentConquest=false)
         {
             var deferred=deferredMilitaryAdvances?.ToDictionary(u=>u.Id);
             bool MatchesMilitary(MilitaryUnitRuntimeState before,MilitaryUnitRuntimeState after)
@@ -145,7 +145,9 @@ public sealed partial class WorldState
             }
             var expectedKnowledge=militaryExploration
                 ?ending.SuefExploration!.AfterMilitaryObservation(_geography,published.Warfare.Units):ending.SuefExploration!;
+            var expectedTitles=persistentConquest?published.DeriveSuefConquestTitles(ending.Warfare.ConquestTitles,_geography):ending.Warfare.ConquestTitles;
             if (!ReferenceEquals(Current,ending) || published.WorldBinding!=ending.WorldBinding ||
+                !expectedTitles.SequenceEqual(published.Warfare.ConquestTitles) ||
                 !expectedKnowledge.SameMilitaryKnowledge(published.SuefExploration!) ||
                 published.Workers.Workers.Count<ending.Workers.Workers.Count ||
                 !ending.Workers.Workers.Zip(published.Workers.Workers,MatchesWorker).All(ok=>ok) ||
@@ -368,7 +370,7 @@ public sealed partial class WorldState
             var treasury=Current.Treasury.DebitVerifiedSuefMilitaryPurchase(owner,price);
             Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
-                new WarfareRuntimeState(Current.Warfare.Units.Append(unit)),Current.Workers,Current.Transport,treasury,
+                Current.Warfare.WithUnits(Current.Warfare.Units.Append(unit)),Current.Workers,Current.Transport,treasury,
                 Current.CityResidences,Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,
                 Current.PurchasedDemography,Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
         }
@@ -578,7 +580,7 @@ public sealed partial class WorldState
                 throw new InvalidOperationException("Resolved military movement exceeds compatible occupancy.");
             Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
-                new WarfareRuntimeState(next),Current.Workers,Current.Transport,Current.Treasury,
+                Current.Warfare.WithUnits(next),Current.Workers,Current.Transport,Current.Treasury,
                 Current.CityResidences,Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,
                 Current.PurchasedDemography,Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
         }
@@ -592,7 +594,7 @@ public sealed partial class WorldState
             if(Current.Warfare.Units.Zip(next,ReferenceEquals).All(ok=>ok))return;
             Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
-                new WarfareRuntimeState(next),Current.Workers,Current.Transport,Current.Treasury,
+                Current.Warfare.WithUnits(next),Current.Workers,Current.Transport,Current.Treasury,
                 Current.CityResidences,Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,
                 Current.PurchasedDemography,Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
         }

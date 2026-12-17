@@ -167,6 +167,8 @@ internal sealed class SuefFirstEconomicPublication
         }
         if(verified.EffectiveProvider.MilitaryUnits?.MilitaryExploration==true)
             state=state.PublishVerifiedSuefMilitaryExploration(verified.EffectiveProvider.Geography);
+        if(verified.EffectiveProvider.MilitaryUnits?.PersistentConquest==true)
+            state=state.PublishVerifiedSuefConquests(verified.EffectiveProvider.Geography);
         var publication=new SuefFirstEconomicPublication(state,verified.Witness,verified.Economic,
             maintenance,sustainability,verified.Physical.InstalledDemand);
         var arrivals=SuefConsecutiveEconomicSession.CompletedAutomaticArrivals(verified);

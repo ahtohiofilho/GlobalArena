@@ -12,6 +12,12 @@ public sealed class WarfareRuntimeState
         EmptyInstance;
 
     public IReadOnlyList<MilitaryUnitRuntimeState> Units { get; }
+    internal IReadOnlyList<SuefConquestTitle> ConquestTitles {get;}
+
+    internal WarfareRuntimeState WithUnits(IEnumerable<MilitaryUnitRuntimeState> units)
+        =>new(units,ConquestTitles);
+    internal WarfareRuntimeState WithConquestTitles(IEnumerable<SuefConquestTitle> titles)
+        =>new(Units,titles);
 
     // Current native placement implements only the ground part of the
     // surface band. Other domains still require verified placement rules.
@@ -54,7 +60,9 @@ public sealed class WarfareRuntimeState
     }
 
     public WarfareRuntimeState(
-        IEnumerable<MilitaryUnitRuntimeState> units)
+        IEnumerable<MilitaryUnitRuntimeState> units):this(units,Array.Empty<SuefConquestTitle>()) {}
+
+    internal WarfareRuntimeState(IEnumerable<MilitaryUnitRuntimeState> units,IEnumerable<SuefConquestTitle> titles)
     {
         ArgumentNullException.ThrowIfNull(
             units);
@@ -95,5 +103,9 @@ public sealed class WarfareRuntimeState
         Units =
             Array.AsReadOnly(
                 canonical);
+        var claims=titles.OrderBy(t=>t.Tile.FineStrategicCellId.Value).ToArray();
+        if(claims.Any(t=>!t.Tile.IsValid || !t.Owner.IsValid) || claims.Select(t=>t.Tile).Distinct().Count()!=claims.Length)
+            throw new ArgumentException("Require unique valid physical conquest titles.");
+        ConquestTitles=Array.AsReadOnly(claims);
     }
 }

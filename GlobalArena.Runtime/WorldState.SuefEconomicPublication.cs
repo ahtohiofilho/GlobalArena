@@ -116,7 +116,7 @@ public sealed partial class WorldState
             throw new InvalidOperationException("Require verified monotone military loss on the closing units.");
         if(Warfare.Units.Zip(units,ReferenceEquals).All(ok=>ok))return this;
         return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,
-            new WarfareRuntimeState(units),Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,
+            Warfare.WithUnits(units),Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,
             ProductiveInfrastructure,PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
     }
 
@@ -137,7 +137,36 @@ public sealed partial class WorldState
             .Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,capacity)))
             throw new InvalidOperationException("Post-combat advance exceeds compatible occupancy.");
         return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,
-            new WarfareRuntimeState(next),Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,
+            Warfare.WithUnits(next),Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,
+            ProductiveInfrastructure,PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
+    }
+
+    internal IReadOnlyList<SuefConquestTitle> DeriveSuefConquestTitles(
+        IReadOnlyList<SuefConquestTitle> prior,SuefPreparedWorldGeography geography)
+    {
+        if(WorldBinding!=RuntimeWorldBinding.FromSuef(geography))
+            throw new InvalidOperationException("Conquest requires the exact bound physical world.");
+        var pending=EdgeTravels.Pending.Select(p=>p.Worker).ToHashSet();
+        var owners=Workers.Workers.Where(w=>w.TacticalTileId.HasValue &&
+                w.Activity is (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other) && !pending.Contains(w.Id))
+            .Select(w=>(Node:w.TacticalTileId!.Value,Owner:w.Owner))
+            .Concat(ProductiveInfrastructure.Projects.Select(p=>(Node:p.Target.Node,Owner:p.Investor)))
+            .Concat(Treasury.SuefIndustrialProjects.Select(p=>(Node:p.Node,Owner:p.Owner)))
+            .Concat(Treasury.SuefElectricalProjects.Where(p=>p.Node.HasValue)
+                .Select(p=>(Node:p.Node!.Value,Owner:p.Owner))).ToLookup(p=>p.Node,p=>p.Owner);
+        return SuefConquestTitles.Resolve(prior,Warfare.Units,Diplomacy,
+            t=>geography.Surface.SurfaceAt(t.FineStrategicCellId)==FoundationFineSurfaceKind.Land,
+            t=>owners[t]);
+    }
+
+    internal WorldState PublishVerifiedSuefConquests(SuefPreparedWorldGeography geography)
+    {
+        if(SuefEconomicCloseDigest is null || Revision!=Treasury.LastSettledEconomicCycleOrdinal)
+            throw new InvalidOperationException("Conquest requires a settled close.");
+        var titles=DeriveSuefConquestTitles(Warfare.ConquestTitles,geography);
+        if(titles.SequenceEqual(Warfare.ConquestTitles))return this;
+        return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,
+            Warfare.WithConquestTitles(titles),Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,
             ProductiveInfrastructure,PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
     }
 
