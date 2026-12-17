@@ -778,8 +778,9 @@ jobs:
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri libgl1
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefCandidate.tscn \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-relief-player.log"
-          grep -q 'GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=5' "$RUNNER_TEMP/ga-godot/suef-relief-player.log"
-          for frame in 01_flat 02_relief 03_strategic 04_relief_return 05_flat_return; do
+          grep -q 'GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=6' "$RUNNER_TEMP/ga-godot/suef-relief-player.log"
+          grep -q 'GA_SUEF_RELIEF_VEGETATION_PASS disclosed=true deterministic=true remembered=true' "$RUNNER_TEMP/ga-godot/suef-relief-player.log"
+          for frame in 01_flat 02a_relief_no_trees 02_relief 03_strategic 04_relief_return 05_flat_return; do
             test -s "$GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR/$frame.png"
           done
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-relief-player.log"; then exit 1; fi
