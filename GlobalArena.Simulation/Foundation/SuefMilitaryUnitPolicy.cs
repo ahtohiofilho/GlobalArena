@@ -37,9 +37,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal SuefMilitarySupplyPolicy? Supply {get;}
     internal bool RetainTemporaryTransport {get;}
     internal bool MultiStepGround {get;}
+    internal bool TemporalGroundContacts {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null,bool retainTemporaryTransport=false,bool multiStepGround=false)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null,bool retainTemporaryTransport=false,bool multiStepGround=false,bool temporalGroundContacts=false)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -92,6 +93,9 @@ internal sealed class SuefMilitaryUnitPolicy
             throw new ArgumentException("Waiting transport requires persistent naval operations.");
         if(multiStepGround && (!simultaneousGroundMovement || environment?.ContinuousGroundCapital!=true))
             throw new ArgumentException("Multi-step ground itineraries require continuous travel and simultaneous movement.");
+        if(temporalGroundContacts && !multiStepGround)
+            throw new ArgumentException("Temporal contacts require multi-step ground movement.");
+        TemporalGroundContacts=temporalGroundContacts;
         MultiStepGround=multiStepGround;
         RetainTemporaryTransport=retainTemporaryTransport;
         Supply=supply;
@@ -219,7 +223,8 @@ internal sealed class SuefMilitaryUnitPolicy
             throw new InvalidOperationException("Military ground movement disabled.");
         if(orders.Any(o=>o is null))throw new ArgumentException("Null military move.");
         if(MultiStepGround && orders.Select(o=>o.Unit).Distinct().Count()!=orders.Count)
-            return MoveUnopposedGroundItinerary(fork,opening,orders);
+            return TemporalGroundContacts?MoveTemporalGroundItineraries(fork,opening,orders,out contacts):
+                MoveUnopposedGroundItinerary(fork,opening,orders);
         if(orders.Select(o=>o.Unit).Distinct().Count()!=orders.Count ||
             (!SimultaneousGroundMovement && GroundCapacity==1 && orders.Select(o=>o.Target).Distinct().Count()!=orders.Count))
             throw new ArgumentException("Require one move per unit and distinct targets.");
@@ -339,6 +344,58 @@ internal sealed class SuefMilitaryUnitPolicy
             moved.Add(o.Unit,(step.Moved,duration));
         }
         return AttributeMoves(opening,moved);
+    }
+
+    private IReadOnlyList<SuefMilitaryUnitDemand> MoveTemporalGroundItineraries(Session fork,WorldState opening,
+        IReadOnlyList<SuefMilitaryMoveOrder> orders,out IReadOnlyList<SuefMilitaryMovementContact> contacts)
+    {
+        var units=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToDictionary(u=>u.Id);
+        var capital=SuefMilitaryEnvironmentPolicy.OwnGroundCapital(opening);
+        var edges=new Dictionary<CivilizationId,Dictionary<(PhysicalTacticalTileId,PhysicalTacticalTileId),PhysicalTacticalEdgeId>>();
+        var legs=new List<SuefTimedGroundLeg>();
+        foreach(var route in orders.GroupBy(o=>o.Unit).OrderBy(g=>g.Key.Value))
+        {
+            if(!units.TryGetValue(route.Key,out var unit) || unit.IsAtSea || unit.IsAir ||
+                !WarfareRuntimeState.IsGroundFamily(unit.Family))
+                throw new InvalidOperationException("Temporal itineraries currently require opening land units.");
+            if(!edges.TryGetValue(unit.Owner,out var known))
+            {
+                known=fork.KnownLand(unit.Owner).Crossings.SelectMany(c=>new[]{(From:c.A,To:c.B,c.Edge),(From:c.B,To:c.A,c.Edge)})
+                    .ToDictionary(c=>(c.From,c.To),c=>c.Edge);
+                edges.Add(unit.Owner,known);
+            }
+            var at=unit.TacticalTile!.Value;
+            uint speed=GroundSpeedFor(unit);
+            ulong elapsed=0;
+            foreach(var order in route)
+            {
+                if(order.Owner!=unit.Owner || order.Origin!=at || !known.TryGetValue((order.Origin,order.Target),out var edge))
+                    throw new InvalidOperationException("Require continuous opening-known land itinerary.");
+                int effort=fork.KnownMilitaryGroundEffort(unit.Owner,order.Origin,order.Target);
+                ulong duration=Environment!.DurationMicro(effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)));
+                if(duration>SuefMilitaryPresenceCalendar.Whole-elapsed)
+                    throw new InvalidOperationException("Military itinerary exceeds the turn; partial crossings are not yet admitted.");
+                legs.Add(new(order,duration));elapsed+=duration;at=order.Target;
+            }
+        }
+        var resolved=SuefTemporalGroundMovement.Resolve(fork.Current.Warfare.Units,legs,GroundCapacity,opening.Diplomacy);
+        contacts=resolved.Contacts;
+        var arrivals=new Dictionary<MilitaryUnitId,List<SuefMilitaryTimedArrival>>();
+        foreach(var batch in resolved.Arrivals)
+        {
+            var moved=batch.Legs.Select(l=>fork.PreviewVerifiedMilitaryMove(l.Order.Owner,l.Order.Unit,l.Order.Origin,l.Order.Target).Moved).ToArray();
+            fork.PublishVerifiedMilitaryMoves(moved,GroundCapacity);
+            for(int i=0;i<moved.Length;i++)
+            {
+                var u=moved[i];
+                if(!arrivals.TryGetValue(u.Id,out var history))arrivals.Add(u.Id,history=new());
+                history.Add(new(new(u.SupplyTile,u.StrategicCellId),batch.Legs[i].DurationMicro));
+            }
+        }
+        var timelines=arrivals.ToDictionary(p=>p.Key,p=>SuefMilitaryPresenceCalendar.Build(
+            new(units[p.Key].SupplyTile,units[p.Key].StrategicCellId),p.Value));
+        return Array.AsReadOnly(Project(opening).SelectMany(d=>timelines.TryGetValue(d.Unit,out var timeline)
+            ?SuefMilitaryPresenceCalendar.Attribute(d,timeline):new[]{d}).ToArray());
     }
 
     // First native multi-hop scope: one opening ground mover, no opposed
@@ -495,6 +552,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(TemporalGroundContacts)w.Write("GA-SUEF-TEMPORAL-GROUND-CONTACTS-V1");
         if(MultiStepGround)w.Write("GA-SUEF-MULTI-STEP-GROUND-V1");
         if(RetainTemporaryTransport)w.Write("GA-SUEF-WAITING-TRANSPORT-V1");
         if(Supply is { } supply){w.Write("GA-SUEF-MILITARY-SUPPLY-V1");supply.WriteIdentity(w);}

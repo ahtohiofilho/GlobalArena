@@ -1,0 +1,114 @@
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+internal sealed record SuefTimedGroundLeg(SuefMilitaryMoveOrder Order,ulong DurationMicro);
+internal sealed record SuefGroundArrivalBatch(ulong AtMicro,IReadOnlyList<SuefTimedGroundLeg> Legs);
+internal sealed record SuefTemporalGroundResult(IReadOnlyList<SuefGroundArrivalBatch> Arrivals,
+    IReadOnlyList<SuefMilitaryMovementContact> Contacts);
+
+// One clock, no combat loop. A unit holds its departure tile until arrival;
+// simultaneous arrivals use the existing compatible-occupancy resolver.
+// Opposing flights on an edge stop on contact, before either completes.
+internal static class SuefTemporalGroundMovement
+{
+    private sealed record Flight(SuefTimedGroundLeg Leg,ulong End);
+    internal static SuefTemporalGroundResult Resolve(IReadOnlyList<MilitaryUnitRuntimeState> opening,
+        IReadOnlyList<SuefTimedGroundLeg> legs,int capacity,BaselineDiplomacyRuntimeState diplomacy)
+    {
+        var units=opening.Where(u=>u.IsActiveSuefUnit).ToDictionary(u=>u.Id);
+        var routes=legs.GroupBy(l=>l.Order.Unit).ToDictionary(g=>g.Key,g=>new Queue<SuefTimedGroundLeg>(g));
+        foreach(var (id,route) in routes)
+        {
+            if(!units.TryGetValue(id,out var u) || !WarfareRuntimeState.IsGroundFamily(u.Family) || u.IsAtSea || u.IsAir)
+                throw new InvalidOperationException("Require opening ground mover.");
+            var at=u.TacticalTile!.Value;
+            ulong elapsed=0;
+            foreach(var l in route)
+            {
+                if(l.Order.Owner!=u.Owner || l.Order.Origin!=at || l.Order.Target==at ||
+                    l.DurationMicro==0UL || l.DurationMicro>SuefMilitaryPresenceCalendar.Whole-elapsed)
+                    throw new InvalidOperationException("Invalid timed ground route.");
+                elapsed+=l.DurationMicro;at=l.Order.Target;
+            }
+        }
+        var queue=new PriorityQueue<Flight,ulong>();
+        var active=new Dictionary<MilitaryUnitId,Flight>();
+        var edges=new Dictionary<(PhysicalTacticalTileId,PhysicalTacticalTileId),HashSet<MilitaryUnitId>>();
+        var contacts=new HashSet<SuefMilitaryMovementContact>();
+        var stopped=new HashSet<MilitaryUnitId>();
+        var batches=new List<SuefGroundArrivalBatch>();
+        void Remove(MilitaryUnitId id)
+        {
+            if(!active.Remove(id,out var f))return;
+            var edge=(f.Leg.Order.Origin,f.Leg.Order.Target);
+            var set=edges[edge];set.Remove(id);
+            if(set.Count==0)edges.Remove(edge);
+        }
+        void Stop(MilitaryUnitId id){stopped.Add(id);Remove(id);}
+        void Contact(MilitaryUnitId a,MilitaryUnitId b)
+        {
+            if(diplomacy.GetRelation(units[a].Owner,units[b].Owner)!=BaselineDiplomacyRelationKind.Enemy)return;
+            contacts.Add(a.Value<b.Value?new(a,b):new(b,a));
+        }
+        void Start(IEnumerable<MilitaryUnitId> ids,ulong now)
+        {
+            var started=new List<Flight>();
+            foreach(var id in ids.OrderBy(i=>i.Value))
+            {
+                if(stopped.Contains(id) || !routes.TryGetValue(id,out var route) || route.Count==0)continue;
+                var leg=route.Dequeue();
+                var f=new Flight(leg,now+leg.DurationMicro);
+                active.Add(id,f);queue.Enqueue(f,f.End);started.Add(f);
+                var edge=(leg.Order.Origin,leg.Order.Target);
+                if(!edges.TryGetValue(edge,out var set))edges.Add(edge,set=new());
+                set.Add(id);
+            }
+            var conflicts=new HashSet<MilitaryUnitId>();
+            foreach(var f in started)
+            {
+                var o=f.Leg.Order;
+                if(!edges.TryGetValue((o.Target,o.Origin),out var reverse))continue;
+                foreach(var other in reverse.Where(id=>units[id].Owner!=o.Owner))
+                {
+                    conflicts.Add(o.Unit);conflicts.Add(other);Contact(o.Unit,other);
+                }
+            }
+            foreach(var id in conflicts)Stop(id);
+        }
+        Start(routes.Keys,0UL);
+        while(queue.TryPeek(out _,out var now))
+        {
+            var due=new List<Flight>();
+            while(queue.TryPeek(out _,out var time) && time==now)
+            {
+                var f=queue.Dequeue();
+                if(active.TryGetValue(f.Leg.Order.Unit,out var current) && ReferenceEquals(current,f))due.Add(f);
+            }
+            if(due.Count==0)continue;
+            foreach(var f in due)Remove(f.Leg.Order.Unit);
+            var orders=due.Select(f=>f.Leg.Order).OrderBy(o=>o.Unit.Value).ToArray();
+            var resolved=SuefSimultaneousGroundMovement.Resolve(units.Values.ToArray(),orders,capacity,diplomacy);
+            var accepted=resolved.Accepted.ToHashSet();
+            foreach(var o in orders.Where(o=>!accepted.Contains(o.Unit)))Stop(o.Unit);
+            foreach(var c in resolved.Contacts)
+            {
+                contacts.Add(c);Stop(c.First);Stop(c.Second);
+            }
+            var arrived=due.Where(f=>accepted.Contains(f.Leg.Order.Unit)).Select(f=>f.Leg)
+                .OrderBy(l=>l.Order.Unit.Value).ToArray();
+            foreach(var l in arrived)
+            {
+                var u=units[l.Order.Unit];
+                // The detached model needs only occupancy. Runtime verifies
+                // the real administrative province on every accepted leg.
+                units[u.Id]=u.WithVerifiedPosition(l.Order.Target,u.StrategicCellId);
+            }
+            if(arrived.Length!=0)batches.Add(new(now,Array.AsReadOnly(arrived)));
+            Start(arrived.Select(l=>l.Order.Unit),now);
+        }
+        return new(batches.AsReadOnly(),Array.AsReadOnly(contacts.OrderBy(c=>c.First.Value)
+            .ThenBy(c=>c.Second.Value).ToArray()));
+    }
+}
