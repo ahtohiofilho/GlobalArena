@@ -36,8 +36,8 @@ public partial class SuefReliefLab : Node3D
             var forest=topology.Cells.FirstOrDefault(c=>surface.TerrainAt(c.Id) is SuefTerrainKind.ForestHill or SuefTerrainKind.ForestPlain)??coast;
             _focus=new[]{coast.Id,mountain.Id,forest.Id};
 
-            var environment=new Godot.Environment {BackgroundMode=Godot.Environment.BGMode.Color,
-                BackgroundColor=new Color("#26343b"),AmbientLightSource=Godot.Environment.AmbientSource.Color,
+            var environment=new global::Godot.Environment {BackgroundMode=global::Godot.Environment.BGMode.Color,
+                BackgroundColor=new Color("#26343b"),AmbientLightSource=global::Godot.Environment.AmbientSource.Color,
                 AmbientLightColor=new Color("#e6edf3"),AmbientLightEnergy=0.65f};
             AddChild(new WorldEnvironment{Environment=environment});
             var sun=new DirectionalLight3D{RotationDegrees=new Vector3(-48,-35,0),LightEnergy=0.95f,ShadowEnabled=false};
