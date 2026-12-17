@@ -764,6 +764,25 @@ jobs:
             test -s "$GA_SUEF_RELIEF_CAPTURE_DIR/$frame.png"
           done
           if grep -E 'GA_SUEF_RELIEF_FAIL|SCRIPT ERROR|SHADER ERROR|Shader compilation failed|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-relief.log"; then exit 1; fi
+      - name: Render actual candidate with disclosed tactical relief
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-relief-player'
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_RELIEF_PLAYER_SMOKE: '1'
+          GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR: ${{ runner.temp }}/ga-godot/suef-relief-player
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libgl1
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefCandidate.tscn \
+            2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-relief-player.log"
+          grep -q 'GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=5' "$RUNNER_TEMP/ga-godot/suef-relief-player.log"
+          for frame in 01_flat 02_relief 03_strategic 04_relief_return 05_flat_return; do
+            test -s "$GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR/$frame.png"
+          done
+          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-relief-player.log"; then exit 1; fi
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'
         uses: actions/upload-artifact@v4
@@ -781,6 +800,8 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-territorial/*.png
             ${{ runner.temp }}/ga-godot/suef-relief.log
             ${{ runner.temp }}/ga-godot/suef-relief/*.png
+            ${{ runner.temp }}/ga-godot/suef-relief-player.log
+            ${{ runner.temp }}/ga-godot/suef-relief-player/*.png
             ${{ runner.temp }}/ga-godot/suef-electrical.log
             ${{ runner.temp }}/ga-godot/suef-electrical/*.png
             ${{ runner.temp }}/ga-godot/version.log
