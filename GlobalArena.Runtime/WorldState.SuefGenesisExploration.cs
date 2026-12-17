@@ -125,7 +125,7 @@ public sealed partial class WorldState
         // to the exact ending fork; no public arbitrary state replacement.
         internal void AdoptVerifiedPublication(WorldState ending,WorldState published,bool allowAssignedNewborns=false,
             IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null,
-            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false)
+            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false)
         {
             var deferred=deferredMilitaryAdvances?.ToDictionary(u=>u.Id);
             bool MatchesMilitary(MilitaryUnitRuntimeState before,MilitaryUnitRuntimeState after)
@@ -139,7 +139,9 @@ public sealed partial class WorldState
                 var expected=PreviewVerifiedMilitaryMove(before.Owner,before.Id,before.TacticalTile.Value,after.TacticalTile.Value).Moved;
                 return expected.StrategicCellId==after.StrategicCellId && MilitaryUnitRuntimeState.MatchesVerifiedLoss(expected,after);
             }
-            var expectedTitles=persistentConquest?published.DeriveSuefConquestTitles(ending.Warfare.ConquestTitles,_geography,ending.Workers.Workers,ending.Treasury.SuefIndustrialProjects,ending.ProductiveInfrastructure.Projects):ending.Warfare.ConquestTitles;
+            var expectedTitles=persistentConquest?published.DeriveSuefConquestTitles(ending.Warfare.ConquestTitles,_geography,ending.Workers.Workers,ending.Treasury.SuefIndustrialProjects,ending.ProductiveInfrastructure.Projects,ending.Treasury.SuefElectricalProjects):ending.Warfare.ConquestTitles;
+            var generatorTransfers=captureGenerators?published.DeriveSuefGeneratorTransfers(ending.Treasury.SuefElectricalProjects,expectedTitles):
+                new Dictionary<ulong,CivilizationId>();
             var productiveTransfers=captureProductive?published.DeriveSuefProductiveTransfers(ending.ProductiveInfrastructure.Projects,expectedTitles):
                 new Dictionary<FoundationProductiveTarget,CivilizationId>();
             var expectedProductive=ending.ProductiveInfrastructure.AfterConquest(productiveTransfers);
@@ -186,6 +188,8 @@ public sealed partial class WorldState
                 !published.ProductiveInfrastructure.Projects.SequenceEqual(expectedProductive.Projects) ||
                 !published.ProductiveInfrastructure.References.SequenceEqual(expectedProductive.References) ||
                 published.ProductiveInfrastructure.IsInitialized!=expectedProductive.IsInitialized ||
+                (captureGenerators && !published.Treasury.SuefElectricalProjects.SequenceEqual(ending.Treasury.SuefElectricalProjects.Select(p=>
+                    p.WithConquestOwner(generatorTransfers.GetValueOrDefault(p.GeneratorId,p.Owner))))) ||
                 published.Treasury.SuefIndustrialProjects.Count!=ending.Treasury.SuefIndustrialProjects.Count ||
                 !ending.Treasury.SuefIndustrialProjects.Zip(published.Treasury.SuefIndustrialProjects,
                     (prior,next)=>CivilizationTreasuryRuntimeState.MatchesIndustrialLoss(
