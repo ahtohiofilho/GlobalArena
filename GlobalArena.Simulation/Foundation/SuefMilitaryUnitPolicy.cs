@@ -99,8 +99,8 @@ internal sealed class SuefMilitaryUnitPolicy
             throw new ArgumentException("Temporal contacts require multi-step ground movement.");
         if(temporalFixedDomains && (!temporalGroundContacts || (!surfaceNavalEnabled && !airEnabled)))
             throw new ArgumentException("Fixed-domain temporal routes require temporal contacts and naval or air operations.");
-        if(unifiedTemporalMovement && !temporalFixedDomains)
-            throw new ArgumentException("Unified temporal movement requires fixed-domain temporal routes.");
+        if(unifiedTemporalMovement && !temporalGroundContacts)
+            throw new ArgumentException("Unified temporal movement requires temporal route resolution.");
         UnifiedTemporalMovement=unifiedTemporalMovement;
         TemporalFixedDomains=temporalFixedDomains;
         TemporalGroundContacts=temporalGroundContacts;
