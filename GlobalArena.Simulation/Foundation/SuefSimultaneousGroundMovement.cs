@@ -26,7 +26,7 @@ internal static class SuefSimultaneousGroundMovement
             int OrderBand(SuefMilitaryMoveOrder o)=>byId.TryGetValue(o.Unit,out var u)?Band(u):0;
             var results=Enumerable.Range(0,3).Select(b=>ResolveBand(
                 opening.Where(u=>Band(u)==b).ToArray(),orders.Where(o=>OrderBand(o)==b).ToArray(),
-                b==0?capacity:1,diplomacy)).ToArray();
+                b==0 || capacity==WarfareRuntimeState.UnboundedFriendlyCapacity?capacity:1,diplomacy)).ToArray();
             return new(Array.AsReadOnly(results.SelectMany(r=>r.Accepted).OrderBy(id=>id.Value).ToArray()),
                 Array.AsReadOnly(results.SelectMany(r=>r.Contacts).OrderBy(c=>c.First.Value).ThenBy(c=>c.Second.Value).ToArray()));
         }
