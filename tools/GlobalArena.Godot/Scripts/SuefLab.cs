@@ -1885,12 +1885,26 @@ public partial class SuefLab : Control
     private sealed record LocalView(IReadOnlyList<ViewTile> Tiles,
         Dictionary<StrategicVertexId,Vector2> Vertices,IReadOnlyList<Vector2[]> Regions,
         Vector2 Origin,float Scale);
-    private LocalView Project()
+    // Share the immutable flat projection between draw, relief and hit tests.
+    private SuefPlayerMap? _projectedMap;
+    private LocalView? _projectedView;
+    private (Vector2 Size,Vector3 Center,Vector3 North,float Scale,bool Atlas) _projectionKey;
+
+    private float ProjectionScale()
     {
         var size=_canvas.Size;
         var extent=Math.Max(20f,Math.Min(size.X,size.Y));
-        var scale=_atlas?extent*0.45f*_atlasZoom:extent*_map.Physical.M*0.15f*_tacticalZoom;
-        return ProjectAt(size*0.5f,scale,_atlas,source:DisplayMap);
+        return _atlas?extent*0.45f*_atlasZoom:extent*_map.Physical.M*0.15f*_tacticalZoom;
+    }
+
+    private LocalView Project()
+    {
+        var source=DisplayMap;
+        var key=(_canvas.Size,_navigation.Center(NorthAxis),_navigation.North(NorthAxis),ProjectionScale(),_atlas);
+        if(ReferenceEquals(source,_projectedMap)&&key==_projectionKey&&_projectedView is not null)return _projectedView;
+        _projectedView=ProjectAt(key.Item1*0.5f,key.Item4,_atlas,source:source);
+        _projectedMap=source;_projectionKey=key;
+        return _projectedView;
     }
 
     private LocalView ProjectAt(Vector2 origin,float scale,bool atlas,CanonicalNorthUpNavigation? navigation=null,
@@ -2266,7 +2280,7 @@ public partial class SuefLab : Control
                 if(!_dragMoved && motion.Position.DistanceTo(_pressPosition)>6f) _dragMoved=true;
                 if(_dragMoved)
                 {
-                    var scale=Project().Scale;
+                    var scale=ProjectionScale();
                     _navigation.Move(NorthAxis,-motion.Relative.X/scale,motion.Relative.Y/(scale*(ReliefActive?0.70710678f:1f)));
                     _hoverTile=null; RequestMapRedraw();
                 }
@@ -2274,7 +2288,7 @@ public partial class SuefLab : Control
             else
             {
                 var hit=Hit(motion.Position)?.Tile.State.Tile;
-                if(hit!=_hoverTile) { _hoverTile=hit; RequestMapRedraw(); }
+                if(hit!=_hoverTile) { _hoverTile=hit; _canvas.QueueRedraw(); }
             }
             _canvas.AcceptEvent();
             return;
