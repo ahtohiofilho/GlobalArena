@@ -1,0 +1,141 @@
+using Godot;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+using GlobalArena.Simulation.Foundation;
+
+namespace GlobalArena.Godot;
+
+public partial class SuefLab
+{
+    private sealed partial class PlayerRelief
+    {
+        private readonly MeshInstance3D _infrastructureMesh;
+        private sealed record SiteGeometry(Vector3 Center,float Footprint,bool Visible,Vector3[] Boundary);
+        private readonly HashSet<(PhysicalTacticalTileId Tile,FoundationProductiveActivity Activity)> _activeSites=new();
+        private readonly HashSet<(PhysicalTacticalEdgeId Edge,StrategicCellId? Bank)> _activeEdges=new();
+
+        private MeshInstance3D CreateInfrastructureMesh()
+        {
+            var node=new MeshInstance3D{MaterialOverride=new StandardMaterial3D
+            {
+                VertexColorUseAsAlbedo=true,ShadingMode=BaseMaterial3D.ShadingModeEnum.Unshaded,
+                CullMode=BaseMaterial3D.CullModeEnum.Disabled
+            }};
+            _viewport.AddChild(node);
+            return node;
+        }
+
+        internal bool HasProductiveFigure(PhysicalTacticalTileId tile,FoundationProductiveActivity activity)
+            =>_activeSites.Contains((tile,activity));
+        internal bool HasConnectionFigure(PhysicalTacticalEdgeId edge,StrategicCellId? bank)
+            =>_activeEdges.Contains((edge,bank));
+
+        private static void Quad(SurfaceTool tool,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color color)
+        {
+            foreach(var v in new[]{a,b,c,a,c,d}){tool.SetColor(color);tool.AddVertex(v);}
+        }
+
+        // Small stylized solid, not a physical obstacle. Explicit side
+        // colors keep the low-cost material readable without cast shadows.
+        private static void Block(SurfaceTool tool,Vector3 ground,float x,float z,float height,Color color)
+        {
+            var a=ground+new Vector3(-x,0,-z);var b=ground+new Vector3(x,0,-z);
+            var c=ground+new Vector3(x,0,z);var d=ground+new Vector3(-x,0,z);
+            var up=Vector3.Up*height;
+            Quad(tool,a+up,b+up,c+up,d+up,color.Lightened(0.14f));
+            Quad(tool,a,b,b+up,a+up,color.Darkened(0.25f));
+            Quad(tool,b,c,c+up,b+up,color.Darkened(0.12f));
+            Quad(tool,c,d,d+up,c+up,color);
+            Quad(tool,d,a,a+up,d+up,color.Darkened(0.18f));
+        }
+
+        private static void Ribbon(SurfaceTool tool,Vector3 a,Vector3 b,float width,Color color)
+        {
+            var side=new Vector3(b.Z-a.Z,0,a.X-b.X).Normalized()*width*0.5f;
+            var lift=Vector3.Up*0.018f;
+            Quad(tool,a-side+lift,a+side+lift,b+side+lift,b-side+lift,color);
+        }
+
+        private void BuildInfrastructure(SuefPlayerMap source,
+            IReadOnlyDictionary<PhysicalTacticalTileId,SiteGeometry> sites,
+            IReadOnlyDictionary<(PhysicalTacticalTileId,StrategicVertexId,StrategicVertexId),Vector3[]> halves)
+        {
+            _activeSites.Clear();_activeEdges.Clear();
+            var tool=new SurfaceTool();tool.Begin(Mesh.PrimitiveType.Triangles);
+            // Projected rows already filter ownership, knowledge and
+            // surviving commissioned capital. No direct ledger reads.
+            foreach(var group in source.ProductiveAssets.Where(a=>a.Phase==SuefInfrastructurePhase.Active)
+                .GroupBy(a=>a.Target.Node))
+            {
+                if(!sites.TryGetValue(group.Key,out var site))continue;
+                var activities=group.Select(a=>a.Target.Activity).Distinct().OrderBy(a=>a).ToArray();
+                for(int i=0;i<activities.Length;i++)
+                {
+                    var activity=activities[i];
+                    // Anchor on the first ring, leave the center available
+                    // for the own-worker marker and use separate sectors.
+                    int sector=(i*2)%site.Boundary.Length;
+                    var edge=site.Boundary[sector];
+                    var ground=site.Center.Lerp(edge,0.45f);
+                    ground.Y=Mathf.Lerp(site.Center.Y,edge.Y,0.42525f);
+                    float k=site.Footprint;
+                    Color Tint(string hex)=>site.Visible?new Color(hex):new Color(hex).Darkened(0.4f);
+                    switch(activity)
+                    {
+                        case FoundationProductiveActivity.Agriculture:
+                            for(int row=-1;row<=1;row++)
+                                Block(tool,ground+new Vector3(row*0.065f*k,0.012f,0),0.023f*k,0.10f*k,0.026f*k,Tint("#b7a05b"));
+                            break;
+                        case FoundationProductiveActivity.Forestry:
+                            Block(tool,ground+Vector3.Up*0.012f,0.085f*k,0.072f*k,0.06f*k,Tint("#92643e"));
+                            Block(tool,ground+Vector3.Up*(0.072f*k),0.062f*k,0.05f*k,0.045f*k,Tint("#c3a174"));
+                            break;
+                        case FoundationProductiveActivity.Mining:
+                            Block(tool,ground+Vector3.Up*0.012f,0.08f*k,0.07f*k,0.12f*k,Tint("#696f71"));
+                            Block(tool,ground+Vector3.Up*(0.12f*k),0.04f*k,0.04f*k,0.06f*k,Tint("#b6b2a5"));
+                            break;
+                        default:continue;
+                    }
+                    _activeSites.Add((group.Key,activity));
+                }
+            }
+
+            foreach(var asset in source.EdgeAssets.Where(a=>a.Phase==SuefInfrastructurePhase.Active)
+                .DistinctBy(a=>(a.Edge,a.RiverBank)))
+            {
+                var (from,to)=asset.From.Value<asset.To.Value?(asset.From,asset.To):(asset.To,asset.From);
+                if(!halves.TryGetValue((asset.A,from,to),out var a)||
+                    !halves.TryGetValue((asset.B,from,to),out var b))continue;
+                if(a[^1]!=b[^1])throw new InvalidOperationException("Infrastructure edge has discontinuous geometry.");
+                float k=Math.Min(sites[asset.A].Footprint,sites[asset.B].Footprint);
+                if(asset.PortLand is { } bank)
+                {
+                    var land=bank==asset.A?a:b;
+                    var anchor=land[^2].Lerp(land[^1],0.65f);
+                    Block(tool,anchor+Vector3.Up*0.015f,0.095f*k,0.075f*k,0.045f*k,new Color("#ab8967"));
+                    Block(tool,anchor+Vector3.Up*(0.05f*k),0.035f*k,0.035f*k,0.09f*k,new Color("#e5d5ae"));
+                }
+                else
+                {
+                    foreach(var half in new[]{a,b})
+                        for(int i=1;i<half.Length;i++)
+                            Ribbon(tool,half[i-1],half[i],0.06f*k,new Color("#cbb083"));
+                }
+                _activeEdges.Add((asset.Edge,asset.RiverBank));
+            }
+            _infrastructureMesh.Mesh=_activeSites.Count+_activeEdges.Count>0?tool.Commit():null;
+        }
+
+        internal void VerifyInfrastructureContract(SuefPlayerMap source,LocalView view)
+        {
+            var local=view.Tiles.Select(t=>t.Tile.State.Tile).ToHashSet();
+            var sites=source.ProductiveAssets.Where(a=>a.Phase==SuefInfrastructurePhase.Active&&local.Contains(a.Target.Node))
+                .Select(a=>(a.Target.Node,a.Target.Activity)).ToHashSet();
+            var edges=source.EdgeAssets.Where(a=>a.Phase==SuefInfrastructurePhase.Active&&local.Contains(a.A)&&local.Contains(a.B))
+                .Select(a=>(a.Edge,a.RiverBank)).ToHashSet();
+            if(!_activeSites.SetEquals(sites)||!_activeEdges.SetEquals(edges)||
+                ((_infrastructureMesh.Mesh is null)!=(sites.Count+edges.Count==0)))
+                throw new InvalidOperationException("Infrastructure rendering exceeded or lost active disclosed scope.");
+        }
+    }
+}
