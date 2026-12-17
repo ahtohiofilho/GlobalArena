@@ -9,19 +9,23 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed class SuefMilitarySupplyPolicy
 {
     internal const uint Scale=1_000_000U;
+    internal bool NativeProcurement {get;}
     internal uint SeaCostPerHopMicro {get;}
     internal uint AirCostPerHopMicro {get;}
     internal uint MaximumSeaHops {get;}
     internal uint MaximumAirHops {get;}
     internal SuefMilitarySupplyPolicy(uint seaCostPerHopMicro,uint airCostPerHopMicro,
-        uint maximumSeaHops,uint maximumAirHops)
+        uint maximumSeaHops,uint maximumAirHops,bool nativeProcurement=false)
     {
-        if(seaCostPerHopMicro==0U || airCostPerHopMicro==0U ||
-            maximumSeaHops==0U || maximumAirHops==0U)
+        if(nativeProcurement ? seaCostPerHopMicro!=0U || airCostPerHopMicro!=0U || maximumSeaHops!=uint.MaxValue || maximumAirHops!=uint.MaxValue:
+            seaCostPerHopMicro==0U || airCostPerHopMicro==0U || maximumSeaHops==0U || maximumAirHops==0U)
             throw new ArgumentException("Require positive delivery costs and bounded reach.");
+        NativeProcurement=nativeProcurement;
         SeaCostPerHopMicro=seaCostPerHopMicro;AirCostPerHopMicro=airCostPerHopMicro;
         MaximumSeaHops=maximumSeaHops;MaximumAirHops=maximumAirHops;
     }
+
+    internal static SuefMilitarySupplyPolicy Native()=>new(0U,0U,uint.MaxValue,uint.MaxValue,true);
 
     internal static uint DeliveryMicro(uint? hops,uint costPerHopMicro)
         =>hops is { } distance?checked((uint)((UInt128)Scale*Scale/
@@ -45,6 +49,19 @@ internal sealed class SuefMilitarySupplyPolicy
     }
 
     internal sealed record Delivery(PhysicalTacticalTileId Anchor,uint FractionMicro);
+
+    internal static IReadOnlyList<SuefMilitaryUnitDemand> UnreachableClaims(
+        IReadOnlyList<SuefMilitaryUnitDemand> needs,IReadOnlyDictionary<MilitaryUnitId,Delivery> access)
+    {
+        if(access.Values.Any(d=>d.FractionMicro!=0U && d.FractionMicro!=Scale))
+            throw new InvalidOperationException("Native procurement requires binary physical access, not delivery discounts.");
+        return Array.AsReadOnly(needs.Where(d=>access.TryGetValue(d.Unit,out var route) &&
+            route.Anchor==d.Node && route.FractionMicro==0U).ToArray());
+    }
+
+    internal static IReadOnlyList<SuefMilitaryUnitDemand> AdmittedClaims(
+        IReadOnlyList<SuefMilitaryUnitDemand> needs,IReadOnlyList<SuefMilitaryUnitDemand> unreachable)
+        =>unreachable.Count==0?needs:Array.AsReadOnly(needs.Except(unreachable).ToArray());
 
     internal IReadOnlyDictionary<MilitaryUnitId,Delivery> Project(WorldState opening,
         SuefPreparedWorldGeography geography,SuefMilitaryUnitPolicy catalogue)
@@ -107,5 +124,8 @@ internal sealed class SuefMilitarySupplyPolicy
     }
 
     internal void WriteIdentity(BinaryWriter w)
-    {w.Write(SeaCostPerHopMicro);w.Write(AirCostPerHopMicro);w.Write(MaximumSeaHops);w.Write(MaximumAirHops);}
+    {
+        w.Write(SeaCostPerHopMicro);w.Write(AirCostPerHopMicro);w.Write(MaximumSeaHops);w.Write(MaximumAirHops);
+        if(NativeProcurement)w.Write("GA-SUEF-NATIVE-SUPPLY-ADMISSION-V1");
+    }
 }
