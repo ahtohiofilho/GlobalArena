@@ -53,6 +53,7 @@ public partial class SuefLab
             !ReferenceEquals(DisplayMap.MilitaryUnits,normal.MilitaryUnits)||
             !ReferenceEquals(DisplayMap.ProductiveAssets,normal.ProductiveAssets))
             throw new InvalidOperationException("Review geography leaked into player scope or missed world tiles.");
+        VerifyBoundedReviewProjection();
         var projected=Project();
         if(!ReferenceEquals(projected,Project()))throw new InvalidOperationException("Unchanged flat projection was rebuilt.");
         var frame=ReliefPresentation();
