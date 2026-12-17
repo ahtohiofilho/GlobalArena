@@ -1602,7 +1602,7 @@ public partial class SuefLab : Control
             string.Join("\n",_state.PendingGroundWork.Select(o=>$"Worker {o.Worker.Value}: {EdgeOrderName(o.Edge,o.RiverBank)}"))+"\n"+
             (ElectricalPreview?$"Electrical funding: {_state.PendingElectricalFunding.Count} | Electrical work: {_state.PendingElectricalWork.Count}\n"+
                 string.Join("\n",_state.PendingElectricalWork.Select(w=>$"Worker {w.Worker.Value}: electrical construction"))+"\n":"")+
-            (MilitaryPreview?$"Military draft: {_militaryDraft?.Description??\"None\"}\n":"")+
+            (MilitaryPreview?"Military draft: "+(_militaryDraft?.Description??"None")+"\n":"")+
             "All orders remain drafts until End Turn.\n"+
             "Cancel a movement using the selected worker's cancel action.";
     }
