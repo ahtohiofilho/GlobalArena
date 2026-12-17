@@ -307,6 +307,18 @@ public sealed class CivilizationTreasuryRuntimeState
             LastSettledFreightQuotes.ToArray(),suefElectricalProjects:Array.AsReadOnly(rows));
     }
 
+    internal CivilizationTreasuryRuntimeState ApplyVerifiedSuefLineTransfers(IReadOnlyDictionary<PhysicalTacticalEdgeId,CivilizationId> transfers)
+    {
+        if(transfers.Count==0)return this;
+        if(!HasClosedEconomicCycle || transfers.Any(t=>!Accounts.Any(a=>a.Civilization==t.Value) ||
+            !SuefElectricalProjects.Any(p=>p.GeneratorId==0UL && p.Edge==t.Key)))
+            throw new InvalidOperationException("Require verified line identities.");
+        var rows=SuefElectricalProjects.Select(p=>p.GeneratorId==0UL && p.Edge is { } edge
+            ?p.WithConquestOwner(transfers.GetValueOrDefault(edge,p.Owner)):p).ToArray();
+        return new(this,Accounts.ToArray(),LastSettledEconomicCycleOrdinal,LastSettledCargoUnitCode!,
+            LastSettledFreightQuotes.ToArray(),suefElectricalProjects:Array.AsReadOnly(rows));
+    }
+
     // Future verified industrial calendar only. No player or replay entry
     // point is enabled by this ledger contract.
     internal CivilizationTreasuryRuntimeState ApplyVerifiedSuefIndustrialProjects(
