@@ -36,6 +36,16 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 .github/ci/select_impacted_tests.py --workflow-gate godot
+      - name: Parse relief laboratory PowerShell launcher
+        if: hashFiles('tools/GlobalArena.Godot/Launchers/GA-SUEF-Relief-Abrir-Visual.ps1') != ''
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          $path = Join-Path (Get-Location) "tools/GlobalArena.Godot/Launchers/GA-SUEF-Relief-Abrir-Visual.ps1"
+          [void][System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) { $errors | Out-String | Write-Error; exit 1 }
+          Write-Host "GA_SUEF_RELIEF_LAUNCHER_PARSE_PASS"
       - uses: actions/setup-dotnet@v4
         if: steps.impact.outputs.run == 'true'
         with:
