@@ -34,9 +34,9 @@ def parse_plan(message, base):
         raise ValueError("Missing explicit CI plan on exact PR head: " + ", ".join(f for f in FIELDS if f not in values))
     if not re.fullmatch(r"[0-9a-f]{40}", base) or values["Base"] != base:
         raise ValueError("PR base changed; review scope and issue a fresh head plan")
-    if values["Godot"] not in ("run", "skip", "suef", "suef-nutrition", "suef-mineral-nutrition", "suef-territorial", "suef-electrical", "suef-relief") or any(
+    if values["Godot"] not in ("run", "skip", "suef", "suef-nutrition", "suef-mineral-nutrition", "suef-territorial", "suef-electrical", "suef-relief", "suef-relief-player") or any(
             values[k] not in ("run", "skip") for k in ("Depth", "StateHash")):
-        raise ValueError("Optional workflows need run or skip; Godot also accepts suef, suef-nutrition, suef-mineral-nutrition, suef-territorial suef-electrical or suef-relief")
+        raise ValueError("Optional workflows need run or skip; Godot also accepts suef, suef-nutrition, suef-mineral-nutrition, suef-territorial suef-electrical or suef-relief or suef-relief-player")
     if values["Tests"] == "full":
         if values.get("Full") != "approved":
             raise ValueError("Full regression requires separate exact-head approval")
@@ -143,6 +143,7 @@ def self_test():
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-mineral-nutrition"),base)["Godot"] == "suef-mineral-nutrition"
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-territorial"),base)["Godot"] == "suef-territorial"
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-relief"),base)["Godot"] == "suef-relief"
+    assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-relief-player"),base)["Godot"] == "suef-relief-player"
     rejected(message.replace("GA-CI-Depth: skip","GA-CI-Depth: suef"))
     rejected(message.replace("GA-CI-Godot: skip","GA-CI-Godot: arbitrary"))
     rejected(message.replace("ExampleTests", "ExampleTests|Other"))

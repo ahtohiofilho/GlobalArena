@@ -71,7 +71,10 @@ public partial class SuefLab : Control
     [Export] public bool ApplicationCandidate { get; set; }
     [Export] public bool TerritorialPreview { get; set; }
     [Export] public bool ElectricalPreview { get; set; }
-    private bool _smoke,_nutritionSmoke,_territorialSmoke,_electricalSmoke,_naturalElectricalSmoke;
+    private bool _smoke,_nutritionSmoke,_territorialSmoke,_electricalSmoke,_naturalElectricalSmoke,_reliefPlayerSmoke;
+    private bool _reliefMode;
+    private PlayerRelief? _playerRelief;
+    private bool ReliefActive=>_reliefMode&&!_atlas;
     // Candidate session owns its immutable save recipe and trusted state.
     private SuefCandidateGame? _candidateGame;
     private Control _newGameSetup=null!;
@@ -97,6 +100,8 @@ public partial class SuefLab : Control
         _nutritionSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_LAB_NUTRITION_SMOKE")=="1";
         try
         {
+            _reliefPlayerSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PLAYER_SMOKE")=="1";
+            if(_reliefPlayerSmoke&&(!ApplicationCandidate||_smoke||_nutritionSmoke))throw new InvalidOperationException("Relief smoke requires candidate setup.");
             _territorialSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_TERRITORIAL_SMOKE")=="1";
             _electricalSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_ELECTRICAL_SMOKE")=="1";
             _naturalElectricalSmoke=_electricalSmoke && System.Environment.GetEnvironmentVariable("GA_SUEF_NATURAL_ELECTRICAL_SMOKE")=="1";
@@ -130,12 +135,13 @@ public partial class SuefLab : Control
             {
                 if(_smoke) throw new InvalidOperationException("Candidate setup is incompatible with the tiny-price GUI fixture.");
                 // Never touch the player's local slot during a smoke.
-                if(_nutritionSmoke)
+                if(_nutritionSmoke||_reliefPlayerSmoke)
                     _savePathOverride=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"ga-suef-j4e-"+Guid.NewGuid().ToString("N"),"game.gasuef");
                 if(GetTree().CurrentScene is not null && GetTree().CurrentScene.SceneFilePath!="res://Scenes/SuefCandidate.tscn")
                     throw new InvalidOperationException("Application candidate requires its dedicated scene.");
                 ComposeNewGameSetup();
                 if(_nutritionSmoke) Callable.From(ExerciseNewGameSetup).CallDeferred();
+                else if(_reliefPlayerSmoke)Callable.From(ExerciseReliefSetup).CallDeferred();
             }
             else BeginSession(CreatePlayer(_smoke));
         }
@@ -245,7 +251,7 @@ public partial class SuefLab : Control
         {
             _newGameError.Text=e.Message;
             _newGameStart.Disabled=false;
-            if(_nutritionSmoke || _territorialSmoke || _electricalSmoke) Fail(e);
+            if(_nutritionSmoke || _territorialSmoke || _electricalSmoke || _reliefPlayerSmoke) Fail(e);
             return;
         }
         _newGameSetup.Hide();
@@ -324,7 +330,8 @@ public partial class SuefLab : Control
         else if(CalibrationCandidate && !_nutritionSmoke)
             _status.Text="Experimental economic calibration candidate. End turn to publish orders.";
         GD.Print($"GA_SUEF_LAB_READY turn={_state.Turn} workers={_state.Workers.Count} tiles={_map.Tiles.Count}");
-        if(_electricalSmoke) Callable.From(RunElectricalSmoke).CallDeferred();
+        if(_reliefPlayerSmoke)Callable.From(RunReliefPlayerSmoke).CallDeferred();
+        else if(_electricalSmoke) Callable.From(RunElectricalSmoke).CallDeferred();
         else if(_territorialSmoke) Callable.From(RunTerritorialSmoke).CallDeferred();
         else if(_nutritionSmoke) Callable.From(RunNutritionSmoke).CallDeferred();
         else if(_smoke) Callable.From(RunSmoke).CallDeferred();
@@ -708,6 +715,7 @@ public partial class SuefLab : Control
         _economy=Add(row,"Economy",OpenEconomy);
         ComposeEconomyDialog();
         _mapMode=Add(row,"Map (M)",ToggleMap);
+        _mapMode.TooltipText="M: tactical / strategic. V: experimental tactical relief / flat.";
         Add(row,"Panels (Tab)",TogglePanels);
         _advance=Add(row,"End Turn (E)",()=>{ _player.Advance(); _moveArmed=false; });
         _menu=Add(row,"Menu",OpenSessionMenu);
@@ -1288,6 +1296,7 @@ public partial class SuefLab : Control
         _player=game.Game.Player;
         // UI-only state is deliberately reset, not carried across worlds.
         _navigationReady=false; _atlas=false; _dragging=false; _dragMoved=false; _moveArmed=false;
+        _playerRelief?.Invalidate();
         _tacticalZoom=1f; _atlasZoom=1f;
         _hoverTile=null; _selectedTile=null; _selected=default; _actorSelected=false; _report=null;
         Refresh();
@@ -1298,7 +1307,7 @@ public partial class SuefLab : Control
         if(HasSaveControls) _loadGame.Disabled=!System.IO.File.Exists(SavePath);
         _sessionMenu.DialogText=$"Turn {_state.Turn} | Population {_state.Workers.Count}\n"+
             "Session controls\n\n"+
-            "E — End Turn\nM — Tactical / strategic map\nTab — Toggle side panels\n"+
+            "E — End Turn\nM — Tactical / strategic map\nV — Experimental relief / flat tactical view\nTab — Toggle side panels\n"+
             "G — Arm movement\nX — Cancel selected movement\nEsc — Clear map selection\n\n"+
             "Economy: accepted turn analysis. Orders: pending actions.\n"+
             "Resume preserves the current session and every draft.\n"+
@@ -1594,6 +1603,7 @@ public partial class SuefLab : Control
 
     private void RequestMapRedraw()
     {
+        if(!ReliefActive)_playerRelief?.Suspend();
         _canvas?.QueueRedraw();
         _planetCanvas?.QueueRedraw();
     }
@@ -1883,6 +1893,13 @@ public partial class SuefLab : Control
     private bool RecenterAt(Vector2 position)
     {
         var view=Project();
+        if(ReliefActive)
+        {
+            var hit=Hit(position);
+            if(hit is null)return false;
+            _navigation.SetCenter(V(hit.Tile.Center),NorthAxis);
+            return true;
+        }
         var p=(position-view.Origin)/view.Scale;
         if(p.LengthSquared()>=1f) return false;
         var normal=_navigation.Center(NorthAxis);
@@ -1985,18 +2002,20 @@ public partial class SuefLab : Control
     {
         _canvas.DrawRect(new Rect2(Vector2.Zero,_canvas.Size),GaGraphiteTokens.Base);
         if(_map is null || _state is null || _state.Workers.Count==0) return;
-        var view=Project();
+        var view=ReliefActive?ReliefPresentation():Project();
+        if(ReliefActive && _playerRelief is { } relief)
+            _canvas.DrawTextureRect(relief.Texture,new Rect2(Vector2.Zero,_canvas.Size),false);
         if(_atlas) _canvas.DrawCircle(view.Origin,view.Scale,GaGraphiteTokens.Recess);
         foreach(var tile in view.Tiles)
         {
-            _canvas.DrawColoredPolygon(tile.Polygon,TileColor(tile.Tile.State));
+            if(!ReliefActive)_canvas.DrawColoredPolygon(tile.Polygon,TileColor(tile.Tile.State));
             if(!_atlas)
             {
-                DrawTerrainGlyphs(tile);
+                if(!ReliefActive)DrawTerrainGlyphs(tile);
                 DrawMineralOccurrence(tile);
             }
             var outline=tile.Polygon.Append(tile.Polygon[0]).ToArray();
-            if(!_atlas) _canvas.DrawPolyline(outline,new Color("#243743"),1.5f,true);
+            if(!_atlas&&!ReliefActive) _canvas.DrawPolyline(outline,new Color("#243743"),1.5f,true);
             if(tile.Tile.State.Tile==_selectedTile)
                 _canvas.DrawPolyline(outline,GaGraphiteTokens.Attention,2f,true);
             if(tile.Tile.State.Tile==_hoverTile)
@@ -2172,8 +2191,13 @@ public partial class SuefLab : Control
         }
     }
 
-    private ViewTile? Hit(Vector2 position)=>Project().Tiles.FirstOrDefault(
-        t=>Geometry2D.IsPointInPolygon(position,t.Polygon));
+    private ViewTile? Hit(Vector2 position)
+    {
+        if(!ReliefActive)return Project().Tiles.FirstOrDefault(t=>Geometry2D.IsPointInPolygon(position,t.Polygon));
+        var view=ReliefPresentation();
+        var hit=_playerRelief!.Pick(position);
+        return hit.HasValue?view.Tiles.FirstOrDefault(t=>t.Tile.State.Tile==hit.Value):null;
+    }
 
     private void ResetMapPointer()
     {
@@ -2198,7 +2222,7 @@ public partial class SuefLab : Control
                 if(_dragMoved)
                 {
                     var scale=Project().Scale;
-                    _navigation.Move(NorthAxis,-motion.Relative.X/scale,motion.Relative.Y/scale);
+                    _navigation.Move(NorthAxis,-motion.Relative.X/scale,motion.Relative.Y/(scale*(ReliefActive?0.70710678f:1f)));
                     _hoverTile=null; RequestMapRedraw();
                 }
             }
@@ -2263,6 +2287,7 @@ public partial class SuefLab : Control
         if(_player is null || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (HasSaveControls && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || (ElectricalPreview && _electricalDialog.Visible) || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
         if(key.Keycode==Key.E) Execute(()=>{ _player.Advance(); _moveArmed=false; });
         else if(key.Keycode==Key.M) Execute(ToggleMap);
+        else if(key.Keycode==Key.V) ToggleRelief();
         else if(key.Keycode==Key.G) Execute(ArmMove);
         else if(key.Keycode==Key.Escape) Execute(()=>{ _moveArmed=false; _selectedTile=null; _actorSelected=false; });
         else if(key.Keycode==Key.Tab) Execute(TogglePanels);

@@ -1,0 +1,290 @@
+using Godot;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+using GlobalArena.Simulation.Foundation;
+
+namespace GlobalArena.Godot;
+
+public partial class SuefLab
+{
+    private void ToggleRelief()
+    {
+        _reliefMode=!_reliefMode;
+        _dragging=false;_dragMoved=false;_hoverTile=null;_moveArmed=false;
+        // Initialize outside Draw when possible. No new game or map query.
+        if(ReliefActive)EnsurePlayerRelief();
+        RequestMapRedraw();
+        _status.Text=_reliefMode?"Experimental 45° relief enabled for tactical view (V to revert).":"Flat tactical view restored.";
+    }
+
+    private void EnsurePlayerRelief()
+    {
+        if(_playerRelief is null)_playerRelief=new PlayerRelief(_canvas);
+    }
+
+    private LocalView ReliefPresentation()
+    {
+        EnsurePlayerRelief();
+        return _playerRelief!.Frame(_map,_canvas.Size,_navigation.Center(NorthAxis),_navigation.North(NorthAxis),
+            _tacticalZoom,Project);
+    }
+
+    // A presentation adapter over the existing disclosed map, never the
+    // prepared world. There is no alternate player or hidden geography.
+    private sealed class PlayerRelief
+    {
+        private readonly SubViewport _viewport;
+        private readonly Camera3D _camera;
+        private readonly MeshInstance3D _mesh;
+        private SuefPlayerMap? _source;
+        private Vector2 _size;
+        private Vector3 _center,_north;
+        private float _zoom;
+        private LocalView? _frame;
+        private sealed record Face(PhysicalTacticalTileId Tile,Vector3 A,Vector3 B,Vector3 C,Vector3 Normal,bool Water,Color CA,Color CB,Color CC);
+        private readonly List<Face> _faces=new();
+        internal Texture2D Texture=>_viewport.GetTexture();
+        internal PlayerRelief(Control owner)
+        {
+            _viewport=new SubViewport{OwnWorld3D=true,RenderTargetUpdateMode=SubViewport.UpdateMode.Disabled,Size=new Vector2I(2,2)};
+            owner.AddChild(_viewport);
+            var environment=new global::Godot.Environment{BackgroundMode=global::Godot.Environment.BGMode.Color,
+                BackgroundColor=GaGraphiteTokens.Base,AmbientLightSource=global::Godot.Environment.AmbientSource.Color,
+                AmbientLightColor=new Color("#e6edf3"),AmbientLightEnergy=0.65f};
+            _viewport.AddChild(new WorldEnvironment{Environment=environment});
+            _viewport.AddChild(new DirectionalLight3D{RotationDegrees=new Vector3(-48,-35,0),LightEnergy=0.95f,ShadowEnabled=false});
+            _camera=new Camera3D{Projection=Camera3D.ProjectionType.Orthogonal,Current=true,Near=0.1f,Far=500f};
+            _viewport.AddChild(_camera);
+            _mesh=new MeshInstance3D{MaterialOverride=new ShaderMaterial{Shader=GD.Load<Shader>("res://Shaders/SuefReliefSurface.gdshader")}};
+            _viewport.AddChild(_mesh);
+        }
+
+        internal void Suspend()=>_viewport.RenderTargetUpdateMode=SubViewport.UpdateMode.Disabled;
+        internal void Invalidate(){_source=null;_frame=null;_faces.Clear();_mesh.Mesh=null;}
+
+        private static float Height(SuefTerrainKind t)=>t switch
+        {
+            SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater=>0,
+            SuefTerrainKind.Wetland=>0.06f,
+            SuefTerrainKind.AridHill or SuefTerrainKind.GrasslandHill or SuefTerrainKind.ForestHill or SuefTerrainKind.FrozenHill=>0.38f,
+            SuefTerrainKind.AridHighland or SuefTerrainKind.VegetatedHighland or SuefTerrainKind.FrozenHighland=>0.62f,
+            SuefTerrainKind.RockyMountain or SuefTerrainKind.FrozenMountain=>1,
+            _=>0.12f
+        };
+        private static bool Water(SuefTerrainKind t)=>t is SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater;
+        private static bool Visible(SuefPlayerTile t)=>t.UnitVisible||t.CommercialVisible;
+        private Vector2 ToCanvas(Vector2 p)=>p*_size/new Vector2(_viewport.Size.X,_viewport.Size.Y);
+        private Vector2 ToViewport(Vector2 p)=>p*new Vector2(_viewport.Size.X,_viewport.Size.Y)/_size;
+
+        internal LocalView Frame(SuefPlayerMap source,Vector2 size,Vector3 center,Vector3 north,float zoom,Func<LocalView> project)
+        {
+            _viewport.RenderTargetUpdateMode=SubViewport.UpdateMode.Always;
+            if(ReferenceEquals(source,_source)&&size==_size&&center==_center&&north==_north&&zoom==_zoom&&_frame is not null)
+                return _frame;
+            var flat=project();
+            _size=new Vector2(Math.Max(2,size.X),Math.Max(2,size.Y));
+            _viewport.Size=new Vector2I((int)Mathf.Ceil(_size.X),(int)Mathf.Ceil(_size.Y));
+            float tilePixels=Math.Max(2f,flat.Scale*1.1f/source.Physical.M);
+            _camera.Size=_size.Y/tilePixels;
+            _camera.Position=new Vector3(0,70.71068f,70.71068f);
+            _camera.LookAt(Vector3.Zero,Vector3.Up);
+            Vector3 Position(Vector2 p,float height)=>new((p.X-flat.Origin.X)/tilePixels,height*1.8f,(p.Y-flat.Origin.Y)/tilePixels);
+            Vector2 Screen(Vector3 p)=>ToCanvas(_camera.UnprojectPosition(p));
+
+            // A local window with buffer for tilt and raised peaks. Shared
+            // heights/colors depend ONLY on the disclosed front-side rows,
+            // not an undisclosed neighbor or a second geography lookup.
+            var span=new Vector2(_size.X*0.65f+4*tilePixels,_size.Y*0.85f+4*tilePixels);
+            var local=flat.Tiles.Where(t=>Mathf.Abs(t.Center.X-flat.Origin.X)<=span.X &&
+                Mathf.Abs(t.Center.Y-flat.Origin.Y)<=span.Y).ToArray();
+            var needed=local.SelectMany(t=>t.Tile.Boundary).ToHashSet();
+            var incident=new Dictionary<StrategicVertexId,List<SuefPlayerTile>>();
+            foreach(var row in flat.Tiles)
+                foreach(var id in row.Tile.Boundary)
+                    if(needed.Contains(id))
+                    {
+                        if(!incident.TryGetValue(id,out var list))incident[id]=list=new();
+                        list.Add(row.Tile.State);
+                    }
+            var positions=new Dictionary<StrategicVertexId,Vector3>();
+            var colors=new Dictionary<(StrategicVertexId,bool,bool),Color>();
+            foreach(var id in needed)
+            {
+                var rows=incident[id];
+                float height=rows.Any(t=>Water(t.Terrain))?0:rows.Average(t=>Height(t.Terrain));
+                positions[id]=Position(flat.Vertices[id],height);
+                // Preserve shoreline and the remembered/visible distinction.
+                foreach(var group in rows.GroupBy(t=>(Water(t.Terrain),Visible(t))))
+                {
+                    var tint=group.Select(TileColor).ToArray();
+                    colors[(id,group.Key.Item1,group.Key.Item2)]=new Color(tint.Average(c=>c.R),tint.Average(c=>c.G),tint.Average(c=>c.B));
+                }
+            }
+
+            _faces.Clear();
+            var normals=new Dictionary<Vector3,Vector3>();
+            var rendered=new List<ViewTile>();
+            foreach(var row in local)
+            {
+                var t=row.Tile.State;
+                var top=Position(row.Center,Height(t.Terrain));
+                var tint=TileColor(t);
+                var ids=row.Tile.Boundary;
+                bool water=Water(t.Terrain),visible=Visible(t);
+                void Triangle(Vector3 a,Vector3 b,Vector3 c,Color ca,Color cb,Color cc)
+                {
+                    var n=(c-a).Cross(b-a);
+                    if(n.Y<0){(b,c)=(c,b);(cb,cc)=(cc,cb);n=-n;}
+                    if(n.LengthSquared()<1e-12f)return;
+                    _faces.Add(new(t.Tile,a,b,c,n,t.Terrain==SuefTerrainKind.OpenWater,ca,cb,cc));
+                    foreach(var v in new[]{a,b,c})normals[v]=normals.GetValueOrDefault(v)+n;
+                }
+                Vector3 Ring(Vector3 edge,float radius,float fraction)
+                {
+                    var v=top.Lerp(edge,radius);v.Y=Mathf.Lerp(top.Y,edge.Y,fraction);return v;
+                }
+                for(int i=0;i<ids.Count;i++)
+                {
+                    var ia=ids[i];var ib=ids[(i+1)%ids.Count];
+                    var a=positions[ia];var b=positions[ib];
+                    var ca=colors[(ia,water,visible)];var cb=colors[(ib,water,visible)];
+                    if(water){Triangle(top,a,b,tint,ca,cb);continue;}
+                    var a1=Ring(a,0.45f,0.42525f);var b1=Ring(b,0.45f,0.42525f);
+                    var a2=Ring(a,0.78f,0.876096f);var b2=Ring(b,0.78f,0.876096f);
+                    var ca1=tint.Lerp(ca,0.1f);var cb1=tint.Lerp(cb,0.1f);
+                    var ca2=tint.Lerp(ca,0.65f);var cb2=tint.Lerp(cb,0.65f);
+                    Triangle(top,a1,b1,tint,ca1,cb1);
+                    Triangle(a1,a2,b2,ca1,ca2,cb2);Triangle(a1,b2,b1,ca1,cb2,cb1);
+                    Triangle(a2,a,b,ca2,ca,cb);Triangle(a2,b,b2,ca2,cb,cb2);
+                }
+                rendered.Add(new(row.Tile,Screen(top),ids.Select(id=>Screen(positions[id])).ToArray()));
+            }
+            var mesh=new SurfaceTool();mesh.Begin(Mesh.PrimitiveType.Triangles);
+            foreach(var f in _faces)
+                foreach(var (v,col) in new[]{(f.A,f.CA),(f.B,f.CB),(f.C,f.CC)})
+                {
+                    mesh.SetNormal(normals[v].Normalized());
+                    mesh.SetColor(col);mesh.SetUV(new Vector2(f.Water?1f:0f,0));mesh.AddVertex(v);
+                }
+            _mesh.Mesh=_faces.Count>0?mesh.Commit():null;
+            _frame=new LocalView(rendered,positions.ToDictionary(p=>p.Key,p=>Screen(p.Value)),Array.Empty<Vector2[]>(),flat.Origin,flat.Scale);
+            _source=source;_center=center;_north=north;_zoom=zoom;
+            return _frame;
+        }
+
+        internal PhysicalTacticalTileId? Pick(Vector2 point)
+        {
+            if(_frame is null||point.X<0||point.Y<0||point.X>=_size.X||point.Y>=_size.Y)return null;
+            var pixel=ToViewport(point);
+            var origin=_camera.ProjectRayOrigin(pixel);var direction=_camera.ProjectRayNormal(pixel);
+            float best=float.PositiveInfinity;PhysicalTacticalTileId? hit=null;
+            foreach(var f in _faces)
+            {
+                var e1=f.B-f.A;var e2=f.C-f.A;var p=direction.Cross(e2);float det=e1.Dot(p);
+                if(Mathf.Abs(det)<1e-7f)continue;
+                var t=origin-f.A;float u=t.Dot(p)/det;
+                if(u<0||u>1)continue;
+                var q=t.Cross(e1);float v=direction.Dot(q)/det;
+                if(v<0||u+v>1)continue;
+                float d=e2.Dot(q)/det;
+                if(d>=0&&d<best){best=d;hit=f.Tile;}
+            }
+            return hit;
+        }
+
+        internal (PhysicalTacticalTileId Tile,Vector2 Point) Probe()
+        {
+            foreach(var f in _faces)
+            {
+                var p=ToCanvas(_camera.UnprojectPosition((f.A+f.B+f.C)/3f));
+                if(Pick(p)==f.Tile)return(f.Tile,p);
+            }
+            throw new InvalidOperationException("No visible relief probe.");
+        }
+    }
+
+    private async void ExerciseReliefSetup()
+    {
+        try
+        {
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            _newGameCivilizations.Value=2;
+            _newGameStart.EmitSignal(Button.SignalName.Pressed);
+        }
+        catch(Exception e){Fail(e);}
+    }
+
+    private async void RunReliefPlayerSmoke()
+    {
+        try
+        {
+            async System.Threading.Tasks.Task Capture(string name)
+            {
+                for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+                var dir=System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR");
+                if(string.IsNullOrEmpty(dir))return;
+                System.IO.Directory.CreateDirectory(dir);
+                var image=GetViewport().GetTexture().GetImage();
+                if(image.IsEmpty()||image.SavePng(System.IO.Path.Combine(dir,name+".png"))!=Error.Ok)
+                    throw new InvalidOperationException("Relief player capture failed.");
+            }
+            for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            var before=_player.Snapshot();var opening=_player.CaptureContinuation();
+            var center=_navigation.Center(NorthAxis);
+            var known=_map.Tiles.Select(t=>t.State.Tile).ToHashSet();
+            await Capture("01_flat");
+            _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.V});
+            var relief=ReliefPresentation();
+            if(!ReliefActive||relief.Tiles.Count==0||relief.Tiles.Any(t=>!known.Contains(t.Tile.State.Tile)))
+                throw new InvalidOperationException("Relief map exceeds disclosed player scope.");
+            var probe=_playerRelief!.Probe();
+            OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=probe.Point});
+            OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=probe.Point});
+            if(_selectedTile!=probe.Tile)throw new InvalidOperationException("Relief click lost canonical tile identity.");
+            await Capture("02_relief");
+            // Selecting a worker can intentionally recenter; the mode switch
+            // itself must retain the resulting focus.
+            center=_navigation.Center(NorthAxis);
+            _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
+            if(!_atlas||ReliefActive)throw new InvalidOperationException("Strategic map must remain flat.");
+            await Capture("03_strategic");
+            _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
+            if(!ReliefActive||_navigation.Center(NorthAxis).DistanceSquaredTo(center)>1e-10f)
+                throw new InvalidOperationException("Relief return changed geographical focus.");
+            await Capture("04_relief_return");
+            _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.V});
+            var after=_player.Snapshot();
+            var continuation=_player.CaptureContinuation();
+            // Snapshot allocates fresh read-only mineral lists. Record
+            // equality alone would compare those collection references,
+            // even when all disclosed values are exactly unchanged.
+            static bool SameTile(SuefPlayerTile a,SuefPlayerTile b)
+                =>(a with {LocalMinerals=null})==(b with {LocalMinerals=null}) &&
+                    (a.LocalMinerals is null?b.LocalMinerals is null:
+                        b.LocalMinerals is not null&&a.LocalMinerals.SequenceEqual(b.LocalMinerals));
+            if(ReliefActive)throw new InvalidOperationException("Flat mode was not restored.");
+            if(continuation.OpeningHash!=opening.OpeningHash || after.Owner!=before.Owner ||
+                after.Turn!=before.Turn || after.CashScaled!=before.CashScaled ||
+                !after.Workers.SequenceEqual(before.Workers))
+                throw new InvalidOperationException("Presentation changed the accepted opening or own workers.");
+            if(after.Tiles.Count!=before.Tiles.Count ||
+                !after.Tiles.Zip(before.Tiles,SameTile).All(equal=>equal))
+                throw new InvalidOperationException("Presentation changed disclosed tile values.");
+            if(continuation.PendingPurchases!=opening.PendingPurchases ||
+                !after.PendingMoves.SequenceEqual(before.PendingMoves) ||
+                !after.PendingProduction.SequenceEqual(before.PendingProduction) ||
+                !after.PendingProductiveFunding.SequenceEqual(before.PendingProductiveFunding) ||
+                !after.PendingProductiveWork.SequenceEqual(before.PendingProductiveWork) ||
+                !after.PendingGroundFunding.SequenceEqual(before.PendingGroundFunding) ||
+                !after.PendingGroundWork.SequenceEqual(before.PendingGroundWork) ||
+                !after.PendingElectricalFunding.SequenceEqual(before.PendingElectricalFunding) ||
+                !after.PendingElectricalWork.SequenceEqual(before.PendingElectricalWork))
+                throw new InvalidOperationException("Presentation changed pending intentions.");
+            await Capture("05_flat_return");
+            GD.Print("GA_SUEF_RELIEF_PLAYER_PASS disclosed=true selection=true focus=true strategic_flat=true authority=true frames=5");
+            GetTree().Quit();
+        }
+        catch(Exception e){Fail(e);}
+    }
+}
