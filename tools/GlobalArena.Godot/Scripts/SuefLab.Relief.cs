@@ -258,13 +258,13 @@ public partial class SuefLab
                 _reviewPhysicalHeights=source.PhysicalVertices.Where(v=>v.RelativeElevationRaw.HasValue)
                     .ToDictionary(v=>v.Id,v=>Math.Max(0L,v.RelativeElevationRaw!.Value)/1_000_000f);
             if(!_reviewGeography||!continuous)_reviewPhysicalHeights=null;
-            var physicalHeights=_reviewPhysicalHeights??source.PhysicalVertices.Where(v=>needed.Contains(v.Id)&&v.RelativeElevationRaw.HasValue)
-                .ToDictionary(v=>v.Id,v=>Math.Max(0L,v.RelativeElevationRaw!.Value)/1_000_000f);
+            var physicalHeights=continuous?(_reviewPhysicalHeights??source.PhysicalVertices.Where(v=>needed.Contains(v.Id)&&v.RelativeElevationRaw.HasValue)
+                .ToDictionary(v=>v.Id,v=>Math.Max(0L,v.RelativeElevationRaw!.Value)/1_000_000f)):null;
             var colors=new Dictionary<(StrategicVertexId,bool,bool),Color>();
             foreach(var id in needed)
             {
                 var rows=incident[id];
-                float height=rows.Any(t=>Water(t.Terrain))?0:physicalHeights.TryGetValue(id,out float rawHeight)?rawHeight:rows.Average(t=>Height(t.Terrain));
+                float height=rows.Any(t=>Water(t.Terrain))?0:physicalHeights is not null&&physicalHeights.TryGetValue(id,out float rawHeight)?rawHeight:rows.Average(t=>Height(t.Terrain));
                 positions[id]=Position(flat.Vertices[id],height);
                 // Preserve shoreline and the remembered/visible distinction.
                 foreach(var group in rows.GroupBy(t=>(Water(t.Terrain),Visible(t))))
