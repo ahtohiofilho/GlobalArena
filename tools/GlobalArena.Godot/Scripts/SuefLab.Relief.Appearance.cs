@@ -59,11 +59,23 @@ public partial class SuefLab
             SuefTerrainKind.FrozenWater=>"#badfeb",
             _=>"#899199"
         });
-        private Color ReliefTileColor(SuefPlayerTile tile)
+        internal static Color ContinuousLandTint(SuefMapTile tile)
         {
-            if(!EnvironmentalPalette)return Visible(tile)?Terrain(tile.Terrain):TileColor(tile);
-            var color=EnvironmentalTint(tile.Terrain);
-            return Visible(tile)?color:color.Darkened(0.45f);
+            if(tile.LandCover is not { } cover)return EnvironmentalTint(tile.State.Terrain);
+            // Moisture sets the underlying soil/grass tint. The same
+            // forestry and snow responses already used by production
+            // set continuous cover, with no altitude category veto.
+            var soil=new Color("#a48e6c").Lerp(new Color("#788961"),Mathf.Clamp(cover.MoistureRaw/500_000f,0f,1f));
+            if(tile.State.Terrain==SuefTerrainKind.Wetland)soil=new Color("#687f72");
+            return soil.Lerp(new Color("#506e4d"),cover.ForestMicro/1_000_000f)
+                .Lerp(new Color("#cbd1cd"),cover.SnowMicro/1_000_000f);
+        }
+        private Color ReliefTileColor(SuefMapTile tile)
+        {
+            var state=tile.State;
+            if(!EnvironmentalPalette)return Visible(state)?Terrain(state.Terrain):TileColor(state);
+            var color=ContinuousLandTint(tile);
+            return Visible(state)?color:color.Darkened(0.45f);
         }
 
         internal (Vector3 Position,Color Tint)[] AppearanceVertices()
