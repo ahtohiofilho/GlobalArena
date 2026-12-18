@@ -6,15 +6,23 @@ namespace GlobalArena.Tests;
 public sealed class SuefContinuousPreviewTests
 {
     [Theory]
-    [InlineData(20261013UL)]
-    [InlineData(20261014UL)]
-    public void MilitaryPreviewStartsBoundContinuousGeographyWithoutChangingNormalScope(ulong seed)
+    [InlineData(20261013UL,null)]
+    [InlineData(20261014UL,null)]
+    [InlineData(20261013UL,SuefHistoricalTerrainAudit.Mode.Current)]
+    [InlineData(20261013UL,SuefHistoricalTerrainAudit.Mode.HistoricalWithDetail)]
+    [InlineData(20261014UL,SuefHistoricalTerrainAudit.Mode.HistoricalWithDetail)]
+    public void MilitaryPreviewStartsBoundContinuousGeographyWithoutChangingNormalScope(ulong seed,SuefHistoricalTerrainAudit.Mode? comparison)
     {
-        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true);
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,geographyComparison:comparison);
         var game=config.Start();
         var surface=game.Geography.Surface;
         var source=surface.Source;
         Assert.True(source.UsesSampledBoundaries);
+        Assert.Equal(comparison.HasValue,source.UsesGradientRunoff);
+        if(comparison==SuefHistoricalTerrainAudit.Mode.HistoricalWithDetail)
+            Assert.Equal(seed==20261013UL?209163L:368224L,source.World.SeaLevelRaw);
+        if(comparison==SuefHistoricalTerrainAudit.Mode.Current)
+            Assert.Equal(-136804L,source.World.SeaLevelRaw);
         Assert.NotNull(source.SharedRelief);
         Assert.Equal(FoundationThermalRunoffProfile.SnowTransitionAudit,source.ThermalProfile);
         Assert.Equal(SuefPhysicalGeographySignature.ContinuousFormatVersion,game.Geography.PhysicalIdentity.FormatVersion);
@@ -60,6 +68,8 @@ public sealed class SuefContinuousPreviewTests
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,7);
         Assert.False(config.World.ContinuousGeography);
+        Assert.Null(config.World.GeographyComparison);
+        Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,7,geographyComparison:SuefHistoricalTerrainAudit.Mode.HistoricalWithDetail));
         var options=config.World with {Physical=new GoldbergParameters(12,0),Regional=new GoldbergParameters(2,0)};
         var original=SuefNewGame.Prepare(options);
         Assert.False(original.Surface.Source.UsesSampledBoundaries);
