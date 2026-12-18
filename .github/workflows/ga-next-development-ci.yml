@@ -93,6 +93,7 @@ jobs:
               canonical_rivers = set()
               mouth_cuts = set()
               land_cover = set()
+              wet_soil = set()
               workload = set()
               river_calibration = set()
               suef_calibration = set()
@@ -137,6 +138,8 @@ jobs:
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
+                          if line.strip().startswith('GA_ECONGEO01 '):
+                              wet_soil.add(line.strip())
                           if line.strip().startswith('GA_LANDCOVER '):
                               land_cover.add(line.strip())
                           if line.strip().startswith('GA_RIVERMOUTH '):
@@ -264,6 +267,10 @@ jobs:
               selected = os.environ.get('GA_TEST_FILTER', '')
               for row in sorted(continuous_geography):
                   print(row)
+              for row in sorted(wet_soil):
+                  print(row)
+              if 'SuefWetSoilResistanceTests' in selected and len(wet_soil) != 2:
+                  raise SystemExit('ECON-GEO-01 expected two wet soil resistance rows')
               for row in sorted(land_cover):
                   print(row)
               if 'SuefLandCoverTests' in selected and len(land_cover) != 2:
