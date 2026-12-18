@@ -60,7 +60,7 @@ public sealed class SuefRetentionTopologyAudit
                     var edge = topology.Edges[E(edgeId)];
                     if (!edge.IncidentCellIds.All(Land) ||
                         !edge.IncidentVertexIds.All(members.Contains) ||
-                        edge.IncidentCellIds.Sum(c => world.Tiles[C(c)].ElevationRaw) >= level)
+                        drainage.SillSumRaw(edge.Id) >= level)
                         continue;
                     subcomponent.Add(start, start);
                     queue.Enqueue(start);
@@ -73,7 +73,7 @@ public sealed class SuefRetentionTopologyAudit
                         var edge = topology.Edges[E(edgeId)];
                         if (!edge.IncidentCellIds.All(Land) ||
                             !edge.IncidentVertexIds.All(members.Contains) ||
-                            edge.IncidentCellIds.Sum(c => world.Tiles[C(c)].ElevationRaw) >= level)
+                            drainage.SillSumRaw(edge.Id) >= level)
                             continue;
                         var next = edge.IncidentVertexIds.Single(v => v != at);
                         if (subcomponent.TryAdd(next, start)) queue.Enqueue(next);
