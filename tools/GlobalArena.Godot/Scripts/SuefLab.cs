@@ -1818,7 +1818,7 @@ public partial class SuefLab : Control
         _planetCanvas.DrawCircle(origin,scale,GaGraphiteTokens.Recess);
         if(_geographyReview)Batch(view,size,false,true).DrawFill(_planetCanvas);
         else foreach(var tile in view.Tiles)
-            _planetCanvas.DrawColoredPolygon(tile.Polygon,DisplayTileColor(tile.Tile.State));
+            _planetCanvas.DrawColoredPolygon(tile.Polygon,DisplayTileColor(tile.Tile));
         foreach(var region in view.Regions)
             _planetCanvas.DrawPolyline(region.Append(region[0]).ToArray(),GaGraphiteTokens.SecondaryText,1f,true);
         _planetCanvas.DrawCircle(origin,3f,Colors.White);
@@ -2108,7 +2108,7 @@ public partial class SuefLab : Control
         if(batch is not null){batch.DrawFill(_canvas);batch.DrawEdges(_canvas);}
         foreach(var tile in batch is null?view.Tiles:batch.VisibleTiles)
         {
-            if(batch is null&&!ReliefActive)_canvas.DrawColoredPolygon(tile.Polygon,DisplayTileColor(tile.Tile.State));
+            if(batch is null&&!ReliefActive)_canvas.DrawColoredPolygon(tile.Polygon,DisplayTileColor(tile.Tile));
             if(!_atlas)
             {
                 if(!ReliefActive)DrawTerrainGlyphs(tile);
