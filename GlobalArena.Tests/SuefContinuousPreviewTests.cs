@@ -11,6 +11,7 @@ public sealed class SuefContinuousPreviewTests
     [InlineData(20261013UL,SuefHistoricalTerrainAudit.Mode.Current)]
     [InlineData(20261013UL,SuefHistoricalTerrainAudit.Mode.HistoricalWithDetail)]
     [InlineData(20261014UL,SuefHistoricalTerrainAudit.Mode.HistoricalWithDetail)]
+    [InlineData(20261013UL,SuefHistoricalTerrainAudit.Mode.DiffuseDepressions)]
     public void MilitaryPreviewStartsBoundContinuousGeographyWithoutChangingNormalScope(ulong seed,SuefHistoricalTerrainAudit.Mode? comparison)
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,geographyComparison:comparison);
@@ -39,10 +40,19 @@ public sealed class SuefContinuousPreviewTests
         var known=normal.Tiles.Select(t=>t.State.Tile).ToHashSet();
         var vertices=normal.Tiles.SelectMany(t=>t.Boundary).ToHashSet();
         Assert.True(vertices.SetEquals(normal.PhysicalVertices.Select(v=>v.Id)));
+        var lakeLevels=surface.Geometry.Geometry.Where(g=>SuefRetentionTopologyAudit.IsLake(g.RefinedTerrain))
+            .ToDictionary(g=>g.Previous.Tile.FineStrategicCellId,g=>
+                source.World.Tiles[checked((int)g.Previous.Tile.FineStrategicCellId.Value-1)].ElevationRaw
+                -source.World.SeaLevelRaw+g.Previous.CandidateDepthSumRaw/2.0);
         Assert.All(review.Tiles,t=>
         {
             int i=checked((int)t.State.Tile.FineStrategicCellId.Value-1);
             Assert.Equal((long?)(source.World.Tiles[i].ElevationRaw-source.World.SeaLevelRaw),t.RelativeElevationRaw);
+            var id=t.State.Tile.FineStrategicCellId;
+            double? expectedWater=lakeLevels.TryGetValue(id,out double level)?level:
+                SuefRetentionTopologyAudit.IsLake(surface.TerrainAt(id))?0.0:null;
+            Assert.Equal(expectedWater,t.RelativeWaterLevelRaw);
+            if(lakeLevels.ContainsKey(id))Assert.True(t.RelativeWaterLevelRaw>t.RelativeElevationRaw);
             if(!known.Contains(t.State.Tile))
             {
                 Assert.False(t.State.KnownByScouts);
