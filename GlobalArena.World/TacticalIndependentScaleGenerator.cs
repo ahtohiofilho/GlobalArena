@@ -34,6 +34,12 @@ public static class TacticalIndependentScaleGenerator
     }
 
     public static IReadOnlyList<long> GenerateWeighted(StrategicSphericalGeometry geometry, ulong seed, double macroWeight, double mediumWeight, double microWeight)
+        => GenerateCore(geometry, seed, macroWeight, mediumWeight, microWeight, false, false);
+
+    internal static IReadOnlyList<long> GenerateForAudit(StrategicSphericalGeometry geometry, ulong seed, double macroWeight, double mediumWeight, double microWeight, bool smoothRange, bool broadMacro)
+        => GenerateCore(geometry, seed, macroWeight, mediumWeight, microWeight, smoothRange, broadMacro);
+
+    private static IReadOnlyList<long> GenerateCore(StrategicSphericalGeometry geometry, ulong seed, double macroWeight, double mediumWeight, double microWeight, bool smoothRange, bool broadMacro)
     {
         ArgumentNullException.ThrowIfNull(geometry);
         if (!double.IsFinite(macroWeight) || !double.IsFinite(mediumWeight) || !double.IsFinite(microWeight) || macroWeight <= 0 || mediumWeight <= 0 || microWeight <= 0) throw new ArgumentOutOfRangeException(nameof(macroWeight));
@@ -68,10 +74,20 @@ public static class TacticalIndependentScaleGenerator
             foreach (var impulse in impulses)
             {
                 double dot = Math.Clamp(p.X * impulse.X + p.Y * impulse.Y + p.Z * impulse.Z, -1.0, 1.0);
-                if (dot <= impulse.CosRadius) continue;
-                double ratio = Math.Acos(dot) / impulse.Radius;
-                double t = Math.Clamp(1.0 - ratio * ratio, 0.0, 1.0);
-                double kernel = t * t * (3.0 - 2.0 * t);
+                double kernel;
+                if (broadMacro && impulse.Band == 0)
+                {
+                    // A smooth spherical tail from each existing macro focus.
+                    // No fourth band or per-tile noise. Same mapping at all resolutions.
+                    kernel = Math.Exp(2.0 * (dot - 1.0) / (1.0 - impulse.CosRadius));
+                }
+                else
+                {
+                    if (dot <= impulse.CosRadius) continue;
+                    double ratio = Math.Acos(dot) / impulse.Radius;
+                    double t = Math.Clamp(1.0 - ratio * ratio, 0.0, 1.0);
+                    kernel = t * t * (3.0 - 2.0 * t);
+                }
                 int total = impulse.Band == 0 ? counts.Macro : impulse.Band == 1 ? counts.Medium : counts.Micro;
                 double norm = Math.Sqrt((impulse.Band == 0 ? 10.0 : impulse.Band == 1 ? 100.0 : 1000.0) / Math.Max(1, total));
                 double intensity = impulse.Band == 0 ? intensities.Macro : impulse.Band == 1 ? intensities.Medium : intensities.Micro;
@@ -80,7 +96,11 @@ public static class TacticalIndependentScaleGenerator
                 if (impulse.Phase == 0) first += contribution; else second += contribution;
             }
             double combined = first;
-            output[i] = (long)Math.Round(Math.Clamp(combined, -1.0, 1.0) * 1_000_000.0,
+            // Strictly increasing pointwise compression, preserving altitude
+            // ordering before quantization without flat clipping plateaus.
+            // Unlike sample min/max, it does not depend on mesh resolution.
+            double bounded = smoothRange ? combined / Math.Sqrt(1.0 + combined * combined) : Math.Clamp(combined, -1.0, 1.0);
+            output[i] = (long)Math.Round(bounded * 1_000_000.0,
                 MidpointRounding.AwayFromZero);
         }
         return Array.AsReadOnly(output);
