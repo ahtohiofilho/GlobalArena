@@ -60,6 +60,7 @@ jobs:
         env:
           GA_SUITE: ${{ inputs.suite || 'focused' }}
           GA_VOLCANIC_REVIEW_DIR: ${{ runner.temp }}/ga-volcanic-review
+          GA_WG09D_REVIEW_DIR: ${{ runner.temp }}/ga-hydrology-review
         run: |
           set -euo pipefail
           if [[ "${GA_IMPACT_FULL:-0}" == "1" ]]; then
@@ -82,6 +83,7 @@ jobs:
               continuous_geography = set()
               shared_elevation = set()
               physical_relief = set()
+              hydrology_audit = set()
               workload = set()
               river_calibration = set()
               suef_calibration = set()
@@ -126,6 +128,8 @@ jobs:
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
+                          if line.strip().startswith('GA_WG09D1 '):
+                              hydrology_audit.add(line.strip())
                           if line.strip().startswith('GA_WG09C '):
                               physical_relief.add(line.strip())
                           if line.strip().startswith('GA_WG09B2 '):
@@ -233,6 +237,10 @@ jobs:
               selected = os.environ.get('GA_TEST_FILTER', '')
               for row in sorted(continuous_geography):
                   print(row)
+              for row in sorted(hydrology_audit):
+                  print(row)
+              if 'SuefHydrologyContinuousFieldAuditTests' in selected and len(hydrology_audit) != 8:
+                  raise SystemExit('WORLDGEN-09D1 expected eight hydrology diagnostic rows')
               for row in sorted(physical_relief):
                   print(row)
               if 'SuefPhysicalReliefProjectionTests' in selected and len(physical_relief) != 2:
@@ -393,5 +401,12 @@ jobs:
           name: ga-volcanic-world-review
           path: ${{ runner.temp }}/ga-volcanic-review/*.svg
           if-no-files-found: warn
+      - name: Upload matched hydrology review
+        if: always() && contains(env.GA_TEST_FILTER, 'SuefHydrologyContinuousFieldAuditTests')
+        uses: actions/upload-artifact@v4
+        with:
+          name: ga-hydrology-continuous-review
+          path: ${{ runner.temp }}/ga-hydrology-review/*.svg
+          if-no-files-found: error
       - name: Build executable console
         run: dotnet build GlobalArena.Console/GlobalArena.Console.csproj -c Release
