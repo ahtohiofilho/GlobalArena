@@ -55,8 +55,8 @@ public sealed class SuefMilitaryNativeCombatTests
             new SuefIndustrialMaintenanceCoefficient(f,new CommodityId(1U),1_000_000UL)));
         var effects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),maintenanceOnly:true);
         var combat=new SuefMilitaryCombatPolicy(victoryScenario?1_000_000U:250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true,infrastructureDamageMicro:500_000U);
-        var environment=new SuefMilitaryEnvironmentPolicy(new[]{new SuefTerrainProtection(
-            game.Geography.Surface.TerrainAt(target.FineStrategicCellId),1_500_000U)},1000UL,victoryScenario && !unified?500_000U:0U,continuousGroundCapital:!victoryScenario || unified,physicalGroundEffort:physicalMovement);
+        var environment=new SuefMilitaryEnvironmentPolicy(physicalMovement?Array.Empty<SuefTerrainProtection>():new[]{new SuefTerrainProtection(
+            game.Geography.Surface.TerrainAt(target.FineStrategicCellId),1_500_000U)},1000UL,victoryScenario && !unified?500_000U:0U,continuousGroundCapital:!victoryScenario || unified,physicalGroundEffort:physicalMovement,physicalCover:physicalMovement);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
             new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)},
              new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:unified?WarfareRuntimeState.UnboundedFriendlyCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true,detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),militaryExploration:victoryScenario,multiStepGround:!victoryScenario || unified,temporalGroundContacts:!victoryScenario || unified,unifiedTemporalMovement:unified,singleCombatTarget:unified,persistentConquest:unified,captureWorkers:unified,captureIndustry:unified,captureProductive:unified,captureGenerators:unified,captureEdges:unified,territorialTitles:unified,hostileBorderAccess:unified,sharedIndustrialThroughput:unified);
@@ -89,6 +89,34 @@ public sealed class SuefMilitaryNativeCombatTests
         Assert.All(units,u=>{Assert.Equal(SuefMilitaryDomain.Land,military.ProfileFor(u)!.Domain);Assert.Equal(10U,military.GroundSpeedFor(u));});
         if(physicalMovement)
         {
+            // Independent native battle branch; compare the identical quiet
+            // close against physical cover and verify archive replay.
+            using(var coverArchive=new MemoryStream())
+            {
+                SuefEconomicReplayArchive.Write(coverArchive,session);coverArchive.Position=0;
+                var coverBattle=SuefEconomicReplayArchive.Read(coverArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+                var coverDeclaration=new SuefMilitaryHostilityOrder(owners[0],owners[1]);
+                var coverOpening=coverBattle.Advance(moves,militaryHostility:new[]{coverDeclaration});
+                using var coverDeclaredArchive=new MemoryStream();
+                SuefEconomicReplayArchive.Write(coverDeclaredArchive,coverBattle);coverDeclaredArchive.Position=0;
+                var coverQuiet=SuefEconomicReplayArchive.Read(coverDeclaredArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+                coverDeclaredArchive.Position=0;
+                var coverReplay=SuefEconomicReplayArchive.Read(coverDeclaredArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+                var coverOrder=new SuefMilitaryEngagementOrder(owners[0],units[0].Id,units[1].Id);
+                var coverReference=coverQuiet.Advance(moves);
+                var coverResult=coverBattle.Advance(moves,militaryEngagements:new[]{coverOrder});
+                Assert.Single(coverResult.Witness.MilitaryRetaliations);
+                var coverExpected=SuefSimultaneousCombat.Resolve(coverReference.State.Warfare.Units,
+                    coverOpening.State.Warfare.Units,new[]{coverOrder},Array.Empty<SuefMilitaryMovementContact>(),
+                    Array.Empty<MilitaryUnitId>(),military,coverResult.Witness.MilitaryRetaliations,
+                    physicalCoverAt:tile=>environment.Cover(game.Geography.Surface,tile));
+                foreach(var coverUnit in coverResult.State.Warfare.Units)
+                {
+                    Assert.Equal(coverExpected.Single(u=>u.Id==coverUnit.Id).IntegrityMicro,coverUnit.IntegrityMicro);
+                    Assert.True(coverUnit.IntegrityMicro<coverReference.State.Warfare.Units.Single(u=>u.Id==coverUnit.Id).IntegrityMicro);
+                }
+                Assert.Equal(coverResult.Hash,coverReplay.Advance(moves,militaryEngagements:new[]{coverOrder}).Hash);
+            }
             var unit=units.First(u=>session.KnownGroundCrossings(u.Owner).Any(c=>
                 (c.A==u.TacticalTile||c.B==u.TacticalTile)&&!units.Any(other=>other.TacticalTile==(c.A==u.TacticalTile?c.B:c.A))));
             var at=unit.TacticalTile!.Value;

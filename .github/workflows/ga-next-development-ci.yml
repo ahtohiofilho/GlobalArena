@@ -97,6 +97,7 @@ jobs:
               crossing_relief = set()
               sampled_production = set()
               military_physical = set()
+              military_cover = set()
               workload = set()
               river_calibration = set()
               suef_calibration = set()
@@ -141,6 +142,8 @@ jobs:
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
+                          if line.strip().startswith('GA_MILGEO02 '):
+                              military_cover.add(line.strip())
                           if line.strip().startswith('GA_MILGEO01 '):
                               military_physical.add(line.strip())
                           if line.strip().startswith('GA_ECONGEO03 '):
@@ -276,6 +279,10 @@ jobs:
               selected = os.environ.get('GA_TEST_FILTER', '')
               for row in sorted(continuous_geography):
                   print(row)
+              for row in sorted(military_cover):
+                  print(row)
+              if 'SuefMilitaryPhysicalCoverTests' in selected and len(military_cover) != 2:
+                  raise SystemExit('MIL-GEO-02 expected two physical cover rows')
               for row in sorted(military_physical):
                   print(row)
               if 'SuefMilitaryPhysicalMovementTests' in selected and len(military_physical) != 2:

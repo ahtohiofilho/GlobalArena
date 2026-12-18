@@ -65,11 +65,11 @@ internal static class SuefMilitaryCandidateCatalogue
             combat:new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),
                 useRuntimeDiplomacy:true,infrastructureDamageMicro:250_000U),
             groundCapacity:WarfareRuntimeState.UnboundedFriendlyCapacity,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,
-            environment:new SuefMilitaryEnvironmentPolicy(new[]{
+            environment:new SuefMilitaryEnvironmentPolicy(physicalGroundEffort?Array.Empty<SuefTerrainProtection>():new[]{
                 new SuefTerrainProtection(SuefTerrainKind.ForestPlain,1_250_000U),
                 new SuefTerrainProtection(SuefTerrainKind.ForestHill,1_500_000U),
                 new SuefTerrainProtection(SuefTerrainKind.RockyMountain,1_750_000U),
-                new SuefTerrainProtection(SuefTerrainKind.FrozenMountain,1_750_000U)},1_000_000UL,0U,continuousGroundCapital:true,physicalGroundEffort:physicalGroundEffort),
+                new SuefTerrainProtection(SuefTerrainKind.FrozenMountain,1_750_000U)},1_000_000UL,0U,continuousGroundCapital:true,physicalGroundEffort:physicalGroundEffort,physicalCover:physicalGroundEffort),
             advanceAfterVictory:true,coastalTransport:new SuefMilitaryCoastalTransportPolicy(100_000UL,250_000U),
             persistentEmbarkation:true,surfaceNavalEnabled:true,submarineEnabled:true,airEnabled:true,
             detection:new SuefMilitaryDetectionPolicy(new[]{(uint)SuefMilitaryCandidateType.Escort,

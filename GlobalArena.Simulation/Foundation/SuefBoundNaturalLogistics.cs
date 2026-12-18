@@ -202,6 +202,8 @@ internal sealed class SuefBoundNaturalLogistics
         var surface=geography.Surface;
         var world=surface.Source.World;
         var topology=world.PhysicalTopology;
+        if(militaryUnits?.Environment?.PhysicalCover==true&&surface.Source.SharedRelief is null)
+            throw new ArgumentException("Physical combat cover requires shared relief.");
         bool physicalMilitary=militaryUnits?.Environment?.PhysicalGroundEffort==true;
         if(physicalMilitary&&(!policy.Operating.SampledCrossingRelief||!surface.GameplayRiverCutoffRaw.HasValue))
             throw new ArgumentException("Physical military effort requires the shared continuous logistics and river policy.");

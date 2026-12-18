@@ -157,7 +157,9 @@ internal sealed class SuefFirstEconomicPublication
                     verified.Physical.Beginning.Warfare.Units,verified.Witness.MilitaryEngagements,
                     verified.Witness.MilitaryContacts,verified.Witness.MilitaryInfrastructure.Select(o=>o.Unit),simultaneous,
                     verified.Witness.MilitaryRetaliations,
-                    tile=>verified.EffectiveProvider.Geography.Surface.TerrainAt(tile.FineStrategicCellId)));
+                    tile=>verified.EffectiveProvider.Geography.Surface.TerrainAt(tile.FineStrategicCellId),
+                    simultaneous.Environment?.PhysicalCover==true?
+                        tile=>simultaneous.Environment.Cover(verified.EffectiveProvider.Geography.Surface,tile):null));
                 if(simultaneous.AdvanceAfterVictory)
                     state=state.PublishVerifiedSuefMilitaryAdvances(SuefPostCombatAdvance.Resolve(beforeCombat,state.Warfare.Units,
                         verified.Physical.DeferredMilitaryAdvances,verified.Witness.MilitaryContacts,simultaneous.GroundCapacity),
