@@ -34,6 +34,24 @@ public sealed class SuefFineTerrainCandidate
         var geometry = StrategicSphericalGeometryGenerator.Generate(physical);
         var reference = WorldGenerationV2PhysicalComposition.Generate(
             geometry, seed, landTargetPercent,volcanicGeography);
+        return FromComposition(physical, seed, reference);
+    }
+
+    // Experimental comparison only; callers must not activate this terrain
+    // under an existing saved-world recipe or use it as authoritative state.
+    public static SuefFineTerrainCandidate GenerateForAudit(StrategicTopology physical, ulong seed,
+        double macroWeight, double mediumWeight, double microWeight, int landTargetPercent = 35, bool volcanicGeography=false)
+    {
+        ArgumentNullException.ThrowIfNull(physical);
+        var geometry = StrategicSphericalGeometryGenerator.Generate(physical);
+        var reference = WorldGenerationV2PhysicalComposition.GenerateForAudit(geometry, seed,
+            landTargetPercent, volcanicGeography, macroWeight, mediumWeight, microWeight);
+        return FromComposition(physical, seed, reference);
+    }
+
+    private static SuefFineTerrainCandidate FromComposition(StrategicTopology physical, ulong seed,
+        WorldGenerationV2PhysicalComposition reference)
+    {
         var moistureThresholds = ExperimentalPlanetMoistureQuartiles.Calculate(reference.Moisture);
         var tiles = new Tile[physical.Cells.Count];
         for (int i = 0; i < tiles.Length; i++)
