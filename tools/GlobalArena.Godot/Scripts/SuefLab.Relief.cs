@@ -279,7 +279,9 @@ public partial class SuefLab
                     if(n.Y<0){(b,c)=(c,b);(cb,cc)=(cc,cb);(tb,tc)=(tc,tb);n=-n;}
                     if(n.LengthSquared()<1e-12f)return;
                     _faces.Add(new(t.Tile,a,b,c,n,t.Terrain==SuefTerrainKind.OpenWater,ca,cb,cc,ta,tb,tc));
-                    foreach(var v in new[]{a,b,c})normals[v]=normals.GetValueOrDefault(v)+n;
+                    normals[a]=normals.GetValueOrDefault(a)+n;
+                    normals[b]=normals.GetValueOrDefault(b)+n;
+                    normals[c]=normals.GetValueOrDefault(c)+n;
                 }
                 Vector3 Ring(Vector3 edge,float radius,float fraction)
                 {
@@ -310,19 +312,7 @@ public partial class SuefLab
             }
             using(perf.Measure(PerfPhase.MeshUpload))
             {
-            var mesh=new SurfaceTool();mesh.Begin(Mesh.PrimitiveType.Triangles);
-            foreach(var f in _faces)
-                foreach(var (v,col,tex) in new[]{(f.A,f.CA,f.TA),(f.B,f.CB,f.TB),(f.C,f.CC,f.TC)})
-                {
-                    mesh.SetNormal(normals[v].Normalized());
-                    mesh.SetColor(col);
-                    // UV carries material flag and canonical X; UV2 carries
-                    // canonical Y/Z, not projected local vertex coordinates.
-                    mesh.SetUV(new Vector2(f.Water?1f:0f,tex.X));
-                    mesh.SetUV2(new Vector2(tex.Y,tex.Z));
-                    mesh.AddVertex(v);
-                }
-            _mesh.Mesh=_faces.Count>0?mesh.Commit():null;
+            _mesh.Mesh=BuildReliefMesh(normals);
             }
             using(perf.Measure(PerfPhase.ReliefAssets))
             {
@@ -337,6 +327,32 @@ public partial class SuefLab
             _viewport.RenderTargetUpdateMode=_reviewGeography?SubViewport.UpdateMode.Once:SubViewport.UpdateMode.Always;
             _suspended=false;
             return _frame;
+        }
+
+        // Preserve the exact face order, winding, shared normal field,
+        // vertex colors and canonical UV encoding. Submit packed arrays in
+        // one call instead of five native calls for every triangle vertex.
+        private ArrayMesh? BuildReliefMesh(Dictionary<Vector3,Vector3> normals)
+        {
+            if(_faces.Count==0)return null;
+            int count=checked(_faces.Count*3),i=0;
+            var vertices=new Vector3[count];var normalRows=new Vector3[count];
+            var colors=new Color[count];var uv=new Vector2[count];var uv2=new Vector2[count];
+            void Add(Vector3 v,Color color,Vector3 tex,bool water)
+            {
+                vertices[i]=v;normalRows[i]=normals[v].Normalized();colors[i]=color;
+                uv[i]=new Vector2(water?1f:0f,tex.X);uv2[i]=new Vector2(tex.Y,tex.Z);i++;
+            }
+            foreach(var f in _faces)
+            {
+                Add(f.A,f.CA,f.TA,f.Water);Add(f.B,f.CB,f.TB,f.Water);Add(f.C,f.CC,f.TC,f.Water);
+            }
+            var arrays=new global::Godot.Collections.Array();arrays.Resize((int)Mesh.ArrayType.Max);
+            arrays[(int)Mesh.ArrayType.Vertex]=vertices;arrays[(int)Mesh.ArrayType.Normal]=normalRows;
+            arrays[(int)Mesh.ArrayType.Color]=colors;arrays[(int)Mesh.ArrayType.TexUV]=uv;
+            arrays[(int)Mesh.ArrayType.TexUV2]=uv2;
+            var mesh=new ArrayMesh();mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles,arrays);
+            return mesh;
         }
 
         internal PhysicalTacticalTileId? Pick(Vector2 point)
