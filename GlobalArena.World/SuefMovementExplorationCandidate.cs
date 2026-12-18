@@ -39,8 +39,8 @@ public sealed class SuefMovementExplorationCandidate
         _surface = surface;
         _topology = surface.Source.World.PhysicalTopology;
         // Reuse the LAB-03I review reference, not a final canonical cutoff.
-        RiverCutoffRaw = riverCutoffRaw ?? SuefRetentionIntegratedCandidate.ScaleCutoff(
-            4_000_000, 10 * 48 * 48 + 2, _topology.Cells.Count);
+        RiverCutoffRaw = surface.ResolveRiverCutoff(riverCutoffRaw ?? SuefRetentionIntegratedCandidate.ScaleCutoff(
+            4_000_000, 10 * 48 * 48 + 2, _topology.Cells.Count));
         _rivers = surface.MaterializedRivers(RiverCutoffRaw).Select(r => r.Residual.Edge).ToHashSet();
         if (!IsLocal(start) || !IsLand(start.FineStrategicCellId))
             throw new ArgumentException("The scout must start on a local terrestrial tile.", nameof(start));
