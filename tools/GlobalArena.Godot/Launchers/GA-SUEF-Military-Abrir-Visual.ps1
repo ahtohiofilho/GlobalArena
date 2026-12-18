@@ -4,7 +4,7 @@ param(
     [string]$LogDir = (Join-Path ([System.IO.Path]::GetTempPath()) "GA-MilitaryPreview-Logs"),
     [switch]$ContinuousGeography,
     [UInt64]$Seed = 20261013,
-    [ValidateSet("None","Current","HistoricalWithDetail")][string]$GeographyComparison = "None"
+    [ValidateSet("None","Current","HistoricalWithDetail","DiffuseDepressions")][string]$GeographyComparison = "None"
 )
 $ErrorActionPreference = "Stop"
 $Project = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
