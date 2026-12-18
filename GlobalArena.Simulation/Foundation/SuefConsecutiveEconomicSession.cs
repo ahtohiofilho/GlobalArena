@@ -831,7 +831,7 @@ internal sealed class SuefConsecutiveEconomicSession
         // Native crossing validates actual position, known adjacency and
         // terrain before either counterfactual is evaluated.
         var crossing=_physical.QuoteTimedStep(step);
-        ulong duration=_time.DurationMicro(crossing.Effort);
+        ulong duration=_time.DurationMicro(crossing,_provider);
         var before=_previous.Hash;
         var stay=new SuefConsecutiveEconomicSession(this);
         var move=new SuefConsecutiveEconomicSession(this);
@@ -874,7 +874,7 @@ internal sealed class SuefConsecutiveEconomicSession
         SuefProvincialEconomicExpansionPolicy policy,SuefFounderStep candidate)
     {
         RequireProvincialExpansionCandidate(policy,candidate);
-        var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate).Effort);
+        var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate),_provider);
         if(!SuefProvincialEconomicExpansion.CanArriveWithin(duration,policy.HorizonTurns))
             return new(Advance(Array.Empty<SuefFounderStep>()),
                 SuefProvincialEconomicExpansionStatus.TravelBeyondHorizon,null,null);
@@ -927,7 +927,7 @@ internal sealed class SuefConsecutiveEconomicSession
                 if(examined==maxCandidates)
                     return new(opening.Revision,rows.AsReadOnly(),examined,true);
                 var candidate=new SuefFounderStep(policy.Owner,worker.Id,origin,target);
-                var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate).Effort);
+                var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate),_provider);
                 examined++;
                 if(SuefProvincialEconomicExpansion.CanArriveWithin(duration,policy.HorizonTurns))
                     rows.Add(new(candidate,duration));
@@ -1001,7 +1001,7 @@ internal sealed class SuefConsecutiveEconomicSession
                         // Only the first step is an executable native quote.
                         // Later owner-known edges are advisory and revalidated
                         // when the worker reaches them.
-                        firstDuration=_time.DurationMicro(_physical.QuoteTimedStep(first).Effort);
+                        firstDuration=_time.DurationMicro(_physical.QuoteTimedStep(first),_provider);
                     }
                     if(!occupiedRegions.Contains(region))
                         candidates.Add(new(first,donor.CellId,region,Array.AsReadOnly(route),firstDuration));
@@ -1415,7 +1415,7 @@ internal sealed class SuefConsecutiveEconomicSession
             var nextRegion=_physical.RegionAfterKnownStep(worker.CellId,next.FineStrategicCellId);
             if(Current.Workers.Workers.Any(w=>w.Owner!=first.Owner && w.CellId==nextRegion))return deferred;
             var step=new SuefFounderStep(first.Owner,first.Worker,route.Route[submitted],next);
-            var duration=_time.DurationMicro(_physical.QuoteTimedStep(step).Effort);
+            var duration=_time.DurationMicro(_physical.QuoteTimedStep(step),_provider);
             localTime=next==route.Destination && duration<1_000_000UL;
             commands.Add(step);
         }
@@ -1630,7 +1630,7 @@ internal sealed class SuefConsecutiveEconomicSession
                     state.Workers.Workers.Any(w=>w.TacticalTileId==route.Route[nextHop]))
                     throw new InvalidOperationException("Strategic invested route no longer admits its next crossing.");
                 var step=new SuefFounderStep(first.Owner,first.Worker,route.Route[nextHop-1],route.Route[nextHop]);
-                var duration=branch._time.DurationMicro(branch._physical.QuoteTimedStep(step).Effort);
+                var duration=branch._time.DurationMicro(branch._physical.QuoteTimedStep(step),branch._provider);
                 localTime=step.Target==route.Destination && duration<1_000_000UL;
                 commands=new[]{step};
                 nextHop++;
@@ -1823,7 +1823,7 @@ internal sealed class SuefConsecutiveEconomicSession
         int maxQuotes,long maxBuyerChecks,bool allowDormantWork=false)
     {
         RequireProvincialExpansionCandidate(policy,candidate);
-        var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate).Effort);
+        var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate),_provider);
         if(!SuefProvincialEconomicExpansion.CanArriveWithin(duration,policy.HorizonTurns))
             return new(duration,null,null,SuefProvincialExpansionScreenStatus.TravelBeyondHorizon);
         var market=SuefMultiOwnerTerritorialBaseline.CompareExpansion(this,baseline,alternative,candidate,
@@ -1851,7 +1851,7 @@ internal sealed class SuefConsecutiveEconomicSession
     {
         RequireProvincialExpansionCandidate(policy,candidate);
         var opening=Current;
-        var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate).Effort);
+        var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate),_provider);
         if(maxQuotes<0)throw new ArgumentOutOfRangeException(nameof(maxQuotes));
         var projection=_provider.TerritorialProduction!;
         var primary=_provider.PrimaryProduction??throw new InvalidOperationException("Require primary production.");
@@ -2032,7 +2032,7 @@ internal sealed class SuefConsecutiveEconomicSession
         var comparison=CompareAdjacentColonization(step,turns);
         var invested=new SuefConsecutiveEconomicSession(this);
         var alternative=SuefColonizationProductiveComparison.Run(invested,step,funding,
-            projectId,requiredWork,_time.DurationMicro(crossing.Effort),turns);
+            projectId,requiredWork,_time.DurationMicro(crossing,_provider),turns);
         if(!ReferenceEquals(Current,opening) || _previous.Hash!=before)
             throw new InvalidOperationException("Detached productive comparison changed the source opening.");
         return new(comparison,funding,requiredWork,alternative);
@@ -2934,7 +2934,7 @@ internal sealed class SuefConsecutiveEconomicSession
                 reference,provider.InventoryDemand!,provider.CapitalLossPreviewPolicy);
         }
         uint tax=_settlement.TaxRates.Single(t=>t.Civilization==step.Owner).GrossRevenueBasisPoints;
-        ulong duration=_time.DurationMicro(crossing.Effort);
+        ulong duration=_time.DurationMicro(crossing,_provider);
         var estimate=SuefAdjacentColonizationTrajectory.Project(opening,primary,residents,step,items,intensity,
             duration,rate,tax,bound,turns,plan,productivePlan,allocationShadow,allocationBound,sequentialLotBound);
         if(!ReferenceEquals(Current,opening) || !ReferenceEquals(_previous,previous))
@@ -3062,7 +3062,7 @@ internal sealed class SuefConsecutiveEconomicSession
         int maxOrigins,long maxPairs,long maxGraphLocations)
     {
         RequireProvincialExpansionCandidate(policy,candidate);
-        var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate).Effort);
+        var duration=_time.DurationMicro(_physical.QuoteTimedStep(candidate),_provider);
         if(!SuefProvincialEconomicExpansion.CanArriveWithin(duration,policy.HorizonTurns))
             throw new ArgumentException("Expansion cannot arrive within the policy horizon.");
         return CaptureTerritorialPathsCore(maxOrigins,maxPairs,maxGraphLocations,true,null,candidate);
