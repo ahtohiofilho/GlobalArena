@@ -106,7 +106,12 @@ internal static class SuefExperimentalStartup
     {
         var config=ElectricalCandidate(seed,physical,civilizationCount);
         if(geographyComparison.HasValue&&!continuousGeography)throw new ArgumentException("Geography comparison requires continuous preview.");
-        if(continuousGeography)config=config with {World=config.World with {ContinuousGeography=true,GeographyComparison=geographyComparison}};
+        if(continuousGeography)config=config with
+        {
+            World=config.World with {ContinuousGeography=true,GeographyComparison=geographyComparison},
+            Rules=config.Rules with {Logistics=config.Rules.Logistics with
+                {Operating=config.Rules.Logistics.Operating with {WetSoilMicro=125_000UL}}}
+        };
         var iron=FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Iron);
         var copper=FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Copper);
         var maintenance=new SuefIndustrialMaintenancePolicy(SuefIndustrialFamilies.Military.SelectMany(f=>
