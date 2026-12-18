@@ -54,6 +54,8 @@ public partial class SuefLab
             !ReferenceEquals(DisplayMap.ProductiveAssets,normal.ProductiveAssets))
             throw new InvalidOperationException("Review geography leaked into player scope or missed world tiles.");
         VerifyBoundedReviewProjection();
+        _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.F9});
+        if(!_perf.Active)throw new InvalidOperationException("Performance probe did not start.");
         var projected=Project();
         if(!ReferenceEquals(projected,Project()))throw new InvalidOperationException("Unchanged flat projection was rebuilt.");
         var frame=ReliefPresentation();
@@ -65,6 +67,11 @@ public partial class SuefLab
         OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=extra.Center});
         if(_selectedTile!=selected||_selected!=worker)throw new InvalidOperationException("Review click changed gameplay selection.");
         await capture("15_review_relief");
+        _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.F9});
+        if(_perf.Active||_perf.Calls(PerfPhase.Input)==0||_perf.Calls(PerfPhase.Hit)==0||
+            _perf.Calls(PerfPhase.Projection)==0||_perf.Calls(PerfPhase.MapDraw)==0||_perf.Calls(PerfPhase.Relief)==0)
+            throw new InvalidOperationException("Performance probe missed actual review interactions.");
+        GD.Print("GA_SUEF_PERF_PASS opt_in=true input=true projection=true draw=true relief=true");
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
         if(!_atlas||ReliefActive||ReferenceEquals(projected,Project()))throw new InvalidOperationException("Review strategic mode or projection invalidation failed.");
         await capture("16_review_atlas");
