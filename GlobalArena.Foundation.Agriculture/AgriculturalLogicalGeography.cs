@@ -28,7 +28,8 @@ public sealed class AgriculturalLogicalGeography
     public AgriculturalLogicalGeography(
         IReadOnlyList<AgriculturalGeographicNode> nodes,
         IReadOnlyList<int> neighborOffsets,
-        IReadOnlyList<int> neighborIndexes)
+        IReadOnlyList<int> neighborIndexes,
+        bool extendedElevation = false)
     {
         ArgumentNullException.ThrowIfNull(nodes);
         ArgumentNullException.ThrowIfNull(neighborOffsets);
@@ -50,8 +51,11 @@ public sealed class AgriculturalLogicalGeography
             var node = _nodes[i];
             if (node.StableNodeId < 0 || !ids.Add(node.StableNodeId))
                 throw new ArgumentException("Node identifiers must be unique nonnegative stable IDs.", nameof(nodes));
+            // Physical altitude is not a normalized suitability score. Shared
+            // relief callers may opt into a wider positive altitude domain;
+            // the projection uses long differences and bounds only its slope index.
             if (node.ElevationRaw < -AgriculturalSuitability.Scale ||
-                node.ElevationRaw > AgriculturalSuitability.Scale ||
+                (!extendedElevation && node.ElevationRaw > AgriculturalSuitability.Scale) ||
                 node.TemperatureRaw < -AgriculturalSuitability.Scale ||
                 node.TemperatureRaw > AgriculturalSuitability.Scale ||
                 node.MoistureRaw < 0 || node.MoistureRaw > AgriculturalSuitability.Scale)
