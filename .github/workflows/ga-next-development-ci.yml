@@ -90,6 +90,7 @@ jobs:
               historical_terrain = set()
               historical_strategic = set()
               overflow_lakes = set()
+              canonical_rivers = set()
               workload = set()
               river_calibration = set()
               suef_calibration = set()
@@ -134,6 +135,8 @@ jobs:
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
+                          if line.strip().startswith('GA_RIVERCANON '):
+                              canonical_rivers.add(line.strip())
                           if line.strip().startswith('GA_WG12E '):
                               overflow_lakes.add(line.strip())
                           if line.strip().startswith('GA_WG12A '):
@@ -255,6 +258,10 @@ jobs:
               selected = os.environ.get('GA_TEST_FILTER', '')
               for row in sorted(continuous_geography):
                   print(row)
+              for row in sorted(canonical_rivers):
+                  print(row)
+              if 'SuefCanonicalRiverTests' in selected and len(canonical_rivers) != 2:
+                  raise SystemExit('RIVERCANON-01 expected two canonical river domain rows')
               for row in sorted(overflow_lakes):
                   print(row)
               if 'SuefOverflowLakeTests' in selected and len(overflow_lakes) != 2:
