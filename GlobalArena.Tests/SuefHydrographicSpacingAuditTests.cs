@@ -11,7 +11,8 @@ public sealed class SuefHydrographicSpacingAuditTests
     public void CompareLakeMouthWitnessesAndNearbyIndependentChannels(ulong seed)
     {
         foreach(var mode in new[]{SuefHistoricalTerrainAudit.Mode.DenseMicroReliefTighterRivers,
-            SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMountains})
+            SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMountains,
+            SuefHistoricalTerrainAudit.Mode.DenseMicroReliefHighMountains})
         {
             var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
                 geographyComparison:mode);
@@ -21,7 +22,8 @@ public sealed class SuefHydrographicSpacingAuditTests
             var byId=surface.Edges.ToDictionary(e=>e.Residual.Edge);
             var canonical=surface.GameplayRivers.ToDictionary(e=>e.Residual.Edge);
             var topology=surface.Source.World.PhysicalTopology;
-            var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
+            IWorldGenerator generator=new DeterministicWorldGenerator();
+            var geometry=generator.Generate(new WorldGenerationRequest(new WorldSeed(seed),WorldGenerationVersion.Initial,topology.Parameters)).StrategicSphericalGeometry;
             int I(ulong id)=>checked((int)id-1);
 
             // First direct terrestrial entry into newly retained water.
