@@ -51,9 +51,7 @@ public sealed class SuefConservativeFlowCandidate
         foreach (var cell in topology.Cells)
         {
             if (!Land(cell.Id)) continue;
-            var tile = world.Tiles[C(cell.Id)];
-            long runoff = FoundationThermalRunoff.LiquidRaw(tile.MoistureRaw,
-                tile.TemperatureRaw, FoundationThermalRunoffProfile.R243Q);
+            long runoff = drainage.TileLiquidRunoffRaw[C(cell.Id)];
             var edges = cell.IncidentEdgeIds;
             long quotient = runoff / edges.Count, remainder = runoff % edges.Count;
             for (int j = 0; j < edges.Count; j++)
