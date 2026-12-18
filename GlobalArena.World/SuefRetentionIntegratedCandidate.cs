@@ -33,16 +33,22 @@ public sealed class SuefRetentionIntegratedCandidate
     // caller-specific movement/cartography masks. Explicit preview policy
     // binds one immutable gameplay set without changing raw hydrology.
     public long? GameplayRiverCutoffRaw {get;}
+    public long? GameplayMouthCutoffRaw {get;}
+    public IReadOnlyDictionary<StrategicEdgeId,long> TerminalDischargeByEdge {get;}
     public IReadOnlyList<SuefIntegratedRiverReading> GameplayRivers {get;}
     private readonly HashSet<StrategicEdgeId> _gameplayRiverIds;
     public bool HasGameplayRiver(StrategicEdgeId edge)=>_gameplayRiverIds.Contains(edge);
     public long ResolveRiverCutoff(long requested)=>requested<=0?throw new ArgumentOutOfRangeException(nameof(requested)):GameplayRiverCutoffRaw??requested;
+    // Bound gameplay consumers must not bypass the mouth filter by
+    // recomputing a purely local flow mask. Detached audits may still do so.
+    public IReadOnlyList<SuefIntegratedRiverReading> RiversForGameplay(long requested)
+        =>GameplayRiverCutoffRaw.HasValue?GameplayRivers:MaterializedRivers(ResolveRiverCutoff(requested));
     public IReadOnlyDictionary<StrategicCellId, SuefTerrainKind> ChangedTerrain { get; }
     public long UnmetLossRaw => Loss.TotalRequestedLossRaw - Loss.Flow.TotalAppliedLossRaw;
 
     private SuefRetentionIntegratedCandidate(SuefEdgeDrainageCandidate source,
         SuefRetentionProjectionProfile profile, SuefRetentionTopologyAudit geometry,
-        SuefLakeLossCandidate loss,bool overflowAtSpill,long? gameplayRiverCutoffRaw)
+        SuefLakeLossCandidate loss,bool overflowAtSpill,long? gameplayRiverCutoffRaw,long? gameplayMouthCutoffRaw)
     {
         Source = source;
         GeometryProfile = profile;
@@ -50,13 +56,18 @@ public sealed class SuefRetentionIntegratedCandidate
         Loss = loss;
         OverflowAtSpill=overflowAtSpill;
         GameplayRiverCutoffRaw=gameplayRiverCutoffRaw;
+        GameplayMouthCutoffRaw=gameplayMouthCutoffRaw;
         var changed = geometry.Geometry.Where(g => g.RefinedTerrain != g.Previous.OriginalTerrain)
             .ToDictionary(g => g.Previous.Tile.FineStrategicCellId, g => g.RefinedTerrain);
         ChangedTerrain = new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId, SuefTerrainKind>(changed);
         var residual = loss.Flow.Edges.ToDictionary(e => e.Edge);
         Edges = Array.AsReadOnly(geometry.Edges.Select(e => new SuefIntegratedRiverReading(
             residual[e.Edge], Classify(e))).ToArray());
-        GameplayRivers=Array.AsReadOnly(Edges.Where(e=>e.IsRiver&&e.Residual.FlowRaw>=(GameplayRiverCutoffRaw??1L)).ToArray());
+        TerminalDischargeByEdge=gameplayMouthCutoffRaw.HasValue?
+            SuefRiverMouthDischarge.Compute(loss.Flow):
+            new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicEdgeId,long>(new Dictionary<StrategicEdgeId,long>());
+        GameplayRivers=Array.AsReadOnly(Edges.Where(e=>e.IsRiver&&e.Residual.FlowRaw>=(GameplayRiverCutoffRaw??1L)&&
+            (!GameplayMouthCutoffRaw.HasValue||TerminalDischargeByEdge[e.Residual.Edge]>=GameplayMouthCutoffRaw.Value)).ToArray());
         _gameplayRiverIds=GameplayRivers.Select(e=>e.Residual.Edge).ToHashSet();
         var lakeBasins=geometry.Geometry.Where(g=>SuefRetentionTopologyAudit.IsLake(g.RefinedTerrain))
             .Select(g=>g.Previous.Basin).ToHashSet();
@@ -67,14 +78,16 @@ public sealed class SuefRetentionIntegratedCandidate
     }
 
     public static SuefRetentionIntegratedCandidate Generate(SuefEdgeDrainageCandidate source,
-        SuefRetentionProjectionProfile profile, long lossCoefficientRaw,bool overflowAtSpill=false,long? gameplayRiverCutoffRaw=null)
+        SuefRetentionProjectionProfile profile, long lossCoefficientRaw,bool overflowAtSpill=false,long? gameplayRiverCutoffRaw=null,long? gameplayMouthCutoffRaw=null)
     {
         ArgumentNullException.ThrowIfNull(source);
         if(gameplayRiverCutoffRaw is <=0)throw new ArgumentOutOfRangeException(nameof(gameplayRiverCutoffRaw));
+        if(gameplayMouthCutoffRaw is <=0||(gameplayMouthCutoffRaw.HasValue&&!gameplayRiverCutoffRaw.HasValue))
+            throw new ArgumentOutOfRangeException(nameof(gameplayMouthCutoffRaw));
         if(gameplayRiverCutoffRaw.HasValue&&source.SharedRelief is null)throw new ArgumentException("Canonical gameplay river experiment requires continuous relief.");
         var geometry = SuefRetentionTopologyAudit.Generate(source, profile,overflowAtSpill?lossCoefficientRaw:null);
         var loss = SuefLakeLossCandidate.GenerateForGeometry(source,geometry,new[]{lossCoefficientRaw},overflowAtSpill).Single();
-        return new(source, profile, geometry, loss,overflowAtSpill,gameplayRiverCutoffRaw);
+        return new(source, profile, geometry, loss,overflowAtSpill,gameplayRiverCutoffRaw,gameplayMouthCutoffRaw);
     }
 
     public static SuefRetentionEdgeRole Classify(SuefRetentionEdgeReading edge) =>
