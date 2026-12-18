@@ -68,14 +68,17 @@ public partial class SuefLab
         {
             // Separate soil/grass moisture from visual canopy shadow.
             // Continuous interpolation through dry, semi-arid and green
-            // anchors; dense canopy darkens more strongly than sparse trees.
+            // anchors. In the snow-free reference climate the semi-arid
+            // and green anchors correspond to the centers of the second
+            // and third wood-potential quartiles. No new terrain classes.
             float moisture=cover.MoistureRaw/1_000_000f;
             var dry=new Color("#a48e6c");
             var semi=new Color("#9b946f");
             var green=new Color("#7c9266");
-            var soil=moisture<=0.30f
-                ?dry.Lerp(semi,Mathf.Clamp((moisture-0.10f)/0.20f,0f,1f))
-                :semi.Lerp(green,Mathf.Clamp((moisture-0.30f)/0.20f,0f,1f));
+            const float dryAnchor=0.10f,semiAnchor=0.34375f,greenAnchor=0.50625f;
+            var soil=moisture<=semiAnchor
+                ?dry.Lerp(semi,Mathf.Clamp((moisture-dryAnchor)/(semiAnchor-dryAnchor),0f,1f))
+                :semi.Lerp(green,Mathf.Clamp((moisture-semiAnchor)/(greenAnchor-semiAnchor),0f,1f));
             if(wetland)soil=new Color("#687f72");
             float canopy=cover.CanopyMicro/1_000_000f;
             return soil.Lerp(new Color("#506e4d"),canopy*canopy)
@@ -95,8 +98,12 @@ public partial class SuefLab
         internal void VerifyEnvironmentalPalette()
         {
             var dry=ClimateTint(new SuefLandCoverReading(100_000,0,0),false);
-            var semi=ClimateTint(new SuefLandCoverReading(300_000,200_000,0),false);
-            var green=ClimateTint(new SuefLandCoverReading(500_000,600_000,0),false);
+            var semiCover=new SuefLandCoverReading(343_750,375_000,0);
+            var greenCover=new SuefLandCoverReading(506_250,625_000,0);
+            var semi=ClimateTint(semiCover,false);
+            var green=ClimateTint(greenCover,false);
+            if(semiCover.RepresentativeTrees!=1||greenCover.RepresentativeTrees!=1||semi==green)
+                throw new InvalidOperationException("Sparse semi-arid and fertile-looking land need distinct ground tint.");
             var forest=ClimateTint(new SuefLandCoverReading(750_000,1_000_000,0),false);
             bool Near(Color a,Color b)=>Mathf.Abs(a.R-b.R)<0.00001f&&Mathf.Abs(a.G-b.G)<0.00001f&&Mathf.Abs(a.B-b.B)<0.00001f;
             if(dry.R<=dry.G||semi==dry||green.G<=green.R||forest.G>=green.G||
