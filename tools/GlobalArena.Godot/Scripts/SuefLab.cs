@@ -1783,7 +1783,8 @@ public partial class SuefLab : Control
         }
         var view=_insetView;
         _planetCanvas.DrawCircle(origin,scale,GaGraphiteTokens.Recess);
-        foreach(var tile in view.Tiles)
+        if(_geographyReview)Batch(view,size,false,true).DrawFill(_planetCanvas);
+        else foreach(var tile in view.Tiles)
             _planetCanvas.DrawColoredPolygon(tile.Polygon,DisplayTileColor(tile.Tile.State));
         foreach(var region in view.Regions)
             _planetCanvas.DrawPolyline(region.Append(region[0]).ToArray(),GaGraphiteTokens.SecondaryText,1f,true);
@@ -2070,23 +2071,32 @@ public partial class SuefLab : Control
         if(ReliefActive && _playerRelief is { } relief)
             _canvas.DrawTextureRect(relief.Texture,new Rect2(Vector2.Zero,_canvas.Size),false);
         if(_atlas) _canvas.DrawCircle(view.Origin,view.Scale,GaGraphiteTokens.Recess);
-        foreach(var tile in view.Tiles)
+        var batch=_geographyReview&&!ReliefActive?Batch(view,_canvas.Size,!_atlas,false):null;
+        if(batch is not null){batch.DrawFill(_canvas);batch.DrawEdges(_canvas);}
+        foreach(var tile in batch is null?view.Tiles:batch.VisibleTiles)
         {
-            if(!ReliefActive)_canvas.DrawColoredPolygon(tile.Polygon,DisplayTileColor(tile.Tile.State));
+            if(batch is null&&!ReliefActive)_canvas.DrawColoredPolygon(tile.Polygon,DisplayTileColor(tile.Tile.State));
             if(!_atlas)
             {
                 if(!ReliefActive)DrawTerrainGlyphs(tile);
                 DrawMineralOccurrence(tile);
             }
-            var outline=tile.Polygon.Append(tile.Polygon[0]).ToArray();
-            if(!_atlas&&!ReliefActive) _canvas.DrawPolyline(outline,new Color("#243743"),1.5f,true);
-            if(tile.Tile.State.Tile==_selectedTile)
-                _canvas.DrawPolyline(outline,GaGraphiteTokens.Attention,2f,true);
-            if(tile.Tile.State.Tile==_hoverTile)
-                _canvas.DrawPolyline(outline,Colors.White,2f,true);
+            bool selected=tile.Tile.State.Tile==_selectedTile,hover=tile.Tile.State.Tile==_hoverTile;
+            if((batch is null&&!_atlas&&!ReliefActive)||selected||hover)
+            {
+                var outline=tile.Polygon.Append(tile.Polygon[0]).ToArray();
+                if(batch is null&&!_atlas&&!ReliefActive)_canvas.DrawPolyline(outline,new Color("#243743"),1.5f,true);
+                if(selected)_canvas.DrawPolyline(outline,GaGraphiteTokens.Attention,2f,true);
+                if(hover)_canvas.DrawPolyline(outline,Colors.White,2f,true);
+            }
         }
         var rivers=_geographyReview&&!_atlas?ReviewIndex(DisplayMap).RiversFor(view.Vertices):DisplayMap.Rivers;
-        foreach(var river in rivers)
+        if(_geographyReview)
+        {
+            var segments=RiverLines(rivers,view);
+            if(segments.Length>0)_canvas.DrawMultiline(segments,new Color("#53c5ef"),2.5f,true);
+        }
+        else foreach(var river in rivers)
             if(view.Vertices.TryGetValue(river.From,out var from)&&view.Vertices.TryGetValue(river.To,out var to))
                 _canvas.DrawLine(from,to,new Color("#53c5ef"),2.5f,true);
         foreach(var region in view.Regions)

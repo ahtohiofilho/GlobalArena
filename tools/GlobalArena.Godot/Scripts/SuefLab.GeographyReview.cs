@@ -72,9 +72,20 @@ public partial class SuefLab
             _perf.Calls(PerfPhase.Projection)==0||_perf.Calls(PerfPhase.MapDraw)==0||_perf.Calls(PerfPhase.Relief)==0)
             throw new InvalidOperationException("Performance probe missed actual review interactions.");
         GD.Print("GA_SUEF_PERF_PASS opt_in=true input=true projection=true draw=true relief=true");
+        _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.V});
+        if(ReliefActive)throw new InvalidOperationException("Flat batch fixture did not switch modes.");
+        await capture("15b_review_flat_batch");
+        if(_mainBatch is null||!_mainBatch.Outlines)throw new InvalidOperationException("Review flat did not use batched outlines.");
+        VerifyBatch(_mainBatch);
+        if(!ReferenceEquals(_mainBatch,Batch(Project(),_canvas.Size,true,false)))
+            throw new InvalidOperationException("Unchanged flat batch was rebuilt.");
+        _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.V});
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
         if(!_atlas||ReliefActive||ReferenceEquals(projected,Project()))throw new InvalidOperationException("Review strategic mode or projection invalidation failed.");
         await capture("16_review_atlas");
+        if(_mainBatch is null||_insetBatch is null)throw new InvalidOperationException("Review atlas or inset did not use batched drawing.");
+        VerifyBatch(_mainBatch);VerifyBatch(_insetBatch);
+        GD.Print("GA_SUEF_BATCH_PASS atlas=true inset=true triangles=true edges=true");
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.F8});
         if(_geographyReview||!ReferenceEquals(DisplayMap,normal)||_selectedTile!=selected||_selected!=worker||
