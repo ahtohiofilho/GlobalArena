@@ -11,7 +11,8 @@ public static class SuefRiverMouthDischarge
     // Inherit the weakest mouth on the downstream chain of tributaries so
     // an excluded parent branch cannot regain upstream canonical reaches.
     public static IReadOnlyDictionary<StrategicEdgeId,long> ComputeBranchMouths(
-        IReadOnlyList<FoundationBoundaryHydrologyEdge> edges,IEnumerable<StrategicVertexId> terminals)
+        IReadOnlyList<FoundationBoundaryHydrologyEdge> edges,IEnumerable<StrategicVertexId> terminals,
+        IReadOnlyDictionary<StrategicEdgeId,SuefLakeMouthConnection>? lakeConnections=null)
     {
         var incoming=edges.ToLookup(e=>e.To);
         var result=new Dictionary<StrategicEdgeId,long>(edges.Count);
@@ -21,13 +22,22 @@ public static class SuefRiverMouthDischarge
                 pending.Enqueue((edge,edge.FlowRaw));
         while(pending.TryDequeue(out var row))
         {
-            if(!result.TryAdd(row.Edge.Edge,row.MinimumMouth))
+            long mouth=row.MinimumMouth;
+            if(lakeConnections is not null&&lakeConnections.TryGetValue(row.Edge.Edge,out var connection))
+            {
+                // The outlet is strictly downstream in the conserved DAG,
+                // hence already visited. Hidden internal junctions do not
+                // determine the identity of an entering terrestrial course.
+                long outletMouth=result[connection.Outlet];
+                mouth=connection.MainInlet?outletMouth:Math.Min(outletMouth,row.Edge.FlowRaw);
+            }
+            if(!result.TryAdd(row.Edge.Edge,mouth))
                 throw new InvalidOperationException("Repeated tributary reach.");
             var upstream=incoming[row.Edge.From].OrderByDescending(e=>e.FlowRaw)
                 .ThenBy(e=>e.Edge.Value).ToArray();
             for(int i=0;i<upstream.Length;i++)
-                pending.Enqueue((upstream[i],i==0?row.MinimumMouth:
-                    Math.Min(row.MinimumMouth,upstream[i].FlowRaw)));
+                pending.Enqueue((upstream[i],i==0?mouth:
+                    Math.Min(mouth,upstream[i].FlowRaw)));
         }
         if(result.Count!=edges.Count)throw new InvalidOperationException("Incomplete tributary attribution.");
         return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicEdgeId,long>(result);
