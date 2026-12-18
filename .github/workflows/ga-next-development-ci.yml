@@ -80,6 +80,7 @@ jobs:
               root = ET.parse(path).getroot()
               rows = set()
               continuous_geography = set()
+              shared_elevation = set()
               workload = set()
               river_calibration = set()
               suef_calibration = set()
@@ -124,6 +125,8 @@ jobs:
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
+                          if line.strip().startswith('GA_WG09B2 '):
+                              shared_elevation.add(line.strip())
                           if line.strip().startswith('GA_WG09A '):
                               continuous_geography.add(line.strip())
                           if line.strip().startswith('CONS03 '):
@@ -227,6 +230,10 @@ jobs:
               selected = os.environ.get('GA_TEST_FILTER', '')
               for row in sorted(continuous_geography):
                   print(row)
+              for row in sorted(shared_elevation):
+                  print(row)
+              if 'SuefSharedElevationFieldTests' in selected and len(shared_elevation) != 2:
+                  raise SystemExit('WORLDGEN-09B2 expected two shared-field diagnostic rows')
               if 'SuefContinuousGeographyAuditTests' in selected and len(continuous_geography) != 12:
                   raise SystemExit('WORLDGEN-09B1 expected twelve seed/policy diagnostic rows')
               if '.SuefCandidateSeedCalibrationDiagnosticsTests.' in selected and len(suef_calibration) != 146:
