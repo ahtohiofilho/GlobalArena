@@ -16,6 +16,7 @@ public sealed class SuefCivilPhysicalMovementTests
         var config=candidate with {Rules=candidate.Rules with {Time=candidate.Rules.Time with {EffortUnitsPerTurn=speed}}};
         var game=config.Start();
         var session=game.Session;
+        session.Advance(Array.Empty<SuefFounderStep>());
         var provider=session.CurrentProvider;
         var time=config.Rules.Time;
         Assert.True(time.PhysicalGroundEffort);
@@ -40,7 +41,6 @@ public sealed class SuefCivilPhysicalMovementTests
         Assert.NotEqual(Convert.ToHexString(SuefEconomicReplayArchive.PolicyDigest(time,provider,rules.Settlement,rules.Cycle)),
             Convert.ToHexString(SuefEconomicReplayArchive.PolicyDigest(time with {PhysicalGroundEffort=false},provider,rules.Settlement,rules.Cycle)));
         Assert.False(SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,7).Rules.Time.PhysicalGroundEffort);
-        session.Advance(Array.Empty<SuefFounderStep>());
         using var archive=new MemoryStream();
         SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
         var replay=config.RestoreAcceptedPrepared(archive,game.Geography).Session;
