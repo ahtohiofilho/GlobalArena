@@ -5,7 +5,7 @@ namespace GlobalArena.World;
 /// All fine-scale consumers sample a common continuous spherical field.</summary>
 public static class SuefHistoricalTerrainAudit
 {
-    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail }
+    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions }
 
     public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35)
     {
@@ -16,15 +16,16 @@ public static class SuefHistoricalTerrainAudit
             return SuefEdgeDrainageCandidate.GenerateFromSharedFieldForAudit(control,
                 FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true);
         var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
-        var radial=TacticalRadialElevationGenerator.CreateRadialSampler(seed);
-        var detail=TacticalIndependentScaleGenerator.CreateRawSampler(1.5,2,3,seed,true,includeMacro:false);
+        bool diffuse=mode==Mode.DiffuseDepressions;
+        var radial=TacticalRadialElevationGenerator.CreateRadialSampler(seed,diffuseDepressions:diffuse);
+        var detail=TacticalIndependentScaleGenerator.CreateRawSampler(1.5,2,3,seed,true,includeMacro:false,diffuseDepressions:diffuse);
         long Sample(SphericalPoint3 p)
         {
             // Use the actual historical 36 broad foci as the parent field.
             // The hybrid adds only the existing medium/micro components,
             // removing their background offset, before one smooth mapping.
             double raw=radial(p);
-            if(mode==Mode.HistoricalWithDetail)raw+=detail(p)+0.08;
+            if(mode is Mode.HistoricalWithDetail or Mode.DiffuseDepressions)raw+=detail(p)+0.08;
             return (long)Math.Round(raw/Math.Sqrt(1+raw*raw)*1_000_000.0,MidpointRounding.AwayFromZero);
         }
         var field=SuefPhysicalReliefProjection.Sample(topology,geometry,Sample);
