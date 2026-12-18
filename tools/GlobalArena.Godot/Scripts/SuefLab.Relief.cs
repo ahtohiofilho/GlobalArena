@@ -118,18 +118,18 @@ public partial class SuefLab
         }
 
         private static bool Forest(SuefTerrainKind terrain)=>terrain is SuefTerrainKind.ForestPlain or SuefTerrainKind.ForestHill;
-        private static bool TreeSector(SuefTerrainKind terrain,ulong seed,int? forestMicro)
-            =>seed%5UL<3UL&&(forestMicro is int cover?
-                !Water(terrain)&&((seed*37UL)%97UL)*1_000_000UL<(ulong)cover*97UL:Forest(terrain));
+        private static bool TreeSector(PhysicalTacticalTileId tile,SuefTerrainKind terrain,int sector,int sectorCount,SuefLandCoverReading? cover)
+            =>cover is { } land?!Water(terrain)&&land.HasTreeSector(tile.FineStrategicCellId.Value,sector,sectorCount):
+                Forest(terrain)&&(tile.FineStrategicCellId.Value*31UL+(ulong)sector*17UL)%97UL%5UL<3UL;
 
         // Stable variation based on physical tile identity and sector, not
         // turn, owner, camera or hidden world data. Position interpolates
         // along the exact second-ring edge of the rendered sector.
         private static TreeSite? Tree(PhysicalTacticalTileId tile,SuefTerrainKind terrain,
-            bool visible,int sector,Vector3 a,Vector3 b,float footprint,int? forestMicro=null)
+            bool visible,int sector,Vector3 a,Vector3 b,float footprint,SuefLandCoverReading? cover=null,int sectorCount=6)
         {
             ulong seed=(tile.FineStrategicCellId.Value*31UL+(ulong)sector*17UL)%97UL;
-            if(!TreeSector(terrain,seed,forestMicro))return null;
+            if(!TreeSector(tile,terrain,sector,sectorCount,cover))return null;
             float variation=(float)seed/96f;
             var tint=new Color("#304d35").Lerp(new Color("#77945b"),variation);
             if(!visible)tint=tint.Darkened(0.45f);
@@ -165,8 +165,8 @@ public partial class SuefLab
                 throw new InvalidOperationException("Vegetation exceeds disclosed land scope.");
             foreach(var row in rows.Values)
             {
-                var expected=row.Boundary.Select((_,i)=>(row.State.Tile.FineStrategicCellId.Value*31UL+(ulong)i*17UL)%97UL)
-                    .Count(seed=>TreeSector(row.State.Terrain,seed,row.LandCover?.ForestMicro));
+                var expected=Enumerable.Range(0,row.Boundary.Count)
+                    .Count(i=>TreeSector(row.State.Tile,row.State.Terrain,i,row.Boundary.Count,row.LandCover));
                 if(_trees.Count(t=>t.Tile==row.State.Tile)!=expected)
                     throw new InvalidOperationException("Vegetation count differs from canonical forest sectors.");
             }
@@ -178,16 +178,19 @@ public partial class SuefLab
             // are added to the player or the renderer.
             var tile=rows.Keys.First();
             int sector=Enumerable.Range(0,6).First(i=>(tile.FineStrategicCellId.Value*31UL+(ulong)i*17UL)%97UL%5UL<3UL);
+            var full=new SuefLandCoverReading(750_000,1_000_000,0);
+            var empty=new SuefLandCoverReading(100_000,0,0);
+            int productiveSector=Enumerable.Range(0,6).First(i=>full.HasTreeSector(tile.FineStrategicCellId.Value,i,6));
             var a=new Vector3(1,2,3);var b=new Vector3(2,4,5);
             var live=Tree(tile,SuefTerrainKind.ForestPlain,true,sector,a,b,1f)!;
             var remembered=Tree(tile,SuefTerrainKind.ForestPlain,false,sector,a,b,1f)!;
             if(live!=Tree(tile,SuefTerrainKind.ForestPlain,true,sector,a,b,1f)||
                 live.Ground!=remembered.Ground||remembered.Tint!=live.Tint.Darkened(0.45f)||
                 Tree(tile,SuefTerrainKind.GrasslandPlain,true,sector,a,b,1f) is not null||
-                Tree(tile,SuefTerrainKind.VegetatedHighland,true,sector,a,b,1f,1_000_000) is null||
-                Tree(tile,SuefTerrainKind.RockyMountain,true,sector,a,b,1f,1_000_000) is null||
-                Tree(tile,SuefTerrainKind.VegetatedHighland,true,sector,a,b,1f,0) is not null||
-                Tree(tile,SuefTerrainKind.OpenWater,true,sector,a,b,1f,1_000_000) is not null)
+                Tree(tile,SuefTerrainKind.VegetatedHighland,true,productiveSector,a,b,1f,full) is null||
+                Tree(tile,SuefTerrainKind.RockyMountain,true,productiveSector,a,b,1f,full) is null||
+                Tree(tile,SuefTerrainKind.VegetatedHighland,true,productiveSector,a,b,1f,empty) is not null||
+                Tree(tile,SuefTerrainKind.OpenWater,true,productiveSector,a,b,1f,full) is not null)
                 throw new InvalidOperationException("Vegetation identity or fog contract failed.");
         }
 
@@ -332,7 +335,7 @@ public partial class SuefLab
                     var ta1=textureTop.Lerp(ta,0.45f);var tb1=textureTop.Lerp(tb,0.45f);
                     var ta2=textureTop.Lerp(ta,0.78f);var tb2=textureTop.Lerp(tb,0.78f);
                     halves.Add((t.Tile,ordered.Item1,ordered.Item2),new[]{top,(a1+b1)*0.5f,(a2+b2)*0.5f,midpoint});
-                    if(Tree(t.Tile,t.Terrain,visible,i,a2,b2,footprint,row.Tile.LandCover?.ForestMicro) is { } tree)_trees.Add(tree);
+                    if(Tree(t.Tile,t.Terrain,visible,i,a2,b2,footprint,row.Tile.LandCover,ids.Count) is { } tree)_trees.Add(tree);
                     var ca1=tint.Lerp(ca,0.1f);var cb1=tint.Lerp(cb,0.1f);
                     var ca2=tint.Lerp(ca,0.65f);var cb2=tint.Lerp(cb,0.65f);
                     Triangle(top,a1,b1,tint,ca1,cb1,textureTop,ta1,tb1);
