@@ -119,8 +119,12 @@ public partial class SuefLab : Control
             {
                 if(SceneFilePath!="res://Scenes/SuefMilitaryPreview.tscn"||_smoke||_nutritionSmoke||_territorialSmoke||_electricalSmoke||_reliefPlayerSmoke)
                     throw new InvalidOperationException("Military visual preview requires its isolated scene.");
-                BeginSession(SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,7).Start().Player);
-                _status.Text="Military preview — in-memory session. V: relief. Military: plan orders; E: publish.";
+                bool continuous=System.Environment.GetEnvironmentVariable("GA_SUEF_CONTINUOUS_GEOGRAPHY")=="1";
+                var seedText=System.Environment.GetEnvironmentVariable("GA_SUEF_MILITARY_SEED");
+                ulong seed=seedText is null?20261013UL:ulong.Parse(seedText,System.Globalization.CultureInfo.InvariantCulture);
+                BeginSession(SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuous).Start().Player);
+                GD.Print($"GA_SUEF_GEOGRAPHY_PREVIEW seed={seed} continuous={continuous} in_memory=true");
+                _status.Text=(continuous?"Continuous geography preview":"Military preview")+" — in-memory session. V: relief. Military: plan orders; E: publish.";
                 return;
             }
             if(_militaryVisualSmoke)throw new InvalidOperationException("Military smoke requires military preview.");

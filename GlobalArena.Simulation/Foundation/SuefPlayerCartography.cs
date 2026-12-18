@@ -7,9 +7,15 @@ namespace GlobalArena.Simulation.Foundation;
 // Geometry identities are scoped by the map's explicit resolutions.
 // A regional board references the SAME physical tile rows, never copies
 // terrain or grants ownership. No renderer or camera dependency.
-internal sealed record SuefMapVertex(StrategicVertexId Id,SphericalPoint3 Position);
+internal sealed record SuefMapVertex(StrategicVertexId Id,SphericalPoint3 Position)
+{
+    internal long? RelativeElevationRaw {get;init;}
+}
 internal sealed record SuefMapTile(SuefPlayerTile State,SphericalPoint3 Center,
-    IReadOnlyList<StrategicVertexId> Boundary,IReadOnlyList<StrategicCellId> Regions);
+    IReadOnlyList<StrategicVertexId> Boundary,IReadOnlyList<StrategicCellId> Regions)
+{
+    internal long? RelativeElevationRaw {get;init;}
+}
 internal sealed record SuefMapRegion(StrategicCellId Id,SphericalPoint3 Center,
     IReadOnlyList<StrategicVertexId> Boundary,IReadOnlyList<PhysicalTacticalTileId> DisclosedTiles);
 internal sealed record SuefMapRiver(PhysicalTacticalEdgeId Edge,StrategicVertexId From,
@@ -57,6 +63,18 @@ internal sealed class SuefPlayerCartography
     private readonly SuefPreparedWorldGeography _geography;
     private readonly Dictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> _membership;
     private readonly Dictionary<StrategicEdgeId,SuefIntegratedRiverReading> _rivers;
+
+    private long? CenterElevation(StrategicCellId id)
+    {
+        var source=_geography.Surface.Source;
+        return source.SharedRelief is { } field?field.Tiles[checked((int)id.Value-1)].CenterRaw-source.World.SeaLevelRaw:null;
+    }
+    private SuefMapVertex PhysicalVertex(StrategicVertexId id)
+    {
+        var source=_geography.Surface.Source;
+        return new(id,_geography.PhysicalGeometry.GetVertex(id).Position){RelativeElevationRaw=
+            source.SharedRelief is { } field?field.VertexElevationRaw[checked((int)id.Value-1)]-source.World.SeaLevelRaw:null};
+    }
 
     internal SuefPlayerCartography(SuefPreparedWorldGeography geography)
     {
@@ -138,7 +156,7 @@ internal sealed class SuefPlayerCartography
                 // These rows are not known/visible to the player. Render
                 // the explicit review flag without fog; never fake scouting.
                 var state=new SuefPlayerTile(id,_geography.Surface.TerrainAt(c.Id),false,false,false);
-                return new SuefMapTile(state,cell.Center,cell.BoundaryVertexIds,_membership[c.Id]);
+                return new SuefMapTile(state,cell.Center,cell.BoundaryVertexIds,_membership[c.Id]){RelativeElevationRaw=CenterElevation(c.Id)};
             }).ToArray();
             var regions=_geography.RegionalTopology.Cells.Select(r=>{
                 var cell=coarse.GetCell(r.Id);
@@ -149,7 +167,7 @@ internal sealed class SuefPlayerCartography
                 .OrderBy(r=>r.Residual.Edge.Value).Select(r=>new SuefMapRiver(new(topology.Parameters,r.Residual.Edge),
                     r.Residual.From,r.Residual.To,r.Residual.FlowRaw,r.Role)).ToArray();
             _reviewGeometry=new(0UL,topology.Parameters,_geography.RegionalTopology.Parameters,
-                Array.AsReadOnly(tiles),Array.AsReadOnly(topology.Vertices.Select(v=>new SuefMapVertex(v.Id,fine.GetVertex(v.Id).Position)).ToArray()),
+                Array.AsReadOnly(tiles),Array.AsReadOnly(topology.Vertices.Select(v=>PhysicalVertex(v.Id)).ToArray()),
                 Array.AsReadOnly(regions),Array.AsReadOnly(_geography.RegionalTopology.Vertices.Select(v=>new SuefMapVertex(v.Id,coarse.GetVertex(v.Id).Position)).ToArray()),
                 Array.AsReadOnly(rivers)){GeographyReview=true};
             _reviewCutoff=riverCutoffRaw;
@@ -173,7 +191,7 @@ internal sealed class SuefPlayerCartography
         var tiles=snapshot.Tiles.Select(t=>{
             var id=t.Tile.FineStrategicCellId;
             var cell=fine.GetCell(id);
-            return new SuefMapTile(t,cell.Center,cell.BoundaryVertexIds,_membership[id]);
+            return new SuefMapTile(t,cell.Center,cell.BoundaryVertexIds,_membership[id]){RelativeElevationRaw=CenterElevation(id)};
         }).ToArray();
         var regions=tiles.SelectMany(t=>t.Regions.Select(r=>(Region:r,Tile:t.State.Tile)))
             .GroupBy(x=>x.Region).OrderBy(g=>g.Key.Value).Select(g=>{
@@ -258,7 +276,7 @@ internal sealed class SuefPlayerCartography
             IEnumerable<StrategicVertexId> ids)=>Array.AsReadOnly(ids.Distinct().OrderBy(id=>id.Value)
                 .Select(id=>new SuefMapVertex(id,geometry.GetVertex(id).Position)).ToArray());
         return new(snapshot.Turn,topology.Parameters,_geography.RegionalTopology.Parameters,
-            Array.AsReadOnly(tiles),Vertices(fine,tiles.SelectMany(t=>t.Boundary)),
+            Array.AsReadOnly(tiles),Array.AsReadOnly(tiles.SelectMany(t=>t.Boundary).Distinct().OrderBy(id=>id.Value).Select(PhysicalVertex).ToArray()),
             Array.AsReadOnly(regions),Vertices(coarse,regions.SelectMany(r=>r.Boundary)),
             Array.AsReadOnly(rivers)) {ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly(),
                 IndustrialAssets=Array.AsReadOnly(industry),Generators=Array.AsReadOnly(generators),ElectricalLines=Array.AsReadOnly(lines),
