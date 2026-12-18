@@ -131,6 +131,13 @@ public static class SuefPhysicalGeographySignature
                 foreach(long h in drainage.VertexLocalRunoffRaw)S(h);
             }
             if(drainage.PrefersDownhill)U(0x444F574E48494C4CUL); // DOWNHILL
+            if(surface.GameplayRiverCutoffRaw is long cutoff)
+            {
+                U(0x52495643414E4F4EUL); // RIVCANON
+                S(cutoff);
+                S(surface.GameplayRivers.Count);
+                foreach(var river in surface.GameplayRivers)U(river.Residual.Edge.Value);
+            }
             if(surface.OverflowAtSpill)
             {
                 U(0x4C414B455350494CUL); // LAKESPIL
