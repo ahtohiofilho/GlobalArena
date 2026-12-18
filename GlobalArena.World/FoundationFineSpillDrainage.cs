@@ -40,9 +40,9 @@ public sealed class FoundationFineSpillDrainage
 
     internal static (FoundationSpillVertexReading[] Vertices, FoundationSpillEdgeReading[] Edges)
         GenerateRaw(StrategicScalarField elevation, StrategicLandWaterMap landWater,
-            StrategicScalarField availability, IReadOnlyList<long>? sampledSills=null, IReadOnlyList<long>? sampledFloors=null)
+            StrategicScalarField availability, IReadOnlyList<long>? sampledSills=null, IReadOnlyList<long>? sampledFloors=null,IReadOnlyList<long>? localRunoff=null)
     {
-        var raw = FoundationFineBoundaryHydrology.GenerateRaw(elevation, landWater, availability);
+        var raw = FoundationFineBoundaryHydrology.GenerateRaw(elevation, landWater, availability,localRunoff);
         var topology = elevation.SurfaceGraph.StrategicTopology;
         int V(StrategicVertexId id) => checked((int)id.Value - 1);
         int E(StrategicEdgeId id) => checked((int)id.Value - 1);
