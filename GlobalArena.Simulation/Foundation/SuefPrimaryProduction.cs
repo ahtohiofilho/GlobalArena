@@ -6,7 +6,11 @@ namespace GlobalArena.Simulation.Foundation;
 
 // Explicit laboratory references, not new gameplay balance or a technology gate.
 internal sealed record SuefPrimaryProductionReferences(ulong CropYieldMicro,
-    ulong WoodYieldMicro,ulong StoneYieldMicro);
+    ulong WoodYieldMicro,ulong StoneYieldMicro)
+{
+    // Opt-in: use local shared field range for agricultural and stone relief.
+    internal bool SampledLocalRelief {get;init;}
+}
 
 // One projection from the actual SUEF surface and fine adjacency. Reuse the
 // established crop/thermal/moisture/stone functions without a legacy world
@@ -60,7 +64,21 @@ internal sealed class SuefPrimaryProduction
                 .Select(id=>checked((int)id.Value-1)).OrderBy(n=>n));
             offsets[i+1]=neighbors.Count;
         }
-        _projection=AgriculturalGeographyProjection.Build(new AgriculturalLogicalGeography(nodes,offsets,neighbors));
+        var logical=new AgriculturalLogicalGeography(nodes,offsets,neighbors);
+        int[]? localRelief=null;
+        if(references.SampledLocalRelief)
+        {
+            var field=surface.Source.SharedRelief??throw new ArgumentException("Sampled production requires shared physical relief.");
+            if(field.Tiles.Count!=nodes.Length)throw new InvalidOperationException("Incomplete local relief field.");
+            localRelief=field.Tiles.Select((t,i)=>
+            {
+                if(t.Id!=world.PhysicalTopology.Cells[i].Id||t.CenterRaw!=nodes[i].ElevationRaw)
+                    throw new InvalidOperationException("Local relief is not bound to production geography.");
+                // Sampled vertical range within the tile, not angular slope.
+                return checked((int)Math.Min(AgriculturalSuitability.Scale,t.ReliefRaw));
+            }).ToArray();
+        }
+        _projection=AgriculturalGeographyProjection.Build(logical,localRelief);
     }
 
     internal void Require(WorldState state,FoundationActivityCommodityDemandPolicy demand)
