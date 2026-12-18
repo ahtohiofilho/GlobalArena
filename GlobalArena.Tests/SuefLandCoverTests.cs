@@ -23,19 +23,15 @@ public sealed class SuefLandCoverTests
 
     [Theory]
     [InlineData(0,0)]
-    [InlineData(199_999,0)]
-    [InlineData(200_000,1)]
-    [InlineData(400_000,1)]
-    [InlineData(599_999,1)]
-    [InlineData(600_000,2)]
-    [InlineData(679_999,2)]
-    [InlineData(680_000,3)]
-    [InlineData(759_999,3)]
-    [InlineData(760_000,4)]
-    [InlineData(800_000,4)]
-    [InlineData(899_999,4)]
-    [InlineData(900_000,5)]
-    [InlineData(1_000_000,5)]
+    [InlineData(249_999,0)]
+    [InlineData(250_000,1)]
+    [InlineData(499_999,1)]
+    [InlineData(500_000,1)]
+    [InlineData(749_999,1)]
+    [InlineData(750_000,3)]
+    [InlineData(999_999,3)]
+    [InlineData(1_000_000,3)]
+    [InlineData(1_250_000,3)]
     public void NaturalWoodPotentialDeterminesExactRepresentativeTreeCount(int potential,int expected)
     {
         var cover=new SuefLandCoverReading(750_000,potential,0);
@@ -47,16 +43,15 @@ public sealed class SuefLandCoverTests
 
     [Theory]
     [InlineData(0,0)]
-    [InlineData(200_000,100_000)]
-    [InlineData(599_999,299_999)]
-    [InlineData(600_000,300_000)]
-    [InlineData(600_001,300_002)]
-    [InlineData(700_000,550_000)]
-    [InlineData(799_999,799_997)]
-    [InlineData(800_000,800_000)]
-    [InlineData(800_001,800_001)]
+    [InlineData(250_000,0)]
+    [InlineData(499_999,0)]
+    [InlineData(500_000,0)]
+    [InlineData(500_001,2)]
+    [InlineData(749_999,499_998)]
+    [InlineData(750_000,500_000)]
     [InlineData(1_000_000,1_000_000)]
-    public void CanopyResponsePreservesSparseGreenLandAndSteeperWetTransition(int potential,int expected)
+    [InlineData(1_250_000,1_000_000)]
+    public void CanopyShadeIsContinuousAndIndependentOfTreeCount(int potential,int expected)
     {
         var cover=new SuefLandCoverReading(500_000,potential,0);
         Assert.Equal(expected,cover.CanopyMicro);
@@ -92,7 +87,8 @@ public sealed class SuefLandCoverTests
         var normal=game.Player.Map(1_000_000);
         var review=game.Player.ReviewGeography(1_000_000,normal);
         int highland=0,forestedHighland=0,mountain=0,forestedMountain=0;
-        long oldTrees=0,linearTrees=0,newTrees=0;
+        long oldTrees=0,linearTrees=0,previousTrees=0,newTrees=0;
+        var bandHistogram=new int[4];
         var treeHistogram=new int[6];
         var normalById=normal.Tiles.ToDictionary(t=>t.State.Tile);
         foreach(var tile in review.Tiles)
@@ -107,7 +103,11 @@ public sealed class SuefLandCoverTests
                 Assert.Equal((SuefLandCoverReading?)cover,tile.LandCover);
                 treeHistogram[cover.RepresentativeTrees]++;
                 newTrees+=cover.RepresentativeTrees;
-                linearTrees+=((long)cover.ForestMicro*SuefLandCoverReading.ReferenceTrees+500_000)/1_000_000;
+                linearTrees+=((long)cover.ForestMicro*5+500_000)/1_000_000;
+                int p=cover.ForestMicro;
+                int previousCanopy=p<=600_000?p/2:p<=800_000?300_000+(p-600_000)*5/2:p;
+                previousTrees+=((long)previousCanopy*5+500_000)/1_000_000;
+                bandHistogram[Math.Min(3,p/250_000)]++;
                 Assert.Equal(cover.RepresentativeTrees,Enumerable.Range(0,tile.Boundary.Count)
                     .Count(i=>cover.HasTreeSector(id.Value,i,tile.Boundary.Count)));
                 oldTrees+=Enumerable.Range(0,tile.Boundary.Count).Count(i=>
@@ -123,11 +123,13 @@ public sealed class SuefLandCoverTests
             if(normalById.TryGetValue(tile.State.Tile,out var known))Assert.Equal(known.LandCover,tile.LandCover);
         }
         Assert.True(newTrees<=linearTrees);
+        Assert.Equal((long)bandHistogram[1]+bandHistogram[2]+3L*bandHistogram[3],newTrees);
+        Assert.Equal(0,treeHistogram[2]+treeHistogram[4]+treeHistogram[5]);
         Assert.True(highland>0);
         Assert.True(forestedHighland>0);
         Assert.Equal(surface.GameplayRivers.Select(r=>r.Residual.Edge),review.Rivers.Select(r=>r.Edge.FineStrategicEdgeId));
         Assert.Equal(seed==20261013UL?2948:1839,review.Rivers.Count);
         Assert.Equal(normal.Tiles.Select(t=>t.State.Tile),game.Player.Map(1_000_000).Tiles.Select(t=>t.State.Tile));
-        Console.WriteLine(FormattableString.Invariant($"GA_LANDCOVER seed={seed} highland={highland} highland_cover_ge_half={forestedHighland} mountain={mountain} mountain_cover_ge_half={forestedMountain} rivers={review.Rivers.Count} old_tree_sites={oldTrees} linear_tree_sites={linearTrees} new_tree_sites={newTrees} count0={treeHistogram[0]} count1={treeHistogram[1]} count2={treeHistogram[2]} count3={treeHistogram[3]} count4={treeHistogram[4]} count5={treeHistogram[5]}"));
+        Console.WriteLine(FormattableString.Invariant($"GA_LANDCOVER seed={seed} highland={highland} highland_cover_ge_half={forestedHighland} mountain={mountain} mountain_cover_ge_half={forestedMountain} rivers={review.Rivers.Count} old_tree_sites={oldTrees} linear_tree_sites={linearTrees} previous_tree_sites={previousTrees} new_tree_sites={newTrees} arid={bandHistogram[0]} semiarid={bandHistogram[1]} fertile={bandHistogram[2]} humid={bandHistogram[3]} count0={treeHistogram[0]} count1={treeHistogram[1]} count2={treeHistogram[2]} count3={treeHistogram[3]} count4={treeHistogram[4]} count5={treeHistogram[5]}"));
     }
 }
