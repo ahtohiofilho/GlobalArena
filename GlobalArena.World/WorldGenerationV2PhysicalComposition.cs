@@ -32,11 +32,18 @@ public sealed class WorldGenerationV2PhysicalComposition
     }
 
     public static WorldGenerationV2PhysicalComposition Generate(StrategicSphericalGeometry geometry, ulong seed, int landTargetPercent = 35, bool volcanicGeography = false)
+        => GenerateCore(geometry, seed, landTargetPercent, volcanicGeography, 0.5, 2.0, 3.0);
+
+    // Detached comparison entry, never selected by the canonical recipe.
+    internal static WorldGenerationV2PhysicalComposition GenerateForAudit(StrategicSphericalGeometry geometry, ulong seed, int landTargetPercent, bool volcanicGeography, double macroWeight, double mediumWeight, double microWeight)
+        => GenerateCore(geometry, seed, landTargetPercent, volcanicGeography, macroWeight, mediumWeight, microWeight);
+
+    private static WorldGenerationV2PhysicalComposition GenerateCore(StrategicSphericalGeometry geometry, ulong seed, int landTargetPercent, bool volcanicGeography, double macroWeight, double mediumWeight, double microWeight)
     {
         ArgumentNullException.ThrowIfNull(geometry);
         if (landTargetPercent < 25 || landTargetPercent > 45 || landTargetPercent % 5 != 0)
             throw new ArgumentOutOfRangeException(nameof(landTargetPercent));
-        var elevation = TacticalIndependentScaleGenerator.GenerateWeighted(geometry, seed, 0.5, 2.0, 3.0);
+        var elevation = TacticalIndependentScaleGenerator.GenerateWeighted(geometry, seed, macroWeight, mediumWeight, microWeight);
         var volcanism=volcanicGeography?FoundationPlanetaryVolcanism.Generate(seed).Project(geometry):null;
         if(volcanism is not null)elevation=volcanism.Compose(elevation);
         var moisture = ExperimentalRandomMoisturePatchGenerator.Generate(geometry, seed);

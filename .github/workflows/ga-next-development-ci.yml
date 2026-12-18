@@ -79,6 +79,7 @@ jobs:
           else:
               root = ET.parse(path).getroot()
               rows = set()
+              continuous_geography = set()
               workload = set()
               river_calibration = set()
               suef_calibration = set()
@@ -123,6 +124,8 @@ jobs:
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
+                          if line.strip().startswith('GA_WG09A '):
+                              continuous_geography.add(line.strip())
                           if line.strip().startswith('CONS03 '):
                               print(line.strip())
                           if line.strip().startswith(('R246D1 ', 'R246D2 ', 'R246D3 ', 'R247A ', 'R247B ', 'R247C ', 'R247D ', 'R247E ', 'R247F ', 'R247G ', 'R247H ', 'R247I ', 'R247J ', 'R247K ', 'R247L ', 'R247M ', 'R247N ', 'R247O ', 'R247P ', 'R247Q ', 'R247R ', 'R247S ', 'R247T ', 'R247U ', 'R247W ', 'R247X ', 'R247Y ')):
@@ -222,6 +225,10 @@ jobs:
                   print(row)
               print(f'J6B1 telemetry rows={len(suef_calibration)}')
               selected = os.environ.get('GA_TEST_FILTER', '')
+              for row in sorted(continuous_geography):
+                  print(row)
+              if 'SuefContinuousGeographyAuditTests' in selected and len(continuous_geography) != 6:
+                  raise SystemExit('WORLDGEN-09A expected six seed/weight diagnostic rows')
               if '.SuefCandidateSeedCalibrationDiagnosticsTests.' in selected and len(suef_calibration) != 146:
                   raise SystemExit('J6B1 expected 2 world + 14 founder + 16 turn + 112 owner + 2 complete rows')
               for row in sorted(suef_founders):
