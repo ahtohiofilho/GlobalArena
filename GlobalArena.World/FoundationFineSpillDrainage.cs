@@ -40,7 +40,7 @@ public sealed class FoundationFineSpillDrainage
 
     internal static (FoundationSpillVertexReading[] Vertices, FoundationSpillEdgeReading[] Edges)
         GenerateRaw(StrategicScalarField elevation, StrategicLandWaterMap landWater,
-            StrategicScalarField availability, IReadOnlyList<long>? sampledSills=null, IReadOnlyList<long>? sampledFloors=null,IReadOnlyList<long>? localRunoff=null)
+            StrategicScalarField availability, IReadOnlyList<long>? sampledSills=null, IReadOnlyList<long>? sampledFloors=null,IReadOnlyList<long>? localRunoff=null,bool preferDownhill=false)
     {
         var raw = FoundationFineBoundaryHydrology.GenerateRaw(elevation, landWater, availability,localRunoff);
         var topology = elevation.SurfaceGraph.StrategicTopology;
@@ -107,6 +107,35 @@ public sealed class FoundationFineSpillDrainage
         }
         if (raw.Vertices.Any(v => v.Kind != FoundationBoundaryHydrologyVertexKind.Marine && rank[V(v.Vertex)] < 0))
             throw new InvalidOperationException("Boundary basin has no coastal spill path.");
+        if(preferDownhill)
+        {
+            if(sampledFloors is null||sampledSills is null)throw new ArgumentException("Downhill comparison requires actual shared boundary samples.");
+            // Escape levels are already fixed. Among previously settled
+            // admissible exits choose the largest physical descent per radian.
+            // No new spill barrier, artificial cut, or cycle is permitted.
+            var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
+            foreach(int i in order)
+            {
+                if(parent[i]<0)continue;
+                double best=double.NegativeInfinity;
+                int selected=parent[i],selectedEdge=parentEdge[i];
+                var p=geometry.Vertices[i].Position;
+                foreach(var id in topology.Vertices[i].IncidentEdgeIds)
+                {
+                    int e=E(id);
+                    if(!eligible[e]||sill[e]>levels[i])continue;
+                    int target=V(topology.Edges[e].IncidentVertexIds.Single(v=>v!=topology.Vertices[i].Id));
+                    if(rank[target]<0||rank[target]>=rank[i]||levels[target]>levels[i])continue;
+                    var q=geometry.Vertices[target].Position;
+                    double angle=Math.Acos(Math.Clamp(p.X*q.X+p.Y*q.Y+p.Z*q.Z,-1.0,1.0));
+                    // Coast uses the existing sea-level terminal floor.
+                    double descent=(floor[i]-floor[target])/angle;
+                    if(descent>best||(descent==best&&e<selectedEdge))
+                    {best=descent;selected=target;selectedEdge=e;}
+                }
+                parent[i]=selected;parentEdge[i]=selectedEdge;
+            }
+        }
         var accumulation = raw.Vertices.Select(v => v.LocalRunoffRaw).ToArray();
         var flows = new List<FoundationSpillEdgeReading>();
         for (int j = order.Count - 1; j >= 0; j--)
