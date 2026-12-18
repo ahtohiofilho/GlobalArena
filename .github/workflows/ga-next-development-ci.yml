@@ -239,8 +239,8 @@ jobs:
                   print(row)
               for row in sorted(hydrology_audit):
                   print(row)
-              if 'SuefHydrologyContinuousFieldAuditTests' in selected and len(hydrology_audit) != 20:
-                  raise SystemExit('WORLDGEN-09D3 expected twenty matched hydrology diagnostic rows')
+              if 'SuefHydrologyContinuousFieldAuditTests' in selected and len(hydrology_audit) != 24:
+                  raise SystemExit('WORLDGEN-10B expected twenty-four matched hydrology diagnostic rows')
               for row in sorted(physical_relief):
                   print(row)
               if 'SuefPhysicalReliefProjectionTests' in selected and len(physical_relief) != 2:
