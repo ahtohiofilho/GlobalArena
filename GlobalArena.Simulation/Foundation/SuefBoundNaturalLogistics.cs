@@ -203,8 +203,9 @@ internal sealed class SuefBoundNaturalLogistics
         _admission=new(surface,policy.SeaRate);
         if (_admission.LandTopology.Identity!=geography.PhysicalIdentity)
             throw new InvalidOperationException("Prepared logistics geography mismatch.");
-        var flows=surface.Edges.ToDictionary(e=>e.Residual.Edge,e=>e.Residual.FlowRaw);
-        var rivers=surface.Edges.Where(e=>e.IsRiver && e.Residual.FlowRaw>0L)
+        var flows=(surface.GameplayRiverCutoffRaw.HasValue?surface.GameplayRivers:surface.Edges)
+            .ToDictionary(e=>e.Residual.Edge,e=>e.Residual.FlowRaw);
+        var rivers=surface.GameplayRivers
             .Select(e=>e.Residual.Edge).ToHashSet();
         var rows=new List<PhysicalTransportEdgeRuntimeRecord>();
         foreach(var edge in topology.Edges)
