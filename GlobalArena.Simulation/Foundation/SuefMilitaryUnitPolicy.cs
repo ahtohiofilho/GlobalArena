@@ -254,12 +254,24 @@ internal sealed class SuefMilitaryUnitPolicy
         }).ToArray());
     }
 
+    internal ulong GroundDurationMicro(PhysicalTacticalEdgeId edge,int legacyEffort,uint speed,ulong capital,
+        SuefBoundNaturalLogistics? provider)
+    {
+        if(Environment?.PhysicalGroundEffort==true)
+        {
+            if(provider is null||!ReferenceEquals(provider.MilitaryUnits,this))
+                throw new InvalidOperationException("Physical movement requires its bound natural provider.");
+            return Environment.PhysicalDurationMicro(provider.MilitaryPhysicalEffortMicro(edge),speed,capital);
+        }
+        return Environment?.DurationMicro(legacyEffort,speed,capital)??new SuefPhysicalCalendarPolicy(speed).DurationMicro(legacyEffort);
+    }
+
     // Each order is one completed crossing during the opening cycle.
     // Transit stays attributed to the origin, as in the civilian calendar;
     // integer remainder goes to the arrival tile, conserving every basket.
     internal IReadOnlyList<SuefMilitaryUnitDemand> Move(Session fork,WorldState opening,
         IReadOnlyList<SuefMilitaryMoveOrder> orders,out IReadOnlyList<SuefMilitaryMovementContact> contacts,
-        out IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances)
+        out IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances,SuefBoundNaturalLogistics? provider=null)
     {
         contacts=Array.Empty<SuefMilitaryMovementContact>();
         deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
@@ -272,10 +284,10 @@ internal sealed class SuefMilitaryUnitPolicy
         // or many legs. Amphibious transition batches retain their explicit
         // single-hop contract until their temporal admission is consolidated.
         if(UnifiedTemporalMovement && (multi || !HasAmphibiousTransition(fork,opening,orders)))
-            return MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances);
+            return MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider);
         if(MultiStepGround && multi)
-            return TemporalGroundContacts?MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances):
-                MoveUnopposedGroundItinerary(fork,opening,orders);
+            return TemporalGroundContacts?MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider):
+                MoveUnopposedGroundItinerary(fork,opening,orders,provider);
         if(orders.Select(o=>o.Unit).Distinct().Count()!=orders.Count ||
             (!SimultaneousGroundMovement && GroundCapacity==1 && orders.Select(o=>o.Target).Distinct().Count()!=orders.Count))
             throw new ArgumentException("Require one move per unit and distinct targets.");
@@ -348,7 +360,7 @@ internal sealed class SuefMilitaryUnitPolicy
                         knownEdges.Add(o.Owner,crossings);
                     }
                     var edge=crossings[(o.Origin,o.Target)];
-                    duration=environment.DurationMicro(step.Effort,speed,capital.GetValueOrDefault(new(o.Owner,null,edge,null)));
+                    duration=GroundDurationMicro(edge,step.Effort,speed,capital.GetValueOrDefault(new(o.Owner,null,edge,null)),provider);
                 }
                 else duration=new SuefPhysicalCalendarPolicy(speed).DurationMicro(step.Effort);
                 if(duration>1_000_000UL)throw new InvalidOperationException("Cross-cycle military travel not yet admitted.");
@@ -408,7 +420,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     private IReadOnlyList<SuefMilitaryUnitDemand> MoveTemporalGroundItineraries(Session fork,WorldState opening,
         IReadOnlyList<SuefMilitaryMoveOrder> orders,out IReadOnlyList<SuefMilitaryMovementContact> contacts,
-        out IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances)
+        out IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances,SuefBoundNaturalLogistics? provider)
     {
         deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
         var units=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToDictionary(u=>u.Id);
@@ -451,8 +463,8 @@ internal sealed class SuefMilitaryUnitPolicy
                 {
                     if(!known!.TryGetValue((at,order.Target),out var edge))
                         throw new InvalidOperationException("Require known land crossing; domain transitions remain separate.");
-                    int effort=fork.KnownMilitaryGroundEffort(unit.Owner,at,order.Target);
-                    duration=Environment!.DurationMicro(effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)));
+                    int effort=Environment!.PhysicalGroundEffort?1:fork.KnownMilitaryGroundEffort(unit.Owner,at,order.Target);
+                    duration=GroundDurationMicro(edge,effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)),provider);
                 }
                 if(duration>SuefMilitaryPresenceCalendar.Whole-elapsed)
                     throw new InvalidOperationException("Military itinerary exceeds the turn; partial crossings are not yet admitted.");
@@ -498,7 +510,7 @@ internal sealed class SuefMilitaryUnitPolicy
     // the existing private turn fork; the accepted opening is never edited.
     // The future contact scheduler will replace this conservative admission.
     private IReadOnlyList<SuefMilitaryUnitDemand> MoveUnopposedGroundItinerary(Session fork,WorldState opening,
-        IReadOnlyList<SuefMilitaryMoveOrder> orders)
+        IReadOnlyList<SuefMilitaryMoveOrder> orders,SuefBoundNaturalLogistics? provider)
     {
         if(orders.Select(o=>o.Unit).Distinct().Count()!=1)
             throw new InvalidOperationException("Interacting multi-unit itineraries await temporal contact resolution.");
@@ -523,7 +535,7 @@ internal sealed class SuefMilitaryUnitPolicy
                 unit.Owner,unit.Family,GroundCapacity))
                 throw new InvalidOperationException("Contested or saturated itinerary awaits temporal contact resolution.");
             var step=fork.PreviewVerifiedMilitaryMove(unit.Owner,unit.Id,order.Origin,order.Target);
-            ulong duration=Environment!.DurationMicro(step.Effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)));
+            ulong duration=GroundDurationMicro(edge,step.Effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)),provider);
             if(duration>SuefMilitaryPresenceCalendar.Whole-elapsed)
                 throw new InvalidOperationException("Military itinerary exceeds the turn; partial crossings are not yet admitted.");
             elapsed+=duration;

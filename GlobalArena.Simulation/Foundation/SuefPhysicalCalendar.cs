@@ -154,7 +154,7 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
         if(militaryMoves is {Count:>0})
             militaryDemand=(fundingProvider?.MilitaryUnits??throw new InvalidOperationException("Military movement disabled."))
-                .Move(fork,beginning,militaryMoves,out militaryContacts,out deferredAdvances);
+                .Move(fork,beginning,militaryMoves,out militaryContacts,out deferredAdvances,fundingProvider);
         if(fundingProvider?.MilitaryUnits is {RetainTemporaryTransport:true} transport)
         {
             var interceptors=beginning.Warfare.Units.Where(u=>u.IsActiveSuefUnit && u.IsSurfaceWarship &&

@@ -15,7 +15,7 @@ internal enum SuefMilitaryCandidateType : uint
 
 internal static class SuefMilitaryCandidateCatalogue
 {
-    internal static SuefMilitaryUnitPolicy Create()
+    internal static SuefMilitaryUnitPolicy Create(bool physicalGroundEffort=false)
     {
         const SuefMilitaryDomain land=SuefMilitaryDomain.Land,sea=SuefMilitaryDomain.SurfaceNaval,
             air=SuefMilitaryDomain.Air,sub=SuefMilitaryDomain.Submarine;
@@ -69,7 +69,7 @@ internal static class SuefMilitaryCandidateCatalogue
                 new SuefTerrainProtection(SuefTerrainKind.ForestPlain,1_250_000U),
                 new SuefTerrainProtection(SuefTerrainKind.ForestHill,1_500_000U),
                 new SuefTerrainProtection(SuefTerrainKind.RockyMountain,1_750_000U),
-                new SuefTerrainProtection(SuefTerrainKind.FrozenMountain,1_750_000U)},1_000_000UL,0U,continuousGroundCapital:true),
+                new SuefTerrainProtection(SuefTerrainKind.FrozenMountain,1_750_000U)},1_000_000UL,0U,continuousGroundCapital:true,physicalGroundEffort:physicalGroundEffort),
             advanceAfterVictory:true,coastalTransport:new SuefMilitaryCoastalTransportPolicy(100_000UL,250_000U),
             persistentEmbarkation:true,surfaceNavalEnabled:true,submarineEnabled:true,airEnabled:true,
             detection:new SuefMilitaryDetectionPolicy(new[]{(uint)SuefMilitaryCandidateType.Escort,
