@@ -234,13 +234,13 @@ public partial class SuefLab
             var local=flat.Tiles.Where(t=>Mathf.Abs(t.Center.X-flat.Origin.X)<=span.X &&
                 Mathf.Abs(t.Center.Y-flat.Origin.Y)<=span.Y).ToArray();
             var needed=local.SelectMany(t=>t.Tile.Boundary).ToHashSet();
-            var incident=new Dictionary<StrategicVertexId,List<SuefPlayerTile>>();
+            var incident=new Dictionary<StrategicVertexId,List<SuefMapTile>>();
             foreach(var row in flat.Tiles)
                 foreach(var id in row.Tile.Boundary)
                     if(needed.Contains(id))
                     {
                         if(!incident.TryGetValue(id,out var list))incident[id]=list=new();
-                        list.Add(row.Tile.State);
+                        list.Add(row.Tile);
                     }
             var positions=new Dictionary<StrategicVertexId,Vector3>();
             // Canonical unit-sphere positions are independent of camera,
@@ -263,8 +263,12 @@ public partial class SuefLab
             var colors=new Dictionary<(StrategicVertexId,bool,bool),Color>();
             foreach(var id in needed)
             {
-                var rows=incident[id];
-                float height=rows.Any(t=>Water(t.Terrain))?0:physicalHeights is not null&&physicalHeights.TryGetValue(id,out float rawHeight)?rawHeight:rows.Average(t=>Height(t.Terrain));
+                var rows=incident[id].Select(t=>t.State).ToArray();
+                // Use only disclosed water neighbors. If differing water
+                // bodies touch a corner, the lowest level is the temporary
+                // common seam; each water tile retains its own center level.
+                var wet=incident[id].Where(t=>Water(t.State.Terrain)).ToArray();
+                float height=wet.Length>0?(float)(wet.Min(t=>t.RelativeWaterLevelRaw??0.0)/1_000_000.0):physicalHeights is not null&&physicalHeights.TryGetValue(id,out float rawHeight)?rawHeight:rows.Average(t=>Height(t.Terrain));
                 positions[id]=Position(flat.Vertices[id],height);
                 // Preserve shoreline and the remembered/visible distinction.
                 foreach(var group in rows.GroupBy(t=>(Water(t.Terrain),Visible(t))))
@@ -282,7 +286,7 @@ public partial class SuefLab
             foreach(var row in local)
             {
                 var t=row.Tile.State;
-                float centerHeight=Water(t.Terrain)?0:row.Tile.RelativeElevationRaw is long raw?Math.Max(0L,raw)/1_000_000f:Height(t.Terrain);
+                float centerHeight=Water(t.Terrain)?(float)((row.Tile.RelativeWaterLevelRaw??0.0)/1_000_000.0):row.Tile.RelativeElevationRaw is long raw?Math.Max(0L,raw)/1_000_000f:Height(t.Terrain);
                 var top=Position(row.Center,centerHeight);
                 var textureTop=V(row.Tile.Center)*textureScale;
                 var tint=ReliefTileColor(t);
