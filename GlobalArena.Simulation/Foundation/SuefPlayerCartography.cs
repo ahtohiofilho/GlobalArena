@@ -15,6 +15,8 @@ internal sealed record SuefMapTile(SuefPlayerTile State,SphericalPoint3 Center,
     IReadOnlyList<StrategicVertexId> Boundary,IReadOnlyList<StrategicCellId> Regions)
 {
     internal long? RelativeElevationRaw {get;init;}
+    // Actual candidate water level, relative to sea. Null for land or legacy relief.
+    internal double? RelativeWaterLevelRaw {get;init;}
 }
 internal sealed record SuefMapRegion(StrategicCellId Id,SphericalPoint3 Center,
     IReadOnlyList<StrategicVertexId> Boundary,IReadOnlyList<PhysicalTacticalTileId> DisclosedTiles);
@@ -63,11 +65,18 @@ internal sealed class SuefPlayerCartography
     private readonly SuefPreparedWorldGeography _geography;
     private readonly Dictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> _membership;
     private readonly Dictionary<StrategicEdgeId,SuefIntegratedRiverReading> _rivers;
+    private readonly Dictionary<StrategicCellId,double> _retainedWaterLevels;
 
     private long? CenterElevation(StrategicCellId id)
     {
         var source=_geography.Surface.Source;
         return source.SharedRelief is { } field?field.Tiles[checked((int)id.Value-1)].CenterRaw-source.World.SeaLevelRaw:null;
+    }
+    private double? WaterLevel(StrategicCellId id)
+    {
+        if(_geography.Surface.Source.SharedRelief is null)return null;
+        if(_retainedWaterLevels.TryGetValue(id,out double level))return level;
+        return SuefRetentionTopologyAudit.IsLake(_geography.Surface.TerrainAt(id))?0.0:null;
     }
     private SuefMapVertex PhysicalVertex(StrategicVertexId id)
     {
@@ -83,6 +92,12 @@ internal sealed class SuefPlayerCartography
             .GroupBy(x=>x.Tile).ToDictionary(g=>g.Key,g=>
                 (IReadOnlyList<StrategicCellId>)Array.AsReadOnly(g.Select(x=>x.Region)
                     .OrderBy(r=>r.Value).ToArray()));
+        var world=geography.Surface.Source.World;
+        _retainedWaterLevels=geography.Surface.Geometry.Geometry
+            .Where(g=>SuefRetentionTopologyAudit.IsLake(g.RefinedTerrain))
+            .ToDictionary(g=>g.Previous.Tile.FineStrategicCellId,g=>
+                world.Tiles[checked((int)g.Previous.Tile.FineStrategicCellId.Value-1)].ElevationRaw
+                -world.SeaLevelRaw+g.Previous.CandidateDepthSumRaw/2.0);
         _rivers=geography.Surface.Edges.Where(e=>e.IsRiver && e.Residual.FlowRaw>0L)
             .ToDictionary(e=>e.Residual.Edge);
     }
@@ -156,7 +171,7 @@ internal sealed class SuefPlayerCartography
                 // These rows are not known/visible to the player. Render
                 // the explicit review flag without fog; never fake scouting.
                 var state=new SuefPlayerTile(id,_geography.Surface.TerrainAt(c.Id),false,false,false);
-                return new SuefMapTile(state,cell.Center,cell.BoundaryVertexIds,_membership[c.Id]){RelativeElevationRaw=CenterElevation(c.Id)};
+                return new SuefMapTile(state,cell.Center,cell.BoundaryVertexIds,_membership[c.Id]){RelativeElevationRaw=CenterElevation(c.Id),RelativeWaterLevelRaw=WaterLevel(c.Id)};
             }).ToArray();
             var regions=_geography.RegionalTopology.Cells.Select(r=>{
                 var cell=coarse.GetCell(r.Id);
@@ -191,7 +206,7 @@ internal sealed class SuefPlayerCartography
         var tiles=snapshot.Tiles.Select(t=>{
             var id=t.Tile.FineStrategicCellId;
             var cell=fine.GetCell(id);
-            return new SuefMapTile(t,cell.Center,cell.BoundaryVertexIds,_membership[id]){RelativeElevationRaw=CenterElevation(id)};
+            return new SuefMapTile(t,cell.Center,cell.BoundaryVertexIds,_membership[id]){RelativeElevationRaw=CenterElevation(id),RelativeWaterLevelRaw=WaterLevel(id)};
         }).ToArray();
         var regions=tiles.SelectMany(t=>t.Regions.Select(r=>(Region:r,Tile:t.State.Tile)))
             .GroupBy(x=>x.Region).OrderBy(g=>g.Key.Value).Select(g=>{
