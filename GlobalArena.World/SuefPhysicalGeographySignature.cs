@@ -15,6 +15,7 @@ public static class SuefPhysicalGeographySignature
 {
     public const int CurrentFormatVersion = 1;
     public const int VolcanicFormatVersion = 2;
+    public const int ContinuousFormatVersion = 3;
 
     /// <summary>Compute once per immutable physical surface. Do not call
     /// per seller, route or economic close. Regional membership, dynamic
@@ -36,7 +37,8 @@ public static class SuefPhysicalGeographySignature
         void S(long value) => U(unchecked((ulong)value));
         // Distinct domain from every existing worldgen/runtime format.
         U(0x5355454650485931UL); // SUEFPHY1
-        int version=world.Volcanism is null?CurrentFormatVersion:VolcanicFormatVersion;
+        int version=drainage.UsesSampledBoundaries?ContinuousFormatVersion:
+            world.Volcanism is null?CurrentFormatVersion:VolcanicFormatVersion;
         U((ulong)version);
         U(world.Seed);
         S(topology.Parameters.M); S(topology.Parameters.N);
@@ -115,6 +117,15 @@ public static class SuefPhysicalGeographySignature
             S(volcanic.UpliftRaw.Count);
             for(int i=0;i<volcanic.UpliftRaw.Count;i++)
             {S(volcanic.UpliftRaw[i]);S(volcanic.DepressionRaw[i]);S(volcanic.GeothermalMicro[i]);}
+        }
+        if(drainage.SharedRelief is { } shared)
+        {
+            U(0x434F4E5447454F31UL); // CONTGEO1
+            U((ulong)drainage.ThermalProfile);
+            foreach(long h in drainage.TileLiquidRunoffRaw)S(h);
+            foreach(long h in shared.VertexElevationRaw)S(h);
+            foreach(var e in shared.Boundaries)
+            {U(e.Id.Value);S(e.MinimumSampleRaw);S(e.MaximumSampleRaw);S(e.Quarter.HeightRaw);S(e.Midpoint.HeightRaw);S(e.ThreeQuarter.HeightRaw);}
         }
         string digest = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
         return new(version, digest, topology.Parameters, world.Seed, world.Tiles.Count);
