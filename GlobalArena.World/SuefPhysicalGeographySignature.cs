@@ -130,6 +130,7 @@ public static class SuefPhysicalGeographySignature
                 U(0x4752414452554E31UL); // GRADRUN1
                 foreach(long h in drainage.VertexLocalRunoffRaw)S(h);
             }
+            if(drainage.PrefersDownhill)U(0x444F574E48494C4CUL); // DOWNHILL
             foreach(long h in shared.VertexElevationRaw)S(h);
             foreach(var e in shared.Boundaries)
             {U(e.Id.Value);S(e.MinimumSampleRaw);S(e.MaximumSampleRaw);S(e.Quarter.HeightRaw);S(e.Midpoint.HeightRaw);S(e.ThreeQuarter.HeightRaw);}

@@ -44,9 +44,9 @@ public sealed class FoundationFineSpillBasinDrainage
     internal static (FoundationSpillBasinComponent[] Basins, FoundationSpillEdgeReading[] Edges,
         long CoastalRunoff, IReadOnlyDictionary<StrategicVertexId, long> SpillLevels)
         GenerateRaw(StrategicScalarField elevation, StrategicLandWaterMap landWater,
-            StrategicScalarField availability, IReadOnlyList<long>? sampledSills=null, IReadOnlyList<long>? sampledFloors=null,IReadOnlyList<long>? localRunoff=null)
+            StrategicScalarField availability, IReadOnlyList<long>? sampledSills=null, IReadOnlyList<long>? sampledFloors=null,IReadOnlyList<long>? localRunoff=null,bool preferDownhill=false)
     {
-        var spill = FoundationFineSpillDrainage.GenerateRaw(elevation, landWater, availability, sampledSills, sampledFloors,localRunoff);
+        var spill = FoundationFineSpillDrainage.GenerateRaw(elevation, landWater, availability, sampledSills, sampledFloors,localRunoff,preferDownhill);
         var topology = elevation.SurfaceGraph.StrategicTopology;
         int V(StrategicVertexId id) => checked((int)id.Value - 1);
         int E(StrategicEdgeId id) => checked((int)id.Value - 1);
