@@ -15,6 +15,19 @@ public sealed class SuefPhysicalCalibrationTests
         Assert.Equal(sea+6_300_000,SuefHistoricalTerrainAudit.CalibrateLandHeight(sea+3_500_000,sea));
     }
 
+    [Fact]
+    public void ThermalResponseRecoversIntegerCoordinateWithoutDoubleRounding()
+    {
+        foreach(long sea in new[]{-200_000L,0L,240_000L})
+        foreach(long start in new[]{0L,100_000L,1_000_000L,3_500_000L})
+        for(long i=0;i<45;i++)
+        {
+            long original=sea+start+i;
+            long calibrated=SuefHistoricalTerrainAudit.CalibrateLandHeight(original,sea);
+            Assert.Equal((double)original,ExperimentalGeographicTemperatureGenerator.ThermalElevationRaw(calibrated,sea));
+        }
+    }
+
     [Theory]
     [InlineData(-200_000L)]
     [InlineData(0L)]
@@ -31,7 +44,7 @@ public sealed class SuefPhysicalCalibrationTests
                 long height=SuefHistoricalTerrainAudit.CalibrateLandHeight(original,sea);
                 long control=ExperimentalIceTemperatureComposer.ComputeRaw(latitude,original,moisture,true);
                 long actual=ExperimentalIceTemperatureComposer.ComputeRaw(latitude,height,moisture,true,sea);
-                Assert.InRange(actual-control,-1L,1L);
+                Assert.Equal(control,actual);
                 // The historical bathymetry term is not a monotone land
                 // cooling law below raw zero; only assert monotonicity on
                 // positive absolute elevations, where altitude cooling applies.
@@ -83,7 +96,7 @@ public sealed class SuefPhysicalCalibrationTests
             Assert.Equal(F(p.Tiles[i].MaximumSampleRaw),q.Tiles[i].MaximumSampleRaw);
             Assert.Equal(x.MoistureRaw,y.MoistureRaw);
             // Fixed 5/9 thermal response, with rounding of the 9/5 physical height.
-            Assert.InRange(y.TemperatureRaw-x.TemperatureRaw,-1L,1L);
+            Assert.Equal(x.TemperatureRaw,y.TemperatureRaw);
             Assert.Equal(x.ElevationRaw>sea,y.ElevationRaw>sea);
             if(x.ElevationRaw>sea)
             {
@@ -94,7 +107,7 @@ public sealed class SuefPhysicalCalibrationTests
             if(x.ElevationRaw!=y.ElevationRaw)changed++;
         }
         Assert.True(land>0&&changed>0);
-        Assert.InRange(coldAfter-coldBefore,-2,2);
+        Assert.Equal(coldBefore,coldAfter);
         Assert.Equal(p.VertexElevationRaw.Select(F),q.VertexElevationRaw);
         var topology=b.PhysicalTopology;
         var policy=config.Rules.Logistics;
