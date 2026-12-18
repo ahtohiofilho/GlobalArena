@@ -95,7 +95,7 @@ public sealed class SuefPhysicalCalibrationTests
             Assert.Equal(SuefMilitaryEnvironmentPolicy.PhysicalCoverMicro(q.Tiles[checked((int)y.First.Value-1)].ReliefRaw,
                 FoundationLandClimateResponse.ForestryFactorMicro(ta.TemperatureRaw,ta.MoistureRaw)),environment.Cover(surface,ta.Id));
             maxCost=Math.Max(maxCost,stock.FreePhysicalCostMicroPerWholeCargoUnit);
-            maxConstruction=Math.Max(maxConstruction,stock.NaturalConstructionCostMoneyMicro);
+            maxConstruction=Math.Max(maxConstruction,stock.NaturalConstructionCostMoneyMicro ?? throw new InvalidOperationException("Missing land construction reference."));
             ground++;
         }
         Assert.True(ground>0);
