@@ -24,7 +24,15 @@ public sealed class SuefPhysicalCalibrationTests
         {
             long original=sea+start+i;
             long calibrated=SuefHistoricalTerrainAudit.CalibrateLandHeight(original,sea);
-            Assert.Equal((double)original,ExperimentalGeographicTemperatureGenerator.ThermalElevationRaw(calibrated,sea));
+            // Exercise the public temperature contract; World assembly's
+            // internal helper is not part of the test assembly API.
+            foreach(double latitude in new[]{0.0,0.1234567,-0.47,0.9})
+            {
+                Assert.Equal(ExperimentalGeographicTemperatureGenerator.ComputeRaw(latitude,original,true),
+                    ExperimentalGeographicTemperatureGenerator.ComputeRaw(latitude,calibrated,true,sea));
+                Assert.Equal(ExperimentalIceTemperatureComposer.ComputeRaw(latitude,original,543_217L,true),
+                    ExperimentalIceTemperatureComposer.ComputeRaw(latitude,calibrated,543_217L,true,sea));
+            }
         }
     }
 
