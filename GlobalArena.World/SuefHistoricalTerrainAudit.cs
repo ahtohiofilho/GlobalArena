@@ -5,14 +5,15 @@ namespace GlobalArena.World;
 /// All fine-scale consumers sample a common continuous spherical field.</summary>
 public static class SuefHistoricalTerrainAudit
 {
-    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains }
+    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains, DenseMicroReliefMountainRidges }
 
     public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35)
     {
         ArgumentNullException.ThrowIfNull(topology);
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
         // Both variants start from the same dense procedural field.
-        bool highMountains=mode==Mode.DenseMicroReliefHighMountains;
+        bool ridges=mode==Mode.DenseMicroReliefMountainRidges;
+        bool highMountains=mode==Mode.DenseMicroReliefHighMountains||ridges;
         bool mountains=mode==Mode.DenseMicroReliefMountains||highMountains;
         if(mode==Mode.DenseMicroReliefTighterRivers||mountains)mode=Mode.DenseMicroRelief;
         var control=SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,landTargetPercent,smoothRange:true,broadMacro:true);
@@ -22,6 +23,7 @@ public static class SuefHistoricalTerrainAudit
         var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
         bool diffuse=mode is Mode.DiffuseDepressions or Mode.DenseMicroRelief;
         var radial=TacticalRadialElevationGenerator.CreateRadialSampler(seed,diffuseDepressions:diffuse);
+        var elongated=ridges?TacticalRadialElevationGenerator.CreateRadialSampler(seed,diffuseDepressions:diffuse,elongatedUplift:true):null;
         var detail=TacticalIndependentScaleGenerator.CreateRawSampler(1.5,2,3,seed,true,includeMacro:false,diffuseDepressions:diffuse,
             microCountMultiplier:mode==Mode.DenseMicroRelief?2:1);
         long Sample(SphericalPoint3 p)
@@ -38,7 +40,13 @@ public static class SuefHistoricalTerrainAudit
         var sorted=(baselineField is null?geometry.Cells.Select(c=>Sample(c.Center)):
             baselineField.Tiles.Select(t=>t.CenterRaw)).OrderBy(h=>h).ToArray();
         long sea=sorted[Math.Clamp((int)Math.Floor(sorted.Length*(100.0-landTargetPercent)/100.0),0,sorted.Length-1)];
-        long PhysicalSample(SphericalPoint3 p)=>AmplifyMountainHeight(Sample(p),sea,highMountains);
+        long PhysicalSample(SphericalPoint3 p)
+        {
+            long original=Sample(p);
+            long amplified=AmplifyMountainHeight(original,sea,highMountains);
+            if(elongated is null||original-sea<=300_000)return amplified;
+            return ReshapeMountainHeight(original,amplified,sea,elongated(p)-radial(p));
+        }
         var field=baselineField??SuefPhysicalReliefProjection.Sample(topology,geometry,PhysicalSample);
         var heights=field.Tiles.Select(t=>t.CenterRaw).ToArray();
         var world=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,heights,sea,extendedElevation:mountains);
@@ -57,6 +65,17 @@ public static class SuefHistoricalTerrainAudit
         // Higher-order comparison concentrates additional gain in the upper terrain.
         double gain=highMountains?5.0*x*x*x:1.5*x*x;
         return checked(seaLevelRaw+(long)Math.Round(h*(1.0+gain),MidpointRounding.AwayFromZero));
+    }
+
+    // The original relief controls the smooth highland gate. No coastline,
+    // lowland or bathymetry change; reshape existing uplift, not local noise.
+    public static long ReshapeMountainHeight(long original,long amplified,long sea,double upliftDifference)
+    {
+        if(original-sea<=300_000)return amplified;
+        double t=Math.Clamp((original-sea-300_000)/300_000.0,0.0,1.0);
+        double gate=t*t*(3-2*t);
+        double contrast=upliftDifference/Math.Sqrt(0.15*0.15+upliftDifference*upliftDifference);
+        return checked(sea+(long)Math.Round((amplified-sea)*(1.0+0.30*gate*contrast),MidpointRounding.AwayFromZero));
     }
 
     // Exact legacy strategic presentation, with the original zero sea

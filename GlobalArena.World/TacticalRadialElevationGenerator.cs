@@ -22,13 +22,16 @@ public static class TacticalRadialElevationGenerator
     }
 
     // The actual October 14 strategic preview field before clipping.
-    internal static Func<SphericalPoint3,double> CreateRadialSampler(ulong seed,int deformationCount=36,bool diffuseDepressions=false)
+    internal static Func<SphericalPoint3,double> CreateRadialSampler(ulong seed,int deformationCount=36,bool diffuseDepressions=false,bool elongatedUplift=false)
     {
         if (deformationCount is < 1 or > 256)
             throw new ArgumentOutOfRangeException(nameof(deformationCount));
 
         var centers = new (SphericalPoint3 Center, double Amplitude, double Radius)[deformationCount];
         var state = seed ^ 0xD1B54A32D192ED03UL;
+        // Separate orientation domain; do not perturb the original focus draws.
+        var orientationState=seed^0xA43C7E812B69D5F0UL;
+        var crossAxes=new SphericalPoint3[deformationCount];
         for (var i = 0; i < deformationCount; i++)
         {
             var longitude = 2.0 * Math.PI * NextUnit(ref state);
@@ -41,17 +44,40 @@ public static class TacticalRadialElevationGenerator
             var influenceRadius = 0.18 + 0.72 * NextUnit(ref state);
             if(diffuseDepressions)(amplitude,influenceRadius)=SuefDepressionProfile.Distribute(amplitude,influenceRadius);
             centers[i] = (point, amplitude, influenceRadius);
+            if(elongatedUplift&&amplitude>0)
+            {
+                var east=new SphericalPoint3(-Math.Sin(longitude),Math.Cos(longitude),0);
+                var north=new SphericalPoint3(-z*Math.Cos(longitude),-z*Math.Sin(longitude),radius);
+                double angle=2*Math.PI*NextUnit(ref orientationState);
+                crossAxes[i]=new SphericalPoint3(east.X*Math.Cos(angle)+north.X*Math.Sin(angle),
+                    east.Y*Math.Cos(angle)+north.Y*Math.Sin(angle),east.Z*Math.Cos(angle)+north.Z*Math.Sin(angle));
+            }
         }
 
         return point =>
         {
             double total = -0.18;
-            foreach (var center in centers)
+            for(int i=0;i<centers.Length;i++)
             {
+                var center=centers[i];
                 var dot = Math.Clamp(point.X * center.Center.X +
                     point.Y * center.Center.Y + point.Z * center.Center.Z, -1.0, 1.0);
                 var distance = Math.Acos(dot);
                 var ratio = distance / center.Radius;
+                if(elongatedUplift&&center.Amplitude>0)
+                {
+                    // Same compact kernel and center; tangent ellipse with
+                    // semi-axes 1.5r and r/1.5 (area proxy preserved).
+                    if(ratio>=1.5)continue;
+                    double tangentSquared=Math.Max(0.0,1.0-dot*dot);
+                    if(tangentSquared>1e-14)
+                    {
+                        var axis=crossAxes[i];
+                        double across=point.X*axis.X+point.Y*axis.Y+point.Z*axis.Z;
+                        double weight=Math.Clamp(across*across/tangentSquared,0.0,1.0);
+                        ratio*=Math.Sqrt((1-weight)/2.25+weight*2.25);
+                    }
+                }
                 if (ratio >= 1.0) continue;
                 var fade = 1.0 - ratio * ratio;
                 total += center.Amplitude * fade * fade;
