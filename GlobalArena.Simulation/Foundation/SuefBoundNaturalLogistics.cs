@@ -200,6 +200,8 @@ internal sealed class SuefBoundNaturalLogistics
         var surface=geography.Surface;
         var world=surface.Source.World;
         var topology=world.PhysicalTopology;
+        var shared=policy.Operating.SampledCrossingRelief?
+            surface.Source.SharedRelief??throw new ArgumentException("Sampled crossing requires shared physical relief."):null;
         _admission=new(surface,policy.SeaRate);
         if (_admission.LandTopology.Identity!=geography.PhysicalIdentity)
             throw new InvalidOperationException("Prepared logistics geography mismatch.");
@@ -215,6 +217,7 @@ internal sealed class SuefBoundNaturalLogistics
             var ta=world.Tiles[checked((int)a.Value-1)];
             var tb=world.Tiles[checked((int)b.Value-1)];
             long delta=Math.Abs(ta.ElevationRaw-tb.ElevationRaw);
+            var boundary=shared?.Boundaries[checked((int)edge.Id.Value-1)];
             ulong rate,cargo,construction;
             if (sa==FoundationFineSurfaceKind.Land && sb==FoundationFineSurfaceKind.Land)
             {
@@ -222,7 +225,7 @@ internal sealed class SuefBoundNaturalLogistics
                 // Ordinary crossings outside it have zero transverse runoff.
                 long flow=flows.GetValueOrDefault(edge.Id);
                 rate=policy.Operating.Ground(ta.TemperatureRaw,ta.MoistureRaw,
-                    tb.TemperatureRaw,tb.MoistureRaw,delta,flow);
+                    tb.TemperatureRaw,tb.MoistureRaw,boundary?.MinimumSampledVariationRaw??delta,flow);
                 cargo=policy.GroundCargo;
                 UInt128 squared=(UInt128)(ulong)delta*(ulong)delta;
                 construction=checked((ulong)((UInt128)policy.Construction.LandBaseCostMoneyMicro+
@@ -241,7 +244,7 @@ internal sealed class SuefBoundNaturalLogistics
                         if (_admission.RiverBankResource(access) is null)
                             throw new InvalidOperationException("Invalid prepared natural river bank.");
                         var quote=new FoundationAquaticPortQuote(access,
-                            policy.Operating.Access(temperature,moisture,delta/2),
+                            policy.Operating.Access(temperature,moisture,boundary?.MinimumSampledApproachRaw(bank)??delta/2),
                             policy.Construction.CoastBaseCostMoneyMicro,policy.CoastCargo);
                         if (!_riverBanksByLand.TryGetValue(bank,out var local))
                             _riverBanksByLand.Add(bank,local=new());
@@ -257,7 +260,9 @@ internal sealed class SuefBoundNaturalLogistics
                 var land=sa==FoundationFineSurfaceKind.Land?ta:tb;
                 // Existing half-edge approach hypothesis, not a new shore
                 // geometry model. No transverse river penalty on transfer.
-                rate=policy.Operating.Access(land.TemperatureRaw,land.MoistureRaw,delta/2);
+                // Coastal access uses the same land-to-boundary sampling as river banks.
+                rate=policy.Operating.Access(land.TemperatureRaw,land.MoistureRaw,
+                    boundary?.MinimumSampledApproachRaw(sa==FoundationFineSurfaceKind.Land?a:b)??delta/2);
                 cargo=policy.CoastCargo;
                 construction=policy.Construction.CoastBaseCostMoneyMicro;
             }
