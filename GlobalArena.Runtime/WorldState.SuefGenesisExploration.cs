@@ -262,7 +262,7 @@ public sealed partial class WorldState
                 if (riverBank is { } bank &&
                     (!ends.Contains(bank) ||
                      (workerTile.HasValue&&workerTile.Value.FineStrategicCellId!=bank) ||
-                     !surface.Edges.Any(e=>e.IsRiver&&e.Residual.FlowRaw>0L&&e.Residual.Edge==edge.FineStrategicEdgeId)))
+                     !surface.HasGameplayRiver(edge.FineStrategicEdgeId)))
                     return false;
                 return KnownLand(owner).Crossings.Any(c=>c.Edge==edge&&
                     (!workerTile.HasValue||c.A==workerTile.Value||c.B==workerTile.Value));
@@ -464,7 +464,7 @@ public sealed partial class WorldState
             if(!effort.HasValue)
             {
                 var surface=_geography.Surface;
-                bool river=surface.MaterializedRivers(Knowledge(owner).RiverCutoffRaw)
+                bool river=surface.MaterializedRivers(surface.ResolveRiverCutoff(Knowledge(owner).RiverCutoffRaw))
                     .Any(r=>r.Residual.Edge==crossing.Edge.FineStrategicEdgeId);
                 effort=SuefTacticalMovementRules.StepEffort(surface.TerrainAt(origin.FineStrategicCellId),
                     surface.TerrainAt(target.FineStrategicCellId),river?SuefTacticalCrossingKind.River:SuefTacticalCrossingKind.Ordinary);
