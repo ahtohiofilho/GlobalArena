@@ -59,10 +59,12 @@ public static class TacticalIndependentScaleGenerator
         };
     }
 
-    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true,bool diffuseDepressions=false)
+    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true,bool diffuseDepressions=false,int microCountMultiplier=1)
     {
         if (!double.IsFinite(macroWeight) || !double.IsFinite(mediumWeight) || !double.IsFinite(microWeight) || macroWeight <= 0 || mediumWeight <= 0 || microWeight <= 0) throw new ArgumentOutOfRangeException(nameof(macroWeight));
-        var counts = GetCounts(seed);
+        if(microCountMultiplier is <1 or >2)throw new ArgumentOutOfRangeException(nameof(microCountMultiplier));
+        var originalCounts = GetCounts(seed);
+        var counts=(Macro:originalCounts.Macro,Medium:originalCounts.Medium,Micro:checked(originalCounts.Micro*microCountMultiplier));
         var intensities = GetIntensity(seed);
         ulong state = seed ^ 0xD1B54A32D192ED03UL;
         var impulses = new List<(double X, double Y, double Z, double Radius, double CosRadius, double Amplitude, int Band, int Phase)>();
@@ -76,6 +78,9 @@ public static class TacticalIndependentScaleGenerator
                 double planar = Math.Sqrt(Math.Max(0.0, 1.0 - z * z));
                 double radius = band == 0 ? 0.48 + 0.80 * Next(ref state)
                     : band == 1 ? 0.11 + 0.30 * Next(ref state) : 0.024 + 0.090 * Next(ref state);
+                // Append new foci within the small end of the existing micro band.
+                // Preserve all original RNG draws and the macro/medium geometry.
+                if(band==2&&j>=originalCounts.Micro)radius=0.024+(radius-0.024)*0.5;
                 double weight = band == 0 ? 0.73 : band == 1 ? 0.24 : 0.105;
                 double sign = Next(ref state) < (band == 0 ? 0.50 : 0.50) ? -1.0 : 1.0;
                 var amplitude = weight * sign * (0.35 + 0.65 * Next(ref state));
