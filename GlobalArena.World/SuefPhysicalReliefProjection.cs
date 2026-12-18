@@ -53,7 +53,7 @@ public sealed class SuefPhysicalReliefProjection
         ArgumentNullException.ThrowIfNull(topology);
         var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
         var sample=TacticalIndependentScaleGenerator.CreateSampler(macroWeight,mediumWeight,microWeight,seed,true,true);
-        var shared=SuefSharedElevationField.GenerateForAudit(topology,seed,macroWeight,mediumWeight,microWeight);
+        var shared=SuefSharedElevationField.Sample(topology,geometry,sample);
         int I(ulong id)=>checked((int)id-1);
         static double Angle(SphericalPoint3 a,SphericalPoint3 b)=>Math.Acos(Math.Clamp(a.X*b.X+a.Y*b.Y+a.Z*b.Z,-1.0,1.0));
         static SphericalPoint3 Blend(SphericalPoint3 a,SphericalPoint3 b,double t)
