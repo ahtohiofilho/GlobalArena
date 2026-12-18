@@ -40,7 +40,7 @@ public sealed class FoundationFineSpillDrainage
 
     internal static (FoundationSpillVertexReading[] Vertices, FoundationSpillEdgeReading[] Edges)
         GenerateRaw(StrategicScalarField elevation, StrategicLandWaterMap landWater,
-            StrategicScalarField availability)
+            StrategicScalarField availability, IReadOnlyList<long>? sampledSills=null, IReadOnlyList<long>? sampledFloors=null)
     {
         var raw = FoundationFineBoundaryHydrology.GenerateRaw(elevation, landWater, availability);
         var topology = elevation.SurfaceGraph.StrategicTopology;
@@ -57,7 +57,7 @@ public sealed class FoundationFineSpillDrainage
             if (!edge.IncidentCellIds.All(Land)) continue;
             int index = E(edge.Id);
             eligible[index] = true;
-            sill[index] = edge.IncidentCellIds.Sum(id => elevation.GetRawValue(C(id)));
+            sill[index] = sampledSills?[index] ?? edge.IncidentCellIds.Sum(id => elevation.GetRawValue(C(id)));
         }
         var floor = new long[n];
         var levels = Enumerable.Repeat(long.MaxValue, n).ToArray();
@@ -77,7 +77,7 @@ public sealed class FoundationFineSpillDrainage
                 queue.Enqueue(i, (coast, i));
             }
             else
-                floor[i] = topology.Vertices[i].IncidentEdgeIds.Select(E)
+                floor[i] = sampledFloors?[i] ?? topology.Vertices[i].IncidentEdgeIds.Select(E)
                     .Where(e => eligible[e]).Min(e => sill[e]);
         }
         // Minimax flood from the shore: crossing a higher sill requires
