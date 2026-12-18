@@ -244,11 +244,15 @@ public partial class SuefLab
             var textureVertices=_reviewTextureVertices is not null?
                 needed.ToDictionary(id=>id,id=>_reviewTextureVertices[id]):
                 source.PhysicalVertices.Where(v=>needed.Contains(v.Id)).ToDictionary(v=>v.Id,v=>V(v.Position)*textureScale);
+            // Only the disclosed physical vertex rows carry height data.
+            // No hidden tile query or generation work in the renderer.
+            var physicalHeights=source.PhysicalVertices.Where(v=>needed.Contains(v.Id)&&v.RelativeElevationRaw.HasValue)
+                .ToDictionary(v=>v.Id,v=>Math.Max(0L,v.RelativeElevationRaw!.Value)/1_000_000f);
             var colors=new Dictionary<(StrategicVertexId,bool,bool),Color>();
             foreach(var id in needed)
             {
                 var rows=incident[id];
-                float height=rows.Any(t=>Water(t.Terrain))?0:rows.Average(t=>Height(t.Terrain));
+                float height=rows.Any(t=>Water(t.Terrain))?0:physicalHeights.TryGetValue(id,out float rawHeight)?rawHeight:rows.Average(t=>Height(t.Terrain));
                 positions[id]=Position(flat.Vertices[id],height);
                 // Preserve shoreline and the remembered/visible distinction.
                 foreach(var group in rows.GroupBy(t=>(Water(t.Terrain),Visible(t))))
@@ -266,7 +270,8 @@ public partial class SuefLab
             foreach(var row in local)
             {
                 var t=row.Tile.State;
-                var top=Position(row.Center,Height(t.Terrain));
+                float centerHeight=Water(t.Terrain)?0:row.Tile.RelativeElevationRaw is long raw?Math.Max(0L,raw)/1_000_000f:Height(t.Terrain);
+                var top=Position(row.Center,centerHeight);
                 var textureTop=V(row.Tile.Center)*textureScale;
                 var tint=ReliefTileColor(t);
                 var ids=row.Tile.Boundary;
