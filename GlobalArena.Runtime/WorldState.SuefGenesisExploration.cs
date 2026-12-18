@@ -436,22 +436,32 @@ public sealed partial class WorldState
         // Preview reads one common physical opening, without any occupancy
         // decision or mutation. The simulation admits the batch separately.
         internal (int Effort,MilitaryUnitRuntimeState Moved) PreviewVerifiedMilitaryMove(
-            CivilizationId owner,MilitaryUnitId id,PhysicalTacticalTileId origin,PhysicalTacticalTileId target)
+            CivilizationId owner,MilitaryUnitId id,PhysicalTacticalTileId origin,PhysicalTacticalTileId target,bool includeLegacyEffort=true)
         {
             var unit=Current.Warfare.Units.SingleOrDefault(u=>u.Id==id);
             if(unit is null || !unit.IsActiveSuefUnit || unit.Owner!=owner || unit.TacticalTile!=origin ||
                 !WarfareRuntimeState.IsGroundFamily(unit.Family) || unit.IsEmbarked || target==origin)
                 throw new InvalidOperationException("Require own active land unit and distinct target.");
-            int effort=KnownMilitaryGroundEffort(owner,origin,target);
+            var crossing=RequireKnownMilitaryGroundCrossing(owner,origin,target);
+            int effort=includeLegacyEffort?LegacyMilitaryGroundEffort(owner,origin,target,crossing):0;
             var moved=unit.WithVerifiedPosition(target,RegionAfterKnownStep(unit.StrategicCellId,target.FineStrategicCellId));
             return (effort,moved);
         }
 
-        internal int KnownMilitaryGroundEffort(CivilizationId owner,PhysicalTacticalTileId origin,PhysicalTacticalTileId target)
+        private SuefPreparedLandCrossing RequireKnownMilitaryGroundCrossing(CivilizationId owner,PhysicalTacticalTileId origin,PhysicalTacticalTileId target)
         {
             var crossing=KnownLand(owner).Crossings.SingleOrDefault(c=>(c.A==origin && c.B==target)||(c.B==origin && c.A==target));
             if(!crossing.Edge.IsValid)
                 throw new InvalidOperationException("Military movement requires a revealed adjacent land crossing.");
+            return crossing;
+        }
+
+        internal int KnownMilitaryGroundEffort(CivilizationId owner,PhysicalTacticalTileId origin,PhysicalTacticalTileId target)
+            =>LegacyMilitaryGroundEffort(owner,origin,target,RequireKnownMilitaryGroundCrossing(owner,origin,target));
+
+        private int LegacyMilitaryGroundEffort(CivilizationId owner,PhysicalTacticalTileId origin,PhysicalTacticalTileId target,
+            SuefPreparedLandCrossing crossing)
+        {
             // Most crossings are already fully known to an individual scout.
             // Shared knowledge can also complete an edge; read the same mask
             // only after the owner-known crossing check succeeds.
@@ -741,7 +751,7 @@ public sealed partial class WorldState
                 throw new ArgumentException("Physical step origin differs from replay position.",nameof(step));
             // Prebuild the immutable next state only for a legal known crossing.
             // A rejected command never publishes a new worker census.
-            if (!scout.KnownStepEffort(step.Origin,step.Target).HasValue)
+            if (!scout.KnownLandEdgeAt(step.Origin,step.Target).HasValue)
                 return scout.TryStep(step.Target);
             var worker=Current.Workers.Workers.Single(w=>w.Id==step.Worker);
             if (worker.Owner!=step.Owner || worker.TacticalTileId!=step.Origin)
@@ -784,18 +794,21 @@ public sealed partial class WorldState
         internal StrategicCellId RegionAfterKnownStep(StrategicCellId from,StrategicCellId tile)
             =>_geography.Boards[from].Contains(tile)?from:_primaryRegions.Value[tile];
 
-        // Pure quote: same known categorical crossing and exact physical
-        // edge as the scout, no observation or movement until arrival.
-        internal (int Effort,PhysicalTacticalEdgeId Edge) QuoteTimedStep(SuefFounderStep step)
+        // Pure admission, no categorical cost or new observation.
+        internal PhysicalTacticalEdgeId RequireKnownTimedEdge(SuefFounderStep step)
         {
             var scout=Scout(step.Owner,step.Worker);
-            var effort=scout.Position==step.Origin?scout.KnownStepEffort(step.Origin,step.Target):null;
-            if (!effort.HasValue || _geography.Surface.SurfaceAt(step.Target.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)
-                throw new ArgumentException("Timed command is not a legal known land crossing.",nameof(step));
-            var topology=_geography.Surface.Source.World.PhysicalTopology;
-            var edge=topology.Cells[checked((int)step.Origin.FineStrategicCellId.Value-1)].IncidentEdgeIds
-                .Single(id=>topology.Edges[checked((int)id.Value-1)].IncidentCellIds.Contains(step.Target.FineStrategicCellId));
-            return (effort.Value,new PhysicalTacticalEdgeId(topology.Parameters,edge));
+            var edge=scout.Position==step.Origin?scout.KnownLandEdgeAt(step.Origin,step.Target):null;
+            return edge??throw new ArgumentException("Timed command is not a legal known land crossing.",nameof(step));
+        }
+
+        // Retain the legacy ordinal quote for historical calendars and
+        // diagnostics. Zero explicitly denotes an unrequested legacy score.
+        internal (int Effort,PhysicalTacticalEdgeId Edge) QuoteTimedStep(SuefFounderStep step,bool includeLegacyEffort=true)
+        {
+            var edge=RequireKnownTimedEdge(step);
+            int effort=includeLegacyEffort?Scout(step.Owner,step.Worker).KnownStepEffort(step.Origin,step.Target)!.Value:0;
+            return (effort,edge);
         }
 
         // Duration is the explicit calendar policy's frozen quote. Existing
@@ -804,11 +817,11 @@ public sealed partial class WorldState
         {
             if (duration==0UL || available==0U)
                 throw new ArgumentException("Crossing needs positive duration and remaining time.");
-            var quote=QuoteTimedStep(step);
+            var edge=RequireKnownTimedEdge(step);
             var worker=Current.Workers.Workers.Single(w=>w.Id==step.Worker);
             var prior=Current.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==step.Worker);
             if (prior is not null && (prior.Owner!=step.Owner || prior.Source!=step.Origin ||
-                prior.Destination!=step.Target || prior.Edge!=quote.Edge || prior.OriginalDurationMicro!=duration))
+                prior.Destination!=step.Target || prior.Edge!=edge || prior.OriginalDurationMicro!=duration))
                 throw new ArgumentException("Cannot replace or reprice pending crossing.");
             if (prior is null && worker.Activity==PhysicalWorkerActivity.Traveling)
                 throw new ArgumentException("Traveling worker lacks canonical crossing.");
@@ -821,7 +834,7 @@ public sealed partial class WorldState
                 return spent;
             }
             var pending=new FoundationPendingEdgeTravel(step.Worker,step.Owner,step.Origin,step.Target,
-                quote.Edge,remaining-spent,duration)
+                edge,remaining-spent,duration)
                 { SuefResumeActivity=prior?.SuefResumeActivity ?? worker.Activity };
             var traveling=worker.WithTacticalLocationAndActivity(step.Origin,worker.CellId,PhysicalWorkerActivity.Traveling);
             var census=new PhysicalWorkerRuntimeState(Current.Workers.Workers.Select(w=>w.Id==worker.Id?traveling:w),true,true);
