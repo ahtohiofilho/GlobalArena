@@ -84,6 +84,7 @@ jobs:
               shared_elevation = set()
               physical_relief = set()
               hydrology_audit = set()
+              terrain_coherence = set()
               workload = set()
               river_calibration = set()
               suef_calibration = set()
@@ -128,6 +129,8 @@ jobs:
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
+                          if line.strip().startswith('GA_WG10B_TERRAIN '):
+                              terrain_coherence.add(line.strip())
                           if line.strip().startswith('GA_WG09D1 '):
                               hydrology_audit.add(line.strip())
                           if line.strip().startswith('GA_WG09C '):
@@ -237,6 +240,10 @@ jobs:
               selected = os.environ.get('GA_TEST_FILTER', '')
               for row in sorted(continuous_geography):
                   print(row)
+              for row in sorted(terrain_coherence):
+                  print(row)
+              if 'SuefGradientRunoffAuditTests' in selected and len(terrain_coherence) != 6:
+                  raise SystemExit('WORLDGEN-10B expected six terrain coherence rows')
               for row in sorted(hydrology_audit):
                   print(row)
               if 'SuefHydrologyContinuousFieldAuditTests' in selected and len(hydrology_audit) != 24:
