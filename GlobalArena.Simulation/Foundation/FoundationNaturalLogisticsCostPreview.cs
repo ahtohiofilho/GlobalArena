@@ -11,6 +11,18 @@ public sealed record FoundationNaturalLogisticsCostPreview(
 {
     private const long Scale = 1_000_000L;
 
+    // Explicit independent diffuse soil resistance. Zero preserves all
+    // historical quotes. It is not a second river crossing charge.
+    public ulong WetSoilMicro {get;init;}
+
+    public ulong WetSoil(long moisture)
+    {
+        if(moisture<0||moisture>Scale)throw new ArgumentOutOfRangeException(nameof(moisture));
+        long excess=Math.Max(0L,moisture-Scale/2);
+        return checked((ulong)((UInt128)WetSoilMicro*(ulong)excess*(ulong)excess/
+            (ulong)(Scale/2)/(ulong)(Scale/2)));
+    }
+
     private void Validate()
     {
         if (LandBaseMicro < 2UL || TransferMicro == 0UL)
@@ -19,8 +31,8 @@ public sealed record FoundationNaturalLogisticsCostPreview(
     }
 
     // Local climate proxy: extremes of thermal index and lack of moisture.
-    // Excess moisture is not independently penalized: drainage already
-    // represents accumulated runoff. This is not a physical biome model.
+    // The legacy coefficient describes thermal/aridity resistance.
+    // Optional diffuse wet-soil resistance is independent of channel flow.
     private ulong Climate(long temperature, long moisture)
     {
         if (temperature < -Scale || temperature > Scale ||
@@ -65,7 +77,8 @@ public sealed record FoundationNaturalLogisticsCostPreview(
         long moistureB, long heightDelta, long flow)
     {
         Validate();
-        ulong a = Climate(temperatureA, moistureA), b = Climate(temperatureB, moistureB);
+        ulong a = checked(Climate(temperatureA, moistureA)+WetSoil(moistureA)),
+            b = checked(Climate(temperatureB, moistureB)+WetSoil(moistureB));
         return checked(LandBaseMicro + Relief(heightDelta) +
             (ulong)(((UInt128)a + b) / 2) + Transverse(flow));
     }
@@ -79,6 +92,6 @@ public sealed record FoundationNaturalLogisticsCostPreview(
     {
         Validate();
         return checked(LandBaseMicro / 2 + Relief(approachHeightDelta) +
-            Climate(temperature, moisture) / 2 + TransferMicro);
+            (Climate(temperature, moisture)+WetSoil(moisture)) / 2 + TransferMicro);
     }
 }
