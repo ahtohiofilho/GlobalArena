@@ -5,7 +5,7 @@ namespace GlobalArena.World;
 /// All fine-scale consumers sample a common continuous spherical field.</summary>
 public static class SuefHistoricalTerrainAudit
 {
-    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains, DenseMicroReliefMountainRidges }
+    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains, DenseMicroReliefMountainRidges, DenseMicroReliefVolcanic }
 
     public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35)
     {
@@ -13,7 +13,8 @@ public static class SuefHistoricalTerrainAudit
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
         // Both variants start from the same dense procedural field.
         bool ridges=mode==Mode.DenseMicroReliefMountainRidges;
-        bool highMountains=mode==Mode.DenseMicroReliefHighMountains||ridges;
+        bool volcanic=mode==Mode.DenseMicroReliefVolcanic;
+        bool highMountains=mode==Mode.DenseMicroReliefHighMountains||ridges||volcanic;
         bool mountains=mode==Mode.DenseMicroReliefMountains||highMountains;
         if(mode==Mode.DenseMicroReliefTighterRivers||mountains)mode=Mode.DenseMicroRelief;
         var control=SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,landTargetPercent,smoothRange:true,broadMacro:true);
@@ -47,9 +48,29 @@ public static class SuefHistoricalTerrainAudit
             if(elongated is null||original-sea<=300_000)return amplified;
             return ReshapeMountainHeight(original,amplified,sea,elongated(p)-radial(p));
         }
-        var field=baselineField??SuefPhysicalReliefProjection.Sample(topology,geometry,PhysicalSample);
+        // Compose the existing volcanic field after background mountain
+        // amplification, before the final sea percentile and hydrology.
+        // Do not amplify volcanic cones again or clip the shared surface.
+        var geology=volcanic?FoundationPlanetaryVolcanism.Generate(seed):null;
+        var volcanicSample=geology?.CreateSampler();
+        var projection=geology?.Project(geometry);
+        // PhysicalSample closes over the original sea reference; keep that
+        // reference fixed even when the composed sea percentile changes.
+        long backgroundSea=sea;
+        long ComposedSample(SphericalPoint3 p)
+        {
+            if(volcanicSample is null)return PhysicalSample(p);
+            var v=volcanicSample(p);
+            return checked(AmplifyMountainHeight(Sample(p),backgroundSea,true)+v.UpliftRaw-v.DepressionRaw);
+        }
+        var field=baselineField??SuefPhysicalReliefProjection.Sample(topology,geometry,ComposedSample);
+        if(volcanic)
+        {
+            var composed=field.Tiles.Select(t=>t.CenterRaw).OrderBy(h=>h).ToArray();
+            sea=composed[Math.Clamp((int)Math.Floor(composed.Length*(100.0-landTargetPercent)/100.0),0,composed.Length-1)];
+        }
         var heights=field.Tiles.Select(t=>t.CenterRaw).ToArray();
-        var world=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,heights,sea,extendedElevation:mountains);
+        var world=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,heights,sea,extendedElevation:mountains,volcanism:projection);
         return SuefEdgeDrainageCandidate.GenerateWithSharedReliefForAudit(world,field,
             FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true,preferDownhill:false);
     }

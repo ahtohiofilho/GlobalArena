@@ -120,15 +120,28 @@ public sealed class FoundationPlanetaryVolcanism
         ArgumentNullException.ThrowIfNull(geometry);
         int count=geometry.Cells.Count;
         var uplift=new long[count];var depression=new long[count];var heat=new int[count];
-        // Precompute bounded footprints once. All per-tile kernels are
-        // integer and evaluated only at generation, not per economic turn.
+        var sample=CreateSampler();
+        for(int i=0;i<count;i++)
+        {
+            var value=sample(geometry.Cells[i].Center);
+            uplift[i]=value.UpliftRaw;
+            depression[i]=value.DepressionRaw;
+            heat[i]=value.GeothermalMicro;
+        }
+        return new(this,uplift,depression,heat);
+    }
+
+    // Same V1 integer kernels at arbitrary spherical points. The caller
+    // can sample centers, vertices and boundary positions without a second
+    // volcano model or resolution-dependent interpolation.
+    public Func<SphericalPoint3,(long UpliftRaw,long DepressionRaw,int GeothermalMicro)> CreateSampler()
+    {
         var foci=Foci.Select(f=>(Focus:f,
             R2:(long)f.RadiusMicro*f.RadiusMicro,
             Outer2:(long)f.RadiusMicro*f.RadiusMicro*9L,
             Heat2:(long)f.RadiusMicro*f.RadiusMicro*16L)).ToArray();
-        for(int i=0;i<count;i++)
+        return c =>
         {
-            var c=geometry.Cells[i].Center;
             long x=(long)Math.Round(c.X*Scale,MidpointRounding.AwayFromZero),
                  y=(long)Math.Round(c.Y*Scale,MidpointRounding.AwayFromZero),
                  z=(long)Math.Round(c.Z*Scale,MidpointRounding.AwayFromZero);
@@ -154,11 +167,8 @@ public sealed class FoundationPlanetaryVolcanism
                 int geothermal=(int)((long)f.HeatMicro*(row.Heat2-distance)/row.Heat2);
                 h=Math.Max(h,geothermal);
             }
-            uplift[i]=Math.Min(1_000_000L,u);
-            depression[i]=Math.Min(300_000L,d);
-            heat[i]=h;
-        }
-        return new(this,uplift,depression,heat);
+            return (Math.Min(1_000_000L,u),Math.Min(300_000L,d),h);
+        };
     }
 
     private static long Norm2(V v)=>v.X*v.X+v.Y*v.Y+v.Z*v.Z;
