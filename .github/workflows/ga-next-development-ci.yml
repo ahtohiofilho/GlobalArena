@@ -85,6 +85,7 @@ jobs:
               physical_relief = set()
               hydrology_audit = set()
               terrain_coherence = set()
+              erosion_audit = set()
               workload = set()
               river_calibration = set()
               suef_calibration = set()
@@ -129,6 +130,8 @@ jobs:
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
+                          if line.strip().startswith('GA_WG11A '):
+                              erosion_audit.add(line.strip())
                           if line.strip().startswith('GA_WG10B_TERRAIN '):
                               terrain_coherence.add(line.strip())
                           if line.strip().startswith('GA_WG09D1 '):
@@ -240,6 +243,10 @@ jobs:
               selected = os.environ.get('GA_TEST_FILTER', '')
               for row in sorted(continuous_geography):
                   print(row)
+              for row in sorted(erosion_audit):
+                  print(row)
+              if 'SuefErosionAuditTests' in selected and len(erosion_audit) != 6:
+                  raise SystemExit('WORLDGEN-11A expected six terrain feedback rows')
               for row in sorted(terrain_coherence):
                   print(row)
               if 'SuefGradientRunoffAuditTests' in selected and len(terrain_coherence) != 6:
@@ -409,7 +416,7 @@ jobs:
           path: ${{ runner.temp }}/ga-volcanic-review/*.svg
           if-no-files-found: warn
       - name: Upload matched hydrology review
-        if: always() && contains(env.GA_TEST_FILTER, 'SuefHydrologyContinuousFieldAuditTests')
+        if: always() && (contains(env.GA_TEST_FILTER, 'SuefHydrologyContinuousFieldAuditTests') || contains(env.GA_TEST_FILTER, 'SuefErosionAuditTests'))
         uses: actions/upload-artifact@v4
         with:
           name: ga-hydrology-continuous-review
