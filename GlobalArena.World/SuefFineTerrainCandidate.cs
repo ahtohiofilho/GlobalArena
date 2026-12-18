@@ -40,12 +40,12 @@ public sealed class SuefFineTerrainCandidate
     // Experimental comparison only; callers must not activate this terrain
     // under an existing saved-world recipe or use it as authoritative state.
     public static SuefFineTerrainCandidate GenerateForAudit(StrategicTopology physical, ulong seed,
-        double macroWeight, double mediumWeight, double microWeight, int landTargetPercent = 35, bool volcanicGeography=false)
+        double macroWeight, double mediumWeight, double microWeight, int landTargetPercent = 35, bool volcanicGeography=false, bool smoothRange=false, bool broadMacro=false)
     {
         ArgumentNullException.ThrowIfNull(physical);
         var geometry = StrategicSphericalGeometryGenerator.Generate(physical);
         var reference = WorldGenerationV2PhysicalComposition.GenerateForAudit(geometry, seed,
-            landTargetPercent, volcanicGeography, macroWeight, mediumWeight, microWeight);
+            landTargetPercent, volcanicGeography, macroWeight, mediumWeight, microWeight, smoothRange, broadMacro);
         return FromComposition(physical, seed, reference);
     }
 
