@@ -149,6 +149,7 @@ internal static class SuefEconomicReplayArchive
         if(o.SampledCrossingRelief)w.Write("GA-SUEF-SAMPLED-CROSSING-01");
         if(provider.PrimaryProduction?.References.SampledLocalRelief==true)w.Write("GA-SUEF-SAMPLED-PRODUCTION-01");
         if(time.PhysicalGroundEffort)w.Write("GA-SUEF-PHYSICAL-WORKER-TRAVEL-01");
+        if(c.SampledLandRelief)w.Write("GA-SUEF-SAMPLED-LAND-CAPITAL-01");
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 
