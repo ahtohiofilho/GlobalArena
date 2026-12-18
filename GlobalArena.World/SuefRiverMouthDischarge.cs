@@ -4,13 +4,13 @@ namespace GlobalArena.World;
 /// residual directed drainage graph. A mouth is the last directed reach
 /// entering an original coastal terminal, not a retained lake contact or
 /// the sum of unrelated local coastal receipts. No flow redistribution.</summary>
-internal static class SuefRiverMouthDischarge
+public static class SuefRiverMouthDischarge
 {
     // Follow the largest residual incoming reach at each junction as the
     // continuation of the current course. Other reaches begin tributaries.
     // Inherit the weakest mouth on the downstream chain of tributaries so
     // an excluded parent branch cannot regain upstream canonical reaches.
-    internal static IReadOnlyDictionary<StrategicEdgeId,long> ComputeBranchMouths(
+    public static IReadOnlyDictionary<StrategicEdgeId,long> ComputeBranchMouths(
         IReadOnlyList<FoundationBoundaryHydrologyEdge> edges,IEnumerable<StrategicVertexId> terminals)
     {
         var incoming=edges.ToLookup(e=>e.To);
