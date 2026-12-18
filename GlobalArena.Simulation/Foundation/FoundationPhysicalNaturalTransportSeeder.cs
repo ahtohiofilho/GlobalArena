@@ -68,6 +68,18 @@ public sealed class FoundationMonetaryConstructionPolicy
     public ulong SeaBaseCostMoneyMicro { get; }
     public ulong LandHeightSquaredCostMoneyMicro { get; }
     public bool IncludeRiverConstructionWidth { get; }
+    // Opt-in for the bound SUEF adapter; legacy fine-first seeding remains center-based.
+    public bool SampledLandRelief { get; init; }
+
+    public ulong LandCapitalReferenceMoneyMicro(long variationRaw,long flowRaw)
+    {
+        if(variationRaw<0L||variationRaw>(SampledLandRelief?4_000_000L:2_000_000L))
+            throw new ArgumentOutOfRangeException(nameof(variationRaw));
+        UInt128 squared=(UInt128)(ulong)variationRaw*(ulong)variationRaw;
+        return checked((ulong)((UInt128)LandBaseCostMoneyMicro+
+            (UInt128)LandHeightSquaredCostMoneyMicro*squared/1_000_000UL/1_000_000UL)
+            +RiverConstructionSurchargeMoneyMicro(flowRaw));
+    }
 
     public FoundationMonetaryConstructionPolicy(
         ulong landBaseCostMoneyMicro,
