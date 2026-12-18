@@ -54,6 +54,14 @@ public partial class SuefLab
             !ReferenceEquals(DisplayMap.ProductiveAssets,normal.ProductiveAssets))
             throw new InvalidOperationException("Review geography leaked into player scope or missed world tiles.");
         VerifyBoundedReviewProjection();
+        // Deterministic cadence contract, independent of machine speed.
+        _nextReviewInsetDragMs=0;
+        if(!ReviewInsetDragDue(1000)||ReviewInsetDragDue(1001)||ReviewInsetDragDue(1099)||!ReviewInsetDragDue(1100))
+            throw new InvalidOperationException("Review inset cadence is not bounded.");
+        RequestMapRedraw();
+        if(!ReviewInsetDragDue(1101))
+            throw new InvalidOperationException("Final redraw did not reset review inset cadence.");
+        _nextReviewInsetDragMs=0;
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.F9});
         if(!_perf.Active)throw new InvalidOperationException("Performance probe did not start.");
         var projected=Project();

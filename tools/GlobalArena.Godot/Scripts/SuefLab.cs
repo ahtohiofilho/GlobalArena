@@ -1625,8 +1625,28 @@ public partial class SuefLab : Control
         RequestMapRedraw();
     }
 
+    // The full-review inset costs ~23 ms per rebuild on the measured
+    // Intel UHD. Keep the main map immediate; coalesce only drag updates
+    // of this small overview, and always flush on release/reset/mode change.
+    private ulong _nextReviewInsetDragMs;
+    private const ulong ReviewInsetDragIntervalMs=100;
+    private bool ReviewInsetDragDue(ulong now)
+    {
+        if(now<_nextReviewInsetDragMs)return false;
+        _nextReviewInsetDragMs=now+ReviewInsetDragIntervalMs;
+        return true;
+    }
+
+    private void RequestDragRedraw()
+    {
+        if(!_geographyReview){RequestMapRedraw();return;}
+        _canvas.QueueRedraw();
+        if(ReviewInsetDragDue(Time.GetTicksMsec()))_planetCanvas.QueueRedraw();
+    }
+
     private void RequestMapRedraw()
     {
+        _nextReviewInsetDragMs=0;
         if(!ReliefActive)_playerRelief?.Suspend();
         _canvas?.QueueRedraw();
         _planetCanvas?.QueueRedraw();
@@ -2316,7 +2336,7 @@ public partial class SuefLab : Control
                 {
                     var scale=ProjectionScale();
                     _navigation.Move(NorthAxis,-motion.Relative.X/scale,motion.Relative.Y/(scale*(ReliefActive?0.70710678f:1f)));
-                    _hoverTile=null; RequestMapRedraw();
+                    _hoverTile=null; RequestDragRedraw();
                 }
             }
             else
