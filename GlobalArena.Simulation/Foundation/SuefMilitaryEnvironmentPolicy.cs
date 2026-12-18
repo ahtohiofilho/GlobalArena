@@ -16,25 +16,49 @@ internal sealed class SuefMilitaryEnvironmentPolicy
     internal ulong GroundCapitalReferenceMicro {get;}
     internal uint MaxTravelReductionMicro {get;}
     internal bool ContinuousGroundCapital {get;}
+    internal bool PhysicalGroundEffort {get;}
 
     internal SuefMilitaryEnvironmentPolicy(IEnumerable<SuefTerrainProtection> cover,
-        ulong groundCapitalReferenceMicro,uint maxTravelReductionMicro,bool continuousGroundCapital=false)
+        ulong groundCapitalReferenceMicro,uint maxTravelReductionMicro,bool continuousGroundCapital=false,bool physicalGroundEffort=false)
     {
         ArgumentNullException.ThrowIfNull(cover);
         var rows=cover.ToArray();
         if(rows.Any(r=>r is null || !Enum.IsDefined(r.Terrain) || r.MultiplierMicro is <Scale or >2*Scale) ||
             rows.Select(r=>r.Terrain).Distinct().Count()!=rows.Length ||
             groundCapitalReferenceMicro==0UL || maxTravelReductionMicro>Scale/2U ||
-            (continuousGroundCapital && maxTravelReductionMicro!=0U))
+            (continuousGroundCapital && maxTravelReductionMicro!=0U) || (physicalGroundEffort&&!continuousGroundCapital))
             throw new ArgumentException("Require unique bounded cover and positive ground capital reference.");
         TerrainProtection=Array.AsReadOnly(rows.OrderBy(r=>r.Terrain).ToArray());
         _cover=rows.ToDictionary(r=>r.Terrain,r=>r.MultiplierMicro);
         GroundCapitalReferenceMicro=groundCapitalReferenceMicro;
         MaxTravelReductionMicro=maxTravelReductionMicro;
         ContinuousGroundCapital=continuousGroundCapital;
+        PhysicalGroundEffort=physicalGroundEffort;
     }
 
     internal uint Cover(SuefTerrainKind terrain)=>_cover.GetValueOrDefault(terrain,Scale);
+
+    // One flat ground edge is one effort unit. Reuse the prepared
+    // non-channel physical freight resistance as a relative index, not
+    // monetary cost or congestion. A canonical river retains one fixed
+    // effort; full snow at both endpoints adds one further effort.
+    internal static ulong NaturalPhysicalEffortMicro(ulong nonChannelRate,ulong landBase,
+        int snowA,int snowB,bool river)
+    {
+        if(landBase==0UL||nonChannelRate<landBase||snowA<0||snowB<0||snowA>Scale||snowB>Scale)
+            throw new ArgumentException("Require valid natural resistance and snow.");
+        return checked((ulong)((UInt128)nonChannelRate*Scale/landBase)
+            +(ulong)(snowA+snowB)/2+(river?Scale:0U));
+    }
+
+    internal ulong PhysicalDurationMicro(ulong naturalEffortMicro,uint speed,ulong survivingCapitalMicro)
+    {
+        if(!PhysicalGroundEffort||naturalEffortMicro==0UL||speed==0U)
+            throw new ArgumentException("Require enabled physical travel and positive effort/speed.");
+        UInt128 n=(UInt128)naturalEffortMicro*GroundCapitalReferenceMicro;
+        UInt128 d=(UInt128)speed*((UInt128)GroundCapitalReferenceMicro+survivingCapitalMicro);
+        return checked((ulong)(n/d+(n%d==0?0U:1U)));
+    }
 
     internal ulong DurationMicro(int naturalEffort,uint speed,ulong survivingCapitalMicro)
     {
@@ -66,5 +90,6 @@ internal sealed class SuefMilitaryEnvironmentPolicy
         w.Write(TerrainProtection.Count);
         foreach(var row in TerrainProtection){w.Write((uint)row.Terrain);w.Write(row.MultiplierMicro);}
         if(ContinuousGroundCapital)w.Write("GA-SUEF-CONTINUOUS-GROUND-TRAVEL-V1");
+        if(PhysicalGroundEffort)w.Write("GA-SUEF-PHYSICAL-GROUND-EFFORT-01");
     }
 }
