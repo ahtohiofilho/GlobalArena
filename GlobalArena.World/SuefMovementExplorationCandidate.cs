@@ -41,7 +41,7 @@ public sealed class SuefMovementExplorationCandidate
         // Reuse the LAB-03I review reference, not a final canonical cutoff.
         RiverCutoffRaw = surface.ResolveRiverCutoff(riverCutoffRaw ?? SuefRetentionIntegratedCandidate.ScaleCutoff(
             4_000_000, 10 * 48 * 48 + 2, _topology.Cells.Count));
-        _rivers = surface.MaterializedRivers(RiverCutoffRaw).Select(r => r.Residual.Edge).ToHashSet();
+        _rivers = surface.RiversForGameplay(RiverCutoffRaw).Select(r => r.Residual.Edge).ToHashSet();
         if (!IsLocal(start) || !IsLand(start.FineStrategicCellId))
             throw new ArgumentException("The scout must start on a local terrestrial tile.", nameof(start));
         Position = start;
@@ -300,7 +300,7 @@ public sealed class SuefMovementExplorationCandidate
         {
             ulong id = (ulong)line.Attribute("data-river-edge")!;
             var edgeId = _topology.Edges[checked((int)id - 1)].Id;
-            if (!EdgeKnown(edgeId)) { line.Remove(); continue; }
+            if (!_rivers.Contains(edgeId)||!EdgeKnown(edgeId)) { line.Remove(); continue; }
             line.Attribute("data-flow")?.Remove();
             line.SetAttributeValue("data-crossing", SuefTacticalCrossingKind.River.ToString());
         }
