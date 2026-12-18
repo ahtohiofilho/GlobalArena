@@ -44,7 +44,7 @@ public sealed class SuefCanonicalRiverTests
         var id=new PhysicalTacticalEdgeId(topology.Parameters,witnessEdge.Id);
         var ta=world.Tiles[I(a.Value)];var tb=world.Tiles[I(b.Value)];
         ulong noRiver=config.Rules.Logistics.Operating.Ground(ta.TemperatureRaw,ta.MoistureRaw,
-            tb.TemperatureRaw,tb.MoistureRaw,Math.Abs(ta.ElevationRaw-tb.ElevationRaw),0L);
+            tb.TemperatureRaw,tb.MoistureRaw,source.SharedRelief!.Boundaries[I(witnessEdge.Id.Value)].MinimumSampledVariationRaw,0L);
         Assert.Equal(noRiver,provider.NaturalStock(id).FreePhysicalCostMicroPerWholeCargoUnit);
         Assert.False(provider.HasNavigableRiverBank(id,a));
         Assert.Null(admission.RiverBankResource(new FoundationAquaticBankAccess(a,FoundationAquaticLocation.River(witnessEdge.Id))));

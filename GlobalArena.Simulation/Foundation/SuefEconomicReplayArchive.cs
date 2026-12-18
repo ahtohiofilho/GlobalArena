@@ -146,6 +146,7 @@ internal static class SuefEconomicReplayArchive
         provider.MilitaryUnits?.WriteIdentity(w);
         // Extend only explicitly selected policies; zero retains the old stream.
         if(o.WetSoilMicro!=0UL){w.Write("GA-SUEF-WET-SOIL-01");w.Write(o.WetSoilMicro);}
+        if(o.SampledCrossingRelief)w.Write("GA-SUEF-SAMPLED-CROSSING-01");
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 

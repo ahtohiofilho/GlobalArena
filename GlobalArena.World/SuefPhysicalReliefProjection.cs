@@ -31,6 +31,15 @@ public sealed class SuefPhysicalReliefProjection
         Crossing Quarter,Crossing Midpoint,Crossing ThreeQuarter)
     {
         public long CenterDeltaRaw=>SecondCenterRaw-FirstCenterRaw;
+        // Symmetric two-leg variation through the easiest of the three
+        // measured crossings. A ridge or valley between equal centers
+        // still contributes resistance. Not an optimized continuous path.
+        public long MinimumSampledVariationRaw=>Math.Min(Quarter.VerticalVariationRaw,
+            Math.Min(Midpoint.VerticalVariationRaw,ThreeQuarter.VerticalVariationRaw));
+        public long MinimumSampledApproachRaw(StrategicCellId bank)
+            =>bank==First?Math.Min(Math.Abs(Quarter.FirstLegDeltaRaw),Math.Min(Math.Abs(Midpoint.FirstLegDeltaRaw),Math.Abs(ThreeQuarter.FirstLegDeltaRaw))):
+              bank==Second?Math.Min(Math.Abs(Quarter.SecondLegDeltaRaw),Math.Min(Math.Abs(Midpoint.SecondLegDeltaRaw),Math.Abs(ThreeQuarter.SecondLegDeltaRaw))):
+              throw new ArgumentOutOfRangeException(nameof(bank));
         // Separate measured geometry from the later cost/route decision.
         public long MinimumSampledForwardAscentRaw=>Math.Min(Quarter.ForwardAscentRaw,
             Math.Min(Midpoint.ForwardAscentRaw,ThreeQuarter.ForwardAscentRaw));
