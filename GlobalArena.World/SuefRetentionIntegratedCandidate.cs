@@ -42,7 +42,10 @@ public sealed class SuefRetentionIntegratedCandidate
     // Bound gameplay consumers must not bypass the mouth filter by
     // recomputing a purely local flow mask. Detached audits may still do so.
     public IReadOnlyList<SuefIntegratedRiverReading> RiversForGameplay(long requested)
-        =>GameplayRiverCutoffRaw.HasValue?GameplayRivers:MaterializedRivers(ResolveRiverCutoff(requested));
+    {
+        long cutoff=ResolveRiverCutoff(requested);
+        return GameplayRiverCutoffRaw.HasValue?GameplayRivers:MaterializedRivers(cutoff);
+    }
     public IReadOnlyDictionary<StrategicCellId, SuefTerrainKind> ChangedTerrain { get; }
     public long UnmetLossRaw => Loss.TotalRequestedLossRaw - Loss.Flow.TotalAppliedLossRaw;
 
