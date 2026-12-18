@@ -16,6 +16,14 @@ public static class TacticalRadialElevationGenerator
         int deformationCount = 36)
     {
         ArgumentNullException.ThrowIfNull(fineGeometry);
+        var sample=CreateRadialSampler(seed,deformationCount);
+        return Array.AsReadOnly(fineGeometry.Cells.Select(c=>(long)Math.Round(Math.Clamp(sample(c.Center),-1.0,1.0)*
+            StrategicScalarField.Denominator,MidpointRounding.AwayFromZero)).ToArray());
+    }
+
+    // The actual October 14 strategic preview field before clipping.
+    internal static Func<SphericalPoint3,double> CreateRadialSampler(ulong seed,int deformationCount=36)
+    {
         if (deformationCount is < 1 or > 256)
             throw new ArgumentOutOfRangeException(nameof(deformationCount));
 
@@ -34,10 +42,8 @@ public static class TacticalRadialElevationGenerator
             centers[i] = (point, amplitude, influenceRadius);
         }
 
-        var values = new long[fineGeometry.Cells.Count];
-        for (var i = 0; i < values.Length; i++)
+        return point =>
         {
-            var point = fineGeometry.Cells[i].Center;
             double total = -0.18;
             foreach (var center in centers)
             {
@@ -53,10 +59,8 @@ public static class TacticalRadialElevationGenerator
             // from unintentionally exploding the total field amplitude.
             if (deformationCount > 36)
                 total = -0.18 + (total + 0.18) / Math.Sqrt(deformationCount / 36.0);
-            values[i] = (long)Math.Round(Math.Clamp(total, -1.0, 1.0) *
-                StrategicScalarField.Denominator, MidpointRounding.AwayFromZero);
-        }
-        return Array.AsReadOnly(values);
+            return total;
+        };
     }
 
     // Seed-specific complexity: 150%-300% of the original 36 centers (54..108).
