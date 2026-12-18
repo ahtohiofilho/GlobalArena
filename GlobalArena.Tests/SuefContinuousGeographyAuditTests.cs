@@ -12,8 +12,9 @@ public sealed class SuefContinuousGeographyAuditTests
     {
         var fine=GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(48,0));
         var coarse=GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(12,0));
-        var fg=StrategicSphericalGeometryGenerator.Generate(fine);
-        var cg=StrategicSphericalGeometryGenerator.Generate(coarse);
+        IWorldGenerator generator=new DeterministicWorldGenerator();
+        var fg=generator.Generate(new WorldGenerationRequest(new WorldSeed(seed),WorldGenerationVersion.Initial,new GoldbergParameters(48,0))).StrategicSphericalGeometry;
+        var cg=generator.Generate(new WorldGenerationRequest(new WorldSeed(seed),WorldGenerationVersion.Initial,new GoldbergParameters(12,0))).StrategicSphericalGeometry;
         var baseline=SuefFineTerrainCandidate.Generate(fine,seed);
         foreach(double macro in new[]{0.5,1.5,3.0})
         {
