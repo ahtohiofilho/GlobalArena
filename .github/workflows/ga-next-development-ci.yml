@@ -254,8 +254,8 @@ jobs:
                   print(row)
               for row in sorted(historical_strategic | historical_terrain):
                   print(row)
-              if 'SuefHistoricalTerrainAuditTests' in selected and (len(historical_terrain) != 6 or len(historical_strategic) != 2):
-                  raise SystemExit('WORLDGEN-12A expected six fine and two historical strategic rows')
+              if 'SuefHistoricalTerrainAuditTests' in selected and (len(historical_terrain) != 8 or len(historical_strategic) != 2):
+                  raise SystemExit('WORLDGEN-12C expected eight fine and two historical strategic rows')
               for row in sorted(topology_audit):
                   print(row)
               if 'SuefDrainageTopologyAuditTests' in selected and len(topology_audit) != 6:
