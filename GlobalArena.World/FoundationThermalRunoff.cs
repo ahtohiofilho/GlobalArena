@@ -3,7 +3,10 @@ namespace GlobalArena.World;
 public enum FoundationThermalRunoffProfile : byte
 {
     R243P = 0,
-    R243Q = 1
+    R243Q = 1,
+    // Detached WORLDGEN-09D3 comparisons only.
+    SnowTransitionAudit = 2,
+    SnowOnsetAudit = 3
 }
 
 /// <summary>R243P opt-in response to the signed thermal index, not Celsius.
@@ -32,6 +35,9 @@ public static class FoundationThermalRunoff
         {
             FoundationThermalRunoffProfile.R243P => CenterRaw,
             FoundationThermalRunoffProfile.R243Q => R243QCenterRaw,
+            FoundationThermalRunoffProfile.SnowTransitionAudit => FoundationLandClimateResponse.SnowStartsRaw,
+            FoundationThermalRunoffProfile.SnowOnsetAudit => FoundationLandClimateResponse.SnowStartsRaw +
+                (FoundationLandClimateResponse.SnowStartsRaw-FoundationLandClimateResponse.FullSnowRaw)/2,
             _ => throw new ArgumentOutOfRangeException(nameof(profile))
         };
         return 1.0 / (1.0 + Math.Exp(-SensitivityPerNormalizedUnit *
