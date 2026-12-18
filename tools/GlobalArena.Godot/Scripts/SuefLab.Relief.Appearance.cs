@@ -98,8 +98,9 @@ public partial class SuefLab
             var semi=ClimateTint(new SuefLandCoverReading(300_000,200_000,0),false);
             var green=ClimateTint(new SuefLandCoverReading(500_000,600_000,0),false);
             var forest=ClimateTint(new SuefLandCoverReading(750_000,1_000_000,0),false);
+            bool Near(Color a,Color b)=>Mathf.Abs(a.R-b.R)<0.00001f&&Mathf.Abs(a.G-b.G)<0.00001f&&Mathf.Abs(a.B-b.B)<0.00001f;
             if(dry.R<=dry.G||semi==dry||green.G<=green.R||forest.G>=green.G||
-                forest!=new Color("#506e4d")||ClimateTint(new SuefLandCoverReading(750_000,0,1_000_000),false)!=new Color("#cbd1cd"))
+                !Near(forest,new Color("#506e4d"))||!Near(ClimateTint(new SuefLandCoverReading(750_000,0,1_000_000),false),new Color("#cbd1cd")))
                 throw new InvalidOperationException("Climate palette must progress from dry soil to green grass and canopy shade.");
             if(EnvironmentalTint(SuefTerrainKind.AridPlain)!=EnvironmentalTint(SuefTerrainKind.AridHill)||
                 EnvironmentalTint(SuefTerrainKind.AridHill)!=EnvironmentalTint(SuefTerrainKind.AridHighland)||
