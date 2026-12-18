@@ -51,6 +51,16 @@ public sealed class SuefRiverMouthCutTests
         Assert.Equal(control.Loss.Flow.Vertices.ToArray(),flow.Vertices.ToArray());
         var freight=new SuefPreparedAquaticFreight(surface,config.Rules.Logistics.SeaRate);
         Assert.All(removed,r=>Assert.Null(freight.QuoteReach(r.Residual.Edge)));
+        var topology=surface.Source.World.PhysicalTopology;
+        var witness=removed.First(r=>topology.Edges[checked((int)r.Residual.Edge.Value-1)].IncidentCellIds
+            .All(c=>surface.SurfaceAt(c)==FoundationFineSurfaceKind.Land));
+        var edge=topology.Edges[checked((int)witness.Residual.Edge.Value-1)];
+        var from=new PhysicalTacticalTileId(topology.Parameters,edge.IncidentCellIds[0]);
+        var to=new PhysicalTacticalTileId(topology.Parameters,edge.IncidentCellIds[1]);
+        var scout=new SuefMovementExplorationCandidate(surface,from);
+        Assert.Equal(SuefTacticalCrossingKind.Ordinary,scout.KnownCrossingAt(from,to));
+        var continuity=new SuefAquaticContinuityProbe(surface,1L);
+        Assert.False(continuity.IsPotentialAccess(new FoundationAquaticBankAccess(edge.IncidentCellIds[0],FoundationAquaticLocation.River(edge.Id))));
         Console.WriteLine(FormattableString.Invariant($"GA_RIVERMOUTH seed={seed} baseline={baseline.Count} local_cut={local.Count} combined={eligible.Count} mouth_removed={removed.Length} wetlands={surface.ChangedTerrain.Values.Count(t=>t==SuefTerrainKind.Wetland)} runoff={surface.Source.TotalLiquidRunoffRaw}"));
     }
 }
