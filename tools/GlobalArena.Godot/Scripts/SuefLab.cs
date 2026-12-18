@@ -122,9 +122,16 @@ public partial class SuefLab : Control
                 bool continuous=System.Environment.GetEnvironmentVariable("GA_SUEF_CONTINUOUS_GEOGRAPHY")=="1";
                 var seedText=System.Environment.GetEnvironmentVariable("GA_SUEF_MILITARY_SEED");
                 ulong seed=seedText is null?20261013UL:ulong.Parse(seedText,System.Globalization.CultureInfo.InvariantCulture);
-                BeginSession(SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuous).Start().Player);
-                GD.Print($"GA_SUEF_GEOGRAPHY_PREVIEW seed={seed} continuous={continuous} in_memory=true");
-                _status.Text=(continuous?"Continuous geography preview":"Military preview")+" — in-memory session. V: relief. Military: plan orders; E: publish.";
+                var comparison=System.Environment.GetEnvironmentVariable("GA_SUEF_GEOGRAPHY_COMPARISON") switch
+                {
+                    null or "" => (SuefHistoricalTerrainAudit.Mode?)null,
+                    "Current" => SuefHistoricalTerrainAudit.Mode.Current,
+                    "HistoricalWithDetail" => SuefHistoricalTerrainAudit.Mode.HistoricalWithDetail,
+                    _ => throw new InvalidOperationException("Unknown geography comparison.")
+                };
+                BeginSession(SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuous,comparison).Start().Player);
+                GD.Print($"GA_SUEF_GEOGRAPHY_PREVIEW seed={seed} continuous={continuous} comparison={comparison?.ToString()??"None"} in_memory=true");
+                _status.Text=(comparison?.ToString()??(continuous?"Continuous geography preview":"Military preview"))+" — in-memory session. V: relief. Military: plan orders; E: publish.";
                 return;
             }
             if(_militaryVisualSmoke)throw new InvalidOperationException("Military smoke requires military preview.");
