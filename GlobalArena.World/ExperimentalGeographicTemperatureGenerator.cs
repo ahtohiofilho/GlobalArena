@@ -44,7 +44,11 @@ public static class ExperimentalGeographicTemperatureGenerator
     // physical field; both altitude and depth terms use this same datum.
     internal static double ThermalElevationRaw(long elevationRaw,long? calibratedSeaLevelRaw)
         => calibratedSeaLevelRaw is long sea && elevationRaw > sea
-            ? sea+((double)elevationRaw-sea)*(5.0/9.0)
+            // Round the response coordinate once in the same fixed-point
+            // units as the source. For F(h)=round(9h/5), round(5F(h)/9)=h
+            // for every nonnegative integer h. Avoid double rounding in
+            // the base thermal index and moisture composition.
+            ? checked(sea+(long)(((Int128)(elevationRaw-sea)*5+4)/9))
             : elevationRaw;
 
     public static long ComputeRaw(double sineLatitude, long elevationRaw, bool extendedElevation = false, long? calibratedSeaLevelRaw = null)
