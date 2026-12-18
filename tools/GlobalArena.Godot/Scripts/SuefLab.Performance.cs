@@ -5,7 +5,7 @@ namespace GlobalArena.Godot;
 
 public partial class SuefLab
 {
-    private enum PerfPhase { FrameGap, Input, Hit, Projection, ProjectionBuild, Inset, InsetBuild, MapDraw, MapSubmit, Relief, ReliefBuild, MeshUpload, ReliefAssets, Count }
+    private enum PerfPhase { FrameGap, Input, Hit, Projection, ProjectionBuild, Inset, InsetBuild, MapDraw, MapSubmit, Relief, ReliefBuild, MeshUpload, ReliefAssets, BatchBuild, Count }
     private readonly PerfProbe _perf=new();
 
     // Main-thread wall-clock spans. Nested spans overlap; do not sum them.
