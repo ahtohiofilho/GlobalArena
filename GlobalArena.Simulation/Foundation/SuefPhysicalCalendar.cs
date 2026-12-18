@@ -9,6 +9,20 @@ namespace GlobalArena.Simulation.Foundation;
 /// Round each indivisible completed crossing upward to micro-turn units.</summary>
 internal sealed record SuefPhysicalCalendarPolicy(uint EffortUnitsPerTurn)
 {
+    internal bool PhysicalGroundEffort {get;init;}
+
+    // Quote is authorized by the existing scout before accessing the
+    // bound physical cache. The same clock serves execution and forecasts.
+    internal ulong DurationMicro((int Effort,PhysicalTacticalEdgeId Edge) crossing,SuefBoundNaturalLogistics? provider)
+    {
+        if(!PhysicalGroundEffort)return DurationMicro(crossing.Effort);
+        if(EffortUnitsPerTurn==0U||provider is null||!provider.Policy.Operating.SampledCrossingRelief||
+            !provider.Geography.Surface.GameplayRiverCutoffRaw.HasValue)
+            throw new InvalidOperationException("Physical worker travel requires bound continuous logistics and positive speed.");
+        ulong effort=provider.PhysicalGroundEffortMicro(crossing.Edge);
+        return effort/EffortUnitsPerTurn+(effort%EffortUnitsPerTurn==0UL?0UL:1UL);
+    }
+
     internal ulong DurationMicro(long effort)
     {
         if (EffortUnitsPerTurn==0U || effort<=0L)
@@ -320,7 +334,7 @@ internal sealed class SuefPhysicalCalendar
             {
                 var quote=fork.QuoteTimedStep(step); // own scout only, at departure time
                 var pending=fork.Current.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==step.Worker);
-                ulong duration=pending?.OriginalDurationMicro ?? policy.DurationMicro(quote.Effort);
+                ulong duration=pending?.OriginalDurationMicro ?? policy.DurationMicro(quote,fundingProvider);
                 ulong remaining=pending?.RemainingMicro ?? duration;
                 uint spent=checked((uint)Math.Min(remaining,(ulong)(whole-action.Start)));
                 if (spent==0U) throw new InvalidOperationException("Scheduled crossing has no time.");
