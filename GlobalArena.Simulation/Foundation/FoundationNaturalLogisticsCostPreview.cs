@@ -14,6 +14,9 @@ public sealed record FoundationNaturalLogisticsCostPreview(
     // Explicit independent diffuse soil resistance. Zero preserves all
     // historical quotes. It is not a second river crossing charge.
     public ulong WetSoilMicro {get;init;}
+    // Opt-in shared sampled crossing instead of the legacy center delta.
+    // A two-leg variation can span up to four normalized height units.
+    public bool SampledCrossingRelief {get;init;}
 
     public ulong WetSoil(long moisture)
     {
@@ -46,7 +49,7 @@ public sealed record FoundationNaturalLogisticsCostPreview(
 
     private ulong Relief(long heightDelta)
     {
-        if (heightDelta < 0 || heightDelta > 2 * Scale)
+        if (heightDelta < 0 || heightDelta > (SampledCrossingRelief?4:2) * Scale)
             throw new ArgumentOutOfRangeException(nameof(heightDelta));
         return checked((ulong)((BigInteger)ReliefMicro * heightDelta / Scale));
     }
