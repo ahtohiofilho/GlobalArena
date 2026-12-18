@@ -61,7 +61,8 @@ public sealed class SuefFineTerrainCandidate
     {
         if(original.Volcanism is not null)throw new ArgumentException("Volcanic erosion is outside this audit.");
         var moisture=original.Tiles.Select(t=>t.MoistureRaw).ToArray();
-        var temperature=ExperimentalIceTemperatureComposer.Generate(geometry,elevation,moisture,extendedElevation);
+        var temperature=ExperimentalIceTemperatureComposer.Generate(geometry,elevation,moisture,extendedElevation,
+            calibratedRelief?(seaLevelRaw??original.SeaLevelRaw):null);
         return FromFields(original.PhysicalTopology,original.Seed,seaLevelRaw??original.SeaLevelRaw,elevation,moisture,temperature,volcanism,calibratedRelief);
     }
 
