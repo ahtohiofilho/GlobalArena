@@ -35,6 +35,11 @@ public sealed class SuefSharedElevationField
         ArgumentNullException.ThrowIfNull(topology);
         var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
         var sample=TacticalIndependentScaleGenerator.CreateSampler(macroWeight,mediumWeight,microWeight,seed,true,true);
+        return Sample(topology,geometry,sample);
+    }
+
+    internal static SuefSharedElevationField Sample(StrategicTopology topology,StrategicSphericalGeometry geometry,Func<SphericalPoint3,long> sample)
+    {
         var centers=geometry.Cells.Select(c=>sample(c.Center)).ToArray();
         var vertices=geometry.Vertices.Select(v=>sample(v.Position)).ToArray();
         int Index(ulong id)=>checked((int)id-1);
