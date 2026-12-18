@@ -11,6 +11,7 @@ internal sealed record SuefNewWorldOptions(ulong Seed,GoldbergParameters Physica
     long RetentionLossRaw)
 {
     internal bool VolcanicGeography { get; init; }
+    internal bool ContinuousGeography { get; init; }
 }
 internal sealed record SuefNewGameRules(SuefPhysicalCalendarPolicy Time,
     SuefNaturalOpeningPolicy Logistics,SuefPrimaryProductionReferences Production,
@@ -57,8 +58,14 @@ internal static class SuefNewGame
             options.LandTargetPercent is <=0 or >=100)
             throw new ArgumentException("Require valid independent physical and regional resolutions and land target.");
         var topology=GoldbergStrategicTopologyGenerator.Generate(options.Physical);
-        var terrain=SuefFineTerrainCandidate.Generate(topology,options.Seed,options.LandTargetPercent,options.VolcanicGeography);
-        var drainage=SuefEdgeDrainageCandidate.Generate(terrain);
+        if(options.ContinuousGeography&&options.VolcanicGeography)
+            throw new ArgumentException("Continuous preview does not yet support volcanic composition.");
+        var terrain=options.ContinuousGeography?
+            SuefFineTerrainCandidate.GenerateForAudit(topology,options.Seed,1.5,2,3,options.LandTargetPercent,smoothRange:true,broadMacro:true):
+            SuefFineTerrainCandidate.Generate(topology,options.Seed,options.LandTargetPercent,options.VolcanicGeography);
+        var drainage=options.ContinuousGeography?
+            SuefEdgeDrainageCandidate.GenerateFromSharedFieldForAudit(terrain,FoundationThermalRunoffProfile.SnowTransitionAudit):
+            SuefEdgeDrainageCandidate.Generate(terrain);
         var surface=SuefRetentionIntegratedCandidate.Generate(drainage,options.Retention,options.RetentionLossRaw);
         return SuefPreparedWorldGeography.Prepare(surface,options.Regional);
     }
