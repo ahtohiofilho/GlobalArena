@@ -22,7 +22,7 @@ void fragment() {
     float grain = texture(grain_atlas, p.yz).r * w.x
                 + texture(grain_atlas, p.xz).r * w.y
                 + texture(grain_atlas, p.xy).r * w.z;
-    ALBEDO = terrain_tint.rgb * (0.84 + 0.36 * grain);
+    ALBEDO = terrain_tint.rgb * (0.88 + 0.20 * grain);
     ROUGHNESS = 0.94;
     SPECULAR = 0.12;
     if (open_water > 0.5) {

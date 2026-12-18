@@ -12,6 +12,7 @@ public sealed class SuefContinuousPreviewTests
     [InlineData(20261013UL,SuefHistoricalTerrainAudit.Mode.HistoricalWithDetail)]
     [InlineData(20261014UL,SuefHistoricalTerrainAudit.Mode.HistoricalWithDetail)]
     [InlineData(20261013UL,SuefHistoricalTerrainAudit.Mode.DiffuseDepressions)]
+    [InlineData(20261013UL,SuefHistoricalTerrainAudit.Mode.DenseMicroRelief)]
     public void MilitaryPreviewStartsBoundContinuousGeographyWithoutChangingNormalScope(ulong seed,SuefHistoricalTerrainAudit.Mode? comparison)
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,geographyComparison:comparison);
