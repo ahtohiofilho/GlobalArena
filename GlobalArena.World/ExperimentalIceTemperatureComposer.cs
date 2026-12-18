@@ -14,7 +14,7 @@ public static class ExperimentalIceTemperatureComposer
     public const long Scale = 1_000_000L;
     public const long InitialIceThreshold = -300_000L;
 
-    public static long ComputeRaw(double sineLatitude, long elevationRaw, long moistureRaw, bool extendedElevation = false)
+    public static long ComputeRaw(double sineLatitude, long elevationRaw, long moistureRaw, bool extendedElevation = false, long? calibratedSeaLevelRaw = null)
     {
         if (!double.IsFinite(sineLatitude) || sineLatitude < -1.0 || sineLatitude > 1.0)
             throw new ArgumentOutOfRangeException(nameof(sineLatitude));
@@ -25,11 +25,11 @@ public static class ExperimentalIceTemperatureComposer
 
         // Base temperature already includes latitude and cooling above sea level.
         double baseIndex = ExperimentalGeographicTemperatureGenerator.ComputeRaw(
-            sineLatitude, elevationRaw, extendedElevation) / (double)Scale;
+            sineLatitude, elevationRaw, extendedElevation, calibratedSeaLevelRaw) / (double)Scale;
         // Deliberately simple and explicit: moisture raises temperature;
         // bathymetry lowers ocean temperature, as an experimental gameplay rule.
         double moistureWarming = 0.18 * moistureRaw / Scale;
-        double depthCooling = 0.12 * Math.Max(0.0, -elevationRaw / (double)Scale);
+        double depthCooling = 0.12 * Math.Max(0.0, -ExperimentalGeographicTemperatureGenerator.ThermalElevationRaw(elevationRaw,calibratedSeaLevelRaw)/Scale);
         double composed = Math.Clamp(baseIndex + moistureWarming - depthCooling, -1.0, 1.0);
         return checked((long)Math.Round(composed * Scale, MidpointRounding.AwayFromZero));
     }
@@ -46,7 +46,7 @@ public static class ExperimentalIceTemperatureComposer
     public static IReadOnlyList<long> Generate(
         StrategicSphericalGeometry geometry,
         IReadOnlyList<long> elevationRaw,
-        IReadOnlyList<long> moistureRaw, bool extendedElevation = false)
+        IReadOnlyList<long> moistureRaw, bool extendedElevation = false, long? calibratedSeaLevelRaw = null)
     {
         ArgumentNullException.ThrowIfNull(geometry);
         ArgumentNullException.ThrowIfNull(elevationRaw);
@@ -60,7 +60,7 @@ public static class ExperimentalIceTemperatureComposer
             double norm = Math.Sqrt(c.X*c.X + c.Y*c.Y + c.Z*c.Z);
             if (norm <= 0.0 || !double.IsFinite(norm))
                 throw new ArgumentException("Invalid spherical cell center.", nameof(geometry));
-            output[i] = ComputeRaw(Math.Clamp(c.Z / norm, -1.0, 1.0), elevationRaw[i], moistureRaw[i], extendedElevation);
+            output[i] = ComputeRaw(Math.Clamp(c.Z / norm, -1.0, 1.0), elevationRaw[i], moistureRaw[i], extendedElevation, calibratedSeaLevelRaw);
         }
         return Array.AsReadOnly(output);
     }

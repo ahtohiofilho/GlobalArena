@@ -15,6 +15,56 @@ public sealed class SuefPhysicalCalibrationTests
         Assert.Equal(sea+6_300_000,SuefHistoricalTerrainAudit.CalibrateLandHeight(sea+3_500_000,sea));
     }
 
+    [Fact]
+    public void ThermalResponseRecoversIntegerCoordinateWithoutDoubleRounding()
+    {
+        foreach(long sea in new[]{-200_000L,0L,240_000L})
+        foreach(long start in new[]{0L,100_000L,1_000_000L,3_500_000L})
+        for(long i=0;i<45;i++)
+        {
+            long original=sea+start+i;
+            long calibrated=SuefHistoricalTerrainAudit.CalibrateLandHeight(original,sea);
+            // Exercise the public temperature contract; World assembly's
+            // internal helper is not part of the test assembly API.
+            foreach(double latitude in new[]{0.0,0.1234567,-0.47,0.9})
+            {
+                Assert.Equal(ExperimentalGeographicTemperatureGenerator.ComputeRaw(latitude,original,true),
+                    ExperimentalGeographicTemperatureGenerator.ComputeRaw(latitude,calibrated,true,sea));
+                Assert.Equal(ExperimentalIceTemperatureComposer.ComputeRaw(latitude,original,543_217L,true),
+                    ExperimentalIceTemperatureComposer.ComputeRaw(latitude,calibrated,543_217L,true,sea));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(-200_000L)]
+    [InlineData(0L)]
+    [InlineData(240_000L)]
+    public void ClimateResponseRetainsSeaDatumAndMonotoneAltitudeCooling(long sea)
+    {
+        foreach(double latitude in new[]{-0.9,-0.3,0.0,0.3,0.9})
+        foreach(long moisture in new[]{0L,500_000L,1_000_000L})
+        {
+            long prior=long.MaxValue;
+            foreach(long relative in new[]{-100_000L,0L,1L,100_000L,300_000L,1_000_000L,3_500_000L})
+            {
+                long original=sea+relative;
+                long height=SuefHistoricalTerrainAudit.CalibrateLandHeight(original,sea);
+                long control=ExperimentalIceTemperatureComposer.ComputeRaw(latitude,original,moisture,true);
+                long actual=ExperimentalIceTemperatureComposer.ComputeRaw(latitude,height,moisture,true,sea);
+                Assert.Equal(control,actual);
+                // The historical bathymetry term is not a monotone land
+                // cooling law below raw zero; only assert monotonicity on
+                // positive absolute elevations, where altitude cooling applies.
+                if(original>=0L)
+                {
+                    Assert.True(actual<=prior);
+                    prior=actual;
+                }
+            }
+        }
+    }
+
     [Theory]
     [InlineData(20261013UL)]
     [InlineData(104729UL)]
@@ -53,7 +103,8 @@ public sealed class SuefPhysicalCalibrationTests
             Assert.Equal(F(p.Tiles[i].MinimumSampleRaw),q.Tiles[i].MinimumSampleRaw);
             Assert.Equal(F(p.Tiles[i].MaximumSampleRaw),q.Tiles[i].MaximumSampleRaw);
             Assert.Equal(x.MoistureRaw,y.MoistureRaw);
-            Assert.True(y.TemperatureRaw<=x.TemperatureRaw);
+            // Fixed 5/9 thermal response, with rounding of the 9/5 physical height.
+            Assert.Equal(x.TemperatureRaw,y.TemperatureRaw);
             Assert.Equal(x.ElevationRaw>sea,y.ElevationRaw>sea);
             if(x.ElevationRaw>sea)
             {
@@ -64,6 +115,7 @@ public sealed class SuefPhysicalCalibrationTests
             if(x.ElevationRaw!=y.ElevationRaw)changed++;
         }
         Assert.True(land>0&&changed>0);
+        Assert.Equal(coldBefore,coldAfter);
         Assert.Equal(p.VertexElevationRaw.Select(F),q.VertexElevationRaw);
         var topology=b.PhysicalTopology;
         var policy=config.Rules.Logistics;
