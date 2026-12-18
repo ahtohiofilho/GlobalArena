@@ -75,6 +75,9 @@ public partial class SuefLab
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
         if(!_atlas||ReliefActive||ReferenceEquals(projected,Project()))throw new InvalidOperationException("Review strategic mode or projection invalidation failed.");
         await capture("16_review_atlas");
+        if(_mainBatch is null||_insetBatch is null)throw new InvalidOperationException("Review atlas or inset did not use batched drawing.");
+        VerifyBatch(_mainBatch);VerifyBatch(_insetBatch);
+        GD.Print("GA_SUEF_BATCH_PASS atlas=true inset=true triangles=true edges=true");
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.F8});
         if(_geographyReview||!ReferenceEquals(DisplayMap,normal)||_selectedTile!=selected||_selected!=worker||
