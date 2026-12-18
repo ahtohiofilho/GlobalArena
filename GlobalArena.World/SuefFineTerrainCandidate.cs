@@ -16,15 +16,17 @@ public sealed class SuefFineTerrainCandidate
     public long SeaLevelRaw { get; }
     public IReadOnlyList<Tile> Tiles { get; }
     public FoundationVolcanicProjection? Volcanism { get; }
+    public bool CalibratedRelief { get; }
 
     private SuefFineTerrainCandidate(StrategicTopology physicalTopology,
-        ulong seed, long seaLevelRaw, Tile[] tiles,FoundationVolcanicProjection? volcanism)
+        ulong seed, long seaLevelRaw, Tile[] tiles,FoundationVolcanicProjection? volcanism,bool calibratedRelief=false)
     {
         PhysicalTopology = physicalTopology;
         Seed = seed;
         SeaLevelRaw = seaLevelRaw;
         Tiles = Array.AsReadOnly(tiles);
         Volcanism = volcanism;
+        CalibratedRelief = calibratedRelief;
     }
 
     public static SuefFineTerrainCandidate Generate(StrategicTopology physical,
@@ -55,16 +57,16 @@ public sealed class SuefFineTerrainCandidate
         return FromFields(physical,seed,reference.SeaLevel,reference.Elevation,reference.Moisture,reference.Temperature,reference.Volcanism);
     }
 
-    internal static SuefFineTerrainCandidate RecomposeForAudit(SuefFineTerrainCandidate original,StrategicSphericalGeometry geometry,IReadOnlyList<long> elevation,long? seaLevelRaw=null,bool extendedElevation=false,FoundationVolcanicProjection? volcanism=null)
+    internal static SuefFineTerrainCandidate RecomposeForAudit(SuefFineTerrainCandidate original,StrategicSphericalGeometry geometry,IReadOnlyList<long> elevation,long? seaLevelRaw=null,bool extendedElevation=false,FoundationVolcanicProjection? volcanism=null,bool calibratedRelief=false)
     {
         if(original.Volcanism is not null)throw new ArgumentException("Volcanic erosion is outside this audit.");
         var moisture=original.Tiles.Select(t=>t.MoistureRaw).ToArray();
         var temperature=ExperimentalIceTemperatureComposer.Generate(geometry,elevation,moisture,extendedElevation);
-        return FromFields(original.PhysicalTopology,original.Seed,seaLevelRaw??original.SeaLevelRaw,elevation,moisture,temperature,volcanism);
+        return FromFields(original.PhysicalTopology,original.Seed,seaLevelRaw??original.SeaLevelRaw,elevation,moisture,temperature,volcanism,calibratedRelief);
     }
 
     private static SuefFineTerrainCandidate FromFields(StrategicTopology physical,ulong seed,long seaLevel,
-        IReadOnlyList<long> elevation,IReadOnlyList<long> moistureRaw,IReadOnlyList<long> temperature,FoundationVolcanicProjection? volcanism)
+        IReadOnlyList<long> elevation,IReadOnlyList<long> moistureRaw,IReadOnlyList<long> temperature,FoundationVolcanicProjection? volcanism,bool calibratedRelief=false)
     {
         var moistureThresholds = ExperimentalPlanetMoistureQuartiles.Calculate(moistureRaw);
         var tiles = new Tile[physical.Cells.Count];
@@ -97,6 +99,6 @@ public sealed class SuefFineTerrainCandidate
                 height, moistureRaw[i], thermal, relief, terrain,
                 SuefTerrainClassifier.Surface(terrain));
         }
-        return new SuefFineTerrainCandidate(physical, seed, seaLevel, tiles,volcanism);
+        return new SuefFineTerrainCandidate(physical, seed, seaLevel, tiles,volcanism,calibratedRelief);
     }
 }
