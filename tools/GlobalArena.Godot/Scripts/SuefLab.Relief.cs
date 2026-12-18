@@ -118,16 +118,18 @@ public partial class SuefLab
         }
 
         private static bool Forest(SuefTerrainKind terrain)=>terrain is SuefTerrainKind.ForestPlain or SuefTerrainKind.ForestHill;
+        private static bool TreeSector(SuefTerrainKind terrain,ulong seed,int? forestMicro)
+            =>seed%5UL<3UL&&(forestMicro is int cover?
+                !Water(terrain)&&((seed*37UL)%97UL)*1_000_000UL<(ulong)cover*97UL:Forest(terrain));
 
         // Stable variation based on physical tile identity and sector, not
         // turn, owner, camera or hidden world data. Position interpolates
         // along the exact second-ring edge of the rendered sector.
         private static TreeSite? Tree(PhysicalTacticalTileId tile,SuefTerrainKind terrain,
-            bool visible,int sector,Vector3 a,Vector3 b,float footprint)
+            bool visible,int sector,Vector3 a,Vector3 b,float footprint,int? forestMicro=null)
         {
-            if(!Forest(terrain))return null;
             ulong seed=(tile.FineStrategicCellId.Value*31UL+(ulong)sector*17UL)%97UL;
-            if(seed%5UL>=3UL)return null;
+            if(!TreeSector(terrain,seed,forestMicro))return null;
             float variation=(float)seed/96f;
             var tint=new Color("#304d35").Lerp(new Color("#77945b"),variation);
             if(!visible)tint=tint.Darkened(0.45f);
@@ -158,15 +160,14 @@ public partial class SuefLab
 
         internal void VerifyTreeContract(LocalView view)
         {
-            var rows=view.Tiles.ToDictionary(t=>t.Tile.State.Tile,t=>t.Tile.State);
-            if(_trees.Any(t=>!rows.TryGetValue(t.Tile,out var row)||!Forest(row.Terrain)))
-                throw new InvalidOperationException("Vegetation exceeds disclosed forest scope.");
+            var rows=view.Tiles.ToDictionary(t=>t.Tile.State.Tile,t=>t.Tile);
+            if(_trees.Any(t=>!rows.ContainsKey(t.Tile)))
+                throw new InvalidOperationException("Vegetation exceeds disclosed land scope.");
             foreach(var row in rows.Values)
             {
-                var expected=Forest(row.Terrain)?view.Tiles.Single(t=>t.Tile.State.Tile==row.Tile).Tile.Boundary
-                    .Select((_,i)=>(row.Tile.FineStrategicCellId.Value*31UL+(ulong)i*17UL)%97UL)
-                    .Count(seed=>seed%5UL<3UL):0;
-                if(_trees.Count(t=>t.Tile==row.Tile)!=expected)
+                var expected=row.Boundary.Select((_,i)=>(row.State.Tile.FineStrategicCellId.Value*31UL+(ulong)i*17UL)%97UL)
+                    .Count(seed=>TreeSector(row.State.Terrain,seed,row.LandCover?.ForestMicro));
+                if(_trees.Count(t=>t.Tile==row.State.Tile)!=expected)
                     throw new InvalidOperationException("Vegetation count differs from canonical forest sectors.");
             }
             if(_trunks.Multimesh.InstanceCount!=_trees.Count||
@@ -182,7 +183,11 @@ public partial class SuefLab
             var remembered=Tree(tile,SuefTerrainKind.ForestPlain,false,sector,a,b,1f)!;
             if(live!=Tree(tile,SuefTerrainKind.ForestPlain,true,sector,a,b,1f)||
                 live.Ground!=remembered.Ground||remembered.Tint!=live.Tint.Darkened(0.45f)||
-                Tree(tile,SuefTerrainKind.GrasslandPlain,true,sector,a,b,1f) is not null)
+                Tree(tile,SuefTerrainKind.GrasslandPlain,true,sector,a,b,1f) is not null||
+                Tree(tile,SuefTerrainKind.VegetatedHighland,true,sector,a,b,1f,1_000_000) is null||
+                Tree(tile,SuefTerrainKind.RockyMountain,true,sector,a,b,1f,1_000_000) is null||
+                Tree(tile,SuefTerrainKind.VegetatedHighland,true,sector,a,b,1f,0) is not null||
+                Tree(tile,SuefTerrainKind.OpenWater,true,sector,a,b,1f,1_000_000) is not null)
                 throw new InvalidOperationException("Vegetation identity or fog contract failed.");
         }
 
@@ -273,7 +278,7 @@ public partial class SuefLab
                 float height=wetLevel is double level?(float)(level/1_000_000.0):physicalHeights is not null&&physicalHeights.TryGetValue(id,out float rawHeight)?rawHeight:rows.Average(t=>Height(t.State.Terrain));
                 positions[id]=Position(flat.Vertices[id],height);
                 // Preserve shoreline and the remembered/visible distinction.
-                foreach(var group in rows.Select(t=>t.State).GroupBy(t=>(Water(t.Terrain),Visible(t))))
+                foreach(var group in rows.GroupBy(t=>(Water(t.State.Terrain),Visible(t.State))))
                 {
                     var tint=group.Select(ReliefTileColor).ToArray();
                     colors[(id,group.Key.Item1,group.Key.Item2)]=new Color(tint.Average(c=>c.R),tint.Average(c=>c.G),tint.Average(c=>c.B));
@@ -291,7 +296,7 @@ public partial class SuefLab
                 float centerHeight=Water(t.Terrain)?(float)((row.Tile.RelativeWaterLevelRaw??0.0)/1_000_000.0):row.Tile.RelativeElevationRaw is long raw?Math.Max(0L,raw)/1_000_000f:Height(t.Terrain);
                 var top=Position(row.Center,centerHeight);
                 var textureTop=V(row.Tile.Center)*textureScale;
-                var tint=ReliefTileColor(t);
+                var tint=ReliefTileColor(row.Tile);
                 var ids=row.Tile.Boundary;
                 bool water=Water(t.Terrain),visible=Visible(t);
                 float footprint=ids.Average(id=>new Vector2(positions[id].X-top.X,positions[id].Z-top.Z).Length())*1.75f;
@@ -327,7 +332,7 @@ public partial class SuefLab
                     var ta1=textureTop.Lerp(ta,0.45f);var tb1=textureTop.Lerp(tb,0.45f);
                     var ta2=textureTop.Lerp(ta,0.78f);var tb2=textureTop.Lerp(tb,0.78f);
                     halves.Add((t.Tile,ordered.Item1,ordered.Item2),new[]{top,(a1+b1)*0.5f,(a2+b2)*0.5f,midpoint});
-                    if(Tree(t.Tile,t.Terrain,visible,i,a2,b2,footprint) is { } tree)_trees.Add(tree);
+                    if(Tree(t.Tile,t.Terrain,visible,i,a2,b2,footprint,row.Tile.LandCover?.ForestMicro) is { } tree)_trees.Add(tree);
                     var ca1=tint.Lerp(ca,0.1f);var cb1=tint.Lerp(cb,0.1f);
                     var ca2=tint.Lerp(ca,0.65f);var cb2=tint.Lerp(cb,0.65f);
                     Triangle(top,a1,b1,tint,ca1,cb1,textureTop,ta1,tb1);
