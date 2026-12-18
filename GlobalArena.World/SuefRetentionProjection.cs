@@ -30,7 +30,7 @@ public sealed class SuefRetentionProjection
     // each B.2 outlet flow. This avoids repeatedly using the same water in
     // downstream components. It deliberately ignores imported water for now.
     public static SuefRetentionProjection Generate(SuefEdgeDrainageCandidate drainage,
-        SuefRetentionProjectionProfile profile)
+        SuefRetentionProjectionProfile profile, bool atSpill=false)
     {
         ArgumentNullException.ThrowIfNull(drainage);
         if (profile.BaseLossPerTileRaw <= 0 || profile.MinimumLakeDepthSumRaw <= 0)
@@ -68,7 +68,7 @@ public sealed class SuefRetentionProjection
                     (long)((Int128)profile.BaseLossPerTileRaw * Math.Max(0L, t.TemperatureRaw) /
                         FoundationThermalRunoff.Scale));
             }
-            long level = checked(floor + (long)(((Int128)basin.SpillLevelSumRaw - floor) * supply /
+            long level = atSpill?basin.SpillLevelSumRaw:checked(floor + (long)(((Int128)basin.SpillLevelSumRaw - floor) * supply /
                 ((Int128)supply + loss)));
             basins.Add(new(basin.Id, supply, loss, floor, basin.SpillLevelSumRaw, level));
             foreach (var r in rows)

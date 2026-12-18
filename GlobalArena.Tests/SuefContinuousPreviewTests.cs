@@ -20,6 +20,7 @@ public sealed class SuefContinuousPreviewTests
         var surface=game.Geography.Surface;
         var source=surface.Source;
         Assert.True(source.UsesSampledBoundaries);
+        Assert.True(surface.OverflowAtSpill);
         Assert.Equal(comparison.HasValue,source.UsesGradientRunoff);
         if(comparison==SuefHistoricalTerrainAudit.Mode.HistoricalWithDetail)
             Assert.Equal(seed==20261013UL?209163L:368224L,source.World.SeaLevelRaw);
@@ -84,6 +85,7 @@ public sealed class SuefContinuousPreviewTests
         var options=config.World with {Physical=new GoldbergParameters(12,0),Regional=new GoldbergParameters(2,0)};
         var original=SuefNewGame.Prepare(options);
         Assert.False(original.Surface.Source.UsesSampledBoundaries);
+        Assert.False(original.Surface.OverflowAtSpill);
         Assert.Null(original.Surface.Source.SharedRelief);
         Assert.Equal(FoundationThermalRunoffProfile.R243Q,original.Surface.Source.ThermalProfile);
         Assert.Equal(SuefPhysicalGeographySignature.CurrentFormatVersion,original.PhysicalIdentity.FormatVersion);

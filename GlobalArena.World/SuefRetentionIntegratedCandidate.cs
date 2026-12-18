@@ -8,6 +8,9 @@ public enum SuefRetentionEdgeRole : byte
     TerrestrialRiver, LakeInlet, LakeOutlet, LakeToLakeContact, Shore, Submerged
 }
 
+public readonly record struct SuefOverflowLakeReading(StrategicVertexId Basin,long LevelSumRaw,
+    StrategicEdgeId OutletEdge,StrategicVertexId OutletFrom,StrategicVertexId OutletTo,long OutletFlowRaw);
+
 public readonly record struct SuefIntegratedRiverReading(
     FoundationBoundaryHydrologyEdge Residual, SuefRetentionEdgeRole Role)
 {
@@ -23,33 +26,42 @@ public sealed class SuefRetentionIntegratedCandidate
     public SuefRetentionProjectionProfile GeometryProfile { get; }
     public SuefRetentionTopologyAudit Geometry { get; }
     public SuefLakeLossCandidate Loss { get; }
+    public bool OverflowAtSpill {get;}
+    public IReadOnlyList<SuefOverflowLakeReading> OverflowLakes {get;}
     public IReadOnlyList<SuefIntegratedRiverReading> Edges { get; }
     public IReadOnlyDictionary<StrategicCellId, SuefTerrainKind> ChangedTerrain { get; }
     public long UnmetLossRaw => Loss.TotalRequestedLossRaw - Loss.Flow.TotalAppliedLossRaw;
 
     private SuefRetentionIntegratedCandidate(SuefEdgeDrainageCandidate source,
         SuefRetentionProjectionProfile profile, SuefRetentionTopologyAudit geometry,
-        SuefLakeLossCandidate loss)
+        SuefLakeLossCandidate loss,bool overflowAtSpill)
     {
         Source = source;
         GeometryProfile = profile;
         Geometry = geometry;
         Loss = loss;
+        OverflowAtSpill=overflowAtSpill;
         var changed = geometry.Geometry.Where(g => g.RefinedTerrain != g.Previous.OriginalTerrain)
             .ToDictionary(g => g.Previous.Tile.FineStrategicCellId, g => g.RefinedTerrain);
         ChangedTerrain = new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId, SuefTerrainKind>(changed);
         var residual = loss.Flow.Edges.ToDictionary(e => e.Edge);
         Edges = Array.AsReadOnly(geometry.Edges.Select(e => new SuefIntegratedRiverReading(
             residual[e.Edge], Classify(e))).ToArray());
+        var lakeBasins=geometry.Geometry.Where(g=>SuefRetentionTopologyAudit.IsLake(g.RefinedTerrain))
+            .Select(g=>g.Previous.Basin).ToHashSet();
+        OverflowLakes=Array.AsReadOnly(overflowAtSpill?source.Basins.Where(b=>lakeBasins.Contains(b.Id))
+            .Select(b=>new SuefOverflowLakeReading(b.Id,b.SpillLevelSumRaw,b.OutletEdge,b.OutletFrom,b.OutletTo,
+                residual[b.OutletEdge].FlowRaw)).ToArray():Array.Empty<SuefOverflowLakeReading>());
+        if(OverflowLakes.Any(b=>b.OutletFlowRaw<=0))throw new InvalidOperationException("Overflow lake without positive outlet supply.");
     }
 
     public static SuefRetentionIntegratedCandidate Generate(SuefEdgeDrainageCandidate source,
-        SuefRetentionProjectionProfile profile, long lossCoefficientRaw)
+        SuefRetentionProjectionProfile profile, long lossCoefficientRaw,bool overflowAtSpill=false)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var geometry = SuefRetentionTopologyAudit.Generate(source, profile);
-        var loss = SuefLakeLossCandidate.Generate(source, profile, new[] { lossCoefficientRaw }).Single();
-        return new(source, profile, geometry, loss);
+        var geometry = SuefRetentionTopologyAudit.Generate(source, profile,overflowAtSpill?lossCoefficientRaw:null);
+        var loss = SuefLakeLossCandidate.GenerateForGeometry(source,geometry,new[]{lossCoefficientRaw},overflowAtSpill).Single();
+        return new(source, profile, geometry, loss,overflowAtSpill);
     }
 
     public static SuefRetentionEdgeRole Classify(SuefRetentionEdgeReading edge) =>

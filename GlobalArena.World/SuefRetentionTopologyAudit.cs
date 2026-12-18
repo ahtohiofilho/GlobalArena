@@ -31,7 +31,7 @@ public sealed class SuefRetentionTopologyAudit
         terrain is SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater;
 
     public static SuefRetentionTopologyAudit Generate(SuefEdgeDrainageCandidate drainage,
-        SuefRetentionProjectionProfile profile)
+        SuefRetentionProjectionProfile profile, long? overflowingLossCoefficient=null)
     {
         ArgumentNullException.ThrowIfNull(drainage);
         var world = drainage.World;
@@ -41,7 +41,10 @@ public sealed class SuefRetentionTopologyAudit
         int E(StrategicEdgeId id) => checked((int)id.Value - 1);
         bool Land(StrategicCellId id) =>
             world.Tiles[C(id)].SurfaceCandidate == FoundationFineSurfaceKind.Land;
-        var projection = SuefRetentionProjection.Generate(drainage, profile);
+        if(overflowingLossCoefficient is <0)throw new ArgumentOutOfRangeException(nameof(overflowingLossCoefficient));
+        if(overflowingLossCoefficient.HasValue&&drainage.SharedRelief is null)
+            throw new ArgumentException("Overflow experiment requires shared physical relief.");
+        var projection = SuefRetentionProjection.Generate(drainage, profile,overflowingLossCoefficient.HasValue);
         var levels = projection.Basins.ToDictionary(b => b.Basin, b => b.CandidateLevelSumRaw);
         var original = SuefRetentionAudit.Generate(drainage).ToDictionary(r => r.Tile);
         var basinMembers = drainage.Basins.ToDictionary(b => b.Id, b => b.Vertices.ToHashSet());
@@ -99,6 +102,25 @@ public sealed class SuefRetentionTopologyAudit
                 tile.TemperatureRaw, p.CandidateDepthSumRaw, profile.MinimumLakeDepthSumRaw);
             geometry.Add(new(p, row.CoveredCorners, covered, refined));
             if (IsLake(refined)) water.Add(tileId, p.Basin);
+        }
+
+        if(overflowingLossCoefficient is long coefficient)
+        {
+            // Sufficient condition, independent of imported water that may
+            // be lost upstream. A materialized lake at its spill level must
+            // have strictly positive remaining supply after all its losses.
+            var supply=projection.Basins.ToDictionary(b=>b.Basin,b=>b.LocalSupplyRaw);
+            var accepted=geometry.Where(g=>IsLake(g.RefinedTerrain)).GroupBy(g=>g.Previous.Basin)
+                .Where(g=>supply[g.Key]>g.Sum(r=>SuefLakeLossCandidate.TileDemand(r.RefinedTerrain,
+                    world.Tiles[C(r.Previous.Tile.FineStrategicCellId)].TemperatureRaw,coefficient)))
+                .Select(g=>g.Key).ToHashSet();
+            // Retain the historical wetland proposals outside accepted
+            // overflowing basins; do not materialize an unsupported lake.
+            // Closed-basin lake equilibrium remains a separate problem.
+            var oldWetlands=Generate(drainage,profile).Geometry.Where(g=>g.RefinedTerrain==SuefTerrainKind.Wetland&&!accepted.Contains(g.Previous.Basin));
+            geometry=geometry.Where(g=>accepted.Contains(g.Previous.Basin)).Concat(oldWetlands)
+                .OrderBy(g=>g.Previous.Tile.FineStrategicCellId.Value).ToList();
+            water=geometry.Where(g=>IsLake(g.RefinedTerrain)).ToDictionary(g=>g.Previous.Tile.FineStrategicCellId,g=>g.Previous.Basin);
         }
 
         bool Touches(StrategicVertexId v) =>

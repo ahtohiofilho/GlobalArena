@@ -89,6 +89,7 @@ jobs:
               topology_audit = set()
               historical_terrain = set()
               historical_strategic = set()
+              overflow_lakes = set()
               workload = set()
               river_calibration = set()
               suef_calibration = set()
@@ -133,6 +134,8 @@ jobs:
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
+                          if line.strip().startswith('GA_WG12E '):
+                              overflow_lakes.add(line.strip())
                           if line.strip().startswith('GA_WG12A '):
                               historical_terrain.add(line.strip())
                           if line.strip().startswith('GA_WG12A_STRATEGIC '):
@@ -252,6 +255,10 @@ jobs:
               selected = os.environ.get('GA_TEST_FILTER', '')
               for row in sorted(continuous_geography):
                   print(row)
+              for row in sorted(overflow_lakes):
+                  print(row)
+              if 'SuefOverflowLakeTests' in selected and len(overflow_lakes) != 2:
+                  raise SystemExit('WORLDGEN-12E expected two lake overflow comparison rows')
               for row in sorted(historical_strategic | historical_terrain):
                   print(row)
               if 'SuefHistoricalTerrainAuditTests' in selected and (len(historical_terrain) != 10 or len(historical_strategic) != 2):

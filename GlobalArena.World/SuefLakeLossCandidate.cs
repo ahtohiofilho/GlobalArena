@@ -50,9 +50,16 @@ public sealed class SuefLakeLossCandidate
         ArgumentNullException.ThrowIfNull(coefficients);
         if (coefficients.Any(c => c < 0))
             throw new ArgumentOutOfRangeException(nameof(coefficients));
-        var world = drainage.World;
-        var topology = world.PhysicalTopology;
-        var audit = SuefRetentionTopologyAudit.Generate(drainage, geometryProfile);
+        return GenerateForGeometry(drainage,SuefRetentionTopologyAudit.Generate(drainage,geometryProfile),coefficients,false);
+    }
+
+    internal static IReadOnlyList<SuefLakeLossCandidate> GenerateForGeometry(SuefEdgeDrainageCandidate drainage,
+        SuefRetentionTopologyAudit audit,IReadOnlyList<long> coefficients,bool atBasinOutlet)
+    {
+        if(coefficients.Any(c=>c<0))throw new ArgumentOutOfRangeException(nameof(coefficients));
+        var world=drainage.World;
+        var topology=world.PhysicalTopology;
+        var outlets=atBasinOutlet?drainage.Basins.ToDictionary(b=>b.Id,b=>b.OutletFrom):null;
         var footprint = audit.Geometry.Where(g => SuefRetentionTopologyAudit.IsLake(g.RefinedTerrain))
             .ToArray();
         var results = new List<SuefLakeLossCandidate>(coefficients.Count);
@@ -67,6 +74,16 @@ public sealed class SuefLakeLossCandidate
                 var tile = world.Tiles[index];
                 long demand = TileDemand(g.RefinedTerrain, tile.TemperatureRaw, coefficient);
                 tiles.Add(new(id, g.RefinedTerrain, tile.TemperatureRaw, demand));
+
+                if(outlets is not null)
+                {
+                    // Aggregate lake loss once at its basin exit, after
+                    // all internal water and upstream contributions arrive.
+                    // This does not create a second discharge path.
+                    var outlet=outlets[g.Previous.Basin];
+                    if(demand>0)requests[outlet]=checked(requests.GetValueOrDefault(outlet)+demand);
+                    continue;
+                }
 
                 // Allocate each tile's demand exactly once. Canonical
                 // corner order and remainder preserve integer totals.
