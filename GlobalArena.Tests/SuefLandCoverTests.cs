@@ -23,14 +23,17 @@ public sealed class SuefLandCoverTests
 
     [Theory]
     [InlineData(0,0)]
-    [InlineData(199_999,0)]
-    [InlineData(200_000,1)]
-    [InlineData(399_999,1)]
-    [InlineData(400_000,3)]
-    [InlineData(599_999,3)]
-    [InlineData(600_000,4)]
-    [InlineData(799_999,4)]
-    [InlineData(800_000,5)]
+    [InlineData(99_999,0)]
+    [InlineData(100_000,1)]
+    [InlineData(299_999,1)]
+    [InlineData(300_000,2)]
+    [InlineData(400_000,2)]
+    [InlineData(499_999,2)]
+    [InlineData(500_000,3)]
+    [InlineData(699_999,3)]
+    [InlineData(700_000,4)]
+    [InlineData(899_999,4)]
+    [InlineData(900_000,5)]
     [InlineData(1_000_000,5)]
     public void NaturalWoodPotentialDeterminesExactRepresentativeTreeCount(int potential,int expected)
     {
@@ -104,6 +107,6 @@ public sealed class SuefLandCoverTests
         Assert.Equal(surface.GameplayRivers.Select(r=>r.Residual.Edge),review.Rivers.Select(r=>r.Edge.FineStrategicEdgeId));
         Assert.Equal(seed==20261013UL?2948:1839,review.Rivers.Count);
         Assert.Equal(normal.Tiles.Select(t=>t.State.Tile),game.Player.Map(1_000_000).Tiles.Select(t=>t.State.Tile));
-        Console.WriteLine(FormattableString.Invariant($"GA_LANDCOVER seed={seed} highland={highland} highland_cover_ge_half={forestedHighland} mountain={mountain} mountain_cover_ge_half={forestedMountain} rivers={review.Rivers.Count} old_tree_sites={oldTrees} new_tree_sites={newTrees} count0={treeHistogram[0]} count1={treeHistogram[1]} count3={treeHistogram[3]} count4={treeHistogram[4]} count5={treeHistogram[5]}"));
+        Console.WriteLine(FormattableString.Invariant($"GA_LANDCOVER seed={seed} highland={highland} highland_cover_ge_half={forestedHighland} mountain={mountain} mountain_cover_ge_half={forestedMountain} rivers={review.Rivers.Count} old_tree_sites={oldTrees} new_tree_sites={newTrees} count0={treeHistogram[0]} count1={treeHistogram[1]} count2={treeHistogram[2]} count3={treeHistogram[3]} count4={treeHistogram[4]} count5={treeHistogram[5]}"));
     }
 }
