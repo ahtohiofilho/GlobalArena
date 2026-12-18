@@ -52,37 +52,51 @@ public sealed class SuefFineTerrainCandidate
     private static SuefFineTerrainCandidate FromComposition(StrategicTopology physical, ulong seed,
         WorldGenerationV2PhysicalComposition reference)
     {
-        var moistureThresholds = ExperimentalPlanetMoistureQuartiles.Calculate(reference.Moisture);
+        return FromFields(physical,seed,reference.SeaLevel,reference.Elevation,reference.Moisture,reference.Temperature,reference.Volcanism);
+    }
+
+    internal static SuefFineTerrainCandidate RecomposeForAudit(SuefFineTerrainCandidate original,StrategicSphericalGeometry geometry,IReadOnlyList<long> elevation)
+    {
+        if(original.Volcanism is not null)throw new ArgumentException("Volcanic erosion is outside this audit.");
+        var moisture=original.Tiles.Select(t=>t.MoistureRaw).ToArray();
+        var temperature=ExperimentalIceTemperatureComposer.Generate(geometry,elevation,moisture);
+        return FromFields(original.PhysicalTopology,original.Seed,original.SeaLevelRaw,elevation,moisture,temperature,null);
+    }
+
+    private static SuefFineTerrainCandidate FromFields(StrategicTopology physical,ulong seed,long seaLevel,
+        IReadOnlyList<long> elevation,IReadOnlyList<long> moistureRaw,IReadOnlyList<long> temperature,FoundationVolcanicProjection? volcanism)
+    {
+        var moistureThresholds = ExperimentalPlanetMoistureQuartiles.Calculate(moistureRaw);
         var tiles = new Tile[physical.Cells.Count];
         for (int i = 0; i < tiles.Length; i++)
         {
-            long height = reference.Elevation[i];
-            long thermal = reference.Temperature[i];
+            long height = elevation[i];
+            long thermal = temperature[i];
             long relief = 0;
             // Range of heights in the local land neighborhood (one graph
             // step). Ignore underwater depths so a coastline alone does not
             // create mountains. No regional or angular-scale normalization.
-            if (height > reference.SeaLevel)
+            if (height > seaLevel)
             {
                 long low = height, high = height;
                 foreach (var id in physical.Cells[i].AdjacentCellIds)
                 {
-                    long other = reference.Elevation[checked((int)id.Value - 1)];
-                    if (other <= reference.SeaLevel) continue;
+                    long other = elevation[checked((int)id.Value - 1)];
+                    if (other <= seaLevel) continue;
                     low = Math.Min(low, other);
                     high = Math.Max(high, other);
                 }
                 relief = high - low;
             }
             var moisture = ExperimentalPlanetMoistureQuartiles.Classify(
-                reference.Moisture[i], moistureThresholds);
-            var terrain = SuefTerrainClassifier.Classify(height - reference.SeaLevel,
+                moistureRaw[i], moistureThresholds);
+            var terrain = SuefTerrainClassifier.Classify(height - seaLevel,
                 relief, thermal, moisture);
             tiles[i] = new Tile(
                 new PhysicalTacticalTileId(physical.Parameters, physical.Cells[i].Id),
-                height, reference.Moisture[i], thermal, relief, terrain,
+                height, moistureRaw[i], thermal, relief, terrain,
                 SuefTerrainClassifier.Surface(terrain));
         }
-        return new SuefFineTerrainCandidate(physical, seed, reference.SeaLevel, tiles,reference.Volcanism);
+        return new SuefFineTerrainCandidate(physical, seed, seaLevel, tiles,volcanism);
     }
 }
