@@ -72,11 +72,14 @@ public partial class SuefLab
             // and green anchors correspond to the centers of the second
             // and third wood-potential quartiles. No new terrain classes.
             float moisture=cover.MoistureRaw/1_000_000f;
+            var sand=new Color("#cdb27b");
             var dry=new Color("#a48e6c");
             var semi=new Color("#9b946f");
             var green=new Color("#7c9266");
-            const float dryAnchor=0.10f,semiAnchor=0.34375f,greenAnchor=0.50625f;
-            var soil=moisture<=semiAnchor
+            const float sandAnchor=0.03f,dryAnchor=0.18f,semiAnchor=0.34375f,greenAnchor=0.50625f;
+            var soil=moisture<=dryAnchor
+                ?sand.Lerp(dry,Mathf.Clamp((moisture-sandAnchor)/(dryAnchor-sandAnchor),0f,1f))
+                :moisture<=semiAnchor
                 ?dry.Lerp(semi,Mathf.Clamp((moisture-dryAnchor)/(semiAnchor-dryAnchor),0f,1f))
                 :semi.Lerp(green,Mathf.Clamp((moisture-semiAnchor)/(greenAnchor-semiAnchor),0f,1f));
             if(wetland)soil=new Color("#687f72");
@@ -97,7 +100,10 @@ public partial class SuefLab
 
         internal void VerifyEnvironmentalPalette()
         {
-            var dry=ClimateTint(new SuefLandCoverReading(100_000,0,0),false);
+            var sand=ClimateTint(new SuefLandCoverReading(30_000,0,0),false);
+            var dry=ClimateTint(new SuefLandCoverReading(180_000,123_076,0),false);
+            if(sand.R<=dry.R||sand.G<=dry.G||sand.R<=sand.G||sand.G<=sand.B)
+                throw new InvalidOperationException("Very dry soil should have a distinct warm sand tint.");
             var semiCover=new SuefLandCoverReading(343_750,375_000,0);
             var greenCover=new SuefLandCoverReading(506_250,625_000,0);
             var semi=ClimateTint(semiCover,false);
