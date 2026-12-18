@@ -98,8 +98,8 @@ public sealed class SuefMilitaryNativeCombatTests
             ulong effort=provider.MilitaryPhysicalEffortMicro(crossing.Edge);
             ulong duration=environment.PhysicalDurationMicro(effort,military.GroundSpeedFor(unit),0UL);
             Assert.InRange(duration,1UL,499_999UL);
-            using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
-            var replay=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            using var physicalArchive=new MemoryStream();SuefEconomicReplayArchive.Write(physicalArchive,session);physicalArchive.Position=0;
+            var replay=SuefEconomicReplayArchive.Read(physicalArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
             var move=new SuefMilitaryMoveOrder(unit.Owner,unit.Id,at,next);
             var moved=session.Advance(moves,militaryMoves:new[]{move});
             Assert.Equal(next,moved.State.Warfare.Units.Single(u=>u.Id==unit.Id).TacticalTile!.Value);
