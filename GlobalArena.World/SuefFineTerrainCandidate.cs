@@ -55,11 +55,11 @@ public sealed class SuefFineTerrainCandidate
         return FromFields(physical,seed,reference.SeaLevel,reference.Elevation,reference.Moisture,reference.Temperature,reference.Volcanism);
     }
 
-    internal static SuefFineTerrainCandidate RecomposeForAudit(SuefFineTerrainCandidate original,StrategicSphericalGeometry geometry,IReadOnlyList<long> elevation,long? seaLevelRaw=null)
+    internal static SuefFineTerrainCandidate RecomposeForAudit(SuefFineTerrainCandidate original,StrategicSphericalGeometry geometry,IReadOnlyList<long> elevation,long? seaLevelRaw=null,bool extendedElevation=false)
     {
         if(original.Volcanism is not null)throw new ArgumentException("Volcanic erosion is outside this audit.");
         var moisture=original.Tiles.Select(t=>t.MoistureRaw).ToArray();
-        var temperature=ExperimentalIceTemperatureComposer.Generate(geometry,elevation,moisture);
+        var temperature=ExperimentalIceTemperatureComposer.Generate(geometry,elevation,moisture,extendedElevation);
         return FromFields(original.PhysicalTopology,original.Seed,seaLevelRaw??original.SeaLevelRaw,elevation,moisture,temperature,null);
     }
 
