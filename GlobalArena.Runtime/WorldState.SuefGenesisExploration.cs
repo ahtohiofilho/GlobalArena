@@ -464,7 +464,7 @@ public sealed partial class WorldState
             if(!effort.HasValue)
             {
                 var surface=_geography.Surface;
-                bool river=surface.MaterializedRivers(surface.ResolveRiverCutoff(Knowledge(owner).RiverCutoffRaw))
+                bool river=surface.RiversForGameplay(Knowledge(owner).RiverCutoffRaw)
                     .Any(r=>r.Residual.Edge==crossing.Edge.FineStrategicEdgeId);
                 effort=SuefTacticalMovementRules.StepEffort(surface.TerrainAt(origin.FineStrategicCellId),
                     surface.TerrainAt(target.FineStrategicCellId),river?SuefTacticalCrossingKind.River:SuefTacticalCrossingKind.Ordinary);

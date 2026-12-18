@@ -135,6 +135,8 @@ public static class SuefPhysicalGeographySignature
             {
                 U(0x52495643414E4F4EUL); // RIVCANON
                 S(cutoff);
+                if(surface.GameplayMouthCutoffRaw is long mouth)
+                {U(0x4D4F555448435554UL);S(mouth);} // MOUTHCUT
                 S(surface.GameplayRivers.Count);
                 foreach(var river in surface.GameplayRivers)U(river.Residual.Edge.Value);
             }

@@ -67,7 +67,8 @@ internal static class SuefNewGame
             var comparison=SuefHistoricalTerrainAudit.Generate(topology,options.Seed,mode,options.LandTargetPercent);
             return SuefPreparedWorldGeography.Prepare(SuefRetentionIntegratedCandidate.Generate(comparison,
                 options.Retention,options.RetentionLossRaw,overflowAtSpill:true,
-                gameplayRiverCutoffRaw:SuefRetentionIntegratedCandidate.ScaleCutoff(1_000_000,23_042,topology.Cells.Count)),options.Regional);
+                gameplayRiverCutoffRaw:SuefRetentionIntegratedCandidate.ScaleCutoff(2_000_000,23_042,topology.Cells.Count),
+                gameplayMouthCutoffRaw:SuefRetentionIntegratedCandidate.ScaleCutoff(8_000_000,23_042,topology.Cells.Count)),options.Regional);
         }
         var terrain=options.ContinuousGeography?
             SuefFineTerrainCandidate.GenerateForAudit(topology,options.Seed,1.5,2,3,options.LandTargetPercent,smoothRange:true,broadMacro:true):
@@ -76,7 +77,8 @@ internal static class SuefNewGame
             SuefEdgeDrainageCandidate.GenerateFromSharedFieldForAudit(terrain,FoundationThermalRunoffProfile.SnowTransitionAudit):
             SuefEdgeDrainageCandidate.Generate(terrain);
         var surface=SuefRetentionIntegratedCandidate.Generate(drainage,options.Retention,options.RetentionLossRaw,overflowAtSpill:options.ContinuousGeography,
-            gameplayRiverCutoffRaw:options.ContinuousGeography?SuefRetentionIntegratedCandidate.ScaleCutoff(1_000_000,23_042,topology.Cells.Count):null);
+            gameplayRiverCutoffRaw:options.ContinuousGeography?SuefRetentionIntegratedCandidate.ScaleCutoff(2_000_000,23_042,topology.Cells.Count):null,
+            gameplayMouthCutoffRaw:options.ContinuousGeography?SuefRetentionIntegratedCandidate.ScaleCutoff(8_000_000,23_042,topology.Cells.Count):null);
         return SuefPreparedWorldGeography.Prepare(surface,options.Regional);
     }
 

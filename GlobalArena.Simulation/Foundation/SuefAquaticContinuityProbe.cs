@@ -24,7 +24,7 @@ public sealed class SuefAquaticContinuityProbe
         ArgumentNullException.ThrowIfNull(surface);
         _surface = surface;
         _topology = surface.Source.World.PhysicalTopology;
-        _rivers = surface.MaterializedRivers(cutoffRaw).Where(r =>
+        _rivers = surface.RiversForGameplay(cutoffRaw).Where(r =>
             Edge(r.Residual.Edge).IncidentCellIds.All(IsLand)).ToDictionary(r => r.Residual.Edge);
     }
 
