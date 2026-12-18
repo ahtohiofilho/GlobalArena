@@ -99,6 +99,7 @@ jobs:
               military_physical = set()
               military_cover = set()
               civil_physical = set()
+              sampled_construction = set()
               workload = set()
               river_calibration = set()
               suef_calibration = set()
@@ -143,6 +144,8 @@ jobs:
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
+                          if line.strip().startswith('GA_GEOCLEANUP01 '):
+                              sampled_construction.add(line.strip())
                           if line.strip().startswith('GA_CIVGEO01 '):
                               civil_physical.add(line.strip())
                           if line.strip().startswith('GA_MILGEO02 '):
@@ -282,6 +285,10 @@ jobs:
               selected = os.environ.get('GA_TEST_FILTER', '')
               for row in sorted(continuous_geography):
                   print(row)
+              for row in sorted(sampled_construction):
+                  print(row)
+              if 'SuefSampledConstructionTests' in selected and len(sampled_construction) != 2:
+                  raise SystemExit('GEO-CLEANUP-01 expected two sampled construction rows')
               for row in sorted(civil_physical):
                   print(row)
               if 'SuefCivilPhysicalMovementTests' in selected and len(civil_physical) != 2:
