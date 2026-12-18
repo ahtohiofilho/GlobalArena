@@ -5,7 +5,7 @@ namespace GlobalArena.World;
 /// All fine-scale consumers sample a common continuous spherical field.</summary>
 public static class SuefHistoricalTerrainAudit
 {
-    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains, DenseMicroReliefMountainRidges, DenseMicroReliefVolcanic }
+    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains, DenseMicroReliefMountainRidges, DenseMicroReliefVolcanic, DenseMicroReliefCalibrated }
 
     public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35)
     {
@@ -13,7 +13,8 @@ public static class SuefHistoricalTerrainAudit
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
         // Both variants start from the same dense procedural field.
         bool ridges=mode==Mode.DenseMicroReliefMountainRidges;
-        bool volcanic=mode==Mode.DenseMicroReliefVolcanic;
+        bool calibrated=mode==Mode.DenseMicroReliefCalibrated;
+        bool volcanic=mode==Mode.DenseMicroReliefVolcanic||calibrated;
         bool highMountains=mode==Mode.DenseMicroReliefHighMountains||ridges||volcanic;
         bool mountains=mode==Mode.DenseMicroReliefMountains||highMountains;
         if(mode==Mode.DenseMicroReliefTighterRivers||mountains)mode=Mode.DenseMicroRelief;
@@ -63,16 +64,37 @@ public static class SuefHistoricalTerrainAudit
             var v=volcanicSample(p);
             return checked(AmplifyMountainHeight(Sample(p),backgroundSea,true)+v.UpliftRaw-v.DepressionRaw);
         }
-        var field=baselineField??SuefPhysicalReliefProjection.Sample(topology,geometry,ComposedSample);
-        if(volcanic)
+        // The already observed 1.8x land-height presentation is a
+        // calibration candidate, not a runtime rendering multiplier.
+        // Determine the original composed sea datum before transforming.
+        if(calibrated)
+        {
+            var composed=geometry.Cells.Select(c=>ComposedSample(c.Center)).OrderBy(h=>h).ToArray();
+            sea=composed[Math.Clamp((int)Math.Floor(composed.Length*(100.0-landTargetPercent)/100.0),0,composed.Length-1)];
+        }
+        long FinalSample(SphericalPoint3 p)
+        {
+            long h=ComposedSample(p);
+            return calibrated?CalibrateLandHeight(h,sea):h;
+        }
+        var field=baselineField??SuefPhysicalReliefProjection.Sample(topology,geometry,FinalSample);
+        if(volcanic&&!calibrated)
         {
             var composed=field.Tiles.Select(t=>t.CenterRaw).OrderBy(h=>h).ToArray();
             sea=composed[Math.Clamp((int)Math.Floor(composed.Length*(100.0-landTargetPercent)/100.0),0,composed.Length-1)];
         }
         var heights=field.Tiles.Select(t=>t.CenterRaw).ToArray();
-        var world=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,heights,sea,extendedElevation:mountains,volcanism:projection);
+        var world=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,heights,sea,extendedElevation:mountains,volcanism:projection,calibratedRelief:calibrated);
         return SuefEdgeDrainageCandidate.GenerateWithSharedReliefForAudit(world,field,
             FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true,preferDownhill:false);
+    }
+
+    // Exact rational 9/5 scale, rounded to the nearest raw height.
+    // Preserve the sea datum and submerged terrain; no double visual gain.
+    public static long CalibrateLandHeight(long heightRaw,long seaLevelRaw)
+    {
+        if(heightRaw<=seaLevelRaw)return heightRaw;
+        return checked(seaLevelRaw+(long)(((Int128)(heightRaw-seaLevelRaw)*9+2)/5));
     }
 
     // The scale is an elevation index, not metres. Preserve bathymetry and the

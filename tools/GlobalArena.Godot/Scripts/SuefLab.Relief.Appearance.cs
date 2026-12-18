@@ -10,6 +10,11 @@ public partial class SuefLab
     {
         if(!ReliefActive)return;
         EnsurePlayerRelief();
+        if(DisplayMap.CalibratedRelief)
+        {
+            _status.Text="Calibrated physical relief: 1.0x (kernel height).";
+            return;
+        }
         _playerRelief!.CycleAmplitude();
         RequestMapRedraw();
         _status.Text=$"Relief height {_playerRelief.ReliefAmplitude:F1}x (H). Presentation only.";

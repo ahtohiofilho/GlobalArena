@@ -109,7 +109,7 @@ public sealed class SuefNaturalEnergyGeography
         // river vertices, not a difference between the two banks or an
         // artificial spill-fill depth. Actual residual flow after retention
         // is the runoff proxy. G48 normalization is by cell count, not m3/s.
-        var heights=topology.Vertices.Select(v=>
+        var heights=world.CalibratedRelief?surface.Source.SharedRelief!.VertexElevationRaw:topology.Vertices.Select(v=>
             v.IncidentCellIds.Sum(id=>world.Tiles[index(id)].ElevationRaw)/v.IncidentCellIds.Count).ToArray();
         var rivers=new List<SuefHydroelectricSite>();
         const long referenceTiles=23_042L;

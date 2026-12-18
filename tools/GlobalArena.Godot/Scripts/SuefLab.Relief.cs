@@ -240,9 +240,10 @@ public partial class SuefLab
             bool continuous=source.Tiles.Count>0&&source.Tiles[0].RelativeElevationRaw.HasValue;
             if(continuous&&!_continuousAmplitudeInitialized)
             {
-                _amplitudeIndex=2; // 1.8x, approved visual reference for continuous relief only.
+                _amplitudeIndex=source.CalibratedRelief?0:2; // calibrated kernel owns land height
                 _continuousAmplitudeInitialized=true;
             }
+            if(source.CalibratedRelief)_amplitudeIndex=0;
             var flat=project();
             _size=new Vector2(Math.Max(2,size.X),Math.Max(2,size.Y));
             _viewport.Size=new Vector2I((int)Mathf.Ceil(_size.X),(int)Mathf.Ceil(_size.Y));
