@@ -9,14 +9,18 @@ namespace GlobalArena.Tests;
 public sealed class SuefMilitaryNativeCombatTests
 {
     [Theory]
-    [InlineData(false,false)]
-    [InlineData(true,false)]
-    [InlineData(true,true)]
-    public void TwoOwnersFundAcquireDeclareAndFightThroughVerifiedNativeTurns(bool victoryScenario,bool unified)
+    [InlineData(false,false,false)]
+    [InlineData(true,false,false)]
+    [InlineData(true,true,false)]
+    [InlineData(false,false,true)]
+    public void TwoOwnersFundAcquireDeclareAndFightThroughVerifiedNativeTurns(bool victoryScenario,bool unified,bool physicalMovement)
     {
-        var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
+        var template=physicalMovement?SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,2,
+            continuousGeography:true,geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroRelief):
+            SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
         var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),template.World,2);
         config=config with {Rules=config.Rules with {
+            Logistics=physicalMovement?template.Rules.Logistics:config.Rules.Logistics,
             Production=config.Rules.Production with {CropYieldMicro=25_000_000UL},
             FounderMinimumCropOutputMicro=2_000_000UL}};
         var game=config.Start();var rules=config.Rules;
@@ -52,7 +56,7 @@ public sealed class SuefMilitaryNativeCombatTests
         var effects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),maintenanceOnly:true);
         var combat=new SuefMilitaryCombatPolicy(victoryScenario?1_000_000U:250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true,infrastructureDamageMicro:500_000U);
         var environment=new SuefMilitaryEnvironmentPolicy(new[]{new SuefTerrainProtection(
-            game.Geography.Surface.TerrainAt(target.FineStrategicCellId),1_500_000U)},1000UL,victoryScenario && !unified?500_000U:0U,continuousGroundCapital:!victoryScenario || unified);
+            game.Geography.Surface.TerrainAt(target.FineStrategicCellId),1_500_000U)},1000UL,victoryScenario && !unified?500_000U:0U,continuousGroundCapital:!victoryScenario || unified,physicalGroundEffort:physicalMovement);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
             new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)},
              new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:unified?WarfareRuntimeState.UnboundedFriendlyCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true,detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),militaryExploration:victoryScenario,multiStepGround:!victoryScenario || unified,temporalGroundContacts:!victoryScenario || unified,unifiedTemporalMovement:unified,singleCombatTarget:unified,persistentConquest:unified,captureWorkers:unified,captureIndustry:unified,captureProductive:unified,captureGenerators:unified,captureEdges:unified,territorialTitles:unified,hostileBorderAccess:unified,sharedIndustrialThroughput:unified);
@@ -83,6 +87,37 @@ public sealed class SuefMilitaryNativeCombatTests
         var units=acquired.State.Warfare.Units.OrderBy(u=>u.Owner.Value).ToArray();
         Assert.Equal(2,units.Length);
         Assert.All(units,u=>{Assert.Equal(SuefMilitaryDomain.Land,military.ProfileFor(u)!.Domain);Assert.Equal(10U,military.GroundSpeedFor(u));});
+        if(physicalMovement)
+        {
+            var unit=units.First(u=>session.KnownGroundCrossings(u.Owner).Any(c=>
+                (c.A==u.TacticalTile||c.B==u.TacticalTile)&&!units.Any(other=>other.TacticalTile==(c.A==u.TacticalTile?c.B:c.A))));
+            var at=unit.TacticalTile!.Value;
+            var crossing=session.KnownGroundCrossings(unit.Owner).First(c=>
+                (c.A==at||c.B==at)&&!units.Any(other=>other.TacticalTile==(c.A==at?c.B:c.A)));
+            var next=crossing.A==at?crossing.B:crossing.A;
+            ulong effort=provider.MilitaryPhysicalEffortMicro(crossing.Edge);
+            ulong duration=environment.PhysicalDurationMicro(effort,military.GroundSpeedFor(unit),0UL);
+            Assert.InRange(duration,1UL,499_999UL);
+            using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
+            var replay=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            var move=new SuefMilitaryMoveOrder(unit.Owner,unit.Id,at,next);
+            var moved=session.Advance(moves,militaryMoves:new[]{move});
+            Assert.Equal(next,moved.State.Warfare.Units.Single(u=>u.Id==unit.Id).TacticalTile!.Value);
+            var demand=moved.Witness.MilitaryDemand.Where(d=>d.Unit==unit.Id).ToArray();
+            ulong departure=(500_000UL*duration)/1_000_000UL;
+            Assert.Equal(departure,demand.Where(d=>d.Node==at).Aggregate(0UL,(sum,d)=>sum+d.DemandMicro));
+            Assert.Equal(500_000UL-departure,demand.Where(d=>d.Node==next).Aggregate(0UL,(sum,d)=>sum+d.DemandMicro));
+            Assert.Equal(moved.Hash,replay.Advance(moves,militaryMoves:new[]{move}).Hash);
+            var back=move with {Origin=next,Target=at};
+            var circuit=session.Advance(moves,militaryMoves:new[]{back,move});
+            Assert.Equal(next,circuit.State.Warfare.Units.Single(u=>u.Id==unit.Id).TacticalTile!.Value);
+            var cycleDemand=circuit.Witness.MilitaryDemand.Where(d=>d.Unit==unit.Id).ToArray();
+            Assert.Equal((500_000UL*2*duration)/1_000_000UL-departure,
+                cycleDemand.Where(d=>d.Node==at).Aggregate(0UL,(sum,d)=>sum+d.DemandMicro));
+            Assert.Equal(500_000UL,cycleDemand.Aggregate(0UL,(sum,d)=>sum+d.DemandMicro));
+            Assert.Equal(circuit.Hash,replay.Advance(moves,militaryMoves:new[]{back,move}).Hash);
+            return;
+        }
         // Independent native branch exercises formation purchase, movement,
         // fiscal identity, control and replay without altering combat fixture.
         if(!victoryScenario)
