@@ -102,10 +102,11 @@ internal static class SuefExperimentalStartup
 
     // Explicit military laboratory only. Historical save recipes and the
     // existing electrical/territorial startup are left unchanged.
-    internal static SuefExperimentalStartConfiguration MilitaryCandidate(ulong seed,int physical,int civilizationCount,bool continuousGeography=false)
+    internal static SuefExperimentalStartConfiguration MilitaryCandidate(ulong seed,int physical,int civilizationCount,bool continuousGeography=false,SuefHistoricalTerrainAudit.Mode? geographyComparison=null)
     {
         var config=ElectricalCandidate(seed,physical,civilizationCount);
-        if(continuousGeography)config=config with {World=config.World with {ContinuousGeography=true}};
+        if(geographyComparison.HasValue&&!continuousGeography)throw new ArgumentException("Geography comparison requires continuous preview.");
+        if(continuousGeography)config=config with {World=config.World with {ContinuousGeography=true,GeographyComparison=geographyComparison}};
         var iron=FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Iron);
         var copper=FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Copper);
         var maintenance=new SuefIndustrialMaintenancePolicy(SuefIndustrialFamilies.Military.SelectMany(f=>
