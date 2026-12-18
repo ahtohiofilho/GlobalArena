@@ -13,12 +13,13 @@ internal static class SuefSimultaneousCombat
         IReadOnlyList<SuefMilitaryEngagementOrder> engagements,IReadOnlyList<SuefMilitaryMovementContact> contacts,
         IEnumerable<MilitaryUnitId> infrastructureAttackers,SuefMilitaryUnitPolicy catalogue,
         IReadOnlyList<SuefMilitaryEngagementOrder>? verifiedRetaliations=null,
-        Func<PhysicalTacticalTileId,SuefTerrainKind>? terrainAt=null)
+        Func<PhysicalTacticalTileId,SuefTerrainKind>? terrainAt=null,
+        Func<PhysicalTacticalTileId,uint>? physicalCoverAt=null)
     {
         if(!catalogue.SimultaneousCombat || catalogue.Combat is not { } combat)
             throw new InvalidOperationException("Require enabled simultaneous combat.");
-        if(catalogue.Environment is not null && terrainAt is null)
-            throw new InvalidOperationException("Environmental combat needs bound terrain.");
+        if(catalogue.Environment is { } env && (env.PhysicalCover?physicalCoverAt is null:terrainAt is null))
+            throw new InvalidOperationException("Environmental combat needs bound terrain or physical cover.");
         var eligible=opening.Where(u=>u.IsActiveSuefUnit).Select(u=>u.Id).ToHashSet();
         var active=units.Where(u=>eligible.Contains(u.Id) && catalogue.CanParticipateInCombat(u)).ToDictionary(u=>u.Id);
         var reserved=infrastructureAttackers.ToHashSet();
@@ -66,7 +67,8 @@ internal static class SuefSimultaneousCombat
                 // (exactly one under the opt-in single-target contract).
                 // Floor per contribution, then saturate at target integrity.
                 uint cover=!target.IsAtSea && !target.IsAir && catalogue.Environment is { } environment
-                    ? environment.Cover(terrainAt!(target.TacticalTile!.Value)):SuefMilitaryEnvironmentPolicy.Scale;
+                    ? (environment.PhysicalCover?physicalCoverAt!(target.TacticalTile!.Value):
+                        environment.Cover(terrainAt!(target.TacticalTile!.Value))):SuefMilitaryEnvironmentPolicy.Scale;
                 UInt128 numerator=(UInt128)source.IntegrityMicro*combat.ExchangeMicro*2U*attack*SuefMilitaryEnvironmentPolicy.Scale;
                 UInt128 denominator=(UInt128)1_000_000U*((ulong)attack*SuefMilitaryEnvironmentPolicy.Scale+
                     (ulong)protection*cover)*(uint)targets.Count;
