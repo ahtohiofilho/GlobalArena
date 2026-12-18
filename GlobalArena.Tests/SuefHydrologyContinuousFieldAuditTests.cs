@@ -21,12 +21,25 @@ public sealed class SuefHydrologyContinuousFieldAuditTests
         StrategicCellId? denseFocus=null,coldFocus=null;
         var historical=FoundationThermalRunoffProfile.R243Q;
         SuefEdgeDrainageCandidate? sampledControl=null;
-        foreach(var (continuous,sampled,thermal) in new[]{(false,false,historical),(true,false,historical),(true,true,historical),
-            (true,true,FoundationThermalRunoffProfile.SnowTransitionAudit),(true,true,FoundationThermalRunoffProfile.SnowOnsetAudit)})
+        SuefEdgeDrainageCandidate? thermalControl=null;
+        foreach(var (continuous,sampled,thermal,gradient) in new[]{(false,false,historical,false),(true,false,historical,false),(true,true,historical,false),
+            (true,true,FoundationThermalRunoffProfile.SnowTransitionAudit,false),(true,true,FoundationThermalRunoffProfile.SnowOnsetAudit,false),
+            (true,true,FoundationThermalRunoffProfile.SnowTransitionAudit,true)})
         {
             var world=continuous?SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,smoothRange:true,broadMacro:true)
                 :SuefFineTerrainCandidate.Generate(topology,seed);
-            var drainage=sampled?SuefEdgeDrainageCandidate.GenerateFromSharedFieldForAudit(world,thermal):SuefEdgeDrainageCandidate.Generate(world);
+            var drainage=sampled?SuefEdgeDrainageCandidate.GenerateFromSharedFieldForAudit(world,thermal,gradient):SuefEdgeDrainageCandidate.Generate(world);
+            Assert.Equal(gradient,drainage.UsesGradientRunoff);
+            if(sampled&&thermal==FoundationThermalRunoffProfile.SnowTransitionAudit&&!gradient)thermalControl=drainage;
+            if(gradient)
+            {
+                Assert.NotNull(thermalControl);
+                Assert.Equal(thermalControl!.TileLiquidRunoffRaw.ToArray(),drainage.TileLiquidRunoffRaw.ToArray());
+                Assert.False(thermalControl.VertexLocalRunoffRaw.SequenceEqual(drainage.VertexLocalRunoffRaw));
+                Assert.Equal(thermalControl.TotalLiquidRunoffRaw,drainage.TotalLiquidRunoffRaw);
+                Assert.True(thermalControl.Edges.Select(e=>(e.Flow.Edge,e.Flow.From,e.Flow.To)).SequenceEqual(drainage.Edges.Select(e=>(e.Flow.Edge,e.Flow.From,e.Flow.To))));
+            }
+            Assert.Equal(drainage.TotalLiquidRunoffRaw,drainage.VertexLocalRunoffRaw.Sum());
             Assert.Equal(thermal,drainage.ThermalProfile);
             if(sampled&&thermal==historical)sampledControl=drainage;
             if(sampled&&thermal!=historical)
@@ -110,7 +123,7 @@ public sealed class SuefHydrologyContinuousFieldAuditTests
                 int heads=rivers.Count(r=>!incoming.ContainsKey(r.From));
                 int ends=rivers.Count(r=>!outgoing.ContainsKey(r.To));
                 int joins=incoming.Values.Count(n=>n>1);
-                Console.WriteLine(FormattableString.Invariant($"GA_WG09D1 seed={seed} continuous={continuous} sampled={sampled} thermal={thermal} warm_moisture={warmMoisture} warm_liquid={warmLiquid} cutoff={threshold} land={land.Length} frozen_land={frozen.Length} frozen_moisture={moisture} frozen_liquid={liquid} source_runoff={drainage.TotalLiquidRunoffRaw} lake_loss={surface.Loss.Flow.TotalAppliedLossRaw} lakes={surface.Geometry.Lakes.Count} pre_retention={drainage.MaterializedEdges(threshold).Count} visible_rivers={rivers.Length} frozen_bank_edges={coldBanks} both_frozen_banks={bothCold} equal_spill={ties} heads={heads} ends={ends} joins={joins} local_pairs={pairs} near_parallel_pairs={parallel} alignment_mean={(pairs==0?0:alignmentSum/pairs):F6}"));
+                Console.WriteLine(FormattableString.Invariant($"GA_WG09D1 seed={seed} continuous={continuous} sampled={sampled} thermal={thermal} gradient={gradient} warm_moisture={warmMoisture} warm_liquid={warmLiquid} cutoff={threshold} land={land.Length} frozen_land={frozen.Length} frozen_moisture={moisture} frozen_liquid={liquid} source_runoff={drainage.TotalLiquidRunoffRaw} lake_loss={surface.Loss.Flow.TotalAppliedLossRaw} lakes={surface.Geometry.Lakes.Count} pre_retention={drainage.MaterializedEdges(threshold).Count} visible_rivers={rivers.Length} frozen_bank_edges={coldBanks} both_frozen_banks={bothCold} equal_spill={ties} heads={heads} ends={ends} joins={joins} local_pairs={pairs} near_parallel_pairs={parallel} alignment_mean={(pairs==0?0:alignmentSum/pairs):F6}"));
             }
             var directory=Environment.GetEnvironmentVariable("GA_WG09D_REVIEW_DIR");
             if(!string.IsNullOrWhiteSpace(directory))
@@ -119,7 +132,7 @@ public sealed class SuefHydrologyContinuousFieldAuditTests
                 foreach(var (label,focus) in new[]{("dense",denseFocus!.Value),("cold",coldFocus!.Value)})
                 {
                     var svg=surface.Render(focus,10,cutoff);
-                    File.WriteAllText(Path.Combine(directory,$"{seed}-{(sampled?"sampled":continuous?"continuous":"baseline")}-{thermal}-{label}.svg"),svg);
+                    File.WriteAllText(Path.Combine(directory,$"{seed}-{(sampled?"sampled":continuous?"continuous":"baseline")}-{thermal}-{(gradient?"gradient":"uniform")}-{label}.svg"),svg);
                 }
             }
         }
