@@ -19,11 +19,18 @@ public sealed class SuefHydrologyContinuousFieldAuditTests
         // Match the playable geography retention profile and river cutoff.
         var profile=new SuefRetentionProjectionProfile(500_000,50_000);
         StrategicCellId? denseFocus=null,coldFocus=null;
-        foreach(bool continuous in new[]{false,true})
+        foreach(var (continuous,sampled) in new[]{(false,false),(true,false),(true,true)})
         {
             var world=continuous?SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,smoothRange:true,broadMacro:true)
                 :SuefFineTerrainCandidate.Generate(topology,seed);
-            var drainage=SuefEdgeDrainageCandidate.Generate(world);
+            var drainage=sampled?SuefEdgeDrainageCandidate.GenerateFromSharedFieldForAudit(world):SuefEdgeDrainageCandidate.Generate(world);
+            Assert.Equal(sampled,drainage.UsesSampledBoundaries);
+            foreach(var row in drainage.Edges)
+            {
+                Assert.Equal(drainage.SillSumRaw(row.Flow.Edge),row.BankSillSumRaw);
+                Assert.True(drainage.SpillLevelsSumRaw[row.Flow.From]>=row.BankSillSumRaw);
+                Assert.True(drainage.SpillLevelsSumRaw[row.Flow.From]>=drainage.SpillLevelsSumRaw[row.Flow.To]);
+            }
             var surface=SuefRetentionIntegratedCandidate.Generate(drainage,profile,500_000L);
             Assert.Equal(drainage.TotalLiquidRunoffRaw,drainage.CoastalRunoffRaw);
             Assert.Equal(drainage.TotalLiquidRunoffRaw,surface.Loss.Flow.CoastalRunoffRaw+surface.Loss.Flow.TotalAppliedLossRaw);
@@ -88,7 +95,7 @@ public sealed class SuefHydrologyContinuousFieldAuditTests
                 int heads=rivers.Count(r=>!incoming.ContainsKey(r.From));
                 int ends=rivers.Count(r=>!outgoing.ContainsKey(r.To));
                 int joins=incoming.Values.Count(n=>n>1);
-                Console.WriteLine(FormattableString.Invariant($"GA_WG09D1 seed={seed} continuous={continuous} cutoff={threshold} land={land.Length} frozen_land={frozen.Length} frozen_moisture={moisture} frozen_liquid={liquid} source_runoff={drainage.TotalLiquidRunoffRaw} lake_loss={surface.Loss.Flow.TotalAppliedLossRaw} lakes={surface.Geometry.Lakes.Count} pre_retention={drainage.MaterializedEdges(threshold).Count} visible_rivers={rivers.Length} frozen_bank_edges={coldBanks} both_frozen_banks={bothCold} equal_spill={ties} heads={heads} ends={ends} joins={joins} local_pairs={pairs} near_parallel_pairs={parallel} alignment_mean={(pairs==0?0:alignmentSum/pairs):F6}"));
+                Console.WriteLine(FormattableString.Invariant($"GA_WG09D1 seed={seed} continuous={continuous} sampled={sampled} cutoff={threshold} land={land.Length} frozen_land={frozen.Length} frozen_moisture={moisture} frozen_liquid={liquid} source_runoff={drainage.TotalLiquidRunoffRaw} lake_loss={surface.Loss.Flow.TotalAppliedLossRaw} lakes={surface.Geometry.Lakes.Count} pre_retention={drainage.MaterializedEdges(threshold).Count} visible_rivers={rivers.Length} frozen_bank_edges={coldBanks} both_frozen_banks={bothCold} equal_spill={ties} heads={heads} ends={ends} joins={joins} local_pairs={pairs} near_parallel_pairs={parallel} alignment_mean={(pairs==0?0:alignmentSum/pairs):F6}"));
             }
             var directory=Environment.GetEnvironmentVariable("GA_WG09D_REVIEW_DIR");
             if(!string.IsNullOrWhiteSpace(directory))
@@ -97,7 +104,7 @@ public sealed class SuefHydrologyContinuousFieldAuditTests
                 foreach(var (label,focus) in new[]{("dense",denseFocus!.Value),("cold",coldFocus!.Value)})
                 {
                     var svg=surface.Render(focus,10,cutoff);
-                    File.WriteAllText(Path.Combine(directory,$"{seed}-{(continuous?"continuous":"baseline")}-{label}.svg"),svg);
+                    File.WriteAllText(Path.Combine(directory,$"{seed}-{(sampled?"sampled":continuous?"continuous":"baseline")}-{label}.svg"),svg);
                 }
             }
         }

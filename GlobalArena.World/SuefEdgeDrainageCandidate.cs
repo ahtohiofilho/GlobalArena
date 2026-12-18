@@ -15,10 +15,21 @@ public sealed class SuefEdgeDrainageCandidate
     public IReadOnlyDictionary<StrategicVertexId, long> SpillLevelsSumRaw { get; }
     public long TotalLiquidRunoffRaw { get; }
     public long CoastalRunoffRaw { get; }
+    private readonly IReadOnlyList<long>? _sampledSills;
+    public bool UsesSampledBoundaries=>_sampledSills is not null;
+
+    // Shared input for routing AND retention connectivity, in the legacy
+    // two-height units. The default remains the historical bank sum.
+    public long SillSumRaw(StrategicEdgeId id)
+    {
+        int i=checked((int)id.Value-1);
+        return _sampledSills?[i] ?? World.PhysicalTopology.Edges[i].IncidentCellIds
+            .Sum(c=>World.Tiles[checked((int)c.Value-1)].ElevationRaw);
+    }
 
     private SuefEdgeDrainageCandidate(SuefFineTerrainCandidate world,
         FoundationSpillBasinComponent[] basins, FoundationSpillEdgeReading[] edges,
-        IReadOnlyDictionary<StrategicVertexId, long> levels, long total, long coastal)
+        IReadOnlyDictionary<StrategicVertexId, long> levels, long total, long coastal, IReadOnlyList<long>? sampledSills)
     {
         World = world;
         Basins = Array.AsReadOnly(basins);
@@ -26,9 +37,29 @@ public sealed class SuefEdgeDrainageCandidate
         SpillLevelsSumRaw = levels;
         TotalLiquidRunoffRaw = total;
         CoastalRunoffRaw = coastal;
+        _sampledSills=sampledSills;
     }
 
     public static SuefEdgeDrainageCandidate Generate(SuefFineTerrainCandidate world)
+        => GenerateCore(world,null,null);
+
+    // Provisional 09B1 field only. Do not bind this diagnostic to a
+    // historical saved recipe, or silently mix unrelated height samples.
+    public static SuefEdgeDrainageCandidate GenerateFromSharedFieldForAudit(SuefFineTerrainCandidate world)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        if(world.Volcanism is not null)throw new ArgumentException("Volcanic boundary sampling is not calibrated.",nameof(world));
+        var field=SuefPhysicalReliefProjection.GenerateForAudit(world.PhysicalTopology,world.Seed);
+        if(!field.Tiles.Select(t=>t.CenterRaw).SequenceEqual(world.Tiles.Select(t=>t.ElevationRaw)))
+            throw new ArgumentException("Shared field must match all world center heights.",nameof(world));
+        // Along-edge overflow needs to clear the highest sampled point,
+        // not the lowest crossing point used for cross-edge movement.
+        var sills=Array.AsReadOnly(field.Boundaries.Select(e=>checked(2L*e.MaximumSampleRaw)).ToArray());
+        var floors=Array.AsReadOnly(field.VertexElevationRaw.Select(h=>checked(2L*h)).ToArray());
+        return GenerateCore(world,sills,floors);
+    }
+
+    private static SuefEdgeDrainageCandidate GenerateCore(SuefFineTerrainCandidate world,IReadOnlyList<long>? sills,IReadOnlyList<long>? floors)
     {
         ArgumentNullException.ThrowIfNull(world);
         var graph = new StrategicSurfaceGraph(world.PhysicalTopology);
@@ -39,11 +70,11 @@ public sealed class SuefEdgeDrainageCandidate
                 FoundationThermalRunoffProfile.R243Q)
             : 0L).ToArray();
         var raw = FoundationFineSpillBasinDrainage.GenerateRaw(elevation, landWater,
-            new StrategicScalarField(graph, liquid));
+            new StrategicScalarField(graph, liquid),sills,floors);
         long total = liquid.Sum();
         if (raw.CoastalRunoff != total)
             throw new InvalidOperationException("Physical edge drainage lost liquid runoff.");
-        return new(world, raw.Basins, raw.Edges, raw.SpillLevels, total, raw.CoastalRunoff);
+        return new(world, raw.Basins, raw.Edges, raw.SpillLevels, total, raw.CoastalRunoff,sills);
     }
 
     // A materialized river is a physical edge ID, scoped to World.PhysicalTopology.
