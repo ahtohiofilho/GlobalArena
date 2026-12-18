@@ -33,9 +33,10 @@ public partial class SuefLab
 
     private LocalView ReliefPresentation()
     {
+        using var perf=_perf.Measure(PerfPhase.Relief);
         EnsurePlayerRelief();
         return _playerRelief!.Frame(DisplayMap,_canvas.Size,_navigation.Center(NorthAxis),_navigation.North(NorthAxis),
-            _tacticalZoom,Project);
+            _tacticalZoom,Project,_perf);
     }
 
     // A presentation adapter over the existing disclosed map, never the
@@ -198,7 +199,7 @@ public partial class SuefLab
         private Vector2 ToCanvas(Vector2 p)=>p*_size/new Vector2(_viewport.Size.X,_viewport.Size.Y);
         private Vector2 ToViewport(Vector2 p)=>p*new Vector2(_viewport.Size.X,_viewport.Size.Y)/_size;
 
-        internal LocalView Frame(SuefPlayerMap source,Vector2 size,Vector3 center,Vector3 north,float zoom,Func<LocalView> project)
+        internal LocalView Frame(SuefPlayerMap source,Vector2 size,Vector3 center,Vector3 north,float zoom,Func<LocalView> project,PerfProbe perf)
         {
             if(ReferenceEquals(source,_source)&&size==_size&&center==_center&&north==_north&&zoom==_zoom&&_frame is not null)
             {
@@ -206,6 +207,7 @@ public partial class SuefLab
                 _suspended=false;
                 return _frame;
             }
+            using var rebuild=perf.Measure(PerfPhase.ReliefBuild);
             _reviewGeography=source.GeographyReview;
             var flat=project();
             _size=new Vector2(Math.Max(2,size.X),Math.Max(2,size.Y));
@@ -306,6 +308,8 @@ public partial class SuefLab
                 }
                 rendered.Add(new(row.Tile,Screen(top),ids.Select(id=>Screen(positions[id])).ToArray()));
             }
+            using(perf.Measure(PerfPhase.MeshUpload))
+            {
             var mesh=new SurfaceTool();mesh.Begin(Mesh.PrimitiveType.Triangles);
             foreach(var f in _faces)
                 foreach(var (v,col,tex) in new[]{(f.A,f.CA,f.TA),(f.B,f.CB,f.TB),(f.C,f.CC,f.TC)})
@@ -319,9 +323,13 @@ public partial class SuefLab
                     mesh.AddVertex(v);
                 }
             _mesh.Mesh=_faces.Count>0?mesh.Commit():null;
-            UpdateTrees();
-            BuildInfrastructure(source,sites,halves);
-            BuildMilitary(source,sites);
+            }
+            using(perf.Measure(PerfPhase.ReliefAssets))
+            {
+                UpdateTrees();
+                BuildInfrastructure(source,sites,halves);
+                BuildMilitary(source,sites);
+            }
             _frame=new LocalView(rendered,positions.ToDictionary(p=>p.Key,p=>Screen(p.Value)),Array.Empty<Vector2[]>(),flat.Origin,flat.Scale);
             _source=source;_center=center;_north=north;_zoom=zoom;
             // Diagnostic view is static between input events; water animation
