@@ -1768,6 +1768,7 @@ public partial class SuefLab : Control
     // as the main map. No hidden geography or legacy atlas mesh.
     private void DrawPlanetInset()
     {
+        using var perf=_perf.Measure(PerfPhase.Inset);
         if(_map is null || !_navigationReady) return;
         var size=_planetCanvas.Size;
         var origin=size*0.5f;
@@ -1776,6 +1777,7 @@ public partial class SuefLab : Control
         var key=(size,_navigation.Center(NorthAxis),_navigation.North(NorthAxis),scale,true);
         if(!ReferenceEquals(source,_insetSource)||key!=_insetKey||_insetView is null)
         {
+            using var build=_perf.Measure(PerfPhase.InsetBuild);
             _insetView=ProjectAt(origin,scale,true,source:source);
             _insetSource=source;_insetKey=key;
         }
@@ -1909,9 +1911,11 @@ public partial class SuefLab : Control
 
     private LocalView Project()
     {
+        using var perf=_perf.Measure(PerfPhase.Projection);
         var source=DisplayMap;
         var key=(_canvas.Size,_navigation.Center(NorthAxis),_navigation.North(NorthAxis),ProjectionScale(),_atlas);
         if(ReferenceEquals(source,_projectedMap)&&key==_projectionKey&&_projectedView is not null)return _projectedView;
+        using var build=_perf.Measure(PerfPhase.ProjectionBuild);
         _projectedView=ProjectAt(key.Item1*0.5f,key.Item4,_atlas,source:source,tacticalSize:key.Item1);
         _projectedMap=source;_projectionKey=key;
         return _projectedView;
@@ -2058,9 +2062,11 @@ public partial class SuefLab : Control
 
     private void DrawMap()
     {
+        using var perf=_perf.Measure(PerfPhase.MapDraw);
         _canvas.DrawRect(new Rect2(Vector2.Zero,_canvas.Size),GaGraphiteTokens.Base);
         if(_map is null || _state is null || _state.Workers.Count==0) return;
         var view=ReliefActive?ReliefPresentation():Project();
+        using var submit=_perf.Measure(PerfPhase.MapSubmit);
         if(ReliefActive && _playerRelief is { } relief)
             _canvas.DrawTextureRect(relief.Texture,new Rect2(Vector2.Zero,_canvas.Size),false);
         if(_atlas) _canvas.DrawCircle(view.Origin,view.Scale,GaGraphiteTokens.Recess);
@@ -2268,6 +2274,7 @@ public partial class SuefLab : Control
 
     private ViewTile? Hit(Vector2 position)
     {
+        using var perf=_perf.Measure(PerfPhase.Hit);
         if(!ReliefActive)return Project().Tiles.FirstOrDefault(t=>Geometry2D.IsPointInPolygon(position,t.Polygon));
         var view=ReliefPresentation();
         var hit=_playerRelief!.Pick(position);
@@ -2284,6 +2291,7 @@ public partial class SuefLab : Control
     // override the scene root's _GuiInput (bubbled events use its coordinates).
     private void OnMapGuiInput(InputEvent @event)
     {
+        using var perf=_perf.Measure(PerfPhase.Input);
         if(_map is null || !_navigationReady) return;
         if(@event is InputEventMouseMotion motion)
         {
@@ -2374,7 +2382,8 @@ public partial class SuefLab : Control
     public override void _UnhandledKeyInput(InputEvent @event)
     {
         if(_player is null || (MilitaryPreview&&_militaryDialog?.Visible==true) || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (HasSaveControls && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || (ElectricalPreview && _electricalDialog.Visible) || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
-        if(key.Keycode==Key.F8 && MilitaryPreview) ToggleGeographyReview();
+        if(key.Keycode==Key.F9 && MilitaryPreview) TogglePerformanceProbe();
+        else if(key.Keycode==Key.F8 && MilitaryPreview) ToggleGeographyReview();
         else if(key.Keycode==Key.E) Execute(AdvanceInteractive);
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.V) ToggleRelief();
