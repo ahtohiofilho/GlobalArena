@@ -7,11 +7,11 @@ public static class SuefHistoricalTerrainAudit
 {
     public enum Mode { Current, HistoricalRadial, HistoricalWithDetail }
 
-    public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode)
+    public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35)
     {
         ArgumentNullException.ThrowIfNull(topology);
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
-        var control=SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,smoothRange:true,broadMacro:true);
+        var control=SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,landTargetPercent,smoothRange:true,broadMacro:true);
         if(mode==Mode.Current)
             return SuefEdgeDrainageCandidate.GenerateFromSharedFieldForAudit(control,
                 FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true);
@@ -30,7 +30,7 @@ public static class SuefHistoricalTerrainAudit
         var field=SuefPhysicalReliefProjection.Sample(topology,geometry,Sample);
         var heights=field.Tiles.Select(t=>t.CenterRaw).ToArray();
         var sorted=heights.OrderBy(h=>h).ToArray();
-        long sea=sorted[(int)Math.Floor(sorted.Length*65.0/100.0)];
+        long sea=sorted[Math.Clamp((int)Math.Floor(sorted.Length*(100.0-landTargetPercent)/100.0),0,sorted.Length-1)];
         var world=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,heights,sea);
         return SuefEdgeDrainageCandidate.GenerateWithSharedReliefForAudit(world,field,
             FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true,preferDownhill:false);
