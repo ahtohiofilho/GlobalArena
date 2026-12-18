@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [string]$Godot = "C:\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe",
-    [string]$LogDir = (Join-Path ([System.IO.Path]::GetTempPath()) "GA-MilitaryPreview-Logs")
+    [string]$LogDir = (Join-Path ([System.IO.Path]::GetTempPath()) "GA-MilitaryPreview-Logs"),
+    [switch]$ContinuousGeography,
+    [UInt64]$Seed = 20261013
 )
 $ErrorActionPreference = "Stop"
 $Project = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -43,7 +45,9 @@ try {
     ) -WorkingDirectory $Project -Wait -PassThru
     if ($Import.ExitCode -ne 0) { throw "Godot import failed ($($Import.ExitCode))." }
 
-    Write-Host "Opening integrated military preview..."
+    if ($ContinuousGeography) { $env:GA_SUEF_CONTINUOUS_GEOGRAPHY = "1" }
+    $env:GA_SUEF_MILITARY_SEED = $Seed.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+    Write-Host "Opening integrated military preview (seed=$Seed continuous=$ContinuousGeography)..."
     $Process = Start-Process -FilePath $Godot -ArgumentList @(
         "--path",('"' + $Project + '"'),"--rendering-method","gl_compatibility",
         "--audio-driver","Dummy","--log-file",('"' + $Log + '"'),$Scene
