@@ -11,12 +11,19 @@ internal sealed record SuefMapVertex(StrategicVertexId Id,SphericalPoint3 Positi
 {
     internal long? RelativeElevationRaw {get;init;}
 }
+internal readonly record struct SuefLandCoverReading(long MoistureRaw,int ForestMicro,int SnowMicro)
+{
+    internal static SuefLandCoverReading FromClimate(long moistureRaw,long temperatureRaw)=>new(moistureRaw,
+        FoundationLandClimateResponse.ForestryFactorMicro(temperatureRaw,moistureRaw),
+        FoundationLandClimateResponse.SnowCoverageMicro(temperatureRaw));
+}
 internal sealed record SuefMapTile(SuefPlayerTile State,SphericalPoint3 Center,
     IReadOnlyList<StrategicVertexId> Boundary,IReadOnlyList<StrategicCellId> Regions)
 {
     internal long? RelativeElevationRaw {get;init;}
     // Actual candidate water level, relative to sea. Null for land or legacy relief.
     internal double? RelativeWaterLevelRaw {get;init;}
+    internal SuefLandCoverReading? LandCover {get;init;}
 }
 internal sealed record SuefMapRegion(StrategicCellId Id,SphericalPoint3 Center,
     IReadOnlyList<StrategicVertexId> Boundary,IReadOnlyList<PhysicalTacticalTileId> DisclosedTiles);
@@ -71,6 +78,13 @@ internal sealed class SuefPlayerCartography
     {
         var source=_geography.Surface.Source;
         return source.SharedRelief is { } field?field.Tiles[checked((int)id.Value-1)].CenterRaw-source.World.SeaLevelRaw:null;
+    }
+    private SuefLandCoverReading? LandCover(StrategicCellId id)
+    {
+        var source=_geography.Surface.Source;
+        if(source.SharedRelief is null||_geography.Surface.SurfaceAt(id)!=FoundationFineSurfaceKind.Land)return null;
+        var tile=source.World.Tiles[checked((int)id.Value-1)];
+        return SuefLandCoverReading.FromClimate(tile.MoistureRaw,tile.TemperatureRaw);
     }
     private double? WaterLevel(StrategicCellId id)
     {
@@ -171,7 +185,7 @@ internal sealed class SuefPlayerCartography
                 // These rows are not known/visible to the player. Render
                 // the explicit review flag without fog; never fake scouting.
                 var state=new SuefPlayerTile(id,_geography.Surface.TerrainAt(c.Id),false,false,false);
-                return new SuefMapTile(state,cell.Center,cell.BoundaryVertexIds,_membership[c.Id]){RelativeElevationRaw=CenterElevation(c.Id),RelativeWaterLevelRaw=WaterLevel(c.Id)};
+                return new SuefMapTile(state,cell.Center,cell.BoundaryVertexIds,_membership[c.Id]){RelativeElevationRaw=CenterElevation(c.Id),RelativeWaterLevelRaw=WaterLevel(c.Id),LandCover=LandCover(c.Id)};
             }).ToArray();
             var regions=_geography.RegionalTopology.Cells.Select(r=>{
                 var cell=coarse.GetCell(r.Id);
@@ -206,7 +220,7 @@ internal sealed class SuefPlayerCartography
         var tiles=snapshot.Tiles.Select(t=>{
             var id=t.Tile.FineStrategicCellId;
             var cell=fine.GetCell(id);
-            return new SuefMapTile(t,cell.Center,cell.BoundaryVertexIds,_membership[id]){RelativeElevationRaw=CenterElevation(id),RelativeWaterLevelRaw=WaterLevel(id)};
+            return new SuefMapTile(t,cell.Center,cell.BoundaryVertexIds,_membership[id]){RelativeElevationRaw=CenterElevation(id),RelativeWaterLevelRaw=WaterLevel(id),LandCover=LandCover(id)};
         }).ToArray();
         var regions=tiles.SelectMany(t=>t.Regions.Select(r=>(Region:r,Tile:t.State.Tile)))
             .GroupBy(x=>x.Region).OrderBy(g=>g.Key.Value).Select(g=>{

@@ -18,7 +18,7 @@ public partial class SuefLab
         internal Vector2[] Edges {get;}
         internal int TriangleCount {get;}
 
-        internal CartographicBatch(LocalView view,Vector2 size,bool outlines,Func<SuefPlayerTile,Color> tint)
+        internal CartographicBatch(LocalView view,Vector2 size,bool outlines,Func<SuefMapTile,Color> tint)
         {
             View=view;Size=size;Outlines=outlines;
             VisibleTiles=view.Tiles.Where(t=>OnCanvas(t,size)).ToArray();
@@ -30,7 +30,7 @@ public partial class SuefLab
             {
                 var polygon=tile.Polygon;
                 if(polygon.Length<3)continue;
-                var color=tint(tile.Tile.State);
+                var color=tint(tile.Tile);
                 int start=points.Count;
                 foreach(var p in polygon){points.Add(p);colors.Add(color);}
                 // Canonical projected convex polygons; a fan exactly

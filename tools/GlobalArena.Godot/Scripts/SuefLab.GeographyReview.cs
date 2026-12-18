@@ -12,7 +12,13 @@ public partial class SuefLab
     private SuefPlayerMap? _reviewMap;
     private SuefPlayerMap DisplayMap=>_geographyReview?
         (_reviewMap??=_player.ReviewGeography(RiverCutoff,_map)):_map;
-    private Color DisplayTileColor(SuefPlayerTile tile)=>_geographyReview?Terrain(tile.Terrain):TileColor(tile);
+    private Color DisplayTileColor(SuefMapTile tile)
+    {
+        var state=tile.State;
+        if(tile.LandCover is null)return _geographyReview?Terrain(state.Terrain):TileColor(state);
+        var color=PlayerRelief.ContinuousLandTint(tile);
+        return _geographyReview||state.UnitVisible||state.CommercialVisible?color:color.Darkened(0.45f);
+    }
 
     private void RefreshReviewReadout()
     {
