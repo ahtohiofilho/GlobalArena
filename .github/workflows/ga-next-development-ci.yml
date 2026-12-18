@@ -100,6 +100,7 @@ jobs:
               military_cover = set()
               civil_physical = set()
               sampled_construction = set()
+              tighter_rivers = set()
               workload = set()
               river_calibration = set()
               suef_calibration = set()
@@ -144,6 +145,8 @@ jobs:
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
+                          if line.strip().startswith('GA_WORLDGEN13A '):
+                              tighter_rivers.add(line.strip())
                           if line.strip().startswith('GA_GEOCLEANUP01 '):
                               sampled_construction.add(line.strip())
                           if line.strip().startswith('GA_CIVGEO01 '):
@@ -285,6 +288,10 @@ jobs:
               selected = os.environ.get('GA_TEST_FILTER', '')
               for row in sorted(continuous_geography):
                   print(row)
+              for row in sorted(tighter_rivers):
+                  print(row)
+              if 'SuefTighterRiverCutTests' in selected and len(tighter_rivers) != 2:
+                  raise SystemExit('WORLDGEN-13A expected two tighter river rows')
               for row in sorted(sampled_construction):
                   print(row)
               if 'SuefSampledConstructionTests' in selected and len(sampled_construction) != 2:
