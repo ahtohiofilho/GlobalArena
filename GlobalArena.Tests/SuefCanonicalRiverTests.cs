@@ -19,6 +19,7 @@ public sealed class SuefCanonicalRiverTests
         long cutoff=surface.GameplayRiverCutoffRaw!.Value;
         Assert.Equal(2_000_000L,cutoff);
         Assert.Equal(8_000_000L,surface.GameplayMouthCutoffRaw);
+        Assert.Equal(2_000_000L,surface.GameplayTributaryCutoffRaw);
         var old=SuefRetentionIntegratedCandidate.Generate(source,config.World.Retention,config.World.RetentionLossRaw,overflowAtSpill:true);
         Assert.Null(old.GameplayRiverCutoffRaw);
         Assert.Equal(old.Edges.ToArray(),surface.Edges.ToArray());
@@ -26,7 +27,7 @@ public sealed class SuefCanonicalRiverTests
         Assert.Equal(old.Loss.Flow.CoastalRunoffRaw,surface.Loss.Flow.CoastalRunoffRaw);
         Assert.Equal(old.Loss.Flow.TotalAppliedLossRaw,surface.Loss.Flow.TotalAppliedLossRaw);
         Assert.NotEqual(SuefPhysicalGeographySignature.Compute(old),geography.PhysicalIdentity);
-        Assert.Equal(surface.MaterializedRivers(cutoff).Where(r=>surface.TerminalDischargeByEdge[r.Residual.Edge]>=8_000_000L).ToArray(),surface.GameplayRivers.ToArray());
+        Assert.Equal(surface.MaterializedRivers(cutoff).Where(r=>surface.TerminalDischargeByEdge[r.Residual.Edge]>=8_000_000L&&surface.BranchMouthDischargeByEdge[r.Residual.Edge]>=2_000_000L).ToArray(),surface.GameplayRivers.ToArray());
         Assert.Equal(cutoff,surface.ResolveRiverCutoff(1L));
         Assert.Equal(cutoff,surface.ResolveRiverCutoff(4_000_000L));
         var noncanonical=old.GameplayRivers.Where(r=>!surface.HasGameplayRiver(r.Residual.Edge)).ToArray();

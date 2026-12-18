@@ -4,8 +4,35 @@ namespace GlobalArena.World;
 /// residual directed drainage graph. A mouth is the last directed reach
 /// entering an original coastal terminal, not a retained lake contact or
 /// the sum of unrelated local coastal receipts. No flow redistribution.</summary>
-internal static class SuefRiverMouthDischarge
+public static class SuefRiverMouthDischarge
 {
+    // Follow the largest residual incoming reach at each junction as the
+    // continuation of the current course. Other reaches begin tributaries.
+    // Inherit the weakest mouth on the downstream chain of tributaries so
+    // an excluded parent branch cannot regain upstream canonical reaches.
+    public static IReadOnlyDictionary<StrategicEdgeId,long> ComputeBranchMouths(
+        IReadOnlyList<FoundationBoundaryHydrologyEdge> edges,IEnumerable<StrategicVertexId> terminals)
+    {
+        var incoming=edges.ToLookup(e=>e.To);
+        var result=new Dictionary<StrategicEdgeId,long>(edges.Count);
+        var pending=new Queue<(FoundationBoundaryHydrologyEdge Edge,long MinimumMouth)>();
+        foreach(var terminal in terminals)
+            foreach(var edge in incoming[terminal])
+                pending.Enqueue((edge,edge.FlowRaw));
+        while(pending.TryDequeue(out var row))
+        {
+            if(!result.TryAdd(row.Edge.Edge,row.MinimumMouth))
+                throw new InvalidOperationException("Repeated tributary reach.");
+            var upstream=incoming[row.Edge.From].OrderByDescending(e=>e.FlowRaw)
+                .ThenBy(e=>e.Edge.Value).ToArray();
+            for(int i=0;i<upstream.Length;i++)
+                pending.Enqueue((upstream[i],i==0?row.MinimumMouth:
+                    Math.Min(row.MinimumMouth,upstream[i].FlowRaw)));
+        }
+        if(result.Count!=edges.Count)throw new InvalidOperationException("Incomplete tributary attribution.");
+        return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicEdgeId,long>(result);
+    }
+
     internal static IReadOnlyDictionary<StrategicEdgeId,long> Compute(SuefConservativeFlowCandidate flow)
     {
         ArgumentNullException.ThrowIfNull(flow);
