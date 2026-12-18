@@ -121,6 +121,7 @@ public static class SuefPhysicalGeographySignature
         if(drainage.SharedRelief is { } shared)
         {
             U(0x434F4E5447454F31UL); // CONTGEO1
+            if(world.CalibratedRelief)U(0x43414C52454C4631UL); // CALRELF1
             U((ulong)drainage.ThermalProfile);
             foreach(long h in drainage.TileLiquidRunoffRaw)S(h);
             // Only the new audit arm extends the format-3 stream; all
