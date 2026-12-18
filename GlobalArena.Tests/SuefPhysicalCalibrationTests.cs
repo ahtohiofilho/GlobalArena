@@ -16,6 +16,35 @@ public sealed class SuefPhysicalCalibrationTests
     }
 
     [Theory]
+    [InlineData(-200_000L)]
+    [InlineData(0L)]
+    [InlineData(240_000L)]
+    public void ClimateResponseRetainsSeaDatumAndMonotoneAltitudeCooling(long sea)
+    {
+        foreach(double latitude in new[]{-0.9,-0.3,0.0,0.3,0.9})
+        foreach(long moisture in new[]{0L,500_000L,1_000_000L})
+        {
+            long prior=long.MaxValue;
+            foreach(long relative in new[]{-100_000L,0L,1L,100_000L,300_000L,1_000_000L,3_500_000L})
+            {
+                long original=sea+relative;
+                long height=SuefHistoricalTerrainAudit.CalibrateLandHeight(original,sea);
+                long control=ExperimentalIceTemperatureComposer.ComputeRaw(latitude,original,moisture,true);
+                long actual=ExperimentalIceTemperatureComposer.ComputeRaw(latitude,height,moisture,true,sea);
+                Assert.InRange(actual-control,-1L,1L);
+                // The historical bathymetry term is not a monotone land
+                // cooling law below raw zero; only assert monotonicity on
+                // positive absolute elevations, where altitude cooling applies.
+                if(original>=0L)
+                {
+                    Assert.True(actual<=prior);
+                    prior=actual;
+                }
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(20261013UL)]
     [InlineData(104729UL)]
     [InlineData(4294967291UL)]
