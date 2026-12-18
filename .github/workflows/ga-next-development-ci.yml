@@ -87,6 +87,8 @@ jobs:
               terrain_coherence = set()
               erosion_audit = set()
               topology_audit = set()
+              historical_terrain = set()
+              historical_strategic = set()
               workload = set()
               river_calibration = set()
               suef_calibration = set()
@@ -131,6 +133,10 @@ jobs:
               for element in root.iter():
                   if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
                       for line in (element.text or '').splitlines():
+                          if line.strip().startswith('GA_WG12A '):
+                              historical_terrain.add(line.strip())
+                          if line.strip().startswith('GA_WG12A_STRATEGIC '):
+                              historical_strategic.add(line.strip())
                           if line.strip().startswith('GA_WG11B '):
                               topology_audit.add(line.strip())
                           if line.strip().startswith('GA_WG11A '):
@@ -246,6 +252,10 @@ jobs:
               selected = os.environ.get('GA_TEST_FILTER', '')
               for row in sorted(continuous_geography):
                   print(row)
+              for row in sorted(historical_strategic | historical_terrain):
+                  print(row)
+              if 'SuefHistoricalTerrainAuditTests' in selected and (len(historical_terrain) != 6 or len(historical_strategic) != 2):
+                  raise SystemExit('WORLDGEN-12A expected six fine and two historical strategic rows')
               for row in sorted(topology_audit):
                   print(row)
               if 'SuefDrainageTopologyAuditTests' in selected and len(topology_audit) != 6:
@@ -423,7 +433,7 @@ jobs:
           path: ${{ runner.temp }}/ga-volcanic-review/*.svg
           if-no-files-found: warn
       - name: Upload matched hydrology review
-        if: always() && (contains(env.GA_TEST_FILTER, 'SuefHydrologyContinuousFieldAuditTests') || contains(env.GA_TEST_FILTER, 'SuefErosionAuditTests') || contains(env.GA_TEST_FILTER, 'SuefDrainageTopologyAuditTests'))
+        if: always() && (contains(env.GA_TEST_FILTER, 'SuefHydrologyContinuousFieldAuditTests') || contains(env.GA_TEST_FILTER, 'SuefErosionAuditTests') || contains(env.GA_TEST_FILTER, 'SuefDrainageTopologyAuditTests') || contains(env.GA_TEST_FILTER, 'SuefHistoricalTerrainAuditTests'))
         uses: actions/upload-artifact@v4
         with:
           name: ga-hydrology-continuous-review

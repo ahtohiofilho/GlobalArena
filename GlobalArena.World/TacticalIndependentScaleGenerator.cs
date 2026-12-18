@@ -50,6 +50,17 @@ public static class TacticalIndependentScaleGenerator
     // independent randomness or rescaling for cells, vertices or edges.
     internal static Func<SphericalPoint3,long> CreateSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool smoothRange,bool broadMacro)
     {
+        var raw=CreateRawSampler(macroWeight,mediumWeight,microWeight,seed,broadMacro);
+        return p=>
+        {
+            double combined=raw(p);
+            double bounded=smoothRange?combined/Math.Sqrt(1.0+combined*combined):Math.Clamp(combined,-1.0,1.0);
+            return (long)Math.Round(bounded*1_000_000.0,MidpointRounding.AwayFromZero);
+        };
+    }
+
+    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true)
+    {
         if (!double.IsFinite(macroWeight) || !double.IsFinite(mediumWeight) || !double.IsFinite(microWeight) || macroWeight <= 0 || mediumWeight <= 0 || microWeight <= 0) throw new ArgumentOutOfRangeException(nameof(macroWeight));
         var counts = GetCounts(seed);
         var intensities = GetIntensity(seed);
@@ -79,6 +90,7 @@ public static class TacticalIndependentScaleGenerator
             double first = -0.08, second = 0.0;
             foreach (var impulse in impulses)
             {
+                if(!includeMacro&&impulse.Band==0)continue;
                 double dot = Math.Clamp(p.X * impulse.X + p.Y * impulse.Y + p.Z * impulse.Z, -1.0, 1.0);
                 double kernel;
                 if (broadMacro && impulse.Band == 0)
@@ -101,13 +113,7 @@ public static class TacticalIndependentScaleGenerator
                 double contribution = weightMultiplier * norm * intensity * impulse.Amplitude * kernel;
                 if (impulse.Phase == 0) first += contribution; else second += contribution;
             }
-            double combined = first;
-            // Strictly increasing pointwise compression, preserving altitude
-            // ordering before quantization without flat clipping plateaus.
-            // Unlike sample min/max, it does not depend on mesh resolution.
-            double bounded = smoothRange ? combined / Math.Sqrt(1.0 + combined * combined) : Math.Clamp(combined, -1.0, 1.0);
-            return (long)Math.Round(bounded * 1_000_000.0,
-                MidpointRounding.AwayFromZero);
+            return first;
         };
     }
 
