@@ -140,6 +140,13 @@ public static class SuefPhysicalGeographySignature
                 {U(0x4D4F555448435554UL);S(mouth);} // MOUTHCUT
                 if(surface.GameplayTributaryCutoffRaw is long tributary)
                 {U(0x5452494243555431UL);S(tributary);} // TRIBCUT1
+                if(surface.UsesLakeMouthAttribution)
+                {
+                    U(0x4C414B454D4F5531UL); // LAKEMOU1
+                    S(surface.LakeMouthConnections.Count);
+                    foreach(var row in surface.LakeMouthConnections.OrderBy(p=>p.Key.Value))
+                    {U(row.Key.Value);U(row.Value.Lake.Value);U(row.Value.Outlet.Value);U(row.Value.MainInlet?1UL:0UL);}
+                }
                 S(surface.GameplayRivers.Count);
                 foreach(var river in surface.GameplayRivers)U(river.Residual.Edge.Value);
             }
