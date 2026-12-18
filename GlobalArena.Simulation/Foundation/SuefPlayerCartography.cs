@@ -13,6 +13,26 @@ internal sealed record SuefMapVertex(StrategicVertexId Id,SphericalPoint3 Positi
 }
 internal readonly record struct SuefLandCoverReading(long MoistureRaw,int ForestMicro,int SnowMicro)
 {
+    // The current climate-limited wood potential is normalized to 1M by
+    // the shared production law. These are presentation bands only.
+    internal int RepresentativeTrees=>ForestMicro switch
+    {
+        <200_000=>0,
+        <400_000=>1,
+        <600_000=>3,
+        <800_000=>4,
+        _=>5
+    };
+    internal bool HasTreeSector(ulong tileId,int sector,int sectorCount)
+    {
+        if(sectorCount is not (5 or 6)||sector<0||sector>=sectorCount)
+            throw new ArgumentOutOfRangeException(nameof(sector));
+        // Rotate a stable even-first order to distribute trees around the
+        // cell. Increasing productivity adds trees without moving old ones.
+        int index=(sector+sectorCount-(int)(tileId%(ulong)sectorCount))%sectorCount;
+        int rank=index%2==0?index/2:(sectorCount+1)/2+index/2;
+        return rank<RepresentativeTrees;
+    }
     internal static SuefLandCoverReading FromClimate(long moistureRaw,long temperatureRaw)=>new(moistureRaw,
         FoundationLandClimateResponse.ForestryFactorMicro(temperatureRaw,moistureRaw),
         FoundationLandClimateResponse.SnowCoverageMicro(temperatureRaw));
