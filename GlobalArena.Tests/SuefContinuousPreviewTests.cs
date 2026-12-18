@@ -21,6 +21,7 @@ public sealed class SuefContinuousPreviewTests
         var source=surface.Source;
         Assert.True(source.UsesSampledBoundaries);
         Assert.True(surface.OverflowAtSpill);
+        Assert.Equal(1_000_000L,surface.GameplayRiverCutoffRaw);
         Assert.Equal(comparison.HasValue,source.UsesGradientRunoff);
         if(comparison==SuefHistoricalTerrainAudit.Mode.HistoricalWithDetail)
             Assert.Equal(seed==20261013UL?209163L:368224L,source.World.SeaLevelRaw);
@@ -39,6 +40,10 @@ public sealed class SuefContinuousPreviewTests
         Assert.True(review.GeographyReview);
         Assert.Equal(source.World.Tiles.Count,review.Tiles.Count);
         Assert.True(normal.Tiles.Count<review.Tiles.Count);
+        Assert.Equal(surface.GameplayRivers.Select(r=>r.Residual.Edge),review.Rivers.Select(r=>r.Edge.FineStrategicEdgeId));
+        var alternate=player.ReviewGeography(4_000_000,normal);
+        Assert.Equal(review.Rivers,alternate.Rivers);
+        Assert.All(normal.Rivers,r=>Assert.True(surface.HasGameplayRiver(r.Edge.FineStrategicEdgeId)));
         var known=normal.Tiles.Select(t=>t.State.Tile).ToHashSet();
         var vertices=normal.Tiles.SelectMany(t=>t.Boundary).ToHashSet();
         Assert.True(vertices.SetEquals(normal.PhysicalVertices.Select(v=>v.Id)));
@@ -86,6 +91,7 @@ public sealed class SuefContinuousPreviewTests
         var original=SuefNewGame.Prepare(options);
         Assert.False(original.Surface.Source.UsesSampledBoundaries);
         Assert.False(original.Surface.OverflowAtSpill);
+        Assert.Null(original.Surface.GameplayRiverCutoffRaw);
         Assert.Null(original.Surface.Source.SharedRelief);
         Assert.Equal(FoundationThermalRunoffProfile.R243Q,original.Surface.Source.ThermalProfile);
         Assert.Equal(SuefPhysicalGeographySignature.CurrentFormatVersion,original.PhysicalIdentity.FormatVersion);

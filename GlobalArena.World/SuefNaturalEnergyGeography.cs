@@ -114,7 +114,7 @@ public sealed class SuefNaturalEnergyGeography
         var rivers=new List<SuefHydroelectricSite>();
         const long referenceTiles=23_042L;
         const long referenceProduct=1_000_000L*100_000L;
-        foreach(var row in surface.Edges.Where(r=>r.IsRiver&&r.Residual.FlowRaw>0).OrderBy(r=>r.Residual.Edge.Value))
+        foreach(var row in surface.GameplayRivers.OrderBy(r=>r.Residual.Edge.Value))
         {
             var r=row.Residual;
             var edge=topology.Edges[checked((int)r.Edge.Value-1)];
