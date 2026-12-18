@@ -44,9 +44,9 @@ public sealed class FoundationFineSpillBasinDrainage
     internal static (FoundationSpillBasinComponent[] Basins, FoundationSpillEdgeReading[] Edges,
         long CoastalRunoff, IReadOnlyDictionary<StrategicVertexId, long> SpillLevels)
         GenerateRaw(StrategicScalarField elevation, StrategicLandWaterMap landWater,
-            StrategicScalarField availability)
+            StrategicScalarField availability, IReadOnlyList<long>? sampledSills=null, IReadOnlyList<long>? sampledFloors=null)
     {
-        var spill = FoundationFineSpillDrainage.GenerateRaw(elevation, landWater, availability);
+        var spill = FoundationFineSpillDrainage.GenerateRaw(elevation, landWater, availability, sampledSills, sampledFloors);
         var topology = elevation.SurfaceGraph.StrategicTopology;
         int V(StrategicVertexId id) => checked((int)id.Value - 1);
         int E(StrategicEdgeId id) => checked((int)id.Value - 1);
@@ -60,7 +60,7 @@ public sealed class FoundationFineSpillBasinDrainage
             if (!edge.IncidentCellIds.All(c => landWater.GetKind(C(c)) == StrategicLandWaterKind.Land))
                 continue;
             int a = V(edge.IncidentVertexIds[0]), b = V(edge.IncidentVertexIds[1]);
-            long sill = edge.IncidentCellIds.Sum(c => elevation.GetRawValue(C(c)));
+            long sill = sampledSills?[E(edge.Id)] ?? edge.IncidentCellIds.Sum(c => elevation.GetRawValue(C(c)));
             neighbors[a].Add((b, E(edge.Id), sill));
             neighbors[b].Add((a, E(edge.Id), sill));
         }
@@ -95,6 +95,11 @@ public sealed class FoundationFineSpillBasinDrainage
                         queue.Enqueue(link.To);
                     }
             }
+            // A sampled boundary may reach sea level between two land
+            // centers. Sea-connected flats already have an acyclic shore
+            // path and cannot inundate any above-sea cell center. Keep
+            // that path, rather than invent a positive inland spill level.
+            if (sampledSills is not null && level <= checked(2L * landWater.SeaLevel.RawValue)) continue;
             if (!members.Any(i => by[i].RetentionPotentialSumRaw > 0L)) continue;
             var memberSet = members.ToHashSet();
             var exits = members.SelectMany(i => neighbors[i]
