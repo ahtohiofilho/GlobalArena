@@ -27,8 +27,8 @@ public sealed class SuefPreparedAquaticFreight
         Identity = SuefPhysicalGeographySignature.Compute(surface);
         // One raw runoff unit is the positive integer domain, NOT a
         // calibrated navigability or cartographic threshold.
-        _continuity = new SuefAquaticContinuityProbe(surface, 1L);
-        _flows = surface.Edges.Where(r => r.IsRiver && r.Residual.FlowRaw > 0)
+        _continuity = new SuefAquaticContinuityProbe(surface, surface.ResolveRiverCutoff(1L));
+        _flows = surface.GameplayRivers
             .ToDictionary(r => r.Residual.Edge, r => r.Residual);
         _original = surface.Source.Edges.ToDictionary(r => r.Flow.Edge);
     }
