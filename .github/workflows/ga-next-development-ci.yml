@@ -227,8 +227,8 @@ jobs:
               selected = os.environ.get('GA_TEST_FILTER', '')
               for row in sorted(continuous_geography):
                   print(row)
-              if 'SuefContinuousGeographyAuditTests' in selected and len(continuous_geography) != 6:
-                  raise SystemExit('WORLDGEN-09A expected six seed/weight diagnostic rows')
+              if 'SuefContinuousGeographyAuditTests' in selected and len(continuous_geography) != 12:
+                  raise SystemExit('WORLDGEN-09B1 expected twelve seed/policy diagnostic rows')
               if '.SuefCandidateSeedCalibrationDiagnosticsTests.' in selected and len(suef_calibration) != 146:
                   raise SystemExit('J6B1 expected 2 world + 14 founder + 16 turn + 112 owner + 2 complete rows')
               for row in sorted(suef_founders):

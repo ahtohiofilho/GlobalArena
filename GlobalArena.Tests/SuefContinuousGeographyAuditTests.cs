@@ -16,11 +16,11 @@ public sealed class SuefContinuousGeographyAuditTests
         var fg=generator.Generate(new WorldGenerationRequest(new WorldSeed(seed),WorldGenerationVersion.Initial,new GoldbergParameters(48,0))).StrategicSphericalGeometry;
         var cg=generator.Generate(new WorldGenerationRequest(new WorldSeed(seed),WorldGenerationVersion.Initial,new GoldbergParameters(12,0))).StrategicSphericalGeometry;
         var baseline=SuefFineTerrainCandidate.Generate(fine,seed);
-        foreach(double macro in new[]{0.5,1.5,3.0})
+        foreach(var (macro,smooth,broad) in new[]{(0.5,false,false),(1.5,false,false),(3.0,false,false),(1.5,true,false),(1.5,true,true),(3.0,true,true)})
         {
             var timer=Stopwatch.StartNew();
-            var world=SuefFineTerrainCandidate.GenerateForAudit(fine,seed,macro,2.0,3.0);
-            var reference=SuefFineTerrainCandidate.GenerateForAudit(coarse,seed,macro,2.0,3.0);
+            var world=SuefFineTerrainCandidate.GenerateForAudit(fine,seed,macro,2.0,3.0,smoothRange:smooth,broadMacro:broad);
+            var reference=SuefFineTerrainCandidate.GenerateForAudit(coarse,seed,macro,2.0,3.0,smoothRange:smooth,broadMacro:broad);
             if(macro==0.5)
             {
                 Assert.Equal(baseline.SeaLevelRaw,world.SeaLevelRaw);
@@ -46,6 +46,8 @@ public sealed class SuefContinuousGeographyAuditTests
             long Q(double p)=>deltas[(int)((deltas.Count-1)*p)];
             int clippedHigh=world.Tiles.Count(t=>t.ElevationRaw==1_000_000);
             int clippedLow=world.Tiles.Count(t=>t.ElevationRaw==-1_000_000);
+            if(smooth)Assert.Equal(0,clippedHigh+clippedLow);
+            var seaTies=world.Tiles.Count(t=>t.ElevationRaw==world.SeaLevelRaw);
             var drainage=SuefEdgeDrainageCandidate.Generate(world);
             Assert.Equal(drainage.TotalLiquidRunoffRaw,drainage.CoastalRunoffRaw);
             var rivers=drainage.Edges.Where(e=>e.Flow.FlowRaw>=1_000_000L).ToArray();
@@ -75,7 +77,7 @@ public sealed class SuefContinuousGeographyAuditTests
                 samples++;
             }
             var frozen=land.Where(t=>t.TemperatureRaw<=SuefTerrainClassifier.FrozenLandTemperatureRaw).ToArray();
-            Console.WriteLine(FormattableString.Invariant($"GA_WG09A seed={seed} macro={macro:F1} tiles={world.Tiles.Count} land={land.Length} unique_heights={land.Select(t=>t.ElevationRaw).Distinct().Count()} clipped_high={clippedHigh} clipped_low={clippedLow} land_edges={deltas.Count} equal_land_edges={equalLand} same_class={sameClass} same_class_distinct_height={sameClassDifferentHeight} delta_p10={Q(0.1)} delta_p50={Q(0.5)} delta_p90={Q(0.9)} delta_p99={Q(0.99)} sea={world.SeaLevelRaw} frozen_land={frozen.Length} river_edges_pre_retention={rivers.Length} equal_spill_edges={spillTies} heads={heads} confluences={confluences} exits={exits} retention_components={drainage.Basins.Count} runoff={drainage.TotalLiquidRunoffRaw} coarse_land_agreement={landAgreement}/{samples} coarse_mean_abs_height_delta={absoluteHeightDifference/samples:F1} elapsed_ms={timer.ElapsedMilliseconds}"));
+            Console.WriteLine(FormattableString.Invariant($"GA_WG09A seed={seed} macro={macro:F1} smooth={smooth} broad={broad} sea_ties={seaTies} tiles={world.Tiles.Count} land={land.Length} unique_heights={land.Select(t=>t.ElevationRaw).Distinct().Count()} clipped_high={clippedHigh} clipped_low={clippedLow} land_edges={deltas.Count} equal_land_edges={equalLand} same_class={sameClass} same_class_distinct_height={sameClassDifferentHeight} delta_p10={Q(0.1)} delta_p50={Q(0.5)} delta_p90={Q(0.9)} delta_p99={Q(0.99)} sea={world.SeaLevelRaw} frozen_land={frozen.Length} river_edges_pre_retention={rivers.Length} equal_spill_edges={spillTies} heads={heads} confluences={confluences} exits={exits} retention_components={drainage.Basins.Count} runoff={drainage.TotalLiquidRunoffRaw} coarse_land_agreement={landAgreement}/{samples} coarse_mean_abs_height_delta={absoluteHeightDifference/samples:F1} elapsed_ms={timer.ElapsedMilliseconds}"));
         }
     }
 }

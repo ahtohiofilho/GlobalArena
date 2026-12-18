@@ -35,15 +35,15 @@ public sealed class WorldGenerationV2PhysicalComposition
         => GenerateCore(geometry, seed, landTargetPercent, volcanicGeography, 0.5, 2.0, 3.0);
 
     // Detached comparison entry, never selected by the canonical recipe.
-    internal static WorldGenerationV2PhysicalComposition GenerateForAudit(StrategicSphericalGeometry geometry, ulong seed, int landTargetPercent, bool volcanicGeography, double macroWeight, double mediumWeight, double microWeight)
-        => GenerateCore(geometry, seed, landTargetPercent, volcanicGeography, macroWeight, mediumWeight, microWeight);
+    internal static WorldGenerationV2PhysicalComposition GenerateForAudit(StrategicSphericalGeometry geometry, ulong seed, int landTargetPercent, bool volcanicGeography, double macroWeight, double mediumWeight, double microWeight, bool smoothRange=false, bool broadMacro=false)
+        => GenerateCore(geometry, seed, landTargetPercent, volcanicGeography, macroWeight, mediumWeight, microWeight, smoothRange, broadMacro);
 
-    private static WorldGenerationV2PhysicalComposition GenerateCore(StrategicSphericalGeometry geometry, ulong seed, int landTargetPercent, bool volcanicGeography, double macroWeight, double mediumWeight, double microWeight)
+    private static WorldGenerationV2PhysicalComposition GenerateCore(StrategicSphericalGeometry geometry, ulong seed, int landTargetPercent, bool volcanicGeography, double macroWeight, double mediumWeight, double microWeight, bool smoothRange=false, bool broadMacro=false)
     {
         ArgumentNullException.ThrowIfNull(geometry);
         if (landTargetPercent < 25 || landTargetPercent > 45 || landTargetPercent % 5 != 0)
             throw new ArgumentOutOfRangeException(nameof(landTargetPercent));
-        var elevation = TacticalIndependentScaleGenerator.GenerateWeighted(geometry, seed, macroWeight, mediumWeight, microWeight);
+        var elevation = TacticalIndependentScaleGenerator.GenerateForAudit(geometry, seed, macroWeight, mediumWeight, microWeight, smoothRange, broadMacro);
         var volcanism=volcanicGeography?FoundationPlanetaryVolcanism.Generate(seed).Project(geometry):null;
         if(volcanism is not null)elevation=volcanism.Compose(elevation);
         var moisture = ExperimentalRandomMoisturePatchGenerator.Generate(geometry, seed);
