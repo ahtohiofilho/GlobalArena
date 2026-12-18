@@ -22,7 +22,7 @@ public static class TacticalRadialElevationGenerator
     }
 
     // The actual October 14 strategic preview field before clipping.
-    internal static Func<SphericalPoint3,double> CreateRadialSampler(ulong seed,int deformationCount=36)
+    internal static Func<SphericalPoint3,double> CreateRadialSampler(ulong seed,int deformationCount=36,bool diffuseDepressions=false)
     {
         if (deformationCount is < 1 or > 256)
             throw new ArgumentOutOfRangeException(nameof(deformationCount));
@@ -39,6 +39,7 @@ public static class TacticalRadialElevationGenerator
             // Alternate broad uplift / subsidence with varying width.
             var amplitude = (i % 4 == 0 ? -1.0 : 1.0) * (0.28 + 0.72 * NextUnit(ref state));
             var influenceRadius = 0.18 + 0.72 * NextUnit(ref state);
+            if(diffuseDepressions)(amplitude,influenceRadius)=SuefDepressionProfile.Distribute(amplitude,influenceRadius);
             centers[i] = (point, amplitude, influenceRadius);
         }
 

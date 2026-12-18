@@ -59,7 +59,7 @@ public static class TacticalIndependentScaleGenerator
         };
     }
 
-    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true)
+    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true,bool diffuseDepressions=false)
     {
         if (!double.IsFinite(macroWeight) || !double.IsFinite(mediumWeight) || !double.IsFinite(microWeight) || macroWeight <= 0 || mediumWeight <= 0 || microWeight <= 0) throw new ArgumentOutOfRangeException(nameof(macroWeight));
         var counts = GetCounts(seed);
@@ -79,6 +79,7 @@ public static class TacticalIndependentScaleGenerator
                 double weight = band == 0 ? 0.73 : band == 1 ? 0.24 : 0.105;
                 double sign = Next(ref state) < (band == 0 ? 0.50 : 0.50) ? -1.0 : 1.0;
                 var amplitude = weight * sign * (0.35 + 0.65 * Next(ref state));
+                if(diffuseDepressions)(amplitude,radius)=SuefDepressionProfile.Distribute(amplitude,radius);
                 int phase = 0; // one-pass candidate only
                 impulses.Add((planar * Math.Cos(longitude), planar * Math.Sin(longitude), z,
                     radius, Math.Cos(radius), amplitude, band, phase));

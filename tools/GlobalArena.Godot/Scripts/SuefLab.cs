@@ -127,6 +127,7 @@ public partial class SuefLab : Control
                     null or "" => (SuefHistoricalTerrainAudit.Mode?)null,
                     "Current" => SuefHistoricalTerrainAudit.Mode.Current,
                     "HistoricalWithDetail" => SuefHistoricalTerrainAudit.Mode.HistoricalWithDetail,
+                    "DiffuseDepressions" => SuefHistoricalTerrainAudit.Mode.DiffuseDepressions,
                     _ => throw new InvalidOperationException("Unknown geography comparison.")
                 };
                 BeginSession(SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuous,comparison).Start().Player);

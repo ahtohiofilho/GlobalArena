@@ -74,8 +74,11 @@ public sealed class SuefHistoricalTerrainAuditTests
             Assert.NotEmpty(interior);
             double curvature=interior.Average(c=>Math.Abs(H(c.Id)-c.AdjacentCellIds.Average(n=>(double)H(n))));
             int minima=interior.Count(c=>c.AdjacentCellIds.All(n=>H(n)>=H(c.Id)));
+            var contrast=interior.Select(c=>H(c.Id)-c.AdjacentCellIds.Average(n=>(double)H(n))).ToArray();
+            double peakContrast=contrast.Max(),pitContrast=-contrast.Min();
+            int singleTileLakes=surface.Geometry.Lakes.Count(l=>l.TileCount==1);
             var incoming=rivers.GroupBy(r=>r.To).ToDictionary(g=>g.Key,g=>g.Count());
-            Console.WriteLine(FormattableString.Invariant($"GA_WG12A seed={seed} mode={mode} land={land.Length} sea={world.SeaLevelRaw} sea_ties={world.Tiles.Count(t=>t.ElevationRaw==world.SeaLevelRaw)} curvature_raw={curvature:F3} minima={minima} runoff={drainage.TotalLiquidRunoffRaw} visible={rivers.Length} heads={rivers.Count(r=>!incoming.ContainsKey(r.From))} joins={incoming.Values.Count(n=>n>1)} local_pairs={pairs} near_parallel_pairs={parallel} lakes={surface.Geometry.Lakes.Count}"));
+            Console.WriteLine(FormattableString.Invariant($"GA_WG12A seed={seed} mode={mode} land={land.Length} sea={world.SeaLevelRaw} sea_ties={world.Tiles.Count(t=>t.ElevationRaw==world.SeaLevelRaw)} curvature_raw={curvature:F3} minima={minima} peak_contrast={peakContrast:F3} pit_contrast={pitContrast:F3} single_tile_lakes={singleTileLakes} runoff={drainage.TotalLiquidRunoffRaw} visible={rivers.Length} heads={rivers.Count(r=>!incoming.ContainsKey(r.From))} joins={incoming.Values.Count(n=>n>1)} local_pairs={pairs} near_parallel_pairs={parallel} lakes={surface.Geometry.Lakes.Count}"));
             var directory=Environment.GetEnvironmentVariable("GA_WG09D_REVIEW_DIR");
             if(!string.IsNullOrWhiteSpace(directory))
             {
