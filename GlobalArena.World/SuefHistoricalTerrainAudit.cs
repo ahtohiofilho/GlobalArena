@@ -5,14 +5,15 @@ namespace GlobalArena.World;
 /// All fine-scale consumers sample a common continuous spherical field.</summary>
 public static class SuefHistoricalTerrainAudit
 {
-    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains }
+    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains }
 
     public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35)
     {
         ArgumentNullException.ThrowIfNull(topology);
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
         // Both variants start from the same dense procedural field.
-        bool mountains=mode==Mode.DenseMicroReliefMountains;
+        bool highMountains=mode==Mode.DenseMicroReliefHighMountains;
+        bool mountains=mode==Mode.DenseMicroReliefMountains||highMountains;
         if(mode==Mode.DenseMicroReliefTighterRivers||mountains)mode=Mode.DenseMicroRelief;
         var control=SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,landTargetPercent,smoothRange:true,broadMacro:true);
         if(mode==Mode.Current)
@@ -37,7 +38,7 @@ public static class SuefHistoricalTerrainAudit
         var sorted=(baselineField is null?geometry.Cells.Select(c=>Sample(c.Center)):
             baselineField.Tiles.Select(t=>t.CenterRaw)).OrderBy(h=>h).ToArray();
         long sea=sorted[Math.Clamp((int)Math.Floor(sorted.Length*(100.0-landTargetPercent)/100.0),0,sorted.Length-1)];
-        long PhysicalSample(SphericalPoint3 p)=>AmplifyMountainHeight(Sample(p),sea);
+        long PhysicalSample(SphericalPoint3 p)=>AmplifyMountainHeight(Sample(p),sea,highMountains);
         var field=baselineField??SuefPhysicalReliefProjection.Sample(topology,geometry,PhysicalSample);
         var heights=field.Tiles.Select(t=>t.CenterRaw).ToArray();
         var world=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,heights,sea,extendedElevation:mountains);
@@ -47,13 +48,15 @@ public static class SuefHistoricalTerrainAudit
 
     // The scale is an elevation index, not metres. Preserve bathymetry and the
     // original coastline; let the existing physical consumers see the amplified field.
-    public static long AmplifyMountainHeight(long heightRaw,long seaLevelRaw)
+    public static long AmplifyMountainHeight(long heightRaw,long seaLevelRaw,bool highMountains=false)
     {
         if(heightRaw<=seaLevelRaw)return heightRaw;
         double h=(double)heightRaw-seaLevelRaw;
         const double reference=1_000_000.0;
         double x=h/reference;
-        return checked(seaLevelRaw+(long)Math.Round(h*(1.0+1.5*x*x),MidpointRounding.AwayFromZero));
+        // Higher-order comparison concentrates additional gain in the upper terrain.
+        double gain=highMountains?5.0*x*x*x:1.5*x*x;
+        return checked(seaLevelRaw+(long)Math.Round(h*(1.0+gain),MidpointRounding.AwayFromZero));
     }
 
     // Exact legacy strategic presentation, with the original zero sea
