@@ -148,6 +148,7 @@ internal static class SuefEconomicReplayArchive
         if(o.WetSoilMicro!=0UL){w.Write("GA-SUEF-WET-SOIL-01");w.Write(o.WetSoilMicro);}
         if(o.SampledCrossingRelief)w.Write("GA-SUEF-SAMPLED-CROSSING-01");
         if(provider.PrimaryProduction?.References.SampledLocalRelief==true)w.Write("GA-SUEF-SAMPLED-PRODUCTION-01");
+        if(time.PhysicalGroundEffort)w.Write("GA-SUEF-PHYSICAL-WORKER-TRAVEL-01");
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 

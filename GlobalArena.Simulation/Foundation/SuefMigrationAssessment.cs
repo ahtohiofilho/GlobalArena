@@ -57,7 +57,7 @@ internal sealed record SuefMigrationAssessment(SuefFounderStep Step,FoundationAi
                 !HasLocalMineralEvidence(opening,step.Owner,step.Target))
                 throw new ArgumentException("Mineral destination requires current own stationary residence.");
         }
-        ulong delay=time.DurationMicro(crossing.Effort);
+        ulong delay=time.DurationMicro(crossing,provider);
         var ownRows=previous.Witness.Lines.Where(l=>l.Seller==step.Owner && l.SourceTile==step.Origin)
             .GroupBy(l=>l.Commodity).OrderBy(g=>g.Key.Value)
             .Select(g=>new FoundationAiObservedItemIncome(g.Key,
