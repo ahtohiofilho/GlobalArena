@@ -29,7 +29,7 @@ public static class ExperimentalIceTemperatureComposer
         // Deliberately simple and explicit: moisture raises temperature;
         // bathymetry lowers ocean temperature, as an experimental gameplay rule.
         double moistureWarming = 0.18 * moistureRaw / Scale;
-        double depthCooling = 0.12 * Math.Max(0.0, -elevationRaw / (double)Scale);
+        double depthCooling = 0.12 * Math.Max(0.0, -ExperimentalGeographicTemperatureGenerator.ThermalElevationRaw(elevationRaw,calibratedSeaLevelRaw)/Scale);
         double composed = Math.Clamp(baseIndex + moistureWarming - depthCooling, -1.0, 1.0);
         return checked((long)Math.Round(composed * Scale, MidpointRounding.AwayFromZero));
     }
