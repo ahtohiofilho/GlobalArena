@@ -13,19 +13,20 @@ internal sealed record SuefMapVertex(StrategicVertexId Id,SphericalPoint3 Positi
 }
 internal readonly record struct SuefLandCoverReading(long MoistureRaw,int ForestMicro,int SnowMicro)
 {
-    // The current climate-limited wood potential is normalized to 1M by
-    // the shared production law. The visual response remains monotone
-    // and continuous, but open grassland stays relatively sparse until
-    // higher productivity favors a denser canopy. No economic multiplier.
-    internal const int ReferenceTrees=5;
-    internal int CanopyMicro=>ForestMicro switch
+    // Four presentation bands on the existing natural wood potential.
+    // Semi-arid and fertile-looking grassland intentionally share one
+    // representative tree; moisture tint distinguishes the ground.
+    internal int RepresentativeTrees=>ForestMicro switch
     {
-        <=600_000=>ForestMicro/2,
-        <=800_000=>300_000+(ForestMicro-600_000)*5/2,
-        _=>ForestMicro
+        <250_000=>0,
+        <500_000=>1,
+        <750_000=>1,
+        _=>3
     };
-    internal int RepresentativeTrees=>checked((int)(((long)CanopyMicro*ReferenceTrees+
-        FoundationLandClimateResponse.Scale/2)/FoundationLandClimateResponse.Scale));
+    // Shade remains continuous rather than imposing a sharp color seam.
+    // Stronger darkening starts above half of reference wood potential.
+    internal int CanopyMicro=>checked((int)Math.Clamp(2L*(ForestMicro-500_000L),0L,
+        FoundationLandClimateResponse.Scale));
     internal bool HasTreeSector(ulong tileId,int sector,int sectorCount)
     {
         if(sectorCount is not (5 or 6)||sector<0||sector>=sectorCount)
