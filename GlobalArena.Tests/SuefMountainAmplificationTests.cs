@@ -1,4 +1,5 @@
 using GlobalArena.Simulation.Foundation;
+using GlobalArena.Foundation.Agriculture;
 using GlobalArena.World;
 
 namespace GlobalArena.Tests;
@@ -71,6 +72,23 @@ public sealed class SuefMountainAmplificationTests
         Assert.True(H(b,0.99)>H(a,0.99));
         Assert.True(R(q,0.99)>R(p,0.99));
         Console.WriteLine(FormattableString.Invariant($"GA_WORLDGEN13B seed={seed} sea={sea} land={land.Count} h50={H(a,0.5)}/{H(b,0.5)} h90={H(a,0.9)}/{H(b,0.9)} h99={H(a,0.99)}/{H(b,0.99)} hmax={H(a,1)}/{H(b,1)} relief50={R(p,0.5)}/{R(q,0.5)} relief99={R(p,0.99)}/{R(q,0.99)} rivers={old.GameplayRivers.Count}/{surface.GameplayRivers.Count} runoff={old.Source.TotalLiquidRunoffRaw}/{surface.Source.TotalLiquidRunoffRaw}"));
+    }
+
+    [Fact]
+    public void ExtendedAgriculturalGeographyRetainsPhysicalAltitudeAndNormalizedSlope()
+    {
+        var nodes=new AgriculturalGeographicNode[]
+        {
+            new(1,1_800_000,0,500_000,true),
+            new(2,300_000,0,500_000,true)
+        };
+        int[] offsets=[0,1,2], neighbors=[1,0];
+        Assert.Throws<ArgumentOutOfRangeException>(()=>new AgriculturalLogicalGeography(nodes,offsets,neighbors));
+        var geography=new AgriculturalLogicalGeography(nodes,offsets,neighbors,extendedElevation:true);
+        Assert.Equal(1_800_000,geography.GetNode(0).ElevationRaw);
+        var projection=AgriculturalGeographyProjection.Build(geography);
+        Assert.Equal(AgriculturalSuitability.Scale,projection.GetSlope(0));
+        Assert.Equal(AgriculturalSuitability.Scale,projection.GetSlope(1));
     }
 
     [Fact]
