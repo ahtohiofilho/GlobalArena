@@ -62,12 +62,23 @@ public partial class SuefLab
         internal static Color ContinuousLandTint(SuefMapTile tile)
         {
             if(tile.LandCover is not { } cover)return EnvironmentalTint(tile.State.Terrain);
-            // Moisture sets the underlying soil/grass tint. The same
-            // forestry and snow responses already used by production
-            // set continuous cover, with no altitude category veto.
-            var soil=new Color("#a48e6c").Lerp(new Color("#788961"),Mathf.Clamp(cover.MoistureRaw/500_000f,0f,1f));
-            if(tile.State.Terrain==SuefTerrainKind.Wetland)soil=new Color("#687f72");
-            return soil.Lerp(new Color("#506e4d"),cover.ForestMicro/1_000_000f)
+            return ClimateTint(cover,tile.State.Terrain==SuefTerrainKind.Wetland);
+        }
+        private static Color ClimateTint(SuefLandCoverReading cover,bool wetland)
+        {
+            // Separate soil/grass moisture from visual canopy shadow.
+            // Continuous interpolation through dry, semi-arid and green
+            // anchors; dense canopy darkens more strongly than sparse trees.
+            float moisture=cover.MoistureRaw/1_000_000f;
+            var dry=new Color("#a48e6c");
+            var semi=new Color("#9b946f");
+            var green=new Color("#7c9266");
+            var soil=moisture<=0.30f
+                ?dry.Lerp(semi,Mathf.Clamp((moisture-0.10f)/0.20f,0f,1f))
+                :semi.Lerp(green,Mathf.Clamp((moisture-0.30f)/0.20f,0f,1f));
+            if(wetland)soil=new Color("#687f72");
+            float canopy=cover.CanopyMicro/1_000_000f;
+            return soil.Lerp(new Color("#506e4d"),canopy*canopy)
                 .Lerp(new Color("#cbd1cd"),cover.SnowMicro/1_000_000f);
         }
         private Color ReliefTileColor(SuefMapTile tile)
@@ -83,6 +94,13 @@ public partial class SuefLab
 
         internal void VerifyEnvironmentalPalette()
         {
+            var dry=ClimateTint(new SuefLandCoverReading(100_000,0,0),false);
+            var semi=ClimateTint(new SuefLandCoverReading(300_000,200_000,0),false);
+            var green=ClimateTint(new SuefLandCoverReading(500_000,600_000,0),false);
+            var forest=ClimateTint(new SuefLandCoverReading(750_000,1_000_000,0),false);
+            if(dry.R<=dry.G||semi==dry||green.G<=green.R||forest.G>=green.G||
+                forest!=new Color("#506e4d")||ClimateTint(new SuefLandCoverReading(750_000,0,1_000_000),false)!=new Color("#cbd1cd"))
+                throw new InvalidOperationException("Climate palette must progress from dry soil to green grass and canopy shade.");
             if(EnvironmentalTint(SuefTerrainKind.AridPlain)!=EnvironmentalTint(SuefTerrainKind.AridHill)||
                 EnvironmentalTint(SuefTerrainKind.AridHill)!=EnvironmentalTint(SuefTerrainKind.AridHighland)||
                 EnvironmentalTint(SuefTerrainKind.ForestPlain)!=EnvironmentalTint(SuefTerrainKind.ForestHill)||
