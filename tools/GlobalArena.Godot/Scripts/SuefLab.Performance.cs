@@ -17,6 +17,8 @@ public partial class SuefLab
         private readonly long[] _max=new long[(int)PerfPhase.Count];
         private long _start,_lastFrame,_frames,_slow33,_slow100;
         private string _mode="";
+        private long _submissions,_tilesTotal,_facesTotal,_treesTotal;
+        private int _tilesMax,_facesMax,_treesMax;
         internal bool Active {get;private set;}
         internal long Calls(PerfPhase p)=>_calls[(int)p];
         private static double Ms(long ticks)=>ticks*1000.0/Stopwatch.Frequency;
@@ -42,8 +44,17 @@ public partial class SuefLab
         {
             Array.Clear(_calls);Array.Clear(_total);Array.Clear(_max);
             _mode=mode;_frames=_slow33=_slow100=_lastFrame=0;
+            _submissions=_tilesTotal=_facesTotal=_treesTotal=0;
+            _tilesMax=_facesMax=_treesMax=0;
             _start=Stopwatch.GetTimestamp();Active=true;
             GD.Print("GA_PERF_BEGIN "+mode);
+        }
+        // Submitted terrain and vegetation workload, not GPU visibility counters.
+        internal void ReliefSubmission(int tiles,int faces,int trees)
+        {
+            if(!Active)return;
+            _submissions++;_tilesTotal+=tiles;_facesTotal+=faces;_treesTotal+=trees;
+            _tilesMax=Math.Max(_tilesMax,tiles);_facesMax=Math.Max(_facesMax,faces);_treesMax=Math.Max(_treesMax,trees);
         }
         internal void Frame()
         {
@@ -70,11 +81,13 @@ public partial class SuefLab
                 if(_calls[i]==0)continue;
                 GD.Print(FormattableString.Invariant($"GA_PERF_PHASE phase={(PerfPhase)i} calls={_calls[i]} total_ms={Ms(_total[i]):F2} mean_ms={Ms(_total[i])/_calls[i]:F2} max_ms={Ms(_max[i]):F2}"));
             }
+            if(_submissions>0)
+                GD.Print(FormattableString.Invariant($"GA_PERF_RELIEF submissions={_submissions} tiles_mean={(double)_tilesTotal/_submissions:F2} tiles_max={_tilesMax} terrain_faces_mean={(double)_facesTotal/_submissions:F2} terrain_faces_max={_facesMax} tree_instances_mean={(double)_treesTotal/_submissions:F2} tree_instances_max={_treesMax}"));
             GD.Print("GA_PERF_END");
         }
     }
 
-    private string PerfMode()=> $"{(_geographyReview?"full":"normal")}/{(_atlas?"strategic":ReliefActive?"relief":"flat")}/z{(_atlas?_atlasZoom:_tacticalZoom):F2}/turn{_state.Turn}/tiles{DisplayMap.Tiles.Count}";
+    private string PerfMode()=> $"{(_geographyReview?"full":"normal")}/{(_atlas?"strategic":ReliefActive?(_playerRelief?.Perspective==true?"perspective":"orthographic"):"flat")}/z{(_atlas?_atlasZoom:_tacticalZoom):F2}/turn{_state.Turn}/tiles{DisplayMap.Tiles.Count}";
 
     private void TogglePerformanceProbe()
     {
@@ -85,7 +98,13 @@ public partial class SuefLab
         }
         else
         {
-            _perf.Start(PerfMode());_status.Text="PERF: recording; F9 stops and writes summary. Keep view mode unchanged.";
+            _perf.Start(PerfMode());
+            if(ReliefActive&&_playerRelief is { } relief)
+            {
+                var frame=ReliefPresentation();
+                _perf.ReliefSubmission(frame.Tiles.Count,relief.SubmittedFaces,relief.SubmittedTreeInstances);
+            }
+            _status.Text="PERF: recording; F9 stops and writes summary. Keep view mode unchanged.";
         }
     }
 

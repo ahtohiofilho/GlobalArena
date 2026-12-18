@@ -26,6 +26,16 @@ public partial class SuefLab
         RequestMapRedraw();
     }
 
+    private void ToggleReliefPerspective()
+    {
+        if(!ReliefActive)return;
+        EnsurePlayerRelief();
+        _dragging=false;_dragMoved=false;_hoverTile=null;
+        _playerRelief!.TogglePerspective();
+        RequestMapRedraw();
+        _status.Text=_playerRelief.Perspective?"Experimental aerial perspective (F7 compares).":"Orthographic relief restored (F7 compares).";
+    }
+
     private void EnsurePlayerRelief()
     {
         if(_playerRelief is null)_playerRelief=new PlayerRelief(_canvas);
@@ -51,6 +61,14 @@ public partial class SuefLab
         private readonly List<TreeSite> _trees=new();
         private bool _vegetation=true;
         internal bool Vegetation=>_vegetation;
+        internal bool Perspective{get;private set;}
+        internal int SubmittedFaces=>_faces.Count;
+        internal int SubmittedTreeInstances=>_vegetation?2*_trees.Count:0;
+        internal void TogglePerspective()
+        {
+            Perspective=!Perspective;
+            _frame=null;
+        }
         internal int TreeCount=>_trees.Count;
         internal IReadOnlySet<PhysicalTacticalTileId> TreeTiles=>_trees.Select(t=>t.Tile).ToHashSet();
         private SuefPlayerMap? _source;
@@ -229,8 +247,17 @@ public partial class SuefLab
             _size=new Vector2(Math.Max(2,size.X),Math.Max(2,size.Y));
             _viewport.Size=new Vector2I((int)Mathf.Ceil(_size.X),(int)Mathf.Ceil(_size.Y));
             float tilePixels=Math.Max(2f,flat.Scale*1.1f/source.Physical.M);
-            _camera.Size=_size.Y/tilePixels;
-            _camera.Position=new Vector3(0,70.71068f,70.71068f);
+            float verticalSpan=_size.Y/tilePixels;
+            // Match the derivative of the orthographic projection at the
+            // ground focus. A small vertical FOV gives depth without the
+            // wide far-field footprint of a conventional aerial camera.
+            const float fieldOfView=18f;
+            float distance=Perspective?verticalSpan/(2f*Mathf.Tan(Mathf.DegToRad(fieldOfView*0.5f))):100f;
+            _camera.Projection=Perspective?Camera3D.ProjectionType.Perspective:Camera3D.ProjectionType.Orthogonal;
+            _camera.KeepAspect=Camera3D.KeepAspectEnum.Height;
+            _camera.Size=verticalSpan;
+            _camera.Fov=fieldOfView;
+            _camera.Position=new Vector3(0,0.70710678f*distance,0.70710678f*distance);
             _camera.LookAt(Vector3.Zero,Vector3.Up);
             Vector3 Position(Vector2 p,float height)=>new((p.X-flat.Origin.X)/tilePixels,height*ReliefAmplitude,(p.Y-flat.Origin.Y)/tilePixels);
             Vector2 Screen(Vector3 p)=>ToCanvas(_camera.UnprojectPosition(p));
@@ -357,6 +384,7 @@ public partial class SuefLab
                 BuildMilitary(source,sites);
             }
             _frame=new LocalView(rendered,positions.ToDictionary(p=>p.Key,p=>Screen(p.Value)),Array.Empty<Vector2[]>(),flat.Origin,flat.Scale);
+            perf.ReliefSubmission(rendered.Count,SubmittedFaces,SubmittedTreeInstances);
             _source=source;_center=center;_north=north;_zoom=zoom;
             // Diagnostic view is static between input events; water animation
             // pauses there only. Normal gameplay retains continuous rendering.
@@ -422,6 +450,38 @@ public partial class SuefLab
         }
     }
 
+    private async System.Threading.Tasks.Task VerifyReliefPerspective(Func<string,System.Threading.Tasks.Task> capture)
+    {
+        var relief=_playerRelief!;
+        var opening=_player.CaptureContinuation().OpeningHash;
+        var focus=_navigation.Center(NorthAxis);
+        var flat=ReliefPresentation();
+        var ids=flat.Tiles.Select(t=>t.Tile.State.Tile).ToArray();
+        int faces=relief.SubmittedFaces,trees=relief.SubmittedTreeInstances;
+        var original=relief.AppearanceVertices();
+        var anchors=relief.TextureAnchors();
+        _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.F7});
+        var perspective=ReliefPresentation();
+        if(!relief.Perspective||!ids.SequenceEqual(perspective.Tiles.Select(t=>t.Tile.State.Tile))||
+            relief.SubmittedFaces!=faces||relief.SubmittedTreeInstances!=trees||
+            !original.SequenceEqual(relief.AppearanceVertices()))
+            throw new InvalidOperationException("Perspective changed physical mesh or tile budget.");
+        relief.VerifyTextureAnchors(anchors);
+        if(!flat.Tiles.Zip(perspective.Tiles,(a,b)=>a.Center.DistanceSquaredTo(b.Center)).Any(d=>d>0.01f))
+            throw new InvalidOperationException("Perspective did not change projection.");
+        var probe=relief.Probe();
+        if(relief.Pick(probe.Point)!=probe.Tile||!ids.Contains(probe.Tile))
+            throw new InvalidOperationException("Perspective ray picking lost disclosed tile identity.");
+        await capture("02h_relief_perspective");
+        _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.F7});
+        var restored=ReliefPresentation();
+        if(relief.Perspective||!flat.Tiles.Zip(restored.Tiles,(a,b)=>a.Center.DistanceSquaredTo(b.Center)).All(d=>d<0.0001f)||
+            _navigation.Center(NorthAxis).DistanceSquaredTo(focus)>1e-10f||
+            _player.CaptureContinuation().OpeningHash!=opening)
+            throw new InvalidOperationException("Orthographic restore changed focus or authority.");
+        GD.Print($"GA_SUEF_RELIEF_PERSPECTIVE_PASS same_tiles={ids.Length} terrain_faces={faces} tree_instances={trees} picking=true restore=true");
+    }
+
     private async void ExerciseReliefSetup()
     {
         try
@@ -473,6 +533,7 @@ public partial class SuefLab
             await Capture("02_relief");
             await VerifyReliefTextureNavigation(Capture);
             await VerifyReliefAppearance(Capture);
+            await VerifyReliefPerspective(Capture);
             GD.Print($"GA_SUEF_RELIEF_VEGETATION_PASS disclosed=true deterministic=true remembered=true trees={count} forest_tiles={tiles.Count}");
             // Selecting a worker can intentionally recenter; the mode switch
             // itself must retain the resulting focus.
