@@ -59,7 +59,7 @@ public sealed class SuefErosionAuditTests
                 Check(a.ThreeQuarter.HeightRaw,b.ThreeQuarter.HeightRaw);
                 Assert.Equal(2L*b.MaximumSampleRaw,drainage.SillSumRaw(b.Id));
             }
-            if(depth>0)Assert.True(incision.Any(v=>v>0));
+            if(depth>0)Assert.Contains(incision,v=>v>0);
             Assert.Equal(drainage.TotalLiquidRunoffRaw,drainage.CoastalRunoffRaw);
             Assert.Equal(drainage.TotalLiquidRunoffRaw,drainage.VertexLocalRunoffRaw.Sum());
             var replay=SuefConservativeFlowCandidate.Generate(drainage,new Dictionary<StrategicVertexId,long>());
