@@ -66,6 +66,14 @@ public sealed class SuefEdgeDrainageCandidate
         var field=SuefPhysicalReliefProjection.GenerateForAudit(world.PhysicalTopology,world.Seed,microWeight:microWeight);
         if(!field.Tiles.Select(t=>t.CenterRaw).SequenceEqual(world.Tiles.Select(t=>t.ElevationRaw)))
             throw new ArgumentException("Shared field must match all world center heights.",nameof(world));
+        return GenerateWithSharedReliefForAudit(world,field,thermalProfile,gradientRunoff,preferDownhill);
+    }
+
+    internal static SuefEdgeDrainageCandidate GenerateWithSharedReliefForAudit(SuefFineTerrainCandidate world,
+        SuefPhysicalReliefProjection field,FoundationThermalRunoffProfile thermalProfile,bool gradientRunoff,bool preferDownhill)
+    {
+        if(world.Volcanism is not null||!field.Tiles.Select(t=>t.CenterRaw).SequenceEqual(world.Tiles.Select(t=>t.ElevationRaw)))
+            throw new ArgumentException("Shared field must match the recomposed terrain.");
         // Along-edge overflow needs to clear the highest sampled point,
         // not the lowest crossing point used for cross-edge movement.
         var sills=Array.AsReadOnly(field.Boundaries.Select(e=>checked(2L*e.MaximumSampleRaw)).ToArray());
