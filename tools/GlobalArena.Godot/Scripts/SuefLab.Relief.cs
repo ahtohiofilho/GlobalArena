@@ -55,6 +55,8 @@ public partial class SuefLab
         internal IReadOnlySet<PhysicalTacticalTileId> TreeTiles=>_trees.Select(t=>t.Tile).ToHashSet();
         private SuefPlayerMap? _source;
         private Dictionary<StrategicVertexId,Vector3>? _reviewTextureVertices;
+        private Dictionary<StrategicVertexId,float>? _reviewPhysicalHeights;
+        private bool _continuousAmplitudeInitialized;
         private Vector2 _size;
         private Vector3 _center,_north;
         private float _zoom;
@@ -95,7 +97,7 @@ public partial class SuefLab
         }
         internal void Invalidate()
         {
-            _source=null;_frame=null;_reviewTextureVertices=null;_faces.Clear();_mesh.Mesh=null;_trees.Clear();
+            _source=null;_frame=null;_reviewTextureVertices=null;_reviewPhysicalHeights=null;_faces.Clear();_mesh.Mesh=null;_trees.Clear();
             _infrastructureMesh.Mesh=null;_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
@@ -209,6 +211,12 @@ public partial class SuefLab
             }
             using var rebuild=perf.Measure(PerfPhase.ReliefBuild);
             _reviewGeography=source.GeographyReview;
+            bool continuous=source.Tiles.Count>0&&source.Tiles[0].RelativeElevationRaw.HasValue;
+            if(continuous&&!_continuousAmplitudeInitialized)
+            {
+                _amplitudeIndex=2; // 1.8x, approved visual reference for continuous relief only.
+                _continuousAmplitudeInitialized=true;
+            }
             var flat=project();
             _size=new Vector2(Math.Max(2,size.X),Math.Max(2,size.Y));
             _viewport.Size=new Vector2I((int)Mathf.Ceil(_size.X),(int)Mathf.Ceil(_size.Y));
@@ -246,7 +254,11 @@ public partial class SuefLab
                 source.PhysicalVertices.Where(v=>needed.Contains(v.Id)).ToDictionary(v=>v.Id,v=>V(v.Position)*textureScale);
             // Only the disclosed physical vertex rows carry height data.
             // No hidden tile query or generation work in the renderer.
-            var physicalHeights=source.PhysicalVertices.Where(v=>needed.Contains(v.Id)&&v.RelativeElevationRaw.HasValue)
+            if(_reviewGeography&&continuous&&(!ReferenceEquals(source,_source)||_reviewPhysicalHeights is null))
+                _reviewPhysicalHeights=source.PhysicalVertices.Where(v=>v.RelativeElevationRaw.HasValue)
+                    .ToDictionary(v=>v.Id,v=>Math.Max(0L,v.RelativeElevationRaw!.Value)/1_000_000f);
+            if(!_reviewGeography||!continuous)_reviewPhysicalHeights=null;
+            var physicalHeights=_reviewPhysicalHeights??source.PhysicalVertices.Where(v=>needed.Contains(v.Id)&&v.RelativeElevationRaw.HasValue)
                 .ToDictionary(v=>v.Id,v=>Math.Max(0L,v.RelativeElevationRaw!.Value)/1_000_000f);
             var colors=new Dictionary<(StrategicVertexId,bool,bool),Color>();
             foreach(var id in needed)
@@ -301,8 +313,11 @@ public partial class SuefLab
                     var ordered=ia.Value<ib.Value?(ia,ib):(ib,ia);
                     var midpoint=(a+b)*0.5f;
                     if(water){Triangle(top,a,b,tint,ca,cb,textureTop,ta,tb);halves.Add((t.Tile,ordered.Item1,ordered.Item2),new[]{top,midpoint});continue;}
-                    var a1=Ring(a,0.45f,0.42525f);var b1=Ring(b,0.45f,0.42525f);
-                    var a2=Ring(a,0.78f,0.876096f);var b2=Ring(b,0.78f,0.876096f);
+                    // For continuous terrain do not impose the historical
+                    // nonlinear height-band profile on intermediate rings.
+                    float h1=continuous?0.45f:0.42525f,h2=continuous?0.78f:0.876096f;
+                    var a1=Ring(a,0.45f,h1);var b1=Ring(b,0.45f,h1);
+                    var a2=Ring(a,0.78f,h2);var b2=Ring(b,0.78f,h2);
                     var ta1=textureTop.Lerp(ta,0.45f);var tb1=textureTop.Lerp(tb,0.45f);
                     var ta2=textureTop.Lerp(ta,0.78f);var tb2=textureTop.Lerp(tb,0.78f);
                     halves.Add((t.Tile,ordered.Item1,ordered.Item2),new[]{top,(a1+b1)*0.5f,(a2+b2)*0.5f,midpoint});
