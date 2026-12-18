@@ -42,6 +42,14 @@ public static class TacticalIndependentScaleGenerator
     private static IReadOnlyList<long> GenerateCore(StrategicSphericalGeometry geometry, ulong seed, double macroWeight, double mediumWeight, double microWeight, bool smoothRange, bool broadMacro)
     {
         ArgumentNullException.ThrowIfNull(geometry);
+        var evaluate=CreateSampler(macroWeight,mediumWeight,microWeight,seed,smoothRange,broadMacro);
+        return Array.AsReadOnly(geometry.Cells.Select(c=>evaluate(c.Center)).ToArray());
+    }
+
+    // One immutable seeded field, evaluated at any spherical point. No
+    // independent randomness or rescaling for cells, vertices or edges.
+    internal static Func<SphericalPoint3,long> CreateSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool smoothRange,bool broadMacro)
+    {
         if (!double.IsFinite(macroWeight) || !double.IsFinite(mediumWeight) || !double.IsFinite(microWeight) || macroWeight <= 0 || mediumWeight <= 0 || microWeight <= 0) throw new ArgumentOutOfRangeException(nameof(macroWeight));
         var counts = GetCounts(seed);
         var intensities = GetIntensity(seed);
@@ -65,11 +73,9 @@ public static class TacticalIndependentScaleGenerator
                     radius, Math.Cos(radius), amplitude, band, phase));
             }
         }
-        // Single additive pass; band amplitudes and counts are independent.
-        var output = new long[geometry.Cells.Count];
-        for (int i = 0; i < output.Length; i++)
+        return p =>
         {
-            var p = geometry.Cells[i].Center;
+            if(!p.IsValid)throw new ArgumentException("Elevation sample requires a unit sphere point.",nameof(p));
             double first = -0.08, second = 0.0;
             foreach (var impulse in impulses)
             {
@@ -100,10 +106,9 @@ public static class TacticalIndependentScaleGenerator
             // ordering before quantization without flat clipping plateaus.
             // Unlike sample min/max, it does not depend on mesh resolution.
             double bounded = smoothRange ? combined / Math.Sqrt(1.0 + combined * combined) : Math.Clamp(combined, -1.0, 1.0);
-            output[i] = (long)Math.Round(bounded * 1_000_000.0,
+            return (long)Math.Round(bounded * 1_000_000.0,
                 MidpointRounding.AwayFromZero);
-        }
-        return Array.AsReadOnly(output);
+        };
     }
 
     private static double Next(ref ulong state)
