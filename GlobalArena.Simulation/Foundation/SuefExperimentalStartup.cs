@@ -110,7 +110,7 @@ internal static class SuefExperimentalStartup
         {
             World=config.World with {ContinuousGeography=true,GeographyComparison=geographyComparison},
             Rules=config.Rules with {Logistics=config.Rules.Logistics with
-                {Operating=config.Rules.Logistics.Operating with {WetSoilMicro=125_000UL}}}
+                {Operating=config.Rules.Logistics.Operating with {WetSoilMicro=125_000UL,ReliefMicro=250_000UL,SampledCrossingRelief=true}}}
         };
         var iron=FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Iron);
         var copper=FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Copper);
