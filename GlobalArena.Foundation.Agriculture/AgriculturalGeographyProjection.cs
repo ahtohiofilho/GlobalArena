@@ -25,20 +25,33 @@ public sealed class AgriculturalGeographyProjection
     /// No spherical/geodesic measurements and no separate biome mask.
     /// </summary>
     public static AgriculturalGeographyProjection Build(AgriculturalLogicalGeography geography)
+        =>Build(geography,null);
+
+    // A trusted external physical projection may provide the local relief
+    // index instead of the legacy mean neighboring-center difference.
+    // Copy it into the same immutable cache; no second crop law.
+    public static AgriculturalGeographyProjection Build(AgriculturalLogicalGeography geography,IReadOnlyList<int>? localRelief)
     {
         ArgumentNullException.ThrowIfNull(geography);
+        if(localRelief is not null&&(localRelief.Count!=geography.NodeCount||
+            localRelief.Any(v=>v<0||v>AgriculturalSuitability.Scale)))
+            throw new ArgumentException("Require one normalized local relief index per node.",nameof(localRelief));
         var scores = new int[checked(geography.NodeCount * CropCatalog.Count)];
         var slopes = new int[geography.NodeCount];
 
         for (int i = 0; i < geography.NodeCount; i++)
         {
             var node = geography.GetNode(i);
-            ReadOnlySpan<int> adjacent = geography.GetNeighbors(i);
-            long differenceSum = 0;
-            foreach (int neighbor in adjacent)
-                differenceSum += Math.Abs((long)node.ElevationRaw - geography.GetNode(neighbor).ElevationRaw);
-            var slope = checked((int)Math.Min(
-                AgriculturalSuitability.Scale, differenceSum / adjacent.Length));
+            int slope;
+            if(localRelief is not null)slope=localRelief[i];
+            else
+            {
+                ReadOnlySpan<int> adjacent = geography.GetNeighbors(i);
+                long differenceSum = 0;
+                foreach (int neighbor in adjacent)
+                    differenceSum += Math.Abs((long)node.ElevationRaw - geography.GetNode(neighbor).ElevationRaw);
+                slope=checked((int)Math.Min(AgriculturalSuitability.Scale,differenceSum/adjacent.Length));
+            }
 
             slopes[i] = slope;
             AgriculturalSuitability.EvaluateAll(
