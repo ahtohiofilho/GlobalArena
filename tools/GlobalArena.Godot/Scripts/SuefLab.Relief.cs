@@ -263,15 +263,17 @@ public partial class SuefLab
             var colors=new Dictionary<(StrategicVertexId,bool,bool),Color>();
             foreach(var id in needed)
             {
-                var rows=incident[id].Select(t=>t.State).ToArray();
+                var rows=incident[id];
                 // Use only disclosed water neighbors. If differing water
                 // bodies touch a corner, the lowest level is the temporary
                 // common seam; each water tile retains its own center level.
-                var wet=incident[id].Where(t=>Water(t.State.Terrain)).ToArray();
-                float height=wet.Length>0?(float)(wet.Min(t=>t.RelativeWaterLevelRaw??0.0)/1_000_000.0):physicalHeights is not null&&physicalHeights.TryGetValue(id,out float rawHeight)?rawHeight:rows.Average(t=>Height(t.Terrain));
+                double? wetLevel=null;
+                foreach(var row in rows)
+                    if(Water(row.State.Terrain))wetLevel=Math.Min(wetLevel??double.PositiveInfinity,row.RelativeWaterLevelRaw??0.0);
+                float height=wetLevel is double level?(float)(level/1_000_000.0):physicalHeights is not null&&physicalHeights.TryGetValue(id,out float rawHeight)?rawHeight:rows.Average(t=>Height(t.State.Terrain));
                 positions[id]=Position(flat.Vertices[id],height);
                 // Preserve shoreline and the remembered/visible distinction.
-                foreach(var group in rows.GroupBy(t=>(Water(t.Terrain),Visible(t))))
+                foreach(var group in rows.Select(t=>t.State).GroupBy(t=>(Water(t.Terrain),Visible(t))))
                 {
                     var tint=group.Select(ReliefTileColor).ToArray();
                     colors[(id,group.Key.Item1,group.Key.Item2)]=new Color(tint.Average(c=>c.R),tint.Average(c=>c.G),tint.Average(c=>c.B));
