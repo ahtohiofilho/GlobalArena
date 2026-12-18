@@ -49,12 +49,12 @@ public partial class SuefLab
         // No extra inference about moisture from undisclosed raw fields.
         private static Color EnvironmentalTint(SuefTerrainKind terrain)=>new(terrain switch
         {
-            SuefTerrainKind.AridPlain or SuefTerrainKind.AridHill or SuefTerrainKind.AridHighland=>"#bda378",
-            SuefTerrainKind.GrasslandPlain or SuefTerrainKind.GrasslandHill or SuefTerrainKind.VegetatedHighland=>"#a3b17a",
-            SuefTerrainKind.ForestPlain or SuefTerrainKind.ForestHill=>"#587b52",
-            SuefTerrainKind.FrozenPlain or SuefTerrainKind.FrozenHill or SuefTerrainKind.FrozenHighland or SuefTerrainKind.FrozenMountain=>"#dce1dc",
-            SuefTerrainKind.RockyMountain=>"#918980",
-            SuefTerrainKind.Wetland=>"#779287",
+            SuefTerrainKind.AridPlain or SuefTerrainKind.AridHill or SuefTerrainKind.AridHighland=>"#a48e6c",
+            SuefTerrainKind.GrasslandPlain or SuefTerrainKind.GrasslandHill or SuefTerrainKind.VegetatedHighland=>"#788961",
+            SuefTerrainKind.ForestPlain or SuefTerrainKind.ForestHill=>"#506e4d",
+            SuefTerrainKind.FrozenPlain or SuefTerrainKind.FrozenHill or SuefTerrainKind.FrozenHighland or SuefTerrainKind.FrozenMountain=>"#cbd1cd",
+            SuefTerrainKind.RockyMountain=>"#827c74",
+            SuefTerrainKind.Wetland=>"#687f72",
             SuefTerrainKind.OpenWater=>"#487ca7",
             SuefTerrainKind.FrozenWater=>"#badfeb",
             _=>"#899199"
