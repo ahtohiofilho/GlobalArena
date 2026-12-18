@@ -332,7 +332,7 @@ internal sealed class SuefPhysicalCalendar
                 throw new ArgumentException("Calendar command has stale origin.",nameof(commands));
             if (!action.Finish)
             {
-                var quote=fork.QuoteTimedStep(step); // own scout only, at departure time
+                var quote=fork.QuoteTimedStep(step,includeLegacyEffort:!policy.PhysicalGroundEffort); // own scout only, at departure time
                 var pending=fork.Current.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==step.Worker);
                 ulong duration=pending?.OriginalDurationMicro ?? policy.DurationMicro(quote,fundingProvider);
                 ulong remaining=pending?.RemainingMicro ?? duration;

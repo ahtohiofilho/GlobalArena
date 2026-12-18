@@ -349,7 +349,7 @@ internal sealed class SuefMilitaryUnitPolicy
                         continue;
                     }
                 }
-                var step=fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target);
+                var step=fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target,includeLegacyEffort:Environment?.PhysicalGroundEffort!=true);
                 ulong duration;
                 if(Environment is { } environment && capital is not null)
                 {
@@ -463,7 +463,7 @@ internal sealed class SuefMilitaryUnitPolicy
                 {
                     if(!known!.TryGetValue((at,order.Target),out var edge))
                         throw new InvalidOperationException("Require known land crossing; domain transitions remain separate.");
-                    int effort=Environment!.PhysicalGroundEffort?1:fork.KnownMilitaryGroundEffort(unit.Owner,at,order.Target);
+                    int effort=Environment!.PhysicalGroundEffort?0:fork.KnownMilitaryGroundEffort(unit.Owner,at,order.Target);
                     duration=GroundDurationMicro(edge,effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)),provider);
                 }
                 if(duration>SuefMilitaryPresenceCalendar.Whole-elapsed)
@@ -482,7 +482,7 @@ internal sealed class SuefMilitaryUnitPolicy
                 var o=l.Order;var u=units[o.Unit];
                 if(u.IsAir){airIds.Add(o.Unit);return fork.PreviewVerifiedMilitaryAirStep(o.Owner,o.Unit,o.Origin,o.Target);}
                 if(u.IsAtSea){seaIds.Add(o.Unit);return fork.PreviewVerifiedMilitaryMaritimeStep(o.Owner,o.Unit,o.Origin,o.Target,RetainTemporaryTransport).Moved;}
-                return fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target).Moved;
+                return fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target,includeLegacyEffort:Environment?.PhysicalGroundEffort!=true).Moved;
             }).ToArray();
             fork.PublishVerifiedMilitaryMoves(moved,GroundCapacity,maritimeMoves:seaIds,airMoves:airIds,retainTransport:RetainTemporaryTransport);
             for(int i=0;i<moved.Length;i++)
@@ -498,7 +498,7 @@ internal sealed class SuefMilitaryUnitPolicy
         if(UnifiedTemporalMovement && AdvanceAfterVictory)
             deferredAdvances=Array.AsReadOnly(resolved.ContestedArrivals
                 .Where(o=>!units[o.Unit].IsAtSea && !units[o.Unit].IsAir)
-                .Select(o=>fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target).Moved).ToArray());
+                .Select(o=>fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target,includeLegacyEffort:Environment?.PhysicalGroundEffort!=true).Moved).ToArray());
         var timelines=arrivals.ToDictionary(p=>p.Key,p=>SuefMilitaryPresenceCalendar.Build(
             TimedPosition(units[p.Key]),p.Value));
         return Array.AsReadOnly(Project(opening).SelectMany(d=>timelines.TryGetValue(d.Unit,out var timeline)
@@ -534,7 +534,7 @@ internal sealed class SuefMilitaryUnitPolicy
             if(!WarfareRuntimeState.CanAdmitTacticalSlot(fork.Current.Warfare.Units.Where(u=>u.TacticalTile==order.Target),
                 unit.Owner,unit.Family,GroundCapacity))
                 throw new InvalidOperationException("Contested or saturated itinerary awaits temporal contact resolution.");
-            var step=fork.PreviewVerifiedMilitaryMove(unit.Owner,unit.Id,order.Origin,order.Target);
+            var step=fork.PreviewVerifiedMilitaryMove(unit.Owner,unit.Id,order.Origin,order.Target,includeLegacyEffort:Environment?.PhysicalGroundEffort!=true);
             ulong duration=GroundDurationMicro(edge,step.Effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)),provider);
             if(duration>SuefMilitaryPresenceCalendar.Whole-elapsed)
                 throw new InvalidOperationException("Military itinerary exceeds the turn; partial crossings are not yet admitted.");

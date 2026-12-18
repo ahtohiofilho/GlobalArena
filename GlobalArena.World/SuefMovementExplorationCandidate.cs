@@ -87,7 +87,7 @@ public sealed class SuefMovementExplorationCandidate
 
     // Same discovery predicate as the visible river layer: never infer an
     // ordinary crossing from the absence of a revealed river.
-    public SuefTacticalCrossingKind? KnownCrossingAt(PhysicalTacticalTileId from,
+    private StrategicEdgeId? KnownEdgeAt(PhysicalTacticalTileId from,
         PhysicalTacticalTileId to)
     {
         if (!IsLocal(from) || !IsLocal(to)) return null;
@@ -100,9 +100,24 @@ public sealed class SuefMovementExplorationCandidate
             var edge = _topology.Edges[checked((int)edgeId.Value - 1)];
             if (!edge.IncidentCellIds.Contains(b)) continue;
             if (!EdgeKnown(edgeId)) return null;
-            return _rivers.Contains(edgeId) ? SuefTacticalCrossingKind.River : SuefTacticalCrossingKind.Ordinary;
+            return edgeId;
         }
         throw new InvalidOperationException("Adjacent physical tiles must share an edge.");
+    }
+
+    public SuefTacticalCrossingKind? KnownCrossingAt(PhysicalTacticalTileId from,PhysicalTacticalTileId to)
+    {
+        var edge=KnownEdgeAt(from,to);
+        return edge.HasValue?(_rivers.Contains(edge.Value)?SuefTacticalCrossingKind.River:SuefTacticalCrossingKind.Ordinary):null;
+    }
+
+    // Admission uses only revealed incidence and the final physical land
+    // domain. It does not evaluate an ordinal terrain or movement score.
+    public PhysicalTacticalEdgeId? KnownLandEdgeAt(PhysicalTacticalTileId from,PhysicalTacticalTileId to)
+    {
+        var edge=KnownEdgeAt(from,to);
+        return edge.HasValue&&IsLand(from.FineStrategicCellId)&&IsLand(to.FineStrategicCellId)?
+            new PhysicalTacticalEdgeId(_topology.Parameters,edge.Value):null;
     }
 
     public int? KnownStepEffort(PhysicalTacticalTileId from, PhysicalTacticalTileId to)

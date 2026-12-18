@@ -45,7 +45,7 @@ internal sealed record SuefMigrationAssessment(SuefFounderStep Step,FoundationAi
             throw new ArgumentException("Migration assessment requires an own stationary producer at its actual node.");
         // The existing scout authorization checks the known crossing BEFORE
         // the destination is inspected. Commercial sight is not a travel grant.
-        var crossing=physical.QuoteTimedStep(step);
+        var crossing=physical.QuoteTimedStep(step,includeLegacyEffort:!time.PhysicalGroundEffort);
         if(primary.Minerals is not null)
         {
             // Mirror automatic migration's no-foreign-resident scope before
