@@ -39,11 +39,11 @@ public static class ExperimentalGeographicTemperatureGenerator
     /// derived from the canonical Z axis; normalized elevation is from 01B.
     /// This is a prototype thermal index, not calibrated Celsius.
     /// </summary>
-    public static long ComputeRaw(double sineLatitude, long elevationRaw)
+    public static long ComputeRaw(double sineLatitude, long elevationRaw, bool extendedElevation = false)
     {
         if (!double.IsFinite(sineLatitude) || sineLatitude < -1.0 || sineLatitude > 1.0)
             throw new ArgumentOutOfRangeException(nameof(sineLatitude));
-        if (elevationRaw < -Scale || elevationRaw > Scale)
+        if (elevationRaw < -Scale || (!extendedElevation && elevationRaw > Scale))
             throw new ArgumentOutOfRangeException(nameof(elevationRaw));
 
         // Equator ~0.75, poles ~-0.75. Elevation cooling applies above sea level.

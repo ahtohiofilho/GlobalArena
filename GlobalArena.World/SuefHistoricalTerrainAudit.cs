@@ -5,14 +5,15 @@ namespace GlobalArena.World;
 /// All fine-scale consumers sample a common continuous spherical field.</summary>
 public static class SuefHistoricalTerrainAudit
 {
-    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers }
+    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains }
 
     public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35)
     {
         ArgumentNullException.ThrowIfNull(topology);
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
-        // A mask-only comparison: identical physical field and runoff.
-        if(mode==Mode.DenseMicroReliefTighterRivers)mode=Mode.DenseMicroRelief;
+        // Both variants start from the same dense procedural field.
+        bool mountains=mode==Mode.DenseMicroReliefMountains;
+        if(mode==Mode.DenseMicroReliefTighterRivers||mountains)mode=Mode.DenseMicroRelief;
         var control=SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,landTargetPercent,smoothRange:true,broadMacro:true);
         if(mode==Mode.Current)
             return SuefEdgeDrainageCandidate.GenerateFromSharedFieldForAudit(control,
@@ -31,13 +32,28 @@ public static class SuefHistoricalTerrainAudit
             if(mode is Mode.HistoricalWithDetail or Mode.DiffuseDepressions or Mode.DenseMicroRelief)raw+=detail(p)+0.08;
             return (long)Math.Round(raw/Math.Sqrt(1+raw*raw)*1_000_000.0,MidpointRounding.AwayFromZero);
         }
-        var field=SuefPhysicalReliefProjection.Sample(topology,geometry,Sample);
-        var heights=field.Tiles.Select(t=>t.CenterRaw).ToArray();
-        var sorted=heights.OrderBy(h=>h).ToArray();
+        // Keep the previous modes on their original one-pass sampling path.
+        var baselineField=mountains?null:SuefPhysicalReliefProjection.Sample(topology,geometry,Sample);
+        var sorted=(baselineField is null?geometry.Cells.Select(c=>Sample(c.Center)):
+            baselineField.Tiles.Select(t=>t.CenterRaw)).OrderBy(h=>h).ToArray();
         long sea=sorted[Math.Clamp((int)Math.Floor(sorted.Length*(100.0-landTargetPercent)/100.0),0,sorted.Length-1)];
-        var world=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,heights,sea);
+        long PhysicalSample(SphericalPoint3 p)=>AmplifyMountainHeight(Sample(p),sea);
+        var field=baselineField??SuefPhysicalReliefProjection.Sample(topology,geometry,PhysicalSample);
+        var heights=field.Tiles.Select(t=>t.CenterRaw).ToArray();
+        var world=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,heights,sea,extendedElevation:mountains);
         return SuefEdgeDrainageCandidate.GenerateWithSharedReliefForAudit(world,field,
             FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true,preferDownhill:false);
+    }
+
+    // The scale is an elevation index, not metres. Preserve bathymetry and the
+    // original coastline; let the existing physical consumers see the amplified field.
+    public static long AmplifyMountainHeight(long heightRaw,long seaLevelRaw)
+    {
+        if(heightRaw<=seaLevelRaw)return heightRaw;
+        double h=(double)heightRaw-seaLevelRaw;
+        const double reference=1_000_000.0;
+        double x=h/reference;
+        return checked(seaLevelRaw+(long)Math.Round(h*(1.0+1.5*x*x),MidpointRounding.AwayFromZero));
     }
 
     // Exact legacy strategic presentation, with the original zero sea

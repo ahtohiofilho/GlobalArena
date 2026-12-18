@@ -14,18 +14,18 @@ public static class ExperimentalIceTemperatureComposer
     public const long Scale = 1_000_000L;
     public const long InitialIceThreshold = -300_000L;
 
-    public static long ComputeRaw(double sineLatitude, long elevationRaw, long moistureRaw)
+    public static long ComputeRaw(double sineLatitude, long elevationRaw, long moistureRaw, bool extendedElevation = false)
     {
         if (!double.IsFinite(sineLatitude) || sineLatitude < -1.0 || sineLatitude > 1.0)
             throw new ArgumentOutOfRangeException(nameof(sineLatitude));
-        if (elevationRaw < -Scale || elevationRaw > Scale)
+        if (elevationRaw < -Scale || (!extendedElevation && elevationRaw > Scale))
             throw new ArgumentOutOfRangeException(nameof(elevationRaw));
         if (moistureRaw < 0 || moistureRaw > Scale)
             throw new ArgumentOutOfRangeException(nameof(moistureRaw));
 
         // Base temperature already includes latitude and cooling above sea level.
         double baseIndex = ExperimentalGeographicTemperatureGenerator.ComputeRaw(
-            sineLatitude, elevationRaw) / (double)Scale;
+            sineLatitude, elevationRaw, extendedElevation) / (double)Scale;
         // Deliberately simple and explicit: moisture raises temperature;
         // bathymetry lowers ocean temperature, as an experimental gameplay rule.
         double moistureWarming = 0.18 * moistureRaw / Scale;
@@ -46,7 +46,7 @@ public static class ExperimentalIceTemperatureComposer
     public static IReadOnlyList<long> Generate(
         StrategicSphericalGeometry geometry,
         IReadOnlyList<long> elevationRaw,
-        IReadOnlyList<long> moistureRaw)
+        IReadOnlyList<long> moistureRaw, bool extendedElevation = false)
     {
         ArgumentNullException.ThrowIfNull(geometry);
         ArgumentNullException.ThrowIfNull(elevationRaw);
@@ -60,7 +60,7 @@ public static class ExperimentalIceTemperatureComposer
             double norm = Math.Sqrt(c.X*c.X + c.Y*c.Y + c.Z*c.Z);
             if (norm <= 0.0 || !double.IsFinite(norm))
                 throw new ArgumentException("Invalid spherical cell center.", nameof(geometry));
-            output[i] = ComputeRaw(Math.Clamp(c.Z / norm, -1.0, 1.0), elevationRaw[i], moistureRaw[i]);
+            output[i] = ComputeRaw(Math.Clamp(c.Z / norm, -1.0, 1.0), elevationRaw[i], moistureRaw[i], extendedElevation);
         }
         return Array.AsReadOnly(output);
     }

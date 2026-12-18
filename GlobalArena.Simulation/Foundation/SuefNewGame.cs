@@ -65,7 +65,7 @@ internal static class SuefNewGame
         {
             if(!options.ContinuousGeography)throw new ArgumentException("Geography comparison requires continuous preview.");
             var comparison=SuefHistoricalTerrainAudit.Generate(topology,options.Seed,mode,options.LandTargetPercent);
-            bool tighter=mode==SuefHistoricalTerrainAudit.Mode.DenseMicroReliefTighterRivers;
+            bool tighter=mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefTighterRivers or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMountains;
             return SuefPreparedWorldGeography.Prepare(SuefRetentionIntegratedCandidate.Generate(comparison,
                 options.Retention,options.RetentionLossRaw,overflowAtSpill:true,
                 gameplayRiverCutoffRaw:SuefRetentionIntegratedCandidate.ScaleCutoff(tighter?3_000_000:2_000_000,23_042,topology.Cells.Count),
