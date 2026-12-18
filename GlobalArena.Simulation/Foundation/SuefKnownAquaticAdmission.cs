@@ -27,7 +27,7 @@ public sealed class SuefKnownAquaticAdmission
         ArgumentNullException.ThrowIfNull(surface);
         _surface=surface;
         _topology=surface.Source.World.PhysicalTopology;
-        _positiveRiverEdges=surface.Edges.Where(r=>r.IsRiver && r.Residual.FlowRaw>0L)
+        _positiveRiverEdges=surface.GameplayRivers
             .Select(r=>r.Residual.Edge).ToHashSet();
         LandTopology=new(surface);
         WaterFreight=new(surface,seaRate);
