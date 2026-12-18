@@ -98,7 +98,7 @@ internal sealed class SuefPlayerCartography
             .ToDictionary(g=>g.Previous.Tile.FineStrategicCellId,g=>
                 world.Tiles[checked((int)g.Previous.Tile.FineStrategicCellId.Value-1)].ElevationRaw
                 -world.SeaLevelRaw+g.Previous.CandidateDepthSumRaw/2.0);
-        _rivers=geography.Surface.Edges.Where(e=>e.IsRiver && e.Residual.FlowRaw>0L)
+        _rivers=geography.Surface.GameplayRivers
             .ToDictionary(e=>e.Residual.Edge);
     }
 
@@ -158,7 +158,7 @@ internal sealed class SuefPlayerCartography
     private long _reviewCutoff;
     internal SuefPlayerMap ReviewGeography(SuefPlayerMap player,long riverCutoffRaw)
     {
-        if(riverCutoffRaw<=0L)throw new ArgumentOutOfRangeException(nameof(riverCutoffRaw));
+        riverCutoffRaw=_geography.Surface.ResolveRiverCutoff(riverCutoffRaw);
         var topology=_geography.Surface.Source.World.PhysicalTopology;
         if(player.Physical!=topology.Parameters||player.Regional!=_geography.RegionalTopology.Parameters||player.GeographyReview)
             throw new ArgumentException("Require normal player projection.",nameof(player));
@@ -198,7 +198,7 @@ internal sealed class SuefPlayerCartography
 
     internal SuefPlayerMap Project(SuefPlayerSnapshot snapshot,long riverCutoffRaw,SuefFirstEconomicPublication? close=null)
     {
-        if(riverCutoffRaw<=0L) throw new ArgumentOutOfRangeException(nameof(riverCutoffRaw));
+        riverCutoffRaw=_geography.Surface.ResolveRiverCutoff(riverCutoffRaw);
         var topology=_geography.Surface.Source.World.PhysicalTopology;
         var fine=_geography.PhysicalGeometry;
         var coarse=_geography.RegionalGeometry;
