@@ -211,6 +211,8 @@ internal sealed class SuefBoundNaturalLogistics
         bool preparePhysicalEffort=policy.Operating.SampledCrossingRelief&&surface.GameplayRiverCutoffRaw.HasValue;
         var shared=policy.Operating.SampledCrossingRelief?
             surface.Source.SharedRelief??throw new ArgumentException("Sampled crossing requires shared physical relief."):null;
+        var constructionRelief=policy.Construction.SampledLandRelief?
+            surface.Source.SharedRelief??throw new ArgumentException("Sampled construction requires shared physical relief."):null;
         _admission=new(surface,policy.SeaRate);
         if (_admission.LandTopology.Identity!=geography.PhysicalIdentity)
             throw new InvalidOperationException("Prepared logistics geography mismatch.");
@@ -241,10 +243,9 @@ internal sealed class SuefBoundNaturalLogistics
                         FoundationLandClimateResponse.SnowCoverageMicro(ta.TemperatureRaw),
                         FoundationLandClimateResponse.SnowCoverageMicro(tb.TemperatureRaw),rivers.Contains(edge.Id)));
                 cargo=policy.GroundCargo;
-                UInt128 squared=(UInt128)(ulong)delta*(ulong)delta;
-                construction=checked((ulong)((UInt128)policy.Construction.LandBaseCostMoneyMicro+
-                    (UInt128)policy.Construction.LandHeightSquaredCostMoneyMicro*squared/1_000_000UL/1_000_000UL));
-                construction=checked(construction+policy.Construction.RiverConstructionSurchargeMoneyMicro(flow));
+                long constructionVariation=constructionRelief?.Boundaries[checked((int)edge.Id.Value-1)]
+                    .MinimumSampledVariationRaw??delta;
+                construction=policy.Construction.LandCapitalReferenceMoneyMicro(constructionVariation,flow);
                 // Independent natural access on EACH bank, never a copy of
                 // the transverse crossing rate, capacity, or capital.
                 // LAB06D: same supplied coastal port reference and half-edge
