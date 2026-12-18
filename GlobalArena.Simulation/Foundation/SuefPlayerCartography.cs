@@ -15,14 +15,9 @@ internal readonly record struct SuefLandCoverReading(long MoistureRaw,int Forest
 {
     // The current climate-limited wood potential is normalized to 1M by
     // the shared production law. These are presentation bands only.
-    internal int RepresentativeTrees=>ForestMicro switch
-    {
-        <200_000=>0,
-        <400_000=>1,
-        <600_000=>3,
-        <800_000=>4,
-        _=>5
-    };
+    internal const int ReferenceTrees=5;
+    internal int RepresentativeTrees=>checked((int)(((long)ForestMicro*ReferenceTrees+
+        FoundationLandClimateResponse.Scale/2)/FoundationLandClimateResponse.Scale));
     internal bool HasTreeSector(ulong tileId,int sector,int sectorCount)
     {
         if(sectorCount is not (5 or 6)||sector<0||sector>=sectorCount)
