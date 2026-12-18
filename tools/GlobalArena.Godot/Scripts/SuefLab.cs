@@ -753,7 +753,7 @@ public partial class SuefLab : Control
         _economy=Add(row,"Economy",OpenEconomy);
         ComposeEconomyDialog();
         _mapMode=Add(row,"Map (M)",ToggleMap);
-        _mapMode.TooltipText="M: tactical / strategic. V: experimental tactical relief / flat. B: vegetation. H: relief height. P: compare palettes. F8: full geography (military preview only).";
+        _mapMode.TooltipText="M: tactical / strategic. V: experimental tactical relief / flat. F7: aerial perspective comparison. B: vegetation. H: relief height. P: compare palettes. F8: full geography (military preview only).";
         Add(row,"Panels (Tab)",TogglePanels);
         _advance=Add(row,"End Turn (E)",AdvanceInteractive);
         if(MilitaryPreview){_militaryOpen=Add(row,"Military",OpenMilitaryOrders);ComposeMilitaryOrders();}
@@ -2430,6 +2430,7 @@ public partial class SuefLab : Control
         if(_player is null || (MilitaryPreview&&_militaryDialog?.Visible==true) || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (HasSaveControls && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || (ElectricalPreview && _electricalDialog.Visible) || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
         if(key.Keycode==Key.F9 && MilitaryPreview) TogglePerformanceProbe();
         else if(key.Keycode==Key.F8 && MilitaryPreview) ToggleGeographyReview();
+        else if(key.Keycode==Key.F7 && ReliefActive) ToggleReliefPerspective();
         else if(key.Keycode==Key.E) Execute(AdvanceInteractive);
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.V) ToggleRelief();
