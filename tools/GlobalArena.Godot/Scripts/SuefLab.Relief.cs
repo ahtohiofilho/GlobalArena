@@ -268,7 +268,7 @@ public partial class SuefLab
             if(!_reviewGeography||!continuous)_reviewPhysicalHeights=null;
             var physicalHeights=continuous?(_reviewPhysicalHeights??source.PhysicalVertices.Where(v=>needed.Contains(v.Id)&&v.RelativeElevationRaw.HasValue)
                 .ToDictionary(v=>v.Id,v=>Math.Max(0L,v.RelativeElevationRaw!.Value)/1_000_000f)):null;
-            var colors=new Dictionary<(StrategicVertexId,bool,bool),Color>();
+            var colors=new Dictionary<(StrategicVertexId,bool,bool,bool),Color>();
             foreach(var id in needed)
             {
                 var rows=incident[id];
@@ -280,11 +280,12 @@ public partial class SuefLab
                     if(Water(row.State.Terrain))wetLevel=Math.Min(wetLevel??double.PositiveInfinity,row.RelativeWaterLevelRaw??0.0);
                 float height=wetLevel is double level?(float)(level/1_000_000.0):physicalHeights is not null&&physicalHeights.TryGetValue(id,out float rawHeight)?rawHeight:rows.Average(t=>Height(t.State.Terrain));
                 positions[id]=Position(flat.Vertices[id],height);
-                // Preserve shoreline and the remembered/visible distinction.
-                foreach(var group in rows.GroupBy(t=>(Water(t.State.Terrain),Visible(t.State))))
+                // Preserve shoreline, ice boundary and remembered/visible distinction.
+                // Open and frozen water never share a tint average.
+                foreach(var group in rows.GroupBy(t=>(Water(t.State.Terrain),Visible(t.State),t.State.Terrain==SuefTerrainKind.FrozenWater)))
                 {
                     var tint=group.Select(ReliefTileColor).ToArray();
-                    colors[(id,group.Key.Item1,group.Key.Item2)]=new Color(tint.Average(c=>c.R),tint.Average(c=>c.G),tint.Average(c=>c.B));
+                    colors[(id,group.Key.Item1,group.Key.Item2,group.Key.Item3)]=new Color(tint.Average(c=>c.R),tint.Average(c=>c.G),tint.Average(c=>c.B));
                 }
             }
 
@@ -323,7 +324,8 @@ public partial class SuefLab
                     var ia=ids[i];var ib=ids[(i+1)%ids.Count];
                     var a=positions[ia];var b=positions[ib];
                     var ta=textureVertices[ia];var tb=textureVertices[ib];
-                    var ca=colors[(ia,water,visible)];var cb=colors[(ib,water,visible)];
+                    bool ice=t.Terrain==SuefTerrainKind.FrozenWater;
+                    var ca=colors[(ia,water,visible,ice)];var cb=colors[(ib,water,visible,ice)];
                     var ordered=ia.Value<ib.Value?(ia,ib):(ib,ia);
                     var midpoint=(a+b)*0.5f;
                     if(water){Triangle(top,a,b,tint,ca,cb,textureTop,ta,tb);halves.Add((t.Tile,ordered.Item1,ordered.Item2),new[]{top,midpoint});continue;}
