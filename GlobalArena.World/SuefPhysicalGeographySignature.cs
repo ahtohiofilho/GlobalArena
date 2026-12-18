@@ -123,6 +123,13 @@ public static class SuefPhysicalGeographySignature
             U(0x434F4E5447454F31UL); // CONTGEO1
             U((ulong)drainage.ThermalProfile);
             foreach(long h in drainage.TileLiquidRunoffRaw)S(h);
+            // Only the new audit arm extends the format-3 stream; all
+            // previously supported identity streams stay byte-identical.
+            if(drainage.UsesGradientRunoff)
+            {
+                U(0x4752414452554E31UL); // GRADRUN1
+                foreach(long h in drainage.VertexLocalRunoffRaw)S(h);
+            }
             foreach(long h in shared.VertexElevationRaw)S(h);
             foreach(var e in shared.Boundaries)
             {U(e.Id.Value);S(e.MinimumSampleRaw);S(e.MaximumSampleRaw);S(e.Quarter.HeightRaw);S(e.Midpoint.HeightRaw);S(e.ThreeQuarter.HeightRaw);}

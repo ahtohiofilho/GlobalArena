@@ -32,7 +32,6 @@ public sealed class SuefConservativeFlowCandidate
         var world = drainage.World;
         int V(StrategicVertexId id) => checked((int)id.Value - 1);
         int C(StrategicCellId id) => checked((int)id.Value - 1);
-        int E(StrategicEdgeId id) => checked((int)id.Value - 1);
         bool Land(StrategicCellId id) =>
             world.Tiles[C(id)].SurfaceCandidate == FoundationFineSurfaceKind.Land;
         var active = drainage.SpillLevelsSumRaw.Keys.OrderBy(v => v.Value).ToArray();
@@ -44,25 +43,9 @@ public sealed class SuefConservativeFlowCandidate
                 throw new ArgumentOutOfRangeException(nameof(requestedLoss));
 
         int n = topology.Vertices.Count;
-        var local = new long[n];
+        var local = drainage.VertexLocalRunoffRaw;
         var incoming = new long[n];
         var indegree = new int[n];
-        // Replay the same exact source allocation as B.2, including coast.
-        foreach (var cell in topology.Cells)
-        {
-            if (!Land(cell.Id)) continue;
-            long runoff = drainage.TileLiquidRunoffRaw[C(cell.Id)];
-            var edges = cell.IncidentEdgeIds;
-            long quotient = runoff / edges.Count, remainder = runoff % edges.Count;
-            for (int j = 0; j < edges.Count; j++)
-            {
-                long share = quotient + (j < remainder ? 1L : 0L);
-                var ends = topology.Edges[E(edges[j])].IncidentVertexIds;
-                int a = V(ends[0]), b = V(ends[1]);
-                local[a] = checked(local[a] + share / 2 + share % 2);
-                local[b] = checked(local[b] + share / 2);
-            }
-        }
         if (local.Sum() != drainage.TotalLiquidRunoffRaw ||
             active.Sum(v => local[V(v)]) != drainage.TotalLiquidRunoffRaw)
             throw new InvalidOperationException("Original local runoff allocation mismatch.");

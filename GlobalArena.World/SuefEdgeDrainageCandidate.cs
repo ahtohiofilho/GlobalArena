@@ -20,6 +20,8 @@ public sealed class SuefEdgeDrainageCandidate
     public FoundationThermalRunoffProfile ThermalProfile {get;}
     public IReadOnlyList<long> TileLiquidRunoffRaw {get;}
     public SuefPhysicalReliefProjection? SharedRelief {get;}
+    public IReadOnlyList<long> VertexLocalRunoffRaw {get;}
+    public bool UsesGradientRunoff {get;}
 
     // Shared input for routing AND retention connectivity, in the legacy
     // two-height units. The default remains the historical bank sum.
@@ -33,7 +35,7 @@ public sealed class SuefEdgeDrainageCandidate
     private SuefEdgeDrainageCandidate(SuefFineTerrainCandidate world,
         FoundationSpillBasinComponent[] basins, FoundationSpillEdgeReading[] edges,
         IReadOnlyDictionary<StrategicVertexId, long> levels, long total, long coastal, IReadOnlyList<long>? sampledSills,
-        FoundationThermalRunoffProfile thermalProfile,long[] liquid,SuefPhysicalReliefProjection? sharedRelief)
+        FoundationThermalRunoffProfile thermalProfile,long[] liquid,SuefPhysicalReliefProjection? sharedRelief,long[] localRunoff,bool gradientRunoff)
     {
         World = world;
         Basins = Array.AsReadOnly(basins);
@@ -45,6 +47,8 @@ public sealed class SuefEdgeDrainageCandidate
         ThermalProfile=thermalProfile;
         TileLiquidRunoffRaw=Array.AsReadOnly(liquid);
         SharedRelief=sharedRelief;
+        VertexLocalRunoffRaw=Array.AsReadOnly(localRunoff);
+        UsesGradientRunoff=gradientRunoff;
     }
 
     public static SuefEdgeDrainageCandidate Generate(SuefFineTerrainCandidate world)
@@ -53,7 +57,7 @@ public sealed class SuefEdgeDrainageCandidate
     // Provisional 09B1 field only. Do not bind this diagnostic to a
     // historical saved recipe, or silently mix unrelated height samples.
     public static SuefEdgeDrainageCandidate GenerateFromSharedFieldForAudit(SuefFineTerrainCandidate world,
-        FoundationThermalRunoffProfile thermalProfile=FoundationThermalRunoffProfile.R243Q)
+        FoundationThermalRunoffProfile thermalProfile=FoundationThermalRunoffProfile.R243Q,bool gradientRunoff=false)
     {
         ArgumentNullException.ThrowIfNull(world);
         if(world.Volcanism is not null)throw new ArgumentException("Volcanic boundary sampling is not calibrated.",nameof(world));
@@ -64,10 +68,10 @@ public sealed class SuefEdgeDrainageCandidate
         // not the lowest crossing point used for cross-edge movement.
         var sills=Array.AsReadOnly(field.Boundaries.Select(e=>checked(2L*e.MaximumSampleRaw)).ToArray());
         var floors=Array.AsReadOnly(field.VertexElevationRaw.Select(h=>checked(2L*h)).ToArray());
-        return GenerateCore(world,sills,floors,thermalProfile,field);
+        return GenerateCore(world,sills,floors,thermalProfile,field,gradientRunoff);
     }
 
-    private static SuefEdgeDrainageCandidate GenerateCore(SuefFineTerrainCandidate world,IReadOnlyList<long>? sills,IReadOnlyList<long>? floors,FoundationThermalRunoffProfile thermalProfile,SuefPhysicalReliefProjection? sharedRelief=null)
+    private static SuefEdgeDrainageCandidate GenerateCore(SuefFineTerrainCandidate world,IReadOnlyList<long>? sills,IReadOnlyList<long>? floors,FoundationThermalRunoffProfile thermalProfile,SuefPhysicalReliefProjection? sharedRelief=null,bool gradientRunoff=false)
     {
         ArgumentNullException.ThrowIfNull(world);
         var graph = new StrategicSurfaceGraph(world.PhysicalTopology);
@@ -77,12 +81,15 @@ public sealed class SuefEdgeDrainageCandidate
             ? FoundationThermalRunoff.LiquidRaw(t.MoistureRaw, t.TemperatureRaw,
                 thermalProfile)
             : 0L).ToArray();
+        var localRunoff=FoundationLocalRunoffAllocation.Generate(world.PhysicalTopology,liquid,
+            gradientRunoff?world.Tiles.Select(t=>t.ElevationRaw).ToArray():null,
+            gradientRunoff?sharedRelief!.VertexElevationRaw:null);
         var raw = FoundationFineSpillBasinDrainage.GenerateRaw(elevation, landWater,
-            new StrategicScalarField(graph, liquid),sills,floors);
+            new StrategicScalarField(graph, liquid),sills,floors,localRunoff);
         long total = liquid.Sum();
         if (raw.CoastalRunoff != total)
             throw new InvalidOperationException("Physical edge drainage lost liquid runoff.");
-        return new(world, raw.Basins, raw.Edges, raw.SpillLevels, total, raw.CoastalRunoff,sills,thermalProfile,liquid,sharedRelief);
+        return new(world, raw.Basins, raw.Edges, raw.SpillLevels, total, raw.CoastalRunoff,sills,thermalProfile,liquid,sharedRelief,localRunoff,gradientRunoff);
     }
 
     // A materialized river is a physical edge ID, scoped to World.PhysicalTopology.

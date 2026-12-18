@@ -41,7 +41,7 @@ public sealed class FoundationFineBoundaryHydrology
     // Shared raw algorithm: no strategic incidence or world signature required.
     internal static (FoundationBoundaryHydrologyVertex[] Vertices, FoundationBoundaryHydrologyEdge[] Edges)
         GenerateRaw(StrategicScalarField elevation, StrategicLandWaterMap landWater,
-            StrategicScalarField availability)
+            StrategicScalarField availability, IReadOnlyList<long>? localRunoff=null)
     {
         var topology = elevation.SurfaceGraph.StrategicTopology;
         int V(StrategicVertexId id) => checked((int)id.Value - 1);
@@ -51,7 +51,9 @@ public sealed class FoundationFineBoundaryHydrology
         int n = topology.Vertices.Count;
         var heights = new long[n];
         var landCounts = new int[n];
-        var local = new long[n];
+        var local=localRunoff?.ToArray() ?? FoundationLocalRunoffAllocation.Generate(topology,
+            topology.Cells.Select(c=>Land(c.Id)?availability.GetRawValue(C(c.Id)):0L).ToArray());
+        if(local.Length!=n)throw new ArgumentException("Incomplete vertex runoff.",nameof(localRunoff));
         var next = Enumerable.Repeat(-1, n).ToArray();
         var nextEdge = Enumerable.Repeat(-1, n).ToArray();
         var kinds = new FoundationBoundaryHydrologyVertexKind[n];
@@ -66,25 +68,6 @@ public sealed class FoundationFineBoundaryHydrology
             kinds[i] = landCounts[i] == 0 ? FoundationBoundaryHydrologyVertexKind.Marine :
                 landCounts[i] < 3 ? FoundationBoundaryHydrologyVertexKind.CoastalOutlet :
                 FoundationBoundaryHydrologyVertexKind.InlandSink;
-        }
-
-        // Split each land cell's effective liquid runoff once among its incident edges,
-        // then divide each share among the two endpoints. Canonical remainder
-        // assignment preserves integer runoff exactly, including coastal edges.
-        foreach (var cell in topology.Cells)
-        {
-            if (!Land(cell.Id)) continue;
-            long water = availability.GetRawValue(C(cell.Id));
-            var edges = cell.IncidentEdgeIds;
-            long quotient = water / edges.Count, remainder = water % edges.Count;
-            for (int j = 0; j < edges.Count; j++)
-            {
-                long share = quotient + (j < remainder ? 1L : 0L);
-                var edge = topology.Edges[E(edges[j])];
-                int a = V(edge.IncidentVertexIds[0]), b = V(edge.IncidentVertexIds[1]);
-                local[a] = checked(local[a] + share / 2 + share % 2);
-                local[b] = checked(local[b] + share / 2);
-            }
         }
 
         // Only interior vertices route. A mixed land/water vertex is a
