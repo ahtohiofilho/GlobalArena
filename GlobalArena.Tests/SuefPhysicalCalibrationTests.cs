@@ -53,7 +53,8 @@ public sealed class SuefPhysicalCalibrationTests
             Assert.Equal(F(p.Tiles[i].MinimumSampleRaw),q.Tiles[i].MinimumSampleRaw);
             Assert.Equal(F(p.Tiles[i].MaximumSampleRaw),q.Tiles[i].MaximumSampleRaw);
             Assert.Equal(x.MoistureRaw,y.MoistureRaw);
-            Assert.True(y.TemperatureRaw<=x.TemperatureRaw);
+            // Fixed 5/9 thermal response, with rounding of the 9/5 physical height.
+            Assert.InRange(y.TemperatureRaw-x.TemperatureRaw,-1L,1L);
             Assert.Equal(x.ElevationRaw>sea,y.ElevationRaw>sea);
             if(x.ElevationRaw>sea)
             {
@@ -64,6 +65,7 @@ public sealed class SuefPhysicalCalibrationTests
             if(x.ElevationRaw!=y.ElevationRaw)changed++;
         }
         Assert.True(land>0&&changed>0);
+        Assert.InRange(coldAfter-coldBefore,-2,2);
         Assert.Equal(p.VertexElevationRaw.Select(F),q.VertexElevationRaw);
         var topology=b.PhysicalTopology;
         var policy=config.Rules.Logistics;
