@@ -64,7 +64,8 @@ internal sealed class SuefPrimaryProduction
                 .Select(id=>checked((int)id.Value-1)).OrderBy(n=>n));
             offsets[i+1]=neighbors.Count;
         }
-        var logical=new AgriculturalLogicalGeography(nodes,offsets,neighbors);
+        var logical=new AgriculturalLogicalGeography(nodes,offsets,neighbors,
+            extendedElevation:surface.Source.SharedRelief is not null);
         int[]? localRelief=null;
         if(references.SampledLocalRelief)
         {
