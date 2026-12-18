@@ -11,7 +11,7 @@ public static class SuefHistoricalTerrainAudit
     {
         ArgumentNullException.ThrowIfNull(topology);
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
-        // A mask-only comparison: identical physical field and runoff.
+        // Both variants start from the same dense procedural field.
         bool mountains=mode==Mode.DenseMicroReliefMountains;
         if(mode==Mode.DenseMicroReliefTighterRivers||mountains)mode=Mode.DenseMicroRelief;
         var control=SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,landTargetPercent,smoothRange:true,broadMacro:true);
@@ -32,10 +32,13 @@ public static class SuefHistoricalTerrainAudit
             if(mode is Mode.HistoricalWithDetail or Mode.DiffuseDepressions or Mode.DenseMicroRelief)raw+=detail(p)+0.08;
             return (long)Math.Round(raw/Math.Sqrt(1+raw*raw)*1_000_000.0,MidpointRounding.AwayFromZero);
         }
-        var sorted=geometry.Cells.Select(c=>Sample(c.Center)).OrderBy(h=>h).ToArray();
+        // Keep the previous modes on their original one-pass sampling path.
+        var baselineField=mountains?null:SuefPhysicalReliefProjection.Sample(topology,geometry,Sample);
+        var sorted=(baselineField is null?geometry.Cells.Select(c=>Sample(c.Center)):
+            baselineField.Tiles.Select(t=>t.CenterRaw)).OrderBy(h=>h).ToArray();
         long sea=sorted[Math.Clamp((int)Math.Floor(sorted.Length*(100.0-landTargetPercent)/100.0),0,sorted.Length-1)];
-        long PhysicalSample(SphericalPoint3 p)=>mountains?AmplifyMountainHeight(Sample(p),sea):Sample(p);
-        var field=SuefPhysicalReliefProjection.Sample(topology,geometry,PhysicalSample);
+        long PhysicalSample(SphericalPoint3 p)=>AmplifyMountainHeight(Sample(p),sea);
+        var field=baselineField??SuefPhysicalReliefProjection.Sample(topology,geometry,PhysicalSample);
         var heights=field.Tiles.Select(t=>t.CenterRaw).ToArray();
         var world=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,heights,sea,extendedElevation:mountains);
         return SuefEdgeDrainageCandidate.GenerateWithSharedReliefForAudit(world,field,
