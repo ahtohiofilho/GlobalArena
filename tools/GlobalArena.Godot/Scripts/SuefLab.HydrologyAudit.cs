@@ -7,10 +7,23 @@ public partial class SuefLab
 {
     private Dictionary<StrategicCellId,SuefExpandedLakeTile>? _reviewExpansion;
     private bool _showReviewExpansion;
+    private Button? _lakeReviewButton,_lakeOverlayButton;
+
+    private void RefreshLakeReviewButtons()
+    {
+        if(_lakeReviewButton is not null)
+        {
+            _lakeReviewButton.Visible=_geographyReview;
+            _lakeReviewButton.Disabled=!_reviewHydroTile.HasValue;
+        }
+        if(_lakeOverlayButton is not null)
+            _lakeOverlayButton.Visible=_geographyReview&&_reviewExpansion is not null;
+    }
 
     private void ClearLakeExpansion()
     {
         _reviewExpansion=null;_showReviewExpansion=false;
+        RefreshLakeReviewButtons();
     }
 
     private void ToggleLakeExpansion()
@@ -34,16 +47,31 @@ public partial class SuefLab
 
     private void OpenHydrologyAudit()
     {
+        try { OpenHydrologyAuditCore(); }
+        catch(Exception e)
+        {
+            _status.Text="Lake hydrology failed: "+e.Message;
+            GD.PushError("GA_SUEF_HYDRO_ERROR "+e);
+        }
+    }
+
+    private void OpenHydrologyAuditCore()
+    {
         if(!_geographyReview||_reviewHydroTile is not { } tile)
         {
             _status.Text="In full geography review (F8), click a lake first.";
             return;
         }
+        GD.Print($"GA_SUEF_HYDRO_REQUEST tile={tile.FineStrategicCellId.Value}");
         ClearLakeExpansion();
         var report=_player.ReviewLakeHydrology(DisplayMap,tile,includeExpansion:true);
         if(report is null)
         {
-            _status.Text="Select a retained lake in an equilibrium or matured geography.";
+            _status.Text=$"Tile {tile.FineStrategicCellId.Value}: no retained lake equilibrium.";
+            _inspector.Title="Lake hydrology (review only)";
+            _inspector.DialogText=_status.Text+" Select an inland retained lake, not ocean water.";
+            _inspector.PopupCentered(new Vector2I(540,180));
+            GD.Print("GA_SUEF_HYDRO_NO_BALANCE "+_status.Text);
             return;
         }
         var b=report.Equilibrium.Balance;
@@ -87,6 +115,7 @@ public partial class SuefLab
             var e=x.Result.Balance;
             _reviewExpansion=x.Tiles.ToDictionary(t=>t.Tile);
             _showReviewExpansion=true;
+            RefreshLakeReviewButtons();
             var land=DisplayMap.Tiles.Where(t=>SuefTerrainClassifier.Surface(t.State.Terrain)==FoundationFineSurfaceKind.Land)
                 .Select(t=>t.State.Tile.FineStrategicCellId).ToHashSet();
             int newWhole=x.Tiles.Count(t=>t.WholeWater&&land.Contains(t.Tile));
