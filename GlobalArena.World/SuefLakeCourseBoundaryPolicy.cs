@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace GlobalArena.World;
 
 public sealed record SuefLakeCourseBoundaries(
@@ -59,6 +61,6 @@ public static class SuefLakeCourseBoundaryPolicy
                 current=next;
             }
         }
-        return new(inlets,returns);
+        return new(inlets.ToFrozenSet(),returns.ToFrozenSet());
     }
 }
