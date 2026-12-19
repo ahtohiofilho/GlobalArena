@@ -139,6 +139,7 @@ public partial class SuefLab : Control
                     "DenseMicroReliefMatured" => SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured,
                     "DenseMicroReliefEffectiveMoisture" => SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEffectiveMoisture,
                     "DenseMicroReliefConnectedOcean" => SuefHistoricalTerrainAudit.Mode.DenseMicroReliefConnectedOcean,
+                    "DenseMicroReliefSparseRivers" => SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,
                     _ => throw new InvalidOperationException("Unknown geography comparison.")
                 };
                 var startupClock=System.Diagnostics.Stopwatch.StartNew();
