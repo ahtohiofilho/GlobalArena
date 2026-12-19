@@ -4,7 +4,7 @@ param(
     [string]$LogDir = (Join-Path ([System.IO.Path]::GetTempPath()) "GA-MilitaryPreview-Logs"),
     [switch]$ContinuousGeography,
     [UInt64]$Seed = 20261013,
-    [ValidateSet("None","Current","HistoricalWithDetail","DiffuseDepressions","DenseMicroRelief","DenseMicroReliefTighterRivers","DenseMicroReliefMountains","DenseMicroReliefHighMountains","DenseMicroReliefMountainRidges","DenseMicroReliefVolcanic","DenseMicroReliefCalibrated","DenseMicroReliefEquilibrium","DenseMicroReliefMatured","DenseMicroReliefEffectiveMoisture","DenseMicroReliefConnectedOcean")][string]$GeographyComparison = "None"
+    [ValidateSet("None","Current","HistoricalWithDetail","DiffuseDepressions","DenseMicroRelief","DenseMicroReliefTighterRivers","DenseMicroReliefMountains","DenseMicroReliefHighMountains","DenseMicroReliefMountainRidges","DenseMicroReliefVolcanic","DenseMicroReliefCalibrated","DenseMicroReliefEquilibrium","DenseMicroReliefMatured","DenseMicroReliefEffectiveMoisture","DenseMicroReliefConnectedOcean","DenseMicroReliefSparseRivers")][string]$GeographyComparison = "None"
 )
 $ErrorActionPreference = "Stop"
 $Project = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path

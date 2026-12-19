@@ -5,13 +5,15 @@ namespace GlobalArena.World;
 /// All fine-scale consumers sample a common continuous spherical field.</summary>
 public static class SuefHistoricalTerrainAudit
 {
-    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains, DenseMicroReliefMountainRidges, DenseMicroReliefVolcanic, DenseMicroReliefCalibrated, DenseMicroReliefEquilibrium, DenseMicroReliefMatured, DenseMicroReliefEffectiveMoisture, DenseMicroReliefConnectedOcean }
+    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains, DenseMicroReliefMountainRidges, DenseMicroReliefVolcanic, DenseMicroReliefCalibrated, DenseMicroReliefEquilibrium, DenseMicroReliefMatured, DenseMicroReliefEffectiveMoisture, DenseMicroReliefConnectedOcean, DenseMicroReliefSparseRivers }
 
     public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35,
         SuefRetentionProjectionProfile? maturationRetention=null,long? maturationLossRaw=null,bool reuseMaturationSamples=true)
     {
         ArgumentNullException.ThrowIfNull(topology);
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
+        // Sparse rivers changes only the gameplay selection in SuefNewGame.
+        if(mode==Mode.DenseMicroReliefSparseRivers)mode=Mode.DenseMicroReliefConnectedOcean;
         // Both variants start from the same dense procedural field.
         bool ridges=mode==Mode.DenseMicroReliefMountainRidges;
         bool connectedOcean=mode==Mode.DenseMicroReliefConnectedOcean;
