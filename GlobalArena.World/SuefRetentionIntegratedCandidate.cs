@@ -27,6 +27,7 @@ public sealed class SuefRetentionIntegratedCandidate
     public SuefRetentionTopologyAudit Geometry { get; }
     public SuefLakeLossCandidate Loss { get; }
     public bool OverflowAtSpill {get;}
+    public SuefLakeEquilibrium? Equilibrium {get;}
     public IReadOnlyList<SuefOverflowLakeReading> OverflowLakes {get;}
     public IReadOnlyList<SuefIntegratedRiverReading> Edges { get; }
     // Null preserves the historical positive-flow economic domain and
@@ -59,13 +60,14 @@ public sealed class SuefRetentionIntegratedCandidate
 
     private SuefRetentionIntegratedCandidate(SuefEdgeDrainageCandidate source,
         SuefRetentionProjectionProfile profile, SuefRetentionTopologyAudit geometry,
-        SuefLakeLossCandidate loss,bool overflowAtSpill,long? gameplayRiverCutoffRaw,long? gameplayMouthCutoffRaw,long? gameplayTributaryCutoffRaw,bool lakeMouthAttribution,bool lakeReceivingMouths,bool lakeOceanConnectedCutoff)
+        SuefLakeLossCandidate loss,bool overflowAtSpill,long? gameplayRiverCutoffRaw,long? gameplayMouthCutoffRaw,long? gameplayTributaryCutoffRaw,bool lakeMouthAttribution,bool lakeReceivingMouths,bool lakeOceanConnectedCutoff,SuefLakeEquilibrium? equilibrium)
     {
         Source = source;
         GeometryProfile = profile;
         Geometry = geometry;
         Loss = loss;
         OverflowAtSpill=overflowAtSpill;
+        Equilibrium=equilibrium;
         GameplayRiverCutoffRaw=gameplayRiverCutoffRaw;
         GameplayMouthCutoffRaw=gameplayMouthCutoffRaw;
         GameplayTributaryCutoffRaw=gameplayTributaryCutoffRaw;
@@ -106,14 +108,17 @@ public sealed class SuefRetentionIntegratedCandidate
         _gameplayRiverIds=GameplayRivers.Select(e=>e.Residual.Edge).ToHashSet();
         var lakeBasins=geometry.Geometry.Where(g=>SuefRetentionTopologyAudit.IsLake(g.RefinedTerrain))
             .Select(g=>g.Previous.Basin).ToHashSet();
-        OverflowLakes=Array.AsReadOnly(overflowAtSpill?source.Basins.Where(b=>lakeBasins.Contains(b.Id))
+        var overflowing=equilibrium?.Basins.Where(r=>r.Balance.OutletRaw>0&&r.Balance.LevelSumRaw==r.SpillLevelSumRaw)
+            .Select(r=>r.Basin).ToHashSet();
+        OverflowLakes=Array.AsReadOnly(overflowAtSpill?source.Basins.Where(b=>lakeBasins.Contains(b.Id)&&
+            (overflowing is null||overflowing.Contains(b.Id)))
             .Select(b=>new SuefOverflowLakeReading(b.Id,b.SpillLevelSumRaw,b.OutletEdge,b.OutletFrom,b.OutletTo,
                 residual[b.OutletEdge].FlowRaw)).ToArray():Array.Empty<SuefOverflowLakeReading>());
         if(OverflowLakes.Any(b=>b.OutletFlowRaw<=0))throw new InvalidOperationException("Overflow lake without positive outlet supply.");
     }
 
     public static SuefRetentionIntegratedCandidate Generate(SuefEdgeDrainageCandidate source,
-        SuefRetentionProjectionProfile profile, long lossCoefficientRaw,bool overflowAtSpill=false,long? gameplayRiverCutoffRaw=null,long? gameplayMouthCutoffRaw=null,long? gameplayTributaryCutoffRaw=null,bool lakeMouthAttribution=false,bool lakeReceivingMouths=false,bool lakeOceanConnectedCutoff=false)
+        SuefRetentionProjectionProfile profile, long lossCoefficientRaw,bool overflowAtSpill=false,long? gameplayRiverCutoffRaw=null,long? gameplayMouthCutoffRaw=null,long? gameplayTributaryCutoffRaw=null,bool lakeMouthAttribution=false,bool lakeReceivingMouths=false,bool lakeOceanConnectedCutoff=false,bool lakeEquilibrium=false)
     {
         ArgumentNullException.ThrowIfNull(source);
         if(gameplayRiverCutoffRaw is <=0)throw new ArgumentOutOfRangeException(nameof(gameplayRiverCutoffRaw));
@@ -126,9 +131,12 @@ public sealed class SuefRetentionIntegratedCandidate
             throw new ArgumentException("Lake mouth attribution requires overflow and canonical tributary policy.");
         if(lakeOceanConnectedCutoff&&!lakeReceivingMouths)throw new ArgumentException("Ocean-connected lake threshold requires receiving-mouth policy.");
         if(lakeMouthAttribution&&lakeReceivingMouths)throw new ArgumentException("Select one lake mouth policy.");
-        var geometry = SuefRetentionTopologyAudit.Generate(source, profile,overflowAtSpill?lossCoefficientRaw:null);
-        var loss = SuefLakeLossCandidate.GenerateForGeometry(source,geometry,new[]{lossCoefficientRaw},overflowAtSpill).Single();
-        return new(source, profile, geometry, loss,overflowAtSpill,gameplayRiverCutoffRaw,gameplayMouthCutoffRaw,gameplayTributaryCutoffRaw,lakeMouthAttribution,lakeReceivingMouths,lakeOceanConnectedCutoff);
+        if(lakeEquilibrium&&(!overflowAtSpill||!lakeOceanConnectedCutoff))
+            throw new ArgumentException("Equilibrium requires shared spill routing and ocean-dependent receiving mouths.");
+        var equilibrium=lakeEquilibrium?SuefLakeEquilibrium.Generate(source,profile,lossCoefficientRaw):null;
+        var geometry=equilibrium?.Geometry??SuefRetentionTopologyAudit.Generate(source,profile,overflowAtSpill?lossCoefficientRaw:null);
+        var loss=equilibrium?.Loss??SuefLakeLossCandidate.GenerateForGeometry(source,geometry,new[]{lossCoefficientRaw},overflowAtSpill).Single();
+        return new(source, profile, geometry, loss,overflowAtSpill,gameplayRiverCutoffRaw,gameplayMouthCutoffRaw,gameplayTributaryCutoffRaw,lakeMouthAttribution,lakeReceivingMouths,lakeOceanConnectedCutoff,equilibrium);
     }
 
     public static SuefRetentionEdgeRole Classify(SuefRetentionEdgeReading edge) =>
