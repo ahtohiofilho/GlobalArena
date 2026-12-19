@@ -55,6 +55,18 @@ public sealed class SuefConnectedLakeExpansionTests
             .Where(g=>g.Count()<=2).OrderByDescending(g=>byBasin[g.Key].Balance.SupplyRaw).Take(3)
             .Select(g=>g.First().Previous.Tile.FineStrategicCellId).ToArray();
         Assert.NotEmpty(chosen);
+        if(seed==123456789UL)
+        {
+            var observed=new StrategicCellId(9655UL);
+            var report= SuefLakeHydrologyAudit.Read(s,observed,includeExpansion:true);
+            if(report is { } a)
+            {
+                var b=a.Equilibrium.Balance;
+                var x=a.ConnectedExpansion;
+                Console.WriteLine(FormattableString.Invariant($"GA_WORLDGEN_OBSERVED_LAKE tile=9655 basin={a.Equilibrium.Basin.Value} supply={b.SupplyRaw} original_tiles={a.BasinLakeTiles} outlet={b.OutletRaw} expanded_area={x?.Result.Balance.AreaMicro} expanded_whole={x?.Tiles.Count(t=>t.WholeWater)}"));
+            }
+            else Console.WriteLine($"GA_WORLDGEN_OBSERVED_LAKE tile=9655 no_retained_balance terrain={s.TerrainAt(observed)}");
+        }
         foreach(var tile in chosen)
         {
             var report=Assert.IsType<SuefLakeAuditReading>(SuefLakeHydrologyAudit.Read(s,tile,includeExpansion:true));
