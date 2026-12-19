@@ -49,9 +49,25 @@ public sealed class SuefLakeHydraulicCandidateTests
     public void ExistingEvaporationProxyRespondsToTemperatureAndIce()
     {
         const long coefficient=500_000L;
-        long cool=SuefLakeLossCandidate.TileDemand(SuefTerrainKind.OpenWater,-200_000L,coefficient);
+        long center=FoundationThermalRunoff.R243QCenterRaw;
+        long cool=SuefLakeLossCandidate.TileDemand(SuefTerrainKind.OpenWater,center-50_000L,coefficient);
+        long mid=SuefLakeLossCandidate.TileDemand(SuefTerrainKind.OpenWater,center,coefficient);
+        long transitionWarm=SuefLakeLossCandidate.TileDemand(SuefTerrainKind.OpenWater,center+50_000L,coefficient);
+        Assert.True(cool<mid&&mid<transitionWarm);
+        Assert.Equal(coefficient/2,mid);
+        // The existing liquid-availability proxy saturates well before
+        // warm climates; it is NOT a strictly increasing evaporation law.
+        long mild=SuefLakeLossCandidate.TileDemand(SuefTerrainKind.OpenWater,-200_000L,coefficient);
         long warm=SuefLakeLossCandidate.TileDemand(SuefTerrainKind.OpenWater,800_000L,coefficient);
-        Assert.True(warm>cool);
+        Assert.Equal(coefficient,mild);
+        Assert.Equal(coefficient,warm);
+        long previous=0;
+        for(long t=-1_000_000L;t<=1_000_000L;t+=10_000L)
+        {
+            long loss=SuefLakeLossCandidate.TileDemand(SuefTerrainKind.OpenWater,t,coefficient);
+            Assert.InRange(loss,previous,coefficient);
+            previous=loss;
+        }
         Assert.Equal(0L,SuefLakeLossCandidate.TileDemand(SuefTerrainKind.FrozenWater,800_000L,coefficient));
     }
 
