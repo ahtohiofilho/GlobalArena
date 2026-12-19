@@ -5,7 +5,6 @@ namespace GlobalArena.World;
 public static class SuefEffectiveSoilMoisture
 {
     public const long Scale=1_000_000L;
-    public const long MaximumHeadroomFraction=200_000L;
     // Reference flow of eight reference-tile runoff units; independent
     // of the river materialization thresholds.
     public const long ReferenceFlowRaw=8_000_000L;
@@ -21,8 +20,11 @@ public static class SuefEffectiveSoilMoisture
         long retention=(long)((Int128)SuefTerrainClassifier.HillReliefRaw*Scale/
             ((Int128)SuefTerrainClassifier.HillReliefRaw+relief));
         long wetness=Math.Max(supply,retentionInfluence);
-        return climate+(long)((Int128)(Scale-climate)*MaximumHeadroomFraction*wetness*retention*(Scale-snow)/
-            ((Int128)Scale*Scale*Scale*Scale));
+        // No artificial fraction-of-headroom ceiling. The response is
+        // limited only by the normalized moisture domain and the existing
+        // supply, retention and thermal response factors.
+        return climate+(long)((Int128)(Scale-climate)*wetness*retention*(Scale-snow)/
+            ((Int128)Scale*Scale*Scale));
     }
 
     internal static IReadOnlyList<long> Generate(SuefEdgeDrainageCandidate source,
