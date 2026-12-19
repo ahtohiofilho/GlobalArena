@@ -139,7 +139,11 @@ public partial class SuefLab : Control
                     "DenseMicroReliefMatured" => SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured,
                     _ => throw new InvalidOperationException("Unknown geography comparison.")
                 };
-                BeginSession(SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuous,comparison).Start().Player);
+                var startupClock=System.Diagnostics.Stopwatch.StartNew();
+                var startupGame=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuous,comparison).Start();
+                long kernelMs=startupClock.ElapsedMilliseconds;
+                BeginSession(startupGame.Player);
+                GD.Print($"GA_SUEF_STARTUP seed={seed} comparison={comparison} kernel_ms={kernelMs} shell_ms={startupClock.ElapsedMilliseconds-kernelMs}");
                 GD.Print($"GA_SUEF_GEOGRAPHY_PREVIEW seed={seed} continuous={continuous} comparison={comparison?.ToString()??"None"} in_memory=true");
                 _status.Text=(comparison?.ToString()??(continuous?"Continuous geography preview":"Military preview"))+" — in-memory session. V: relief. Military: plan orders; E: publish.";
                 return;
@@ -2386,7 +2390,8 @@ public partial class SuefLab : Control
                         // Unknown terrain is available for navigation only.
                         if(_geographyReview)
                         {
-                            _status.Text=$"GEOGRAPHY REVIEW | {hit.Tile.State.Terrain} | tile {hit.Tile.State.Tile.FineStrategicCellId.Value} | F8 returns to player view";
+                            _reviewHydroTile=hit.Tile.State.Tile;
+                            _status.Text=$"GEOGRAPHY REVIEW | {hit.Tile.State.Terrain} | tile {hit.Tile.State.Tile.FineStrategicCellId.Value} | F10 hydrology | F8 player view";
                             if(_atlas)RecenterAt(click.Position);
                             RequestMapRedraw();_canvas.AcceptEvent();return;
                         }
@@ -2433,7 +2438,8 @@ public partial class SuefLab : Control
     public override void _UnhandledKeyInput(InputEvent @event)
     {
         if(_player is null || (MilitaryPreview&&_militaryDialog?.Visible==true) || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (HasSaveControls && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || (ElectricalPreview && _electricalDialog.Visible) || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
-        if(key.Keycode==Key.F9 && MilitaryPreview) TogglePerformanceProbe();
+        if(key.Keycode==Key.F10 && MilitaryPreview && _geographyReview) OpenHydrologyAudit();
+        else if(key.Keycode==Key.F9 && MilitaryPreview) TogglePerformanceProbe();
         else if(key.Keycode==Key.F8 && MilitaryPreview) ToggleGeographyReview();
         else if(key.Keycode==Key.F7 && ReliefActive) ToggleReliefPerspective();
         else if(key.Keycode==Key.E) Execute(AdvanceInteractive);
