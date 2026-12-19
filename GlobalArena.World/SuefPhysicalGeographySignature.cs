@@ -147,6 +147,14 @@ public static class SuefPhysicalGeographySignature
                     foreach(var row in surface.LakeMouthConnections.OrderBy(p=>p.Key.Value))
                     {U(row.Key.Value);U(row.Value.Lake.Value);U(row.Value.Outlet.Value);U(row.Value.MainInlet?1UL:0UL);}
                 }
+                if(surface.LakeCourseBoundaries is { } boundaries)
+                {
+                    U(0x4C414B454D4F5532UL); // LAKEMOU2
+                    S(boundaries.Inlets.Count);
+                    foreach(var id in boundaries.Inlets.OrderBy(id=>id.Value))U(id.Value);
+                    S(boundaries.SameLakeReturns.Count);
+                    foreach(var id in boundaries.SameLakeReturns.OrderBy(id=>id.Value))U(id.Value);
+                }
                 S(surface.GameplayRivers.Count);
                 foreach(var river in surface.GameplayRivers)U(river.Residual.Edge.Value);
             }
