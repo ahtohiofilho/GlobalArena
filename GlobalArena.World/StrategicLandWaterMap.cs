@@ -21,7 +21,9 @@ public sealed class StrategicLandWaterMap
 
     public StrategicLandWaterMap(
         StrategicScalarField elevation,
-        StrategicSeaLevel seaLevel)
+        StrategicSeaLevel seaLevel):this(elevation,seaLevel,null) { }
+
+    internal StrategicLandWaterMap(StrategicScalarField elevation,StrategicSeaLevel seaLevel,IReadOnlyList<bool>? landMask)
     {
         ArgumentNullException.ThrowIfNull(
             elevation);
@@ -36,6 +38,7 @@ public sealed class StrategicLandWaterMap
             new StrategicLandWaterKind[
                 elevation.Count];
 
+        if(landMask is not null&&landMask.Count!=elevation.Count)throw new ArgumentException("Incomplete land mask.");
         var landCount =
             0;
 
@@ -47,9 +50,7 @@ public sealed class StrategicLandWaterMap
              index++)
         {
             var kind =
-                elevation.GetRawValue(
-                    index)
-                > seaLevel.RawValue
+                (landMask?[index]??(elevation.GetRawValue(index)>seaLevel.RawValue))
                     ? StrategicLandWaterKind.Land
                     : StrategicLandWaterKind.Water;
 
