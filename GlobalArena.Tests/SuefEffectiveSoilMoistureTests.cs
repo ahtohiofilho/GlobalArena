@@ -6,18 +6,19 @@ namespace GlobalArena.Tests;
 public sealed class SuefEffectiveSoilMoistureTests
 {
     [Fact]
-    public void SoilResponseIsBoundedLocalAndAttenuatedByDrainageAndSnow()
+    public void SoilResponseCanReachSaturationAndIsAttenuatedByDrainageAndSnow()
     {
         long M(long flow,long relief=0,long retained=0,long snow=0)=>
             SuefEffectiveSoilMoisture.Resolve(300_000,flow,8_000_000,relief,retained,snow);
         Assert.Equal(300_000L,M(0));
-        Assert.Equal(370_000L,M(8_000_000));
+        Assert.Equal(650_000L,M(8_000_000));
+        Assert.True(M(8_000_000)>440_000L);
         Assert.True(M(16_000_000)>M(8_000_000));
         Assert.True(M(16_000_000,80_000)<M(16_000_000));
         Assert.True(M(16_000_000,0,0,500_000)<M(16_000_000));
         Assert.Equal(300_000L,M(long.MaxValue,0,1_000_000,1_000_000));
-        Assert.Equal(440_000L,M(0,0,1_000_000));
-        Assert.Equal(440_000L,M(long.MaxValue,0,1_000_000));
+        Assert.Equal(1_000_000L,M(0,0,1_000_000));
+        Assert.Equal(1_000_000L,M(long.MaxValue,0,1_000_000));
         Assert.Equal(1_000_000L,SuefEffectiveSoilMoisture.Resolve(1_000_000,long.MaxValue,8_000_000,0,1_000_000,0));
     }
 
@@ -52,6 +53,8 @@ public sealed class SuefEffectiveSoilMoistureTests
         var before=kinds.ToDictionary(k=>k,k=>0);
         var after=kinds.ToDictionary(k=>k,k=>0);
         long added=0,maximum=0;
+        int aboveFormerCap=0,saturatedBefore=0,saturatedAfter=0;
+        long formerCappedTrees=0;
         int land=0,wetter=0,changed=0;
         long oldTrees=0,newTrees=0;
         var env=config.Rules.MilitaryUnits!.Environment!;
@@ -65,9 +68,13 @@ public sealed class SuefEffectiveSoilMoistureTests
             Assert.Equal(SuefRetentionTopologyAudit.IsLake(a),SuefRetentionTopologyAudit.IsLake(b));
             long m=s.EffectiveMoistureAt(id),delta=m-t.MoistureRaw;
             Assert.Equal(t.MoistureRaw,old.EffectiveMoistureAt(id));
-            Assert.InRange(delta,0L,(1_000_000L-t.MoistureRaw)/5);
+            Assert.InRange(delta,0L,1_000_000L-t.MoistureRaw);
             if(s.SurfaceAt(id)!=FoundationFineSurfaceKind.Land){Assert.Equal(0L,delta);continue;}
             land++;added+=delta;maximum=Math.Max(maximum,delta);
+            if(delta>(1_000_000L-t.MoistureRaw)/5)aboveFormerCap++;
+            if(t.MoistureRaw==1_000_000L)saturatedBefore++;
+            if(m==1_000_000L)saturatedAfter++;
+            formerCappedTrees+=SuefLandCoverReading.FromClimate(t.MoistureRaw+delta/5,t.TemperatureRaw).RepresentativeTrees;
             if(delta>0)wetter++;
             if(a!=b)
             {
@@ -82,6 +89,7 @@ public sealed class SuefEffectiveSoilMoistureTests
                 cover.ForestMicro),env.Cover(s,t.Id));
         }
         Assert.True(wetter>0);
+        Assert.True(aboveFormerCap>0);
         Assert.True(newTrees>=oldTrees);
         var policy=config.Rules.Logistics;
         var actual=new SuefBoundNaturalLogistics(game.Geography,policy);
@@ -113,7 +121,7 @@ public sealed class SuefEffectiveSoilMoistureTests
                 world.Tiles[checked((int)id.Value-1)].TemperatureRaw),t.LandCover);
         }
         Assert.Equal(s.GameplayRivers.Select(r=>r.Residual.Edge),review.Rivers.Select(r=>r.Edge.FineStrategicEdgeId));
-        Console.WriteLine(FormattableString.Invariant($"GA_WORLDGEN13D seed={seed} land={land} wetter={wetter} changed_terrain={changed} mean_delta={(double)added/land:F2} max_delta={maximum} trees={oldTrees}/{newTrees} terrain_counts={string.Join(",",kinds.Select(k=>$"{k}:{before[k]}/{after[k]}"))} lakes={s.Geometry.Lakes.Count} rivers={s.GameplayRivers.Count} runoff={s.Source.TotalLiquidRunoffRaw}"));
+        Console.WriteLine(FormattableString.Invariant($"GA_WORLDGEN13D seed={seed} land={land} wetter={wetter} changed_terrain={changed} mean_delta={(double)added/land:F2} max_delta={maximum} trees={oldTrees}/{newTrees} former_capped_trees={formerCappedTrees} above_former_cap={aboveFormerCap} saturated={saturatedBefore}/{saturatedAfter} terrain_counts={string.Join(",",kinds.Select(k=>$"{k}:{before[k]}/{after[k]}"))} lakes={s.Geometry.Lakes.Count} rivers={s.GameplayRivers.Count} runoff={s.Source.TotalLiquidRunoffRaw}"));
         if(seed is 123456789UL or 20261013UL)
         {game.Player.Advance();Assert.Equal(1UL,game.Player.Snapshot().Turn);}
     }
