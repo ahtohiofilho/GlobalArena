@@ -5,15 +5,19 @@ namespace GlobalArena.World;
 /// All fine-scale consumers sample a common continuous spherical field.</summary>
 public static class SuefHistoricalTerrainAudit
 {
-    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains, DenseMicroReliefMountainRidges, DenseMicroReliefVolcanic, DenseMicroReliefCalibrated, DenseMicroReliefEquilibrium }
+    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains, DenseMicroReliefMountainRidges, DenseMicroReliefVolcanic, DenseMicroReliefCalibrated, DenseMicroReliefEquilibrium, DenseMicroReliefMatured }
 
-    public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35)
+    public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35,
+        SuefRetentionProjectionProfile? maturationRetention=null,long? maturationLossRaw=null)
     {
         ArgumentNullException.ThrowIfNull(topology);
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
         // Both variants start from the same dense procedural field.
         bool ridges=mode==Mode.DenseMicroReliefMountainRidges;
-        bool calibrated=mode is Mode.DenseMicroReliefCalibrated or Mode.DenseMicroReliefEquilibrium;
+        bool matured=mode==Mode.DenseMicroReliefMatured;
+        bool calibrated=mode is Mode.DenseMicroReliefCalibrated or Mode.DenseMicroReliefEquilibrium or Mode.DenseMicroReliefMatured;
+        if(matured&&(!maturationRetention.HasValue||!maturationLossRaw.HasValue))
+            throw new ArgumentException("Maturation requires the actual retention profile and loss coefficient.");
         bool volcanic=mode==Mode.DenseMicroReliefVolcanic||calibrated;
         bool highMountains=mode==Mode.DenseMicroReliefHighMountains||ridges||volcanic;
         bool mountains=mode==Mode.DenseMicroReliefMountains||highMountains;
@@ -85,7 +89,17 @@ public static class SuefHistoricalTerrainAudit
         }
         var heights=field.Tiles.Select(t=>t.CenterRaw).ToArray();
         var world=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,heights,sea,extendedElevation:mountains,volcanism:projection,calibratedRelief:calibrated);
-        return SuefEdgeDrainageCandidate.GenerateWithSharedReliefForAudit(world,field,
+        var initial=SuefEdgeDrainageCandidate.GenerateWithSharedReliefForAudit(world,field,
+            FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true,preferDownhill:false);
+        if(!matured)return initial;
+        var equilibrium=SuefLakeEquilibrium.Generate(initial,maturationRetention!.Value,maturationLossRaw!.Value);
+        var cuts=SuefHydrographicMaturation.Plan(initial,equilibrium,geometry);
+        var eroded=SuefPhysicalReliefProjection.Sample(topology,geometry,
+            SuefHydrographicMaturation.CreateSampler(topology,geometry,FinalSample,cuts),cuts);
+        var erodedWorld=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,
+            eroded.Tiles.Select(t=>t.CenterRaw).ToArray(),sea,extendedElevation:true,
+            volcanism:projection,calibratedRelief:true);
+        return SuefEdgeDrainageCandidate.GenerateWithSharedReliefForAudit(erodedWorld,eroded,
             FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true,preferDownhill:false);
     }
 
