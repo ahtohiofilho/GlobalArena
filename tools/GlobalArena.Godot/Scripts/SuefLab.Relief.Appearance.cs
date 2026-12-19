@@ -71,26 +71,35 @@ public partial class SuefLab
         }
         private static Color ClimateTint(SuefLandCoverReading cover,bool wetland)
         {
-            // Separate soil/grass moisture from visual canopy shadow.
-            // Continuous interpolation through dry, semi-arid and green
-            // anchors. In the snow-free reference climate the semi-arid
-            // and green anchors correspond to the centers of the second
-            // and third wood-potential quartiles. No new terrain classes.
-            float moisture=cover.MoistureRaw/1_000_000f;
-            var sand=new Color("#cdb27b");
-            var dry=new Color("#a48e6c");
-            var semi=new Color("#9b946f");
-            var green=new Color("#7c9266");
-            const float sandAnchor=0.03f,dryAnchor=0.18f,semiAnchor=0.34375f,greenAnchor=0.50625f;
-            var soil=moisture<=dryAnchor
-                ?sand.Lerp(dry,Mathf.Clamp((moisture-sandAnchor)/(dryAnchor-sandAnchor),0f,1f))
-                :moisture<=semiAnchor
-                ?dry.Lerp(semi,Mathf.Clamp((moisture-dryAnchor)/(semiAnchor-dryAnchor),0f,1f))
-                :semi.Lerp(green,Mathf.Clamp((moisture-semiAnchor)/(greenAnchor-semiAnchor),0f,1f));
-            if(wetland)soil=new Color("#687f72");
-            float canopy=cover.CanopyMicro/1_000_000f;
-            return soil.Lerp(new Color("#506e4d"),canopy*canopy)
-                .Lerp(new Color("#cbd1cd"),cover.SnowMicro/1_000_000f);
+            // Four visual identities on the existing snow-free wood
+            // potential reference. These are NOT planetary percentiles:
+            // no forced area shares or modification of the climate field.
+            // The entire first band is sand, with no separate dry-soil
+            // anchor inside it. Actual tree density still uses thermal cover.
+            float p=FoundationLandClimateResponse.ForestryMoistureFactorMicro(cover.MoistureRaw)/1_000_000f;
+            var sand=new Color("#d3b77d");
+            var semi=new Color("#aa9874");
+            var fields=new Color("#8fa36b");
+            var forest=new Color("#506e4d");
+            static float Blend(float value,float lo,float hi)
+            {
+                float t=Mathf.Clamp((value-lo)/(hi-lo),0f,1f);
+                return t*t*(3f-2f*t);
+            }
+            // First quartile has one identity; the other anchors are
+            // the centers of their respective reference bands.
+            var soil=p<=0.25f?sand:
+                p<=0.375f?sand.Lerp(semi,Blend(p,0.25f,0.375f)):
+                p<=0.625f?semi.Lerp(fields,Blend(p,0.375f,0.625f)):
+                fields.Lerp(forest,Blend(p,0.625f,0.875f));
+            // Preserve the special retained-wetland material and its
+            // existing canopy shading, rather than recolor it as desert.
+            if(wetland)
+            {
+                float canopy=cover.CanopyMicro/1_000_000f;
+                soil=new Color("#687f72").Lerp(forest,canopy*canopy);
+            }
+            return soil.Lerp(new Color("#cbd1cd"),cover.SnowMicro/1_000_000f);
         }
         private Color ReliefTileColor(SuefMapTile tile)
         {
@@ -105,21 +114,33 @@ public partial class SuefLab
 
         internal void VerifyEnvironmentalPalette()
         {
-            var sand=ClimateTint(new SuefLandCoverReading(30_000,0,0),false);
-            var dry=ClimateTint(new SuefLandCoverReading(180_000,123_076,0),false);
-            if(sand.R<=dry.R||sand.G<=dry.G||sand.R<=sand.G||sand.G<=sand.B)
-                throw new InvalidOperationException("Very dry soil should have a distinct warm sand tint.");
-            var semiCover=new SuefLandCoverReading(343_750,375_000,0);
-            var greenCover=new SuefLandCoverReading(506_250,625_000,0);
-            var semi=ClimateTint(semiCover,false);
-            var green=ClimateTint(greenCover,false);
-            if(semiCover.RepresentativeTrees!=1||greenCover.RepresentativeTrees!=1||semi==green)
-                throw new InvalidOperationException("Sparse semi-arid and fertile-looking land need distinct ground tint.");
-            var forest=ClimateTint(new SuefLandCoverReading(750_000,1_000_000,0),false);
             bool Near(Color a,Color b)=>Mathf.Abs(a.R-b.R)<0.00001f&&Mathf.Abs(a.G-b.G)<0.00001f&&Mathf.Abs(a.B-b.B)<0.00001f;
-            if(dry.R<=dry.G||semi==dry||green.G<=green.R||forest.G>=green.G||
-                !Near(forest,new Color("#506e4d"))||!Near(ClimateTint(new SuefLandCoverReading(750_000,0,1_000_000),false),new Color("#cbd1cd")))
-                throw new InvalidOperationException("Climate palette must progress from dry soil to green grass and canopy shade.");
+            Color Warm(long m)=>ClimateTint(SuefLandCoverReading.FromClimate(m,0),false);
+            var sand=new Color("#d3b77d");
+            var semi=Warm(343_750);
+            var fields=Warm(506_250);
+            var forest=Warm(668_750);
+            // Full first reference band, including its upper boundary.
+            foreach(long moisture in new long[]{0,30_000,100_000,180_000,262_499,262_500})
+                if(!Near(Warm(moisture),sand))
+                    throw new InvalidOperationException("Desert band must have a single sand identity.");
+            if(!Near(semi,new Color("#aa9874"))||!Near(fields,new Color("#8fa36b"))||
+                !Near(forest,new Color("#506e4d"))||!Near(Warm(1_000_000),forest)||
+                sand.R<=sand.G||sand.G<=sand.B||semi.R<=semi.G||
+                fields.G<=fields.R||forest.G>=fields.G)
+                throw new InvalidOperationException("Expected four distinct desert, semi-arid, field and forest anchors.");
+            foreach(long boundary in new long[]{262_500,343_750,425_000,506_250,587_500,668_750})
+                if(!Near(Warm(boundary-1),Warm(boundary+1)))
+                    throw new InvalidOperationException("Ground tint must remain continuous across visual bands.");
+            var semiCover=SuefLandCoverReading.FromClimate(343_750,0);
+            var fieldsCover=SuefLandCoverReading.FromClimate(506_250,0);
+            if(semiCover.RepresentativeTrees!=1||fieldsCover.RepresentativeTrees!=1||
+                SuefLandCoverReading.FromClimate(668_750,0).RepresentativeTrees!=3)
+                throw new InvalidOperationException("Four soil identities must retain existing tree density.");
+            if(!Near(ClimateTint(new SuefLandCoverReading(100_000,0,0),true),new Color("#687f72"))||
+                !Near(ClimateTint(new SuefLandCoverReading(750_000,0,1_000_000),false),new Color("#cbd1cd"))||
+                !Near(ClimateTint(new SuefLandCoverReading(100_000,0,1_000_000),false),new Color("#cbd1cd")))
+                throw new InvalidOperationException("Wetland and snow material overrides must be preserved.");
             if(EnvironmentalTint(SuefTerrainKind.AridPlain)!=EnvironmentalTint(SuefTerrainKind.AridHill)||
                 EnvironmentalTint(SuefTerrainKind.AridHill)!=EnvironmentalTint(SuefTerrainKind.AridHighland)||
                 EnvironmentalTint(SuefTerrainKind.ForestPlain)!=EnvironmentalTint(SuefTerrainKind.ForestHill)||
