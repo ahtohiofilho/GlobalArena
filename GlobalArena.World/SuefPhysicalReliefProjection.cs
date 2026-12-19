@@ -124,4 +124,80 @@ public sealed class SuefPhysicalReliefProjection
         }
         return new(tiles,boundaries,shared.VertexElevationRaw,outletIncisions);
     }
+
+    // The original field already contains every sample needed by the
+    // erosion pass. Transform those exact heights at the same spherical
+    // positions; rebuild only readings whose inputs changed.
+    internal SuefPhysicalReliefProjection ApplyIncisions(StrategicTopology topology,
+        StrategicSphericalGeometry geometry,IReadOnlyList<SuefOutletIncision> cuts)
+    {
+        var transform=SuefHydrographicMaturation.CreateHeightTransform(topology,geometry,cuts);
+        int I(ulong id)=>checked((int)id-1);
+        static double Angle(SphericalPoint3 a,SphericalPoint3 b)=>Math.Acos(Math.Clamp(a.X*b.X+a.Y*b.Y+a.Z*b.Z,-1.0,1.0));
+        static SphericalPoint3 Blend(SphericalPoint3 a,SphericalPoint3 b,double t)
+            =>new((1-t)*a.X+t*b.X,(1-t)*a.Y+t*b.Y,(1-t)*a.Z+t*b.Z);
+        var centers=new long[Tiles.Count];
+        var vertices=new long[VertexElevationRaw.Count];
+        var dirtyTiles=new bool[Tiles.Count];
+        for(int i=0;i<centers.Length;i++)
+        {
+            centers[i]=transform(geometry.Cells[i].Center,Tiles[i].CenterRaw);
+            dirtyTiles[i]=centers[i]!=Tiles[i].CenterRaw;
+        }
+        for(int i=0;i<vertices.Length;i++)
+        {
+            vertices[i]=transform(geometry.Vertices[i].Position,VertexElevationRaw[i]);
+            if(vertices[i]!=VertexElevationRaw[i])
+                foreach(var id in topology.Vertices[i].IncidentCellIds)dirtyTiles[I(id.Value)]=true;
+        }
+        var boundaries=Boundaries.ToArray();
+        for(int i=0;i<boundaries.Length;i++)
+        {
+            var e=topology.Edges[i];var old=Boundaries[i];
+            int a=I(e.IncidentCellIds[0].Value),b=I(e.IncidentCellIds[1].Value);
+            int v=I(e.IncidentVertexIds[0].Value),w=I(e.IncidentVertexIds[1].Value);
+            var p=geometry.Vertices[v].Position;var q=geometry.Vertices[w].Position;
+            long left=transform(Blend(p,q,0.25),old.Quarter.HeightRaw);
+            long mid=transform(new(p.X+q.X,p.Y+q.Y,p.Z+q.Z),old.Midpoint.HeightRaw);
+            long right=transform(Blend(p,q,0.75),old.ThreeQuarter.HeightRaw);
+            bool changedSamples=left!=old.Quarter.HeightRaw||mid!=old.Midpoint.HeightRaw||
+                right!=old.ThreeQuarter.HeightRaw||vertices[v]!=VertexElevationRaw[v]||vertices[w]!=VertexElevationRaw[w];
+            if(changedSamples)dirtyTiles[a]=dirtyTiles[b]=true;
+            if(!changedSamples&&centers[a]==old.FirstCenterRaw&&centers[b]==old.SecondCenterRaw)continue;
+            Crossing At(Crossing original,long h)=>new(h,original.FirstLegRadians,original.SecondLegRadians,
+                h-centers[a],centers[b]-h);
+            long min=Math.Min(Math.Min(vertices[v],vertices[w]),Math.Min(mid,Math.Min(left,right)));
+            long max=Math.Max(Math.Max(vertices[v],vertices[w]),Math.Max(mid,Math.Max(left,right)));
+            boundaries[i]=new(e.Id,e.IncidentCellIds[0],e.IncidentCellIds[1],centers[a],centers[b],min,max,
+                At(old.Quarter,left),At(old.Midpoint,mid),At(old.ThreeQuarter,right));
+        }
+        var tiles=Tiles.ToArray();
+        for(int i=0;i<tiles.Length;i++)
+        {
+            if(!dirtyTiles[i])continue;
+            var c=topology.Cells[i];var center=geometry.Cells[i].Center;long height=centers[i];
+            long min=height,max=height;double sum=0,maximum=0;int count=0;
+            void Observe(SphericalPoint3 p,long h)
+            {
+                double distance=Angle(center,p);
+                if(distance<=0)throw new InvalidOperationException("Degenerate radial relief sample.");
+                double gradient=Math.Abs(h-height)/distance;
+                sum+=gradient;maximum=Math.Max(maximum,gradient);count++;
+                min=Math.Min(min,h);max=Math.Max(max,h);
+            }
+            foreach(var v in c.IncidentVertexIds)
+                Observe(geometry.Vertices[I(v.Value)].Position,vertices[I(v.Value)]);
+            foreach(var edgeId in c.IncidentEdgeIds)
+            {
+                var e=topology.Edges[I(edgeId.Value)];var row=boundaries[I(edgeId.Value)];
+                var p=geometry.Vertices[I(e.IncidentVertexIds[0].Value)].Position;
+                var q=geometry.Vertices[I(e.IncidentVertexIds[1].Value)].Position;
+                Observe(Blend(p,q,0.25),row.Quarter.HeightRaw);
+                Observe(new(p.X+q.X,p.Y+q.Y,p.Z+q.Z),row.Midpoint.HeightRaw);
+                Observe(Blend(p,q,0.75),row.ThreeQuarter.HeightRaw);
+            }
+            tiles[i]=new(c.Id,height,min,max,sum/count,maximum);
+        }
+        return new(tiles,boundaries,Array.AsReadOnly(vertices),cuts);
+    }
 }
