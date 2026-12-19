@@ -62,6 +62,13 @@ public sealed class SuefLakeHydrologyAuditTests
                 "first_gap=none gap_flow=na gap_mouth=na gap_branch=na";
             Console.WriteLine(FormattableString.Invariant($"GA_WORLDGEN_HYDRO_AUDIT seed=123456789 tile={a.SelectedTile.Value} component_tiles={a.ComponentTiles} component_basins={a.ComponentBasins} basin={a.Equilibrium.Basin.Value} basin_tiles={a.BasinLakeTiles} supply={b.SupplyRaw} local={a.LocalSupplyRaw} imported={a.ImportedSupplyRaw} loss={b.LossRaw} partial_loss={a.LossOutsideMappedLakeRaw} outlet={b.OutletRaw} area_micro={b.AreaMicro} depth={a.MeanDepthRaw:F1} level={b.LevelSumRaw}/{a.Equilibrium.SpillLevelSumRaw} coast_connected={a.CanonicalOceanConnection} outlet_edge={a.Equilibrium.OutletEdge.Value} outlet_visible={a.OutletPath[0].Materialized} {gapDetails} coast_receipt={a.CoastalReceiptRaw}"));
         }
+        var largest=reports.Where(r=>r.HydraulicCandidate.HasValue)
+            .OrderByDescending(r=>r.Equilibrium.Balance.SupplyRaw).First();
+        var expansionTile=lakeTiles.First(g=>g.Previous.Tile.FineStrategicCellId==largest.SelectedTile).Previous.Tile;
+        Assert.Throws<ArgumentException>(()=>game.Player.ReviewLakeHydrology(normal,expansionTile,includeExpansion:true));
+        var expansionReport=Assert.IsType<SuefLakeAuditReading>(game.Player.ReviewLakeHydrology(review,expansionTile,includeExpansion:true));
+        Assert.NotNull(expansionReport.ConnectedExpansion);
+        Assert.Null(largest.ConnectedExpansion);
         var after=game.Player.CaptureContinuation();
         Assert.Equal(before.OpeningHash,after.OpeningHash);
         Assert.Equal(normal.Tiles.Select(t=>t.State.Tile),game.Player.Map(1_000_000L).Tiles.Select(t=>t.State.Tile));
