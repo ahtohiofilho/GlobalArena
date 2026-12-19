@@ -875,7 +875,22 @@ public partial class SuefLab : Control
         footer.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudOperationalCardSurface());
         root.AddChild(footer);
         _status=new Label {Text="SUEF QA | Drag / wheel: navigate. G then right-click: move."};
-        GaVisualFoundation.StyleHudFeedback(_status); footer.AddChild(_status);
+        GaVisualFoundation.StyleHudFeedback(_status);
+        var feedback=new HBoxContainer();
+        footer.AddChild(feedback);
+        _status.SizeFlagsHorizontal=SizeFlags.ExpandFill;
+        feedback.AddChild(_status);
+        if(MilitaryPreview)
+        {
+            _lakeReviewButton=new Button {Text="Lake hydrology",Visible=false,FocusMode=FocusModeEnum.None};
+            GaVisualFoundation.StyleHudAction(_lakeReviewButton);
+            _lakeReviewButton.Pressed+=OpenHydrologyAudit;
+            feedback.AddChild(_lakeReviewButton);
+            _lakeOverlayButton=new Button {Text="Compare lake",Visible=false,FocusMode=FocusModeEnum.None};
+            GaVisualFoundation.StyleHudAction(_lakeOverlayButton);
+            _lakeOverlayButton.Pressed+=ToggleLakeExpansion;
+            feedback.AddChild(_lakeOverlayButton);
+        }
     }
 
     private static TextureRect Portrait()=>new()
@@ -2393,6 +2408,7 @@ public partial class SuefLab : Control
                         if(_geographyReview)
                         {
                             ClearLakeExpansion();_reviewHydroTile=hit.Tile.State.Tile;
+                            RefreshLakeReviewButtons();
                             _status.Text=$"GEOGRAPHY REVIEW | {hit.Tile.State.Terrain} | tile {hit.Tile.State.Tile.FineStrategicCellId.Value} | F10 hydrology | F8 player view";
                             if(_atlas)RecenterAt(click.Position);
                             RequestMapRedraw();_canvas.AcceptEvent();return;
