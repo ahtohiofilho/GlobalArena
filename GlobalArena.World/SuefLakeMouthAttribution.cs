@@ -12,32 +12,7 @@ public static class SuefLakeMouthAttribution
         ArgumentNullException.ThrowIfNull(topology);
         ArgumentNullException.ThrowIfNull(geometry);
         ArgumentNullException.ThrowIfNull(edges);
-        int I(ulong id)=>checked((int)id-1);
-        // Match the existing edge-connected retained-water components, not
-        // basin labels or the original ocean. Corner contact is not a merge.
-        var water=geometry.Geometry.Where(g=>SuefRetentionTopologyAudit.IsLake(g.RefinedTerrain))
-            .Select(g=>g.Previous.Tile.FineStrategicCellId).ToHashSet();
-        var component=new Dictionary<StrategicCellId,StrategicCellId>();
-        foreach(var lake in geometry.Lakes)
-        {
-            var ready=new Queue<StrategicCellId>();
-            if(!water.Contains(lake.Id)||!component.TryAdd(lake.Id,lake.Id))
-                throw new InvalidOperationException("Invalid retained lake component.");
-            ready.Enqueue(lake.Id);
-            while(ready.TryDequeue(out var at))
-                foreach(var next in topology.Cells[I(at.Value)].AdjacentCellIds)
-                    if(water.Contains(next)&&component.TryAdd(next,lake.Id))ready.Enqueue(next);
-        }
-        if(component.Count!=water.Count)throw new InvalidOperationException("Incomplete retained lake membership.");
-        // Exclude ambiguous corner contacts and coastal lake components.
-        // The old DAG attribution remains the fallback for such reaches.
-        var coastal=geometry.Lakes.Where(l=>l.TouchesOriginalWater).Select(l=>l.Id).ToHashSet();
-        var vertexLake=new Dictionary<StrategicVertexId,StrategicCellId>();
-        foreach(var v in topology.Vertices)
-        {
-            var lakes=v.IncidentCellIds.Where(component.ContainsKey).Select(c=>component[c]).Distinct().ToArray();
-            if(lakes.Length==1&&!coastal.Contains(lakes[0]))vertexLake.Add(v.Id,lakes[0]);
-        }
+        var vertexLake=UnambiguousLakeVertices(topology,geometry);
         var incoming=edges.ToLookup(e=>e.Residual.To);
         var result=new Dictionary<StrategicEdgeId,SuefLakeMouthConnection>();
         // Work backwards from actual outlets. Traverse only shore or
@@ -70,4 +45,40 @@ public static class SuefLakeMouthAttribution
         }
         return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicEdgeId,SuefLakeMouthConnection>(result);
     }
+
+    // Only unambiguous, single-basin inland components qualify for
+    // same-water-level return suppression. The legacy policy retains
+    // its wider component membership via the default parameter.
+    internal static Dictionary<StrategicVertexId,StrategicCellId> UnambiguousLakeVertices(
+        StrategicTopology topology,SuefRetentionTopologyAudit geometry,bool singleBasinOnly=false)
+    {
+        int I(ulong id)=>checked((int)id-1);
+        // Match the existing edge-connected retained-water components, not
+        // basin labels or the original ocean. Corner contact is not a merge.
+        var water=geometry.Geometry.Where(g=>SuefRetentionTopologyAudit.IsLake(g.RefinedTerrain))
+            .Select(g=>g.Previous.Tile.FineStrategicCellId).ToHashSet();
+        var component=new Dictionary<StrategicCellId,StrategicCellId>();
+        foreach(var lake in geometry.Lakes)
+        {
+            var ready=new Queue<StrategicCellId>();
+            if(!water.Contains(lake.Id)||!component.TryAdd(lake.Id,lake.Id))
+                throw new InvalidOperationException("Invalid retained lake component.");
+            ready.Enqueue(lake.Id);
+            while(ready.TryDequeue(out var at))
+                foreach(var next in topology.Cells[I(at.Value)].AdjacentCellIds)
+                    if(water.Contains(next)&&component.TryAdd(next,lake.Id))ready.Enqueue(next);
+        }
+        if(component.Count!=water.Count)throw new InvalidOperationException("Incomplete retained lake membership.");
+        // Exclude ambiguous corner contacts and coastal lake components.
+        // The old DAG attribution remains the fallback for such reaches.
+        var coastal=geometry.Lakes.Where(l=>l.TouchesOriginalWater||(singleBasinOnly&&l.BasinCount!=1)).Select(l=>l.Id).ToHashSet();
+        var vertexLake=new Dictionary<StrategicVertexId,StrategicCellId>();
+        foreach(var v in topology.Vertices)
+        {
+            var lakes=v.IncidentCellIds.Where(component.ContainsKey).Select(c=>component[c]).Distinct().ToArray();
+            if(lakes.Length==1&&!coastal.Contains(lakes[0]))vertexLake.Add(v.Id,lakes[0]);
+        }
+        return vertexLake;
+    }
+
 }
