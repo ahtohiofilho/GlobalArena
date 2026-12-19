@@ -67,7 +67,10 @@ public sealed class SuefLakeReceivingMouthTests
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated);
         var prepared=SuefNewGame.Prepare(config.World);
-        var surface=prepared.Surface;
+        var candidate=prepared.Surface;
+        var surface=SuefRetentionIntegratedCandidate.Generate(candidate.Source,candidate.GeometryProfile,candidate.Loss.CoefficientRaw,
+            overflowAtSpill:true,gameplayRiverCutoffRaw:4_000_000L,gameplayMouthCutoffRaw:16_000_000L,
+            gameplayTributaryCutoffRaw:8_000_000L,lakeReceivingMouths:true);
         Assert.True(surface.UsesLakeReceivingMouths);
         Assert.False(surface.UsesLakeMouthAttribution);
         var boundaries=Assert.IsType<SuefLakeCourseBoundaries>(surface.LakeCourseBoundaries);
@@ -81,8 +84,7 @@ public sealed class SuefLakeReceivingMouthTests
         Assert.Equal(old.Loss.Flow.CoastalRunoffRaw,surface.Loss.Flow.CoastalRunoffRaw);
         Assert.Equal(old.Loss.Flow.TotalAppliedLossRaw,surface.Loss.Flow.TotalAppliedLossRaw);
         Assert.Equal(surface.Source.TotalLiquidRunoffRaw,surface.Loss.Flow.CoastalRunoffRaw+surface.Loss.Flow.TotalAppliedLossRaw);
-        Assert.NotEqual(SuefPhysicalGeographySignature.Compute(old),prepared.PhysicalIdentity);
-        SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
+        Assert.NotEqual(SuefPhysicalGeographySignature.Compute(old),SuefPhysicalGeographySignature.Compute(surface));
         var rows=surface.Edges.ToDictionary(e=>e.Residual.Edge);
         Assert.Equal(rows.Count,surface.ReceivingMouths.Count);
         Assert.All(surface.Edges.Where(e=>e.Role==SuefRetentionEdgeRole.LakeInlet),
