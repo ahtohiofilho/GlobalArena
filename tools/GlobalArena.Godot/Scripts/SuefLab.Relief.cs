@@ -292,10 +292,10 @@ public partial class SuefLab
             // No hidden tile query or generation work in the renderer.
             if(_reviewGeography&&continuous&&(!ReferenceEquals(source,_source)||_reviewPhysicalHeights is null))
                 _reviewPhysicalHeights=source.PhysicalVertices.Where(v=>v.RelativeElevationRaw.HasValue)
-                    .ToDictionary(v=>v.Id,v=>Math.Max(0L,v.RelativeElevationRaw!.Value)/1_000_000f);
+                    .ToDictionary(v=>v.Id,v=>(source.UsesConnectedOcean?v.RelativeElevationRaw!.Value:Math.Max(0L,v.RelativeElevationRaw!.Value))/1_000_000f);
             if(!_reviewGeography||!continuous)_reviewPhysicalHeights=null;
             var physicalHeights=continuous?(_reviewPhysicalHeights??source.PhysicalVertices.Where(v=>needed.Contains(v.Id)&&v.RelativeElevationRaw.HasValue)
-                .ToDictionary(v=>v.Id,v=>Math.Max(0L,v.RelativeElevationRaw!.Value)/1_000_000f)):null;
+                .ToDictionary(v=>v.Id,v=>(source.UsesConnectedOcean?v.RelativeElevationRaw!.Value:Math.Max(0L,v.RelativeElevationRaw!.Value))/1_000_000f)):null;
             var colors=new Dictionary<(StrategicVertexId,bool,bool,bool),Color>();
             foreach(var id in needed)
             {
@@ -325,7 +325,7 @@ public partial class SuefLab
             foreach(var row in local)
             {
                 var t=row.Tile.State;
-                float centerHeight=Water(t.Terrain)?(float)((row.Tile.RelativeWaterLevelRaw??0.0)/1_000_000.0):row.Tile.RelativeElevationRaw is long raw?Math.Max(0L,raw)/1_000_000f:Height(t.Terrain);
+                float centerHeight=Water(t.Terrain)?(float)((row.Tile.RelativeWaterLevelRaw??0.0)/1_000_000.0):row.Tile.RelativeElevationRaw is long raw?(source.UsesConnectedOcean?raw:Math.Max(0L,raw))/1_000_000f:Height(t.Terrain);
                 var top=Position(row.Center,centerHeight);
                 var textureTop=V(row.Tile.Center)*textureScale;
                 var tint=ReliefTileColor(row.Tile);
