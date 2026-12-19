@@ -34,7 +34,7 @@ public partial class SuefLab
     {
         if(!MilitaryPreview)return;
         _geographyReview=!_geographyReview;
-        _reviewHydroTile=null;ClearLakeExpansion();
+        _reviewHydroTile=null;ClearLakeExpansion();RefreshLakeReviewButtons();
         _dragging=false;_dragMoved=false;_hoverTile=null;_moveArmed=false;_militaryMoveArmed=false;
         // Prevent panel controls from changing worker/selection while
         // inspecting unknown geography. Existing drafts are preserved.
@@ -43,7 +43,7 @@ public partial class SuefLab
         _militaryOpen.Disabled=_geographyReview;
         RefreshReviewReadout();RequestMapRedraw();
         _status.Text=_geographyReview?
-            "GEOGRAPHY REVIEW — full terrain and rivers; F8 returns to gameplay. Click lake, F10: hydrology. M/V/H/P/B, drag and zoom available.":
+            "GEOGRAPHY REVIEW — full terrain and rivers; F8 returns to gameplay. Click lake, then Lake hydrology (or F10). M/V/H/P/B, drag and zoom available.":
             "Player view restored. All knowledge and pending orders preserved.";
     }
 
