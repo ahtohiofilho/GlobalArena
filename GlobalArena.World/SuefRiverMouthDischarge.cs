@@ -4,6 +4,9 @@ namespace GlobalArena.World;
 /// residual directed drainage graph. A mouth is the last directed reach
 /// entering an original coastal terminal, not a retained lake contact or
 /// the sum of unrelated local coastal receipts. No flow redistribution.</summary>
+public readonly record struct SuefRiverReceivingMouth(StrategicEdgeId TerminalEdge,long TerminalFlowRaw,
+    long BranchFlowRaw,bool Lake);
+
 public static class SuefRiverMouthDischarge
 {
     // Follow the largest residual incoming reach at each junction as the
@@ -41,6 +44,32 @@ public static class SuefRiverMouthDischarge
         }
         if(result.Count!=edges.Count)throw new InvalidOperationException("Incomplete tributary attribution.");
         return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicEdgeId,long>(result);
+    }
+
+    // A direct lake entrance is an independent receiving mouth, even
+    // when the downstream outlet is small or absent. All entering courses
+    // use the tributary threshold; no main inlet inherits the ocean mouth.
+    public static IReadOnlyDictionary<StrategicEdgeId,SuefRiverReceivingMouth> ComputeReceivingMouths(
+        IReadOnlyList<FoundationBoundaryHydrologyEdge> edges,IEnumerable<StrategicVertexId> terminals,
+        IReadOnlySet<StrategicEdgeId> lakeInlets)
+    {
+        var incoming=edges.ToLookup(e=>e.To);
+        var result=new Dictionary<StrategicEdgeId,SuefRiverReceivingMouth>(edges.Count);
+        var pending=new Queue<(FoundationBoundaryHydrologyEdge Edge,SuefRiverReceivingMouth Mouth)>();
+        foreach(var terminal in terminals)
+            foreach(var e in incoming[terminal])
+                pending.Enqueue((e,new(e.Edge,e.FlowRaw,e.FlowRaw,false)));
+        while(pending.TryDequeue(out var row))
+        {
+            var e=row.Edge;
+            var mouth=lakeInlets.Contains(e.Edge)?new SuefRiverReceivingMouth(e.Edge,e.FlowRaw,e.FlowRaw,true):row.Mouth;
+            if(!result.TryAdd(e.Edge,mouth))throw new InvalidOperationException("Repeated receiving-mouth reach.");
+            var upstream=incoming[e.From].OrderByDescending(x=>x.FlowRaw).ThenBy(x=>x.Edge.Value).ToArray();
+            for(int i=0;i<upstream.Length;i++)
+                pending.Enqueue((upstream[i],i==0?mouth:mouth with {BranchFlowRaw=Math.Min(mouth.BranchFlowRaw,upstream[i].FlowRaw)}));
+        }
+        if(result.Count!=edges.Count)throw new InvalidOperationException("Incomplete receiving-mouth attribution.");
+        return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicEdgeId,SuefRiverReceivingMouth>(result);
     }
 
     internal static IReadOnlyDictionary<StrategicEdgeId,long> Compute(SuefConservativeFlowCandidate flow)
