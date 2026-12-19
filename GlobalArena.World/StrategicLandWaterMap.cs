@@ -15,6 +15,7 @@ public sealed class StrategicLandWaterMap
     public IReadOnlyList<StrategicLandWaterKind> Kinds =>
         _readOnlyKinds;
 
+    internal bool UsesExplicitLandMask {get;}
     public int LandCount { get; }
 
     public int WaterCount { get; }
@@ -38,6 +39,7 @@ public sealed class StrategicLandWaterMap
             new StrategicLandWaterKind[
                 elevation.Count];
 
+        UsesExplicitLandMask=landMask is not null;
         if(landMask is not null&&landMask.Count!=elevation.Count)throw new ArgumentException("Incomplete land mask.");
         var landCount =
             0;
