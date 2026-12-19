@@ -235,8 +235,8 @@ internal sealed class SuefBoundNaturalLogistics
                 // Drainage is a sparse directed network, not all physical edges.
                 // Ordinary crossings outside it have zero transverse runoff.
                 long flow=flows.GetValueOrDefault(edge.Id);
-                ulong nonChannelRate=policy.Operating.Ground(ta.TemperatureRaw,ta.MoistureRaw,
-                    tb.TemperatureRaw,tb.MoistureRaw,boundary?.MinimumSampledVariationRaw??delta,0L);
+                ulong nonChannelRate=policy.Operating.Ground(ta.TemperatureRaw,surface.EffectiveMoistureAt(a),
+                    tb.TemperatureRaw,surface.EffectiveMoistureAt(b),boundary?.MinimumSampledVariationRaw??delta,0L);
                 rate=checked(nonChannelRate+policy.Operating.Transverse(flow));
                 if(preparePhysicalEffort)_physicalGroundEffort.Add(new PhysicalTacticalEdgeId(topology.Parameters,edge.Id),
                     SuefMilitaryEnvironmentPolicy.NaturalPhysicalEffortMicro(nonChannelRate,policy.Operating.LandBaseMicro,
@@ -265,8 +265,8 @@ internal sealed class SuefBoundNaturalLogistics
                             _riverBanksByLand.Add(bank,local=new());
                         local.Add(new(new(quote,PhysicalTransportOwnershipKind.NoInfrastructure)));
                     }
-                    Bank(a,ta.TemperatureRaw,ta.MoistureRaw);
-                    Bank(b,tb.TemperatureRaw,tb.MoistureRaw);
+                    Bank(a,ta.TemperatureRaw,surface.EffectiveMoistureAt(a));
+                    Bank(b,tb.TemperatureRaw,surface.EffectiveMoistureAt(b));
                 }
             }
             else if ((sa==FoundationFineSurfaceKind.Land && sb==FoundationFineSurfaceKind.OpenWater) ||
@@ -276,7 +276,7 @@ internal sealed class SuefBoundNaturalLogistics
                 // Existing half-edge approach hypothesis, not a new shore
                 // geometry model. No transverse river penalty on transfer.
                 // Coastal access uses the same land-to-boundary sampling as river banks.
-                rate=policy.Operating.Access(land.TemperatureRaw,land.MoistureRaw,
+                rate=policy.Operating.Access(land.TemperatureRaw,surface.EffectiveMoistureAt(sa==FoundationFineSurfaceKind.Land?a:b),
                     boundary?.MinimumSampledApproachRaw(sa==FoundationFineSurfaceKind.Land?a:b)??delta/2);
                 cargo=policy.CoastCargo;
                 construction=policy.Construction.CoastBaseCostMoneyMicro;
