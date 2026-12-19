@@ -48,10 +48,16 @@ public partial class SuefLab
                 (contacts.Length==0?"None":string.Join("; ",contacts.Take(3).Select(Edge))),
             "Flow / depth / storage use internal indices, not SI units. Basin totals are not component totals. Full trace in Godot log."
         };
+        if(report.HydraulicCandidate is { } h)
+        {
+            var candidate=h.Candidate;
+            rows.Add($"Experimental finite outlet (not applied): head {(candidate.LevelSumRaw-h.OriginalLevelSumRaw)/2.0:F1} raw; area {N(candidate.AreaMicro/1_000_000.0)} tile-equivalents; outflow {M(candidate.OutletRaw)}");
+            rows.Add($"Candidate additional tiles {h.AdditionalCandidateTiles}; topology review={h.RequiresTopologyReview}; alternative boundary level {h.AlternativeSillSumRaw?.ToString()??"none"}");
+        }
         var message=string.Join("\n",rows);
         _inspector.Title="Lake hydrology (review only)";
         _inspector.DialogText=message;
-        _inspector.PopupCentered(new Vector2I(920,460));
+        _inspector.PopupCentered(new Vector2I(920,520));
         GD.Print("GA_SUEF_HYDRO_AUDIT "+message.Replace("\n"," | "));
         foreach(var contact in report.ComponentContacts)
             GD.Print($"GA_SUEF_HYDRO_CONTACT {Edge(contact)} from={contact.Residual.From.Value} to={contact.Residual.To.Value}");

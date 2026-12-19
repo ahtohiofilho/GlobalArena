@@ -10,7 +10,10 @@ public sealed record SuefLakeAuditReading(StrategicCellId SelectedTile,int Compo
     IReadOnlyList<SuefIntegratedRiverReading> ComponentContacts,
     IReadOnlyList<SuefLakeAuditReach> OutletPath,
     StrategicVertexId CoastalTerminal,long CoastalReceiptRaw,
-    bool? CanonicalOceanConnection,SuefOutletIncision? OriginalOutletIncision);
+    bool? CanonicalOceanConnection,SuefOutletIncision? OriginalOutletIncision)
+{
+    public SuefLakeHydraulicReading? HydraulicCandidate {get;init;}
+}
 
 public readonly record struct SuefLakeAuditReach(SuefIntegratedRiverReading Reading,bool Materialized,
     long ReceivingMouthRaw,long RequiredMouthRaw,long BranchMouthRaw,bool SameLakeReturn);
@@ -66,9 +69,10 @@ public static class SuefLakeHydrologyAudit
         SuefOutletIncision? cut=cuts?.Where(c=>c.Edge==basin.OutletEdge).Select(c=>(SuefOutletIncision?)c).FirstOrDefault();
         var b=balance.Balance;
         double meanDepth=b.AreaMicro==0?0.0:b.StorageSumRaw*500_000.0/b.AreaMicro;
+        var hydraulic=SuefLakeHydraulicCandidate.Evaluate(surface,basinId).Select(r=>(SuefLakeHydraulicReading?)r).SingleOrDefault();
         return new(tile,component.Count,component.Select(id=>lakeRows[id].Previous.Basin).Distinct().Count(),
             basinTiles.Count,balance,local,imported,visibleLoss,b.LossRaw-visibleLoss,meanDepth,
             Array.AsReadOnly(imports),Array.AsReadOnly(contacts),path.AsReadOnly(),terminal.Vertex,terminal.RemainingRaw,
-            surface.LakeOceanConnection is { } connection?connection.ConnectedLakes.Contains(component.OrderBy(id=>id.Value).First()):null,cut);
+            surface.LakeOceanConnection is { } connection?connection.ConnectedLakes.Contains(component.OrderBy(id=>id.Value).First()):null,cut){HydraulicCandidate=hydraulic};
     }
 }
