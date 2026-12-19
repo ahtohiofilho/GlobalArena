@@ -17,10 +17,12 @@ public sealed class SuefFineTerrainCandidate
     public IReadOnlyList<Tile> Tiles { get; }
     public FoundationVolcanicProjection? Volcanism { get; }
     public bool CalibratedRelief { get; }
+    public bool UsesConnectedOcean { get; }
 
     private SuefFineTerrainCandidate(StrategicTopology physicalTopology,
-        ulong seed, long seaLevelRaw, Tile[] tiles,FoundationVolcanicProjection? volcanism,bool calibratedRelief=false)
+        ulong seed, long seaLevelRaw, Tile[] tiles,FoundationVolcanicProjection? volcanism,bool calibratedRelief=false,bool usesConnectedOcean=false)
     {
+        UsesConnectedOcean=usesConnectedOcean;
         PhysicalTopology = physicalTopology;
         Seed = seed;
         SeaLevelRaw = seaLevelRaw;
@@ -64,6 +66,30 @@ public sealed class SuefFineTerrainCandidate
         var temperature=ExperimentalIceTemperatureComposer.Generate(geometry,elevation,moisture,extendedElevation,
             calibratedRelief?(seaLevelRaw??original.SeaLevelRaw):null);
         return FromFields(original.PhysicalTopology,original.Seed,seaLevelRaw??original.SeaLevelRaw,elevation,moisture,temperature,volcanism,calibratedRelief);
+    }
+
+    internal SuefFineTerrainCandidate WithConnectedOcean()
+    {
+        var ocean=SuefOceanConnectivity.Read(PhysicalTopology,Tiles.Select(t=>t.ElevationRaw).ToArray(),SeaLevelRaw);
+        if(ocean.OceanTiles.Count==0)throw new InvalidOperationException("Connected ocean experiment requires water.");
+        var thresholds=ExperimentalPlanetMoistureQuartiles.Calculate(Tiles.Select(t=>t.MoistureRaw).ToArray());
+        int I(StrategicCellId id)=>checked((int)id.Value-1);
+        var tiles=Tiles.Select(t=>{
+            var id=t.Id.FineStrategicCellId;
+            if(ocean.OceanTiles.Contains(id))return t;
+            long low=t.ElevationRaw,high=low;
+            foreach(var next in PhysicalTopology.Cells[I(id)].AdjacentCellIds)
+            {
+                if(ocean.OceanTiles.Contains(next))continue;
+                long h=Tiles[I(next)].ElevationRaw;
+                low=Math.Min(low,h);high=Math.Max(high,h);
+            }
+            long relief=high-low;
+            var terrain=SuefTerrainClassifier.Classify(Math.Max(1L,t.ElevationRaw-SeaLevelRaw),relief,t.TemperatureRaw,
+                ExperimentalPlanetMoistureQuartiles.Classify(t.MoistureRaw,thresholds));
+            return t with {ReliefRaw=relief,TerrainCandidate=terrain,SurfaceCandidate=FoundationFineSurfaceKind.Land};
+        }).ToArray();
+        return new(PhysicalTopology,Seed,SeaLevelRaw,tiles,Volcanism,CalibratedRelief,true);
     }
 
     private static SuefFineTerrainCandidate FromFields(StrategicTopology physical,ulong seed,long seaLevel,

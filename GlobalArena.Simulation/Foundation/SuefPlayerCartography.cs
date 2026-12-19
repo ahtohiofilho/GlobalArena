@@ -80,6 +80,7 @@ internal sealed record SuefPlayerMap(ulong Turn,GoldbergParameters Physical,
 {
     internal bool GeographyReview {get;init;}
     internal bool CalibratedRelief {get;init;}
+    internal bool UsesConnectedOcean {get;init;}
     internal IReadOnlyList<SuefMapProductiveAsset> ProductiveAssets { get; init; }=Array.Empty<SuefMapProductiveAsset>();
     internal IReadOnlyList<SuefMapEdgeAsset> EdgeAssets { get; init; }=Array.Empty<SuefMapEdgeAsset>();
     internal IReadOnlyList<SuefMapIndustrialAsset> IndustrialAssets {get;init;}=Array.Empty<SuefMapIndustrialAsset>();
@@ -332,7 +333,7 @@ internal sealed class SuefPlayerCartography
         return new(snapshot.Turn,topology.Parameters,_geography.RegionalTopology.Parameters,
             Array.AsReadOnly(tiles),Array.AsReadOnly(tiles.SelectMany(t=>t.Boundary).Distinct().OrderBy(id=>id.Value).Select(PhysicalVertex).ToArray()),
             Array.AsReadOnly(regions),Vertices(coarse,regions.SelectMany(r=>r.Boundary)),
-            Array.AsReadOnly(rivers)) {CalibratedRelief=_geography.Surface.Source.World.CalibratedRelief,ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly(),
+            Array.AsReadOnly(rivers)) {CalibratedRelief=_geography.Surface.Source.World.CalibratedRelief,UsesConnectedOcean=_geography.Surface.Source.World.UsesConnectedOcean,ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly(),
                 IndustrialAssets=Array.AsReadOnly(industry),Generators=Array.AsReadOnly(generators),ElectricalLines=Array.AsReadOnly(lines),
                 MilitaryUnits=SuefMilitaryFigures.Project(snapshot.Owner,snapshot.OwnMilitaryFigures,snapshot.DetectedMilitaryUnits,
                     snapshot.Tiles.Select(t=>t.Tile).ToHashSet()),

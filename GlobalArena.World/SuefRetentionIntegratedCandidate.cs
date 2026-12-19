@@ -92,7 +92,7 @@ public sealed class SuefRetentionIntegratedCandidate
             {
                 var id=t.Id.FineStrategicCellId;
                 if(changed.ContainsKey(id)||t.SurfaceCandidate!=FoundationFineSurfaceKind.Land)continue;
-                var revised=SuefTerrainClassifier.Classify(t.ElevationRaw-source.World.SeaLevelRaw,t.ReliefRaw,t.TemperatureRaw,
+                var revised=SuefTerrainClassifier.Classify(Math.Max(1L,t.ElevationRaw-source.World.SeaLevelRaw),t.ReliefRaw,t.TemperatureRaw,
                     ExperimentalPlanetMoistureQuartiles.Classify(moisture[checked((int)id.Value-1)],thresholds));
                 if(revised!=t.TerrainCandidate)changed.Add(id,revised);
             }

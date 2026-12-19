@@ -222,7 +222,7 @@ internal sealed class SuefPrimaryProduction
             return (commodity,FoundationLandClimateResponse.LimitForestryOutput(
                 References.WoodYieldMicro,tile.TemperatureRaw,_geography.Surface.EffectiveMoistureAt(node.FineStrategicCellId)));
         long span=_maxElevation-world.SeaLevelRaw;
-        int altitude=span<=0L?0:checked((int)((tile.ElevationRaw-world.SeaLevelRaw)*FoundationLandClimateResponse.Scale/span));
+        int altitude=span<=0L?0:checked((int)(Math.Max(0L,tile.ElevationRaw-world.SeaLevelRaw)*FoundationLandClimateResponse.Scale/span));
         return (commodity,FoundationLandClimateResponse.LimitStoneOutput(
             References.StoneYieldMicro,altitude,_projection.GetSlope(i),tile.TemperatureRaw));
     }

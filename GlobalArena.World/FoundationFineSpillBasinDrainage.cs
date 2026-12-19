@@ -99,12 +99,19 @@ public sealed class FoundationFineSpillBasinDrainage
             // centers. Sea-connected flats already have an acyclic shore
             // path and cannot inundate any above-sea cell center. Keep
             // that path, rather than invent a positive inland spill level.
-            if (sampledSills is not null && level <= checked(2L * landWater.SeaLevel.RawValue)) continue;
+            bool atSea=sampledSills is not null&&level<=checked(2L*landWater.SeaLevel.RawValue);
+            // With an explicit connected-ocean mask, below-datum inland
+            // land can retain water even at the reference sea level.
+            // Such a component can discharge to a same-level coastal root.
+            if(atSea&&(!landWater.UsesExplicitLandMask||
+                !members.SelectMany(i=>topology.Vertices[i].IncidentCellIds).Any(c=>
+                    landWater.GetKind(C(c))==StrategicLandWaterKind.Land&&
+                    elevation.GetRawValue(C(c))<landWater.SeaLevel.RawValue)))continue;
             if (!members.Any(i => by[i].RetentionPotentialSumRaw > 0L)) continue;
             var memberSet = members.ToHashSet();
             var exits = members.SelectMany(i => neighbors[i]
                 .Where(l => !memberSet.Contains(l.To) && by.TryGetValue(l.To, out var t) &&
-                    t.SpillLevelSumRaw < level && l.Sill <= level)
+                    (t.SpillLevelSumRaw < level || atSea&&t.Downstream is null&&t.SpillLevelSumRaw==level) && l.Sill <= level)
                 .Select(l => (From: i, l.To, l.Edge, l.Sill)))
                 .OrderBy(l => l.Sill).ThenBy(l => by[l.To].SpillLevelSumRaw)
                 .ThenBy(l => l.Edge).ThenBy(l => l.From).ToArray();

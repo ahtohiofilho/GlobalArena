@@ -86,7 +86,8 @@ public sealed class SuefEdgeDrainageCandidate
         ArgumentNullException.ThrowIfNull(world);
         var graph = new StrategicSurfaceGraph(world.PhysicalTopology);
         var elevation = new StrategicScalarField(graph, world.Tiles.Select(t => t.ElevationRaw).ToArray());
-        var landWater = new StrategicLandWaterMap(elevation, new StrategicSeaLevel(world.SeaLevelRaw));
+        var landWater = new StrategicLandWaterMap(elevation, new StrategicSeaLevel(world.SeaLevelRaw),
+            world.UsesConnectedOcean?world.Tiles.Select(t=>t.SurfaceCandidate==FoundationFineSurfaceKind.Land).ToArray():null);
         var liquid = world.Tiles.Select(t => t.SurfaceCandidate == FoundationFineSurfaceKind.Land
             ? FoundationThermalRunoff.LiquidRaw(t.MoistureRaw, t.TemperatureRaw,
                 thermalProfile)
