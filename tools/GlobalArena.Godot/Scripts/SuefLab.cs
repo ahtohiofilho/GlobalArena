@@ -135,6 +135,7 @@ public partial class SuefLab : Control
                     "DenseMicroReliefMountainRidges" => SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMountainRidges,
                     "DenseMicroReliefVolcanic" => SuefHistoricalTerrainAudit.Mode.DenseMicroReliefVolcanic,
                     "DenseMicroReliefCalibrated" => SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated,
+                    "DenseMicroReliefEquilibrium" => SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium,
                     _ => throw new InvalidOperationException("Unknown geography comparison.")
                 };
                 BeginSession(SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuous,comparison).Start().Player);
