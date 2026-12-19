@@ -53,8 +53,14 @@ public sealed class SuefLakeHydrologyAuditTests
             .OrderByDescending(a=>a.Equilibrium.Balance.SupplyRaw).Take(12))
         {
             var b=a.Equilibrium.Balance;
-            var gap=a.OutletPath.FirstOrDefault(r=>r.Reading.IsRiver&&!r.Materialized);
-            Console.WriteLine(FormattableString.Invariant($"GA_WORLDGEN_HYDRO_AUDIT seed=123456789 tile={a.SelectedTile.Value} component_tiles={a.ComponentTiles} component_basins={a.ComponentBasins} basin={a.Equilibrium.Basin.Value} basin_tiles={a.BasinLakeTiles} supply={b.SupplyRaw} local={a.LocalSupplyRaw} imported={a.ImportedSupplyRaw} loss={b.LossRaw} partial_loss={a.LossOutsideMappedLakeRaw} outlet={b.OutletRaw} area_micro={b.AreaMicro} depth={a.MeanDepthRaw:F1} level={b.LevelSumRaw}/{a.Equilibrium.SpillLevelSumRaw} coast_connected={a.CanonicalOceanConnection} outlet_edge={a.Equilibrium.OutletEdge.Value} outlet_visible={a.OutletPath[0].Materialized} first_gap={gap.Reading.Residual.Edge.Value} gap_flow={gap.Reading.Residual.FlowRaw} gap_mouth={gap.ReceivingMouthRaw}/{gap.RequiredMouthRaw} gap_branch={gap.BranchMouthRaw} coast_receipt={a.CoastalReceiptRaw}"));
+            // A fully materialized dry outlet path is a valid witness.
+            // Never read Value from the default (invalid) edge identity.
+            SuefLakeAuditReach? gap=a.OutletPath.Where(r=>r.Reading.IsRiver&&!r.Materialized)
+                .Select(r=>(SuefLakeAuditReach?)r).FirstOrDefault();
+            string gapDetails=gap is { } g?
+                FormattableString.Invariant($"first_gap={g.Reading.Residual.Edge.Value} gap_flow={g.Reading.Residual.FlowRaw} gap_mouth={g.ReceivingMouthRaw}/{g.RequiredMouthRaw} gap_branch={g.BranchMouthRaw}"):
+                "first_gap=none gap_flow=na gap_mouth=na gap_branch=na";
+            Console.WriteLine(FormattableString.Invariant($"GA_WORLDGEN_HYDRO_AUDIT seed=123456789 tile={a.SelectedTile.Value} component_tiles={a.ComponentTiles} component_basins={a.ComponentBasins} basin={a.Equilibrium.Basin.Value} basin_tiles={a.BasinLakeTiles} supply={b.SupplyRaw} local={a.LocalSupplyRaw} imported={a.ImportedSupplyRaw} loss={b.LossRaw} partial_loss={a.LossOutsideMappedLakeRaw} outlet={b.OutletRaw} area_micro={b.AreaMicro} depth={a.MeanDepthRaw:F1} level={b.LevelSumRaw}/{a.Equilibrium.SpillLevelSumRaw} coast_connected={a.CanonicalOceanConnection} outlet_edge={a.Equilibrium.OutletEdge.Value} outlet_visible={a.OutletPath[0].Materialized} {gapDetails} coast_receipt={a.CoastalReceiptRaw}"));
         }
         var after=game.Player.CaptureContinuation();
         Assert.Equal(before.OpeningHash,after.OpeningHash);
