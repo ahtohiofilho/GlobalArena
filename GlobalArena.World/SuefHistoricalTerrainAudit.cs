@@ -8,7 +8,7 @@ public static class SuefHistoricalTerrainAudit
     public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains, DenseMicroReliefMountainRidges, DenseMicroReliefVolcanic, DenseMicroReliefCalibrated, DenseMicroReliefEquilibrium, DenseMicroReliefMatured, DenseMicroReliefEffectiveMoisture }
 
     public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35,
-        SuefRetentionProjectionProfile? maturationRetention=null,long? maturationLossRaw=null)
+        SuefRetentionProjectionProfile? maturationRetention=null,long? maturationLossRaw=null,bool reuseMaturationSamples=true)
     {
         ArgumentNullException.ThrowIfNull(topology);
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
@@ -94,8 +94,9 @@ public static class SuefHistoricalTerrainAudit
         if(!matured)return initial;
         var equilibrium=SuefLakeEquilibrium.Generate(initial,maturationRetention!.Value,maturationLossRaw!.Value);
         var cuts=SuefHydrographicMaturation.Plan(initial,equilibrium,geometry);
-        var eroded=SuefPhysicalReliefProjection.Sample(topology,geometry,
-            SuefHydrographicMaturation.CreateSampler(topology,geometry,FinalSample,cuts),cuts);
+        var eroded=reuseMaturationSamples?field.ApplyIncisions(topology,geometry,cuts):
+            SuefPhysicalReliefProjection.Sample(topology,geometry,
+                SuefHydrographicMaturation.CreateSampler(topology,geometry,FinalSample,cuts),cuts);
         var erodedWorld=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,
             eroded.Tiles.Select(t=>t.CenterRaw).ToArray(),sea,extendedElevation:true,
             volcanism:projection,calibratedRelief:true);

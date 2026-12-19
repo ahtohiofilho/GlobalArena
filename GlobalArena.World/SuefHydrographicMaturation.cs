@@ -80,6 +80,14 @@ public static class SuefHydrographicMaturation
         StrategicSphericalGeometry geometry,Func<SphericalPoint3,long> original,
         IReadOnlyList<SuefOutletIncision> cuts)
     {
+        var transform=CreateHeightTransform(topology,geometry,cuts);
+        return p=>transform(p,original(p));
+    }
+
+    // Same notch math, independently of the source of the height sample.
+    internal static Func<SphericalPoint3,long,long> CreateHeightTransform(StrategicTopology topology,
+        StrategicSphericalGeometry geometry,IReadOnlyList<SuefOutletIncision> cuts)
+    {
         int I(ulong id)=>checked((int)id-1);
         static double D2(SphericalPoint3 a,SphericalPoint3 b)
             =>(a.X-b.X)*(a.X-b.X)+(a.Y-b.Y)*(a.Y-b.Y)+(a.Z-b.Z)*(a.Z-b.Z);
@@ -91,8 +99,8 @@ public static class SuefHydrographicMaturation
             double inner=Math.Max(D2(mid,p),D2(mid,q))*1.000001;
             return (Cut:c,Mid:mid,Inner:inner,Outer:inner*2.25);
         }).ToArray();
-        return p=>{
-            long h=original(p),lower=0;
+        return (p,h)=>{
+            long lower=0;
             foreach(var n in notches)
             {
                 if(h<=n.Cut.BaseRaw)continue;
