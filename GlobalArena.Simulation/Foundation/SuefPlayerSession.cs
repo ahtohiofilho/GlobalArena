@@ -447,6 +447,18 @@ internal sealed class SuefPlayerSession
         return _cartography.ReviewGeography(normal,riverCutoffRaw);
     }
 
+    // Explicit full-geography review only. Do not expose basin totals
+    // through the ordinary owner-scoped terrain inspector.
+    internal SuefLakeAuditReading? ReviewLakeHydrology(SuefPlayerMap review,PhysicalTacticalTileId tile)
+    {
+        RequireOpening();
+        if(!review.GeographyReview||review.Turn!=_opening.Revision||
+            review.Physical!=_session.CurrentProvider.Geography.Surface.Source.World.PhysicalTopology.Parameters||
+            !review.Tiles.Any(t=>t.State.Tile==tile))
+            throw new ArgumentException("Require current full-geography review and selected tile.");
+        return SuefLakeHydrologyAudit.Read(_session.CurrentProvider.Geography.Surface,tile.FineStrategicCellId);
+    }
+
     private SuefPlayerEconomicReport? _economicReport;
     internal SuefPlayerEconomicReport EconomicReport()
     {

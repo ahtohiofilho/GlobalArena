@@ -9,6 +9,7 @@ public partial class SuefLab
     // Only the explicit unsaved military preview exposes this diagnostic.
     // _map remains the normal owner projection for all decisions and UI.
     private bool _geographyReview;
+    private PhysicalTacticalTileId? _reviewHydroTile;
     private SuefPlayerMap? _reviewMap;
     private SuefPlayerMap DisplayMap=>_geographyReview?
         (_reviewMap??=_player.ReviewGeography(RiverCutoff,_map)):_map;
@@ -33,6 +34,7 @@ public partial class SuefLab
     {
         if(!MilitaryPreview)return;
         _geographyReview=!_geographyReview;
+        _reviewHydroTile=null;
         _dragging=false;_dragMoved=false;_hoverTile=null;_moveArmed=false;_militaryMoveArmed=false;
         // Prevent panel controls from changing worker/selection while
         // inspecting unknown geography. Existing drafts are preserved.
@@ -41,7 +43,7 @@ public partial class SuefLab
         _militaryOpen.Disabled=_geographyReview;
         RefreshReviewReadout();RequestMapRedraw();
         _status.Text=_geographyReview?
-            "GEOGRAPHY REVIEW — full terrain and rivers; F8 returns to gameplay. M/V/H/P/B, drag and zoom available.":
+            "GEOGRAPHY REVIEW — full terrain and rivers; F8 returns to gameplay. Click lake, F10: hydrology. M/V/H/P/B, drag and zoom available.":
             "Player view restored. All knowledge and pending orders preserved.";
     }
 
