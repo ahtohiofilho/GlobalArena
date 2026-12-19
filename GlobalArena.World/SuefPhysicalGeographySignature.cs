@@ -192,6 +192,11 @@ public static class SuefPhysicalGeographySignature
                 foreach(var cut in cuts)
                 {U(cut.Basin.Value);U(cut.System.Value);U(cut.Edge.Value);S(cut.MaturityMicro);S(cut.OutletFlowRaw);S(cut.CrestRaw);S(cut.BaseRaw);S(cut.DepthRaw);}
             }
+            if(surface.EffectiveSoilMoisture is { } moisture)
+            {
+                U(0x534F494C4D4F4932UL); // SOILMOI2
+                S(moisture.Count);foreach(long value in moisture)S(value);
+            }
             foreach(long h in shared.VertexElevationRaw)S(h);
             foreach(var e in shared.Boundaries)
             {U(e.Id.Value);S(e.MinimumSampleRaw);S(e.MaximumSampleRaw);S(e.Quarter.HeightRaw);S(e.Midpoint.HeightRaw);S(e.ThreeQuarter.HeightRaw);}

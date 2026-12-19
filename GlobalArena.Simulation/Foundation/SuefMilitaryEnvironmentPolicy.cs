@@ -66,7 +66,7 @@ internal sealed class SuefMilitaryEnvironmentPolicy
         int i=checked((int)tile.FineStrategicCellId.Value-1);
         var raw=world.Tiles[i];
         return PhysicalCoverMicro(shared.Tiles[i].ReliefRaw,
-            FoundationLandClimateResponse.ForestryFactorMicro(raw.TemperatureRaw,raw.MoistureRaw));
+            FoundationLandClimateResponse.ForestryFactorMicro(raw.TemperatureRaw,surface.EffectiveMoistureAt(tile.FineStrategicCellId)));
     }
 
     // One flat ground edge is one effort unit. Reuse the prepared

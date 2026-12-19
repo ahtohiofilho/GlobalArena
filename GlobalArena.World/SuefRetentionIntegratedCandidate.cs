@@ -28,6 +28,12 @@ public sealed class SuefRetentionIntegratedCandidate
     public SuefLakeLossCandidate Loss { get; }
     public bool OverflowAtSpill {get;}
     public SuefLakeEquilibrium? Equilibrium {get;}
+    public IReadOnlyList<long>? EffectiveSoilMoisture {get;}
+    public long EffectiveMoistureAt(StrategicCellId id)
+    {
+        int i=checked((int)id.Value-1);
+        return EffectiveSoilMoisture?[i]??Source.World.Tiles[i].MoistureRaw;
+    }
     public IReadOnlyList<SuefOverflowLakeReading> OverflowLakes {get;}
     public IReadOnlyList<SuefIntegratedRiverReading> Edges { get; }
     // Null preserves the historical positive-flow economic domain and
@@ -60,7 +66,7 @@ public sealed class SuefRetentionIntegratedCandidate
 
     private SuefRetentionIntegratedCandidate(SuefEdgeDrainageCandidate source,
         SuefRetentionProjectionProfile profile, SuefRetentionTopologyAudit geometry,
-        SuefLakeLossCandidate loss,bool overflowAtSpill,long? gameplayRiverCutoffRaw,long? gameplayMouthCutoffRaw,long? gameplayTributaryCutoffRaw,bool lakeMouthAttribution,bool lakeReceivingMouths,bool lakeOceanConnectedCutoff,SuefLakeEquilibrium? equilibrium)
+        SuefLakeLossCandidate loss,bool overflowAtSpill,long? gameplayRiverCutoffRaw,long? gameplayMouthCutoffRaw,long? gameplayTributaryCutoffRaw,bool lakeMouthAttribution,bool lakeReceivingMouths,bool lakeOceanConnectedCutoff,SuefLakeEquilibrium? equilibrium,bool effectiveSoilMoisture)
     {
         Source = source;
         GeometryProfile = profile;
@@ -73,10 +79,25 @@ public sealed class SuefRetentionIntegratedCandidate
         GameplayTributaryCutoffRaw=gameplayTributaryCutoffRaw;
         var changed = geometry.Geometry.Where(g => g.RefinedTerrain != g.Previous.OriginalTerrain)
             .ToDictionary(g => g.Previous.Tile.FineStrategicCellId, g => g.RefinedTerrain);
-        ChangedTerrain = new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId, SuefTerrainKind>(changed);
         var residual = loss.Flow.Edges.ToDictionary(e => e.Edge);
         Edges = Array.AsReadOnly(geometry.Edges.Select(e => new SuefIntegratedRiverReading(
             residual[e.Edge], Classify(e))).ToArray());
+        EffectiveSoilMoisture=effectiveSoilMoisture?SuefEffectiveSoilMoisture.Generate(source,geometry,Edges):null;
+        if(EffectiveSoilMoisture is { } moisture)
+        {
+            // Preserve original climate thresholds; do not repartition the
+            // planet into new quartiles or change physical water categories.
+            var thresholds=ExperimentalPlanetMoistureQuartiles.Calculate(source.World.Tiles.Select(t=>t.MoistureRaw).ToArray());
+            foreach(var t in source.World.Tiles)
+            {
+                var id=t.Id.FineStrategicCellId;
+                if(changed.ContainsKey(id)||t.SurfaceCandidate!=FoundationFineSurfaceKind.Land)continue;
+                var revised=SuefTerrainClassifier.Classify(t.ElevationRaw-source.World.SeaLevelRaw,t.ReliefRaw,t.TemperatureRaw,
+                    ExperimentalPlanetMoistureQuartiles.Classify(moisture[checked((int)id.Value-1)],thresholds));
+                if(revised!=t.TerrainCandidate)changed.Add(id,revised);
+            }
+        }
+        ChangedTerrain = new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId, SuefTerrainKind>(changed);
         TerminalDischargeByEdge=gameplayMouthCutoffRaw.HasValue?
             SuefRiverMouthDischarge.Compute(loss.Flow):
             new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicEdgeId,long>(new Dictionary<StrategicEdgeId,long>());
@@ -118,7 +139,7 @@ public sealed class SuefRetentionIntegratedCandidate
     }
 
     public static SuefRetentionIntegratedCandidate Generate(SuefEdgeDrainageCandidate source,
-        SuefRetentionProjectionProfile profile, long lossCoefficientRaw,bool overflowAtSpill=false,long? gameplayRiverCutoffRaw=null,long? gameplayMouthCutoffRaw=null,long? gameplayTributaryCutoffRaw=null,bool lakeMouthAttribution=false,bool lakeReceivingMouths=false,bool lakeOceanConnectedCutoff=false,bool lakeEquilibrium=false)
+        SuefRetentionProjectionProfile profile, long lossCoefficientRaw,bool overflowAtSpill=false,long? gameplayRiverCutoffRaw=null,long? gameplayMouthCutoffRaw=null,long? gameplayTributaryCutoffRaw=null,bool lakeMouthAttribution=false,bool lakeReceivingMouths=false,bool lakeOceanConnectedCutoff=false,bool lakeEquilibrium=false,bool effectiveSoilMoisture=false)
     {
         ArgumentNullException.ThrowIfNull(source);
         if(gameplayRiverCutoffRaw is <=0)throw new ArgumentOutOfRangeException(nameof(gameplayRiverCutoffRaw));
@@ -133,10 +154,11 @@ public sealed class SuefRetentionIntegratedCandidate
         if(lakeMouthAttribution&&lakeReceivingMouths)throw new ArgumentException("Select one lake mouth policy.");
         if(lakeEquilibrium&&(!overflowAtSpill||!lakeOceanConnectedCutoff))
             throw new ArgumentException("Equilibrium requires shared spill routing and ocean-dependent receiving mouths.");
+        if(effectiveSoilMoisture&&!lakeEquilibrium)throw new ArgumentException("Effective moisture requires solved retention.");
         var equilibrium=lakeEquilibrium?SuefLakeEquilibrium.Generate(source,profile,lossCoefficientRaw):null;
         var geometry=equilibrium?.Geometry??SuefRetentionTopologyAudit.Generate(source,profile,overflowAtSpill?lossCoefficientRaw:null);
         var loss=equilibrium?.Loss??SuefLakeLossCandidate.GenerateForGeometry(source,geometry,new[]{lossCoefficientRaw},overflowAtSpill).Single();
-        return new(source, profile, geometry, loss,overflowAtSpill,gameplayRiverCutoffRaw,gameplayMouthCutoffRaw,gameplayTributaryCutoffRaw,lakeMouthAttribution,lakeReceivingMouths,lakeOceanConnectedCutoff,equilibrium);
+        return new(source, profile, geometry, loss,overflowAtSpill,gameplayRiverCutoffRaw,gameplayMouthCutoffRaw,gameplayTributaryCutoffRaw,lakeMouthAttribution,lakeReceivingMouths,lakeOceanConnectedCutoff,equilibrium,effectiveSoilMoisture);
     }
 
     public static SuefRetentionEdgeRole Classify(SuefRetentionEdgeReading edge) =>
