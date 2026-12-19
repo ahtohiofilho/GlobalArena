@@ -1345,7 +1345,7 @@ public partial class SuefLab : Control
         _player=game.Game.Player;
         // UI-only state is deliberately reset, not carried across worlds.
         _navigationReady=false; _atlas=false; _dragging=false; _dragMoved=false; _moveArmed=false;
-        _playerRelief?.Invalidate();_geographyReview=false;_reviewMap=null;_reviewProjectionIndex=null;
+        _playerRelief?.Invalidate();_geographyReview=false;_reviewMap=null;_reviewProjectionIndex=null;ClearLakeExpansion();
         _tacticalZoom=1f; _atlasZoom=1f;
         _hoverTile=null; _selectedTile=null; _selected=default; _actorSelected=false; _report=null;
         Refresh();
@@ -2127,6 +2127,7 @@ public partial class SuefLab : Control
                 if(!ReliefActive)DrawTerrainGlyphs(tile);
                 DrawMineralOccurrence(tile);
             }
+            DrawLakeExpansion(tile);
             bool selected=tile.Tile.State.Tile==_selectedTile,hover=tile.Tile.State.Tile==_hoverTile;
             if((batch is null&&!_atlas&&!ReliefActive)||selected||hover)
             {
@@ -2391,7 +2392,7 @@ public partial class SuefLab : Control
                         // Unknown terrain is available for navigation only.
                         if(_geographyReview)
                         {
-                            _reviewHydroTile=hit.Tile.State.Tile;
+                            ClearLakeExpansion();_reviewHydroTile=hit.Tile.State.Tile;
                             _status.Text=$"GEOGRAPHY REVIEW | {hit.Tile.State.Terrain} | tile {hit.Tile.State.Tile.FineStrategicCellId.Value} | F10 hydrology | F8 player view";
                             if(_atlas)RecenterAt(click.Position);
                             RequestMapRedraw();_canvas.AcceptEvent();return;
@@ -2440,6 +2441,7 @@ public partial class SuefLab : Control
     {
         if(_player is null || (MilitaryPreview&&_militaryDialog?.Visible==true) || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (HasSaveControls && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || (ElectricalPreview && _electricalDialog.Visible) || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
         if(key.Keycode==Key.F10 && MilitaryPreview && _geographyReview) OpenHydrologyAudit();
+        else if(key.Keycode==Key.F11 && MilitaryPreview && _geographyReview) ToggleLakeExpansion();
         else if(key.Keycode==Key.F9 && MilitaryPreview) TogglePerformanceProbe();
         else if(key.Keycode==Key.F8 && MilitaryPreview) ToggleGeographyReview();
         else if(key.Keycode==Key.F7 && ReliefActive) ToggleReliefPerspective();
