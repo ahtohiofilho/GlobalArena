@@ -34,7 +34,7 @@ public partial class SuefLab
     {
         if(!MilitaryPreview)return;
         _geographyReview=!_geographyReview;
-        _reviewHydroTile=null;
+        _reviewHydroTile=null;ClearLakeExpansion();
         _dragging=false;_dragMoved=false;_hoverTile=null;_moveArmed=false;_militaryMoveArmed=false;
         // Prevent panel controls from changing worker/selection while
         // inspecting unknown geography. Existing drafts are preserved.
