@@ -13,8 +13,11 @@ public readonly record struct SuefOutletRating(long CrestSumRaw,long FirstBankSu
             throw new ArgumentOutOfRangeException(nameof(ReferenceFlowRaw));
         if(level<=CrestSumRaw)return 0;
         double head=(double)level-CrestSumRaw;
-        double Fraction(long bank)=>bank<=CrestSumRaw?1.0:Math.Min(1.0,head/((double)bank-CrestSumRaw));
-        double width=FirstWidth*Fraction(FirstBankSumRaw)+SecondWidth*Fraction(SecondBankSumRaw);
+        // A static helper must not capture the readonly struct instance.
+        static double Fraction(long bank,long crest,double h)
+            =>bank<=crest?1.0:Math.Min(1.0,h/((double)bank-crest));
+        double width=FirstWidth*Fraction(FirstBankSumRaw,CrestSumRaw,head)+
+            SecondWidth*Fraction(SecondBankSumRaw,CrestSumRaw,head);
         double q=ReferenceFlowRaw*width*Math.Pow(head/ReferenceHeadSumRaw,1.5);
         return q>=long.MaxValue?long.MaxValue:(long)Math.Floor(q);
     }
