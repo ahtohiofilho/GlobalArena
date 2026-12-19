@@ -54,7 +54,7 @@ internal sealed class SuefPrimaryProduction
         _maxElevation=world.Tiles.Max(t=>t.ElevationRaw);
         var nodes=world.Tiles.Select(t=>new AgriculturalGeographicNode(
             checked((long)t.Id.FineStrategicCellId.Value),checked((int)t.ElevationRaw),
-            checked((int)t.TemperatureRaw),checked((int)t.MoistureRaw),
+            checked((int)t.TemperatureRaw),checked((int)surface.EffectiveMoistureAt(t.Id.FineStrategicCellId)),
             surface.SurfaceAt(t.Id.FineStrategicCellId)==FoundationFineSurfaceKind.Land)).ToArray();
         var offsets=new int[nodes.Length+1];
         var neighbors=new List<int>();
@@ -220,7 +220,7 @@ internal sealed class SuefPrimaryProduction
         }
         if(occupation==PhysicalWorkerOccupation.Forestry)
             return (commodity,FoundationLandClimateResponse.LimitForestryOutput(
-                References.WoodYieldMicro,tile.TemperatureRaw,tile.MoistureRaw));
+                References.WoodYieldMicro,tile.TemperatureRaw,_geography.Surface.EffectiveMoistureAt(node.FineStrategicCellId)));
         long span=_maxElevation-world.SeaLevelRaw;
         int altitude=span<=0L?0:checked((int)((tile.ElevationRaw-world.SeaLevelRaw)*FoundationLandClimateResponse.Scale/span));
         return (commodity,FoundationLandClimateResponse.LimitStoneOutput(
