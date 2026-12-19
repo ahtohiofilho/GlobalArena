@@ -49,7 +49,7 @@ public sealed class SuefLakeEquilibrium
         long Demand(long level)=>bands.Sum(b=>b.LossAt(level));
         long level=spill;
         if(supply==0)level=floor;
-        else if(Demand(spill)>supply)
+        else if(Demand(spill)>=supply)
         {
             // Lowest integer level whose potential losses consume supply.
             // Actual loss is capped, so integer steps cannot create water.
