@@ -137,6 +137,7 @@ public partial class SuefLab : Control
                     "DenseMicroReliefCalibrated" => SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated,
                     "DenseMicroReliefEquilibrium" => SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium,
                     "DenseMicroReliefMatured" => SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured,
+                    "DenseMicroReliefEffectiveMoisture" => SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEffectiveMoisture,
                     _ => throw new InvalidOperationException("Unknown geography comparison.")
                 };
                 var startupClock=System.Diagnostics.Stopwatch.StartNew();
