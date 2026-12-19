@@ -109,7 +109,7 @@ internal sealed class SuefPlayerCartography
         var source=_geography.Surface.Source;
         if(source.SharedRelief is null||_geography.Surface.SurfaceAt(id)!=FoundationFineSurfaceKind.Land)return null;
         var tile=source.World.Tiles[checked((int)id.Value-1)];
-        return SuefLandCoverReading.FromClimate(tile.MoistureRaw,tile.TemperatureRaw);
+        return SuefLandCoverReading.FromClimate(_geography.Surface.EffectiveMoistureAt(id),tile.TemperatureRaw);
     }
     private double? WaterLevel(StrategicCellId id)
     {
