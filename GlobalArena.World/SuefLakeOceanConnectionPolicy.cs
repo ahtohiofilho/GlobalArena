@@ -74,7 +74,8 @@ public static class SuefLakeOceanConnectionPolicy
         // isolated water vertices. A lake cannot qualify by proximity.
         foreach(var terminal in oceanTerminals)
             foreach(var row in incoming[terminal])
-                Add(row.Residual.From);
+                if(row.Role is SuefRetentionEdgeRole.TerrestrialRiver or SuefRetentionEdgeRole.LakeOutlet)
+                    Add(row.Residual.From);
         while(pending.TryDequeue(out var at))
         {
             if(vertexLake.TryGetValue(at,out var lake)&&connected.Add(lake))
