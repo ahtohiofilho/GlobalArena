@@ -1,0 +1,17 @@
+# WORLDGEN-LAKE-MOUTH-03 — Ocean connectivity determines lake mouth threshold
+
+Base #1552 corrected exact head: all four workflow wrappers green; actual focused tests 30/30. Godot/depth/hash were explicitly skipped, not full runs. The four matched seeds showed 7, 7, 6 and 9 fewer reaches respectively (123456789, 20261013, 4294967291, 104729) and zero newly admitted lake-independent reaches under the specific audit definition (ocean terminal flow below 16M). Thus the screenshot alone did not establish that the new rule increased lake-bound rivers. No seed-specific tuning.
+
+## Approved rule
+
+Keep G48 reference local 4M, subordinate tributary 8M and principal mouth 16M. Each lake inlet is a separate receiving mouth. If the receiving lake has a directed materialized river connection to the ocean, its inlets qualify at 8M; otherwise each inlet is a principal mouth at 16M. Subordinate branches within a lake-bound course still use 8M and local reaches 4M. Implicit terrestrial drainage does not establish connection, but all raw water remains available for water balance.
+
+Compute a monotone closure rooted in eligible ocean mouths. Initially every lake inlet uses 16M. Traverse the qualifying directed river network backwards from ocean mouths, joining vertices of a verified retained-water component; then relax the threshold to 8M for inlets of newly connected lakes and repeat until no new lake qualifies. A chain of lakes can qualify downstream-to-upstream, but circular lake links cannot establish access without a qualifying ocean path. Same-lake return exclusions remain in force. Ambiguous receiving vertices and components touching original ocean are conservatively excluded from lake connectivity attribution by the existing membership helper. Edge-connected components, including multi-basin components, are treated as a single water body for this classification when vertex membership is unambiguous; finer hydraulic level distinctions remain future work.
+
+The resulting immutable canonical river mask and connected lake/inlet IDs are tagged LAKEMOU3 in physical identity. Enabled only in DenseMicroReliefCalibrated; previous masks remain available for comparison. No changes to raw drainage, lake footprints, evaporation, terrain, temperature, renderer or per-turn processing. This is classification, not a physical lake equilibrium solver.
+
+## Validation and next gate
+
+Synthetic tests cover 16M ocean exit boundary, two-lake chains, an implicit terrestrial gap despite sufficient ocean discharge, subordinate branches at 8M in isolated lake systems, and cycles without ocean access. Four matched G48 cases check unchanged raw edges, retained geometry, losses, conservation, canonical mask and identity; report connected lakes/inlets and reductions in river reaches. Retain previous receiving-mouth tests and physical calibration native turns. No Godot/depth/hash execution for this classification gate. CI results pending.
+
+The user also approved WORLDGEN-LAKE-EQUILIBRIUM-01. Keep it as the next independent gate: actual level, storage proxy, incoming explicit/implicit flow, climate-sensitive losses and overflow must be solved conservatively before claiming physical equilibrium. Reuse the same mouth classification with the resulting geometry and flow; do not introduce size-to-flow quotas or turn-time water simulation. This split isolates failures between receiving-mouth classification and changes to drainage/retention. Then run independent 16-seed holdout and resume functional roadmap. No merge.

@@ -37,6 +37,7 @@ public sealed class SuefRetentionIntegratedCandidate
     public long? GameplayTributaryCutoffRaw {get;}
     public bool UsesLakeMouthAttribution {get;}
     public bool UsesLakeReceivingMouths {get;}
+    public SuefLakeOceanConnectionResult? LakeOceanConnection {get;}
     public SuefLakeCourseBoundaries? LakeCourseBoundaries {get;}
     public IReadOnlyDictionary<StrategicEdgeId,SuefRiverReceivingMouth> ReceivingMouths {get;}
     public IReadOnlyDictionary<StrategicEdgeId,SuefLakeMouthConnection> LakeMouthConnections {get;}
@@ -58,7 +59,7 @@ public sealed class SuefRetentionIntegratedCandidate
 
     private SuefRetentionIntegratedCandidate(SuefEdgeDrainageCandidate source,
         SuefRetentionProjectionProfile profile, SuefRetentionTopologyAudit geometry,
-        SuefLakeLossCandidate loss,bool overflowAtSpill,long? gameplayRiverCutoffRaw,long? gameplayMouthCutoffRaw,long? gameplayTributaryCutoffRaw,bool lakeMouthAttribution,bool lakeReceivingMouths)
+        SuefLakeLossCandidate loss,bool overflowAtSpill,long? gameplayRiverCutoffRaw,long? gameplayMouthCutoffRaw,long? gameplayTributaryCutoffRaw,bool lakeMouthAttribution,bool lakeReceivingMouths,bool lakeOceanConnectedCutoff)
     {
         Source = source;
         GeometryProfile = profile;
@@ -92,7 +93,11 @@ public sealed class SuefRetentionIntegratedCandidate
             gameplayTributaryCutoffRaw.HasValue?
             SuefRiverMouthDischarge.ComputeBranchMouths(loss.Flow.Edges,loss.Flow.Vertices.Where(v=>v.IsCoastalTerminal).Select(v=>v.Vertex),LakeMouthConnections):
             new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicEdgeId,long>(new Dictionary<StrategicEdgeId,long>());
-        GameplayRivers=Array.AsReadOnly(Edges.Where(e=>e.IsRiver&&e.Residual.FlowRaw>=(GameplayRiverCutoffRaw??1L)&&
+        LakeOceanConnection=lakeOceanConnectedCutoff?
+            SuefLakeOceanConnectionPolicy.Compute(source.World.PhysicalTopology,geometry,Edges,LakeCourseBoundaries!,ReceivingMouths,
+                loss.Flow.Vertices.Where(v=>v.IsCoastalTerminal).Select(v=>v.Vertex),
+                gameplayRiverCutoffRaw!.Value,gameplayTributaryCutoffRaw!.Value,gameplayMouthCutoffRaw!.Value):null;
+        GameplayRivers=LakeOceanConnection?.Rivers??Array.AsReadOnly(Edges.Where(e=>e.IsRiver&&e.Residual.FlowRaw>=(GameplayRiverCutoffRaw??1L)&&
             (LakeCourseBoundaries is null||!LakeCourseBoundaries.SameLakeReturns.Contains(e.Residual.Edge))&&
             (!GameplayMouthCutoffRaw.HasValue||(lakeReceivingMouths?
                 ReceivingMouths[e.Residual.Edge].TerminalFlowRaw>=(ReceivingMouths[e.Residual.Edge].Lake?GameplayTributaryCutoffRaw!.Value:GameplayMouthCutoffRaw.Value):
@@ -108,7 +113,7 @@ public sealed class SuefRetentionIntegratedCandidate
     }
 
     public static SuefRetentionIntegratedCandidate Generate(SuefEdgeDrainageCandidate source,
-        SuefRetentionProjectionProfile profile, long lossCoefficientRaw,bool overflowAtSpill=false,long? gameplayRiverCutoffRaw=null,long? gameplayMouthCutoffRaw=null,long? gameplayTributaryCutoffRaw=null,bool lakeMouthAttribution=false,bool lakeReceivingMouths=false)
+        SuefRetentionProjectionProfile profile, long lossCoefficientRaw,bool overflowAtSpill=false,long? gameplayRiverCutoffRaw=null,long? gameplayMouthCutoffRaw=null,long? gameplayTributaryCutoffRaw=null,bool lakeMouthAttribution=false,bool lakeReceivingMouths=false,bool lakeOceanConnectedCutoff=false)
     {
         ArgumentNullException.ThrowIfNull(source);
         if(gameplayRiverCutoffRaw is <=0)throw new ArgumentOutOfRangeException(nameof(gameplayRiverCutoffRaw));
@@ -119,10 +124,11 @@ public sealed class SuefRetentionIntegratedCandidate
         if(gameplayRiverCutoffRaw.HasValue&&source.SharedRelief is null)throw new ArgumentException("Canonical gameplay river experiment requires continuous relief.");
         if((lakeMouthAttribution||lakeReceivingMouths)&&(!overflowAtSpill||!gameplayTributaryCutoffRaw.HasValue))
             throw new ArgumentException("Lake mouth attribution requires overflow and canonical tributary policy.");
+        if(lakeOceanConnectedCutoff&&!lakeReceivingMouths)throw new ArgumentException("Ocean-connected lake threshold requires receiving-mouth policy.");
         if(lakeMouthAttribution&&lakeReceivingMouths)throw new ArgumentException("Select one lake mouth policy.");
         var geometry = SuefRetentionTopologyAudit.Generate(source, profile,overflowAtSpill?lossCoefficientRaw:null);
         var loss = SuefLakeLossCandidate.GenerateForGeometry(source,geometry,new[]{lossCoefficientRaw},overflowAtSpill).Single();
-        return new(source, profile, geometry, loss,overflowAtSpill,gameplayRiverCutoffRaw,gameplayMouthCutoffRaw,gameplayTributaryCutoffRaw,lakeMouthAttribution,lakeReceivingMouths);
+        return new(source, profile, geometry, loss,overflowAtSpill,gameplayRiverCutoffRaw,gameplayMouthCutoffRaw,gameplayTributaryCutoffRaw,lakeMouthAttribution,lakeReceivingMouths,lakeOceanConnectedCutoff);
     }
 
     public static SuefRetentionEdgeRole Classify(SuefRetentionEdgeReading edge) =>
