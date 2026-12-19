@@ -31,7 +31,7 @@ public sealed class SuefRetentionTopologyAudit
         terrain is SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater;
 
     public static SuefRetentionTopologyAudit Generate(SuefEdgeDrainageCandidate drainage,
-        SuefRetentionProjectionProfile profile, long? overflowingLossCoefficient=null)
+        SuefRetentionProjectionProfile profile, long? overflowingLossCoefficient=null,IReadOnlyDictionary<StrategicVertexId,long>? equilibriumLevels=null)
     {
         ArgumentNullException.ThrowIfNull(drainage);
         var world = drainage.World;
@@ -44,7 +44,7 @@ public sealed class SuefRetentionTopologyAudit
         if(overflowingLossCoefficient is <0)throw new ArgumentOutOfRangeException(nameof(overflowingLossCoefficient));
         if(overflowingLossCoefficient.HasValue&&drainage.SharedRelief is null)
             throw new ArgumentException("Overflow experiment requires shared physical relief.");
-        var projection = SuefRetentionProjection.Generate(drainage, profile,overflowingLossCoefficient.HasValue);
+        var projection = SuefRetentionProjection.Generate(drainage, profile,overflowingLossCoefficient.HasValue,equilibriumLevels);
         var levels = projection.Basins.ToDictionary(b => b.Basin, b => b.CandidateLevelSumRaw);
         var original = SuefRetentionAudit.Generate(drainage).ToDictionary(r => r.Tile);
         var basinMembers = drainage.Basins.ToDictionary(b => b.Id, b => b.Vertices.ToHashSet());
