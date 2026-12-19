@@ -194,7 +194,7 @@ public static class SuefPhysicalGeographySignature
             }
             if(surface.EffectiveSoilMoisture is { } moisture)
             {
-                U(0x534F494C4D4F4931UL); // SOILMOI1
+                U(0x534F494C4D4F4932UL); // SOILMOI2
                 S(moisture.Count);foreach(long value in moisture)S(value);
             }
             foreach(long h in shared.VertexElevationRaw)S(h);
