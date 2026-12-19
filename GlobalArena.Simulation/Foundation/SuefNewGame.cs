@@ -65,16 +65,17 @@ internal static class SuefNewGame
         {
             if(!options.ContinuousGeography)throw new ArgumentException("Geography comparison requires continuous preview.");
             var comparison=SuefHistoricalTerrainAudit.Generate(topology,options.Seed,mode,options.LandTargetPercent,options.Retention,options.RetentionLossRaw);
-            bool high=mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefHighMountains or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMountainRidges or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefVolcanic or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured;
+            bool high=mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefHighMountains or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMountainRidges or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefVolcanic or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEffectiveMoisture;
             bool tighter=mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefTighterRivers or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMountains;
             return SuefPreparedWorldGeography.Prepare(SuefRetentionIntegratedCandidate.Generate(comparison,
                 options.Retention,options.RetentionLossRaw,overflowAtSpill:true,
                 gameplayRiverCutoffRaw:SuefRetentionIntegratedCandidate.ScaleCutoff(high?4_000_000:tighter?3_000_000:2_000_000,23_042,topology.Cells.Count),
                 gameplayMouthCutoffRaw:SuefRetentionIntegratedCandidate.ScaleCutoff(high?16_000_000:tighter?12_000_000:8_000_000,23_042,topology.Cells.Count),
                 gameplayTributaryCutoffRaw:SuefRetentionIntegratedCandidate.ScaleCutoff(high?8_000_000:tighter?6_000_000:2_000_000,23_042,topology.Cells.Count),
-                lakeReceivingMouths:mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured,
-                lakeOceanConnectedCutoff:mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured,
-                lakeEquilibrium:mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured),options.Regional);
+                lakeReceivingMouths:mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEffectiveMoisture,
+                lakeOceanConnectedCutoff:mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEffectiveMoisture,
+                lakeEquilibrium:mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEffectiveMoisture,
+                effectiveSoilMoisture:mode==SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEffectiveMoisture),options.Regional);
         }
         var terrain=options.ContinuousGeography?
             SuefFineTerrainCandidate.GenerateForAudit(topology,options.Seed,1.5,2,3,options.LandTargetPercent,smoothRange:true,broadMacro:true):
