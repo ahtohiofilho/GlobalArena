@@ -61,7 +61,7 @@ try {
     ) -WorkingDirectory $Project -PassThru
     Write-Host "Godot process: $($Process.Id)"
     Write-Host "Log: $Log"
-    Write-Host "V toggles relief, M changes scale, B toggles vegetation, H compares height, P compares palettes, F7 compares orthographic/aerial perspective, E publishes orders. F8 toggles full geography review. F9 starts/stops performance recording in this log. In F8 review, click a lake and press F10 for its hydrology report."
+    Write-Host "V toggles relief, M changes scale, B toggles vegetation, H compares height, P compares palettes, F7 compares orthographic/aerial perspective, E publishes orders. F8 toggles full geography review. F9 starts/stops performance recording in this log. In F8 review, click a lake and press F10 for its hydrology report and experimental connected footprint; F11 compares the footprint with the original map."
     Write-Host "Select your worker tile, advance until you have cash, then Military: Infantry / 0.5 / Queue factory funding + work."
     Write-Host "End Turn; continue unfinished factory if needed. Queue unit purchase, End Turn, arm movement and right-click known land."
     Write-Host "Close the window before removing this worktree. In-memory session only; no automatic turns or saves."
