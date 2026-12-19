@@ -50,10 +50,12 @@ public sealed class SuefPhysicalReliefProjection
     public IReadOnlyList<Tile> Tiles {get;}
     public IReadOnlyList<Boundary> Boundaries {get;}
     public IReadOnlyList<long> VertexElevationRaw {get;}
+    public IReadOnlyList<SuefOutletIncision>? OutletIncisions {get;}
 
-    private SuefPhysicalReliefProjection(Tile[] tiles,Boundary[] boundaries,IReadOnlyList<long> vertices)
+    private SuefPhysicalReliefProjection(Tile[] tiles,Boundary[] boundaries,IReadOnlyList<long> vertices,IReadOnlyList<SuefOutletIncision>? outletIncisions)
     {
         Tiles=Array.AsReadOnly(tiles);Boundaries=Array.AsReadOnly(boundaries);VertexElevationRaw=vertices;
+        OutletIncisions=outletIncisions is null?null:Array.AsReadOnly(outletIncisions.ToArray());
     }
 
     public static SuefPhysicalReliefProjection GenerateForAudit(StrategicTopology topology,ulong seed,
@@ -65,7 +67,7 @@ public sealed class SuefPhysicalReliefProjection
         return Sample(topology,geometry,sample);
     }
 
-    internal static SuefPhysicalReliefProjection Sample(StrategicTopology topology,StrategicSphericalGeometry geometry,Func<SphericalPoint3,long> sample)
+    internal static SuefPhysicalReliefProjection Sample(StrategicTopology topology,StrategicSphericalGeometry geometry,Func<SphericalPoint3,long> sample,IReadOnlyList<SuefOutletIncision>? outletIncisions=null)
     {
         var shared=SuefSharedElevationField.Sample(topology,geometry,sample);
         int I(ulong id)=>checked((int)id-1);
@@ -120,6 +122,6 @@ public sealed class SuefPhysicalReliefProjection
             }
             tiles[i]=new(c.Id,height,min,max,sum/count,maximum);
         }
-        return new(tiles,boundaries,shared.VertexElevationRaw);
+        return new(tiles,boundaries,shared.VertexElevationRaw,outletIncisions);
     }
 }

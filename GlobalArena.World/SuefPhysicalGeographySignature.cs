@@ -185,6 +185,13 @@ public static class SuefPhysicalGeographySignature
                     S(b.AreaMicro);S(b.StorageSumRaw);S(b.PotentialLossRaw);
                 }
             }
+            if(shared.OutletIncisions is { } cuts)
+            {
+                U(0x45524F53494F4E31UL); // EROSION1
+                S(SuefHydrographicMaturation.ErosionScaleRaw);S(cuts.Count);
+                foreach(var cut in cuts)
+                {U(cut.Basin.Value);U(cut.System.Value);U(cut.Edge.Value);S(cut.MaturityMicro);S(cut.OutletFlowRaw);S(cut.CrestRaw);S(cut.BaseRaw);S(cut.DepthRaw);}
+            }
             foreach(long h in shared.VertexElevationRaw)S(h);
             foreach(var e in shared.Boundaries)
             {U(e.Id.Value);S(e.MinimumSampleRaw);S(e.MaximumSampleRaw);S(e.Quarter.HeightRaw);S(e.Midpoint.HeightRaw);S(e.ThreeQuarter.HeightRaw);}
