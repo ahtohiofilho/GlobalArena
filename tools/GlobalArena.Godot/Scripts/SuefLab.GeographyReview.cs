@@ -34,7 +34,7 @@ public partial class SuefLab
     {
         if(!MilitaryPreview)return;
         _geographyReview=!_geographyReview;
-        _reviewHydroTile=null;
+        _reviewHydroTile=null;ClearLakeExpansion();RefreshLakeReviewButtons();
         _dragging=false;_dragMoved=false;_hoverTile=null;_moveArmed=false;_militaryMoveArmed=false;
         // Prevent panel controls from changing worker/selection while
         // inspecting unknown geography. Existing drafts are preserved.
@@ -43,7 +43,7 @@ public partial class SuefLab
         _militaryOpen.Disabled=_geographyReview;
         RefreshReviewReadout();RequestMapRedraw();
         _status.Text=_geographyReview?
-            "GEOGRAPHY REVIEW — full terrain and rivers; F8 returns to gameplay. Click lake, F10: hydrology. M/V/H/P/B, drag and zoom available.":
+            "GEOGRAPHY REVIEW — full terrain and rivers; F8 returns to gameplay. Click lake, then Lake hydrology (or F10). M/V/H/P/B, drag and zoom available.":
             "Player view restored. All knowledge and pending orders preserved.";
     }
 
@@ -61,6 +61,8 @@ public partial class SuefLab
             !ReferenceEquals(DisplayMap.MilitaryUnits,normal.MilitaryUnits)||
             !ReferenceEquals(DisplayMap.ProductiveAssets,normal.ProductiveAssets))
             throw new InvalidOperationException("Review geography leaked into player scope or missed world tiles.");
+        if(_lakeReviewButton is null||!_lakeReviewButton.Visible||!_lakeReviewButton.Disabled||_lakeOverlayButton is null||_lakeOverlayButton.Visible)
+            throw new InvalidOperationException("Lake review mouse controls not initialized.");
         VerifyBoundedReviewProjection();
         // Deterministic cadence contract, independent of machine speed.
         _nextReviewInsetDragMs=0;
@@ -82,6 +84,18 @@ public partial class SuefLab
         OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=extra.Center});
         OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=extra.Center});
         if(_selectedTile!=selected||_selected!=worker)throw new InvalidOperationException("Review click changed gameplay selection.");
+        if(_lakeReviewButton.Disabled||_reviewHydroTile!=extra.Tile.State.Tile)
+            throw new InvalidOperationException("Review selection did not enable mouse hydrology.");
+        // Use a known land selection for the no-balance path, independent
+        // of whether this small smoke fixture has equilibrium lakes.
+        var dry=DisplayMap.Tiles.First(t=>SuefTerrainClassifier.Surface(t.State.Terrain)==FoundationFineSurfaceKind.Land);
+        _reviewHydroTile=dry.State.Tile;
+        _lakeReviewButton.EmitSignal(Button.SignalName.Pressed);
+        if(!_inspector.Visible||_inspector.Title!="Lake hydrology (review only)"||
+            !_inspector.DialogText.Contains("no retained lake equilibrium"))
+            throw new InvalidOperationException("Mouse hydrology request did not show explicit feedback.");
+        _inspector.Hide();
+        _reviewHydroTile=extra.Tile.State.Tile;
         await capture("15_review_relief");
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.F9});
         if(_perf.Active||_perf.Calls(PerfPhase.Input)==0||_perf.Calls(PerfPhase.Hit)==0||
@@ -109,6 +123,8 @@ public partial class SuefLab
             _player.CaptureContinuation().OpeningHash!=before.OpeningHash||
             _player.Snapshot().Tiles.Count!=normal.Tiles.Count)
             throw new InvalidOperationException("Review changed authoritative state, discovery or focus.");
+        if(_lakeReviewButton.Visible||_lakeOverlayButton.Visible)
+            throw new InvalidOperationException("Lake review controls escaped review scope.");
         ReliefPresentation();
         if(_playerRelief!.ReviewRenderOnDemand||ReferenceEquals(projected,Project()))
             throw new InvalidOperationException("Review presentation cache or viewport leaked into normal mode.");
