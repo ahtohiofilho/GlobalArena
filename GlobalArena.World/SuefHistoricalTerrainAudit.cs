@@ -5,7 +5,7 @@ namespace GlobalArena.World;
 /// All fine-scale consumers sample a common continuous spherical field.</summary>
 public static class SuefHistoricalTerrainAudit
 {
-    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains, DenseMicroReliefMountainRidges, DenseMicroReliefVolcanic, DenseMicroReliefCalibrated, DenseMicroReliefEquilibrium, DenseMicroReliefMatured }
+    public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains, DenseMicroReliefMountainRidges, DenseMicroReliefVolcanic, DenseMicroReliefCalibrated, DenseMicroReliefEquilibrium, DenseMicroReliefMatured, DenseMicroReliefEffectiveMoisture }
 
     public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35,
         SuefRetentionProjectionProfile? maturationRetention=null,long? maturationLossRaw=null)
@@ -14,8 +14,8 @@ public static class SuefHistoricalTerrainAudit
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
         // Both variants start from the same dense procedural field.
         bool ridges=mode==Mode.DenseMicroReliefMountainRidges;
-        bool matured=mode==Mode.DenseMicroReliefMatured;
-        bool calibrated=mode is Mode.DenseMicroReliefCalibrated or Mode.DenseMicroReliefEquilibrium or Mode.DenseMicroReliefMatured;
+        bool matured=mode is Mode.DenseMicroReliefMatured or Mode.DenseMicroReliefEffectiveMoisture;
+        bool calibrated=mode is Mode.DenseMicroReliefCalibrated or Mode.DenseMicroReliefEquilibrium or Mode.DenseMicroReliefMatured or Mode.DenseMicroReliefEffectiveMoisture;
         if(matured&&(!maturationRetention.HasValue||!maturationLossRaw.HasValue))
             throw new ArgumentException("Maturation requires the actual retention profile and loss coefficient.");
         bool volcanic=mode==Mode.DenseMicroReliefVolcanic||calibrated;
