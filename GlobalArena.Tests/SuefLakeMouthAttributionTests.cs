@@ -67,8 +67,8 @@ public sealed class SuefLakeMouthAttributionTests
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated);
         var prepared=SuefNewGame.Prepare(config.World);
-        var current=prepared.Surface;
-        var surface=SuefRetentionIntegratedCandidate.Generate(current.Source,current.GeometryProfile,current.Loss.CoefficientRaw,
+        var candidate=prepared.Surface;
+        var surface=SuefRetentionIntegratedCandidate.Generate(candidate.Source,candidate.GeometryProfile,candidate.Loss.CoefficientRaw,
             overflowAtSpill:true,gameplayRiverCutoffRaw:4_000_000L,gameplayMouthCutoffRaw:16_000_000L,
             gameplayTributaryCutoffRaw:8_000_000L,lakeMouthAttribution:true);
         Assert.True(surface.UsesLakeMouthAttribution);
