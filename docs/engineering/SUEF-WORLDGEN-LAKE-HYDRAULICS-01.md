@@ -4,7 +4,7 @@ Base #1558 exact head: all four workflow wrappers green. User approved four grou
 
 ## Existing evaporation
 
-Existing SuefLakeLossCandidate.TileDemand uses temperature-dependent thermal availability, area and configured coefficient. Frozen water loss is provisionally zero. Lower latitudes generally have higher temperature in the existing climate, hence larger evaporation potential all else equal; no direct latitude bonus or independent humidity/wind/solar forcing in the loss law. Keep existing law for this experiment to isolate the hydraulic response. Thermal runoff index is not measured evaporation or atmospheric relative humidity. Test warmer versus cooler water and frozen-water behavior.
+Existing SuefLakeLossCandidate.TileDemand uses temperature-dependent thermal availability, area and configured coefficient. Frozen water loss is provisionally zero. The R243Q liquid-availability proxy rises near the snow transition (center -675000 raw), then saturates at full coefficient across mild and warm climates after integer rounding. Lower latitude therefore does NOT imply materially higher evaporation among already warm/unfrozen regions. No direct latitude bonus or independent humidity/wind/solar forcing in the loss law. A distinct evaporation response is a future physical calibration question, not part of this diagnostic. Keep existing law for this experiment to isolate the hydraulic response. Thermal runoff index is not measured evaporation or atmospheric relative humidity. Test strict increase across the actual thermal transition, monotonic nondecrease across the complete temperature domain, exact warm plateau, and frozen-water behavior.
 
 ## Finite outlet candidate
 
@@ -15,3 +15,17 @@ Solve steady supply = evaporation + outlet at the lowest integer stage meeting a
 ## Scope and acceptance
 
 Read-only candidate in F8/F10 hydrology inspector, marked "not applied". No generation, terrain, canonical routing, classification, economy, physical signature or per-turn changes. The existing routing partitions vertices into equal-escape components and sends all excess through one chosen outlet; current retention proposals exclude tiles above original spill. Activating an above-spill level without rebuilding that geometry and resolving additional exits would create a physical/rendering mismatch. Therefore isolate and measure finite rating before activation. Four matched existing effective-moisture worlds test exact original balances, mass conservation, candidate head/area/loss/outflow and report small-lake witnesses and alternative boundary counts. Synthetic tests cover positive head, widening, incision, growth, closed equilibrium and unresolved supply. Existing hydrology review tests and Godot relief-player smoke for regression; no full depth/hash or GPU benchmark. CI pending. Next gate: use measured stage and alternative-sill results to design actual connected inundation expansion and conservative routing across affected components, including split/merged outlets if needed, before binding a new canonical mode. Do not call candidate maps fixed until then. No merge.
+
+## First completed native estimates (head af311426b57be5843f40620df21a37e1566e80ce)
+
+Godot smoke and both skip wrappers green. Focused tests 7/8: all four native estimates, both hydraulic synthetic tests and lake audit passed; only the thermal test failed. It incorrectly required strict growth between two temperatures already on the rounded full-loss plateau. Correct the test to characterize the actual curve, including a strict increase in its transition and exact plateau. Do not change the evaporation law or hydraulic coefficients to make the assertion pass.
+
+| Seed | Overflow basins | Alternative boundary reached | Area proxy increases | Additional candidate tiles |
+|---|---:|---:|---:|---:|
+| 123456789 | 64 | 62 | 55 | 0 |
+| 20261013 | 24 | 24 | 23 | 0 |
+| 104729 | 26 | 22 | 20 | 0 |
+| 4294967291 | 49 | 48 | 33 | 0 |
+| Total | 163 | 156 | 131 | 0 |
+
+The isolated rating predicts very large heads in several cases (e.g. 4182072 doubled-height raw for basin 34217, supply 145365480, one mapped tile). These heads are not accepted physical levels: 156/163 estimates reach an alternative boundary witness, and no additional candidate tile satisfies the deliberately restrictive existing-basin membership gate. The isolated estimates therefore cannot solve the small-lake issue by themselves. Do not activate them or tune a global coefficient against these invalid isolated heads. Next design connected expansion and outlet routing; independently address startup redundancy. No worldgen mutation in this gate.
