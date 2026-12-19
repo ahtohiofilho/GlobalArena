@@ -173,6 +173,18 @@ public static class SuefPhysicalGeographySignature
                 foreach(var lake in surface.OverflowLakes)
                 {U(lake.Basin.Value);S(lake.LevelSumRaw);U(lake.OutletEdge.Value);U(lake.OutletFrom.Value);U(lake.OutletTo.Value);S(lake.OutletFlowRaw);}
             }
+            if(surface.Equilibrium is { } equilibrium)
+            {
+                U(0x4C414B4551424C31UL); // LAKEQBL1
+                S(equilibrium.Basins.Count);
+                foreach(var r in equilibrium.Basins)
+                {
+                    U(r.Basin.Value);U(r.OutletEdge.Value);S(r.SpillLevelSumRaw);
+                    var b=r.Balance;
+                    S(b.LevelSumRaw);S(b.SupplyRaw);S(b.LossRaw);S(b.OutletRaw);
+                    S(b.AreaMicro);S(b.StorageSumRaw);S(b.PotentialLossRaw);
+                }
+            }
             foreach(long h in shared.VertexElevationRaw)S(h);
             foreach(var e in shared.Boundaries)
             {U(e.Id.Value);S(e.MinimumSampleRaw);S(e.MaximumSampleRaw);S(e.Quarter.HeightRaw);S(e.Midpoint.HeightRaw);S(e.ThreeQuarter.HeightRaw);}

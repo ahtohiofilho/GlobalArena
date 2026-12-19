@@ -28,6 +28,17 @@ public sealed class SuefConservativeFlowCandidate
     {
         ArgumentNullException.ThrowIfNull(drainage);
         ArgumentNullException.ThrowIfNull(requestedLoss);
+        var sources=drainage.Edges.Select(r=>r.Flow.From).ToHashSet();
+        foreach(var (vertex,demand) in requestedLoss)
+            if(demand<0||!sources.Contains(vertex))throw new ArgumentOutOfRangeException(nameof(requestedLoss));
+        return Replay(drainage,(vertex,available)=>requestedLoss.GetValueOrDefault(vertex));
+    }
+
+    // The callback sees actual residual inflow after all upstream losses.
+    // Called exactly once per active vertex in topological order.
+    internal static SuefConservativeFlowCandidate Replay(SuefEdgeDrainageCandidate drainage,
+        Func<StrategicVertexId,long,long> lossAt)
+    {
         var topology = drainage.World.PhysicalTopology;
         var world = drainage.World;
         int V(StrategicVertexId id) => checked((int)id.Value - 1);
@@ -36,11 +47,6 @@ public sealed class SuefConservativeFlowCandidate
             world.Tiles[C(id)].SurfaceCandidate == FoundationFineSurfaceKind.Land;
         var active = drainage.SpillLevelsSumRaw.Keys.OrderBy(v => v.Value).ToArray();
         var outgoing = drainage.Edges.ToDictionary(r => r.Flow.From, r => r.Flow);
-        // Restrict losses to actual nonterminal routing vertices. Coastal
-        // sink loss and ocean evaporation are outside this experiment.
-        foreach (var (vertex, demand) in requestedLoss)
-            if (demand < 0 || !outgoing.ContainsKey(vertex))
-                throw new ArgumentOutOfRangeException(nameof(requestedLoss));
 
         int n = topology.Vertices.Count;
         var local = drainage.VertexLocalRunoffRaw;
@@ -65,7 +71,8 @@ public sealed class SuefConservativeFlowCandidate
         {
             int i = V(id);
             long available = checked(local[i] + incoming[i]);
-            long demand = requestedLoss.GetValueOrDefault(id);
+            long demand = lossAt(id,available);
+            if(demand<0||(!outgoing.ContainsKey(id)&&demand!=0))throw new InvalidOperationException("Invalid replay loss.");
             long loss = Math.Min(available, demand);
             long remain = available - loss;
             totalLoss = checked(totalLoss + loss);

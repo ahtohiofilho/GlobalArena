@@ -14,7 +14,7 @@ public sealed class SuefLakeLossCandidate
     public SuefConservativeFlowCandidate Flow { get; }
     public long TotalRequestedLossRaw { get; }
 
-    private SuefLakeLossCandidate(long coefficient, SuefLakeTileLossReading[] tiles,
+    internal SuefLakeLossCandidate(long coefficient, SuefLakeTileLossReading[] tiles,
         Dictionary<StrategicVertexId, long> requests, SuefConservativeFlowCandidate flow)
     {
         CoefficientRaw = coefficient;
