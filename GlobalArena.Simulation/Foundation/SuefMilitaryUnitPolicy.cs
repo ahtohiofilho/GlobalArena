@@ -259,6 +259,20 @@ internal sealed class SuefMilitaryUnitPolicy
         }).ToArray());
     }
 
+    // Admission precedes scheduling, including contested/deferred arrivals.
+    // All three physical terrestrial movement paths use this helper.
+    internal ulong GroundDurationForUnit(MilitaryUnitRuntimeState unit,PhysicalTacticalEdgeId edge,int legacyEffort,
+        uint speed,ulong capital,SuefBoundNaturalLogistics? provider)
+    {
+        if(provider?.Policy.RiverLoadAdmission==true)
+        {
+            var limit=provider.RiverCrossingLoadLimit(edge,capital,Environment!.GroundCapitalReferenceMicro);
+            if(limit.HasValue && TransportLoadFor(unit)>limit.Value)
+                throw new InvalidOperationException("Military unit transport load exceeds river crossing capability.");
+        }
+        return GroundDurationMicro(edge,legacyEffort,speed,capital,provider);
+    }
+
     internal ulong GroundDurationMicro(PhysicalTacticalEdgeId edge,int legacyEffort,uint speed,ulong capital,
         SuefBoundNaturalLogistics? provider)
     {
@@ -365,7 +379,7 @@ internal sealed class SuefMilitaryUnitPolicy
                         knownEdges.Add(o.Owner,crossings);
                     }
                     var edge=crossings[(o.Origin,o.Target)];
-                    duration=GroundDurationMicro(edge,step.Effort,speed,capital.GetValueOrDefault(new(o.Owner,null,edge,null)),provider);
+                    duration=GroundDurationForUnit(unit,edge,step.Effort,speed,capital.GetValueOrDefault(new(o.Owner,null,edge,null)),provider);
                 }
                 else duration=new SuefPhysicalCalendarPolicy(speed).DurationMicro(step.Effort);
                 if(duration>1_000_000UL)throw new InvalidOperationException("Cross-cycle military travel not yet admitted.");
@@ -469,7 +483,7 @@ internal sealed class SuefMilitaryUnitPolicy
                     if(!known!.TryGetValue((at,order.Target),out var edge))
                         throw new InvalidOperationException("Require known land crossing; domain transitions remain separate.");
                     int effort=Environment!.PhysicalGroundEffort?0:fork.KnownMilitaryGroundEffort(unit.Owner,at,order.Target);
-                    duration=GroundDurationMicro(edge,effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)),provider);
+                    duration=GroundDurationForUnit(unit,edge,effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)),provider);
                 }
                 if(duration>SuefMilitaryPresenceCalendar.Whole-elapsed)
                     throw new InvalidOperationException("Military itinerary exceeds the turn; partial crossings are not yet admitted.");
@@ -540,7 +554,7 @@ internal sealed class SuefMilitaryUnitPolicy
                 unit.Owner,unit.Family,GroundCapacity))
                 throw new InvalidOperationException("Contested or saturated itinerary awaits temporal contact resolution.");
             var step=fork.PreviewVerifiedMilitaryMove(unit.Owner,unit.Id,order.Origin,order.Target,includeLegacyEffort:Environment?.PhysicalGroundEffort!=true);
-            ulong duration=GroundDurationMicro(edge,step.Effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)),provider);
+            ulong duration=GroundDurationForUnit(unit,edge,step.Effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)),provider);
             if(duration>SuefMilitaryPresenceCalendar.Whole-elapsed)
                 throw new InvalidOperationException("Military itinerary exceeds the turn; partial crossings are not yet admitted.");
             elapsed+=duration;
