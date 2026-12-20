@@ -659,6 +659,46 @@ internal sealed class SuefAquaticResourceScope
                 referenceAutonomyHalfEdges,law,prior?.View(p.Key),penalty)));
         }
 
+        // Finalize only the resources touched by successful deferred arrivals.
+        // Use opening memory and the provisional observed cargo, never relax
+        // from the already-relaxed provisional quote.
+        internal History CompleteGroundAdvances(History provisional,Checkpoint? prior,
+            IReadOnlyList<SuefMilitaryGroundTraversal> arrivals,uint congestionRelaxation,uint learningRelaxation)
+        {
+            if(!ReferenceEquals(provisional.Owner,this))
+                throw new ArgumentException("Finalization requires the original shared scope.");
+            if(arrivals.Count==0)return provisional;
+            var added=arrivals.GroupBy(t=>new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
+                t.Edge.FineStrategicEdgeId.Value)).ToDictionary(g=>g.Key,
+                g=>g.Aggregate(0UL,(sum,t)=>checked(sum+t.CargoMicro)));
+            if(arrivals.Any(t=>!_scopes.ContainsKey(t.Owner)||!t.Unit.IsValid||t.CargoMicro==0UL)||
+                added.Keys.Any(k=>!_profiles.ContainsKey(k)||!_references.ContainsKey(FoundationUniversalUseConsolidationPreview.Finite(k))))
+                throw new InvalidOperationException("Deferred arrival lacks its verified opening profile.");
+            var old=prior?.ReadSurcharges();
+            var oldMemory=prior?.ReadResiduals();
+            var quotes=provisional.Quotes.ToDictionary(q=>q.Profile.Resource);
+            var memory=provisional.Memory.ToDictionary(p=>p.Key,p=>p.Value);
+            foreach(var pair in added)
+            {
+                var quote=quotes[pair.Key];
+                var profile=quote.Profile;
+                ulong load=checked(quote.ObservedCargoMicro+pair.Value);
+                var previous=old?.GetValueOrDefault(pair.Key)??(0UL,0UL);
+                var updated=FoundationLogisticsResourceCongestionPreview.NextSparse(new[]{profile},
+                    new[]{new FoundationLogisticsResourceLoad(pair.Key,load)},congestionRelaxation,
+                    new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>{{pair.Key,previous}});
+                quotes[pair.Key]=updated.Single();
+                var key=FoundationUniversalUseConsolidationPreview.Finite(pair.Key);
+                uint residual=FoundationGroundUseConsolidationPreview.NextResidualShare(
+                    oldMemory?.GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale)??FoundationGroundUseConsolidationPreview.ShareScale,
+                    load,_references[key],learningRelaxation);
+                if(residual==FoundationGroundUseConsolidationPreview.ShareScale)memory.Remove(key);
+                else memory[key]=residual;
+            }
+            return new(this,quotes.Values.OrderBy(q=>q.Profile.Resource.Kind).ThenBy(q=>q.Profile.Resource.Primary)
+                .ThenBy(q=>q.Profile.Resource.Secondary).ToArray(),memory,provisional.References);
+        }
+
         internal History Next(Opening opening,string cargoUnitCode,
             IReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>> deliveries,
             uint congestionRelaxation,uint learningRelaxation,IReadOnlyList<SuefMilitarySeaFreight.Charge>? militaryFreight=null,
