@@ -22,23 +22,42 @@ public sealed class SuefLandCoverTests
     }
 
     [Theory]
-    [InlineData(0,0)]
-    [InlineData(249_999,0)]
-    [InlineData(250_000,1)]
-    [InlineData(499_999,1)]
-    [InlineData(500_000,1)]
-    [InlineData(749_999,1)]
-    [InlineData(750_000,3)]
-    [InlineData(999_999,3)]
-    [InlineData(1_000_000,3)]
-    [InlineData(1_250_000,3)]
-    public void NaturalWoodPotentialDeterminesExactRepresentativeTreeCount(int potential,int expected)
+    [InlineData(0L,50_000L,0,0)]
+    [InlineData(200_000L,250_000L,0,0)]
+    [InlineData(200_001L,250_001L,1,1)]
+    [InlineData(400_000L,600_000L,1,1)]
+    [InlineData(533_333L,849_999L,1,1)]
+    [InlineData(533_334L,850_001L,2,1)]
+    [InlineData(650_000L,1_000_000L,2,1)]
+    [InlineData(800_000L,860_000L,2,1)]
+    [InlineData(810_000L,850_000L,2,1)]
+    [InlineData(810_001L,849_999L,3,3)]
+    [InlineData(900_000L,750_000L,3,3)]
+    [InlineData(1_000_000L,650_000L,3,3)]
+    public void AgriculturalCurveDeterminesVisualIdentityAndTrees(long moisture,long yield,int band,int expected)
     {
-        var cover=new SuefLandCoverReading(750_000,potential,0);
+        var cover=SuefLandCoverReading.FromClimate(moisture,0);
+        Assert.Equal(yield,cover.AgriculturalReferenceMicro);
+        Assert.Equal(WorldGenerationV2AgriculturalProductivity.MoistureYield(moisture),cover.AgriculturalReferenceMicro);
+        Assert.Equal((SuefAgriculturalVisualBand)band,cover.VisualBand);
         Assert.Equal(expected,cover.RepresentativeTrees);
         foreach(int sectors in new[]{5,6})
             for(ulong tile=1;tile<=12;tile++)
                 Assert.Equal(expected,Enumerable.Range(0,sectors).Count(i=>cover.HasTreeSector(tile,i,sectors)));
+    }
+
+    [Fact]
+    public void EqualYieldOnOppositeSidesHasDifferentVisualIdentity()
+    {
+        var dry=SuefLandCoverReading.FromClimate(475_000L,0);
+        var wet=SuefLandCoverReading.FromClimate(900_000L,0);
+        Assert.Equal(dry.AgriculturalReferenceMicro,wet.AgriculturalReferenceMicro);
+        Assert.Equal(SuefAgriculturalVisualBand.SemiArid,dry.VisualBand);
+        Assert.Equal(SuefAgriculturalVisualBand.Forest,wet.VisualBand);
+        var cold=SuefLandCoverReading.FromClimate(900_000L,-625_000);
+        Assert.Equal(wet.VisualBand,cold.VisualBand);
+        Assert.Equal(2,cold.RepresentativeTrees);
+        Assert.Equal(0,SuefLandCoverReading.FromClimate(900_000L,-700_000).RepresentativeTrees);
     }
 
     [Theory]
@@ -59,15 +78,15 @@ public sealed class SuefLandCoverTests
     }
 
     [Fact]
-    public void IncreasingProductivityAddsTreesWithoutDisplacingExistingTrees()
+    public void IncreasingVisualDensityAddsTreesWithoutDisplacingExistingTrees()
     {
         foreach(int sectors in new[]{5,6})
         for(ulong tile=1;tile<=12;tile++)
         {
             var previous=new HashSet<int>();
-            for(int potential=0;potential<=1_000_000;potential+=100_000)
+            for(long moisture=0;moisture<=1_000_000;moisture+=10_000)
             {
-                var cover=new SuefLandCoverReading(750_000,potential,0);
+                var cover=SuefLandCoverReading.FromClimate(moisture,0);
                 var current=Enumerable.Range(0,sectors).Where(i=>cover.HasTreeSector(tile,i,sectors)).ToHashSet();
                 Assert.True(previous.IsSubsetOf(current));
                 previous=current;
@@ -87,8 +106,10 @@ public sealed class SuefLandCoverTests
         var normal=game.Player.Map(1_000_000);
         var review=game.Player.ReviewGeography(1_000_000,normal);
         int highland=0,forestedHighland=0,mountain=0,forestedMountain=0;
-        long oldTrees=0,linearTrees=0,previousTrees=0,newTrees=0;
+        long oldTrees=0,newTrees=0;
         var bandHistogram=new int[4];
+        var oldBands=new int[4];
+        var moistureHistogram=new int[20];
         var treeHistogram=new int[6];
         var normalById=normal.Tiles.ToDictionary(t=>t.State.Tile);
         foreach(var tile in review.Tiles)
@@ -99,15 +120,18 @@ public sealed class SuefLandCoverTests
                 Assert.Null(tile.LandCover);
             else
             {
-                var cover=SuefLandCoverReading.FromClimate(raw.MoistureRaw,raw.TemperatureRaw);
+                var cover=SuefLandCoverReading.FromClimate(surface.EffectiveMoistureAt(id),raw.TemperatureRaw);
                 Assert.Equal((SuefLandCoverReading?)cover,tile.LandCover);
                 treeHistogram[cover.RepresentativeTrees]++;
                 newTrees+=cover.RepresentativeTrees;
-                linearTrees+=((long)cover.ForestMicro*5+500_000)/1_000_000;
-                int p=cover.ForestMicro;
-                int previousCanopy=p<=600_000?p/2:p<=800_000?300_000+(p-600_000)*5/2:p;
-                previousTrees+=((long)previousCanopy*5+500_000)/1_000_000;
-                bandHistogram[Math.Min(3,p/250_000)]++;
+                // Compare only snow-free ordinary land; the visual
+                // distributions exclude water, wetlands and snow overrides.
+                if(cover.SnowMicro==0&&tile.State.Terrain!=SuefTerrainKind.Wetland)
+                {
+                    bandHistogram[(int)cover.VisualBand]++;
+                    oldBands[Math.Min(3,FoundationLandClimateResponse.ForestryMoistureFactorMicro(cover.MoistureRaw)/250_000)]++;
+                    moistureHistogram[Math.Min(19,(int)(cover.MoistureRaw/50_000))]++;
+                }
                 Assert.Equal(cover.RepresentativeTrees,Enumerable.Range(0,tile.Boundary.Count)
                     .Count(i=>cover.HasTreeSector(id.Value,i,tile.Boundary.Count)));
                 oldTrees+=Enumerable.Range(0,tile.Boundary.Count).Count(i=>
@@ -122,14 +146,16 @@ public sealed class SuefLandCoverTests
             }
             if(normalById.TryGetValue(tile.State.Tile,out var known))Assert.Equal(known.LandCover,tile.LandCover);
         }
-        Assert.True(newTrees<=linearTrees);
-        Assert.Equal((long)bandHistogram[1]+bandHistogram[2]+3L*bandHistogram[3],newTrees);
-        Assert.Equal(0,treeHistogram[2]+treeHistogram[4]+treeHistogram[5]);
+        Assert.Equal(newTrees,treeHistogram.Select((n,count)=>(long)n*count).Sum());
+        Assert.Equal(0,treeHistogram[4]+treeHistogram[5]);
+        Assert.Equal(oldBands.Sum(),bandHistogram.Sum());
+        Assert.Equal(bandHistogram.Sum(),moistureHistogram.Sum());
         Assert.True(highland>0);
         Assert.True(forestedHighland>0);
         Assert.Equal(surface.GameplayRivers.Select(r=>r.Residual.Edge),review.Rivers.Select(r=>r.Edge.FineStrategicEdgeId));
         Assert.InRange(review.Rivers.Count,1,seed==20261013UL?2948:1839);
         Assert.Equal(normal.Tiles.Select(t=>t.State.Tile),game.Player.Map(1_000_000).Tiles.Select(t=>t.State.Tile));
-        Console.WriteLine(FormattableString.Invariant($"GA_LANDCOVER seed={seed} highland={highland} highland_cover_ge_half={forestedHighland} mountain={mountain} mountain_cover_ge_half={forestedMountain} rivers={review.Rivers.Count} old_tree_sites={oldTrees} linear_tree_sites={linearTrees} previous_tree_sites={previousTrees} new_tree_sites={newTrees} arid={bandHistogram[0]} semiarid={bandHistogram[1]} fertile={bandHistogram[2]} humid={bandHistogram[3]} count0={treeHistogram[0]} count1={treeHistogram[1]} count2={treeHistogram[2]} count3={treeHistogram[3]} count4={treeHistogram[4]} count5={treeHistogram[5]}"));
+        Console.WriteLine($"GA_AGRICULTURAL_BANDS seed={seed} total={bandHistogram.Sum()} old={string.Join(",",oldBands)} new={string.Join(",",bandHistogram)} moisture5={string.Join(",",moistureHistogram)}");
+        Console.WriteLine(FormattableString.Invariant($"GA_LANDCOVER seed={seed} highland={highland} highland_cover_ge_half={forestedHighland} mountain={mountain} mountain_cover_ge_half={forestedMountain} rivers={review.Rivers.Count} old_tree_sites={oldTrees} new_tree_sites={newTrees} arid={bandHistogram[0]} semiarid={bandHistogram[1]} fertile={bandHistogram[2]} humid={bandHistogram[3]} count0={treeHistogram[0]} count1={treeHistogram[1]} count2={treeHistogram[2]} count3={treeHistogram[3]} count4={treeHistogram[4]} count5={treeHistogram[5]}"));
     }
 }
