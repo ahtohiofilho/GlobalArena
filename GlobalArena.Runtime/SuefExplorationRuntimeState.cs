@@ -50,10 +50,14 @@ public sealed class SuefExplorationRuntimeState
     {
         var known=MilitaryObservations.ToDictionary(r=>r.Owner,r=>r.KnownTiles.ToHashSet());
         bool changed=false;
-        foreach(var u in units.Where(u=>u.IsActiveSuefUnit && u.TacticalTile.HasValue))
+        var topology=geography.Surface.Source.World.PhysicalTopology;
+        foreach(var u in units.Where(u=>u.IsActiveSuefUnit && u.Position.HasValue))
         {
             if(!known.TryGetValue(u.Owner,out var tiles))known.Add(u.Owner,tiles=new());
-            foreach(var tile in Ring(geography,u.TacticalTile!.Value))
+            var at=u.Position!.Value;
+            var origins=at.Tile is { } t?new[]{t}:topology.Edges[checked((int)at.River!.Value.FineStrategicEdgeId.Value-1)]
+                .IncidentCellIds.Select(c=>new PhysicalTacticalTileId(topology.Parameters,c)).ToArray();
+            foreach(var tile in origins.SelectMany(t=>Ring(geography,t)))
                 changed|=tiles.Add(tile);
         }
         return changed?new(Observations,known.Select(p=>new MilitaryObservation(p.Key,Ordered(p.Value)))):this;
