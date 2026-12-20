@@ -10,6 +10,7 @@ internal sealed record SuefMilitaryUnitDefinition(uint Id,SuefIndustrialFamily F
     ulong RequiredIndustryMoneyMicro,IReadOnlyList<SuefMilitaryUnitNeed> Needs,SuefMilitaryTacticalProfile? TacticalProfile=null,ulong TransportLoadMicro=1_000_000UL);
 internal sealed record SuefMilitaryPurchaseOrder(CivilizationId Owner,PhysicalTacticalTileId Node,StrategicCellId Province,uint Type);
 internal sealed record SuefMilitaryGroundTraversal(MilitaryUnitId Unit,CivilizationId Owner,PhysicalTacticalEdgeId Edge,ulong CargoMicro);
+internal sealed record SuefMilitaryCoastalTraversal(MilitaryUnitId Unit,CivilizationId Owner,FoundationAquaticBankAccess Access,ulong CargoMicro,bool Embarking);
 internal sealed record SuefMilitaryMoveOrder(CivilizationId Owner,MilitaryUnitId Unit,PhysicalTacticalTileId Origin,PhysicalTacticalTileId Target);
 internal sealed record SuefMilitaryUnitDemand(MilitaryUnitId Unit,CivilizationId Owner,PhysicalTacticalTileId Node,
     StrategicCellId Province,CommodityId Item,ulong DemandMicro,SuefMilitaryRemotePosition? Remote=null);
@@ -293,7 +294,7 @@ internal sealed class SuefMilitaryUnitPolicy
     internal IReadOnlyList<SuefMilitaryUnitDemand> Move(Session fork,WorldState opening,
         IReadOnlyList<SuefMilitaryMoveOrder> orders,out IReadOnlyList<SuefMilitaryMovementContact> contacts,
         out IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances,SuefBoundNaturalLogistics? provider=null,List<SuefMilitaryGroundTraversal>? groundTraversals=null,
-        SuefAquaticResourceScope.Shared.Checkpoint? priorHistory=null)
+        SuefAquaticResourceScope.Shared.Checkpoint? priorHistory=null,List<SuefMilitaryCoastalTraversal>? coastalTraversals=null)
     {
         var groundHistory=provider?.Policy.RiverLoadCongestion==true?priorHistory?.ReadSurcharges():null;
         contacts=Array.Empty<SuefMilitaryMovementContact>();
@@ -417,6 +418,17 @@ internal sealed class SuefMilitaryUnitPolicy
             if(groundTraversals is not null)
                 foreach(var o in orders.Where(o=>result.Accepted.Contains(o.Unit)&&!coastal.Contains(o.Unit)&&!maritime.Contains(o.Unit)&&!airborne.Contains(o.Unit)).OrderBy(o=>o.Unit.Value))
                     groundTraversals.Add(new(o.Unit,o.Owner,knownEdges[o.Owner][(o.Origin,o.Target)],TransportLoadFor(units[o.Unit])));
+            if(coastalTraversals is not null)
+                foreach(var o in orders.Where(o=>result.Accepted.Contains(o.Unit)&&maritime.Contains(o.Unit)).OrderBy(o=>o.Unit.Value))
+                {
+                    var before=units[o.Unit];var after=previews[o.Unit].Unit;
+                    if(before.IsAtSea==after.IsAtSea)continue;
+                    bool embarking=after.IsAtSea;
+                    var land=embarking?o.Origin:o.Target;
+                    var water=embarking?o.Target:o.Origin;
+                    coastalTraversals.Add(new(o.Unit,o.Owner,new(land.FineStrategicCellId,
+                        FoundationAquaticLocation.Sea(water.FineStrategicCellId)),TransportLoadFor(before),embarking));
+                }
             return AttributeMoves(opening,result.Accepted.ToDictionary(id=>id,id=>previews[id]));
         }
         // Reserve all arrivals against the post-purchase opening positions.
