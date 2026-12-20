@@ -79,6 +79,78 @@ public sealed class SuefSimultaneousGroundMovementTests
         Assert.Equal(fleet.Select(u=>u.Id),sailing.Accepted);Assert.Empty(sailing.Contacts);
     }
 
+    // Detached occupancy tests deliberately use already verified intents.
+    // Geometry, port access and the nautical clock are separate admission.
+    private static SuefMilitaryPosition River(ulong id)=>SuefMilitaryPosition.AtWater(
+        new GoldbergParameters(3,0),FoundationAquaticLocation.River(new StrategicEdgeId(id)));
+    private static SuefMilitaryPosition Cell(ulong id)=>SuefMilitaryPosition.AtTile(Tile(id));
+    private static MilitaryUnitRuntimeState Ship(ulong id,CivilizationId owner)
+        =>new(new MilitaryUnitId(id),owner,new StrategicCellId(1UL))
+        {
+            UnitType=2U,Family=SuefIndustrialFamily.Naval,TacticalTile=Tile(10),
+            AcquisitionMoneyMicro=1UL,Embarkation=new SuefMilitaryEmbarkation(Tile(11),1000UL)
+        };
+    private static SuefPositionedMilitaryMove Intent(SuefPositionedMilitaryUnit from,SuefMilitaryPosition target)
+        =>new(from.Unit.Owner,from.Unit.Id,from.Position,target);
+
+    [Fact]
+    public void RiverAndCellOrdinalsDoNotAliasOrOccupyTheBanks()
+    {
+        var river=River(1);
+        Assert.NotEqual(Cell(1),river);
+        Assert.NotEqual(Cell(2),river);
+        Assert.Null(river.Tile);
+        Assert.Equal(new PhysicalTacticalEdgeId(new GoldbergParameters(3,0),new StrategicEdgeId(1UL)),river.River!.Value);
+        Assert.Equal(Cell(1),SuefMilitaryPosition.AtWater(new GoldbergParameters(3,0),FoundationAquaticLocation.Sea(new StrategicCellId(1UL))));
+        Assert.NotEqual(river,SuefMilitaryPosition.AtWater(new GoldbergParameters(4,0),FoundationAquaticLocation.River(new StrategicEdgeId(1UL))));
+        var bank=new SuefPositionedMilitaryUnit(Unit(1,B,1),Cell(1));
+        var otherBank=new SuefPositionedMilitaryUnit(Unit(2,B,2),Cell(2));
+        var vessel=new SuefPositionedMilitaryUnit(Ship(3,A),River(2));
+        var result=SuefSimultaneousGroundMovement.ResolvePositions(new[]{bank,otherBank,vessel},
+            new[]{Intent(vessel,river)},1,Enemy);
+        Assert.Equal(vessel.Unit.Id,Assert.Single(result.Accepted));
+        Assert.Empty(result.Contacts);
+        // No foreign topology or dry unit projected directly into a river.
+        Assert.Throws<InvalidOperationException>(()=>SuefSimultaneousGroundMovement.ResolvePositions(
+            new[]{bank with {Position=river}},Array.Empty<SuefPositionedMilitaryMove>(),1,Enemy));
+        Assert.Throws<InvalidOperationException>(()=>SuefSimultaneousGroundMovement.ResolvePositions(
+            new[]{vessel},new[]{Intent(vessel,default)},1,Enemy));
+        Assert.Throws<InvalidOperationException>(()=>SuefSimultaneousGroundMovement.ResolvePositions(
+            new[]{vessel},new[]{Intent(vessel,SuefMilitaryPosition.AtWater(new GoldbergParameters(4,0),
+                FoundationAquaticLocation.River(new StrategicEdgeId(1UL))))},1,Enemy));
+    }
+
+    [Fact]
+    public void RiverIntentsUseTheSameConflictAndCapacityLawAsTileIntents()
+    {
+        var a=new SuefPositionedMilitaryUnit(Ship(1,A),River(1));
+        var b=new SuefPositionedMilitaryUnit(Ship(2,B),River(2));
+        var opening=new[]{a,b};
+        foreach(var orders in new[]{new[]{Intent(a,River(3)),Intent(b,River(3))},
+            new[]{Intent(a,b.Position),Intent(b,a.Position)},new[]{Intent(a,b.Position)}})
+        {
+            var result=SuefSimultaneousGroundMovement.ResolvePositions(opening,orders,3,Enemy);
+            Assert.Empty(result.Accepted);
+            Assert.Equal(new SuefMilitaryMovementContact(a.Unit.Id,b.Unit.Id),Assert.Single(result.Contacts));
+            var reversed=SuefSimultaneousGroundMovement.ResolvePositions(opening.Reverse().ToArray(),orders.Reverse().ToArray(),3,Enemy);
+            Assert.Equal(result.Accepted.ToArray(),reversed.Accepted.ToArray());
+            Assert.Equal(result.Contacts.ToArray(),reversed.Contacts.ToArray());
+        }
+        var friendly=b with {Unit=Ship(2,A)};
+        var swap=SuefSimultaneousGroundMovement.ResolvePositions(new[]{a,friendly},
+            new[]{Intent(a,friendly.Position),Intent(friendly,a.Position)},1,Enemy);
+        Assert.Equal(new[]{a.Unit.Id,friendly.Unit.Id},swap.Accepted.ToArray());
+        Assert.Empty(swap.Contacts);
+        var gathering=new[]{Intent(a,River(3)),Intent(friendly,River(3))};
+        Assert.Empty(SuefSimultaneousGroundMovement.ResolvePositions(new[]{a,friendly},gathering,1,Enemy).Accepted);
+        Assert.Equal(2,SuefSimultaneousGroundMovement.ResolvePositions(new[]{a,friendly},gathering,
+            WarfareRuntimeState.UnboundedFriendlyCapacity,Enemy).Accepted.Count);
+        var sea=new SuefPositionedMilitaryUnit(Ship(3,A),Cell(3));
+        var transfer=SuefSimultaneousGroundMovement.ResolvePositions(new[]{a,sea},
+            new[]{Intent(a,sea.Position),Intent(sea,a.Position)},1,Enemy);
+        Assert.Equal(new[]{a.Unit.Id,sea.Unit.Id},transfer.Accepted.ToArray());
+    }
+
     [Fact]
     public void SaturationCancelsAllArrivalsAndPropagatesBlockedDepartureWithoutPriority()
     {
