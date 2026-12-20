@@ -95,6 +95,35 @@ public sealed class SuefLandCoverTests
     }
 
     [Theory]
+    [InlineData(20261012UL)]
+    [InlineData(20261013UL)]
+    [InlineData(20261014UL)]
+    [InlineData(20261015UL)]
+    public void MeasureAgriculturalBandsOnCurrentSparseRiverGeography(ulong seed)
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var surface=SuefNewGame.Prepare(config.World).Surface;
+        var bands=new int[4];
+        var oldBands=new int[4];
+        var moistureHistogram=new int[20];
+        foreach(var tile in surface.Source.World.Tiles)
+        {
+            var id=tile.Id.FineStrategicCellId;
+            if(surface.SurfaceAt(id)!=FoundationFineSurfaceKind.Land||surface.TerrainAt(id)==SuefTerrainKind.Wetland)continue;
+            var cover=SuefLandCoverReading.FromClimate(surface.EffectiveMoistureAt(id),tile.TemperatureRaw);
+            if(cover.SnowMicro!=0)continue;
+            bands[(int)cover.VisualBand]++;
+            oldBands[Math.Min(3,FoundationLandClimateResponse.ForestryMoistureFactorMicro(cover.MoistureRaw)/250_000)]++;
+            moistureHistogram[Math.Min(19,(int)(cover.MoistureRaw/50_000))]++;
+        }
+        Assert.True(bands.Sum()>0);
+        Assert.Equal(bands.Sum(),oldBands.Sum());
+        Assert.Equal(bands.Sum(),moistureHistogram.Sum());
+        Console.WriteLine($"GA_AGRICULTURAL_BANDS_CURRENT seed={seed} total={bands.Sum()} old={string.Join(",",oldBands)} new={string.Join(",",bands)} moisture5={string.Join(",",moistureHistogram)}");
+    }
+
+    [Theory]
     [InlineData(20261013UL)]
     [InlineData(20261014UL)]
     public void HighlandCoverIsIndependentOfLegacyTerrainAndDoesNotChangeRiverMask(ulong seed)
