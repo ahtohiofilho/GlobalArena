@@ -95,34 +95,35 @@ public sealed class SuefKnownAquaticAdmission
             ?known.Contains(c)&&_surface.SurfaceAt(c)==FoundationFineSurfaceKind.Land:knownLand.Contains(c))&&
             edge.IncidentVertexIds.All(v=>_topology.Vertices[checked((int)v.Value-1)].IncidentCellIds.All(known.Contains));
 
-    // Query two local positions without capturing every known water link or
-    // granting a seller service. Caller retains ownership and move admission.
-    internal SuefNauticalLeg? QuoteKnownNauticalLeg(SuefRevealedTerritorySnapshot territory,
-        FoundationAquaticLocation from,FoundationAquaticLocation to,ulong cargo,long referenceFlow,
-        ulong referenceCargo,uint sensitivity,ulong stillWaterDurationMicro,
-        IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>? priorSurcharges=null)
+    // A known navigable water position and join are shared by the
+    // nautical clock and engagement admission. No freight/load quote
+    // is needed merely to establish the geometry of an engagement.
+    private bool KnownMilitaryWater(FoundationAquaticLocation at,IReadOnlySet<StrategicCellId> known)
+    {
+        if(!WaterFreight.IsMilitaryWater(at))return false;
+        if(at.Kind==FoundationAquaticLocationKind.SeaTile)
+            return known.Contains(new StrategicCellId(at.Ordinal));
+        var id=new StrategicEdgeId(at.Ordinal);
+        return _positiveRiverEdges.Contains(id)&&KnownRiverGeometry(_topology.Edges[checked((int)at.Ordinal-1)],known);
+    }
+
+    internal bool KnownMilitaryWaterJoin(SuefRevealedTerritorySnapshot territory,
+        FoundationAquaticLocation from,FoundationAquaticLocation to,bool allowSame=false)
     {
         ArgumentNullException.ThrowIfNull(territory);
         if(!territory.BelongsTo(_surface))
             throw new ArgumentException("Territory belongs to another physical surface.",nameof(territory));
         var known=territory.KnownTiles.Select(t=>t.FineStrategicCellId).ToHashSet();
-        bool Known(FoundationAquaticLocation at)
-        {
-            if(at.Ordinal==0UL)return false;
-            if(at.Kind==FoundationAquaticLocationKind.SeaTile&&at.Ordinal<=(ulong)_topology.Cells.Count)
-            {
-                var tile=new StrategicCellId(at.Ordinal);
-                // Keep existing military ocean eligibility; do not silently
-                // introduce military lake access through the river interface.
-                return known.Contains(tile)&&_surface.SurfaceAt(tile)==FoundationFineSurfaceKind.OpenWater&&!_surface.IsProposedLake(tile);
-            }
-            if(at.Kind!=FoundationAquaticLocationKind.RiverEdge||at.Ordinal>(ulong)_topology.Edges.Count)return false;
-            var id=new StrategicEdgeId(at.Ordinal);
-            return _positiveRiverEdges.Contains(id)&&KnownRiverGeometry(_topology.Edges[checked((int)at.Ordinal-1)],known);
-        }
-        return Known(from)&&Known(to)?WaterFreight.QuoteNauticalLeg(from,to,cargo,referenceFlow,referenceCargo,
-            sensitivity,stillWaterDurationMicro,priorSurcharges):null;
+        return KnownMilitaryWater(from,known)&&KnownMilitaryWater(to,known)&&
+            (from==to?allowSame:WaterFreight.QuoteWaterLink(from,to) is not null);
     }
+
+    internal SuefNauticalLeg? QuoteKnownNauticalLeg(SuefRevealedTerritorySnapshot territory,
+        FoundationAquaticLocation from,FoundationAquaticLocation to,ulong cargo,long referenceFlow,
+        ulong referenceCargo,uint sensitivity,ulong stillWaterDurationMicro,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>? priorSurcharges=null)
+        =>KnownMilitaryWaterJoin(territory,from,to)?WaterFreight.QuoteNauticalLeg(from,to,cargo,referenceFlow,referenceCargo,
+            sensitivity,stillWaterDurationMicro,priorSurcharges):null;
 
     public SuefKnownAquaticServices Capture(SuefMovementExplorationCandidate scout,
         IEnumerable<FoundationAquaticPortQuote> eligiblePorts)
