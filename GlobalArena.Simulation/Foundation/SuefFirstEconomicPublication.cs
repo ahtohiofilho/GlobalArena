@@ -21,6 +21,9 @@ internal sealed class SuefFirstEconomicPublication
     internal WorldStateHash Hash { get; }
     internal SuefTimedCloseWitness Witness { get; }
     internal SuefEconomicCycle Economic { get; }
+    // The witness verifies the pre-combat proposal. The accepted Economic
+    // checkpoint and these actual arrivals are finalized at publication.
+    internal IReadOnlyList<SuefMilitaryGroundTraversal> PostCombatGroundTraversals {get;private init;}=Array.Empty<SuefMilitaryGroundTraversal>();
     internal SuefRealizedMaintenance.Reading? Maintenance { get; }
     internal SuefSustainabilityPressure.Reading? Sustainability { get; }
     internal SuefInstalledDemand.Reading? OpeningInstalledDemand { get; }
@@ -35,7 +38,7 @@ internal sealed class SuefFirstEconomicPublication
     internal SuefFirstEconomicPublication WithNextOccupations(WorldState state,
         IReadOnlyList<SuefLocalOccupationOrder> orders,IReadOnlyList<PhysicalWorkerId> arrivals)
         =>new SuefFirstEconomicPublication(state,Witness,Economic,Maintenance,Sustainability,OpeningInstalledDemand)
-        {NewbornOccupations=Array.AsReadOnly(orders.ToArray()),ArrivalReassessments=Array.AsReadOnly(arrivals.ToArray()),SettledWorkerOwners=SettledWorkerOwners};
+        {NewbornOccupations=Array.AsReadOnly(orders.ToArray()),ArrivalReassessments=Array.AsReadOnly(arrivals.ToArray()),SettledWorkerOwners=SettledWorkerOwners,PostCombatGroundTraversals=PostCombatGroundTraversals};
     private SuefFirstEconomicPublication(WorldState state,SuefTimedCloseWitness witness,SuefEconomicCycle economic,
         SuefRealizedMaintenance.Reading? maintenance,SuefSustainabilityPressure.Reading? sustainability,SuefInstalledDemand.Reading? openingInstalledDemand)
     {
@@ -148,6 +151,8 @@ internal sealed class SuefFirstEconomicPublication
             if(sustainability is null)throw new InvalidOperationException("Military loss requires settled maintenance.");
             state=state.PublishVerifiedSuefMilitaryLoss(military.Close(verified.Physical.Beginning,verified.Physical.Ending,sustainability.Materials));
         }
+        var finalEconomic=verified.Economic;
+        IReadOnlyList<SuefMilitaryGroundTraversal> postCombat=Array.Empty<SuefMilitaryGroundTraversal>();
         if(verified.EffectiveProvider.MilitaryUnits is {SimultaneousCombat:true} simultaneous)
         {
             if(verified.Witness.MilitaryEngagements.Count!=0 || verified.Witness.MilitaryContacts.Count!=0)
@@ -161,9 +166,21 @@ internal sealed class SuefFirstEconomicPublication
                     simultaneous.Environment?.PhysicalCover==true?
                         tile=>simultaneous.Environment.Cover(verified.EffectiveProvider.Geography.Surface,tile):null));
                 if(simultaneous.AdvanceAfterVictory)
-                    state=state.PublishVerifiedSuefMilitaryAdvances(SuefPostCombatAdvance.Resolve(beforeCombat,state.Warfare.Units,
-                        verified.Physical.DeferredMilitaryAdvances,verified.Witness.MilitaryContacts,simultaneous.GroundCapacity),
-                        simultaneous.GroundCapacity);
+                {
+                    var advances=SuefPostCombatAdvance.Resolve(beforeCombat,state.Warfare.Units,
+                        verified.Physical.DeferredMilitaryAdvances,verified.Witness.MilitaryContacts,simultaneous.GroundCapacity);
+                    string? finalDigest=null;
+                    if(verified.EffectiveProvider.Policy.RiverLoadCongestion&&advances.Count!=0)
+                    {
+                        var candidates=verified.Physical.DeferredGroundTraversals.ToDictionary(t=>t.Unit);
+                        postCombat=Array.AsReadOnly(advances.Select(u=>candidates[u.Id]).OrderBy(t=>t.Unit.Value).ToArray());
+                        finalEconomic=verified.Economic.CompleteGroundAdvances(verified.PriorLogisticsHistory,postCombat);
+                        finalDigest=EvidenceDigest(verified.Witness with {History=finalEconomic.History,
+                            MilitaryGroundTraversals=Array.AsReadOnly(verified.Witness.MilitaryGroundTraversals.Concat(postCombat).ToArray())},
+                            verified.EffectiveProvider);
+                    }
+                    state=state.PublishVerifiedSuefMilitaryAdvances(advances,simultaneous.GroundCapacity,finalDigest);
+                }
             }
         }
         else if(verified.Witness.MilitaryEngagements.Count!=0)
@@ -179,8 +196,8 @@ internal sealed class SuefFirstEconomicPublication
             if(conquest.CaptureWorkers)settledOwners=ending.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner);
             state=state.PublishVerifiedSuefConquests(verified.EffectiveProvider.Geography,conquest.CaptureWorkers,conquest.CaptureIndustry,conquest.CaptureProductive,conquest.CaptureGenerators,conquest.CaptureEdges,verified.Physical.LandArrivals);
         }
-        var publication=new SuefFirstEconomicPublication(state,verified.Witness,verified.Economic,
-            maintenance,sustainability,verified.Physical.InstalledDemand){SettledWorkerOwners=settledOwners};
+        var publication=new SuefFirstEconomicPublication(state,verified.Witness,finalEconomic,
+            maintenance,sustainability,verified.Physical.InstalledDemand){SettledWorkerOwners=settledOwners,PostCombatGroundTraversals=postCombat};
         var arrivals=SuefConsecutiveEconomicSession.CompletedAutomaticArrivals(verified);
         return (verified.EffectiveProvider.TerritorialProduction is {AllocateNewborns:true} &&
             verified.Witness.GrowthReservations.Count!=0) || arrivals.Count!=0
