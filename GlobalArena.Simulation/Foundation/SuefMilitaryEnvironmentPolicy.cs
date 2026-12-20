@@ -71,15 +71,26 @@ internal sealed class SuefMilitaryEnvironmentPolicy
 
     // One flat ground edge is one effort unit. Reuse the prepared
     // non-channel physical freight resistance as a relative index, not
-    // monetary cost or congestion. A canonical river retains one fixed
-    // effort; full snow at both endpoints adds one further effort.
+    // monetary cost or congestion. Full snow at both endpoints adds one
+    // further effort. Legacy canonical rivers retain one fixed effort;
+    // the physical crossing candidate instead normalizes the existing
+    // natural transverse resistance by the same flat-land reference.
     internal static ulong NaturalPhysicalEffortMicro(ulong nonChannelRate,ulong landBase,
         int snowA,int snowB,bool river)
+        =>NaturalPhysicalEffortMicro(nonChannelRate,landBase,snowA,snowB,river?(ulong)Scale:0UL);
+
+    internal static ulong ChannelEffortMicro(ulong transverse,ulong landBase)
+    {
+        if(landBase==0UL)throw new ArgumentOutOfRangeException(nameof(landBase));
+        return checked((ulong)((UInt128)transverse*Scale/landBase));
+    }
+
+    internal static ulong NaturalPhysicalEffortMicro(ulong nonChannelRate,ulong landBase,int snowA,int snowB,ulong channelEffortMicro)
     {
         if(landBase==0UL||nonChannelRate<landBase||snowA<0||snowB<0||snowA>Scale||snowB>Scale)
             throw new ArgumentException("Require valid natural resistance and snow.");
         return checked((ulong)((UInt128)nonChannelRate*Scale/landBase)
-            +(ulong)(snowA+snowB)/2+(river?Scale:0U));
+            +(ulong)(snowA+snowB)/2+channelEffortMicro);
     }
 
     internal ulong PhysicalDurationMicro(ulong naturalEffortMicro,uint speed,ulong survivingCapitalMicro)
