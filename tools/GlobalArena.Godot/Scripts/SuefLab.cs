@@ -143,11 +143,12 @@ public partial class SuefLab : Control
                     _ => throw new InvalidOperationException("Unknown geography comparison.")
                 };
                 var startupClock=System.Diagnostics.Stopwatch.StartNew();
-                var startupGame=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuous,comparison).Start();
+                bool differentiatedCargo=System.Environment.GetEnvironmentVariable("GA_SUEF_DIFFERENTIATED_CARGO")=="1";
+                var startupGame=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuous,comparison,differentiatedCargo).Start();
                 long kernelMs=startupClock.ElapsedMilliseconds;
                 BeginSession(startupGame.Player);
                 GD.Print($"GA_SUEF_STARTUP seed={seed} comparison={comparison} kernel_ms={kernelMs} shell_ms={startupClock.ElapsedMilliseconds-kernelMs}");
-                GD.Print($"GA_SUEF_GEOGRAPHY_PREVIEW seed={seed} continuous={continuous} comparison={comparison?.ToString()??"None"} in_memory=true");
+                GD.Print($"GA_SUEF_GEOGRAPHY_PREVIEW seed={seed} continuous={continuous} comparison={comparison?.ToString()??"None"} differentiated_cargo={differentiatedCargo} in_memory=true");
                 _status.Text=(comparison?.ToString()??(continuous?"Continuous geography preview":"Military preview"))+" — in-memory session. V: relief. Military: plan orders; E: publish.";
                 return;
             }
