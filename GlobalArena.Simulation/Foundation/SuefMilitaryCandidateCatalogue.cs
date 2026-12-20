@@ -15,7 +15,24 @@ internal enum SuefMilitaryCandidateType : uint
 
 internal static class SuefMilitaryCandidateCatalogue
 {
-    internal static SuefMilitaryUnitPolicy Create(bool physicalGroundEffort=false)
+    // Relative abstract transport burden, not tonnes, maintenance or
+    // ship draft. Infantry is the reference load. Values are provisional.
+    internal static ulong TransportLoad(SuefMilitaryCandidateType type)=>type switch
+    {
+        SuefMilitaryCandidateType.Infantry=>1_000_000UL,
+        SuefMilitaryCandidateType.Mounted=>2_000_000UL,
+        SuefMilitaryCandidateType.Artillery=>3_000_000UL,
+        SuefMilitaryCandidateType.Mechanized=>4_000_000UL,
+        SuefMilitaryCandidateType.AirDefense=>3_000_000UL,
+        SuefMilitaryCandidateType.SurfaceWarship=>8_000_000UL,
+        SuefMilitaryCandidateType.Escort=>5_000_000UL,
+        SuefMilitaryCandidateType.Submarine=>5_000_000UL,
+        SuefMilitaryCandidateType.Fighter=>2_000_000UL,
+        SuefMilitaryCandidateType.Reconnaissance=>1_000_000UL,
+        _=>throw new ArgumentOutOfRangeException(nameof(type))
+    };
+
+    internal static SuefMilitaryUnitPolicy Create(bool physicalGroundEffort=false,bool differentiatedTransportLoad=false)
     {
         const SuefMilitaryDomain land=SuefMilitaryDomain.Land,sea=SuefMilitaryDomain.SurfaceNaval,
             air=SuefMilitaryDomain.Air,sub=SuefMilitaryDomain.Submarine;
@@ -32,7 +49,8 @@ internal static class SuefMilitaryCandidateCatalogue
             ulong price,ulong capital,SuefMilitaryDomain domain,SuefMilitaryDomain mask,
             uint attack,uint protection,uint range,uint mobility,params SuefMilitaryUnitNeed[] needs)
             =>new((uint)id,family,price,capital,needs,
-                new SuefMilitaryTacticalProfile(domain,mask,attack,protection,range,mobility));
+                new SuefMilitaryTacticalProfile(domain,mask,attack,protection,range,mobility),
+                differentiatedTransportLoad?TransportLoad(id):1_000_000UL);
         return new SuefMilitaryUnitPolicy(new[]{
             Type(SuefMilitaryCandidateType.Infantry,SuefIndustrialFamily.Infantry,
                 250_000UL,250_000UL,land,land,10,10,1,5,Basket(80_000UL,Need(1,50_000UL))),

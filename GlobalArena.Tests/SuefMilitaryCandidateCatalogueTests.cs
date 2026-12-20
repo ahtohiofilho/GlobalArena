@@ -73,4 +73,62 @@ public sealed class SuefMilitaryCandidateCatalogueTests
         Assert.Equal(first.Hash,restored.Session.LatestAccepted!.Hash);
         Assert.Empty(restored.Session.Current.Warfare.Units);
     }
+
+    [Fact]
+    public void DifferentiatedTransportLoadIsIndependentOfMobilityAndMaintenanceAndReplayBound()
+    {
+        var neutral=SuefMilitaryCandidateCatalogue.Create(physicalGroundEffort:true);
+        var trial=SuefMilitaryCandidateCatalogue.Create(physicalGroundEffort:true,differentiatedTransportLoad:true);
+        Assert.Equal(neutral.Definitions.Count,trial.Definitions.Count);
+        foreach(var d in trial.Definitions)
+        {
+            var old=neutral.Definitions.Single(x=>x.Id==d.Id);
+            Assert.Equal(1_000_000UL,old.TransportLoadMicro);
+            Assert.Equal(SuefMilitaryCandidateCatalogue.TransportLoad((SuefMilitaryCandidateType)d.Id),d.TransportLoadMicro);
+            // The profile is an immutable class, not a value record.
+            // Compare every authoritative attribute rather than reference identity.
+            var a=Assert.IsType<SuefMilitaryTacticalProfile>(old.TacticalProfile);
+            var b=Assert.IsType<SuefMilitaryTacticalProfile>(d.TacticalProfile);
+            Assert.Equal((a.Domain,a.EngageableDomains,a.Attack,a.Protection,a.Range,a.Mobility),
+                (b.Domain,b.EngageableDomains,b.Attack,b.Protection,b.Range,b.Mobility));
+            Assert.Equal(old.Needs.ToArray(),d.Needs.ToArray());
+            Assert.Equal(old.PriceMoneyMicro,d.PriceMoneyMicro);
+            Assert.Equal(old.RequiredIndustryMoneyMicro,d.RequiredIndustryMoneyMicro);
+        }
+        var infantry=trial.Definitions.Single(d=>d.Id==(uint)SuefMilitaryCandidateType.Infantry);
+        var mechanized=trial.Definitions.Single(d=>d.Id==(uint)SuefMilitaryCandidateType.Mechanized);
+        Assert.Equal(4*infantry.TransportLoadMicro,mechanized.TransportLoadMicro);
+        Assert.True(mechanized.TacticalProfile!.Mobility>infantry.TacticalProfile!.Mobility);
+        Assert.Throws<ArgumentException>(()=>new SuefMilitaryUnitPolicy(new[]{infantry with {TransportLoadMicro=0UL}}));
+        byte[] Identity(SuefMilitaryUnitPolicy p)
+        {
+            using var stream=new MemoryStream();using var writer=new BinaryWriter(stream);
+            p.WriteIdentity(writer);return stream.ToArray();
+        }
+        Assert.False(Identity(neutral).SequenceEqual(Identity(trial)));
+        Assert.Equal(Identity(trial),Identity(SuefMilitaryCandidateCatalogue.Create(true,true)));
+        var config=SuefExperimentalStartup.MilitaryCandidate(123456789UL,48,2,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        Assert.Equal(Identity(trial),Identity(config.Rules.MilitaryUnits!));
+        var game=config.Start();
+        var first=game.Session.Advance(Array.Empty<SuefFounderStep>());
+        using var archive=new MemoryStream();
+        SuefEconomicReplayArchive.Write(archive,game.Session);archive.Position=0;
+        var restored=config.RestoreAcceptedPrepared(archive,game.Geography);
+        Assert.Equal(first.Hash,restored.Session.LatestAccepted!.Hash);
+    }
+
+    [Fact]
+    public void RequestedSupplyCargoHopsUseGoodsConversionNotWholeUnitPayload()
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(123456789UL,48,2,differentiatedCargo:true);
+        var node=new PhysicalTacticalTileId(new GoldbergParameters(48,0),new StrategicCellId(1UL));
+        var need=new SuefMilitaryUnitDemand(new MilitaryUnitId(1UL),new CivilizationId(1UL),node,
+            new StrategicCellId(1UL),new CommodityId(2U),17UL);
+        var leg=new SuefMilitarySupplyPolicy.LastLegClaim(need,3U,false);
+        Assert.Equal((UInt128)51UL,leg.CargoHopMicro);
+        Assert.Equal((UInt128)204UL,leg.RequestedCargoHopMicro(config.Rules.Cycle.Cargo));
+        Assert.Equal((UInt128)51UL,leg.RequestedCargoHopMicro(
+            SuefExperimentalStartup.MilitaryCandidate(123456789UL,48,2).Rules.Cycle.Cargo));
+    }
 }

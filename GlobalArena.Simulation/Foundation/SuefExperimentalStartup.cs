@@ -139,7 +139,7 @@ internal static class SuefExperimentalStartup
             IndustrialWorkMoneyMicro=1_000_000UL,IndustrialMaintenance=maintenance,
             IndustrialEffects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),
                 new SuefCapitalDegradationResponse.Inertia(1UL,10UL),maintenanceOnly:true),
-            MilitaryUnits=SuefMilitaryCandidateCatalogue.Create(physicalGroundEffort:continuousGeography)}};
+            MilitaryUnits=SuefMilitaryCandidateCatalogue.Create(physicalGroundEffort:continuousGeography,differentiatedTransportLoad:differentiatedCargo)}};
     }
 
     // Composition alone creates no geography, session or accepted turn.
