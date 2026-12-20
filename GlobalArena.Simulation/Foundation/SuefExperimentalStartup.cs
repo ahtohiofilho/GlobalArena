@@ -111,7 +111,7 @@ internal static class SuefExperimentalStartup
             World=config.World with {ContinuousGeography=true,GeographyComparison=geographyComparison},
             Rules=config.Rules with {Time=config.Rules.Time with {PhysicalGroundEffort=true},
                 Logistics=config.Rules.Logistics with
-                {FlowDependentCrossingEffort=differentiatedCargo,
+                {FlowDependentCrossingEffort=differentiatedCargo,RiverLoadAdmission=differentiatedCargo,
                     Operating=config.Rules.Logistics.Operating with {WetSoilMicro=125_000UL,ReliefMicro=250_000UL,SampledCrossingRelief=true},
                     Construction=new FoundationMonetaryConstructionPolicy(
                         config.Rules.Logistics.Construction.LandBaseCostMoneyMicro,
