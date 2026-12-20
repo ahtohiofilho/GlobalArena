@@ -150,7 +150,7 @@ internal static class SuefEconomicReplayArchive
         if(provider.PrimaryProduction?.References.SampledLocalRelief==true)w.Write("GA-SUEF-SAMPLED-PRODUCTION-01");
         if(time.PhysicalGroundEffort)w.Write("GA-SUEF-PHYSICAL-WORKER-TRAVEL-01");
         if(p.FlowDependentCrossingEffort)w.Write("GA-SUEF-FLOW-DEPENDENT-CROSSING-EFFORT-01");
-        if(p.RiverLoadAdmission)w.Write("GA-SUEF-RIVER-LOAD-ADMISSION-01");
+        if(p.RiverLoadCongestion)w.Write("GA-SUEF-RIVER-LOAD-CONGESTION-01");
         if(c.SampledLandRelief)w.Write("GA-SUEF-SAMPLED-LAND-CAPITAL-01");
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
