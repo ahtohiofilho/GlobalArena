@@ -477,6 +477,25 @@ internal sealed class SuefBoundNaturalLogistics
             _policy.RiverReferenceFlow,_policy.RiverReferenceCargo,_policy.Sensitivity.RiverMicro,stillWater,priorSurcharges);
     }
 
+    // One verified water-to-water step. A tile endpoint must actually
+    // be navigable ocean; a land endpoint belongs to the bank preview.
+    internal (SuefNauticalLeg Leg,MilitaryUnitRuntimeState Arrival) PreviewMilitaryNauticalStep(
+        Session session,SuefMilitaryMoveOrder order,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>? priorSurcharges=null)
+    {
+        var unit=session.Current.Warfare.Units.SingleOrDefault(u=>u.Id==order.Unit);
+        if(session.Current.WorldBinding!=RuntimeWorldBinding.FromSuef(_geography)||
+            unit is null||unit.Owner!=order.Owner||unit.Position!=order.OriginPosition||
+            !order.IsQualified||!order.TargetPosition.IsValid||
+            order.OriginPosition.Parameters!=order.TargetPosition.Parameters||unit.IsAir||!unit.IsAtSea)
+            throw new InvalidOperationException("Require verified maritime continuity.");
+        FoundationAquaticLocation Water(SuefMilitaryPosition p)=>p.River is { } r?
+            FoundationAquaticLocation.River(r.FineStrategicEdgeId):FoundationAquaticLocation.Sea(p.Tile!.Value.FineStrategicCellId);
+        var leg=QuoteMilitaryNauticalLeg(session.Knowledge(unit.Owner),unit,Water(order.OriginPosition),
+            Water(order.TargetPosition),priorSurcharges)??throw new InvalidOperationException("Require known navigable water join.");
+        return (leg,unit.WithVerifiedPhysicalPosition(order.TargetPosition,unit.StrategicCellId,unit.Embarkation));
+    }
+
     // Same natural bank quotation and activated stock as commercial
     // services, but transfer is not contingent on prior commercial work.
     internal FoundationLogisticsResourceProfile MilitaryRiverBankProfile(FoundationAquaticBankAccess access,ulong capital)
@@ -549,8 +568,9 @@ internal sealed class SuefBoundNaturalLogistics
 
     internal Opening Capture(Session session,WorldState? beginning=null,SuefFirstEconomicPublication? previous=null,
         IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null,
-        IReadOnlyList<SuefMilitaryCoastalTraversal>? coastalTraversals=null)
-    => CaptureCore(session,beginning,previous,null,groundTraversals:groundTraversals,coastalTraversals:coastalTraversals);
+        IReadOnlyList<SuefMilitaryCoastalTraversal>? coastalTraversals=null,
+        IReadOnlyList<SuefMilitaryNauticalTraversal>? nauticalTraversals=null)
+    => CaptureCore(session,beginning,previous,null,groundTraversals:groundTraversals,coastalTraversals:coastalTraversals,nauticalTraversals:nauticalTraversals);
 
     internal Opening AuditCapture(Session session,WorldState beginning,SuefFirstEconomicPublication? previous,
         SuefSurvivingCapitalLedger detached)
@@ -565,7 +585,8 @@ internal sealed class SuefBoundNaturalLogistics
     private Opening CaptureCore(Session session,WorldState? beginning,SuefFirstEconomicPublication? previous,
         SuefSurvivingCapitalLedger? detached,SuefEdgeFundingOrder? groundAddition=null,
         IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null,
-        IReadOnlyList<SuefMilitaryCoastalTraversal>? coastalTraversals=null)
+        IReadOnlyList<SuefMilitaryCoastalTraversal>? coastalTraversals=null,
+        IReadOnlyList<SuefMilitaryNauticalTraversal>? nauticalTraversals=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         var state=session.Current;
@@ -708,6 +729,30 @@ internal sealed class SuefBoundNaturalLogistics
                 extraCoast.Add(access.Water.Kind==FoundationAquaticLocationKind.RiverEdge
                     ?MilitaryRiverBankProfile(access,activeBanks.GetValueOrDefault(access).Money)
                     :MilitaryCoastalProfile(access,capitalByEdge));
+        }
+        // Register only actual completed half-reaches. Verify their
+        // physical orientation against the canonical join, independently
+        // of the movement clock or any commercial admission.
+        if(nauticalTraversals is {Count:>0})
+        {
+            if(!_policy.RiverLoadCongestion)throw new InvalidOperationException("Nautical history requires physical movement.");
+            foreach(var group in nauticalTraversals.GroupBy(t=>t.Unit))
+            {
+                var row=group.First();
+                var unit=state.Warfare.Units.Single(u=>u.Id==row.Unit);
+                if(!roster.Contains(row.Owner)||unit.Owner!=row.Owner||!unit.IsAtSea||
+                    unit.Position!=SuefMilitaryPosition.AtWater(_geography.PhysicalIdentity.PhysicalParameters,row.To)||
+                    row.CargoMicro!=MilitaryUnits!.TransportLoadFor(unit)||
+                    group.Any(t=>t.Owner!=row.Owner||t.From!=row.From||t.To!=row.To||t.CargoMicro!=row.CargoMicro))
+                    throw new InvalidOperationException("Nautical receipt differs from completed movement.");
+                var quote=QuoteMilitaryNauticalLeg(session.Knowledge(row.Owner),unit,row.From,row.To)
+                    ??throw new InvalidOperationException("Missing canonical nautical join.");
+                if(quote.RiverHalves.Count!=group.Count()||
+                    !quote.RiverHalves.Select(h=>(h.Profile.Resource,h.Downstream)).ToHashSet()
+                        .SetEquals(group.Select(t=>(t.Resource,t.Downstream))))
+                    throw new InvalidOperationException("Incomplete or misoriented nautical receipt.");
+                extraCoast.AddRange(quote.RiverHalves.Select(h=>h.Profile));
+            }
         }
         return new(new CanonicalWorldStateHasher().Compute(state),land,aquatic,_policy.Sensitivity.GroundMicro,extra,extraCoast);
     }

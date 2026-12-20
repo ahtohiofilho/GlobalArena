@@ -469,8 +469,9 @@ internal sealed class SuefAquaticResourceScope
             }
             foreach(var p in militaryCoastalProfiles??Array.Empty<FoundationLogisticsResourceProfile>())
             {
-                if(p.Resource.Kind is not (FoundationLogisticsResourceKind.MaritimeAccess or FoundationLogisticsResourceKind.RiverBankAccess)||
-                    _scopes.Values.Any(s=>s._sensitivity.PortMicro!=p.PrimitiveSensitivityMicro)||
+                if(p.Resource.Kind is not (FoundationLogisticsResourceKind.MaritimeAccess or FoundationLogisticsResourceKind.RiverBankAccess or FoundationLogisticsResourceKind.RiverHalfReach)||
+                    _scopes.Values.Any(s=>(p.Resource.Kind==FoundationLogisticsResourceKind.RiverHalfReach?
+                        s._sensitivity.RiverMicro:s._sensitivity.PortMicro)!=p.PrimitiveSensitivityMicro)||
                     (_profiles.TryGetValue(p.Resource,out var old)&&old!=p))
                     throw new ArgumentException("Conflicting verified military coastal profile.");
                 _profiles[p.Resource]=p;
@@ -722,7 +723,8 @@ internal sealed class SuefAquaticResourceScope
             uint congestionRelaxation,uint learningRelaxation,IReadOnlyList<SuefMilitarySeaFreight.Charge>? militaryFreight=null,
             IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null,
             IReadOnlyList<SuefMilitaryCoastalTraversal>? coastalTraversals=null,
-            Opening? militarySupplyOpening=null)
+            Opening? militarySupplyOpening=null,
+            IReadOnlyList<SuefMilitaryNauticalTraversal>? nauticalTraversals=null)
         {
             ArgumentNullException.ThrowIfNull(opening);
             ArgumentNullException.ThrowIfNull(deliveries);
@@ -852,6 +854,33 @@ internal sealed class SuefAquaticResourceScope
                     throw new InvalidOperationException("Military coastal traversal is outside verified shared scope.");
                 loads[resource]=checked(loads.GetValueOrDefault(resource)+row.CargoMicro);
                 observed[key]=checked(observed.GetValueOrDefault(key)+row.CargoMicro);
+            }
+            // Actual self-propelled navigation consumes finite half-reach
+            // capacity exactly once. Like ordinary sea movement, it does
+            // not count as commercial open-water learning.
+            foreach(var group in (nauticalTraversals??Array.Empty<SuefMilitaryNauticalTraversal>()).GroupBy(t=>t.Unit))
+            {
+                var first=group.First();
+                if(!first.Unit.IsValid||first.CargoMicro==0UL||!_scopes.TryGetValue(first.Owner,out var scope)||
+                    first.From.Kind!=FoundationAquaticLocationKind.RiverEdge&&first.To.Kind!=FoundationAquaticLocationKind.RiverEdge||
+                    group.Any(t=>t.Owner!=first.Owner||t.From!=first.From||t.To!=first.To||t.CargoMicro!=first.CargoMicro))
+                    throw new InvalidOperationException("Invalid military nautical traversal.");
+                var join=scope._waterFreight.ObserveJoin(first.From,first.To)
+                    ??throw new InvalidOperationException("Missing nautical join.");
+                var expected=join.RiverHalves.Select(h=>(Resource:new FoundationLogisticsResourceKey(
+                    FoundationLogisticsResourceKind.RiverHalfReach,h.Edge.Value,h.Endpoint.Value),
+                    Downstream:scope._waterFreight.DownstreamAt(h.Edge,h.Endpoint,
+                        first.From.Kind==FoundationAquaticLocationKind.RiverEdge&&first.From.Ordinal==h.Edge.Value))).ToHashSet();
+                if(expected.Count!=group.Count()||!expected.SetEquals(group.Select(t=>(t.Resource,t.Downstream))))
+                    throw new InvalidOperationException("Duplicate or misoriented military half-reach receipt.");
+                foreach(var row in group)
+                {
+                    var key=FoundationUniversalUseConsolidationPreview.Finite(row.Resource);
+                    if(!_profiles.ContainsKey(row.Resource)||!_references.ContainsKey(key))
+                        throw new InvalidOperationException("Military half-reach is outside verified shared scope.");
+                    loads[row.Resource]=checked(loads.GetValueOrDefault(row.Resource)+row.CargoMicro);
+                    observed[key]=checked(observed.GetValueOrDefault(key)+row.CargoMicro);
+                }
             }
             // The inactive part of prior history has no admissible load,
             // but must decay once using the last known profile. New active

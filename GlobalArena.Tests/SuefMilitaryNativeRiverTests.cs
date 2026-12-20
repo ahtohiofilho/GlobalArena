@@ -7,8 +7,10 @@ namespace GlobalArena.Tests;
 
 public sealed class SuefMilitaryNativeRiverTests
 {
-    [Fact]
-    public void NativeBankTransferCarriesAndReplaysActualRiverPosition()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NativeBankTransferCarriesAndReplaysActualRiverPosition(bool mouth)
     {
         var template=SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,2,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
@@ -26,6 +28,20 @@ public sealed class SuefMilitaryNativeRiverTests
         CommodityId? Crop(StrategicCellId id)=>Enumerable.Range(3,6).Select(i=>new CommodityId((uint)i))
             .Where(c=>primary.Quote(Tile(id),PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput>2_000_000UL)
             .Select(c=>(CommodityId?)c).FirstOrDefault();
+        IEnumerable<FoundationAquaticLocation> Targets(StrategicEdgeId river)
+        {
+            var at=FoundationAquaticLocation.River(river);
+            var vertices=topology.Edges[checked((int)river.Value-1)].IncidentVertexIds
+                .Select(v=>topology.Vertices[checked((int)v.Value-1)]);
+            return (mouth?vertices.SelectMany(v=>v.IncidentCellIds).Distinct()
+                    .Select(FoundationAquaticLocation.Sea):
+                vertices.SelectMany(v=>v.IncidentEdgeIds).Distinct().Where(e=>e!=river)
+                    .Select(FoundationAquaticLocation.River))
+                .Where(t=>freight.IsMilitaryWater(t)&&freight.QuoteWaterLink(at,t) is not null)
+                .Where(t=>t.Kind!=FoundationAquaticLocationKind.RiverEdge||
+                    topology.Edges[checked((int)t.Ordinal-1)].IncidentCellIds.All(c=>Crop(c).HasValue))
+                .OrderBy(t=>t.Ordinal);
+        }
         var reach=(from r in surface.GameplayRivers
             where freight.QuoteReach(r.Residual.Edge).HasValue
             let edge=topology.Edges[checked((int)r.Residual.Edge.Value-1)]
@@ -35,13 +51,20 @@ public sealed class SuefMilitaryNativeRiverTests
             let ac=Crop(a)
             let bc=Crop(b)
             where ac.HasValue&&bc.HasValue
-            select (Edge:new PhysicalTacticalEdgeId(topology.Parameters,edge.Id),A:Tile(a),B:Tile(b),CropA:ac!.Value,CropB:bc!.Value)).First();
+            from next in Targets(edge.Id)
+            select (Edge:new PhysicalTacticalEdgeId(topology.Parameters,edge.Id),A:Tile(a),B:Tile(b),CropA:ac!.Value,CropB:bc!.Value,Next:next)).First();
         StrategicCellId Province(PhysicalTacticalTileId tile)=>game.Geography.Boards.OrderBy(b=>b.Key.Value)
             .First(b=>b.Value.Contains(tile.FineStrategicCellId)).Key;
         PhysicalWorkerRuntimeRecord Worker(ulong id,PhysicalTacticalTileId tile,CommodityId item)
             =>new(new PhysicalWorkerId(id),owner,Province(tile),item,primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput,
                 PhysicalWorkerActivity.Producing,founder.DemandMultiplierMicro,tile,PhysicalWorkerOccupation.Agriculture,tile);
-        var workers=new[]{Worker(1,reach.A,reach.CropA),Worker(2,reach.A,reach.CropA),Worker(3,reach.B,reach.CropB)};
+        var additional=reach.Next.Kind==FoundationAquaticLocationKind.RiverEdge?
+            topology.Edges[checked((int)reach.Next.Ordinal-1)].IncidentCellIds
+                .Where(c=>c!=reach.A.FineStrategicCellId&&c!=reach.B.FineStrategicCellId)
+                .Select((c,i)=>Worker(checked((ulong)i+4UL),Tile(c),Crop(c)!.Value)):
+            Enumerable.Empty<PhysicalWorkerRuntimeRecord>();
+        var workers=new[]{Worker(1,reach.A,reach.CropA),Worker(2,reach.A,reach.CropA),Worker(3,reach.B,reach.CropB)}
+            .Concat(additional).ToArray();
         var genesis=WorldState.SuefGenesisExploration.Create(game.Geography,config.Roster,
             new PhysicalWorkerRuntimeState(workers,true,true),rules.Nutrition);
         Assert.True(genesis.IsKnownConstructionSite(owner,reach.Edge,reach.A,reach.A.FineStrategicCellId));
@@ -93,6 +116,7 @@ public sealed class SuefMilitaryNativeRiverTests
             while(Assert.Single(close.State.Warfare.Units).PendingPositionTravel is not null)
             {
                 Assert.Empty(close.Witness.MilitaryCoastalTraversals);
+                Assert.Empty(close.Witness.MilitaryNauticalTraversals);
                 Assert.True(++carried<20,"Unexpectedly long bank transfer");
                 close=session.Advance(steps);
             }
@@ -112,6 +136,47 @@ public sealed class SuefMilitaryNativeRiverTests
         Assert.Empty(embarked.Witness.MilitaryGroundTraversals);
         var stationary=session.Advance(steps);
         Assert.Contains(stationary.Witness.MilitaryDemand,d=>d.Remote?.Position==river);
+        var originWater=FoundationAquaticLocation.River(reach.Edge.FineStrategicEdgeId);
+        var nextPosition=SuefMilitaryPosition.AtWater(topology.Parameters,reach.Next);
+        SuefFirstEconomicPublication Sail(SuefMilitaryPosition from,SuefMilitaryPosition to,
+            FoundationAquaticLocation waterFrom,FoundationAquaticLocation waterTo)
+        {
+            var join=freight.ObserveJoin(waterFrom,waterTo)!;
+            var order=SuefMilitaryMoveOrder.AtPositions(owner,vessel.Id,from,to);
+            var close=Finish(session.Advance(steps,militaryMoves:new[]{order}));
+            var moved=Assert.Single(close.State.Warfare.Units);
+            Assert.Equal(to,moved.Position);
+            Assert.Equal(vessel.Embarkation,moved.Embarkation);
+            Assert.Empty(close.Witness.MilitaryCoastalTraversals);
+            Assert.Empty(close.Witness.MilitaryGroundTraversals);
+            var rows=close.Witness.MilitaryNauticalTraversals;
+            Assert.Equal(mouth?1:2,rows.Count);
+            foreach(var half in join.RiverHalves)
+            {
+                var key=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverHalfReach,
+                    half.Edge.Value,half.Endpoint.Value);
+                var row=Assert.Single(rows,r=>r.Resource==key);
+                Assert.Equal(waterFrom,row.From);Assert.Equal(waterTo,row.To);
+                Assert.Equal(vessel.Id,row.Unit);Assert.Equal(owner,row.Owner);
+                Assert.Equal(freight.DownstreamAt(half.Edge,half.Endpoint,
+                    waterFrom.Kind==FoundationAquaticLocationKind.RiverEdge&&waterFrom.Ordinal==half.Edge.Value),row.Downstream);
+                Assert.Equal(military.TransportLoadFor(vessel),row.CargoMicro);
+                var profile=freight.QuoteNauticalReach(half.Edge,rules.Logistics.RiverReferenceFlow,
+                    rules.Logistics.RiverReferenceCargo)!.Profile(half,rules.Logistics.Sensitivity.RiverMicro);
+                var observed=Assert.Single(close.Economic.Result.NextAquaticHistory.Quotes,q=>q.Profile.Resource==key);
+                Assert.Equal(profile,observed.Profile);
+                Assert.True(observed.ObservedCargoMicro>=row.CargoMicro);
+            }
+            return close;
+        }
+        var sailed=Sail(river,nextPosition,originWater,reach.Next);
+        var paused=session.Advance(steps);
+        Assert.Empty(paused.Witness.MilitaryNauticalTraversals);
+        Assert.Contains(paused.Witness.MilitaryDemand,d=>d.Remote?.Position==nextPosition);
+        var back=Sail(nextPosition,river,reach.Next,originWater);
+        foreach(var forward in sailed.Witness.MilitaryNauticalTraversals)
+            Assert.NotEqual(forward.Downstream,Assert.Single(back.Witness.MilitaryNauticalTraversals,r=>r.Resource==forward.Resource).Downstream);
+        Console.WriteLine($"GA_NATIVE_RIVER_NAVIGATION mouth={mouth} halves={sailed.Witness.MilitaryNauticalTraversals.Count} reversed=true");
         var land=SuefMilitaryMoveOrder.AtPositions(owner,vessel.Id,river,SuefMilitaryPosition.AtTile(reach.B));
         var landed=Finish(session.Advance(steps,militaryMoves:new[]{land}));
         var returned=Assert.Single(landed.State.Warfare.Units);

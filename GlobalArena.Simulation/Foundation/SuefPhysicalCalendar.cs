@@ -71,6 +71,7 @@ internal sealed class SuefPhysicalCalendar
     internal IReadOnlyList<SuefMilitarySupplyPolicy.LastLegClaim> MilitaryLastLeg {get;private init;}=Array.Empty<SuefMilitarySupplyPolicy.LastLegClaim>();
     internal SuefAquaticResourceScope.Shared.Opening? MilitarySupplyOpening {get;private init;}
     internal IReadOnlyList<SuefMilitaryUnitDemand> MilitaryProcurement=>SuefMilitarySupplyPolicy.AdmittedClaims(MilitaryDemand,UnreachableMilitaryDemand);
+    internal IReadOnlyList<SuefMilitaryNauticalTraversal> MilitaryNauticalTraversals {get;private init;}=Array.Empty<SuefMilitaryNauticalTraversal>();
     internal IReadOnlyList<SuefMilitaryCoastalTraversal> MilitaryCoastalTraversals {get;private init;}=Array.Empty<SuefMilitaryCoastalTraversal>();
     internal IReadOnlyList<SuefMilitaryGroundTraversal> MilitaryGroundTraversals {get;private init;}=Array.Empty<SuefMilitaryGroundTraversal>();
     // Candidate traversals are only a profile reservation; cargo is admitted
@@ -110,7 +111,7 @@ internal sealed class SuefPhysicalCalendar
         SuefFirstEconomicPublication? previous=null)
     {
         var opening=provider.Capture(_endingSession,Beginning,previous,
-            MilitaryGroundTraversals.Concat(DeferredGroundTraversals).ToArray(),MilitaryCoastalTraversals);
+            MilitaryGroundTraversals.Concat(DeferredGroundTraversals).ToArray(),MilitaryCoastalTraversals,MilitaryNauticalTraversals);
         if (opening.StateHash!=After)
             throw new InvalidOperationException("Settlement logistics does not match verified ending state.");
         return opening;
@@ -177,9 +178,10 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
         var groundTraversals=fundingProvider?.Policy.RiverLoadCongestion==true?new List<SuefMilitaryGroundTraversal>():null;
         var coastalTraversals=groundTraversals is null?null:new List<SuefMilitaryCoastalTraversal>();
+        var nauticalTraversals=groundTraversals is null?null:new List<SuefMilitaryNauticalTraversal>();
         if(militaryMoves is {Count:>0} || beginning.Warfare.Units.Any(u=>u.PendingPositionTravel is not null))
             militaryDemand=(fundingProvider?.MilitaryUnits??throw new InvalidOperationException("Military movement disabled."))
-                .Move(fork,beginning,militaryMoves??Array.Empty<SuefMilitaryMoveOrder>(),out militaryContacts,out deferredAdvances,fundingProvider,groundTraversals,priorLogisticsHistory,coastalTraversals);
+                .Move(fork,beginning,militaryMoves??Array.Empty<SuefMilitaryMoveOrder>(),out militaryContacts,out deferredAdvances,fundingProvider,groundTraversals,priorLogisticsHistory,coastalTraversals,nauticalTraversals);
         var deferredGround=new List<SuefMilitaryGroundTraversal>();
         if(groundTraversals is not null&&deferredAdvances.Count!=0)
         {
@@ -206,7 +208,11 @@ internal sealed class SuefPhysicalCalendar
         }
         var supplyPolicy=fundingProvider?.MilitaryUnits?.Supply;
         SuefAquaticResourceScope.Shared.Opening? militaryAquaticOpening=null;
-        if(militaryDemand.Any(n=>n.Remote?.Position.River.HasValue==true))
+        var riverSupplyAnchors=beginning.Constructions.Projects.Where(p=>p.IsActivated&&p.SuefRiverBank.HasValue)
+            .Select(p=>(p.Investor,Bank:p.SuefRiverBank!.Value)).ToHashSet();
+        if(militaryDemand.Any(n=>n.Remote?.Position.River.HasValue==true||
+            supplyPolicy?.TemporalSupply==true&&n.Remote is {Air:false}&&
+            riverSupplyAnchors.Contains((n.Owner,n.Node.FineStrategicCellId))))
         {
             if(supplyPolicy?.TemporalSupply!=true||aquaticSupplyPolicy is null||
                 (beginning.Revision!=0UL&&aquaticSupplyPrevious is null))
@@ -431,6 +437,6 @@ internal sealed class SuefPhysicalCalendar
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");
-        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,UnreachableMilitaryDemand=unreachable,MilitaryLastLeg=lastLeg,MilitarySupplyOpening=militaryAquaticOpening,MilitaryContacts=militaryContacts,MilitaryCoastalTraversals=coastalTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryCoastalTraversal>)Array.Empty<SuefMilitaryCoastalTraversal>(),MilitaryGroundTraversals=groundTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryGroundTraversal>)Array.Empty<SuefMilitaryGroundTraversal>(),DeferredMilitaryAdvances=deferredAdvances,DeferredGroundTraversals=Array.AsReadOnly(deferredGround.OrderBy(t=>t.Unit.Value).ToArray()),MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true,CaptureWorkers=fundingProvider?.MilitaryUnits?.CaptureWorkers==true,CaptureIndustry=fundingProvider?.MilitaryUnits?.CaptureIndustry==true,CaptureProductive=fundingProvider?.MilitaryUnits?.CaptureProductive==true,CaptureGenerators=fundingProvider?.MilitaryUnits?.CaptureGenerators==true,CaptureEdges=fundingProvider?.MilitaryUnits?.CaptureEdges==true,TerritorialTitles=fundingProvider?.MilitaryUnits?.TerritorialTitles==true};
+        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,UnreachableMilitaryDemand=unreachable,MilitaryLastLeg=lastLeg,MilitarySupplyOpening=militaryAquaticOpening,MilitaryContacts=militaryContacts,MilitaryNauticalTraversals=nauticalTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryNauticalTraversal>)Array.Empty<SuefMilitaryNauticalTraversal>(),MilitaryCoastalTraversals=coastalTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryCoastalTraversal>)Array.Empty<SuefMilitaryCoastalTraversal>(),MilitaryGroundTraversals=groundTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryGroundTraversal>)Array.Empty<SuefMilitaryGroundTraversal>(),DeferredMilitaryAdvances=deferredAdvances,DeferredGroundTraversals=Array.AsReadOnly(deferredGround.OrderBy(t=>t.Unit.Value).ToArray()),MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true,CaptureWorkers=fundingProvider?.MilitaryUnits?.CaptureWorkers==true,CaptureIndustry=fundingProvider?.MilitaryUnits?.CaptureIndustry==true,CaptureProductive=fundingProvider?.MilitaryUnits?.CaptureProductive==true,CaptureGenerators=fundingProvider?.MilitaryUnits?.CaptureGenerators==true,CaptureEdges=fundingProvider?.MilitaryUnits?.CaptureEdges==true,TerritorialTitles=fundingProvider?.MilitaryUnits?.TerritorialTitles==true};
     }
 }
