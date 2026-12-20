@@ -244,6 +244,7 @@ public sealed class SuefCanonicalRiverTests
             FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy);
         var frozenRoute=Assert.IsType<SuefMilitaryAquaticSupplyRoute>(
             sharedOpening.Sellers[seller].Autonomy.FindMilitaryAquaticSupply(bank,destinationPosition));
+        Assert.Equal(bankProfile,Assert.Single(supplyShared.ReadProfiles(),p=>p.Resource==bankProfile.Resource));
         Assert.Equal(supplied,frozenRoute);
         Assert.Equal(supplied.GetHashCode(),frozenRoute.GetHashCode());
         byte[] EncodeRoute(SuefMilitaryAquaticSupplyRoute route)
