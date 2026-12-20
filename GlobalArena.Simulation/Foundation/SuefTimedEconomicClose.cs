@@ -71,12 +71,15 @@ internal sealed class SuefTimedEconomicClose
     internal SuefBoundNaturalLogistics.Opening Logistics { get; }
     internal SuefEconomicCycle Economic { get; }
     internal SuefTimedCloseWitness Witness { get; }
+    internal SuefAquaticResourceScope.Shared.Checkpoint? PriorLogisticsHistory {get;}
     internal SuefBoundNaturalLogistics EffectiveProvider { get; }
 
     private SuefTimedEconomicClose(SuefPhysicalCalendar physical,SuefBoundNaturalLogistics.Opening logistics,
-        SuefEconomicCycle economic,SuefTimedCloseWitness witness,SuefBoundNaturalLogistics effectiveProvider)
+        SuefEconomicCycle economic,SuefTimedCloseWitness witness,SuefBoundNaturalLogistics effectiveProvider,
+        SuefAquaticResourceScope.Shared.Checkpoint? priorLogisticsHistory)
     {
         Physical=physical; Logistics=logistics; Economic=economic; Witness=witness; EffectiveProvider=effectiveProvider;
+        PriorLogisticsHistory=priorLogisticsHistory;
     }
 
     internal static SuefTimedEconomicClose Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
@@ -291,7 +294,7 @@ internal sealed class SuefTimedEconomicClose
             physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History) {Electrical=electrical,ElectricalFunding=Array.AsReadOnly(energyFunding),ElectricalWork=Array.AsReadOnly(energyWork),IndustrialFunding=Array.AsReadOnly(factoryFunding),IndustrialWork=Array.AsReadOnly(factoryWork),MilitaryPurchases=Array.AsReadOnly(purchases),MilitaryMoves=Array.AsReadOnly(unitMoves),MilitaryEngagements=Array.AsReadOnly(engagements),MilitaryHostility=Array.AsReadOnly(declarations),MilitaryInfrastructure=Array.AsReadOnly(infrastructure),MilitaryDemand=physical.MilitaryDemand,UnreachableMilitaryDemand=physical.UnreachableMilitaryDemand,MilitaryLastLeg=physical.MilitaryLastLeg,MilitaryContacts=physical.MilitaryContacts,MilitaryGroundTraversals=physical.MilitaryGroundTraversals,MilitaryRetaliations=retaliations};
         if (!ReferenceEquals(session.Current,physical.Beginning))
             throw new InvalidOperationException("Source changed during close.");
-        return new(physical,opening,economic,witness,effectiveProvider);
+        return new(physical,opening,economic,witness,effectiveProvider,previous?.Economic.History);
     }
 
     /// <summary>Recompute and return fresh evidence, never publish the
