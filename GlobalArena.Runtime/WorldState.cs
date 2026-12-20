@@ -366,6 +366,9 @@ public sealed partial class WorldState
     {
         ArgumentNullException.ThrowIfNull(
             warfare);
+        if(warfare.Units.Any(u=>u.Position?.River.HasValue==true||
+            u.PendingPositionTravel?.Target.River.HasValue==true||u.WaitingTransport?.Position.River.HasValue==true))
+            throw new InvalidOperationException("River military positions require the integrated publication contract.");
 
         return new WorldState(
             Revision,
@@ -1564,32 +1567,24 @@ public sealed partial class WorldState
                 t.Tile.FineStrategicCellId.Value>t.Tile.FineGoldbergParameters.StrategicCellCount)))
             throw new InvalidOperationException("Conquest title outside bound physical world or civilization roster.");
         var tacticalUnits=warfare.Units.Where(u=>u.UnitType!=0U || u.Family.HasValue || u.Position.HasValue || u.Embarkation is not null || u.AirBase.HasValue || u.WaitingTransport is not null || u.PendingPositionTravel is not null || u.AcquisitionMoneyMicro!=0UL || u.IntegrityMicro!=MilitaryUnitRuntimeState.FullIntegrityMicro || !u.IntegrityResidual.IsZero).ToArray();
-        // River state is representable by the runtime value but not yet
-        // publishable. Keep tile-only supply/combat/archive consumers safe
-        // until their verified admission and persistence migration is complete.
-        if(tacticalUnits.Any(u=>u.Position is { } p && (!p.IsValid||p.River.HasValue) ||
-            u.PendingPositionTravel is { } travel && (!travel.Target.IsValid||travel.Target.River.HasValue) ||
-            u.WaitingTransport is { } waiting && (!waiting.Position.IsValid||waiting.Position.River.HasValue)))
-            throw new InvalidOperationException("River military positions require the integrated publication contract.");
+        bool BoundPosition(SuefMilitaryPosition p)=>p.IsValid&&p.Parameters==worldBinding?.SuefPhysicalParameters;
+        bool BoundTile(PhysicalTacticalTileId t)=>t.IsValid&&t.FineGoldbergParameters==worldBinding?.SuefPhysicalParameters;
         if(tacticalUnits.Length!=0 && (worldBinding?.IsSuefWorld!=true ||
             tacticalUnits.Any(u=>u.UnitType==0U || u.Family is not { } f || !SuefIndustrialFamilies.IsMilitary(f) ||
-                u.TacticalTile is not { } t || !t.IsValid || t.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
-                t.FineStrategicCellId.Value>t.FineGoldbergParameters.StrategicCellCount || u.AcquisitionMoneyMicro==0UL ||
-                (u.Embarkation is { } e && (!WarfareRuntimeState.IsGroundFamily(f) && f!=SuefIndustrialFamily.Naval || !e.Port.IsValid || e.Port==t ||
-                    e.Port.FineGoldbergParameters!=t.FineGoldbergParameters || e.LaunchCapitalMicro==0UL ||
+                u.Position is not { } at || !BoundPosition(at) || u.AcquisitionMoneyMicro==0UL ||
+                (at.River.HasValue&&(!u.IsAtSea||u.IsAir)) ||
+                (u.Embarkation is { } e && (!WarfareRuntimeState.IsGroundFamily(f) && f!=SuefIndustrialFamily.Naval ||
+                    !BoundTile(e.Port) || e.Port==at.Tile || e.LaunchCapitalMicro==0UL ||
                     (e.Submerged && f!=SuefIndustrialFamily.Naval))) ||
                 (u.AirBase is { } air && (f!=SuefIndustrialFamily.Aeronautics || u.Embarkation is not null ||
-                    !air.IsValid || air.FineGoldbergParameters!=t.FineGoldbergParameters ||
-                    air.FineStrategicCellId.Value>air.FineGoldbergParameters.StrategicCellCount)) ||
+                    !BoundTile(air))) ||
                 (u.WaitingTransport is { } wait && (!WarfareRuntimeState.IsGroundFamily(f) || u.IsAtSea || u.IsAir ||
-                    !wait.Water.IsValid || wait.Water==t || wait.Water.FineGoldbergParameters!=t.FineGoldbergParameters ||
-                    wait.Water.FineStrategicCellId.Value>t.FineGoldbergParameters.StrategicCellCount ||
-                    !wait.Launch.Port.IsValid || wait.Launch.Port.FineGoldbergParameters!=t.FineGoldbergParameters ||
-                    wait.Launch.Port.FineStrategicCellId.Value>t.FineGoldbergParameters.StrategicCellCount ||
-                    wait.Launch.Port==wait.Water || wait.Launch.LaunchCapitalMicro==0UL || wait.Launch.Submerged)) ||
-                (u.PendingGroundTravel is { } travel && (!u.IsActiveSuefUnit||u.IsAir||!WarfareRuntimeState.IsGroundFamily(f)||
-                    !travel.Target.IsValid||travel.Target==t||travel.Target.FineGoldbergParameters!=t.FineGoldbergParameters||
-                    travel.Target.FineStrategicCellId.Value>t.FineGoldbergParameters.StrategicCellCount||
+                    !BoundPosition(wait.Position) || wait.Position==at ||
+                    !BoundTile(wait.Launch.Port) || wait.Launch.Port==wait.Position.Tile ||
+                    wait.Launch.LaunchCapitalMicro==0UL || wait.Launch.Submerged)) ||
+                (u.PendingPositionTravel is { } travel && (!u.IsActiveSuefUnit||u.IsAir||
+                    (!WarfareRuntimeState.IsGroundFamily(f)&&!(u.IsAtSea&&(at.River.HasValue||travel.Target.River.HasValue)))||
+                    !BoundPosition(travel.Target)||travel.Target==at||
                     travel.RemainingMicro==0UL||travel.RemainingMicro>=travel.OriginalDurationMicro)) ||
                 u.IntegrityMicro>MilitaryUnitRuntimeState.FullIntegrityMicro || u.IntegrityResidual.Sign<0 ||
                 (u.IntegrityMicro==0UL && !u.IntegrityResidual.IsZero)) ||
