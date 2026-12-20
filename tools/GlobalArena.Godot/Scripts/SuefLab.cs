@@ -2406,6 +2406,16 @@ public partial class SuefLab : Control
                 if(select)
                 {
                     var hit=Hit(click.Position);
+                    if(!_atlas&&!_geographyReview&&MilitaryPreview&&click.ShiftPressed)
+                    {
+                        if(HitMilitaryRiver(click.Position) is { } edge)
+                        {
+                            if(hit is not null)_selectedTile=hit.Tile.State.Tile;
+                            SelectMilitaryRiver(edge);
+                        }
+                        else _status.Text="Shift+click a visible river.";
+                        RefreshSelection();RequestMapRedraw();_canvas.AcceptEvent();return;
+                    }
                     if(hit is not null)
                     {
                         // Unknown terrain is available for navigation only.
@@ -2442,8 +2452,16 @@ public partial class SuefLab : Control
             if(_geographyReview){RecenterAt(click.Position);RequestMapRedraw();}
             else if(!_atlas && MilitaryPreview && _militaryMoveArmed)
             {
-                var hit=Hit(click.Position);
-                if(hit is not null)TryMilitaryUi(()=>QueueMilitaryMove(hit.Tile.State.Tile));
+                if(click.ShiftPressed)
+                {
+                    if(HitMilitaryRiver(click.Position) is { } edge)TryMilitaryUi(()=>QueueMilitaryPosition(null,edge));
+                    else _status.Text="Choose a visible river with Shift+right-click.";
+                }
+                else
+                {
+                    var hit=Hit(click.Position);
+                    if(hit is not null)TryMilitaryUi(()=>QueueMilitaryMove(hit.Tile.State.Tile));
+                }
             }
             else if(!_atlas && _moveArmed)
             {
