@@ -20,7 +20,7 @@ internal static class SuefSimultaneousGroundMovement
         // Existing authoritative tile orders enter the same position
         // resolver. No change to the accepted command or replay schema.
         var positioned=opening.Where(u=>u.IsActiveSuefUnit)
-            .Select(u=>new SuefPositionedMilitaryUnit(u,SuefMilitaryPosition.AtTile(u.TacticalTile!.Value))).ToArray();
+            .Select(u=>new SuefPositionedMilitaryUnit(u,u.Position!.Value)).ToArray();
         var intents=orders.Select(o=>new SuefPositionedMilitaryMove(o.Owner,o.Unit,
             SuefMilitaryPosition.AtTile(o.Origin),SuefMilitaryPosition.AtTile(o.Target))).ToArray();
         return ResolvePositions(positioned,intents,capacity,diplomacy);

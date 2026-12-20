@@ -18,7 +18,6 @@ internal sealed record SuefTemporalGroundResult(IReadOnlyList<SuefGroundArrivalB
 internal sealed record SuefTimedPositionLeg(SuefPositionedMilitaryMove Order,ulong DurationMicro,
     MilitaryUnitRuntimeState? CoastalArrival=null);
 internal sealed record SuefPositionArrivalBatch(ulong AtMicro,IReadOnlyList<SuefTimedPositionLeg> Legs);
-internal sealed record SuefPendingPositionTravel(SuefMilitaryPosition Target,ulong OriginalDurationMicro,ulong RemainingMicro);
 internal sealed record SuefTemporalPositionResult(IReadOnlyList<SuefPositionArrivalBatch> Arrivals,
     IReadOnlyList<SuefMilitaryMovementContact> Contacts,
     IReadOnlyDictionary<MilitaryUnitId,SuefPendingPositionTravel> Pending,
@@ -34,12 +33,9 @@ internal static class SuefTemporalGroundMovement
         IReadOnlyList<SuefTimedGroundLeg> legs,int capacity,BaselineDiplomacyRuntimeState diplomacy,bool fixedDomains=false,bool carryGround=false)
     {
         var positioned=opening.Where(u=>u.IsActiveSuefUnit).Select(u=>
-            new SuefPositionedMilitaryUnit(u,SuefMilitaryPosition.AtTile(u.TacticalTile!.Value))).ToArray();
-        var carried=positioned.Where(u=>u.Unit.PendingGroundTravel is not null).ToDictionary(u=>u.Unit.Id,u=>
-        {
-            var p=u.Unit.PendingGroundTravel!;
-            return new SuefPendingPositionTravel(SuefMilitaryPosition.AtTile(p.Target),p.OriginalDurationMicro,p.RemainingMicro);
-        });
+            new SuefPositionedMilitaryUnit(u,u.Position!.Value)).ToArray();
+        var carried=positioned.Where(u=>u.Unit.PendingPositionTravel is not null)
+            .ToDictionary(u=>u.Unit.Id,u=>u.Unit.PendingPositionTravel!);
         SuefMilitaryMoveOrder TileOrder(SuefPositionedMilitaryMove o)=>new(o.Owner,o.Unit,o.Origin.Tile!.Value,o.Target.Tile!.Value);
         var result=ResolvePositions(positioned,legs.Select(l=>new SuefTimedPositionLeg(
             new(l.Order.Owner,l.Order.Unit,SuefMilitaryPosition.AtTile(l.Order.Origin),SuefMilitaryPosition.AtTile(l.Order.Target)),

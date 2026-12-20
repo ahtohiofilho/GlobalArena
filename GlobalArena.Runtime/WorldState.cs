@@ -1563,7 +1563,13 @@ public sealed partial class WorldState
                 t.Tile.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
                 t.Tile.FineStrategicCellId.Value>t.Tile.FineGoldbergParameters.StrategicCellCount)))
             throw new InvalidOperationException("Conquest title outside bound physical world or civilization roster.");
-        var tacticalUnits=warfare.Units.Where(u=>u.UnitType!=0U || u.Family.HasValue || u.TacticalTile.HasValue || u.Embarkation is not null || u.AirBase.HasValue || u.WaitingTransport is not null || u.PendingGroundTravel is not null || u.AcquisitionMoneyMicro!=0UL || u.IntegrityMicro!=MilitaryUnitRuntimeState.FullIntegrityMicro || !u.IntegrityResidual.IsZero).ToArray();
+        var tacticalUnits=warfare.Units.Where(u=>u.UnitType!=0U || u.Family.HasValue || u.Position.HasValue || u.Embarkation is not null || u.AirBase.HasValue || u.WaitingTransport is not null || u.PendingPositionTravel is not null || u.AcquisitionMoneyMicro!=0UL || u.IntegrityMicro!=MilitaryUnitRuntimeState.FullIntegrityMicro || !u.IntegrityResidual.IsZero).ToArray();
+        // River state is representable by the runtime value but not yet
+        // publishable. Keep tile-only supply/combat/archive consumers safe
+        // until their verified admission and persistence migration is complete.
+        if(tacticalUnits.Any(u=>u.Position is { } p && (!p.IsValid||p.River.HasValue) ||
+            u.PendingPositionTravel is { } travel && (!travel.Target.IsValid||travel.Target.River.HasValue)))
+            throw new InvalidOperationException("River military positions require the integrated publication contract.");
         if(tacticalUnits.Length!=0 && (worldBinding?.IsSuefWorld!=true ||
             tacticalUnits.Any(u=>u.UnitType==0U || u.Family is not { } f || !SuefIndustrialFamilies.IsMilitary(f) ||
                 u.TacticalTile is not { } t || !t.IsValid || t.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
@@ -1586,7 +1592,7 @@ public sealed partial class WorldState
                     travel.RemainingMicro==0UL||travel.RemainingMicro>=travel.OriginalDurationMicro)) ||
                 u.IntegrityMicro>MilitaryUnitRuntimeState.FullIntegrityMicro || u.IntegrityResidual.Sign<0 ||
                 (u.IntegrityMicro==0UL && !u.IntegrityResidual.IsZero)) ||
-            tacticalUnits.Where(u=>u.IsActiveSuefUnit).GroupBy(u=>u.TacticalTile)
+            tacticalUnits.Where(u=>u.IsActiveSuefUnit).GroupBy(u=>u.Position)
                 .Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,WarfareRuntimeState.UnboundedFriendlyCapacity))))
             throw new InvalidOperationException("Invalid independent SUEF military unit.");
         foreach(var a in treasury.Accounts)

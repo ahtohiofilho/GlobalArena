@@ -251,6 +251,21 @@ public sealed class SuefMilitaryCoastalTransportTests
             var launchCargo=VerifyAccess(launchPrior,launch,launchAccess,true,1UL);
             var launchedPassenger=Assert.Single(launch.State.Warfare.Units);
             Assert.True(launchedPassenger.IsEmbarked);
+            Assert.Equal(SuefMilitaryPosition.AtTile(water),launchedPassenger.Position!.Value);
+            // Publication must fail closed until all river consumers have
+            // migrated, rather than silently publishing a surrogate bank.
+            var riverPosition=SuefMilitaryPosition.AtRiver(new PhysicalTacticalEdgeId(
+                water.FineGoldbergParameters,new StrategicEdgeId(1UL)));
+            var detachedRiver=launchedPassenger.WithVerifiedPhysicalPosition(riverPosition,
+                launchedPassenger.StrategicCellId,launchedPassenger.Embarkation);
+            Assert.Null(detachedRiver.TacticalTile);
+            var blockedPublication=Assert.Throws<InvalidOperationException>(()=>launch.State.WithWarfare(
+                new WarfareRuntimeState(new[]{detachedRiver})));
+            Assert.Contains("River military positions require",blockedPublication.Message);
+            var detachedJourney=launchedPassenger.WithVerifiedPendingPositionTravel(
+                new SuefPendingPositionTravel(riverPosition,2_000_000UL,1_000_000UL));
+            Assert.Throws<InvalidOperationException>(()=>launch.State.WithWarfare(
+                new WarfareRuntimeState(new[]{detachedJourney})));
             // The new tagged nautical quote also reproduces the existing
             // clock on an actual native embarked unit in open water.
             var nauticalScout=new SuefMovementExplorationCandidate(surface,origin,surface.ResolveRiverCutoff(1L));
