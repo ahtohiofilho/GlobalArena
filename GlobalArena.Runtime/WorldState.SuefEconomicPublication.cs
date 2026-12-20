@@ -122,9 +122,15 @@ public sealed partial class WorldState
 
     // Trusted closing relocation of surviving units only. No change to the
     // already settled demand, finance, integrity or civilian state.
-    internal WorldState PublishVerifiedSuefMilitaryAdvances(IReadOnlyList<MilitaryUnitRuntimeState> advances,int capacity)
+    internal WorldState PublishVerifiedSuefMilitaryAdvances(IReadOnlyList<MilitaryUnitRuntimeState> advances,int capacity,string? finalEvidenceDigest=null)
     {
-        if(advances.Count==0)return this;
+        if(advances.Count==0)
+        {
+            if(finalEvidenceDigest is not null)throw new ArgumentException("Final ground evidence requires actual advances.");
+            return this;
+        }
+        if(finalEvidenceDigest is not null&&string.IsNullOrWhiteSpace(finalEvidenceDigest))
+            throw new ArgumentException("Invalid final ground evidence digest.");
         if(WorldBinding?.IsSuefWorld!=true || SuefEconomicCloseDigest is null || Revision!=Treasury.LastSettledEconomicCycleOrdinal)
             throw new InvalidOperationException("Military advances require a settled SUEF close.");
         var byId=advances.ToDictionary(u=>u.Id);
@@ -138,7 +144,7 @@ public sealed partial class WorldState
             throw new InvalidOperationException("Post-combat advance exceeds compatible occupancy.");
         return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,
             Warfare.WithUnits(next),Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,
-            ProductiveInfrastructure,PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
+            ProductiveInfrastructure,PurchasedDemography,HumanEfficiency,SuefExploration,finalEvidenceDigest??SuefEconomicCloseDigest,SuefCapitalTracking);
     }
 
     internal IReadOnlyList<SuefConquestTitle> DeriveSuefConquestTitles(
