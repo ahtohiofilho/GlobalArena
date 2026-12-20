@@ -259,16 +259,17 @@ internal sealed class SuefMilitaryUnitPolicy
         }).ToArray());
     }
 
-    // Admission precedes scheduling, including contested/deferred arrivals.
-    // All three physical terrestrial movement paths use this helper.
+    // Same timing law for all physical terrestrial movement paths.
+    // Load increases channel effort through the existing quartic law.
     internal ulong GroundDurationForUnit(MilitaryUnitRuntimeState unit,PhysicalTacticalEdgeId edge,int legacyEffort,
         uint speed,ulong capital,SuefBoundNaturalLogistics? provider)
     {
-        if(provider?.Policy.RiverLoadAdmission==true)
+        if(provider?.Policy.RiverLoadCongestion==true)
         {
-            var limit=provider.RiverCrossingLoadLimit(edge,capital,Environment!.GroundCapitalReferenceMicro);
-            if(limit.HasValue && TransportLoadFor(unit)>limit.Value)
-                throw new InvalidOperationException("Military unit transport load exceeds river crossing capability.");
+            if(Environment?.PhysicalGroundEffort!=true||!ReferenceEquals(provider.MilitaryUnits,this))
+                throw new InvalidOperationException("Loaded movement requires its bound physical provider.");
+            return Environment.PhysicalDurationMicro(
+                provider.MilitaryLoadedGroundEffortMicro(edge,TransportLoadFor(unit),capital),speed,capital);
         }
         return GroundDurationMicro(edge,legacyEffort,speed,capital,provider);
     }
