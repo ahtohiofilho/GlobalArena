@@ -16,6 +16,7 @@ internal sealed record SuefNaturalOpeningPolicy(
     // Explicit opt-in; null keeps construction disabled. No game default.
     internal ulong? ConstructionMoneyMicroPerWholeWork { get; init; }
     internal bool FlowDependentCrossingEffort { get; init; }
+    internal bool RiverLoadCongestion { get; init; }
 }
 
 internal sealed record SuefEdgeFundingOrder(CivilizationId Investor,PhysicalTacticalEdgeId Edge,ulong MoneyMicro)
@@ -85,6 +86,18 @@ internal sealed class SuefBoundNaturalLogistics
     private readonly Dictionary<PhysicalTacticalEdgeId,PhysicalTransportEdgeRuntimeRecord> _naturalRows;
     internal PhysicalTransportEdgeRuntimeRecord NaturalStock(PhysicalTacticalEdgeId edge)=>_naturalRows[edge];
     private readonly Dictionary<PhysicalTacticalEdgeId,ulong> _physicalGroundEffort=new();
+    private readonly Dictionary<PhysicalTacticalEdgeId,ulong> _riverChannelEffort=new();
+    // Only the extra transport work on a channel is load-sensitive.
+    // Ordinary self-propelled ground effort is not multiplied by payload.
+    internal ulong MilitaryLoadedGroundEffortMicro(PhysicalTacticalEdgeId edge,ulong load,ulong survivingCapital)
+    {
+        ulong natural=PhysicalGroundEffortMicro(edge);
+        if(!_policy.RiverLoadCongestion||!_riverChannelEffort.TryGetValue(edge,out ulong channel)||channel==0UL)
+            return natural;
+        var stock=NaturalStock(edge);
+        return SuefRiverCrossingLoad.Effort(natural,channel,load,stock.CargoMicroAtReferenceLoad,
+            _policy.Sensitivity.GroundMicro,survivingCapital,stock.NaturalConstructionCostMoneyMicro!.Value);
+    }
     internal ulong PhysicalGroundEffortMicro(PhysicalTacticalEdgeId edge)=>_physicalGroundEffort[edge];
     internal ulong MilitaryPhysicalEffortMicro(PhysicalTacticalEdgeId edge)=>PhysicalGroundEffortMicro(edge);
     private readonly Dictionary<StrategicCellId,List<SuefRiverBankStock>> _riverBanksByLand=new();
@@ -210,6 +223,9 @@ internal sealed class SuefBoundNaturalLogistics
         if(physicalMilitary&&(!policy.Operating.SampledCrossingRelief||!surface.GameplayRiverCutoffRaw.HasValue))
             throw new ArgumentException("Physical military effort requires the shared continuous logistics and river policy.");
         bool preparePhysicalEffort=policy.Operating.SampledCrossingRelief&&surface.GameplayRiverCutoffRaw.HasValue;
+        if(policy.RiverLoadCongestion&&(!policy.FlowDependentCrossingEffort||
+            (militaryUnits is not null&&(!physicalMilitary||!militaryUnits.SimultaneousGroundMovement))))
+            throw new ArgumentException("River load congestion requires shared physical effort and verified simultaneous military movement.");
         if(policy.FlowDependentCrossingEffort&&!preparePhysicalEffort)
             throw new ArgumentException("Flow-dependent crossing effort requires shared continuous ground geography.");
         var shared=policy.Operating.SampledCrossingRelief?
@@ -242,6 +258,9 @@ internal sealed class SuefBoundNaturalLogistics
                     tb.TemperatureRaw,surface.EffectiveMoistureAt(b),boundary?.MinimumSampledVariationRaw??delta,0L);
                 ulong transverse=policy.Operating.Transverse(flow);
                 rate=checked(nonChannelRate+transverse);
+                if(policy.RiverLoadCongestion&&rivers.Contains(edge.Id))
+                    _riverChannelEffort.Add(new PhysicalTacticalEdgeId(topology.Parameters,edge.Id),
+                        SuefMilitaryEnvironmentPolicy.ChannelEffortMicro(transverse,policy.Operating.LandBaseMicro));
                 if(preparePhysicalEffort)_physicalGroundEffort.Add(new PhysicalTacticalEdgeId(topology.Parameters,edge.Id),
                     SuefMilitaryEnvironmentPolicy.NaturalPhysicalEffortMicro(nonChannelRate,policy.Operating.LandBaseMicro,
                         FoundationLandClimateResponse.SnowCoverageMicro(ta.TemperatureRaw),
@@ -324,6 +343,7 @@ internal sealed class SuefBoundNaturalLogistics
         _natural=source._natural; _ground=source._ground; _naturalRows=source._naturalRows;
         _riverBanksByLand=source._riverBanksByLand;
         _physicalGroundEffort=source._physicalGroundEffort;
+        _riverChannelEffort=source._riverChannelEffort;
         _paidRates=terminals; _groundRates=ground;
         PaidTerminalGrants=Array.AsReadOnly(terminals.OrderBy(p=>p.Key.Owner.Value).ThenBy(p=>p.Key.Seller.Value)
             .Select(p=>new SuefPaidTerminalGrant(p.Key.Owner,p.Key.Seller,p.Value)).ToArray());
