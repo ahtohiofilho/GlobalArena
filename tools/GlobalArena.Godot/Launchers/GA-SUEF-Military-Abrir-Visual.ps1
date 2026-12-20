@@ -3,6 +3,7 @@ param(
     [string]$Godot = "C:\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe",
     [string]$LogDir = (Join-Path ([System.IO.Path]::GetTempPath()) "GA-MilitaryPreview-Logs"),
     [switch]$ContinuousGeography,
+    [switch]$DifferentiatedCargo,
     [UInt64]$Seed = 20261013,
     [ValidateSet("None","Current","HistoricalWithDetail","DiffuseDepressions","DenseMicroRelief","DenseMicroReliefTighterRivers","DenseMicroReliefMountains","DenseMicroReliefHighMountains","DenseMicroReliefMountainRidges","DenseMicroReliefVolcanic","DenseMicroReliefCalibrated","DenseMicroReliefEquilibrium","DenseMicroReliefMatured","DenseMicroReliefEffectiveMoisture","DenseMicroReliefConnectedOcean","DenseMicroReliefSparseRivers")][string]$GeographyComparison = "None"
 )
@@ -53,6 +54,7 @@ try {
 
     if ($ContinuousGeography -or $GeographyComparison -ne "None") { $env:GA_SUEF_CONTINUOUS_GEOGRAPHY = "1" }
     if ($GeographyComparison -ne "None") { $env:GA_SUEF_GEOGRAPHY_COMPARISON = $GeographyComparison }
+    if ($DifferentiatedCargo) { $env:GA_SUEF_DIFFERENTIATED_CARGO = "1" }
     $env:GA_SUEF_MILITARY_SEED = $Seed.ToString([System.Globalization.CultureInfo]::InvariantCulture)
     Write-Host "Opening integrated military preview (seed=$Seed continuous=$($ContinuousGeography -or $GeographyComparison -ne 'None') comparison=$GeographyComparison)..."
     $Process = Start-Process -FilePath $Godot -ArgumentList @(
