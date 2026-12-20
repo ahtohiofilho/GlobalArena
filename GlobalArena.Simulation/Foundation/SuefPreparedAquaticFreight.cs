@@ -29,6 +29,13 @@ internal sealed record SuefNauticalReach(StrategicEdgeId Edge,StrategicVertexId 
     }
 }
 
+// A physical midpoint-to-midpoint leg: river positions are edge IDs,
+ // not either bank's tile. A half receipt identifies the same directional
+ // resource as a commercial water link. Quotation alone is not an arrival.
+internal sealed record SuefNauticalHalfWork(FoundationLogisticsResourceProfile Profile,bool Downstream,ulong EffectiveHalfMicro);
+internal sealed record SuefNauticalLeg(FoundationAquaticLocation From,FoundationAquaticLocation To,
+    ulong FreeHalfMicro,ulong EffectiveHalfMicro,ulong DurationMicro,IReadOnlyList<SuefNauticalHalfWork> RiverHalves);
+
 /// <summary>Detached SUEF aquatic monetary witness provider. Reuses the
 /// native directed half-reach law and link contract without fabricating a
 /// signed FineFirst graph. The gameplay river mask admits geometrically possible reaches;
@@ -104,6 +111,47 @@ public sealed class SuefPreparedAquaticFreight
         var flow=_flows[id];
         return new(id,flow.From,flow.To,flow.FlowRaw,
             FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(flow.FlowRaw,referenceFlow,referenceCargo),rate.Value);
+    }
+
+    // Convert monetary physical resistance into time only as a ratio to
+    // the existing still-water rate. The caller supplies its already
+    // calibrated sea clock (naval mobility or frozen launch quality).
+    // No tariff, learning discount, additional coefficient or hard load cap.
+    internal SuefNauticalLeg? QuoteNauticalLeg(FoundationAquaticLocation from,FoundationAquaticLocation to,
+        ulong cargo,long referenceFlow,ulong referenceCargo,uint sensitivity,ulong stillWaterDurationMicro,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>? priorSurcharges=null)
+    {
+        if(cargo==0UL||stillWaterDurationMicro==0UL)
+            throw new ArgumentOutOfRangeException(nameof(cargo),"Require positive payload and still-water clock.");
+        var join=ObserveJoin(from,to);
+        if(join is null)return null;
+        var halves=new List<SuefNauticalHalfWork>();
+        ulong free=0UL,effective=0UL;
+        foreach(var half in join.RiverHalves)
+        {
+            var reach=QuoteNauticalReach(half.Edge,referenceFlow,referenceCargo);
+            if(reach is null)return null;
+            var profile=reach.Profile(half,sensitivity);
+            bool leaving=from.Kind==FoundationAquaticLocationKind.RiverEdge&&from.Ordinal==half.Edge.Value;
+            bool downstream=DownstreamAt(half.Edge,half.Endpoint,leaving);
+            ulong baseRate=downstream?profile.ForwardFreeHalfMicro:profile.ReverseFreeHalfMicro;
+            var prior=priorSurcharges?.GetValueOrDefault(profile.Resource)??(0UL,0UL);
+            ulong individual=FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(baseRate,cargo,
+                profile.NaturalReferenceCargoMicro,sensitivity);
+            ulong rate=Math.Max(individual,checked(baseRate+(downstream?prior.Item1:prior.Item2)));
+            free=checked(free+baseRate);effective=checked(effective+rate);
+            halves.Add(new(profile,downstream,rate));
+        }
+        // Each sea endpoint contributes one still-water half. Sea-only
+        // movement has exactly its existing duration and no finite profile.
+        ulong seaHalves=(from.Kind==FoundationAquaticLocationKind.SeaTile?1UL:0UL)+
+            (to.Kind==FoundationAquaticLocationKind.SeaTile?1UL:0UL);
+        ulong seaWork=checked(seaHalves*_seaRate);
+        free=checked(free+seaWork);effective=checked(effective+seaWork);
+        ulong reference=checked(2UL*_seaRate);
+        UInt128 work=(UInt128)stillWaterDurationMicro*effective;
+        ulong duration=checked((ulong)(work/reference+(work%reference==0?0U:1U)));
+        return new(from,to,free,effective,duration,halves.AsReadOnly());
     }
 
     /// <summary>Same mixed-market link type and half-money coordinates.
