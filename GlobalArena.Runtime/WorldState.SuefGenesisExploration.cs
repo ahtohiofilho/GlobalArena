@@ -560,7 +560,7 @@ public sealed partial class WorldState
             }
             if(!water || !KnownLand(owner).Land.Contains(origin))
                 throw new InvalidOperationException("Embarkation requires known land and open ocean.");
-            if(retainTransport && unit.WaitingTransport is { } waiting && waiting.Water==target)
+            if(retainTransport && unit.WaitingTransport is { } waiting && waiting.Position==SuefMilitaryPosition.AtTile(target))
                 return (waiting.Launch.LaunchCapitalMicro,unit.WithVerifiedPosition(target,
                     RegionAfterKnownStep(unit.StrategicCellId,waiting.Launch.Port.FineStrategicCellId),
                     waiting.Launch,replaceWaiting:true));

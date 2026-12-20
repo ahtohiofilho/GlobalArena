@@ -1220,7 +1220,9 @@ public sealed class CanonicalWorldStateHasher
             foreach(var u in waiting)
             {
                 var transport=u.WaitingTransport!;
-                AppendUInt64(hash,u.Id.Value);AppendUInt64(hash,transport.Water.FineStrategicCellId.Value);
+                AppendUInt64(hash,u.Id.Value);
+                if(wireVersion==SuefMilitaryQualifiedPositionFormatVersion)AppendPosition(transport.Position);
+                else AppendUInt64(hash,transport.Water.FineStrategicCellId.Value);
                 AppendUInt64(hash,transport.Launch.Port.FineStrategicCellId.Value);
                 AppendUInt64(hash,transport.Launch.LaunchCapitalMicro);
             }

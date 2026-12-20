@@ -51,7 +51,7 @@ internal sealed class SuefMilitaryCoastalTransportPolicy
     // No permanent warship can turn into a land unit.
     internal SuefMilitaryRiverBankTransfer PreviewRiverBank(MilitaryUnitRuntimeState unit,
         SuefMilitaryMoveOrder order,FoundationAquaticBankAccess access,FoundationLogisticsResourceProfile profile,
-        CivilizationId? assetOwner,StrategicCellId landingProvince,ulong cargo,ulong laggedSurcharge)
+        CivilizationId? assetOwner,StrategicCellId destinationProvince,ulong cargo,ulong laggedSurcharge,bool retainTransport=false)
     {
         var expected=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverBankAccess,
             access.Land.Value,access.Water.Ordinal);
@@ -66,13 +66,17 @@ internal sealed class SuefMilitaryCoastalTransportPolicy
         if(embarking?(order.OriginPosition!=land||order.TargetPosition!=river):
             (order.OriginPosition!=river||order.TargetPosition!=land))
             throw new InvalidOperationException("River transfer must use its incident land and water positions.");
-        if(embarking&&assetOwner!=unit.Owner)
-            throw new InvalidOperationException("River embarkation requires surviving own bank capital.");
-        ulong launch=embarking?profile.ActivatedCapitalMoneyMicro:unit.Embarkation!.LaunchCapitalMicro;
-        ulong duration=LoadedDurationMicro(launch,profile,cargo,laggedSurcharge);
+        var waiting=embarking&&retainTransport&&unit.WaitingTransport is { } retained&&retained.Position==river
+            ?retained.Launch:null;
+        if(embarking&&waiting is null&&assetOwner!=unit.Owner)
+            throw new InvalidOperationException("River embarkation requires surviving own bank capital or retained vessel.");
+        var launch=embarking?waiting??new SuefMilitaryEmbarkation(land.Tile!.Value,profile.ActivatedCapitalMoneyMicro):
+            unit.Embarkation!;
+        ulong duration=LoadedDurationMicro(launch.LaunchCapitalMicro,profile,cargo,laggedSurcharge);
         var arrival=unit.WithVerifiedPhysicalPosition(order.TargetPosition,
-            embarking?unit.StrategicCellId:landingProvince,
-            embarking?new SuefMilitaryEmbarkation(land.Tile!.Value,launch):null,replaceWaiting:true);
+            embarking&&waiting is null?unit.StrategicCellId:destinationProvince,
+            embarking?launch:null,waiting:!embarking&&retainTransport?new SuefWaitingTransport(river,launch):null,
+            replaceWaiting:true);
         return new(access,profile,duration,arrival,embarking);
     }
 

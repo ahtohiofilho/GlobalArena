@@ -524,9 +524,12 @@ internal sealed class SuefBoundNaturalLogistics
         if(military.HostileBorderAccess&&!new SuefOperationalAccess(_geography,opening).Terminal(unit.Owner,owner,access.Land))
             throw new InvalidOperationException("Hostile bank access.");
         var profile=MilitaryRiverBankProfile(access,capital);
-        var province=unit.IsAtSea?session.RegionAfterKnownStep(unit.StrategicCellId,access.Land):unit.StrategicCellId;
+        var retained=military.RetainTemporaryTransport&&!unit.IsAtSea&&unit.WaitingTransport is { } waiting&&
+            waiting.Position==order.TargetPosition?waiting.Launch:null;
+        var province=unit.IsAtSea?session.RegionAfterKnownStep(unit.StrategicCellId,access.Land):
+            retained is not null?session.RegionAfterKnownStep(unit.StrategicCellId,retained.Port.FineStrategicCellId):unit.StrategicCellId;
         return transport.PreviewRiverBank(unit,order,access,profile,owner,province,military.TransportLoadFor(unit),
-            priorSurcharges?.GetValueOrDefault(profile.Resource).Forward??0UL);
+            priorSurcharges?.GetValueOrDefault(profile.Resource).Forward??0UL,military.RetainTemporaryTransport);
     }
 
     // The same physical access profile is used at departure and at the

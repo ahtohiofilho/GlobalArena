@@ -1568,7 +1568,8 @@ public sealed partial class WorldState
         // publishable. Keep tile-only supply/combat/archive consumers safe
         // until their verified admission and persistence migration is complete.
         if(tacticalUnits.Any(u=>u.Position is { } p && (!p.IsValid||p.River.HasValue) ||
-            u.PendingPositionTravel is { } travel && (!travel.Target.IsValid||travel.Target.River.HasValue)))
+            u.PendingPositionTravel is { } travel && (!travel.Target.IsValid||travel.Target.River.HasValue) ||
+            u.WaitingTransport is { } waiting && (!waiting.Position.IsValid||waiting.Position.River.HasValue)))
             throw new InvalidOperationException("River military positions require the integrated publication contract.");
         if(tacticalUnits.Length!=0 && (worldBinding?.IsSuefWorld!=true ||
             tacticalUnits.Any(u=>u.UnitType==0U || u.Family is not { } f || !SuefIndustrialFamilies.IsMilitary(f) ||

@@ -202,6 +202,67 @@ public sealed class SuefCanonicalRiverTests
         }
         VerifyBankClock(bankPassenger,embarkOrder,embarkQuote);
         VerifyBankClock(embarkQuote.Arrival,landOrder,landQuote);
+        // Retain the real river position without requiring a second port
+        // investment for the same vessel. Its original launch quality
+        // survives natural landing, land relocation and damage.
+        var retainedLanding=bankTransport.PreviewRiverBank(embarkQuote.Arrival,landOrder,bankAccess,
+            naturalBankProfile,null,bankPassenger.StrategicCellId,bankCargo,0UL,retainTransport:true).Arrival;
+        var retainedVessel=Assert.IsType<SuefWaitingTransport>(retainedLanding.WaitingTransport);
+        Assert.Equal(bankWaterPosition,retainedVessel.Position);
+        Assert.Equal(embarkQuote.Arrival.Embarkation,retainedVessel.Launch);
+        Assert.True(SuefMilitaryPositionEncoding.RequiresQualifiedFormat(retainedLanding));
+        var oppositeBank=new PhysicalTacticalTileId(topology.Parameters,
+            topology.Edges[I(pair.A.Ordinal)].IncidentCellIds.Single(c=>c!=bankCell));
+        var walked=retainedLanding.WithVerifiedPosition(oppositeBank,retainedLanding.StrategicCellId);
+        Assert.Equal(retainedVessel,walked.WaitingTransport);
+        var oppositeAccess=new FoundationAquaticBankAccess(oppositeBank.FineStrategicCellId,pair.A);
+        var oppositeNatural=provider.MilitaryRiverBankProfile(oppositeAccess,0UL);
+        var returnOrder=SuefMilitaryMoveOrder.AtPositions(seller,walked.Id,walked.Position!.Value,bankWaterPosition);
+        var reembarked=bankTransport.PreviewRiverBank(walked,returnOrder,oppositeAccess,oppositeNatural,null,
+            bankPassenger.StrategicCellId,bankCargo,0UL,retainTransport:true);
+        Assert.Equal(retainedVessel.Launch,reembarked.Arrival.Embarkation);
+        Assert.Null(reembarked.Arrival.WaitingTransport);
+        Assert.Throws<InvalidOperationException>(()=>bankTransport.PreviewRiverBank(walked,returnOrder,oppositeAccess,
+            oppositeNatural,null,bankPassenger.StrategicCellId,bankCargo,0UL));
+        var enemyOwner=new CivilizationId(2UL);
+        var enemyShip=new MilitaryUnitRuntimeState(new MilitaryUnitId(778UL),enemyOwner,new StrategicCellId(1UL))
+        {UnitType=2U,Family=SuefIndustrialFamily.Naval,Position=bankWaterPosition,AcquisitionMoneyMicro=1UL,
+            Embarkation=new SuefMilitaryEmbarkation(oppositeBank,construction)};
+        var enemies=BaselineDiplomacyRuntimeState.Empty.WithRelation(seller,enemyOwner,BaselineDiplomacyRelationKind.Enemy);
+        var interceptors=new HashSet<MilitaryUnitId>{enemyShip.Id};
+        var ashore=walked.WithVerifiedIntegrity(800_000UL,System.Numerics.BigInteger.Zero);
+        Assert.Equal(retainedVessel,ashore.WaitingTransport);
+        var intercepted=SuefWaitingTransport.Intercept(new[]{ashore,enemyShip},interceptors,enemies)[0];
+        Assert.Null(intercepted.WaitingTransport);
+        Assert.Equal(ashore.Position,intercepted.Position);
+        Assert.Equal(ashore.IntegrityMicro,intercepted.IntegrityMicro);
+        var elsewhere=enemyShip.WithVerifiedPhysicalPosition(destinationPosition,enemyShip.StrategicCellId,enemyShip.Embarkation);
+        Assert.Same(ashore,SuefWaitingTransport.Intercept(new[]{ashore,elsewhere},interceptors,enemies)[0]);
+        Assert.Same(ashore,SuefWaitingTransport.Intercept(new[]{ashore,enemyShip},interceptors,BaselineDiplomacyRuntimeState.Empty)[0]);
+
+        // An unfinished launch persists on its actual land origin.
+        // Resume only the frozen remaining time; never award an early arrival.
+        var launchIntent=new SuefPositionedMilitaryMove(seller,bankPassenger.Id,bankLandPosition,bankWaterPosition);
+        var launchLeg=new SuefTimedPositionLeg(launchIntent,embarkQuote.DurationMicro,embarkQuote.Arrival);
+        var launchTick=SuefTemporalGroundMovement.ResolvePositions(new[]{new SuefPositionedMilitaryUnit(bankPassenger,bankLandPosition)},
+            new[]{launchLeg},1,BaselineDiplomacyRuntimeState.Empty,fixedDomains:true,carryNautical:true);
+        var launchPending=Assert.Single(launchTick.Pending).Value;
+        var waitingPassenger=bankPassenger.WithVerifiedPendingPositionTravel(launchPending);
+        Assert.Equal(bankLandPosition,waitingPassenger.Position);
+        Assert.False(waitingPassenger.IsAtSea);
+        Assert.True(SuefMilitaryPositionEncoding.RequiresQualifiedFormat(waitingPassenger));
+        var carriedLaunch=new Dictionary<MilitaryUnitId,SuefPendingPositionTravel>{{waitingPassenger.Id,launchPending}};
+        var launchOpening=new[]{new SuefPositionedMilitaryUnit(waitingPassenger,bankLandPosition)};
+        Assert.Throws<InvalidOperationException>(()=>SuefTemporalGroundMovement.ResolvePositions(launchOpening,
+            new[]{launchLeg},1,BaselineDiplomacyRuntimeState.Empty,fixedDomains:true,carryNautical:true,carried:carriedLaunch));
+        var launchFinish=SuefTemporalGroundMovement.ResolvePositions(launchOpening,
+            new[]{launchLeg with {DurationMicro=launchPending.RemainingMicro}},1,
+            BaselineDiplomacyRuntimeState.Empty,fixedDomains:true,carryNautical:true,carried:carriedLaunch);
+        Assert.Equal(launchPending.RemainingMicro,Assert.Single(launchFinish.Arrivals).AtMicro);
+        Assert.Empty(launchFinish.Pending);
+        Assert.Null(Assert.Single(launchFinish.Arrivals[0].Legs).CoastalArrival!.PendingPositionTravel);
+        Console.WriteLine($"GA_RIVER_RETAIN seed={seed} frozen_launch={retainedVessel.Launch.LaunchCapitalMicro} remaining={launchPending.RemainingMicro} intercepted=true");
+
         Console.WriteLine($"GA_RIVER_BANK_TRANSFER seed={seed} launch={embarkQuote.DurationMicro} landing={landQuote.DurationMicro} pressure={pressuredBank.DurationMicro}");
 
         Assert.Equal(bankAccess,supplied.Origin);
