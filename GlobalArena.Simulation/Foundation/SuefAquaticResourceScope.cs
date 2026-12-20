@@ -538,9 +538,11 @@ internal sealed class SuefAquaticResourceScope
                 IReadOnlyDictionary<FoundationUseConsolidationKey,ulong>? references=null)
             {
                 Owner=owner;
-                // Retain dormant resources only while a real history remains.
-                // Active zero-load profiles are still covered by local views.
+                // Retain a newly dormant actual observation for this close,
+                // even if its smoothing produced no residual. The sparse
+                // checkpoint still retains only nonzero history.
                 Quotes=Array.AsReadOnly(quotes.Where(q=>owner._profiles.ContainsKey(q.Profile.Resource) ||
+                    q.ObservedCargoMicro!=0UL ||
                     q.ForwardNextSurchargeHalfMicro!=0UL || q.ReverseNextSurchargeHalfMicro!=0UL ||
                     memory.ContainsKey(FoundationUniversalUseConsolidationPreview.Finite(q.Profile.Resource)))
                     .ToArray());
