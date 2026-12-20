@@ -97,29 +97,29 @@ public sealed class SuefMilitaryNativeCombatTests
             var assembled=session.Advance(moves,militaryPurchases:Enumerable.Repeat(purchase,4));
             var attackers=assembled.State.Warfare.Units.Where(u=>u.Owner==owners[0]&&u.IsActiveSuefUnit).ToArray();
             Assert.Equal(5,attackers.Length);
-            var edge=session.KnownGroundCrossings(owners[0]).Single(c=>
+            var victoryEdge=session.KnownGroundCrossings(owners[0]).Single(c=>
                 (c.A==origin&&c.B==target)||(c.A==target&&c.B==origin)).Edge;
-            var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,edge.FineStrategicEdgeId.Value);
+            var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,victoryEdge.FineStrategicEdgeId.Value);
             var orders=attackers.Select(u=>new SuefMilitaryMoveOrder(u.Owner,u.Id,origin,target)).ToArray();
-            using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
-            var replay=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            using var sharedVictoryArchive=new MemoryStream();SuefEconomicReplayArchive.Write(sharedVictoryArchive,session);sharedVictoryArchive.Position=0;
+            var replay=SuefEconomicReplayArchive.Read(sharedVictoryArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
             var close=session.Advance(moves,militaryMoves:orders);
             Assert.Equal(0UL,close.State.Warfare.Units.Single(u=>u.Id==units[1].Id).IntegrityMicro);
             Assert.Empty(close.Witness.MilitaryGroundTraversals);
             Assert.NotEmpty(close.PostCombatGroundTraversals);
             var arrived=close.State.Warfare.Units.Where(u=>u.Owner==owners[0]&&u.IsActiveSuefUnit&&u.TacticalTile==target).ToArray();
             Assert.Equal(arrived.Select(u=>u.Id.Value).OrderBy(id=>id),close.PostCombatGroundTraversals.Select(t=>t.Unit.Value));
-            Assert.All(close.PostCombatGroundTraversals,t=>{Assert.Equal(edge,t.Edge);Assert.Equal(owners[0],t.Owner);});
+            Assert.All(close.PostCombatGroundTraversals,t=>{Assert.Equal(victoryEdge,t.Edge);Assert.Equal(owners[0],t.Owner);});
             ulong militaryCargo=close.PostCombatGroundTraversals.Aggregate(0UL,(sum,t)=>checked(sum+t.CargoMicro));
             ulong civilian=close.Economic.Result.Market.RouteAudits.SelectMany(a=>a.Deliveries).Aggregate(0UL,(sum,d)=>
-                checked(sum+d.CargoMicro*(ulong)d.Steps.Count(s=>s.Kind==FoundationMixedFreightLinkKind.Ground&&s.GroundEdge==edge.FineStrategicEdgeId)));
+                checked(sum+d.CargoMicro*(ulong)d.Steps.Count(s=>s.Kind==FoundationMixedFreightLinkKind.Ground&&s.GroundEdge==victoryEdge.FineStrategicEdgeId)));
             var quote=Assert.Single(close.Economic.Result.NextAquaticHistory.Quotes,q=>q.Profile.Resource==resource);
             Assert.Equal(civilian+militaryCargo,quote.ObservedCargoMicro);
             var previous=assembled.Economic.Result.NextAquaticHistory.Quotes.SingleOrDefault(q=>q.Profile.Resource==resource);
-            var expected=Assert.Single(FoundationLogisticsResourceCongestionPreview.Next(new[]{quote.Profile},
+            var expectedSharedQuote=Assert.Single(FoundationLogisticsResourceCongestionPreview.Next(new[]{quote.Profile},
                 new[]{new FoundationLogisticsResourceLoad(resource,civilian+militaryCargo)},rules.Cycle.CongestionRelaxation,
                 new[]{FoundationLogisticsResourceCongestionPreview.RebaseOpening(quote.Profile,previous)}));
-            Assert.Equal(expected,quote);
+            Assert.Equal(expectedSharedQuote,quote);
             var key=FoundationUniversalUseConsolidationPreview.Finite(resource);
             uint residual=FoundationGroundUseConsolidationPreview.NextResidualShare(
                 assembled.Economic.History.ReadResiduals().GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale),
