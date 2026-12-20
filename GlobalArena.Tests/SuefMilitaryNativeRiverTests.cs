@@ -62,6 +62,7 @@ public sealed class SuefMilitaryNativeRiverTests
             simultaneousGroundMovement:true,coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U),persistentEmbarkation:true,
             combat:new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true),
             simultaneousCombat:true,groundRangeEnabled:true,surfaceNavalEnabled:true,militaryExploration:true,
+            detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),
             supply:SuefMilitarySupplyPolicy.Native(lastLegWork:true,settleSeaFreight:true,sharedSeaHistory:true,temporalSupply:true),
             retainTemporaryTransport:true,
             environment:new SuefMilitaryEnvironmentPolicy(Array.Empty<SuefTerrainProtection>(),1000UL,0U,continuousGroundCapital:true,physicalGroundEffort:true),
