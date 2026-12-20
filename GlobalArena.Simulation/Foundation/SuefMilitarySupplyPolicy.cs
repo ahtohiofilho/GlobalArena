@@ -132,7 +132,11 @@ internal sealed class SuefMilitarySupplyPolicy
         var requests=remote.Select(Request).Distinct().ToArray();
         var access=ProjectRequests(opening,geography,catalogue,
             requests.Where(r=>!r.Position.Position.River.HasValue).ToArray(),declaredDiplomacy);
-        var riverRequests=requests.Where(r=>r.Position.Position.River.HasValue).ToArray();
+        // Preserve the accepted ocean-only route when available. A
+        // vessel supplied from a river port can also reach open sea
+        // through its actual mouth; that is the same mixed witness.
+        var riverRequests=requests.Where(r=>r.Position.Position.River.HasValue||
+            aquaticOpening is not null&&!r.Position.Air&&access[r].FractionMicro==0U).ToArray();
         if(riverRequests.Length!=0)
         {
             if(!TemporalSupply||aquaticOpening is null||opening.WorldBinding!=RuntimeWorldBinding.FromSuef(geography))
@@ -146,7 +150,7 @@ internal sealed class SuefMilitarySupplyPolicy
                 hostiles.Where(u=>diplomacy.GetRelation(owner,u.Owner)==BaselineDiplomacyRelationKind.Enemy)
                     .Select(u=>u.Position!.Value).ToHashSet(),r=>
                     operationalAccess is null||operationalAccess.Allows(r.Owner,r.Owner,new[]{r.Anchor})))
-                access.Add(pair.Key,pair.Value);
+                access[pair.Key]=pair.Value;
         }
         return ClassifyTemporalClaims(needs,access);
     }
@@ -165,10 +169,17 @@ internal sealed class SuefMilitarySupplyPolicy
             var blockade=blocked(group.Key);
             foreach(var request in group)
             {
-                if(request.Position.Air||!request.Position.Position.River.HasValue)
-                    throw new InvalidOperationException("River request must identify a maritime reach.");
+                if(request.Position.Air||!request.Position.Position.IsValid)
+                    throw new InvalidOperationException("Aquatic request must identify a maritime position.");
                 var route=anchorAllowed(request)?seller.Autonomy.FindMilitaryAquaticSupply(
                     request.Anchor,request.Position.Position,blockade):null;
+                // The fallback extends access through river geometry,
+                // not an alternate admission law for legacy sea-only routes.
+                if(route is not null&&!request.Position.Position.River.HasValue&&
+                    route.Origin.Water.Kind!=FoundationAquaticLocationKind.RiverEdge&&
+                    !route.AquaticWitness.Any(l=>l.A.Kind==FoundationMixedLocationKind.RiverEdge||
+                        l.B.Kind==FoundationMixedLocationKind.RiverEdge))
+                    route=null;
                 result.Add(request,route is null?new(request.Anchor,0U):
                     new(request.Anchor,Scale,checked((uint)route.AquaticWitness.Count+1U),AquaticRoute:route));
             }
