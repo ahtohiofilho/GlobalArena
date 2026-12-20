@@ -67,7 +67,7 @@ public sealed class SuefMilitaryCrossDomainNativeTests
             new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),maintenanceOnly:true);
         SuefMilitaryUnitDefinition Type(uint id,SuefIndustrialFamily family,SuefMilitaryDomain domain,SuefMilitaryDomain mask,CommodityId crop)
             =>new(id,family,1UL,1UL,new[]{new SuefMilitaryUnitNeed(crop,500_000UL)},
-                new SuefMilitaryTacticalProfile(domain,mask,20U,10U,1U,10U));
+                new SuefMilitaryTacticalProfile(domain,mask,20U,10U,1U,10U),nativeProcurement?id*1_000_000UL:1_000_000UL);
         var military=new SuefMilitaryUnitPolicy(new[]{
             Type(1U,SuefIndustrialFamily.Infantry,SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,coast.CropA),
             Type(2U,SuefIndustrialFamily.Naval,SuefMilitaryDomain.SurfaceNaval,SuefMilitaryDomain.SurfaceNaval|SuefMilitaryDomain.Submarine,coast.CropB),
@@ -114,10 +114,15 @@ public sealed class SuefMilitaryCrossDomainNativeTests
         var ship=fleet.State.Warfare.Units.Single(u=>u.UnitType==2U);
         var sub=fleet.State.Warfare.Units.Single(u=>u.UnitType==3U);
         var plane=fleet.State.Warfare.Units.Single(u=>u.UnitType==4U);
+        Assert.Equal(1_000_000UL,military.TransportLoadFor(passenger));
+        Assert.Equal(nativeProcurement?2_000_000UL:1_000_000UL,military.TransportLoadFor(ship));
+        Assert.Equal(nativeProcurement?3_000_000UL:1_000_000UL,military.TransportLoadFor(sub));
+        Assert.Equal(nativeProcurement?4_000_000UL:1_000_000UL,military.TransportLoadFor(plane));
         MilitaryUnitRuntimeState Unit(SuefFirstEconomicPublication p,MilitaryUnitId id)=>p.State.Warfare.Units.Single(u=>u.Id==id);
         Assert.Equal(seaA,sub.TacticalTile!.Value);Assert.Equal(seaB,ship.TacticalTile!.Value);
         var launched=session.Advance(steps,militaryMoves:new[]{new SuefMilitaryMoveOrder(a,passenger.Id,landA,seaA)});
         Assert.True(Unit(launched,passenger.Id).IsEmbarked);
+        Assert.Equal(military.TransportLoadFor(passenger),military.TransportLoadFor(Unit(launched,passenger.Id)));
         if(nativeProcurement)
         {
             var needs=launched.Witness.MilitaryDemand.Where(d=>d.Unit==passenger.Id).ToArray();
