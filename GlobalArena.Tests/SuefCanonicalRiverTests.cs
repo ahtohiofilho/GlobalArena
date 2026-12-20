@@ -188,7 +188,49 @@ public sealed class SuefCanonicalRiverTests
         var item=new CommodityId(1U);
         var need=new SuefMilitaryUnitDemand(new MilitaryUnitId(7UL),seller,bank,new StrategicCellId(1UL),
             item,1_000_000UL,new SuefMilitaryRemotePosition(destinationPosition,false));
-        var claim=new SuefMilitarySupplyPolicy.LastLegClaim(need,2U,false,AquaticRoute:frozenRoute);
+        // Generate the receipt claim through the same temporal admission
+        // and classification that the native calendar now calls.
+        SuefMilitarySupplyPolicy.RemoteRequest Request(SuefMilitaryUnitDemand row)
+            =>new(row.Owner,row.Node,row.Remote!);
+        var request=Request(need);
+        var clear=new HashSet<SuefMilitaryPosition>();
+        var access=SuefMilitarySupplyPolicy.ProjectRiverRequests(sharedOpening,new[]{request,request},_=>clear,_=>true);
+        Assert.Single(access);
+        var admittedClaims=SuefMilitarySupplyPolicy.ClassifyTemporalClaims(new[]{need},access);
+        Assert.Empty(admittedClaims.Unreachable);
+        var claim=Assert.Single(admittedClaims.LastLeg);
+        Assert.Equal(2U,claim.Hops);
+        Assert.Equal(frozenRoute,claim.AquaticRoute);
+        Assert.Null(claim.Path);
+        Assert.Null(claim.Port);
+
+        // A single basket follows actual presence, without duplicating
+        // procurement at a common anchor. A blockade on the second reach
+        // isolates only that slice; the first remains supplied.
+        var initialPosition=new SuefMilitaryTimedPosition(bank,need.Province,
+            new SuefMilitaryRemotePosition(SuefMilitaryPosition.AtWater(topology.Parameters,pair.A),false));
+        var finalPosition=new SuefMilitaryTimedPosition(bank,need.Province,need.Remote);
+        var timeline=SuefMilitaryPresenceCalendar.Build(initialPosition,
+            new[]{new SuefMilitaryTimedArrival(finalPosition,400_000UL)});
+        var split=SuefMilitaryPresenceCalendar.Attribute(need,timeline);
+        Assert.Equal(new[]{400_000UL,600_000UL},split.Select(n=>n.DemandMicro));
+        var splitRequests=split.Select(Request).ToArray();
+        var isolated=SuefMilitarySupplyPolicy.ProjectRiverRequests(sharedOpening,splitRequests,
+            _=>new HashSet<SuefMilitaryPosition>{destinationPosition},_=>true);
+        var splitClaims=SuefMilitarySupplyPolicy.ClassifyTemporalClaims(split,isolated);
+        Assert.Equal(split[1],Assert.Single(splitClaims.Unreachable));
+        Assert.Equal(split[0],Assert.Single(splitClaims.LastLeg).Need);
+        Assert.Equal(1U,Assert.Single(splitClaims.LastLeg).Hops);
+        Assert.Equal(split[0],Assert.Single(SuefMilitarySupplyPolicy.AdmittedClaims(split,splitClaims.Unreachable)));
+        var disallowed=SuefMilitarySupplyPolicy.ProjectRiverRequests(sharedOpening,splitRequests,_=>clear,_=>false);
+        var deniedClaims=SuefMilitarySupplyPolicy.ClassifyTemporalClaims(split,disallowed);
+        Assert.Equal(split.ToArray(),deniedClaims.Unreachable.ToArray());
+        Assert.Empty(deniedClaims.LastLeg);
+        var electric=need with {Item=FoundationElectricityCommodity.Item};
+        Assert.Empty(SuefMilitarySupplyPolicy.ClassifyTemporalClaims(new[]{electric},access).LastLeg);
+        Assert.Throws<InvalidOperationException>(()=>SuefMilitarySupplyPolicy.ProjectRiverRequests(sharedOpening,
+            new[]{request with {Position=request.Position with {Air=true}}},_=>clear,_=>true));
+        Console.WriteLine($"GA_RIVER_TEMPORAL_ADMISSION seed={seed} admitted={split[0].DemandMicro} isolated={split[1].DemandMicro} hops={claim.Hops}");
         var cyclePolicy=config.Rules.Cycle;
         var market=new FoundationPhysicalCommodityMarketInputs(
             new[]{new FoundationPhysicalCommodityDemandLine(bank,seller,item,1,2_000_000UL)},

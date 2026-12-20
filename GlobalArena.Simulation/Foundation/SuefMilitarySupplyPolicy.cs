@@ -76,7 +76,8 @@ internal sealed class SuefMilitarySupplyPolicy
         }
     }
     internal sealed record Launch(PhysicalTacticalEdgeId Edge,ulong Capital);
-    internal sealed record Delivery(PhysicalTacticalTileId Anchor,uint FractionMicro,uint? Hops=null,bool Air=false,Launch? Port=null,SeaPath? Path=null);
+    internal sealed record Delivery(PhysicalTacticalTileId Anchor,uint FractionMicro,uint? Hops=null,bool Air=false,Launch? Port=null,SeaPath? Path=null,
+        SuefMilitaryAquaticSupplyRoute? AquaticRoute=null);
 
     // Requested cargo workload, not actual receipts or monetary charges.
     internal sealed record LastLegClaim(SuefMilitaryUnitDemand Need,uint Hops,bool Air,Launch? Port=null,SeaPath? Path=null,
@@ -99,7 +100,7 @@ internal sealed class SuefMilitarySupplyPolicy
                 !access.TryGetValue(need.Unit,out var route) || route.Anchor!=need.Node)continue;
             if(route.FractionMicro!=Scale || !route.Hops.HasValue)
                 throw new InvalidOperationException("Admitted remote cargo lacks a verified last-leg distance.");
-            result.Add(new(need,route.Hops.Value,route.Air,route.Port,route.Path));
+            result.Add(new(need,route.Hops.Value,route.Air,route.Port,route.Path,route.AquaticRoute));
         }
         return Array.AsReadOnly(result.OrderBy(r=>r.Need.Unit.Value)
             .ThenBy(r=>r.Need.Node.FineStrategicCellId.Value).ThenBy(r=>r.Need.Province.Value)
@@ -124,20 +125,72 @@ internal sealed class SuefMilitarySupplyPolicy
 
     internal (IReadOnlyList<SuefMilitaryUnitDemand> Unreachable,IReadOnlyList<LastLegClaim> LastLeg) TemporalClaims(
         WorldState opening,SuefPreparedWorldGeography geography,SuefMilitaryUnitPolicy catalogue,
-        IReadOnlyList<SuefMilitaryUnitDemand> needs,BaselineDiplomacyRuntimeState? declaredDiplomacy)
+        IReadOnlyList<SuefMilitaryUnitDemand> needs,BaselineDiplomacyRuntimeState? declaredDiplomacy,
+        SuefAquaticResourceScope.Shared.Opening? aquaticOpening=null)
     {
         var remote=needs.Where(n=>n.Remote is not null).ToArray();
-        var access=ProjectRequests(opening,geography,catalogue,remote.Select(Request).Distinct().ToArray(),declaredDiplomacy);
+        var requests=remote.Select(Request).Distinct().ToArray();
+        var access=ProjectRequests(opening,geography,catalogue,
+            requests.Where(r=>!r.Position.Position.River.HasValue).ToArray(),declaredDiplomacy);
+        var riverRequests=requests.Where(r=>r.Position.Position.River.HasValue).ToArray();
+        if(riverRequests.Length!=0)
+        {
+            if(!TemporalSupply||aquaticOpening is null||opening.WorldBinding!=RuntimeWorldBinding.FromSuef(geography))
+                throw new InvalidOperationException("River procurement requires the verified temporal aquatic opening.");
+            var diplomacy=declaredDiplomacy??opening.Diplomacy;
+            var operationalAccess=catalogue.HostileBorderAccess
+                ?new SuefOperationalAccess(geography,opening.Warfare.ConquestTitles,diplomacy):null;
+            var hostiles=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit&&u.IsSurfaceWarship&&
+                (catalogue.ProfileFor(u)!.EngageableDomains&SuefMilitaryDomain.SurfaceNaval)!=0).ToArray();
+            foreach(var pair in ProjectRiverRequests(aquaticOpening,riverRequests,owner=>
+                hostiles.Where(u=>diplomacy.GetRelation(owner,u.Owner)==BaselineDiplomacyRelationKind.Enemy)
+                    .Select(u=>u.Position!.Value).ToHashSet(),r=>
+                    operationalAccess is null||operationalAccess.Allows(r.Owner,r.Owner,new[]{r.Anchor})))
+                access.Add(pair.Key,pair.Value);
+        }
+        return ClassifyTemporalClaims(needs,access);
+    }
+
+    // Same qualified request can support several commodities or presence
+    // slices. Quote it once against the frozen graph, not once per need.
+    internal static IReadOnlyDictionary<RemoteRequest,Delivery> ProjectRiverRequests(
+        SuefAquaticResourceScope.Shared.Opening opening,IReadOnlyList<RemoteRequest> requests,
+        Func<CivilizationId,IReadOnlySet<SuefMilitaryPosition>> blocked,Func<RemoteRequest,bool> anchorAllowed)
+    {
+        var result=new Dictionary<RemoteRequest,Delivery>();
+        foreach(var group in requests.Distinct().GroupBy(r=>r.Owner))
+        {
+            if(!opening.Sellers.TryGetValue(group.Key,out var seller))
+                throw new InvalidOperationException("Missing owner aquatic opening.");
+            var blockade=blocked(group.Key);
+            foreach(var request in group)
+            {
+                if(request.Position.Air||!request.Position.Position.River.HasValue)
+                    throw new InvalidOperationException("River request must identify a maritime reach.");
+                var route=anchorAllowed(request)?seller.Autonomy.FindMilitaryAquaticSupply(
+                    request.Anchor,request.Position.Position,blockade):null;
+                result.Add(request,route is null?new(request.Anchor,0U):
+                    new(request.Anchor,Scale,checked((uint)route.AquaticWitness.Count+1U),AquaticRoute:route));
+            }
+        }
+        return result;
+    }
+
+    internal static (IReadOnlyList<SuefMilitaryUnitDemand> Unreachable,IReadOnlyList<LastLegClaim> LastLeg) ClassifyTemporalClaims(
+        IReadOnlyList<SuefMilitaryUnitDemand> needs,IReadOnlyDictionary<RemoteRequest,Delivery> access)
+    {
         var unreachable=new List<SuefMilitaryUnitDemand>();
         var legs=new List<LastLegClaim>();
-        foreach(var need in remote)
+        foreach(var need in needs.Where(n=>n.Remote is not null))
         {
             var route=access[Request(need)];
+            if(route.Anchor!=need.Node)
+                throw new InvalidOperationException("Temporal procurement anchor mismatch.");
             if(route.FractionMicro==0U){unreachable.Add(need);continue;}
             if(route.FractionMicro!=Scale || !route.Hops.HasValue)
                 throw new InvalidOperationException("Temporal remote claim lacks binary access.");
             if(need.Item!=FoundationElectricityCommodity.Item)
-                legs.Add(new(need,route.Hops.Value,route.Air,route.Port,route.Path));
+                legs.Add(new(need,route.Hops.Value,route.Air,route.Port,route.Path,route.AquaticRoute));
         }
         return (unreachable.AsReadOnly(),legs.AsReadOnly());
     }
@@ -146,12 +199,12 @@ internal sealed class SuefMilitarySupplyPolicy
         SuefPreparedWorldGeography geography,SuefMilitaryUnitPolicy catalogue,BaselineDiplomacyRuntimeState? declaredDiplomacy=null)
     {
         var remote=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit && (u.IsAtSea || u.IsAir)).ToArray();
-        RemoteRequest Key(MilitaryUnitRuntimeState u)=>new(u.Owner,u.SupplyTile,new(u.TacticalTile!.Value,u.IsAir));
+        RemoteRequest Key(MilitaryUnitRuntimeState u)=>new(u.Owner,u.SupplyTile,new(u.Position!.Value,u.IsAir));
         var routes=ProjectRequests(opening,geography,catalogue,remote.Select(Key).Distinct().ToArray(),declaredDiplomacy);
         return remote.ToDictionary(u=>u.Id,u=>routes[Key(u)]);
     }
 
-    private IReadOnlyDictionary<RemoteRequest,Delivery> ProjectRequests(WorldState opening,
+    private Dictionary<RemoteRequest,Delivery> ProjectRequests(WorldState opening,
         SuefPreparedWorldGeography geography,SuefMilitaryUnitPolicy catalogue,IReadOnlyList<RemoteRequest> remote,
         BaselineDiplomacyRuntimeState? declaredDiplomacy)
     {
@@ -178,7 +231,7 @@ internal sealed class SuefMilitarySupplyPolicy
             var owner=ownerGroup.Key;
             var known=opening.SuefExploration.KnownByOwner(owner).ToHashSet();
             var blocked=hostiles.Where(u=>diplomacy.GetRelation(owner,u.Owner)==BaselineDiplomacyRelationKind.Enemy)
-                .Select(u=>u.TacticalTile!.Value).ToHashSet();
+                .Where(u=>u.Position?.Tile.HasValue==true).Select(u=>u.Position!.Value.Tile!.Value).ToHashSet();
             var industry=SuefMilitaryIndustry.Read(opening.Treasury,owner);
             foreach(var group in ownerGroup.GroupBy(u=>(u.Anchor,u.Position.Air)))
             {
