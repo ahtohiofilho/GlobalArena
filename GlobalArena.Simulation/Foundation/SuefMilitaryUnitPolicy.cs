@@ -318,8 +318,8 @@ internal sealed class SuefMilitaryUnitPolicy
         if(orders.Any(o=>o is null))throw new ArgumentException("Null military move.");
         bool multi=orders.Select(o=>o.Unit).Distinct().Count()!=orders.Count;
         // Domain-preserving orders use the same clock whether there are one
-        // or many legs. Amphibious transition batches retain their explicit
-        // single-hop contract until their temporal admission is consolidated.
+        // or many legs. The physical policy also schedules single-hop coastal
+        // transitions on this clock; legacy transition batches are unchanged.
         if(UnifiedTemporalMovement && (coastalCarry || multi || !HasAmphibiousTransition(fork,opening,orders)))
             return MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider,groundTraversals,groundHistory,coastalTraversals);
         if(MultiStepGround && multi)
@@ -489,16 +489,17 @@ internal sealed class SuefMilitaryUnitPolicy
         bool carry=provider?.Policy.RiverLoadCongestion==true&&UnifiedTemporalMovement;
         var legs=new List<SuefTimedGroundLeg>();
         bool coastalCarry=carry&&PersistentEmbarkation&&TemporalFixedDomains;
-        var coastCapital=coastalCarry?capital.GroupBy(p=>p.Key.Edge!.Value)
+        bool hasCoastal=coastalCarry&&HasAmphibiousTransition(fork,opening,orders);
+        var coastCapital=hasCoastal?capital.GroupBy(p=>p.Key.Edge!.Value)
             .ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,p)=>checked(sum+p.Value))):null;
-        var occupied=coastalCarry?fork.Current.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToLookup(u=>u.TacticalTile!.Value):null;
-        var incoming=coastalCarry?orders.ToLookup(o=>o.Target):null;
+        var occupied=hasCoastal?fork.Current.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToLookup(u=>u.TacticalTile!.Value):null;
+        var incoming=hasCoastal?orders.ToLookup(o=>o.Target):null;
         foreach(var route in orders.GroupBy(o=>o.Unit).OrderBy(g=>g.Key.Value))
         {
             if(!units.TryGetValue(route.Key,out var unit))
                 throw new InvalidOperationException("Temporal itineraries require opening units.");
             var first=route.First();
-            if(coastalCarry&&WarfareRuntimeState.IsGroundFamily(unit.Family)&&
+            if(hasCoastal&&WarfareRuntimeState.IsGroundFamily(unit.Family)&&
                 unit.IsAtSea!=fork.IsKnownMilitaryOcean(unit.Owner,first.Target))
             {
                 if(route.Count()!=1||first.Owner!=unit.Owner||first.Origin!=unit.TacticalTile)
