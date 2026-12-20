@@ -139,7 +139,8 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
         IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null,
         IReadOnlyList<SuefMilitaryPurchaseOrder>? militaryPurchases=null,IReadOnlyList<SuefMilitaryMoveOrder>? militaryMoves=null,BaselineDiplomacyRuntimeState? declaredDiplomacy=null,
-        SuefAquaticResourceScope.Shared.Checkpoint? priorLogisticsHistory=null)
+        SuefAquaticResourceScope.Shared.Checkpoint? priorLogisticsHistory=null,
+        SuefEconomicCyclePolicy? aquaticSupplyPolicy=null,SuefFirstEconomicPublication? aquaticSupplyPrevious=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -203,8 +204,25 @@ internal sealed class SuefPhysicalCalendar
             fork.ResolveVerifiedWaitingTransportInterception(interceptors);
         }
         var supplyPolicy=fundingProvider?.MilitaryUnits?.Supply;
+        SuefAquaticResourceScope.Shared.Opening? militaryAquaticOpening=null;
+        if(militaryDemand.Any(n=>n.Remote?.Position.River.HasValue==true))
+        {
+            if(supplyPolicy?.TemporalSupply!=true||aquaticSupplyPolicy is null||
+                (beginning.Revision!=0UL&&aquaticSupplyPrevious is null))
+                throw new InvalidOperationException("River demand requires the verified opening logistics policy and publication.");
+            aquaticSupplyPolicy.RequireValid();
+            // Procurement uses the original session: no discovery, port
+            // capital or conquest acquired later in the turn may create
+            // retroactive supply access. No extra graph for tile-only games.
+            var supplyCapture=fundingProvider!.Capture(session,beginning,aquaticSupplyPrevious);
+            supplyCapture.Shared.RequireCyclePolicy(aquaticSupplyPolicy);
+            var prior=aquaticSupplyPrevious is null?null:supplyCapture.Shared.Restore(aquaticSupplyPrevious.Economic.History);
+            militaryAquaticOpening=supplyCapture.Shared.Freeze(supplyCapture.Land,
+                aquaticSupplyPolicy.ReferenceAutonomyHalfEdges,aquaticSupplyPolicy.AutonomyLaw,
+                prior,aquaticSupplyPolicy.PenaltyMicro);
+        }
         var temporal=supplyPolicy?.TemporalSupply==true
-            ?supplyPolicy.TemporalClaims(beginning,fundingProvider!.Geography,fundingProvider.MilitaryUnits!,militaryDemand,declaredDiplomacy)
+            ?supplyPolicy.TemporalClaims(beginning,fundingProvider!.Geography,fundingProvider.MilitaryUnits!,militaryDemand,declaredDiplomacy,militaryAquaticOpening)
             :((IReadOnlyList<SuefMilitaryUnitDemand> Unreachable,IReadOnlyList<SuefMilitarySupplyPolicy.LastLegClaim> LastLeg)?)null;
         var access=supplyPolicy?.NativeProcurement==true && temporal is null
             ?supplyPolicy.Project(beginning,fundingProvider!.Geography,fundingProvider.MilitaryUnits!,declaredDiplomacy):null;
