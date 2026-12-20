@@ -5,12 +5,12 @@ namespace GlobalArena.Simulation.Foundation;
 // A finite river reference is a scale for transport work, not a maximum
 // admissible vessel size, depth measurement, or second navigation cutoff.
 // Both directional half-reaches share the same flow-derived capacity.
-internal sealed record SuefNauticalReach(StrategicEdgeId Edge,long FlowRaw,
+internal sealed record SuefNauticalReach(StrategicEdgeId Edge,StrategicVertexId From,StrategicVertexId To,long FlowRaw,
     ulong ReferenceCargoMicro,FoundationRiverDirectionalRate FreeRate)
 {
     internal FoundationLogisticsResourceProfile Profile(FoundationRiverHalfReachKey half,uint sensitivity)
     {
-        if(half.Edge!=Edge||!half.Endpoint.IsValid)
+        if(half.Edge!=Edge||(half.Endpoint!=From&&half.Endpoint!=To))
             throw new ArgumentException("Require a half of the quoted reach.");
         return new(new(FoundationLogisticsResourceKind.RiverHalfReach,Edge.Value,half.Endpoint.Value),
             FreeRate.DownstreamUnitCostMicro,FreeRate.UpstreamUnitCostMicro,ReferenceCargoMicro,sensitivity);
@@ -101,8 +101,9 @@ public sealed class SuefPreparedAquaticFreight
     {
         var rate=QuoteReach(id);
         if(!rate.HasValue)return null;
-        long flow=ResidualFlow(id);
-        return new(id,flow,FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(flow,referenceFlow,referenceCargo),rate.Value);
+        var flow=_flows[id];
+        return new(id,flow.From,flow.To,flow.FlowRaw,
+            FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(flow.FlowRaw,referenceFlow,referenceCargo),rate.Value);
     }
 
     /// <summary>Same mixed-market link type and half-money coordinates.
