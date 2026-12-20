@@ -24,13 +24,21 @@ public sealed class SuefLandCoverTests
     [Theory]
     [InlineData(0L,50_000L,0,0)]
     [InlineData(200_000L,250_000L,0,0)]
-    [InlineData(200_001L,250_001L,1,1)]
+    [InlineData(200_001L,250_001L,0,0)]
+    [InlineData(304_761L,399_998L,0,0)]
+    [InlineData(304_762L,400_000L,0,0)]
+    [InlineData(304_763L,400_002L,1,1)]
     [InlineData(400_000L,600_000L,1,1)]
     [InlineData(533_333L,849_999L,1,1)]
-    [InlineData(533_334L,850_001L,2,1)]
+    [InlineData(533_334L,850_001L,1,1)]
+    [InlineData(566_666L,899_999L,1,1)]
+    [InlineData(566_667L,900_000L,2,1)]
     [InlineData(650_000L,1_000_000L,2,1)]
-    [InlineData(800_000L,860_000L,2,1)]
-    [InlineData(810_000L,850_000L,2,1)]
+    [InlineData(766_666L,900_001L,2,1)]
+    [InlineData(766_667L,900_000L,2,1)]
+    [InlineData(766_668L,899_999L,3,3)]
+    [InlineData(800_000L,860_000L,3,3)]
+    [InlineData(810_000L,850_000L,3,3)]
     [InlineData(810_001L,849_999L,3,3)]
     [InlineData(900_000L,750_000L,3,3)]
     [InlineData(1_000_000L,650_000L,3,3)]
@@ -105,6 +113,7 @@ public sealed class SuefLandCoverTests
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
         var surface=SuefNewGame.Prepare(config.World).Surface;
         var bands=new int[4];
+        var initialBands=new int[4];
         var oldBands=new int[4];
         var moistureHistogram=new int[20];
         foreach(var tile in surface.Source.World.Tiles)
@@ -114,13 +123,21 @@ public sealed class SuefLandCoverTests
             var cover=SuefLandCoverReading.FromClimate(surface.EffectiveMoistureAt(id),tile.TemperatureRaw);
             if(cover.SnowMicro!=0)continue;
             bands[(int)cover.VisualBand]++;
+            long reference=cover.AgriculturalReferenceMicro;
+            int initial=reference>=850_000L?2:cover.MoistureRaw>650_000L?3:reference<=250_000L?0:1;
+            initialBands[initial]++;
             oldBands[Math.Min(3,FoundationLandClimateResponse.ForestryMoistureFactorMicro(cover.MoistureRaw)/250_000)]++;
             moistureHistogram[Math.Min(19,(int)(cover.MoistureRaw/50_000))]++;
         }
         Assert.True(bands.Sum()>0);
         Assert.Equal(bands.Sum(),oldBands.Sum());
         Assert.Equal(bands.Sum(),moistureHistogram.Sum());
-        Console.WriteLine($"GA_AGRICULTURAL_BANDS_CURRENT seed={seed} total={bands.Sum()} old={string.Join(",",oldBands)} new={string.Join(",",bands)} moisture5={string.Join(",",moistureHistogram)}");
+        Assert.Equal(bands.Sum(),initialBands.Sum());
+        // Empirical regression on the four review seeds, not a worldgen
+        // quota. Compare the largest class and require a real gain.
+        Assert.True(bands.Max()<initialBands.Max());
+        Assert.All(bands,n=>Assert.True(n>0));
+        Console.WriteLine($"GA_AGRICULTURAL_BANDS_CURRENT seed={seed} total={bands.Sum()} old={string.Join(",",oldBands)} initial={string.Join(",",initialBands)} new={string.Join(",",bands)} moisture5={string.Join(",",moistureHistogram)}");
     }
 
     [Theory]
