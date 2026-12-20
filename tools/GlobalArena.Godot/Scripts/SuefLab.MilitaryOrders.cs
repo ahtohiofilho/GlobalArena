@@ -199,12 +199,19 @@ public partial class SuefLab
         if(river.HasValue&&!_map.Rivers.Any(r=>r.Edge==river.Value))
             throw new InvalidOperationException("Choose a disclosed river.");
         var unit=_map.MilitaryUnits.Single(u=>u.Unit==_militarySelected&&u.Owner==_state.Owner);
+        SetMilitaryDraft(CreateMilitaryMoveDraft(unit,tile,river,
+            ()=>_player.AdvanceWithQualifiedMilitaryMove(unit.Unit,unit.TilePosition,unit.River,tile,river)));
+    }
+
+    private static MilitaryDraft CreateMilitaryMoveDraft(SuefMapMilitaryUnit unit,
+        PhysicalTacticalTileId? tile,PhysicalTacticalEdgeId? river,Action publish)
+    {
+        if(tile.HasValue==river.HasValue)throw new ArgumentException("Choose exactly one destination.");
         if(unit.OwnRemainingTravelMicro.HasValue)throw new InvalidOperationException("Unit already has pending travel.");
         if(unit.TilePosition==tile&&unit.River==river)throw new ArgumentException("Choose a different destination.");
         string target=river is { } edge?$"river {edge.FineStrategicEdgeId.Value}":$"tile {tile!.Value.FineStrategicCellId.Value}";
-        SetMilitaryDraft(new($"Move unit {unit.Unit.Value} to {target}",
-            ()=>_player.AdvanceWithQualifiedMilitaryMove(unit.Unit,unit.TilePosition,unit.River,tile,river),
-            unit.TilePosition,tile,unit.River,river));
+        return new($"Move unit {unit.Unit.Value} to {target}",publish,
+            unit.TilePosition,tile,unit.River,river);
     }
     private void QueueMilitaryEngagement()
     {
