@@ -4,7 +4,7 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
-// Two actual node/commodity lots in canonical tile order, unit cargo,
+// Two actual node/commodity lots in canonical tile order, integer cargo,
 // one owner and one fixed symmetric direct freight quote. Reuse native
 // bounded progressive allocation, not a simultaneous potential optimum.
 internal static class SuefTwoNodeSequentialMarket
@@ -18,9 +18,9 @@ internal static class SuefTwoNodeSequentialMarket
     internal const int MaxLotsPerCommodity=2;
     internal static SuefTwoNodeCommodityEstimate? Evaluate(SuefTwoNodeCommodityInput row,
         CivilizationId owner,PhysicalTacticalTileId origin,PhysicalTacticalTileId destination,
-        ulong rate,uint tax)
+        ulong rate,uint tax,ulong cargoMultiple=1UL)
     {
-        if(!row.Item.IsValid || !owner.IsValid || origin==destination || tax>10_000U)
+        if(!row.Item.IsValid || !owner.IsValid || origin==destination || tax>10_000U||cargoMultiple==0UL)
             throw new ArgumentException("Require two distinct markets, one owner and explicit tax.");
         var nodes=new[]{origin,destination};
         var demand=new[]{row.OriginDemandMicro,row.DestinationDemandMicro};
@@ -41,7 +41,7 @@ internal static class SuefTwoNodeSequentialMarket
             foreach(int target in order)
             {
                 if(demand[target]==0UL)continue;
-                BigInteger cost=source==target?BigInteger.Zero:(BigInteger)Micro*rate;
+                BigInteger cost=source==target?BigInteger.Zero:(BigInteger)Micro*rate*cargoMultiple;
                 ulong cap=Math.Min(caps[target],FoundationPhysicalMarginalMarketDistributor.SafeDestinationCapacity(
                     demand[target],cost,tax,scoreScaleMultiplier:2U));
                 ulong available=FoundationPhysicalMarginalMarketDistributor.RemainingSafeCapacity(
@@ -72,10 +72,10 @@ internal static class SuefTwoNodeSequentialMarket
             (BigInteger)demand[node]*Micro*Micro/delivered[node]));
         var ap=Price(0);var bp=Price(1);
         ulong ab=shipped[0,1],ba=shipped[1,0];
-        BigInteger freight=((BigInteger)ab+ba)*rate*5_000U;
+        BigInteger freight=((BigInteger)ab+ba)*rate*cargoMultiple*5_000U;
         BigInteger gross=((BigInteger)delivered[0]*(ap??0UL)+(BigInteger)delivered[1]*(bp??0UL))*10_000U;
-        if((BigInteger)ab*rate*5_000U>(BigInteger)ab*(bp??0UL)*(10_000U-tax) ||
-            (BigInteger)ba*rate*5_000U>(BigInteger)ba*(ap??0UL)*(10_000U-tax))
+        if((BigInteger)ab*rate*cargoMultiple*5_000U>(BigInteger)ab*(bp??0UL)*(10_000U-tax) ||
+            (BigInteger)ba*rate*cargoMultiple*5_000U>(BigInteger)ba*(ap??0UL)*(10_000U-tax))
             throw new InvalidOperationException("Detached sale breached native final price safety.");
         if((BigInteger)delivered[0]+delivered[1]!=(BigInteger)row.OriginSupplyMicro+row.DestinationSupplyMicro)
             throw new InvalidOperationException("Detached lot supply not conserved.");
