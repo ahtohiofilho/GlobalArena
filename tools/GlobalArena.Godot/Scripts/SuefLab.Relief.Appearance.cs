@@ -158,9 +158,11 @@ public partial class SuefLab
             {
                 var cover=SuefLandCoverReading.FromClimate(moisture,0);
                 var low=ClimateTint(cover,false,500_000);
-                var mid=ClimateTint(cover,false,900_000);
-                var high=ClimateTint(cover,false,1_300_000);
+                var mid=ClimateTint(cover,false,1_150_000);
+                var lower=ClimateTint(cover,false,900_000);
+                var high=ClimateTint(cover,false,1_800_000);
                 if(!Near(low,Warm(moisture))||!Near(mid,low.Lerp(mineral,0.35f))||
+                    !Near(lower,low.Lerp(mineral,SuefHighlandPresentation.TintWeight(900_000)))||Near(lower,mid)||
                     !Near(high,low.Lerp(mineral,0.70f))||Near(low,high)||Near(high,mineral)||
                     !Near(high,ClimateTint(cover,false,2_000_000)))
                     throw new InvalidOperationException("Highland accent must be progressive, bounded and retain the soil identity.");
