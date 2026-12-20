@@ -84,9 +84,11 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
     internal static SuefAdjacentColonizationTrajectory Project(WorldState opening,SuefPrimaryProduction primary,
         IReadOnlyList<PhysicalWorkerRuntimeRecord> residents,SuefFounderStep step,
         IReadOnlyList<CommodityId> items,IReadOnlyDictionary<CommodityId,ulong> intensity,
-        ulong duration,ulong rate,uint tax,long bound,int turns,SuefAdjacentLogisticsPlan? plan=null,SuefAdjacentProductivePlan? productivePlan=null,bool allocationShadow=false,long allocationBound=0L,long sequentialLotBound=0L)
+        ulong duration,ulong rate,uint tax,long bound,int turns,SuefAdjacentLogisticsPlan? plan=null,SuefAdjacentProductivePlan? productivePlan=null,bool allocationShadow=false,long allocationBound=0L,long sequentialLotBound=0L,
+        IReadOnlyDictionary<CommodityId,ulong>? cargoMultiples=null)
     {
         const ulong whole=1_000_000UL;
+        ulong Cargo(CommodityId item)=>cargoMultiples is null?1UL:cargoMultiples[item];
         var nutrition=opening.HumanEfficiency!;
         var foods=items.Where(i=>i.Value is >=3U and <=8U).ToArray();
         var initial=residents.ToDictionary(w=>w.Id,w=>nutrition.ReadProductionEfficiency(w,opening.Treasury.LastSettledEconomicCycleOrdinal));
@@ -171,7 +173,7 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
                             {
                                 occupations[w.Id]=SuefAdjacentAllocationShadow.Choose(occupations[w.Id],choices,demand,supply,
                                     item=>Full(w,item),(item,marginal)=>SuefAdjacentAllocationShadow.Adjust(marginal,
-                                        prior.Market.Commodities.Single(r=>r.Input.Item==item),destination,prior.DirectRateHalfMicro));
+                                        prior.Market.Commodities.Single(r=>r.Input.Item==item),destination,prior.DirectRateHalfMicro,Cargo(item)));
                                 allocationEvaluations+=choices.Length;
                             }
                         }
@@ -202,8 +204,8 @@ internal sealed record SuefAdjacentColonizationTrajectory(SuefAdjacentEstimateEv
                     b=checked(b+installed.GroundDestination.GetValueOrDefault(item)+installed.ProductiveDestination.GetValueOrDefault(item));
                     var input=new SuefTwoNodeCommodityInput(item,a,b,supplyA.GetValueOrDefault(item),supplyB.GetValueOrDefault(item));
                     var estimate=sequentialLotBound>0L?
-                        SuefTwoNodeSequentialMarket.Evaluate(input,step.Owner,step.Origin,step.Target,currentRate,tax):
-                        SuefTwoNodeCommodityEstimator.Evaluate(input,currentRate,tax);
+                        SuefTwoNodeSequentialMarket.Evaluate(input,step.Owner,step.Origin,step.Target,currentRate,tax,Cargo(item)):
+                        SuefTwoNodeCommodityEstimator.Evaluate(input,currentRate,tax,Cargo(item));
                     if(estimate is null) return null;
                     rows.Add(estimate);
                 }

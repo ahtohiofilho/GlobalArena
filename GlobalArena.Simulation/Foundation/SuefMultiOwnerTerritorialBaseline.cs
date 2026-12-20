@@ -192,7 +192,7 @@ internal static class SuefMultiOwnerTerritorialBaseline
         // Keep a small FIFO per item: exact ordered rows and lots, not an
         // approximate price/quantity key. Never reorder the native lots.
         private sealed record MarketEntry(SuefOwnerMarketDemand[] Rows,SuefOwnerMarketLot[] Lots,
-            SuefMultiOwnerMarketEstimate Result);
+            SuefMultiOwnerMarketEstimate Result,ulong CargoMultiple);
         private const int MarketEntriesPerItem=4;
         private readonly Dictionary<CommodityId,Queue<MarketEntry>> _markets=new();
 
@@ -201,28 +201,28 @@ internal static class SuefMultiOwnerTerritorialBaseline
             IReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),ulong> rates,
             IReadOnlyDictionary<CivilizationId,uint> taxes,long remaining,
             IReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),
-                IReadOnlyList<SuefOwnerMarketTollRate>> tolls)
+                IReadOnlyList<SuefOwnerMarketTollRate>> tolls,ulong cargoMultiple)
         {
             Queue<MarketEntry>? entries=null;
             if(reuseMarkets)
             {
                 if(!_markets.TryGetValue(item,out entries))_markets.Add(item,entries=new());
                 foreach(var entry in entries)
-                    if(entry.Rows.SequenceEqual(rows) && entry.Lots.SequenceEqual(lots))
+                    if(entry.CargoMultiple==cargoMultiple&&entry.Rows.SequenceEqual(rows) && entry.Lots.SequenceEqual(lots))
                     {
                         if(entry.Result.BuyerChecks>remaining)
                             throw new InvalidOperationException("Cached market exceeds logical buyer-check budget.");
                         return entry.Result;
                     }
             }
-            var result=SuefMultiOwnerSequentialMarket.Evaluate(item,rows,lots,rates,taxes,remaining,tolls)
+            var result=SuefMultiOwnerSequentialMarket.Evaluate(item,rows,lots,rates,taxes,remaining,tolls,cargoMultiple)
                 ??throw new InvalidOperationException("Multi-owner lot not admissible.");
             MarketEvaluations=checked(MarketEvaluations+1);
             ActualBuyerChecks=checked(ActualBuyerChecks+result.BuyerChecks);
             if(entries is not null)
             {
                 if(entries.Count==MarketEntriesPerItem)entries.Dequeue();
-                entries.Enqueue(new(rows,lots,result));
+                entries.Enqueue(new(rows,lots,result,cargoMultiple));
             }
             return result;
         }
@@ -941,8 +941,9 @@ internal static class SuefMultiOwnerTerritorialBaseline
         var demand=prior.Witness.Settlement.Demand;
         var items=demand.Commodities.OrderBy(i=>i.Value).ToArray();
         if(items.Length!=20 || primary.Minerals is null ||
-            items.Any(i=>prior.Witness.CyclePolicy.Cargo.CargoMicro(i,1_000_000UL)!=1_000_000UL))
-            throw new InvalidOperationException("Require complete unit-cargo catalog.");
+            items.Any(i=>prior.Witness.CyclePolicy.Cargo.CargoMicro(i,1_000_000UL)==0UL || prior.Witness.CyclePolicy.Cargo.CargoMicro(i,1_000_000UL)%1_000_000UL!=0UL))
+            throw new InvalidOperationException("Require complete integer-cargo catalog.");
+        var cargoMultiples=items.ToDictionary(i=>i,i=>prior.Witness.CyclePolicy.Cargo.CargoMicro(i,1_000_000UL)/1_000_000UL);
         var assignments=planned?.ToDictionary(p=>p.Key,p=>p.Value)??new Dictionary<PhysicalWorkerId,SuefLocalOccupationOrder>();
         if(order is not null)assignments.Add(order.Worker,order);
         int quotes=people.Count(w=>w.Activity==PhysicalWorkerActivity.Producing || assignments.ContainsKey(w.Id));
@@ -1045,9 +1046,9 @@ internal static class SuefMultiOwnerTerritorialBaseline
                     .ToDictionary(p=>p.Key,p=>p.Value);
                 var itemTolls=closeTolls.Where(p=>itemRates.ContainsKey(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
                 var result=technical is null
-                    ?SuefMultiOwnerSequentialMarket.Evaluate(item,rows,lots,itemRates,taxes,bound-checks,itemTolls)
+                    ?SuefMultiOwnerSequentialMarket.Evaluate(item,rows,lots,itemRates,taxes,bound-checks,itemTolls,cargoMultiples[item])
                         ??throw new InvalidOperationException("Multi-owner lot not admissible.")
-                    :technical.ReadMarket(item,rows,lots,itemRates,taxes,bound-checks,itemTolls);
+                    :technical.ReadMarket(item,rows,lots,itemRates,taxes,bound-checks,itemTolls,cargoMultiples[item]);
                 checks=checked(checks+result.BuyerChecks);
                 results.Add(result);
             }

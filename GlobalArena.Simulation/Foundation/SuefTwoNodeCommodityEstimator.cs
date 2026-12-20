@@ -4,7 +4,7 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
-// Detached two-market, one-owner, unit cargo conversion approximation.
+// Detached two-market, one-owner, integer cargo conversion approximation.
 // Frozen direct ground rate; no other routes, foreign trade, tax leakage,
 // allocation feedback, construction or new canonical events.
 internal sealed record SuefTwoNodeCommodityInput(CommodityId Item,ulong OriginDemandMicro,
@@ -29,9 +29,9 @@ internal static class SuefTwoNodeCommodityEstimator
     internal const int MaxComparisonsPerCommodity=64;
 
     internal static SuefTwoNodeCommodityEstimate? Evaluate(SuefTwoNodeCommodityInput row,
-        ulong directRateHalfMicro,uint taxBasisPoints)
+        ulong directRateHalfMicro,uint taxBasisPoints,ulong cargoMultiple=1UL)
     {
-        if(!row.Item.IsValid || taxBasisPoints>10_000U)
+        if(!row.Item.IsValid || taxBasisPoints>10_000U||cargoMultiple==0UL)
             throw new ArgumentException("Require canonical item and explicit tax.");
         ulong total=checked(row.OriginSupplyMicro+row.DestinationSupplyMicro);
         if(total>0UL && row.OriginDemandMicro==0UL && row.DestinationDemandMicro==0UL) return null;
@@ -46,7 +46,7 @@ internal static class SuefTwoNodeCommodityEstimator
         {
             var transfer=BigInteger.Abs((BigInteger)a-row.OriginSupplyMicro);
             return 2*(Benefit(row.OriginDemandMicro,a)+Benefit(row.DestinationDemandMicro,total-a))-
-                transfer*directRateHalfMicro*Micro*SqrtScale;
+                transfer*directRateHalfMicro*cargoMultiple*Micro*SqrtScale;
         }
         // Concave integrated utility less convex absolute freight. Binary
         // search of the discrete marginal; no iterative global market solve.
@@ -69,7 +69,7 @@ internal static class SuefTwoNodeCommodityEstimator
         var bPrice=Price(row.DestinationDemandMicro,bReceived);
         var aMaintenance=FoundationRealizedMaintenance.Evaluate(row.OriginDemandMicro,aReceived,aPrice);
         var bMaintenance=FoundationRealizedMaintenance.Evaluate(row.DestinationDemandMicro,bReceived,bPrice);
-        BigInteger freight=((BigInteger)ab+ba)*directRateHalfMicro*5_000U;
+        BigInteger freight=((BigInteger)ab+ba)*directRateHalfMicro*cargoMultiple*5_000U;
         BigInteger gross=((BigInteger)aReceived*(aPrice??0UL)+(BigInteger)bReceived*(bPrice??0UL))*10_000U;
         // A native sale may not carry negative seller net even though own
         // revenue taxes return to the civilization. Do not invent a quote

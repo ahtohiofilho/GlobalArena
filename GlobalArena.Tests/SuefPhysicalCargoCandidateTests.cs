@@ -109,6 +109,35 @@ public sealed class SuefPhysicalCargoCandidateTests
         Assert.Equal(4*old.FreightScaled*changed.GoodsMicro,changed.FreightScaled*old.GoodsMicro);
         Assert.Equal(a.Economic.Result.Market.SoldGoodsMicro,b.Economic.Result.Market.SoldGoodsMicro);
         Assert.False(control.PolicyDigest().SequenceEqual(trial.PolicyDigest()));
+        // The active provincial planner uses the multi-owner forecast.
+        // Compare its frozen next close with a real native close.
+        var projection=new FoundationTerritorialProjection(FoundationTerritorialProductionPolicy.SurfaceCandidate(),
+            6_000_000UL,node.FineGoldbergParameters);
+        var territorialProvider=new SuefBoundNaturalLogistics(geography,logistics,primaryProduction:primary,
+            inventoryDemand:rules.InventoryDemand,settleExperimentalMaintenance:true,territorialProduction:projection);
+        var territorial=new SuefConsecutiveEconomicSession(genesis!,rules.Time,territorialProvider,settlement,rules.Cycle with {Cargo=cargo});
+        var opening=territorial.Advance(Array.Empty<SuefFounderStep>());
+        var paths=territorial.CaptureMultiOwnerTerritorialPaths(2,2L,int.MaxValue);
+        var estimate=SuefMultiOwnerTerritorialBaseline.Compare(territorial,paths,2,4L);
+        Assert.Same(opening.State,territorial.Current);
+        Assert.Same(opening,territorial.LatestAccepted);
+        var actual=territorial.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(actual.Witness.Supply.ToArray(),estimate.Inputs.SupplyLots.ToArray());
+        Assert.Equal(actual.Witness.Demand.ToArray(),estimate.Inputs.DemandByCivilization.ToArray());
+        foreach(var good in estimate.Goods)
+        {
+            var lines=actual.Witness.Lines.Where(l=>l.Commodity==good.Item).ToArray();
+            Assert.Equal(lines.Length,good.Shipments.Count);
+            foreach(var shipment in good.Shipments)
+            {
+                var line=Assert.Single(lines,l=>l.Seller==shipment.Seller&&l.Buyer==shipment.Buyer&&
+                    l.SourceTile==shipment.Source&&l.BuyerTile==shipment.Target);
+                Assert.Equal(line.GoodsMicro,shipment.GoodsMicro);
+                Assert.Equal(line.PhysicalFreightScaled,shipment.FreightScaled);
+                Assert.Equal(line.ExternalTollsScaled,shipment.ExternalTollsScaled);
+            }
+        }
+        Console.WriteLine($"GA_LOGISTICS_FORECAST native_lines={actual.Witness.Lines.Count} forecast_lines={estimate.Goods.Sum(g=>g.Shipments.Count)} buyer_checks={estimate.BuyerChecks}");
         Console.WriteLine($"GA_LOGISTICS_CARGO stone_remote_goods={old.GoodsMicro}/{changed.GoodsMicro} freight={old.FreightScaled}/{changed.FreightScaled} cargo={rules.Cycle.Cargo.CargoMicro(stone,old.GoodsMicro)}/{cargo.CargoMicro(stone,changed.GoodsMicro)}");
     }
 

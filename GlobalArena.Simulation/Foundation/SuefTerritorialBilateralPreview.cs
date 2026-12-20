@@ -50,8 +50,8 @@ internal static class SuefTerritorialBilateralPreview
             throw new InvalidOperationException("Require unchanged full-turn stationary census.");
         var demand=prior.Witness.Settlement.Demand;
         var items=demand.Commodities.OrderBy(i=>i.Value).ToArray();
-        if(items.Length!=20 || items.Any(i=>prior.Witness.CyclePolicy.Cargo.CargoMicro(i,1_000_000UL)!=1_000_000UL))
-            throw new InvalidOperationException("Require complete unit-cargo catalog.");
+        if(items.Length!=20 || items.Any(i=>prior.Witness.CyclePolicy.Cargo.CargoMicro(i,1_000_000UL)==0UL || prior.Witness.CyclePolicy.Cargo.CargoMicro(i,1_000_000UL)%1_000_000UL!=0UL))
+            throw new InvalidOperationException("Require complete integer-cargo catalog.");
         if(planned is not null && planned.Values.Any(i=>!items.Contains(i)))
             throw new ArgumentException("Unconfigured planned commodity.");
         bool Produces(PhysicalWorkerRuntimeRecord w)=>w.Activity==PhysicalWorkerActivity.Producing ||
@@ -81,7 +81,7 @@ internal static class SuefTerritorialBilateralPreview
             ulong Supply(IReadOnlyList<SuefTerritorialMarginalWorker> p,CommodityId i)=>
                 p.Where(w=>w.Item==i).Aggregate(0UL,(sum,w)=>checked(sum+w.GoodsMicro));
             var goods=items.Select(i=>SuefTwoNodeSequentialMarket.Evaluate(new(i,ld[i],rd[i],Supply(a,i),Supply(b,i)),
-                owner,node,other,rate,tax)??throw new InvalidOperationException("Bilateral lot not admissible.")).ToArray();
+                owner,node,other,rate,tax,prior.Witness.CyclePolicy.Cargo.CargoMicro(i,1_000_000UL)/1_000_000UL)??throw new InvalidOperationException("Bilateral lot not admissible.")).ToArray();
             var diets=new List<SuefLocalGrowthDiet>();
             void Diet(PhysicalWorkerRuntimeRecord[] residents,bool origin)
             {
