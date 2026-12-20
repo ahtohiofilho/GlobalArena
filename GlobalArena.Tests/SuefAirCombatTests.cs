@@ -43,6 +43,51 @@ public sealed class SuefAirCombatTests
     }
 
     [Fact]
+    public void FighterAndRiverEscortRetainCataloguePermissionsAndSimultaneousBudget()
+    {
+        var policy=SuefMilitaryCandidateCatalogue.Create();
+        var position=SuefMilitaryPosition.AtRiver(new PhysicalTacticalEdgeId(
+            new GoldbergParameters(3,0),new StrategicEdgeId(1UL)));
+        MilitaryUnitRuntimeState Aircraft(ulong id,SuefMilitaryCandidateType type)=>new(
+            new MilitaryUnitId(id),A,new StrategicCellId(1UL))
+        {
+            UnitType=(uint)type,Family=SuefIndustrialFamily.Aeronautics,TacticalTile=Tile(1),
+            AcquisitionMoneyMicro=1UL,AirBase=Tile(9)
+        };
+        MilitaryUnitRuntimeState Vessel(ulong id,SuefMilitaryCandidateType type,bool submerged=false)=>new(
+            new MilitaryUnitId(id),B,new StrategicCellId(1UL))
+        {
+            UnitType=(uint)type,Family=type==SuefMilitaryCandidateType.Infantry?SuefIndustrialFamily.Infantry:SuefIndustrialFamily.Naval,
+            Position=position,AcquisitionMoneyMicro=1UL,Embarkation=new SuefMilitaryEmbarkation(Tile(9),1000UL,submerged)
+        };
+        var fighter=Aircraft(1,SuefMilitaryCandidateType.Fighter);
+        var recon=Aircraft(2,SuefMilitaryCandidateType.Reconnaissance);
+        var escort=Vessel(3,SuefMilitaryCandidateType.Escort);
+        var warship=Vessel(4,SuefMilitaryCandidateType.SurfaceWarship);
+        var passenger=Vessel(5,SuefMilitaryCandidateType.Infantry);
+        var sub=Vessel(6,SuefMilitaryCandidateType.Submarine,true);
+        Assert.True(policy.CanEngage(fighter,escort));Assert.True(policy.CanEngage(escort,fighter));
+        Assert.True(policy.CanEngage(fighter,warship));Assert.False(policy.CanEngage(warship,fighter));
+        Assert.True(policy.CanEngage(fighter,passenger));Assert.False(policy.CanEngage(passenger,fighter));
+        Assert.False(policy.CanEngage(recon,escort));Assert.False(policy.CanEngage(fighter,sub));
+        Assert.False(policy.CanEngage(sub,fighter));
+        var units=new[]{fighter,escort};
+        var attack=new SuefMilitaryEngagementOrder(A,fighter.Id,escort.Id);
+        var retaliation=new SuefMilitaryEngagementOrder(B,escort.Id,fighter.Id);
+        // Geometry supplied by the caller; native river fixtures cover
+        // the actual qualified edge incidence and knowledge conditions.
+        bool Range(MilitaryUnitRuntimeState x,MilitaryUnitRuntimeState y)
+            =>x.IsAir&&y.Position==position||y.IsAir&&x.Position==position;
+        policy.Combat!.Validate(units,new[]{attack},Array.Empty<MilitaryUnitId>(),(_,_,_)=>false,Enemies,policy,Range);
+        var result=SuefSimultaneousCombat.Resolve(units,units,new[]{attack},Array.Empty<SuefMilitaryMovementContact>(),
+            Array.Empty<MilitaryUnitId>(),policy,new[]{retaliation},terrainAt:_=>SuefTerrainKind.AridPlain);
+        Assert.All(result,u=>Assert.InRange(u.IntegrityMicro,1UL,999_999UL));
+        Assert.Equal(fighter.Position,result[0].Position);
+        Assert.Equal(position,result[1].Position!.Value);
+        Assert.Null(result[1].TacticalTile);
+    }
+
+    [Fact]
     public void AirToLandAndAntiAirUseTheSameDirectionalCombatBudget()
     {
         var plane=Unit(1,A,3,1);var infantry=Unit(2,B,1,1);var antiAir=Unit(3,B,2,2);
