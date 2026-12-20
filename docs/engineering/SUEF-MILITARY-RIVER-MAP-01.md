@@ -1,0 +1,9 @@
+# MILITARY-RIVER-MAP-01 — Qualified map figures
+
+Base #1590 exact head 8dbf504ef49d42a8b3ef21911c499cb6dea4e6e8: 43/43 focused tests passed, four workflows green (three expensive scopes skipped). Both malformed-input fixture repairs are validated.
+
+The map figure retains its actual qualified position. Tile and edge adapters expose only public physical IDs to the viewer. A river figure requires the same already disclosed canonical river geometry as the river layer; foreign figures retain only detected identity, owner and effective domain. Revealing review geography does not create new military contacts. Neither bank becomes a substitute occupancy location.
+
+Flat/strategic tokens and tactical relief use the midpoint of the two actual edge vertices. Relief uses their existing rendered heights and horizontal span, with the existing billboard and ownership badge. Both endpoints must be present in the local projection. Tile placement stays unchanged. Multiple figures at one position share the existing grouping rules. Selection marker uses the same anchor; dialog identifies river contacts explicitly. Legacy tile-only movement UI rejects river origins rather than constructing fake bank orders. No new world entities, attributes, costs or navigation commands.
+
+Two native river seeds check exact qualified figure identity, edge disclosure and foreign privacy. The Godot military smoke includes a detached edge fixture (controlled vertex coordinates, not a published unit) that exercises the actual token anchor, relief sprite and clipping paths without a bank site. Existing purchase/movement/authority smoke remains. This increment does not enable river gameplay or claim visual calibration; the WorldState publication gate and qualified order replay remain. Next migrate qualified order/archive and remaining runtime consumers before verified riverbank transfer and longitudinal movements. No merge; CI pending.
