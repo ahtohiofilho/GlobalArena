@@ -382,7 +382,7 @@ public partial class SuefLab
             {
                 UpdateTrees();
                 BuildInfrastructure(source,sites,halves);
-                BuildMilitary(source,sites);
+                BuildMilitary(source,sites,positions);
             }
             _frame=new LocalView(rendered,positions.ToDictionary(p=>p.Key,p=>Screen(p.Value)),Array.Empty<Vector2[]>(),flat.Origin,flat.Scale);
             perf.ReliefSubmission(rendered.Count,SubmittedFaces,SubmittedTreeInstances);
