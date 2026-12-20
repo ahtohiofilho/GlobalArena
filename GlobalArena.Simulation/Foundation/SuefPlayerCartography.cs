@@ -63,6 +63,23 @@ internal readonly record struct SuefLandCoverReading(long MoistureRaw,int Forest
         FoundationLandClimateResponse.ForestryFactorMicro(temperatureRaw,moistureRaw),
         FoundationLandClimateResponse.SnowCoverageMicro(temperatureRaw));
 }
+// Presentation-only altitude accent. Fixed global elevation-index
+// references, not metres, terrain classification or per-seed quantiles.
+internal static class SuefHighlandPresentation
+{
+    internal const long OnsetRaw=500_000L;
+    internal const long FullRaw=1_300_000L;
+    internal const float MaximumWeight=0.70f;
+
+    internal static float TintWeight(long? elevationRaw)
+    {
+        long h=elevationRaw.GetValueOrDefault();
+        if(h<=OnsetRaw)return 0f;
+        if(h>=FullRaw)return MaximumWeight;
+        float t=(h-OnsetRaw)/(float)(FullRaw-OnsetRaw);
+        return MaximumWeight*t*t*(3f-2f*t);
+    }
+}
 internal sealed record SuefMapTile(SuefPlayerTile State,SphericalPoint3 Center,
     IReadOnlyList<StrategicVertexId> Boundary,IReadOnlyList<StrategicCellId> Regions)
 {
