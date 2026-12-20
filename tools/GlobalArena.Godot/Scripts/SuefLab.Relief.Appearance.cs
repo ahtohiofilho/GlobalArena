@@ -84,14 +84,18 @@ public partial class SuefLab
                 float t=Mathf.Clamp((value-lo)/(hi-lo),0f,1f);
                 return t*t*(3f-2f*t);
             }
+            const float desertLimit=SuefLandCoverReading.DesertYieldCeiling/1_000_000f;
+            const float fieldsLimit=SuefLandCoverReading.FieldsYieldFloor/1_000_000f;
+            const float semiAnchor=(desertLimit+fieldsLimit)*0.5f;
+            const float fullForestYield=0.75f;
             var soil=cover.VisualBand switch
             {
                 SuefAgriculturalVisualBand.Desert=>sand,
-                SuefAgriculturalVisualBand.SemiArid=>p<=0.55f
-                    ?sand.Lerp(semi,Blend(p,0.25f,0.55f))
-                    :semi.Lerp(fields,Blend(p,0.55f,0.85f)),
+                SuefAgriculturalVisualBand.SemiArid=>p<=semiAnchor
+                    ?sand.Lerp(semi,Blend(p,desertLimit,semiAnchor))
+                    :semi.Lerp(fields,Blend(p,semiAnchor,fieldsLimit)),
                 SuefAgriculturalVisualBand.Fields=>fields,
-                SuefAgriculturalVisualBand.Forest=>fields.Lerp(forest,Blend(0.85f-p,0f,0.10f)),
+                SuefAgriculturalVisualBand.Forest=>fields.Lerp(forest,Blend(fieldsLimit-p,0f,fieldsLimit-fullForestYield)),
                 _=>throw new ArgumentOutOfRangeException(nameof(cover))
             };
             // Preserve the special retained-wetland material and its
@@ -119,19 +123,19 @@ public partial class SuefLab
             bool Near(Color a,Color b)=>Mathf.Abs(a.R-b.R)<0.00001f&&Mathf.Abs(a.G-b.G)<0.00001f&&Mathf.Abs(a.B-b.B)<0.00001f;
             Color Warm(long m)=>ClimateTint(SuefLandCoverReading.FromClimate(m,0),false);
             var sand=new Color("#d3b77d");
-            var semi=Warm(376_191); // approximately 55% reference yield
+            var semi=Warm(425_000); // 65% reference yield
             var fields=Warm(650_000);
             var forest=Warm(900_000);
-            foreach(long moisture in new long[]{0,30_000,100_000,180_000,200_000})
+            foreach(long moisture in new long[]{0,30_000,100_000,180_000,200_000,300_000,304_762})
                 if(!Near(Warm(moisture),sand))
                     throw new InvalidOperationException("Desert band must have a single sand identity.");
             if(!Near(semi,new Color("#b19a70"))||!Near(fields,new Color("#89b45e"))||
                 !Near(forest,new Color("#416744"))||!Near(Warm(1_000_000),forest)||
-                !Near(Warm(550_000),fields)||!Near(Warm(800_000),fields)||
+                !Near(Warm(600_000),fields)||!Near(Warm(750_000),fields)||
                 sand.R<=sand.G||sand.G<=sand.B||semi.R<=semi.G||
                 fields.G<=fields.R||forest.G>=fields.G)
                 throw new InvalidOperationException("Expected four distinct agricultural soil anchors.");
-            foreach(long boundary in new long[]{200_000,376_191,533_334,650_000,810_000,900_000})
+            foreach(long boundary in new long[]{304_762,425_000,566_667,650_000,766_667,900_000})
                 if(!Near(Warm(boundary-1),Warm(boundary+1)))
                     throw new InvalidOperationException("Ground tint must remain continuous across visual bands.");
             if(SuefLandCoverReading.FromClimate(100_000,0).RepresentativeTrees!=0||
