@@ -33,10 +33,15 @@ internal static class SuefSimultaneousGroundMovement
     {
         var active=opening.Where(u=>u.Unit.IsActiveSuefUnit).ToArray();
         if(active.Any(u=>!u.Position.IsValid||u.Position.River.HasValue&&!u.Unit.IsAtSea)||
-            active.Select(u=>u.Position.Parameters).Concat(orders.SelectMany(o=>new[]{o.Origin.Parameters,o.Target.Parameters})).Distinct().Count()>1)
-            throw new InvalidOperationException("Require qualified positions in one topology and maritime occupants on rivers.");
-        if(orders.Any(o=>!o.Origin.IsValid||!o.Target.IsValid))
-            throw new InvalidOperationException("Invalid movement position.");
+            orders.Any(o=>!o.Origin.IsValid||!o.Target.IsValid))
+            throw new InvalidOperationException("Require valid positions and maritime occupants on rivers.");
+        if(active.Length!=0)
+        {
+            var fine=active[0].Position.Parameters;
+            if(active.Any(u=>u.Position.Parameters!=fine)||
+                orders.Any(o=>o.Origin.Parameters!=fine||o.Target.Parameters!=fine))
+                throw new InvalidOperationException("Require qualified positions in one topology.");
+        }
         var byId=active.ToDictionary(u=>u.Unit.Id);
         // Independent bands share one position resolver, without
         // conflating a river edge with either bank's occupancy.
@@ -56,18 +61,17 @@ internal static class SuefSimultaneousGroundMovement
     private static SuefSimultaneousGroundResult ResolveBand(IReadOnlyList<SuefPositionedMilitaryUnit> opening,
         IReadOnlyList<SuefPositionedMilitaryMove> orders,int capacity,BaselineDiplomacyRuntimeState diplomacy)
     {
-        var units=opening.ToDictionary(u=>u.Unit.Id,u=>u.Unit);
-        var positions=opening.ToDictionary(u=>u.Unit.Id,u=>u.Position);
+        var units=opening.ToDictionary(u=>u.Unit.Id);
         var requested=orders.ToDictionary(o=>o.Unit);
         foreach(var o in orders)
-            if(!units.TryGetValue(o.Unit,out var u) || u.Owner!=o.Owner || positions[o.Unit]!=o.Origin ||
-                o.Origin==o.Target || !(WarfareRuntimeState.IsGroundFamily(u.Family) || u.IsPermanentNaval || u.IsAir))
+            if(!units.TryGetValue(o.Unit,out var u) || u.Unit.Owner!=o.Owner || u.Position!=o.Origin ||
+                o.Origin==o.Target || !(WarfareRuntimeState.IsGroundFamily(u.Unit.Family) || u.Unit.IsPermanentNaval || u.Unit.IsAir))
                 throw new InvalidOperationException("Require verified opening movement intent.");
         var incoming=orders.ToLookup(o=>o.Target);
         var edges=orders.ToLookup(o=>(o.Origin,o.Target));
         var accepted=requested.Keys.ToHashSet();
-        var stationary=units.Values.Where(u=>!requested.ContainsKey(u.Id))
-            .GroupBy(u=>positions[u.Id]).ToDictionary(g=>g.Key,g=>g.ToList());
+        var stationary=units.Values.Where(u=>!requested.ContainsKey(u.Unit.Id))
+            .GroupBy(u=>u.Position).ToDictionary(g=>g.Key,g=>g.Select(u=>u.Unit).ToList());
         var pending=new Queue<SuefMilitaryPosition>();
         var queued=new HashSet<SuefMilitaryPosition>();
         void Enqueue(SuefMilitaryPosition t){if(queued.Add(t))pending.Enqueue(t);}
@@ -75,7 +79,7 @@ internal static class SuefSimultaneousGroundMovement
         {
             if(!accepted.Remove(o.Unit))return;
             if(!stationary.TryGetValue(o.Origin,out var at))stationary.Add(o.Origin,at=new());
-            at.Add(units[o.Unit]);Enqueue(o.Origin);
+            at.Add(units[o.Unit].Unit);Enqueue(o.Origin);
         }
         // Opposite directions on the same crossing cannot exchange enemy
         // (or otherwise different-owner) units through one another.
@@ -88,7 +92,7 @@ internal static class SuefSimultaneousGroundMovement
             var arrivals=incoming[tile].Where(o=>accepted.Contains(o.Unit)).ToArray();
             if(arrivals.Length==0)continue;
             var staying=stationary.TryGetValue(tile,out var at)?at:Enumerable.Empty<MilitaryUnitRuntimeState>();
-            if(!WarfareRuntimeState.ValidTacticalSlot(staying.Concat(arrivals.Select(o=>units[o.Unit])),capacity))
+            if(!WarfareRuntimeState.ValidTacticalSlot(staying.Concat(arrivals.Select(o=>units[o.Unit].Unit)),capacity))
                 foreach(var o in arrivals)Cancel(o);
         }
 
@@ -103,13 +107,13 @@ internal static class SuefSimultaneousGroundMovement
         }
         foreach(var o in orders.Where(o=>!accepted.Contains(o.Unit)))
         {
-            var u=units[o.Unit];
+            var u=units[o.Unit].Unit;
             if(stationary.TryGetValue(o.Target,out var at))
                 foreach(var v in at)Contact(u,v);
             foreach(var other in incoming[o.Target].Where(other=>!accepted.Contains(other.Unit)))
-                Contact(u,units[other.Unit]);
+                Contact(u,units[other.Unit].Unit);
             foreach(var other in edges[(o.Target,o.Origin)])
-                Contact(u,units[other.Unit]);
+                Contact(u,units[other.Unit].Unit);
         }
         return new(Array.AsReadOnly(accepted.OrderBy(id=>id.Value).ToArray()),
             Array.AsReadOnly(contacts.OrderBy(c=>c.First.Value).ThenBy(c=>c.Second.Value).ToArray()));
