@@ -1,3 +1,4 @@
+using GlobalArena.Runtime;
 using GlobalArena.Simulation.Foundation;
 using GlobalArena.World;
 
@@ -88,15 +89,17 @@ public sealed class SuefCanonicalRiverTests
             let second=FoundationAquaticLocation.River(neighbor)
             where freight.QuoteWaterLink(first,second) is not null
             select new SuefAdmittedWaterLink(first,second)).First();
+        var seller=new CivilizationId(1UL);
         var scope=new SuefAquaticResourceScope(freight,Array.Empty<FoundationAquaticPortQuote>(),new[]{pair},
-            logistics.Sensitivity,logistics.RiverReferenceFlow,logistics.RiverReferenceCargo,logistics.SeaLearningCargo);
+            logistics.Sensitivity,logistics.RiverReferenceFlow,logistics.RiverReferenceCargo,logistics.SeaLearningCargo,seller:seller);
+        var shared=new SuefAquaticResourceScope.Shared(new Dictionary<CivilizationId,SuefAquaticResourceScope>{{seller,scope}});
         var halves=freight.ObserveJoin(pair.A,pair.B)!.RiverHalves;
         Assert.Equal(2,halves.Count);
         foreach(var half in halves)
         {
             var reach=freight.QuoteNauticalReach(half.Edge,logistics.RiverReferenceFlow,logistics.RiverReferenceCargo)!;
             var profile=reach.Profile(half,logistics.Sensitivity.RiverMicro);
-            Assert.Equal(profile,Assert.Single(scope.ReadProfiles(),p=>p.Resource==profile.Resource));
+            Assert.Equal(profile,Assert.Single(shared.ReadProfiles(),p=>p.Resource==profile.Resource));
         }
         Console.WriteLine($"GA_NAUTICAL_REACH seed={seed} flow={nautical.FlowRaw} capacity={nautical.ReferenceCargoMicro} light_down={light.DownstreamUnitCostMicro} heavy_down={heavy.DownstreamUnitCostMicro} heavy_up={heavy.UpstreamUnitCostMicro}");
         Console.WriteLine(FormattableString.Invariant($"GA_RIVERCANON seed={seed} physical_positive={old.GameplayRivers.Count} canonical={surface.GameplayRivers.Count} excluded={noncanonical.Length} hydro_sites={geography.NaturalEnergy.Rivers.Count} runoff={source.TotalLiquidRunoffRaw}"));
