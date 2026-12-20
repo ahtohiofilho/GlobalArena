@@ -24,6 +24,8 @@ internal sealed class SuefAquaticResourceScope
     private readonly ulong _referenceCargo;
     private readonly ulong _seaLearningCargo;
     private readonly Dictionary<FoundationAquaticBankAccess,ulong> _capabilities=new();
+    private readonly HashSet<FoundationAquaticBankAccess> _ownActivatedPorts=new();
+    private readonly SuefPreparedAquaticFreight _waterFreight;
     private readonly Dictionary<FoundationAquaticBankAccess,SuefCoastalScaleQuote> _scales=new();
 
     internal SuefAquaticResourceScope(SuefPreparedAquaticFreight provider,
@@ -33,6 +35,7 @@ internal sealed class SuefAquaticResourceScope
         CivilizationId? seller=null, SuefRiverBankInventory? riverBanks=null,
         IEnumerable<SuefCoastalScaleQuote>? coastalScales=null)
     {
+        _waterFreight=provider;
         _identity = provider.Identity;
         _seaReference=provider.SeaReference;
         _sensitivity=sensitivity;
@@ -75,6 +78,8 @@ internal sealed class SuefAquaticResourceScope
             if (!_capabilities.TryAdd(p.Access,FoundationMaritimeAutonomyPreview.Capability(
                 p.HypotheticalActivatedCapitalMicro,p.ReferenceConstructionMoneyMicro)))
                 throw new ArgumentException("Duplicate terminal capability.");
+            if(seller.HasValue&&p.HypotheticalOwner==seller&&p.HypotheticalActivatedCapitalMicro>0UL)
+                _ownActivatedPorts.Add(p.Access);
             if (paidPorts is not null && paidPorts.TryGetValue(p.Access,out var paid))
             {
                 if (!remainingPaid.Remove(p.Access) || paid.SellerTariffHalfMicro==0UL ||
@@ -154,7 +159,7 @@ internal sealed class SuefAquaticResourceScope
     {
         foreach(var access in _capabilities.Keys.Concat(_scales.Keys).Distinct().Where(a=>!allowed(a)).ToArray())
         {
-            _capabilities.Remove(access);_scales.Remove(access);
+            _capabilities.Remove(access);_scales.Remove(access);_ownActivatedPorts.Remove(access);
         }
         _services.RemoveAll(service=>
         {
@@ -196,6 +201,10 @@ internal sealed class SuefAquaticResourceScope
             surcharge=ab==part.ForwardAB?q.ForwardNextSurchargeHalfMicro:q.ReverseNextSurchargeHalfMicro;
         return checked(FoundationUniversalUseConsolidationPreview.Quote(part.MemoryKey.Kind,free,penalty,residual)+surcharge);
     }
+
+    internal bool OwnActivatedSupplyPort(FoundationAquaticBankAccess access)
+        =>_ownActivatedPorts.Contains(access)&&_capabilities.ContainsKey(access);
+    internal bool IsMilitaryWater(FoundationAquaticLocation at)=>_waterFreight.IsMilitaryWater(at);
 
     internal IReadOnlyList<FoundationAquaticBankAccess> AdmittedPorts =>
         Array.AsReadOnly(_capabilities.Keys.OrderBy(a=>a.Land.Value).ThenBy(a=>a.Water.Kind)
@@ -860,6 +869,53 @@ internal sealed class SuefAutonomyOpening
     internal ulong OriginCapability(FoundationAquaticBankAccess access) => _capabilities[access];
     internal ulong SeaQuote(ulong d,ulong f) =>
         FoundationMaritimeAutonomyPreview.Quote(SeaReference,d,_autonomy,f,_law);
+
+    // One departure, no fictitious destination terminal or land detour.
+    // Uses the exact frozen seller graph and the existing commercial
+    // aquatic frontier. Blockades are explicit opening positions.
+    internal SuefMilitaryAquaticSupplyRoute? FindMilitaryAquaticSupply(PhysicalTacticalTileId anchor,
+        SuefMilitaryPosition target,IReadOnlySet<SuefMilitaryPosition>? blocked=null)
+    {
+        if(!anchor.IsValid||!target.IsValid||anchor.FineGoldbergParameters!=Graph.Identity.PhysicalParameters||
+            target.Parameters!=Graph.Identity.PhysicalParameters)
+            throw new ArgumentException("Foreign military supply position.");
+        var destination=target.River is { } river?FoundationAquaticLocation.River(river.FineStrategicEdgeId):
+            FoundationAquaticLocation.Sea(target.Tile!.Value.FineStrategicCellId);
+        if(!_ground.Contains(anchor.FineStrategicCellId)||!Scope.IsMilitaryWater(destination))return null;
+        FoundationAquaticLocation Water(FoundationMixedLocation n)=>n.Kind switch
+        {
+            FoundationMixedLocationKind.SeaTile=>FoundationAquaticLocation.Sea(new StrategicCellId(n.Ordinal)),
+            FoundationMixedLocationKind.RiverEdge=>FoundationAquaticLocation.River(new StrategicEdgeId(n.Ordinal)),
+            _=>throw new InvalidOperationException("Land is not an aquatic position.")
+        };
+        var allowed=Graph.Locations.Where(n=>n.Kind!=FoundationMixedLocationKind.GroundTile)
+            .Where(n=>Scope.IsMilitaryWater(Water(n))&&
+                blocked?.Contains(SuefMilitaryPosition.AtWater(target.Parameters,Water(n)))!=true).ToHashSet();
+        if(!allowed.Contains(FoundationMixedLocation.Water(destination)))return null;
+        var ports=_ports.Keys.Where(a=>a.Land==anchor.FineStrategicCellId&&Scope.OwnActivatedSupplyPort(a)&&
+            allowed.Contains(FoundationMixedLocation.Water(a.Water))).OrderBy(a=>a.Water.Kind).ThenBy(a=>a.Water.Ordinal).ToArray();
+        if(ports.Length==0)return null;
+        var search=new FoundationAquaticServiceSearch(allowed.OrderBy(n=>n.Kind).ThenBy(n=>n.Ordinal).ToArray(),
+            Graph.Links.Where(l=>l.Kind==FoundationMixedFreightLinkKind.Aquatic&&allowed.Contains(l.A)&&allowed.Contains(l.B)).ToArray(),
+            SeaReference,_autonomy,_law,allowSeaConsolidation:true);
+        SuefMilitaryAquaticSupplyRoute? winner=null;
+        foreach(var port in ports)
+        {
+            ulong capability=OriginCapability(port);
+            search.EnsureOrigin(port.Water,capability);
+            if(search.Best(destination) is not { } best)continue;
+            var departure=Terminal(port);
+            if(departure.SellerTariffHalfMicro!=0UL)throw new InvalidOperationException("Own military launch cannot carry a foreign toll.");
+            ulong access=departure.A.Kind==FoundationMixedLocationKind.GroundTile?departure.AtoBHalfMicro:departure.BtoAHalfMicro;
+            ulong total=checked(access+best.TotalHalfMicro);
+            if(winner is not null&&winner.TotalHalfMicro<=total)continue;
+            winner=new(port,target,departure,search.Witness(destination),capability,best.DistanceHalfEdges,access,
+                SeaQuote(best.DistanceHalfEdges,capability),checked(best.RiverHalfMicro-best.SeaConsolidationHalfMicro),
+                best.SeaConsolidationHalfMicro);
+            if(winner.TotalHalfMicro!=total)throw new InvalidOperationException("Military supply route did not reconcile.");
+        }
+        return winner;
+    }
 
     internal FoundationDirectAutonomySearchResult? FindRoute(StrategicCellId origin,StrategicCellId destination) =>
         FindRoutes(origin,new[]{destination})[destination];
