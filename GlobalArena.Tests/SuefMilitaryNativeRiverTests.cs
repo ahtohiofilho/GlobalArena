@@ -117,12 +117,26 @@ public sealed class SuefMilitaryNativeRiverTests
             {
                 Assert.Empty(close.Witness.MilitaryCoastalTraversals);
                 Assert.Empty(close.Witness.MilitaryNauticalTraversals);
+                var waiting=Assert.Single(close.State.Warfare.Units);
+                Assert.Equal(waiting.PendingPositionTravel!.RemainingMicro,SuefMilitaryFigures.Own(waiting).OwnRemainingTravelMicro);
                 Assert.True(++carried<20,"Unexpectedly long bank transfer");
                 close=session.Advance(steps);
             }
             return close;
         }
-        var embarked=Finish(session.Advance(steps,militaryMoves:new[]{launch}));
+        // Use exactly the owner-scoped command boundary called by the
+        // Godot draft on End Turn. Failed endpoint choices are atomic.
+        SuefFirstEconomicPublication PlayerMove(SuefMilitaryMoveOrder order)
+        {
+            var player=new SuefPlayerSession(session,owner,Array.Empty<SuefAiGrowthRequest>());
+            var before=session.Current;
+            Assert.Throws<ArgumentException>(()=>player.AdvanceWithQualifiedMilitaryMove(order.Unit,
+                order.OriginPosition.Tile,order.OriginPosition.River,null,null));
+            Assert.Same(before,session.Current);
+            return player.AdvanceWithQualifiedMilitaryMove(order.Unit,order.OriginPosition.Tile,
+                order.OriginPosition.River,order.TargetPosition.Tile,order.TargetPosition.River).Publication;
+        }
+        var embarked=Finish(PlayerMove(launch));
         var vessel=Assert.Single(embarked.State.Warfare.Units);
         Assert.Equal(river,vessel.Position);Assert.Null(vessel.TacticalTile);Assert.True(vessel.IsEmbarked);
         Assert.Equal(CanonicalWorldStateHasher.SuefMilitaryQualifiedPositionFormatVersion,embarked.Hash.FormatVersion);
@@ -143,7 +157,7 @@ public sealed class SuefMilitaryNativeRiverTests
         {
             var join=freight.ObserveJoin(waterFrom,waterTo)!;
             var order=SuefMilitaryMoveOrder.AtPositions(owner,vessel.Id,from,to);
-            var close=Finish(session.Advance(steps,militaryMoves:new[]{order}));
+            var close=Finish(PlayerMove(order));
             var moved=Assert.Single(close.State.Warfare.Units);
             Assert.Equal(to,moved.Position);
             Assert.Equal(vessel.Embarkation,moved.Embarkation);
@@ -178,7 +192,7 @@ public sealed class SuefMilitaryNativeRiverTests
             Assert.NotEqual(forward.Downstream,Assert.Single(back.Witness.MilitaryNauticalTraversals,r=>r.Resource==forward.Resource).Downstream);
         Console.WriteLine($"GA_NATIVE_RIVER_NAVIGATION mouth={mouth} halves={sailed.Witness.MilitaryNauticalTraversals.Count} reversed=true");
         var land=SuefMilitaryMoveOrder.AtPositions(owner,vessel.Id,river,SuefMilitaryPosition.AtTile(reach.B));
-        var landed=Finish(session.Advance(steps,militaryMoves:new[]{land}));
+        var landed=Finish(PlayerMove(land));
         var returned=Assert.Single(landed.State.Warfare.Units);
         Assert.False(returned.IsAtSea);Assert.Equal(reach.B,returned.TacticalTile!.Value);
         Assert.Equal(river,returned.WaitingTransport!.Position);

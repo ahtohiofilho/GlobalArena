@@ -130,6 +130,27 @@ public partial class SuefLab
             var byTile=new Dictionary<PhysicalTacticalTileId,ViewTile>();
             if(MilitaryScreenAnchor(figure,view,byTile,new Dictionary<PhysicalTacticalEdgeId,SuefMapRiver>{{river.Edge,river}})
                 !=new Vector2(20,30))throw new InvalidOperationException("River token is not on its edge midpoint.");
+            // Exact same projected vertices as the visible river stroke.
+            // A failed Shift pick never falls back to a bank tile.
+            if(PickMilitaryRiver(fixture,view,new Vector2(20,30))!=river.Edge||
+                PickMilitaryRiver(fixture,view,new Vector2(80,90)).HasValue||
+                PickMilitaryRiver(fixture with {Rivers=Array.Empty<SuefMapRiver>()},view,new Vector2(20,30)).HasValue)
+                throw new InvalidOperationException("River pick differs from disclosed geometry.");
+            var bank=new PhysicalTacticalTileId(source.Physical,new StrategicCellId(1UL));
+            var ashore=new SuefMapMilitaryUnit(figure.Unit,owner,bank,SuefMilitaryFigureKind.Infantry,1U,1_000_000UL);
+            int publications=0;
+            var launch=CreateMilitaryMoveDraft(ashore,null,river.Edge,()=>publications++);
+            var land=CreateMilitaryMoveDraft(figure,bank,null,()=>publications++);
+            if(publications!=0||launch.Origin!=bank||launch.OriginRiver.HasValue||
+                launch.TargetRiver!=river.Edge||launch.Target.HasValue||land.OriginRiver!=river.Edge||
+                land.Origin.HasValue||land.Target!=bank||land.TargetRiver.HasValue)
+                throw new InvalidOperationException("Qualified draft aliased a bank or published eagerly.");
+            launch.Publish();
+            if(publications!=1)throw new InvalidOperationException("Qualified draft did not publish once on invocation.");
+            bool rejected=false;
+            try{_=CreateMilitaryMoveDraft(figure with {OwnRemainingTravelMicro=250_000UL},bank,null,()=>publications++);}
+            catch(InvalidOperationException){rejected=true;}
+            if(!rejected||publications!=1)throw new InvalidOperationException("Pending journey allowed replacement.");
             BuildMilitary(fixture,sites,positions);
             VerifyMilitary(fixture,view);
             if(MilitaryFigureUnits!=1||_militaryLayer.GetChildCount()!=2)
@@ -141,10 +162,13 @@ public partial class SuefLab
             if(sprite.Position.DistanceSquaredTo(expected)>1e-8f)
                 throw new InvalidOperationException("River relief anchor differs from its physical midpoint.");
             positions.Remove(river.To);screen.Remove(river.To);
+            if(PickMilitaryRiver(fixture,view,new Vector2(20,30)).HasValue)
+                throw new InvalidOperationException("Clipped river remained selectable.");
             BuildMilitary(fixture,sites,positions);VerifyMilitary(fixture,view);
             if(MilitaryFigureUnits!=0)throw new InvalidOperationException("Incomplete river geometry leaked a figure.");
             ClearMilitary();
             GD.Print("GA_SUEF_RIVER_FIGURE_PASS midpoint=true bank_independent=true clipped=true");
+            GD.Print("GA_SUEF_RIVER_ORDER_PASS pick=true clipped=true inert=true qualified=true pending=true");
         }
 
         internal int MilitaryFigureUnits=>_representedMilitary.Count;

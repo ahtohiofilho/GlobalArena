@@ -16,6 +16,7 @@ internal sealed record SuefMapMilitaryUnit(MilitaryUnitId Unit,CivilizationId Ow
         SuefMilitaryFigureKind Kind,uint? OwnType,ulong? OwnIntegrityMicro)
         :this(Unit,Owner,SuefMilitaryPosition.AtRiver(River),Kind,OwnType,OwnIntegrityMicro){}
     // Client read adapters expose public physical IDs, not Runtime internals.
+    internal ulong? OwnRemainingTravelMicro {get;init;}
     internal PhysicalTacticalTileId? TilePosition=>Position.Tile;
     internal PhysicalTacticalEdgeId? River=>Position.River;
     internal PhysicalTacticalTileId Tile=>TilePosition??throw new InvalidOperationException("River figure has no tile.");
@@ -26,7 +27,7 @@ internal static class SuefMilitaryFigures
         =>new(u.Id,u.Owner,u.Position!.Value,
             u.IsAir?SuefMilitaryFigureKind.Air:u.IsSubmerged?SuefMilitaryFigureKind.Submarine:
             u.IsAtSea?SuefMilitaryFigureKind.Naval:u.Family==SuefIndustrialFamily.HeavyLand?SuefMilitaryFigureKind.Armor:SuefMilitaryFigureKind.Infantry,
-            u.UnitType,u.IntegrityMicro);
+            u.UnitType,u.IntegrityMicro){OwnRemainingTravelMicro=u.PendingPositionTravel?.RemainingMicro};
     internal static SuefMapMilitaryUnit Contact(SuefDetectedMilitaryUnit u)=>new(u.Unit,u.Owner,u.Position,u.Domain switch
     {
         SuefMilitaryDomain.Air=>SuefMilitaryFigureKind.Air,
