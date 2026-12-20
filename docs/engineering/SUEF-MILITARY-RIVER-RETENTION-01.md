@@ -1,0 +1,11 @@
+# MILITARY-RIVER-RETENTION-01 — Retained vessel and carried launch
+
+Base #1593 exact head f83713ff53e1ce5e67cf363060befa4cae5663e4: 25/25 focused tests and all four workflows green (three expensive gates skipped). Both canonical seeds measured launch 1250002, natural landing 2000000, pressured launch 3000000 microturns in the controlled fixture.
+
+Use one qualified waiting transport identity for sea tiles and river edges. Retained transport is still attached to its passenger, not an independent purchased unit. Natural landing leaves the vessel at its actual river reach when retention is enabled. The passenger may return from either eligible incident bank and reuse its original launch anchor and quality, without building a second port. Geometry, knowledge, operational rights and the current physical access load remain subject to the existing bank preview. Hostile eligible surface ships intercept waiting transport only at the same qualified water position. No bank alias, artificial replacement, new attribute or coefficient.
+
+Preserve the pending target and original duration while an unfinished embarkation occupies its land origin; the existing qualified temporal scheduler accepts the exact remaining duration, not a fresh full clock. Revalidation of service and actual arrival metadata remains the responsibility of the native publication layer. The existing land and sea behavior is unchanged. Qualified waiting positions select the reserved canonical V78 hash; tile-only waiting bytes remain unchanged. The WorldState publication gate explicitly rejects qualified waiting positions until the native integration is complete.
+
+Canonical geography tests exercise natural landing, cross-bank reembarkation without new capital, preserved launch quality, land relocation and integrity, exact interception, neutral and different-reach noninterception, and resumed launch at the frozen remainder. Historical sea retention and hash tests protect compatibility.
+
+Remaining: wire the existing bank preview and qualified temporal resolver into accepted native turns, revalidate carried launch and retained vessel rights at continuation, publish actual river positions and journeys, aggregate actual bank/reach cargo, and verify V33 replay plus V78 state hashes. No accepted live river turn yet; no merge; CI pending.
