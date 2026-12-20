@@ -161,7 +161,7 @@ public sealed class SuefMilitaryCoastalTransportTests
         var transfer=new SuefMilitaryMoveOrder(owner,unit.Id,origin,target);
         Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryMoves:new[]{transfer}));
         Assert.Same(acquired.State,session.Current);
-        var port=session.Advance(moves,funding:new[]{new SuefEdgeFundingOrder(owner,edge,1000UL)},
+        var port=session.Advance(moves,funding:new[]{new SuefEdgeFundingOrder(owner,edge,heavyCoast?10UL:1000UL)},
             construction:new[]{new FoundationConstructionWorkerAssignment(workers[1].Id,1UL)});
         Assert.True(Assert.Single(port.State.Constructions.Projects).IsActivated);
         using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
@@ -209,7 +209,20 @@ public sealed class SuefMilitaryCoastalTransportTests
             }
             var repeatLaunch=replay.Advance(moves,militaryMoves:new[]{launchOrder});
             Assert.Equal(launch.Hash,repeatLaunch.Hash);
-            if(heavyCoast)Assert.NotNull(Assert.Single(launch.State.Warfare.Units).PendingGroundTravel);
+            if(heavyCoast)
+            {
+                var cap=SuefMilitaryEnvironmentPolicy.OwnGroundCapital(port.State)
+                    .GroupBy(p=>p.Key.Edge!.Value).ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,p)=>checked(sum+p.Value)));
+                var profile=provider.MilitaryCoastalProfile(launchAccess,cap);
+                ulong lagged=port.Economic.History.ReadSurcharges().GetValueOrDefault(profile.Resource).Forward;
+                ulong duration=military.CoastalTransport!.LoadedDurationMicro(cap[edge],profile,military.TransportLoadFor(unit),lagged);
+                Assert.True(duration>1_000_000UL);
+                var journey=Assert.IsType<SuefMilitaryPendingGroundTravel>(Assert.Single(launch.State.Warfare.Units).PendingGroundTravel);
+                Assert.Equal(duration,journey.OriginalDurationMicro);
+                Assert.Equal(duration-1_000_000UL,journey.RemainingMicro);
+                Assert.Equal(origin,Assert.Single(launch.State.Warfare.Units).TacticalTile!.Value);
+                Console.WriteLine($"GA_COASTAL_FEEDBACK initial_duration={duration} remaining={journey.RemainingMicro} lagged={lagged}");
+            }
             SuefFirstEconomicPublication Finish(SuefFirstEconomicPublication close,ref SuefFirstEconomicPublication prior)
             {
                 int carried=0;
@@ -217,7 +230,7 @@ public sealed class SuefMilitaryCoastalTransportTests
                 {
                     Assert.True(++carried<20);
                     Assert.Empty(close.Witness.MilitaryCoastalTraversals);
-                    Assert.Equal(travel.OriginalDurationMicro>travel.RemainingMicro,true);
+                    Assert.True(travel.OriginalDurationMicro>travel.RemainingMicro);
                     Assert.Equal(travel.Target,Assert.Single(replay.Current.Warfare.Units).PendingGroundTravel!.Target);
                     prior=close;
                     close=seaSession.Advance(moves);
