@@ -11,20 +11,42 @@ internal sealed record SuefMapVertex(StrategicVertexId Id,SphericalPoint3 Positi
 {
     internal long? RelativeElevationRaw {get;init;}
 }
+// Presentation only: dry and wet sides of the approved historical
+// agricultural moisture curve have different identities at equal yield.
+internal enum SuefAgriculturalVisualBand { Desert,SemiArid,Fields,Forest }
 internal readonly record struct SuefLandCoverReading(long MoistureRaw,int ForestMicro,int SnowMicro)
 {
-    // Four presentation bands on the existing natural wood potential.
-    // Semi-arid and fertile-looking grassland intentionally share one
-    // representative tree; moisture tint distinguishes the ground.
-    internal int RepresentativeTrees=>ForestMicro switch
+    internal const long OptimumMoistureRaw=650_000L;
+    internal const long DesertYieldCeiling=250_000L;
+    internal const long FieldsYieldFloor=850_000L;
+    internal long AgriculturalReferenceMicro=>WorldGenerationV2AgriculturalProductivity.MoistureYield(MoistureRaw);
+    internal SuefAgriculturalVisualBand VisualBand
     {
-        <250_000=>0,
-        <500_000=>1,
-        <750_000=>1,
-        _=>3
-    };
-    // Shade remains continuous rather than imposing a sharp color seam.
-    // Stronger darkening starts above half of reference wood potential.
+        get
+        {
+            long yield= AgriculturalReferenceMicro;
+            if(yield>=FieldsYieldFloor)return SuefAgriculturalVisualBand.Fields;
+            if(MoistureRaw>OptimumMoistureRaw)return SuefAgriculturalVisualBand.Forest;
+            return yield<=DesertYieldCeiling?SuefAgriculturalVisualBand.Desert:SuefAgriculturalVisualBand.SemiArid;
+        }
+    }
+    // Representative vegetation follows the same visual identity as the
+    // ground. Snow suppresses visible trees; actual wood output is unchanged.
+    internal int RepresentativeTrees
+    {
+        get
+        {
+            int count=VisualBand switch
+            {
+                SuefAgriculturalVisualBand.Desert=>0,
+                SuefAgriculturalVisualBand.Forest=>3,
+                _=>1
+            };
+            return checked((int)((count*(1_000_000L-SnowMicro)+500_000L)/1_000_000L));
+        }
+    }
+    // Keep the original continuous wood-potential shading for special
+    // retained wetlands; it is not the ordinary agricultural soil palette.
     internal int CanopyMicro=>checked((int)Math.Clamp(2L*(ForestMicro-500_000L),0L,
         FoundationLandClimateResponse.Scale));
     internal bool HasTreeSector(ulong tileId,int sector,int sectorCount)
@@ -32,7 +54,7 @@ internal readonly record struct SuefLandCoverReading(long MoistureRaw,int Forest
         if(sectorCount is not (5 or 6)||sector<0||sector>=sectorCount)
             throw new ArgumentOutOfRangeException(nameof(sector));
         // Rotate a stable even-first order to distribute trees around the
-        // cell. Increasing productivity adds trees without moving old ones.
+        // cell. Increasing visual density adds trees without moving old ones.
         int index=(sector+sectorCount-(int)(tileId%(ulong)sectorCount))%sectorCount;
         int rank=index%2==0?index/2:(sectorCount+1)/2+index/2;
         return rank<RepresentativeTrees;
