@@ -166,9 +166,9 @@ internal sealed class SuefPhysicalCalendar
             throw new InvalidOperationException("Military policy cannot disappear.");
         IReadOnlyList<SuefMilitaryMovementContact> militaryContacts=Array.Empty<SuefMilitaryMovementContact>();
         IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
-        if(militaryMoves is {Count:>0})
+        if(militaryMoves is {Count:>0} || beginning.Warfare.Units.Any(u=>u.PendingGroundTravel is not null))
             militaryDemand=(fundingProvider?.MilitaryUnits??throw new InvalidOperationException("Military movement disabled."))
-                .Move(fork,beginning,militaryMoves,out militaryContacts,out deferredAdvances,fundingProvider);
+                .Move(fork,beginning,militaryMoves??Array.Empty<SuefMilitaryMoveOrder>(),out militaryContacts,out deferredAdvances,fundingProvider);
         if(fundingProvider?.MilitaryUnits is {RetainTemporaryTransport:true} transport)
         {
             var interceptors=beginning.Warfare.Units.Where(u=>u.IsActiveSuefUnit && u.IsSurfaceWarship &&
