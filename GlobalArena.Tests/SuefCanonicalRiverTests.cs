@@ -194,7 +194,7 @@ public sealed class SuefCanonicalRiverTests
             new[]{new FoundationPhysicalCommodityDemandLine(bank,seller,item,1,2_000_000UL)},
             new[]{new FoundationPhysicalCommodityMarketDemand(bank,item,1,2_000_000UL)},
             new[]{new FoundationPhysicalSupplyLot(bank,seller,PhysicalWorkerOccupation.Agriculture,item,1,1_000_000UL)},
-            new[]{item},1,2_000_000UL,1_000_000UL);
+            cyclePolicy.Cargo.Commodities,1,2_000_000UL,1_000_000UL);
         var close=SuefEconomicClose.Evaluate(sharedOpening,market,cyclePolicy.Cargo,
             new Dictionary<CivilizationId,uint>{{seller,0U}},new[]{seller},1_000_000UL,
             cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,
