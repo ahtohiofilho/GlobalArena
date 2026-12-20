@@ -120,6 +120,15 @@ public sealed class SuefMilitaryCrossDomainNativeTests
         Assert.Equal(nativeProcurement?4_000_000UL:1_000_000UL,military.TransportLoadFor(plane));
         MilitaryUnitRuntimeState Unit(SuefFirstEconomicPublication p,MilitaryUnitId id)=>p.State.Warfare.Units.Single(u=>u.Id==id);
         Assert.Equal(seaA,sub.TacticalTile!.Value);Assert.Equal(seaB,ship.TacticalTile!.Value);
+        // A qualified command can be represented without authorizing a
+        // river traversal. Rejection must leave the accepted turn intact.
+        var riverTarget=SuefMilitaryPosition.AtRiver(new PhysicalTacticalEdgeId(topology.Parameters,new StrategicEdgeId(1UL)));
+        var qualifiedIntent=SuefMilitaryMoveOrder.AtPositions(b,ship.Id,ship.Position!.Value,riverTarget);
+        var acceptedCount=session.Accepted.Count;
+        var rejected=Assert.Throws<InvalidOperationException>(()=>session.Advance(steps,militaryMoves:new[]{qualifiedIntent}));
+        Assert.Contains("integrated publication contract",rejected.Message);
+        Assert.Same(fleet.State,session.Current);
+        Assert.Equal(acceptedCount,session.Accepted.Count);
         var launched=session.Advance(steps,militaryMoves:new[]{new SuefMilitaryMoveOrder(a,passenger.Id,landA,seaA)});
         Assert.True(Unit(launched,passenger.Id).IsEmbarked);
         Assert.Equal(military.TransportLoadFor(passenger),military.TransportLoadFor(Unit(launched,passenger.Id)));
@@ -140,7 +149,9 @@ public sealed class SuefMilitaryCrossDomainNativeTests
         var hostile=session.Advance(steps,militaryHostility:new[]{new SuefMilitaryHostilityOrder(a,b)});
         Assert.Throws<InvalidOperationException>(()=>session.Advance(steps,militaryEngagements:new[]{new SuefMilitaryEngagementOrder(b,ship.Id,sub.Id)}));
         Assert.Same(hostile.State,session.Current);
-        using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
+        using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);
+        Assert.Equal(31U,System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(archive.ToArray().AsSpan(8,4)));
+        archive.Position=0;
         var replay=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
         var intercept=new SuefMilitaryEngagementOrder(b,ship.Id,passenger.Id);
         var battle=session.Advance(steps,militaryEngagements:new[]{fire,intercept});

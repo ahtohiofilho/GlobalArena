@@ -1,0 +1,11 @@
+# MILITARY-QUALIFIED-ORDERS-01 — Qualified military command replay
+
+Base #1591 exact head 627e9d4a7935d8768795c4d998d60f728d55e406: 15/15 focused, actual Godot river figure and military visual/authority smoke passed, all four workflows green. Both native geography fixtures projected river contacts without bank alias.
+
+Use the existing military movement order as the single command type with qualified origin/target positions. Legacy tile constructors, accessors, initializers and deconstruction remain compatible for valid tile orders. New qualified factory binds both endpoints to the same physical resolution. No substitute tile and no separate river order queue.
+
+Reserve economic command replay archive v33 when a recorded movement includes a river endpoint. The writer then uses the same tagged position encoding as v78 canonical identity, for every movement row; the reader validates bounds and tags, respects the existing row limits and exact policy/genesis/turn-hash verification, and rejects a v33 stream with no qualified orders. Historical archive versions and tile-only movement bytes remain unchanged. Close evidence uses a qualified marker only when necessary. The archive still reconstructs state via verified orders, rather than trusting caller-provided unit positions.
+
+Two native geography fixtures encode/decode tile and river endpoint orders, compare exact legacy and qualified row lengths, reject malformed and truncated inputs and distinguish equal numeric cell/edge identities. Native cross-domain regression rejects a qualified move atomically before publication and checks that legacy archive v31 still replays. The cross-platform historical hash gate is explicitly enabled.
+
+The publication contract remains gated at timed close, movement policy and WorldState. This increment implements the command and replay encoding boundary, not a successful river save/load round trip or playable river orders. Next migrate verified runtime consumers and publication, bank launch/landing and longitudinal traversal through the existing temporal calendar. Full v33 replay and v78 state hashes with accepted river commands must be verified when enabled. No new attributes, coefficients, UI changes or merge. CI pending.

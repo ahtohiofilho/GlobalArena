@@ -15,6 +15,7 @@ internal static class SuefEconomicReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFE1");
     internal const uint FormatVersion=24U; // authoritative purchased growth
+    internal const uint QualifiedMilitaryOrdersFormatVersion=33U;
     private const int MaxRows=1_000_000;
     private const int MaxOpeningBytes=128*1024*1024;
 
@@ -174,7 +175,9 @@ internal static class SuefEconomicReplayArchive
         bool militaryCombat=session.CurrentProvider.MilitaryUnits?.Combat is not null;
         bool diplomacy=session.CurrentProvider.MilitaryUnits?.Combat?.UseRuntimeDiplomacy==true;
         bool infrastructure=session.CurrentProvider.MilitaryUnits?.Combat?.InfrastructureDamageMicro.HasValue==true;
-        w.Write(Magic); w.Write(infrastructure?32U:diplomacy?31U:militaryCombat?30U:militaryMovement?29U:military?28U:industry?26U:manualEnergy?25U:FormatVersion); w.Write(session.PolicyDigest());
+        bool qualified=accepted.Any(row=>row.Witness.MilitaryMoves.Any(o=>o.IsQualified));
+        if(qualified&&!militaryMovement)throw new InvalidOperationException("Qualified orders require military movement.");
+        w.Write(Magic); w.Write(qualified?QualifiedMilitaryOrdersFormatVersion:infrastructure?32U:diplomacy?31U:militaryCombat?30U:militaryMovement?29U:military?28U:industry?26U:manualEnergy?25U:FormatVersion); w.Write(session.PolicyDigest());
         w.Write(checked((int)opening.Length)); w.Write(opening.ToArray());
         w.Write(accepted.Count);
         foreach(var row in accepted)
@@ -218,7 +221,7 @@ internal static class SuefEconomicReplayArchive
             if(manualEnergy)SuefElectricalOrderEncoding.Write(w,row.Witness.ElectricalFunding,row.Witness.ElectricalWork);
             if(industry)SuefIndustrialOrderEncoding.Write(w,row.Witness.IndustrialFunding,row.Witness.IndustrialWork);
             if(military)SuefMilitaryUnitPolicy.WriteOrders(w,row.Witness.MilitaryPurchases);
-            if(militaryMovement)SuefMilitaryUnitPolicy.WriteMoves(w,row.Witness.MilitaryMoves);
+            if(militaryMovement)SuefMilitaryUnitPolicy.WriteMoves(w,row.Witness.MilitaryMoves,qualified);
             if(militaryCombat)SuefMilitaryCombatPolicy.WriteOrders(w,row.Witness.MilitaryEngagements);
             if(diplomacy)SuefMilitaryCombatPolicy.WriteHostility(w,row.Witness.MilitaryHostility);
             if(infrastructure)SuefMilitaryInfrastructureDamage.WriteOrders(w,row.Witness.MilitaryInfrastructure);
@@ -244,7 +247,12 @@ internal static class SuefEconomicReplayArchive
             bool militaryCombat=provider.MilitaryUnits?.Combat is not null;
             bool diplomacy=provider.MilitaryUnits?.Combat?.UseRuntimeDiplomacy==true;
             bool infrastructure=provider.MilitaryUnits?.Combat?.InfrastructureDamageMicro.HasValue==true;
-            if (!Exact(r,Magic.Length).SequenceEqual(Magic) || r.ReadUInt32()!=(infrastructure?32U:diplomacy?31U:militaryCombat?30U:militaryMovement?29U:military?28U:industry?26U:manualEnergy?25U:FormatVersion) ||
+            if(!Exact(r,Magic.Length).SequenceEqual(Magic))
+                throw new InvalidDataException("Economic archive magic mismatch.");
+            uint version=r.ReadUInt32();
+            uint legacyVersion=infrastructure?32U:diplomacy?31U:militaryCombat?30U:militaryMovement?29U:military?28U:industry?26U:manualEnergy?25U:FormatVersion;
+            bool qualified=version==QualifiedMilitaryOrdersFormatVersion;
+            if ((qualified?!militaryMovement:version!=legacyVersion) ||
                 !Exact(r,32).SequenceEqual(PolicyDigest(time,provider,settlement,cycle)))
                 throw new InvalidDataException("Economic archive format or fixed policy mismatch.");
             int length=r.ReadInt32();
@@ -259,6 +267,7 @@ internal static class SuefEconomicReplayArchive
             var result=new SuefConsecutiveEconomicSession(initial,time,provider,settlement,cycle);
             int count=r.ReadInt32(); RequireCount(count);
             int total=0;
+            bool seenQualified=false;
             PhysicalTacticalTileId Tile(ulong id)=>new(geography.PhysicalIdentity.PhysicalParameters,new StrategicCellId(id));
             for(int i=0;i<count;i++)
             {
@@ -319,8 +328,11 @@ internal static class SuefEconomicReplayArchive
                     rowCount=>{RequireCount(rowCount);total=checked(total+rowCount);RequireCount(total);});
                 var purchases=military?SuefMilitaryUnitPolicy.ReadOrders(r,geography.PhysicalIdentity.PhysicalParameters,
                     n=>{RequireCount(n);total=checked(total+n);RequireCount(total);}):Array.Empty<SuefMilitaryPurchaseOrder>();
-                var unitMoves=militaryMovement?SuefMilitaryUnitPolicy.ReadMoves(r,geography.PhysicalIdentity.PhysicalParameters,
-                    n=>{RequireCount(n);total=checked(total+n);RequireCount(total);}):Array.Empty<SuefMilitaryMoveOrder>();
+                void CountMoves(int n){RequireCount(n);total=checked(total+n);RequireCount(total);}
+                var unitMoves=qualified?SuefMilitaryUnitPolicy.ReadQualifiedMoves(r,geography.Surface.Source.World.PhysicalTopology,CountMoves):
+                    militaryMovement?SuefMilitaryUnitPolicy.ReadMoves(r,geography.PhysicalIdentity.PhysicalParameters,CountMoves):
+                    Array.Empty<SuefMilitaryMoveOrder>();
+                seenQualified|=unitMoves.Any(o=>o.IsQualified);
                 var engagements=militaryCombat?SuefMilitaryCombatPolicy.ReadOrders(r,
                     n=>{RequireCount(n);total=checked(total+n);RequireCount(total);}):Array.Empty<SuefMilitaryEngagementOrder>();
                 var declarations=diplomacy?SuefMilitaryCombatPolicy.ReadHostility(r,
@@ -333,6 +345,7 @@ internal static class SuefEconomicReplayArchive
                 if (result.Advance(steps,funding,assignments,changes,local,productive,productiveWork,occupations,trigger==1,growthOrders,energyFunding,energyWork,factoryFunding,factoryWork,purchases,unitMoves,engagements,declarations,damage).Hash!=expected)
                     throw new InvalidDataException("Economic archive turn hash mismatch.");
             }
+            if(qualified&&!seenQualified)throw new InvalidDataException("Noncanonical qualified archive without river orders.");
             if (new CanonicalWorldStateHasher().Compute(result.Current)!=ReadHash(r) || r.BaseStream.ReadByte()!=-1)
                 throw new InvalidDataException("Economic archive final hash or trailing data mismatch.");
             return result;
