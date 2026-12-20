@@ -53,6 +53,7 @@ internal sealed record SuefTimedCloseWitness(
     internal IReadOnlyList<SuefMilitaryEngagementOrder> MilitaryEngagements {get;init;}=Array.Empty<SuefMilitaryEngagementOrder>();
     internal IReadOnlyList<SuefMilitaryEngagementOrder> MilitaryRetaliations {get;init;}=Array.Empty<SuefMilitaryEngagementOrder>();
     internal IReadOnlyList<SuefMilitaryMoveOrder> MilitaryMoves {get;init;}=Array.Empty<SuefMilitaryMoveOrder>();
+    internal IReadOnlyList<SuefMilitaryGroundTraversal> MilitaryGroundTraversals {get;init;}=Array.Empty<SuefMilitaryGroundTraversal>();
     internal IReadOnlyList<SuefMilitaryMovementContact> MilitaryContacts {get;init;}=Array.Empty<SuefMilitaryMovementContact>();
     internal IReadOnlyList<SuefMilitaryPurchaseOrder> MilitaryPurchases {get;init;}=Array.Empty<SuefMilitaryPurchaseOrder>();
     internal IReadOnlyList<SuefIndustrialFundingOrder> IndustrialFunding { get; init; }=Array.Empty<SuefIndustrialFundingOrder>();
@@ -266,7 +267,7 @@ internal sealed class SuefTimedEconomicClose
             if (!opening.Land[row.Owner].KnownLand.Contains(row.Tile))
                 throw new InvalidOperationException("Demand is outside owner settlement knowledge.");
         var economic=SuefEconomicCycle.Close(checked(beginning.Revision+1UL),previous?.Economic,policy,opening.Shared,opening.Land,
-            physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro,effectiveProvider,physical.MilitaryLastLeg);
+            physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro,effectiveProvider,physical.MilitaryLastLeg,physical.MilitaryGroundTraversals);
         var accounting=economic.Result.Accounting;
         var marketEvents=marketSignals is not null && effectiveProvider.MarketEventThresholdBasisPoints is { } threshold
             ? SuefMarketSignals.From(physical.Market.DemandByCivilization,physical.Market.SupplyLots,accounting.Lines)
@@ -287,7 +288,7 @@ internal sealed class SuefTimedEconomicClose
             Array.AsReadOnly(manualCommands),Array.AsReadOnly(automaticCommands),Array.AsReadOnly(orders),Array.AsReadOnly(assignments),Array.AsReadOnly(canonicalChanges),Array.AsReadOnly(canonicalLocal),Array.AsReadOnly(productive),Array.AsReadOnly(productiveWork),Array.AsReadOnly(canonicalOccupation),reassessActive,Array.AsReadOnly(canonicalGrowth),Array.AsReadOnly(growthReservations),Array.AsReadOnly(affected),Array.AsReadOnly(marketEvents),Array.AsReadOnly(logisticsEvents),
             physical.Timeline,physical.MotionEvents,Array.AsReadOnly(work),
             Array.AsReadOnly(terminals),physical.Market.DemandByCivilization,
-            physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History) {Electrical=electrical,ElectricalFunding=Array.AsReadOnly(energyFunding),ElectricalWork=Array.AsReadOnly(energyWork),IndustrialFunding=Array.AsReadOnly(factoryFunding),IndustrialWork=Array.AsReadOnly(factoryWork),MilitaryPurchases=Array.AsReadOnly(purchases),MilitaryMoves=Array.AsReadOnly(unitMoves),MilitaryEngagements=Array.AsReadOnly(engagements),MilitaryHostility=Array.AsReadOnly(declarations),MilitaryInfrastructure=Array.AsReadOnly(infrastructure),MilitaryDemand=physical.MilitaryDemand,UnreachableMilitaryDemand=physical.UnreachableMilitaryDemand,MilitaryLastLeg=physical.MilitaryLastLeg,MilitaryContacts=physical.MilitaryContacts,MilitaryRetaliations=retaliations};
+            physical.Market.SupplyLots,accounting.Lines,accounting.Accounts,economic.History) {Electrical=electrical,ElectricalFunding=Array.AsReadOnly(energyFunding),ElectricalWork=Array.AsReadOnly(energyWork),IndustrialFunding=Array.AsReadOnly(factoryFunding),IndustrialWork=Array.AsReadOnly(factoryWork),MilitaryPurchases=Array.AsReadOnly(purchases),MilitaryMoves=Array.AsReadOnly(unitMoves),MilitaryEngagements=Array.AsReadOnly(engagements),MilitaryHostility=Array.AsReadOnly(declarations),MilitaryInfrastructure=Array.AsReadOnly(infrastructure),MilitaryDemand=physical.MilitaryDemand,UnreachableMilitaryDemand=physical.UnreachableMilitaryDemand,MilitaryLastLeg=physical.MilitaryLastLeg,MilitaryContacts=physical.MilitaryContacts,MilitaryGroundTraversals=physical.MilitaryGroundTraversals,MilitaryRetaliations=retaliations};
         if (!ReferenceEquals(session.Current,physical.Beginning))
             throw new InvalidOperationException("Source changed during close.");
         return new(physical,opening,economic,witness,effectiveProvider);
@@ -322,6 +323,7 @@ internal sealed class SuefTimedEconomicClose
             !actual.MilitaryPurchases.SequenceEqual(expected.MilitaryPurchases) ||
             !actual.MilitaryMoves.SequenceEqual(expected.MilitaryMoves) ||
             !actual.MilitaryContacts.SequenceEqual(expected.MilitaryContacts) ||
+            !actual.MilitaryGroundTraversals.SequenceEqual(expected.MilitaryGroundTraversals) ||
             !actual.MilitaryEngagements.SequenceEqual(expected.MilitaryEngagements) ||
             !actual.MilitaryRetaliations.SequenceEqual(expected.MilitaryRetaliations) ||
             !actual.MilitaryHostility.SequenceEqual(expected.MilitaryHostility) ||
