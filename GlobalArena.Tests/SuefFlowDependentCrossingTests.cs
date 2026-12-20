@@ -36,7 +36,7 @@ public sealed class SuefFlowDependentCrossingTests
         var game=config.Start();
         var trial=game.Session.CurrentProvider;
         Assert.True(trial.Policy.FlowDependentCrossingEffort);
-        var neutral=new SuefBoundNaturalLogistics(game.Geography,trial.Policy with {FlowDependentCrossingEffort=false,RiverLoadAdmission=false});
+        var neutral=new SuefBoundNaturalLogistics(game.Geography,trial.Policy with {FlowDependentCrossingEffort=false,RiverLoadCongestion=false});
         var surface=game.Geography.Surface;
         var topology=surface.Source.World.PhysicalTopology;
         var flows=surface.GameplayRivers.ToDictionary(r=>r.Residual.Edge,r=>r.Residual.FlowRaw);
@@ -73,7 +73,7 @@ public sealed class SuefFlowDependentCrossingTests
         Assert.False(SuefExperimentalStartup.MilitaryCandidate(seed,48,2,continuousGeography:true).Rules.Logistics.FlowDependentCrossingEffort);
         // Same accepted policy apart from the new effort switch: legacy
         // archives must not silently accept changed travel durations.
-        var legacy=config with {Rules=config.Rules with {Logistics=config.Rules.Logistics with {FlowDependentCrossingEffort=false,RiverLoadAdmission=false}}};
+        var legacy=config with {Rules=config.Rules with {Logistics=config.Rules.Logistics with {FlowDependentCrossingEffort=false,RiverLoadCongestion=false}}};
         using var archive=new MemoryStream();
         game.Session.Advance(Array.Empty<SuefFounderStep>());
         SuefEconomicReplayArchive.Write(archive,game.Session);
