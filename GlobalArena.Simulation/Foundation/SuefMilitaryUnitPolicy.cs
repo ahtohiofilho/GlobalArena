@@ -323,7 +323,7 @@ internal sealed class SuefMilitaryUnitPolicy
         if(UnifiedTemporalMovement && (coastalCarry || multi || !HasAmphibiousTransition(fork,opening,orders)))
             return MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider,groundTraversals,groundHistory,coastalTraversals);
         if(MultiStepGround && multi)
-            return TemporalGroundContacts?MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider,groundTraversals,groundHistory):
+            return TemporalGroundContacts?MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider,groundTraversals,groundHistory,coastalTraversals):
                 MoveUnopposedGroundItinerary(fork,opening,orders,provider,groundTraversals,groundHistory);
         if(orders.Select(o=>o.Unit).Distinct().Count()!=orders.Count ||
             (!SimultaneousGroundMovement && GroundCapacity==1 && orders.Select(o=>o.Target).Distinct().Count()!=orders.Count))
