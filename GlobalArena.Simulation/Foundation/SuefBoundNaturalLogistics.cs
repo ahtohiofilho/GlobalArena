@@ -435,18 +435,20 @@ internal sealed class SuefBoundNaturalLogistics
         internal SuefAquaticResourceScope.Shared Shared { get; }
         internal Opening(WorldStateHash hash,Dictionary<CivilizationId,SuefFrozenLandFreight> land,
             Dictionary<CivilizationId,SuefAquaticResourceScope> aquatic,uint sensitivity,
-            IReadOnlyList<FoundationLogisticsResourceProfile>? militaryGroundProfiles=null)
+            IReadOnlyList<FoundationLogisticsResourceProfile>? militaryGroundProfiles=null,
+            IReadOnlyList<FoundationLogisticsResourceProfile>? militaryCoastalProfiles=null)
         {
             StateHash=hash;
             Land=new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight>(land);
             Aquatic=new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,SuefAquaticResourceScope>(aquatic);
-            Shared=new(aquatic,land,sensitivity,militaryGroundProfiles);
+            Shared=new(aquatic,land,sensitivity,militaryGroundProfiles,militaryCoastalProfiles);
         }
     }
 
     internal Opening Capture(Session session,WorldState? beginning=null,SuefFirstEconomicPublication? previous=null,
-        IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null)
-    => CaptureCore(session,beginning,previous,null,groundTraversals:groundTraversals);
+        IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null,
+        IReadOnlyList<SuefMilitaryCoastalTraversal>? coastalTraversals=null)
+    => CaptureCore(session,beginning,previous,null,groundTraversals:groundTraversals,coastalTraversals:coastalTraversals);
 
     internal Opening AuditCapture(Session session,WorldState beginning,SuefFirstEconomicPublication? previous,
         SuefSurvivingCapitalLedger detached)
@@ -460,7 +462,8 @@ internal sealed class SuefBoundNaturalLogistics
 
     private Opening CaptureCore(Session session,WorldState? beginning,SuefFirstEconomicPublication? previous,
         SuefSurvivingCapitalLedger? detached,SuefEdgeFundingOrder? groundAddition=null,
-        IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null)
+        IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null,
+        IReadOnlyList<SuefMilitaryCoastalTraversal>? coastalTraversals=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         var state=session.Current;
@@ -590,6 +593,26 @@ internal sealed class SuefBoundNaturalLogistics
                 extra.Add(SuefPreparedLandFreight.GroundProfile(row,_policy.Sensitivity.GroundMicro));
             }
         }
-        return new(new CanonicalWorldStateHasher().Compute(state),land,aquatic,_policy.Sensitivity.GroundMicro,extra);
+        // A completed military landing may use a natural beach that has
+        // no commercial admission. Register only its physical stock, not
+        // a seller link or operational port right.
+        var extraCoast=new List<FoundationLogisticsResourceProfile>();
+        if(coastalTraversals is {Count:>0})
+        {
+            if(!_policy.RiverLoadCongestion||coastalTraversals.Any(t=>!roster.Contains(t.Owner)||!t.Unit.IsValid||t.CargoMicro==0UL))
+                throw new InvalidOperationException("Invalid verified military coastal traversal.");
+            foreach(var access in coastalTraversals.Select(t=>t.Access).Distinct().OrderBy(a=>a.Land.Value).ThenBy(a=>a.Water.Ordinal))
+            {
+                var edge=_admission.CoastalInventoryEdge(access)??throw new InvalidOperationException("Military access requires a real coast.");
+                var row=_naturalRows[edge];
+                ulong capital=active.TryGetValue(edge,out var built)?built.Money:0UL;
+                ulong construction=row.NaturalConstructionCostMoneyMicro!.Value;
+                ulong free=checked(2UL*FoundationInfrastructureCapitalResponse.ProjectUnitCost(
+                    row.FreePhysicalCostMicroPerWholeCargoUnit,capital,construction));
+                extraCoast.Add(new(new(FoundationLogisticsResourceKind.MaritimeAccess,access.Land.Value,access.Water.Ordinal),
+                    free,free,row.CargoMicroAtReferenceLoad,_policy.Sensitivity.PortMicro,capital,construction));
+            }
+        }
+        return new(new CanonicalWorldStateHasher().Compute(state),land,aquatic,_policy.Sensitivity.GroundMicro,extra,extraCoast);
     }
 }
