@@ -49,9 +49,9 @@ public partial class SuefLab
             _frame=null;
         }
 
-        // Keep elevation in the geometry; material colors indicate the
-        // existing disclosed surface/vegetation category, not a height band.
-        // No extra inference about moisture from undisclosed raw fields.
+        // Legacy fallback when continuous disclosed fields are absent.
+        // The continuous palette adds an absolute-altitude material accent
+        // without reclassifying climate or changing the physical surface.
         private static Color EnvironmentalTint(SuefTerrainKind terrain)=>new(terrain switch
         {
             SuefTerrainKind.AridPlain or SuefTerrainKind.AridHill or SuefTerrainKind.AridHighland=>"#a48e6c",
@@ -67,9 +67,9 @@ public partial class SuefLab
         internal static Color ContinuousLandTint(SuefMapTile tile)
         {
             if(tile.LandCover is not { } cover)return EnvironmentalTint(tile.State.Terrain);
-            return ClimateTint(cover,tile.State.Terrain==SuefTerrainKind.Wetland);
+            return ClimateTint(cover,tile.State.Terrain==SuefTerrainKind.Wetland,tile.RelativeElevationRaw);
         }
-        private static Color ClimateTint(SuefLandCoverReading cover,bool wetland)
+        private static Color ClimateTint(SuefLandCoverReading cover,bool wetland,long? elevationRaw=null)
         {
             // Same agricultural moisture curve on both sides of its
             // maximum, with different dry/wet identities. Full productive
@@ -105,6 +105,10 @@ public partial class SuefLab
                 float canopy=cover.CanopyMicro/1_000_000f;
                 soil=new Color("#687f72").Lerp(new Color("#506e4d"),canopy*canopy);
             }
+            // Muted mineral brown-grey, progressively stronger only on
+            // elevated land. The original biome remains in the mixture.
+            // Snow is applied last, so fully frozen land stays unchanged.
+            soil=soil.Lerp(new Color("#76655d"),SuefHighlandPresentation.TintWeight(elevationRaw));
             return soil.Lerp(new Color("#cbd1cd"),cover.SnowMicro/1_000_000f);
         }
         private Color ReliefTileColor(SuefMapTile tile)
@@ -148,6 +152,23 @@ public partial class SuefLab
                 !Near(ClimateTint(new SuefLandCoverReading(750_000,0,1_000_000),false),new Color("#cbd1cd"))||
                 !Near(ClimateTint(new SuefLandCoverReading(100_000,0,1_000_000),false),new Color("#cbd1cd")))
                 throw new InvalidOperationException("Wetland and snow material overrides must be preserved.");
+            var mineral=new Color("#76655d");
+            var highlandColors=new List<Color>();
+            foreach(long moisture in new long[]{100_000,425_000,650_000,900_000})
+            {
+                var cover=SuefLandCoverReading.FromClimate(moisture,0);
+                var low=ClimateTint(cover,false,500_000);
+                var mid=ClimateTint(cover,false,900_000);
+                var high=ClimateTint(cover,false,1_300_000);
+                if(!Near(low,Warm(moisture))||!Near(mid,low.Lerp(mineral,0.35f))||
+                    !Near(high,low.Lerp(mineral,0.70f))||Near(low,high)||Near(high,mineral)||
+                    !Near(high,ClimateTint(cover,false,2_000_000)))
+                    throw new InvalidOperationException("Highland accent must be progressive, bounded and retain the soil identity.");
+                highlandColors.Add(high);
+            }
+            if(highlandColors.Distinct().Count()!=4||
+                !Near(ClimateTint(new SuefLandCoverReading(750_000,0,1_000_000),false,2_000_000),new Color("#cbd1cd")))
+                throw new InvalidOperationException("Highland accent must preserve biome distinction and snow.");
             if(EnvironmentalTint(SuefTerrainKind.AridPlain)!=EnvironmentalTint(SuefTerrainKind.AridHill)||
                 EnvironmentalTint(SuefTerrainKind.AridHill)!=EnvironmentalTint(SuefTerrainKind.AridHighland)||
                 EnvironmentalTint(SuefTerrainKind.ForestPlain)!=EnvironmentalTint(SuefTerrainKind.ForestHill)||
