@@ -469,7 +469,7 @@ internal sealed class SuefAquaticResourceScope
             }
             foreach(var p in militaryCoastalProfiles??Array.Empty<FoundationLogisticsResourceProfile>())
             {
-                if(p.Resource.Kind!=FoundationLogisticsResourceKind.MaritimeAccess||
+                if(p.Resource.Kind is not (FoundationLogisticsResourceKind.MaritimeAccess or FoundationLogisticsResourceKind.RiverBankAccess)||
                     _scopes.Values.Any(s=>s._sensitivity.PortMicro!=p.PrimitiveSensitivityMicro)||
                     (_profiles.TryGetValue(p.Resource,out var old)&&old!=p))
                     throw new ArgumentException("Conflicting verified military coastal profile.");
