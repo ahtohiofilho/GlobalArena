@@ -143,6 +143,67 @@ public sealed class SuefCanonicalRiverTests
         }
         var supplyOpening=SupplyOpening(local,portQuote);
         var supplied=Assert.IsType<SuefMilitaryAquaticSupplyRoute>(supplyOpening.FindMilitaryAquaticSupply(bank,destinationPosition));
+        // Actual native bank quote: same profile as the commercial
+        // terminal, never the land crossing or the opposite bank.
+        var bankProfile=provider.MilitaryRiverBankProfile(bankAccess,construction);
+        var naturalBankProfile=provider.MilitaryRiverBankProfile(bankAccess,0UL);
+        Assert.True(admission.KnownMilitaryRiverBank(local,bankAccess));
+        Assert.False(admission.KnownMilitaryRiverBank(empty,bankAccess));
+        Assert.False(admission.KnownMilitaryRiverBank(missing,bankAccess));
+        Assert.False(admission.KnownMilitaryRiverBank(local,new FoundationAquaticBankAccess(a,FoundationAquaticLocation.River(id.FineStrategicEdgeId))));
+        var bankLandPosition=SuefMilitaryPosition.AtTile(bank);
+        var bankWaterPosition=SuefMilitaryPosition.AtWater(topology.Parameters,pair.A);
+        var bankPassenger=new MilitaryUnitRuntimeState(new MilitaryUnitId(777UL),seller,new StrategicCellId(1UL))
+        {UnitType=1U,Family=SuefIndustrialFamily.Infantry,TacticalTile=bank,AcquisitionMoneyMicro=1UL};
+        var bankTransport=new SuefMilitaryCoastalTransportPolicy(construction,250_000U);
+        var embarkOrder=SuefMilitaryMoveOrder.AtPositions(seller,bankPassenger.Id,bankLandPosition,bankWaterPosition);
+        var bankCargo=logistics.CoastCargo;
+        var embarkQuote=bankTransport.PreviewRiverBank(bankPassenger,embarkOrder,bankAccess,bankProfile,seller,
+            bankPassenger.StrategicCellId,bankCargo,0UL);
+        Assert.Equal(bankAccess,embarkQuote.Access);Assert.True(embarkQuote.Embarking);
+        Assert.Equal(bankWaterPosition,embarkQuote.Arrival.Position);
+        Assert.Null(embarkQuote.Arrival.TacticalTile);
+        Assert.Equal(bank,embarkQuote.Arrival.Embarkation!.Port);
+        Assert.Equal(construction,embarkQuote.Arrival.Embarkation.LaunchCapitalMicro);
+        Assert.Throws<InvalidOperationException>(()=>bankTransport.PreviewRiverBank(bankPassenger,embarkOrder,bankAccess,
+            naturalBankProfile,null,bankPassenger.StrategicCellId,bankCargo,0UL));
+        Assert.Throws<InvalidOperationException>(()=>bankTransport.PreviewRiverBank(bankPassenger,embarkOrder,bankAccess,
+            bankProfile,new CivilizationId(2UL),bankPassenger.StrategicCellId,bankCargo,0UL));
+        var pressuredBank=bankTransport.PreviewRiverBank(bankPassenger,embarkOrder,bankAccess,bankProfile,seller,
+            bankPassenger.StrategicCellId,bankCargo,checked(2UL*bankProfile.ForwardFreeHalfMicro));
+        Assert.True(pressuredBank.DurationMicro>embarkQuote.DurationMicro);
+        var landOrder=SuefMilitaryMoveOrder.AtPositions(seller,bankPassenger.Id,bankWaterPosition,bankLandPosition);
+        var landQuote=bankTransport.PreviewRiverBank(embarkQuote.Arrival,landOrder,bankAccess,naturalBankProfile,null,
+            bankPassenger.StrategicCellId,bankCargo,0UL);
+        Assert.False(landQuote.Embarking);Assert.False(landQuote.Arrival.IsAtSea);
+        Assert.Equal(bankLandPosition,landQuote.Arrival.Position);
+        Assert.Equal(bankTransport.LoadedDurationMicro(construction,naturalBankProfile,bankCargo,0UL),landQuote.DurationMicro);
+        void VerifyBankClock(MilitaryUnitRuntimeState origin,SuefMilitaryMoveOrder move,SuefMilitaryRiverBankTransfer transfer)
+        {
+            var intent=new SuefPositionedMilitaryMove(move.Owner,move.Unit,move.OriginPosition,move.TargetPosition);
+            var occupants=new[]{new SuefPositionedMilitaryUnit(origin,move.OriginPosition)};
+            var leg=new SuefTimedPositionLeg(intent,transfer.DurationMicro,transfer.Arrival);
+            var result=SuefTemporalGroundMovement.ResolvePositions(occupants,new[]{leg},1,
+                BaselineDiplomacyRuntimeState.Empty,fixedDomains:true,carryNautical:true);
+            if(transfer.DurationMicro<=1_000_000UL)
+            {
+                var batch=Assert.Single(result.Arrivals);
+                Assert.Equal(transfer.DurationMicro,batch.AtMicro);
+                Assert.Same(transfer.Arrival,Assert.Single(batch.Legs).CoastalArrival);
+                Assert.Empty(result.Pending);
+            }
+            else
+            {
+                Assert.Empty(result.Arrivals);
+                var pending=Assert.Single(result.Pending).Value;
+                Assert.Equal(transfer.DurationMicro-1_000_000UL,pending.RemainingMicro);
+                Assert.Equal(move.TargetPosition,pending.Target);
+            }
+        }
+        VerifyBankClock(bankPassenger,embarkOrder,embarkQuote);
+        VerifyBankClock(embarkQuote.Arrival,landOrder,landQuote);
+        Console.WriteLine($"GA_RIVER_BANK_TRANSFER seed={seed} launch={embarkQuote.DurationMicro} landing={landQuote.DurationMicro} pressure={pressuredBank.DurationMicro}");
+
         Assert.Equal(bankAccess,supplied.Origin);
         Assert.Equal(destinationPosition,supplied.Destination);
         Assert.Equal(0UL,supplied.SeaDistanceHalfEdges);
