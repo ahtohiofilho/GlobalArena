@@ -70,6 +70,7 @@ internal sealed class SuefPhysicalCalendar
     internal IReadOnlyList<SuefMilitaryUnitDemand> UnreachableMilitaryDemand {get;private init;}=Array.Empty<SuefMilitaryUnitDemand>();
     internal IReadOnlyList<SuefMilitarySupplyPolicy.LastLegClaim> MilitaryLastLeg {get;private init;}=Array.Empty<SuefMilitarySupplyPolicy.LastLegClaim>();
     internal IReadOnlyList<SuefMilitaryUnitDemand> MilitaryProcurement=>SuefMilitarySupplyPolicy.AdmittedClaims(MilitaryDemand,UnreachableMilitaryDemand);
+    internal IReadOnlyList<SuefMilitaryGroundTraversal> MilitaryGroundTraversals {get;private init;}=Array.Empty<SuefMilitaryGroundTraversal>();
     internal IReadOnlyList<SuefMilitaryMovementContact> MilitaryContacts {get;private init;}=Array.Empty<SuefMilitaryMovementContact>();
     internal IReadOnlyList<MilitaryUnitRuntimeState> DeferredMilitaryAdvances {get;private init;}=Array.Empty<MilitaryUnitRuntimeState>();
     internal FoundationElectricalInstallation? ElectricalInstallation { get; private init; }
@@ -103,7 +104,7 @@ internal sealed class SuefPhysicalCalendar
     internal SuefBoundNaturalLogistics.Opening CaptureSettlementLogistics(SuefBoundNaturalLogistics provider,
         SuefFirstEconomicPublication? previous=null)
     {
-        var opening=provider.Capture(_endingSession,Beginning,previous);
+        var opening=provider.Capture(_endingSession,Beginning,previous,MilitaryGroundTraversals);
         if (opening.StateHash!=After)
             throw new InvalidOperationException("Settlement logistics does not match verified ending state.");
         return opening;
@@ -166,9 +167,10 @@ internal sealed class SuefPhysicalCalendar
             throw new InvalidOperationException("Military policy cannot disappear.");
         IReadOnlyList<SuefMilitaryMovementContact> militaryContacts=Array.Empty<SuefMilitaryMovementContact>();
         IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
+        var groundTraversals=fundingProvider?.Policy.RiverLoadCongestion==true?new List<SuefMilitaryGroundTraversal>():null;
         if(militaryMoves is {Count:>0} || beginning.Warfare.Units.Any(u=>u.PendingGroundTravel is not null))
             militaryDemand=(fundingProvider?.MilitaryUnits??throw new InvalidOperationException("Military movement disabled."))
-                .Move(fork,beginning,militaryMoves??Array.Empty<SuefMilitaryMoveOrder>(),out militaryContacts,out deferredAdvances,fundingProvider);
+                .Move(fork,beginning,militaryMoves??Array.Empty<SuefMilitaryMoveOrder>(),out militaryContacts,out deferredAdvances,fundingProvider,groundTraversals);
         if(fundingProvider?.MilitaryUnits is {RetainTemporaryTransport:true} transport)
         {
             var interceptors=beginning.Warfare.Units.Where(u=>u.IsActiveSuefUnit && u.IsSurfaceWarship &&
@@ -386,6 +388,6 @@ internal sealed class SuefPhysicalCalendar
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");
-        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,UnreachableMilitaryDemand=unreachable,MilitaryLastLeg=lastLeg,MilitaryContacts=militaryContacts,DeferredMilitaryAdvances=deferredAdvances,MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true,CaptureWorkers=fundingProvider?.MilitaryUnits?.CaptureWorkers==true,CaptureIndustry=fundingProvider?.MilitaryUnits?.CaptureIndustry==true,CaptureProductive=fundingProvider?.MilitaryUnits?.CaptureProductive==true,CaptureGenerators=fundingProvider?.MilitaryUnits?.CaptureGenerators==true,CaptureEdges=fundingProvider?.MilitaryUnits?.CaptureEdges==true,TerritorialTitles=fundingProvider?.MilitaryUnits?.TerritorialTitles==true};
+        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,UnreachableMilitaryDemand=unreachable,MilitaryLastLeg=lastLeg,MilitaryContacts=militaryContacts,MilitaryGroundTraversals=groundTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryGroundTraversal>)Array.Empty<SuefMilitaryGroundTraversal>(),DeferredMilitaryAdvances=deferredAdvances,MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true,CaptureWorkers=fundingProvider?.MilitaryUnits?.CaptureWorkers==true,CaptureIndustry=fundingProvider?.MilitaryUnits?.CaptureIndustry==true,CaptureProductive=fundingProvider?.MilitaryUnits?.CaptureProductive==true,CaptureGenerators=fundingProvider?.MilitaryUnits?.CaptureGenerators==true,CaptureEdges=fundingProvider?.MilitaryUnits?.CaptureEdges==true,TerritorialTitles=fundingProvider?.MilitaryUnits?.TerritorialTitles==true};
     }
 }
