@@ -112,6 +112,59 @@ public sealed class SuefCanonicalRiverTests
         var empty=SuefRevealedTerritorySnapshot.EmptyFromScout(scout);
         var local=empty.WithAdditionalKnownTiles(required);
         var missing=empty.WithAdditionalKnownTiles(required.Skip(1));
+
+        // A military remote delivery is one real bank transfer followed
+        // by the commercial water path. No terminal at the destination.
+        var bankCell=topology.Edges[I(pair.A.Ordinal)].IncidentCellIds[0];
+        var bank=new PhysicalTacticalTileId(topology.Parameters,bankCell);
+        var bankAccess=new FoundationAquaticBankAccess(bankCell,pair.A);
+        var portQuote=new FoundationAquaticPortQuote(bankAccess,500_000UL,1000UL,1_000_000UL,seller,1000UL);
+        var destinationPosition=SuefMilitaryPosition.AtWater(topology.Parameters,pair.B);
+        SuefAutonomyOpening SupplyOpening(SuefRevealedTerritorySnapshot knowledge,FoundationAquaticPortQuote terminal,
+            bool restrict=false)
+        {
+            var known=admission.CaptureTerritory(knowledge,new[]{terminal});
+            // Use the real known-water links. Ground movement is not
+            // needed for this last-leg fixture; no fake terminal added.
+            var land=new SuefFrozenLandFreight(freight.Identity,seller,cutoff,
+                admission.LandTopology.CaptureTerritory(knowledge).Land,
+                new(),0,Array.Empty<FoundationSpillMixedLink>(),Array.Empty<FoundationLogisticsResourceProfile>());
+            var supplyScope=new SuefAquaticResourceScope(freight,known.Ports,known.Links,
+                logistics.Sensitivity,logistics.RiverReferenceFlow,logistics.RiverReferenceCargo,
+                logistics.SeaLearningCargo,seller:seller);
+            if(restrict)supplyScope.RestrictTerminals(_=>false);
+            return supplyScope.FreezeAutonomy(land,10UL,FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy);
+        }
+        var supplyOpening=SupplyOpening(local,portQuote);
+        var supplied=Assert.IsType<SuefMilitaryAquaticSupplyRoute>(supplyOpening.FindMilitaryAquaticSupply(bank,destinationPosition));
+        Assert.Equal(bankAccess,supplied.Origin);
+        Assert.Equal(destinationPosition,supplied.Destination);
+        Assert.Equal(0UL,supplied.SeaDistanceHalfEdges);
+        Assert.Equal(0UL,supplied.SeaPhysicalHalfMicro);
+        Assert.Equal(0UL,supplied.SeaConsolidationHalfMicro);
+        var link=Assert.Single(supplied.AquaticWitness);
+        var from=FoundationMixedLocation.Water(pair.A);
+        Assert.Equal(link.A==from?link.AtoBHalfMicro:link.BtoAHalfMicro,supplied.RiverPhysicalHalfMicro);
+        Assert.Equal(checked(2UL*portQuote.EffectiveUnitCostMicro),supplied.DepartureHalfMicro);
+        Assert.Equal(checked(supplied.DepartureHalfMicro+supplied.RiverPhysicalHalfMicro),supplied.TotalHalfMicro);
+        Assert.Equal(FoundationMaritimeAutonomyPreview.Capability(1000UL,1000UL),supplied.CapabilityMicro);
+        var stationed=Assert.IsType<SuefMilitaryAquaticSupplyRoute>(supplyOpening.FindMilitaryAquaticSupply(bank,
+            SuefMilitaryPosition.AtWater(topology.Parameters,pair.A)));
+        Assert.Empty(stationed.AquaticWitness);
+        Assert.Equal(stationed.DepartureHalfMicro,stationed.TotalHalfMicro);
+        Assert.Null(supplyOpening.FindMilitaryAquaticSupply(bank,destinationPosition,
+            new HashSet<SuefMilitaryPosition>{destinationPosition}));
+        Assert.Null(supplyOpening.FindMilitaryAquaticSupply(bank,destinationPosition,
+            new HashSet<SuefMilitaryPosition>{SuefMilitaryPosition.AtWater(topology.Parameters,pair.A)}));
+        Assert.Null(SupplyOpening(empty,portQuote).FindMilitaryAquaticSupply(bank,destinationPosition));
+        Assert.Null(SupplyOpening(local,portQuote with {HypotheticalOwner=null,HypotheticalActivatedCapitalMicro=0UL})
+            .FindMilitaryAquaticSupply(bank,destinationPosition));
+        Assert.Null(SupplyOpening(local,portQuote with {HypotheticalOwner=new CivilizationId(2UL)})
+            .FindMilitaryAquaticSupply(bank,destinationPosition));
+        Assert.Null(SupplyOpening(local,portQuote,restrict:true).FindMilitaryAquaticSupply(bank,destinationPosition));
+        Assert.Equal(required,local.KnownTiles.ToArray());
+        Console.WriteLine($"GA_RIVER_SUPPLY seed={seed} access={supplied.DepartureHalfMicro} river={supplied.RiverPhysicalHalfMicro} total={supplied.TotalHalfMicro}");
+
         const ulong seaClock=250_000UL;
         ulong load=checked(2UL*halves.Select(h=>freight.QuoteNauticalReach(h.Edge,
             logistics.RiverReferenceFlow,logistics.RiverReferenceCargo)!.ReferenceCargoMicro).Max());
