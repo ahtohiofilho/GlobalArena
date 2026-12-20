@@ -316,6 +316,27 @@ public sealed class SuefCanonicalRiverTests
         Assert.Equal(close.NextAquaticHistory.Memory.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary),
             absentHistory.Memory.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary));
         Console.WriteLine($"GA_RIVER_SUPPLY_RECONCILE seed={seed} frozen={receipt.RateHalfMicro} improved={improvedRoute.TotalHalfMicro} actual={improvedBank.ObservedCargoMicro} dormant={dormantBank.ObservedCargoMicro}");
+        // Both opening captures restore one identical preceding checkpoint.
+        // Reconciliation must not relax a prior a second time.
+        var checkpoint=close.NextAquaticHistory.CaptureCheckpoint();
+        var sameLand=new Dictionary<CivilizationId,SuefFrozenLandFreight>{{seller,marketLand}};
+        var priorSupply= supplyShared.Freeze(sameLand,10UL,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,supplyShared.Restore(checkpoint));
+        var priorClose=improvedShared.Freeze(sameLand,10UL,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,improvedShared.Restore(checkpoint));
+        var carriedRoute=Assert.IsType<SuefMilitaryAquaticSupplyRoute>(
+            priorSupply.Sellers[seller].Autonomy.FindMilitaryAquaticSupply(bank,destinationPosition));
+        var carriedReceipt=receipt with {AquaticRoute=carriedRoute,RateHalfMicro=carriedRoute.TotalHalfMicro,
+            BurdenScaled=SuefMilitarySeaFreight.Burden(receipt.CargoMicro,carriedRoute.TotalHalfMicro)};
+        var reconciled=improvedShared.Next(priorClose,cyclePolicy.Cargo.CargoUnitCode,idleDeliveries,
+            cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,new[]{carriedReceipt},militarySupplyOpening:priorSupply);
+        var expectedBank=Assert.Single(FoundationLogisticsResourceCongestionPreview.NextSparse(
+            new[]{improvedBank.Profile},new[]{new FoundationLogisticsResourceLoad(bankResource,receipt.CargoMicro)},
+            cyclePolicy.CongestionRelaxation,checkpoint.ReadSurcharges().Where(p=>p.Key==bankResource).ToDictionary(p=>p.Key,p=>p.Value)));
+        Assert.Equal(expectedBank,Assert.Single(reconciled.Quotes,q=>q.Profile.Resource==bankResource));
+        Assert.Throws<ArgumentException>(()=>improvedShared.Next(priorClose,cyclePolicy.Cargo.CargoUnitCode,idleDeliveries,
+            cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,new[]{receipt},militarySupplyOpening:sharedOpening));
+
 
 
 
