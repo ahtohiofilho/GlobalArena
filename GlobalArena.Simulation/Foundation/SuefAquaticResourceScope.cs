@@ -719,7 +719,8 @@ internal sealed class SuefAquaticResourceScope
             IReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>> deliveries,
             uint congestionRelaxation,uint learningRelaxation,IReadOnlyList<SuefMilitarySeaFreight.Charge>? militaryFreight=null,
             IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null,
-            IReadOnlyList<SuefMilitaryCoastalTraversal>? coastalTraversals=null)
+            IReadOnlyList<SuefMilitaryCoastalTraversal>? coastalTraversals=null,
+            Opening? militarySupplyOpening=null)
         {
             ArgumentNullException.ThrowIfNull(opening);
             ArgumentNullException.ThrowIfNull(deliveries);
@@ -728,6 +729,32 @@ internal sealed class SuefAquaticResourceScope
                 !_scopes.Keys.ToHashSet().SetEquals(deliveries.Keys) ||
                 !_scopes.Keys.ToHashSet().SetEquals(opening.Sellers.Keys))
                 throw new ArgumentException("Shared close requires every seller exactly once, including idle sellers.");
+            var supplyOpening=militarySupplyOpening??opening;
+            if(!ReferenceEquals(supplyOpening,opening))
+            {
+                // Both captures must refer to the same physical world,
+                // roster, policy and preceding closed history. Differences
+                // in actual terminal capital/admission are allowed.
+                var source=supplyOpening.Owner;
+                var left=_scopes.Values.First();var right=source._scopes.Values.First();
+                if(left._identity!=right._identity||left._seaReference!=right._seaReference||
+                    left._sensitivity!=right._sensitivity||left._referenceFlow!=right._referenceFlow||
+                    left._referenceCargo!=right._referenceCargo||left._seaLearningCargo!=right._seaLearningCargo||
+                    !source._scopes.Keys.ToHashSet().SetEquals(_scopes.Keys)||
+                    !supplyOpening.Sellers.Keys.ToHashSet().SetEquals(_scopes.Keys)||
+                    supplyOpening.Penalty!=opening.Penalty||
+                    (supplyOpening.Prior is null)!=(opening.Prior is null)||
+                    (supplyOpening.Prior is not null&&!ReferenceEquals(supplyOpening.Prior.Owner,source)))
+                    throw new ArgumentException("Foreign military procurement opening.");
+                if(opening.Prior is { } closingPrior && supplyOpening.Prior is { } supplyPrior)
+                {
+                    var old=closingPrior.CaptureCheckpoint();var other=supplyPrior.CaptureCheckpoint();
+                    static bool Same<TKey,TValue>(IReadOnlyDictionary<TKey,TValue> a,IReadOnlyDictionary<TKey,TValue> b) where TKey:notnull
+                        =>a.Count==b.Count&&a.All(p=>b.TryGetValue(p.Key,out var v)&&EqualityComparer<TValue>.Default.Equals(p.Value,v));
+                    if(!Same(old.ReadSurcharges(),other.ReadSurcharges())||!Same(old.ReadResiduals(),other.ReadResiduals()))
+                        throw new ArgumentException("Military procurement does not share the preceding physical history.");
+                }
+            }
             var loads=new Dictionary<FoundationLogisticsResourceKey,ulong>();
             var observed=new Dictionary<FoundationUseConsolidationKey,ulong>();
             var ordinals=new HashSet<ulong>();
@@ -771,11 +798,17 @@ internal sealed class SuefAquaticResourceScope
                         row.RateHalfMicro!=route.TotalHalfMicro||
                         row.BurdenScaled!=SuefMilitarySeaFreight.Burden(row.CargoMicro,row.RateHalfMicro))
                         throw new InvalidOperationException("Invalid military aquatic receipt.");
-                    var traffic=opening.Sellers[row.Owner].Autonomy.AuditMilitaryAquaticSupply(
+                    var service=supplyOpening.Sellers[row.Owner];
+                    var supplyScope=supplyOpening.Owner._scopes[row.Owner];
+                    if(!service.HistoryBound||!ReferenceEquals(service.Autonomy.Scope,supplyScope)||
+                        !ReferenceEquals(service.Autonomy.Prior,supplyOpening.Prior?.View(row.Owner))||
+                        service.Autonomy.Penalty!=supplyOpening.Penalty)
+                        throw new InvalidOperationException("Military receipt requires its registered procurement opening.");
+                    var traffic=service.Autonomy.AuditMilitaryAquaticSupply(
                         row.Anchor,route,row.Item,row.CargoMicro);
                     // Exactly the same transfer and half-reach resource
                     // accumulator used by independently audited civilian cargo.
-                    scope.Accumulate(traffic,null,loads,observed);
+                    supplyScope.Accumulate(traffic,null,loads,observed);
                     continue;
                 }
                 var path=row.Path??throw new InvalidOperationException("Missing verified sea path.");
@@ -824,8 +857,46 @@ internal sealed class SuefAquaticResourceScope
                 .Where(q=>!_profiles.ContainsKey(q.Profile.Resource)).Select(q=>q.Profile) ??
                 Enumerable.Empty<FoundationLogisticsResourceProfile>());
             var references=opening.Prior?.References ?? _references;
-            var next=FoundationLogisticsResourceCongestionPreview.Next(profiles,
-                loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,opening.Prior?.Quotes);
+            IReadOnlyList<FoundationLogisticsResourceQuote> next;
+            if(ReferenceEquals(supplyOpening,opening))
+                next=FoundationLogisticsResourceCongestionPreview.Next(profiles,
+                    loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,opening.Prior?.Quotes);
+            else
+            {
+                // Current stock sets the next capacity where it exists.
+                // A used, now absent resource keeps its last verified
+                // opening stock solely as dormant physical history.
+                var merged=profiles.ToDictionary(p=>p.Resource);
+                var refs=references.ToDictionary(p=>p.Key,p=>p.Value);
+                foreach(var key in loads.Keys)
+                {
+                    if(!supplyOpening.Owner._profiles.TryGetValue(key,out var used))
+                        continue;
+                    if(merged.TryGetValue(key,out var current)&&
+                        (used.NaturalReferenceCargoMicro!=current.NaturalReferenceCargoMicro||
+                        used.ReferenceConstructionMoneyMicro!=current.ReferenceConstructionMoneyMicro||
+                        used.PrimitiveSensitivityMicro!=current.PrimitiveSensitivityMicro||
+                        (used.ActivatedCapitalMoneyMicro==current.ActivatedCapitalMoneyMicro&&
+                         (used.ForwardFreeHalfMicro!=current.ForwardFreeHalfMicro||used.ReverseFreeHalfMicro!=current.ReverseFreeHalfMicro))))
+                        throw new InvalidOperationException("Incompatible military physical stock across the turn.");
+                    if(!_profiles.ContainsKey(key))merged[key]=used;
+                }
+                foreach(var key in observed.Keys)
+                    if(supplyOpening.Owner._references.TryGetValue(key,out ulong reference))
+                    {
+                        if(refs.TryGetValue(key,out ulong existing)&&existing!=reference)
+                            throw new InvalidOperationException("Incompatible military learning reference across the turn.");
+                        refs[key]=reference;
+                    }
+                // Merge actual loads before the one relaxation, including
+                // newly dormant resources not present in the closing prior.
+                next=FoundationLogisticsResourceCongestionPreview.NextSparse(
+                    merged.Values.OrderBy(p=>p.Resource.Kind).ThenBy(p=>p.Resource.Primary).ThenBy(p=>p.Resource.Secondary),
+                    loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,
+                    opening.Prior?.CaptureCheckpoint().ReadSurcharges()??
+                        new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>());
+                references=refs;
+            }
             var memory=FoundationUniversalUseConsolidationPreview.Next(references,observed,
                 opening.Prior?.Memory ?? new Dictionary<FoundationUseConsolidationKey,uint>(),learningRelaxation);
             return new(this,next,memory,references);
