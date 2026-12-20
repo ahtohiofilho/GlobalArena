@@ -85,7 +85,12 @@ public sealed class SuefMilitaryCandidateCatalogueTests
             var old=neutral.Definitions.Single(x=>x.Id==d.Id);
             Assert.Equal(1_000_000UL,old.TransportLoadMicro);
             Assert.Equal(SuefMilitaryCandidateCatalogue.TransportLoad((SuefMilitaryCandidateType)d.Id),d.TransportLoadMicro);
-            Assert.Equal(old.TacticalProfile,d.TacticalProfile);
+            // The profile is an immutable class, not a value record.
+            // Compare every authoritative attribute rather than reference identity.
+            var a=Assert.IsType<SuefMilitaryTacticalProfile>(old.TacticalProfile);
+            var b=Assert.IsType<SuefMilitaryTacticalProfile>(d.TacticalProfile);
+            Assert.Equal((a.Domain,a.EngageableDomains,a.Attack,a.Protection,a.Range,a.Mobility),
+                (b.Domain,b.EngageableDomains,b.Attack,b.Protection,b.Range,b.Mobility));
             Assert.Equal(old.Needs.ToArray(),d.Needs.ToArray());
             Assert.Equal(old.PriceMoneyMicro,d.PriceMoneyMicro);
             Assert.Equal(old.RequiredIndustryMoneyMicro,d.RequiredIndustryMoneyMicro);
