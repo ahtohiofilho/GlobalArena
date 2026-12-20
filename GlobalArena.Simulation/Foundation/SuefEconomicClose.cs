@@ -24,7 +24,8 @@ internal static class SuefEconomicClose
         IReadOnlyDictionary<CivilizationId,uint> taxes,IEnumerable<CivilizationId> civilizations,
         ulong expectedProductionMicro,uint congestionRelaxation,uint learningRelaxation,
         Func<SuefAquaticResourceScope.Shared.Opening,FoundationPhysicalEconomicAccountingProposal,IReadOnlyList<SuefMilitarySeaFreight.Charge>>? militaryFreight=null,IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null,
-        IReadOnlyList<SuefMilitaryCoastalTraversal>? coastalTraversals=null)
+        IReadOnlyList<SuefMilitaryCoastalTraversal>? coastalTraversals=null,
+        SuefAquaticResourceScope.Shared.Opening? militarySupplyOpening=null)
     {
         ArgumentNullException.ThrowIfNull(opening);
         ArgumentNullException.ThrowIfNull(market);
@@ -50,7 +51,7 @@ internal static class SuefEconomicClose
                     FoundationMixedLocation.Ground(s.Destination.FineStrategicCellId),
                     s.AutonomyRoute ?? throw new InvalidOperationException("Missing allocated nonlinear witness."))).ToArray());
         var freight=militaryFreight?.Invoke(opening,accounting)??Array.Empty<SuefMilitarySeaFreight.Charge>();
-        var history=opening.Owner.Next(opening,cargo.CargoUnitCode,deliveries,congestionRelaxation,learningRelaxation,freight,groundTraversals,coastalTraversals);
+        var history=opening.Owner.Next(opening,cargo.CargoUnitCode,deliveries,congestionRelaxation,learningRelaxation,freight,groundTraversals,coastalTraversals,militarySupplyOpening);
         return new(arm,accounting,history){MilitarySeaFreight=freight};
     }
 }
