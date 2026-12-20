@@ -17,40 +17,61 @@ internal static class SuefSimultaneousGroundMovement
     internal static SuefSimultaneousGroundResult Resolve(IReadOnlyList<MilitaryUnitRuntimeState> opening,
         IReadOnlyList<SuefMilitaryMoveOrder> orders,int capacity,BaselineDiplomacyRuntimeState diplomacy)
     {
-        // Independent bands share one geometry and one resolver. Surface
-        // remains the historical default when no other band is occupied.
-        if(opening.Any(u=>u.IsActiveSuefUnit && (u.IsSubmerged || u.IsAir)))
+        // Existing authoritative tile orders enter the same position
+        // resolver. No change to the accepted command or replay schema.
+        var positioned=opening.Where(u=>u.IsActiveSuefUnit)
+            .Select(u=>new SuefPositionedMilitaryUnit(u,SuefMilitaryPosition.AtTile(u.TacticalTile!.Value))).ToArray();
+        var intents=orders.Select(o=>new SuefPositionedMilitaryMove(o.Owner,o.Unit,
+            SuefMilitaryPosition.AtTile(o.Origin),SuefMilitaryPosition.AtTile(o.Target))).ToArray();
+        return ResolvePositions(positioned,intents,capacity,diplomacy);
+    }
+
+    // Position-based occupancy core. No adjacency or domain-changing
+    // authorization: as before, callers must verify those independently.
+    internal static SuefSimultaneousGroundResult ResolvePositions(IReadOnlyList<SuefPositionedMilitaryUnit> opening,
+        IReadOnlyList<SuefPositionedMilitaryMove> orders,int capacity,BaselineDiplomacyRuntimeState diplomacy)
+    {
+        var active=opening.Where(u=>u.Unit.IsActiveSuefUnit).ToArray();
+        if(active.Any(u=>!u.Position.IsValid||u.Position.River.HasValue&&!u.Unit.IsAtSea)||
+            active.Select(u=>u.Position.Parameters).Concat(orders.SelectMany(o=>new[]{o.Origin.Parameters,o.Target.Parameters})).Distinct().Count()>1)
+            throw new InvalidOperationException("Require qualified positions in one topology and maritime occupants on rivers.");
+        if(orders.Any(o=>!o.Origin.IsValid||!o.Target.IsValid))
+            throw new InvalidOperationException("Invalid movement position.");
+        var byId=active.ToDictionary(u=>u.Unit.Id);
+        // Independent bands share one position resolver, without
+        // conflating a river edge with either bank's occupancy.
+        if(active.Any(u=>u.Unit.IsSubmerged||u.Unit.IsAir))
         {
-            var byId=opening.ToDictionary(u=>u.Id);
             int Band(MilitaryUnitRuntimeState u)=>u.IsAir?2:u.IsSubmerged?1:0;
-            int OrderBand(SuefMilitaryMoveOrder o)=>byId.TryGetValue(o.Unit,out var u)?Band(u):0;
+            int OrderBand(SuefPositionedMilitaryMove o)=>byId.TryGetValue(o.Unit,out var u)?Band(u.Unit):0;
             var results=Enumerable.Range(0,3).Select(b=>ResolveBand(
-                opening.Where(u=>Band(u)==b).ToArray(),orders.Where(o=>OrderBand(o)==b).ToArray(),
+                active.Where(u=>Band(u.Unit)==b).ToArray(),orders.Where(o=>OrderBand(o)==b).ToArray(),
                 b==0 || capacity==WarfareRuntimeState.UnboundedFriendlyCapacity?capacity:1,diplomacy)).ToArray();
             return new(Array.AsReadOnly(results.SelectMany(r=>r.Accepted).OrderBy(id=>id.Value).ToArray()),
                 Array.AsReadOnly(results.SelectMany(r=>r.Contacts).OrderBy(c=>c.First.Value).ThenBy(c=>c.Second.Value).ToArray()));
         }
-        return ResolveBand(opening,orders,capacity,diplomacy);
+        return ResolveBand(active,orders,capacity,diplomacy);
     }
 
-    private static SuefSimultaneousGroundResult ResolveBand(IReadOnlyList<MilitaryUnitRuntimeState> opening,
-        IReadOnlyList<SuefMilitaryMoveOrder> orders,int capacity,BaselineDiplomacyRuntimeState diplomacy)
+    private static SuefSimultaneousGroundResult ResolveBand(IReadOnlyList<SuefPositionedMilitaryUnit> opening,
+        IReadOnlyList<SuefPositionedMilitaryMove> orders,int capacity,BaselineDiplomacyRuntimeState diplomacy)
     {
-        var units=opening.Where(u=>u.IsActiveSuefUnit).ToDictionary(u=>u.Id);
+        var units=opening.ToDictionary(u=>u.Unit.Id,u=>u.Unit);
+        var positions=opening.ToDictionary(u=>u.Unit.Id,u=>u.Position);
         var requested=orders.ToDictionary(o=>o.Unit);
         foreach(var o in orders)
-            if(!units.TryGetValue(o.Unit,out var u) || u.Owner!=o.Owner || u.TacticalTile!=o.Origin ||
+            if(!units.TryGetValue(o.Unit,out var u) || u.Owner!=o.Owner || positions[o.Unit]!=o.Origin ||
                 o.Origin==o.Target || !(WarfareRuntimeState.IsGroundFamily(u.Family) || u.IsPermanentNaval || u.IsAir))
                 throw new InvalidOperationException("Require verified opening movement intent.");
         var incoming=orders.ToLookup(o=>o.Target);
         var edges=orders.ToLookup(o=>(o.Origin,o.Target));
         var accepted=requested.Keys.ToHashSet();
         var stationary=units.Values.Where(u=>!requested.ContainsKey(u.Id))
-            .GroupBy(u=>u.TacticalTile!.Value).ToDictionary(g=>g.Key,g=>g.ToList());
-        var pending=new Queue<PhysicalTacticalTileId>();
-        var queued=new HashSet<PhysicalTacticalTileId>();
-        void Enqueue(PhysicalTacticalTileId t){if(queued.Add(t))pending.Enqueue(t);}
-        void Cancel(SuefMilitaryMoveOrder o)
+            .GroupBy(u=>positions[u.Id]).ToDictionary(g=>g.Key,g=>g.ToList());
+        var pending=new Queue<SuefMilitaryPosition>();
+        var queued=new HashSet<SuefMilitaryPosition>();
+        void Enqueue(SuefMilitaryPosition t){if(queued.Add(t))pending.Enqueue(t);}
+        void Cancel(SuefPositionedMilitaryMove o)
         {
             if(!accepted.Remove(o.Unit))return;
             if(!stationary.TryGetValue(o.Origin,out var at))stationary.Add(o.Origin,at=new());
