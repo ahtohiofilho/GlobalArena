@@ -249,7 +249,21 @@ public sealed class SuefMilitaryCoastalTransportTests
             var launchPrior=port;
             launch=Finish(launch,ref launchPrior);
             var launchCargo=VerifyAccess(launchPrior,launch,launchAccess,true,1UL);
-            Assert.True(Assert.Single(launch.State.Warfare.Units).IsEmbarked);
+            var launchedPassenger=Assert.Single(launch.State.Warfare.Units);
+            Assert.True(launchedPassenger.IsEmbarked);
+            // The new tagged nautical quote also reproduces the existing
+            // clock on an actual native embarked unit in open water.
+            var nauticalScout=new SuefMovementExplorationCandidate(surface,origin,surface.ResolveRiverCutoff(1L));
+            var nauticalKnowledge=SuefRevealedTerritorySnapshot.EmptyFromScout(nauticalScout)
+                .WithAdditionalKnownTiles(new[]{water,nextWater});
+            var nauticalTiming=Assert.IsType<SuefNauticalLeg>(provider.QuoteMilitaryNauticalLeg(nauticalKnowledge,
+                launchedPassenger,FoundationAquaticLocation.Sea(water.FineStrategicCellId),
+                FoundationAquaticLocation.Sea(nextWater.FineStrategicCellId),launch.Economic.History.ReadSurcharges()));
+            Assert.Equal(military.CoastalTransport!.DurationMicro(launchedPassenger.Embarkation!.LaunchCapitalMicro),
+                nauticalTiming.DurationMicro);
+            Assert.Equal(2UL*provider.Policy.SeaRate,nauticalTiming.FreeHalfMicro);
+            Assert.Equal(nauticalTiming.FreeHalfMicro,nauticalTiming.EffectiveHalfMicro);
+            Assert.Empty(nauticalTiming.RiverHalves);
             var quietCoast=seaSession.Advance(moves);
             Assert.Empty(quietCoast.Witness.MilitaryCoastalTraversals);
             Assert.Equal(quietCoast.Hash,replay.Advance(moves).Hash);
