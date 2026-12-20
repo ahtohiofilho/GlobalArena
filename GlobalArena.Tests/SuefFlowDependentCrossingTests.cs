@@ -78,7 +78,8 @@ public sealed class SuefFlowDependentCrossingTests
         game.Session.Advance(Array.Empty<SuefFounderStep>());
         SuefEconomicReplayArchive.Write(archive,game.Session);
         archive.Position=0;
-        Assert.ThrowsAny<Exception>(()=>legacy.RestoreAcceptedPrepared(archive,game.Geography));
+        var mismatch=Assert.Throws<InvalidDataException>(()=>legacy.RestoreAcceptedPrepared(archive,game.Geography));
+        Assert.Contains("fixed policy mismatch",mismatch.Message);
         Console.WriteLine($"GA_LOGISTICS_RIVER_CROSSING seed={seed} canonical_ground={river} changed={changed} ordinary={ordinary} excluded_raw={excluded} min_flow={minFlow} max_flow={maxFlow} min_channel_effort={min} max_channel_effort={max}");
     }
 }
