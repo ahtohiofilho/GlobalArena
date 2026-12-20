@@ -227,9 +227,19 @@ public sealed class SuefCanonicalRiverTests
         Assert.Throws<InvalidDataException>(()=>DecodePosition(invalidKind));
         var invalidOrdinal=EncodePosition(riverPosition);Array.Clear(invalidOrdinal,4,8);
         Assert.Throws<InvalidDataException>(()=>DecodePosition(invalidOrdinal));
-        var outside= SuefMilitaryPosition.AtRiver(new PhysicalTacticalEdgeId(topology.Parameters,
-            new StrategicEdgeId(checked((ulong)topology.Edges.Count+1UL))));
-        Assert.Throws<InvalidDataException>(()=>DecodePosition(EncodePosition(outside)));
+        // Malformed input must be constructed at the wire boundary,
+        // not by bypassing the already validated physical ID constructor.
+        byte[] Outside(uint kind,ulong ordinal)
+        {
+            using var stream=new MemoryStream();
+            using var writer=new BinaryWriter(stream);
+            writer.Write(kind);writer.Write(ordinal);writer.Flush();
+            return stream.ToArray();
+        }
+        Assert.Throws<InvalidDataException>(()=>DecodePosition(Outside(2U,checked((ulong)topology.Edges.Count+1UL))));
+        Assert.Throws<InvalidDataException>(()=>DecodePosition(Outside(1U,checked((ulong)topology.Cells.Count+1UL))));
+        Assert.Throws<InvalidDataException>(()=>DecodePosition(Outside(2U,ulong.MaxValue)));
+        Assert.Throws<EndOfStreamException>(()=>DecodePosition(EncodePosition(riverPosition).Take(11).ToArray()));
         var item=new CommodityId(1U);
         var need=new SuefMilitaryUnitDemand(new MilitaryUnitId(7UL),seller,bank,new StrategicCellId(1UL),
             item,1_000_000UL,new SuefMilitaryRemotePosition(destinationPosition,false));
