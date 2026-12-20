@@ -11,7 +11,41 @@ internal sealed record SuefMilitaryUnitDefinition(uint Id,SuefIndustrialFamily F
 internal sealed record SuefMilitaryPurchaseOrder(CivilizationId Owner,PhysicalTacticalTileId Node,StrategicCellId Province,uint Type);
 internal sealed record SuefMilitaryGroundTraversal(MilitaryUnitId Unit,CivilizationId Owner,PhysicalTacticalEdgeId Edge,ulong CargoMicro);
 internal sealed record SuefMilitaryCoastalTraversal(MilitaryUnitId Unit,CivilizationId Owner,FoundationAquaticBankAccess Access,ulong CargoMicro,bool Embarking);
-internal sealed record SuefMilitaryMoveOrder(CivilizationId Owner,MilitaryUnitId Unit,PhysicalTacticalTileId Origin,PhysicalTacticalTileId Target);
+internal sealed record SuefMilitaryMoveOrder
+{
+    internal CivilizationId Owner {get;init;}
+    internal MilitaryUnitId Unit {get;init;}
+    internal SuefMilitaryPosition OriginPosition {get;init;}
+    internal SuefMilitaryPosition TargetPosition {get;init;}
+    // Legacy callers retain the same constructor and init adapters.
+    internal PhysicalTacticalTileId Origin
+    {
+        get=>OriginPosition.Tile??throw new InvalidOperationException("River order has no tile origin.");
+        init=>OriginPosition=SuefMilitaryPosition.AtTile(value);
+    }
+    internal PhysicalTacticalTileId Target
+    {
+        get=>TargetPosition.Tile??throw new InvalidOperationException("River order has no tile target.");
+        init=>TargetPosition=SuefMilitaryPosition.AtTile(value);
+    }
+    internal bool IsQualified=>OriginPosition.River.HasValue||TargetPosition.River.HasValue;
+    internal SuefMilitaryMoveOrder(CivilizationId Owner,MilitaryUnitId Unit,PhysicalTacticalTileId Origin,PhysicalTacticalTileId Target)
+    {
+        this.Owner=Owner;this.Unit=Unit;this.Origin=Origin;this.Target=Target;
+    }
+    // Factory avoids ambiguous target-typed tile constructors at old call sites.
+    internal static SuefMilitaryMoveOrder AtPositions(CivilizationId owner,MilitaryUnitId unit,
+        SuefMilitaryPosition origin,SuefMilitaryPosition target)
+    {
+        if(!origin.IsValid||!target.IsValid||origin.Parameters!=target.Parameters)
+            throw new ArgumentException("Require same-topology qualified military endpoints.");
+        return new SuefMilitaryMoveOrder(owner,unit,origin,target);
+    }
+    private SuefMilitaryMoveOrder(CivilizationId owner,MilitaryUnitId unit,SuefMilitaryPosition origin,SuefMilitaryPosition target)
+    {Owner=owner;Unit=unit;OriginPosition=origin;TargetPosition=target;}
+    internal void Deconstruct(out CivilizationId owner,out MilitaryUnitId unit,out PhysicalTacticalTileId origin,out PhysicalTacticalTileId target)
+    {owner=Owner;unit=Unit;origin=Origin;target=Target;}
+}
 internal sealed record SuefMilitaryUnitDemand(MilitaryUnitId Unit,CivilizationId Owner,PhysicalTacticalTileId Node,
     StrategicCellId Province,CommodityId Item,ulong DemandMicro,SuefMilitaryRemotePosition? Remote=null);
 
@@ -297,6 +331,10 @@ internal sealed class SuefMilitaryUnitPolicy
         out IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances,SuefBoundNaturalLogistics? provider=null,List<SuefMilitaryGroundTraversal>? groundTraversals=null,
         SuefAquaticResourceScope.Shared.Checkpoint? priorHistory=null,List<SuefMilitaryCoastalTraversal>? coastalTraversals=null)
     {
+        // Until verified longitudinal publication is integrated, fail closed
+        // before any legacy tile reader or movement mutation.
+        if(orders.Any(o=>o?.IsQualified==true)||opening.Warfare.Units.Any(SuefMilitaryPositionEncoding.RequiresQualifiedFormat))
+            throw new InvalidOperationException("Qualified river movement requires the integrated publication contract.");
         var groundHistory=provider?.Policy.RiverLoadCongestion==true?priorHistory?.ReadSurcharges():null;
         contacts=Array.Empty<SuefMilitaryMovementContact>();
         deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
@@ -685,11 +723,36 @@ internal sealed class SuefMilitaryUnitPolicy
         return rows.AsReadOnly();
     }
 
-    internal static void WriteMoves(BinaryWriter w,IReadOnlyList<SuefMilitaryMoveOrder> orders)
+    internal static void WriteMoves(BinaryWriter w,IReadOnlyList<SuefMilitaryMoveOrder> orders,bool qualified=false)
     {
+        if(!qualified&&orders.Any(o=>o.IsQualified))
+            throw new InvalidOperationException("River orders require qualified encoding.");
         w.Write(orders.Count);
-        foreach(var o in orders){w.Write(o.Owner.Value);w.Write(o.Unit.Value);
-            w.Write(o.Origin.FineStrategicCellId.Value);w.Write(o.Target.FineStrategicCellId.Value);}
+        foreach(var o in orders)
+        {
+            w.Write(o.Owner.Value);w.Write(o.Unit.Value);
+            if(qualified)
+            {
+                SuefMilitaryPositionEncoding.Write(w,o.OriginPosition);
+                SuefMilitaryPositionEncoding.Write(w,o.TargetPosition);
+            }
+            else
+            {w.Write(o.Origin.FineStrategicCellId.Value);w.Write(o.Target.FineStrategicCellId.Value);}
+        }
+    }
+
+    internal static SuefMilitaryMoveOrder[] ReadQualifiedMoves(BinaryReader r,StrategicTopology topology,Action<int> requireCount)
+    {
+        int count=r.ReadInt32();requireCount(count);
+        var rows=new SuefMilitaryMoveOrder[count];
+        for(int i=0;i<count;i++)
+        {
+            var owner=new CivilizationId(r.ReadUInt64());var unit=new MilitaryUnitId(r.ReadUInt64());
+            var origin=SuefMilitaryPositionEncoding.Read(r,topology);
+            var target=SuefMilitaryPositionEncoding.Read(r,topology);
+            rows[i]=SuefMilitaryMoveOrder.AtPositions(owner,unit,origin,target);
+        }
+        return rows;
     }
 
     internal static SuefMilitaryMoveOrder[] ReadMoves(BinaryReader r,GoldbergParameters physical,Action<int> requireCount)
