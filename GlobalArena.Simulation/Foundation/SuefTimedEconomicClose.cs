@@ -160,6 +160,16 @@ internal sealed class SuefTimedEconomicClose
                     }
                     if(!detected.Contains(b.Id))return false;
                 }
+                if(a.Position?.River.HasValue==true||b.Position?.River.HasValue==true)
+                {
+                    // Preserve existing naval/land separation and the
+                    // one-join naval range. Air-to-river range is not
+                    // inferred from an arbitrary bank tile.
+                    return catalogue?.SurfaceNavalEnabled==true&&a.IsAtSea&&b.IsAtSea&&
+                        !a.IsAir&&!b.IsAir&&catalogue.ProfileFor(a)!.Range>0U&&
+                        provider.KnownMilitaryWaterJoin(session.Knowledge(a.Owner),a.Position!.Value,b.Position!.Value,
+                            catalogue.SubmarineEnabled&&a.IsSubmerged!=b.IsSubmerged);
+                }
                 if(catalogue?.AirEnabled==true && (a.IsAir || b.IsAir))
                     return catalogue.ProfileFor(a)!.Range>0U && (a.TacticalTile==b.TacticalTile
                         ?session.IsKnownMilitaryAirTile(a.Owner,a.TacticalTile!.Value)
