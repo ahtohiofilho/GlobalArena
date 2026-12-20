@@ -27,7 +27,7 @@ internal sealed record SuefMultiOwnerMarketEstimate(CommodityId Item,
     IReadOnlyList<SuefOwnerMarketReceipt> Receipts,IReadOnlyList<SuefOwnerMarketShipment> Shipments,
     IReadOnlyList<SuefOwnerMarketFinance> Finances,int Lots,long BuyerChecks);
 
-// Detached unit-cargo reference with optional explicit foreign toll rates. ONE physical market
+// Detached integer-cargo reference with optional explicit foreign toll rates. ONE physical market
 // per tile, not per owner. The caller supplies lots in native order; do not
 // infer order from owner IDs or merge distinct suppliers. Route quotes are
 // seller-specific; a missing nonlocal quote is unavailable. No state writes.
@@ -44,13 +44,13 @@ internal static class SuefMultiOwnerSequentialMarket
         IReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),ulong> rates,
         IReadOnlyDictionary<CivilizationId,uint> taxes,long maxBuyerChecks,
         IReadOnlyDictionary<(CivilizationId Seller,PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),
-            IReadOnlyList<SuefOwnerMarketTollRate>>? tollRates=null)
+            IReadOnlyList<SuefOwnerMarketTollRate>>? tollRates=null,ulong cargoMultiple=1UL)
     {
         ArgumentNullException.ThrowIfNull(demand);
         ArgumentNullException.ThrowIfNull(orderedLots);
         ArgumentNullException.ThrowIfNull(rates);
         ArgumentNullException.ThrowIfNull(taxes);
-        if(!item.IsValid || demand.Count==0 || taxes.Count==0 ||
+        if(cargoMultiple==0UL || !item.IsValid || demand.Count==0 || taxes.Count==0 ||
             taxes.Any(p=>!p.Key.IsValid || p.Value>10_000U) ||
             demand.Any(d=>!d.Node.IsValid || !taxes.ContainsKey(d.Owner) || d.DemandMicro==0UL) ||
             demand.Select(d=>(d.Owner,d.Node)).Distinct().Count()!=demand.Count ||
@@ -97,7 +97,7 @@ internal static class SuefMultiOwnerSequentialMarket
                 checks++;
                 ulong rate=0UL;
                 if(lot.Source!=target && !rates.TryGetValue((lot.Seller,lot.Source,target),out rate))continue;
-                BigInteger cost=Micro*((BigInteger)rate+combinedTolls.GetValueOrDefault((lot.Seller,lot.Source,target)));
+                BigInteger cost=(BigInteger)Micro*cargoMultiple*((BigInteger)rate+combinedTolls.GetValueOrDefault((lot.Seller,lot.Source,target)));
                 ulong cap=Math.Min(caps[target],FoundationPhysicalMarginalMarketDistributor.SafeDestinationCapacity(
                     shared[target],cost,tax,scoreScaleMultiplier:2U));
                 ulong available=FoundationPhysicalMarginalMarketDistributor.RemainingSafeCapacity(
@@ -131,12 +131,12 @@ internal static class SuefMultiOwnerSequentialMarket
         var shipments=allocated.Select(s=>
         {
             var baseGross=(BigInteger)s.Goods*prices[s.Target]!.Value;
-            var freight=(BigInteger)s.Goods*s.Rate*5_000U;
+            var freight=(BigInteger)s.Goods*s.Rate*cargoMultiple*5_000U;
             BigInteger paid=BigInteger.Zero;
             if(tolls.TryGetValue((s.Lot.Seller,s.Lot.Source,s.Target),out var beneficiaries))
                 foreach(var beneficiary in beneficiaries)
                 {
-                    var credit=(BigInteger)s.Goods*beneficiary.RateHalfMicro*5_000U;
+                    var credit=(BigInteger)s.Goods*beneficiary.RateHalfMicro*cargoMultiple*5_000U;
                     tollIncome[beneficiary.Owner]+=credit;
                     paid+=credit;
                 }
