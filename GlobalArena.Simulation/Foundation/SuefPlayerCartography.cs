@@ -17,8 +17,8 @@ internal enum SuefAgriculturalVisualBand { Desert,SemiArid,Fields,Forest }
 internal readonly record struct SuefLandCoverReading(long MoistureRaw,int ForestMicro,int SnowMicro)
 {
     internal const long OptimumMoistureRaw=650_000L;
-    internal const long DesertYieldCeiling=250_000L;
-    internal const long FieldsYieldFloor=850_000L;
+    internal const long DesertYieldCeiling=400_000L;
+    internal const long FieldsYieldFloor=900_000L;
     internal long AgriculturalReferenceMicro=>WorldGenerationV2AgriculturalProductivity.MoistureYield(MoistureRaw);
     internal SuefAgriculturalVisualBand VisualBand
     {
