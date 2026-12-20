@@ -621,15 +621,21 @@ public sealed partial class WorldState
                     !MilitaryUnitRuntimeState.MatchesVerifiedRelocation(before,moved) ||
                     !before.Position.HasValue || !moved.Position.HasValue)
                     throw new InvalidOperationException("Require verified relocation of an opening unit.");
-                var expected=before.Position.Value.River.HasValue||moved.Position.Value.River.HasValue
-                    ? (qualifiedPreview??throw new InvalidOperationException("Require verified river relocation."))(before,moved)
-                    : airMoves?.Contains(moved.Id)==true
-                    ? PreviewVerifiedMilitaryAirStep(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value)
-                    : maritimeMoves?.Contains(moved.Id)==true
-                    ? PreviewVerifiedMilitaryMaritimeStep(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value,retainTransport).Moved
-                    : coastalMoves?.Contains(moved.Id)==true
-                    ? PreviewVerifiedMilitaryCoastalMove(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved
-                    : PreviewVerifiedMilitaryMove(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved;
+                MilitaryUnitRuntimeState expected;
+                if(before.Position.Value.River.HasValue||moved.Position.Value.River.HasValue)
+                    expected=(qualifiedPreview??throw new InvalidOperationException("Require verified river relocation."))(before,moved);
+                else
+                {
+                    var origin=before.Position.Value.Tile??throw new InvalidOperationException("Require verified tile origin.");
+                    var target=moved.Position.Value.Tile??throw new InvalidOperationException("Require verified tile target.");
+                    expected=airMoves?.Contains(moved.Id)==true
+                        ? PreviewVerifiedMilitaryAirStep(before.Owner,before.Id,origin,target)
+                        : maritimeMoves?.Contains(moved.Id)==true
+                        ? PreviewVerifiedMilitaryMaritimeStep(before.Owner,before.Id,origin,target,retainTransport).Moved
+                        : coastalMoves?.Contains(moved.Id)==true
+                        ? PreviewVerifiedMilitaryCoastalMove(before.Owner,before.Id,origin,target).Moved
+                        : PreviewVerifiedMilitaryMove(before.Owner,before.Id,origin,target).Moved;
+                }
                 if(expected.Position!=moved.Position || expected.StrategicCellId!=moved.StrategicCellId || expected.Embarkation!=moved.Embarkation || expected.AirBase!=moved.AirBase || expected.WaitingTransport!=moved.WaitingTransport || expected.PendingPositionTravel!=moved.PendingPositionTravel)
                     throw new InvalidOperationException("Military relocation province differs from verified crossing.");
             }
