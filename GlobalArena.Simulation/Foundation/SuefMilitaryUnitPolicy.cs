@@ -295,6 +295,18 @@ internal sealed class SuefMilitaryUnitPolicy
     {
         contacts=Array.Empty<SuefMilitaryMovementContact>();
         deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
+        bool carry=provider?.Policy.RiverLoadCongestion==true&&UnifiedTemporalMovement;
+        var pending=opening.Warfare.Units.Where(u=>u.PendingGroundTravel is not null).ToArray();
+        if(pending.Length!=0&&!carry)throw new InvalidOperationException("Carried military journey requires its continuous temporal policy.");
+        if(pending.Length!=0)
+        {
+            if(orders.Any(o=>o is null||pending.Any(u=>u.Id==o.Unit)))
+                throw new InvalidOperationException("Unit already has a carried ground journey.");
+            if(HasAmphibiousTransition(fork,opening,orders))
+                throw new InvalidOperationException("Amphibious transition batches cannot yet mix with carried ground journeys.");
+            orders=orders.Concat(pending.Select(u=>new SuefMilitaryMoveOrder(u.Owner,u.Id,
+                u.TacticalTile!.Value,u.PendingGroundTravel!.Target))).ToArray();
+        }
         if(orders.Count==0)return Project(opening);
         if(!GroundEffortUnitsPerTurn.HasValue)
             throw new InvalidOperationException("Military ground movement disabled.");
@@ -446,6 +458,7 @@ internal sealed class SuefMilitaryUnitPolicy
         var units=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToDictionary(u=>u.Id);
         var capital=SuefMilitaryEnvironmentPolicy.OwnGroundCapital(opening);
         var edges=new Dictionary<CivilizationId,Dictionary<(PhysicalTacticalTileId,PhysicalTacticalTileId),PhysicalTacticalEdgeId>>();
+        bool carry=provider?.Policy.RiverLoadCongestion==true&&UnifiedTemporalMovement;
         var legs=new List<SuefTimedGroundLeg>();
         foreach(var route in orders.GroupBy(o=>o.Unit).OrderBy(g=>g.Key.Value))
         {
@@ -484,14 +497,16 @@ internal sealed class SuefMilitaryUnitPolicy
                     if(!known!.TryGetValue((at,order.Target),out var edge))
                         throw new InvalidOperationException("Require known land crossing; domain transitions remain separate.");
                     int effort=Environment!.PhysicalGroundEffort?0:fork.KnownMilitaryGroundEffort(unit.Owner,at,order.Target);
-                    duration=GroundDurationForUnit(unit,edge,effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)),provider);
+                    duration=unit.PendingGroundTravel is { } pending?pending.RemainingMicro:
+                        GroundDurationForUnit(unit,edge,effort,speed,capital.GetValueOrDefault(new(unit.Owner,null,edge,null)),provider);
                 }
-                if(duration>SuefMilitaryPresenceCalendar.Whole-elapsed)
-                    throw new InvalidOperationException("Military itinerary exceeds the turn; partial crossings are not yet admitted.");
-                legs.Add(new(order,duration));elapsed+=duration;at=order.Target;
+                if(elapsed>=SuefMilitaryPresenceCalendar.Whole||
+                    (duration>SuefMilitaryPresenceCalendar.Whole-elapsed&&(!carry||air||sea)))
+                    throw new InvalidOperationException("Military itinerary exceeds the turn; only the last ground leg may carry.");
+                legs.Add(new(order,duration));elapsed=checked(elapsed+duration);at=order.Target;
             }
         }
-        var resolved=SuefTemporalGroundMovement.Resolve(fork.Current.Warfare.Units,legs,GroundCapacity,opening.Diplomacy,TemporalFixedDomains);
+        var resolved=SuefTemporalGroundMovement.Resolve(fork.Current.Warfare.Units,legs,GroundCapacity,opening.Diplomacy,TemporalFixedDomains,carry);
         contacts=resolved.Contacts;
         var arrivals=new Dictionary<MilitaryUnitId,List<SuefMilitaryTimedArrival>>();
         foreach(var batch in resolved.Arrivals)
@@ -512,6 +527,7 @@ internal sealed class SuefMilitaryUnitPolicy
                 history.Add(new(TimedPosition(u),batch.Legs[i].DurationMicro));
             }
         }
+        if(carry)fork.PublishVerifiedMilitaryGroundTravel(resolved.Pending);
         // Only a leg whose arrival was actually reached and contested can
         // be resumed at close after victory. Reverse crossings interrupted
         // in flight cannot gain a free completed crossing.

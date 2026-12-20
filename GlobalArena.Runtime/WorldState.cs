@@ -1563,7 +1563,7 @@ public sealed partial class WorldState
                 t.Tile.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
                 t.Tile.FineStrategicCellId.Value>t.Tile.FineGoldbergParameters.StrategicCellCount)))
             throw new InvalidOperationException("Conquest title outside bound physical world or civilization roster.");
-        var tacticalUnits=warfare.Units.Where(u=>u.UnitType!=0U || u.Family.HasValue || u.TacticalTile.HasValue || u.Embarkation is not null || u.AirBase.HasValue || u.WaitingTransport is not null || u.AcquisitionMoneyMicro!=0UL || u.IntegrityMicro!=MilitaryUnitRuntimeState.FullIntegrityMicro || !u.IntegrityResidual.IsZero).ToArray();
+        var tacticalUnits=warfare.Units.Where(u=>u.UnitType!=0U || u.Family.HasValue || u.TacticalTile.HasValue || u.Embarkation is not null || u.AirBase.HasValue || u.WaitingTransport is not null || u.PendingGroundTravel is not null || u.AcquisitionMoneyMicro!=0UL || u.IntegrityMicro!=MilitaryUnitRuntimeState.FullIntegrityMicro || !u.IntegrityResidual.IsZero).ToArray();
         if(tacticalUnits.Length!=0 && (worldBinding?.IsSuefWorld!=true ||
             tacticalUnits.Any(u=>u.UnitType==0U || u.Family is not { } f || !SuefIndustrialFamilies.IsMilitary(f) ||
                 u.TacticalTile is not { } t || !t.IsValid || t.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||
@@ -1580,6 +1580,10 @@ public sealed partial class WorldState
                     !wait.Launch.Port.IsValid || wait.Launch.Port.FineGoldbergParameters!=t.FineGoldbergParameters ||
                     wait.Launch.Port.FineStrategicCellId.Value>t.FineGoldbergParameters.StrategicCellCount ||
                     wait.Launch.Port==wait.Water || wait.Launch.LaunchCapitalMicro==0UL || wait.Launch.Submerged)) ||
+                (u.PendingGroundTravel is { } travel && (!u.IsActiveSuefUnit||u.IsAtSea||u.IsAir||!WarfareRuntimeState.IsGroundFamily(f)||
+                    !travel.Target.IsValid||travel.Target==t||travel.Target.FineGoldbergParameters!=t.FineGoldbergParameters||
+                    travel.Target.FineStrategicCellId.Value>t.FineGoldbergParameters.StrategicCellCount||
+                    travel.RemainingMicro==0UL||travel.RemainingMicro>=travel.OriginalDurationMicro)) ||
                 u.IntegrityMicro>MilitaryUnitRuntimeState.FullIntegrityMicro || u.IntegrityResidual.Sign<0 ||
                 (u.IntegrityMicro==0UL && !u.IntegrityResidual.IsZero)) ||
             tacticalUnits.Where(u=>u.IsActiveSuefUnit).GroupBy(u=>u.TacticalTile)

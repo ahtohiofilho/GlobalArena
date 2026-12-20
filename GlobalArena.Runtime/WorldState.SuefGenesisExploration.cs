@@ -627,7 +627,7 @@ public sealed partial class WorldState
                     : coastalMoves?.Contains(moved.Id)==true
                     ? PreviewVerifiedMilitaryCoastalMove(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved
                     : PreviewVerifiedMilitaryMove(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved;
-                if(expected.StrategicCellId!=moved.StrategicCellId || expected.Embarkation!=moved.Embarkation || expected.AirBase!=moved.AirBase || expected.WaitingTransport!=moved.WaitingTransport)
+                if(expected.StrategicCellId!=moved.StrategicCellId || expected.Embarkation!=moved.Embarkation || expected.AirBase!=moved.AirBase || expected.WaitingTransport!=moved.WaitingTransport || expected.PendingGroundTravel!=moved.PendingGroundTravel)
                     throw new InvalidOperationException("Military relocation province differs from verified crossing.");
             }
             var next=Current.Warfare.Units.Select(u=>byId.GetValueOrDefault(u.Id,u)).ToArray();
@@ -642,6 +642,28 @@ public sealed partial class WorldState
             foreach(var moved in moves.Where(u=>u.IsActiveSuefUnit && !u.IsAtSea && !u.IsAir &&
                 WarfareRuntimeState.IsGroundFamily(u.Family)).OrderBy(u=>u.Id.Value))
                 _landArrivals.Add(new(moved.TacticalTile!.Value,moved.Owner));
+        }
+
+        // The trusted temporal resolver supplies only the journeys actually
+        // still in flight at the boundary, not unstarted planned legs.
+        internal void PublishVerifiedMilitaryGroundTravel(IReadOnlyDictionary<MilitaryUnitId,SuefMilitaryPendingGroundTravel> pending)
+        {
+            var units=Current.Warfare.Units;
+            if(pending.Keys.Any(id=>!units.Any(u=>u.Id==id&&u.IsActiveSuefUnit)))
+                throw new InvalidOperationException("Pending journey outside active military units.");
+            var next=units.Select(u=>
+            {
+                var travel=pending.GetValueOrDefault(u.Id);
+                if(travel is not null)
+                    RequireKnownMilitaryGroundCrossing(u.Owner,u.TacticalTile!.Value,travel.Target);
+                return u.WithVerifiedPendingGroundTravel(travel);
+            }).ToArray();
+            if(units.Zip(next,ReferenceEquals).All(ok=>ok))return;
+            Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
+                Current.Warfare.WithUnits(next),Current.Workers,Current.Transport,Current.Treasury,
+                Current.CityResidences,Current.EdgeTravels,Current.Constructions,Current.WorkerOrders,Current.ProductiveInfrastructure,
+                Current.PurchasedDemography,Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
         }
 
         // Empty transports are abstract, nonblocking and unarmed. An eligible
