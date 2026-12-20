@@ -16,6 +16,10 @@ public sealed class SuefRevealedTerritorySnapshot
         KnownTiles = known;
     }
 
+    // Exact-instance provenance for local geometry queries that do not
+    // need to build a whole revealed transport graph.
+    public bool BelongsTo(SuefRetentionIntegratedCandidate surface)=>ReferenceEquals(PhysicalSurface,surface);
+
     // Detached projection only; the caller owns authoritative admission.
     public SuefRevealedTerritorySnapshot WithAdditionalKnownTiles(IEnumerable<PhysicalTacticalTileId> tiles)
     {

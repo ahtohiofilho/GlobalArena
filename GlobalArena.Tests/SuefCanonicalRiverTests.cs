@@ -101,6 +101,62 @@ public sealed class SuefCanonicalRiverTests
             var profile=reach.Profile(half,logistics.Sensitivity.RiverMicro);
             Assert.Equal(profile,Assert.Single(shared.ReadProfiles(),p=>p.Resource==profile.Resource));
         }
+        // Exact local knowledge of both banks and both junctions is
+        // required. A river location is its edge, not a surrogate tile.
+        var required=new[]{pair.A,pair.B}.SelectMany(at=>
+        {
+            var reachEdge=topology.Edges[I(at.Ordinal)];
+            return reachEdge.IncidentCellIds.Concat(reachEdge.IncidentVertexIds
+                .SelectMany(v=>topology.Vertices[I(v.Value)].IncidentCellIds));
+        }).Distinct().OrderBy(c=>c.Value).Select(c=>new PhysicalTacticalTileId(topology.Parameters,c)).ToArray();
+        var empty=SuefRevealedTerritorySnapshot.EmptyFromScout(scout);
+        var local=empty.WithAdditionalKnownTiles(required);
+        var missing=empty.WithAdditionalKnownTiles(required.Skip(1));
+        const ulong seaClock=250_000UL;
+        ulong load=checked(2UL*halves.Select(h=>freight.QuoteNauticalReach(h.Edge,
+            logistics.RiverReferenceFlow,logistics.RiverReferenceCargo)!.ReferenceCargoMicro).Max());
+        SuefNauticalLeg? Quote(SuefRevealedTerritorySnapshot known,FoundationAquaticLocation from,FoundationAquaticLocation to,
+            ulong payload,IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>? pressure=null)
+            =>admission.QuoteKnownNauticalLeg(known,from,to,payload,logistics.RiverReferenceFlow,
+                logistics.RiverReferenceCargo,logistics.Sensitivity.RiverMicro,seaClock,pressure);
+        Assert.Null(Quote(empty,pair.A,pair.B,load));
+        Assert.Null(Quote(missing,pair.A,pair.B,load));
+        Assert.Null(Quote(local,pair.A,pair.A,load));
+        var firstLeg=Assert.IsType<SuefNauticalLeg>(Quote(local,pair.A,pair.B,1UL));
+        var loadedLeg=Assert.IsType<SuefNauticalLeg>(Quote(local,pair.A,pair.B,load));
+        var reverseLeg=Assert.IsType<SuefNauticalLeg>(Quote(local,pair.B,pair.A,load));
+        var commercialLink=freight.QuoteWaterLink(pair.A,pair.B)!;
+        Assert.Equal(commercialLink.AtoBHalfMicro,firstLeg.FreeHalfMicro);
+        Assert.Equal(commercialLink.BtoAHalfMicro,reverseLeg.FreeHalfMicro);
+        Assert.True(loadedLeg.DurationMicro>firstLeg.DurationMicro);
+        Assert.True(loadedLeg.DurationMicro>1_000_000UL);
+        ulong reference=checked(2UL*logistics.SeaRate);
+        ulong ExpectedDuration(ulong work)
+        {
+            UInt128 numerator=(UInt128)seaClock*work;
+            return checked((ulong)((numerator+reference-1UL)/reference));
+        }
+        Assert.Equal(ExpectedDuration(loadedLeg.EffectiveHalfMicro),loadedLeg.DurationMicro);
+        foreach(var halfWork in loadedLeg.RiverHalves)
+        {
+            var reverseHalf=Assert.Single(reverseLeg.RiverHalves,h=>h.Profile.Resource==halfWork.Profile.Resource);
+            Assert.Equal(halfWork.Profile,reverseHalf.Profile);
+            Assert.NotEqual(halfWork.Downstream,reverseHalf.Downstream);
+            Assert.Equal(halfWork.Profile,Assert.Single(shared.ReadProfiles(),p=>p.Resource==halfWork.Profile.Resource));
+        }
+        var selected=loadedLeg.RiverHalves[0];
+        ulong surcharge=checked(4UL*selected.EffectiveHalfMicro);
+        var history=new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>
+        {{selected.Profile.Resource,selected.Downstream?(surcharge,0UL):(0UL,surcharge)}};
+        var congestedLeg=Assert.IsType<SuefNauticalLeg>(Quote(local,pair.A,pair.B,load,history));
+        var congestedHalf=Assert.Single(congestedLeg.RiverHalves,h=>h.Profile.Resource==selected.Profile.Resource);
+        ulong freeSelected=selected.Downstream?selected.Profile.ForwardFreeHalfMicro:selected.Profile.ReverseFreeHalfMicro;
+        Assert.Equal(checked(freeSelected+surcharge),congestedHalf.EffectiveHalfMicro);
+        Assert.Equal(ExpectedDuration(checked(loadedLeg.EffectiveHalfMicro-selected.EffectiveHalfMicro+congestedHalf.EffectiveHalfMicro)),
+            congestedLeg.DurationMicro);
+        Assert.Equal(reverseLeg.DurationMicro,Quote(local,pair.B,pair.A,load,history)!.DurationMicro);
+        Assert.Equal(required,local.KnownTiles.ToArray());
+        Console.WriteLine($"GA_NAUTICAL_LEG seed={seed} light_time={firstLeg.DurationMicro} loaded_time={loadedLeg.DurationMicro} reverse_time={reverseLeg.DurationMicro} congested_time={congestedLeg.DurationMicro}");
         Console.WriteLine($"GA_NAUTICAL_REACH seed={seed} flow={nautical.FlowRaw} capacity={nautical.ReferenceCargoMicro} light_down={light.DownstreamUnitCostMicro} heavy_down={heavy.DownstreamUnitCostMicro} heavy_up={heavy.UpstreamUnitCostMicro}");
         Console.WriteLine(FormattableString.Invariant($"GA_RIVERCANON seed={seed} physical_positive={old.GameplayRivers.Count} canonical={surface.GameplayRivers.Count} excluded={noncanonical.Length} hydro_sites={geography.NaturalEnergy.Rivers.Count} runoff={source.TotalLiquidRunoffRaw}"));
     }

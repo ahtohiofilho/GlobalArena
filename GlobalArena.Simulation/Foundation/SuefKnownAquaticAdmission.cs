@@ -10,8 +10,8 @@ public sealed record SuefKnownAquaticServices(
     IReadOnlyList<SuefAdmittedWaterLink> Links);
 
 /// <summary>Prepare the physical providers together; derive candidates only
-/// from revealed tiles and incident geometry. A positive residual river can
-/// be known even below the visual cutoff. No discovery mutation, inferred
+/// from revealed tiles and incident geometry. Canonical river policy is
+/// shared with the physical provider. No discovery mutation, inferred
 /// operational permission, regional shortcut, or authoritative naval fog.
 /// The caller supplies explicitly eligible terminal quotes for this snapshot.</summary>
 public sealed class SuefKnownAquaticAdmission
@@ -89,6 +89,41 @@ public sealed class SuefKnownAquaticAdmission
         return Array.AsReadOnly(result.OrderBy(p=>p.Land.Value).ThenBy(p=>p.Water.Ordinal).ToArray());
     }
 
+    private bool KnownRiverGeometry(StrategicEdge edge,IReadOnlySet<StrategicCellId> known,
+        IReadOnlySet<StrategicCellId>? knownLand=null)
+        =>edge.IncidentCellIds.All(c=>knownLand is null
+            ?known.Contains(c)&&_surface.SurfaceAt(c)==FoundationFineSurfaceKind.Land:knownLand.Contains(c))&&
+            edge.IncidentVertexIds.All(v=>_topology.Vertices[checked((int)v.Value-1)].IncidentCellIds.All(known.Contains));
+
+    // Query two local positions without capturing every known water link or
+    // granting a seller service. Caller retains ownership and move admission.
+    internal SuefNauticalLeg? QuoteKnownNauticalLeg(SuefRevealedTerritorySnapshot territory,
+        FoundationAquaticLocation from,FoundationAquaticLocation to,ulong cargo,long referenceFlow,
+        ulong referenceCargo,uint sensitivity,ulong stillWaterDurationMicro,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>? priorSurcharges=null)
+    {
+        ArgumentNullException.ThrowIfNull(territory);
+        if(!territory.BelongsTo(_surface))
+            throw new ArgumentException("Territory belongs to another physical surface.",nameof(territory));
+        var known=territory.KnownTiles.Select(t=>t.FineStrategicCellId).ToHashSet();
+        bool Known(FoundationAquaticLocation at)
+        {
+            if(at.Ordinal==0UL)return false;
+            if(at.Kind==FoundationAquaticLocationKind.SeaTile&&at.Ordinal<=(ulong)_topology.Cells.Count)
+            {
+                var tile=new StrategicCellId(at.Ordinal);
+                // Keep existing military ocean eligibility; do not silently
+                // introduce military lake access through the river interface.
+                return known.Contains(tile)&&_surface.SurfaceAt(tile)==FoundationFineSurfaceKind.OpenWater&&!_surface.IsProposedLake(tile);
+            }
+            if(at.Kind!=FoundationAquaticLocationKind.RiverEdge||at.Ordinal>(ulong)_topology.Edges.Count)return false;
+            var id=new StrategicEdgeId(at.Ordinal);
+            return _positiveRiverEdges.Contains(id)&&KnownRiverGeometry(_topology.Edges[checked((int)at.Ordinal-1)],known);
+        }
+        return Known(from)&&Known(to)?WaterFreight.QuoteNauticalLeg(from,to,cargo,referenceFlow,referenceCargo,
+            sensitivity,stillWaterDurationMicro,priorSurcharges):null;
+    }
+
     public SuefKnownAquaticServices Capture(SuefMovementExplorationCandidate scout,
         IEnumerable<FoundationAquaticPortQuote> eligiblePorts)
     {
@@ -112,9 +147,7 @@ public sealed class SuefKnownAquaticAdmission
         foreach(var id in landIds.SelectMany(c=>Cell(c).IncidentEdgeIds).Distinct())
         {
             var edge=Edge(id);
-            if(!edge.IncidentCellIds.All(landIds.Contains) ||
-                !edge.IncidentVertexIds.All(v=>Vertex(v).IncidentCellIds.All(known.Contains)))
-                continue;
+            if(!KnownRiverGeometry(edge,known,landIds))continue;
             if(WaterFreight.QuoteReach(id).HasValue)
                 wet.Add(FoundationAquaticLocation.River(id));
         }

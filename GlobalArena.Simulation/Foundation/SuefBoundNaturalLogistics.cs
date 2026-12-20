@@ -445,6 +445,23 @@ internal sealed class SuefBoundNaturalLogistics
         }
     }
 
+    // Bound river/sea leg quotation for the next canonical naval position
+    // integration. Uses the catalogue payload and existing sea clock; no
+    // second graph or user-selected resistance parameter.
+    internal SuefNauticalLeg? QuoteMilitaryNauticalLeg(SuefRevealedTerritorySnapshot territory,
+        MilitaryUnitRuntimeState unit,FoundationAquaticLocation from,FoundationAquaticLocation to,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>? priorSurcharges=null)
+    {
+        var military=MilitaryUnits??throw new InvalidOperationException("Military policy disabled.");
+        if(!_policy.RiverLoadCongestion||!unit.IsActiveSuefUnit||!unit.IsAtSea||
+            !military.SurfaceNavalEnabled||(!unit.IsPermanentNaval&&!unit.IsEmbarked))
+            throw new InvalidOperationException("Require an active maritime unit under the physical movement policy.");
+        ulong stillWater=unit.IsEmbarked?military.CoastalTransport!.DurationMicro(unit.Embarkation!.LaunchCapitalMicro):
+            new SuefPhysicalCalendarPolicy(military.ProfileFor(unit)!.Mobility).DurationMicro(1);
+        return _admission.QuoteKnownNauticalLeg(territory,from,to,military.TransportLoadFor(unit),
+            _policy.RiverReferenceFlow,_policy.RiverReferenceCargo,_policy.Sensitivity.RiverMicro,stillWater,priorSurcharges);
+    }
+
     // The same physical access profile is used at departure and at the
     // closing shared observation, with each phase's actual surviving stock.
     internal FoundationLogisticsResourceProfile MilitaryCoastalProfile(FoundationAquaticBankAccess access,
