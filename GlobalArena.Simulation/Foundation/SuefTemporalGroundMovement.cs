@@ -83,12 +83,16 @@ internal static class SuefTemporalGroundMovement
             foreach(var l in route)
             {
                 bool river=l.Order.Origin.River.HasValue||l.Order.Target.River.HasValue;
-                if(river&&(!fixedDomains||!u.IsAtSea||l.CoastalArrival is not null))
-                    throw new InvalidOperationException("River legs require verified maritime continuity.");
+                if(river&&(!fixedDomains||(l.CoastalArrival is null&&!u.IsAtSea)))
+                    throw new InvalidOperationException("River legs require verified maritime continuity or bank transfer.");
                 if(l.CoastalArrival is { } coastal &&
-                    (!carryGround||route.Count!=1||!WarfareRuntimeState.IsGroundFamily(u.Family)||
-                    coastal.Id!=u.Id||coastal.TacticalTile!=l.Order.Target.Tile||coastal.IsAtSea==u.IsAtSea))
-                    throw new InvalidOperationException("Require one verified coastal transition.");
+                    (!(river?carryNautical:carryGround)||route.Count!=1||!WarfareRuntimeState.IsGroundFamily(u.Family)||
+                    !MilitaryUnitRuntimeState.MatchesVerifiedRelocation(u,coastal)||
+                    coastal.Position!=l.Order.Target||coastal.IsAtSea==u.IsAtSea||
+                    (river&&(l.Order.Origin.River.HasValue==l.Order.Target.River.HasValue||
+                        u.IsAtSea!=l.Order.Origin.River.HasValue||
+                        coastal.IsAtSea!=l.Order.Target.River.HasValue))))
+                    throw new InvalidOperationException("Require one verified bank transition.");
                 bool canCarry=river?carryNautical:
                     carryGround && (!u.IsAtSea||l.CoastalArrival is not null) && !u.IsAir && WarfareRuntimeState.IsGroundFamily(u.Family);
                 if(l.Order.Owner!=u.Owner || l.Order.Origin!=at || l.Order.Target==at ||
