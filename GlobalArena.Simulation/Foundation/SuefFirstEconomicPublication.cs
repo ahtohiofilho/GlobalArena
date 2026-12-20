@@ -336,9 +336,12 @@ internal sealed class SuefFirstEconomicPublication
                 writer.Write(witness.MilitaryGroundTraversals.Count);
                 foreach(var row in witness.MilitaryGroundTraversals)
                 {writer.Write(row.Unit.Value);writer.Write(row.Owner.Value);writer.Write(row.Edge.FineStrategicEdgeId.Value);writer.Write(row.CargoMicro);}
+                bool qualifiedBank=witness.MilitaryCoastalTraversals.Any(t=>t.Access.Water.Kind==FoundationAquaticLocationKind.RiverEdge);
+                if(qualifiedBank)writer.Write("GA-SUEF-QUALIFIED-MILITARY-BANK-TRAVERSALS-V1");
                 writer.Write(witness.MilitaryCoastalTraversals.Count);
                 foreach(var row in witness.MilitaryCoastalTraversals)
                 {writer.Write(row.Unit.Value);writer.Write(row.Owner.Value);writer.Write(row.Access.Land.Value);
+                 if(qualifiedBank)writer.Write((byte)row.Access.Water.Kind);
                  writer.Write(row.Access.Water.Ordinal);writer.Write(row.CargoMicro);writer.Write(row.Embarking);}
             }
             if(effectiveProvider.MilitaryUnits.GroundRangeEnabled)
