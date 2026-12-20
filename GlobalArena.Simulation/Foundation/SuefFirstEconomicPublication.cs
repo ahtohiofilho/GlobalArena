@@ -310,6 +310,12 @@ internal sealed class SuefFirstEconomicPublication
                 writer.Write(witness.MilitaryContacts.Count);
                 foreach(var c in witness.MilitaryContacts){writer.Write(c.First.Value);writer.Write(c.Second.Value);}
             }
+            if(effectiveProvider.Policy.RiverLoadCongestion)
+            {
+                writer.Write(witness.MilitaryGroundTraversals.Count);
+                foreach(var row in witness.MilitaryGroundTraversals)
+                {writer.Write(row.Unit.Value);writer.Write(row.Owner.Value);writer.Write(row.Edge.FineStrategicEdgeId.Value);writer.Write(row.CargoMicro);}
+            }
             if(effectiveProvider.MilitaryUnits.GroundRangeEnabled)
                 SuefMilitaryCombatPolicy.WriteOrders(writer,witness.MilitaryRetaliations);
             void Remote(SuefMilitaryUnitDemand d)
