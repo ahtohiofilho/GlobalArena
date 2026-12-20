@@ -154,6 +154,58 @@ public sealed class SuefTemporalGroundMovementTests
         Assert.Empty(opposed.Pending);
     }
 
+    private static SuefMilitaryPosition River(ulong id)=>SuefMilitaryPosition.AtRiver(
+        new PhysicalTacticalEdgeId(new GoldbergParameters(3,0),new StrategicEdgeId(id)));
+    private static SuefPositionedMilitaryUnit Ship(ulong id,CivilizationId owner,SuefMilitaryPosition position)
+        =>new(new MilitaryUnitRuntimeState(new MilitaryUnitId(id),owner,new StrategicCellId(1UL))
+        {UnitType=2U,Family=SuefIndustrialFamily.Naval,AcquisitionMoneyMicro=1UL,
+            Embarkation=new SuefMilitaryEmbarkation(Tile(9),1000UL)},position);
+    private static SuefTimedPositionLeg PositionedLeg(SuefPositionedMilitaryUnit unit,SuefMilitaryPosition from,
+        SuefMilitaryPosition to,ulong duration)=>new(new(unit.Unit.Owner,unit.Unit.Id,from,to),duration);
+
+    [Fact]
+    public void RiverAndLandShareClockAndRiverArrivalReleasesOnlyItsOwnPosition()
+    {
+        var a=Ship(1,A,River(1));
+        var b=Ship(2,A,River(2));
+        var land=new SuefPositionedMilitaryUnit(Unit(3,B,2),SuefMilitaryPosition.AtTile(Tile(2)));
+        var landLeg=PositionedLeg(land,land.Position,SuefMilitaryPosition.AtTile(Tile(3)),100_000UL);
+        var first=PositionedLeg(a,a.Position,b.Position,200_000UL);
+        var departure=PositionedLeg(b,b.Position,River(3),200_000UL);
+        var onward=PositionedLeg(a,b.Position,River(4),1_500_000UL);
+        var result=SuefTemporalGroundMovement.ResolvePositions(new[]{a,b,land},
+            new[]{first,departure,landLeg,onward},1,Enemies,fixedDomains:true,carryNautical:true);
+        Assert.Equal(new[]{100_000UL,200_000UL},result.Arrivals.Select(x=>x.AtMicro));
+        Assert.Equal(new[]{landLeg,first,departure},result.Arrivals.SelectMany(x=>x.Legs));
+        Assert.Empty(result.Contacts);
+        Assert.Equal(new SuefPendingPositionTravel(River(4),1_500_000UL,700_000UL),result.Pending[a.Unit.Id]);
+        var reverse= SuefTemporalGroundMovement.ResolvePositions(new[]{land,b,a},
+            new[]{landLeg,departure,first,onward},1,Enemies,fixedDomains:true,carryNautical:true);
+        Assert.Equal(result.Arrivals.SelectMany(x=>x.Legs),reverse.Arrivals.SelectMany(x=>x.Legs));
+        Assert.Equal(result.Pending[a.Unit.Id],reverse.Pending[a.Unit.Id]);
+        Assert.Throws<InvalidOperationException>(()=>SuefTemporalGroundMovement.ResolvePositions(new[]{land},
+            new[]{PositionedLeg(land,land.Position,River(1),100_000UL)},1,Enemies,fixedDomains:true,carryNautical:true));
+    }
+
+    [Fact]
+    public void OpposedNauticalReverseTravelCancelsCarryWithoutArrival()
+    {
+        var a=Ship(1,A,River(1));
+        var b=Ship(2,B,SuefMilitaryPosition.AtTile(Tile(2)));
+        var first=PositionedLeg(a,a.Position,b.Position,2_300_000UL);
+        var result=SuefTemporalGroundMovement.ResolvePositions(new[]{a,b},new[]{first},1,Enemies,
+            fixedDomains:true,carryNautical:true);
+        Assert.Equal(1_300_000UL,result.Pending[a.Unit.Id].RemainingMicro);
+        var resumed=first with {DurationMicro=1_300_000UL};
+        var reverse=PositionedLeg(b,b.Position,a.Position,500_000UL);
+        var blocked=SuefTemporalGroundMovement.ResolvePositions(new[]{a,b},new[]{resumed,reverse},1,Enemies,
+            fixedDomains:true,carryNautical:true,carried:result.Pending);
+        Assert.Empty(blocked.Arrivals);
+        Assert.Empty(blocked.Pending);
+        Assert.Empty(blocked.ContestedArrivals);
+        Assert.Equal(new SuefMilitaryMovementContact(a.Unit.Id,b.Unit.Id),Assert.Single(blocked.Contacts));
+    }
+
     [Fact]
     public void LongFlightInterruptedByReverseContactDoesNotCarryOrClaimArrival()
     {
