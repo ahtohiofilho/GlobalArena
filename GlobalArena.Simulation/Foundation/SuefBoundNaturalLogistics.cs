@@ -445,6 +445,10 @@ internal sealed class SuefBoundNaturalLogistics
         }
     }
 
+    internal bool KnownMilitaryAirRiverRange(SuefRevealedTerritorySnapshot territory,
+        PhysicalTacticalTileId air,PhysicalTacticalEdgeId river)
+        =>_admission.KnownMilitaryAirRiverRange(territory,air,river);
+
     internal bool KnownMilitaryWaterJoin(SuefRevealedTerritorySnapshot territory,
         SuefMilitaryPosition from,SuefMilitaryPosition to,bool allowSame=false)
     {
