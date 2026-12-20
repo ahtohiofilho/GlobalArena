@@ -240,6 +240,48 @@ public sealed class SuefCanonicalRiverTests
         Assert.Throws<InvalidDataException>(()=>DecodePosition(Outside(1U,checked((ulong)topology.Cells.Count+1UL))));
         Assert.Throws<InvalidDataException>(()=>DecodePosition(Outside(2U,ulong.MaxValue)));
         Assert.Throws<EndOfStreamException>(()=>DecodePosition(EncodePosition(riverPosition).Take(11).ToArray()));
+        // Preserve the legacy tile-only byte contract while representing
+        // all three mixed move kinds in one qualified order stream.
+        var moveId=new MilitaryUnitId(99UL);
+        var secondRiver=SuefMilitaryPosition.AtWater(topology.Parameters,pair.B);
+        var riverOrders=new[]{
+            SuefMilitaryMoveOrder.AtPositions(seller,moveId,cellPosition,riverPosition),
+            SuefMilitaryMoveOrder.AtPositions(seller,moveId,riverPosition,secondRiver),
+            SuefMilitaryMoveOrder.AtPositions(seller,moveId,secondRiver,cellPosition)};
+        Assert.All(riverOrders,o=>Assert.True(o.IsQualified));
+        var legacyMove=new SuefMilitaryMoveOrder(seller,moveId,cellPosition.Tile!.Value,required[0]);
+        Assert.False(legacyMove.IsQualified);
+        var allOrders=new[]{legacyMove}.Concat(riverOrders).ToArray();
+        byte[] EncodeMoves(IReadOnlyList<SuefMilitaryMoveOrder> rows,bool qualified)
+        {
+            using var stream=new MemoryStream();
+            using var writer=new BinaryWriter(stream);
+            SuefMilitaryUnitPolicy.WriteMoves(writer,rows,qualified);
+            writer.Flush();return stream.ToArray();
+        }
+        var legacyBytes=EncodeMoves(new[]{legacyMove},false);
+        Assert.Equal(36,legacyBytes.Length);
+        using(var oldReader=new BinaryReader(new MemoryStream(legacyBytes)))
+        {
+            Assert.Equal(legacyMove,Assert.Single(SuefMilitaryUnitPolicy.ReadMoves(oldReader,topology.Parameters,n=>Assert.Equal(1,n))));
+            Assert.Equal(oldReader.BaseStream.Length,oldReader.BaseStream.Position);
+        }
+        Assert.Throws<InvalidOperationException>(()=>EncodeMoves(riverOrders,false));
+        byte[] qualifiedBytes=EncodeMoves(allOrders,true);
+        Assert.Equal(4+40*allOrders.Length,qualifiedBytes.Length);
+        SuefMilitaryMoveOrder[] DecodeMoves(byte[] bytes)
+        {
+            using var reader=new BinaryReader(new MemoryStream(bytes));
+            return SuefMilitaryUnitPolicy.ReadQualifiedMoves(reader,topology,n=>Assert.Equal(allOrders.Length,n));
+        }
+        Assert.Equal(allOrders,DecodeMoves(qualifiedBytes));
+        var badOrder=(byte[])qualifiedBytes.Clone();badOrder[20]=99;
+        Assert.Throws<InvalidDataException>(()=>DecodeMoves(badOrder));
+        Assert.Throws<EndOfStreamException>(()=>DecodeMoves(qualifiedBytes.Take(qualifiedBytes.Length-1).ToArray()));
+        Assert.NotEqual(riverOrders[0],riverOrders[0] with {TargetPosition=cellPosition});
+        Assert.Equal(cellPosition,legacyMove.OriginPosition);
+        Console.WriteLine($"GA_QUALIFIED_MOVE_CODEC seed={seed} legacy_bytes={legacyBytes.Length} qualified_bytes={qualifiedBytes.Length}");
+
         var item=new CommodityId(1U);
         var need=new SuefMilitaryUnitDemand(new MilitaryUnitId(7UL),seller,bank,new StrategicCellId(1UL),
             item,1_000_000UL,new SuefMilitaryRemotePosition(destinationPosition,false));
