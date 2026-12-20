@@ -343,6 +343,19 @@ internal sealed class SuefFirstEconomicPublication
                 {writer.Write(row.Unit.Value);writer.Write(row.Owner.Value);writer.Write(row.Access.Land.Value);
                  if(qualifiedBank)writer.Write((byte)row.Access.Water.Kind);
                  writer.Write(row.Access.Water.Ordinal);writer.Write(row.CargoMicro);writer.Write(row.Embarking);}
+                if(witness.MilitaryNauticalTraversals.Count!=0)
+                {
+                    writer.Write("GA-SUEF-MILITARY-NAUTICAL-TRAVERSALS-V1");
+                    writer.Write(witness.MilitaryNauticalTraversals.Count);
+                    foreach(var row in witness.MilitaryNauticalTraversals)
+                    {
+                        writer.Write(row.Unit.Value);writer.Write(row.Owner.Value);
+                        writer.Write((byte)row.From.Kind);writer.Write(row.From.Ordinal);
+                        writer.Write((byte)row.To.Kind);writer.Write(row.To.Ordinal);
+                        writer.Write((byte)row.Resource.Kind);writer.Write(row.Resource.Primary);writer.Write(row.Resource.Secondary);
+                        writer.Write(row.Downstream);writer.Write(row.CargoMicro);
+                    }
+                }
             }
             if(effectiveProvider.MilitaryUnits.GroundRangeEnabled)
                 SuefMilitaryCombatPolicy.WriteOrders(writer,witness.MilitaryRetaliations);
