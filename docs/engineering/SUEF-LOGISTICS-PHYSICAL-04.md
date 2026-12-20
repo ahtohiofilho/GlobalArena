@@ -1,0 +1,17 @@
+# LOGISTICS-PHYSICAL-04 — Individual river crossing capability
+
+Base #1568 corrected head 2102c40b4d48891be4b94a3d81627b887ac16556: all four workflow wrappers green; 18/18 focused tests. The previous CI error was an outdated diagnostic row count; no runtime correction. Seed 123456789: 700 canonical ground crossings, additional channel effort 0.801636–7.328744. Seed 20261013: 750, 0.801684–6.753000. All ordinary and noncanonical ground crossing efforts and commercial rates unchanged.
+
+## Individual admission, not aggregate throughput
+
+Reuse the prepared canonical transverse effort, ground cargo reference L0 (currently 1), and existing military ground capital reference K0 (currently 1 million money-micro). For positive dimensionless channel effort R, the provisional single-payload capability is
+
+    Lmax = L0 + L0 * (1 + K/K0) / R
+
+where K is surviving commissioned own transverse edge capital at opening, not funding, work in progress, river-bank capital or a nominal historical investment. The first term preserves the reference light unit's ability to attempt a crossing; time, access and combat may still prevent it. The second is a resistance-dependent capability allowance. Ordinary ground and zero channel effort have no additional payload restriction. The limit is computed in integer cargo micro-units with BigInteger and rounded down; no global maximum, no extra per-unit speed modifier, no arbitrary river classes. At R=0.8/2/7, natural single-load limits are 2.25/1.5/1.143 approximately. At R=2 and K=5K0 the limit is 4. Capital simultaneously affects the existing duration law; it is not spent twice. This is a provisional gameplay capability curve, not a hydraulic bridge engineering model. No explicit bridge/ferry entities, new construction coefficients or route fees.
+
+The native military movement policy checks payload before timing and scheduling in all three physical ground movement paths (single simultaneous including mixed domain batches, temporal itineraries, unopposed itinerary). A prohibited order fails the existing transactional turn preflight; no partial published state. Deferred contested arrivals cannot bypass admission because their initial leg was checked. Ground access/ownership rules and own capital convention are unchanged. Existing neutral and noncontinuous modes retain prior behavior. Enable via -DifferentiatedCargo in continuous geography; bind RiverLoadAdmission to replay policy identity. Cache only channel efforts of canonical ground-ground edges and share immutable indexes on provider copies. No per-turn river sampling. No effect on naval/air, workers, economic lot admission or commerce capacity. The worker reference load remains implicitly light; do not pretend an economic lot is an indivisible military unit.
+
+## Validation and follow-up
+
+Exact arithmetic at light/heavy boundary, zero channel, low/high resistance, increased and degraded capital, no cap. Native sparse-world fixture with real canonical river and same-mobility light/heavy units: heavy rejected without capital, light crosses, existing construction commissioned, surviving capital admits heavy, accepted replay hash equal. Fixture deliberately uses inexpensive test-only industry and capital reference, not candidate balance. Preserve prior shared physical movement tests. CI pending; no renderer changes. Aggregate crossing throughput and congestion, foreign infrastructure access capability and nautical compatibility remain distinct future gates. No merge.
