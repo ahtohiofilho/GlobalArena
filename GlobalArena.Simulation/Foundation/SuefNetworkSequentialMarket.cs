@@ -18,7 +18,7 @@ internal sealed record SuefNetworkCommodityEstimate(CommodityId Item,IReadOnlyLi
         Nodes.Aggregate(BigInteger.Zero,(sum,n)=>sum+n.Maintenance.BurdenScaled);
 }
 
-// Detached one-owner, unit-cargo, frozen directed path quotes. Missing
+// Detached one-owner, integer-cargo, frozen directed path quotes. Missing
 // off-diagonal quote means unavailable access, not free transport.
 // One sequential lot per producing node and commodity. No route discovery,
 // capacity update between lots, new market law or automatic order.
@@ -32,11 +32,11 @@ internal static class SuefNetworkSequentialMarket
     internal static SuefNetworkCommodityEstimate? Evaluate(CommodityId item,CivilizationId owner,
         IReadOnlyList<SuefNetworkCommodityNode> input,
         IReadOnlyDictionary<(PhysicalTacticalTileId Source,PhysicalTacticalTileId Target),ulong> rates,
-        uint tax,long maxBuyerChecks)
+        uint tax,long maxBuyerChecks,ulong cargoMultiple=1UL)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(rates);
-        if(!item.IsValid || !owner.IsValid || tax>10_000U || input.Count==0 ||
+        if(cargoMultiple==0UL || !item.IsValid || !owner.IsValid || tax>10_000U || input.Count==0 ||
             input.Select(n=>n.Node).Distinct().Count()!=input.Count ||
             input.Select(n=>n.Node.FineGoldbergParameters).Distinct().Count()!=1 ||
             input.Any(n=>n.DemandMicro==0UL && n.SupplyMicro!=0UL))
@@ -69,7 +69,7 @@ internal static class SuefNetworkSequentialMarket
                 ulong rate=0UL;
                 if(source!=target && !rates.TryGetValue((nodes[source].Node,nodes[target].Node),out rate))
                     continue;
-                BigInteger cost=(BigInteger)Micro*rate;
+                BigInteger cost=(BigInteger)Micro*rate*cargoMultiple;
                 ulong cap=Math.Min(caps[target],FoundationPhysicalMarginalMarketDistributor.SafeDestinationCapacity(
                     nodes[target].DemandMicro,cost,tax,scoreScaleMultiplier:2U));
                 ulong available=FoundationPhysicalMarginalMarketDistributor.RemainingSafeCapacity(
@@ -106,7 +106,7 @@ internal static class SuefNetworkSequentialMarket
         var lines=shipped.Select(s=>
         {
             var gross=(BigInteger)s.Goods*receipts[s.Target].PriceMicro!.Value;
-            var freight=(BigInteger)s.Goods*s.Rate*5_000U;
+            var freight=(BigInteger)s.Goods*s.Rate*cargoMultiple*5_000U;
             if(freight>gross*(10_000U-tax))
                 throw new InvalidOperationException("Detached network sale breached final price safety.");
             return new SuefNetworkCommodityShipment(nodes[s.Source].Node,nodes[s.Target].Node,s.Goods,s.Rate,
