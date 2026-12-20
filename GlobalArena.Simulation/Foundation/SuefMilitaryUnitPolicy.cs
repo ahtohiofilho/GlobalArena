@@ -282,7 +282,7 @@ internal sealed class SuefMilitaryUnitPolicy
     internal IReadOnlyList<SuefMilitaryUnitDemand> Project(WorldState opening)
     {
         var active=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToArray();
-        if(active.GroupBy(u=>u.TacticalTile).Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,GroundCapacity)))
+        if(active.GroupBy(u=>u.Position).Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,GroundCapacity)))
             throw new InvalidOperationException("Opening military occupancy differs from configured capacity.");
         if((!PersistentEmbarkation && active.Any(u=>u.IsEmbarked)) ||
             (!SurfaceNavalEnabled && active.Any(u=>u.IsSurfaceWarship)) ||
@@ -331,16 +331,16 @@ internal sealed class SuefMilitaryUnitPolicy
         out IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances,SuefBoundNaturalLogistics? provider=null,List<SuefMilitaryGroundTraversal>? groundTraversals=null,
         SuefAquaticResourceScope.Shared.Checkpoint? priorHistory=null,List<SuefMilitaryCoastalTraversal>? coastalTraversals=null)
     {
-        // Until verified longitudinal publication is integrated, fail closed
-        // before any legacy tile reader or movement mutation.
-        if(orders.Any(o=>o?.IsQualified==true)||opening.Warfare.Units.Any(SuefMilitaryPositionEncoding.RequiresQualifiedFormat))
+        bool qualified=orders.Any(o=>o?.IsQualified==true)||opening.Warfare.Units.Any(SuefMilitaryPositionEncoding.RequiresQualifiedFormat);
+        if(qualified&&(provider?.Policy.RiverLoadCongestion!=true||Supply?.TemporalSupply!=true||
+            !UnifiedTemporalMovement||!TemporalFixedDomains||!SurfaceNavalEnabled||!PersistentEmbarkation))
             throw new InvalidOperationException("Qualified river movement requires the integrated publication contract.");
         var groundHistory=provider?.Policy.RiverLoadCongestion==true?priorHistory?.ReadSurcharges():null;
         contacts=Array.Empty<SuefMilitaryMovementContact>();
         deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
         bool carry=provider?.Policy.RiverLoadCongestion==true&&UnifiedTemporalMovement;
         bool coastalCarry=carry&&PersistentEmbarkation&&TemporalFixedDomains;
-        var pending=opening.Warfare.Units.Where(u=>u.PendingGroundTravel is not null).ToArray();
+        var pending=opening.Warfare.Units.Where(u=>u.PendingPositionTravel is not null).ToArray();
         if(pending.Length!=0&&!carry)throw new InvalidOperationException("Carried military journey requires its continuous temporal policy.");
         if(pending.Length!=0)
         {
@@ -348,8 +348,8 @@ internal sealed class SuefMilitaryUnitPolicy
                 throw new InvalidOperationException("Unit already has a carried ground journey.");
             if(!coastalCarry&&HasAmphibiousTransition(fork,opening,orders))
                 throw new InvalidOperationException("Amphibious transition batches cannot yet mix with carried ground journeys.");
-            orders=orders.Concat(pending.Select(u=>new SuefMilitaryMoveOrder(u.Owner,u.Id,
-                u.TacticalTile!.Value,u.PendingGroundTravel!.Target))).ToArray();
+            orders=orders.Concat(pending.Select(u=>SuefMilitaryMoveOrder.AtPositions(u.Owner,u.Id,
+                u.Position!.Value,u.PendingPositionTravel!.Target))).ToArray();
         }
         if(orders.Count==0)return Project(opening);
         if(!GroundEffortUnitsPerTurn.HasValue)
@@ -359,7 +359,7 @@ internal sealed class SuefMilitaryUnitPolicy
         // Domain-preserving orders use the same clock whether there are one
         // or many legs. The physical policy also schedules single-hop coastal
         // transitions on this clock; legacy transition batches are unchanged.
-        if(UnifiedTemporalMovement && (coastalCarry || multi || !HasAmphibiousTransition(fork,opening,orders)))
+        if(qualified||UnifiedTemporalMovement && (coastalCarry || multi || !HasAmphibiousTransition(fork,opening,orders)))
             return MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider,groundTraversals,groundHistory,coastalTraversals);
         if(MultiStepGround && multi)
             return TemporalGroundContacts?MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider,groundTraversals,groundHistory,coastalTraversals):
@@ -526,28 +526,52 @@ internal sealed class SuefMilitaryUnitPolicy
         var capital=SuefMilitaryEnvironmentPolicy.OwnGroundCapital(opening);
         var edges=new Dictionary<CivilizationId,Dictionary<(PhysicalTacticalTileId,PhysicalTacticalTileId),PhysicalTacticalEdgeId>>();
         bool carry=provider?.Policy.RiverLoadCongestion==true&&UnifiedTemporalMovement;
-        var legs=new List<SuefTimedGroundLeg>();
+        var legs=new List<SuefTimedPositionLeg>();
+        void Add(SuefMilitaryMoveOrder o,ulong duration,MilitaryUnitRuntimeState? arrival=null)
+            =>legs.Add(new(new(o.Owner,o.Unit,o.OriginPosition,o.TargetPosition),duration,arrival));
         bool coastalCarry=carry&&PersistentEmbarkation&&TemporalFixedDomains;
-        bool hasCoastal=coastalCarry&&HasAmphibiousTransition(fork,opening,orders);
+        bool hasCoastal=coastalCarry&&HasAmphibiousTransition(fork,opening,orders.Where(o=>!o.IsQualified).ToArray());
         var coastCapital=hasCoastal?capital.GroupBy(p=>p.Key.Edge!.Value)
             .ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,p)=>checked(sum+p.Value))):null;
-        var occupied=hasCoastal?fork.Current.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToLookup(u=>u.TacticalTile!.Value):null;
-        var incoming=hasCoastal?orders.ToLookup(o=>o.Target):null;
+        var occupied=fork.Current.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToLookup(u=>u.Position!.Value);
+        var incoming=orders.ToLookup(o=>o.TargetPosition);
+        bool Opposed(SuefMilitaryMoveOrder first,MilitaryUnitRuntimeState unit)=>
+            occupied[first.TargetPosition].Any(u=>!u.IsSubmerged&&!u.IsAir&&u.Owner!=unit.Owner)||
+            incoming[first.TargetPosition].Any(o=>o.Owner!=unit.Owner&&
+                (!units.TryGetValue(o.Unit,out var v)||(!v.IsSubmerged&&!v.IsAir)));
+        SuefMilitaryRiverBankTransfer RiverBank(SuefMilitaryMoveOrder o)
+            =>provider!.PreviewMilitaryRiverBank(fork,o,groundHistory);
         foreach(var route in orders.GroupBy(o=>o.Unit).OrderBy(g=>g.Key.Value))
         {
             if(!units.TryGetValue(route.Key,out var unit))
                 throw new InvalidOperationException("Temporal itineraries require opening units.");
             var first=route.First();
+            if(route.Any(o=>o.IsQualified))
+            {
+                // First native river slice: complete bank transfer, including
+                // carried launch/landing. Longitudinal legs require their
+                // own actual half-reach receipt before admission.
+                if(route.Count()!=1||!first.IsQualified||first.Owner!=unit.Owner||first.OriginPosition!=unit.Position)
+                    throw new InvalidOperationException("Require one verified river bank transfer.");
+                bool continuing=unit.PendingPositionTravel is not null;
+                if(Opposed(first,unit))
+                {
+                    if(continuing)continue;
+                    throw new InvalidOperationException("Opposed river transfer awaits amphibious assault rules.");
+                }
+                SuefMilitaryRiverBankTransfer bank;
+                try{bank=RiverBank(first);}
+                catch(InvalidOperationException) when(continuing){continue;}
+                Add(first,unit.PendingPositionTravel?.RemainingMicro??bank.DurationMicro,bank.Arrival);
+                continue;
+            }
             if(hasCoastal&&WarfareRuntimeState.IsGroundFamily(unit.Family)&&
                 unit.IsAtSea!=fork.IsKnownMilitaryOcean(unit.Owner,first.Target))
             {
                 if(route.Count()!=1||first.Owner!=unit.Owner||first.Origin!=unit.TacticalTile)
                     throw new InvalidOperationException("Coastal transitions remain single-hop orders.");
                 bool continuing=unit.PendingGroundTravel is not null;
-                bool opposed=occupied![first.Target].Any(u=>!u.IsSubmerged&&!u.IsAir&&u.Owner!=unit.Owner)||
-                    incoming![first.Target].Any(o=>o.Owner!=unit.Owner&&
-                        (!units.TryGetValue(o.Unit,out var v)||(!v.IsSubmerged&&!v.IsAir)));
-                if(opposed)
+                if(Opposed(first,unit))
                 {
                     if(continuing)continue;
                     throw new InvalidOperationException("Opposed embarkation or landing awaits amphibious assault rules.");
@@ -569,7 +593,7 @@ internal sealed class SuefMilitaryUnitPolicy
                 ulong surcharge=groundHistory?.GetValueOrDefault(profile.Resource).Forward??0UL;
                 ulong duration=unit.PendingGroundTravel?.RemainingMicro??
                     CoastalTransport!.LoadedDurationMicro(preview.PortCapital,profile,TransportLoadFor(unit),surcharge);
-                legs.Add(new(first,duration,preview.Moved));
+                Add(first,duration,preview.Moved);
                 continue;
             }
             bool air=TemporalFixedDomains && AirEnabled && unit.IsAir;
@@ -611,10 +635,15 @@ internal sealed class SuefMilitaryUnitPolicy
                 if(elapsed>=SuefMilitaryPresenceCalendar.Whole||
                     (duration>SuefMilitaryPresenceCalendar.Whole-elapsed&&(!carry||air||sea)))
                     throw new InvalidOperationException("Military itinerary exceeds the turn; only the last ground leg may carry.");
-                legs.Add(new(order,duration));elapsed=checked(elapsed+duration);at=order.Target;
+                Add(order,duration);elapsed=checked(elapsed+duration);at=order.Target;
             }
         }
-        var resolved=SuefTemporalGroundMovement.Resolve(fork.Current.Warfare.Units,legs,GroundCapacity,opening.Diplomacy,TemporalFixedDomains,carry);
+        var positioned=fork.Current.Warfare.Units.Where(u=>u.IsActiveSuefUnit)
+            .Select(u=>new SuefPositionedMilitaryUnit(u,u.Position!.Value)).ToArray();
+        var carried=positioned.Where(u=>u.Unit.PendingPositionTravel is not null)
+            .ToDictionary(u=>u.Unit.Id,u=>u.Unit.PendingPositionTravel!);
+        var resolved=SuefTemporalGroundMovement.ResolvePositions(positioned,legs,GroundCapacity,opening.Diplomacy,
+            TemporalFixedDomains,carry,carryNautical:coastalCarry,carried:carried);
         contacts=resolved.Contacts;
         var arrivals=new Dictionary<MilitaryUnitId,List<SuefMilitaryTimedArrival>>();
         foreach(var batch in resolved.Arrivals)
@@ -623,22 +652,30 @@ internal sealed class SuefMilitaryUnitPolicy
             var moved=batch.Legs.Select(l=>
             {
                 var o=l.Order;var u=units[o.Unit];
-                if(u.IsAir){airIds.Add(o.Unit);return fork.PreviewVerifiedMilitaryAirStep(o.Owner,o.Unit,o.Origin,o.Target);}
-                if(u.IsAtSea||l.CoastalArrival is not null){seaIds.Add(o.Unit);return fork.PreviewVerifiedMilitaryMaritimeStep(o.Owner,o.Unit,o.Origin,o.Target,RetainTemporaryTransport).Moved;}
-                return fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target,includeLegacyEffort:Environment?.PhysicalGroundEffort!=true).Moved;
+                if(o.Origin.River.HasValue||o.Target.River.HasValue)
+                    return RiverBank(SuefMilitaryMoveOrder.AtPositions(o.Owner,o.Unit,o.Origin,o.Target)).Arrival;
+                var origin=o.Origin.Tile!.Value;var target=o.Target.Tile!.Value;
+                if(u.IsAir){airIds.Add(o.Unit);return fork.PreviewVerifiedMilitaryAirStep(o.Owner,o.Unit,origin,target);}
+                if(u.IsAtSea||l.CoastalArrival is not null){seaIds.Add(o.Unit);return fork.PreviewVerifiedMilitaryMaritimeStep(o.Owner,o.Unit,origin,target,RetainTemporaryTransport).Moved;}
+                return fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,origin,target,includeLegacyEffort:Environment?.PhysicalGroundEffort!=true).Moved;
             }).ToArray();
-            fork.PublishVerifiedMilitaryMoves(moved,GroundCapacity,maritimeMoves:seaIds,airMoves:airIds,retainTransport:RetainTemporaryTransport);
+            fork.PublishVerifiedMilitaryMoves(moved,GroundCapacity,maritimeMoves:seaIds,airMoves:airIds,retainTransport:RetainTemporaryTransport,
+                qualifiedPreview:(before,after)=>RiverBank(SuefMilitaryMoveOrder.AtPositions(before.Owner,before.Id,before.Position!.Value,after.Position!.Value)).Arrival);
             if(groundTraversals is not null)
                 foreach(var leg in batch.Legs.Where(l=>l.CoastalArrival is null&&!units[l.Order.Unit].IsAtSea&&!units[l.Order.Unit].IsAir))
                 {
                     var o=leg.Order;
-                    groundTraversals.Add(new(o.Unit,o.Owner,edges[o.Owner][(o.Origin,o.Target)],TransportLoadFor(units[o.Unit])));
+                    groundTraversals.Add(new(o.Unit,o.Owner,edges[o.Owner][(o.Origin.Tile!.Value,o.Target.Tile!.Value)],TransportLoadFor(units[o.Unit])));
                 }
             if(coastalTraversals is not null)
                 foreach(var leg in batch.Legs.Where(l=>l.CoastalArrival is not null))
                 {
                     var o=leg.Order;bool embarking=leg.CoastalArrival!.IsAtSea;
-                    coastalTraversals.Add(new(o.Unit,o.Owner,CoastalAccess(o,embarking),TransportLoadFor(units[o.Unit]),embarking));
+                    var access=o.Origin.River.HasValue||o.Target.River.HasValue
+                        ?new FoundationAquaticBankAccess((embarking?o.Origin.Tile:o.Target.Tile)!.Value.FineStrategicCellId,
+                            FoundationAquaticLocation.River((embarking?o.Target.River:o.Origin.River)!.Value.FineStrategicEdgeId))
+                        :CoastalAccess(new SuefMilitaryMoveOrder(o.Owner,o.Unit,o.Origin.Tile!.Value,o.Target.Tile!.Value),embarking);
+                    coastalTraversals.Add(new(o.Unit,o.Owner,access,TransportLoadFor(units[o.Unit]),embarking));
                 }
             for(int i=0;i<moved.Length;i++)
             {
@@ -647,14 +684,15 @@ internal sealed class SuefMilitaryUnitPolicy
                 history.Add(new(TimedPosition(u),batch.Legs[i].DurationMicro));
             }
         }
-        if(carry)fork.PublishVerifiedMilitaryGroundTravel(resolved.Pending,allowCoastal:coastalCarry,retainTransport:RetainTemporaryTransport);
+        if(carry)fork.PublishVerifiedMilitaryPositionTravel(resolved.Pending,allowCoastal:coastalCarry,retainTransport:RetainTemporaryTransport,
+            verifyQualified:(u,p)=>{_=RiverBank(SuefMilitaryMoveOrder.AtPositions(u.Owner,u.Id,u.Position!.Value,p.Target));});
         // Only a leg whose arrival was actually reached and contested can
         // be resumed at close after victory. Reverse crossings interrupted
         // in flight cannot gain a free completed crossing.
         if(UnifiedTemporalMovement && AdvanceAfterVictory)
             deferredAdvances=Array.AsReadOnly(resolved.ContestedArrivals
-                .Where(o=>!units[o.Unit].IsAtSea && !units[o.Unit].IsAir)
-                .Select(o=>fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target,includeLegacyEffort:Environment?.PhysicalGroundEffort!=true).Moved).ToArray());
+                .Where(o=>!units[o.Unit].IsAtSea && !units[o.Unit].IsAir && o.Origin.Tile.HasValue && o.Target.Tile.HasValue)
+                .Select(o=>fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin.Tile!.Value,o.Target.Tile!.Value,includeLegacyEffort:Environment?.PhysicalGroundEffort!=true).Moved).ToArray());
         var timelines=arrivals.ToDictionary(p=>p.Key,p=>SuefMilitaryPresenceCalendar.Build(
             TimedPosition(units[p.Key]),p.Value));
         return Array.AsReadOnly(Project(opening).SelectMany(d=>timelines.TryGetValue(d.Unit,out var timeline)

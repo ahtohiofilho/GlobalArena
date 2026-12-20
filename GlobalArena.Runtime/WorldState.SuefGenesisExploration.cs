@@ -609,7 +609,8 @@ public sealed partial class WorldState
         // Trusted preview results, published atomically so a valid swap or
         // rotation never creates an invalid intermediate occupancy.
         internal void PublishVerifiedMilitaryMoves(IReadOnlyList<MilitaryUnitRuntimeState> moves,int groundCapacity,
-            IReadOnlySet<MilitaryUnitId>? coastalMoves=null,IReadOnlySet<MilitaryUnitId>? maritimeMoves=null,IReadOnlySet<MilitaryUnitId>? airMoves=null,bool retainTransport=false)
+            IReadOnlySet<MilitaryUnitId>? coastalMoves=null,IReadOnlySet<MilitaryUnitId>? maritimeMoves=null,IReadOnlySet<MilitaryUnitId>? airMoves=null,bool retainTransport=false,
+            Func<MilitaryUnitRuntimeState,MilitaryUnitRuntimeState,MilitaryUnitRuntimeState>? qualifiedPreview=null)
         {
             if(moves.Count==0)return;
             var byId=moves.ToDictionary(u=>u.Id);
@@ -618,20 +619,28 @@ public sealed partial class WorldState
             {
                 if(!opening.TryGetValue(moved.Id,out var before) ||
                     !MilitaryUnitRuntimeState.MatchesVerifiedRelocation(before,moved) ||
-                    !before.TacticalTile.HasValue || !moved.TacticalTile.HasValue)
+                    !before.Position.HasValue || !moved.Position.HasValue)
                     throw new InvalidOperationException("Require verified relocation of an opening unit.");
-                var expected=airMoves?.Contains(moved.Id)==true
-                    ? PreviewVerifiedMilitaryAirStep(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value)
-                    : maritimeMoves?.Contains(moved.Id)==true
-                    ? PreviewVerifiedMilitaryMaritimeStep(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value,retainTransport).Moved
-                    : coastalMoves?.Contains(moved.Id)==true
-                    ? PreviewVerifiedMilitaryCoastalMove(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved
-                    : PreviewVerifiedMilitaryMove(before.Owner,before.Id,before.TacticalTile.Value,moved.TacticalTile.Value).Moved;
-                if(expected.StrategicCellId!=moved.StrategicCellId || expected.Embarkation!=moved.Embarkation || expected.AirBase!=moved.AirBase || expected.WaitingTransport!=moved.WaitingTransport || expected.PendingGroundTravel!=moved.PendingGroundTravel)
+                MilitaryUnitRuntimeState expected;
+                if(before.Position.Value.River.HasValue||moved.Position.Value.River.HasValue)
+                    expected=(qualifiedPreview??throw new InvalidOperationException("Require verified river relocation."))(before,moved);
+                else
+                {
+                    var origin=before.Position.Value.Tile??throw new InvalidOperationException("Require verified tile origin.");
+                    var target=moved.Position.Value.Tile??throw new InvalidOperationException("Require verified tile target.");
+                    expected=airMoves?.Contains(moved.Id)==true
+                        ? PreviewVerifiedMilitaryAirStep(before.Owner,before.Id,origin,target)
+                        : maritimeMoves?.Contains(moved.Id)==true
+                        ? PreviewVerifiedMilitaryMaritimeStep(before.Owner,before.Id,origin,target,retainTransport).Moved
+                        : coastalMoves?.Contains(moved.Id)==true
+                        ? PreviewVerifiedMilitaryCoastalMove(before.Owner,before.Id,origin,target).Moved
+                        : PreviewVerifiedMilitaryMove(before.Owner,before.Id,origin,target).Moved;
+                }
+                if(expected.Position!=moved.Position || expected.StrategicCellId!=moved.StrategicCellId || expected.Embarkation!=moved.Embarkation || expected.AirBase!=moved.AirBase || expected.WaitingTransport!=moved.WaitingTransport || expected.PendingPositionTravel!=moved.PendingPositionTravel)
                     throw new InvalidOperationException("Military relocation province differs from verified crossing.");
             }
             var next=Current.Warfare.Units.Select(u=>byId.GetValueOrDefault(u.Id,u)).ToArray();
-            if(next.Where(u=>u.IsActiveSuefUnit).GroupBy(u=>u.TacticalTile)
+            if(next.Where(u=>u.IsActiveSuefUnit).GroupBy(u=>u.Position)
                 .Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,groundCapacity)))
                 throw new InvalidOperationException("Resolved military movement exceeds compatible occupancy.");
             Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
@@ -648,6 +657,12 @@ public sealed partial class WorldState
         // still in flight at the boundary, not unstarted planned legs.
         internal void PublishVerifiedMilitaryGroundTravel(IReadOnlyDictionary<MilitaryUnitId,SuefMilitaryPendingGroundTravel> pending,
             bool allowCoastal=false,bool retainTransport=false)
+            =>PublishVerifiedMilitaryPositionTravel(pending.ToDictionary(p=>p.Key,p=>new SuefPendingPositionTravel(
+                SuefMilitaryPosition.AtTile(p.Value.Target),p.Value.OriginalDurationMicro,p.Value.RemainingMicro)),allowCoastal,retainTransport);
+
+        internal void PublishVerifiedMilitaryPositionTravel(IReadOnlyDictionary<MilitaryUnitId,SuefPendingPositionTravel> pending,
+            bool allowCoastal=false,bool retainTransport=false,
+            Action<MilitaryUnitRuntimeState,SuefPendingPositionTravel>? verifyQualified=null)
         {
             var units=Current.Warfare.Units;
             if(pending.Keys.Any(id=>!units.Any(u=>u.Id==id&&u.IsActiveSuefUnit)))
@@ -657,12 +672,14 @@ public sealed partial class WorldState
                 var travel=pending.GetValueOrDefault(u.Id);
                 if(travel is not null)
                 {
-                    if(allowCoastal&&u.IsAtSea!=IsKnownMilitaryOcean(u.Owner,travel.Target))
-                        _=PreviewVerifiedMilitaryMaritimeStep(u.Owner,u.Id,u.TacticalTile!.Value,travel.Target,retainTransport);
+                    if(u.Position?.River.HasValue==true||travel.Target.River.HasValue)
+                        (verifyQualified??throw new InvalidOperationException("Require verified river journey."))(u,travel);
+                    else if(allowCoastal&&u.IsAtSea!=IsKnownMilitaryOcean(u.Owner,travel.Target.Tile!.Value))
+                        _=PreviewVerifiedMilitaryMaritimeStep(u.Owner,u.Id,u.TacticalTile!.Value,travel.Target.Tile!.Value,retainTransport);
                     else
-                        RequireKnownMilitaryGroundCrossing(u.Owner,u.TacticalTile!.Value,travel.Target);
+                        RequireKnownMilitaryGroundCrossing(u.Owner,u.TacticalTile!.Value,travel.Target.Tile!.Value);
                 }
-                return u.WithVerifiedPendingGroundTravel(travel);
+                return u.WithVerifiedPendingPositionTravel(travel);
             }).ToArray();
             if(units.Zip(next,ReferenceEquals).All(ok=>ok))return;
             Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,

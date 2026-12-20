@@ -115,7 +115,10 @@ internal sealed class SuefTimedEconomicClose
             throw new ArgumentException("Exact tax roster and cargo policy required.");
         var unitMoves=militaryMoves?.ToArray()??Array.Empty<SuefMilitaryMoveOrder>();
         if(unitMoves.Any(o=>o is null))throw new ArgumentException("Null military movement.");
-        if(unitMoves.Any(o=>o.IsQualified))
+        if(unitMoves.Any(o=>o.IsQualified)&&
+            (provider.Policy.RiverLoadCongestion!=true||provider.MilitaryUnits?.Supply?.TemporalSupply!=true||
+             provider.MilitaryUnits?.UnifiedTemporalMovement!=true||provider.MilitaryUnits?.TemporalFixedDomains!=true||
+             provider.MilitaryUnits?.SurfaceNavalEnabled!=true||provider.MilitaryUnits?.PersistentEmbarkation!=true))
             throw new InvalidOperationException("Qualified river movement requires the integrated publication contract.");
         if(provider.MilitaryUnits?.SimultaneousGroundMovement==true)
             unitMoves=unitMoves.OrderBy(o=>o.Unit.Value).ToArray();

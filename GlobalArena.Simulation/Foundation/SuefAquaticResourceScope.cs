@@ -469,7 +469,7 @@ internal sealed class SuefAquaticResourceScope
             }
             foreach(var p in militaryCoastalProfiles??Array.Empty<FoundationLogisticsResourceProfile>())
             {
-                if(p.Resource.Kind!=FoundationLogisticsResourceKind.MaritimeAccess||
+                if(p.Resource.Kind is not (FoundationLogisticsResourceKind.MaritimeAccess or FoundationLogisticsResourceKind.RiverBankAccess)||
                     _scopes.Values.Any(s=>s._sensitivity.PortMicro!=p.PrimitiveSensitivityMicro)||
                     (_profiles.TryGetValue(p.Resource,out var old)&&old!=p))
                     throw new ArgumentException("Conflicting verified military coastal profile.");
@@ -843,10 +843,11 @@ internal sealed class SuefAquaticResourceScope
             // to distinct actually delivered military maintenance cargo.
             foreach(var row in coastalTraversals??Array.Empty<SuefMilitaryCoastalTraversal>())
             {
-                var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,
+                var resource=new FoundationLogisticsResourceKey(row.Access.Water.Kind==FoundationAquaticLocationKind.RiverEdge
+                    ?FoundationLogisticsResourceKind.RiverBankAccess:FoundationLogisticsResourceKind.MaritimeAccess,
                     row.Access.Land.Value,row.Access.Water.Ordinal);
                 var key=FoundationUniversalUseConsolidationPreview.Finite(resource);
-                if(row.Access.Water.Kind!=FoundationAquaticLocationKind.SeaTile||!_scopes.ContainsKey(row.Owner)||
+                if(row.Access.Water.Kind is not (FoundationAquaticLocationKind.SeaTile or FoundationAquaticLocationKind.RiverEdge)||!_scopes.ContainsKey(row.Owner)||
                     !row.Unit.IsValid||row.CargoMicro==0UL||!_profiles.ContainsKey(resource)||!_references.ContainsKey(key))
                     throw new InvalidOperationException("Military coastal traversal is outside verified shared scope.");
                 loads[resource]=checked(loads.GetValueOrDefault(resource)+row.CargoMicro);

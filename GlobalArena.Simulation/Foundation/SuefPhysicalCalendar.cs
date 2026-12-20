@@ -177,7 +177,7 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
         var groundTraversals=fundingProvider?.Policy.RiverLoadCongestion==true?new List<SuefMilitaryGroundTraversal>():null;
         var coastalTraversals=groundTraversals is null?null:new List<SuefMilitaryCoastalTraversal>();
-        if(militaryMoves is {Count:>0} || beginning.Warfare.Units.Any(u=>u.PendingGroundTravel is not null))
+        if(militaryMoves is {Count:>0} || beginning.Warfare.Units.Any(u=>u.PendingPositionTravel is not null))
             militaryDemand=(fundingProvider?.MilitaryUnits??throw new InvalidOperationException("Military movement disabled."))
                 .Move(fork,beginning,militaryMoves??Array.Empty<SuefMilitaryMoveOrder>(),out militaryContacts,out deferredAdvances,fundingProvider,groundTraversals,priorLogisticsHistory,coastalTraversals);
         var deferredGround=new List<SuefMilitaryGroundTraversal>();

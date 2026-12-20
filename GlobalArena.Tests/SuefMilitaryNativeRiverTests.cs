@@ -1,0 +1,130 @@
+using GlobalArena.Runtime;
+using GlobalArena.Simulation;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefMilitaryNativeRiverTests
+{
+    [Fact]
+    public void NativeBankTransferCarriesAndReplaysActualRiverPosition()
+    {
+        var template=SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,2,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),template.World,1);
+        config=config with {Rules=config.Rules with {
+            Logistics=template.Rules.Logistics,
+            Production=config.Rules.Production with {CropYieldMicro=25_000_000UL},
+            FounderMinimumCropOutputMicro=2_000_000UL}};
+        var game=config.Start();var rules=config.Rules;
+        var founder=game.Session.Current.Workers.Workers.Single();var owner=founder.Owner;
+        var primary=game.Session.CurrentProvider.PrimaryProduction!;
+        var surface=game.Geography.Surface;var topology=surface.Source.World.PhysicalTopology;
+        var freight=new SuefPreparedAquaticFreight(surface,rules.Logistics.SeaRate);
+        PhysicalTacticalTileId Tile(StrategicCellId id)=>new(topology.Parameters,id);
+        CommodityId? Crop(StrategicCellId id)=>Enumerable.Range(3,6).Select(i=>new CommodityId((uint)i))
+            .Where(c=>primary.Quote(Tile(id),PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput>2_000_000UL)
+            .Select(c=>(CommodityId?)c).FirstOrDefault();
+        var reach=(from r in surface.GameplayRivers
+            where freight.QuoteReach(r.Residual.Edge).HasValue
+            let edge=topology.Edges[checked((int)r.Residual.Edge.Value-1)]
+            where edge.IncidentCellIds.All(c=>surface.SurfaceAt(c)==FoundationFineSurfaceKind.Land)
+            let a=edge.IncidentCellIds[0]
+            let b=edge.IncidentCellIds[1]
+            let ac=Crop(a)
+            let bc=Crop(b)
+            where ac.HasValue&&bc.HasValue
+            select (Edge:new PhysicalTacticalEdgeId(topology.Parameters,edge.Id),A:Tile(a),B:Tile(b),CropA:ac!.Value,CropB:bc!.Value)).First();
+        StrategicCellId Province(PhysicalTacticalTileId tile)=>game.Geography.Boards.OrderBy(b=>b.Key.Value)
+            .First(b=>b.Value.Contains(tile.FineStrategicCellId)).Key;
+        PhysicalWorkerRuntimeRecord Worker(ulong id,PhysicalTacticalTileId tile,CommodityId item)
+            =>new(new PhysicalWorkerId(id),owner,Province(tile),item,primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput,
+                PhysicalWorkerActivity.Producing,founder.DemandMultiplierMicro,tile,PhysicalWorkerOccupation.Agriculture,tile);
+        var workers=new[]{Worker(1,reach.A,reach.CropA),Worker(2,reach.A,reach.CropA),Worker(3,reach.B,reach.CropB)};
+        var genesis=WorldState.SuefGenesisExploration.Create(game.Geography,config.Roster,
+            new PhysicalWorkerRuntimeState(workers,true,true),rules.Nutrition);
+        Assert.True(genesis.IsKnownConstructionSite(owner,reach.Edge,reach.A,reach.A.FineStrategicCellId));
+        var loss=rules.CapitalLossPolicy!;
+        var territorial=new FoundationTerritorialProjection(FoundationTerritorialProductionPolicy.SurfaceCandidate(),6_000_000UL,topology.Parameters);
+        var energy=new SuefElectricalPolicy(topology.Parameters,
+            Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new FoundationGeneratorReference(f,1UL,1000UL,2UL)),
+            new FoundationElectricalLineReference(1UL,1000UL,2UL,500_000U),1000UL,4,16L);
+        var maintenance=new SuefIndustrialMaintenancePolicy(SuefIndustrialFamilies.Military.Select(f=>
+            new SuefIndustrialMaintenanceCoefficient(f,new CommodityId(1U),1_000_000UL)));
+        var effects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),
+            new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),maintenanceOnly:true);
+        var military=new SuefMilitaryUnitPolicy(new[]{
+            new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
+                new[]{new SuefMilitaryUnitNeed(reach.CropA,500_000UL)},
+                new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},
+            new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),groundEffortUnitsPerTurn:1U,
+            simultaneousGroundMovement:true,coastalTransport:new SuefMilitaryCoastalTransportPolicy(1UL,250_000U),persistentEmbarkation:true,
+            combat:new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true),
+            simultaneousCombat:true,groundRangeEnabled:true,surfaceNavalEnabled:true,militaryExploration:true,
+            detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),
+            supply:SuefMilitarySupplyPolicy.Native(lastLegWork:true,settleSeaFreight:true,sharedSeaHistory:true,temporalSupply:true),
+            retainTemporaryTransport:true,
+            environment:new SuefMilitaryEnvironmentPolicy(Array.Empty<SuefTerrainProtection>(),1000UL,0U,continuousGroundCapital:true,physicalGroundEffort:true),
+            multiStepGround:true,temporalGroundContacts:true,temporalFixedDomains:true,unifiedTemporalMovement:true,
+            groundCapacity:WarfareRuntimeState.UnboundedFriendlyCapacity);
+        var provider=new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
+            primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
+            capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
+            settleExperimentalMaintenance:true,territorialProduction:territorial,electrical:energy,industrialWorkMoneyMicro:2UL,
+            industrialMaintenance:maintenance,industrialEffects:effects,militaryUnits:military);
+        var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle);
+        var steps=Array.Empty<SuefFounderStep>();
+        session.Advance(steps);
+        session.Advance(steps,industrialFunding:new[]{new SuefIndustrialFundingOrder(owner,reach.A,SuefIndustrialFamily.Infantry,2UL)},
+            industrialWork:new[]{new SuefIndustrialWorkOrder(workers[1].Id,1UL)});
+        var acquired=session.Advance(steps,militaryPurchases:new[]{new SuefMilitaryPurchaseOrder(owner,reach.A,Province(reach.A),1U)});
+        var passenger=Assert.Single(acquired.State.Warfare.Units);
+        var river=SuefMilitaryPosition.AtRiver(reach.Edge);
+        var launch=SuefMilitaryMoveOrder.AtPositions(owner,passenger.Id,passenger.Position!.Value,river);
+        Assert.Throws<InvalidOperationException>(()=>session.Advance(steps,militaryMoves:new[]{launch}));
+        Assert.Same(acquired.State,session.Current);
+        var bank=session.Advance(steps,funding:new[]{new SuefEdgeFundingOrder(owner,reach.Edge,1000UL){RiverBank=reach.A.FineStrategicCellId}},
+            construction:new[]{new FoundationConstructionWorkerAssignment(workers[1].Id,1UL)});
+        Assert.True(Assert.Single(bank.State.Constructions.Projects).IsActivated);
+        SuefFirstEconomicPublication Finish(SuefFirstEconomicPublication close)
+        {
+            int carried=0;
+            while(Assert.Single(close.State.Warfare.Units).PendingPositionTravel is not null)
+            {
+                Assert.Empty(close.Witness.MilitaryCoastalTraversals);
+                Assert.True(++carried<20,"Unexpectedly long bank transfer");
+                close=session.Advance(steps);
+            }
+            return close;
+        }
+        var embarked=Finish(session.Advance(steps,militaryMoves:new[]{launch}));
+        var vessel=Assert.Single(embarked.State.Warfare.Units);
+        Assert.Equal(river,vessel.Position);Assert.Null(vessel.TacticalTile);Assert.True(vessel.IsEmbarked);
+        Assert.Equal(CanonicalWorldStateHasher.SuefMilitaryQualifiedPositionFormatVersion,embarked.Hash.FormatVersion);
+        var receipt=Assert.Single(embarked.Witness.MilitaryCoastalTraversals);
+        Assert.Equal(FoundationAquaticLocation.River(reach.Edge.FineStrategicEdgeId),receipt.Access.Water);
+        Assert.True(receipt.Embarking);
+        Assert.Equal(military.TransportLoadFor(passenger),receipt.CargoMicro);
+        var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverBankAccess,
+            reach.A.FineStrategicCellId.Value,reach.Edge.FineStrategicEdgeId.Value);
+        Assert.True(Assert.Single(embarked.Economic.Result.NextAquaticHistory.Quotes,q=>q.Profile.Resource==resource).ObservedCargoMicro>=receipt.CargoMicro);
+        Assert.Empty(embarked.Witness.MilitaryGroundTraversals);
+        var stationary=session.Advance(steps);
+        Assert.Contains(stationary.Witness.MilitaryDemand,d=>d.Remote?.Position==river);
+        var land=SuefMilitaryMoveOrder.AtPositions(owner,vessel.Id,river,SuefMilitaryPosition.AtTile(reach.B));
+        var landed=Finish(session.Advance(steps,militaryMoves:new[]{land}));
+        var returned=Assert.Single(landed.State.Warfare.Units);
+        Assert.False(returned.IsAtSea);Assert.Equal(reach.B,returned.TacticalTile!.Value);
+        Assert.Equal(river,returned.WaitingTransport!.Position);
+        Assert.Equal(vessel.Embarkation,returned.WaitingTransport!.Launch);
+        Assert.False(Assert.Single(landed.Witness.MilitaryCoastalTraversals).Embarking);
+        using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);
+        Assert.Equal(33U,System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(archive.ToArray().AsSpan(8,4)));
+        archive.Position=0;
+        var replay=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+        Assert.Equal(landed.Hash,new CanonicalWorldStateHasher().Compute(replay.Current));
+        Assert.Equal(returned.WaitingTransport,Assert.Single(replay.Current.Warfare.Units).WaitingTransport);
+        Console.WriteLine($"GA_NATIVE_RIVER_BANK edge={reach.Edge.FineStrategicEdgeId.Value} cargo={receipt.CargoMicro} replay=true waiting=true");
+    }
+}
