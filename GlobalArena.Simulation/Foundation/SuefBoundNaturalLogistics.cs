@@ -15,6 +15,7 @@ internal sealed record SuefNaturalOpeningPolicy(
 {
     // Explicit opt-in; null keeps construction disabled. No game default.
     internal ulong? ConstructionMoneyMicroPerWholeWork { get; init; }
+    internal bool FlowDependentCrossingEffort { get; init; }
 }
 
 internal sealed record SuefEdgeFundingOrder(CivilizationId Investor,PhysicalTacticalEdgeId Edge,ulong MoneyMicro)
@@ -209,6 +210,8 @@ internal sealed class SuefBoundNaturalLogistics
         if(physicalMilitary&&(!policy.Operating.SampledCrossingRelief||!surface.GameplayRiverCutoffRaw.HasValue))
             throw new ArgumentException("Physical military effort requires the shared continuous logistics and river policy.");
         bool preparePhysicalEffort=policy.Operating.SampledCrossingRelief&&surface.GameplayRiverCutoffRaw.HasValue;
+        if(policy.FlowDependentCrossingEffort&&!preparePhysicalEffort)
+            throw new ArgumentException("Flow-dependent crossing effort requires shared continuous ground geography.");
         var shared=policy.Operating.SampledCrossingRelief?
             surface.Source.SharedRelief??throw new ArgumentException("Sampled crossing requires shared physical relief."):null;
         var constructionRelief=policy.Construction.SampledLandRelief?
@@ -237,11 +240,14 @@ internal sealed class SuefBoundNaturalLogistics
                 long flow=flows.GetValueOrDefault(edge.Id);
                 ulong nonChannelRate=policy.Operating.Ground(ta.TemperatureRaw,surface.EffectiveMoistureAt(a),
                     tb.TemperatureRaw,surface.EffectiveMoistureAt(b),boundary?.MinimumSampledVariationRaw??delta,0L);
-                rate=checked(nonChannelRate+policy.Operating.Transverse(flow));
+                ulong transverse=policy.Operating.Transverse(flow);
+                rate=checked(nonChannelRate+transverse);
                 if(preparePhysicalEffort)_physicalGroundEffort.Add(new PhysicalTacticalEdgeId(topology.Parameters,edge.Id),
                     SuefMilitaryEnvironmentPolicy.NaturalPhysicalEffortMicro(nonChannelRate,policy.Operating.LandBaseMicro,
                         FoundationLandClimateResponse.SnowCoverageMicro(ta.TemperatureRaw),
-                        FoundationLandClimateResponse.SnowCoverageMicro(tb.TemperatureRaw),rivers.Contains(edge.Id)));
+                        FoundationLandClimateResponse.SnowCoverageMicro(tb.TemperatureRaw),
+                        policy.FlowDependentCrossingEffort?SuefMilitaryEnvironmentPolicy.ChannelEffortMicro(transverse,policy.Operating.LandBaseMicro):
+                            rivers.Contains(edge.Id)?1_000_000UL:0UL));
                 cargo=policy.GroundCargo;
                 long constructionVariation=constructionRelief?.Boundaries[checked((int)edge.Id.Value-1)]
                     .MinimumSampledVariationRaw??delta;
