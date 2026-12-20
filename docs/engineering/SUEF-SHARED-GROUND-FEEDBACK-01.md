@@ -7,3 +7,5 @@ Use the preceding verified economic checkpoint's sparse GroundCrossing surcharge
 For a pending trip, retain the duration fixed at admission and consume remaining time; do not reprice or observe the unfinished leg each turn. Replay derives the same prior history from accepted closes, and the opt-in identity changes. Air, sea, legacy and post-combat deferred arrivals remain outside this increment. Worker timing and military route UI forecasts are not changed.
 
 Validation: exact arithmetic checks for dry and river effort, zero history, overlapping individual/lagged floors, and dominant lagged pressure; extend the native two-civilization river fixture at mobility 100 and 8 to reconcile the actual demand calendar and completed cargo with the preceding history, commissioning and replay, including any carried return. CI pending. No merge.
+
+CI scope: focused kernel crossing, temporal movement, native combat and cargo contracts. Viewer and depth diagnostics are unchanged; replay is exercised by the native crossing fixture.
