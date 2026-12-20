@@ -81,7 +81,11 @@ internal sealed class SuefMilitarySupplyPolicy
     // Requested cargo workload, not actual receipts or monetary charges.
     internal sealed record LastLegClaim(SuefMilitaryUnitDemand Need,uint Hops,bool Air,Launch? Port=null,SeaPath? Path=null)
     {
+        // Legacy unit-cargo diagnostic; retained for historical callers.
+        // New physical consumers must use the accepted cargo conversion.
         internal UInt128 CargoHopMicro=>(UInt128)Need.DemandMicro*Hops;
+        internal UInt128 RequestedCargoHopMicro(FoundationCommodityCargoConversionPolicy cargo)
+            =>(UInt128)cargo.CargoMicro(Need.Item,Need.DemandMicro)*Hops;
     }
 
     internal static IReadOnlyList<LastLegClaim> RequestedLastLeg(
