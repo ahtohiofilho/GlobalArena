@@ -51,13 +51,24 @@ internal sealed class SuefVisibilitySnapshot
                 visible.Add(Tile(neighbor.Value));
         }
         var submergedSight=state.Civilizations.Civilizations.ToDictionary(c=>c,_=>new HashSet<PhysicalTacticalTileId>());
-        var military=state.Warfare.Units.Where(u=>u.IsActiveSuefUnit && u.TacticalTile.HasValue).ToLookup(u=>u.TacticalTile!.Value);
+        var military=state.Warfare.Units.Where(u=>u.IsActiveSuefUnit&&u.Position.HasValue).ToArray();
+        var footprints=new Dictionary<SuefMilitaryPosition,IReadOnlyList<PhysicalTacticalTileId>>();
+        IReadOnlyList<PhysicalTacticalTileId> Footprint(SuefMilitaryPosition p)
+        {
+            if(!footprints.TryGetValue(p,out var cells))
+                footprints.Add(p,cells=SuefMilitaryDetection.Footprint(topology,p));
+            return cells;
+        }
+        var byFootprint=military.SelectMany(u=>Footprint(u.Position!.Value).Select(t=>(Tile:t,Unit:u)))
+            .ToLookup(r=>r.Tile,r=>r.Unit);
         if(detection is not null)
-            foreach(var group in military)
+            foreach(var group in military.GroupBy(u=>u.Position!.Value))
             {
-                var node=group.Key;
-                var ring=topology.Cells[checked((int)node.FineStrategicCellId.Value-1)].AdjacentCellIds
-                    .Select(n=>Tile(n.Value)).Append(node).ToArray();
+                // A river unit observes both incident banks and their
+                // existing one-ring; it occupies neither bank.
+                var ring=Footprint(group.Key).SelectMany(node=>
+                    topology.Cells[checked((int)node.FineStrategicCellId.Value-1)].AdjacentCellIds
+                        .Select(n=>Tile(n.Value)).Append(node)).Distinct().ToArray();
                 foreach(var unit in group)
                 {
                     units[unit.Owner].UnionWith(ring);
@@ -98,6 +109,6 @@ internal sealed class SuefVisibilitySnapshot
                 .Concat(state.SuefExploration.MilitaryObservations.Where(o=>o.Owner==p.Key).SelectMany(o=>o.KnownTiles))),
             Ordered(p.Value),Ordered(trade[p.Key]),Ordered(p.Value.Concat(trade[p.Key])))
             {DetectedMilitary=detection is null?Array.Empty<SuefDetectedMilitaryUnit>():
-                SuefMilitaryDetection.Read(p.Key,p.Value,submergedSight[p.Key],military)}));
+                SuefMilitaryDetection.ReadPositions(p.Key,p.Value,submergedSight[p.Key],byFootprint,Footprint)}));
     }
 }

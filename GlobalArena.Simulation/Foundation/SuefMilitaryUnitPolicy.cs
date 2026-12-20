@@ -208,7 +208,8 @@ internal sealed class SuefMilitaryUnitPolicy
     }
 
     internal bool CanParticipateInCombat(MilitaryUnitRuntimeState unit)
-        =>unit.IsActiveSuefUnit && unit.TacticalTile.HasValue &&
+        =>unit.IsActiveSuefUnit && unit.Position is {IsValid:true} position &&
+            (!position.River.HasValue||unit.IsAtSea&&!unit.IsAir) &&
             ((!unit.IsAtSea && WarfareRuntimeState.IsGroundFamily(unit.Family)) ||
                 (SurfaceNavalEnabled && (unit.IsSurfaceWarship || unit.IsEmbarked || (SubmarineEnabled && unit.IsSubmerged))) ||
                 (AirEnabled && unit.IsAir));

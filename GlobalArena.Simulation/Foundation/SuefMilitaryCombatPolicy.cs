@@ -72,13 +72,13 @@ internal sealed class SuefMilitaryCombatPolicy
                 !active.TryGetValue(order.Defender,out var b) || a.Owner!=order.Owner ||
                 a.Owner==b.Owner || !(UseRuntimeDiplomacy?diplomacy!.GetRelation(a.Owner,b.Owner)==BaselineDiplomacyRelationKind.Enemy:
                     _hostile.Contains(Key(a.Owner,b.Owner))) ||
-                (a.TacticalTile==b.TacticalTile && !((catalogue?.AirEnabled==true && a.IsAir!=b.IsAir) ||
+                (a.Position==b.Position && !((catalogue?.AirEnabled==true && a.IsAir!=b.IsAir) ||
                     (catalogue?.SubmarineEnabled==true && a.IsAtSea && b.IsAtSea && a.IsSubmerged!=b.IsSubmerged))) || (catalogue?.SimultaneousCombat==true
                     ? busy.Contains(a.Id) || busy.Contains(b.Id) || !explicitAttackers.Add(a.Id)
                     : !busy.Add(a.Id) || !busy.Add(b.Id)) ||
                 !(catalogue?.GroundRangeEnabled==true
                     ? inRange?.Invoke(a,b)==true
-                    : knownAdjacent(a.Owner,a.TacticalTile!.Value,b.TacticalTile!.Value)) ||
+                    : a.TacticalTile is { } at && b.TacticalTile is { } bt && knownAdjacent(a.Owner,at,bt)) ||
                 catalogue?.CanEngage(a,b)==false)
                 throw new InvalidOperationException("Require own stationary active ground unit, authorized opponent and verified engagement range.");
         }

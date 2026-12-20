@@ -445,6 +445,17 @@ internal sealed class SuefBoundNaturalLogistics
         }
     }
 
+    internal bool KnownMilitaryWaterJoin(SuefRevealedTerritorySnapshot territory,
+        SuefMilitaryPosition from,SuefMilitaryPosition to,bool allowSame=false)
+    {
+        if(!from.IsValid||!to.IsValid||from.Parameters!=_geography.Surface.Source.World.PhysicalTopology.Parameters||
+            to.Parameters!=from.Parameters)return false;
+        FoundationAquaticLocation Water(SuefMilitaryPosition p)=>p.River is { } river
+            ?FoundationAquaticLocation.River(river.FineStrategicEdgeId)
+            :FoundationAquaticLocation.Sea(p.Tile!.Value.FineStrategicCellId);
+        return _admission.KnownMilitaryWaterJoin(territory,Water(from),Water(to),allowSame);
+    }
+
     // Bound river/sea leg quotation for the next canonical naval position
     // integration. Uses the catalogue payload and existing sea clock; no
     // second graph or user-selected resistance parameter.

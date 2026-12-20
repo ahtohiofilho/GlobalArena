@@ -48,6 +48,38 @@ public sealed class SuefSurfaceNavalCombatTests
     }
 
     [Fact]
+    public void RiverContactsShareNavalCombatBudgetWithoutOccupyingBanks()
+    {
+        SuefMilitaryPosition River(ulong id)=>SuefMilitaryPosition.AtRiver(
+            new PhysicalTacticalEdgeId(new GoldbergParameters(3,0),new StrategicEdgeId(id)));
+        var a=Unit(1,A,2,1,true).WithVerifiedPhysicalPosition(River(1),new StrategicCellId(1UL),
+            new SuefMilitaryEmbarkation(Tile(9),1000UL));
+        var b=Unit(2,B,2,2,true).WithVerifiedPhysicalPosition(River(2),new StrategicCellId(1UL),
+            new SuefMilitaryEmbarkation(Tile(9),1000UL));
+        var ground=Unit(3,B,1,1,false);
+        var policy=Policy();var diplomacy=BaselineDiplomacyRuntimeState.Empty.WithRelation(A,B,BaselineDiplomacyRelationKind.Enemy);
+        var units=new[]{a,b,ground};
+        Assert.True(policy.CanParticipateInCombat(a));Assert.True(policy.CanParticipateInCombat(b));
+        Assert.False(policy.CanEngage(a,ground));Assert.False(policy.CanEngage(ground,a));
+        bool Range(MilitaryUnitRuntimeState x,MilitaryUnitRuntimeState y)=>x.IsAtSea&&y.IsAtSea&&x.Position!=y.Position;
+        var order=new SuefMilitaryEngagementOrder(A,a.Id,b.Id);
+        policy.Combat!.Validate(units,new[]{order},Array.Empty<MilitaryUnitId>(),(_,_,_)=>false,diplomacy,policy,Range);
+        Assert.Throws<InvalidOperationException>(()=>policy.Combat!.Validate(units,new[]{order},
+            Array.Empty<MilitaryUnitId>(),(_,_,_)=>false,diplomacy,policy,(_,_)=>false));
+        var counter=new SuefMilitaryEngagementOrder(B,b.Id,a.Id);
+        var result=SuefSimultaneousCombat.Resolve(units,units,new[]{order},Array.Empty<SuefMilitaryMovementContact>(),
+            Array.Empty<MilitaryUnitId>(),policy,new[]{counter});
+        Assert.Equal(666_667UL,result[0].IntegrityMicro);Assert.Equal(666_667UL,result[1].IntegrityMicro);
+        Assert.Equal(a.Position,result[0].Position);Assert.Equal(b.Position,result[1].Position);
+        Assert.Null(result[0].TacticalTile);Assert.Null(result[1].TacticalTile);Assert.Same(ground,result[2]);
+        // Detached range fixture only; the native geography tests verify real joins.
+        var passenger=Unit(4,B,1,2,true).WithVerifiedPhysicalPosition(River(2),new StrategicCellId(1UL),
+            new SuefMilitaryEmbarkation(Tile(9),1000UL));
+        Assert.True(policy.CanParticipateInCombat(passenger));Assert.True(policy.CanEngage(a,passenger));
+        Assert.False(policy.CanEngage(passenger,a));
+    }
+
+    [Fact]
     public void HostileSeaContactBlocksMotionAndShipsExchangeDamageSimultaneously()
     {
         var a=Unit(1,A,2,1,true);var b=Unit(2,B,2,2,true);var units=new[]{a,b};
