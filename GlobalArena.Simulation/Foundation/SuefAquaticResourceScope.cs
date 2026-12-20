@@ -765,6 +765,19 @@ internal sealed class SuefAquaticResourceScope
             {
                 if(row.CargoMicro==0UL)continue;
                 var scope=_scopes[row.Owner];
+                if(row.AquaticRoute is { } route)
+                {
+                    if(row.Path is not null||!row.Unit.IsValid||row.GoodsMicro==0UL||
+                        row.RateHalfMicro!=route.TotalHalfMicro||
+                        row.BurdenScaled!=SuefMilitarySeaFreight.Burden(row.CargoMicro,row.RateHalfMicro))
+                        throw new InvalidOperationException("Invalid military aquatic receipt.");
+                    var traffic=opening.Sellers[row.Owner].Autonomy.AuditMilitaryAquaticSupply(
+                        row.Anchor,route,row.Item,row.CargoMicro);
+                    // Exactly the same transfer and half-reach resource
+                    // accumulator used by independently audited civilian cargo.
+                    scope.Accumulate(traffic,null,loads,observed);
+                    continue;
+                }
                 var path=row.Path??throw new InvalidOperationException("Missing verified sea path.");
                 var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,
                     row.Anchor.FineStrategicCellId.Value,path.Water[0].FineStrategicCellId.Value);
@@ -915,6 +928,65 @@ internal sealed class SuefAutonomyOpening
             if(winner.TotalHalfMicro!=total)throw new InvalidOperationException("Military supply route did not reconcile.");
         }
         return winner;
+    }
+
+    // Independently reconstruct the one-terminal witness from the exact
+    // frozen graph. This validates prices and resource incidence, not a
+    // new route search or operational permission. Blockade/optimality
+    // remain verified by the admission layer that produced the claim.
+    internal IReadOnlyList<FoundationMixedDirectedCargoLoad> AuditMilitaryAquaticSupply(
+        PhysicalTacticalTileId anchor,SuefMilitaryAquaticSupplyRoute route,CommodityId item,ulong cargo)
+    {
+        if(cargo==0UL||!anchor.IsValid||anchor.FineGoldbergParameters!=Graph.Identity.PhysicalParameters||
+            !route.Destination.IsValid||route.Destination.Parameters!=anchor.FineGoldbergParameters||
+            route.Origin.Land!=anchor.FineStrategicCellId||
+            !Scope.OwnActivatedSupplyPort(route.Origin)||!_ports.TryGetValue(route.Origin,out var departure)||
+            departure!=route.Departure||departure.SellerTariffHalfMicro!=0UL||
+            OriginCapability(route.Origin)!=route.CapabilityMicro)
+            throw new InvalidOperationException("Foreign or invalid military supply terminal.");
+        var land=FoundationMixedLocation.Ground(route.Origin.Land);
+        var at=FoundationMixedLocation.Water(route.Origin.Water);
+        ulong Directed(FoundationSpillMixedLink link,FoundationMixedLocation from,FoundationMixedLocation to)
+            =>link.A==from&&link.B==to?link.AtoBHalfMicro:
+                link.B==from&&link.A==to?link.BtoAHalfMicro:
+                throw new InvalidOperationException("Disconnected military supply quote.");
+        ulong departureCost=Directed(departure,land,at);
+        var rows=new List<FoundationMixedDirectedCargoLoad>{new(land,at,
+            FoundationMixedFreightLinkKind.PortAccess,item,cargo)};
+        bool MilitaryWater(FoundationMixedLocation location)=>location.Kind switch
+        {
+            FoundationMixedLocationKind.SeaTile=>Scope.IsMilitaryWater(FoundationAquaticLocation.Sea(new StrategicCellId(location.Ordinal))),
+            FoundationMixedLocationKind.RiverEdge=>Scope.IsMilitaryWater(FoundationAquaticLocation.River(new StrategicEdgeId(location.Ordinal))),
+            _=>false
+        };
+        if(!MilitaryWater(at))throw new InvalidOperationException("Invalid supply water origin.");
+        var visited=new HashSet<FoundationMixedLocation>{at};
+        ulong distance=0UL,riverCost=0UL,seaMemory=0UL;
+        foreach(var link in route.AquaticWitness)
+        {
+            if(link.Kind!=FoundationMixedFreightLinkKind.Aquatic||link.SellerTariffHalfMicro!=0UL||
+                (link.A!=at&&link.B!=at))
+                throw new InvalidOperationException("Invalid military aquatic traversal.");
+            var next=link.A==at?link.B:link.A;
+            if(Graph.LinkBetween(at,next)!=link||!MilitaryWater(next)||!visited.Add(next))
+                throw new InvalidOperationException("Unquoted or repeated military aquatic traversal.");
+            ulong d=(at.Kind==FoundationMixedLocationKind.SeaTile?1UL:0UL)+
+                (next.Kind==FoundationMixedLocationKind.SeaTile?1UL:0UL);
+            ulong additive=checked(Directed(link,at,next)-d*SeaReference);
+            ulong memory=d==2UL?additive:link.MouthSeaConsolidationHalfMicro;
+            riverCost=checked(riverCost+additive-memory);
+            seaMemory=checked(seaMemory+memory);
+            distance=checked(distance+d);
+            rows.Add(new(at,next,FoundationMixedFreightLinkKind.Aquatic,item,cargo));
+            at=next;
+        }
+        var target=route.Destination.River is { } river?FoundationAquaticLocation.River(river.FineStrategicEdgeId):
+            FoundationAquaticLocation.Sea(route.Destination.Tile!.Value.FineStrategicCellId);
+        if(at!=FoundationMixedLocation.Water(target)||route.DepartureHalfMicro!=departureCost||
+            route.SeaDistanceHalfEdges!=distance||route.SeaPhysicalHalfMicro!=SeaQuote(distance,route.CapabilityMicro)||
+            route.RiverPhysicalHalfMicro!=riverCost||route.SeaConsolidationHalfMicro!=seaMemory)
+            throw new InvalidOperationException("Military aquatic receipt price or destination mismatch.");
+        return rows.AsReadOnly();
     }
 
     internal FoundationDirectAutonomySearchResult? FindRoute(StrategicCellId origin,StrategicCellId destination) =>
