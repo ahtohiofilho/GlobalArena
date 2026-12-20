@@ -7,12 +7,14 @@ namespace GlobalArena.Tests;
 public sealed class SuefCivilPhysicalMovementTests
 {
     [Theory]
-    [InlineData(5U)]
-    [InlineData(1U)]
-    public void WorkerUsesSharedPhysicalEffortAndKeepsOriginalDurationAcrossTurns(uint speed)
+    [InlineData(5U,false)]
+    [InlineData(1U,false)]
+    [InlineData(1U,true)]
+    public void WorkerUsesSharedPhysicalEffortAndKeepsOriginalDurationAcrossTurns(uint speed,bool flowDependent)
     {
         var candidate=SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,7,continuousGeography:true,
-            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroRelief);
+            geographyComparison:flowDependent?SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers:SuefHistoricalTerrainAudit.Mode.DenseMicroRelief,
+            differentiatedCargo:flowDependent);
         var config=candidate with {Rules=candidate.Rules with {Time=candidate.Rules.Time with {EffortUnitsPerTurn=speed}}};
         var game=config.Start();
         var session=game.Session;
@@ -20,6 +22,7 @@ public sealed class SuefCivilPhysicalMovementTests
         var provider=session.CurrentProvider;
         var time=config.Rules.Time;
         Assert.True(time.PhysicalGroundEffort);
+        Assert.Equal(flowDependent,provider.Policy.FlowDependentCrossingEffort);
         var worker=session.Current.Workers.Workers.OrderBy(w=>w.Id.Value)
             .First(w=>session.KnownGroundCrossings(w.Owner).Any(c=>c.A==w.TacticalTileId||c.B==w.TacticalTileId));
         var at=worker.TacticalTileId!.Value;
@@ -75,6 +78,6 @@ public sealed class SuefCivilPhysicalMovementTests
         }
         Assert.Equal((int)((expected+999_999UL)/1_000_000UL),turns);
         if(speed==1U)Assert.True(turns>1);
-        Console.WriteLine(FormattableString.Invariant($"GA_CIVGEO01 speed={speed} effort={effort} duration={expected} turns={turns}"));
+        Console.WriteLine(FormattableString.Invariant($"GA_CIVGEO01 flow_dependent={flowDependent} speed={speed} effort={effort} duration={expected} turns={turns}"));
     }
 }
