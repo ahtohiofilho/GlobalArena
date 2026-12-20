@@ -123,6 +123,38 @@ public sealed class SuefTemporalGroundMovementTests
     }
 
     [Fact]
+    public void CoastalCarrySharesClockWithGroundAndDoesNotCreateAmphibiousVictory()
+    {
+        var passenger=Unit(1,A,1);
+        var worker=Unit(2,A,4);
+        var shore=passenger.WithVerifiedPosition(Tile(2),passenger.StrategicCellId,new SuefMilitaryEmbarkation(Tile(1),1000UL));
+        var launch=Leg(passenger,1,2,1_300_000UL) with {CoastalArrival=shore};
+        var move=Leg(worker,4,5,200_000UL);
+        var first=SuefTemporalGroundMovement.Resolve(new[]{passenger,worker},new[]{launch,move},3,Enemies,
+            fixedDomains:true,carryGround:true);
+        Assert.Equal(move,Assert.Single(Assert.Single(first.Arrivals).Legs));
+        var pending=first.Pending[passenger.Id];
+        Assert.Equal(new SuefMilitaryPendingGroundTravel(Tile(2),1_300_000UL,300_000UL),pending);
+        var carried=passenger.WithVerifiedPendingGroundTravel(pending);
+        var second=SuefTemporalGroundMovement.Resolve(new[]{carried,worker},
+            new[]{launch with {DurationMicro=pending.RemainingMicro}},3,Enemies,fixedDomains:true,carryGround:true);
+        Assert.Equal(300_000UL,Assert.Single(second.Arrivals).AtMicro);
+        Assert.Empty(second.Pending);
+        var land=Leg(shore,2,3,1_200_000UL) with {CoastalArrival=shore.WithVerifiedPosition(Tile(3),shore.StrategicCellId)};
+        var landing=SuefTemporalGroundMovement.Resolve(new[]{shore},new[]{land},3,Enemies,fixedDomains:true,carryGround:true);
+        var atSea=shore.WithVerifiedPendingGroundTravel(landing.Pending[shore.Id]);
+        Assert.True(atSea.IsEmbarked);
+        Assert.Equal(Tile(2),atSea.TacticalTile!.Value);
+        var blocker=Unit(3,B,3);
+        var opposed=SuefTemporalGroundMovement.Resolve(new[]{atSea,blocker},
+            new[]{land with {DurationMicro=200_000UL}},3,Enemies,fixedDomains:true,carryGround:true);
+        Assert.Empty(opposed.Arrivals);
+        Assert.Empty(opposed.Contacts);
+        Assert.Empty(opposed.ContestedArrivals);
+        Assert.Empty(opposed.Pending);
+    }
+
+    [Fact]
     public void LongFlightInterruptedByReverseContactDoesNotCarryOrClaimArrival()
     {
         var a=Unit(1,A,1);var b=Unit(2,B,2);

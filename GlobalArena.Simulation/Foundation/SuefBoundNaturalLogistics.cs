@@ -445,6 +445,21 @@ internal sealed class SuefBoundNaturalLogistics
         }
     }
 
+    // The same physical access profile is used at departure and at the
+    // closing shared observation, with each phase's actual surviving stock.
+    internal FoundationLogisticsResourceProfile MilitaryCoastalProfile(FoundationAquaticBankAccess access,
+        IReadOnlyDictionary<PhysicalTacticalEdgeId,ulong> capitalByEdge)
+    {
+        var edge=_admission.CoastalInventoryEdge(access)??throw new InvalidOperationException("Military access requires a real coast.");
+        var row=_naturalRows[edge];
+        ulong capital=capitalByEdge.GetValueOrDefault(edge);
+        ulong construction=row.NaturalConstructionCostMoneyMicro!.Value;
+        ulong free=checked(2UL*FoundationInfrastructureCapitalResponse.ProjectUnitCost(
+            row.FreePhysicalCostMicroPerWholeCargoUnit,capital,construction));
+        return new(new(FoundationLogisticsResourceKind.MaritimeAccess,access.Land.Value,access.Water.Ordinal),
+            free,free,row.CargoMicroAtReferenceLoad,_policy.Sensitivity.PortMicro,capital,construction);
+    }
+
     internal Opening Capture(Session session,WorldState? beginning=null,SuefFirstEconomicPublication? previous=null,
         IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null,
         IReadOnlyList<SuefMilitaryCoastalTraversal>? coastalTraversals=null)
@@ -601,17 +616,9 @@ internal sealed class SuefBoundNaturalLogistics
         {
             if(!_policy.RiverLoadCongestion||coastalTraversals.Any(t=>!roster.Contains(t.Owner)||!t.Unit.IsValid||t.CargoMicro==0UL))
                 throw new InvalidOperationException("Invalid verified military coastal traversal.");
+            var capitalByEdge=active.ToDictionary(p=>p.Key,p=>p.Value.Money);
             foreach(var access in coastalTraversals.Select(t=>t.Access).Distinct().OrderBy(a=>a.Land.Value).ThenBy(a=>a.Water.Ordinal))
-            {
-                var edge=_admission.CoastalInventoryEdge(access)??throw new InvalidOperationException("Military access requires a real coast.");
-                var row=_naturalRows[edge];
-                ulong capital=active.TryGetValue(edge,out var built)?built.Money:0UL;
-                ulong construction=row.NaturalConstructionCostMoneyMicro!.Value;
-                ulong free=checked(2UL*FoundationInfrastructureCapitalResponse.ProjectUnitCost(
-                    row.FreePhysicalCostMicroPerWholeCargoUnit,capital,construction));
-                extraCoast.Add(new(new(FoundationLogisticsResourceKind.MaritimeAccess,access.Land.Value,access.Water.Ordinal),
-                    free,free,row.CargoMicroAtReferenceLoad,_policy.Sensitivity.PortMicro,capital,construction));
-            }
+                extraCoast.Add(MilitaryCoastalProfile(access,capitalByEdge));
         }
         return new(new CanonicalWorldStateHasher().Compute(state),land,aquatic,_policy.Sensitivity.GroundMicro,extra,extraCoast);
     }

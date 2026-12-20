@@ -38,7 +38,7 @@ public sealed class MilitaryUnitRuntimeState
     internal MilitaryUnitRuntimeState WithVerifiedPendingGroundTravel(SuefMilitaryPendingGroundTravel? pending)
     {
         if(pending==PendingGroundTravel)return this;
-        if(!IsActiveSuefUnit||IsAtSea||IsAir||!WarfareRuntimeState.IsGroundFamily(Family)||
+        if(!IsActiveSuefUnit||IsAir||!WarfareRuntimeState.IsGroundFamily(Family)||
             (pending is not null && (!pending.Target.IsValid||pending.Target==TacticalTile||
                 pending.Target.FineGoldbergParameters!=TacticalTile!.Value.FineGoldbergParameters||
                 pending.RemainingMicro==0UL||pending.RemainingMicro>=pending.OriginalDurationMicro)))

@@ -1580,7 +1580,7 @@ public sealed partial class WorldState
                     !wait.Launch.Port.IsValid || wait.Launch.Port.FineGoldbergParameters!=t.FineGoldbergParameters ||
                     wait.Launch.Port.FineStrategicCellId.Value>t.FineGoldbergParameters.StrategicCellCount ||
                     wait.Launch.Port==wait.Water || wait.Launch.LaunchCapitalMicro==0UL || wait.Launch.Submerged)) ||
-                (u.PendingGroundTravel is { } travel && (!u.IsActiveSuefUnit||u.IsAtSea||u.IsAir||!WarfareRuntimeState.IsGroundFamily(f)||
+                (u.PendingGroundTravel is { } travel && (!u.IsActiveSuefUnit||u.IsAir||!WarfareRuntimeState.IsGroundFamily(f)||
                     !travel.Target.IsValid||travel.Target==t||travel.Target.FineGoldbergParameters!=t.FineGoldbergParameters||
                     travel.Target.FineStrategicCellId.Value>t.FineGoldbergParameters.StrategicCellCount||
                     travel.RemainingMicro==0UL||travel.RemainingMicro>=travel.OriginalDurationMicro)) ||
