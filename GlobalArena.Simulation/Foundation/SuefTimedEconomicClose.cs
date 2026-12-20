@@ -245,7 +245,7 @@ internal sealed class SuefTimedEconomicClose
             manualCommands.Length==0 && automaticCommands.Length==0 && orders.Length==0 &&
             assignments.Length==0 && changes.Length==0 && productive.Length==0 &&
             productiveWork.Length==0 && beginning.EdgeTravels.Pending.Count==0 ? previous:null;
-        var physical=SuefPhysicalCalendar.Evaluate(session,manualCommands.Concat(automaticCommands),time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation,reassessActive,affected.ToHashSet(),marketSignals,nutritionPrior,previous?.Witness.Electrical?.Installation,energyFunding,energyWork,factoryFunding,factoryWork,purchases,unitMoves,diplomacy,previous?.Economic.History);
+        var physical=SuefPhysicalCalendar.Evaluate(session,manualCommands.Concat(automaticCommands),time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation,reassessActive,affected.ToHashSet(),marketSignals,nutritionPrior,previous?.Witness.Electrical?.Installation,energyFunding,energyWork,factoryFunding,factoryWork,purchases,unitMoves,diplomacy,previous?.Economic.History,policy,previous);
         var growthReservations=Array.Empty<SuefGrowthPurchaseReservation>();
         if(effectiveProvider.PurchasedGrowth is { } growthPrice)
         {
