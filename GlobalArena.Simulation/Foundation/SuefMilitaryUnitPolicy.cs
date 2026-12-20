@@ -320,7 +320,7 @@ internal sealed class SuefMilitaryUnitPolicy
             return MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider,groundTraversals);
         if(MultiStepGround && multi)
             return TemporalGroundContacts?MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider,groundTraversals):
-                MoveUnopposedGroundItinerary(fork,opening,orders,provider);
+                MoveUnopposedGroundItinerary(fork,opening,orders,provider,groundTraversals);
         if(orders.Select(o=>o.Unit).Distinct().Count()!=orders.Count ||
             (!SimultaneousGroundMovement && GroundCapacity==1 && orders.Select(o=>o.Target).Distinct().Count()!=orders.Count))
             throw new ArgumentException("Require one move per unit and distinct targets.");
@@ -556,7 +556,7 @@ internal sealed class SuefMilitaryUnitPolicy
     // the existing private turn fork; the accepted opening is never edited.
     // The future contact scheduler will replace this conservative admission.
     private IReadOnlyList<SuefMilitaryUnitDemand> MoveUnopposedGroundItinerary(Session fork,WorldState opening,
-        IReadOnlyList<SuefMilitaryMoveOrder> orders,SuefBoundNaturalLogistics? provider)
+        IReadOnlyList<SuefMilitaryMoveOrder> orders,SuefBoundNaturalLogistics? provider,List<SuefMilitaryGroundTraversal>? groundTraversals)
     {
         if(orders.Select(o=>o.Unit).Distinct().Count()!=1)
             throw new InvalidOperationException("Interacting multi-unit itineraries await temporal contact resolution.");
@@ -586,6 +586,7 @@ internal sealed class SuefMilitaryUnitPolicy
                 throw new InvalidOperationException("Military itinerary exceeds the turn; partial crossings are not yet admitted.");
             elapsed+=duration;
             fork.PublishVerifiedMilitaryMoves(new[]{step.Moved},GroundCapacity);
+            groundTraversals?.Add(new(unit.Id,unit.Owner,edge,TransportLoadFor(unit)));
             unit=step.Moved;
             arrivals.Add(new(TimedPosition(unit),duration));
         }
