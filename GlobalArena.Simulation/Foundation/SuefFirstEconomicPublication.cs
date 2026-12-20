@@ -315,7 +315,11 @@ internal sealed class SuefFirstEconomicPublication
         {
             SuefMilitaryUnitPolicy.WriteOrders(writer,witness.MilitaryPurchases);
             if(effectiveProvider.MilitaryUnits.GroundEffortUnitsPerTurn.HasValue)
-                SuefMilitaryUnitPolicy.WriteMoves(writer,witness.MilitaryMoves);
+            {
+                bool qualifiedMoves=witness.MilitaryMoves.Any(o=>o.IsQualified);
+                if(qualifiedMoves)writer.Write("GA-SUEF-QUALIFIED-MILITARY-MOVES-V1");
+                SuefMilitaryUnitPolicy.WriteMoves(writer,witness.MilitaryMoves,qualifiedMoves);
+            }
             if(effectiveProvider.MilitaryUnits.Combat is not null)
                 SuefMilitaryCombatPolicy.WriteOrders(writer,witness.MilitaryEngagements);
             if(effectiveProvider.MilitaryUnits.Combat?.UseRuntimeDiplomacy==true)
