@@ -422,8 +422,8 @@ public sealed class SuefCanonicalRiverTests
 
         // Native local air range includes the actual endpoint incidence,
         // never an invented unit position in a bank tile.
-        var reachEdge=topology.Edges[I(pair.A.Ordinal)];
-        var airCells=reachEdge.IncidentCellIds.Concat(reachEdge.IncidentVertexIds
+        var airReachEdge=topology.Edges[I(pair.A.Ordinal)];
+        var airCells=airReachEdge.IncidentCellIds.Concat(airReachEdge.IncidentVertexIds
             .SelectMany(v=>topology.Vertices[I(v.Value)].IncidentCellIds)).Distinct().ToHashSet();
         var farCell=topology.Cells.First(c=>!airCells.Contains(c.Id)).Id;
         var farAir=new PhysicalTacticalTileId(topology.Parameters,farCell);
