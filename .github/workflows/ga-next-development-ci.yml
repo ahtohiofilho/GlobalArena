@@ -298,8 +298,11 @@ jobs:
                   raise SystemExit('GEO-CLEANUP-01 expected two sampled construction rows')
               for row in sorted(civil_physical):
                   print(row)
-              if 'SuefCivilPhysicalMovementTests' in selected and len(civil_physical) != 2:
-                  raise SystemExit('CIV-GEO-01 expected two physical worker timing rows')
+              if 'SuefCivilPhysicalMovementTests' in selected:
+                  legacy = [row for row in civil_physical if 'flow_dependent=False ' in row]
+                  physical = [row for row in civil_physical if 'flow_dependent=True ' in row]
+                  if len(civil_physical) != 3 or len(legacy) != 2 or len(physical) != 1:
+                      raise SystemExit('CIV-GEO-01 expected two legacy and one flow-dependent physical worker timing rows')
               for row in sorted(military_cover):
                   print(row)
               if 'SuefMilitaryPhysicalCoverTests' in selected and len(military_cover) != 2:
