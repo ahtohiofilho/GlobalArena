@@ -162,10 +162,18 @@ internal sealed class SuefTimedEconomicClose
                 }
                 if(a.Position?.River.HasValue==true||b.Position?.River.HasValue==true)
                 {
-                    // Preserve existing naval/land separation and the
-                    // one-join naval range. Air-to-river range is not
-                    // inferred from an arbitrary bank tile.
-                    return catalogue?.SurfaceNavalEnabled==true&&a.IsAtSea&&b.IsAtSea&&
+                    if(catalogue?.SurfaceNavalEnabled!=true||catalogue.ProfileFor(a)!.Range==0U)
+                        return false;
+                    if(a.IsAir||b.IsAir)
+                    {
+                        var aircraft=a.IsAir?a:b;
+                        var vessel=a.IsAir?b:a;
+                        return catalogue.AirEnabled&&vessel.IsAtSea&&
+                            aircraft.Position?.Tile is { } airTile&&vessel.Position?.River is { } riverEdge&&
+                            provider.KnownMilitaryAirRiverRange(session.Knowledge(a.Owner),airTile,riverEdge);
+                    }
+                    // Preserve the naval/land separation and one-join range.
+                    return a.IsAtSea&&b.IsAtSea&&
                         !a.IsAir&&!b.IsAir&&catalogue.ProfileFor(a)!.Range>0U&&
                         provider.KnownMilitaryWaterJoin(session.Knowledge(a.Owner),a.Position!.Value,b.Position!.Value,
                             catalogue.SubmarineEnabled&&a.IsSubmerged!=b.IsSubmerged);

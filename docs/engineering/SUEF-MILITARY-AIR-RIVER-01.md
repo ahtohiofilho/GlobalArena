@@ -1,0 +1,9 @@
+# MILITARY-AIR-RIVER-01 — Local air/river combat range
+
+Base #1588 exact head 4d61453a949ca54cdde603a581f54164ecffee73: 28/28 focused tests passed; all four CI workflows green (three expensive scopes skipped). Both native river fixtures confirmed real two-bank visibility and known joins.
+
+Extend the existing local air engagement range to an actual longitudinal river position. An aircraft may be located over a cell incident to the reach itself or either of its endpoints. This is a fixed topological incidence convention for the existing local range, not a new distance coefficient, a new weapon capability, or bank occupation. It deliberately avoids expanding the range through a further one-ring around an arbitrary bank. Require the known aircraft tile and full known canonical navigable river geometry, the attacker's current detection and nonzero range, enabled domains and the existing target masks. The same geometry is checked from each owner's knowledge for retaliation. The existing simultaneous damage budget is unchanged.
+
+Fighter can engage surface warships and transports; escort can return fire under the existing target mask. Surface warship without anti-air permission cannot; unarmed passenger and reconnaissance cannot attack; current submerged/air exclusion remains. Land/naval rules are not changed.
+
+Two native geography fixtures verify actual endpoint incidence, unknown or incomplete geography, a distant known tile, foreign resolution and noncanonical reaches. Detached actual catalogue tests verify fighter/escort simultaneous combat and the unchanged domain masks, preserving exact river identity. No changes to authoritative publication, movement commands, save format, or renderer. WorldState still rejects river positions. Next migrate persistence and cartographic position consumers, then verified riverbank transfer and longitudinal movement. CI pending; no merge.

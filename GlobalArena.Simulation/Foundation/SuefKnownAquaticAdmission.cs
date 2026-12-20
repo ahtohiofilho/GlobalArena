@@ -118,6 +118,28 @@ public sealed class SuefKnownAquaticAdmission
             (from==to?allowSame:WaterFreight.QuoteWaterLink(from,to) is not null);
     }
 
+    // Local air/water engagement uses the actual river edge footprint:
+    // cells incident to the edge or either endpoint. No extra ring
+    // around a selected bank and no change to movement or occupancy.
+    internal bool KnownMilitaryAirRiverRange(SuefRevealedTerritorySnapshot territory,
+        PhysicalTacticalTileId air,PhysicalTacticalEdgeId river)
+    {
+        ArgumentNullException.ThrowIfNull(territory);
+        if(!territory.BelongsTo(_surface))
+            throw new ArgumentException("Territory belongs to another physical surface.",nameof(territory));
+        if(!air.IsValid||!river.IsValid||air.FineGoldbergParameters!=_topology.Parameters||
+            river.FineGoldbergParameters!=_topology.Parameters||
+            air.FineStrategicCellId.Value>(ulong)_topology.Cells.Count||
+            river.FineStrategicEdgeId.Value>(ulong)_topology.Edges.Count)return false;
+        var known=territory.KnownTiles.Select(t=>t.FineStrategicCellId).ToHashSet();
+        var water=FoundationAquaticLocation.River(river.FineStrategicEdgeId);
+        if(!known.Contains(air.FineStrategicCellId)||!KnownMilitaryWater(water,known))return false;
+        var edge=_topology.Edges[checked((int)river.FineStrategicEdgeId.Value-1)];
+        return edge.IncidentCellIds.Contains(air.FineStrategicCellId)||
+            edge.IncidentVertexIds.Any(v=>_topology.Vertices[checked((int)v.Value-1)]
+                .IncidentCellIds.Contains(air.FineStrategicCellId));
+    }
+
     internal SuefNauticalLeg? QuoteKnownNauticalLeg(SuefRevealedTerritorySnapshot territory,
         FoundationAquaticLocation from,FoundationAquaticLocation to,ulong cargo,long referenceFlow,
         ulong referenceCargo,uint sensitivity,ulong stillWaterDurationMicro,
