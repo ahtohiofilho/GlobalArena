@@ -89,8 +89,10 @@ public sealed class SuefKnownAquaticAdmission
         return Array.AsReadOnly(result.OrderBy(p=>p.Land.Value).ThenBy(p=>p.Water.Ordinal).ToArray());
     }
 
-    private bool KnownRiverGeometry(StrategicEdge edge,IReadOnlySet<StrategicCellId> known)
-        =>edge.IncidentCellIds.All(c=>known.Contains(c)&&_surface.SurfaceAt(c)==FoundationFineSurfaceKind.Land)&&
+    private bool KnownRiverGeometry(StrategicEdge edge,IReadOnlySet<StrategicCellId> known,
+        IReadOnlySet<StrategicCellId>? knownLand=null)
+        =>edge.IncidentCellIds.All(c=>knownLand is null
+            ?known.Contains(c)&&_surface.SurfaceAt(c)==FoundationFineSurfaceKind.Land:knownLand.Contains(c))&&
             edge.IncidentVertexIds.All(v=>_topology.Vertices[checked((int)v.Value-1)].IncidentCellIds.All(known.Contains));
 
     // Query two local positions without capturing every known water link or
@@ -145,7 +147,7 @@ public sealed class SuefKnownAquaticAdmission
         foreach(var id in landIds.SelectMany(c=>Cell(c).IncidentEdgeIds).Distinct())
         {
             var edge=Edge(id);
-            if(!KnownRiverGeometry(edge,known))continue;
+            if(!KnownRiverGeometry(edge,known,landIds))continue;
             if(WaterFreight.QuoteReach(id).HasValue)
                 wet.Add(FoundationAquaticLocation.River(id));
         }
