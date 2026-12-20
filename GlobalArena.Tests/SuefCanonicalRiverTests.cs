@@ -1,3 +1,4 @@
+using GlobalArena.Runtime;
 using GlobalArena.Simulation.Foundation;
 using GlobalArena.World;
 
@@ -56,6 +57,51 @@ public sealed class SuefCanonicalRiverTests
         Assert.All(geography.NaturalEnergy.Rivers,r=>Assert.True(surface.HasGameplayRiver(r.Edge)));
         var admitted=surface.GameplayRivers.First(r=>freight.QuoteReach(r.Residual.Edge).HasValue);
         Assert.True(surface.HasGameplayRiver(admitted.Residual.Edge));
+
+        // The individual nautical burden and the commercial resource use
+        // precisely the same canonical water reach, directional rate and
+        // flow-derived capacity, without a hard maximum ship load.
+        var logistics=config.Rules.Logistics;
+        Assert.All(noncanonical,r=>Assert.Null(freight.QuoteNauticalReach(r.Residual.Edge,
+            logistics.RiverReferenceFlow,logistics.RiverReferenceCargo)));
+        var nautical=freight.QuoteNauticalReach(admitted.Residual.Edge,
+            logistics.RiverReferenceFlow,logistics.RiverReferenceCargo)!;
+        Assert.Equal(admitted.Residual.FlowRaw,nautical.FlowRaw);
+        Assert.Equal(admitted.Residual.From,nautical.From);
+        Assert.Equal(admitted.Residual.To,nautical.To);
+        Assert.Equal(freight.QuoteReach(admitted.Residual.Edge)!.Value,nautical.FreeRate);
+        Assert.Equal(FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(admitted.Residual.FlowRaw,
+            logistics.RiverReferenceFlow,logistics.RiverReferenceCargo),nautical.ReferenceCargoMicro);
+        const uint sensitivity=50_000U;
+        var light=nautical.RateForLoad(nautical.ReferenceCargoMicro,sensitivity);
+        var heavy=nautical.RateForLoad(checked(2UL*nautical.ReferenceCargoMicro),sensitivity);
+        Assert.True(heavy.DownstreamUnitCostMicro>light.DownstreamUnitCostMicro);
+        Assert.True(heavy.UpstreamUnitCostMicro>light.UpstreamUnitCostMicro);
+        Assert.True(heavy.UpstreamUnitCostMicro>=heavy.DownstreamUnitCostMicro);
+        Assert.Equal(nautical.FreeRate,nautical.RateForLoad(nautical.ReferenceCargoMicro,0U));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>nautical.RateForLoad(0UL,sensitivity));
+        var riverIds=surface.GameplayRivers.Select(r=>r.Residual.Edge).ToHashSet();
+        var pair=(from river in surface.GameplayRivers
+            from endpoint in topology.Edges[I(river.Residual.Edge.Value)].IncidentVertexIds
+            from neighbor in topology.Vertices[I(endpoint.Value)].IncidentEdgeIds
+            where neighbor!=river.Residual.Edge && riverIds.Contains(neighbor)
+            let first=FoundationAquaticLocation.River(river.Residual.Edge)
+            let second=FoundationAquaticLocation.River(neighbor)
+            where freight.QuoteWaterLink(first,second) is not null
+            select new SuefAdmittedWaterLink(first,second)).First();
+        var seller=new CivilizationId(1UL);
+        var scope=new SuefAquaticResourceScope(freight,Array.Empty<FoundationAquaticPortQuote>(),new[]{pair},
+            logistics.Sensitivity,logistics.RiverReferenceFlow,logistics.RiverReferenceCargo,logistics.SeaLearningCargo,seller:seller);
+        var shared=new SuefAquaticResourceScope.Shared(new Dictionary<CivilizationId,SuefAquaticResourceScope>{{seller,scope}});
+        var halves=freight.ObserveJoin(pair.A,pair.B)!.RiverHalves;
+        Assert.Equal(2,halves.Count);
+        foreach(var half in halves)
+        {
+            var reach=freight.QuoteNauticalReach(half.Edge,logistics.RiverReferenceFlow,logistics.RiverReferenceCargo)!;
+            var profile=reach.Profile(half,logistics.Sensitivity.RiverMicro);
+            Assert.Equal(profile,Assert.Single(shared.ReadProfiles(),p=>p.Resource==profile.Resource));
+        }
+        Console.WriteLine($"GA_NAUTICAL_REACH seed={seed} flow={nautical.FlowRaw} capacity={nautical.ReferenceCargoMicro} light_down={light.DownstreamUnitCostMicro} heavy_down={heavy.DownstreamUnitCostMicro} heavy_up={heavy.UpstreamUnitCostMicro}");
         Console.WriteLine(FormattableString.Invariant($"GA_RIVERCANON seed={seed} physical_positive={old.GameplayRivers.Count} canonical={surface.GameplayRivers.Count} excluded={noncanonical.Length} hydro_sites={geography.NaturalEnergy.Rivers.Count} runoff={source.TotalLiquidRunoffRaw}"));
     }
 }

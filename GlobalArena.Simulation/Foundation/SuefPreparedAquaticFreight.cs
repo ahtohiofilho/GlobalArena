@@ -2,11 +2,38 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
+// A finite river reference is a scale for transport work, not a maximum
+// admissible vessel size, depth measurement, or second navigation cutoff.
+// Both directional half-reaches share the same flow-derived capacity.
+internal sealed record SuefNauticalReach(StrategicEdgeId Edge,StrategicVertexId From,StrategicVertexId To,long FlowRaw,
+    ulong ReferenceCargoMicro,FoundationRiverDirectionalRate FreeRate)
+{
+    internal FoundationLogisticsResourceProfile Profile(FoundationRiverHalfReachKey half,uint sensitivity)
+    {
+        if(half.Edge!=Edge||(half.Endpoint!=From&&half.Endpoint!=To))
+            throw new ArgumentException("Require a half of the quoted reach.");
+        return new(new(FoundationLogisticsResourceKind.RiverHalfReach,Edge.Value,half.Endpoint.Value),
+            FreeRate.DownstreamUnitCostMicro,FreeRate.UpstreamUnitCostMicro,ReferenceCargoMicro,sensitivity);
+    }
+
+    // Individual transport work in the same relative cargo unit and
+    // existing quartic law. Not a second shared observation or allocation.
+    internal FoundationRiverDirectionalRate RateForLoad(ulong load,uint sensitivity)
+    {
+        if(load==0UL)throw new ArgumentOutOfRangeException(nameof(load));
+        return new(
+            FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(FreeRate.DownstreamUnitCostMicro,
+                load,ReferenceCargoMicro,sensitivity),
+            FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(FreeRate.UpstreamUnitCostMicro,
+                load,ReferenceCargoMicro,sensitivity));
+    }
+}
+
 /// <summary>Detached SUEF aquatic monetary witness provider. Reuses the
 /// native directed half-reach law and link contract without fabricating a
-/// signed FineFirst graph. Positive residual flow, not the visual mask,
-/// admits geometrically possible reaches; thermal availability and existing
-/// procedural excess determine the quote. No ship authorization or fog
+/// signed FineFirst graph. The gameplay river mask admits geometrically possible reaches;
+/// thermal availability and existing procedural excess determine the quote.
+/// Legacy preparations without a canonical mask retain their positive-flow domain. No ship authorization or fog
 /// policy, settled port stock, tariff, autonomy, or temporal close.</summary>
 public sealed class SuefPreparedAquaticFreight
 {
@@ -65,6 +92,18 @@ public sealed class SuefPreparedAquaticFreight
         var rate = FoundationRiverDirectionalFreightPreview.Quote(_seaRate, head);
         ulong extra = FoundationRiverDirectionalFreightPreview.ProceduralExcess(thermal, _seaRate);
         return new(checked(rate.DownstreamUnitCostMicro + extra), checked(rate.UpstreamUnitCostMicro + extra));
+    }
+
+    // One nautical reference for the commercial half-reach profile and
+    // future individual vessel work. Noncanonical or thermally unavailable
+    // reaches are not traversable even when their physical runoff is positive.
+    internal SuefNauticalReach? QuoteNauticalReach(StrategicEdgeId id,long referenceFlow,ulong referenceCargo)
+    {
+        var rate=QuoteReach(id);
+        if(!rate.HasValue)return null;
+        var flow=_flows[id];
+        return new(id,flow.From,flow.To,flow.FlowRaw,
+            FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(flow.FlowRaw,referenceFlow,referenceCargo),rate.Value);
     }
 
     /// <summary>Same mixed-market link type and half-money coordinates.
