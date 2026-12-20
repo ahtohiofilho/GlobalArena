@@ -24,8 +24,10 @@ public sealed class SuefRiverCrossingLoadTests
         Assert.True(Effort(8*reference)>Effort(4*reference));
     }
 
-    [Fact]
-    public void NativeHeavyAndLightUnitsCanCrossWithoutInfrastructureAndCapitalReducesDuration()
+    [Theory]
+    [InlineData(100U)]
+    [InlineData(8U)]
+    public void NativeHeavyAndLightUnitsCanCrossWithoutInfrastructureAndCapitalReducesDuration(uint speed)
     {
         var template=SuefExperimentalStartup.MilitaryCandidate(123456789UL,48,2,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
@@ -79,9 +81,9 @@ public sealed class SuefRiverCrossingLoadTests
             continuousGroundCapital:true,physicalGroundEffort:true);
         SuefMilitaryUnitDefinition Type(uint id,ulong load)=>new(id,SuefIndustrialFamily.Infantry,1UL,1UL,
             new[]{new SuefMilitaryUnitNeed(witness.Crop,50_000UL)},
-            new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,100U),load);
+            new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,speed),load);
         var military=new SuefMilitaryUnitPolicy(new[]{Type(1U,1_000_000UL),Type(2U,4_000_000UL)},
-            new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),groundEffortUnitsPerTurn:100U,
+            new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),groundEffortUnitsPerTurn:speed,
             combat:new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>(),useRuntimeDiplomacy:true),
             groundCapacity:2,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,
             environment:env,multiStepGround:true,temporalGroundContacts:true,unifiedTemporalMovement:true);
@@ -99,11 +101,12 @@ public sealed class SuefRiverCrossingLoadTests
         var light=acquired.State.Warfare.Units.Single(u=>u.UnitType==1U);
         var heavy=acquired.State.Warfare.Units.Single(u=>u.UnitType==2U);
         Assert.True(provider.Policy.RiverLoadCongestion);
-        const uint speed=100U;
         ulong lightDuration=military.GroundDurationForUnit(light,edgeId,0,speed,0UL,provider);
         ulong heavyDuration=military.GroundDurationForUnit(heavy,edgeId,0,speed,0UL,provider);
         Assert.True(heavyDuration>lightDuration);
-        Assert.InRange(heavyDuration,1UL,999_999UL);
+        Assert.InRange(lightDuration,1UL,999_999UL);
+        if(speed==8U)Assert.True(heavyDuration>1_000_000UL);
+        else Assert.InRange(heavyDuration,1UL,999_999UL);
         var heavyOrder=new SuefMilitaryMoveOrder(owner,heavy.Id,at,next);
         var lightOrder=new SuefMilitaryMoveOrder(owner,light.Id,at,next);
         using var naturalArchive=new MemoryStream();
@@ -112,10 +115,34 @@ public sealed class SuefRiverCrossingLoadTests
         var arrived=session.Advance(empty,militaryMoves:new[]{lightOrder,heavyOrder});
         Assert.Empty(arrived.State.Constructions.Projects);
         Assert.Equal(next,arrived.State.Warfare.Units.Single(u=>u.Id==light.Id).TacticalTile!.Value);
-        Assert.Equal(next,arrived.State.Warfare.Units.Single(u=>u.Id==heavy.Id).TacticalTile!.Value);
+        Assert.Equal(heavyDuration>1_000_000UL?at:next,arrived.State.Warfare.Units.Single(u=>u.Id==heavy.Id).TacticalTile!.Value);
         Assert.Equal(50_000UL*lightDuration/1_000_000UL,arrived.Witness.MilitaryDemand.Where(d=>d.Unit==light.Id&&d.Node==at).Aggregate(0UL,(sum,d)=>sum+d.DemandMicro));
-        Assert.Equal(50_000UL*heavyDuration/1_000_000UL,arrived.Witness.MilitaryDemand.Where(d=>d.Unit==heavy.Id&&d.Node==at).Aggregate(0UL,(sum,d)=>sum+d.DemandMicro));
+        Assert.Equal(50_000UL*Math.Min(heavyDuration,1_000_000UL)/1_000_000UL,arrived.Witness.MilitaryDemand.Where(d=>d.Unit==heavy.Id&&d.Node==at).Aggregate(0UL,(sum,d)=>sum+d.DemandMicro));
         Assert.Equal(arrived.Hash,naturalReplay.Advance(empty,militaryMoves:new[]{lightOrder,heavyOrder}).Hash);
+        ulong remaining=heavyDuration>1_000_000UL?heavyDuration-1_000_000UL:0UL;
+        var last=arrived;
+        if(remaining>0UL)
+        {
+            using var carriedArchive=new MemoryStream();
+            SuefEconomicReplayArchive.Write(carriedArchive,session);carriedArchive.Position=0;
+            naturalReplay=SuefEconomicReplayArchive.Read(carriedArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            Assert.Equal(last.Hash,naturalReplay.LatestAccepted!.Hash);
+            Assert.Throws<InvalidOperationException>(()=>session.Advance(empty,militaryMoves:new[]{heavyOrder}));
+            Assert.Same(last.State,session.Current);
+        }
+        while(remaining>0UL)
+        {
+            var busy=last.State.Warfare.Units.Single(u=>u.Id==heavy.Id);
+            Assert.Equal(new SuefMilitaryPendingGroundTravel(next,heavyDuration,remaining),busy.PendingGroundTravel);
+            Assert.Equal(at,busy.TacticalTile!.Value);
+            ulong consumed=Math.Min(remaining,1_000_000UL);
+            last=session.Advance(empty);
+            Assert.Equal(last.Hash,naturalReplay.Advance(empty).Hash);
+            Assert.Equal(50_000UL*consumed/1_000_000UL,last.Witness.MilitaryDemand.Where(d=>d.Unit==heavy.Id&&d.Node==at).Aggregate(0UL,(sum,d)=>sum+d.DemandMicro));
+            remaining-=consumed;
+        }
+        Assert.Equal(next,last.State.Warfare.Units.Single(u=>u.Id==heavy.Id).TacticalTile!.Value);
+        Assert.Null(last.State.Warfare.Units.Single(u=>u.Id==heavy.Id).PendingGroundTravel);
         var built=session.Advance(empty,funding:new[]{new SuefEdgeFundingOrder(owner,edgeId,5_000UL)},
             construction:new[]{new FoundationConstructionWorkerAssignment(workers[1].Id,1UL)});
         Assert.True(Assert.Single(built.State.Constructions.Projects).IsActivated);
@@ -128,6 +155,6 @@ public sealed class SuefRiverCrossingLoadTests
         var moved=session.Advance(empty,militaryMoves:new[]{back});
         Assert.Equal(at,moved.State.Warfare.Units.Single(u=>u.Id==heavy.Id).TacticalTile!.Value);
         Assert.Equal(moved.Hash,replay.Advance(empty,militaryMoves:new[]{back}).Hash);
-        Console.WriteLine($"GA_LOGISTICS_CROSSING_LOAD flow={witness.River.Residual.FlowRaw} light_duration={lightDuration} heavy_duration={heavyDuration} capital={capital} improved_duration={improved}");
+        Console.WriteLine($"GA_LOGISTICS_CROSSING_LOAD speed={speed} flow={witness.River.Residual.FlowRaw} light_duration={lightDuration} heavy_duration={heavyDuration} capital={capital} improved_duration={improved}");
     }
 }
