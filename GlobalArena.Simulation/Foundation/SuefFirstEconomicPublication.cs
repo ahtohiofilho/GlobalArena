@@ -332,6 +332,10 @@ internal sealed class SuefFirstEconomicPublication
                 writer.Write(witness.MilitaryGroundTraversals.Count);
                 foreach(var row in witness.MilitaryGroundTraversals)
                 {writer.Write(row.Unit.Value);writer.Write(row.Owner.Value);writer.Write(row.Edge.FineStrategicEdgeId.Value);writer.Write(row.CargoMicro);}
+                writer.Write(witness.MilitaryCoastalTraversals.Count);
+                foreach(var row in witness.MilitaryCoastalTraversals)
+                {writer.Write(row.Unit.Value);writer.Write(row.Owner.Value);writer.Write(row.Access.Land.Value);
+                 writer.Write(row.Access.Water.Ordinal);writer.Write(row.CargoMicro);writer.Write(row.Embarking);}
             }
             if(effectiveProvider.MilitaryUnits.GroundRangeEnabled)
                 SuefMilitaryCombatPolicy.WriteOrders(writer,witness.MilitaryRetaliations);

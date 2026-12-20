@@ -389,7 +389,8 @@ internal sealed class SuefAquaticResourceScope
 
         internal Shared(IReadOnlyDictionary<CivilizationId,SuefAquaticResourceScope> scopes,
             IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight>? land=null,uint groundSensitivity=0U,
-            IReadOnlyList<FoundationLogisticsResourceProfile>? militaryGroundProfiles=null)
+            IReadOnlyList<FoundationLogisticsResourceProfile>? militaryGroundProfiles=null,
+            IReadOnlyList<FoundationLogisticsResourceProfile>? militaryCoastalProfiles=null)
         {
             ArgumentNullException.ThrowIfNull(scopes);
             _scopes=scopes.ToDictionary(p=>p.Key,p=>p.Value);
@@ -414,7 +415,7 @@ internal sealed class SuefAquaticResourceScope
             }
             if (land is null)
             {
-                if(militaryGroundProfiles is {Count:>0})throw new ArgumentException("Military ground history requires integrated scope.");
+                if(militaryGroundProfiles is {Count:>0}||militaryCoastalProfiles is {Count:>0})throw new ArgumentException("Military movement history requires integrated scope.");
                 return;
             }
             if (!_scopes.Keys.ToHashSet().SetEquals(land.Keys) ||
@@ -454,6 +455,15 @@ internal sealed class SuefAquaticResourceScope
                 if(p.Resource.Kind!=FoundationLogisticsResourceKind.GroundCrossing||p.PrimitiveSensitivityMicro!=groundSensitivity||
                     (_profiles.TryGetValue(p.Resource,out var old)&&old!=p))
                     throw new ArgumentException("Conflicting verified military ground profile.");
+                _profiles[p.Resource]=p;
+                _references[FoundationUniversalUseConsolidationPreview.Finite(p.Resource)]=p.NaturalReferenceCargoMicro;
+            }
+            foreach(var p in militaryCoastalProfiles??Array.Empty<FoundationLogisticsResourceProfile>())
+            {
+                if(p.Resource.Kind!=FoundationLogisticsResourceKind.MaritimeAccess||
+                    _scopes.Values.Any(s=>s._sensitivity.PortMicro!=p.PrimitiveSensitivityMicro)||
+                    (_profiles.TryGetValue(p.Resource,out var old)&&old!=p))
+                    throw new ArgumentException("Conflicting verified military coastal profile.");
                 _profiles[p.Resource]=p;
                 _references[FoundationUniversalUseConsolidationPreview.Finite(p.Resource)]=p.NaturalReferenceCargoMicro;
             }
@@ -699,7 +709,8 @@ internal sealed class SuefAquaticResourceScope
         internal History Next(Opening opening,string cargoUnitCode,
             IReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>> deliveries,
             uint congestionRelaxation,uint learningRelaxation,IReadOnlyList<SuefMilitarySeaFreight.Charge>? militaryFreight=null,
-            IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null)
+            IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null,
+            IReadOnlyList<SuefMilitaryCoastalTraversal>? coastalTraversals=null)
         {
             ArgumentNullException.ThrowIfNull(opening);
             ArgumentNullException.ThrowIfNull(deliveries);
@@ -768,6 +779,19 @@ internal sealed class SuefAquaticResourceScope
                 if(!_scopes.ContainsKey(row.Owner)||!row.Unit.IsValid||row.CargoMicro==0UL||
                     !_profiles.ContainsKey(resource)||!_references.ContainsKey(key))
                     throw new InvalidOperationException("Military ground traversal is outside verified shared scope.");
+                loads[resource]=checked(loads.GetValueOrDefault(resource)+row.CargoMicro);
+                observed[key]=checked(observed.GetValueOrDefault(key)+row.CargoMicro);
+            }
+            // Payload moved through the exact coastal access, in addition
+            // to distinct actually delivered military maintenance cargo.
+            foreach(var row in coastalTraversals??Array.Empty<SuefMilitaryCoastalTraversal>())
+            {
+                var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,
+                    row.Access.Land.Value,row.Access.Water.Ordinal);
+                var key=FoundationUniversalUseConsolidationPreview.Finite(resource);
+                if(row.Access.Water.Kind!=FoundationAquaticLocationKind.SeaTile||!_scopes.ContainsKey(row.Owner)||
+                    !row.Unit.IsValid||row.CargoMicro==0UL||!_profiles.ContainsKey(resource)||!_references.ContainsKey(key))
+                    throw new InvalidOperationException("Military coastal traversal is outside verified shared scope.");
                 loads[resource]=checked(loads.GetValueOrDefault(resource)+row.CargoMicro);
                 observed[key]=checked(observed.GetValueOrDefault(key)+row.CargoMicro);
             }
