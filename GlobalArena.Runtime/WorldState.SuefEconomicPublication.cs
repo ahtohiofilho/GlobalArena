@@ -139,7 +139,7 @@ public sealed partial class WorldState
             !MilitaryUnitRuntimeState.MatchesVerifiedRelocation(prior,u) || prior.TacticalTile==u.TacticalTile))
             throw new InvalidOperationException("Require verified relocation of surviving closing units.");
         var next=Warfare.Units.Select(u=>byId.GetValueOrDefault(u.Id,u)).ToArray();
-        if(next.Where(u=>u.IsActiveSuefUnit).GroupBy(u=>u.TacticalTile)
+        if(next.Where(u=>u.IsActiveSuefUnit).GroupBy(u=>u.Position)
             .Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,capacity)))
             throw new InvalidOperationException("Post-combat advance exceeds compatible occupancy.");
         return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,
