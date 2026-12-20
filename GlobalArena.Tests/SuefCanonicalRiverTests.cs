@@ -170,6 +170,66 @@ public sealed class SuefCanonicalRiverTests
         Assert.Null(SupplyOpening(local,portQuote,restrict:true).FindMilitaryAquaticSupply(bank,destinationPosition));
         Assert.Equal(required,local.KnownTiles.ToArray());
         Console.WriteLine($"GA_RIVER_SUPPLY seed={seed} access={supplied.DepartureHalfMicro} river={supplied.RiverPhysicalHalfMicro} total={supplied.TotalHalfMicro}");
+        // Actual native market allocation and the one shared physical close.
+        // Explicit detached production fixture: two claimants at the bank
+        // share one million goods, not two independent markets.
+        var marketLand=new SuefFrozenLandFreight(freight.Identity,seller,cutoff,
+            admission.LandTopology.CaptureTerritory(local).Land,new(),0,
+            Array.Empty<FoundationSpillMixedLink>(),Array.Empty<FoundationLogisticsResourceProfile>());
+        var supplyShared=new SuefAquaticResourceScope.Shared(
+            new Dictionary<CivilizationId,SuefAquaticResourceScope>{{seller,supplyOpening.Scope}});
+        var sharedOpening=supplyShared.Freeze(
+            new Dictionary<CivilizationId,SuefFrozenLandFreight>{{seller,marketLand}},10UL,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy);
+        var frozenRoute=Assert.IsType<SuefMilitaryAquaticSupplyRoute>(
+            sharedOpening.Sellers[seller].Autonomy.FindMilitaryAquaticSupply(bank,destinationPosition));
+        Assert.Equal(supplied,frozenRoute);
+        Assert.Equal(supplied.GetHashCode(),frozenRoute.GetHashCode());
+        var item=new CommodityId(1U);
+        var need=new SuefMilitaryUnitDemand(new MilitaryUnitId(7UL),seller,bank,new StrategicCellId(1UL),
+            item,1_000_000UL,new SuefMilitaryRemotePosition(destinationPosition,false));
+        var claim=new SuefMilitarySupplyPolicy.LastLegClaim(need,2U,false,AquaticRoute:frozenRoute);
+        var cyclePolicy=config.Rules.Cycle;
+        var market=new FoundationPhysicalCommodityMarketInputs(
+            new[]{new FoundationPhysicalCommodityDemandLine(bank,seller,item,1,2_000_000UL)},
+            new[]{new FoundationPhysicalCommodityMarketDemand(bank,item,1,2_000_000UL)},
+            new[]{new FoundationPhysicalSupplyLot(bank,seller,PhysicalWorkerOccupation.Agriculture,item,1,1_000_000UL)},
+            cyclePolicy.Cargo.Commodities,1,2_000_000UL,1_000_000UL);
+        var close=SuefEconomicClose.Evaluate(sharedOpening,market,cyclePolicy.Cargo,
+            new Dictionary<CivilizationId,uint>{{seller,0U}},new[]{seller},1_000_000UL,
+            cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,
+            (opening,accounting)=>SuefMilitarySeaFreight.ReadShared(opening,market,accounting,provider,cyclePolicy,new[]{claim}));
+        var receipt=Assert.Single(close.MilitarySeaFreight);
+        Assert.Equal(500_000UL,receipt.GoodsMicro);
+        Assert.Equal(cyclePolicy.Cargo.CargoMicro(item,receipt.GoodsMicro),receipt.CargoMicro);
+        Assert.Equal(frozenRoute.TotalHalfMicro,receipt.RateHalfMicro);
+        Assert.Equal(SuefMilitarySeaFreight.Burden(receipt.CargoMicro,receipt.RateHalfMicro),receipt.BurdenScaled);
+        Assert.Null(receipt.Path);
+        Assert.Equal(frozenRoute,receipt.AquaticRoute);
+        var bankResource=admission.RiverBankResource(bankAccess)!.Value;
+        var resources=halves.Select(h=>freight.QuoteNauticalReach(h.Edge,logistics.RiverReferenceFlow,
+            logistics.RiverReferenceCargo)!.Profile(h,logistics.Sensitivity.RiverMicro).Resource).Append(bankResource).ToHashSet();
+        Assert.Equal(3,resources.Count);
+        foreach(var quote in close.NextAquaticHistory.Quotes)
+            Assert.Equal(resources.Contains(quote.Profile.Resource)?receipt.CargoMicro:0UL,quote.ObservedCargoMicro);
+        Assert.All(resources,resource=>Assert.Contains(close.NextAquaticHistory.Quotes,q=>q.Profile.Resource==resource));
+        // A zero actual receipt must create no new freight or use.
+        var noReceipts=new FoundationPhysicalEconomicAccountingProposal(
+            Array.Empty<FoundationPhysicalEconomicAccountingLine>(),Array.Empty<FoundationPhysicalEconomicAccountTotal>());
+        Assert.Empty(SuefMilitarySeaFreight.ReadShared(sharedOpening,market,noReceipts,provider,cyclePolicy,new[]{claim}));
+        Assert.Throws<InvalidOperationException>(()=>SuefMilitarySeaFreight.ReadShared(sharedOpening,market,close.Accounting,
+            provider,cyclePolicy,new[]{claim,claim,claim}));
+        // Forged component that otherwise reconciles its money total
+        // must fail the independent native physical witness audit.
+        var forged=frozenRoute with {RiverPhysicalHalfMicro=checked(frozenRoute.RiverPhysicalHalfMicro+1UL)};
+        var badReceipt=receipt with {AquaticRoute=forged,RateHalfMicro=forged.TotalHalfMicro,
+            BurdenScaled=SuefMilitarySeaFreight.Burden(receipt.CargoMicro,forged.TotalHalfMicro)};
+        var idleDeliveries=new Dictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>>
+            {{seller,Array.Empty<FoundationAutonomyDeliveryEvidence>()}};
+        Assert.Throws<InvalidOperationException>(()=>supplyShared.Next(sharedOpening,cyclePolicy.Cargo.CargoUnitCode,
+            idleDeliveries,cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,new[]{badReceipt}));
+        Console.WriteLine($"GA_RIVER_SUPPLY_RECEIPT seed={seed} goods={receipt.GoodsMicro} cargo={receipt.CargoMicro} resources={resources.Count} rate={receipt.RateHalfMicro}");
+
 
         const ulong seaClock=250_000UL;
         ulong load=checked(2UL*halves.Select(h=>freight.QuoteNauticalReach(h.Edge,

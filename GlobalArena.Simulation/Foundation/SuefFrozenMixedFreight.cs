@@ -145,6 +145,11 @@ public sealed class SuefFrozenMixedFreight
         step.InfrastructureOwner==title.Owner && step.TariffHalfMicro==title.Tariff &&
         MatchesTerminal(step.From,step.To,access);
 
+    // Exact quote membership without rescanning the frozen graph.
+    internal FoundationSpillMixedLink? LinkBetween(FoundationMixedLocation from,FoundationMixedLocation to)
+        =>_nodes.TryGetValue(from,out ulong a)&&_nodes.TryGetValue(to,out ulong b)
+            ?_witnesses.GetValueOrDefault((a,b)):null;
+
     public IReadOnlyDictionary<FoundationMixedLocation,FoundationSpillMixedRoute?> FindRoutes(
         FoundationMixedLocation source, IEnumerable<FoundationMixedLocation> targets)
     {

@@ -79,7 +79,8 @@ internal sealed class SuefMilitarySupplyPolicy
     internal sealed record Delivery(PhysicalTacticalTileId Anchor,uint FractionMicro,uint? Hops=null,bool Air=false,Launch? Port=null,SeaPath? Path=null);
 
     // Requested cargo workload, not actual receipts or monetary charges.
-    internal sealed record LastLegClaim(SuefMilitaryUnitDemand Need,uint Hops,bool Air,Launch? Port=null,SeaPath? Path=null)
+    internal sealed record LastLegClaim(SuefMilitaryUnitDemand Need,uint Hops,bool Air,Launch? Port=null,SeaPath? Path=null,
+        SuefMilitaryAquaticSupplyRoute? AquaticRoute=null)
     {
         // Legacy unit-cargo diagnostic; retained for historical callers.
         // New physical consumers must use the accepted cargo conversion.

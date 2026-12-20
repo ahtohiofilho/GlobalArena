@@ -242,7 +242,7 @@ internal sealed class SuefMilitaryUnitPolicy
     // administrative province even when the tile belongs to multiple boards.
     // The same immutable opening rows drive native demand and receipt attribution.
     private SuefMilitaryTimedPosition TimedPosition(MilitaryUnitRuntimeState u)=>new(u.SupplyTile,u.StrategicCellId,
-        Supply?.TemporalSupply==true && (u.IsAir || u.IsAtSea)?new SuefMilitaryRemotePosition(u.TacticalTile!.Value,u.IsAir):null);
+        Supply?.TemporalSupply==true && (u.IsAir || u.IsAtSea)?new SuefMilitaryRemotePosition(u.Position!.Value,u.IsAir):null);
 
     internal IReadOnlyList<SuefMilitaryUnitDemand> Project(WorldState opening)
     {
