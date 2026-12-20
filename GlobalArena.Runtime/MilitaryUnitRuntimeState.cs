@@ -5,15 +5,18 @@ namespace GlobalArena.Runtime;
 
 internal sealed record SuefMilitaryPendingGroundTravel(PhysicalTacticalTileId Target,ulong OriginalDurationMicro,ulong RemainingMicro);
 internal sealed record SuefMilitaryEmbarkation(PhysicalTacticalTileId Port,ulong LaunchCapitalMicro,bool Submerged=false);
-internal sealed record SuefWaitingTransport(PhysicalTacticalTileId Water,SuefMilitaryEmbarkation Launch)
+internal sealed record SuefWaitingTransport(SuefMilitaryPosition Position,SuefMilitaryEmbarkation Launch)
 {
+    internal SuefWaitingTransport(PhysicalTacticalTileId Water,SuefMilitaryEmbarkation Launch)
+        :this(SuefMilitaryPosition.AtTile(Water),Launch){}
+    internal PhysicalTacticalTileId Water=>Position.Tile??throw new InvalidOperationException("River transport has no water tile.");
     internal static MilitaryUnitRuntimeState[] Intercept(IReadOnlyList<MilitaryUnitRuntimeState> units,
         IReadOnlySet<MilitaryUnitId> interceptors,BaselineDiplomacyRuntimeState diplomacy)
     {
         var occupied=units.Where(u=>u.IsActiveSuefUnit && u.IsSurfaceWarship && interceptors.Contains(u.Id))
-            .ToLookup(u=>u.TacticalTile!.Value);
+            .ToLookup(u=>u.Position!.Value);
         return units.Select(u=>u.IsActiveSuefUnit && u.WaitingTransport is { } waiting &&
-            occupied[waiting.Water].Any(v=>diplomacy.GetRelation(u.Owner,v.Owner)==BaselineDiplomacyRelationKind.Enemy)
+            occupied[waiting.Position].Any(v=>diplomacy.GetRelation(u.Owner,v.Owner)==BaselineDiplomacyRelationKind.Enemy)
                 ?u.WithoutWaitingTransport():u).ToArray();
     }
 }
@@ -62,7 +65,10 @@ public sealed class MilitaryUnitRuntimeState
         if(!IsActiveSuefUnit||IsAir||Position is not { } at||!at.IsValid)
             throw new InvalidOperationException("Invalid carried military journey.");
         bool nautical=at.River.HasValue||(pending??PendingPositionTravel)?.Target.River.HasValue==true;
-        if((nautical?!IsAtSea:!WarfareRuntimeState.IsGroundFamily(Family))||
+        // A ground passenger can carry an unfinished launch to a river
+        // while still occupying land. Actual bank/port admission is
+        // verified by the movement publisher, not this value transition.
+        if((nautical?(!IsAtSea&&!WarfareRuntimeState.IsGroundFamily(Family)):!WarfareRuntimeState.IsGroundFamily(Family))||
             (pending is not null && (!pending.Target.IsValid||pending.Target==at||
                 pending.Target.Parameters!=at.Parameters||
                 pending.RemainingMicro==0UL||pending.RemainingMicro>=pending.OriginalDurationMicro)))
