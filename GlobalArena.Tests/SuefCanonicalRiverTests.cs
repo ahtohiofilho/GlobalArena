@@ -196,7 +196,7 @@ public sealed class SuefCanonicalRiverTests
         Assert.False(EncodeRoute(frozenRoute).SequenceEqual(EncodeRoute(frozenRoute with {
             RiverPhysicalHalfMicro=checked(frozenRoute.RiverPhysicalHalfMicro+1UL)})));
         var linkChanged=frozenRoute.AquaticWitness.Select(l=>l with {
-            ReferenceCargoMicro=checked(l.ReferenceCargoMicro+1UL)}).ToArray();
+            ReferenceCargoMicro=l.ReferenceCargoMicro==ulong.MaxValue?ulong.MaxValue-1UL:checked(l.ReferenceCargoMicro+1UL)}).ToArray();
         var samePrice=frozenRoute with {AquaticWitness=linkChanged};
         Assert.Equal(frozenRoute.TotalHalfMicro,samePrice.TotalHalfMicro);
         Assert.False(EncodeRoute(frozenRoute).SequenceEqual(EncodeRoute(samePrice)));
