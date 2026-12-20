@@ -126,7 +126,7 @@ internal static class SuefExperimentalStartup
             // cycle law; both settlement and logistics share this instance.
             var settlement=new FoundationAuthoritativeEconomicSettlementPolicy(
                 config.Rules.Settlement.Demand,cargo,
-                config.Roster.Civilizations.Select(o=>new FoundationPhysicalEconomicTaxRate(o,100U)).ToArray());
+                config.Rules.Settlement.TaxRates);
             config=config with {Rules=config.Rules with {
                 Settlement=settlement,Cycle=config.Rules.Cycle with {Cargo=cargo}}};
         }
