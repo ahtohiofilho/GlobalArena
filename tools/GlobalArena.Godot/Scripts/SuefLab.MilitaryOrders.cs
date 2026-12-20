@@ -97,11 +97,11 @@ public partial class SuefLab
         _militaryProvinces=tile.Regions;_militaryProvince.Clear();
         foreach(var province in _militaryProvinces)_militaryProvince.AddItem($"Province {province.Value}");
         _militaryOwnRows=_map.MilitaryUnits.Where(u=>u.Owner==_state.Owner).ToArray();_militaryOwn.Clear();
-        foreach(var u in _militaryOwnRows)_militaryOwn.AddItem($"{u.Kind} #{u.Unit.Value} | tile {u.Tile.FineStrategicCellId.Value}");
+        foreach(var u in _militaryOwnRows)_militaryOwn.AddItem($"{u.Kind} #{u.Unit.Value} | {MilitaryPositionName(u)}");
         int selected=Array.FindIndex(_militaryOwnRows.ToArray(),u=>u.Unit==_militarySelected);
         if(selected>=0)_militaryOwn.Select(selected);
-        _militaryContactRows=_map.MilitaryUnits.Where(u=>u.Owner!=_state.Owner&&u.Tile==_militarySite).ToArray();_militaryContact.Clear();
-        foreach(var u in _militaryContactRows)_militaryContact.AddItem($"{u.Kind} #{u.Unit.Value} | civ {u.Owner.Value}");
+        _militaryContactRows=_map.MilitaryUnits.Where(u=>u.Owner!=_state.Owner&&(u.TilePosition==_militarySite||u.River is { } edge&&_map.Rivers.Any(r=>r.Edge==edge&&tile.Boundary.Contains(r.From)&&tile.Boundary.Contains(r.To)))).ToArray();_militaryContact.Clear();
+        foreach(var u in _militaryContactRows)_militaryContact.AddItem($"{u.Kind} #{u.Unit.Value} | civ {u.Owner.Value} | {MilitaryPositionName(u)}");
         bool free=_militaryDraft is null&&!_atlas;
         _militaryFactory.Disabled=_militaryContinue.Disabled=!free||worker?.Tile!=_militarySite||_militaryTypes.Count==0;
         _militaryBuy.Disabled=!free||_militaryTypes.Count==0||_militaryProvinces.Count==0;
@@ -150,20 +150,25 @@ public partial class SuefLab
         var province=_militaryProvinces[_militaryProvince.Selected];
         SetMilitaryDraft(new($"Purchase {type.Name} at {node.FineStrategicCellId.Value}",()=>_player.AdvanceWithMilitaryPurchase(node,province,type.Type)));
     }
+    private static string MilitaryPositionName(SuefMapMilitaryUnit unit)=>unit.River is { } edge
+        ?$"river {edge.FineStrategicEdgeId.Value}":$"tile {unit.Tile.FineStrategicCellId.Value}";
     private void SelectMilitaryAt(PhysicalTacticalTileId tile)
     {
-        var unit=_map.MilitaryUnits.FirstOrDefault(u=>u.Tile==tile&&u.Owner==_state.Owner);
+        var unit=_map.MilitaryUnits.FirstOrDefault(u=>u.TilePosition==tile&&u.Owner==_state.Owner);
         if(unit is not null)_militarySelected=unit.Unit;
     }
     private void ArmMilitaryMove()
     {
         if(_atlas||_militaryDraft is not null)throw new InvalidOperationException("Military draft slot unavailable.");
-        _militarySelected=MilitaryOwn().Unit;_moveArmed=false;_militaryMoveArmed=true;
+        var own=MilitaryOwn();
+        if(!own.TilePosition.HasValue)throw new InvalidOperationException("River movement orders are not yet enabled.");
+        _militarySelected=own.Unit;_moveArmed=false;_militaryMoveArmed=true;
         _militaryDialog.Hide();RequestMapRedraw();_status.Text="Military move armed: right-click a known destination.";
     }
     private void QueueMilitaryMove(PhysicalTacticalTileId destination)
     {
         var unit=_map.MilitaryUnits.Single(u=>u.Unit==_militarySelected&&u.Owner==_state.Owner);
+        if(!unit.TilePosition.HasValue)throw new InvalidOperationException("River movement orders are not yet enabled.");
         if(unit.Tile==destination)throw new ArgumentException("Choose a different destination.");
         SetMilitaryDraft(new($"Move unit {unit.Unit.Value} to {destination.FineStrategicCellId.Value}",
             ()=>_player.AdvanceWithMilitaryMove(unit.Unit,unit.Tile,destination),unit.Tile,destination));
@@ -172,7 +177,7 @@ public partial class SuefLab
     {
         var attacker=MilitaryOwn();var defender=MilitaryContact();
         SetMilitaryDraft(new($"Engage contact {defender.Unit.Value} with {attacker.Unit.Value}",
-            ()=>_player.AdvanceWithMilitaryEngagement(attacker.Unit,defender.Unit),attacker.Tile,defender.Tile));
+            ()=>_player.AdvanceWithMilitaryEngagement(attacker.Unit,defender.Unit),attacker.TilePosition,defender.TilePosition));
     }
     private void QueueMilitaryHostility()
     {
@@ -180,11 +185,11 @@ public partial class SuefLab
         SetMilitaryDraft(new($"Declare hostility toward civilization {contact.Owner.Value}",
             ()=>_player.AdvanceWithMilitaryHostility(contact.Owner)));
     }
-    private void DrawMilitarySelection(IReadOnlyDictionary<PhysicalTacticalTileId,ViewTile> tiles)
+    private void DrawMilitarySelection(LocalView view,IReadOnlyDictionary<PhysicalTacticalTileId,ViewTile> tiles)
     {
         var unit=_map.MilitaryUnits.FirstOrDefault(u=>u.Unit==_militarySelected&&u.Owner==_state.Owner);
-        if(unit is not null&&tiles.TryGetValue(unit.Tile,out var tile))
-            _canvas.DrawArc(tile.Center,17f,0,Mathf.Tau,32,new Color("#ffd27a"),2f,true);
+        if(unit is not null&&MilitaryScreenAnchor(unit,view,tiles,_map.Rivers.ToDictionary(r=>r.Edge)) is { } center)
+            _canvas.DrawArc(center,17f,0,Mathf.Tau,32,new Color("#ffd27a"),2f,true);
         if(_militaryDraft is {Origin:{ } from,Target:{ } to}&&tiles.TryGetValue(from,out var a)&&tiles.TryGetValue(to,out var b))
             _canvas.DrawLine(a.Center,b.Center,new Color("#ffd27a"),3f,true);
     }
