@@ -1,8 +1,7 @@
 namespace GlobalArena.Simulation.Foundation;
 
-// The completed coastal hop has no persistent vessel identity yet.
-// Reference capital is the minimum launch capability; stronger ports
-// reduce duration with a bounded inverse response, not another attribute.
+// Frozen launch quality determines the uncongested transfer clock.
+// The shared access profile may add physical work above one turn.
 internal sealed class SuefMilitaryCoastalTransportPolicy
 {
     internal ulong ReferencePortCapitalMicro {get;}
@@ -22,6 +21,25 @@ internal sealed class SuefMilitaryCoastalTransportPolicy
         ulong duration=checked((ulong)((numerator+survivingPortCapital-1UL)/survivingPortCapital));
         return Math.Max(duration,MinimumDurationMicro);
     }
+    // Keep the individual burden and lagged shared pressure as alternative
+    // floors for the same bottleneck. Never count both additively.
+    internal ulong LoadedDurationMicro(ulong launchCapital,FoundationLogisticsResourceProfile access,
+        ulong cargo,ulong laggedSurchargeHalfMicro)
+    {
+        if(access.Resource.Kind!=FoundationLogisticsResourceKind.MaritimeAccess||
+            cargo==0UL||access.ForwardFreeHalfMicro==0UL||access.ForwardFreeHalfMicro!=access.ReverseFreeHalfMicro)
+            throw new ArgumentException("Require a symmetric finite coastal access and positive payload.");
+        ulong capacity=access.ActivatedCapitalMoneyMicro==0UL?access.NaturalReferenceCargoMicro:
+            FoundationLogisticsCapitalComparisonPreview.ProjectUniversalFiniteReferenceCargo(access.NaturalReferenceCargoMicro,
+                access.ActivatedCapitalMoneyMicro,access.ReferenceConstructionMoneyMicro!.Value);
+        ulong free=access.ForwardFreeHalfMicro;
+        ulong individual=FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(free,cargo,capacity,
+            access.PrimitiveSensitivityMicro,access.ActivatedCapitalMoneyMicro,access.ReferenceConstructionMoneyMicro);
+        ulong effective=Math.Max(individual,checked(free+laggedSurchargeHalfMicro));
+        UInt128 work=(UInt128)DurationMicro(launchCapital)*effective;
+        return checked((ulong)(work/free+(work%free==0?0U:1U)));
+    }
+
     internal void WriteIdentity(BinaryWriter w)
     {w.Write(ReferencePortCapitalMicro);w.Write(MinimumDurationMicro);}
 }
