@@ -9,14 +9,16 @@ namespace GlobalArena.Tests;
 public sealed class SuefMilitaryNativeCombatTests
 {
     [Theory]
-    [InlineData(false,false,false)]
-    [InlineData(true,false,false)]
-    [InlineData(true,true,false)]
-    [InlineData(false,false,true)]
-    public void TwoOwnersFundAcquireDeclareAndFightThroughVerifiedNativeTurns(bool victoryScenario,bool unified,bool physicalMovement)
+    [InlineData(false,false,false,false)]
+    [InlineData(true,false,false,false)]
+    [InlineData(true,true,false,false)]
+    [InlineData(false,false,true,false)]
+    [InlineData(true,true,true,true)]
+    public void TwoOwnersFundAcquireDeclareAndFightThroughVerifiedNativeTurns(bool victoryScenario,bool unified,bool physicalMovement,bool sharedVictory)
     {
         var template=physicalMovement?SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,2,
-            continuousGeography:true,geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroRelief):
+            continuousGeography:true,geographyComparison:sharedVictory?SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers:SuefHistoricalTerrainAudit.Mode.DenseMicroRelief,
+            differentiatedCargo:sharedVictory):
             SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
         var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),template.World,2);
         config=config with {Rules=config.Rules with {
@@ -59,7 +61,7 @@ public sealed class SuefMilitaryNativeCombatTests
             game.Geography.Surface.TerrainAt(target.FineStrategicCellId),1_500_000U)},1000UL,victoryScenario && !unified?500_000U:0U,continuousGroundCapital:!victoryScenario || unified,physicalGroundEffort:physicalMovement,physicalCover:physicalMovement);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
             new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)},
-             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:unified?WarfareRuntimeState.UnboundedFriendlyCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true,detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),militaryExploration:victoryScenario,multiStepGround:!victoryScenario || unified,temporalGroundContacts:!victoryScenario || unified,unifiedTemporalMovement:unified,singleCombatTarget:unified,persistentConquest:unified,captureWorkers:unified,captureIndustry:unified,captureProductive:unified,captureGenerators:unified,captureEdges:unified,territorialTitles:unified,hostileBorderAccess:unified,sharedIndustrialThroughput:unified);
+             new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,sharedVictory?1000U:10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:unified?WarfareRuntimeState.UnboundedFriendlyCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true,detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),militaryExploration:victoryScenario,multiStepGround:!victoryScenario || unified,temporalGroundContacts:!victoryScenario || unified,unifiedTemporalMovement:unified,singleCombatTarget:unified,persistentConquest:unified,captureWorkers:unified,captureIndustry:unified,captureProductive:unified,captureGenerators:unified,captureEdges:unified,territorialTitles:unified,hostileBorderAccess:unified,sharedIndustrialThroughput:unified);
         SuefBoundNaturalLogistics Provider(SuefMilitaryUnitPolicy policy)=>new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
@@ -86,7 +88,51 @@ public sealed class SuefMilitaryNativeCombatTests
             new SuefMilitaryPurchaseOrder(owners[1],target,province,1U)});
         var units=acquired.State.Warfare.Units.OrderBy(u=>u.Owner.Value).ToArray();
         Assert.Equal(2,units.Length);
-        Assert.All(units,u=>{Assert.Equal(SuefMilitaryDomain.Land,military.ProfileFor(u)!.Domain);Assert.Equal(10U,military.GroundSpeedFor(u));});
+        Assert.All(units,u=>{Assert.Equal(SuefMilitaryDomain.Land,military.ProfileFor(u)!.Domain);Assert.Equal(sharedVictory?1000U:10U,military.GroundSpeedFor(u));});
+        if(sharedVictory)
+        {
+            Assert.True(provider.Policy.RiverLoadCongestion);
+            session.Advance(moves,militaryHostility:new[]{new SuefMilitaryHostilityOrder(owners[0],owners[1])});
+            var purchase=new SuefMilitaryPurchaseOrder(owners[0],origin,a.CellId,1U);
+            var assembled=session.Advance(moves,militaryPurchases:Enumerable.Repeat(purchase,4));
+            var attackers=assembled.State.Warfare.Units.Where(u=>u.Owner==owners[0]&&u.IsActiveSuefUnit).ToArray();
+            Assert.Equal(5,attackers.Length);
+            var edge=session.KnownGroundCrossings(owners[0]).Single(c=>
+                (c.A==origin&&c.B==target)||(c.A==target&&c.B==origin)).Edge;
+            var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,edge.FineStrategicEdgeId.Value);
+            var orders=attackers.Select(u=>new SuefMilitaryMoveOrder(u.Owner,u.Id,origin,target)).ToArray();
+            using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
+            var replay=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+            var close=session.Advance(moves,militaryMoves:orders);
+            Assert.Equal(0UL,close.State.Warfare.Units.Single(u=>u.Id==units[1].Id).IntegrityMicro);
+            Assert.Empty(close.Witness.MilitaryGroundTraversals);
+            Assert.NotEmpty(close.PostCombatGroundTraversals);
+            var arrived=close.State.Warfare.Units.Where(u=>u.Owner==owners[0]&&u.IsActiveSuefUnit&&u.TacticalTile==target).ToArray();
+            Assert.Equal(arrived.Select(u=>u.Id.Value).OrderBy(id=>id),close.PostCombatGroundTraversals.Select(t=>t.Unit.Value));
+            Assert.All(close.PostCombatGroundTraversals,t=>{Assert.Equal(edge,t.Edge);Assert.Equal(owners[0],t.Owner);});
+            ulong militaryCargo=close.PostCombatGroundTraversals.Aggregate(0UL,(sum,t)=>checked(sum+t.CargoMicro));
+            ulong civilian=close.Economic.Result.Market.RouteAudits.SelectMany(a=>a.Deliveries).Aggregate(0UL,(sum,d)=>
+                checked(sum+d.CargoMicro*(ulong)d.Steps.Count(s=>s.Kind==FoundationMixedFreightLinkKind.Ground&&s.GroundEdge==edge.FineStrategicEdgeId)));
+            var quote=Assert.Single(close.Economic.Result.NextAquaticHistory.Quotes,q=>q.Profile.Resource==resource);
+            Assert.Equal(civilian+militaryCargo,quote.ObservedCargoMicro);
+            var previous=assembled.Economic.Result.NextAquaticHistory.Quotes.SingleOrDefault(q=>q.Profile.Resource==resource);
+            var expected=Assert.Single(FoundationLogisticsResourceCongestionPreview.Next(new[]{quote.Profile},
+                new[]{new FoundationLogisticsResourceLoad(resource,civilian+militaryCargo)},rules.Cycle.CongestionRelaxation,
+                new[]{FoundationLogisticsResourceCongestionPreview.RebaseOpening(quote.Profile,previous)}));
+            Assert.Equal(expected,quote);
+            var key=FoundationUniversalUseConsolidationPreview.Finite(resource);
+            uint residual=FoundationGroundUseConsolidationPreview.NextResidualShare(
+                assembled.Economic.History.ReadResiduals().GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale),
+                civilian+militaryCargo,quote.Profile.NaturalReferenceCargoMicro,rules.Cycle.LearningRelaxation);
+            Assert.Equal(residual,close.Economic.History.ReadResiduals().GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale));
+            var repeated=replay.Advance(moves,militaryMoves:orders.Reverse().ToArray());
+            Assert.Equal(close.Hash,repeated.Hash);
+            Assert.Equal(close.PostCombatGroundTraversals.ToArray(),repeated.PostCombatGroundTraversals.ToArray());
+            Assert.Equal(quote,Assert.Single(repeated.Economic.Result.NextAquaticHistory.Quotes,q=>q.Profile.Resource==resource));
+            Assert.Equal(session.Advance(moves).Hash,replay.Advance(moves).Hash);
+            Console.WriteLine($"GA_SHARED_GROUND_ADVANCE arrivals={arrived.Length} cargo={militaryCargo} commercial={civilian} surcharge={quote.ForwardNextSurchargeHalfMicro}");
+            return;
+        }
         if(physicalMovement)
         {
             // Independent native battle branch; compare the identical quiet
