@@ -44,6 +44,9 @@ public sealed class SuefFlowDependentCrossingTests
         int changed=0,river=0,excluded=0,ordinary=0;
         ulong min=ulong.MaxValue,max=0;
         long minFlow=long.MaxValue,maxFlow=0;
+        var types=trial.MilitaryUnits!.Definitions.Where(d=>d.TacticalProfile!.Domain==SuefMilitaryDomain.Land).ToArray();
+        var withinTurn=types.ToDictionary(d=>d.Id,d=>0);
+        var maximumDuration=types.ToDictionary(d=>d.Id,d=>0UL);
         foreach(var edge in topology.Edges)
         {
             if(!edge.IncidentCellIds.All(c=>surface.SurfaceAt(c)==FoundationFineSurfaceKind.Land))continue;
@@ -57,6 +60,8 @@ public sealed class SuefFlowDependentCrossingTests
                 ordinary++;
                 if(raw.GetValueOrDefault(edge.Id)>0L)excluded++;
                 Assert.Equal(old,next);
+                foreach(var type in types)
+                    Assert.Equal(next,trial.MilitaryLoadedGroundEffortMicro(id,type.TransportLoadMicro,0UL));
                 continue;
             }
             river++;
@@ -65,6 +70,14 @@ public sealed class SuefFlowDependentCrossingTests
             Assert.Equal(next,trial.MilitaryPhysicalEffortMicro(id));
             var time=config.Rules.Time;
             Assert.Equal(time.DurationMicro((99,id),trial),trial.MilitaryUnits!.GroundDurationMicro(id,99,time.EffortUnitsPerTurn,0UL,trial));
+            foreach(var type in types)
+            {
+                ulong loaded=trial.MilitaryLoadedGroundEffortMicro(id,type.TransportLoadMicro,0UL);
+                Assert.True(loaded>=next);
+                ulong duration=trial.MilitaryUnits.Environment!.PhysicalDurationMicro(loaded,type.TacticalProfile!.Mobility,0UL);
+                if(duration<=1_000_000UL)withinTurn[type.Id]++;
+                maximumDuration[type.Id]=Math.Max(maximumDuration[type.Id],duration);
+            }
             if(old!=next)changed++;
             min=Math.Min(min,channel);max=Math.Max(max,channel);
             minFlow=Math.Min(minFlow,q);maxFlow=Math.Max(maxFlow,q);
@@ -80,6 +93,8 @@ public sealed class SuefFlowDependentCrossingTests
         archive.Position=0;
         var mismatch=Assert.Throws<InvalidDataException>(()=>legacy.RestoreAcceptedPrepared(archive,game.Geography));
         Assert.Contains("fixed policy mismatch",mismatch.Message);
+        foreach(var type in types)
+            Console.WriteLine($"GA_LOGISTICS_CROSSING_CATALOGUE seed={seed} type={(SuefMilitaryCandidateType)type.Id} load={type.TransportLoadMicro} within_turn={withinTurn[type.Id]}/{river} max_duration={maximumDuration[type.Id]}");
         Console.WriteLine($"GA_LOGISTICS_RIVER_CROSSING seed={seed} canonical_ground={river} changed={changed} ordinary={ordinary} excluded_raw={excluded} min_flow={minFlow} max_flow={maxFlow} min_channel_effort={min} max_channel_effort={max}");
     }
 }
