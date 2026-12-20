@@ -107,6 +107,15 @@ public sealed class SuefKnownAquaticAdmission
         return _positiveRiverEdges.Contains(id)&&KnownRiverGeometry(_topology.Edges[checked((int)at.Ordinal-1)],known);
     }
 
+    internal bool KnownMilitaryRiverBank(SuefRevealedTerritorySnapshot territory,FoundationAquaticBankAccess access)
+    {
+        ArgumentNullException.ThrowIfNull(territory);
+        if(!territory.BelongsTo(_surface))
+            throw new ArgumentException("Territory belongs to another physical surface.",nameof(territory));
+        var known=territory.KnownTiles.Select(t=>t.FineStrategicCellId).ToHashSet();
+        return RiverBankResource(access).HasValue&&known.Contains(access.Land)&&KnownMilitaryWater(access.Water,known);
+    }
+
     internal bool KnownMilitaryWaterJoin(SuefRevealedTerritorySnapshot territory,
         FoundationAquaticLocation from,FoundationAquaticLocation to,bool allowSame=false)
     {

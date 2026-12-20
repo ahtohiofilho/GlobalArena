@@ -1,4 +1,10 @@
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
 namespace GlobalArena.Simulation.Foundation;
+
+internal sealed record SuefMilitaryRiverBankTransfer(FoundationAquaticBankAccess Access,
+    FoundationLogisticsResourceProfile Profile,ulong DurationMicro,MilitaryUnitRuntimeState Arrival,bool Embarking);
 
 // Frozen launch quality determines the uncongested transfer clock.
 // The shared access profile may add physical work above one turn.
@@ -26,9 +32,9 @@ internal sealed class SuefMilitaryCoastalTransportPolicy
     internal ulong LoadedDurationMicro(ulong launchCapital,FoundationLogisticsResourceProfile access,
         ulong cargo,ulong laggedSurchargeHalfMicro)
     {
-        if(access.Resource.Kind!=FoundationLogisticsResourceKind.MaritimeAccess||
+        if(access.Resource.Kind is not (FoundationLogisticsResourceKind.MaritimeAccess or FoundationLogisticsResourceKind.RiverBankAccess)||
             cargo==0UL||access.ForwardFreeHalfMicro==0UL||access.ForwardFreeHalfMicro!=access.ReverseFreeHalfMicro)
-            throw new ArgumentException("Require a symmetric finite coastal access and positive payload.");
+            throw new ArgumentException("Require a symmetric finite bank access and positive payload.");
         ulong capacity=access.ActivatedCapitalMoneyMicro==0UL?access.NaturalReferenceCargoMicro:
             FoundationLogisticsCapitalComparisonPreview.ProjectUniversalFiniteReferenceCargo(access.NaturalReferenceCargoMicro,
                 access.ActivatedCapitalMoneyMicro,access.ReferenceConstructionMoneyMicro!.Value);
@@ -38,6 +44,36 @@ internal sealed class SuefMilitaryCoastalTransportPolicy
         ulong effective=Math.Max(individual,checked(free+laggedSurchargeHalfMicro));
         UInt128 work=(UInt128)DurationMicro(launchCapital)*effective;
         return checked((ulong)(work/free+(work%free==0?0U:1U)));
+    }
+
+    // A detached preview for an already verified natural bank and stock.
+    // Launch capability is frozen; landing may use a natural shore.
+    // No permanent warship can turn into a land unit.
+    internal SuefMilitaryRiverBankTransfer PreviewRiverBank(MilitaryUnitRuntimeState unit,
+        SuefMilitaryMoveOrder order,FoundationAquaticBankAccess access,FoundationLogisticsResourceProfile profile,
+        CivilizationId? assetOwner,StrategicCellId landingProvince,ulong cargo,ulong laggedSurcharge)
+    {
+        var expected=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverBankAccess,
+            access.Land.Value,access.Water.Ordinal);
+        if(!unit.IsActiveSuefUnit||unit.IsAir||!WarfareRuntimeState.IsGroundFamily(unit.Family)||
+            order.Owner!=unit.Owner||order.Unit!=unit.Id||unit.Position!=order.OriginPosition||
+            !order.IsQualified||access.Water.Kind!=FoundationAquaticLocationKind.RiverEdge||
+            profile.Resource!=expected)
+            throw new InvalidOperationException("Require an active own passenger and verified river bank.");
+        var land=SuefMilitaryPosition.AtTile(new PhysicalTacticalTileId(order.OriginPosition.Parameters,access.Land));
+        var river=SuefMilitaryPosition.AtWater(order.OriginPosition.Parameters,access.Water);
+        bool embarking=!unit.IsAtSea;
+        if(embarking?(order.OriginPosition!=land||order.TargetPosition!=river):
+            (order.OriginPosition!=river||order.TargetPosition!=land))
+            throw new InvalidOperationException("River transfer must use its incident land and water positions.");
+        if(embarking&&assetOwner!=unit.Owner)
+            throw new InvalidOperationException("River embarkation requires surviving own bank capital.");
+        ulong launch=embarking?profile.ActivatedCapitalMoneyMicro:unit.Embarkation!.LaunchCapitalMicro;
+        ulong duration=LoadedDurationMicro(launch,profile,cargo,laggedSurcharge);
+        var arrival=unit.WithVerifiedPhysicalPosition(order.TargetPosition,
+            embarking?unit.StrategicCellId:landingProvince,
+            embarking?new SuefMilitaryEmbarkation(land.Tile!.Value,launch):null,replaceWaiting:true);
+        return new(access,profile,duration,arrival,embarking);
     }
 
     internal void WriteIdentity(BinaryWriter w)
