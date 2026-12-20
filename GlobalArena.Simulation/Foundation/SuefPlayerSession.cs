@@ -965,6 +965,31 @@ internal sealed class SuefPlayerSession
         =>AdvanceWithConstructionOrders(_electricalFunding,_electricalWork,Array.Empty<SuefIndustrialFundingOrder>(),
             Array.Empty<SuefIndustrialWorkOrder>(),move:new SuefMilitaryMoveOrder(Owner,unit,origin,target));
 
+    // Viewer boundary accepts public physical IDs, never a fabricated
+    // bank tile or a client-supplied runtime state. Native turn admission
+    // remains the sole authority for geometry, rights and duration.
+    internal SuefAiGrowthTurnReceipt AdvanceWithQualifiedMilitaryMove(MilitaryUnitId unit,
+        PhysicalTacticalTileId? originTile,PhysicalTacticalEdgeId? originRiver,
+        PhysicalTacticalTileId? targetTile,PhysicalTacticalEdgeId? targetRiver)
+    {
+        RequireOpening();
+        static SuefMilitaryPosition At(PhysicalTacticalTileId? tile,PhysicalTacticalEdgeId? river)
+            =>(tile,river) switch
+            {
+                ({ } t,null)=>SuefMilitaryPosition.AtTile(t),
+                (null,{ } r)=>SuefMilitaryPosition.AtRiver(r),
+                _=>throw new ArgumentException("Choose exactly one physical position per endpoint.")
+            };
+        var from=At(originTile,originRiver);var to=At(targetTile,targetRiver);
+        var own=OwnMilitaryUnits().SingleOrDefault(u=>u.Id==unit);
+        if(own is null||own.Position!=from||own.PendingPositionTravel is not null)
+            throw new InvalidOperationException("Require current own unit without pending travel.");
+        if(from==to)throw new ArgumentException("Choose a different destination.");
+        var order=SuefMilitaryMoveOrder.AtPositions(Owner,unit,from,to);
+        return AdvanceWithConstructionOrders(_electricalFunding,_electricalWork,Array.Empty<SuefIndustrialFundingOrder>(),
+            Array.Empty<SuefIndustrialWorkOrder>(),move:order);
+    }
+
     internal SuefAiGrowthTurnReceipt AdvanceWithMilitaryEngagement(MilitaryUnitId attacker,MilitaryUnitId defender)
         =>AdvanceWithConstructionOrders(_electricalFunding,_electricalWork,Array.Empty<SuefIndustrialFundingOrder>(),
             Array.Empty<SuefIndustrialWorkOrder>(),engagement:new SuefMilitaryEngagementOrder(Owner,attacker,defender));
