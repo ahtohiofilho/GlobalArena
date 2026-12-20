@@ -68,7 +68,7 @@ internal readonly record struct SuefLandCoverReading(long MoistureRaw,int Forest
 internal static class SuefHighlandPresentation
 {
     internal const long OnsetRaw=500_000L;
-    internal const long FullRaw=1_300_000L;
+    internal const long FullRaw=1_800_000L;
     internal const float MaximumWeight=0.70f;
 
     internal static float TintWeight(long? elevationRaw)
