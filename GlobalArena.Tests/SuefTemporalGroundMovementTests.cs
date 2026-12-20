@@ -98,4 +98,38 @@ public sealed class SuefTemporalGroundMovementTests
         Assert.Equal(2,Assert.Single(simultaneous.Arrivals).Legs.Count);
         Assert.Empty(simultaneous.Contacts);
     }
+
+    [Fact]
+    public void LongFinalLegCarriesOnlyElapsedTravelAndKeepsOriginalDuration()
+    {
+        var a=Unit(1,A,1);
+        var first=Leg(a,1,2,200_000UL);var longLeg=Leg(a,2,3,2_100_000UL);
+        var result=SuefTemporalGroundMovement.Resolve(new[]{a},new[]{first,longLeg},3,Enemies,carryGround:true);
+        Assert.Equal(first,Assert.Single(Assert.Single(result.Arrivals).Legs));
+        var pending=result.Pending[a.Id];
+        Assert.Equal(new SuefMilitaryPendingGroundTravel(Tile(3),2_100_000UL,1_300_000UL),pending);
+        var carried=a.WithVerifiedPosition(Tile(2),a.StrategicCellId).WithVerifiedPendingGroundTravel(pending);
+        var next=Leg(carried,2,3,pending.RemainingMicro);
+        var second=SuefTemporalGroundMovement.Resolve(new[]{carried},new[]{next},3,Enemies,carryGround:true);
+        Assert.Empty(second.Arrivals);
+        Assert.Equal(pending with {RemainingMicro=300_000UL},second.Pending[a.Id]);
+        carried=carried.WithVerifiedPendingGroundTravel(second.Pending[a.Id]);
+        var third=SuefTemporalGroundMovement.Resolve(new[]{carried},new[]{Leg(carried,2,3,300_000UL)},3,Enemies,carryGround:true);
+        Assert.Equal(300_000UL,Assert.Single(third.Arrivals).AtMicro);
+        Assert.Empty(third.Pending);
+        Assert.Null(carried.WithVerifiedPosition(Tile(3),a.StrategicCellId).PendingGroundTravel);
+        Assert.Null(carried.WithVerifiedIntegrity(0UL,System.Numerics.BigInteger.Zero).PendingGroundTravel);
+        Assert.Throws<InvalidOperationException>(()=>SuefTemporalGroundMovement.Resolve(new[]{a},new[]{first,longLeg},3,Enemies));
+    }
+
+    [Fact]
+    public void LongFlightInterruptedByReverseContactDoesNotCarryOrClaimArrival()
+    {
+        var a=Unit(1,A,1);var b=Unit(2,B,2);
+        var longLeg=Leg(a,1,2,2_100_000UL);
+        var reverse=Leg(b,2,1,500_000UL);
+        var result=SuefTemporalGroundMovement.Resolve(new[]{a,b},new[]{longLeg,reverse},3,Enemies,carryGround:true);
+        Assert.Empty(result.Arrivals);Assert.Empty(result.Pending);Assert.Empty(result.ContestedArrivals);
+        Assert.Equal(new SuefMilitaryMovementContact(a.Id,b.Id),Assert.Single(result.Contacts));
+    }
 }
