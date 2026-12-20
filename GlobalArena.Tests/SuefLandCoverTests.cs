@@ -6,6 +6,24 @@ namespace GlobalArena.Tests;
 public sealed class SuefLandCoverTests
 {
     [Fact]
+    public void HighlandTintUsesAbsoluteElevationWithoutDiscretizingTerrain()
+    {
+        Assert.Equal(0f,SuefHighlandPresentation.TintWeight(null));
+        Assert.Equal(0f,SuefHighlandPresentation.TintWeight(long.MinValue));
+        Assert.Equal(0f,SuefHighlandPresentation.TintWeight(500_000));
+        Assert.Equal(0.35f,SuefHighlandPresentation.TintWeight(900_000),5);
+        Assert.Equal(0.70f,SuefHighlandPresentation.TintWeight(1_300_000),5);
+        Assert.Equal(0.70f,SuefHighlandPresentation.TintWeight(long.MaxValue),5);
+        float previous=0f;
+        for(long h=0;h<=2_000_000;h+=1000)
+        {
+            float weight=SuefHighlandPresentation.TintWeight(h);
+            Assert.InRange(weight,previous,0.70f);
+            previous=weight;
+        }
+    }
+
+    [Fact]
     public void CoverUsesExistingClimateResponseRatherThanAltitudeClass()
     {
         var dry=SuefLandCoverReading.FromClimate(100_000,0);
@@ -116,6 +134,9 @@ public sealed class SuefLandCoverTests
         var initialBands=new int[4];
         var oldBands=new int[4];
         var moistureHistogram=new int[20];
+        var elevationHistogram=new int[4];
+        var elevationByBand=new int[4,4];
+        long highest=0;
         foreach(var tile in surface.Source.World.Tiles)
         {
             var id=tile.Id.FineStrategicCellId;
@@ -123,6 +144,12 @@ public sealed class SuefLandCoverTests
             var cover=SuefLandCoverReading.FromClimate(surface.EffectiveMoistureAt(id),tile.TemperatureRaw);
             if(cover.SnowMicro!=0)continue;
             bands[(int)cover.VisualBand]++;
+            long elevation=surface.Source.SharedRelief!.Tiles[checked((int)id.Value-1)].CenterRaw-surface.Source.World.SeaLevelRaw;
+            highest=Math.Max(highest,elevation);
+            float weight=SuefHighlandPresentation.TintWeight(elevation);
+            int altitudeBand=weight==0f?0:weight<0.35f?1:weight<0.60f?2:3;
+            elevationHistogram[altitudeBand]++;
+            elevationByBand[(int)cover.VisualBand,altitudeBand]++;
             long reference=cover.AgriculturalReferenceMicro;
             int initial=reference>=850_000L?2:cover.MoistureRaw>650_000L?3:reference<=250_000L?0:1;
             initialBands[initial]++;
@@ -130,6 +157,12 @@ public sealed class SuefLandCoverTests
             moistureHistogram[Math.Min(19,(int)(cover.MoistureRaw/50_000))]++;
         }
         Assert.True(bands.Sum()>0);
+        Assert.Equal(bands.Sum(),elevationHistogram.Sum());
+        Assert.True(elevationHistogram[0]>0);
+        Assert.True(elevationHistogram.Skip(1).Sum()>0);
+        for(int b=0;b<4;b++)
+            Assert.Equal(bands[b],Enumerable.Range(0,4).Sum(i=>elevationByBand[b,i]));
+        Console.WriteLine($"GA_HIGHLAND_TINT seed={seed} max_snowfree_raw={highest} unchanged_light_medium_strong={string.Join(",",elevationHistogram)}");
         Assert.Equal(bands.Sum(),oldBands.Sum());
         Assert.Equal(bands.Sum(),moistureHistogram.Sum());
         Assert.Equal(bands.Sum(),initialBands.Sum());
