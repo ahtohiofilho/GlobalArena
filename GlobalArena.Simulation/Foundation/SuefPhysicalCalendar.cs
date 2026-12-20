@@ -208,7 +208,11 @@ internal sealed class SuefPhysicalCalendar
         }
         var supplyPolicy=fundingProvider?.MilitaryUnits?.Supply;
         SuefAquaticResourceScope.Shared.Opening? militaryAquaticOpening=null;
-        if(militaryDemand.Any(n=>n.Remote?.Position.River.HasValue==true))
+        var riverSupplyAnchors=beginning.Constructions.Projects.Where(p=>p.IsActivated&&p.SuefRiverBank.HasValue)
+            .Select(p=>(p.Investor,Bank:p.SuefRiverBank!.Value)).ToHashSet();
+        if(militaryDemand.Any(n=>n.Remote?.Position.River.HasValue==true||
+            supplyPolicy?.TemporalSupply==true&&n.Remote is {Air:false}&&
+            riverSupplyAnchors.Contains((n.Owner,n.Node.FineStrategicCellId))))
         {
             if(supplyPolicy?.TemporalSupply!=true||aquaticSupplyPolicy is null||
                 (beginning.Revision!=0UL&&aquaticSupplyPrevious is null))
