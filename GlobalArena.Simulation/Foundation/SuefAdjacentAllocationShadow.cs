@@ -9,7 +9,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefAdjacentAllocationShadow
 {
     internal static BigInteger Adjust(BigInteger marginal,SuefTwoNodeCommodityEstimate? prior,
-        bool destination,ulong priorRate)
+        bool destination,ulong priorRate,ulong cargoMultiple=1UL)
     {
         if(prior is null) return marginal;
         ulong supply=destination?prior.Input.DestinationSupplyMicro:prior.Input.OriginSupplyMicro;
@@ -21,7 +21,7 @@ internal static class SuefAdjacentAllocationShadow
         ulong localPrice=(destination?prior.DestinationPriceMicro:prior.OriginPriceMicro)??0UL;
         ulong foreignPrice=(destination?prior.OriginPriceMicro:prior.DestinationPriceMicro)??0UL;
         BigInteger net=((BigInteger)(supply-exported)*localPrice+(BigInteger)exported*foreignPrice)*10_000U-
-            (BigInteger)exported*priorRate*5_000U;
+            (BigInteger)exported*priorRate*cargoMultiple*5_000U;
         if(net.Sign<0) throw new InvalidOperationException("Projected supplier signal cannot be negative.");
         return marginal*net/((BigInteger)supply*local*10_000U);
     }
