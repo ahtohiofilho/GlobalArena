@@ -159,13 +159,15 @@ public sealed class SuefCanonicalRiverTests
         // Schedule a real native reach quote, not an invented duration.
         // This is detached occupancy: no unit purchase, supply or turn
         // publication is implied by the maritime metadata fixture.
+        var fromPosition=SuefMilitaryPosition.AtWater(topology.Parameters,loadedLeg.From);
+        var toPosition=SuefMilitaryPosition.AtWater(topology.Parameters,loadedLeg.To);
         var ship=new MilitaryUnitRuntimeState(new MilitaryUnitId(1UL),seller,new StrategicCellId(1UL))
         {
             UnitType=2U,Family=SuefIndustrialFamily.Naval,AcquisitionMoneyMicro=1UL,
-            Embarkation=new SuefMilitaryEmbarkation(required[0],1000UL)
+            Position=fromPosition,Embarkation=new SuefMilitaryEmbarkation(required[0],1000UL)
         };
-        var fromPosition=SuefMilitaryPosition.AtWater(topology.Parameters,loadedLeg.From);
-        var toPosition=SuefMilitaryPosition.AtWater(topology.Parameters,loadedLeg.To);
+        Assert.Null(ship.TacticalTile);
+        Assert.Equal(required[0],ship.SupplyTile);
         var occupant=new SuefPositionedMilitaryUnit(ship,fromPosition);
         var order=new SuefPositionedMilitaryMove(seller,ship.Id,fromPosition,toPosition);
         var leg=new SuefTimedPositionLeg(order,loadedLeg.DurationMicro);
@@ -183,15 +185,33 @@ public sealed class SuefCanonicalRiverTests
             Assert.Equal(toPosition,pending.Target);
             Assert.Equal(loadedLeg.DurationMicro,pending.OriginalDurationMicro);
             Assert.Equal(remaining,pending.RemainingMicro);
-            Assert.Equal(fromPosition,occupant.Position);
+            ship=ship.WithVerifiedPendingPositionTravel(pending);
+            Assert.Equal(fromPosition,ship.Position!.Value);
+            Assert.Null(ship.TacticalTile);
+            Assert.Equal(pending,ship.PendingPositionTravel);
+            var damaged=ship.WithVerifiedIntegrity(500_000UL,System.Numerics.BigInteger.Zero);
+            Assert.True(MilitaryUnitRuntimeState.MatchesVerifiedLoss(ship,damaged));
+            Assert.Equal(fromPosition,damaged.Position!.Value);
+            Assert.Equal(pending,damaged.PendingPositionTravel);
+            var destroyed=ship.WithVerifiedIntegrity(0UL,System.Numerics.BigInteger.Zero);
+            Assert.Equal(fromPosition,destroyed.Position!.Value);
+            Assert.Null(destroyed.PendingPositionTravel);
+            opening=new[]{new SuefPositionedMilitaryUnit(ship,ship.Position!.Value)};
             travel=SuefTemporalGroundMovement.ResolvePositions(opening,new[]{leg with {DurationMicro=remaining}},1,
-                BaselineDiplomacyRuntimeState.Empty,fixedDomains:true,carryNautical:true,carried:travel.Pending);
+                BaselineDiplomacyRuntimeState.Empty,fixedDomains:true,carryNautical:true,
+                carried:new Dictionary<MilitaryUnitId,SuefPendingPositionTravel>{{ship.Id,ship.PendingPositionTravel!}});
             if(remaining<=1_000_000UL)
             {
                 var batch=Assert.Single(travel.Arrivals);
                 Assert.Equal(remaining,batch.AtMicro);
                 Assert.Equal(order,Assert.Single(batch.Legs).Order);
                 Assert.Empty(travel.Pending);
+                var arrived=ship.WithVerifiedPhysicalPosition(toPosition,ship.StrategicCellId,ship.Embarkation);
+                Assert.Equal(toPosition,arrived.Position!.Value);
+                Assert.Null(arrived.TacticalTile);
+                Assert.Null(arrived.PendingPositionTravel);
+                Assert.Equal(ship.Embarkation,arrived.Embarkation);
+                Assert.True(MilitaryUnitRuntimeState.MatchesVerifiedRelocation(ship,arrived));
                 break;
             }
             Assert.Empty(travel.Arrivals);
