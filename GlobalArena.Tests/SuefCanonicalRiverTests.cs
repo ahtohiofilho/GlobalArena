@@ -156,6 +156,50 @@ public sealed class SuefCanonicalRiverTests
             congestedLeg.DurationMicro);
         Assert.Equal(reverseLeg.DurationMicro,Quote(local,pair.B,pair.A,load,history)!.DurationMicro);
         Assert.Equal(required,local.KnownTiles.ToArray());
+        // Schedule a real native reach quote, not an invented duration.
+        // This is detached occupancy: no unit purchase, supply or turn
+        // publication is implied by the maritime metadata fixture.
+        var ship=new MilitaryUnitRuntimeState(new MilitaryUnitId(1UL),seller,new StrategicCellId(1UL))
+        {
+            UnitType=2U,Family=SuefIndustrialFamily.Naval,AcquisitionMoneyMicro=1UL,
+            Embarkation=new SuefMilitaryEmbarkation(required[0],1000UL)
+        };
+        var fromPosition=SuefMilitaryPosition.AtWater(topology.Parameters,loadedLeg.From);
+        var toPosition=SuefMilitaryPosition.AtWater(topology.Parameters,loadedLeg.To);
+        var occupant=new SuefPositionedMilitaryUnit(ship,fromPosition);
+        var order=new SuefPositionedMilitaryMove(seller,ship.Id,fromPosition,toPosition);
+        var leg=new SuefTimedPositionLeg(order,loadedLeg.DurationMicro);
+        var opening=new[]{occupant};
+        Assert.Throws<InvalidOperationException>(()=>SuefTemporalGroundMovement.ResolvePositions(opening,new[]{leg},1,
+            BaselineDiplomacyRuntimeState.Empty,fixedDomains:true));
+        var travel=SuefTemporalGroundMovement.ResolvePositions(opening,new[]{leg},1,
+            BaselineDiplomacyRuntimeState.Empty,fixedDomains:true,carryNautical:true);
+        Assert.Empty(travel.Arrivals);
+        ulong remaining=loadedLeg.DurationMicro-1_000_000UL;
+        int elapsedTurns=1;
+        while(remaining>0)
+        {
+            var pending=Assert.Single(travel.Pending).Value;
+            Assert.Equal(toPosition,pending.Target);
+            Assert.Equal(loadedLeg.DurationMicro,pending.OriginalDurationMicro);
+            Assert.Equal(remaining,pending.RemainingMicro);
+            Assert.Equal(fromPosition,occupant.Position);
+            travel=SuefTemporalGroundMovement.ResolvePositions(opening,new[]{leg with {DurationMicro=remaining}},1,
+                BaselineDiplomacyRuntimeState.Empty,fixedDomains:true,carryNautical:true,carried:travel.Pending);
+            if(remaining<=1_000_000UL)
+            {
+                var batch=Assert.Single(travel.Arrivals);
+                Assert.Equal(remaining,batch.AtMicro);
+                Assert.Equal(order,Assert.Single(batch.Legs).Order);
+                Assert.Empty(travel.Pending);
+                break;
+            }
+            Assert.Empty(travel.Arrivals);
+            remaining-=1_000_000UL;
+            elapsedTurns++;
+        }
+        Assert.Empty(travel.Contacts);
+        Console.WriteLine($"GA_NAUTICAL_CLOCK seed={seed} duration={loadedLeg.DurationMicro} carried_turns={elapsedTurns} arrival_tick={remaining}");
         Console.WriteLine($"GA_NAUTICAL_LEG seed={seed} light_time={firstLeg.DurationMicro} loaded_time={loadedLeg.DurationMicro} reverse_time={reverseLeg.DurationMicro} congested_time={congestedLeg.DurationMicro}");
         Console.WriteLine($"GA_NAUTICAL_REACH seed={seed} flow={nautical.FlowRaw} capacity={nautical.ReferenceCargoMicro} light_down={light.DownstreamUnitCostMicro} heavy_down={heavy.DownstreamUnitCostMicro} heavy_up={heavy.UpstreamUnitCostMicro}");
         Console.WriteLine(FormattableString.Invariant($"GA_RIVERCANON seed={seed} physical_positive={old.GameplayRivers.Count} canonical={surface.GameplayRivers.Count} excluded={noncanonical.Length} hydro_sites={geography.NaturalEnergy.Rivers.Count} runoff={source.TotalLiquidRunoffRaw}"));
