@@ -10,7 +10,8 @@ internal static class SuefMilitarySeaFreight
 {
     internal sealed record Charge(MilitaryUnitId Unit,CivilizationId Owner,
         PhysicalTacticalTileId Anchor,CommodityId Item,ulong GoodsMicro,ulong CargoMicro,
-        ulong RateHalfMicro,BigInteger BurdenScaled,SuefMilitarySupplyPolicy.SeaPath? Path=null);
+        ulong RateHalfMicro,BigInteger BurdenScaled,SuefMilitarySupplyPolicy.SeaPath? Path=null,
+        SuefMilitaryAquaticSupplyRoute? AquaticRoute=null);
 
     internal static ulong RateHalfMicro(ulong departureRate,ulong seaRate,uint hops,ulong autonomy,
         ulong capability,FoundationMaritimeAutonomyLaw law)
@@ -47,12 +48,15 @@ internal static class SuefMilitarySeaFreight
             .ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,l)=>checked(sum+l.GoodsMicro)));
         var priorQuotes=opening.Prior?.Quotes.ToDictionary(q=>q.Profile.Resource);
         var result=new List<Charge>();
-        foreach(var group in rows.GroupBy(r=>(r.Need.Unit,r.Need.Owner,r.Need.Node,r.Need.Item,r.Hops,r.Port,r.Path)))
+        // Multiple presence slices may share a procurement bucket. Their
+        // combined requested goods must never exceed the actual market claim.
+        foreach(var bucket in rows.GroupBy(r=>(r.Need.Owner,r.Need.Node,r.Need.Item)))
+            if(!demand.TryGetValue(bucket.Key,out ulong totalDemand)||
+                bucket.Aggregate(0UL,(sum,r)=>checked(sum+r.Need.DemandMicro))>totalDemand)
+                throw new InvalidOperationException("Remote claims exceed opening demand.");
+        foreach(var group in rows.GroupBy(r=>(r.Need.Unit,r.Need.Owner,r.Need.Node,r.Need.Item,r.Hops,r.Port,r.Path,r.AquaticRoute)))
         {
             var key=group.Key;
-            var port=key.Port??throw new InvalidOperationException("Missing opening port.");
-            var path=key.Path??throw new InvalidOperationException("Missing opening sea path.");
-            if(path.Water.Count!=key.Hops)throw new InvalidOperationException("Sea distance and path disagree.");
             var bucket=(key.Owner,key.Node,key.Item);
             var total=demand[bucket];
             var requested=group.Aggregate(0UL,(sum,r)=>checked(sum+r.Need.DemandMicro));
@@ -60,6 +64,21 @@ internal static class SuefMilitarySeaFreight
             var goods=checked((ulong)((BigInteger)requested*Math.Min(total,receipts.GetValueOrDefault(bucket))/total));
             if(goods==0UL)continue;
             var cargo=policy.Cargo.CargoMicro(key.Item,goods);
+            if(key.AquaticRoute is { } aquatic)
+            {
+                if(key.Port is not null||key.Path is not null||
+                    group.Any(r=>r.Need.Remote is not {Air:false} remote||remote.Position!=aquatic.Destination)||
+                    aquatic.Origin.Land!=key.Node.FineStrategicCellId||
+                    key.Hops!=checked((uint)aquatic.AquaticWitness.Count+1U))
+                    throw new InvalidOperationException("Aquatic receipt does not match admitted remote claim.");
+                ulong aquaticRate=aquatic.TotalHalfMicro;
+                result.Add(new(key.Unit,key.Owner,key.Node,key.Item,goods,cargo,aquaticRate,
+                    Burden(cargo,aquaticRate),AquaticRoute:aquatic));
+                continue;
+            }
+            var port=key.Port??throw new InvalidOperationException("Missing opening port.");
+            var path=key.Path??throw new InvalidOperationException("Missing opening sea path.");
+            if(path.Water.Count!=key.Hops)throw new InvalidOperationException("Sea distance and path disagree.");
             var capability=FoundationMaritimeAutonomyPreview.Capability(port.Capital,
                 provider.Policy.Construction.CoastBaseCostMoneyMicro);
             var free=checked(2UL*provider.MilitaryDepartureRate(port.Edge,port.Capital));
