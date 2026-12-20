@@ -843,10 +843,11 @@ internal sealed class SuefAquaticResourceScope
             // to distinct actually delivered military maintenance cargo.
             foreach(var row in coastalTraversals??Array.Empty<SuefMilitaryCoastalTraversal>())
             {
-                var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,
+                var resource=new FoundationLogisticsResourceKey(row.Access.Water.Kind==FoundationAquaticLocationKind.RiverEdge
+                    ?FoundationLogisticsResourceKind.RiverBankAccess:FoundationLogisticsResourceKind.MaritimeAccess,
                     row.Access.Land.Value,row.Access.Water.Ordinal);
                 var key=FoundationUniversalUseConsolidationPreview.Finite(resource);
-                if(row.Access.Water.Kind!=FoundationAquaticLocationKind.SeaTile||!_scopes.ContainsKey(row.Owner)||
+                if(row.Access.Water.Kind is not (FoundationAquaticLocationKind.SeaTile or FoundationAquaticLocationKind.RiverEdge)||!_scopes.ContainsKey(row.Owner)||
                     !row.Unit.IsValid||row.CargoMicro==0UL||!_profiles.ContainsKey(resource)||!_references.ContainsKey(key))
                     throw new InvalidOperationException("Military coastal traversal is outside verified shared scope.");
                 loads[resource]=checked(loads.GetValueOrDefault(resource)+row.CargoMicro);
