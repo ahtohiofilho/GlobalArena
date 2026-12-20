@@ -71,33 +71,35 @@ public partial class SuefLab
         }
         private static Color ClimateTint(SuefLandCoverReading cover,bool wetland)
         {
-            // Four visual identities on the existing snow-free wood
-            // potential reference. These are NOT planetary percentiles:
-            // no forced area shares or modification of the climate field.
-            // The entire first band is sand, with no separate dry-soil
-            // anchor inside it. Actual tree density still uses thermal cover.
-            float p=FoundationLandClimateResponse.ForestryMoistureFactorMicro(cover.MoistureRaw)/1_000_000f;
+            // Same agricultural moisture curve on both sides of its
+            // maximum, with different dry/wet identities. Full productive
+            // plateau stays green rather than shading into a forest.
+            float p=cover.AgriculturalReferenceMicro/1_000_000f;
             var sand=new Color("#d3b77d");
-            var semi=new Color("#aa9874");
-            var fields=new Color("#8fa36b");
-            var forest=new Color("#506e4d");
+            var semi=new Color("#b19a70");
+            var fields=new Color("#89b45e");
+            var forest=new Color("#416744");
             static float Blend(float value,float lo,float hi)
             {
                 float t=Mathf.Clamp((value-lo)/(hi-lo),0f,1f);
                 return t*t*(3f-2f*t);
             }
-            // First quartile has one identity; the other anchors are
-            // the centers of their respective reference bands.
-            var soil=p<=0.25f?sand:
-                p<=0.375f?sand.Lerp(semi,Blend(p,0.25f,0.375f)):
-                p<=0.625f?semi.Lerp(fields,Blend(p,0.375f,0.625f)):
-                fields.Lerp(forest,Blend(p,0.625f,0.875f));
+            var soil=cover.VisualBand switch
+            {
+                SuefAgriculturalVisualBand.Desert=>sand,
+                SuefAgriculturalVisualBand.SemiArid=>p<=0.55f
+                    ?sand.Lerp(semi,Blend(p,0.25f,0.55f))
+                    :semi.Lerp(fields,Blend(p,0.55f,0.85f)),
+                SuefAgriculturalVisualBand.Fields=>fields,
+                SuefAgriculturalVisualBand.Forest=>fields.Lerp(forest,Blend(0.85f-p,0f,0.10f)),
+                _=>throw new ArgumentOutOfRangeException(nameof(cover))
+            };
             // Preserve the special retained-wetland material and its
             // existing canopy shading, rather than recolor it as desert.
             if(wetland)
             {
                 float canopy=cover.CanopyMicro/1_000_000f;
-                soil=new Color("#687f72").Lerp(forest,canopy*canopy);
+                soil=new Color("#687f72").Lerp(new Color("#506e4d"),canopy*canopy);
             }
             return soil.Lerp(new Color("#cbd1cd"),cover.SnowMicro/1_000_000f);
         }
@@ -117,26 +119,27 @@ public partial class SuefLab
             bool Near(Color a,Color b)=>Mathf.Abs(a.R-b.R)<0.00001f&&Mathf.Abs(a.G-b.G)<0.00001f&&Mathf.Abs(a.B-b.B)<0.00001f;
             Color Warm(long m)=>ClimateTint(SuefLandCoverReading.FromClimate(m,0),false);
             var sand=new Color("#d3b77d");
-            var semi=Warm(343_750);
-            var fields=Warm(506_250);
-            var forest=Warm(668_750);
-            // Full first reference band, including its upper boundary.
-            foreach(long moisture in new long[]{0,30_000,100_000,180_000,262_499,262_500})
+            var semi=Warm(376_191); // approximately 55% reference yield
+            var fields=Warm(650_000);
+            var forest=Warm(900_000);
+            foreach(long moisture in new long[]{0,30_000,100_000,180_000,200_000})
                 if(!Near(Warm(moisture),sand))
                     throw new InvalidOperationException("Desert band must have a single sand identity.");
-            if(!Near(semi,new Color("#aa9874"))||!Near(fields,new Color("#8fa36b"))||
-                !Near(forest,new Color("#506e4d"))||!Near(Warm(1_000_000),forest)||
+            if(!Near(semi,new Color("#b19a70"))||!Near(fields,new Color("#89b45e"))||
+                !Near(forest,new Color("#416744"))||!Near(Warm(1_000_000),forest)||
+                !Near(Warm(550_000),fields)||!Near(Warm(800_000),fields)||
                 sand.R<=sand.G||sand.G<=sand.B||semi.R<=semi.G||
                 fields.G<=fields.R||forest.G>=fields.G)
-                throw new InvalidOperationException("Expected four distinct desert, semi-arid, field and forest anchors.");
-            foreach(long boundary in new long[]{262_500,343_750,425_000,506_250,587_500,668_750})
+                throw new InvalidOperationException("Expected four distinct agricultural soil anchors.");
+            foreach(long boundary in new long[]{200_000,376_191,533_334,650_000,810_000,900_000})
                 if(!Near(Warm(boundary-1),Warm(boundary+1)))
                     throw new InvalidOperationException("Ground tint must remain continuous across visual bands.");
-            var semiCover=SuefLandCoverReading.FromClimate(343_750,0);
-            var fieldsCover=SuefLandCoverReading.FromClimate(506_250,0);
-            if(semiCover.RepresentativeTrees!=1||fieldsCover.RepresentativeTrees!=1||
-                SuefLandCoverReading.FromClimate(668_750,0).RepresentativeTrees!=3)
-                throw new InvalidOperationException("Four soil identities must retain existing tree density.");
+            if(SuefLandCoverReading.FromClimate(100_000,0).RepresentativeTrees!=0||
+                SuefLandCoverReading.FromClimate(400_000,0).RepresentativeTrees!=1||
+                SuefLandCoverReading.FromClimate(650_000,0).RepresentativeTrees!=1||
+                SuefLandCoverReading.FromClimate(900_000,0).RepresentativeTrees!=3||
+                SuefLandCoverReading.FromClimate(900_000,-700_000).RepresentativeTrees!=0)
+                throw new InvalidOperationException("Vegetation must follow agricultural bands and snow.");
             if(!Near(ClimateTint(new SuefLandCoverReading(100_000,0,0),true),new Color("#687f72"))||
                 !Near(ClimateTint(new SuefLandCoverReading(750_000,0,1_000_000),false),new Color("#cbd1cd"))||
                 !Near(ClimateTint(new SuefLandCoverReading(100_000,0,1_000_000),false),new Color("#cbd1cd")))
