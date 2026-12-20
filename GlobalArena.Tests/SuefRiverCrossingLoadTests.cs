@@ -24,6 +24,16 @@ public sealed class SuefRiverCrossingLoadTests
         Assert.True(Effort(8*reference)>Effort(4*reference));
     }
 
+    [Fact]
+    public void SharedLaggedPressureAndIndividualRiverFloorAreNotAdded()
+    {
+        const ulong natural=1_800_000UL,channel=800_000UL,individual=2_440_000UL,free=100UL;
+        Assert.Equal(individual,SuefRiverCrossingLoad.WithHistory(natural,channel,individual,0UL,free));
+        Assert.Equal(individual,SuefRiverCrossingLoad.WithHistory(natural,channel,individual,50UL,free));
+        Assert.Equal(3_400_000UL,SuefRiverCrossingLoad.WithHistory(natural,channel,individual,200UL,free));
+        Assert.Equal(5_400_000UL,SuefRiverCrossingLoad.WithHistory(natural,0UL,natural,200UL,free));
+    }
+
     [Theory]
     [InlineData(100U)]
     [InlineData(8U)]
@@ -120,8 +130,9 @@ public sealed class SuefRiverCrossingLoadTests
         var light=acquired.State.Warfare.Units.Single(u=>u.UnitType==1U);
         var heavy=acquired.State.Warfare.Units.Single(u=>u.UnitType==2U);
         Assert.True(provider.Policy.RiverLoadCongestion);
-        ulong lightDuration=military.GroundDurationForUnit(light,edgeId,0,speed,0UL,provider);
-        ulong heavyDuration=military.GroundDurationForUnit(heavy,edgeId,0,speed,0UL,provider);
+        ulong Lagged(SuefFirstEconomicPublication prior)=>prior.Economic.History.ReadSurcharges().GetValueOrDefault(resource).Forward;
+        ulong lightDuration=military.GroundDurationForUnit(light,edgeId,0,speed,0UL,provider,Lagged(acquired));
+        ulong heavyDuration=military.GroundDurationForUnit(heavy,edgeId,0,speed,0UL,provider,Lagged(acquired));
         Assert.True(heavyDuration>lightDuration);
         Assert.InRange(lightDuration,1UL,999_999UL);
         if(speed==8U)Assert.True(heavyDuration>1_000_000UL);
@@ -175,10 +186,26 @@ public sealed class SuefRiverCrossingLoadTests
         var back=heavyOrder with {Origin=next,Target=at};
         using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
         var replay=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+        ulong lagged=Lagged(built);
+        ulong actual=military.GroundDurationForUnit(heavy,edgeId,0,speed,capital,provider,lagged);
+        Assert.True(lagged>0UL&&actual>improved);
         var moved=session.Advance(empty,militaryMoves:new[]{back});
-        CheckShared(built,moved,4_000_000UL);
-        Assert.Equal(at,moved.State.Warfare.Units.Single(u=>u.Id==heavy.Id).TacticalTile!.Value);
+        CheckShared(built,moved,actual<=1_000_000UL?4_000_000UL:0UL);
         Assert.Equal(moved.Hash,replay.Advance(empty,militaryMoves:new[]{back}).Hash);
+        Assert.Equal(50_000UL*Math.Min(actual,1_000_000UL)/1_000_000UL,moved.Witness.MilitaryDemand.Where(d=>d.Unit==heavy.Id&&d.Node==next).Aggregate(0UL,(sum,d)=>sum+d.DemandMicro));
+        ulong left=actual>1_000_000UL?actual-1_000_000UL:0UL;
+        while(left>0UL)
+        {
+            var traveling=moved.State.Warfare.Units.Single(u=>u.Id==heavy.Id);
+            Assert.Equal(new SuefMilitaryPendingGroundTravel(at,actual,left),traveling.PendingGroundTravel);
+            var prior=moved;
+            moved=session.Advance(empty);
+            CheckShared(prior,moved,left<=1_000_000UL?4_000_000UL:0UL);
+            Assert.Equal(moved.Hash,replay.Advance(empty).Hash);
+            left-=Math.Min(left,1_000_000UL);
+        }
+        Assert.Equal(at,moved.State.Warfare.Units.Single(u=>u.Id==heavy.Id).TacticalTile!.Value);
+        Console.WriteLine($"GA_SHARED_GROUND_FEEDBACK speed={speed} lagged={lagged} individual_duration={improved} actual_duration={actual}");
         Console.WriteLine($"GA_LOGISTICS_CROSSING_LOAD speed={speed} flow={witness.River.Residual.FlowRaw} light_duration={lightDuration} heavy_duration={heavyDuration} capital={capital} improved_duration={improved}");
     }
 }

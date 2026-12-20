@@ -89,14 +89,18 @@ internal sealed class SuefBoundNaturalLogistics
     private readonly Dictionary<PhysicalTacticalEdgeId,ulong> _riverChannelEffort=new();
     // Only the extra transport work on a channel is load-sensitive.
     // Ordinary self-propelled ground effort is not multiplied by payload.
-    internal ulong MilitaryLoadedGroundEffortMicro(PhysicalTacticalEdgeId edge,ulong load,ulong survivingCapital)
+    internal ulong MilitaryLoadedGroundEffortMicro(PhysicalTacticalEdgeId edge,ulong load,ulong survivingCapital,
+        ulong laggedSurchargeHalfMicro=0UL)
     {
         ulong natural=PhysicalGroundEffortMicro(edge);
-        if(!_policy.RiverLoadCongestion||!_riverChannelEffort.TryGetValue(edge,out ulong channel)||channel==0UL)
-            return natural;
+        if(!_policy.RiverLoadCongestion)return natural;
+        ulong channel=_riverChannelEffort.GetValueOrDefault(edge);
         var stock=NaturalStock(edge);
-        return SuefRiverCrossingLoad.Effort(natural,channel,load,stock.CargoMicroAtReferenceLoad,
+        ulong individual=channel==0UL?natural:SuefRiverCrossingLoad.Effort(natural,channel,load,stock.CargoMicroAtReferenceLoad,
             _policy.Sensitivity.GroundMicro,survivingCapital,stock.NaturalConstructionCostMoneyMicro!.Value);
+        if(laggedSurchargeHalfMicro==0UL)return individual;
+        return SuefRiverCrossingLoad.WithHistory(natural,channel,individual,laggedSurchargeHalfMicro,
+            checked(2UL*MilitaryDepartureRate(edge,survivingCapital)));
     }
     internal ulong PhysicalGroundEffortMicro(PhysicalTacticalEdgeId edge)=>_physicalGroundEffort[edge];
     internal ulong MilitaryPhysicalEffortMicro(PhysicalTacticalEdgeId edge)=>PhysicalGroundEffortMicro(edge);

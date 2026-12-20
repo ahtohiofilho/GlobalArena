@@ -133,7 +133,8 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null,
         IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
         IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null,
-        IReadOnlyList<SuefMilitaryPurchaseOrder>? militaryPurchases=null,IReadOnlyList<SuefMilitaryMoveOrder>? militaryMoves=null,BaselineDiplomacyRuntimeState? declaredDiplomacy=null)
+        IReadOnlyList<SuefMilitaryPurchaseOrder>? militaryPurchases=null,IReadOnlyList<SuefMilitaryMoveOrder>? militaryMoves=null,BaselineDiplomacyRuntimeState? declaredDiplomacy=null,
+        SuefAquaticResourceScope.Shared.Checkpoint? priorLogisticsHistory=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -170,7 +171,7 @@ internal sealed class SuefPhysicalCalendar
         var groundTraversals=fundingProvider?.Policy.RiverLoadCongestion==true?new List<SuefMilitaryGroundTraversal>():null;
         if(militaryMoves is {Count:>0} || beginning.Warfare.Units.Any(u=>u.PendingGroundTravel is not null))
             militaryDemand=(fundingProvider?.MilitaryUnits??throw new InvalidOperationException("Military movement disabled."))
-                .Move(fork,beginning,militaryMoves??Array.Empty<SuefMilitaryMoveOrder>(),out militaryContacts,out deferredAdvances,fundingProvider,groundTraversals);
+                .Move(fork,beginning,militaryMoves??Array.Empty<SuefMilitaryMoveOrder>(),out militaryContacts,out deferredAdvances,fundingProvider,groundTraversals,priorLogisticsHistory);
         if(fundingProvider?.MilitaryUnits is {RetainTemporaryTransport:true} transport)
         {
             var interceptors=beginning.Warfare.Units.Where(u=>u.IsActiveSuefUnit && u.IsSurfaceWarship &&

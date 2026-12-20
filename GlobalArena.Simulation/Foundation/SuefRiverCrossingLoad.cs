@@ -17,4 +17,17 @@ internal static class SuefRiverCrossingLoad
             sensitivity,capital,constructionReference);
         return checked(naturalEffort-channelEffort+loaded);
     }
+    // Convert the already-relaxed shared monetary surcharge into relative
+    // physical resistance. The individual river floor and the lagged
+    // pressure describe the same bottleneck: take the larger, never sum.
+    internal static ulong WithHistory(ulong natural,ulong channel,ulong individual,
+        ulong surchargeHalfMicro,ulong freeHalfMicro)
+    {
+        if(channel>natural||individual<natural||freeHalfMicro==0UL)
+            throw new ArgumentException("Require valid physical effort and free-flow quote.");
+        if(surchargeHalfMicro==0UL)return individual;
+        ulong affected=channel==0UL?natural:channel;
+        ulong extra=checked((ulong)((UInt128)affected*surchargeHalfMicro/freeHalfMicro));
+        return Math.Max(individual,checked(natural+extra));
+    }
 }
