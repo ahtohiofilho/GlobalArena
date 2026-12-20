@@ -110,8 +110,8 @@ internal static class SuefTerritorialNetworkPreview
         var demand=prior.Witness.Settlement.Demand;
         var items=demand.Commodities.OrderBy(i=>i.Value).ToArray();
         if(items.Length!=20 || primary.Minerals is null ||
-            items.Any(i=>prior.Witness.CyclePolicy.Cargo.CargoMicro(i,1_000_000UL)!=1_000_000UL))
-            throw new InvalidOperationException("Require complete unit-cargo catalog.");
+            items.Any(i=>prior.Witness.CyclePolicy.Cargo.CargoMicro(i,1_000_000UL)==0UL || prior.Witness.CyclePolicy.Cargo.CargoMicro(i,1_000_000UL)%1_000_000UL!=0UL))
+            throw new InvalidOperationException("Require complete integer-cargo catalog.");
         if(planned is not null && (planned.Keys.Any(id=>!people.Any(w=>w.Id==id)) ||
             planned.Values.Any(i=>!items.Contains(i))))
             throw new ArgumentException("Invalid provisional occupation.");
@@ -152,7 +152,7 @@ internal static class SuefTerritorialNetworkPreview
                 var inputs=nodes.Select(n=>new SuefNetworkCommodityNode(n,demands[n][commodity],
                     supply[n].Where(w=>w.Item==commodity).Aggregate(0UL,(sum,w)=>checked(sum+w.GoodsMicro)))).ToArray();
                 var result=SuefNetworkSequentialMarket.Evaluate(commodity,owner,inputs,rates,tax,
-                    maxBuyerChecks-checks)??throw new InvalidOperationException("Network lot not admissible.");
+                    maxBuyerChecks-checks,prior.Witness.CyclePolicy.Cargo.CargoMicro(commodity,1_000_000UL)/1_000_000UL)??throw new InvalidOperationException("Network lot not admissible.");
                 checks=checked(checks+result.BuyerChecks);
                 lots=checked(lots+result.Lots);
                 goods.Add(result);
