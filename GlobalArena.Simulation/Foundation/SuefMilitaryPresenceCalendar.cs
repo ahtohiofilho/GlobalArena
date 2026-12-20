@@ -7,7 +7,7 @@ namespace GlobalArena.Simulation.Foundation;
 // attributed to its departure procurement node until actual arrival.
 internal sealed record SuefMilitaryRemotePosition(SuefMilitaryPosition Position,bool Air)
 {
-    internal SuefMilitaryRemotePosition(PhysicalTacticalTileId tile,bool air):this(SuefMilitaryPosition.AtTile(tile),air){}
+    internal SuefMilitaryRemotePosition(PhysicalTacticalTileId Tile,bool Air):this(SuefMilitaryPosition.AtTile(Tile),Air){}
     internal PhysicalTacticalTileId Tile=>Position.Tile??throw new InvalidOperationException("River supply has no tile destination.");
 }
 internal sealed record SuefMilitaryTimedPosition(PhysicalTacticalTileId Node,StrategicCellId Province,SuefMilitaryRemotePosition? Remote=null);
