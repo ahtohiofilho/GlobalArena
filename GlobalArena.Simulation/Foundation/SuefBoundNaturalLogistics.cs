@@ -430,17 +430,19 @@ internal sealed class SuefBoundNaturalLogistics
         internal IReadOnlyDictionary<CivilizationId,SuefAquaticResourceScope> Aquatic { get; }
         internal SuefAquaticResourceScope.Shared Shared { get; }
         internal Opening(WorldStateHash hash,Dictionary<CivilizationId,SuefFrozenLandFreight> land,
-            Dictionary<CivilizationId,SuefAquaticResourceScope> aquatic,uint sensitivity)
+            Dictionary<CivilizationId,SuefAquaticResourceScope> aquatic,uint sensitivity,
+            IReadOnlyList<FoundationLogisticsResourceProfile>? militaryGroundProfiles=null)
         {
             StateHash=hash;
             Land=new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight>(land);
             Aquatic=new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,SuefAquaticResourceScope>(aquatic);
-            Shared=new(aquatic,land,sensitivity);
+            Shared=new(aquatic,land,sensitivity,militaryGroundProfiles);
         }
     }
 
-    internal Opening Capture(Session session,WorldState? beginning=null,SuefFirstEconomicPublication? previous=null)
-    => CaptureCore(session,beginning,previous,null);
+    internal Opening Capture(Session session,WorldState? beginning=null,SuefFirstEconomicPublication? previous=null,
+        IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null)
+    => CaptureCore(session,beginning,previous,null,groundTraversals:groundTraversals);
 
     internal Opening AuditCapture(Session session,WorldState beginning,SuefFirstEconomicPublication? previous,
         SuefSurvivingCapitalLedger detached)
@@ -453,7 +455,8 @@ internal sealed class SuefBoundNaturalLogistics
         SuefEdgeFundingOrder addition)=>CaptureCore(session,beginning,previous,null,addition);
 
     private Opening CaptureCore(Session session,WorldState? beginning,SuefFirstEconomicPublication? previous,
-        SuefSurvivingCapitalLedger? detached,SuefEdgeFundingOrder? groundAddition=null)
+        SuefSurvivingCapitalLedger? detached,SuefEdgeFundingOrder? groundAddition=null,
+        IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         var state=session.Current;
@@ -566,6 +569,23 @@ internal sealed class SuefBoundNaturalLogistics
         }
         if (!ReferenceEquals(state,session.Current))
             throw new InvalidOperationException("Session changed during logistics capture.");
-        return new(new CanonicalWorldStateHasher().Compute(state),land,aquatic,_policy.Sensitivity.GroundMicro);
+        // Military-only traversed edges enter physical history, not seller
+        // graphs. Use exactly the same stock/capital profile as commerce.
+        var extra=new List<FoundationLogisticsResourceProfile>();
+        if(groundTraversals is {Count:>0})
+        {
+            if(!_policy.RiverLoadCongestion||groundTraversals.Any(t=>!roster.Contains(t.Owner)||t.CargoMicro==0UL))
+                throw new InvalidOperationException("Invalid verified military traversal scope.");
+            foreach(var edge in groundTraversals.Select(t=>t.Edge).Distinct().OrderBy(e=>e.FineStrategicEdgeId.Value))
+            {
+                if(!_physicalGroundEffort.ContainsKey(edge))throw new InvalidOperationException("Military traversal requires a prepared ground edge.");
+                var row=_naturalRows[edge];
+                if(active.TryGetValue(edge,out var capital))
+                    row=row with {OwnershipKind=PhysicalTransportOwnershipKind.Owned,InfrastructureOwner=capital.Owner,
+                        CommittedInvestmentMoneyMicro=capital.Money};
+                extra.Add(SuefPreparedLandFreight.GroundProfile(row,_policy.Sensitivity.GroundMicro));
+            }
+        }
+        return new(new CanonicalWorldStateHasher().Compute(state),land,aquatic,_policy.Sensitivity.GroundMicro,extra);
     }
 }

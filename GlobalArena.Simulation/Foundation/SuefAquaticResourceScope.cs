@@ -391,7 +391,8 @@ internal sealed class SuefAquaticResourceScope
         private readonly Dictionary<CivilizationId,Dictionary<(FoundationMixedLocation,FoundationMixedLocation),FoundationLogisticsResourceKey>> _groundIndex=new();
 
         internal Shared(IReadOnlyDictionary<CivilizationId,SuefAquaticResourceScope> scopes,
-            IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight>? land=null,uint groundSensitivity=0U)
+            IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight>? land=null,uint groundSensitivity=0U,
+            IReadOnlyList<FoundationLogisticsResourceProfile>? militaryGroundProfiles=null)
         {
             ArgumentNullException.ThrowIfNull(scopes);
             _scopes=scopes.ToDictionary(p=>p.Key,p=>p.Value);
@@ -414,7 +415,11 @@ internal sealed class SuefAquaticResourceScope
                     _references[p.Key]=p.Value;
                 }
             }
-            if (land is null) return;
+            if (land is null)
+            {
+                if(militaryGroundProfiles is {Count:>0})throw new ArgumentException("Military ground history requires integrated scope.");
+                return;
+            }
             if (!_scopes.Keys.ToHashSet().SetEquals(land.Keys) ||
                 groundSensitivity>FoundationCapitalSensitiveCongestionPreview.SensitivityScale ||
                 land.Any(p=>p.Value is null || p.Key!=p.Value.Seller || p.Value.Identity!=_scopes[p.Key]._identity))
@@ -446,6 +451,14 @@ internal sealed class SuefAquaticResourceScope
                     _profiles[p.Key]=p.Value;
                     _references[FoundationUniversalUseConsolidationPreview.Finite(p.Key)]=p.Value.NaturalReferenceCargoMicro;
                 }
+            }
+            foreach(var p in militaryGroundProfiles??Array.Empty<FoundationLogisticsResourceProfile>())
+            {
+                if(p.Resource.Kind!=FoundationLogisticsResourceKind.GroundCrossing||p.PrimitiveSensitivityMicro!=groundSensitivity||
+                    (_profiles.TryGetValue(p.Resource,out var old)&&old!=p))
+                    throw new ArgumentException("Conflicting verified military ground profile.");
+                _profiles[p.Resource]=p;
+                _references[FoundationUniversalUseConsolidationPreview.Finite(p.Resource)]=p.NaturalReferenceCargoMicro;
             }
         }
 
@@ -648,7 +661,8 @@ internal sealed class SuefAquaticResourceScope
 
         internal History Next(Opening opening,string cargoUnitCode,
             IReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>> deliveries,
-            uint congestionRelaxation,uint learningRelaxation,IReadOnlyList<SuefMilitarySeaFreight.Charge>? militaryFreight=null)
+            uint congestionRelaxation,uint learningRelaxation,IReadOnlyList<SuefMilitarySeaFreight.Charge>? militaryFreight=null,
+            IReadOnlyList<SuefMilitaryGroundTraversal>? groundTraversals=null)
         {
             ArgumentNullException.ThrowIfNull(opening);
             ArgumentNullException.ThrowIfNull(deliveries);
@@ -707,6 +721,18 @@ internal sealed class SuefAquaticResourceScope
                     if(!scope._references.ContainsKey(key))throw new InvalidOperationException("Military sea crossing is outside shared physical scope.");
                     observed[key]=checked(observed.GetValueOrDefault(key)+row.CargoMicro);
                 }
+            }
+            // Completed movement payload shares precisely the ground
+            // resource and learning key already used by commercial cargo.
+            foreach(var row in groundTraversals??Array.Empty<SuefMilitaryGroundTraversal>())
+            {
+                var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,row.Edge.FineStrategicEdgeId.Value);
+                var key=FoundationUniversalUseConsolidationPreview.Finite(resource);
+                if(!_scopes.ContainsKey(row.Owner)||!row.Unit.IsValid||row.CargoMicro==0UL||
+                    !_profiles.ContainsKey(resource)||!_references.ContainsKey(key))
+                    throw new InvalidOperationException("Military ground traversal is outside verified shared scope.");
+                loads[resource]=checked(loads.GetValueOrDefault(resource)+row.CargoMicro);
+                observed[key]=checked(observed.GetValueOrDefault(key)+row.CargoMicro);
             }
             // The inactive part of prior history has no admissible load,
             // but must decay once using the last known profile. New active
