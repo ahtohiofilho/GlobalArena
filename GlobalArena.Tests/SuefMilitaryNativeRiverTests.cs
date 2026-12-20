@@ -90,7 +90,7 @@ public sealed class SuefMilitaryNativeRiverTests
         SuefFirstEconomicPublication Finish(SuefFirstEconomicPublication close)
         {
             int carried=0;
-            while(Assert.Single(close.State.Warfare.Units).PendingPositionTravel is { } pending)
+            while(Assert.Single(close.State.Warfare.Units).PendingPositionTravel is not null)
             {
                 Assert.Empty(close.Witness.MilitaryCoastalTraversals);
                 Assert.True(++carried<20,"Unexpectedly long bank transfer");
@@ -117,7 +117,7 @@ public sealed class SuefMilitaryNativeRiverTests
         var returned=Assert.Single(landed.State.Warfare.Units);
         Assert.False(returned.IsAtSea);Assert.Equal(reach.B,returned.TacticalTile!.Value);
         Assert.Equal(river,returned.WaitingTransport!.Position);
-        Assert.Equal(vessel.Embarkation,returned.WaitingTransport.Launch);
+        Assert.Equal(vessel.Embarkation,returned.WaitingTransport!.Launch);
         Assert.False(Assert.Single(landed.Witness.MilitaryCoastalTraversals).Embarking);
         using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);
         Assert.Equal(33U,System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(archive.ToArray().AsSpan(8,4)));
