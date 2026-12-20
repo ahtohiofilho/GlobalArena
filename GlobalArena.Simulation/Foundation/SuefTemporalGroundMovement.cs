@@ -8,6 +8,8 @@ internal sealed record SuefGroundArrivalBatch(ulong AtMicro,IReadOnlyList<SuefTi
 internal sealed record SuefTemporalGroundResult(IReadOnlyList<SuefGroundArrivalBatch> Arrivals,
     IReadOnlyList<SuefMilitaryMovementContact> Contacts)
 {
+    internal IReadOnlyDictionary<MilitaryUnitId,SuefMilitaryPendingGroundTravel> Pending {get;init;}
+        =new Dictionary<MilitaryUnitId,SuefMilitaryPendingGroundTravel>();
     internal IReadOnlyList<SuefMilitaryMoveOrder> ContestedArrivals {get;init;}=Array.Empty<SuefMilitaryMoveOrder>();
 }
 
@@ -18,7 +20,7 @@ internal static class SuefTemporalGroundMovement
 {
     private sealed record Flight(SuefTimedGroundLeg Leg,ulong End);
     internal static SuefTemporalGroundResult Resolve(IReadOnlyList<MilitaryUnitRuntimeState> opening,
-        IReadOnlyList<SuefTimedGroundLeg> legs,int capacity,BaselineDiplomacyRuntimeState diplomacy,bool fixedDomains=false)
+        IReadOnlyList<SuefTimedGroundLeg> legs,int capacity,BaselineDiplomacyRuntimeState diplomacy,bool fixedDomains=false,bool carryGround=false)
     {
         var units=opening.Where(u=>u.IsActiveSuefUnit).ToDictionary(u=>u.Id);
         var routes=legs.GroupBy(l=>l.Order.Unit).ToDictionary(g=>g.Key,g=>new Queue<SuefTimedGroundLeg>(g));
@@ -32,9 +34,11 @@ internal static class SuefTemporalGroundMovement
             foreach(var l in route)
             {
                 if(l.Order.Owner!=u.Owner || l.Order.Origin!=at || l.Order.Target==at ||
-                    l.DurationMicro==0UL || l.DurationMicro>SuefMilitaryPresenceCalendar.Whole-elapsed)
+                    l.DurationMicro==0UL || elapsed>=SuefMilitaryPresenceCalendar.Whole ||
+                    (l.DurationMicro>SuefMilitaryPresenceCalendar.Whole-elapsed &&
+                        (!carryGround || u.IsAtSea || u.IsAir || !WarfareRuntimeState.IsGroundFamily(u.Family))))
                     throw new InvalidOperationException("Invalid timed ground route.");
-                elapsed+=l.DurationMicro;at=l.Order.Target;
+                elapsed=checked(elapsed+l.DurationMicro);at=l.Order.Target;
             }
         }
         var queue=new PriorityQueue<Flight,ulong>();
@@ -63,9 +67,9 @@ internal static class SuefTemporalGroundMovement
             var started=new List<Flight>();
             foreach(var id in ids.OrderBy(i=>i.Value))
             {
-                if(stopped.Contains(id) || !routes.TryGetValue(id,out var route) || route.Count==0)continue;
+                if(now==SuefMilitaryPresenceCalendar.Whole || stopped.Contains(id) || !routes.TryGetValue(id,out var route) || route.Count==0)continue;
                 var leg=route.Dequeue();
-                var f=new Flight(leg,now+leg.DurationMicro);
+                var f=new Flight(leg,checked(now+leg.DurationMicro));
                 active.Add(id,f);queue.Enqueue(f,f.End);started.Add(f);
                 var edge=(Band(id),leg.Order.Origin,leg.Order.Target);
                 if(!edges.TryGetValue(edge,out var set))edges.Add(edge,set=new());
@@ -84,7 +88,7 @@ internal static class SuefTemporalGroundMovement
             foreach(var id in conflicts)Stop(id);
         }
         Start(routes.Keys,0UL);
-        while(queue.TryPeek(out _,out var now))
+        while(queue.TryPeek(out _,out var now) && now<=SuefMilitaryPresenceCalendar.Whole)
         {
             var due=new List<Flight>();
             while(queue.TryPeek(out _,out var time) && time==now)
@@ -116,8 +120,17 @@ internal static class SuefTemporalGroundMovement
             if(arrived.Length!=0)batches.Add(new(now,Array.AsReadOnly(arrived)));
             Start(arrived.Select(l=>l.Order.Unit),now);
         }
+        var pending=active.ToDictionary(p=>p.Key,p=>
+        {
+            var flight=p.Value;
+            var original=opening.Single(u=>u.Id==p.Key).PendingGroundTravel;
+            ulong duration=original is not null && original.Target==flight.Leg.Order.Target &&
+                original.RemainingMicro==flight.Leg.DurationMicro && flight.End==flight.Leg.DurationMicro
+                ?original.OriginalDurationMicro:flight.Leg.DurationMicro;
+            return new SuefMilitaryPendingGroundTravel(flight.Leg.Order.Target,duration,flight.End-SuefMilitaryPresenceCalendar.Whole);
+        });
         return new(batches.AsReadOnly(),Array.AsReadOnly(contacts.OrderBy(c=>c.First.Value)
             .ThenBy(c=>c.Second.Value).ToArray()))
-            {ContestedArrivals=Array.AsReadOnly(contestedArrivals.OrderBy(o=>o.Unit.Value).ToArray())};
+            {Pending=pending,ContestedArrivals=Array.AsReadOnly(contestedArrivals.OrderBy(o=>o.Unit.Value).ToArray())};
     }
 }
