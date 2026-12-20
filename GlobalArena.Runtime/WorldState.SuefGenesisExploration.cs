@@ -646,7 +646,8 @@ public sealed partial class WorldState
 
         // The trusted temporal resolver supplies only the journeys actually
         // still in flight at the boundary, not unstarted planned legs.
-        internal void PublishVerifiedMilitaryGroundTravel(IReadOnlyDictionary<MilitaryUnitId,SuefMilitaryPendingGroundTravel> pending)
+        internal void PublishVerifiedMilitaryGroundTravel(IReadOnlyDictionary<MilitaryUnitId,SuefMilitaryPendingGroundTravel> pending,
+            bool allowCoastal=false,bool retainTransport=false)
         {
             var units=Current.Warfare.Units;
             if(pending.Keys.Any(id=>!units.Any(u=>u.Id==id&&u.IsActiveSuefUnit)))
@@ -655,7 +656,12 @@ public sealed partial class WorldState
             {
                 var travel=pending.GetValueOrDefault(u.Id);
                 if(travel is not null)
-                    RequireKnownMilitaryGroundCrossing(u.Owner,u.TacticalTile!.Value,travel.Target);
+                {
+                    if(allowCoastal&&u.IsAtSea!=IsKnownMilitaryOcean(u.Owner,travel.Target))
+                        _=PreviewVerifiedMilitaryMaritimeStep(u.Owner,u.Id,u.TacticalTile!.Value,travel.Target,retainTransport);
+                    else
+                        RequireKnownMilitaryGroundCrossing(u.Owner,u.TacticalTile!.Value,travel.Target);
+                }
                 return u.WithVerifiedPendingGroundTravel(travel);
             }).ToArray();
             if(units.Zip(next,ReferenceEquals).All(ok=>ok))return;
