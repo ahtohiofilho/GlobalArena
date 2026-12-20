@@ -2862,7 +2862,7 @@ internal sealed class SuefConsecutiveEconomicSession
             slices[w.Id].Aggregate(0UL,(sum,s)=>checked(sum+s.DurationMicro))!=1_000_000UL))
             return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
         var items=_settlement.Demand.Commodities.OrderBy(i=>i.Value).ToArray();
-        if(items.Length is not (8 or 20) || items.Any(i=>_policy.Cargo.CargoMicro(i,1_000_000UL)!=1_000_000UL))
+        if(items.Length is not (8 or 20) || items.Any(i=>_policy.Cargo.CargoMicro(i,1_000_000UL)==0UL || _policy.Cargo.CargoMicro(i,1_000_000UL)%1_000_000UL!=0UL))
             return SuefAdjacentColonizationTrajectory.Missing(SuefAdjacentEstimateEvidence.UnsupportedScope);
         long bound=checked((builder.HasValue && target.HasValue?5L:builder.HasValue || target.HasValue?3L:2L)*turns*items.Length*SuefTwoNodeCommodityEstimator.MaxComparisonsPerCommodity);
         if(bound>maxSearchComparisons)
@@ -2936,7 +2936,8 @@ internal sealed class SuefConsecutiveEconomicSession
         uint tax=_settlement.TaxRates.Single(t=>t.Civilization==step.Owner).GrossRevenueBasisPoints;
         ulong duration=_time.DurationMicro(crossing,_provider);
         var estimate=SuefAdjacentColonizationTrajectory.Project(opening,primary,residents,step,items,intensity,
-            duration,rate,tax,bound,turns,plan,productivePlan,allocationShadow,allocationBound,sequentialLotBound);
+            duration,rate,tax,bound,turns,plan,productivePlan,allocationShadow,allocationBound,sequentialLotBound,
+            items.ToDictionary(i=>i,i=>_policy.Cargo.CargoMicro(i,1_000_000UL)/1_000_000UL));
         if(!ReferenceEquals(Current,opening) || !ReferenceEquals(_previous,previous))
             throw new InvalidOperationException("Estimate changed accepted opening.");
         return estimate;
