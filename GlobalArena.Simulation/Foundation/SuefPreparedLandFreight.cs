@@ -53,6 +53,13 @@ public sealed class SuefPreparedLandFreight
     public SuefFrozenLandFreight FreezeTerritory(SuefRevealedTerritorySnapshot territory, CivilizationId seller) =>
         FreezeCore(territory, seller, null, null, 0U);
 
+    internal static FoundationLogisticsResourceProfile GroundProfile(PhysicalTransportEdgeRuntimeRecord row,uint sensitivity)
+    {
+        ulong free=checked(2UL*FoundationPhysicalAuthoritativeTransportProjector.EffectiveUnitFreightCost(row));
+        return new(new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,row.Edge.FineStrategicEdgeId.Value),
+            free,free,row.CargoMicroAtReferenceLoad,sensitivity,row.CommittedInvestmentMoneyMicro.GetValueOrDefault(),row.NaturalConstructionCostMoneyMicro);
+    }
+
     // Sparse derived capital view of already activated SUEF projects.
     // The prepared natural stock is immutable; no planet-wide reindex
     // per close and no second persistent capital balance.
@@ -124,8 +131,7 @@ public sealed class SuefPreparedLandFreight
             if (free == 0) throw new InvalidOperationException("Nonpositive land rate.");
             var resource = new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
                 edge.Edge.FineStrategicEdgeId.Value);
-            profiles.Add(new(resource,free,free,row.CargoMicroAtReferenceLoad,0U,
-                row.CommittedInvestmentMoneyMicro.GetValueOrDefault(),row.NaturalConstructionCostMoneyMicro));
+            profiles.Add(GroundProfile(row,0U));
             var key = FoundationUniversalUseConsolidationPreview.Finite(resource);
             uint residual = memory?.GetValueOrDefault(key, FoundationGroundUseConsolidationPreview.ShareScale)
                 ?? FoundationGroundUseConsolidationPreview.ShareScale;
