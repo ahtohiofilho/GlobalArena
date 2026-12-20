@@ -197,6 +197,12 @@ public sealed class SuefTemporalGroundMovementTests
             fixedDomains:true,carryNautical:true);
         Assert.Equal(1_300_000UL,result.Pending[a.Unit.Id].RemainingMicro);
         var resumed=first with {DurationMicro=1_300_000UL};
+        Assert.Throws<InvalidOperationException>(()=>SuefTemporalGroundMovement.ResolvePositions(new[]{a,b},
+            new[]{resumed with {DurationMicro=100_000UL}},1,Enemies,fixedDomains:true,carryNautical:true,carried:result.Pending));
+        var canceled=SuefTemporalGroundMovement.ResolvePositions(new[]{a,b},Array.Empty<SuefTimedPositionLeg>(),1,Enemies,
+            fixedDomains:true,carryNautical:true,carried:result.Pending);
+        Assert.Empty(canceled.Pending);
+        Assert.Empty(canceled.Arrivals);
         var reverse=PositionedLeg(b,b.Position,a.Position,500_000UL);
         var blocked=SuefTemporalGroundMovement.ResolvePositions(new[]{a,b},new[]{resumed,reverse},1,Enemies,
             fixedDomains:true,carryNautical:true,carried:result.Pending);
