@@ -76,6 +76,13 @@ internal static class SuefTemporalGroundMovement
                     !(fixedDomains && (u.IsPermanentNaval || u.IsEmbarked || u.IsAir)))
                 throw new InvalidOperationException("Require opening mover in an enabled fixed domain.");
             var at=positioned.Position;
+            // Resuming a nautical carry consumes its frozen remainder,
+            // not a new quote. Omitting the route still permits the
+            // admission layer to cancel an ineligible continuation.
+            if(carried?.GetValueOrDefault(id) is { } prior &&
+                (at.River.HasValue||prior.Target.River.HasValue)&&
+                (route.Peek().Order.Target!=prior.Target||route.Peek().DurationMicro!=prior.RemainingMicro))
+                throw new InvalidOperationException("Nautical continuation must preserve the carried target and remaining time.");
             ulong elapsed=0;
             foreach(var l in route)
             {
