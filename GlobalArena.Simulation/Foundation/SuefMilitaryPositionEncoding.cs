@@ -8,7 +8,8 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefMilitaryPositionEncoding
 {
     internal static bool RequiresQualifiedFormat(MilitaryUnitRuntimeState unit)
-        =>unit.Position?.River.HasValue==true||unit.PendingPositionTravel?.Target.River.HasValue==true;
+        =>unit.Position?.River.HasValue==true||unit.PendingPositionTravel?.Target.River.HasValue==true||
+            unit.WaitingTransport?.Position.River.HasValue==true;
 
     internal static (uint Kind,ulong Ordinal) Parts(SuefMilitaryPosition position)
     {
