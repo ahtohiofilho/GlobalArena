@@ -102,7 +102,7 @@ internal static class SuefExperimentalStartup
 
     // Explicit military laboratory only. Historical save recipes and the
     // existing electrical/territorial startup are left unchanged.
-    internal static SuefExperimentalStartConfiguration MilitaryCandidate(ulong seed,int physical,int civilizationCount,bool continuousGeography=false,SuefHistoricalTerrainAudit.Mode? geographyComparison=null)
+    internal static SuefExperimentalStartConfiguration MilitaryCandidate(ulong seed,int physical,int civilizationCount,bool continuousGeography=false,SuefHistoricalTerrainAudit.Mode? geographyComparison=null,bool differentiatedCargo=false)
     {
         var config=ElectricalCandidate(seed,physical,civilizationCount);
         if(geographyComparison.HasValue&&!continuousGeography)throw new ArgumentException("Geography comparison requires continuous preview.");
@@ -119,6 +119,17 @@ internal static class SuefExperimentalStartup
                         config.Rules.Logistics.Construction.IncludeRiverConstructionWidth) {SampledLandRelief=true}},
                 Production=config.Rules.Production with {SampledLocalRelief=true}}
         };
+        if(differentiatedCargo)
+        {
+            var cargo=SuefPhysicalCargoCandidate.Create(config.Rules.Settlement.Demand.Commodities);
+            // Same explicit startup tax schedule, demand catalogue and
+            // cycle law; both settlement and logistics share this instance.
+            var settlement=new FoundationAuthoritativeEconomicSettlementPolicy(
+                config.Rules.Settlement.Demand,cargo,
+                config.Roster.Civilizations.Select(o=>new FoundationPhysicalEconomicTaxRate(o,100U)).ToArray());
+            config=config with {Rules=config.Rules with {
+                Settlement=settlement,Cycle=config.Rules.Cycle with {Cargo=cargo}}};
+        }
         var iron=FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Iron);
         var copper=FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Copper);
         var maintenance=new SuefIndustrialMaintenancePolicy(SuefIndustrialFamilies.Military.SelectMany(f=>
