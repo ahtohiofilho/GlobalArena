@@ -185,6 +185,61 @@ public sealed class SuefCanonicalRiverTests
             sharedOpening.Sellers[seller].Autonomy.FindMilitaryAquaticSupply(bank,destinationPosition));
         Assert.Equal(supplied,frozenRoute);
         Assert.Equal(supplied.GetHashCode(),frozenRoute.GetHashCode());
+        byte[] EncodeRoute(SuefMilitaryAquaticSupplyRoute route)
+        {
+            using var stream=new MemoryStream();
+            using var writer=new BinaryWriter(stream);
+            SuefMilitaryPositionEncoding.WriteSupplyRoute(writer,route);
+            writer.Flush();return stream.ToArray();
+        }
+        Assert.Equal(EncodeRoute(supplied),EncodeRoute(frozenRoute));
+        Assert.False(EncodeRoute(frozenRoute).SequenceEqual(EncodeRoute(frozenRoute with {
+            RiverPhysicalHalfMicro=checked(frozenRoute.RiverPhysicalHalfMicro+1UL)})));
+        var linkChanged=frozenRoute.AquaticWitness.Select(l=>l with {
+            ReferenceCargoMicro=l.ReferenceCargoMicro==ulong.MaxValue?ulong.MaxValue-1UL:checked(l.ReferenceCargoMicro+1UL)}).ToArray();
+        var samePrice=frozenRoute with {AquaticWitness=linkChanged};
+        Assert.Equal(frozenRoute.TotalHalfMicro,samePrice.TotalHalfMicro);
+        Assert.False(EncodeRoute(frozenRoute).SequenceEqual(EncodeRoute(samePrice)));
+        // A numeric cell ordinal and the identical numeric edge ordinal
+        // must never have the same canonical bytes.
+        var sameOrdinal=pair.A.Ordinal;
+        var cellPosition=SuefMilitaryPosition.AtTile(new PhysicalTacticalTileId(topology.Parameters,
+            new StrategicCellId(sameOrdinal)));
+        var riverPosition=SuefMilitaryPosition.AtWater(topology.Parameters,pair.A);
+        byte[] EncodePosition(SuefMilitaryPosition position)
+        {
+            using var stream=new MemoryStream();
+            using var writer=new BinaryWriter(stream);
+            SuefMilitaryPositionEncoding.Write(writer,position);
+            writer.Flush();return stream.ToArray();
+        }
+        SuefMilitaryPosition DecodePosition(byte[] bytes)
+        {
+            using var reader=new BinaryReader(new MemoryStream(bytes));
+            return SuefMilitaryPositionEncoding.Read(reader,topology);
+        }
+        Assert.True(sameOrdinal<=(ulong)topology.Cells.Count);
+        Assert.Equal(12,EncodePosition(riverPosition).Length);
+        Assert.Equal(cellPosition,DecodePosition(EncodePosition(cellPosition)));
+        Assert.Equal(riverPosition,DecodePosition(EncodePosition(riverPosition)));
+        Assert.False(EncodePosition(cellPosition).SequenceEqual(EncodePosition(riverPosition)));
+        var invalidKind=EncodePosition(riverPosition);invalidKind[0]=99;
+        Assert.Throws<InvalidDataException>(()=>DecodePosition(invalidKind));
+        var invalidOrdinal=EncodePosition(riverPosition);Array.Clear(invalidOrdinal,4,8);
+        Assert.Throws<InvalidDataException>(()=>DecodePosition(invalidOrdinal));
+        // Malformed input must be constructed at the wire boundary,
+        // not by bypassing the already validated physical ID constructor.
+        byte[] Outside(uint kind,ulong ordinal)
+        {
+            using var stream=new MemoryStream();
+            using var writer=new BinaryWriter(stream);
+            writer.Write(kind);writer.Write(ordinal);writer.Flush();
+            return stream.ToArray();
+        }
+        Assert.Throws<InvalidDataException>(()=>DecodePosition(Outside(2U,checked((ulong)topology.Edges.Count+1UL))));
+        Assert.Throws<InvalidDataException>(()=>DecodePosition(Outside(1U,checked((ulong)topology.Cells.Count+1UL))));
+        Assert.Throws<InvalidDataException>(()=>DecodePosition(Outside(2U,ulong.MaxValue)));
+        Assert.Throws<EndOfStreamException>(()=>DecodePosition(EncodePosition(riverPosition).Take(11).ToArray()));
         var item=new CommodityId(1U);
         var need=new SuefMilitaryUnitDemand(new MilitaryUnitId(7UL),seller,bank,new StrategicCellId(1UL),
             item,1_000_000UL,new SuefMilitaryRemotePosition(destinationPosition,false));
@@ -396,6 +451,16 @@ public sealed class SuefCanonicalRiverTests
         };
         Assert.Null(ship.TacticalTile);
         Assert.Equal(required[0],ship.SupplyTile);
+        Assert.True(SuefMilitaryPositionEncoding.RequiresQualifiedFormat(ship));
+        var tileShip=new MilitaryUnitRuntimeState(new MilitaryUnitId(99UL),seller,new StrategicCellId(1UL))
+        {
+            UnitType=2U,Family=SuefIndustrialFamily.Naval,AcquisitionMoneyMicro=1UL,
+            TacticalTile=required[0],Embarkation=new SuefMilitaryEmbarkation(required[0],1000UL)
+        };
+        Assert.False(SuefMilitaryPositionEncoding.RequiresQualifiedFormat(tileShip));
+        var tileJourney=tileShip.WithVerifiedPendingPositionTravel(
+            new SuefPendingPositionTravel(riverPosition,2_000_000UL,1_000_000UL));
+        Assert.True(SuefMilitaryPositionEncoding.RequiresQualifiedFormat(tileJourney));
         Assert.True(provider.KnownMilitaryWaterJoin(local,fromPosition,toPosition));
         Assert.True(provider.KnownMilitaryWaterJoin(local,toPosition,fromPosition));
         Assert.False(provider.KnownMilitaryWaterJoin(empty,fromPosition,toPosition));

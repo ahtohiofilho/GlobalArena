@@ -339,11 +339,22 @@ internal sealed class SuefFirstEconomicPublication
             }
             if(effectiveProvider.MilitaryUnits.GroundRangeEnabled)
                 SuefMilitaryCombatPolicy.WriteOrders(writer,witness.MilitaryRetaliations);
+            bool qualified=witness.MilitaryDemand.Concat(witness.UnreachableMilitaryDemand)
+                .Concat(witness.MilitaryLastLeg.Select(r=>r.Need)).Any(d=>d.Remote?.Position.River.HasValue==true)
+                ||witness.MilitaryLastLeg.Any(r=>r.AquaticRoute is not null);
+            // Old tile-only evidence remains byte-identical. A qualified
+            // witness gets an explicit marker and tagged remote positions.
+            if(qualified)writer.Write("GA-SUEF-QUALIFIED-MILITARY-SUPPLY-V1");
             void Remote(SuefMilitaryUnitDemand d)
             {
                 if(effectiveProvider.MilitaryUnits.Supply?.TemporalSupply!=true)return;
                 writer.Write(d.Remote is not null);
-                if(d.Remote is { } r){writer.Write(r.Tile.FineStrategicCellId.Value);writer.Write(r.Air);}
+                if(d.Remote is { } r)
+                {
+                    if(qualified)SuefMilitaryPositionEncoding.Write(writer,r.Position);
+                    else writer.Write(r.Tile.FineStrategicCellId.Value);
+                    writer.Write(r.Air);
+                }
             }
             writer.Write(witness.MilitaryDemand.Count);
             foreach(var d in witness.MilitaryDemand)
@@ -362,6 +373,11 @@ internal sealed class SuefFirstEconomicPublication
                     {
                         writer.Write(r.Path?.Water.Count??0);
                         if(r.Path is { } path)foreach(var tile in path.Water)writer.Write(tile.FineStrategicCellId.Value);
+                    }
+                    if(qualified)
+                    {
+                        writer.Write(r.AquaticRoute is not null);
+                        if(r.AquaticRoute is { } route)SuefMilitaryPositionEncoding.WriteSupplyRoute(writer,route);
                     }
                 }
             }
