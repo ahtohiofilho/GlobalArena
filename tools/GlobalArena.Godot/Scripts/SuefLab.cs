@@ -1815,6 +1815,7 @@ public partial class SuefLab : Control
             int workers=_state.Workers.Count(w=>w.Tile==state.Tile);
             _inspector.Title="Terrain details";
             _inspector.DialogText=$"Tile: {state.Tile.FineStrategicCellId.Value}\nTerrain: {state.Terrain}\n"+
+                (tile.LandCover is { } cover?$"Agricultural landscape: {cover.VisualBand}\nMoisture-based yield reference: {cover.AgriculturalReferenceMicro/10_000.0:F1}% (not crop-specific output)\n":"")+
                 $"Unit visibility: {(state.UnitVisible?"Yes":"No")}\nCommercial visibility: {(state.CommercialVisible?"Yes":"No")}\n"+
                 $"Known adjacent tiles: {neighbors}\nDisclosed river edges: {rivers}\nOwn workers present: {workers}\n"+
                 MineralReadout(state)+"\n"+
