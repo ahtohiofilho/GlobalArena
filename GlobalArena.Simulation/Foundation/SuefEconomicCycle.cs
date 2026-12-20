@@ -49,6 +49,15 @@ internal sealed class SuefEconomicCycle
         History=result.NextAquaticHistory.CaptureCheckpoint();
     }
 
+    internal SuefEconomicCycle CompleteGroundAdvances(SuefAquaticResourceScope.Shared.Checkpoint? prior,
+        IReadOnlyList<SuefMilitaryGroundTraversal> arrivals)
+    {
+        if(arrivals.Count==0)return this;
+        var history=Result.NextAquaticHistory.Owner.CompleteGroundAdvances(Result.NextAquaticHistory,prior,
+            arrivals,Policy.CongestionRelaxation,Policy.LearningRelaxation);
+        return new(Ordinal,Policy,Result with {NextAquaticHistory=history});
+    }
+
     internal static SuefEconomicCycle Close(ulong ordinal,SuefEconomicCycle? previous,
         SuefEconomicCyclePolicy policy,SuefAquaticResourceScope.Shared scope,
         IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight> land,
