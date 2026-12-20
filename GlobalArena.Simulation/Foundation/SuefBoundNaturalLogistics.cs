@@ -705,7 +705,9 @@ internal sealed class SuefBoundNaturalLogistics
                 throw new InvalidOperationException("Invalid verified military coastal traversal.");
             var capitalByEdge=active.ToDictionary(p=>p.Key,p=>p.Value.Money);
             foreach(var access in coastalTraversals.Select(t=>t.Access).Distinct().OrderBy(a=>a.Land.Value).ThenBy(a=>a.Water.Ordinal))
-                extraCoast.Add(MilitaryCoastalProfile(access,capitalByEdge));
+                extraCoast.Add(access.Water.Kind==FoundationAquaticLocationKind.RiverEdge
+                    ?MilitaryRiverBankProfile(access,activeBanks.GetValueOrDefault(access).Money)
+                    :MilitaryCoastalProfile(access,capitalByEdge));
         }
         return new(new CanonicalWorldStateHasher().Compute(state),land,aquatic,_policy.Sensitivity.GroundMicro,extra,extraCoast);
     }
