@@ -149,7 +149,7 @@ public sealed class SuefCanonicalRiverTests
         var naturalBankProfile=provider.MilitaryRiverBankProfile(bankAccess,0UL);
         Assert.True(admission.KnownMilitaryRiverBank(local,bankAccess));
         Assert.False(admission.KnownMilitaryRiverBank(empty,bankAccess));
-        Assert.False(admission.KnownMilitaryRiverBank(missing,bankAccess));
+        Assert.False(admission.KnownMilitaryRiverBank(empty.WithAdditionalKnownTiles(new[]{bank}),bankAccess));
         Assert.False(admission.KnownMilitaryRiverBank(local,new FoundationAquaticBankAccess(a,FoundationAquaticLocation.River(id.FineStrategicEdgeId))));
         var bankLandPosition=SuefMilitaryPosition.AtTile(bank);
         var bankWaterPosition=SuefMilitaryPosition.AtWater(topology.Parameters,pair.A);
