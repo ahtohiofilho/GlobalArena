@@ -419,6 +419,32 @@ public sealed class SuefCanonicalRiverTests
         Assert.Empty(SuefMilitaryDetection.ReadPositions(seller,footprint,noSonar,contactIndex,Footprint));
         Assert.Equal(detected,Assert.Single(SuefMilitaryDetection.ReadPositions(observer,footprint.Reverse(),noSonar,contactIndex,Footprint)));
         Console.WriteLine($"GA_RIVER_DETECTION seed={seed} banks={footprint.Count} contact={detected.Position.River!.Value.FineStrategicEdgeId.Value} known_join=true");
+
+        // Native local air range includes the actual endpoint incidence,
+        // never an invented unit position in a bank tile.
+        var reachEdge=topology.Edges[I(pair.A.Ordinal)];
+        var airCells=reachEdge.IncidentCellIds.Concat(reachEdge.IncidentVertexIds
+            .SelectMany(v=>topology.Vertices[I(v.Value)].IncidentCellIds)).Distinct().ToHashSet();
+        var farCell=topology.Cells.First(c=>!airCells.Contains(c.Id)).Id;
+        var farAir=new PhysicalTacticalTileId(topology.Parameters,farCell);
+        var withFar=local.WithAdditionalKnownTiles(new[]{farAir});
+        foreach(var cell in airCells)
+        {
+            var airTile=new PhysicalTacticalTileId(topology.Parameters,cell);
+            Assert.True(provider.KnownMilitaryAirRiverRange(local,airTile,fromPosition.River!.Value));
+            Assert.False(provider.KnownMilitaryAirRiverRange(empty,airTile,fromPosition.River!.Value));
+        }
+        var incompleteAir=empty.WithAdditionalKnownTiles(footprint.Take(1));
+        Assert.False(provider.KnownMilitaryAirRiverRange(incompleteAir,footprint[0],fromPosition.River!.Value));
+        Assert.False(provider.KnownMilitaryAirRiverRange(withFar,farAir,fromPosition.River!.Value));
+        Assert.False(provider.KnownMilitaryAirRiverRange(local,footprint[0],
+            new PhysicalTacticalEdgeId(new GoldbergParameters(3,0),fromPosition.River!.Value.FineStrategicEdgeId)));
+        var nonRiverKnown=local.WithAdditionalKnownTiles(witnessEdge.IncidentCellIds.Concat(witnessEdge.IncidentVertexIds
+            .SelectMany(v=>topology.Vertices[I(v.Value)].IncidentCellIds))
+            .Distinct().Select(c=>new PhysicalTacticalTileId(topology.Parameters,c)));
+        Assert.False(provider.KnownMilitaryAirRiverRange(nonRiverKnown,new PhysicalTacticalTileId(topology.Parameters,a),id));
+        Console.WriteLine($"GA_AIR_RIVER_RANGE seed={seed} incident_cells={airCells.Count} remote_rejected=true");
+
         var occupant=new SuefPositionedMilitaryUnit(ship,fromPosition);
         var order=new SuefPositionedMilitaryMove(seller,ship.Id,fromPosition,toPosition);
         var leg=new SuefTimedPositionLeg(order,loadedLeg.DurationMicro);
