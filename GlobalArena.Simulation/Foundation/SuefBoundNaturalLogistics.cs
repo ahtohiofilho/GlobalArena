@@ -477,6 +477,58 @@ internal sealed class SuefBoundNaturalLogistics
             _policy.RiverReferenceFlow,_policy.RiverReferenceCargo,_policy.Sensitivity.RiverMicro,stillWater,priorSurcharges);
     }
 
+    // Same natural bank quotation and activated stock as commercial
+    // services, but transfer is not contingent on prior commercial work.
+    internal FoundationLogisticsResourceProfile MilitaryRiverBankProfile(FoundationAquaticBankAccess access,ulong capital)
+    {
+        var resource=_admission.RiverBankResource(access)??throw new InvalidOperationException("Require a canonical river bank.");
+        if(!_riverBanksByLand.TryGetValue(access.Land,out var stocks))
+            throw new InvalidOperationException("Missing natural river bank stock.");
+        var natural=stocks.Single(s=>s.Stock.NaturalQuote.Access==access).Stock.NaturalQuote;
+        var link=_admission.WaterFreight.QuotePortAccess(natural with {HypotheticalActivatedCapitalMicro=capital})
+            ??throw new InvalidOperationException("Unavailable river bank service.");
+        return new(resource,link.AtoBHalfMicro,link.BtoAHalfMicro,natural.ReferenceCargoMicro,
+            _policy.Sensitivity.PortMicro,capital,natural.ReferenceConstructionMoneyMicro);
+    }
+
+    // Opening-bound preview, not publication. Recheck rights at the
+    // actual bank rather than the opposite shore or transverse crossing.
+    internal SuefMilitaryRiverBankTransfer PreviewMilitaryRiverBank(Session session,SuefMilitaryMoveOrder order,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>? priorSurcharges=null)
+    {
+        var opening=session.Current;
+        var military=MilitaryUnits??throw new InvalidOperationException("Military policy disabled.");
+        if(opening.WorldBinding!=RuntimeWorldBinding.FromSuef(_geography)||!_policy.RiverLoadCongestion||
+            !military.PersistentEmbarkation||!military.TemporalFixedDomains||!military.UnifiedTemporalMovement||
+            !military.SurfaceNavalEnabled||military.CoastalTransport is not { } transport)
+            throw new InvalidOperationException("Require verified continuous maritime transport policy.");
+        var unit=opening.Warfare.Units.SingleOrDefault(u=>u.Id==order.Unit);
+        if(unit is null||unit.Owner!=order.Owner||unit.Position!=order.OriginPosition)
+            throw new InvalidOperationException("Require actual opening passenger.");
+        var land=order.OriginPosition.Tile??order.TargetPosition.Tile;
+        var river=order.OriginPosition.River??order.TargetPosition.River;
+        if(land is null||river is null||land.Value.FineGoldbergParameters!=river.Value.FineGoldbergParameters||
+            river.Value.FineGoldbergParameters!=_geography.Surface.Source.World.PhysicalTopology.Parameters)
+            throw new InvalidOperationException("Require one land and one river endpoint.");
+        var access=new FoundationAquaticBankAccess(land.Value.FineStrategicCellId,
+            FoundationAquaticLocation.River(river.Value.FineStrategicEdgeId));
+        if(!_admission.KnownMilitaryRiverBank(session.Knowledge(unit.Owner),access))
+            throw new InvalidOperationException("Require known navigable river bank.");
+        var projects=opening.Constructions.Projects.Where(p=>p.IsActivated&&p.Edge==river.Value&&
+            p.SuefRiverBank==access.Land).ToArray();
+        CivilizationId? owner=projects.Length==0?null:projects[0].Investor;
+        ulong capital=owner is { } assetOwner?SuefCapitalRead.Surviving(opening,
+            new(assetOwner,null,river.Value,access.Land),
+            projects.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro))):0UL;
+        if(capital==0UL)owner=null;
+        if(military.HostileBorderAccess&&!new SuefOperationalAccess(_geography,opening).Terminal(unit.Owner,owner,access.Land))
+            throw new InvalidOperationException("Hostile bank access.");
+        var profile=MilitaryRiverBankProfile(access,capital);
+        var province=unit.IsAtSea?session.RegionAfterKnownStep(unit.StrategicCellId,access.Land):unit.StrategicCellId;
+        return transport.PreviewRiverBank(unit,order,access,profile,owner,province,military.TransportLoadFor(unit),
+            priorSurcharges?.GetValueOrDefault(profile.Resource).Forward??0UL);
+    }
+
     // The same physical access profile is used at departure and at the
     // closing shared observation, with each phase's actual surviving stock.
     internal FoundationLogisticsResourceProfile MilitaryCoastalProfile(FoundationAquaticBankAccess access,
