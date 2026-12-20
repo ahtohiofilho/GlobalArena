@@ -7,7 +7,7 @@ namespace GlobalArena.Simulation.Foundation;
 
 internal sealed record SuefMilitaryUnitNeed(CommodityId Item,ulong PerTurnMicro,ulong LossWeight=1UL);
 internal sealed record SuefMilitaryUnitDefinition(uint Id,SuefIndustrialFamily Family,ulong PriceMoneyMicro,
-    ulong RequiredIndustryMoneyMicro,IReadOnlyList<SuefMilitaryUnitNeed> Needs,SuefMilitaryTacticalProfile? TacticalProfile=null);
+    ulong RequiredIndustryMoneyMicro,IReadOnlyList<SuefMilitaryUnitNeed> Needs,SuefMilitaryTacticalProfile? TacticalProfile=null,ulong TransportLoadMicro=1_000_000UL);
 internal sealed record SuefMilitaryPurchaseOrder(CivilizationId Owner,PhysicalTacticalTileId Node,StrategicCellId Province,uint Type);
 internal sealed record SuefMilitaryMoveOrder(CivilizationId Owner,MilitaryUnitId Unit,PhysicalTacticalTileId Origin,PhysicalTacticalTileId Target);
 internal sealed record SuefMilitaryUnitDemand(MilitaryUnitId Unit,CivilizationId Owner,PhysicalTacticalTileId Node,
@@ -63,7 +63,7 @@ internal sealed class SuefMilitaryUnitPolicy
         ArgumentNullException.ThrowIfNull(definitions);
         var rows=definitions.ToArray();
         if(rows.Length==0 || rows.Any(d=>d is null || d.Id==0U || !SuefIndustrialFamilies.IsMilitary(d.Family) ||
-            d.PriceMoneyMicro==0UL || d.RequiredIndustryMoneyMicro==0UL || d.Needs is null ||
+            d.PriceMoneyMicro==0UL || d.RequiredIndustryMoneyMicro==0UL || d.TransportLoadMicro==0UL || d.Needs is null ||
             d.Needs.Count==0 || d.Needs.Any(n=>n is null || n.Item.Value is <1U or >21U || n.PerTurnMicro==0UL || n.LossWeight==0UL || (lossInertia is null && n.LossWeight!=1UL)) ||
             d.Needs.Select(n=>n.Item).Distinct().Count()!=d.Needs.Count) ||
             rows.Select(d=>d.Id).Distinct().Count()!=rows.Length)
@@ -165,6 +165,11 @@ internal sealed class SuefMilitaryUnitPolicy
     }
 
     internal SuefMilitaryTacticalProfile? ProfileFor(MilitaryUnitRuntimeState unit)=>DefinitionFor(unit).TacticalProfile;
+
+    // Whole-unit payload, independent of propulsion, combat strength,
+    // condition and per-turn consumable demand. Do not charge it again
+    // for a self-propelled journey; capacity/admission consumers follow.
+    internal ulong TransportLoadFor(MilitaryUnitRuntimeState unit)=>DefinitionFor(unit).TransportLoadMicro;
 
     internal uint GroundSpeedFor(MilitaryUnitRuntimeState unit)
     {
@@ -661,6 +666,14 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        // Preserve byte-for-byte historical policy identity at the neutral
+        // reference. A differentiated payload catalogue is replay-bound.
+        if(Definitions.Any(d=>d.TransportLoadMicro!=1_000_000UL))
+        {
+            w.Write("GA-SUEF-MILITARY-TRANSPORT-LOAD-V1");
+            w.Write(Definitions.Count);
+            foreach(var d in Definitions){w.Write(d.Id);w.Write(d.TransportLoadMicro);}
+        }
         if(SharedIndustrialThroughput)w.Write("GA-SUEF-MILITARY-SHARED-INDUSTRIAL-THROUGHPUT-V1");
         if(HostileBorderAccess)w.Write("GA-SUEF-HOSTILE-BORDER-ACCESS-V1");
         if(TerritorialTitles)w.Write("GA-SUEF-TERRITORIAL-TITLES-V1");
