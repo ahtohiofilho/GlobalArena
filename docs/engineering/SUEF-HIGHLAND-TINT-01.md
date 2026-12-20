@@ -1,0 +1,9 @@
+# HIGHLAND-TINT-01 — Absolute-altitude material accent
+
+Base #1584 exact head 339ebbca7e190471677ef1a6feccba5abcb04fc4: 26/26 focused tests passed and all four CI workflows green. The two native river supply fixtures received 500000 goods/cargo each on three physical resources, at rates 422948 and 435512 half-micro per whole cargo.
+
+At the user's request, briefly interrupt the military roadmap to make elevated terrain recognizable in the approved agricultural palette. The screenshot shows a rocky-mountain terrain readout but no distinct absolute-altitude color on the strategic globe. Use the already disclosed shared center elevation above the sea datum, not local slope, terrain enum, per-seed rank or the viewer's height amplitude.
+
+Add a mineral brown-grey (#76655d) accent on land: no tint at or below 500000 raw; smoothstep to 70% mixture at 1300000 raw; 35% at 900000. These are provisional visual calibration indices, not metres or new logical altitude bands. All four base soils and vegetation remain unchanged; highlands retain at least 30% of their base soil color. Wetland base shading is retained and snow blends last. Water and legacy fallback remain unchanged. Both strategic globe/inset and tactical relief use the same existing ContinuousLandTint path. No geometry, decor, productivity, hydrology or other authoritative change.
+
+Tests cover bounded monotonic weighting, four distinct high-altitude soil colors, unchanged lowlands and snow, and four-seed snow-free land distributions. CI Godot smoke checks the presentation and authority contracts. Visual calibration still requires user review. Resume native temporal military supply admission from #1584 after this scoped presentation change. Ambient decoration, volcanic diagnostics and agricultural altitude recalibration remain deferred. No merge.
