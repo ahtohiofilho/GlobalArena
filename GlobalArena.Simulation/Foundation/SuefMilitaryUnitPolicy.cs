@@ -9,6 +9,7 @@ internal sealed record SuefMilitaryUnitNeed(CommodityId Item,ulong PerTurnMicro,
 internal sealed record SuefMilitaryUnitDefinition(uint Id,SuefIndustrialFamily Family,ulong PriceMoneyMicro,
     ulong RequiredIndustryMoneyMicro,IReadOnlyList<SuefMilitaryUnitNeed> Needs,SuefMilitaryTacticalProfile? TacticalProfile=null,ulong TransportLoadMicro=1_000_000UL);
 internal sealed record SuefMilitaryPurchaseOrder(CivilizationId Owner,PhysicalTacticalTileId Node,StrategicCellId Province,uint Type);
+internal sealed record SuefMilitaryGroundTraversal(MilitaryUnitId Unit,CivilizationId Owner,PhysicalTacticalEdgeId Edge,ulong CargoMicro);
 internal sealed record SuefMilitaryMoveOrder(CivilizationId Owner,MilitaryUnitId Unit,PhysicalTacticalTileId Origin,PhysicalTacticalTileId Target);
 internal sealed record SuefMilitaryUnitDemand(MilitaryUnitId Unit,CivilizationId Owner,PhysicalTacticalTileId Node,
     StrategicCellId Province,CommodityId Item,ulong DemandMicro,SuefMilitaryRemotePosition? Remote=null);
@@ -291,7 +292,7 @@ internal sealed class SuefMilitaryUnitPolicy
     // integer remainder goes to the arrival tile, conserving every basket.
     internal IReadOnlyList<SuefMilitaryUnitDemand> Move(Session fork,WorldState opening,
         IReadOnlyList<SuefMilitaryMoveOrder> orders,out IReadOnlyList<SuefMilitaryMovementContact> contacts,
-        out IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances,SuefBoundNaturalLogistics? provider=null)
+        out IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances,SuefBoundNaturalLogistics? provider=null,List<SuefMilitaryGroundTraversal>? groundTraversals=null)
     {
         contacts=Array.Empty<SuefMilitaryMovementContact>();
         deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
@@ -316,9 +317,9 @@ internal sealed class SuefMilitaryUnitPolicy
         // or many legs. Amphibious transition batches retain their explicit
         // single-hop contract until their temporal admission is consolidated.
         if(UnifiedTemporalMovement && (multi || !HasAmphibiousTransition(fork,opening,orders)))
-            return MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider);
+            return MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider,groundTraversals);
         if(MultiStepGround && multi)
-            return TemporalGroundContacts?MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider):
+            return TemporalGroundContacts?MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider,groundTraversals):
                 MoveUnopposedGroundItinerary(fork,opening,orders,provider);
         if(orders.Select(o=>o.Unit).Distinct().Count()!=orders.Count ||
             (!SimultaneousGroundMovement && GroundCapacity==1 && orders.Select(o=>o.Target).Distinct().Count()!=orders.Count))
@@ -411,6 +412,9 @@ internal sealed class SuefMilitaryUnitPolicy
                     .OrderBy(p=>p.Key.Value).Select(p=>p.Value.Unit).ToArray());
             }
             fork.PublishVerifiedMilitaryMoves(result.Accepted.Select(id=>previews[id].Unit).ToArray(),GroundCapacity,coastal,maritime,airborne,RetainTemporaryTransport);
+            if(groundTraversals is not null)
+                foreach(var o in orders.Where(o=>result.Accepted.Contains(o.Unit)&&!coastal.Contains(o.Unit)&&!maritime.Contains(o.Unit)&&!airborne.Contains(o.Unit)).OrderBy(o=>o.Unit.Value))
+                    groundTraversals.Add(new(o.Unit,o.Owner,knownEdges[o.Owner][(o.Origin,o.Target)],TransportLoadFor(units[o.Unit])));
             return AttributeMoves(opening,result.Accepted.ToDictionary(id=>id,id=>previews[id]));
         }
         // Reserve all arrivals against the post-purchase opening positions.
@@ -452,7 +456,7 @@ internal sealed class SuefMilitaryUnitPolicy
 
     private IReadOnlyList<SuefMilitaryUnitDemand> MoveTemporalGroundItineraries(Session fork,WorldState opening,
         IReadOnlyList<SuefMilitaryMoveOrder> orders,out IReadOnlyList<SuefMilitaryMovementContact> contacts,
-        out IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances,SuefBoundNaturalLogistics? provider)
+        out IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances,SuefBoundNaturalLogistics? provider,List<SuefMilitaryGroundTraversal>? groundTraversals)
     {
         deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
         var units=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToDictionary(u=>u.Id);
@@ -520,6 +524,12 @@ internal sealed class SuefMilitaryUnitPolicy
                 return fork.PreviewVerifiedMilitaryMove(o.Owner,o.Unit,o.Origin,o.Target,includeLegacyEffort:Environment?.PhysicalGroundEffort!=true).Moved;
             }).ToArray();
             fork.PublishVerifiedMilitaryMoves(moved,GroundCapacity,maritimeMoves:seaIds,airMoves:airIds,retainTransport:RetainTemporaryTransport);
+            if(groundTraversals is not null)
+                foreach(var leg in batch.Legs.Where(l=>!units[l.Order.Unit].IsAtSea&&!units[l.Order.Unit].IsAir))
+                {
+                    var o=leg.Order;
+                    groundTraversals.Add(new(o.Unit,o.Owner,edges[o.Owner][(o.Origin,o.Target)],TransportLoadFor(units[o.Unit])));
+                }
             for(int i=0;i<moved.Length;i++)
             {
                 var u=moved[i];
