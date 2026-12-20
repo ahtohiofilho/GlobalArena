@@ -118,7 +118,12 @@ public sealed class SuefCanonicalRiverTests
         var bankCell=topology.Edges[I(pair.A.Ordinal)].IncidentCellIds[0];
         var bank=new PhysicalTacticalTileId(topology.Parameters,bankCell);
         var bankAccess=new FoundationAquaticBankAccess(bankCell,pair.A);
-        var portQuote=new FoundationAquaticPortQuote(bankAccess,500_000UL,1000UL,1_000_000UL,seller,1000UL);
+        ulong construction=logistics.Construction.CoastBaseCostMoneyMicro;
+        var bankTile=world.Tiles[I(bankCell.Value)];
+        var bankRelief=source.SharedRelief!.Boundaries[I(pair.A.Ordinal)].MinimumSampledApproachRaw(bankCell);
+        var portQuote=new FoundationAquaticPortQuote(bankAccess,
+            logistics.Operating.Access(bankTile.TemperatureRaw,surface.EffectiveMoistureAt(bankCell),bankRelief),
+            construction,logistics.CoastCargo,seller,construction);
         var destinationPosition=SuefMilitaryPosition.AtWater(topology.Parameters,pair.B);
         SuefAutonomyOpening SupplyOpening(SuefRevealedTerritorySnapshot knowledge,FoundationAquaticPortQuote terminal,
             bool restrict=false)
@@ -129,7 +134,8 @@ public sealed class SuefCanonicalRiverTests
             var land=new SuefFrozenLandFreight(freight.Identity,seller,cutoff,
                 admission.LandTopology.CaptureTerritory(knowledge).Land,
                 new(),0,Array.Empty<FoundationSpillMixedLink>(),Array.Empty<FoundationLogisticsResourceProfile>());
-            var supplyScope=new SuefAquaticResourceScope(freight,known.Ports,known.Links,
+            var supplyScope=new SuefAquaticResourceScope(freight,known.Ports,known.Links.Where(l=>
+                (l.A==pair.A&&l.B==pair.B)||(l.A==pair.B&&l.B==pair.A)),
                 logistics.Sensitivity,logistics.RiverReferenceFlow,logistics.RiverReferenceCargo,
                 logistics.SeaLearningCargo,seller:seller);
             if(restrict)supplyScope.RestrictTerminals(_=>false);
@@ -147,7 +153,7 @@ public sealed class SuefCanonicalRiverTests
         Assert.Equal(link.A==from?link.AtoBHalfMicro:link.BtoAHalfMicro,supplied.RiverPhysicalHalfMicro);
         Assert.Equal(checked(2UL*portQuote.EffectiveUnitCostMicro),supplied.DepartureHalfMicro);
         Assert.Equal(checked(supplied.DepartureHalfMicro+supplied.RiverPhysicalHalfMicro),supplied.TotalHalfMicro);
-        Assert.Equal(FoundationMaritimeAutonomyPreview.Capability(1000UL,1000UL),supplied.CapabilityMicro);
+        Assert.Equal(FoundationMaritimeAutonomyPreview.Capability(construction,construction),supplied.CapabilityMicro);
         var stationed=Assert.IsType<SuefMilitaryAquaticSupplyRoute>(supplyOpening.FindMilitaryAquaticSupply(bank,
             SuefMilitaryPosition.AtWater(topology.Parameters,pair.A)));
         Assert.Empty(stationed.AquaticWitness);
