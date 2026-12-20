@@ -3,7 +3,8 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
-internal sealed record SuefTimedGroundLeg(SuefMilitaryMoveOrder Order,ulong DurationMicro);
+internal sealed record SuefTimedGroundLeg(SuefMilitaryMoveOrder Order,ulong DurationMicro,
+    MilitaryUnitRuntimeState? CoastalArrival=null);
 internal sealed record SuefGroundArrivalBatch(ulong AtMicro,IReadOnlyList<SuefTimedGroundLeg> Legs);
 internal sealed record SuefTemporalGroundResult(IReadOnlyList<SuefGroundArrivalBatch> Arrivals,
     IReadOnlyList<SuefMilitaryMovementContact> Contacts)
@@ -33,10 +34,14 @@ internal static class SuefTemporalGroundMovement
             ulong elapsed=0;
             foreach(var l in route)
             {
+                if(l.CoastalArrival is { } coastal &&
+                    (!carryGround||route.Count!=1||!WarfareRuntimeState.IsGroundFamily(u.Family)||
+                    coastal.Id!=u.Id||coastal.TacticalTile!=l.Order.Target||coastal.IsAtSea==u.IsAtSea))
+                    throw new InvalidOperationException("Require one verified coastal transition.");
                 if(l.Order.Owner!=u.Owner || l.Order.Origin!=at || l.Order.Target==at ||
                     l.DurationMicro==0UL || elapsed>=SuefMilitaryPresenceCalendar.Whole ||
                     (l.DurationMicro>SuefMilitaryPresenceCalendar.Whole-elapsed &&
-                        (!carryGround || u.IsAtSea || u.IsAir || !WarfareRuntimeState.IsGroundFamily(u.Family))))
+                        (!carryGround || (u.IsAtSea&&l.CoastalArrival is null) || u.IsAir || !WarfareRuntimeState.IsGroundFamily(u.Family))))
                     throw new InvalidOperationException("Invalid timed ground route.");
                 elapsed=checked(elapsed+l.DurationMicro);at=l.Order.Target;
             }
@@ -59,6 +64,9 @@ internal static class SuefTemporalGroundMovement
         void Stop(MilitaryUnitId id){stopped.Add(id);Remove(id);}
         void Contact(MilitaryUnitId a,MilitaryUnitId b)
         {
+            // Opposed coastal operations are not amphibious combat orders.
+            if(active.TryGetValue(a,out var fa)&&fa.Leg.CoastalArrival is not null||
+                active.TryGetValue(b,out var fb)&&fb.Leg.CoastalArrival is not null)return;
             if(diplomacy.GetRelation(units[a].Owner,units[b].Owner)!=BaselineDiplomacyRelationKind.Enemy)return;
             contacts.Add(a.Value<b.Value?new(a,b):new(b,a));
         }
@@ -101,10 +109,12 @@ internal static class SuefTemporalGroundMovement
             var orders=due.Select(f=>f.Leg.Order).OrderBy(o=>o.Unit.Value).ToArray();
             var resolved=SuefSimultaneousGroundMovement.Resolve(units.Values.ToArray(),orders,capacity,diplomacy);
             var accepted=resolved.Accepted.ToHashSet();
-            var engaged=resolved.Contacts.SelectMany(c=>new[]{c.First,c.Second}).ToHashSet();
+            var coastalDue=due.Where(f=>f.Leg.CoastalArrival is not null).Select(f=>f.Leg.Order.Unit).ToHashSet();
+            var admittedContacts=resolved.Contacts.Where(c=>!coastalDue.Contains(c.First)&&!coastalDue.Contains(c.Second)).ToArray();
+            var engaged=admittedContacts.SelectMany(c=>new[]{c.First,c.Second}).ToHashSet();
             contestedArrivals.AddRange(orders.Where(o=>!accepted.Contains(o.Unit) && engaged.Contains(o.Unit)));
             foreach(var o in orders.Where(o=>!accepted.Contains(o.Unit)))Stop(o.Unit);
-            foreach(var c in resolved.Contacts)
+            foreach(var c in admittedContacts)
             {
                 contacts.Add(c);Stop(c.First);Stop(c.Second);
             }
@@ -115,7 +125,7 @@ internal static class SuefTemporalGroundMovement
                 var u=units[l.Order.Unit];
                 // The detached model needs only occupancy. Runtime verifies
                 // the real administrative province on every accepted leg.
-                units[u.Id]=u.WithVerifiedPosition(l.Order.Target,u.StrategicCellId,u.Embarkation);
+                units[u.Id]=l.CoastalArrival??u.WithVerifiedPosition(l.Order.Target,u.StrategicCellId,u.Embarkation);
             }
             if(arrived.Length!=0)batches.Add(new(now,Array.AsReadOnly(arrived)));
             Start(arrived.Select(l=>l.Order.Unit),now);
