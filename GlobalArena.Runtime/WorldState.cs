@@ -1592,7 +1592,7 @@ public sealed partial class WorldState
                     travel.RemainingMicro==0UL||travel.RemainingMicro>=travel.OriginalDurationMicro)) ||
                 u.IntegrityMicro>MilitaryUnitRuntimeState.FullIntegrityMicro || u.IntegrityResidual.Sign<0 ||
                 (u.IntegrityMicro==0UL && !u.IntegrityResidual.IsZero)) ||
-            tacticalUnits.Where(u=>u.IsActiveSuefUnit).GroupBy(u=>u.TacticalTile)
+            tacticalUnits.Where(u=>u.IsActiveSuefUnit).GroupBy(u=>u.Position)
                 .Any(g=>!WarfareRuntimeState.ValidTacticalSlot(g,WarfareRuntimeState.UnboundedFriendlyCapacity))))
             throw new InvalidOperationException("Invalid independent SUEF military unit.");
         foreach(var a in treasury.Accounts)
