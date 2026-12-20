@@ -271,6 +271,73 @@ public sealed class SuefCanonicalRiverTests
         Assert.Throws<InvalidOperationException>(()=>supplyShared.Next(sharedOpening,cyclePolicy.Cargo.CargoUnitCode,
             idleDeliveries,cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,new[]{badReceipt}));
         Console.WriteLine($"GA_RIVER_SUPPLY_RECEIPT seed={seed} goods={receipt.GoodsMicro} cargo={receipt.CargoMicro} resources={resources.Count} rate={receipt.RateHalfMicro}");
+        // A commissioned improvement after procurement changes the
+        // closing stock, not the already admitted last-leg price.
+        var improvedScope=SupplyOpening(local,portQuote with {
+            HypotheticalActivatedCapitalMicro=checked(2UL*construction)}).Scope;
+        var improvedShared=new SuefAquaticResourceScope.Shared(
+            new Dictionary<CivilizationId,SuefAquaticResourceScope>{{seller,improvedScope}});
+        var improvedOpening=improvedShared.Freeze(
+            new Dictionary<CivilizationId,SuefFrozenLandFreight>{{seller,marketLand}},10UL,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy);
+        var improvedRoute=Assert.IsType<SuefMilitaryAquaticSupplyRoute>(
+            improvedOpening.Sellers[seller].Autonomy.FindMilitaryAquaticSupply(bank,destinationPosition));
+        Assert.NotEqual(frozenRoute.DepartureHalfMicro,improvedRoute.DepartureHalfMicro);
+        Assert.Throws<InvalidOperationException>(()=>improvedShared.Next(improvedOpening,cyclePolicy.Cargo.CargoUnitCode,
+            idleDeliveries,cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,new[]{receipt}));
+        var improvedClose=SuefEconomicClose.Evaluate(improvedOpening,market,cyclePolicy.Cargo,
+            new Dictionary<CivilizationId,uint>{{seller,0U}},new[]{seller},1_000_000UL,
+            cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,
+            (opening,accounting)=>SuefMilitarySeaFreight.ReadShared(opening,market,accounting,provider,cyclePolicy,new[]{claim}),
+            militarySupplyOpening:sharedOpening);
+        Assert.Equal(receipt,Assert.Single(improvedClose.MilitarySeaFreight));
+        var improvedBank=Assert.Single(improvedClose.NextAquaticHistory.Quotes,q=>q.Profile.Resource==bankResource);
+        Assert.Equal(checked(2UL*construction),improvedBank.Profile.ActivatedCapitalMoneyMicro);
+        Assert.Equal(receipt.CargoMicro,improvedBank.ObservedCargoMicro);
+
+        // Even if no longer offered at close, the actual beginning-of-turn
+        // bank service contributes once to history, without granting access.
+        var absentScope=new SuefAquaticResourceScope(freight,Array.Empty<FoundationAquaticPortQuote>(),
+            new[]{pair},logistics.Sensitivity,logistics.RiverReferenceFlow,logistics.RiverReferenceCargo,
+            logistics.SeaLearningCargo,seller:seller);
+        var absentShared=new SuefAquaticResourceScope.Shared(
+            new Dictionary<CivilizationId,SuefAquaticResourceScope>{{seller,absentScope}});
+        var absentOpening=absentShared.Freeze(
+            new Dictionary<CivilizationId,SuefFrozenLandFreight>{{seller,marketLand}},10UL,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy);
+        Assert.Null(absentOpening.Sellers[seller].Autonomy.FindMilitaryAquaticSupply(bank,destinationPosition));
+        var absentHistory=absentShared.Next(absentOpening,cyclePolicy.Cargo.CargoUnitCode,idleDeliveries,
+            cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,new[]{receipt},militarySupplyOpening:sharedOpening);
+        var dormantBank=Assert.Single(absentHistory.Quotes,q=>q.Profile.Resource==bankResource);
+        Assert.Equal(construction,dormantBank.Profile.ActivatedCapitalMoneyMicro);
+        Assert.Equal(receipt.CargoMicro,dormantBank.ObservedCargoMicro);
+        Assert.Equal(Assert.Single(close.NextAquaticHistory.Quotes,q=>q.Profile.Resource==bankResource),dormantBank);
+        Assert.DoesNotContain(absentShared.ReadProfiles(),p=>p.Resource==bankResource);
+        Assert.Equal(close.NextAquaticHistory.Memory.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary),
+            absentHistory.Memory.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary));
+        Console.WriteLine($"GA_RIVER_SUPPLY_RECONCILE seed={seed} frozen={receipt.RateHalfMicro} improved={improvedRoute.TotalHalfMicro} actual={improvedBank.ObservedCargoMicro} dormant={dormantBank.ObservedCargoMicro}");
+        // Both opening captures restore one identical preceding checkpoint.
+        // Reconciliation must not relax a prior a second time.
+        var checkpoint=close.NextAquaticHistory.CaptureCheckpoint();
+        var sameLand=new Dictionary<CivilizationId,SuefFrozenLandFreight>{{seller,marketLand}};
+        var priorSupply= supplyShared.Freeze(sameLand,10UL,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,supplyShared.Restore(checkpoint));
+        var priorClose=improvedShared.Freeze(sameLand,10UL,
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,improvedShared.Restore(checkpoint));
+        var carriedRoute=Assert.IsType<SuefMilitaryAquaticSupplyRoute>(
+            priorSupply.Sellers[seller].Autonomy.FindMilitaryAquaticSupply(bank,destinationPosition));
+        var carriedReceipt=receipt with {AquaticRoute=carriedRoute,RateHalfMicro=carriedRoute.TotalHalfMicro,
+            BurdenScaled=SuefMilitarySeaFreight.Burden(receipt.CargoMicro,carriedRoute.TotalHalfMicro)};
+        var reconciled=improvedShared.Next(priorClose,cyclePolicy.Cargo.CargoUnitCode,idleDeliveries,
+            cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,new[]{carriedReceipt},militarySupplyOpening:priorSupply);
+        var expectedBank=Assert.Single(FoundationLogisticsResourceCongestionPreview.NextSparse(
+            new[]{improvedBank.Profile},new[]{new FoundationLogisticsResourceLoad(bankResource,receipt.CargoMicro)},
+            cyclePolicy.CongestionRelaxation,checkpoint.ReadSurcharges().Where(p=>p.Key==bankResource).ToDictionary(p=>p.Key,p=>p.Value)));
+        Assert.Equal(expectedBank,Assert.Single(reconciled.Quotes,q=>q.Profile.Resource==bankResource));
+        Assert.Throws<ArgumentException>(()=>improvedShared.Next(priorClose,cyclePolicy.Cargo.CargoUnitCode,idleDeliveries,
+            cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,new[]{receipt},militarySupplyOpening:sharedOpening));
+
+
 
 
         const ulong seaClock=250_000UL;

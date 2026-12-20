@@ -271,7 +271,7 @@ internal sealed class SuefTimedEconomicClose
             if (!opening.Land[row.Owner].KnownLand.Contains(row.Tile))
                 throw new InvalidOperationException("Demand is outside owner settlement knowledge.");
         var economic=SuefEconomicCycle.Close(checked(beginning.Revision+1UL),previous?.Economic,policy,opening.Shared,opening.Land,
-            physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro,effectiveProvider,physical.MilitaryLastLeg,physical.MilitaryGroundTraversals,physical.MilitaryCoastalTraversals);
+            physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro,effectiveProvider,physical.MilitaryLastLeg,physical.MilitaryGroundTraversals,physical.MilitaryCoastalTraversals,physical.MilitarySupplyOpening);
         var accounting=economic.Result.Accounting;
         var marketEvents=marketSignals is not null && effectiveProvider.MarketEventThresholdBasisPoints is { } threshold
             ? SuefMarketSignals.From(physical.Market.DemandByCivilization,physical.Market.SupplyLots,accounting.Lines)
