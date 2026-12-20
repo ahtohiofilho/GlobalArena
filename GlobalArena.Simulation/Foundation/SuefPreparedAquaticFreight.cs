@@ -67,6 +67,21 @@ public sealed class SuefPreparedAquaticFreight
         _original = surface.Source.Edges.ToDictionary(r => r.Flow.Edge);
     }
 
+    // Commercial water can include lakes. Keep the current military
+    // ocean/river-only domain without changing commercial admission.
+    internal bool IsMilitaryWater(FoundationAquaticLocation at)
+    {
+        var topology=_surface.Source.World.PhysicalTopology;
+        if(at.Ordinal==0UL)return false;
+        if(at.Kind==FoundationAquaticLocationKind.SeaTile&&at.Ordinal<=(ulong)topology.Cells.Count)
+        {
+            var cell=new StrategicCellId(at.Ordinal);
+            return _surface.SurfaceAt(cell)==FoundationFineSurfaceKind.OpenWater&&!_surface.IsProposedLake(cell);
+        }
+        return at.Kind==FoundationAquaticLocationKind.RiverEdge&&at.Ordinal<=(ulong)topology.Edges.Count&&
+            QuoteReach(new StrategicEdgeId(at.Ordinal)).HasValue;
+    }
+
     internal long ResidualFlow(StrategicEdgeId id) => _flows[id].FlowRaw;
     internal bool DownstreamAt(StrategicEdgeId id, StrategicVertexId endpoint, bool leaving)
     {

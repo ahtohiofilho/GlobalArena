@@ -25,6 +25,14 @@ internal sealed class FoundationAquaticServiceSearch
 
     internal FoundationAquaticServiceSearch(FoundationSpillMixedFreightPreview graph,
         ulong seaReference, ulong autonomy, FoundationMaritimeAutonomyLaw law, bool allowSeaConsolidation = false)
+        : this(graph.Locations,graph.Links,seaReference,autonomy,law,allowSeaConsolidation)
+    { }
+
+    // Reuse the exact same aquatic frontier on an already frozen native
+    // subset, including a one-terminal remote military supply service.
+    internal FoundationAquaticServiceSearch(IReadOnlyList<FoundationMixedLocation> locations,
+        IReadOnlyList<FoundationSpillMixedLink> links,ulong seaReference,ulong autonomy,
+        FoundationMaritimeAutonomyLaw law,bool allowSeaConsolidation=false)
     {
         _seaReference = seaReference; _autonomy = autonomy; _law = law;
         FoundationAquaticLocation Water(FoundationMixedLocation n) => n.Kind switch
@@ -33,9 +41,9 @@ internal sealed class FoundationAquaticServiceSearch
             FoundationMixedLocationKind.RiverEdge => new(FoundationAquaticLocationKind.RiverEdge, n.Ordinal),
             _ => throw new InvalidOperationException("Aquatic service cannot enter land.")
         };
-        _adj = graph.Locations.Where(n => n.Kind != FoundationMixedLocationKind.GroundTile)
+        _adj = locations.Where(n => n.Kind != FoundationMixedLocationKind.GroundTile)
             .ToDictionary(Water, _ => new List<Arc>());
-        foreach (var l in graph.Links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic))
+        foreach (var l in links.Where(l => l.Kind == FoundationMixedFreightLinkKind.Aquatic))
         {
             var a = Water(l.A); var b = Water(l.B);
             ulong d = (a.Kind == FoundationAquaticLocationKind.SeaTile ? 1UL : 0UL) +
