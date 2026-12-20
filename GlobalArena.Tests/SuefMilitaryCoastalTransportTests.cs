@@ -21,6 +21,18 @@ public sealed class SuefMilitaryCoastalTransportTests
     }
 
     [Fact]
+    public void LoadedCoastalClockReusesQuarticLawAndLaggedFloorWithoutClamping()
+    {
+        var p=new SuefMilitaryCoastalTransportPolicy(1000UL,250_000U);
+        var access=new FoundationLogisticsResourceProfile(new(FoundationLogisticsResourceKind.MaritimeAccess,1UL,2UL),
+            100UL,100UL,1_000_000UL,1_000_000U);
+        Assert.Equal(500_000UL,p.LoadedDurationMicro(4000UL,access,1_000_000UL,0UL));
+        Assert.Equal(500_000UL,p.LoadedDurationMicro(4000UL,access,1_000_000UL,50UL));
+        Assert.Equal(750_000UL,p.LoadedDurationMicro(4000UL,access,1_000_000UL,200UL));
+        Assert.Equal(4_250_000UL,p.LoadedDurationMicro(4000UL,access,2_000_000UL,0UL));
+    }
+
+    [Fact]
     public void EmbarkedIntegrityTransitionPreservesFrozenLaunchIdentity()
     {
         var owner=new CivilizationId(1UL);
@@ -41,12 +53,13 @@ public sealed class SuefMilitaryCoastalTransportTests
     }
 
     [Theory]
-    [InlineData(false,false,false,false)]
-    [InlineData(true,false,false,false)]
-    [InlineData(true,true,false,false)]
-    [InlineData(true,true,true,false)]
-    [InlineData(true,true,true,true)]
-    public void KnownCoastalTransferRequiresOpeningPortAndReplaysWithoutVesselPurchase(bool navalEnabled,bool explorationEnabled,bool unbounded,bool sharedCoast)
+    [InlineData(false,false,false,false,false)]
+    [InlineData(true,false,false,false,false)]
+    [InlineData(true,true,false,false,false)]
+    [InlineData(true,true,true,false,false)]
+    [InlineData(true,true,true,true,false)]
+    [InlineData(true,true,true,true,true)]
+    public void KnownCoastalTransferRequiresOpeningPortAndReplaysWithoutVesselPurchase(bool navalEnabled,bool explorationEnabled,bool unbounded,bool sharedCoast,bool heavyCoast)
     {
         var template=sharedCoast?SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,2,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true):
@@ -115,7 +128,7 @@ public sealed class SuefMilitaryCoastalTransportTests
             new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),maintenanceOnly:true);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
             new[]{new SuefMilitaryUnitNeed(coast.OriginCrop,500_000UL)},
-            new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U)),
+            new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,10U),heavyCoast?1_500_000UL:1_000_000UL),
             new SuefMilitaryUnitDefinition(2U,SuefIndustrialFamily.Naval,1UL,1UL,
                 new[]{new SuefMilitaryUnitNeed(coast.OriginCrop,500_000UL)},
                 new SuefMilitaryTacticalProfile(SuefMilitaryDomain.SurfaceNaval,SuefMilitaryDomain.SurfaceNaval,20U,10U,1U,2U)),
@@ -158,7 +171,8 @@ public sealed class SuefMilitaryCoastalTransportTests
         archive.Position=0;
         var seaSession=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
         var water=Tile(coast.Water);var nextWater=Tile(coast.NextWater);
-        var launch=seaSession.Advance(moves,militaryMoves:new[]{transfer with {Target=water}});
+        var launchOrder=transfer with {Target=water};
+        var launch=seaSession.Advance(moves,militaryMoves:new[]{launchOrder});
         if(sharedCoast)
         {
             Assert.True(provider.Policy.RiverLoadCongestion);
@@ -193,10 +207,36 @@ public sealed class SuefMilitaryCoastalTransportTests
                 Assert.Equal(residual,close.Economic.History.ReadResiduals().GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale));
                 return quote.ObservedCargoMicro;
             }
-            var launchCargo=VerifyAccess(port,launch,launchAccess,true,1UL);
-            var repeatLaunch=replay.Advance(moves,militaryMoves:new[]{transfer with {Target=water}});
+            var repeatLaunch=replay.Advance(moves,militaryMoves:new[]{launchOrder});
             Assert.Equal(launch.Hash,repeatLaunch.Hash);
-            Assert.Equal(launch.Witness.MilitaryCoastalTraversals.ToArray(),repeatLaunch.Witness.MilitaryCoastalTraversals.ToArray());
+            if(heavyCoast)Assert.NotNull(Assert.Single(launch.State.Warfare.Units).PendingGroundTravel);
+            SuefFirstEconomicPublication Finish(SuefFirstEconomicPublication close,ref SuefFirstEconomicPublication prior)
+            {
+                int carried=0;
+                while(Assert.Single(close.State.Warfare.Units).PendingGroundTravel is { } travel)
+                {
+                    Assert.True(++carried<20);
+                    Assert.Empty(close.Witness.MilitaryCoastalTraversals);
+                    Assert.Equal(travel.OriginalDurationMicro>travel.RemainingMicro,true);
+                    Assert.Equal(travel.Target,Assert.Single(replay.Current.Warfare.Units).PendingGroundTravel!.Target);
+                    prior=close;
+                    close=seaSession.Advance(moves);
+                    Assert.Equal(close.Hash,replay.Advance(moves).Hash);
+                    var remaining=Assert.Single(close.State.Warfare.Units).PendingGroundTravel;
+                    if(travel.RemainingMicro>1_000_000UL)
+                    {
+                        Assert.NotNull(remaining);
+                        Assert.Equal(travel.OriginalDurationMicro,remaining!.OriginalDurationMicro);
+                        Assert.Equal(travel.RemainingMicro-1_000_000UL,remaining.RemainingMicro);
+                    }
+                    else Assert.Null(remaining);
+                }
+                return close;
+            }
+            var launchPrior=port;
+            launch=Finish(launch,ref launchPrior);
+            var launchCargo=VerifyAccess(launchPrior,launch,launchAccess,true,1UL);
+            Assert.True(Assert.Single(launch.State.Warfare.Units).IsEmbarked);
             var quietCoast=seaSession.Advance(moves);
             Assert.Empty(quietCoast.Witness.MilitaryCoastalTraversals);
             Assert.Equal(quietCoast.Hash,replay.Advance(moves).Hash);
@@ -210,13 +250,25 @@ public sealed class SuefMilitaryCoastalTransportTests
             Assert.Equal(beforeLanding.Hash,replay.Advance(moves,militaryMoves:new[]{backOrder}).Hash);
             var landingOrder=transfer with {Origin=water};
             var landing=seaSession.Advance(moves,militaryMoves:new[]{landingOrder});
-            Assert.Equal(target,Assert.Single(landing.State.Warfare.Units).TacticalTile!.Value);
-            var landingCargo=VerifyAccess(beforeLanding,landing,landingAccess,false,0UL);
             Assert.Equal(landing.Hash,replay.Advance(moves,militaryMoves:new[]{landingOrder}).Hash);
+            if(heavyCoast)
+            {
+                var inFlight=Assert.Single(landing.State.Warfare.Units);
+                Assert.True(inFlight.IsEmbarked);
+                Assert.Equal(water,inFlight.TacticalTile!.Value);
+                Assert.NotNull(inFlight.PendingGroundTravel);
+            }
+            var landingPrior=beforeLanding;
+            landing=Finish(landing,ref landingPrior);
+            Assert.Equal(target,Assert.Single(landing.State.Warfare.Units).TacticalTile!.Value);
+            var landingCargo=VerifyAccess(landingPrior,landing,landingAccess,false,0UL);
             var reembarkOrder=landingOrder with {Origin=target,Target=water};
             var reembark=seaSession.Advance(moves,militaryMoves:new[]{reembarkOrder});
-            VerifyAccess(landing,reembark,landingAccess,true,0UL);
             Assert.Equal(reembark.Hash,replay.Advance(moves,militaryMoves:new[]{reembarkOrder}).Hash);
+            var reembarkPrior=landing;
+            reembark=Finish(reembark,ref reembarkPrior);
+            VerifyAccess(reembarkPrior,reembark,landingAccess,true,0UL);
+            Assert.True(Assert.Single(reembark.State.Warfare.Units).IsEmbarked);
             Console.WriteLine($"GA_SHARED_COASTAL_MOVEMENT launch={launchCargo} natural_landing={landingCargo} reembarked=1");
             return;
         }
