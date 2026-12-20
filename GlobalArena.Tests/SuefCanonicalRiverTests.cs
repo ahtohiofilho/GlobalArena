@@ -490,6 +490,34 @@ public sealed class SuefCanonicalRiverTests
             {{seller,Array.Empty<FoundationAutonomyDeliveryEvidence>()}};
         Assert.Throws<InvalidOperationException>(()=>supplyShared.Next(sharedOpening,cyclePolicy.Cargo.CargoUnitCode,
             idleDeliveries,cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,new[]{badReceipt}));
+        // Actual movement and received supply share the same two finite
+        // half-reach keys. A duplicate or reversed receipt cannot inflate
+        // either the physical load or learning observation.
+        var nauticalRows=halves.Select(h=>new SuefMilitaryNauticalTraversal(
+            bankPassenger.Id,seller,pair.A,pair.B,
+            new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverHalfReach,h.Edge.Value,h.Endpoint.Value),
+            freight.DownstreamAt(h.Edge,h.Endpoint,h.Edge.Value==pair.A.Ordinal),bankCargo)).ToArray();
+        var combinedHistory=supplyShared.Next(sharedOpening,cyclePolicy.Cargo.CargoUnitCode,idleDeliveries,
+            cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,new[]{receipt},nauticalTraversals:nauticalRows);
+        foreach(var row in nauticalRows)
+        {
+            var physical=Assert.Single(combinedHistory.Quotes,q=>q.Profile.Resource==row.Resource);
+            Assert.Equal(checked(bankCargo+receipt.CargoMicro),physical.ObservedCargoMicro);
+            var expected=Assert.Single(FoundationLogisticsResourceCongestionPreview.NextSparse(
+                new[]{physical.Profile},new[]{new FoundationLogisticsResourceLoad(row.Resource,physical.ObservedCargoMicro)},
+                cyclePolicy.CongestionRelaxation,new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>()));
+            Assert.Equal(expected,physical);
+        }
+        Assert.Throws<InvalidOperationException>(()=>supplyShared.Next(sharedOpening,cyclePolicy.Cargo.CargoUnitCode,
+            idleDeliveries,cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,nauticalTraversals:
+                nauticalRows.Append(nauticalRows[0]).ToArray()));
+        Assert.Throws<InvalidOperationException>(()=>supplyShared.Next(sharedOpening,cyclePolicy.Cargo.CargoUnitCode,
+            idleDeliveries,cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,nauticalTraversals:
+                new[]{nauticalRows[0] with {Downstream=!nauticalRows[0].Downstream},nauticalRows[1]}));
+        Assert.Throws<InvalidOperationException>(()=>supplyShared.Next(sharedOpening,cyclePolicy.Cargo.CargoUnitCode,
+            idleDeliveries,cyclePolicy.CongestionRelaxation,cyclePolicy.LearningRelaxation,nauticalTraversals:nauticalRows.Take(1).ToArray()));
+        Console.WriteLine($"GA_RIVER_NAVIGATION_HISTORY seed={seed} combined_cargo={bankCargo+receipt.CargoMicro} halves={nauticalRows.Length}");
+
         Console.WriteLine($"GA_RIVER_SUPPLY_RECEIPT seed={seed} goods={receipt.GoodsMicro} cargo={receipt.CargoMicro} resources={resources.Count} rate={receipt.RateHalfMicro}");
         // A commissioned improvement after procurement changes the
         // closing stock, not the already admitted last-leg price.
