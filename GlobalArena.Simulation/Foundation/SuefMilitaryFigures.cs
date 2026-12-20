@@ -12,6 +12,9 @@ internal sealed record SuefMapMilitaryUnit(MilitaryUnitId Unit,CivilizationId Ow
     internal SuefMapMilitaryUnit(MilitaryUnitId Unit,CivilizationId Owner,PhysicalTacticalTileId Tile,
         SuefMilitaryFigureKind Kind,uint? OwnType,ulong? OwnIntegrityMicro)
         :this(Unit,Owner,SuefMilitaryPosition.AtTile(Tile),Kind,OwnType,OwnIntegrityMicro){}
+    internal SuefMapMilitaryUnit(MilitaryUnitId Unit,CivilizationId Owner,PhysicalTacticalEdgeId River,
+        SuefMilitaryFigureKind Kind,uint? OwnType,ulong? OwnIntegrityMicro)
+        :this(Unit,Owner,SuefMilitaryPosition.AtRiver(River),Kind,OwnType,OwnIntegrityMicro){}
     // Client read adapters expose public physical IDs, not Runtime internals.
     internal PhysicalTacticalTileId? TilePosition=>Position.Tile;
     internal PhysicalTacticalEdgeId? River=>Position.River;
