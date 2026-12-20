@@ -7,15 +7,29 @@ namespace GlobalArena.Godot;
 
 public partial class SuefLab
 {
-    private void DrawMilitaryTokens(IReadOnlyDictionary<PhysicalTacticalTileId,ViewTile> tiles)
+    // The actual river midpoint is shared with the river/trade layer.
+    // Both endpoints must be present in this local projection.
+    private static Vector2? MilitaryScreenAnchor(SuefMapMilitaryUnit unit,LocalView view,
+        IReadOnlyDictionary<PhysicalTacticalTileId,ViewTile> tiles,
+        IReadOnlyDictionary<PhysicalTacticalEdgeId,SuefMapRiver> rivers)
     {
-        foreach(var group in _map.MilitaryUnits.GroupBy(u=>u.Tile))
+        if(unit.TilePosition is { } tile&&tiles.TryGetValue(tile,out var row))return row.Center;
+        if(unit.River is { } edge&&rivers.TryGetValue(edge,out var river)&&
+            view.Vertices.TryGetValue(river.From,out var a)&&view.Vertices.TryGetValue(river.To,out var b))
+            return (a+b)*0.5f;
+        return null;
+    }
+
+    private void DrawMilitaryTokens(LocalView view,IReadOnlyDictionary<PhysicalTacticalTileId,ViewTile> tiles)
+    {
+        var rivers=_map.Rivers.ToDictionary(r=>r.Edge);
+        foreach(var group in _map.MilitaryUnits.GroupBy(u=>(u.TilePosition,u.River)))
         {
-            if(!tiles.TryGetValue(group.Key,out var tile))continue;
+            if(MilitaryScreenAnchor(group.First(),view,tiles,rivers) is not { } center)continue;
             var owners=group.GroupBy(u=>u.Owner).OrderBy(g=>g.Key.Value).ToArray();
             for(int i=0;i<owners.Length;i++)
             {
-                var p=tile.Center+new Vector2((i-(owners.Length-1)*0.5f)*15,-15);
+                var p=center+new Vector2((i-(owners.Length-1)*0.5f)*15,group.Key.River.HasValue?0:-15);
                 _canvas.DrawRect(new Rect2(p-new Vector2(6,5),new Vector2(12,10)),GaCivilizationVisualIdentity.ColorFor(owners[i].Key.Value));
                 _canvas.DrawRect(new Rect2(p-new Vector2(6,5),new Vector2(12,10)),Colors.White,false,1);
             }
@@ -46,20 +60,32 @@ public partial class SuefLab
             _militaryTextures.Add(kind,texture);return texture;
         }
 
-        private void BuildMilitary(SuefPlayerMap source,IReadOnlyDictionary<PhysicalTacticalTileId,SiteGeometry> sites)
+        private void BuildMilitary(SuefPlayerMap source,IReadOnlyDictionary<PhysicalTacticalTileId,SiteGeometry> sites,
+            IReadOnlyDictionary<StrategicVertexId,Vector3> positions)
         {
             ClearMilitary();
             var up=_camera.GlobalTransform.Basis.Y.Normalized();
             var right=_camera.GlobalTransform.Basis.X.Normalized();
-            foreach(var tile in source.MilitaryUnits.GroupBy(u=>u.Tile))
+            var rivers=source.Rivers.ToDictionary(r=>r.Edge);
+            foreach(var tile in source.MilitaryUnits.GroupBy(u=>(u.TilePosition,u.River)))
             {
-                if(!sites.TryGetValue(tile.Key,out var site))continue;
+                Vector3 center;float footprint;
+                if(tile.Key.TilePosition is { } at&&sites.TryGetValue(at,out var site))
+                {center=site.Center;footprint=site.Footprint;}
+                else if(tile.Key.River is { } edge&&rivers.TryGetValue(edge,out var river)&&
+                    positions.TryGetValue(river.From,out var a)&&positions.TryGetValue(river.To,out var b))
+                {
+                    center=(a+b)*0.5f;
+                    footprint=new Vector2(a.X-b.X,a.Z-b.Z).Length()*1.75f;
+                }
+                else continue;
+                if(footprint<=0f)continue;
                 var groups=tile.GroupBy(u=>(u.Owner,u.Kind)).OrderBy(g=>g.Key.Owner.Value).ThenBy(g=>g.Key.Kind).ToArray();
                 for(int i=0;i<groups.Length;i++)
                 {
-                    var group=groups[i];float k=site.Footprint;
+                    var group=groups[i];float k=footprint;
                     float pixel=0.007f*k*Math.Min(1f,3f/groups.Length);
-                    var anchor=site.Center+right*((i-(groups.Length-1)*0.5f)*0.29f*k)+
+                    var anchor=center+right*((i-(groups.Length-1)*0.5f)*0.29f*k)+
                         Vector3.Up*(group.Key.Kind==SuefMilitaryFigureKind.Air?0.8f*k:0.09f*k);
                     var sprite=new Sprite3D{Texture=MilitaryTexture(group.Key.Kind),Billboard=BaseMaterial3D.BillboardModeEnum.Enabled,
                         PixelSize=pixel,Shaded=false,Centered=true,NoDepthTest=false,
@@ -77,9 +103,50 @@ public partial class SuefLab
         internal void VerifyMilitary(SuefPlayerMap source,LocalView view)
         {
             var local=view.Tiles.Select(t=>t.Tile.State.Tile).ToHashSet();
-            if(!_representedMilitary.SetEquals(source.MilitaryUnits.Where(u=>local.Contains(u.Tile)).Select(u=>u.Unit)))
+            var rivers=source.Rivers.ToDictionary(r=>r.Edge);
+            bool InView(SuefMapMilitaryUnit u)=>u.TilePosition is { } tile?local.Contains(tile):
+                u.River is { } edge&&rivers.TryGetValue(edge,out var river)&&
+                view.Vertices.ContainsKey(river.From)&&view.Vertices.ContainsKey(river.To);
+            if(!_representedMilitary.SetEquals(source.MilitaryUnits.Where(InView).Select(u=>u.Unit)))
                 throw new InvalidOperationException("Military figure scope differs from disclosed projection.");
         }
+        // Detached presentation fixture only. No player state or map
+        // authority is modified. Exercise the same token/relief paths
+        // even when the native purchase smoke begins far from rivers.
+        internal void VerifyRiverMilitaryGeometry(SuefPlayerMap source,CivilizationId owner)
+        {
+            var river=source.Rivers.FirstOrDefault()??new SuefMapRiver(
+                new PhysicalTacticalEdgeId(source.Physical,new StrategicEdgeId(1UL)),
+                new StrategicVertexId(1UL),new StrategicVertexId(2UL),1L,default);
+            var figure=new SuefMapMilitaryUnit(new MilitaryUnitId(ulong.MaxValue),owner,river.Edge,
+                SuefMilitaryFigureKind.Naval,6U,1_000_000UL);
+            var fixture=source with {Rivers=new[]{river},MilitaryUnits=new[]{figure}};
+            var sites=new Dictionary<PhysicalTacticalTileId,SiteGeometry>();
+            var positions=new Dictionary<StrategicVertexId,Vector3>{
+                {river.From,new Vector3(1,2,3)},{river.To,new Vector3(5,4,7)}};
+            var screen=new Dictionary<StrategicVertexId,Vector2>{
+                {river.From,new Vector2(10,20)},{river.To,new Vector2(30,40)}};
+            var view=new LocalView(Array.Empty<ViewTile>(),screen,Array.Empty<Vector2[]>(),Vector2.Zero,1f);
+            var byTile=new Dictionary<PhysicalTacticalTileId,ViewTile>();
+            if(MilitaryScreenAnchor(figure,view,byTile,new Dictionary<PhysicalTacticalEdgeId,SuefMapRiver>{{river.Edge,river}})
+                !=new Vector2(20,30))throw new InvalidOperationException("River token is not on its edge midpoint.");
+            BuildMilitary(fixture,sites,positions);
+            VerifyMilitary(fixture,view);
+            if(MilitaryFigureUnits!=1||_militaryLayer.GetChildCount()!=2)
+                throw new InvalidOperationException("River figure requires no bank site.");
+            var sprite=_militaryLayer.GetChildren().OfType<Sprite3D>().Single();
+            float k=new Vector2(4,4).Length()*1.75f;
+            var expected=(positions[river.From]+positions[river.To])*0.5f+Vector3.Up*(0.09f*k)
+                +_camera.GlobalTransform.Basis.Y.Normalized()*(48f*0.007f*k);
+            if(sprite.Position.DistanceSquaredTo(expected)>1e-8f)
+                throw new InvalidOperationException("River relief anchor differs from its physical midpoint.");
+            positions.Remove(river.To);screen.Remove(river.To);
+            BuildMilitary(fixture,sites,positions);VerifyMilitary(fixture,view);
+            if(MilitaryFigureUnits!=0)throw new InvalidOperationException("Incomplete river geometry leaked a figure.");
+            ClearMilitary();
+            GD.Print("GA_SUEF_RIVER_FIGURE_PASS midpoint=true bank_independent=true clipped=true");
+        }
+
         internal int MilitaryFigureUnits=>_representedMilitary.Count;
     }
 
@@ -196,6 +263,7 @@ public partial class SuefLab
             _playerRelief.VerifyMilitary(_map,ReliefPresentation());
             await Capture("14_military_moved");
             await VerifyGeographyReview(Capture);
+            _playerRelief.VerifyRiverMilitaryGeometry(_map,_state.Owner);
             GD.Print("GA_SUEF_MILITARY_ORDERS_PASS factory=true purchase=true draft=true cancel=true move=true");
             GD.Print("GA_SUEF_MILITARY_VISUAL_PASS native_purchase=true projection=true strategic=true authority=true");
             GetTree().Quit();

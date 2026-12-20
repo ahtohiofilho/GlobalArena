@@ -483,6 +483,24 @@ public sealed class SuefCanonicalRiverTests
         Assert.Null(detected.Position.Tile);
         Assert.Empty(SuefMilitaryDetection.ReadPositions(seller,footprint,noSonar,contactIndex,Footprint));
         Assert.Equal(detected,Assert.Single(SuefMilitaryDetection.ReadPositions(observer,footprint.Reverse(),noSonar,contactIndex,Footprint)));
+        var figure=SuefMilitaryFigures.Own(ship);
+        Assert.Equal(fromPosition,figure.Position);
+        Assert.Equal(fromPosition.River,figure.River);
+        Assert.Null(figure.TilePosition);
+        var visibleRivers=new HashSet<PhysicalTacticalEdgeId>{fromPosition.River!.Value};
+        var visibleBanks=footprint.ToHashSet();
+        Assert.Empty(SuefMilitaryFigures.Project(seller,new[]{figure},Array.Empty<SuefDetectedMilitaryUnit>(),visibleBanks));
+        Assert.Equal(figure,Assert.Single(SuefMilitaryFigures.Project(seller,new[]{figure},
+            Array.Empty<SuefDetectedMilitaryUnit>(),visibleBanks,visibleRivers)));
+        var foreignFigure=Assert.Single(SuefMilitaryFigures.Project(observer,Array.Empty<SuefMapMilitaryUnit>(),
+            new[]{detected},visibleBanks,visibleRivers));
+        Assert.Equal(fromPosition,foreignFigure.Position);
+        Assert.Equal(SuefMilitaryFigureKind.Naval,foreignFigure.Kind);
+        Assert.Null(foreignFigure.OwnType);Assert.Null(foreignFigure.OwnIntegrityMicro);
+        Assert.Empty(SuefMilitaryFigures.Project(observer,new[]{figure},new[]{detected},visibleBanks,
+            new HashSet<PhysicalTacticalEdgeId>()));
+        Console.WriteLine($"GA_RIVER_MAP seed={seed} edge={foreignFigure.River!.Value.FineStrategicEdgeId.Value} bank_alias=false");
+
         Console.WriteLine($"GA_RIVER_DETECTION seed={seed} banks={footprint.Count} contact={detected.Position.River!.Value.FineStrategicEdgeId.Value} known_join=true");
 
         // Native local air range includes the actual endpoint incidence,

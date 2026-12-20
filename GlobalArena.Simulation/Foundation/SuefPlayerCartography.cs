@@ -375,7 +375,7 @@ internal sealed class SuefPlayerCartography
             Array.AsReadOnly(rivers)) {CalibratedRelief=_geography.Surface.Source.World.CalibratedRelief,UsesConnectedOcean=_geography.Surface.Source.World.UsesConnectedOcean,ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly(),
                 IndustrialAssets=Array.AsReadOnly(industry),Generators=Array.AsReadOnly(generators),ElectricalLines=Array.AsReadOnly(lines),
                 MilitaryUnits=SuefMilitaryFigures.Project(snapshot.Owner,snapshot.OwnMilitaryFigures,snapshot.DetectedMilitaryUnits,
-                    snapshot.Tiles.Select(t=>t.Tile).ToHashSet()),
+                    snapshot.Tiles.Select(t=>t.Tile).ToHashSet(),rivers.Select(r=>r.Edge).ToHashSet()),
                 TradeSegments=ReadTradeSegments(snapshot.Owner,disclosed,close)};
     }
 }

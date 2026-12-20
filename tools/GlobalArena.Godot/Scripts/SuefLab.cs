@@ -2184,8 +2184,8 @@ public partial class SuefLab : Control
                 if(_actorSelected && group.Any(w=>w.Worker==_selected))
                     _canvas.DrawArc(tile.Center,12f,0,Mathf.Tau,32,Colors.White,2f,true);
             }
-        if(!ReliefActive)DrawMilitaryTokens(byTile);
-        if(MilitaryPreview)DrawMilitarySelection(byTile);
+        if(!ReliefActive)DrawMilitaryTokens(view,byTile);
+        if(MilitaryPreview)DrawMilitarySelection(view,byTile);
         foreach(var move in _state.PendingMoves)
             if(byTile.TryGetValue(move.Origin,out var a)&&byTile.TryGetValue(move.Target,out var b))
                 _canvas.DrawLine(a.Center,b.Center,Colors.White,3f,true);
