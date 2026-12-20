@@ -98,6 +98,25 @@ public sealed class SuefRiverCrossingLoadTests
             industrialWork:new[]{new SuefIndustrialWorkOrder(workers[1].Id,1UL)});
         var acquired=session.Advance(empty,militaryPurchases:new[]{new SuefMilitaryPurchaseOrder(owner,at,province,1U),
             new SuefMilitaryPurchaseOrder(owner,at,province,2U)});
+        var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,edgeId.FineStrategicEdgeId.Value);
+        ulong CheckShared(SuefFirstEconomicPublication prior,SuefFirstEconomicPublication close,ulong expectedMilitary)
+        {
+            var traversal=close.Witness.MilitaryGroundTraversals;
+            Assert.All(traversal,t=>{Assert.Equal(edgeId,t.Edge);Assert.Equal(owner,t.Owner);});
+            Assert.Equal(expectedMilitary,traversal.Aggregate(0UL,(sum,t)=>checked(sum+t.CargoMicro)));
+            var market=close.Economic.Result.Market;
+            ulong civilian=market.RouteAudits.SelectMany(a=>a.Deliveries).Aggregate(0UL,(sum,d)=>
+                checked(sum+d.CargoMicro*(ulong)d.Steps.Count(s=>s.Kind==FoundationMixedFreightLinkKind.Ground&&s.GroundEdge==edgeId.FineStrategicEdgeId)));
+            var quote=Assert.Single(close.Economic.Result.NextAquaticHistory.Quotes,q=>q.Profile.Resource==resource);
+            Assert.Equal(checked(civilian+expectedMilitary),quote.ObservedCargoMicro);
+            var previous=prior.Economic.Result.NextAquaticHistory.Quotes.SingleOrDefault(q=>q.Profile.Resource==resource);
+            var expected=Assert.Single(FoundationLogisticsResourceCongestionPreview.Next(new[]{quote.Profile},
+                new[]{new FoundationLogisticsResourceLoad(resource,civilian+expectedMilitary)},rules.Cycle.CongestionRelaxation,
+                new[]{FoundationLogisticsResourceCongestionPreview.RebaseOpening(quote.Profile,previous)}));
+            Assert.Equal(expected,quote);
+            Console.WriteLine($"GA_SHARED_GROUND_LOAD speed={speed} turn={close.State.Revision} commercial={civilian} military={expectedMilitary} total={quote.ObservedCargoMicro} next_surcharge={quote.ForwardNextSurchargeHalfMicro}");
+            return civilian;
+        }
         var light=acquired.State.Warfare.Units.Single(u=>u.UnitType==1U);
         var heavy=acquired.State.Warfare.Units.Single(u=>u.UnitType==2U);
         Assert.True(provider.Policy.RiverLoadCongestion);
@@ -114,6 +133,7 @@ public sealed class SuefRiverCrossingLoadTests
         var naturalReplay=SuefEconomicReplayArchive.Read(naturalArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
         var arrived=session.Advance(empty,militaryMoves:new[]{lightOrder,heavyOrder});
         Assert.Empty(arrived.State.Constructions.Projects);
+        CheckShared(acquired,arrived,heavyDuration>1_000_000UL?1_000_000UL:5_000_000UL);
         Assert.Equal(next,arrived.State.Warfare.Units.Single(u=>u.Id==light.Id).TacticalTile!.Value);
         Assert.Equal(heavyDuration>1_000_000UL?at:next,arrived.State.Warfare.Units.Single(u=>u.Id==heavy.Id).TacticalTile!.Value);
         Assert.Equal(50_000UL*lightDuration/1_000_000UL,arrived.Witness.MilitaryDemand.Where(d=>d.Unit==light.Id&&d.Node==at).Aggregate(0UL,(sum,d)=>sum+d.DemandMicro));
@@ -136,7 +156,9 @@ public sealed class SuefRiverCrossingLoadTests
             Assert.Equal(new SuefMilitaryPendingGroundTravel(next,heavyDuration,remaining),busy.PendingGroundTravel);
             Assert.Equal(at,busy.TacticalTile!.Value);
             ulong consumed=Math.Min(remaining,1_000_000UL);
+            var prior=last;
             last=session.Advance(empty);
+            CheckShared(prior,last,remaining<=1_000_000UL?4_000_000UL:0UL);
             Assert.Equal(last.Hash,naturalReplay.Advance(empty).Hash);
             Assert.Equal(50_000UL*consumed/1_000_000UL,last.Witness.MilitaryDemand.Where(d=>d.Unit==heavy.Id&&d.Node==at).Aggregate(0UL,(sum,d)=>sum+d.DemandMicro));
             remaining-=consumed;
@@ -146,6 +168,7 @@ public sealed class SuefRiverCrossingLoadTests
         var built=session.Advance(empty,funding:new[]{new SuefEdgeFundingOrder(owner,edgeId,5_000UL)},
             construction:new[]{new FoundationConstructionWorkerAssignment(workers[1].Id,1UL)});
         Assert.True(Assert.Single(built.State.Constructions.Projects).IsActivated);
+        CheckShared(last,built,0UL);
         ulong capital=SuefMilitaryEnvironmentPolicy.OwnGroundCapital(built.State)[new(owner,null,edgeId,null)];
         ulong improved=military.GroundDurationForUnit(heavy,edgeId,0,speed,capital,provider);
         Assert.True(capital>0UL&&improved<heavyDuration);
@@ -153,6 +176,7 @@ public sealed class SuefRiverCrossingLoadTests
         using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
         var replay=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
         var moved=session.Advance(empty,militaryMoves:new[]{back});
+        CheckShared(built,moved,4_000_000UL);
         Assert.Equal(at,moved.State.Warfare.Units.Single(u=>u.Id==heavy.Id).TacticalTile!.Value);
         Assert.Equal(moved.Hash,replay.Advance(empty,militaryMoves:new[]{back}).Hash);
         Console.WriteLine($"GA_LOGISTICS_CROSSING_LOAD speed={speed} flow={witness.River.Residual.FlowRaw} light_duration={lightDuration} heavy_duration={heavyDuration} capital={capital} improved_duration={improved}");
