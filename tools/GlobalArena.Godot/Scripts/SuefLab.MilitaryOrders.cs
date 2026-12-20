@@ -10,7 +10,8 @@ public partial class SuefLab
     // The isolated preview has no persistence. Keep one explicit military
     // intention until the normal End Turn publishes it with civilian drafts.
     // No optimistic simulation, treasury debit, or movement on a UI click.
-    private sealed record MilitaryDraft(string Description,Action Publish,PhysicalTacticalTileId? Origin=null,PhysicalTacticalTileId? Target=null);
+    private sealed record MilitaryDraft(string Description,Action Publish,PhysicalTacticalTileId? Origin=null,PhysicalTacticalTileId? Target=null,
+        PhysicalTacticalEdgeId? OriginRiver=null,PhysicalTacticalEdgeId? TargetRiver=null);
     private MilitaryDraft? _militaryDraft;
     private MilitaryUnitId? _militarySelected;
     private bool _militaryMoveArmed;
@@ -75,7 +76,7 @@ public partial class SuefLab
         _militaryOwn.ItemSelected+=i=>{
             if(i>=0&&i<_militaryOwnRows.Count){_militarySelected=_militaryOwnRows[(int)i].Unit;RequestMapRedraw();}
         };
-        _militaryArm=Command("Arm movement — right-click destination",ArmMilitaryMove);
+        _militaryArm=Command("Arm move — right-click tile / Shift+right-click river",ArmMilitaryMove);
         _militaryContact=Choice("Detected foreign contact at selected tile");
         _militaryEngage=Command("Queue engagement",QueueMilitaryEngagement);
         _militaryHostile=Command("Queue declaration of hostility",QueueMilitaryHostility);
@@ -97,7 +98,8 @@ public partial class SuefLab
         _militaryProvinces=tile.Regions;_militaryProvince.Clear();
         foreach(var province in _militaryProvinces)_militaryProvince.AddItem($"Province {province.Value}");
         _militaryOwnRows=_map.MilitaryUnits.Where(u=>u.Owner==_state.Owner).ToArray();_militaryOwn.Clear();
-        foreach(var u in _militaryOwnRows)_militaryOwn.AddItem($"{u.Kind} #{u.Unit.Value} | {MilitaryPositionName(u)}");
+        foreach(var u in _militaryOwnRows)_militaryOwn.AddItem($"{u.Kind} #{u.Unit.Value} | {MilitaryPositionName(u)}"+
+            (u.OwnRemainingTravelMicro is { } remaining?$" | travelling ({remaining/1_000_000.0:F2} turns left)":""));
         int selected=Array.FindIndex(_militaryOwnRows.ToArray(),u=>u.Unit==_militarySelected);
         if(selected>=0)_militaryOwn.Select(selected);
         _militaryContactRows=_map.MilitaryUnits.Where(u=>u.Owner!=_state.Owner&&(u.TilePosition==_militarySite||u.River is { } edge&&_map.Rivers.Any(r=>r.Edge==edge&&tile.Boundary.Contains(r.From)&&tile.Boundary.Contains(r.To)))).ToArray();_militaryContact.Clear();
@@ -157,27 +159,58 @@ public partial class SuefLab
         var unit=_map.MilitaryUnits.FirstOrDefault(u=>u.TilePosition==tile&&u.Owner==_state.Owner);
         if(unit is not null)_militarySelected=unit.Unit;
     }
+    // Explicit river picking keeps the ordinary tile action unambiguous,
+    // even where a visible river runs through a small relief polygon.
+    private static PhysicalTacticalEdgeId? PickMilitaryRiver(SuefPlayerMap map,LocalView view,Vector2 point)
+    {
+        const float tolerance=10f; // presentation pixels, not a simulation radius
+        PhysicalTacticalEdgeId? best=null;float distance=tolerance*tolerance;
+        foreach(var river in map.Rivers.OrderBy(r=>r.Edge.FineStrategicEdgeId.Value))
+        {
+            if(!view.Vertices.TryGetValue(river.From,out var a)||!view.Vertices.TryGetValue(river.To,out var b))continue;
+            var ab=b-a;float length=ab.LengthSquared();if(length<=1e-6f)continue;
+            float t=Mathf.Clamp((point-a).Dot(ab)/length,0f,1f);
+            float d=point.DistanceSquaredTo(a+t*ab);
+            if(d<distance){distance=d;best=river.Edge;}
+        }
+        return best;
+    }
+    private PhysicalTacticalEdgeId? HitMilitaryRiver(Vector2 point)
+        =>PickMilitaryRiver(_map,ReliefActive?ReliefPresentation():Project(),point);
+    private void SelectMilitaryRiver(PhysicalTacticalEdgeId edge)
+    {
+        var unit=_map.MilitaryUnits.FirstOrDefault(u=>u.River==edge&&u.Owner==_state.Owner);
+        if(unit is null){_status.Text=$"River {edge.FineStrategicEdgeId.Value} — no own unit.";return;}
+        _militarySelected=unit.Unit;_status.Text=$"Selected {unit.Kind} #{unit.Unit.Value} on river {edge.FineStrategicEdgeId.Value}.";
+    }
     private void ArmMilitaryMove()
     {
         if(_atlas||_militaryDraft is not null)throw new InvalidOperationException("Military draft slot unavailable.");
         var own=MilitaryOwn();
-        if(!own.TilePosition.HasValue)throw new InvalidOperationException("River movement orders are not yet enabled.");
+        if(own.OwnRemainingTravelMicro.HasValue)throw new InvalidOperationException("Unit is travelling; End Turn continues its existing order.");
         _militarySelected=own.Unit;_moveArmed=false;_militaryMoveArmed=true;
-        _militaryDialog.Hide();RequestMapRedraw();_status.Text="Military move armed: right-click a known destination.";
+        _militaryDialog.Hide();RequestMapRedraw();
+        _status.Text="Military move armed: right-click a tile, or Shift+right-click a visible river.";
     }
-    private void QueueMilitaryMove(PhysicalTacticalTileId destination)
+    private void QueueMilitaryMove(PhysicalTacticalTileId destination)=>QueueMilitaryPosition(destination,null);
+    private void QueueMilitaryPosition(PhysicalTacticalTileId? tile,PhysicalTacticalEdgeId? river)
     {
+        if(tile.HasValue==river.HasValue)throw new ArgumentException("Choose exactly one destination.");
+        if(river.HasValue&&!_map.Rivers.Any(r=>r.Edge==river.Value))
+            throw new InvalidOperationException("Choose a disclosed river.");
         var unit=_map.MilitaryUnits.Single(u=>u.Unit==_militarySelected&&u.Owner==_state.Owner);
-        if(!unit.TilePosition.HasValue)throw new InvalidOperationException("River movement orders are not yet enabled.");
-        if(unit.Tile==destination)throw new ArgumentException("Choose a different destination.");
-        SetMilitaryDraft(new($"Move unit {unit.Unit.Value} to {destination.FineStrategicCellId.Value}",
-            ()=>_player.AdvanceWithMilitaryMove(unit.Unit,unit.Tile,destination),unit.Tile,destination));
+        if(unit.OwnRemainingTravelMicro.HasValue)throw new InvalidOperationException("Unit already has pending travel.");
+        if(unit.TilePosition==tile&&unit.River==river)throw new ArgumentException("Choose a different destination.");
+        string target=river is { } edge?$"river {edge.FineStrategicEdgeId.Value}":$"tile {tile!.Value.FineStrategicCellId.Value}";
+        SetMilitaryDraft(new($"Move unit {unit.Unit.Value} to {target}",
+            ()=>_player.AdvanceWithQualifiedMilitaryMove(unit.Unit,unit.TilePosition,unit.River,tile,river),
+            unit.TilePosition,tile,unit.River,river));
     }
     private void QueueMilitaryEngagement()
     {
         var attacker=MilitaryOwn();var defender=MilitaryContact();
         SetMilitaryDraft(new($"Engage contact {defender.Unit.Value} with {attacker.Unit.Value}",
-            ()=>_player.AdvanceWithMilitaryEngagement(attacker.Unit,defender.Unit),attacker.TilePosition,defender.TilePosition));
+            ()=>_player.AdvanceWithMilitaryEngagement(attacker.Unit,defender.Unit),attacker.TilePosition,defender.TilePosition,attacker.River,defender.River));
     }
     private void QueueMilitaryHostility()
     {
@@ -190,7 +223,18 @@ public partial class SuefLab
         var unit=_map.MilitaryUnits.FirstOrDefault(u=>u.Unit==_militarySelected&&u.Owner==_state.Owner);
         if(unit is not null&&MilitaryScreenAnchor(unit,view,tiles,_map.Rivers.ToDictionary(r=>r.Edge)) is { } center)
             _canvas.DrawArc(center,17f,0,Mathf.Tau,32,new Color("#ffd27a"),2f,true);
-        if(_militaryDraft is {Origin:{ } from,Target:{ } to}&&tiles.TryGetValue(from,out var a)&&tiles.TryGetValue(to,out var b))
-            _canvas.DrawLine(a.Center,b.Center,new Color("#ffd27a"),3f,true);
+        if(_militaryDraft is { } draft)
+        {
+            var rivers=_map.Rivers.ToDictionary(r=>r.Edge);
+            Vector2? Anchor(PhysicalTacticalTileId? tile,PhysicalTacticalEdgeId? edge)
+            {
+                if(tile is { } t&&tiles.TryGetValue(t,out var row))return row.Center;
+                if(edge is { } e&&rivers.TryGetValue(e,out var r)&&
+                    view.Vertices.TryGetValue(r.From,out var a)&&view.Vertices.TryGetValue(r.To,out var b))return (a+b)*0.5f;
+                return null;
+            }
+            if(Anchor(draft.Origin,draft.OriginRiver) is { } from&&Anchor(draft.Target,draft.TargetRiver) is { } to)
+                _canvas.DrawLine(from,to,new Color("#ffd27a"),3f,true);
+        }
     }
 }
