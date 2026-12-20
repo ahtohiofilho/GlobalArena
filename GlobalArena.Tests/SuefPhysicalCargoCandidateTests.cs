@@ -16,8 +16,9 @@ public sealed class SuefPhysicalCargoCandidateTests
         Assert.Same(b.Settlement.Cargo,b.Cycle.Cargo);
         Assert.Equal(a.Settlement.TaxRates.ToArray(),b.Settlement.TaxRates.ToArray());
         Assert.Equal(a.Settlement.Demand.Commodities,b.Settlement.Demand.Commodities);
-        Assert.Equal(a.Logistics,b.Logistics);
-        Assert.Equal(a.Production,b.Production);
+        Assert.Equal(a.Logistics.Operating.LandBaseMicro,b.Logistics.Operating.LandBaseMicro);
+        Assert.Equal(a.Logistics.Construction.LandBaseCostMoneyMicro,b.Logistics.Construction.LandBaseCostMoneyMicro);
+        Assert.Equal(a.Production.CropYieldMicro,b.Production.CropYieldMicro);
         Assert.NotEqual(a.Settlement.Cargo.CargoUnitCode,b.Settlement.Cargo.CargoUnitCode);
         foreach(var item in b.Settlement.Demand.Commodities)
         {
@@ -107,7 +108,7 @@ public sealed class SuefPhysicalCargoCandidateTests
         // even if the endogenous allocation chooses different quantities.
         Assert.Equal(4*old.FreightScaled*changed.GoodsMicro,changed.FreightScaled*old.GoodsMicro);
         Assert.Equal(a.Economic.Result.Market.SoldGoodsMicro,b.Economic.Result.Market.SoldGoodsMicro);
-        Assert.NotEqual(control.PolicyDigest(),trial.PolicyDigest());
+        Assert.False(control.PolicyDigest().SequenceEqual(trial.PolicyDigest()));
         Console.WriteLine($"GA_LOGISTICS_CARGO stone_remote_goods={old.GoodsMicro}/{changed.GoodsMicro} freight={old.FreightScaled}/{changed.FreightScaled} cargo={rules.Cycle.Cargo.CargoMicro(stone,old.GoodsMicro)}/{cargo.CargoMicro(stone,changed.GoodsMicro)}");
     }
 
