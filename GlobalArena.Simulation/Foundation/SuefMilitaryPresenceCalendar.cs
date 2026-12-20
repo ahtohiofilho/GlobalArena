@@ -5,7 +5,11 @@ namespace GlobalArena.Simulation.Foundation;
 
 // Derived, not player-supplied timing. As with workers, a crossing is
 // attributed to its departure procurement node until actual arrival.
-internal sealed record SuefMilitaryRemotePosition(PhysicalTacticalTileId Tile,bool Air);
+internal sealed record SuefMilitaryRemotePosition(SuefMilitaryPosition Position,bool Air)
+{
+    internal SuefMilitaryRemotePosition(PhysicalTacticalTileId tile,bool air):this(SuefMilitaryPosition.AtTile(tile),air){}
+    internal PhysicalTacticalTileId Tile=>Position.Tile??throw new InvalidOperationException("River supply has no tile destination.");
+}
 internal sealed record SuefMilitaryTimedPosition(PhysicalTacticalTileId Node,StrategicCellId Province,SuefMilitaryRemotePosition? Remote=null);
 internal sealed record SuefMilitaryTimedArrival(SuefMilitaryTimedPosition Position,ulong DurationMicro);
 internal sealed record SuefMilitaryPresenceSlice(SuefMilitaryTimedPosition Position,ulong StartMicro,ulong DurationMicro);
