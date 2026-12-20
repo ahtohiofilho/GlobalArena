@@ -29,24 +29,48 @@ public sealed class MilitaryUnitRuntimeState
     // SUEF optional independent unit identity. No physical worker reference.
     internal uint UnitType {get;init;}
     internal SuefIndustrialFamily? Family {get;init;}
-    internal PhysicalTacticalTileId? TacticalTile {get;init;}
+    // Single authoritative physical identity. The historical tile initializer
+    // is a compatibility adapter, never a surrogate bank for a river unit.
+    private SuefMilitaryPosition? _position;
+    internal SuefMilitaryPosition? Position {get=>_position;init=>_position=value;}
+    internal PhysicalTacticalTileId? TacticalTile
+    {
+        get=>_position?.Tile;
+        init=>_position=value is { } tile?SuefMilitaryPosition.AtTile(tile):null;
+    }
     internal ulong AcquisitionMoneyMicro {get;init;}
     internal SuefMilitaryEmbarkation? Embarkation {get;init;}
     internal PhysicalTacticalTileId? AirBase {get;init;}
     internal SuefWaitingTransport? WaitingTransport {get;init;}
-    internal SuefMilitaryPendingGroundTravel? PendingGroundTravel {get;init;}
-    internal MilitaryUnitRuntimeState WithVerifiedPendingGroundTravel(SuefMilitaryPendingGroundTravel? pending)
+    private SuefPendingPositionTravel? _pendingPositionTravel;
+    internal SuefPendingPositionTravel? PendingPositionTravel {get=>_pendingPositionTravel;init=>_pendingPositionTravel=value;}
+    internal SuefMilitaryPendingGroundTravel? PendingGroundTravel
     {
-        if(pending==PendingGroundTravel)return this;
-        if(!IsActiveSuefUnit||IsAir||!WarfareRuntimeState.IsGroundFamily(Family)||
-            (pending is not null && (!pending.Target.IsValid||pending.Target==TacticalTile||
-                pending.Target.FineGoldbergParameters!=TacticalTile!.Value.FineGoldbergParameters||
+        get=>_pendingPositionTravel is { } p
+            ?new(p.Target.Tile??throw new InvalidOperationException("River journey has no tile target."),
+                p.OriginalDurationMicro,p.RemainingMicro):null;
+        init=>_pendingPositionTravel=value is { } p
+            ?new(SuefMilitaryPosition.AtTile(p.Target),p.OriginalDurationMicro,p.RemainingMicro):null;
+    }
+    internal MilitaryUnitRuntimeState WithVerifiedPendingGroundTravel(SuefMilitaryPendingGroundTravel? pending)
+        =>WithVerifiedPendingPositionTravel(pending is { } p
+            ?new(SuefMilitaryPosition.AtTile(p.Target),p.OriginalDurationMicro,p.RemainingMicro):null);
+
+    internal MilitaryUnitRuntimeState WithVerifiedPendingPositionTravel(SuefPendingPositionTravel? pending)
+    {
+        if(pending==PendingPositionTravel)return this;
+        if(!IsActiveSuefUnit||IsAir||Position is not { } at||!at.IsValid)
+            throw new InvalidOperationException("Invalid carried military journey.");
+        bool nautical=at.River.HasValue||(pending??PendingPositionTravel)?.Target.River.HasValue==true;
+        if((nautical?!IsAtSea:!WarfareRuntimeState.IsGroundFamily(Family))||
+            (pending is not null && (!pending.Target.IsValid||pending.Target==at||
+                pending.Target.Parameters!=at.Parameters||
                 pending.RemainingMicro==0UL||pending.RemainingMicro>=pending.OriginalDurationMicro)))
-            throw new InvalidOperationException("Invalid carried ground journey.");
+            throw new InvalidOperationException("Invalid carried military journey.");
         return new MilitaryUnitRuntimeState(Id,Owner,StrategicCellId)
-        {UnitType=UnitType,Family=Family,TacticalTile=TacticalTile,AcquisitionMoneyMicro=AcquisitionMoneyMicro,
+        {UnitType=UnitType,Family=Family,Position=Position,AcquisitionMoneyMicro=AcquisitionMoneyMicro,
             IntegrityMicro=IntegrityMicro,IntegrityResidual=IntegrityResidual,Embarkation=Embarkation,AirBase=AirBase,
-            WaitingTransport=WaitingTransport,PendingGroundTravel=pending};
+            WaitingTransport=WaitingTransport,PendingPositionTravel=pending};
     }
     internal bool IsAir=>AirBase.HasValue;
     internal bool IsAtSea=>Embarkation is not null;
@@ -61,11 +85,20 @@ public sealed class MilitaryUnitRuntimeState
     internal bool IsActiveSuefUnit=>UnitType!=0U && IntegrityMicro>0UL;
 
     internal MilitaryUnitRuntimeState WithVerifiedPosition(PhysicalTacticalTileId target,StrategicCellId province,SuefMilitaryEmbarkation? embarkation=null,SuefWaitingTransport? waiting=null,bool replaceWaiting=false)
+        =>WithVerifiedPhysicalPosition(SuefMilitaryPosition.AtTile(target),province,embarkation,waiting,replaceWaiting);
+
+    // Caller must verify actual adjacency, rights, navigability and province.
+    // WorldState publication remains gated to tiles until river consumers migrate.
+    internal MilitaryUnitRuntimeState WithVerifiedPhysicalPosition(SuefMilitaryPosition target,StrategicCellId province,
+        SuefMilitaryEmbarkation? embarkation=null,SuefWaitingTransport? waiting=null,bool replaceWaiting=false)
     {
-        if(!IsActiveSuefUnit || !target.IsValid || !province.IsValid || target==TacticalTile)
-            throw new InvalidOperationException("Require active unit and a distinct valid target.");
+        if(!IsActiveSuefUnit || !target.IsValid || !province.IsValid || target==Position ||
+            (Position is { } origin && target.Parameters!=origin.Parameters) ||
+            (target.River.HasValue && (embarkation is null||IsAir||
+                (!WarfareRuntimeState.IsGroundFamily(Family)&&Family!=SuefIndustrialFamily.Naval))))
+            throw new InvalidOperationException("Require active unit and a distinct valid physical target.");
         return new MilitaryUnitRuntimeState(Id,Owner,province)
-        {UnitType=UnitType,Family=Family,TacticalTile=target,AcquisitionMoneyMicro=AcquisitionMoneyMicro,
+        {UnitType=UnitType,Family=Family,Position=target,AcquisitionMoneyMicro=AcquisitionMoneyMicro,
             IntegrityMicro=IntegrityMicro,IntegrityResidual=IntegrityResidual,Embarkation=embarkation,AirBase=AirBase,WaitingTransport=replaceWaiting?waiting:WaitingTransport};
     }
 
@@ -78,9 +111,9 @@ public sealed class MilitaryUnitRuntimeState
     internal MilitaryUnitRuntimeState WithVerifiedIntegrity(ulong integrity,BigInteger residual)
     {
         var next=new MilitaryUnitRuntimeState(Id,Owner,StrategicCellId)
-        {UnitType=UnitType,Family=Family,TacticalTile=TacticalTile,AcquisitionMoneyMicro=AcquisitionMoneyMicro,
+        {UnitType=UnitType,Family=Family,Position=Position,AcquisitionMoneyMicro=AcquisitionMoneyMicro,
             IntegrityMicro=integrity,IntegrityResidual=residual,Embarkation=Embarkation,AirBase=AirBase,WaitingTransport=WaitingTransport,
-            PendingGroundTravel=integrity==0UL?null:PendingGroundTravel};
+            PendingPositionTravel=integrity==0UL?null:PendingPositionTravel};
         if(!MatchesVerifiedLoss(this,next))throw new InvalidOperationException("Invalid military integrity transition.");
         return next;
     }
@@ -88,15 +121,15 @@ public sealed class MilitaryUnitRuntimeState
     internal static bool MatchesVerifiedLoss(MilitaryUnitRuntimeState before,MilitaryUnitRuntimeState after)
         =>ReferenceEquals(before,after) || (before.IsActiveSuefUnit && before.Id==after.Id &&
             before.Owner==after.Owner && before.StrategicCellId==after.StrategicCellId &&
-            before.UnitType==after.UnitType && before.Family==after.Family && before.TacticalTile==after.TacticalTile && before.Embarkation==after.Embarkation && before.AirBase==after.AirBase && before.WaitingTransport==after.WaitingTransport &&
-            after.PendingGroundTravel==(after.IntegrityMicro==0UL?null:before.PendingGroundTravel) &&
+            before.UnitType==after.UnitType && before.Family==after.Family && before.Position==after.Position && before.Embarkation==after.Embarkation && before.AirBase==after.AirBase && before.WaitingTransport==after.WaitingTransport &&
+            after.PendingPositionTravel==(after.IntegrityMicro==0UL?null:before.PendingPositionTravel) &&
             before.AcquisitionMoneyMicro==after.AcquisitionMoneyMicro && after.IntegrityMicro<=before.IntegrityMicro &&
             after.IntegrityResidual.Sign>=0 && (after.IntegrityMicro!=0UL || after.IntegrityResidual.IsZero));
 
     internal MilitaryUnitRuntimeState WithoutWaitingTransport()
         =>WaitingTransport is null?this:new MilitaryUnitRuntimeState(Id,Owner,StrategicCellId)
-        {UnitType=UnitType,Family=Family,TacticalTile=TacticalTile,AcquisitionMoneyMicro=AcquisitionMoneyMicro,
-            IntegrityMicro=IntegrityMicro,IntegrityResidual=IntegrityResidual,Embarkation=Embarkation,AirBase=AirBase,PendingGroundTravel=PendingGroundTravel};
+        {UnitType=UnitType,Family=Family,Position=Position,AcquisitionMoneyMicro=AcquisitionMoneyMicro,
+            IntegrityMicro=IntegrityMicro,IntegrityResidual=IntegrityResidual,Embarkation=Embarkation,AirBase=AirBase,PendingPositionTravel=PendingPositionTravel};
 
     public MilitaryUnitRuntimeState(
         MilitaryUnitId id,
