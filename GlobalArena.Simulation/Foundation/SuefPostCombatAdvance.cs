@@ -16,7 +16,7 @@ internal static class SuefPostCombatAdvance
         var after=afterCombat.ToDictionary(u=>u.Id);
         var enemies=contacts.SelectMany(c=>new[]{(Unit:c.First,Other:c.Second),(Unit:c.Second,Other:c.First)})
             .ToLookup(c=>c.Unit,c=>c.Other);
-        var occupied=afterCombat.Where(u=>u.IsActiveSuefUnit).ToLookup(u=>u.TacticalTile!.Value);
+        var occupied=afterCombat.Where(u=>u.IsActiveSuefUnit&&u.TacticalTile.HasValue).ToLookup(u=>u.TacticalTile!.Value);
         var candidates=new List<MilitaryUnitRuntimeState>();
         foreach(var preview in deferred)
         {
