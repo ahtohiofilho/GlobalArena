@@ -10,6 +10,26 @@ public static class SuefFaultQuadraticResistance
         public long ResistanceRaw=>checked(LinearRaw+QuadraticExtraRaw);
     }
 
+    public readonly record struct ShoreReading(Reading Crossing,long WetApproachRaw);
+
+    // The water tile is an abstract location, not a berth at the edge.
+    // Its radial fan reaches water at the datum between the bank sample
+    // and its submerged center. Charge that additional dry approach
+    // when the shoreline is recessed. No cost for submerged bed depth.
+    public static ShoreReading CoastViaWaterFan(SuefFaultBankRelief.Profile dry,
+        SuefFaultBankRelief.Profile wet,long landCenter,long wetCenter,long water,long referenceRaw)
+    {
+        if(wetCenter>water)throw new ArgumentException("Water fan requires a center at or below its water datum.");
+        if(referenceRaw<=0)throw new ArgumentOutOfRangeException(nameof(referenceRaw));
+        return Enumerable.Range(1,3).Select(i=>{
+            long a=dry.At(i),b=wet.At(i);
+            long wetApproach=Math.Max(0L,checked(b-water));
+            long wall=b<=water?Math.Max(0L,checked(a-water)):Math.Abs(checked(a-b));
+            long legs=checked(Math.Abs(checked(a-landCenter))+wetApproach);
+            return new ShoreReading(Sample(i,legs,wall,referenceRaw),wetApproach);
+        }).OrderBy(r=>r.Crossing.ResistanceRaw).ThenBy(r=>r.Crossing.Sample).First();
+    }
+
     public static long Extra(long wallRaw,long referenceRaw)
     {
         if(wallRaw<0||referenceRaw<=0)throw new ArgumentOutOfRangeException(nameof(wallRaw));
