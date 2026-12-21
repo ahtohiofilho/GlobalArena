@@ -23,6 +23,12 @@ public partial class SuefLab
 
     private void RefreshReviewReadout()
     {
+        if(_morphologyReviewOnly&&_geographyReview)
+        {
+            _planetReadout.Text=_morphologyReviewLabel.Replace(" | ","\n")+$"\nFULL REVIEW | {DisplayMap.Tiles.Count} tiles";
+            _planetReadout.TooltipText="Experimental morphology; no accepted orders or saves. M changes scale.";
+            return;
+        }
         _planetReadout.Text=_geographyReview?
             $"FULL GEOGRAPHY (F8) | {DisplayMap.Tiles.Count} tiles":
             $"Known / visible: {_map.Tiles.Count} tiles | {_map.Regions.Count} regions";
@@ -33,6 +39,11 @@ public partial class SuefLab
     private void ToggleGeographyReview()
     {
         if(!MilitaryPreview)return;
+        if(_morphologyReviewOnly&&_geographyReview)
+        {
+            _status.Text="WORLDGEN REVIEW — inspection only; F8 cannot enable orders.";
+            return;
+        }
         _geographyReview=!_geographyReview;
         _reviewHydroTile=null;ClearLakeExpansion();RefreshLakeReviewButtons();
         _dragging=false;_dragMoved=false;_hoverTile=null;_moveArmed=false;_militaryMoveArmed=false;
@@ -42,7 +53,9 @@ public partial class SuefLab
         _advance.Disabled=_geographyReview;
         _militaryOpen.Disabled=_geographyReview;
         RefreshReviewReadout();RequestMapRedraw();
-        _status.Text=_geographyReview?
+        _status.Text=_morphologyReviewOnly?
+            "WORLDGEN REVIEW — M: scale; V: relief; drag/zoom; F10: lake hydrology. No orders or saves.":
+            _geographyReview?
             "GEOGRAPHY REVIEW — full terrain and rivers; F8 returns to gameplay. Click lake, then Lake hydrology (or F10). M/V/H/P/B, drag and zoom available.":
             "Player view restored. All knowledge and pending orders preserved.";
     }
