@@ -15,7 +15,9 @@ public sealed class SuefRegionalFaultLabTests
         IWorldGenerator generator=new DeterministicWorldGenerator();
         var geometry=generator.Generate(new WorldGenerationRequest(new WorldSeed(seed),
             WorldGenerationVersion.Initial,topology.Parameters)).StrategicSphericalGeometry;
-        var field=SuefPhysicalReliefProjection.GenerateForAudit(topology,seed);
+        var model=seed is 104729UL or 314159265UL?SuefPlanetMorphologyLab.Model.EllipticalMultiscale:
+            SuefPlanetMorphologyLab.Model.IslandChains;
+        var field=SuefRegionalFaultLab.SampleParent(topology,geometry,seed,model);
         var normal=SuefRegionalFaultLab.Project(topology,geometry,field,seed,false);
         var faulted=SuefRegionalFaultLab.Project(topology,geometry,field,seed,true);
         var replay=SuefRegionalFaultLab.Project(topology,geometry,field,seed,true);
@@ -90,7 +92,7 @@ public sealed class SuefRegionalFaultLabTests
         // Regional continuity, not a quota on the amount of cliff.
         Assert.Contains(sizes,n=>n>1);
         var max=faulted.Boundaries.Max(b=>b.MaximumJumpRaw);
-        Console.WriteLine(FormattableString.Invariant($"GA_REGIONAL_FAULT seed={seed} resolution={resolution} regions={faulted.RegionalFaultCount} edges={topology.Edges.Count} discontinuous={count} fraction={count/(double)topology.Edges.Count:F6} trace_components={sizes.Count} largest_trace={sizes.Max()} maximum_jump_raw={max}"));
+        Console.WriteLine(FormattableString.Invariant($"GA_REGIONAL_FAULT seed={seed} resolution={resolution} model={model} regions={faulted.RegionalFaultCount} edges={topology.Edges.Count} discontinuous={count} fraction={count/(double)topology.Edges.Count:F6} trace_components={sizes.Count} largest_trace={sizes.Max()} maximum_jump_raw={max}"));
     }
 
     [Fact]
