@@ -11,7 +11,10 @@ public static class SuefRecomposedFaultGeographyLab
     public sealed record Reading(IReadOnlyList<Tile> Tiles,IReadOnlySet<StrategicCellId> Ocean,
         SuefSparseHydraulicJunctionLab.Graph Graph,SuefSparseHydraulicJunctionLab.Result Drainage,
         SuefTierBasinContractLab.Audit Basins,SuefTierWaterBalanceLab.Result Balance,
-        IReadOnlyDictionary<int,IReadOnlyList<StrategicCellId>> WholeTiles);
+        IReadOnlyDictionary<int,IReadOnlyList<StrategicCellId>> WholeTiles)
+    {
+        public long SeaLevelRaw {get;init;}
+    }
 
     public static Reading Read(SuefEdgeDrainageCandidate reference,StrategicSphericalGeometry geometry,
         SuefFaultBankRelief relief,long lossCoefficientRaw,bool sampledOcean)
@@ -54,6 +57,6 @@ public static class SuefRecomposedFaultGeographyLab
         }
         var balance=SuefTierWaterBalanceLab.Replay(graph,solved,basins,
             SuefTierWaterBalanceLab.WholeTileBands(topology,relief,whole,Demand));
-        return new(Array.AsReadOnly(tiles),ocean,graph,solved,basins,balance,whole);
+        return new(Array.AsReadOnly(tiles),ocean,graph,solved,basins,balance,whole){SeaLevelRaw=sea};
     }
 }

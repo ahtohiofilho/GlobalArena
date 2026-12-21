@@ -77,6 +77,35 @@ public sealed class SuefRecomposedFaultGeographyLabTests
         }
         Console.WriteLine(FormattableString.Invariant(
             $"GA_FAULT_RECOMPOSE seed={seed} model={model} ocean_control={control.Ocean.Count} ocean_sampled_plain={ordinarySampled.Ocean.Count} ocean_sampled_fault={shifted.Ocean.Count} sampling_mask_delta={Diff(control.Ocean,ordinarySampled.Ocean)} fault_mask_delta={Diff(ordinarySampled.Ocean,shifted.Ocean)} temperature_changed={shifted.Tiles.Count(t=>t.TemperatureRaw!=ordinarySampled.Tiles[I(t.Cell)].TemperatureRaw)} surface_changed={shifted.Tiles.Count(t=>t.Surface!=ordinarySampled.Tiles[I(t.Cell)].Surface)} runoff_changed={shifted.Tiles.Count(t=>t.LiquidRunoffRaw!=ordinarySampled.Tiles[I(t.Cell)].LiquidRunoffRaw)} runoff_plain={ordinarySampled.Balance.InputRaw} runoff_fault={shifted.Balance.InputRaw} loss_plain={ordinarySampled.Balance.LossRaw} loss_fault={shifted.Balance.LossRaw} split_land={land} split_open_coast={coast} resolved_coast={resolvedCoast} potential_drops={gate.Drops.Count} max_drop={gate.MaximumDropRaw} local_eligible={gate.LocalEligible} earlier_eligible={earlier.LocalEligible}"));
+        var oldRetention=SuefTierRetentionFootprintLab.Read(topology,plain,control,surface.GeometryProfile,loss);
+        var newRetention=SuefTierRetentionFootprintLab.Read(topology,faulted,shifted,surface.GeometryProfile,loss);
+        foreach(var (geo,retained) in new[]{(control,oldRetention),(shifted,newRetention)})
+        {
+            Assert.Equal(geo.Balance.InputRaw,retained.Balance.InputRaw);
+            Assert.Equal(retained.Balance.InputRaw,retained.Balance.LossRaw+retained.Balance.CoastalRaw);
+            foreach(var rows in new[]{retained.Spill,retained.Retained})
+            {
+                Assert.Equal(rows.Count,rows.Select(r=>r.Cell).Distinct().Count());
+                Assert.All(rows,r=>{
+                    Assert.False(geo.Ocean.Contains(r.Cell));
+                    Assert.True(r.ConnectedCorners<=r.CoveredCorners&&r.CoveredCorners<=r.TotalCorners);
+                    if(SuefRetentionTopologyAudit.IsLake(r.Terrain))
+                    {
+                        Assert.Equal(r.TotalCorners,r.ConnectedCorners);
+                        Assert.True(r.DepthSumRaw>=surface.GeometryProfile.MinimumLakeDepthSumRaw);
+                    }
+                    if(r.Terrain==SuefTerrainKind.Wetland)
+                        Assert.True(2*r.ConnectedCorners>=r.TotalCorners);
+                });
+            }
+        }
+        var originalLakes=surface.Geometry.Geometry.Where(g=>SuefRetentionTopologyAudit.IsLake(g.RefinedTerrain))
+            .Select(g=>g.Previous.Tile.FineStrategicCellId).ToHashSet();
+        var controlLakes=oldRetention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain)).Select(r=>r.Cell).ToHashSet();
+        var shiftedLakes=newRetention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain)).Select(r=>r.Cell).ToHashSet();
+        var finalGate=SuefTierDropMaterializationAudit.Read(shifted.Graph,newRetention.Balance,surface.GameplayRiverCutoffRaw!.Value,split);
+        Console.WriteLine(FormattableString.Invariant(
+            $"GA_TIER_FOOTPRINT seed={seed} model={model} native_lakes={originalLakes.Count} control_lakes={controlLakes.Count} control_lake_delta={Diff(originalLakes,controlLakes)} fault_lakes={shiftedLakes.Count} control_wetlands={oldRetention.Retained.Count(r=>r.Terrain==SuefTerrainKind.Wetland)} fault_wetlands={newRetention.Retained.Count(r=>r.Terrain==SuefTerrainKind.Wetland)} control_partial_bands={oldRetention.Spill.Count(r=>r.ConnectedCorners*2>=r.TotalCorners&&r.ConnectedCorners<r.TotalCorners)} fault_partial_bands={newRetention.Spill.Count(r=>r.ConnectedCorners*2>=r.TotalCorners&&r.ConnectedCorners<r.TotalCorners)} native_loss={surface.Loss.Flow.TotalAppliedLossRaw} control_loss={oldRetention.Balance.LossRaw} fault_whole_loss={shifted.Balance.LossRaw} fault_retention_loss={newRetention.Balance.LossRaw} fault_drops={finalGate.Drops.Count} max_drop={finalGate.MaximumDropRaw} local_eligible={finalGate.LocalEligible}"));
         SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
     }
 }
