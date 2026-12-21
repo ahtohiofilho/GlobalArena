@@ -165,6 +165,61 @@ public sealed class SuefRecomposedFaultGeographyLabTests
             Assert.True(link.Bank.HasValue);
         Console.WriteLine(FormattableString.Invariant(
             $"GA_TIER_PRODUCTION seed={seed} model={model} disabled_moisture_delta={moistureDelta} disabled_terrain_delta={terrainDelta} disabled_crop_delta={cropDelta} disabled_wood_delta={woodDelta} disabled_stone_delta={stoneDelta} changed_moisture={changedMoisture} changed_crop_quotes={changedCrop} changed_wood={changedWood} changed_stone={changedStone}"));
+        // The disabled control is a strict compatibility gate, not only a log.
+        Assert.Equal(0,nativeDelta);Assert.Equal(0,flowDelta);
+        Assert.True(originalLakes.SetEquals(controlLakes));
+        Assert.Equal(surface.Loss.Flow.TotalAppliedLossRaw,oldRetention.Balance.LossRaw);
+        Assert.Equal(0,moistureDelta);Assert.Equal(0,terrainDelta);Assert.Equal(0,cropDelta);
+        Assert.Equal(0,woodDelta);Assert.Equal(0,stoneDelta);
+        var policy=config.Rules.Logistics;
+        var nativeLogistics=new SuefBoundNaturalLogistics(prepared,policy);
+        var oldQuotes=SuefRecomposedLogisticsLab.Read(topology,plain,control,oldRetention,oldRivers,oldSoil,policy,100_000);
+        var newQuotes=SuefRecomposedLogisticsLab.Read(topology,faulted,shifted,newRetention,newRivers,newSoil,policy,100_000);
+        Assert.Empty(oldQuotes.UnresolvedCoasts);Assert.Empty(oldQuotes.ParallelRivers);
+        bool Ground(FoundationFineSurfaceKind a,FoundationFineSurfaceKind b)=>a==FoundationFineSurfaceKind.Land&&b==FoundationFineSurfaceKind.Land;
+        bool Coast(FoundationFineSurfaceKind a,FoundationFineSurfaceKind b)=>
+            a==FoundationFineSurfaceKind.Land&&b==FoundationFineSurfaceKind.OpenWater||
+            b==FoundationFineSurfaceKind.Land&&a==FoundationFineSurfaceKind.OpenWater;
+        int nativeCount=topology.Edges.Count(e=>Ground(surface.SurfaceAt(e.IncidentCellIds[0]),surface.SurfaceAt(e.IncidentCellIds[1]))||
+            Coast(surface.SurfaceAt(e.IncidentCellIds[0]),surface.SurfaceAt(e.IncidentCellIds[1])));
+        Assert.Equal(nativeCount,oldQuotes.Quotes.Count);
+        foreach(var q in oldQuotes.Quotes)
+        {
+            var eid=new PhysicalTacticalEdgeId(topology.Parameters,q.Edge);
+            var row=nativeLogistics.NaturalStock(eid);
+            Assert.Equal(row.FreePhysicalCostMicroPerWholeCargoUnit,q.Rate);
+            Assert.Equal(row.NaturalConstructionCostMoneyMicro!.Value,q.Capital);
+            Assert.Equal(row.CargoMicroAtReferenceLoad,q.Cargo);
+            if(q.GroundEffort.HasValue)Assert.Equal(nativeLogistics.PhysicalGroundEffortMicro(eid),q.GroundEffort.Value);
+        }
+        int expected=topology.Edges.Count(e=>{
+            var a=SuefTerrainClassifier.Surface(newSoil[I(e.IncidentCellIds[0])].Terrain);
+            var b=SuefTerrainClassifier.Surface(newSoil[I(e.IncidentCellIds[1])].Terrain);
+            return Ground(a,b)||Coast(a,b);
+        });
+        Assert.Equal(expected,newQuotes.Quotes.Count+newQuotes.UnresolvedCoasts.Count+newQuotes.ParallelRivers.Count);
+        Assert.Equal(newQuotes.Quotes.Count,newQuotes.Quotes.Select(q=>q.Edge).Distinct().Count());
+        var baseline=oldQuotes.Quotes.ToDictionary(q=>q.Edge);
+        int changedRate=0,changedCapital=0,changedEffort=0,newEdges=0;
+        double maxGround=1,maxCoast=1,maxEffort=1;
+        foreach(var q in newQuotes.Quotes)
+        {
+            Assert.True(q.Rate>0&&q.Capital>0&&q.Cargo>0);
+            ulong invested=FoundationInfrastructureCapitalResponse.ProjectUnitCost(q.Rate,q.Capital,q.Capital);
+            Assert.True(invested>0&&invested<=q.Rate);
+            if(!baseline.TryGetValue(q.Edge,out var prior)){newEdges++;continue;}
+            if(q.Rate!=prior.Rate)changedRate++;
+            if(q.Capital!=prior.Capital)changedCapital++;
+            if(q.GroundEffort!=prior.GroundEffort)changedEffort++;
+            if(q.GroundEffort.HasValue&&prior.GroundEffort.HasValue)
+            {
+                maxGround=Math.Max(maxGround,q.Rate/(double)prior.Rate);
+                maxEffort=Math.Max(maxEffort,q.GroundEffort.Value/(double)prior.GroundEffort.Value);
+            }
+            if(!q.GroundEffort.HasValue&&!prior.GroundEffort.HasValue)maxCoast=Math.Max(maxCoast,q.Rate/(double)prior.Rate);
+        }
+        Console.WriteLine(FormattableString.Invariant(
+            $"GA_RECOMPOSED_LOGISTICS seed={seed} model={model} native_quotes={nativeCount} disabled_exact={oldQuotes.Quotes.Count} fault_quotes={newQuotes.Quotes.Count} unresolved_coasts={newQuotes.UnresolvedCoasts.Count} parallel_rivers={newQuotes.ParallelRivers.Count} split_rivers={newQuotes.SplitRiverEdges} new_edges={newEdges} changed_rate={changedRate} changed_capital={changedCapital} changed_effort={changedEffort} max_ground_ratio={maxGround:F4} max_effort_ratio={maxEffort:F4} max_coast_ratio={maxCoast:F4}"));
         SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
     }
 }
