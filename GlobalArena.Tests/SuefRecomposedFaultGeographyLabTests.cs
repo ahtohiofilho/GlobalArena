@@ -220,6 +220,16 @@ public sealed class SuefRecomposedFaultGeographyLabTests
         }
         Console.WriteLine(FormattableString.Invariant(
             $"GA_RECOMPOSED_LOGISTICS seed={seed} model={model} native_quotes={nativeCount} disabled_exact={oldQuotes.Quotes.Count} fault_quotes={newQuotes.Quotes.Count} unresolved_coasts={newQuotes.UnresolvedCoasts.Count} parallel_rivers={newQuotes.ParallelRivers.Count} split_rivers={newQuotes.SplitRiverEdges} new_edges={newEdges} changed_rate={changedRate} changed_capital={changedCapital} changed_effort={changedEffort} max_ground_ratio={maxGround:F4} max_effort_ratio={maxEffort:F4} max_coast_ratio={maxCoast:F4}"));
+        Assert.Empty(newQuotes.UnresolvedCoasts);
+        Assert.Empty(newQuotes.ParallelRivers);
+        var oldWater=SuefTierOpenWaterContactLab.Read(topology,plain,control,oldRetention,oldSoil);
+        var newWater=SuefTierOpenWaterContactLab.Read(topology,faulted,shifted,newRetention,newSoil);
+        var oldWaterIds=oldWater.Select(w=>w.Edge).ToHashSet();
+        Assert.True(oldWaterIds.SetEquals(topology.Edges.Where(e=>e.IncidentCellIds.All(c=>
+            surface.SurfaceAt(c)==FoundationFineSurfaceKind.OpenWater)).Select(e=>e.Id)));
+        Assert.Equal(newWater.Count,newWater.Select(w=>w.Edge).Distinct().Count());
+        Console.WriteLine(FormattableString.Invariant(
+            $"GA_SHORE_ACCESS seed={seed} model={model} recovered_coasts={newQuotes.RecoveredCoasts} recessed_shore_quotes={newQuotes.RecessedShoreQuotes} unresolved_coasts={newQuotes.UnresolvedCoasts.Count} open_water_edges_control={oldWater.Count} open_water_edges_fault={newWater.Count} control_dry_crest={oldWater.Count(w=>!w.SharedWetContact)} fault_dry_crest={newWater.Count(w=>!w.SharedWetContact)} control_distinct_levels={oldWater.Count(w=>!w.EqualDatum)} fault_distinct_levels={newWater.Count(w=>!w.EqualDatum)} split_water_edges={newWater.Count(w=>w.Split)} split_dry_crest={newWater.Count(w=>w.Split&&!w.SharedWetContact)} split_distinct_levels={newWater.Count(w=>w.Split&&!w.EqualDatum)}"));
         SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
     }
 }

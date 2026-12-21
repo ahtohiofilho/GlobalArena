@@ -10,7 +10,11 @@ internal static class SuefRecomposedLogisticsLab
     internal sealed record Quote(StrategicEdgeId Edge,ulong Rate,ulong Capital,ulong? GroundEffort,
         ulong Cargo,long RiverFlow,long ResistanceRaw,long WallRaw);
     internal sealed record Result(IReadOnlyList<Quote> Quotes,IReadOnlyList<StrategicEdgeId> UnresolvedCoasts,
-        IReadOnlyList<StrategicEdgeId> ParallelRivers,int SplitRiverEdges);
+        IReadOnlyList<StrategicEdgeId> ParallelRivers,int SplitRiverEdges)
+    {
+        internal int RecessedShoreQuotes {get;init;}
+        internal int RecoveredCoasts {get;init;}
+    }
 
     internal static Result Read(StrategicTopology topology,SuefFaultBankRelief relief,
         SuefRecomposedFaultGeographyLab.Reading geography,SuefTierRetentionFootprintLab.Result retention,
@@ -25,7 +29,7 @@ internal static class SuefRecomposedLogisticsLab
         var lake=retention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain)).ToDictionary(r=>r.Cell);
         var level=retention.Balance.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
         var quotes=new List<Quote>();var unresolved=new List<StrategicEdgeId>();var parallel=new List<StrategicEdgeId>();
-        int splitRiver=0;
+        int splitRiver=0,recessed=0,recovered=0;
         foreach(var e in topology.Edges)
         {
             var a=e.IncidentCellIds[0];var b=e.IncidentCellIds[1];
@@ -70,7 +74,13 @@ internal static class SuefRecomposedLogisticsLab
                     // in the existing height-index representation.
                     long water=geography.Ocean.Contains(wet)?geography.SeaLevelRaw:
                         checked((long)Math.Floor(level[lake[wet].Basin]/2m));
-                    r=SuefFaultQuadraticResistance.Coast(p,w,relief.Center(dry),water,reference);
+                    if(relief.Center(wet)>water){unresolved.Add(e.Id);continue;}
+                    bool hadDirect=SuefFaultQuadraticResistance.Coast(p,w,relief.Center(dry),water,reference).HasValue;
+                    var shore=SuefFaultQuadraticResistance.CoastViaWaterFan(p,w,relief.Center(dry),
+                        relief.Center(wet),water,reference);
+                    r=shore.Crossing;
+                    if(shore.WetApproachRaw>0)recessed++;
+                    if(!hadDirect)recovered++;
                 }
                 if(!r.HasValue){unresolved.Add(e.Id);continue;}
                 ulong rate=SuefFaultLogisticsQuoteLab.Coast(policy.Operating,r.Value,tile.TemperatureRaw,m.EffectiveMoistureRaw);
@@ -79,6 +89,6 @@ internal static class SuefRecomposedLogisticsLab
             }
         }
         return new(Array.AsReadOnly(quotes.ToArray()),Array.AsReadOnly(unresolved.ToArray()),
-            Array.AsReadOnly(parallel.ToArray()),splitRiver);
+            Array.AsReadOnly(parallel.ToArray()),splitRiver){RecessedShoreQuotes=recessed,RecoveredCoasts=recovered};
     }
 }

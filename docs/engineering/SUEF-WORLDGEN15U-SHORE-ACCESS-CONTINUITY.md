@@ -1,0 +1,11 @@
+# WORLDGEN-15U — Recessed shore access and water contact
+
+Base #1625 all four workflows green, 12/12 focused. 151,411 disabled natural quotes exactly match existing freight, capital, cargo and military effort. Faulted 151,279 quotes, three unresolved split shores (BalancedMultiscale), zero parallel/split materialized rivers. Maximum ground and military natural effort ratio 2.4876 relative to native, coast 1.3276. The ratios include recomposed climate/soil/river effects, not solely wall resistance.
+
+## Abstract shore access
+The existing tile-based transfer identity is not a berth directly on the edge. A water tile's radial terrain fan can have an elevated margin and a submerged center. For each existing interior sample, use dry center-to-bank approach, actual wall jump and the exposed water-side slope down to its datum. If the wet bank is below datum, clip the wall to water and ignore bed depth as before. If it is above datum, count the full bank jump plus wet-side approach to water, applying the existing quadratic term only to the jump. Select minimum total resistance. Require center at/below actual ocean or retained lake datum. Ordinary coast law unchanged. No arbitrary fallback, new coefficient, passability threshold or port license; the fan is the same piecewise-linear geometry proxy, not a new simulation of ramps or berths. Reference remains 100k provisional.
+
+## Water adjacency
+Audit all actual adjacent open-water tile pairs for equal solved datum and common submerged boundary crest using the existing upper-envelope witness. Report ordinary and split discrepancies separately. Do not silently grant a ship passage between different tiers or remove existing water links; the audit is not a new navigation policy. Six disabled/faulted comparisons and synthetic recessed shore, direct parity, least-cost alternative and water-level witnesses. Strictly require all six tested quote domains resolved and no parallel qualifying river; if an unsupported case appears it remains a blocker, not forbidden movement.
+
+Next: assess direct water continuity and river half-reach/port identity contract using measured results; no canonical world, naval eligibility, runtime or viewer edits. Recovery checkpoints intact, no merge.
