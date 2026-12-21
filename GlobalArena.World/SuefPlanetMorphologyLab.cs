@@ -7,11 +7,11 @@ namespace GlobalArena.World;
 /// </summary>
 public static class SuefPlanetMorphologyLab
 {
-    public enum Model { CurrentParent, BalancedMultiscale, RiftedMultiscale, ArcBelts, IslandChains }
+    public enum Model { CurrentParent, BalancedMultiscale, RiftedMultiscale, ArcBelts, IslandChains, EllipticalMultiscale }
 
     private readonly record struct Focus(SphericalPoint3 Center,double Radius,double CosRadius,double Amplitude);
 
-    private static double Next(ref ulong state)
+    internal static double Next(ref ulong state)
     {
         unchecked
         {
@@ -23,7 +23,7 @@ public static class SuefPlanetMorphologyLab
         }
     }
 
-    private static SphericalPoint3 Point(ref ulong state)
+    internal static SphericalPoint3 Point(ref ulong state)
     {
         double z=2*Next(ref state)-1,angle=2*Math.PI*Next(ref state);
         double r=Math.Sqrt(Math.Max(0,1-z*z));
@@ -49,8 +49,21 @@ public static class SuefPlanetMorphologyLab
             return p=>radial(p)+detail(p)+0.08;
         }
         var foci=new List<Focus>();
-        void AddPair(SphericalPoint3 uplift,SphericalPoint3 subsidence,double radius,double strength)
+        var ellipses=new List<(SuefSphericalEllipse Shape,double Amplitude)>();
+        ulong shapeState=seed^0xF1357AEA2E62A9C5UL;
+        void AddPair(SphericalPoint3 uplift,SphericalPoint3 subsidence,double radius,double strength,bool elliptical=false)
         {
+            if(elliptical)
+            {
+                // Keep the original balanced epicentres, amplitudes and
+                // approximate tangent-plane area. Only shape changes,
+                // from almost circular to 3:1, with independent orientation.
+                double aspect=1+2*Next(ref shapeState);
+                double major=radius*Math.Sqrt(aspect),minor=radius/Math.Sqrt(aspect);
+                ellipses.Add((new(uplift,2*Math.PI*Next(ref shapeState),major,minor),strength));
+                ellipses.Add((new(subsidence,2*Math.PI*Next(ref shapeState),major,minor),-strength));
+                return;
+            }
             double cos=Math.Cos(radius);
             foci.Add(new(uplift,radius,cos,strength));
             foci.Add(new(subsidence,radius,cos,-strength));
@@ -93,7 +106,8 @@ public static class SuefPlanetMorphologyLab
                 // Same signed integral per pair even if radii differ
                 // widely between pairs. Not a zero-height quota per tile.
                 double strength=weight*intensity*(0.45+0.55*Next(ref state));
-                AddPair(Point(ref state),Point(ref state),radius,strength);
+                AddPair(Point(ref state),Point(ref state),radius,strength,
+                    model==Model.EllipticalMultiscale&&band<2);
             }
         }
         if(model is Model.ArcBelts or Model.IslandChains)
@@ -123,6 +137,7 @@ public static class SuefPlanetMorphologyLab
             }
         }
         var frozen=foci.ToArray();
+        var frozenEllipses=ellipses.ToArray();
         return p=>
         {
             double raw=0;
@@ -134,6 +149,7 @@ public static class SuefPlanetMorphologyLab
                 double t=Math.Max(0,1-ratio*ratio);
                 raw+=f.Amplitude*t*t*(3-2*t);
             }
+            foreach(var e in frozenEllipses)raw+=e.Amplitude*e.Shape.Weight(p);
             return raw;
         };
     }
