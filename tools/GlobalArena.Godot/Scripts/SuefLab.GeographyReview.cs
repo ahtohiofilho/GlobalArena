@@ -60,6 +60,47 @@ public partial class SuefLab
             "Player view restored. All knowledge and pending orders preserved.";
     }
 
+    private async void RunMorphologyVisualSmoke()
+    {
+        try
+        {
+            async System.Threading.Tasks.Task Capture(string name)
+            {
+                for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+                var dir=System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR");
+                if(string.IsNullOrEmpty(dir))return;
+                System.IO.Directory.CreateDirectory(dir);
+                if(GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(dir,name+".png"))!=Error.Ok)
+                    throw new InvalidOperationException("Morphology capture failed.");
+            }
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            var before=_player.CaptureContinuation().OpeningHash;
+            if(!_morphologyReviewOnly||!_geographyReview||!_atlas||!_advance.Disabled||!_militaryOpen.Disabled||
+                !DisplayMap.GeographyReview||DisplayMap.Tiles.Count!=23042||!GetWindow().Title.Contains(_morphologyReviewLabel)||
+                !_planetReadout.Text.Contains(_morphologyReviewLabel.Split(" | ")[0]))
+                throw new InvalidOperationException("Morphology review did not start in labelled, full strategic inspection.");
+            Execute(AdvanceInteractive);Execute(()=>_player.TryBuyWorker());ToggleGeographyReview();
+            if(!_geographyReview||_player.CaptureContinuation().OpeningHash!=before||_state.Turn!=0UL)
+                throw new InvalidOperationException("Morphology review admitted an order or escaped review.");
+            var tag=System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_MODEL")+"-"+
+                System.Environment.GetEnvironmentVariable("GA_SUEF_MILITARY_SEED");
+            await Capture("morphology-"+tag+"-atlas");
+            Execute(ToggleMap);
+            if(_atlas)throw new InvalidOperationException("Morphology tactical view unavailable.");
+            if(!ReliefActive)ToggleRelief();
+            var view=ReliefPresentation();
+            if(!ReliefActive||view.Tiles.Count==0)
+                throw new InvalidOperationException("Morphology tactical relief missing.");
+            await Capture("morphology-"+tag+"-relief");
+            if(_player.CaptureContinuation().OpeningHash!=before||_state.Turn!=0UL)
+                throw new InvalidOperationException("Morphology presentation modified authority.");
+            GD.Print("GA_SUEF_MORPHOLOGY_PASS full=true atlas=true relief=true locked=true authority=true");
+            GetTree().Quit();
+        }
+        catch(Exception e){Fail(e);}
+    }
+
     private async System.Threading.Tasks.Task VerifyGeographyReview(Func<string,System.Threading.Tasks.Task> capture)
     {
         var normal=_map;var before=_player.CaptureContinuation();
