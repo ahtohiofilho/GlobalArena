@@ -18,7 +18,7 @@ public sealed class SuefTierCoastalContactLabTests
         var solved=SuefSparseHydraulicJunctionLab.Solve(fixedGraph,0);
         Assert.Equal(new long[]{100,100,0},solved.EscapeLevels.ToArray());
         Assert.Equal(10L,solved.CoastalRaw);
-        var sea=Assert.Single(fixedGraph.Links.Where(l=>l.SeaContact));
+        var sea=Assert.Single(fixedGraph.Links,l=>l.SeaContact);
         Assert.False(sea.Vertical);Assert.Null(sea.Edge);
         var audit=SuefTierBasinContractLab.Read(fixedGraph,solved,0);
         var basin=Assert.Single(audit.Basins);
