@@ -1,0 +1,13 @@
+# WORLDGEN-15P — Recompose fault geography before drainage
+
+Base #1620 all four workflows green, 25/25 focused. All 120 land crossings quoted at every scale. At reference 100k, max incremental freight +42.95% against linear faults; construction reference max +1.58% against linear faults (one changed path), rather than 4.4198x direct quadratic substitution. Synthetic extreme finite quote and capital response passed. 100k remains a provisional sensitivity point, not final balance.
+
+The blocking issue is no longer the cost formula: prepared climate and surface classifications were frozen while the bank geometry moved, producing ocean-mask conflicts. Do not integrate fault-only visuals or quote overrides into gameplay against an inconsistent world.
+
+## Bounded recomposition gate
+
+Reuse the completed G48 prepared relief as an immutable donor. Apply the existing independent seed-defined bank offset; recompute temperature from the actual new center elevation, original seed moisture and unchanged sea datum using the existing thermal composer. Compute connected ocean using the existing sampled two-bank crest witness. Derive land/open-water/firm-ice and land-only liquid runoff from this same field and existing thermal policy. Route using the already validated sparse vertex-tier model and split coast terminals; run the existing conservative whole-tile lake loss replay with the recomposed temperatures. No interior refinement, no new waterfall targeting, no new parameters.
+
+Three arms per family: disabled center-ocean control must exactly match original elevations, temperature, surface, runoff and local source/escape head; disabled sampled ocean isolates the ordinary ocean-connectivity change; faulted sampled ocean isolates additional fault effects. Report actual mask/source differences, conservation within each arm (total sources may change between arms), split land/open-ocean contacts and existing local river cutoff witnesses. Do not interpret these as full materialized rivers or approved ports. Six prepared cases, same seeds as previous gates.
+
+This is still a detached after-maturation fault offset, not a final geology ordering. Seed moisture held fixed; effective moisture, full lake footprints, river mouth selection, drainage-driven re-erosion, production, signature and tactical renderer integration are not implemented. The sampled ocean model remains a center/fan proxy. No canonical world or save edits. Recovery checkpoints intact; no merge. Next gate: determine a minimal consistent materialization/consumer contract from these results; do not extend the hydraulic graph further simply to obtain waterfalls.
