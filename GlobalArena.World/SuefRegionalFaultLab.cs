@@ -1,0 +1,93 @@
+namespace GlobalArena.World;
+
+/// <summary>
+/// Detached two-sided relief experiment. The normal edge has one
+/// shared height at every sample. Only a regional fault may introduce
+/// a signed jump between the two incident banks. No canonical physical
+/// signature, navigation, drainage or viewer activation yet.
+/// </summary>
+public sealed class SuefRegionalFaultLab
+{
+    public sealed record Bank(StrategicCellId Cell,long CenterRaw,long StartRaw,
+        long QuarterRaw,long MidpointRaw,long ThreeQuarterRaw,long EndRaw);
+
+    public sealed record Boundary(StrategicEdgeId Edge,Bank First,Bank Second)
+    {
+        public long MidpointJumpRaw=>Second.MidpointRaw-First.MidpointRaw;
+        public long MaximumJumpRaw=>new[]{Math.Abs(Second.StartRaw-First.StartRaw),
+            Math.Abs(Second.QuarterRaw-First.QuarterRaw),Math.Abs(MidpointJumpRaw),
+            Math.Abs(Second.ThreeQuarterRaw-First.ThreeQuarterRaw),Math.Abs(Second.EndRaw-First.EndRaw)}.Max();
+        public bool IsDiscontinuous=>MaximumJumpRaw!=0;
+        private long Variation(long a,long b)=>checked(Math.Abs(a-First.CenterRaw)+Math.Abs(b-a)+Math.Abs(Second.CenterRaw-b));
+        public long MinimumSampledVariationRaw=>Math.Min(Variation(First.QuarterRaw,Second.QuarterRaw),
+            Math.Min(Variation(First.MidpointRaw,Second.MidpointRaw),Variation(First.ThreeQuarterRaw,Second.ThreeQuarterRaw)));
+    }
+
+    public IReadOnlyList<long> CenterElevationRaw {get;}
+    public IReadOnlyList<Boundary> Boundaries {get;}
+    public int RegionalFaultCount {get;}
+
+    private SuefRegionalFaultLab(long[] centers,Boundary[] boundaries,int count)
+    {
+        CenterElevationRaw=Array.AsReadOnly(centers);Boundaries=Array.AsReadOnly(boundaries);RegionalFaultCount=count;
+    }
+
+    private readonly record struct Fault(SuefSphericalEllipse Shape,long HalfHeightRaw);
+
+    public static SuefRegionalFaultLab Project(StrategicTopology topology,StrategicSphericalGeometry geometry,
+        SuefPhysicalReliefProjection field,ulong seed,bool enableFaults)
+    {
+        ArgumentNullException.ThrowIfNull(topology);
+        ArgumentNullException.ThrowIfNull(geometry);
+        ArgumentNullException.ThrowIfNull(field);
+        if(field.Tiles.Count!=topology.Cells.Count||field.Boundaries.Count!=topology.Edges.Count||
+            field.VertexElevationRaw.Count!=topology.Vertices.Count||geometry.Cells.Count!=topology.Cells.Count||
+            geometry.Vertices.Count!=topology.Vertices.Count)
+            throw new ArgumentException("Require complete matching spherical samples.");
+        ulong state=seed^0x74C96A582DAEF4B3UL;
+        // A few finite regional fault segments, in an independent seed
+        // domain. No random edge decisions, no target count of cliffs.
+        int count=enableFaults?1+(int)(4*SuefPlanetMorphologyLab.Next(ref state)):0;
+        var faults=new Fault[count];
+        for(int i=0;i<count;i++)
+        {
+            var center=SuefPlanetMorphologyLab.Point(ref state);
+            double orientation=2*Math.PI*SuefPlanetMorphologyLab.Next(ref state);
+            double length=0.24+0.36*SuefPlanetMorphologyLab.Next(ref state);
+            double width=length*(0.22+0.20*SuefPlanetMorphologyLab.Next(ref state));
+            long height=60_000L+(long)(140_000*SuefPlanetMorphologyLab.Next(ref state));
+            faults[i]=new(new(center,orientation,length,width),height);
+        }
+        int I(ulong id)=>checked((int)id-1);
+        var side=new bool[topology.Cells.Count,count];
+        for(int i=0;i<topology.Cells.Count;i++)
+            for(int j=0;j<count;j++)side[i,j]=faults[j].Shape.PositiveSide(geometry.Cells[i].Center);
+        long Height(int bank,SphericalPoint3 p,long original)
+        {
+            double offset=0;
+            for(int j=0;j<count;j++)
+                offset+=(side[bank,j]?1:-1)*faults[j].HalfHeightRaw*faults[j].Shape.Weight(p);
+            return checked(original+(long)Math.Round(offset,MidpointRounding.AwayFromZero));
+        }
+        var centers=field.Tiles.Select((row,i)=>Height(i,geometry.Cells[i].Center,row.CenterRaw)).ToArray();
+        var boundaries=new Boundary[topology.Edges.Count];
+        static SphericalPoint3 At(SphericalPoint3 a,SphericalPoint3 b,double t)
+            =>new(a.X*(1-t)+b.X*t,a.Y*(1-t)+b.Y*t,a.Z*(1-t)+b.Z*t);
+        for(int i=0;i<boundaries.Length;i++)
+        {
+            var edge=topology.Edges[i];var original=field.Boundaries[i];
+            int v=I(edge.IncidentVertexIds[0].Value),w=I(edge.IncidentVertexIds[1].Value);
+            var p=geometry.Vertices[v].Position;var q=geometry.Vertices[w].Position;
+            var quarter=At(p,q,0.25);var mid=At(p,q,0.5);var threeQuarter=At(p,q,0.75);
+            Bank Read(StrategicCellId id)
+            {
+                int bank=I(id.Value);
+                return new(id,centers[bank],Height(bank,p,field.VertexElevationRaw[v]),
+                    Height(bank,quarter,original.Quarter.HeightRaw),Height(bank,mid,original.Midpoint.HeightRaw),
+                    Height(bank,threeQuarter,original.ThreeQuarter.HeightRaw),Height(bank,q,field.VertexElevationRaw[w]));
+            }
+            boundaries[i]=new(edge.Id,Read(edge.IncidentCellIds[0]),Read(edge.IncidentCellIds[1]));
+        }
+        return new(centers,boundaries,count);
+    }
+}
