@@ -9,14 +9,23 @@ public static class SuefHistoricalTerrainAudit
 
     public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35,
         SuefRetentionProjectionProfile? maturationRetention=null,long? maturationLossRaw=null,bool reuseMaturationSamples=true,
-        SuefPlanetMorphologyLab.Model? morphology=null)
+        SuefPlanetMorphologyLab.Model? morphology=null,bool broadRegionalMaturity=false)
     {
         ArgumentNullException.ThrowIfNull(topology);
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
         if(morphology.HasValue&&mode is not (Mode.DenseMicroReliefConnectedOcean or Mode.DenseMicroReliefSparseRivers))
             throw new ArgumentException("Morphology comparison requires the complete connected-ocean physical pipeline.");
-        var alternative=morphology is { } model&&model!=SuefPlanetMorphologyLab.Model.CurrentParent
-            ?SuefPlanetMorphologyLab.CreateSampler(seed,model):null;
+        if(broadRegionalMaturity&&!morphology.HasValue)
+            throw new ArgumentException("Regional maturity is an explicit morphology audit only.");
+        // Only the opt-in comparison uses the relaxed continuous parent.
+        // Ordinary CurrentParent still follows the historical arithmetic.
+        Func<SphericalPoint3,double>? alternative=null;
+        if(morphology is { } model)
+        {
+            if(broadRegionalMaturity)alternative=SuefRegionalMaturityLab.CreateSampler(seed,model);
+            else if(model!=SuefPlanetMorphologyLab.Model.CurrentParent)
+                alternative=SuefPlanetMorphologyLab.CreateSampler(seed,model);
+        }
         // Sparse rivers changes only the gameplay selection in SuefNewGame.
         if(mode==Mode.DenseMicroReliefSparseRivers)mode=Mode.DenseMicroReliefConnectedOcean;
         // Both variants start from the same dense procedural field.
