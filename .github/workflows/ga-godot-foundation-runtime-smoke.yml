@@ -817,6 +817,31 @@ jobs:
             test -s "$GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR/$frame.png"
           done
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-military-visual.log"; then exit 1; fi
+      - name: Render locked morphology review on independent calibration examples
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-relief-player'
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_MORPHOLOGY_VISUAL_SMOKE: '1'
+          GA_SUEF_CONTINUOUS_GEOGRAPHY: '1'
+          GA_SUEF_GEOGRAPHY_COMPARISON: DenseMicroReliefSparseRivers
+          GA_SUEF_DIFFERENTIATED_CARGO: '1'
+          GA_SUEF_MORPHOLOGY_LAND: '35'
+          GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR: ${{ runner.temp }}/ga-godot/suef-relief-player
+        run: |
+          set -euo pipefail
+          for pair in "EllipticalMultiscale 104729" "IslandChains 271828"; do
+            read -r model seed <<< "$pair"
+            export GA_SUEF_MORPHOLOGY_MODEL="$model" GA_SUEF_MILITARY_SEED="$seed"
+            log="$RUNNER_TEMP/ga-godot/morphology-$model-$seed.log"
+            xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefMilitaryPreview.tscn 2>&1 | tee "$log"
+            grep -q "GA_SUEF_MORPHOLOGY_READY model=$model seed=$seed target=35" "$log"
+            grep -q 'GA_SUEF_MORPHOLOGY_PASS full=true atlas=true relief=true locked=true authority=true' "$log"
+            test -s "$GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR/morphology-$model-$seed-atlas.png"
+            test -s "$GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR/morphology-$model-$seed-relief.png"
+            if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
+          done
       - name: Keep actual runtime evidence
         if: always() && steps.impact.outputs.run == 'true'
         uses: actions/upload-artifact@v4
@@ -836,6 +861,7 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-relief/*.png
             ${{ runner.temp }}/ga-godot/suef-relief-player.log
             ${{ runner.temp }}/ga-godot/suef-military-visual.log
+            ${{ runner.temp }}/ga-godot/morphology-*.log
             ${{ runner.temp }}/ga-godot/suef-relief-player/*.png
             ${{ runner.temp }}/ga-godot/suef-electrical.log
             ${{ runner.temp }}/ga-godot/suef-electrical/*.png

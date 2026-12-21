@@ -5,9 +5,21 @@ param(
     [switch]$ContinuousGeography,
     [switch]$DifferentiatedCargo,
     [UInt64]$Seed = 20261013,
-    [ValidateSet("None","Current","HistoricalWithDetail","DiffuseDepressions","DenseMicroRelief","DenseMicroReliefTighterRivers","DenseMicroReliefMountains","DenseMicroReliefHighMountains","DenseMicroReliefMountainRidges","DenseMicroReliefVolcanic","DenseMicroReliefCalibrated","DenseMicroReliefEquilibrium","DenseMicroReliefMatured","DenseMicroReliefEffectiveMoisture","DenseMicroReliefConnectedOcean","DenseMicroReliefSparseRivers")][string]$GeographyComparison = "None"
+    [ValidateSet("None","Current","HistoricalWithDetail","DiffuseDepressions","DenseMicroRelief","DenseMicroReliefTighterRivers","DenseMicroReliefMountains","DenseMicroReliefHighMountains","DenseMicroReliefMountainRidges","DenseMicroReliefVolcanic","DenseMicroReliefCalibrated","DenseMicroReliefEquilibrium","DenseMicroReliefMatured","DenseMicroReliefEffectiveMoisture","DenseMicroReliefConnectedOcean","DenseMicroReliefSparseRivers")][string]$GeographyComparison = "None",
+    [ValidateSet("None","CurrentParent","BalancedMultiscale","RiftedMultiscale","ArcBelts","IslandChains","EllipticalMultiscale")][string]$MorphologyModel = "None",
+    [ValidateRange(20,55)][int]$MorphologyLandPercent = 35,
+    [switch]$VariedLand
 )
 $ErrorActionPreference = "Stop"
+if ($MorphologyModel -ne "None") {
+    if ($GeographyComparison -ne "None" -and $GeographyComparison -ne "DenseMicroReliefSparseRivers") {
+        throw "Morphology review requires DenseMicroReliefSparseRivers."
+    }
+    $ContinuousGeography = $true
+    $GeographyComparison = "DenseMicroReliefSparseRivers"
+} elseif ($VariedLand -or $PSBoundParameters.ContainsKey("MorphologyLandPercent")) {
+    throw "Select a morphology model before choosing its land datum."
+}
 $Project = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Scene = "res://Scenes/SuefMilitaryPreview.tscn"
 $Csproj = Join-Path $Project "GlobalArena.Godot.csproj"
@@ -55,6 +67,11 @@ try {
     if ($ContinuousGeography -or $GeographyComparison -ne "None") { $env:GA_SUEF_CONTINUOUS_GEOGRAPHY = "1" }
     if ($GeographyComparison -ne "None") { $env:GA_SUEF_GEOGRAPHY_COMPARISON = $GeographyComparison }
     if ($DifferentiatedCargo) { $env:GA_SUEF_DIFFERENTIATED_CARGO = "1" }
+    if ($MorphologyModel -ne "None") {
+        $env:GA_SUEF_MORPHOLOGY_MODEL = $MorphologyModel
+        $env:GA_SUEF_MORPHOLOGY_LAND = if ($VariedLand) { "varied" } else { $MorphologyLandPercent.ToString([System.Globalization.CultureInfo]::InvariantCulture) }
+        Write-Host "Read-only worldgen review: model=$MorphologyModel seed=$Seed datum=$env:GA_SUEF_MORPHOLOGY_LAND"
+    }
     $env:GA_SUEF_MILITARY_SEED = $Seed.ToString([System.Globalization.CultureInfo]::InvariantCulture)
     Write-Host "Opening integrated military preview (seed=$Seed continuous=$($ContinuousGeography -or $GeographyComparison -ne 'None') comparison=$GeographyComparison)..."
     $Process = Start-Process -FilePath $Godot -ArgumentList @(
@@ -64,8 +81,12 @@ try {
     Write-Host "Godot process: $($Process.Id)"
     Write-Host "Log: $Log"
     Write-Host "V toggles relief, M changes scale, B toggles vegetation, H compares height, P compares palettes, F7 compares orthographic/aerial perspective, E publishes orders. F8 toggles full geography review. F9 starts/stops performance recording in this log. In F8 review, click a lake and press F10 for its hydrology report and experimental connected footprint; F11 compares the footprint with the original map."
-    Write-Host "Select your worker tile, advance until you have cash, then Military: Infantry / 0.5 / Queue factory funding + work."
-    Write-Host "End Turn; continue unfinished factory if needed. Queue unit purchase, End Turn, arm movement and right-click known land."
+    if ($MorphologyModel -eq "None") {
+        Write-Host "Select your worker tile, advance until you have cash, then Military: Infantry / 0.5 / Queue factory funding + work."
+        Write-Host "End Turn; continue unfinished factory if needed. Queue unit purchase, End Turn, arm movement and right-click known land."
+    } else {
+        Write-Host "Full strategic review opens automatically. M: tactical / strategic. F8 cannot exit read-only review. Close the window before testing the next model."
+    }
     Write-Host "Close the window before removing this worktree. In-memory session only; no automatic turns or saves."
 }
 finally {
