@@ -27,7 +27,9 @@ public sealed class SuefPlanetMorphologyLabTests
         // parent is sampled before volcanic amplification and hydrology.
         // Every candidate sees the same spherical geometry and sea policy.
         var topology=GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(18,0));
-        var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
+        IWorldGenerator generator=new DeterministicWorldGenerator();
+        var geometry=generator.Generate(new WorldGenerationRequest(new WorldSeed(seed),
+            WorldGenerationVersion.Initial,topology.Parameters)).StrategicSphericalGeometry;
         int I(StrategicCellId id)=>checked((int)id.Value-1);
         int varied=SuefPlanetMorphologyLab.VariedLandPercent(seed);
         Assert.InRange(varied,20,55);
