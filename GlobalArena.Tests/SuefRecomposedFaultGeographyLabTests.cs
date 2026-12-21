@@ -312,6 +312,42 @@ public sealed class SuefRecomposedFaultGeographyLabTests
         }
         Console.WriteLine(FormattableString.Invariant(
             $"GA_TIER_AQUATIC seed={seed} model={model} native_reaches={oldAquatic.Reaches.Count} fault_reaches={newAquatic.Reaches.Count} native_banks={oldAquatic.Banks.Count} fault_banks={newAquatic.Banks.Count} native_river_joins={nativeJoins} fault_river_joins={faultJoins} fault_water_borders={newAquatic.WaterBorders.Count} discontinuous_borders={newAquatic.DiscontinuousBorders.Count} unsupported={newAquatic.Unsupported.Count}"));
+        // The real native founder placement now shares its core with
+        // the opt-in candidate. Compare complete worker records, not
+        // merely positive output or a detached list of possible starts.
+        var rules=config.Rules;
+        foreach(bool foodOnly in new[]{false,true})
+        {
+            ulong minimum=foodOnly?rules.FounderMinimumCropOutputMicro:0UL;
+            var nativeFounders=SuefNewGame.PlaceFounders(prepared,nativeProduction,config.Roster,foodOnly,minimum);
+            var disabledFounders=SuefNewGame.PlaceFaultFounders(offConsumers,config.Roster,foodOnly,minimum);
+            var faultFounders=SuefNewGame.PlaceFaultFounders(onConsumers,config.Roster,foodOnly,minimum);
+            Assert.True(nativeFounders.Workers.SequenceEqual(disabledFounders.Workers));
+            Assert.Equal(nativeFounders.Workers.Count,faultFounders.Workers.Count);
+            Assert.Equal(faultFounders.Workers.Count,faultFounders.Workers.Select(w=>w.TacticalTileId).Distinct().Count());
+            foreach(var w in faultFounders.Workers)
+            {
+                var id=w.TacticalTileId!.Value.FineStrategicCellId;
+                Assert.Equal(FoundationFineSurfaceKind.Land,on.SurfaceAt(id));
+                Assert.Contains(topology.Cells[I(id)].AdjacentCellIds,n=>on.SurfaceAt(n)==FoundationFineSurfaceKind.Land);
+                Assert.Contains(id,prepared.Boards[w.CellId]);
+                var q=onConsumers.Production[I(id)];
+                ulong expected=w.Occupation switch
+                {
+                    PhysicalWorkerOccupation.Agriculture=>q.Crops[Array.FindIndex(CropCatalog.All.ToArray(),c=>(uint)c.Id+2U==w.Commodity.Value)],
+                    PhysicalWorkerOccupation.Forestry=>q.Wood,
+                    PhysicalWorkerOccupation.Mining=>q.Stone,
+                    _=>throw new InvalidOperationException("Unsupported founder occupation.")
+                };
+                Assert.Equal(expected,w.OutputMicroPerTurn);
+                Assert.True(expected>0&&expected>=minimum);
+                if(foodOnly)Assert.Equal(PhysicalWorkerOccupation.Agriculture,w.Occupation);
+            }
+            var repeated=SuefNewGame.PlaceFaultFounders(onConsumers,config.Roster,foodOnly,minimum);
+            Assert.True(repeated.Workers.SequenceEqual(faultFounders.Workers));
+            Console.WriteLine(FormattableString.Invariant(
+                $"GA_FAULT_FOUNDERS seed={seed} model={model} food_only={foodOnly} count={faultFounders.Workers.Count} changed_sites={nativeFounders.Workers.Zip(faultFounders.Workers,(a,b)=>a.TacticalTileId!=b.TacticalTileId).Count(x=>x)} disabled_exact=true"));
+        }
         SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
     }
 }
