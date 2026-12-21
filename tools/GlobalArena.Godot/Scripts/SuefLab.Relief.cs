@@ -67,6 +67,7 @@ public partial class SuefLab
         internal Vector2[] FaultRiverLines {get;private set;}=Array.Empty<Vector2>();
         private SuefPreparedFaultWorld? _faultWallSource;
         private Dictionary<StrategicEdgeId,SuefFaultWallGeometry.Wall>? _faultWalls;
+        private Dictionary<StrategicCellId,SuefMapTile>? _faultMaterialTiles;
         internal int SubmittedTreeInstances=>_vegetation?2*_trees.Count:0;
         internal void TogglePerspective()
         {
@@ -326,6 +327,7 @@ public partial class SuefLab
             if(fault is not null&&!ReferenceEquals(_faultWallSource,fault))
             {
                 _faultWalls=SuefFaultWallGeometry.Build(fault.Topology,fault.Geometry,fault.Relief).ToDictionary(w=>w.Edge);
+                _faultMaterialTiles=source.Tiles.ToDictionary(t=>t.State.Tile.FineStrategicCellId);
                 _faultWallSource=fault;
             }
             var localIds=local.Select(t=>t.Tile.State.Tile.FineStrategicCellId).ToHashSet();
@@ -363,7 +365,29 @@ public partial class SuefLab
                 {
                     var cid=t.Tile.FineStrategicCellId;
                     var bedTop=Position(row.Center,(fault.Relief.Center(cid)-fault.Geography.SeaLevelRaw)/1_000_000f);
-                    var groundTint=water?new Color("#958875"):tint;
+                    var groundTint=tint;
+                    if(water)
+                    {
+                        // Same one-hop neighbors regardless of camera/zoom.
+                        // Only the bed material is inherited, not land cover
+                        // data, trees, terrain class or economic functions.
+                        var adjacent=fault.Topology.Cells[checked((int)cid.Value-1)].AdjacentCellIds;
+                        var donor=SuefCoastalMaterialDonor.Select(adjacent.Select(id=>{
+                            var land=_faultMaterialTiles![id];
+                            return new SuefCoastalMaterialDonor.Candidate(id,land.State.Terrain,land.LandCover);
+                        }),EnvironmentalPalette);
+                        if(donor is { } id)groundTint=ReliefTileColor(_faultMaterialTiles![id]);
+                        else
+                        {
+                            // An isolated exposed shoal has no adjacent land
+                            // to inherit. Use its existing climate as a visual
+                            // fallback, without introducing a terrestrial tile.
+                            var climate=fault.Geography.Tiles[checked((int)cid.Value-1)];
+                            groundTint=EnvironmentalPalette?ClimateTint(
+                                SuefLandCoverReading.FromClimate(fault.EffectiveMoistureAt(cid),climate.TemperatureRaw),
+                                false,row.Tile.RelativeElevationRaw):new Color("#958875");
+                        }
+                    }
                     var ownCorners=new Dictionary<StrategicVertexId,Vector3>();
                     foreach(var eid in fault.Topology.Cells[checked((int)cid.Value-1)].IncidentEdgeIds)
                     {
