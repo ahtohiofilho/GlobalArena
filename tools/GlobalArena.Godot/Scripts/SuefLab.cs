@@ -149,6 +149,9 @@ public partial class SuefLab : Control
                 bool differentiatedCargo=System.Environment.GetEnvironmentVariable("GA_SUEF_DIFFERENTIATED_CARGO")=="1";
                 var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuous,comparison,differentiatedCargo);
                 var morphologyText=System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_MODEL");
+                string maturity=System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_MATURITY")??"off";
+                if(maturity is not ("off" or "broad")||maturity=="broad"&&string.IsNullOrEmpty(morphologyText))
+                    throw new InvalidOperationException("Regional maturity requires an explicit morphology review and off/broad mode.");
                 if(!string.IsNullOrEmpty(morphologyText))
                 {
                     if(_militaryVisualSmoke||!continuous||comparison!=SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers||
@@ -158,15 +161,15 @@ public partial class SuefLab : Control
                     int land=datum=="varied"?SuefPlanetMorphologyLab.VariedLandPercent(seed):
                         int.Parse(datum,System.Globalization.CultureInfo.InvariantCulture);
                     var options=config.World with {LandTargetPercent=land};
-                    var prepared=SuefNewGame.PrepareMorphologyAudit(options,model);
+                    var prepared=SuefNewGame.PrepareMorphologyAudit(options,model,broadRegionalMaturity:maturity=="broad");
                     var game=SuefNewGame.StartPrepared(prepared,config.Rules,config.Roster,config.Human,config.Ai);
                     _morphologyReviewOnly=true;
-                    _morphologyReviewLabel=$"{model} | seed {seed} | land target {land}% ({datum})";
+                    _morphologyReviewLabel=$"{model} | seed {seed} | land target {land}% ({datum}) | maturity {maturity}";
                     GetWindow().Title="GA WORLDGEN — "+_morphologyReviewLabel;
                     BeginSession(game.Player);
                     ToggleGeographyReview();
                     Execute(ToggleMap);
-                    GD.Print($"GA_SUEF_MORPHOLOGY_READY model={model} seed={seed} target={land} hash={prepared.PhysicalIdentity.Sha256Hex} tiles={DisplayMap.Tiles.Count} kernel_and_shell_ms={startupClock.ElapsedMilliseconds}");
+                    GD.Print($"GA_SUEF_MORPHOLOGY_READY model={model} seed={seed} target={land} maturity={maturity} hash={prepared.PhysicalIdentity.Sha256Hex} tiles={DisplayMap.Tiles.Count} kernel_and_shell_ms={startupClock.ElapsedMilliseconds}");
                     if(_morphologyVisualSmoke)Callable.From(RunMorphologyVisualSmoke).CallDeferred();
                     return;
                 }
