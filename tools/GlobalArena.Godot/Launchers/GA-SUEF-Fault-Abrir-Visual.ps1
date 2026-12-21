@@ -3,7 +3,8 @@ param(
     [string]$Godot = "C:\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe",
     [string]$LogDir = (Join-Path ([System.IO.Path]::GetTempPath()) "GA-ReliefLab-Logs"),
     [UInt64]$Seed = 987654321,
-    [ValidateSet("CurrentParent","BalancedMultiscale","RiftedMultiscale","ArcBelts","IslandChains","EllipticalMultiscale")][string]$Model = "IslandChains"
+    [ValidateSet("CurrentParent","BalancedMultiscale","RiftedMultiscale","ArcBelts","IslandChains","EllipticalMultiscale")][string]$Model = "IslandChains",
+    [switch]$Coastal
 )
 $ErrorActionPreference = "Stop"
 $Project = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -47,7 +48,8 @@ try {
 
     $env:GA_SUEF_FAULT_SEED = $Seed.ToString([System.Globalization.CultureInfo]::InvariantCulture)
     $env:GA_SUEF_FAULT_MODEL = $Model
-    Write-Host "Opening dry physical fault laboratory..."
+    if ($Coastal) { $env:GA_SUEF_FAULT_COASTAL = "1" }
+    Write-Host "Opening isolated physical fault laboratory..."
     $Process = Start-Process -FilePath $Godot -ArgumentList @(
         "--path",('"' + $Project + '"'),"--rendering-method","gl_compatibility",
         "--audio-driver","Dummy","--log-file",('"' + $Log + '"'),$Scene
