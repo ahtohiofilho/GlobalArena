@@ -13,7 +13,9 @@ public sealed class SuefFaultBankReliefTests
         SuefPlanetMorphologyLab.Model model)
     {
         var topology=GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(resolution,0));
-        var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
+        IWorldGenerator generator=new DeterministicWorldGenerator();
+        var geometry=generator.Generate(new WorldGenerationRequest(new WorldSeed(seed),
+            WorldGenerationVersion.Initial,topology.Parameters)).StrategicSphericalGeometry;
         var shared=SuefRegionalFaultLab.SampleParent(topology,geometry,seed,model);
         foreach(bool enabled in new[]{false,true})
         {
@@ -22,7 +24,7 @@ public sealed class SuefFaultBankReliefTests
             int I(ulong id)=>checked((int)id-1);
             Assert.Equal(dense.Boundaries.Where(b=>b.IsDiscontinuous).Select(b=>b.Edge).ToArray(),
                 sparse.SplitEdges.ToArray());
-            Assert.Equal(dense.CenterElevationRaw,topology.Cells.Select(c=>sparse.Center(c.Id)).ToArray());
+            Assert.Equal(dense.CenterElevationRaw.ToArray(),topology.Cells.Select(c=>sparse.Center(c.Id)).ToArray());
             var corners=new Dictionary<(StrategicCellId,StrategicVertexId),long>();
             int changed=0;
             foreach(var edge in topology.Edges)
