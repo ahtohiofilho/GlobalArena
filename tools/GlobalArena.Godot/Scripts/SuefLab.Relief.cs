@@ -63,6 +63,10 @@ public partial class SuefLab
         internal bool Vegetation=>_vegetation;
         internal bool Perspective{get;private set;}
         internal int SubmittedFaces=>_faces.Count;
+        internal int FaultWallFaces {get;private set;}
+        internal Vector2[] FaultRiverLines {get;private set;}=Array.Empty<Vector2>();
+        private SuefPreparedFaultWorld? _faultWallSource;
+        private Dictionary<StrategicEdgeId,SuefFaultWallGeometry.Wall>? _faultWalls;
         internal int SubmittedTreeInstances=>_vegetation?2*_trees.Count:0;
         internal void TogglePerspective()
         {
@@ -79,7 +83,7 @@ public partial class SuefLab
         private Vector3 _center,_north;
         private float _zoom;
         private LocalView? _frame;
-        private sealed record Face(PhysicalTacticalTileId Tile,Vector3 A,Vector3 B,Vector3 C,Vector3 Normal,bool Water,Color CA,Color CB,Color CC,Vector3 TA,Vector3 TB,Vector3 TC);
+        private sealed record Face(PhysicalTacticalTileId Tile,Vector3 A,Vector3 B,Vector3 C,Vector3 Normal,bool Water,Color CA,Color CB,Color CC,Vector3 TA,Vector3 TB,Vector3 TC,bool Wall=false);
         private readonly List<Face> _faces=new();
         internal Texture2D Texture=>_viewport.GetTexture();
         internal PlayerRelief(Control owner)
@@ -317,7 +321,15 @@ public partial class SuefLab
                 }
             }
 
-            _faces.Clear();_trees.Clear();
+            _faces.Clear();_trees.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
+            var fault=source.FaultReview;
+            if(fault is not null&&!ReferenceEquals(_faultWallSource,fault))
+            {
+                _faultWalls=SuefFaultWallGeometry.Build(fault.Topology,fault.Geometry,fault.Relief).ToDictionary(w=>w.Edge);
+                _faultWallSource=fault;
+            }
+            var localIds=local.Select(t=>t.Tile.State.Tile.FineStrategicCellId).ToHashSet();
+            var faultEdges=new HashSet<StrategicEdgeId>();
             var normals=new Dictionary<Vector3,Vector3>();
             var rendered=new List<ViewTile>();
             var sites=new Dictionary<PhysicalTacticalTileId,SiteGeometry>();
@@ -333,12 +345,12 @@ public partial class SuefLab
                 bool water=Water(t.Terrain),visible=Visible(t);
                 float footprint=ids.Average(id=>new Vector2(positions[id].X-top.X,positions[id].Z-top.Z).Length())*1.75f;
                 sites.Add(t.Tile,new SiteGeometry(top,footprint,visible,ids.Select(id=>positions[id]).ToArray()));
-                void Triangle(Vector3 a,Vector3 b,Vector3 c,Color ca,Color cb,Color cc,Vector3 ta,Vector3 tb,Vector3 tc)
+                void Triangle(Vector3 a,Vector3 b,Vector3 c,Color ca,Color cb,Color cc,Vector3 ta,Vector3 tb,Vector3 tc,bool? waterFace=null)
                 {
                     var n=(c-a).Cross(b-a);
                     if(n.Y<0){(b,c)=(c,b);(cb,cc)=(cc,cb);(tb,tc)=(tc,tb);n=-n;}
                     if(n.LengthSquared()<1e-12f)return;
-                    _faces.Add(new(t.Tile,a,b,c,n,t.Terrain==SuefTerrainKind.OpenWater,ca,cb,cc,ta,tb,tc));
+                    _faces.Add(new(t.Tile,a,b,c,n,waterFace??(t.Terrain==SuefTerrainKind.OpenWater),ca,cb,cc,ta,tb,tc));
                     normals[a]=normals.GetValueOrDefault(a)+n;
                     normals[b]=normals.GetValueOrDefault(b)+n;
                     normals[c]=normals.GetValueOrDefault(c)+n;
@@ -346,6 +358,69 @@ public partial class SuefLab
                 Vector3 Ring(Vector3 edge,float radius,float fraction)
                 {
                     var v=top.Lerp(edge,radius);v.Y=Mathf.Lerp(top.Y,edge.Y,fraction);return v;
+                }
+                if(fault is not null)
+                {
+                    var cid=t.Tile.FineStrategicCellId;
+                    var bedTop=Position(row.Center,(fault.Relief.Center(cid)-fault.Geography.SeaLevelRaw)/1_000_000f);
+                    var groundTint=water?new Color("#958875"):tint;
+                    var ownCorners=new Dictionary<StrategicVertexId,Vector3>();
+                    foreach(var eid in fault.Topology.Cells[checked((int)cid.Value-1)].IncidentEdgeIds)
+                    {
+                        var e=fault.Topology.Edges[checked((int)eid.Value-1)];
+                        var u=e.IncidentVertexIds[0];var v=e.IncidentVertexIds[1];
+                        var p=fault.Relief.Bank(eid,cid);
+                        float Level(double h)=>(float)((h-fault.Geography.SeaLevelRaw)/1_000_000d);
+                        Vector3 Point(double f,double h)=>Position(flat.Vertices[u].Lerp(flat.Vertices[v],(float)f),Level(h));
+                        Vector3 Tex(double f)=>textureVertices[u].Lerp(textureVertices[v],(float)f);
+                        ownCorners[u]=Point(0,p.At(0));ownCorners[v]=Point(1,p.At(4));
+                        var fractions=new SortedSet<double>{0,.25,.5,.75,1};
+                        if(_faultWalls!.TryGetValue(eid,out var wall))
+                        {
+                            foreach(var tri in wall.Triangles)
+                                foreach(var w in new[]{tri.A,tri.B,tri.C})fractions.Add(w.Fraction);
+                            if(e.IncidentCellIds.All(localIds.Contains))faultEdges.Add(eid);
+                        }
+                        double H(double f){int k=Math.Min(3,(int)(f*4));return p.At(k)+(p.At(k+1)-(double)p.At(k))*(f*4-k);}
+                        var fs=fractions.ToArray();
+                        for(int j=0;j+1<fs.Length;j++)
+                        {
+                            var a=Point(fs[j],H(fs[j]));var b=Point(fs[j+1],H(fs[j+1]));
+                            var ta=Tex(fs[j]);var tb=Tex(fs[j+1]);
+                            Triangle(bedTop,a,b,groundTint,groundTint,groundTint,textureTop,ta,tb,false);
+                            if(water)
+                            {
+                                // Clip the actual displayed fan at the solved water
+                                // level; do not flood the entire nominal water tile.
+                                float y=(float)((row.Tile.RelativeWaterLevelRaw??0d)/1_000_000d)*ReliefAmplitude;
+                                var input=new[]{(P:bedTop,T:textureTop),(P:a,T:ta),(P:b,T:tb)};
+                                var poly=new List<(Vector3 P,Vector3 T)>();
+                                for(int k=0;k<3;k++)
+                                {
+                                    var l=input[k];var r=input[(k+1)%3];
+                                    bool wet=l.P.Y<y,next=r.P.Y<y;
+                                    if(wet)poly.Add((new(l.P.X,y,l.P.Z),l.T));
+                                    if(wet!=next)
+                                    {
+                                        float f=(y-l.P.Y)/(r.P.Y-l.P.Y);
+                                        var cut=l.P.Lerp(r.P,f);cut.Y=y;
+                                        poly.Add((cut,l.T.Lerp(r.T,f)));
+                                    }
+                                }
+                                for(int k=1;k+1<poly.Count;k++)
+                                    Triangle(poly[0].P,poly[k].P,poly[k+1].P,tint,tint,tint,
+                                        poly[0].T,poly[k].T,poly[k+1].T,t.Terrain==SuefTerrainKind.OpenWater);
+                            }
+                        }
+                        int sector=Enumerable.Range(0,ids.Count).First(i=>
+                            (ids[i]==u&&ids[(i+1)%ids.Count]==v)||(ids[i]==v&&ids[(i+1)%ids.Count]==u));
+                        var aa=bedTop.Lerp(Point(.25,p.At(1)),.78f);
+                        var bb=bedTop.Lerp(Point(.75,p.At(3)),.78f);
+                        if(!water&&Tree(t.Tile,t.Terrain,visible,sector,aa,bb,footprint,row.Tile.LandCover,ids.Count) is { } tree)
+                            _trees.Add(tree);
+                    }
+                    rendered.Add(new(row.Tile,Screen(top),ids.Select(id=>Screen(ownCorners[id])).ToArray()));
+                    continue;
                 }
                 for(int i=0;i<ids.Count;i++)
                 {
@@ -373,6 +448,41 @@ public partial class SuefLab
                     Triangle(a2,a,b,ca2,ca,cb,ta2,ta,tb);Triangle(a2,b,b2,ca2,cb,cb2,ta2,tb,tb2);
                 }
                 rendered.Add(new(row.Tile,Screen(top),ids.Select(id=>Screen(positions[id])).ToArray()));
+            }
+            if(fault is not null)
+            {
+                foreach(var eid in faultEdges.OrderBy(id=>id.Value))
+                {
+                    var e=fault.Topology.Edges[checked((int)eid.Value-1)];
+                    var u=e.IncidentVertexIds[0];var v=e.IncidentVertexIds[1];
+                    Vector3 P(SuefFaultWallGeometry.Vertex w)=>Position(flat.Vertices[u].Lerp(flat.Vertices[v],(float)w.Fraction),
+                        (float)((w.HeightRaw-fault.Geography.SeaLevelRaw)/1_000_000d));
+                    Vector3 T(SuefFaultWallGeometry.Vertex w)=>textureVertices[u].Lerp(textureVertices[v],(float)w.Fraction);
+                    foreach(var w in _faultWalls![eid].Triangles)
+                    {
+                        var a=P(w.A);var b=P(w.B);var c=P(w.C);var n=(c-a).Cross(b-a);
+                        if(n.LengthSquared()<1e-12f)continue;
+                        var tint=new Color("#958476");
+                        _faces.Add(new(new PhysicalTacticalTileId(source.Physical,w.LowerBank),a,b,c,n,false,tint,tint,tint,T(w.A),T(w.B),T(w.C),true));
+                        FaultWallFaces++;
+                    }
+                }
+                var lines=new List<Vector2>();
+                // Local actual bank profiles, not a collapsed common vertex.
+                var riverByEdge=fault.Rivers.Rivers.ToDictionary(r=>r.Edge!.Value);
+                foreach(var eid in localIds.SelectMany(id=>fault.Topology.Cells[checked((int)id.Value-1)].IncidentEdgeIds).Distinct())
+                {
+                    if(!riverByEdge.TryGetValue(eid,out var reach))continue;
+                    var e=fault.Topology.Edges[checked((int)eid.Value-1)];
+                    var u=e.IncidentVertexIds[0];var v=e.IncidentVertexIds[1];
+                    if(!flat.Vertices.ContainsKey(u)||!flat.Vertices.ContainsKey(v))continue;
+                    var bank=fault.Geography.Graph.Links[reach.Flow.Link].Bank??e.IncidentCellIds[0];
+                    var p=fault.Relief.Bank(eid,bank);
+                    Vector2 Point(int i)=>Screen(Position(flat.Vertices[u].Lerp(flat.Vertices[v],i/4f),
+                        (p.At(i)-fault.Geography.SeaLevelRaw)/1_000_000f));
+                    for(int i=0;i<4;i++){lines.Add(Point(i));lines.Add(Point(i+1));}
+                }
+                FaultRiverLines=lines.ToArray();
             }
             using(perf.Measure(PerfPhase.MeshUpload))
             {
@@ -403,14 +513,15 @@ public partial class SuefLab
             int count=checked(_faces.Count*3),i=0;
             var vertices=new Vector3[count];var normalRows=new Vector3[count];
             var colors=new Color[count];var uv=new Vector2[count];var uv2=new Vector2[count];
-            void Add(Vector3 v,Color color,Vector3 tex,bool water)
+            void Add(Vector3 v,Color color,Vector3 tex,bool water,Vector3? wallNormal=null)
             {
-                vertices[i]=v;normalRows[i]=normals[v].Normalized();colors[i]=color;
+                vertices[i]=v;normalRows[i]=(wallNormal??normals[v]).Normalized();colors[i]=color;
                 uv[i]=new Vector2(water?1f:0f,tex.X);uv2[i]=new Vector2(tex.Y,tex.Z);i++;
             }
             foreach(var f in _faces)
             {
-                Add(f.A,f.CA,f.TA,f.Water);Add(f.B,f.CB,f.TB,f.Water);Add(f.C,f.CC,f.TC,f.Water);
+                Vector3? wall=f.Wall?f.Normal:null;
+                Add(f.A,f.CA,f.TA,f.Water,wall);Add(f.B,f.CB,f.TB,f.Water,wall);Add(f.C,f.CC,f.TC,f.Water,wall);
             }
             var arrays=new global::Godot.Collections.Array();arrays.Resize((int)Mesh.ArrayType.Max);
             arrays[(int)Mesh.ArrayType.Vertex]=vertices;arrays[(int)Mesh.ArrayType.Normal]=normalRows;

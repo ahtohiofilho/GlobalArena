@@ -1,0 +1,87 @@
+using Godot;
+using GlobalArena.World;
+using GlobalArena.Simulation.Foundation;
+
+namespace GlobalArena.Godot;
+
+public partial class SuefLab
+{
+    private SuefPlayerMap? _faultReviewOn,_faultReviewOff;
+    private bool _showFaultReview=true;
+    private void PrepareFaultReview(SuefPreparedWorldGeography donor,SuefNewGameRules rules)
+    {
+        var watch=System.Diagnostics.Stopwatch.StartNew();
+        var template=DisplayMap;
+        var off=SuefPreparedFaultWorld.Prepare(donor,false);
+        var on=SuefPreparedFaultWorld.Prepare(donor,true);
+        // Fail before presenting a world with unresolved natural consumer identities.
+        _=new SuefPreparedFaultConsumers(on,rules,100_000);
+        _faultReviewOff=SuefFaultReviewProjection.Read(off,template);
+        _faultReviewOn=SuefFaultReviewProjection.Read(on,template);
+        var e=on.Relief.SplitEdges.Select(id=>on.Topology.Edges[checked((int)id.Value-1)])
+            .Where(e=>e.IncidentCellIds.Any(c=>on.SurfaceAt(c)==FoundationFineSurfaceKind.Land))
+            .OrderByDescending(e=>Enumerable.Range(0,5).Max(i=>Math.Abs(
+                on.Relief.Bank(e.Id,e.IncidentCellIds[0]).At(i)-on.Relief.Bank(e.Id,e.IncidentCellIds[1]).At(i))))
+            .ThenBy(e=>e.Id.Value).FirstOrDefault();
+        if(e is not null)_navigation.SetCenter(V(on.Geometry.GetCell(e.IncidentCellIds[0]).Center),NorthAxis);
+        _tacticalZoom=1.6f;
+        _reliefMode=true;
+        _reviewHydroTile=null;ClearLakeExpansion();
+        RefreshReviewReadout();RequestMapRedraw();
+        GetWindow().Title="GA WORLDGEN-15X — "+_morphologyReviewLabel+" | faults ON";
+        _status.Text="FAULT REVIEW — F6 on/off; M scale; V relief; B vegetation. No orders, saves or donor hydrology.";
+        GD.Print($"GA_SUEF_FAULT_REVIEW_READY digest={on.Sha256Hex} split={on.Relief.SplitEdgeCount} focus_edge={e?.Id.Value??0} prepare_ms={watch.ElapsedMilliseconds}");
+    }
+
+    private void ToggleFaultReview()
+    {
+        if(_faultReviewOn is null||!_geographyReview)return;
+        _showFaultReview=!_showFaultReview;
+        _reviewHydroTile=null;_hoverTile=null;ClearLakeExpansion();
+        GetWindow().Title="GA WORLDGEN-15X — "+_morphologyReviewLabel+(_showFaultReview?" | faults ON":" | faults OFF");
+        RefreshReviewReadout();RequestMapRedraw();
+    }
+
+    private async void RunFaultReviewSmoke()
+    {
+        try
+        {
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            var before=_player.CaptureContinuation().OpeningHash;
+            if(!_morphologyReviewOnly||!_geographyReview||!_atlas||!_advance.Disabled||!_militaryOpen.Disabled||
+                DisplayMap.FaultReview is null||DisplayMap.Tiles.Count!=23042||DisplayMap.Tiles.Any(t=>t.State.KnownByScouts))
+                throw new InvalidOperationException("Fault review not locked to full candidate.");
+            async System.Threading.Tasks.Task Capture(string name)
+            {
+                for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+                var dir=System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR");
+                if(string.IsNullOrEmpty(dir))return;
+                System.IO.Directory.CreateDirectory(dir);
+                if(GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(dir,name+".png"))!=Error.Ok)
+                    throw new InvalidOperationException("Fault capture failed.");
+            }
+            await Capture("fault-review-atlas");
+            Execute(ToggleMap);
+            var view=ReliefPresentation();var renderer=_playerRelief!;
+            int count=view.Tiles.Count,faces=renderer.SubmittedFaces,walls=renderer.FaultWallFaces;
+            if(count==0||walls==0||faces<=walls)throw new InvalidOperationException("No actual local fault geometry.");
+            var focus=_navigation.Center(NorthAxis);
+            var on=DisplayMap;
+            await Capture("fault-review-on");
+            ToggleFaultReview();var off=ReliefPresentation();
+            if(renderer.FaultWallFaces!=0||off.Tiles.Count!=count||DisplayMap.FaultReview!.FaultsEnabled)
+                throw new InvalidOperationException("Disabled comparison changed footprint or retained walls.");
+            await Capture("fault-review-off");
+            ToggleFaultReview();ReliefPresentation();
+            Execute(AdvanceInteractive);ToggleGeographyReview();
+            if(!ReferenceEquals(DisplayMap,on)||renderer.FaultWallFaces!=walls||
+                renderer.SubmittedFaces!=faces||_navigation.Center(NorthAxis)!=focus||
+                _player.CaptureContinuation().OpeningHash!=before||_state.Turn!=0UL)
+                throw new InvalidOperationException("Review did not restore geometry and authority.");
+            GD.Print($"GA_SUEF_FAULT_REVIEW_PASS tiles={count} faces={faces} walls={walls} restored=true locked=true authority=true");
+            GetTree().Quit();
+        }
+        catch(Exception e){Fail(e);}
+    }
+}
