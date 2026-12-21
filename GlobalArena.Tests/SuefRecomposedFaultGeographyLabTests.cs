@@ -106,6 +106,26 @@ public sealed class SuefRecomposedFaultGeographyLabTests
         var finalGate=SuefTierDropMaterializationAudit.Read(shifted.Graph,newRetention.Balance,surface.GameplayRiverCutoffRaw!.Value,split);
         Console.WriteLine(FormattableString.Invariant(
             $"GA_TIER_FOOTPRINT seed={seed} model={model} native_lakes={originalLakes.Count} control_lakes={controlLakes.Count} control_lake_delta={Diff(originalLakes,controlLakes)} fault_lakes={shiftedLakes.Count} control_wetlands={oldRetention.Retained.Count(r=>r.Terrain==SuefTerrainKind.Wetland)} fault_wetlands={newRetention.Retained.Count(r=>r.Terrain==SuefTerrainKind.Wetland)} control_partial_bands={oldRetention.Spill.Count(r=>r.ConnectedCorners*2>=r.TotalCorners&&r.ConnectedCorners<r.TotalCorners)} fault_partial_bands={newRetention.Spill.Count(r=>r.ConnectedCorners*2>=r.TotalCorners&&r.ConnectedCorners<r.TotalCorners)} native_loss={surface.Loss.Flow.TotalAppliedLossRaw} control_loss={oldRetention.Balance.LossRaw} fault_whole_loss={shifted.Balance.LossRaw} fault_retention_loss={newRetention.Balance.LossRaw} fault_drops={finalGate.Drops.Count} max_drop={finalGate.MaximumDropRaw} local_eligible={finalGate.LocalEligible}"));
+        long local=surface.GameplayRiverCutoffRaw!.Value,tributary=surface.GameplayTributaryCutoffRaw!.Value,
+            principal=surface.GameplayMouthCutoffRaw!.Value;
+        var oldRivers=SuefTierRiverMaterializationLab.Read(topology,plain,control,oldRetention,local,tributary,principal);
+        var newRivers=SuefTierRiverMaterializationLab.Read(topology,faulted,shifted,newRetention,local,tributary,principal);
+        foreach(var result in new[]{oldRivers,newRivers})
+        {
+            Assert.All(result.Rivers,r=>{
+                Assert.True(r.Edge.HasValue&&r.IsRiver&&r.Flow.Raw>=local);
+                Assert.True(result.Mouths[r.Flow.Link].BranchRaw>=tributary);
+            });
+            Assert.All(result.VerticalWitnesses,r=>Assert.Null(r.Edge));
+            Assert.Equal(result.Rivers.Count,result.Rivers.Select(r=>r.Flow.Link).Distinct().Count());
+        }
+        var nativeRivers=surface.GameplayRivers.ToDictionary(r=>r.Residual.Edge,r=>r.Residual.FlowRaw);
+        var oldIds=oldRivers.Rivers.Select(r=>r.Edge!.Value).ToHashSet();
+        var newIds=newRivers.Rivers.Select(r=>r.Edge!.Value).ToHashSet();
+        int nativeDelta=nativeRivers.Keys.Except(oldIds).Count()+oldIds.Except(nativeRivers.Keys).Count();
+        int flowDelta=oldRivers.Rivers.Count(r=>nativeRivers.TryGetValue(r.Edge!.Value,out long q)&&q!=r.Flow.Raw);
+        Console.WriteLine(FormattableString.Invariant(
+            $"GA_TIER_RIVERS seed={seed} model={model} native={nativeRivers.Count} disabled={oldIds.Count} disabled_mask_delta={nativeDelta} disabled_flow_delta={flowDelta} fault={newIds.Count} fault_links={newRivers.Rivers.Count} fault_split={newIds.Count(split.Contains)} parallel_edges={newRivers.ParallelPhysicalEdges} vertical_witnesses={newRivers.VerticalWitnesses.Count} connected_lakes={newRivers.ConnectedLakes} same_lake_returns={newRivers.SameLakeReturns}"));
         SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
     }
 }
