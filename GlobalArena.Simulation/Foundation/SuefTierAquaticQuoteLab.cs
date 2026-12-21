@@ -1,0 +1,109 @@
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+/// <summary>Detached aquatic quote inventory. The old edge/endpoint
+/// identity is retained only where the selected tier reach is unique.
+/// Natural water continuity is not land transfer or vessel permission.</summary>
+internal sealed class SuefTierAquaticQuoteLab
+{
+    internal sealed record Reach(StrategicEdgeId Edge,int From,int To,StrategicVertexId FromVertex,
+        StrategicVertexId ToVertex,long Flow,long Head,FoundationRiverDirectionalRate Rate,ulong Capacity);
+    internal sealed record Bank(StrategicCellId Cell,StrategicEdgeId Edge,ulong Rate);
+    internal IReadOnlyDictionary<StrategicEdgeId,Reach> Reaches {get;}
+    internal IReadOnlyList<Bank> Banks {get;}
+    internal IReadOnlyList<StrategicEdgeId> Unsupported {get;}
+    internal IReadOnlySet<StrategicEdgeId> WaterBorders {get;}
+    internal IReadOnlySet<StrategicEdgeId> DiscontinuousBorders {get;}
+    private readonly StrategicTopology _topology;
+    private readonly SuefRecomposedFaultGeographyLab.Reading _geography;
+    private readonly IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> _soil;
+    private readonly IReadOnlySet<StrategicCellId> _lakes;
+    private readonly ulong _seaRate;
+
+    internal SuefTierAquaticQuoteLab(StrategicTopology topology,SuefFaultBankRelief relief,
+        SuefRecomposedFaultGeographyLab.Reading geography,SuefTierRetentionFootprintLab.Result retention,
+        SuefTierRiverMaterializationLab.Result rivers,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil,
+        SuefNaturalOpeningPolicy policy)
+    {
+        _topology=topology;_geography=geography;_soil=soil;_seaRate=policy.SeaRate;
+        _lakes=retention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain)).Select(r=>r.Cell).ToHashSet();
+        int I(ulong id)=>checked((int)id-1);
+        var water=SuefTierOpenWaterContactLab.Read(topology,relief,geography,retention,soil);
+        // Preserve ordinary abstract links. A discontinuous boundary
+        // cannot provide direct still-water passage over a dry wall or
+        // between unequal levels; land access remains separately quoted.
+        DiscontinuousBorders=water.Where(w=>w.Split&&(!w.EqualDatum||!w.SharedWetContact)).Select(w=>w.Edge).ToHashSet();
+        WaterBorders=water.Where(w=>!DiscontinuousBorders.Contains(w.Edge)).Select(w=>w.Edge).ToHashSet();
+        var reaches=new Dictionary<StrategicEdgeId,Reach>();var banks=new List<Bank>();var unsupported=new List<StrategicEdgeId>();
+        foreach(var group in rivers.Rivers.GroupBy(r=>r.Edge!.Value))
+        {
+            var e=topology.Edges[I(group.Key.Value)];
+            if(!e.IncidentCellIds.All(Land))continue;
+            // Separate bank navigation/vertical transitions need their own
+            // resource contract; do not silently alias them to legacy IDs.
+            if(group.Count()!=1||relief.IsSplit(e.Id)){unsupported.Add(e.Id);continue;}
+            var f=group.Single().Flow;
+            var a=geography.Graph.Nodes[f.From];var b=geography.Graph.Nodes[f.To];
+            long head=checked(geography.Drainage.EscapeLevels[f.From]-geography.Drainage.EscapeLevels[f.To]);
+            if(head<0||!a.Vertex.IsValid||!b.Vertex.IsValid){unsupported.Add(e.Id);continue;}
+            double temp=e.IncidentCellIds.Sum(c=>geography.Tiles[I(c.Value)].TemperatureRaw)/2.0;
+            int availability=FoundationFineRiverThermalNavigation.AvailabilityMicro(temp,f.Raw);
+            if(availability==0)continue;
+            var rate=FoundationRiverDirectionalFreightPreview.Quote(policy.SeaRate,head);
+            ulong extra=FoundationRiverDirectionalFreightPreview.ProceduralExcess(f.Raw,head,availability,policy.SeaRate);
+            rate=new(checked(rate.DownstreamUnitCostMicro+extra),checked(rate.UpstreamUnitCostMicro+extra));
+            reaches.Add(e.Id,new(e.Id,f.From,f.To,a.Vertex,b.Vertex,f.Raw,head,rate,
+                FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(f.Raw,policy.RiverReferenceFlow,policy.RiverReferenceCargo)));
+            foreach(var c in e.IncidentCellIds)
+            {
+                var p=relief.Bank(e.Id,c);
+                long approach=Enumerable.Range(1,3).Min(i=>Math.Abs(p.At(i)-relief.Center(c)));
+                banks.Add(new(c,e.Id,policy.Operating.Access(geography.Tiles[I(c.Value)].TemperatureRaw,
+                    soil[I(c.Value)].EffectiveMoistureRaw,approach)));
+            }
+        }
+        Reaches=new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicEdgeId,Reach>(reaches);
+        Banks=Array.AsReadOnly(banks.ToArray());Unsupported=Array.AsReadOnly(unsupported.ToArray());
+    }
+
+    private bool Land(StrategicCellId c)=>SuefTerrainClassifier.Surface(_soil[checked((int)c.Value-1)].Terrain)==FoundationFineSurfaceKind.Land;
+    private bool Open(StrategicCellId c)=>SuefTerrainClassifier.Surface(_soil[checked((int)c.Value-1)].Terrain)==FoundationFineSurfaceKind.OpenWater;
+
+    internal FoundationRiverDirectionalRate? Join(FoundationAquaticLocation a,FoundationAquaticLocation b)
+    {
+        if(a==b)return null;
+        bool aw=a.Kind==FoundationAquaticLocationKind.SeaTile,bw=b.Kind==FoundationAquaticLocationKind.SeaTile;
+        if(aw&&bw)
+        {
+            var left=new StrategicCellId(a.Ordinal);var right=new StrategicCellId(b.Ordinal);
+            if(!Open(left)||!Open(right))return null;
+            var e=_topology.Cells[checked((int)left.Value-1)].IncidentEdgeIds.FirstOrDefault(id=>
+                _topology.Edges[checked((int)id.Value-1)].IncidentCellIds.Contains(right));
+            if(!e.IsValid||!WaterBorders.Contains(e))return null;
+            ulong rate=checked(2UL*_seaRate);return new(rate,rate);
+        }
+        Reach? ar=aw?null:Reaches.GetValueOrDefault(new StrategicEdgeId(a.Ordinal));
+        Reach? br=bw?null:Reaches.GetValueOrDefault(new StrategicEdgeId(b.Ordinal));
+        if((!aw&&ar is null)||(!bw&&br is null))return null;
+        int junction;
+        if(ar is not null&&br is not null)
+        {
+            if(ar.From==br.From||ar.From==br.To)junction=ar.From;
+            else if(ar.To==br.From||ar.To==br.To)junction=ar.To;
+            else return null;
+        }
+        else
+        {
+            var r=ar??br!;var tile=new StrategicCellId(aw?a.Ordinal:b.Ordinal);
+            if(!Open(tile))return null;
+            var corners=_geography.Graph.CornerNodes!;
+            if(corners.TryGetValue((r.ToVertex,tile),out int t)&&t==r.To)junction=r.To;
+            else if(_lakes.Contains(tile)&&corners.TryGetValue((r.FromVertex,tile),out t)&&t==r.From)junction=r.From;
+            else return null;
+        }
+        ulong Half(Reach? r,bool leaving)=>r is null?_seaRate:
+            (leaving?junction==r.To:junction==r.From)?r.Rate.DownstreamUnitCostMicro:r.Rate.UpstreamUnitCostMicro;
+        return new(checked(Half(ar,true)+Half(br,false)),checked(Half(br,true)+Half(ar,false)));
+    }
+}

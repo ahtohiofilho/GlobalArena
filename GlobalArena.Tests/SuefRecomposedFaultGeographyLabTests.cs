@@ -230,6 +230,74 @@ public sealed class SuefRecomposedFaultGeographyLabTests
         Assert.Equal(newWater.Count,newWater.Select(w=>w.Edge).Distinct().Count());
         Console.WriteLine(FormattableString.Invariant(
             $"GA_SHORE_ACCESS seed={seed} model={model} recovered_coasts={newQuotes.RecoveredCoasts} recessed_shore_quotes={newQuotes.RecessedShoreQuotes} unresolved_coasts={newQuotes.UnresolvedCoasts.Count} open_water_edges_control={oldWater.Count} open_water_edges_fault={newWater.Count} control_dry_crest={oldWater.Count(w=>!w.SharedWetContact)} fault_dry_crest={newWater.Count(w=>!w.SharedWetContact)} control_distinct_levels={oldWater.Count(w=>!w.EqualDatum)} fault_distinct_levels={newWater.Count(w=>!w.EqualDatum)} split_water_edges={newWater.Count(w=>w.Split)} split_dry_crest={newWater.Count(w=>w.Split&&!w.SharedWetContact)} split_distinct_levels={newWater.Count(w=>w.Split&&!w.EqualDatum)}"));
+        var nativeWater=new SuefPreparedAquaticFreight(surface,policy.SeaRate);
+        var oldAquatic=new SuefTierAquaticQuoteLab(topology,plain,control,oldRetention,oldRivers,oldSoil,policy);
+        var newAquatic=new SuefTierAquaticQuoteLab(topology,faulted,shifted,newRetention,newRivers,newSoil,policy);
+        Assert.Empty(oldAquatic.Unsupported);Assert.Empty(newAquatic.Unsupported);
+        Assert.Empty(oldAquatic.DiscontinuousBorders);
+        Assert.Equal(oldWater.Count,oldAquatic.WaterBorders.Count);
+        foreach(var id in nativeRivers.Keys)
+        {
+            var native=nativeWater.QuoteNauticalReach(id,policy.RiverReferenceFlow,policy.RiverReferenceCargo);
+            var q=oldAquatic.Reaches.GetValueOrDefault(id);
+            Assert.Equal(native is null,q is null);
+            if(native is null||q is null)continue;
+            Assert.Equal(native.FreeRate,q.Rate);Assert.Equal(native.ReferenceCargoMicro,q.Capacity);
+            Assert.Equal(native.From,q.FromVertex);Assert.Equal(native.To,q.ToVertex);
+        }
+        foreach(var bank in oldAquatic.Banks)
+        {
+            int i=I(bank.Cell);
+            Assert.Equal(policy.Operating.Access(world.Tiles[i].TemperatureRaw,surface.EffectiveMoistureAt(bank.Cell),
+                field.Boundaries[checked((int)bank.Edge.Value-1)].MinimumSampledApproachRaw(bank.Cell)),bank.Rate);
+        }
+        int nativeJoins=0,faultJoins=0;
+        foreach(var (aquatic,isControl) in new[]{(oldAquatic,true),(newAquatic,false)})
+        {
+            // Candidate enumeration is local to actual river endpoints.
+            var pairs=new HashSet<(FoundationAquaticLocation,FoundationAquaticLocation)>();
+            foreach(var r in aquatic.Reaches.Values)
+            {
+                var a=FoundationAquaticLocation.River(r.Edge);
+                foreach(var v in new[]{r.FromVertex,r.ToVertex})
+                {
+                    var vertex=topology.Vertices[checked((int)v.Value-1)];
+                    foreach(var id in vertex.IncidentEdgeIds.Where(id=>id!=r.Edge&&aquatic.Reaches.ContainsKey(id)))
+                    {
+                        var b=FoundationAquaticLocation.River(id);
+                        pairs.Add(a.Ordinal<b.Ordinal?(a,b):(b,a));
+                    }
+                    foreach(var id in vertex.IncidentCellIds)
+                    {
+                        var s=(isControl?oldSoil:newSoil)[I(id)];
+                        if(SuefTerrainClassifier.Surface(s.Terrain)==FoundationFineSurfaceKind.OpenWater)
+                            pairs.Add((a,FoundationAquaticLocation.Sea(id)));
+                    }
+                }
+            }
+            foreach(var (a,b) in pairs)
+            {
+                var q=aquatic.Join(a,b);
+                if(isControl)
+                {
+                    var n=nativeWater.QuoteWaterLink(a,b);
+                    Assert.Equal(n is null,q is null);
+                    if(n is not null&&q.HasValue)
+                    {
+                        Assert.Equal(n.AtoBHalfMicro,q.Value.DownstreamUnitCostMicro);
+                        Assert.Equal(n.BtoAHalfMicro,q.Value.UpstreamUnitCostMicro);
+                    }
+                }
+                if(q.HasValue){if(isControl)nativeJoins++;else faultJoins++;}
+            }
+        }
+        foreach(var e in newAquatic.DiscontinuousBorders)
+        {
+            var cells=topology.Edges[checked((int)e.Value-1)].IncidentCellIds;
+            Assert.Null(newAquatic.Join(FoundationAquaticLocation.Sea(cells[0]),FoundationAquaticLocation.Sea(cells[1])));
+        }
+        Console.WriteLine(FormattableString.Invariant(
+            $"GA_TIER_AQUATIC seed={seed} model={model} native_reaches={oldAquatic.Reaches.Count} fault_reaches={newAquatic.Reaches.Count} native_banks={oldAquatic.Banks.Count} fault_banks={newAquatic.Banks.Count} native_river_joins={nativeJoins} fault_river_joins={faultJoins} fault_water_borders={newAquatic.WaterBorders.Count} discontinuous_borders={newAquatic.DiscontinuousBorders.Count} unsupported={newAquatic.Unsupported.Count}"));
         SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
     }
 }
