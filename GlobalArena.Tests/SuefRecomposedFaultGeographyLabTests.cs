@@ -21,14 +21,33 @@ public sealed class SuefRecomposedFaultGeographyLabTests
         var prepared=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},model);
         var surface=prepared.Surface;var source=surface.Source;var world=source.World;var topology=world.PhysicalTopology;
         var field=source.SharedRelief!;var geometry=prepared.PhysicalGeometry;long sea=world.SeaLevelRaw;
-        var plain=SuefFaultBankRelief.FromProjection(topology,field,
-            SuefRegionalFaultLab.Project(topology,geometry,field,seed,false));
-        var faulted=SuefFaultBankRelief.FromProjection(topology,field,
-            SuefRegionalFaultLab.Project(topology,geometry,field,seed,true));
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var off=SuefPreparedFaultWorld.Prepare(prepared,false);
+        long disabledMs=clock.ElapsedMilliseconds;
+        clock.Restart();
+        var on=SuefPreparedFaultWorld.Prepare(prepared,true);
+        long enabledMs=clock.ElapsedMilliseconds;
+        var plain=off.Relief;var faulted=on.Relief;
         long loss=surface.Loss.CoefficientRaw;
-        var control=SuefRecomposedFaultGeographyLab.Read(source,geometry,plain,loss,false);
+        var control=off.Geography;
         var ordinarySampled=SuefRecomposedFaultGeographyLab.Read(source,geometry,plain,loss,true);
-        var shifted=SuefRecomposedFaultGeographyLab.Read(source,geometry,faulted,loss,true);
+        var shifted=on.Geography;
+        clock.Restart();
+        var offConsumers=new SuefPreparedFaultConsumers(off,config.Rules,100_000);
+        var onConsumers=new SuefPreparedFaultConsumers(on,config.Rules,100_000);
+        long consumerMs=clock.ElapsedMilliseconds;
+        Assert.Same(prepared,on.Donor);Assert.Same(on,onConsumers.World);
+        Assert.NotEqual(off.Sha256Hex,on.Sha256Hex);
+        Assert.Equal(64,on.Sha256Hex.Length);
+        // One independent repeated composition verifies reproducibility
+        // without doubling the cost of every audit case.
+        if(model==SuefPlanetMorphologyLab.Model.CurrentParent)
+        {
+            var repeated=SuefPreparedFaultWorld.Prepare(prepared,true);
+            Assert.Equal(on.Sha256Hex,repeated.Sha256Hex);
+        }
+        Console.WriteLine(FormattableString.Invariant(
+            $"GA_PREPARED_FAULT seed={seed} model={model} disabled_ms={disabledMs} enabled_ms={enabledMs} both_consumer_ms={consumerMs} centers={faulted.ChangedCenterCount} common={faulted.CommonOverrideCount} split={faulted.SplitEdgeCount} nodes={shifted.Graph.Nodes.Count} links={shifted.Graph.Links.Count} digest={on.Sha256Hex}"));
         int I(StrategicCellId id)=>checked((int)id.Value-1);
         for(int i=0;i<world.Tiles.Count;i++)
         {
@@ -79,8 +98,7 @@ public sealed class SuefRecomposedFaultGeographyLabTests
         }
         Console.WriteLine(FormattableString.Invariant(
             $"GA_FAULT_RECOMPOSE seed={seed} model={model} ocean_control={control.Ocean.Count} ocean_sampled_plain={ordinarySampled.Ocean.Count} ocean_sampled_fault={shifted.Ocean.Count} sampling_mask_delta={Diff(control.Ocean,ordinarySampled.Ocean)} fault_mask_delta={Diff(ordinarySampled.Ocean,shifted.Ocean)} temperature_changed={shifted.Tiles.Count(t=>t.TemperatureRaw!=ordinarySampled.Tiles[I(t.Cell)].TemperatureRaw)} surface_changed={shifted.Tiles.Count(t=>t.Surface!=ordinarySampled.Tiles[I(t.Cell)].Surface)} runoff_changed={shifted.Tiles.Count(t=>t.LiquidRunoffRaw!=ordinarySampled.Tiles[I(t.Cell)].LiquidRunoffRaw)} runoff_plain={ordinarySampled.Balance.InputRaw} runoff_fault={shifted.Balance.InputRaw} loss_plain={ordinarySampled.Balance.LossRaw} loss_fault={shifted.Balance.LossRaw} split_land={land} split_open_coast={coast} resolved_coast={resolvedCoast} potential_drops={gate.Drops.Count} max_drop={gate.MaximumDropRaw} local_eligible={gate.LocalEligible} earlier_eligible={earlier.LocalEligible}"));
-        var oldRetention=SuefTierRetentionFootprintLab.Read(topology,plain,control,surface.GeometryProfile,loss);
-        var newRetention=SuefTierRetentionFootprintLab.Read(topology,faulted,shifted,surface.GeometryProfile,loss);
+        var oldRetention=off.Retention;var newRetention=on.Retention;
         foreach(var (geo,retained) in new[]{(control,oldRetention),(shifted,newRetention)})
         {
             Assert.Equal(geo.Balance.InputRaw,retained.Balance.InputRaw);
@@ -110,8 +128,8 @@ public sealed class SuefRecomposedFaultGeographyLabTests
             $"GA_TIER_FOOTPRINT seed={seed} model={model} native_lakes={originalLakes.Count} control_lakes={controlLakes.Count} control_lake_delta={Diff(originalLakes,controlLakes)} fault_lakes={shiftedLakes.Count} control_wetlands={oldRetention.Retained.Count(r=>r.Terrain==SuefTerrainKind.Wetland)} fault_wetlands={newRetention.Retained.Count(r=>r.Terrain==SuefTerrainKind.Wetland)} control_partial_bands={oldRetention.Spill.Count(r=>r.ConnectedCorners*2>=r.TotalCorners&&r.ConnectedCorners<r.TotalCorners)} fault_partial_bands={newRetention.Spill.Count(r=>r.ConnectedCorners*2>=r.TotalCorners&&r.ConnectedCorners<r.TotalCorners)} native_loss={surface.Loss.Flow.TotalAppliedLossRaw} control_loss={oldRetention.Balance.LossRaw} fault_whole_loss={shifted.Balance.LossRaw} fault_retention_loss={newRetention.Balance.LossRaw} fault_drops={finalGate.Drops.Count} max_drop={finalGate.MaximumDropRaw} local_eligible={finalGate.LocalEligible}"));
         long local=surface.GameplayRiverCutoffRaw!.Value,tributary=surface.GameplayTributaryCutoffRaw!.Value,
             principal=surface.GameplayMouthCutoffRaw!.Value;
-        var oldRivers=SuefTierRiverMaterializationLab.Read(topology,plain,control,oldRetention,local,tributary,principal);
-        var newRivers=SuefTierRiverMaterializationLab.Read(topology,faulted,shifted,newRetention,local,tributary,principal);
+        var oldRivers=off.Rivers;var newRivers=on.Rivers;
+        Assert.True(principal>=tributary);
         foreach(var result in new[]{oldRivers,newRivers})
         {
             Assert.All(result.Rivers,r=>{
@@ -128,11 +146,9 @@ public sealed class SuefRecomposedFaultGeographyLabTests
         int flowDelta=oldRivers.Rivers.Count(r=>nativeRivers.TryGetValue(r.Edge!.Value,out long q)&&q!=r.Flow.Raw);
         Console.WriteLine(FormattableString.Invariant(
             $"GA_TIER_RIVERS seed={seed} model={model} native={nativeRivers.Count} disabled={oldIds.Count} disabled_mask_delta={nativeDelta} disabled_flow_delta={flowDelta} fault={newIds.Count} fault_links={newRivers.Rivers.Count} fault_split={newIds.Count(split.Contains)} parallel_edges={newRivers.ParallelPhysicalEdges} vertical_witnesses={newRivers.VerticalWitnesses.Count} connected_lakes={newRivers.ConnectedLakes} same_lake_returns={newRivers.SameLakeReturns}"));
-        var oldSoil=SuefTierEffectiveMoistureLab.Read(topology,plain,control,oldRetention);
-        var newSoil=SuefTierEffectiveMoistureLab.Read(topology,faulted,shifted,newRetention);
+        var oldSoil=off.Soil;var newSoil=on.Soil;
         var refs=config.Rules.Production;
-        var oldOutput=SuefTierPrimaryProductionLab.Read(control,oldSoil,refs);
-        var newOutput=SuefTierPrimaryProductionLab.Read(shifted,newSoil,refs);
+        var oldOutput=offConsumers.Production;var newOutput=onConsumers.Production;
         var crops=CropCatalog.All.ToDictionary(c=>c.Id,c=>new CommodityId((uint)c.Id+2U));
         var wood=new CommodityId(1U);var stone=new CommodityId(2U);
         var nativeProduction=new SuefPrimaryProduction(prepared,refs,crops,wood,stone);
@@ -173,8 +189,7 @@ public sealed class SuefRecomposedFaultGeographyLabTests
         Assert.Equal(0,woodDelta);Assert.Equal(0,stoneDelta);
         var policy=config.Rules.Logistics;
         var nativeLogistics=new SuefBoundNaturalLogistics(prepared,policy);
-        var oldQuotes=SuefRecomposedLogisticsLab.Read(topology,plain,control,oldRetention,oldRivers,oldSoil,policy,100_000);
-        var newQuotes=SuefRecomposedLogisticsLab.Read(topology,faulted,shifted,newRetention,newRivers,newSoil,policy,100_000);
+        var oldQuotes=offConsumers.Logistics;var newQuotes=onConsumers.Logistics;
         Assert.Empty(oldQuotes.UnresolvedCoasts);Assert.Empty(oldQuotes.ParallelRivers);
         bool Ground(FoundationFineSurfaceKind a,FoundationFineSurfaceKind b)=>a==FoundationFineSurfaceKind.Land&&b==FoundationFineSurfaceKind.Land;
         bool Coast(FoundationFineSurfaceKind a,FoundationFineSurfaceKind b)=>
@@ -231,8 +246,7 @@ public sealed class SuefRecomposedFaultGeographyLabTests
         Console.WriteLine(FormattableString.Invariant(
             $"GA_SHORE_ACCESS seed={seed} model={model} recovered_coasts={newQuotes.RecoveredCoasts} recessed_shore_quotes={newQuotes.RecessedShoreQuotes} unresolved_coasts={newQuotes.UnresolvedCoasts.Count} open_water_edges_control={oldWater.Count} open_water_edges_fault={newWater.Count} control_dry_crest={oldWater.Count(w=>!w.SharedWetContact)} fault_dry_crest={newWater.Count(w=>!w.SharedWetContact)} control_distinct_levels={oldWater.Count(w=>!w.EqualDatum)} fault_distinct_levels={newWater.Count(w=>!w.EqualDatum)} split_water_edges={newWater.Count(w=>w.Split)} split_dry_crest={newWater.Count(w=>w.Split&&!w.SharedWetContact)} split_distinct_levels={newWater.Count(w=>w.Split&&!w.EqualDatum)}"));
         var nativeWater=new SuefPreparedAquaticFreight(surface,policy.SeaRate);
-        var oldAquatic=new SuefTierAquaticQuoteLab(topology,plain,control,oldRetention,oldRivers,oldSoil,policy);
-        var newAquatic=new SuefTierAquaticQuoteLab(topology,faulted,shifted,newRetention,newRivers,newSoil,policy);
+        var oldAquatic=offConsumers.Aquatic;var newAquatic=onConsumers.Aquatic;
         Assert.Empty(oldAquatic.Unsupported);Assert.Empty(newAquatic.Unsupported);
         Assert.Empty(oldAquatic.DiscontinuousBorders);
         Assert.Equal(oldWater.Count,oldAquatic.WaterBorders.Count);

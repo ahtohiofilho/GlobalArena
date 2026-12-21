@@ -1,0 +1,108 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Collections.Frozen;
+
+namespace GlobalArena.World;
+
+/// <summary>One opt-in prepared physical candidate for presentation and
+/// downstream integration. The original prepared world is the immutable
+/// donor and restoration target, never a substitute for final terrain.
+/// This experimental digest is deliberately not RuntimeWorldBinding.</summary>
+public sealed class SuefPreparedFaultWorld
+{
+    public const int FormatVersion=1;
+    public SuefPreparedWorldGeography Donor {get;}
+    public bool FaultsEnabled {get;}
+    public SuefFaultBankRelief Relief {get;}
+    public SuefRecomposedFaultGeographyLab.Reading Geography {get;}
+    public SuefTierRetentionFootprintLab.Result Retention {get;}
+    public SuefTierRiverMaterializationLab.Result Rivers {get;}
+    public IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> Soil {get;}
+    public string Sha256Hex {get;}
+    public StrategicTopology Topology=>Donor.Surface.Source.World.PhysicalTopology;
+    public StrategicSphericalGeometry Geometry=>Donor.PhysicalGeometry;
+
+    private SuefPreparedFaultWorld(SuefPreparedWorldGeography donor,bool enabled)
+    {
+        Donor=donor;FaultsEnabled=enabled;
+        var surface=donor.Surface;var source=surface.Source;
+        var shared=source.SharedRelief??throw new ArgumentException("Require prepared continuous relief.");
+        Relief=SuefFaultBankRelief.FromProjection(Topology,shared,
+            SuefRegionalFaultLab.Project(Topology,Geometry,shared,source.World.Seed,enabled));
+        var geography=SuefRecomposedFaultGeographyLab.Read(source,Geometry,Relief,surface.Loss.CoefficientRaw,enabled);
+        Geography=geography with {Ocean=geography.Ocean.ToFrozenSet()};
+        Retention=SuefTierRetentionFootprintLab.Read(Topology,Relief,Geography,surface.GeometryProfile,surface.Loss.CoefficientRaw);
+        Rivers=SuefTierRiverMaterializationLab.Read(Topology,Relief,Geography,Retention,
+            surface.GameplayRiverCutoffRaw??throw new ArgumentException("Require explicit local river policy."),
+            surface.GameplayTributaryCutoffRaw??throw new ArgumentException("Require explicit tributary policy."),
+            surface.GameplayMouthCutoffRaw??throw new ArgumentException("Require explicit principal mouth policy."));
+        Soil=SuefTierEffectiveMoistureLab.Read(Topology,Relief,Geography,Retention);
+        Sha256Hex=ComputeDigest();
+    }
+
+    public static SuefPreparedFaultWorld Prepare(SuefPreparedWorldGeography donor,bool enabled)
+    {
+        ArgumentNullException.ThrowIfNull(donor);
+        return new(donor,enabled);
+    }
+
+    public FoundationFineSurfaceKind SurfaceAt(StrategicCellId id)
+        =>SuefTerrainClassifier.Surface(Soil[checked((int)id.Value-1)].Terrain);
+    public long EffectiveMoistureAt(StrategicCellId id)=>Soil[checked((int)id.Value-1)].EffectiveMoistureRaw;
+
+    private string ComputeDigest()
+    {
+        using var h=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void U(ulong v){Span<byte> b=stackalloc byte[8];BinaryPrimitives.WriteUInt64BigEndian(b,v);h.AppendData(b);}
+        void S(long v)=>U(unchecked((ulong)v));
+        U(0x47414641554C5431UL); // GAFAULT1, experimental domain
+        S(FormatVersion);h.AppendData(Convert.FromHexString(Donor.PhysicalIdentity.Sha256Hex));
+        U(FaultsEnabled?1UL:0UL);S(Geography.SeaLevelRaw);
+        S(Soil.Count);
+        for(int i=0;i<Soil.Count;i++)
+        {
+            var t=Geography.Tiles[i];var s=Soil[i];
+            U(t.Cell.Value);S(t.ElevationRaw);S(t.MoistureRaw);S(t.TemperatureRaw);S(t.LiquidRunoffRaw);
+            U((ulong)t.Surface);U(Geography.Ocean.Contains(t.Cell)?1UL:0UL);
+            U((ulong)s.Terrain);S(s.EffectiveMoistureRaw);S(s.LocalReliefRaw);S(s.IncidentFlowRaw);S(s.RetentionInfluenceRaw);
+        }
+        S(Topology.Edges.Count);
+        foreach(var e in Topology.Edges)
+        {
+            U(e.Id.Value);
+            foreach(var c in e.IncidentCellIds)
+            {U(c.Value);var p=Relief.Bank(e.Id,c);for(int i=0;i<5;i++)S(p.At(i));}
+        }
+        var g=Geography.Graph;S(g.Nodes.Count);
+        foreach(var n in g.Nodes){S(n.Index);U(n.Vertex.Value);S(n.FloorSumRaw);U(n.Coast?1UL:0UL);
+            S(g.Sources[n.Index]);S(Geography.Drainage.EscapeLevels[n.Index]);}
+        S(g.Links.Count);
+        foreach(var l in g.Links){S(l.A);S(l.B);S(l.SillSumRaw);U(l.Edge?.Value??0);U(l.Bank?.Value??0);U(l.SeaContact?1UL:0UL);}
+        var corners=g.CornerNodes!;S(corners.Count);
+        foreach(var p in corners.OrderBy(p=>p.Key.Vertex.Value).ThenBy(p=>p.Key.Cell.Value))
+        {U(p.Key.Vertex.Value);U(p.Key.Cell.Value);S(p.Value);}
+        S(Geography.Basins.Basins.Count);
+        foreach(var b in Geography.Basins.Basins.OrderBy(b=>b.Id))
+        {S(b.Id);S(b.LevelSumRaw);S(b.OutletLink);S(b.OutletFrom);S(b.OutletTo);S(b.Nodes.Count);foreach(int n in b.Nodes.OrderBy(n=>n))S(n);}
+        S(Retention.Retained.Count);
+        foreach(var r in Retention.Retained.OrderBy(r=>r.Cell.Value))
+        {U(r.Cell.Value);S(r.Basin);S(r.CoveredCorners);S(r.ConnectedCorners);S(r.TotalCorners);S(r.DepthSumRaw);U((ulong)r.Terrain);}
+        var balance=Retention.Balance;S(balance.InputRaw);S(balance.LossRaw);S(balance.CoastalRaw);
+        S(balance.Basins.Count);
+        foreach(var b in balance.Basins.OrderBy(b=>b.Basin))
+        {S(b.Basin);var v=b.Balance;S(v.LevelSumRaw);S(v.SupplyRaw);S(v.LossRaw);S(v.OutletRaw);S(v.AreaMicro);S(v.StorageSumRaw);S(v.PotentialLossRaw);}
+        S(balance.Flows.Count);
+        foreach(var f in balance.Flows.OrderBy(f=>f.Link)){S(f.Link);S(f.From);S(f.To);S(f.Raw);}
+        void Reaches(IReadOnlyList<SuefTierRiverMaterializationLab.Reach> rows)
+        {
+            S(rows.Count);
+            foreach(var r in rows.OrderBy(r=>r.Flow.Link))
+            {S(r.Flow.Link);U(r.Edge?.Value??0);U((ulong)r.Role);}
+        }
+        Reaches(Rivers.Rivers);Reaches(Rivers.VerticalWitnesses);
+        S(Rivers.Mouths.Count);
+        foreach(var p in Rivers.Mouths.OrderBy(p=>p.Key))
+        {S(p.Key);S(p.Value.Link);S(p.Value.TerminalRaw);S(p.Value.BranchRaw);U(p.Value.Lake?1UL:0UL);}
+        return Convert.ToHexString(h.GetHashAndReset()).ToLowerInvariant();
+    }
+}
