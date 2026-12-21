@@ -30,7 +30,7 @@ public partial class SuefLab
         RefreshReviewReadout();RequestMapRedraw();
         GetWindow().Title="GA WORLDGEN-15X — "+_morphologyReviewLabel+" | faults ON";
         _status.Text="FAULT REVIEW — F6 on/off; M scale; V relief; B vegetation. No orders, saves or donor hydrology.";
-        GD.Print($"GA_SUEF_FAULT_REVIEW_READY digest={on.Sha256Hex} split={on.Relief.SplitEdges.Count} focus_edge={e?.Id.Value??0} prepare_ms={watch.ElapsedMilliseconds}");
+        GD.Print($"GA_SUEF_FAULT_REVIEW_READY digest={on.Sha256Hex} split={on.Relief.SplitEdgeCount} focus_edge={e?.Id.Value??0} prepare_ms={watch.ElapsedMilliseconds}");
     }
 
     private void ToggleFaultReview()
