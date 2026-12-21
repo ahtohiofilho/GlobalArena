@@ -30,7 +30,14 @@ public static class SuefHistoricalTerrainAudit
         bool highMountains=mode==Mode.DenseMicroReliefHighMountains||ridges||volcanic;
         bool mountains=mode==Mode.DenseMicroReliefMountains||highMountains;
         if(mode==Mode.DenseMicroReliefTighterRivers||mountains)mode=Mode.DenseMicroRelief;
-        var control=SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,landTargetPercent,smoothRange:true,broadMacro:true);
+        // The historical control supplies seed moisture only for these
+        // morphology experiments. Its old V2 percentile contract is
+        // deliberately unchanged; the actual requested sea percentile
+        // is applied to the new sampled field below, not to this donor.
+        if(morphology.HasValue&&landTargetPercent is (<20 or >55))
+            throw new ArgumentOutOfRangeException(nameof(landTargetPercent));
+        var control=SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,
+            morphology.HasValue?35:landTargetPercent,smoothRange:true,broadMacro:true);
         if(mode==Mode.Current)
             return SuefEdgeDrainageCandidate.GenerateFromSharedFieldForAudit(control,
                 FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true);
