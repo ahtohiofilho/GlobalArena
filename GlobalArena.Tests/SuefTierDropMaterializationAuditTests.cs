@@ -81,6 +81,24 @@ public sealed class SuefTierDropMaterializationAuditTests
         var largest=actual.Drops.FirstOrDefault();
         Console.WriteLine(FormattableString.Invariant(
             $"GA_DROP_GATE seed={seed} model={model} local={local} tributary={tributary} principal={principal} reference_local={reference} canonical_rivers={surface.GameplayRivers.Count} potential_drops={actual.Drops.Count} max_drop_raw={actual.MaximumDropRaw} max_drop_head={largest?.ExposedHeadSumRaw??0} local_eligible={actual.LocalEligible} eligible_incoming={actual.LocalEligibleWithIncomingReach} reference_eligible={earlier.LocalEligible} split_reaches_eligible={actual.SplitPhysicalReachesAboveLocal} split_edges_eligible={actual.DistinctSplitEdgesAboveLocal} split_edges={split.Count} runoff={balance.InputRaw} loss={balance.LossRaw}"));
+        var refinement=SuefInteriorFaultTransferLab.Refine(topology,relief,graph);
+        var refined=refinement.Graph;
+        var refinedSolution=SuefSparseHydraulicJunctionLab.Solve(refined,sea);
+        // Added paths cannot raise the minimax head of existing nodes.
+        for(int i=0;i<graph.Nodes.Count;i++)
+            Assert.True(refinedSolution.EscapeLevels[i]<=solution.EscapeLevels[i]);
+        var refinedBasins=SuefTierBasinContractLab.Read(refined,refinedSolution,sea,below);
+        var refinedTiles=SuefTierBasinContractLab.WholeTileWitnesses(topology,field,refined,refinedBasins,sea,ocean,relief);
+        var refinedBalance=SuefTierWaterBalanceLab.Replay(refined,refinedSolution,refinedBasins,
+            SuefTierWaterBalanceLab.WholeTileBands(topology,relief,refinedTiles,Demand));
+        Assert.Equal(balance.InputRaw,refinedBalance.CoastalRaw+refinedBalance.LossRaw);
+        Assert.Equal(graph.Sources.Sum(),refined.Sources.Sum());
+        var refinedGate=SuefTierDropMaterializationAudit.Read(refined,refinedBalance,local,split);
+        var refinedEarlier=SuefTierDropMaterializationAudit.Read(refined,refinedBalance,reference,split);
+        int interiorDrops=refinedBalance.FreeDrops.Count(d=>refined.Nodes[refined.Links[d.Link].A].InteriorEdge.HasValue);
+        int changedHeads=Enumerable.Range(0,graph.Nodes.Count).Count(i=>solution.EscapeLevels[i]!=refinedSolution.EscapeLevels[i]);
+        Console.WriteLine(FormattableString.Invariant(
+            $"GA_INTERIOR_GATE seed={seed} model={model} refined_edges={refinement.RefinedEdges} added_nodes={refinement.InteriorNodes} interior_vertical_links={refinement.InteriorVerticalLinks} unresolved_crossings={refinement.BetweenSampleCrossings} changed_old_heads={changedHeads} old_drops={actual.Drops.Count} new_drops={refinedGate.Drops.Count} interior_drops={interiorDrops} old_max_flow={actual.MaximumDropRaw} new_max_flow={refinedGate.MaximumDropRaw} local_eligible={refinedGate.LocalEligible} reference_eligible={refinedEarlier.LocalEligible} loss_before={balance.LossRaw} loss_after={refinedBalance.LossRaw}"));
         SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
     }
 }

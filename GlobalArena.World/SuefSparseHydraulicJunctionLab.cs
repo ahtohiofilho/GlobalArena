@@ -6,7 +6,13 @@ namespace GlobalArena.World;
 /// This does not replace basin consolidation, retention or canonical drainage.</summary>
 public static class SuefSparseHydraulicJunctionLab
 {
-    public sealed record Node(int Index,StrategicVertexId Vertex,long FloorSumRaw,bool Coast);
+    public sealed record Node(int Index,StrategicVertexId Vertex,long FloorSumRaw,bool Coast)
+    {
+        // Interior hydraulic samples deliberately have no physical vertex
+        // identity. Their explicit edge/sample address is diagnostic only.
+        public StrategicEdgeId? InteriorEdge {get;init;}
+        public int InteriorSample {get;init;}
+    }
     public sealed record Link(int A,int B,long SillSumRaw,StrategicEdgeId? Edge)
     {
         public bool SeaContact {get;init;}
