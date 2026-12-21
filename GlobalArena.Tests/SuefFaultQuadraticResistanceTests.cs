@@ -73,6 +73,8 @@ public sealed class SuefFaultQuadraticResistanceTests
             int ground=0,coast=0,unknown=0,conflicts=0,outside=0,rerouted=0;
             long maxResistance=0,maxExtra=0;
             double freight=1,effort=1,construction=1,access=1;
+            double adaptedFreight=1,adaptedCapital=1,adaptedInvested=1,adaptedCoast=1;
+            int quoted=0;
             foreach(var eid in faulted.SplitEdges)
             {
                 var edge=topology.Edges[I(eid.Value)];var a=edge.IncidentCellIds[0];var b=edge.IncidentCellIds[1];
@@ -88,11 +90,26 @@ public sealed class SuefFaultQuadraticResistanceTests
                     Assert.Equal(q,SuefFaultQuadraticResistance.Ground(pb,pa,faulted.Center(b),faulted.Center(a),reference));
                     if(q.LinearRaw>linear.VariationRaw)rerouted++;
                     maxResistance=Math.Max(maxResistance,q.ResistanceRaw);maxExtra=Math.Max(maxExtra,q.QuadraticExtraRaw);
-                    // A resistance outside the old quote domain is a
-                    // compatibility blocker, never a movement prohibition.
-                    if(q.ResistanceRaw>4_000_000L||linear.VariationRaw>4_000_000L){outside++;continue;}
                     var ta=world.Tiles[I(a.Value)];var tb=world.Tiles[I(b.Value)];
                     long flow=rivers.GetValueOrDefault(eid);
+                    var quote=SuefFaultLogisticsQuoteLab.Ground(policy.Operating,policy.Construction,q,
+                        ta.TemperatureRaw,surface.EffectiveMoistureAt(a),tb.TemperatureRaw,surface.EffectiveMoistureAt(b),flow);
+                    ulong linearRate=policy.Operating.Ground(ta.TemperatureRaw,surface.EffectiveMoistureAt(a),
+                        tb.TemperatureRaw,surface.EffectiveMoistureAt(b),linear.VariationRaw,flow);
+                    ulong linearCapital=policy.Construction.LandCapitalReferenceMoneyMicro(linear.VariationRaw,flow);
+                    Assert.True(quote.Rate>=linearRate&&quote.CapitalReference>=linearCapital);
+                    adaptedFreight=Math.Max(adaptedFreight,quote.Rate/(double)linearRate);
+                    adaptedCapital=Math.Max(adaptedCapital,quote.CapitalReference/(double)linearCapital);
+                    // Same absolute investment: one linear construction
+                    // reference. Compare the resulting existing rates.
+                    ulong invested=FoundationInfrastructureCapitalResponse.ProjectUnitCost(quote.Rate,linearCapital,quote.CapitalReference);
+                    ulong control=FoundationInfrastructureCapitalResponse.ProjectUnitCost(linearRate,linearCapital,linearCapital);
+                    Assert.True(invested<=quote.Rate);
+                    adaptedInvested=Math.Max(adaptedInvested,invested/(double)control);
+                    quoted++;
+                    // Retain the earlier direct-substitution comparison
+                    // only within its original geometric input domain.
+                    if(q.ResistanceRaw>4_000_000L||linear.VariationRaw>4_000_000L){outside++;continue;}
                     ulong Rate(long r,long f)=>policy.Operating.Ground(ta.TemperatureRaw,surface.EffectiveMoistureAt(a),
                         tb.TemperatureRaw,surface.EffectiveMoistureAt(b),r,f);
                     ulong channel=policy.FlowDependentCrossingEffort?
@@ -104,6 +121,9 @@ public sealed class SuefFaultQuadraticResistanceTests
                     ulong Capital(long r)=>policy.Construction.LandCapitalReferenceMoneyMicro(r,flow);
                     long l=linear.VariationRaw,h=q.ResistanceRaw;
                     Assert.True(Rate(h,flow)>=Rate(l,flow));Assert.True(Effort(h)>=Effort(l));Assert.True(Capital(h)>=Capital(l));
+                    Assert.Equal(Rate(h,flow),quote.Rate);
+                    Assert.Equal(Capital(q.LinearRaw),quote.CapitalReference);
+                    Assert.True(quote.CapitalReference<=Capital(h));
                     freight=Math.Max(freight,Rate(h,flow)/(double)Rate(l,flow));
                     effort=Math.Max(effort,Effort(h)/(double)Effort(l));
                     construction=Math.Max(construction,Capital(h)/(double)Capital(l));
@@ -119,14 +139,21 @@ public sealed class SuefFaultQuadraticResistanceTests
                     if(linear is null||q is null){unknown++;continue;}
                     coast++;Assert.True(q.Value.ResistanceRaw>=linear.ApproachRaw);
                     maxResistance=Math.Max(maxResistance,q.Value.ResistanceRaw);maxExtra=Math.Max(maxExtra,q.Value.QuadraticExtraRaw);
-                    if(q.Value.ResistanceRaw>4_000_000L||linear.ApproachRaw>4_000_000L){outside++;continue;}
                     ulong Rate(long r)=>policy.Operating.Access(world.Tiles[I(dry.Value)].TemperatureRaw,surface.EffectiveMoistureAt(dry),r);
+                    ulong quote=SuefFaultLogisticsQuoteLab.Coast(policy.Operating,q.Value,
+                        world.Tiles[I(dry.Value)].TemperatureRaw,surface.EffectiveMoistureAt(dry));
+                    adaptedCoast=Math.Max(adaptedCoast,quote/(double)Rate(linear.ApproachRaw));
+                    if(q.Value.ResistanceRaw>4_000_000L||linear.ApproachRaw>4_000_000L){outside++;continue;}
+                    Assert.Equal(Rate(q.Value.ResistanceRaw),quote);
                     Assert.True(Rate(q.Value.ResistanceRaw)>=Rate(linear.ApproachRaw));
                     access=Math.Max(access,Rate(q.Value.ResistanceRaw)/(double)Rate(linear.ApproachRaw));
                 }
             }
             Console.WriteLine(FormattableString.Invariant(
                 $"GA_FAULT_QUADRATIC seed={seed} model={model} reference={reference} ground={ground} coast={coast} unresolved_coast={unknown} mask_conflicts={conflicts} outside_quote_domain={outside} path_changed={rerouted} max_resistance={maxResistance} max_quadratic_extra={maxExtra} freight_vs_linear={freight:F4} effort_vs_linear={effort:F4} capital_vs_linear={construction:F4} coast_vs_linear={access:F4}"));
+            Assert.Equal(ground,quoted);
+            Console.WriteLine(FormattableString.Invariant(
+                $"GA_FAULT_QUOTE seed={seed} model={model} reference={reference} quoted_ground={quoted} freight_vs_linear={adaptedFreight:F4} capital_vs_linear={adaptedCapital:F4} invested_freight_vs_linear={adaptedInvested:F4} coast_vs_linear={adaptedCoast:F4}"));
         }
         SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
     }
