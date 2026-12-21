@@ -19,12 +19,17 @@ public sealed class SuefFullPlanetMorphologyAuditTests
     [Theory]
     [MemberData(nameof(Cases))]
     public void FullPhysicalComparison(ulong seed,bool varied,SuefPlanetMorphologyLab.Model model)
+        =>Measure(seed,varied,model,false);
+
+    // Shared physical contract and telemetry for explicitly selected lab arms.
+    internal static SuefPreparedWorldGeography Measure(ulong seed,bool varied,
+        SuefPlanetMorphologyLab.Model model,bool broadRegionalMaturity)
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
         var options=config.World with {LandTargetPercent=varied?SuefPlanetMorphologyLab.VariedLandPercent(seed):35};
         var clock=System.Diagnostics.Stopwatch.StartNew();
-        var prepared=SuefNewGame.PrepareMorphologyAudit(options,model);
+        var prepared=SuefNewGame.PrepareMorphologyAudit(options,model,broadRegionalMaturity);
         long elapsed=clock.ElapsedMilliseconds;
         var surface=prepared.Surface;
         var world=surface.Source.World;
@@ -37,7 +42,7 @@ public sealed class SuefFullPlanetMorphologyAuditTests
             surface.Loss.Flow.CoastalRunoffRaw+surface.Loss.Flow.TotalAppliedLossRaw);
         Assert.All(surface.Equilibrium!.Basins,b=>Assert.Equal(b.Balance.SupplyRaw,b.Balance.LossRaw+b.Balance.OutletRaw));
         SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
-        if(seed==20261013UL&&!varied&&model==SuefPlanetMorphologyLab.Model.CurrentParent)
+        if(!broadRegionalMaturity&&seed==20261013UL&&!varied&&model==SuefPlanetMorphologyLab.Model.CurrentParent)
             Assert.Equal(SuefNewGame.Prepare(options).PhysicalIdentity,prepared.PhysicalIdentity);
 
         var heights=world.Tiles.Select(t=>t.ElevationRaw).ToArray();
@@ -124,6 +129,7 @@ public sealed class SuefFullPlanetMorphologyAuditTests
         }
         double sea=config.Rules.Logistics.SeaRate;
         Console.WriteLine(FormattableString.Invariant(
-            $"GA_PLANET_FULL seed={seed} model={model} datum={(varied?"varied":"fixed")} target={options.LandTargetPercent} land={total} raw_components={raw.Length} final_components={final.Length} raw_largest_share={raw[0]/(double)raw.Sum():F4} largest_share={largest:F4} concentration={concentration:F4} top_sizes={string.Join(",",final.Take(8))} small_islands={final.Count(n=>n<=small)} medium_islands={final.Count(n=>n>small&&n<=medium)} island_share={islands:F4} ocean_tiles={ocean.OceanTiles.Count} inland_water_candidates={ocean.Components.Skip(1).Sum(c=>c.Tiles.Count)} coast_per_land={coast/(double)total:F4} mountains={mountains} frozen={frozen} lakes={surface.Geometry.Lakes.Count} rivers={flows.Count} quoted={rates.Count} ocean_mouths={mouths.Count} ocean_connected={connected.Count} head50={Q(flows.Keys.Select(id=>(double)Head(id)),0.5):F0} head90={Q(flows.Keys.Select(id=>(double)Head(id)),0.9):F0} down50={Q(rates.Values.Select(r=>r.DownstreamUnitCostMicro/sea),0.5):F3} down90={Q(rates.Values.Select(r=>r.DownstreamUnitCostMicro/sea),0.9):F3} up50={Q(rates.Values.Select(r=>r.UpstreamUnitCostMicro/sea),0.5):F3} up90={Q(rates.Values.Select(r=>r.UpstreamUnitCostMicro/sea),0.9):F3} prepare_ms={elapsed}"));
+            $"GA_PLANET_FULL seed={seed} model={model} maturity={(broadRegionalMaturity?"broad":"off")} datum={(varied?"varied":"fixed")} target={options.LandTargetPercent} land={total} raw_components={raw.Length} final_components={final.Length} raw_largest_share={raw[0]/(double)raw.Sum():F4} largest_share={largest:F4} concentration={concentration:F4} top_sizes={string.Join(",",final.Take(8))} small_islands={final.Count(n=>n<=small)} medium_islands={final.Count(n=>n>small&&n<=medium)} island_share={islands:F4} ocean_tiles={ocean.OceanTiles.Count} inland_water_candidates={ocean.Components.Skip(1).Sum(c=>c.Tiles.Count)} coast_per_land={coast/(double)total:F4} mountains={mountains} frozen={frozen} lakes={surface.Geometry.Lakes.Count} rivers={flows.Count} quoted={rates.Count} ocean_mouths={mouths.Count} ocean_connected={connected.Count} head50={Q(flows.Keys.Select(id=>(double)Head(id)),0.5):F0} head90={Q(flows.Keys.Select(id=>(double)Head(id)),0.9):F0} down50={Q(rates.Values.Select(r=>r.DownstreamUnitCostMicro/sea),0.5):F3} down90={Q(rates.Values.Select(r=>r.DownstreamUnitCostMicro/sea),0.9):F3} up50={Q(rates.Values.Select(r=>r.UpstreamUnitCostMicro/sea),0.5):F3} up90={Q(rates.Values.Select(r=>r.UpstreamUnitCostMicro/sea),0.9):F3} prepare_ms={elapsed}"));
+        return prepared;
     }
 }

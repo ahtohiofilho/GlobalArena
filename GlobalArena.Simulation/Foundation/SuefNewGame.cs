@@ -55,15 +55,17 @@ internal static class SuefNewGame
         =>PrepareCore(options,null);
 
     // Detached lab only: do not add an unversioned choice to a save recipe.
-    internal static SuefPreparedWorldGeography PrepareMorphologyAudit(SuefNewWorldOptions options,SuefPlanetMorphologyLab.Model morphology)
+    internal static SuefPreparedWorldGeography PrepareMorphologyAudit(SuefNewWorldOptions options,SuefPlanetMorphologyLab.Model morphology,
+        bool broadRegionalMaturity=false)
     {
         ArgumentNullException.ThrowIfNull(options);
         if(!options.ContinuousGeography||options.GeographyComparison!=SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers)
             throw new ArgumentException("Morphology audit requires the full sparse-river geography.");
-        return PrepareCore(options,morphology);
+        return PrepareCore(options,morphology,broadRegionalMaturity);
     }
 
-    private static SuefPreparedWorldGeography PrepareCore(SuefNewWorldOptions options,SuefPlanetMorphologyLab.Model? morphology)
+    private static SuefPreparedWorldGeography PrepareCore(SuefNewWorldOptions options,SuefPlanetMorphologyLab.Model? morphology,
+        bool broadRegionalMaturity=false)
     {
         ArgumentNullException.ThrowIfNull(options);
         if(!options.Physical.IsValid || !options.Regional.IsValid ||
@@ -78,7 +80,7 @@ internal static class SuefNewGame
             if(!options.ContinuousGeography)throw new ArgumentException("Geography comparison requires continuous preview.");
             bool sparse=mode==SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers;
             if(sparse)mode=SuefHistoricalTerrainAudit.Mode.DenseMicroReliefConnectedOcean;
-            var comparison=SuefHistoricalTerrainAudit.Generate(topology,options.Seed,mode,options.LandTargetPercent,options.Retention,options.RetentionLossRaw,morphology:morphology);
+            var comparison=SuefHistoricalTerrainAudit.Generate(topology,options.Seed,mode,options.LandTargetPercent,options.Retention,options.RetentionLossRaw,morphology:morphology,broadRegionalMaturity:broadRegionalMaturity);
             bool high=mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefHighMountains or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMountainRidges or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefVolcanic or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEffectiveMoisture or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefConnectedOcean;
             bool tighter=mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefTighterRivers or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMountains;
             return SuefPreparedWorldGeography.Prepare(SuefRetentionIntegratedCandidate.Generate(comparison,
