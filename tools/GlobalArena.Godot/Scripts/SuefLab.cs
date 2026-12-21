@@ -73,6 +73,8 @@ public partial class SuefLab : Control
     [Export] public bool ElectricalPreview { get; set; }
     [Export] public bool MilitaryPreview { get; set; }
     private bool _militaryVisualSmoke;
+    private bool _morphologyReviewOnly,_morphologyVisualSmoke;
+    private string _morphologyReviewLabel="";
     private bool _smoke,_nutritionSmoke,_territorialSmoke,_electricalSmoke,_naturalElectricalSmoke,_reliefPlayerSmoke;
     private bool _reliefMode;
     private PlayerRelief? _playerRelief;
@@ -103,6 +105,7 @@ public partial class SuefLab : Control
         try
         {
             _militaryVisualSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_MILITARY_VISUAL_SMOKE")=="1";
+            _morphologyVisualSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_VISUAL_SMOKE")=="1";
             _reliefPlayerSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PLAYER_SMOKE")=="1";
             if(_reliefPlayerSmoke&&(!(ApplicationCandidate||TerritorialPreview)||_smoke||_nutritionSmoke))throw new InvalidOperationException("Relief smoke requires candidate setup.");
             _territorialSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_TERRITORIAL_SMOKE")=="1";
@@ -144,7 +147,31 @@ public partial class SuefLab : Control
                 };
                 var startupClock=System.Diagnostics.Stopwatch.StartNew();
                 bool differentiatedCargo=System.Environment.GetEnvironmentVariable("GA_SUEF_DIFFERENTIATED_CARGO")=="1";
-                var startupGame=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuous,comparison,differentiatedCargo).Start();
+                var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuous,comparison,differentiatedCargo);
+                var morphologyText=System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_MODEL");
+                if(!string.IsNullOrEmpty(morphologyText))
+                {
+                    if(_militaryVisualSmoke||!continuous||comparison!=SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers||
+                        !Enum.TryParse<SuefPlanetMorphologyLab.Model>(morphologyText,out var model)||model.ToString()!=morphologyText)
+                        throw new InvalidOperationException("Morphology review requires a named model and the complete continuous sparse-river pipeline.");
+                    string datum=System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_LAND")??"35";
+                    int land=datum=="varied"?SuefPlanetMorphologyLab.VariedLandPercent(seed):
+                        int.Parse(datum,System.Globalization.CultureInfo.InvariantCulture);
+                    var options=config.World with {LandTargetPercent=land};
+                    var prepared=SuefNewGame.PrepareMorphologyAudit(options,model);
+                    var game=SuefNewGame.StartPrepared(prepared,config.Rules,config.Roster,config.Human,config.Ai);
+                    _morphologyReviewOnly=true;
+                    _morphologyReviewLabel=$"{model} | seed {seed} | land target {land}% ({datum})";
+                    GetWindow().Title="GA WORLDGEN — "+_morphologyReviewLabel;
+                    BeginSession(game.Player);
+                    ToggleGeographyReview();
+                    Execute(ToggleMap);
+                    GD.Print($"GA_SUEF_MORPHOLOGY_READY model={model} seed={seed} target={land} hash={prepared.PhysicalIdentity.Sha256Hex} tiles={DisplayMap.Tiles.Count} kernel_and_shell_ms={startupClock.ElapsedMilliseconds}");
+                    if(_morphologyVisualSmoke)Callable.From(RunMorphologyVisualSmoke).CallDeferred();
+                    return;
+                }
+                if(_morphologyVisualSmoke)throw new InvalidOperationException("Morphology smoke requires explicit model.");
+                var startupGame=config.Start();
                 long kernelMs=startupClock.ElapsedMilliseconds;
                 BeginSession(startupGame.Player);
                 GD.Print($"GA_SUEF_STARTUP seed={seed} comparison={comparison} kernel_ms={kernelMs} shell_ms={startupClock.ElapsedMilliseconds-kernelMs}");
@@ -152,7 +179,7 @@ public partial class SuefLab : Control
                 _status.Text=(comparison?.ToString()??(continuous?"Continuous geography preview":"Military preview"))+" — in-memory session. V: relief. Military: plan orders; E: publish.";
                 return;
             }
-            if(_militaryVisualSmoke)throw new InvalidOperationException("Military smoke requires military preview.");
+            if(_militaryVisualSmoke||_morphologyVisualSmoke)throw new InvalidOperationException("Military/morphology smoke requires military preview.");
             if(TerritorialPreview)
             {
                 if(SceneFilePath!=(ElectricalPreview?"res://Scenes/SuefElectricalPreview.tscn":"res://Scenes/SuefTerritorialPreview.tscn"))
@@ -3438,6 +3465,6 @@ public partial class SuefLab : Control
     {
         GD.PushError("GA_SUEF_LAB_FAIL "+e);
         if(_status is not null) _status.Text=e.Message;
-        if(_smoke || _nutritionSmoke || _territorialSmoke || _electricalSmoke || _reliefPlayerSmoke || _militaryVisualSmoke) GetTree().Quit(1);
+        if(_smoke || _nutritionSmoke || _territorialSmoke || _electricalSmoke || _reliefPlayerSmoke || _militaryVisualSmoke || _morphologyVisualSmoke) GetTree().Quit(1);
     }
 }
