@@ -70,6 +70,16 @@ public sealed class SuefRegionalMaturityLab
         return (parentHeight+maturity*(residual/sum),maturity);
     }
 
+    // Same regional envelopes as the original experiment; only the
+    // shortest native detail band is attenuated, never the arc chains.
+    public static Func<SphericalPoint3,double> CreateScaleSelectiveSampler(ulong seed,
+        SuefPlanetMorphologyLab.Model model,bool enabled=true)
+    {
+        if(!enabled)return SuefPlanetMorphologyLab.CreateSampler(seed,model);
+        var mask=Create(seed,_=>0);
+        return SuefPlanetMorphologyLab.CreateSampler(seed,model,p=>1-mask.Apply(p,0).Maturity);
+    }
+
     public static Func<SphericalPoint3,double> CreateSampler(ulong seed,
         SuefPlanetMorphologyLab.Model model,bool enabled=true)
     {
