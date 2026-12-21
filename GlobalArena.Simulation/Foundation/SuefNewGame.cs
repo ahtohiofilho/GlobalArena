@@ -195,20 +195,58 @@ internal static class SuefNewGame
             roster.Civilizations.Count==0 || (minimumCropOutputMicro>0UL && !requireAgriculturalStart))
             throw new ArgumentException("Founder placement requires bound primary geography, a nonempty roster and an agricultural minimum only for agricultural starts.");
         var surface=geography.Surface;
-        var world=surface.Source.World;
-        var topology=world.PhysicalTopology;
-        var roles=primary.Crops.Values.Select(i=>(Role:PhysicalWorkerOccupation.Agriculture,Item:i))
-            .Append((Role:PhysicalWorkerOccupation.Forestry,Item:primary.Wood))
-            .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone))
+        return PlaceFoundersCore(surface.Source.World.PhysicalTopology,surface.Source.World.Seed,geography.Boards,
+            surface.SurfaceAt,primary.Crops.Values,primary.Wood,primary.Stone,
+            (node,role,item)=>primary.Quote(node,role,item).WholeTurnOutput,
+            roster,requireAgriculturalStart,minimumCropOutputMicro);
+    }
+
+    // Explicit opt-in opening placement using the final candidate surface
+    // and its natural yields. This creates worker records, not a bound
+    // session. Do not call native Genesis with this candidate's workers.
+    internal static PhysicalWorkerRuntimeState PlaceFaultFounders(SuefPreparedFaultConsumers consumers,
+        CivilizationRuntimeState roster,bool requireAgriculturalStart=false,ulong minimumCropOutputMicro=0UL)
+    {
+        ArgumentNullException.ThrowIfNull(consumers);
+        var world=consumers.World;
+        if(roster.Civilizations.Count==0||(minimumCropOutputMicro>0UL&&!requireAgriculturalStart))
+            throw new ArgumentException("Require roster and agricultural minimum only for agricultural starts.");
+        var cropItems=CropCatalog.All.Select(c=>new CommodityId((uint)c.Id+2U)).ToArray();
+        var cropIndex=cropItems.Select((item,i)=>(item,i)).ToDictionary(p=>p.item,p=>p.i);
+        var wood=new CommodityId(1U);var stone=new CommodityId(2U);
+        ulong Quote(PhysicalTacticalTileId node,PhysicalWorkerOccupation role,CommodityId item)
+        {
+            var row=consumers.Production[checked((int)node.FineStrategicCellId.Value-1)];
+            return role switch
+            {
+                PhysicalWorkerOccupation.Agriculture=>row.Crops[cropIndex[item]],
+                PhysicalWorkerOccupation.Forestry when item==wood=>row.Wood,
+                PhysicalWorkerOccupation.Mining when item==stone=>row.Stone,
+                _=>throw new ArgumentException("Unsupported founder occupation or item.")
+            };
+        }
+        return PlaceFoundersCore(world.Topology,world.Donor.Surface.Source.World.Seed,world.Donor.Boards,
+            world.SurfaceAt,cropItems,wood,stone,Quote,roster,requireAgriculturalStart,minimumCropOutputMicro);
+    }
+
+    private static PhysicalWorkerRuntimeState PlaceFoundersCore(StrategicTopology topology,ulong seed,
+        IReadOnlyDictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> boards,
+        Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,IEnumerable<CommodityId> crops,
+        CommodityId wood,CommodityId stone,Func<PhysicalTacticalTileId,PhysicalWorkerOccupation,CommodityId,ulong> quote,
+        CivilizationRuntimeState roster,bool requireAgriculturalStart,ulong minimumCropOutputMicro)
+    {
+        var roles=crops.Select(i=>(Role:PhysicalWorkerOccupation.Agriculture,Item:i))
+            .Append((Role:PhysicalWorkerOccupation.Forestry,Item:wood))
+            .Append((Role:PhysicalWorkerOccupation.Mining,Item:stone))
             .Where(p=>!requireAgriculturalStart || p.Role==PhysicalWorkerOccupation.Agriculture)
             .OrderBy(p=>p.Item.Value).ToArray();
         var candidates=new List<(StrategicCellId Node,PhysicalWorkerOccupation Role,CommodityId Item,ulong Output)>();
         foreach(var cell in topology.Cells)
         {
-            if(surface.SurfaceAt(cell.Id)!=FoundationFineSurfaceKind.Land ||
-                !cell.AdjacentCellIds.Any(n=>surface.SurfaceAt(n)==FoundationFineSurfaceKind.Land)) continue;
+            if(surfaceAt(cell.Id)!=FoundationFineSurfaceKind.Land ||
+                !cell.AdjacentCellIds.Any(n=>surfaceAt(n)==FoundationFineSurfaceKind.Land)) continue;
             var node=new PhysicalTacticalTileId(topology.Parameters,cell.Id);
-            var best=roles.Select(p=>(p.Role,p.Item,Output:primary.Quote(node,p.Role,p.Item).WholeTurnOutput))
+            var best=roles.Select(p=>(p.Role,p.Item,Output:quote(node,p.Role,p.Item)))
                 .OrderByDescending(p=>p.Output).ThenBy(p=>p.Item.Value).First();
             if(best.Output>0UL && best.Output>=minimumCropOutputMicro) candidates.Add((cell.Id,best.Role,best.Item,best.Output));
         }
@@ -217,7 +255,7 @@ internal static class SuefNewGame
                 $"Insufficient distinct agricultural founder tiles for the nutrition profile (minimum output {minimumCropOutputMicro} micro).":
                 "Insufficient distinct viable founder tiles.");
         var regions=new Dictionary<StrategicCellId,StrategicCellId>();
-        foreach(var board in geography.Boards.OrderBy(p=>p.Key.Value))
+        foreach(var board in boards.OrderBy(p=>p.Key.Value))
             foreach(var node in board.Value) regions.TryAdd(node,board.Key);
         var distance=Enumerable.Repeat(int.MaxValue,topology.Cells.Count).ToArray();
         int Index(StrategicCellId id)=>checked((int)id.Value-1);
@@ -239,7 +277,7 @@ internal static class SuefNewGame
         var founders=new List<PhysicalWorkerRuntimeRecord>();
         foreach(var owner in roster.Civilizations.OrderBy(c=>c.Value))
         {
-            var chosen=founders.Count==0?candidates[checked((int)(world.Seed%(ulong)candidates.Count))]:
+            var chosen=founders.Count==0?candidates[checked((int)(seed%(ulong)candidates.Count))]:
                 candidates.Where(p=>distance[Index(p.Node)]>0)
                     .OrderByDescending(p=>distance[Index(p.Node)])
                     .ThenByDescending(p=>p.Output).ThenBy(p=>p.Node.Value).First();
