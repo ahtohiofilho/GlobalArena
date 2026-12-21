@@ -55,7 +55,11 @@ public static class ExperimentalGeographicTemperatureGenerator
     {
         if (!double.IsFinite(sineLatitude) || sineLatitude < -1.0 || sineLatitude > 1.0)
             throw new ArgumentOutOfRangeException(nameof(sineLatitude));
-        if (elevationRaw < -Scale || (!extendedElevation && elevationRaw > Scale))
+        // Calibrated physical relief includes volcanic subsidence below
+        // the old normalized parent range. Keep the legacy bounds for
+        // all other callers; temperature still saturates normally.
+        if ((elevationRaw < -Scale && !(extendedElevation && calibratedSeaLevelRaw.HasValue)) ||
+            (!extendedElevation && elevationRaw > Scale))
             throw new ArgumentOutOfRangeException(nameof(elevationRaw));
 
         // Equator ~0.75, poles ~-0.75. Elevation cooling applies above sea level.

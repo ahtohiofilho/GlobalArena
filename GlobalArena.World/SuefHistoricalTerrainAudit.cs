@@ -8,10 +8,15 @@ public static class SuefHistoricalTerrainAudit
     public enum Mode { Current, HistoricalRadial, HistoricalWithDetail, DiffuseDepressions, DenseMicroRelief, DenseMicroReliefTighterRivers, DenseMicroReliefMountains, DenseMicroReliefHighMountains, DenseMicroReliefMountainRidges, DenseMicroReliefVolcanic, DenseMicroReliefCalibrated, DenseMicroReliefEquilibrium, DenseMicroReliefMatured, DenseMicroReliefEffectiveMoisture, DenseMicroReliefConnectedOcean, DenseMicroReliefSparseRivers }
 
     public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35,
-        SuefRetentionProjectionProfile? maturationRetention=null,long? maturationLossRaw=null,bool reuseMaturationSamples=true)
+        SuefRetentionProjectionProfile? maturationRetention=null,long? maturationLossRaw=null,bool reuseMaturationSamples=true,
+        SuefPlanetMorphologyLab.Model? morphology=null)
     {
         ArgumentNullException.ThrowIfNull(topology);
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
+        if(morphology.HasValue&&mode is not (Mode.DenseMicroReliefConnectedOcean or Mode.DenseMicroReliefSparseRivers))
+            throw new ArgumentException("Morphology comparison requires the complete connected-ocean physical pipeline.");
+        var alternative=morphology is { } model&&model!=SuefPlanetMorphologyLab.Model.CurrentParent
+            ?SuefPlanetMorphologyLab.CreateSampler(seed,model):null;
         // Sparse rivers changes only the gameplay selection in SuefNewGame.
         if(mode==Mode.DenseMicroReliefSparseRivers)mode=Mode.DenseMicroReliefConnectedOcean;
         // Both variants start from the same dense procedural field.
@@ -25,7 +30,14 @@ public static class SuefHistoricalTerrainAudit
         bool highMountains=mode==Mode.DenseMicroReliefHighMountains||ridges||volcanic;
         bool mountains=mode==Mode.DenseMicroReliefMountains||highMountains;
         if(mode==Mode.DenseMicroReliefTighterRivers||mountains)mode=Mode.DenseMicroRelief;
-        var control=SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,landTargetPercent,smoothRange:true,broadMacro:true);
+        // The historical control supplies seed moisture only for these
+        // morphology experiments. Its old V2 percentile contract is
+        // deliberately unchanged; the actual requested sea percentile
+        // is applied to the new sampled field below, not to this donor.
+        if(morphology.HasValue&&landTargetPercent is (<20 or >55))
+            throw new ArgumentOutOfRangeException(nameof(landTargetPercent));
+        var control=SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,
+            morphology.HasValue?35:landTargetPercent,smoothRange:true,broadMacro:true);
         if(mode==Mode.Current)
             return SuefEdgeDrainageCandidate.GenerateFromSharedFieldForAudit(control,
                 FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true);
@@ -40,8 +52,13 @@ public static class SuefHistoricalTerrainAudit
             // Use the actual historical 36 broad foci as the parent field.
             // The hybrid adds only the existing medium/micro components,
             // removing their background offset, before one smooth mapping.
-            double raw=radial(p);
-            if(mode is Mode.HistoricalWithDetail or Mode.DiffuseDepressions or Mode.DenseMicroRelief)raw+=detail(p)+0.08;
+            double raw;
+            if(alternative is not null)raw=alternative(p);
+            else
+            {
+                raw=radial(p);
+                if(mode is Mode.HistoricalWithDetail or Mode.DiffuseDepressions or Mode.DenseMicroRelief)raw+=detail(p)+0.08;
+            }
             return (long)Math.Round(raw/Math.Sqrt(1+raw*raw)*1_000_000.0,MidpointRounding.AwayFromZero);
         }
         // Keep the previous modes on their original one-pass sampling path.

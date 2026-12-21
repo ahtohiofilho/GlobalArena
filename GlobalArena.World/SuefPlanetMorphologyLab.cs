@@ -7,7 +7,7 @@ namespace GlobalArena.World;
 /// </summary>
 public static class SuefPlanetMorphologyLab
 {
-    public enum Model { CurrentParent, BalancedMultiscale, RiftedMultiscale, ArcBelts }
+    public enum Model { CurrentParent, BalancedMultiscale, RiftedMultiscale, ArcBelts, IslandChains }
 
     private readonly record struct Focus(SphericalPoint3 Center,double Radius,double CosRadius,double Amplitude);
 
@@ -55,6 +55,12 @@ public static class SuefPlanetMorphologyLab
             foci.Add(new(uplift,radius,cos,strength));
             foci.Add(new(subsidence,radius,cos,-strength));
         }
+        // Additional experiment: weak broad shelf relief lets regional
+        // foci and island chains compete with the continental skeleton.
+        // Independent continuous island strength, not a prescribed count
+        // of islands or a per-tile coastline correction.
+        ulong styleState=seed^0x5D24C9179A63F8B1UL;
+        double islandStrength=0.65+0.70*Next(ref styleState);
         for(int band=0;band<4;band++)
         {
             // Independent bands: editing micro relief cannot relocate the
@@ -72,6 +78,13 @@ public static class SuefPlanetMorphologyLab
                 if(band==2)weight*=1.35;
             }
             if(model==Model.ArcBelts&&band==0)weight*=0.8;
+            if(model==Model.IslandChains)
+            {
+                if(band==0){scale*=0.60;weight*=0.35;}
+                if(band==1){count*=2;scale*=0.70;weight*=1.25*islandStrength;}
+                if(band==2){scale*=0.85;weight*=1.55*islandStrength;}
+                if(band==3)weight*=1.15;
+            }
             for(int i=0;i<count;i++)
             {
                 double radius=scale*(band switch {0=>0.48+0.72*Math.Pow(Next(ref state),1.6),
@@ -83,13 +96,14 @@ public static class SuefPlanetMorphologyLab
                 AddPair(Point(ref state),Point(ref state),radius,strength);
             }
         }
-        if(model==Model.ArcBelts)
+        if(model is Model.ArcBelts or Model.IslandChains)
         {
             // A curved chain of local uplifts and a separate identically
             // sized depression chain. Arbitrary spherical orientations,
             // not hard-coded Mediterranean coordinates or fixed islands.
             ulong state=seed^0x57D09A36E521FCB1UL;
             int chains=2+(int)(4*Next(ref state));
+            if(model==Model.IslandChains)chains*=3;
             for(int c=0;c<chains;c++)
             {
                 var positive=Point(ref state);var negative=Point(ref state);
@@ -102,6 +116,7 @@ public static class SuefPlanetMorphologyLab
                     double t=i/(double)(n-1),angle=sweep*t;
                     double radius=0.065+0.09*Next(ref state);
                     double strength=0.25+0.45*Next(ref state);
+                    if(model==Model.IslandChains){radius*=0.8;strength*=islandStrength;}
                     AddPair(AlongArc(positive,colatitude,start+angle),
                         AlongArc(negative,colatitude,other+angle),radius,strength);
                 }

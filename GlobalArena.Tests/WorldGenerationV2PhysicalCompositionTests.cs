@@ -55,6 +55,20 @@ public sealed class WorldGenerationV2PhysicalCompositionTests
     }
 
     [Fact]
+    public void CalibratedThermalResponseAcceptsDeepVolcanicBathymetryWithoutChangingLegacyDomain()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(()=>ExperimentalIceTemperatureComposer.ComputeRaw(0,-1_200_000L,0));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>ExperimentalIceTemperatureComposer.ComputeRaw(0,-1_200_000L,0,true));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>ExperimentalGeographicTemperatureGenerator.ComputeRaw(0,-1_200_000L,true));
+        long oldDepth=ExperimentalIceTemperatureComposer.ComputeRaw(0,-1_000_000L,0,true,0L);
+        long deep=ExperimentalIceTemperatureComposer.ComputeRaw(0,-1_200_000L,0,true,0L);
+        Assert.Equal(606_000L,deep);
+        Assert.True(deep<oldDepth);
+        Assert.Equal(750_000L,ExperimentalGeographicTemperatureGenerator.ComputeRaw(0,-1_200_000L,true,0L));
+        Assert.Equal(-1_000_000L,ExperimentalIceTemperatureComposer.ComputeRaw(1,-20_000_000L,0,true,0L));
+    }
+
+    [Fact]
     public void ExistingGeneratorStillRejectsV2()
     {
         var version = WorldGenerationVersion.ProceduralBiomesV2;
