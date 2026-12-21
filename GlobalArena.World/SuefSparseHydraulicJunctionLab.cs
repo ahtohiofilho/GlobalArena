@@ -13,7 +13,10 @@ public static class SuefSparseHydraulicJunctionLab
     }
     public sealed record Graph(IReadOnlyList<Node> Nodes,IReadOnlyList<Link> Links,
         IReadOnlyList<long> Sources,int ExtraNodes,int ExtraLongitudinalLinks,int SplitCoastalJunctions,
-        int CrossingProfiles,int ElevatedCoastalRoots);
+        int CrossingProfiles,int ElevatedCoastalRoots)
+    {
+        public IReadOnlyDictionary<(StrategicVertexId Vertex,StrategicCellId Cell),int>? CornerNodes {get;init;}
+    }
     public sealed record Transfer(StrategicVertexId Vertex,long UpperFloorSumRaw,long LowerFloorSumRaw,
         long UpperSpillSumRaw,long LowerSpillSumRaw,long FlowRaw);
     public sealed record Result(IReadOnlyList<long> EscapeLevels,IReadOnlyList<Transfer> FreeDropCandidates,
@@ -100,7 +103,8 @@ public static class SuefSparseHydraulicJunctionLab
             }
         }
         return new(Array.AsReadOnly(nodes.ToArray()),Array.AsReadOnly(links.ToArray()),
-            Array.AsReadOnly(sources),extras,parallel,splitCoast,crossing,elevatedRoots);
+            Array.AsReadOnly(sources),extras,parallel,splitCoast,crossing,elevatedRoots)
+        {CornerNodes=new System.Collections.ObjectModel.ReadOnlyDictionary<(StrategicVertexId,StrategicCellId),int>(corner)};
     }
 
     public static Result Solve(Graph graph,long seaLevelRaw)
