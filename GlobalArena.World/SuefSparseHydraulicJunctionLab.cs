@@ -20,7 +20,10 @@ public static class SuefSparseHydraulicJunctionLab
     public sealed record Transfer(StrategicVertexId Vertex,long UpperFloorSumRaw,long LowerFloorSumRaw,
         long UpperSpillSumRaw,long LowerSpillSumRaw,long FlowRaw);
     public sealed record Result(IReadOnlyList<long> EscapeLevels,IReadOnlyList<Transfer> FreeDropCandidates,
-        long InputRaw,long CoastalRaw,int VerticalRoutes,int UpwardSpillRoutes,int ReachedNodes);
+        long InputRaw,long CoastalRaw,int VerticalRoutes,int UpwardSpillRoutes,int ReachedNodes)
+    {
+        public IReadOnlyList<int>? ParentLinks {get;init;}
+    }
 
     public static Graph Build(StrategicTopology topology,SuefPhysicalReliefProjection reference,
         SuefFaultBankRelief relief,long seaLevelRaw,IReadOnlyList<long> fixedTileRunoff)
@@ -165,6 +168,7 @@ public static class SuefSparseHydraulicJunctionLab
         }
         long input=graph.Sources.Sum();
         if(input!=coastal)throw new InvalidOperationException("Expanded graph lost runoff.");
-        return new(Array.AsReadOnly(levels),Array.AsReadOnly(drops.ToArray()),input,coastal,vertical,upward,order.Count);
+        return new(Array.AsReadOnly(levels),Array.AsReadOnly(drops.ToArray()),input,coastal,vertical,upward,order.Count)
+        {ParentLinks=Array.AsReadOnly(parentLink)};
     }
 }
