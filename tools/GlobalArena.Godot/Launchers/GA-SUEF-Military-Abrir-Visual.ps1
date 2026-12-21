@@ -8,7 +8,8 @@ param(
     [ValidateSet("None","Current","HistoricalWithDetail","DiffuseDepressions","DenseMicroRelief","DenseMicroReliefTighterRivers","DenseMicroReliefMountains","DenseMicroReliefHighMountains","DenseMicroReliefMountainRidges","DenseMicroReliefVolcanic","DenseMicroReliefCalibrated","DenseMicroReliefEquilibrium","DenseMicroReliefMatured","DenseMicroReliefEffectiveMoisture","DenseMicroReliefConnectedOcean","DenseMicroReliefSparseRivers")][string]$GeographyComparison = "None",
     [ValidateSet("None","CurrentParent","BalancedMultiscale","RiftedMultiscale","ArcBelts","IslandChains","EllipticalMultiscale")][string]$MorphologyModel = "None",
     [ValidateRange(20,55)][int]$MorphologyLandPercent = 35,
-    [switch]$VariedLand
+    [switch]$VariedLand,
+    [switch]$BroadRegionalMaturity
 )
 $ErrorActionPreference = "Stop"
 if ($MorphologyModel -ne "None") {
@@ -17,8 +18,8 @@ if ($MorphologyModel -ne "None") {
     }
     $ContinuousGeography = $true
     $GeographyComparison = "DenseMicroReliefSparseRivers"
-} elseif ($VariedLand -or $PSBoundParameters.ContainsKey("MorphologyLandPercent")) {
-    throw "Select a morphology model before choosing its land datum."
+} elseif ($VariedLand -or $BroadRegionalMaturity -or $PSBoundParameters.ContainsKey("MorphologyLandPercent")) {
+    throw "Select a morphology model before choosing its land datum or regional maturity."
 }
 $Project = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Scene = "res://Scenes/SuefMilitaryPreview.tscn"
@@ -70,7 +71,8 @@ try {
     if ($MorphologyModel -ne "None") {
         $env:GA_SUEF_MORPHOLOGY_MODEL = $MorphologyModel
         $env:GA_SUEF_MORPHOLOGY_LAND = if ($VariedLand) { "varied" } else { $MorphologyLandPercent.ToString([System.Globalization.CultureInfo]::InvariantCulture) }
-        Write-Host "Read-only worldgen review: model=$MorphologyModel seed=$Seed datum=$env:GA_SUEF_MORPHOLOGY_LAND"
+        $env:GA_SUEF_MORPHOLOGY_MATURITY = if ($BroadRegionalMaturity) { "broad" } else { "off" }
+        Write-Host "Read-only worldgen review: model=$MorphologyModel seed=$Seed datum=$env:GA_SUEF_MORPHOLOGY_LAND maturity=$env:GA_SUEF_MORPHOLOGY_MATURITY"
     }
     $env:GA_SUEF_MILITARY_SEED = $Seed.ToString([System.Globalization.CultureInfo]::InvariantCulture)
     Write-Host "Opening integrated military preview (seed=$Seed continuous=$($ContinuousGeography -or $GeographyComparison -ne 'None') comparison=$GeographyComparison)..."

@@ -83,8 +83,11 @@ public partial class SuefLab
             Execute(AdvanceInteractive);Execute(()=>_player.TryBuyWorker());ToggleGeographyReview();
             if(!_geographyReview||_player.CaptureContinuation().OpeningHash!=before||_state.Turn!=0UL)
                 throw new InvalidOperationException("Morphology review admitted an order or escaped review.");
+            var maturity=System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_MATURITY")??"off";
+            if(!_morphologyReviewLabel.EndsWith("maturity "+maturity)||!_planetReadout.Text.Contains("maturity "+maturity))
+                throw new InvalidOperationException("Maturity comparison label missing.");
             var tag=System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_MODEL")+"-"+
-                System.Environment.GetEnvironmentVariable("GA_SUEF_MILITARY_SEED");
+                System.Environment.GetEnvironmentVariable("GA_SUEF_MILITARY_SEED")+"-"+maturity;
             await Capture("morphology-"+tag+"-atlas");
             Execute(ToggleMap);
             if(_atlas)throw new InvalidOperationException("Morphology tactical view unavailable.");
