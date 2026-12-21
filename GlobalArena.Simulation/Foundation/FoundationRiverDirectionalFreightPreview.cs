@@ -53,14 +53,18 @@ public sealed class FoundationRiverDirectionalFreightPreview
     // rational factors. No new flow threshold or cartographic dependency.
     internal static ulong ProceduralExcess(FoundationRiverThermalReading row, ulong seaReference)
     {
-        long flow = row.Hydraulic.Edge.Flow.FlowRaw;
-        if (flow <= 0 || row.AvailabilityMicro <= 0 || seaReference == 0)
-            throw new ArgumentOutOfRangeException(nameof(row));
-        BigInteger n = (BigInteger)seaReference * FoundationSpillNavigation.NavigationReferenceFlowRaw *
-            FoundationFineRiverThermalNavigation.Scale *
-            (800_000 + (BigInteger)3 * row.Hydraulic.HeadDropSumRaw);
-        BigInteger d = (BigInteger)flow * row.AvailabilityMicro * 800_000;
-        return checked((ulong)((n + d - 1) / d));
+        return ProceduralExcess(row.Hydraulic.Edge.Flow.FlowRaw,row.Hydraulic.HeadDropSumRaw,
+            row.AvailabilityMicro,seaReference);
+    }
+
+    internal static ulong ProceduralExcess(long flow,long head,int availability,ulong seaReference)
+    {
+        if(flow<=0||head<0||availability<=0||seaReference==0)
+            throw new ArgumentOutOfRangeException(nameof(flow));
+        BigInteger n=(BigInteger)seaReference*FoundationSpillNavigation.NavigationReferenceFlowRaw*
+            FoundationFineRiverThermalNavigation.Scale*(800_000+(BigInteger)3*head);
+        BigInteger d=(BigInteger)flow*availability*800_000;
+        return checked((ulong)((n+d-1)/d));
     }
 
     internal static FoundationRiverDirectionalFreightPreview GenerateProceduralResearch(
