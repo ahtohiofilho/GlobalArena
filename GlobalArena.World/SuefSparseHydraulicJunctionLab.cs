@@ -16,6 +16,8 @@ public static class SuefSparseHydraulicJunctionLab
     public sealed record Link(int A,int B,long SillSumRaw,StrategicEdgeId? Edge)
     {
         public bool SeaContact {get;init;}
+        // Null on a genuinely shared longitudinal link; explicit cell on a separate bank path.
+        public StrategicCellId? Bank {get;init;}
         public bool Vertical=>Edge is null&&!SeaContact;
     }
     public sealed record Graph(IReadOnlyList<Node> Nodes,IReadOnlyList<Link> Links,
@@ -91,9 +93,10 @@ public static class SuefSparseHydraulicJunctionLab
             var pa=relief.Bank(e.Id,a);var pb=relief.Bank(e.Id,b);
             long Sill(SuefFaultBankRelief.Profile p)=>checked(2L*Enumerable.Range(0,5).Max(p.At));
             int aa=corner[(u,a)],ab=corner[(v,a)],ba=corner[(u,b)],bb=corner[(v,b)];
-            links.Add(new(aa,ab,Sill(pa),e.Id));
-            if(aa!=ba||ab!=bb||pa!=pb)
-            {links.Add(new(ba,bb,Sill(pb),e.Id));parallel++;}
+            bool separate=aa!=ba||ab!=bb||pa!=pb;
+            links.Add(new(aa,ab,Sill(pa),e.Id){Bank=separate?a:null});
+            if(separate)
+            {links.Add(new(ba,bb,Sill(pb),e.Id){Bank=b});parallel++;}
             // Crossings inside a reach are deliberately not linked yet.
             // Report them as a model limitation, never silently interpolate
             // a transfer to another bank in the middle of the edge.
