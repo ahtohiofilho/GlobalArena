@@ -1,0 +1,11 @@
+# WORLDGEN-15G — Conservative tier water balance
+
+Base #1611 all four workflows green; 17/17 focused tests. Across five matched cases: identical disabled basin membership/outlet/whole-tile witness, identical basin counts and whole-tile counts between the faulted quotient and expanded tiers. No physical vertex basin collisions, repeated outlet edge IDs or vertical basin outlets in these regional samples. A synthetic perched basin verifies a real representational need. This supports continuing a bounded feasibility study, not changing production identities yet.
+
+## Increment
+
+Keep the detached minimax parent links; orient equal-escape tier basins to their selected outlet using the same BFS pattern as the existing basin solver. Replay sources in topological order, reusing SuefLakeEquilibrium.Solve exactly once per basin with residual inflow after upstream losses. No fabricated physical edge IDs. A vertical outlet remains a link with its own tier endpoints. Positive free-drop flow is evaluated after losses and with conservative downstream escape head. Report changes from the lossless arm.
+
+Whole-tile witness area bands use the actual bank profile samples and center heights, but only the previously assigned conservative whole tiles, with a fixed synthetic full-tile loss demand. No partial-tile inundation, climate, coastal correction, actual bank-dependent runoff gradients, finite outlet head or dynamic erosion. The disabled test compares ordinary route identity/direction to the existing solver, not exact flow quantities (the detached source allocation is equal-corner). Synthetic perched basin with partial loss and complete loss exercises vertical discharge and its suppression. Four regional matched cases test conservation and loss-only monotonicity. Report combined build/solve/replay time as a diagnostic, not a benchmark.
+
+Do not replace canonical hydrology or retention. Next gate: evaluate physical ocean contact and bank-specific climate/runoff inputs, then materialized channel/drop geometry before logistics. The sparse graph itself remains inexpensive in count, but the downstream compatibility scope remains the main ROI risk. Recovery checkpoint branches unchanged, no merge.
