@@ -11,8 +11,9 @@ public sealed class SuefLandCoverTests
         Assert.Equal(0f,SuefHighlandPresentation.TintWeight(null));
         Assert.Equal(0f,SuefHighlandPresentation.TintWeight(long.MinValue));
         Assert.Equal(0f,SuefHighlandPresentation.TintWeight(500_000));
-        Assert.Equal(0.35f,SuefHighlandPresentation.TintWeight(900_000),5);
-        Assert.Equal(0.70f,SuefHighlandPresentation.TintWeight(1_300_000),5);
+        Assert.Equal(0.35f,SuefHighlandPresentation.TintWeight(1_150_000),5);
+        Assert.InRange(SuefHighlandPresentation.TintWeight(900_000),0.15f,0.17f);
+        Assert.Equal(0.70f,SuefHighlandPresentation.TintWeight(1_800_000),5);
         Assert.Equal(0.70f,SuefHighlandPresentation.TintWeight(long.MaxValue),5);
         float previous=0f;
         for(long h=0;h<=2_000_000;h+=1000)
@@ -135,6 +136,7 @@ public sealed class SuefLandCoverTests
         var oldBands=new int[4];
         var moistureHistogram=new int[20];
         var elevationHistogram=new int[4];
+        var previousElevationHistogram=new int[4];
         var elevationByBand=new int[4,4];
         long highest=0;
         foreach(var tile in surface.Source.World.Tiles)
@@ -149,6 +151,10 @@ public sealed class SuefLandCoverTests
             float weight=SuefHighlandPresentation.TintWeight(elevation);
             int altitudeBand=weight==0f?0:weight<0.35f?1:weight<0.60f?2:3;
             elevationHistogram[altitudeBand]++;
+            float t=Math.Clamp((elevation-500_000L)/800_000f,0f,1f);
+            float oldWeight=0.70f*t*t*(3f-2f*t);
+            previousElevationHistogram[oldWeight==0f?0:oldWeight<0.35f?1:oldWeight<0.60f?2:3]++;
+            Assert.True(weight<=oldWeight+1e-6f);
             elevationByBand[(int)cover.VisualBand,altitudeBand]++;
             long reference=cover.AgriculturalReferenceMicro;
             int initial=reference>=850_000L?2:cover.MoistureRaw>650_000L?3:reference<=250_000L?0:1;
@@ -162,7 +168,7 @@ public sealed class SuefLandCoverTests
         Assert.True(elevationHistogram.Skip(1).Sum()>0);
         for(int b=0;b<4;b++)
             Assert.Equal(bands[b],Enumerable.Range(0,4).Sum(i=>elevationByBand[b,i]));
-        Console.WriteLine($"GA_HIGHLAND_TINT seed={seed} max_snowfree_raw={highest} unchanged_light_medium_strong={string.Join(",",elevationHistogram)}");
+        Console.WriteLine($"GA_HIGHLAND_TINT seed={seed} max_snowfree_raw={highest} old={string.Join(",",previousElevationHistogram)} unchanged_light_medium_strong={string.Join(",",elevationHistogram)}");
         Assert.Equal(bands.Sum(),oldBands.Sum());
         Assert.Equal(bands.Sum(),moistureHistogram.Sum());
         Assert.Equal(bands.Sum(),initialBands.Sum());
