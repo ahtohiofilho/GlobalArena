@@ -26,14 +26,18 @@ public static class SuefSparseHydraulicJunctionLab
     }
 
     public static Graph Build(StrategicTopology topology,SuefPhysicalReliefProjection reference,
-        SuefFaultBankRelief relief,long seaLevelRaw,IReadOnlyList<long> fixedTileRunoff)
+        SuefFaultBankRelief relief,long seaLevelRaw,IReadOnlyList<long> fixedTileRunoff,
+        IReadOnlySet<StrategicCellId>? oceanTiles=null,bool gradientRunoff=false)
     {
         ArgumentNullException.ThrowIfNull(topology);ArgumentNullException.ThrowIfNull(reference);
         ArgumentNullException.ThrowIfNull(relief);ArgumentNullException.ThrowIfNull(fixedTileRunoff);
         if(reference.Tiles.Count!=topology.Cells.Count||fixedTileRunoff.Count!=topology.Cells.Count)
             throw new ArgumentException("Require matching reference and supply.");
         int I(ulong id)=>checked((int)id-1);
-        bool Land(StrategicCellId id)=>reference.Tiles[I(id.Value)].CenterRaw>seaLevelRaw;
+        if(oceanTiles is not null&&(oceanTiles.Count==0||oceanTiles.Count>=topology.Cells.Count||
+            oceanTiles.Any(id=>id.Value==0||id.Value>(ulong)topology.Cells.Count)))
+            throw new ArgumentException("Require a valid mixed connected-ocean mask.");
+        bool Land(StrategicCellId id)=>oceanTiles is null?reference.Tiles[I(id.Value)].CenterRaw>seaLevelRaw:!oceanTiles.Contains(id);
         long sea=checked(2L*seaLevelRaw);
         var nodes=new List<Node>();var links=new List<Link>();
         var corner=new Dictionary<(StrategicVertexId,StrategicCellId),int>();
@@ -98,12 +102,38 @@ public static class SuefSparseHydraulicJunctionLab
             // Identical deterministic equal-corner supply in both arms,
             // assigned to the incident cell's own physical corner tier.
             var vertices=c.IncidentVertexIds.OrderBy(v=>v.Value).ToArray();
-            long q=water/vertices.Length,r=water%vertices.Length;
-            for(int j=0;j<vertices.Length;j++)
+            var ids=vertices.Select(v=>corner[(v,c.Id)]).ToArray();
+            if(!gradientRunoff)
             {
-                int n=corner[(vertices[j],c.Id)];
-                sources[n]=checked(sources[n]+q+(j<r?1L:0L));
+                long q=water/vertices.Length,r=water%vertices.Length;
+                for(int j=0;j<ids.Length;j++)sources[ids[j]]=checked(sources[ids[j]]+q+(j<r?1L:0L));
+                continue;
             }
+            // Same positive-drop / least-rise rule and largest-remainder
+            // rounding as FoundationLocalRunoffAllocation. Each tile uses
+            // its own physical bank heights, not a collapsed shared corner.
+            var heights=ids.Select(n=>nodes[n].FloorSumRaw/2).ToArray();
+            var weights=heights.Select(h=>Math.Max(0L,checked(relief.Center(c.Id)-h))).ToArray();
+            long total=weights.Sum();
+            if(total==0)
+            {
+                long minimum=heights.Min();
+                for(int j=0;j<weights.Length;j++)weights[j]=heights[j]==minimum?1L:0L;
+                total=weights.Sum();
+            }
+            var remainders=new (int Index,long Remainder)[ids.Length];
+            long distributed=0;
+            for(int j=0;j<ids.Length;j++)
+            {
+                Int128 numerator=(Int128)water*weights[j];
+                long q=checked((long)(numerator/total));
+                sources[ids[j]]=checked(sources[ids[j]]+q);
+                distributed=checked(distributed+q);
+                remainders[j]=(j,checked((long)(numerator%total)));
+            }
+            foreach(var row in remainders.OrderByDescending(r=>r.Remainder).ThenBy(r=>vertices[r.Index].Value)
+                .Take(checked((int)(water-distributed))))
+                sources[ids[row.Index]]=checked(sources[ids[row.Index]]+1);
         }
         return new(Array.AsReadOnly(nodes.ToArray()),Array.AsReadOnly(links.ToArray()),
             Array.AsReadOnly(sources),extras,parallel,splitCoast,crossing,elevatedRoots)
