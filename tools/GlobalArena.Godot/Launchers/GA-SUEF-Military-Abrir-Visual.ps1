@@ -9,7 +9,8 @@ param(
     [ValidateSet("None","CurrentParent","BalancedMultiscale","RiftedMultiscale","ArcBelts","IslandChains","EllipticalMultiscale")][string]$MorphologyModel = "None",
     [ValidateRange(20,55)][int]$MorphologyLandPercent = 35,
     [switch]$VariedLand,
-    [switch]$BroadRegionalMaturity
+    [switch]$BroadRegionalMaturity,
+    [switch]$FaultReview
 )
 $ErrorActionPreference = "Stop"
 if ($MorphologyModel -ne "None") {
@@ -18,7 +19,7 @@ if ($MorphologyModel -ne "None") {
     }
     $ContinuousGeography = $true
     $GeographyComparison = "DenseMicroReliefSparseRivers"
-} elseif ($VariedLand -or $BroadRegionalMaturity -or $PSBoundParameters.ContainsKey("MorphologyLandPercent")) {
+} elseif ($VariedLand -or $BroadRegionalMaturity -or $FaultReview -or $PSBoundParameters.ContainsKey("MorphologyLandPercent")) {
     throw "Select a morphology model before choosing its land datum or regional maturity."
 }
 $Project = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -69,6 +70,7 @@ try {
     if ($GeographyComparison -ne "None") { $env:GA_SUEF_GEOGRAPHY_COMPARISON = $GeographyComparison }
     if ($DifferentiatedCargo) { $env:GA_SUEF_DIFFERENTIATED_CARGO = "1" }
     if ($MorphologyModel -ne "None") {
+        if ($FaultReview) { $env:GA_SUEF_MORPHOLOGY_FAULTS = "1" }
         $env:GA_SUEF_MORPHOLOGY_MODEL = $MorphologyModel
         $env:GA_SUEF_MORPHOLOGY_LAND = if ($VariedLand) { "varied" } else { $MorphologyLandPercent.ToString([System.Globalization.CultureInfo]::InvariantCulture) }
         $env:GA_SUEF_MORPHOLOGY_MATURITY = if ($BroadRegionalMaturity) { "broad" } else { "off" }
@@ -87,6 +89,7 @@ try {
         Write-Host "Select your worker tile, advance until you have cash, then Military: Infantry / 0.5 / Queue factory funding + work."
         Write-Host "End Turn; continue unfinished factory if needed. Queue unit purchase, End Turn, arm movement and right-click known land."
     } else {
+        if ($FaultReview) { Write-Host "F6 compares faults on/off at the same focus; F10/F11 donor hydrology disabled." }
         Write-Host "Full strategic review opens automatically. M: tactical / strategic. F8 cannot exit read-only review. Close the window before testing the next model."
     }
     Write-Host "Close the window before removing this worktree. In-memory session only; no automatic turns or saves."

@@ -170,7 +170,12 @@ public partial class SuefLab : Control
                     ToggleGeographyReview();
                     Execute(ToggleMap);
                     GD.Print($"GA_SUEF_MORPHOLOGY_READY model={model} seed={seed} target={land} maturity={maturity} hash={prepared.PhysicalIdentity.Sha256Hex} tiles={DisplayMap.Tiles.Count} kernel_and_shell_ms={startupClock.ElapsedMilliseconds}");
-                    if(_morphologyVisualSmoke)Callable.From(RunMorphologyVisualSmoke).CallDeferred();
+                    if(System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_FAULTS")=="1")
+                    {
+                        PrepareFaultReview(prepared,config.Rules);
+                        if(_morphologyVisualSmoke)Callable.From(RunFaultReviewSmoke).CallDeferred();
+                    }
+                    else if(_morphologyVisualSmoke)Callable.From(RunMorphologyVisualSmoke).CallDeferred();
                     return;
                 }
                 if(_morphologyVisualSmoke)throw new InvalidOperationException("Morphology smoke requires explicit model.");
@@ -2190,7 +2195,7 @@ public partial class SuefLab : Control
         var rivers=_geographyReview&&!_atlas?ReviewIndex(DisplayMap).RiversFor(view.Vertices):DisplayMap.Rivers;
         if(_geographyReview)
         {
-            var segments=RiverLines(rivers,view);
+            var segments=ReliefActive&&DisplayMap.FaultReview is not null?_playerRelief!.FaultRiverLines:RiverLines(rivers,view);
             if(segments.Length>0)_canvas.DrawMultiline(segments,new Color("#53c5ef"),2.5f,true);
         }
         else foreach(var river in rivers)
@@ -2198,6 +2203,7 @@ public partial class SuefLab : Control
                 _canvas.DrawLine(from,to,new Color("#53c5ef"),2.5f,true);
         foreach(var region in view.Regions)
             _canvas.DrawPolyline(region.Append(region[0]).ToArray(),GaGraphiteTokens.SecondaryText,1f,true);
+        if(DisplayMap.FaultReview is not null)return; // no donor session assets on candidate geography
         var byTile=view.Tiles.ToDictionary(t=>t.Tile.State.Tile);
         DrawTradeRoutes(view,byTile);
         if(!_atlas) DrawInfrastructure(view,byTile);
@@ -2509,7 +2515,8 @@ public partial class SuefLab : Control
     public override void _UnhandledKeyInput(InputEvent @event)
     {
         if(_player is null || (MilitaryPreview&&_militaryDialog?.Visible==true) || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (HasSaveControls && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || (ElectricalPreview && _electricalDialog.Visible) || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
-        if(key.Keycode==Key.F10 && MilitaryPreview && _geographyReview) OpenHydrologyAudit();
+        if(key.Keycode==Key.F6 && _faultReviewOn is not null) ToggleFaultReview();
+        else if(key.Keycode==Key.F10 && MilitaryPreview && _geographyReview) OpenHydrologyAudit();
         else if(key.Keycode==Key.F11 && MilitaryPreview && _geographyReview) ToggleLakeExpansion();
         else if(key.Keycode==Key.F9 && MilitaryPreview) TogglePerformanceProbe();
         else if(key.Keycode==Key.F8 && MilitaryPreview) ToggleGeographyReview();

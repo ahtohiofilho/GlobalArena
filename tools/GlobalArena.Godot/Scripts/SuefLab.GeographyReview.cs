@@ -12,7 +12,8 @@ public partial class SuefLab
     private PhysicalTacticalTileId? _reviewHydroTile;
     private SuefPlayerMap? _reviewMap;
     private SuefPlayerMap DisplayMap=>_geographyReview?
-        (_reviewMap??=_player.ReviewGeography(RiverCutoff,_map)):_map;
+        (_faultReviewOn is not null?(_showFaultReview?_faultReviewOn:_faultReviewOff!):
+            (_reviewMap??=_player.ReviewGeography(RiverCutoff,_map))):_map;
     private Color DisplayTileColor(SuefMapTile tile)
     {
         var state=tile.State;
@@ -25,7 +26,8 @@ public partial class SuefLab
     {
         if(_morphologyReviewOnly&&_geographyReview)
         {
-            _planetReadout.Text=_morphologyReviewLabel.Replace(" | ","\n")+$"\nFULL REVIEW | {DisplayMap.Tiles.Count} tiles";
+            _planetReadout.Text=_morphologyReviewLabel.Replace(" | ","\n")+$"\nFULL REVIEW | {DisplayMap.Tiles.Count} tiles"+
+                (_faultReviewOn is null?"":$"\nFAULTS {(_showFaultReview?"ON":"OFF")} (F6)");
             _planetReadout.TooltipText="Experimental morphology; no accepted orders or saves. M changes scale.";
             return;
         }

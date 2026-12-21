@@ -13,7 +13,7 @@ public partial class SuefLab
     {
         if(_lakeReviewButton is not null)
         {
-            _lakeReviewButton.Visible=_geographyReview;
+            _lakeReviewButton.Visible=_geographyReview&&_faultReviewOn is null;
             _lakeReviewButton.Disabled=!_reviewHydroTile.HasValue;
         }
         if(_lakeOverlayButton is not null)
@@ -28,6 +28,7 @@ public partial class SuefLab
 
     private void ToggleLakeExpansion()
     {
+        if(_faultReviewOn is not null){_status.Text="Fault review: donor lake expansion disabled.";return;}
         if(_reviewExpansion is null){_status.Text="Select a lake and press F10 first.";return;}
         _showReviewExpansion=!_showReviewExpansion;
         _status.Text=_showReviewExpansion?"EXPERIMENTAL LAKE FOOTPRINT — not applied | F11 original map":
@@ -57,6 +58,7 @@ public partial class SuefLab
 
     private void OpenHydrologyAuditCore()
     {
+        if(_faultReviewOn is not null){_status.Text="Fault review: donor hydrology inspector disabled.";return;}
         if(!_geographyReview||_reviewHydroTile is not { } tile)
         {
             _status.Text="In full geography review (F8), click a lake first.";
