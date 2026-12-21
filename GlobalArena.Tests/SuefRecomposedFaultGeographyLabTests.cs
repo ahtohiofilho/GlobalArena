@@ -332,15 +332,15 @@ public sealed class SuefRecomposedFaultGeographyLabTests
                 Assert.Contains(topology.Cells[I(id)].AdjacentCellIds,n=>on.SurfaceAt(n)==FoundationFineSurfaceKind.Land);
                 Assert.Contains(id,prepared.Boards[w.CellId]);
                 var q=onConsumers.Production[I(id)];
-                ulong expected=w.Occupation switch
+                ulong founderOutput=w.Occupation switch
                 {
                     PhysicalWorkerOccupation.Agriculture=>q.Crops[Array.FindIndex(CropCatalog.All.ToArray(),c=>(uint)c.Id+2U==w.Commodity.Value)],
                     PhysicalWorkerOccupation.Forestry=>q.Wood,
                     PhysicalWorkerOccupation.Mining=>q.Stone,
                     _=>throw new InvalidOperationException("Unsupported founder occupation.")
                 };
-                Assert.Equal(expected,w.OutputMicroPerTurn);
-                Assert.True(expected>0&&expected>=minimum);
+                Assert.Equal(founderOutput,w.OutputMicroPerTurn);
+                Assert.True(founderOutput>0&&founderOutput>=minimum);
                 if(foodOnly)Assert.Equal(PhysicalWorkerOccupation.Agriculture,w.Occupation);
             }
             var repeated=SuefNewGame.PlaceFaultFounders(onConsumers,config.Roster,foodOnly,minimum);
