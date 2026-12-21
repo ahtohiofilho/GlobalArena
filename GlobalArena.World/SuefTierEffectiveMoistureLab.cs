@@ -13,7 +13,7 @@ public static class SuefTierEffectiveMoistureLab
     {
         var graph=geography.Graph;
         int I(StrategicCellId id)=>checked((int)id.Value-1);
-        var retained=retention.Retained.ToDictionary(r=>r.Cell,r=>r.Terrain);
+        var retained=retention.Retained.Where(r=>r.Terrain!=r.OriginalTerrain).ToDictionary(r=>r.Cell,r=>r.Terrain);
         bool Land(StrategicCellId id)=>!geography.Ocean.Contains(id)&&
             (!retained.TryGetValue(id,out var terrain)||!SuefRetentionTopologyAudit.IsLake(terrain));
         var flow=new long[topology.Cells.Count];var influence=new long[flow.Length];
