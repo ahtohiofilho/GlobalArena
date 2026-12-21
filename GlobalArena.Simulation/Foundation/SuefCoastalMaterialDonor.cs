@@ -8,6 +8,12 @@ internal static class SuefCoastalMaterialDonor
 {
     internal readonly record struct Candidate(StrategicCellId Cell,SuefTerrainKind Terrain,SuefLandCoverReading? Cover);
 
+    // The direct neighbor of this radial fan sector wins, even if its
+    // material is a minority around the water tile. An aquatic neighbor
+    // cannot donate its own inherited tint (no recursive propagation).
+    internal static StrategicCellId? SelectSector(Candidate across,StrategicCellId? predominant)
+        =>SuefTerrainClassifier.Surface(across.Terrain)==FoundationFineSurfaceKind.Land?across.Cell:predominant;
+
     internal static StrategicCellId? Select(IEnumerable<Candidate> adjacent,bool environmental)
     {
         // Vote by the existing visual band, not exact continuous color.

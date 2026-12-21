@@ -33,6 +33,26 @@ public sealed class SuefCoastalMaterialDonorTests
         Assert.Equal(new StrategicCellId(2),SuefCoastalMaterialDonor.Select(rows.TakeLast(2),true));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EachLandFacingSectorInheritsItsOwnNeighborEvenInMinority(bool environmental)
+    {
+        var desert=Land(1,SuefTerrainKind.AridPlain,100_000);
+        var fieldsA=Land(5,SuefTerrainKind.GrasslandPlain,650_000);
+        var fieldsB=Land(7,SuefTerrainKind.GrasslandPlain,660_000);
+        var sea=Land(2,SuefTerrainKind.OpenWater,650_000);
+        var ice=Land(3,SuefTerrainKind.FrozenWater,650_000);
+        var majority=SuefCoastalMaterialDonor.Select(new[]{desert,fieldsA,fieldsB,sea,ice},environmental);
+        Assert.Equal(fieldsA.Cell,majority);
+        Assert.Equal(desert.Cell,SuefCoastalMaterialDonor.SelectSector(desert,majority));
+        Assert.Equal(fieldsA.Cell,SuefCoastalMaterialDonor.SelectSector(fieldsA,majority));
+        Assert.Equal(fieldsB.Cell,SuefCoastalMaterialDonor.SelectSector(fieldsB,majority));
+        Assert.Equal(majority,SuefCoastalMaterialDonor.SelectSector(sea,majority));
+        Assert.Equal(majority,SuefCoastalMaterialDonor.SelectSector(ice,majority));
+        Assert.Null(SuefCoastalMaterialDonor.SelectSector(sea,null));
+    }
+
     [Fact]
     public void NoLandNeighborReturnsNoDonor()
     {

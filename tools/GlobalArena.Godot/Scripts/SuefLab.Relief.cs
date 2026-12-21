@@ -366,17 +366,18 @@ public partial class SuefLab
                     var cid=t.Tile.FineStrategicCellId;
                     var bedTop=Position(row.Center,(fault.Relief.Center(cid)-fault.Geography.SeaLevelRaw)/1_000_000f);
                     var groundTint=tint;
+                    StrategicCellId? predominant=null;
                     if(water)
                     {
                         // Same one-hop neighbors regardless of camera/zoom.
                         // Only the bed material is inherited, not land cover
                         // data, trees, terrain class or economic functions.
                         var adjacent=fault.Topology.Cells[checked((int)cid.Value-1)].AdjacentCellIds;
-                        var donor=SuefCoastalMaterialDonor.Select(adjacent.Select(id=>{
+                        predominant=SuefCoastalMaterialDonor.Select(adjacent.Select(id=>{
                             var land=_faultMaterialTiles![id];
                             return new SuefCoastalMaterialDonor.Candidate(id,land.State.Terrain,land.LandCover);
                         }),EnvironmentalPalette);
-                        if(donor is { } id)groundTint=ReliefTileColor(_faultMaterialTiles![id]);
+                        if(predominant is { } id)groundTint=ReliefTileColor(_faultMaterialTiles![id]);
                         else
                         {
                             // An isolated exposed shoal has no adjacent land
@@ -394,6 +395,19 @@ public partial class SuefLab
                         var e=fault.Topology.Edges[checked((int)eid.Value-1)];
                         var u=e.IncidentVertexIds[0];var v=e.IncidentVertexIds[1];
                         var p=fault.Relief.Bank(eid,cid);
+                        var sectorTint=groundTint;
+                        if(water)
+                        {
+                            // The existing fan sector spans precisely this
+                            // edge. Copy its actual land neighbor, or use
+                            // the tile-level majority/climate fallback.
+                            var across=e.IncidentCellIds[0]==cid?e.IncidentCellIds[1]:e.IncidentCellIds[0];
+                            var neighbor=_faultMaterialTiles![across];
+                            var donor=SuefCoastalMaterialDonor.SelectSector(
+                                new(across,neighbor.State.Terrain,neighbor.LandCover),predominant);
+                            if(donor is { } id&&donor!=predominant)
+                                sectorTint=ReliefTileColor(_faultMaterialTiles![id]);
+                        }
                         float Level(double h)=>(float)((h-fault.Geography.SeaLevelRaw)/1_000_000d);
                         Vector3 Point(double f,double h)=>Position(flat.Vertices[u].Lerp(flat.Vertices[v],(float)f),Level(h));
                         Vector3 Tex(double f)=>textureVertices[u].Lerp(textureVertices[v],(float)f);
@@ -411,7 +425,7 @@ public partial class SuefLab
                         {
                             var a=Point(fs[j],H(fs[j]));var b=Point(fs[j+1],H(fs[j+1]));
                             var ta=Tex(fs[j]);var tb=Tex(fs[j+1]);
-                            Triangle(bedTop,a,b,groundTint,groundTint,groundTint,textureTop,ta,tb,false);
+                            Triangle(bedTop,a,b,sectorTint,sectorTint,sectorTint,textureTop,ta,tb,false);
                             if(water)
                             {
                                 // Clip the actual displayed fan at the solved water
