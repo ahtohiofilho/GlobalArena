@@ -9,7 +9,8 @@ public static class SuefSparseHydraulicJunctionLab
     public sealed record Node(int Index,StrategicVertexId Vertex,long FloorSumRaw,bool Coast);
     public sealed record Link(int A,int B,long SillSumRaw,StrategicEdgeId? Edge)
     {
-        public bool Vertical=>Edge is null;
+        public bool SeaContact {get;init;}
+        public bool Vertical=>Edge is null&&!SeaContact;
     }
     public sealed record Graph(IReadOnlyList<Node> Nodes,IReadOnlyList<Link> Links,
         IReadOnlyList<long> Sources,int ExtraNodes,int ExtraLongitudinalLinks,int SplitCoastalJunctions,

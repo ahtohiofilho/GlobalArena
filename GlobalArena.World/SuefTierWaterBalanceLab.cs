@@ -47,7 +47,8 @@ public static class SuefTierWaterBalanceLab
                 owner[i]=b.Id;
             }
             if(owner[b.OutletFrom]!=b.Id||Other(b.OutletLink,b.OutletFrom)!=b.OutletTo||
-                levels[b.OutletTo]>=b.LevelSumRaw||graph.Links[b.OutletLink].SillSumRaw>b.LevelSumRaw)
+                (levels[b.OutletTo]>b.LevelSumRaw||levels[b.OutletTo]==b.LevelSumRaw&&!graph.Nodes[b.OutletTo].Coast)||
+                graph.Links[b.OutletLink].SillSumRaw>b.LevelSumRaw)
                 throw new InvalidOperationException("Invalid tier basin outlet.");
             outlets.Add(b.OutletFrom,b);
             parent[b.OutletFrom]=b.OutletLink;
@@ -117,6 +118,14 @@ public static class SuefTierWaterBalanceLab
         IReadOnlyDictionary<int,IReadOnlyList<StrategicCellId>> tiles,long fullLossRaw)
     {
         if(fullLossRaw<0)throw new ArgumentOutOfRangeException(nameof(fullLossRaw));
+        return WholeTileBands(topology,relief,tiles,_=>fullLossRaw);
+    }
+
+    public static IReadOnlyDictionary<int,IReadOnlyList<SuefLakeAreaBand>> WholeTileBands(
+        StrategicTopology topology,SuefFaultBankRelief relief,
+        IReadOnlyDictionary<int,IReadOnlyList<StrategicCellId>> tiles,Func<StrategicCellId,long> lossAt)
+    {
+        ArgumentNullException.ThrowIfNull(lossAt);
         var assigned=new HashSet<StrategicCellId>();
         var result=new Dictionary<int,IReadOnlyList<SuefLakeAreaBand>>();
         foreach(var pair in tiles)
@@ -132,7 +141,9 @@ public static class SuefTierWaterBalanceLab
                     for(int j=0;j<5;j++){lo=Math.Min(lo,p.At(j));hi=Math.Max(hi,p.At(j));}
                 }
                 long floor=checked(2*lo),full=Math.Max(checked(floor+1),checked(2*hi));
-                rows.Add(new(floor,full,1_000_000L,fullLossRaw));
+                long loss=lossAt(id);
+                if(loss<0)throw new ArgumentOutOfRangeException(nameof(lossAt));
+                rows.Add(new(floor,full,1_000_000L,loss));
             }
             result.Add(pair.Key,Array.AsReadOnly(rows.ToArray()));
         }
