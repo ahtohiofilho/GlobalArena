@@ -1,4 +1,6 @@
 using GlobalArena.Simulation.Foundation;
+using GlobalArena.Foundation.Agriculture;
+using GlobalArena.Runtime;
 using GlobalArena.World;
 
 namespace GlobalArena.Tests;
@@ -126,6 +128,43 @@ public sealed class SuefRecomposedFaultGeographyLabTests
         int flowDelta=oldRivers.Rivers.Count(r=>nativeRivers.TryGetValue(r.Edge!.Value,out long q)&&q!=r.Flow.Raw);
         Console.WriteLine(FormattableString.Invariant(
             $"GA_TIER_RIVERS seed={seed} model={model} native={nativeRivers.Count} disabled={oldIds.Count} disabled_mask_delta={nativeDelta} disabled_flow_delta={flowDelta} fault={newIds.Count} fault_links={newRivers.Rivers.Count} fault_split={newIds.Count(split.Contains)} parallel_edges={newRivers.ParallelPhysicalEdges} vertical_witnesses={newRivers.VerticalWitnesses.Count} connected_lakes={newRivers.ConnectedLakes} same_lake_returns={newRivers.SameLakeReturns}"));
+        var oldSoil=SuefTierEffectiveMoistureLab.Read(topology,plain,control,oldRetention);
+        var newSoil=SuefTierEffectiveMoistureLab.Read(topology,faulted,shifted,newRetention);
+        var refs=config.Rules.Production;
+        var oldOutput=SuefTierPrimaryProductionLab.Read(control,oldSoil,refs);
+        var newOutput=SuefTierPrimaryProductionLab.Read(shifted,newSoil,refs);
+        var crops=CropCatalog.All.ToDictionary(c=>c.Id,c=>new CommodityId((uint)c.Id+2U));
+        var wood=new CommodityId(1U);var stone=new CommodityId(2U);
+        var nativeProduction=new SuefPrimaryProduction(prepared,refs,crops,wood,stone);
+        int moistureDelta=0,terrainDelta=0,cropDelta=0,woodDelta=0,stoneDelta=0,changedMoisture=0,changedCrop=0,changedWood=0,changedStone=0;
+        for(int i=0;i<world.Tiles.Count;i++)
+        {
+            var id=world.Tiles[i].Id;var s=oldSoil[i];var t=newSoil[i];
+            Assert.Equal(field.Tiles[i].ReliefRaw,s.LocalReliefRaw);
+            Assert.InRange(s.EffectiveMoistureRaw,control.Tiles[i].MoistureRaw,1_000_000L);
+            Assert.InRange(t.EffectiveMoistureRaw,shifted.Tiles[i].MoistureRaw,1_000_000L);
+            if(s.EffectiveMoistureRaw!=surface.EffectiveMoistureAt(s.Cell))moistureDelta++;
+            if(s.Terrain!=surface.TerrainAt(s.Cell))terrainDelta++;
+            if(t.EffectiveMoistureRaw!=s.EffectiveMoistureRaw)changedMoisture++;
+            for(int j=0;j<CropCatalog.Count;j++)
+            {
+                if(oldOutput[i].Crops[j]!=nativeProduction.Quote(id,PhysicalWorkerOccupation.Agriculture,crops[CropCatalog.All[j].Id]).WholeTurnOutput)cropDelta++;
+                if(oldOutput[i].Crops[j]!=newOutput[i].Crops[j])changedCrop++;
+            }
+            if(oldOutput[i].Wood!=nativeProduction.Quote(id,PhysicalWorkerOccupation.Forestry,wood).WholeTurnOutput)woodDelta++;
+            if(oldOutput[i].Stone!=nativeProduction.Quote(id,PhysicalWorkerOccupation.Mining,stone).WholeTurnOutput)stoneDelta++;
+            if(oldOutput[i].Wood!=newOutput[i].Wood)changedWood++;
+            if(oldOutput[i].Stone!=newOutput[i].Stone)changedStone++;
+            if(SuefTerrainClassifier.Surface(t.Terrain)!=FoundationFineSurfaceKind.Land)
+            {
+                Assert.All(newOutput[i].Crops,q=>Assert.Equal(0UL,q));
+                Assert.Equal(0UL,newOutput[i].Wood);Assert.Equal(0UL,newOutput[i].Stone);
+            }
+        }
+        foreach(var link in shifted.Graph.Links.Where(l=>l.Edge.HasValue&&split.Contains(l.Edge.Value)))
+            Assert.True(link.Bank.HasValue);
+        Console.WriteLine(FormattableString.Invariant(
+            $"GA_TIER_PRODUCTION seed={seed} model={model} disabled_moisture_delta={moistureDelta} disabled_terrain_delta={terrainDelta} disabled_crop_delta={cropDelta} disabled_wood_delta={woodDelta} disabled_stone_delta={stoneDelta} changed_moisture={changedMoisture} changed_crop_quotes={changedCrop} changed_wood={changedWood} changed_stone={changedStone}"));
         SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
     }
 }

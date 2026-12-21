@@ -74,7 +74,7 @@ public static class SuefTierRiverMaterializationLab
             {
                 var e=topology.Edges[I(eid.Value)];
                 var u=e.IncidentVertexIds[0];var v=e.IncidentVertexIds[1];
-                foreach(var c in e.IncidentCellIds.Where(lakes.ContainsKey))
+                foreach(var c in e.IncidentCellIds.Where(c=>lakes.ContainsKey(c)&&(!link.Bank.HasValue||link.Bank.Value==c)))
                 {
                     int a=corners[(u,c)],b=corners[(v,c)];
                     if((link.A==a&&link.B==b)||(link.A==b&&link.B==a))waterBanks++;
