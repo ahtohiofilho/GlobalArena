@@ -11,7 +11,7 @@ public static class SuefTierBasinContractLab
         int VerticalOutlets,int RepeatedPhysicalOutletEdges);
 
     public static Audit Read(SuefSparseHydraulicJunctionLab.Graph graph,
-        SuefSparseHydraulicJunctionLab.Result solution,long seaLevelRaw)
+        SuefSparseHydraulicJunctionLab.Result solution,long seaLevelRaw,IReadOnlySet<int>? belowDatumLandCorners=null)
     {
         ArgumentNullException.ThrowIfNull(graph);ArgumentNullException.ThrowIfNull(solution);
         int n=graph.Nodes.Count;
@@ -38,11 +38,13 @@ public static class SuefTierBasinContractLab
                     if(!visited[to]&&!graph.Nodes[to].Coast&&level[to]==spill&&graph.Links[link].SillSumRaw<=spill)
                     {visited[to]=true;pending.Enqueue(to);}
             }
-            // Same fixed center-based land mask as 15E, no connected-ocean
-            // below-datum retention extension in this comparison.
-            if(spill<=sea||!members.Any(i=>graph.Nodes[i].FloorSumRaw<spill))continue;
+            // Preserve the existing connected-ocean exception: a land
+            // depression below sea datum can retain water at sea level.
+            bool atSea=spill<=sea;
+            if((atSea&&(belowDatumLandCorners is null||!members.Any(belowDatumLandCorners.Contains)))||
+                !members.Any(i=>graph.Nodes[i].FloorSumRaw<spill))continue;
             var exits=members.SelectMany(from=>adjacent[from]
-                .Where(l=>level[l.To]<spill&&graph.Links[l.Link].SillSumRaw<=spill)
+                .Where(l=>(level[l.To]<spill||atSea&&graph.Nodes[l.To].Coast&&level[l.To]==spill)&&graph.Links[l.Link].SillSumRaw<=spill)
                 .Select(l=>(From:from,l.To,l.Link)))
                 .OrderBy(l=>graph.Links[l.Link].SillSumRaw).ThenBy(l=>level[l.To])
                 .ThenBy(l=>graph.Links[l.Link].Edge?.Value??0UL).ThenBy(l=>l.From).ThenBy(l=>l.Link).ToArray();
@@ -63,7 +65,8 @@ public static class SuefTierBasinContractLab
     // Fixed reference centers keep this a matched compatibility witness.
     public static IReadOnlyDictionary<int,IReadOnlyList<StrategicCellId>> WholeTileWitnesses(
         StrategicTopology topology,SuefPhysicalReliefProjection reference,
-        SuefSparseHydraulicJunctionLab.Graph graph,Audit audit,long seaLevelRaw)
+        SuefSparseHydraulicJunctionLab.Graph graph,Audit audit,long seaLevelRaw,
+        IReadOnlySet<StrategicCellId>? oceanTiles=null,SuefFaultBankRelief? relief=null)
     {
         var corners=graph.CornerNodes??throw new ArgumentException("Require incident corner mapping.");
         if(reference.Tiles.Count!=topology.Cells.Count)throw new ArgumentException("Require matching reference.");
@@ -74,8 +77,8 @@ public static class SuefTierBasinContractLab
         var result=audit.Basins.ToDictionary(b=>b.Id,_=>new List<StrategicCellId>());
         foreach(var cell in topology.Cells)
         {
-            long h=reference.Tiles[checked((int)cell.Id.Value-1)].CenterRaw;
-            if(h<=seaLevelRaw)continue;
+            long h=relief?.Center(cell.Id)??reference.Tiles[checked((int)cell.Id.Value-1)].CenterRaw;
+            if(oceanTiles is null?h<=seaLevelRaw:oceanTiles.Contains(cell.Id))continue;
             int? owner=null;bool all=true;
             foreach(var v in cell.IncidentVertexIds)
             {
