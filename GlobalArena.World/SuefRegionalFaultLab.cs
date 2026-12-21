@@ -14,9 +14,9 @@ public sealed class SuefRegionalFaultLab
     public sealed record Boundary(StrategicEdgeId Edge,Bank First,Bank Second)
     {
         public long MidpointJumpRaw=>Second.MidpointRaw-First.MidpointRaw;
-        public long MaximumJumpRaw=>new[]{Math.Abs(Second.StartRaw-First.StartRaw),
-            Math.Abs(Second.QuarterRaw-First.QuarterRaw),Math.Abs(MidpointJumpRaw),
-            Math.Abs(Second.ThreeQuarterRaw-First.ThreeQuarterRaw),Math.Abs(Second.EndRaw-First.EndRaw)}.Max();
+        public long MaximumJumpRaw=>Math.Max(Math.Abs(MidpointJumpRaw),
+            Math.Max(Math.Max(Math.Abs(Second.StartRaw-First.StartRaw),Math.Abs(Second.QuarterRaw-First.QuarterRaw)),
+                Math.Max(Math.Abs(Second.ThreeQuarterRaw-First.ThreeQuarterRaw),Math.Abs(Second.EndRaw-First.EndRaw))));
         public bool IsDiscontinuous=>MaximumJumpRaw!=0;
         private long Variation(long a,long b)=>checked(Math.Abs(a-First.CenterRaw)+Math.Abs(b-a)+Math.Abs(Second.CenterRaw-b));
         public long MinimumSampledVariationRaw=>Math.Min(Variation(First.QuarterRaw,Second.QuarterRaw),
@@ -33,6 +33,20 @@ public sealed class SuefRegionalFaultLab
     }
 
     private readonly record struct Fault(SuefSphericalEllipse Shape,long HalfHeightRaw);
+
+    // Shared physical sampling of the exact competing parent, before
+    // sea selection, volcanism and drainage. Compare faults on/off on
+    // this same immutable baseline, not independently randomized worlds.
+    public static SuefPhysicalReliefProjection SampleParent(StrategicTopology topology,
+        StrategicSphericalGeometry geometry,ulong seed,SuefPlanetMorphologyLab.Model model)
+    {
+        var raw=SuefPlanetMorphologyLab.CreateSampler(seed,model);
+        return SuefPhysicalReliefProjection.Sample(topology,geometry,p=>
+        {
+            double h=raw(p);
+            return (long)Math.Round(h/Math.Sqrt(1+h*h)*1_000_000.0,MidpointRounding.AwayFromZero);
+        });
+    }
 
     public static SuefRegionalFaultLab Project(StrategicTopology topology,StrategicSphericalGeometry geometry,
         SuefPhysicalReliefProjection field,ulong seed,bool enableFaults)
