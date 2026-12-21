@@ -789,6 +789,22 @@ jobs:
           test -s "$GA_SUEF_FAULT_CAPTURE_DIR/fault-on.png"
           test -s "$GA_SUEF_FAULT_CAPTURE_DIR/fault-off.png"
           if grep -E 'GA_FAULT_VISUAL_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-fault.log"; then exit 1; fi
+      - name: Render matched prepared coastal fault and sampled sea surface
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-relief'
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_SUEF_FAULT_CAPTURE_DIR: ${{ runner.temp }}/ga-godot/suef-fault-coast
+          GA_SUEF_FAULT_MODEL: IslandChains
+          GA_SUEF_FAULT_SEED: '987654321'
+          GA_SUEF_FAULT_COASTAL: '1'
+        run: |
+          set -euo pipefail
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 180s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefFaultVisualLab.tscn 2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-fault-coast.log"
+          grep -q 'GA_FAULT_COAST_PASS matched=true water=true walls=true restored=true' "$RUNNER_TEMP/ga-godot/suef-fault-coast.log"
+          test -s "$GA_SUEF_FAULT_CAPTURE_DIR/fault-on.png"
+          test -s "$GA_SUEF_FAULT_CAPTURE_DIR/fault-off.png"
+          if grep -E 'GA_FAULT_VISUAL_FAIL|SCRIPT ERROR|Unhandled Exception' "$RUNNER_TEMP/ga-godot/suef-fault-coast.log"; then exit 1; fi
       - name: Render actual candidate with disclosed tactical relief
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-relief-player'
         shell: bash
