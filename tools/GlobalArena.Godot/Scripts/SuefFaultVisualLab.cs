@@ -95,7 +95,7 @@ public partial class SuefFaultVisualLab : Node3D
         {
             body.AddChild(new Label{Text=label});
             var slider=new HSlider{MinValue=min,MaxValue=max,Value=value,CustomMinimumSize=new Vector2(250,0)};
-            body.AddChild(slider);slider.ValueChanged+=change;
+            body.AddChild(slider);slider.ValueChanged+=value=>change(value);
         }
         Slider("Camera rotation",0,360,_azimuth,v=>{_azimuth=(float)v;UpdateCamera();});
         Slider("View angle",20,85,_angle,v=>{_angle=(float)v;UpdateCamera();});
