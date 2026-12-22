@@ -53,6 +53,16 @@ internal sealed class SuefConsecutiveEconomicSession
     internal string SpecializationDigestAt(int index)=>_specializationDigests[index];
     internal FoundationTileSpecializationState? TileSpecialization=>_tileSpecialization;
     internal WorldState Current=>_physical.Current;
+    // Bounded local opportunity screen for the new profile. No legacy
+    // per-worker mixed commodity planner or automatic order submission.
+    internal SuefTileOccupationPreview PreviewTileOccupation(CivilizationId owner,
+        PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes)
+    {
+        if(!TileProductivity||_tileSpecialization is null)
+            throw new InvalidOperationException("Require the specialized tile productivity profile.");
+        return SuefTileOccupationPreview.Prepare(this,_settlement.Demand,owner,node,worker,maxQuotes);
+    }
+
     internal bool MeasureTurnPhases { get; set; }
     internal SuefTurnPhaseMetrics? LastTurnPhaseMetrics { get; private set; }
 
