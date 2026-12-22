@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
@@ -19,6 +18,9 @@ internal sealed class SuefInteriorWaterTransit
     internal sealed record ChannelCargo(ulong CargoMicro,IReadOnlyList<int> Faces);
     internal sealed record Receipt(Passage Passage,ulong CargoMicro,IReadOnlyList<ChannelCargo> Channels);
     internal sealed record Load(SeamKey Resource,ulong CargoMicro,long WidthMicro);
+    internal sealed record Congestion(SeamKey Resource,long WidthMicro,ulong ReferenceCargoMicro,
+        ulong ObservedCargoMicro,ulong NextSurchargeHalfMicro);
+
 
     private readonly SuefGeometricWater.Reading _world;
     private readonly Dictionary<(StrategicCellId,StrategicCellId),SuefGeometricWater.Border> _borders=new();
@@ -111,4 +113,37 @@ internal sealed class SuefInteriorWaterTransit
         return Array.AsReadOnly(loads.OrderBy(p=>p.Key.Cell.Value).ThenBy(p=>p.Key.FirstFace)
             .ThenBy(p=>p.Key.SecondFace).Select(p=>new Load(p.Key,p.Value,_seams[p.Key])).ToArray());
     }
+
+    // Detached next-price witness. A single half-sea rate is a diagnostic
+    // reference, NOT an extra free-flow charge for each triangle crossed.
+    // Actual route quotation must allocate the existing sea distance
+    // and aggregate only interior surcharges at the right transit.
+    internal IReadOnlyList<Congestion> Next(IEnumerable<Receipt> traffic,ulong referenceCargo,
+        uint sensitivity,ulong seaHalfRate,uint relaxation,
+        IReadOnlyDictionary<SeamKey,ulong>? prior=null)
+    {
+        _=FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(SuefGeometricCrossing.Scale,
+            SuefGeometricCrossing.Scale,referenceCargo);
+        if(seaHalfRate==0UL||relaxation==0U||
+            sensitivity>FoundationCapitalSensitiveCongestionPreview.SensitivityScale)
+            throw new ArgumentException("Require existing positive aquatic rate and valid relaxation.");
+        if(prior is not null&&prior.Keys.Any(k=>!_seams.ContainsKey(k)))
+            throw new ArgumentException("Foreign interior surcharge history.",nameof(prior));
+        var observed=Project(traffic).ToDictionary(l=>l.Resource,l=>l.CargoMicro);
+        var keys=observed.Keys.Union(prior?.Keys??Enumerable.Empty<SeamKey>()).OrderBy(k=>k.Cell.Value)
+            .ThenBy(k=>k.FirstFace).ThenBy(k=>k.SecondFace);
+        var result=new List<Congestion>();
+        foreach(var key in keys)
+        {
+            long width=_seams[key];
+            ulong capacity=FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(width,
+                SuefGeometricCrossing.Scale,referenceCargo);
+            ulong load=observed.GetValueOrDefault(key);
+            ulong next=FoundationCapitalSensitiveCongestionPreview.NextSurcharge(seaHalfRate,
+                prior?.GetValueOrDefault(key)??0UL,load,capacity,sensitivity,relaxation);
+            result.Add(new(key,width,capacity,load,next));
+        }
+        return result.AsReadOnly();
+    }
+
 }
