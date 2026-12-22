@@ -200,7 +200,7 @@ internal sealed class SuefInteriorWaterTransit
             throw new ArgumentException("Foreign interior seam.",nameof(load));
         return new(Resource(load.Resource),seaHalfRate,seaHalfRate,
             SuefAquaticWidthCapacity.ForQuanta(width,WidthScale,_cargoDensity??referenceCargo),
-            sensitivity);
+            sensitivity){FractionalReference=_effective?SuefAquaticWidthCapacity.ExactForQuanta(width,WidthScale,_cargoDensity!.Value):null};
     }
 
     // Quote a transit using the same width shares as the cargo receipt.
