@@ -373,9 +373,9 @@ internal sealed class SuefAquaticResourceScope
         foreach(var q in prior?.Quotes??Array.Empty<FoundationLogisticsResourceQuote>())
             if(q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam)profiles[q.Profile.Resource]=q.Profile;
         AccumulateInterior(interior??Array.Empty<SuefInteriorWaterTransit.Receipt>(),profiles,loads);
-        var next=FoundationLogisticsResourceCongestionPreview.NextSparse(profiles.Values,
+        var next=FoundationLogisticsResourceCongestionPreview.NextSparseExact(profiles.Values,
             loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,
-            prior?.Quotes.ToDictionary(q=>q.Profile.Resource,q=>(q.ForwardNextSurchargeHalfMicro,q.ReverseNextSurchargeHalfMicro))??new());
+            prior?.Quotes.ToDictionary(q=>q.Profile.Resource,q=>(q.ForwardExact,q.ReverseExact))??new());
         var memory=FoundationUniversalUseConsolidationPreview.Next(_references,observed,
             prior?.Memory ?? new Dictionary<FoundationUseConsolidationKey,uint>(),learningRelaxation);
         return new(this,next,memory);
@@ -543,14 +543,16 @@ internal sealed class SuefAquaticResourceScope
             internal SuefRecomposedGeographyBinding? RecomposedBinding {get;}
             internal SuefPhysicalGeographyIdentity? NativeIdentity=>_nativeIdentity;
             internal ulong SeaReference { get; }
-            private IReadOnlyList<CivilizationLogisticsSurcharge> Rows { get; }
+            private IReadOnlyDictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)> Rows {get;}
             private IReadOnlyList<CivilizationUniversalResidual> Residuals { get; }
 
             // Translate Runtime-private storage to existing Foundation keys.
             // No extra persisted fields or wider Runtime visibility.
+            internal IReadOnlyDictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)> ReadExactSurcharges()=>Rows;
+            // Legacy Runtime and military consumers must not silently
+            // truncate a wide amount. This projection remains checked.
             internal IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)> ReadSurcharges() =>
-                Rows.ToDictionary(r=>new FoundationLogisticsResourceKey(
-                    (FoundationLogisticsResourceKind)r.Kind,r.Primary,r.Secondary),r=>(r.Forward,r.Reverse));
+                Rows.ToDictionary(r=>r.Key,r=>(r.Value.Forward.ToUInt64(),r.Value.Reverse.ToUInt64()));
 
             internal IReadOnlyDictionary<FoundationUseConsolidationKey,uint> ReadResiduals() =>
                 Residuals.ToDictionary(r=>new FoundationUseConsolidationKey(
@@ -563,17 +565,14 @@ internal sealed class SuefAquaticResourceScope
                 var scope=history.Owner._scopes.Values.First();
                 _nativeIdentity=scope._identity;RecomposedBinding=scope._recomposedBinding;
                 SeaReference=scope._seaReference;
-                Rows=Array.AsReadOnly(history.Quotes.Where(q=>q.ForwardNextSurchargeHalfMicro!=0UL ||
-                    q.ReverseNextSurchargeHalfMicro!=0UL).OrderBy(q=>q.Profile.Resource.Kind)
+                Rows=new System.Collections.ObjectModel.ReadOnlyDictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)>(
+                    history.Quotes.Where(q=>q.HasSurcharge).OrderBy(q=>q.Profile.Resource.Kind)
                     .ThenBy(q=>q.Profile.Resource.Primary).ThenBy(q=>q.Profile.Resource.Secondary)
-                    .Select(q=>new CivilizationLogisticsSurcharge((byte)q.Profile.Resource.Kind,
-                        q.Profile.Resource.Primary,q.Profile.Resource.Secondary,
-                        q.ForwardNextSurchargeHalfMicro,q.ReverseNextSurchargeHalfMicro)).ToArray());
+                    .ToDictionary(q=>q.Profile.Resource,q=>(q.ForwardExact,q.ReverseExact)));
                 Residuals=Array.AsReadOnly(history.Memory.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary)
                     .ThenBy(p=>p.Key.Secondary).Select(p=>new CivilizationUniversalResidual(
                         (byte)p.Key.Kind,p.Key.Primary,p.Key.Secondary,p.Value)).ToArray());
-                Profiles=Array.AsReadOnly(history.Quotes.Where(q=>q.ForwardNextSurchargeHalfMicro!=0UL ||
-                    q.ReverseNextSurchargeHalfMicro!=0UL ||
+                Profiles=Array.AsReadOnly(history.Quotes.Where(q=>q.HasSurcharge ||
                     (q.Profile.Resource.Kind!=FoundationLogisticsResourceKind.InteriorWaterSeam&&
                     history.Memory.ContainsKey(FoundationUniversalUseConsolidationPreview.Finite(q.Profile.Resource))))
                     .Select(q=>q.Profile).OrderBy(p=>p.Resource.Kind).ThenBy(p=>p.Resource.Primary)
@@ -601,7 +600,7 @@ internal sealed class SuefAquaticResourceScope
                 // checkpoint still retains only nonzero history.
                 Quotes=Array.AsReadOnly(quotes.Where(q=>owner._profiles.ContainsKey(q.Profile.Resource) ||
                     q.ObservedCargoMicro!=0UL ||
-                    q.ForwardNextSurchargeHalfMicro!=0UL || q.ReverseNextSurchargeHalfMicro!=0UL ||
+                    q.HasSurcharge ||
                     (q.Profile.Resource.Kind!=FoundationLogisticsResourceKind.InteriorWaterSeam&&
                     memory.ContainsKey(FoundationUniversalUseConsolidationPreview.Finite(q.Profile.Resource))))
                     .ToArray());
@@ -659,11 +658,11 @@ internal sealed class SuefAquaticResourceScope
         internal History Restore(Checkpoint checkpoint)
         {
             ArgumentNullException.ThrowIfNull(checkpoint);
-            var surcharge=checkpoint.ReadSurcharges();
+            var surcharge=checkpoint.ReadExactSurcharges();
             var memory=checkpoint.ReadResiduals();
             var old=checkpoint.Profiles.Select(p=>FoundationLogisticsResourceCongestionPreview.RebaseOpening(p)).Select(q=>
                     surcharge.TryGetValue(q.Profile.Resource,out var r)
-                        ? q with { ForwardNextSurchargeHalfMicro=r.Forward,ReverseNextSurchargeHalfMicro=r.Reverse }
+                        ? q with { ForwardExact=r.Forward,ReverseExact=r.Reverse }
                         : q).ToArray();
             return RebasePhysical(checkpoint.NativeIdentity,checkpoint.RecomposedBinding,checkpoint.SeaReference,old,memory,checkpoint.References);
         }
@@ -753,7 +752,7 @@ internal sealed class SuefAquaticResourceScope
             if(arrivals.Any(t=>!_scopes.ContainsKey(t.Owner)||!t.Unit.IsValid||t.CargoMicro==0UL)||
                 added.Keys.Any(k=>!_profiles.ContainsKey(k)||!_references.ContainsKey(FoundationUniversalUseConsolidationPreview.Finite(k))))
                 throw new InvalidOperationException("Deferred arrival lacks its verified opening profile.");
-            var old=prior?.ReadSurcharges();
+            var old=prior?.ReadExactSurcharges();
             var oldMemory=prior?.ReadResiduals();
             var quotes=provisional.Quotes.ToDictionary(q=>q.Profile.Resource);
             var memory=provisional.Memory.ToDictionary(p=>p.Key,p=>p.Value);
@@ -762,10 +761,10 @@ internal sealed class SuefAquaticResourceScope
                 var quote=quotes[pair.Key];
                 var profile=quote.Profile;
                 ulong load=checked(quote.ObservedCargoMicro+pair.Value);
-                var previous=old?.GetValueOrDefault(pair.Key)??(0UL,0UL);
-                var updated=FoundationLogisticsResourceCongestionPreview.NextSparse(new[]{profile},
+                var previous=old?.GetValueOrDefault(pair.Key)??default;
+                var updated=FoundationLogisticsResourceCongestionPreview.NextSparseExact(new[]{profile},
                     new[]{new FoundationLogisticsResourceLoad(pair.Key,load)},congestionRelaxation,
-                    new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>{{pair.Key,previous}});
+                    new Dictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)>{{pair.Key,previous}});
                 quotes[pair.Key]=updated.Single();
                 var key=FoundationUniversalUseConsolidationPreview.Finite(pair.Key);
                 uint residual=FoundationGroundUseConsolidationPreview.NextResidualShare(
@@ -815,7 +814,7 @@ internal sealed class SuefAquaticResourceScope
                     var old=closingPrior.CaptureCheckpoint();var other=supplyPrior.CaptureCheckpoint();
                     static bool Same<TKey,TValue>(IReadOnlyDictionary<TKey,TValue> a,IReadOnlyDictionary<TKey,TValue> b) where TKey:notnull
                         =>a.Count==b.Count&&a.All(p=>b.TryGetValue(p.Key,out var v)&&EqualityComparer<TValue>.Default.Equals(p.Value,v));
-                    if(!Same(old.ReadSurcharges(),other.ReadSurcharges())||!Same(old.ReadResiduals(),other.ReadResiduals()))
+                    if(!Same(old.ReadExactSurcharges(),other.ReadExactSurcharges())||!Same(old.ReadResiduals(),other.ReadResiduals()))
                         throw new ArgumentException("Military procurement does not share the preceding physical history.");
                 }
             }
@@ -959,10 +958,10 @@ internal sealed class SuefAquaticResourceScope
             var references=opening.Prior?.References ?? _references;
             IReadOnlyList<FoundationLogisticsResourceQuote> next;
             if(ReferenceEquals(supplyOpening,opening))
-                next=FoundationLogisticsResourceCongestionPreview.NextSparse(profiles.Values,
+                next=FoundationLogisticsResourceCongestionPreview.NextSparseExact(profiles.Values,
                     loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,
-                    opening.Prior?.CaptureCheckpoint().ReadSurcharges()??
-                        new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>());
+                    opening.Prior?.CaptureCheckpoint().ReadExactSurcharges()??
+                        new Dictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)>());
             else
             {
                 // Current stock sets the next capacity where it exists.
@@ -993,11 +992,11 @@ internal sealed class SuefAquaticResourceScope
                     }
                 // Merge actual loads before the one relaxation, including
                 // newly dormant resources not present in the closing prior.
-                next=FoundationLogisticsResourceCongestionPreview.NextSparse(
+                next=FoundationLogisticsResourceCongestionPreview.NextSparseExact(
                     merged.Values.OrderBy(p=>p.Resource.Kind).ThenBy(p=>p.Resource.Primary).ThenBy(p=>p.Resource.Secondary),
                     loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,
-                    opening.Prior?.CaptureCheckpoint().ReadSurcharges()??
-                        new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>());
+                    opening.Prior?.CaptureCheckpoint().ReadExactSurcharges()??
+                        new Dictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)>());
                 references=refs;
             }
             var memory=FoundationUniversalUseConsolidationPreview.Next(references,observed,
