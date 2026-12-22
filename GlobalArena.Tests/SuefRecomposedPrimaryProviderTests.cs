@@ -73,9 +73,11 @@ public sealed class SuefRecomposedPrimaryProviderTests
         Assert.All(primary.Crops.Values,item=>Assert.Equal(0UL,primary.Quote(lake,PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput));
         foreach(var worker in opening.Workers.Workers)
         {
-            var quote=primary.Quote(worker.TacticalTileId!.Value,worker.Occupation,worker.Commodity);
+            Assert.True(worker.Occupation.HasValue);
+            var occupation=worker.Occupation!.Value;
+            var quote=primary.Quote(worker.TacticalTileId!.Value,occupation,worker.Commodity);
             Assert.Equal(worker.OutputMicroPerTurn,quote.WholeTurnOutput);
-            var inputs=primary.TileProductivityInputs(opening,worker.Owner,worker.TacticalTileId.Value,worker.Occupation,worker.Commodity);
+            var inputs=primary.TileProductivityInputs(opening,worker.Owner,worker.TacticalTileId.Value,occupation,worker.Commodity);
             Assert.Equal(quote.WholeTurnOutput,inputs.Natural);Assert.Equal(0UL,inputs.Surviving);
         }
         Assert.Throws<ArgumentException>(()=>primary.Quote(default,PhysicalWorkerOccupation.Forestry,primary.Wood));
