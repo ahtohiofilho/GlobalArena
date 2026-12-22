@@ -50,6 +50,38 @@ public sealed class SuefRecomposedPlayerSessionTests
             if(t.Tile!=human.TacticalTileId)Assert.Null(t.LocalMinerals);
         });
         Assert.True(read.Snapshot.Tiles.Count<world.Topology.Cells.Count);
+        var map=player.Map(1);
+        Assert.Same(map,player.Map(1));
+        Assert.False(map.GeographyReview);Assert.Null(map.FaultReview);
+        Assert.Equal(read.Snapshot.Tiles.Select(t=>t.Tile).ToArray(),map.Tiles.Select(t=>t.State.Tile).ToArray());
+        var disclosed=map.Tiles.Select(t=>t.State.Tile.FineStrategicCellId).ToHashSet();
+        Assert.All(map.PhysicalVertices,v=>Assert.Null(v.RelativeElevationRaw));
+        Assert.Equal(map.Tiles.SelectMany(t=>t.Boundary).Distinct().OrderBy(v=>v.Value).ToArray(),
+            map.PhysicalVertices.Select(v=>v.Id).ToArray());
+        foreach(var tile in map.Tiles)
+        {
+            var id=tile.State.Tile.FineStrategicCellId;
+            Assert.Equal(world.Relief.Center(id)-world.Geography.SeaLevelRaw,tile.RelativeElevationRaw);
+            Assert.Equal(world.Topology.Cells[checked((int)id.Value-1)].IncidentEdgeIds.Count,tile.ReliefBanks.Count);
+            foreach(var bank in tile.ReliefBanks)
+            {
+                var edge=world.Topology.Edges[checked((int)bank.Edge.FineStrategicEdgeId.Value-1)];
+                Assert.Contains(id,edge.IncidentCellIds);
+                Assert.Equal(edge.IncidentVertexIds[0],bank.From);Assert.Equal(edge.IncidentVertexIds[1],bank.To);
+                for(int i=0;i<5;i++)
+                    Assert.Equal(world.Relief.Bank(edge.Id,id).At(i)-world.Geography.SeaLevelRaw,bank.RelativeHeight.At(i));
+            }
+        }
+        foreach(var river in map.Rivers)
+        {
+            var reach=world.Rivers.Rivers.Single(r=>r.Edge==river.Edge.FineStrategicEdgeId);
+            Assert.Equal(reach.Flow.Raw,river.FlowRaw);Assert.Equal(reach.Role,river.Role);
+            Assert.Equal(world.Geography.Graph.Links[reach.Flow.Link].Bank,river.Bank);
+            Assert.All(world.Topology.Edges[checked((int)river.Edge.FineStrategicEdgeId.Value-1)].IncidentCellIds,
+                id=>Assert.Contains(id,disclosed));
+        }
+        Assert.Throws<InvalidOperationException>(()=>new SuefPlayerCartography(world).ReviewGeography(map,1));
+
         Assert.Equal(provider.PurchasedGrowth!.QuoteBatchWithinBudget(opening.State.PurchasedDemography.Get(owner),
             1UL,BigInteger.Max(BigInteger.Zero,read.Snapshot.CashScaled)/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro),
             read.NextWorkerPriceMoneyMicro);
@@ -66,6 +98,8 @@ public sealed class SuefRecomposedPlayerSessionTests
         Assert.Equal(opening.Advance(none,occupationOrders:orders).Hash,next.OpeningHash);
         Assert.Equal(conversion.Commodity,Assert.Single(next.Snapshot.Workers).Commodity);
         Assert.Equal(read.Snapshot.Turn+1UL,next.Snapshot.Turn);
+        Assert.NotSame(map,player.Map(1));
+        Assert.Equal(next.Snapshot.Turn,player.Map(1).Turn);
         Assert.Throws<InvalidOperationException>(()=>player.Submit(read.OpeningHash,none));
         Assert.Same(next,player.Read());
         var prior=host.Current;
