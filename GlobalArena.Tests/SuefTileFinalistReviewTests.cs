@@ -8,6 +8,20 @@ namespace GlobalArena.Tests;
 public sealed class SuefTileFinalistReviewTests
 {
     [Fact]
+    public void DiscoveryCapacityShrinksOnlyAfterRefusalAndRetainsSingleton()
+    {
+        var full=SuefTileDiscoveryCapacity.Full;
+        Assert.Equal(4,full.FamilyLimit);
+        var reduced=full.AfterRefusal(4);
+        Assert.Equal(3,reduced.FamilyLimit);
+        Assert.Equal(1,reduced.AfterRefusal(2).FamilyLimit);
+        Assert.Equal(1,reduced.AfterRefusal(1).FamilyLimit);
+        Assert.Equal(4,full.FamilyLimit);
+        Assert.Throws<ArgumentOutOfRangeException>(()=>reduced.AfterRefusal(4));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>reduced.AfterRefusal(0));
+    }
+
+    [Fact]
     public void CashRankUsesExactLotteryValueStrictMarginAndStableTies()
     {
         var conversion=new SuefTileFinalistCashChoice(SuefTileFinalistKind.Specialization,10,1);
@@ -129,11 +143,42 @@ public sealed class SuefTileFinalistReviewTests
         Assert.Empty(two.Specializations);
         Assert.True(two.Migrations.Count+two.Investments.Count+(two.GrowthNominated?1:0)<=1);
         Assert.Null(two.Decision.Selected);
-        var deferredDiscovery=session.ForkForDiagnostics().AdvanceWithDiscoveredTileOpportunities(
-            discovery with {Limits=discovery.Limits with {MaxQuotes=1}},none);
+        var budgetFork=session.ForkForDiagnostics();
+        var tight=discovery with {Limits=discovery.Limits with {MaxQuotes=1}};
+        var deferredDiscovery=budgetFork.AdvanceWithDiscoveredTileOpportunities(tight,none);
         Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,deferredDiscovery.Status);
         Assert.Null(deferredDiscovery.Shortlist);Assert.True(deferredDiscovery.RemainingSpecializations>0);
         Assert.Equal(review.Baseline[0].Hash,deferredDiscovery.Decision.Publication.Hash);
+        Assert.Equal(0,deferredDiscovery.LastFamily);
+        Assert.Equal(1,deferredDiscovery.NextFamilyLimit);
+        // A failed conversion must not monopolize the next opening.
+        // Growth remains explicitly enabled even if cash later falls.
+        var retry=budgetFork.AdvanceWithDiscoveredTileOpportunities(tight,none);
+        Assert.Empty(retry.Specializations);
+        Assert.True(retry.Migrations.Count+retry.Investments.Count+(retry.GrowthNominated?1:0)<=1);
+        Assert.Null(retry.Decision.Selected);
+        // Force a refused multi-family batch and confirm that its next
+        // review is smaller without consuming unreviewed conversion heads.
+        var batchFork=session.ForkForDiagnostics();
+        var batch=tight with {Limits=tight.Limits with {MaxCandidates=4}};
+        var refused=batchFork.AdvanceWithDiscoveredTileOpportunities(batch,none);
+        Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,refused.Status);
+        int families=(refused.Specializations.Count>0?1:0)+(refused.Migrations.Count>0?1:0)+
+            (refused.Investments.Count>0?1:0)+(refused.GrowthNominated?1:0);
+        Assert.True(families>1);
+        Assert.Equal(families-1,refused.NextFamilyLimit);
+        Assert.True(refused.RemainingSpecializations>0);
+        var smaller=batchFork.AdvanceWithDiscoveredTileOpportunities(batch,none);
+        int attempted=(smaller.Specializations.Count>0?1:0)+(smaller.Migrations.Count>0?1:0)+
+            (smaller.Investments.Count>0?1:0)+(smaller.GrowthNominated?1:0);
+        Assert.True(attempted<=refused.NextFamilyLimit);
+        Assert.Null(smaller.Decision.Selected);
+        // Budget or policy edits explicitly allow the original capacity.
+        var reset=batchFork.AdvanceWithDiscoveredTileOpportunities(batch with {
+            EnableSpecialization=false,EnableMigration=false,EnableGrowth=false,
+            InvestmentSizes=Array.Empty<ulong>()},none);
+        Assert.Equal(SuefTerritorialAutomationStatus.DisabledScope,reset.Status);
+        Assert.Equal(4,reset.NextFamilyLimit);
         var disabled=session.ForkForDiagnostics().AdvanceWithDiscoveredTileOpportunities(
             discovery with {EnabledProvinces=Array.Empty<StrategicCellId>(),EnableGrowth=false},none);
         Assert.Equal(SuefTerritorialAutomationStatus.DisabledScope,disabled.Status);

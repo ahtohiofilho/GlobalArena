@@ -666,12 +666,15 @@ internal sealed class SuefConsecutiveEconomicSession
         if(!ReferenceEquals(opening,Current)||!ReferenceEquals(accepted,_previous))
             throw new InvalidOperationException("Opening changed during discovery capture.");
         var previous=_tileDiscoverySchedules.GetValueOrDefault(owner);
-        bool changed=request.PlanningInputsChanged||previous is null||previous.Cycle!=opening.Revision||
-            !previous.Matches(request,scope);
-        var conversionSweep=changed?SuefTileAutomationSweep.Empty:previous!.Conversions;
-        var migrationSweep=changed?SuefTileMigrationSweep.Empty:previous!.Migrations;
-        var investmentSweep=changed?SuefTileAutomationSweep.Empty:previous!.Investments;
-        bool growthPending=!changed&&previous!.GrowthPending;
+        bool policyChanged=request.PlanningInputsChanged||previous is null||!previous.Matches(request,scope);
+        // A missed opening (manual close or another owner's review)
+        // requests refresh but does not discard the finite sweep tail.
+        bool changed=policyChanged||previous!.Cycle!=opening.Revision;
+        var conversionSweep=policyChanged?SuefTileAutomationSweep.Empty:previous!.Conversions;
+        var migrationSweep=policyChanged?SuefTileMigrationSweep.Empty:previous!.Migrations;
+        var investmentSweep=policyChanged?SuefTileAutomationSweep.Empty:previous!.Investments;
+        bool growthPending=!policyChanged&&previous!.GrowthPending;
+        var capacity=policyChanged?SuefTileDiscoveryCapacity.Full:previous!.Capacity;
         int last=previous?.LastFamily??-1;
         var events=SuefTerritorialAutomationTrigger.None;
         var conversions=new List<SuefTileSpecializationNomination>();
@@ -692,10 +695,11 @@ internal sealed class SuefConsecutiveEconomicSession
                 investmentSweep=investmentSweep.RequestRefresh();growthPending=request.EnableGrowth;
             }
             _tileDiscoverySchedules[owner]=new(request with {PlanningInputsChanged=false},scope,decision.Publication.State.Revision,
-                conversionSweep,migrationSweep,investmentSweep,growthPending,last);
+                conversionSweep,migrationSweep,investmentSweep,growthPending,last,capacity);
             return new(decision,status,events,shortlist,Array.AsReadOnly(conversions.ToArray()),
                 Array.AsReadOnly(migrations.ToArray()),Array.AsReadOnly(investments.ToArray()),nominateGrowth,
-                conversionSweep.RemainingCount,migrationSweep.RemainingCount,investmentSweep.RemainingCount,growthPending);
+                conversionSweep.RemainingCount,migrationSweep.RemainingCount,investmentSweep.RemainingCount,growthPending,
+                capacity.FamilyLimit,last);
         }
         if(HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
             return Publish(SuefTerritorialAutomationStatus.ExplicitOrders,refresh:true);
@@ -786,10 +790,11 @@ internal sealed class SuefConsecutiveEconomicSession
         // together. Rotate scarce shared slots, drain finite tails first.
         int available=limits.MaxCandidates;
         int familyCount=0;
-        int? lastAdmitted=null;
+        int? firstAdmitted=null,lastAdmitted=null;
         bool blocked=false;
         foreach(int family in Enumerable.Range(1,4).Select(i=>(last+i)%4))
         {
+            if(familyCount>=capacity.FamilyLimit)break;
             int count=family switch
             {
                 0=>conversionPick.Candidate is null?0:1,
@@ -816,7 +821,7 @@ internal sealed class SuefConsecutiveEconomicSession
                         new SuefProductiveFundingOrder(owner,site.Target,amount),site.Builder)));break;
                 default:nominateGrowth=true;break;
             }
-            available-=count;familyCount++;lastAdmitted=family;
+            available-=count;familyCount++;firstAdmitted??=family;lastAdmitted=family;
         }
         if(familyCount==0)return Publish(blocked?SuefTerritorialAutomationStatus.BudgetDeferred:
             SuefTerritorialAutomationStatus.QuietOpening);
@@ -826,8 +831,18 @@ internal sealed class SuefConsecutiveEconomicSession
             shortlist=ReviewTileShortlist(new(owner,request.Turns,request.MinimumCashScaled,
                 conversions,migrations,investment,investments,nominateGrowth,limits));
         }
-        catch(SuefTileShortlistBudgetExceededException){return Publish(SuefTerritorialAutomationStatus.BudgetDeferred);}
-        catch(SuefTerritorialBudgetExceededException){return Publish(SuefTerritorialAutomationStatus.BudgetDeferred);}
+        catch(SuefTileShortlistBudgetExceededException){return DeferBudget();}
+        catch(SuefTerritorialBudgetExceededException){return DeferBudget();}
+        SuefTileDiscoveryReceipt DeferBudget()
+        {
+            // Do not rerun expensive forecasts in this opening, and do
+            // not keep retrying the same impossible batch next turn.
+            // Preserve every unreviewed head; reduce concurrency when a
+            // batch fails, rotate past a failed singleton on next close.
+            capacity=capacity.AfterRefusal(familyCount);
+            last=firstAdmitted!.Value;
+            return Publish(SuefTerritorialAutomationStatus.BudgetDeferred);
+        }
         if(conversions.Count!=0)conversionSweep=conversionSweep.Complete(conversions[0].Node);
         if(migrations.Count!=0)migrationSweep=migrationSweep.Complete(1);
         if(investments.Count!=0)investmentSweep=investmentSweep.Complete(investments[0].Funding.Target.Node);

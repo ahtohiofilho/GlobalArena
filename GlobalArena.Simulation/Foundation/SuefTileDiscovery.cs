@@ -16,11 +16,26 @@ internal sealed record SuefTileDiscoveryReceipt(SuefTileFinalistExecutionReceipt
     SuefTerritorialAutomationStatus Status,SuefTerritorialAutomationTrigger Triggers,SuefTileShortlist? Shortlist,
     IReadOnlyList<SuefTileSpecializationNomination> Specializations,IReadOnlyList<SuefFounderStep> Migrations,
     IReadOnlyList<SuefTileInvestmentNomination> Investments,bool GrowthNominated,
-    int RemainingSpecializations,int RemainingMigrations,int RemainingInvestments,bool GrowthPending);
+    int RemainingSpecializations,int RemainingMigrations,int RemainingInvestments,bool GrowthPending,
+    int NextFamilyLimit,int LastFamily);
+
+// A scheduling bound derived solely from a refused work batch, not
+// an economic coefficient. No partial ranking and no repeated solve
+// in the same opening. An explicit policy/limit change resets capacity.
+internal sealed record SuefTileDiscoveryCapacity(int FamilyLimit)
+{
+    internal static SuefTileDiscoveryCapacity Full {get;}=new(4);
+    internal SuefTileDiscoveryCapacity AfterRefusal(int attemptedFamilies)
+    {
+        if(attemptedFamilies<1||attemptedFamilies>FamilyLimit)
+            throw new ArgumentOutOfRangeException(nameof(attemptedFamilies));
+        return new(Math.Max(1,attemptedFamilies-1));
+    }
+}
 
 internal sealed record SuefTileDiscoverySchedule(SuefTileDiscoveryRequest Request,SuefTerritorialProvinceScope Scope,
     ulong Cycle,SuefTileAutomationSweep Conversions,SuefTileMigrationSweep Migrations,SuefTileAutomationSweep Investments,
-    bool GrowthPending,int LastFamily)
+    bool GrowthPending,int LastFamily,SuefTileDiscoveryCapacity Capacity)
 {
     internal bool Matches(SuefTileDiscoveryRequest request,SuefTerritorialProvinceScope scope)
     {
