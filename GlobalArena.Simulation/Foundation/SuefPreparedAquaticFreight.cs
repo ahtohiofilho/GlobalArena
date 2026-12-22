@@ -130,8 +130,7 @@ public sealed class SuefPreparedAquaticFreight
         if(edge.FineGoldbergParameters!=world.Topology.Parameters||
             !world.WaterGeometry.Borders.TryGetValue(edge.FineStrategicEdgeId,out var border)||!border.DirectPassage)
             throw new ArgumentException("Require a positive admitted geometric water border.");
-        ulong capacity=FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(
-            border.Wet.WidthMicro,SuefGeometricCrossing.Scale,referenceCargo);
+        ulong capacity=SuefAquaticWidthCapacity.ForWidth(border.Wet.WidthMicro,referenceCargo);
         ulong rate=checked(2UL*_seaRate);
         return new(new(FoundationLogisticsResourceKind.OpenWaterBorder,
             Math.Min(border.First.Value,border.Second.Value),Math.Max(border.First.Value,border.Second.Value)),

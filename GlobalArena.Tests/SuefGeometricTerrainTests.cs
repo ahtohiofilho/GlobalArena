@@ -133,6 +133,30 @@ public sealed class SuefGeometricTerrainTests
     }
 
     [Fact]
+    public void CommonWidthCapacityPreservesSeaArithmeticAndMakesRiverCalibrationExplicit()
+    {
+        var edge=new StrategicEdgeId(1UL);
+        var one=SuefRiverHydraulicGeometry.Measure(0,edge,600_000,1_000_000,0);
+        var four=SuefRiverHydraulicGeometry.Measure(0,edge,600_000,4_000_000,0);
+        var reference=new SuefAquaticWidthCapacity.Calibration(10_000,1_000);
+        var a=SuefAquaticWidthCapacity.CandidateSection(one,reference);
+        var b=SuefAquaticWidthCapacity.CandidateSection(four,reference);
+        Assert.Equal(new SuefGeometricWater.Section(10_000,2_000,10),a);
+        Assert.Equal(new SuefGeometricWater.Section(20_000,4_000,40),b);
+        Assert.Equal(10_000UL,SuefAquaticWidthCapacity.ForWidth(a.WidthMicro,1_000_000UL));
+        Assert.Equal(20_000UL,SuefAquaticWidthCapacity.ForWidth(b.WidthMicro,1_000_000UL));
+        Assert.Equal(4_000_000L,SuefAquaticWidthCapacity.LegacyEquivalentWidth(four.FlowRaw,1_000_000));
+        var comparison=SuefAquaticWidthCapacity.Compare(four,600_000,1_000_000);
+        Assert.Equal(300_000L,comparison.ReferenceWidthAtSpanMicro);
+        Assert.True(comparison.LegacyEquivalentWidthMicro>comparison.TransverseSpanMicro);
+        Assert.Equal(600_000L,SuefAquaticWidthCapacity.CandidateSection(four,
+            new(comparison.ReferenceWidthAtSpanMicro,1_000)).WidthMicro);
+        Assert.Equal(1UL,SuefAquaticWidthCapacity.ForWidth(1,1UL));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>SuefAquaticWidthCapacity.ForWidth(0,1UL));
+        Assert.Throws<ArgumentException>(()=>SuefAquaticWidthCapacity.CandidateSection(one,new(0,1_000)));
+    }
+
+    [Fact]
     public void ActualPreparedFaultFanProducesAreaWeightedImmutableMetrics()
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
