@@ -10,7 +10,7 @@ namespace GlobalArena.Simulation.Foundation;
 // Actual first civilian publication on a private ending fork. Derive the
 // complete proposal internally; never accept an imported cash, food,
 // observation or history row. This is not a persisted replay archive.
-internal sealed class SuefRecomposedFirstPublication
+internal sealed partial class SuefRecomposedFirstPublication
 {
     private readonly Session _accepted;
     internal WorldState State=>_accepted.Current;
