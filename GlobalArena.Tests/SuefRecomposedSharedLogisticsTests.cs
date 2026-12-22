@@ -79,4 +79,100 @@ public sealed class SuefRecomposedSharedLogisticsTests
         Assert.Throws<ArgumentException>(()=>provider.CaptureOpening(state,new Dictionary<CivilizationId,IReadOnlySet<FoundationAquaticBankAccess>>()));
         Console.WriteLine($"GA_FAULT_SHARED sellers={eligible.Count} resources={capture.Shared.ReadProfiles().Count} loaded={history.Quotes.Count(q=>q.ObservedCargoMicro>0)} lake_ports={lakeHistory.Quotes.Count}");
     }
+
+    [Fact]
+    public void ActualSeaTransitClosesAcrossSellersAndRestoresInteriorPrices()
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
+            SuefPlanetMorphologyLab.Model.CurrentParent);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true);
+        var consumers=new SuefPreparedFaultConsumers(world,config.Rules,100_000);
+        var policy=config.Rules.Cycle;
+        var admission=consumers.CreateAquaticAdmission();
+        var book=admission.WaterFreight.Interior!;
+        var ground=consumers.CreateGroundCoast();
+        var owners=config.Roster.Civilizations.Take(2).ToArray();
+        var water=world.WaterGeometry;
+        IReadOnlyList<StrategicCellId> Adjacent(StrategicCellId id)=>world.Topology.Cells[checked((int)id.Value-1)].AdjacentCellIds;
+        IEnumerable<StrategicCellId> Shores(StrategicCellId id)=>Adjacent(id)
+            .Where(c=>world.SurfaceAt(c)==FoundationFineSurfaceKind.Land);
+        var contacts=water.Borders.Values.Where(b=>b.DirectPassage)
+            .SelectMany(b=>new[]{(At:b.First,Other:b.Second),(At:b.Second,Other:b.First)})
+            .ToLookup(p=>p.At,p=>p.Other);
+        // Select a real three-tile corridor with no direct sea shortcut
+        // and two nonadjacent shores. No hardcoded founder location.
+        var candidate=(from middle in water.Tiles.Values.Where(t=>t.Open).OrderBy(t=>t.Cell.Value)
+            from a in contacts[middle.Cell]
+            from b in contacts[middle.Cell]
+            where a.Value<b.Value&&!contacts[a].Contains(b)
+            from left in Shores(a)
+            from right in Shores(b)
+            where left!=right&&!Adjacent(left).Contains(right)&&book.CanPass(a,middle.Cell,b)
+            select (A:a,Middle:middle.Cell,B:b,Left:left,Right:right)).First();
+        PhysicalTacticalTileId Tile(StrategicCellId id)=>new(world.Topology.Parameters,id);
+        var known=SuefRevealedTerritorySnapshot.FromPreparedFault(world,
+            new[]{candidate.A,candidate.Middle,candidate.B,candidate.Left,candidate.Right}.Select(Tile));
+        var start=new FoundationAquaticBankAccess(candidate.Left,FoundationAquaticLocation.Sea(candidate.A));
+        var finish=new FoundationAquaticBankAccess(candidate.Right,FoundationAquaticLocation.Sea(candidate.B));
+        var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();
+        var scopes=new Dictionary<CivilizationId,SuefAquaticResourceScope>();
+        foreach(var owner in owners)
+        {
+            var local=ground.CaptureKnown(known,owner);
+            var services=admission.CaptureTerritory(known,local.Coasts.Select(c=>c.Quote)
+                .Where(q=>q.Access==start||q.Access==finish));
+            Assert.Equal(2,services.Ports.Count);
+            land.Add(owner,local.Land);
+            scopes.Add(owner,new SuefAquaticResourceScope(admission.WaterFreight,services.Ports,services.Links,
+                policy.Sensitivity,policy.RiverReferenceFlowRaw,policy.RiverReferenceCargoMicro,
+                policy.SeaLearningCargoMicro,seller:owner));
+        }
+        var shared=new SuefAquaticResourceScope.Shared(scopes,land,policy.Sensitivity.GroundMicro);
+        var opening=shared.Freeze(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw);
+        const ulong cargo=1_000_000UL;
+        const string unit="GA_INTERIOR_TEST";
+        var deliveries=new Dictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>>();
+        for(int i=0;i<owners.Length;i++)
+        {
+            var from=i==0?candidate.Left:candidate.Right;var to=i==0?candidate.Right:candidate.Left;
+            var result=opening.Sellers[owners[i]].FindRoute(from,to)!;
+            Assert.NotNull(result);
+            Assert.Equal(2,Assert.Single(result.Route.Steps).MaritimeLeg!.AquaticWitness.Count);
+            deliveries.Add(owners[i],new[]{new FoundationAutonomyDeliveryEvidence((ulong)i+1,
+                new CommodityId(1U),cargo,unit,FoundationMixedLocation.Ground(from),FoundationMixedLocation.Ground(to),result.Route)});
+        }
+        var history=shared.Next(opening,unit,deliveries,1U,1U);
+        var passage=book.Quote(candidate.A,candidate.Middle,candidate.B)!;
+        var expected=book.Project(new[]{book.Allocate(passage,cargo),book.Allocate(
+            book.Quote(candidate.B,candidate.Middle,candidate.A)!,cargo)});
+        var actual=history.Quotes.Where(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam).ToArray();
+        Assert.Equal(expected.Count,actual.Length);
+        foreach(var load in expected)
+        {
+            var q=Assert.Single(actual,q=>q.Profile.Resource==SuefInteriorWaterTransit.Resource(load.Resource));
+            Assert.Equal(load.CargoMicro,q.ObservedCargoMicro);
+            Assert.Equal(q.ForwardNextSurchargeHalfMicro,q.ReverseNextSurchargeHalfMicro);
+        }
+        Assert.Contains(actual,q=>q.ForwardNextSurchargeHalfMicro>0);
+        var restored=shared.Restore(history.CaptureCheckpoint());
+        var next=shared.Freeze(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,restored,0U);
+        var resultNext=next.Sellers[owners[0]].FindRoute(candidate.Left,candidate.Right)!;
+        var evidence=deliveries[owners[0]][0] with {Route=resultNext.Route};
+        var audit=FoundationMixedRouteAuditor.AuditSuefCoastalScales(next.Sellers[owners[0]],unit,new[]{evidence});
+        Assert.Single(audit.InteriorTransits);
+        Assert.True(resultNext.Route.CostHalfMicro>deliveries[owners[0]][0].Route.CostHalfMicro);
+        var price=next.Sellers[owners[0]].Autonomy.InteriorPrice!(
+            FoundationMixedLocation.Water(FoundationAquaticLocation.Sea(candidate.A)),
+            FoundationMixedLocation.Water(FoundationAquaticLocation.Sea(candidate.Middle)),
+            FoundationMixedLocation.Water(FoundationAquaticLocation.Sea(candidate.B)));
+        Assert.True(price>0);
+        var idle=shared.Next(next,unit,owners.ToDictionary(o=>o,o=>(IReadOnlyList<FoundationAutonomyDeliveryEvidence>)
+            Array.Empty<FoundationAutonomyDeliveryEvidence>()),1U,1U);
+        Assert.DoesNotContain(idle.Quotes,q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&
+            q.ForwardNextSurchargeHalfMicro!=0UL);
+        Console.WriteLine($"GA_INTERIOR_CLOSE tile={candidate.Middle.Value} seams={actual.Length} sellers={owners.Length} price={price} restored=true");
+    }
+
 }
