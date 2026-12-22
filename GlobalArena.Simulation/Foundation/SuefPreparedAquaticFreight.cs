@@ -122,17 +122,20 @@ public sealed class SuefPreparedAquaticFreight
     public FoundationRiverDirectionalRate? QuoteReach(StrategicEdgeId id)
     {
         if(_faultQuotes is { } fault)return fault.Reaches.GetValueOrDefault(id)?.Rate;
-        if (!_flows!.TryGetValue(id, out var flow)) return null;
-        var source = _surface!.Source;
+        var surface=_surface??throw new InvalidOperationException("Missing native aquatic surface.");
+        var flows=_flows??throw new InvalidOperationException("Missing native river inventory.");
+        var original=_original??throw new InvalidOperationException("Missing native hydrology witness.");
+        if (!flows.TryGetValue(id, out var flow)) return null;
+        var source = surface.Source;
         var world = source.World;
         var edge = world.PhysicalTopology.Edges[checked((int)id.Value - 1)];
-        if (!edge.IncidentCellIds.All(c => _surface.SurfaceAt(c) == FoundationFineSurfaceKind.Land))
+        if (!edge.IncidentCellIds.All(c => surface.SurfaceAt(c) == FoundationFineSurfaceKind.Land))
             return null;
         long head = checked(source.SpillLevelsSumRaw[flow.From] - source.SpillLevelsSumRaw[flow.To]);
         double temperature = edge.IncidentCellIds.Sum(c => world.Tiles[checked((int)c.Value - 1)].TemperatureRaw) / 2.0;
         int availability = FoundationFineRiverThermalNavigation.AvailabilityMicro(temperature, flow.FlowRaw);
         if (availability == 0) return null;
-        var hydraulic = new FoundationSpillNavigationReading(_original[id] with { Flow = flow },
+        var hydraulic = new FoundationSpillNavigationReading(original[id] with { Flow = flow },
             head, FoundationSpillNavigation.Suitability(flow.FlowRaw, head), FoundationFineRiverKind.River);
         var thermal = new FoundationRiverThermalReading(hydraulic, temperature,
             FoundationFineRiverThermalNavigation.FlowProtectionRaw(flow.FlowRaw), availability,
