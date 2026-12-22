@@ -215,7 +215,8 @@ public sealed class SuefRecomposedFaultGeographyLabTests
         Assert.Equal(0,woodDelta);Assert.Equal(0,stoneDelta);
         var policy=config.Rules.Logistics;
         var nativeLogistics=new SuefBoundNaturalLogistics(prepared,policy);
-        var oldQuotes=offConsumers.Logistics;var newQuotes=onConsumers.Logistics;
+        var oldQuotes=SuefRecomposedLogisticsLab.Read(topology,plain,control,oldRetention,off.Rivers,oldSoil,policy,100_000);
+        var newQuotes=onConsumers.Logistics;
         Assert.Empty(oldQuotes.UnresolvedCoasts);Assert.Empty(oldQuotes.ParallelRivers);
         bool Ground(FoundationFineSurfaceKind a,FoundationFineSurfaceKind b)=>a==FoundationFineSurfaceKind.Land&&b==FoundationFineSurfaceKind.Land;
         bool Coast(FoundationFineSurfaceKind a,FoundationFineSurfaceKind b)=>
