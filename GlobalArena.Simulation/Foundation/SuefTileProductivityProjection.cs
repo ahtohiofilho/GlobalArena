@@ -13,6 +13,22 @@ internal static class SuefTileProductivityProjection
     internal static FoundationTemporalPhysicalProduction[] Project(WorldState opening,
         SuefPrimaryProduction primary,IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord> people,
         IReadOnlyList<FoundationPersistentWorkerSlice> timeline)
+        =>ProjectCore(opening,primary,people,timeline,null);
+
+    // Detached next-close forecast only. Never replace the canonical H
+    // ledger or apply projected diets to the turn that generated them.
+    internal static FoundationTemporalPhysicalProduction[] ProjectForecast(WorldState opening,
+        SuefPrimaryProduction primary,IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord> people,
+        IReadOnlyList<FoundationPersistentWorkerSlice> timeline,IReadOnlyDictionary<PhysicalWorkerId,BigInteger> forecastH)
+    {
+        if(forecastH.Count!=people.Count||people.Keys.Any(id=>!forecastH.TryGetValue(id,out var h)||h.Sign<0))
+            throw new ArgumentException("Require complete nonnegative forecast efficiency census.");
+        return ProjectCore(opening,primary,people,timeline,forecastH);
+    }
+
+    private static FoundationTemporalPhysicalProduction[] ProjectCore(WorldState opening,
+        SuefPrimaryProduction primary,IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord> people,
+        IReadOnlyList<FoundationPersistentWorkerSlice> timeline,IReadOnlyDictionary<PhysicalWorkerId,BigInteger>? forecastH)
     {
         var result=new List<FoundationTemporalPhysicalProduction>();
         var groups=timeline.Where(s=>s.Activity==PhysicalWorkerActivity.Producing)
@@ -25,7 +41,8 @@ internal static class SuefTileProductivityProjection
                 if(g.Any(s=>s.Occupation!=occupation||s.Crop.HasValue||s.Mineral.HasValue))
                     throw new InvalidOperationException("Require one native primary occupation per worker/tile.");
                 ulong effort=g.Aggregate(0UL,(sum,s)=>checked(sum+s.DurationMicro));
-                BigInteger h=opening.HumanEfficiency is {AppliesToProduction:true} ledger?
+                BigInteger h=forecastH is not null?forecastH[worker.Id]:
+                    opening.HumanEfficiency is {AppliesToProduction:true} ledger?
                     ledger.ReadProductionEfficiency(worker,opening.Treasury.LastSettledEconomicCycleOrdinal):
                     FoundationTileProductivityLaw.Whole;
                 return (Worker:worker,Occupation:occupation,Effort:effort,Work:effort*h);

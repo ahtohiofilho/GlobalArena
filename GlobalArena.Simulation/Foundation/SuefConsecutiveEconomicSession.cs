@@ -79,6 +79,14 @@ internal sealed class SuefConsecutiveEconomicSession
         return SuefTileMultiOwnerPreview.Prepare(this,paths,_settlement.Demand,owner,node,worker,maxQuotes,maxBuyerChecks);
     }
 
+    internal SuefTileNutritionHorizon PreviewTileNutritionHorizon(SuefMultiOwnerTerritorialPaths paths,
+        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes,long maxBuyerChecks)
+    {
+        if(!TileProductivity||_tileSpecialization is null)
+            throw new InvalidOperationException("Require specialized tile productivity.");
+        return SuefTileNutritionHorizon.Prepare(this,paths,_settlement.Demand,owner,node,worker,maxQuotes,maxBuyerChecks);
+    }
+
     internal bool MeasureTurnPhases { get; set; }
     internal SuefTurnPhaseMetrics? LastTurnPhaseMetrics { get; private set; }
 
