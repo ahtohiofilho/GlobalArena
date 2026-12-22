@@ -32,6 +32,7 @@ public sealed class SuefRecomposedLogisticsCapitalTests
         ulong funded=checked((ulong)BigInteger.Min(rate/2UL,first.State.Treasury.Get(owner).CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro));
         Assert.True(funded>0UL);
         var order=new SuefEdgeFundingOrder(owner,edge,funded);
+        VerifyLogisticsFinalist(first,order,worker.Id);
         var pending=first.Advance(empty,edgeFunding:new[]{order});
         var project=Assert.Single(pending.State.Constructions.Projects);
         Assert.False(project.IsActivated);Assert.Empty(pending.Close.Physical.InstalledDemand!.Contributions);
@@ -86,6 +87,46 @@ public sealed class SuefRecomposedLogisticsCapitalTests
         Assert.True(provider.Logistics.HasFinanceableEdge(coastalEdge));
         Assert.False(provider.Logistics.HasNavigableRiverBank(coastalEdge,bank.Cell));
         Console.WriteLine($"GA_FAULT_LOGISTICS_CAPITAL funded={funded} surviving={stock.SurvivingMoneyMicro} lost={stock.CumulativeLossMoneyMicro} revision={next.State.Revision}");
+    }
+
+    private static void VerifyLogisticsFinalist(SuefRecomposedFirstPublication opening,
+        SuefEdgeFundingOrder order,PhysicalWorkerId builder)
+    {
+        var none=Array.Empty<SuefFounderStep>();
+        var owner=order.Investor;
+        var original=opening.Hash;
+        var request=new SuefRecomposedFinalistRequest(owner,2,0,0,
+            SuefTileFinalistObjective.CashAndSurvivingCapital,4,EnableGrowth:false,
+            Logistics:new SuefTileLogisticsInvestmentNomination(order,builder));
+        Assert.Throws<SuefTileShortlistBudgetExceededException>(()=>
+            opening.AdvanceWithFinalists(request with {MaxNativeCloses=3}));
+        var review=opening.AdvanceWithFinalists(request);
+        var choice=Assert.Single(review.Choices);
+        Assert.Equal(SuefTileFinalistKind.LogisticsCapital,choice.Kind);
+        Assert.Equal(4,review.NativeCloseCount);
+        Assert.Empty(review.Deferred);
+        var baseline=opening.Advance(none);
+        var built=opening.Advance(none,edgeFunding:new[]{order},
+            edgeConstruction:new[]{new FoundationConstructionWorkerAssignment(builder,1UL)});
+        var project=Assert.Single(built.State.Constructions.Projects);
+        Assert.True(project.IsActivated);
+        Assert.Equal(order.RiverBank,project.SuefRiverBank);
+        BigInteger Value(SuefRecomposedFirstPublication p)
+        {
+            var terminal=p.Advance(none);
+            return terminal.State.Treasury.Get(owner).CashScaled+
+                SuefTileFinalistCapital.Read(terminal.State,owner);
+        }
+        Assert.Equal(Value(built)-Value(baseline),choice.Numerator);
+        Assert.Equal(1,choice.Denominator);
+        Assert.Equal((choice.Numerator.Sign>0?built:baseline).Hash,review.Publication.Hash);
+        var deferred=opening.AdvanceWithFinalists(request with
+            {MinimumCashScaled=opening.State.Treasury.Get(owner).CashScaled,MaxNativeCloses=2});
+        Assert.Empty(deferred.Choices);
+        Assert.Equal(SuefTileFinalistDeferralReason.ReserveNotSatisfied,Assert.Single(deferred.Deferred).Reason);
+        Assert.Equal(baseline.Hash,deferred.Publication.Hash);
+        Assert.Equal(original,opening.Hash);
+        Console.WriteLine($"GA_FAULT_LOGISTICS_FINALIST riverBank={order.RiverBank} edge={order.Edge.FineStrategicEdgeId.Value} net={choice.Numerator} selected={review.Selected?.Kind}");
     }
 
     // Select explicit viable founding sites on the actual final geography.
@@ -160,6 +201,7 @@ public sealed class SuefRecomposedLogisticsCapitalTests
             GlobalArenaMoneyScale.ExactScaledPerMoneyMicro));
         Assert.True(funded>0UL);
         var order=new SuefEdgeFundingOrder(owner,edgeId,funded){RiverBank=bankId};
+        VerifyLogisticsFinalist(first,order,worker.Id);
         var pending=first.Advance(empty,edgeFunding:new[]{order});
         var project=Assert.Single(pending.State.Constructions.Projects);
         Assert.Equal(bankId,project.SuefRiverBank);
