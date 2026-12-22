@@ -515,7 +515,8 @@ public partial class SuefLab
                         // Same one-hop neighbors regardless of camera/zoom.
                         // Only the bed material is inherited, not land cover
                         // data, trees, terrain class or economic functions.
-                        var adjacent=Edges(cid).SelectMany(Incident).Where(id=>id!=cid&&materialTiles!.ContainsKey(id)).Distinct();
+                        var adjacent=fault is not null?fault.Topology.Cells[checked((int)cid.Value-1)].AdjacentCellIds:
+                            Edges(cid).SelectMany(Incident).Where(id=>id!=cid&&materialTiles!.ContainsKey(id)).Distinct().ToArray();
                         predominant=SuefCoastalMaterialDonor.Select(adjacent.Select(id=>{
                             var land=materialTiles![id];
                             return new SuefCoastalMaterialDonor.Candidate(id,land.State.Terrain,land.LandCover);
@@ -560,7 +561,7 @@ public partial class SuefLab
                                 var donor=SuefCoastalMaterialDonor.SelectSector(
                                     new(across,neighbor.State.Terrain,neighbor.LandCover),predominant);
                                 if(donor is { } id&&donor!=predominant)
-                                    sectorTint=ReliefTileColor(materialTiles[id]);
+                                    sectorTint=ReliefTileColor(materialTiles![id]);
                             }
                         }
                         float Level(double h)=>(float)((h-sea)/1_000_000d);
