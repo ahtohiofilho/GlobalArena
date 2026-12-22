@@ -33,7 +33,7 @@ public static class SuefGeometricWater
         for(int i=0;i+1<fs.Length;i++)
         {
             decimal f=fs[i],g=fs[i+1],l=D(f),h=D(g);
-            if(l==0m&&h==0m)continue;
+            if(D((f+g)/2m)<=0m)continue;
             width+=g-f;integral+=(g-f)*(l+h)/2m;
             maximum=Math.Max(maximum,Math.Max(l,h));
         }
