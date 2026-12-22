@@ -23,21 +23,26 @@ internal sealed class SuefInteriorWaterTransit
 
 
     private readonly SuefGeometricWater.Reading _world;
+    private readonly bool _effective;
+    private readonly ulong? _cargoDensity;
+    private long Width(SuefGeometricWater.Section s)=>_effective?
+        s.EffectiveWidthMicro??throw new ArgumentException("Require calibrated effective section."):s.WidthMicro;
     private readonly Dictionary<(StrategicCellId,StrategicCellId),SuefGeometricWater.Border> _borders=new();
     private readonly Dictionary<SeamKey,long> _seams=new();
 
-    internal SuefInteriorWaterTransit(SuefGeometricWater.Reading world)
+    internal SuefInteriorWaterTransit(SuefGeometricWater.Reading world,ulong? cargoDensity=null)
     {
         ArgumentNullException.ThrowIfNull(world);
-        _world=world;
-        foreach(var b in world.Borders.Values.Where(b=>b.DirectPassage))
+        _world=world;_cargoDensity=cargoDensity;_effective=cargoDensity.HasValue;
+        if(cargoDensity.HasValue)_=SuefAquaticWidthCapacity.ForWidth(SuefGeometricCrossing.Scale,cargoDensity.Value);
+        foreach(var b in world.Borders.Values.Where(b=>b.DirectPassage&&Width(b.Wet)>0))
         {
             _borders.Add((b.First,b.Second),b);
             _borders.Add((b.Second,b.First),b);
         }
         foreach(var tile in world.Tiles.Values.Where(t=>t.Open))
-            foreach(var s in tile.Seams.Where(s=>s.Cut.WidthMicro>0))
-                _seams.Add(SeamKey.Of(tile.Cell,s.First,s.Second),s.Cut.WidthMicro);
+            foreach(var s in tile.Seams.Where(s=>Width(s.Cut)>0))
+                _seams.Add(SeamKey.Of(tile.Cell,s.First,s.Second),Width(s.Cut));
     }
 
     // Lazy, bounded by actual adjacent pairs visited by known route
@@ -57,7 +62,7 @@ internal sealed class SuefInteriorWaterTransit
             // Full max-flow decomposition is reserved for actual receipts.
             var reached=new bool[tile.Faces.Count];
             foreach(var face in tile.Faces)
-                if(face.Edge==entry.Edge&&face.Outer.WidthMicro>0&&entry.Quarters[face.Quarter].WidthMicro>0)
+                if(face.Edge==entry.Edge&&Width(face.Outer)>0&&Width(entry.Quarters[face.Quarter])>0)
                     reached[face.Index]=true;
             bool changed;
             do
@@ -65,12 +70,12 @@ internal sealed class SuefInteriorWaterTransit
                 changed=false;
                 foreach(var seam in tile.Seams)
                 {
-                    if(seam.Cut.WidthMicro<=0||reached[seam.First]==reached[seam.Second])continue;
+                    if(Width(seam.Cut)<=0||reached[seam.First]==reached[seam.Second])continue;
                     reached[seam.First]=reached[seam.Second]=true;changed=true;
                 }
             }while(changed);
             return tile.Faces.Any(face=>reached[face.Index]&&face.Edge==exit.Edge&&
-                face.Outer.WidthMicro>0&&exit.Quarters[face.Quarter].WidthMicro>0);
+                Width(face.Outer)>0&&Width(exit.Quarters[face.Quarter])>0);
         });
     }
 
@@ -106,7 +111,8 @@ internal sealed class SuefInteriorWaterTransit
         if(from==to||from==through||to==through||!_world.Tiles.TryGetValue(through,out var tile)||
             !tile.Open||!_borders.TryGetValue((from,through),out var entry)||
             !_borders.TryGetValue((through,to),out var exit))return null;
-        var transit=tile.Corridor(entry.Edge,entry.Quarters,exit.Edge,exit.Quarters);
+        var transit=_effective?tile.EffectiveCorridor(entry.Edge,entry.Quarters,exit.Edge,exit.Quarters):
+            tile.Corridor(entry.Edge,entry.Quarters,exit.Edge,exit.Quarters);
         return transit.WidthMicro>0?new(from,through,to,transit):null;
     }
 
@@ -184,7 +190,7 @@ internal sealed class SuefInteriorWaterTransit
         if(!_seams.TryGetValue(load.Resource,out long width)||width!=load.WidthMicro)
             throw new ArgumentException("Foreign interior seam.",nameof(load));
         return new(Resource(load.Resource),seaHalfRate,seaHalfRate,
-            SuefAquaticWidthCapacity.ForWidth(width,referenceCargo),
+            SuefAquaticWidthCapacity.ForWidth(width,_cargoDensity??referenceCargo),
             sensitivity);
     }
 
@@ -241,7 +247,7 @@ internal sealed class SuefInteriorWaterTransit
         foreach(var key in keys)
         {
             long width=_seams[key];
-            ulong capacity=SuefAquaticWidthCapacity.ForWidth(width,referenceCargo);
+            ulong capacity=SuefAquaticWidthCapacity.ForWidth(width,_cargoDensity??referenceCargo);
             ulong load=observed.GetValueOrDefault(key);
             ulong next=FoundationCapitalSensitiveCongestionPreview.NextSurcharge(seaHalfRate,
                 prior?.GetValueOrDefault(key)??0UL,load,capacity,sensitivity,relaxation);

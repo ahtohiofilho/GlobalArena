@@ -80,14 +80,17 @@ public sealed class SuefRecomposedSharedLogisticsTests
         Console.WriteLine($"GA_FAULT_SHARED sellers={eligible.Count} resources={capture.Shared.ReadProfiles().Count} loaded={history.Quotes.Count(q=>q.ObservedCargoMicro>0)} lake_ports={lakeHistory.Quotes.Count}");
     }
 
-    [Fact]
-    public void ActualSeaTransitClosesAcrossSellersAndRestoresInteriorPrices()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ActualSeaTransitClosesAcrossSellersAndRestoresInteriorPrices(bool calibrated)
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
         var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
             SuefPlanetMorphologyLab.Model.CurrentParent);
-        var world=SuefPreparedFaultWorld.Prepare(donor,true);
+        var calibration=calibrated?new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL):null;
+        var world=SuefPreparedFaultWorld.Prepare(donor,true,calibration);
         var consumers=new SuefPreparedFaultConsumers(world,config.Rules,100_000);
         var policy=config.Rules.Cycle;
         var admission=consumers.CreateAquaticAdmission();
@@ -131,7 +134,9 @@ public sealed class SuefRecomposedSharedLogisticsTests
         }
         var shared=new SuefAquaticResourceScope.Shared(scopes,land,policy.Sensitivity.GroundMicro);
         var opening=shared.Freeze(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw);
-        const ulong cargo=1_000_000UL;
+        // Controlled voyage witness: the larger density needs a larger load
+        // to exercise nonzero maritime surcharge. Not simulated demand.
+        ulong cargo=calibrated?100_000_000UL:1_000_000UL;
         const string unit="GA_INTERIOR_TEST";
         var deliveries=new Dictionary<CivilizationId,IReadOnlyList<FoundationAutonomyDeliveryEvidence>>();
         for(int i=0;i<owners.Length;i++)
@@ -153,9 +158,22 @@ public sealed class SuefRecomposedSharedLogisticsTests
         {
             var q=Assert.Single(actual,q=>q.Profile.Resource==SuefInteriorWaterTransit.Resource(load.Resource));
             Assert.Equal(load.CargoMicro,q.ObservedCargoMicro);
+            long physical=world.WaterGeometry.Tiles[load.Resource.Cell].Seams.Single(s=>
+                SuefInteriorWaterTransit.SeamKey.Of(load.Resource.Cell,s.First,s.Second)==load.Resource).Cut.WidthMicro;
+            Assert.InRange(load.WidthMicro,1L,physical);
+            Assert.Equal(SuefAquaticWidthCapacity.ForWidth(load.WidthMicro,
+                calibration?.CargoPerGaWidth??policy.RiverReferenceCargoMicro),q.Profile.NaturalReferenceCargoMicro);
             Assert.Equal(q.ForwardNextSurchargeHalfMicro,q.ReverseNextSurchargeHalfMicro);
         }
         Assert.Contains(actual,q=>q.ForwardNextSurchargeHalfMicro>0);
+        if(calibrated)
+        {
+            var t=water.Tiles[candidate.Middle];
+            var a=water.Borders.Values.Single(b=>(b.First==candidate.A&&b.Second==candidate.Middle)||(b.Second==candidate.A&&b.First==candidate.Middle));
+            var b=water.Borders.Values.Single(b=>(b.First==candidate.B&&b.Second==candidate.Middle)||(b.Second==candidate.B&&b.First==candidate.Middle));
+            Assert.Equal(t.EffectiveCorridor(a.Edge,a.Quarters,b.Edge,b.Quarters).WidthMicro,passage.Geometry.WidthMicro);
+            Assert.True(passage.Geometry.WidthMicro<t.CorridorWidthMicro(a.Edge,a.Quarters,b.Edge,b.Quarters));
+        }
         var restored=shared.Restore(history.CaptureCheckpoint());
         var next=shared.Freeze(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,restored,0U);
         var resultNext=next.Sellers[owners[0]].FindRoute(candidate.Left,candidate.Right)!;
@@ -172,7 +190,7 @@ public sealed class SuefRecomposedSharedLogisticsTests
             Array.Empty<FoundationAutonomyDeliveryEvidence>()),1U,1U);
         Assert.DoesNotContain(idle.Quotes,q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&
             q.ForwardNextSurchargeHalfMicro!=0UL);
-        Console.WriteLine($"GA_INTERIOR_CLOSE tile={candidate.Middle.Value} seams={actual.Length} sellers={owners.Length} price={price} restored=true");
+        Console.WriteLine($"GA_INTERIOR_CLOSE tile={candidate.Middle.Value} seams={actual.Length} sellers={owners.Length} price={price} restored=true calibrated={calibrated}");
     }
 
 }

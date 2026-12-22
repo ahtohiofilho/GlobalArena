@@ -141,11 +141,15 @@ internal sealed class SuefAquaticResourceScope
             var parts = new List<SuefAquaticRatePart>();
             foreach (var half in join.RiverHalves)
             {
-                var reach=provider.QuoteNauticalReach(half.Edge,referenceFlow,referenceCargo)
+                var reach=provider.QuoteCommercialReach(half.Edge,referenceFlow,referenceCargo)
                     ?? throw new InvalidOperationException("Admitted water adjacency lacks an available reach.");
                 bool leaving = pair.A.Kind == FoundationAquaticLocationKind.RiverEdge && pair.A.Ordinal == half.Edge.Value;
                 bool forward = provider.DownstreamAt(half.Edge,half.Endpoint,leaving);
-                parts.Add(Finite(reach.Profile(half,sensitivity.RiverMicro),forward));
+                var part=Finite(reach.Profile(half,sensitivity.RiverMicro),forward);
+                // Geometry changes carrying scale, not familiarity.
+                _references[part.MemoryKey]=FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(
+                    reach.FlowRaw,referenceFlow,referenceCargo);
+                parts.Add(part);
             }
             if (join.OpenWaterBorder.HasValue || pair.A.Kind != pair.B.Kind)
             {
