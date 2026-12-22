@@ -95,6 +95,22 @@ public sealed class SuefRecomposedLogisticsCapitalTests
         var none=Array.Empty<SuefFounderStep>();
         var owner=order.Investor;
         var original=opening.Hash;
+        var discovered=opening.DiscoverLogisticsFinalists(owner,order.MoneyMicro,0);
+        Assert.Contains(discovered,n=>n.Funding.Edge==order.Edge&&n.Funding.RiverBank==order.RiverBank&&
+            n.Funding.Investor==owner&&n.Builder==builder);
+        Assert.Equal(discovered.Length,discovered.Select(n=>(n.Funding.Edge,n.Funding.RiverBank)).Distinct().Count());
+        var authority=opening.Fork();
+        foreach(var nominee in discovered)
+        {
+            var worker=opening.State.Workers.Workers.Single(w=>w.Id==nominee.Builder);
+            Assert.Equal(owner,worker.Owner);
+            Assert.Equal(order.MoneyMicro,nominee.Funding.MoneyMicro);
+            Assert.True(authority.IsKnownConstructionSite(owner,nominee.Funding.Edge,
+                worker.TacticalTileId,nominee.Funding.RiverBank));
+        }
+        Assert.Empty(opening.DiscoverLogisticsFinalists(owner,order.MoneyMicro,
+            opening.State.Treasury.Get(owner).CashScaled));
+        Assert.Empty(opening.DiscoverLogisticsFinalists(owner,0UL,0));
         var request=new SuefRecomposedFinalistRequest(owner,2,0,0,
             SuefTileFinalistObjective.CashAndSurvivingCapital,4,EnableGrowth:false,
             Logistics:new SuefTileLogisticsInvestmentNomination(order,builder));
