@@ -10,8 +10,48 @@ public static class SuefGeometricWater
 {
     public readonly record struct Section(long WidthMicro,long MaximumDepthSumRaw,long AreaMicro)
     {
+        // Only populated by an explicitly calibrated depth-weighted
+        // reading. Physical width, depth and area remain independent.
+        public long? EffectiveWidthMicro {get;init;}
         public static Section operator +(Section a,Section b)=>new(checked(a.WidthMicro+b.WidthMicro),
-            Math.Max(a.MaximumDepthSumRaw,b.MaximumDepthSumRaw),checked(a.AreaMicro+b.AreaMicro));
+            Math.Max(a.MaximumDepthSumRaw,b.MaximumDepthSumRaw),checked(a.AreaMicro+b.AreaMicro))
+            {EffectiveWidthMicro=a.EffectiveWidthMicro.HasValue||b.EffectiveWidthMicro.HasValue?
+                checked((a.EffectiveWidthMicro??0L)+(b.EffectiveWidthMicro??0L)):null};
+    }
+
+    // Deterministic decimal logarithm for the analytic integral of the
+    // depth response along a linear segment. Range reduction ensures
+    // |t|<=1/3 in the atanh series, with no platform Math.Log dependency.
+    private static decimal LogSeries(decimal x)
+    {
+        decimal t=(x-1m)/(x+1m),square=t*t,term=t,sum=t;
+        for(int i=3;i<=61;i+=2){term*=square;sum+=term/i;}
+        return 2m*sum;
+    }
+    private static readonly decimal Ln2=LogSeries(2m);
+    private static decimal LogRatio(decimal ratio)
+    {
+        int powers=0;
+        while(ratio>2m){ratio/=2m;powers++;}
+        return powers*Ln2+LogSeries(ratio);
+    }
+
+    // Average of d/(d+d0) on a linear wet interval. Depths and d0
+    // use the same doubled raw units. For shallow sections use the
+    // midpoint series to avoid subtracting nearly equal logarithms.
+    private static decimal MeanDepthResponse(decimal a,decimal b,decimal d0)
+    {
+        decimal lo=Math.Min(a,b),hi=Math.Max(a,b);
+        if(lo==hi)return lo/(lo+d0);
+        decimal mean=(lo+hi)/2m;
+        decimal t=(hi-lo)/(lo+hi+2m*d0);
+        if(t<=0.25m)
+        {
+            decimal square=t*t,term=square,excess=0m;
+            for(int i=3;i<=49;i+=2){excess+=term/i;term*=square;}
+            return Math.Clamp((mean-d0*excess)/(mean+d0),0m,1m);
+        }
+        return Math.Clamp(1m-d0*LogRatio((hi+d0)/(lo+d0))/(hi-lo),0m,1m);
     }
 
     // Integrate the positive part of the lower envelope of the two
@@ -19,6 +59,15 @@ public static class SuefGeometricWater
     // Breakpoints include the bank intersection and both waterline
     // crossings. An isolated point at datum has zero passage width.
     public static Section Measure(long lengthMicro,long a0,long a1,long b0,long b1)
+        =>MeasureCore(lengthMicro,a0,a1,b0,b1,null);
+
+    public static Section MeasureEffective(long lengthMicro,long a0,long a1,long b0,long b1,long depthReferenceMicro)
+    {
+        if(depthReferenceMicro<=0)throw new ArgumentOutOfRangeException(nameof(depthReferenceMicro));
+        return MeasureCore(lengthMicro,a0,a1,b0,b1,depthReferenceMicro);
+    }
+
+    private static Section MeasureCore(long lengthMicro,long a0,long a1,long b0,long b1,long? depthReferenceMicro)
     {
         if(lengthMicro<=0)throw new ArgumentOutOfRangeException(nameof(lengthMicro));
         var cuts=new SortedSet<decimal>{0m,1m};
@@ -29,21 +78,27 @@ public static class SuefGeometricWater
         Zero(a0,a1);Zero(b0,b1);Zero((decimal)a0-b0,(decimal)a1-b1);
         decimal D(decimal t)=>Math.Max(0m,Math.Min(a0+((decimal)a1-a0)*t,b0+((decimal)b1-b0)*t));
         var fs=cuts.ToArray();
-        decimal width=0m,integral=0m,maximum=0m;
+        decimal width=0m,integral=0m,maximum=0m,effective=0m;
         for(int i=0;i+1<fs.Length;i++)
         {
             decimal f=fs[i],g=fs[i+1],l=D(f),h=D(g);
             if(D((f+g)/2m)<=0m)continue;
             width+=g-f;integral+=(g-f)*(l+h)/2m;
+            if(depthReferenceMicro is { } d0)effective+=(g-f)*MeanDepthResponse(l,h,2m*d0);
             maximum=Math.Max(maximum,Math.Max(l,h));
         }
         return new(checked((long)decimal.Floor(lengthMicro*width)),
             checked((long)decimal.Floor(maximum)),
-            checked((long)decimal.Floor(lengthMicro*integral/(2m*SuefGeometricTerrain.HeightRawPerUnit))));
+            checked((long)decimal.Floor(lengthMicro*integral/(2m*SuefGeometricTerrain.HeightRawPerUnit))))
+            {EffectiveWidthMicro=depthReferenceMicro.HasValue?
+                checked((long)decimal.Floor(lengthMicro*Math.Min(width,effective))):null};
     }
 
     public static Section Measure(long lengthMicro,long depth0,long depth1)
         =>Measure(lengthMicro,depth0,depth1,depth0,depth1);
+
+    public static Section MeasureEffective(long lengthMicro,long depth0,long depth1,long depthReferenceMicro)
+        =>MeasureEffective(lengthMicro,depth0,depth1,depth0,depth1,depthReferenceMicro);
 
     public sealed record Face(int Index,StrategicEdgeId Edge,int Quarter,Section Outer);
     public sealed record Seam(int First,int Second,Section Cut);
@@ -66,7 +121,18 @@ public static class SuefGeometricWater
 
         public Transit Corridor(StrategicEdgeId entry,IReadOnlyList<Section> entrance,
             StrategicEdgeId exit,IReadOnlyList<Section> departure)
+            =>CorridorCore(entry,entrance,exit,departure,false);
+
+        // Same physical graph; capacities now represent effective width,
+        // and the returned WidthMicro is its max-flow/min-cut value.
+        public Transit EffectiveCorridor(StrategicEdgeId entry,IReadOnlyList<Section> entrance,
+            StrategicEdgeId exit,IReadOnlyList<Section> departure)
+            =>CorridorCore(entry,entrance,exit,departure,true);
+
+        private Transit CorridorCore(StrategicEdgeId entry,IReadOnlyList<Section> entrance,
+            StrategicEdgeId exit,IReadOnlyList<Section> departure,bool effective)
         {
+            long Width(Section s)=>effective?(s.EffectiveWidthMicro??throw new ArgumentException("Require calibrated cut.")):s.WidthMicro;
             if(!entry.IsValid||!exit.IsValid||entry==exit||entrance.Count!=4||departure.Count!=4)
                 throw new ArgumentException("Require distinct four-quarter contacts.");
             if(!Faces.Any(f=>f.Edge==entry)||!Faces.Any(f=>f.Edge==exit))
@@ -74,16 +140,16 @@ public static class SuefGeometricWater
             // Solve once in canonical border order. Reverse exactly the
             // same paths for counterflow, not an independent tie break.
             if(entry.Value>exit.Value)
-                return Corridor(exit,departure,entry,entrance).Reverse();
+                return CorridorCore(exit,departure,entry,entrance,effective).Reverse();
             if(!Open)return new(Cell,entry,exit,0,Array.Empty<Channel>());
             int n=Faces.Count+2,source=n-2,sink=n-1;
             var initial=new long[n,n];
             foreach(var s in Seams)
-                initial[s.First,s.Second]=initial[s.Second,s.First]=s.Cut.WidthMicro;
+                initial[s.First,s.Second]=initial[s.Second,s.First]=Width(s.Cut);
             foreach(var f in Faces)
             {
-                if(f.Edge==entry)initial[source,f.Index]=Math.Min(f.Outer.WidthMicro,entrance[f.Quarter].WidthMicro);
-                if(f.Edge==exit)initial[f.Index,sink]=Math.Min(f.Outer.WidthMicro,departure[f.Quarter].WidthMicro);
+                if(f.Edge==entry)initial[source,f.Index]=Math.Min(Width(f.Outer),Width(entrance[f.Quarter]));
+                if(f.Edge==exit)initial[f.Index,sink]=Math.Min(Width(f.Outer),Width(departure[f.Quarter]));
             }
             var residual=(long[,])initial.Clone();
             var parent=new int[n];
@@ -153,8 +219,13 @@ public static class SuefGeometricWater
 
     public static Reading Read(StrategicTopology topology,StrategicSphericalGeometry geometry,
         SuefFaultBankRelief relief,SuefRecomposedFaultGeographyLab.Reading geography,
-        SuefTierRetentionFootprintLab.Result retention,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil)
+        SuefTierRetentionFootprintLab.Result retention,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil,
+        long? depthReferenceMicro=null)
     {
+        if(depthReferenceMicro.HasValue&&depthReferenceMicro.Value<=0)throw new ArgumentOutOfRangeException(nameof(depthReferenceMicro));
+        Section Cut(long length,long a0,long a1,long b0,long b1)=>depthReferenceMicro is { } d0?
+            MeasureEffective(length,a0,a1,b0,b1,d0):Measure(length,a0,a1,b0,b1);
+        Section OwnCut(long length,long a0,long a1)=>Cut(length,a0,a1,a0,a1);
         var lakes=retention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain)).ToDictionary(r=>r.Cell);
         var levels=retention.Balance.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
         var tiles=new Dictionary<StrategicCellId,Tile>();
@@ -184,13 +255,13 @@ public static class SuefGeometricWater
                 var a=geometry.GetVertex(u).Position;var b=geometry.GetVertex(v).Position;
                 var center=geometry.GetCell(c.Id).Center;var bank=relief.Bank(eid,c.Id);
                 var depth=Enumerable.Range(0,5).Select(i=>checked(level-2L*bank.At(i))).ToArray();
-                var cuts=Enumerable.Range(0,5).Select(i=>Measure(
+                var cuts=Enumerable.Range(0,5).Select(i=>OwnCut(
                     SuefGeometricCrossing.RadialRunMicro(center,a,b,i),centerDepth,depth[i])).ToArray();
                 (ulong,ulong,int) Key(int i)=>i==0?(u.Value,0UL,0):i==4?(v.Value,0UL,0):(0UL,eid.Value,i);
                 for(int q=0;q<4;q++)
                 {
                     int index=faces.Count;
-                    faces.Add(new(index,eid,q,Measure(QuarterWidth(eid,q),depth[q],depth[q+1])));
+                    faces.Add(new(index,eid,q,OwnCut(QuarterWidth(eid,q),depth[q],depth[q+1])));
                     void Link(int i)
                     {
                         if(endpoints.Remove(Key(i),out var old))
@@ -199,7 +270,9 @@ public static class SuefGeometricWater
                             // no communication through an isolated wet point.
                             var cut=new Section(Math.Min(old.Cut.WidthMicro,cuts[i].WidthMicro),
                                 Math.Min(old.Cut.MaximumDepthSumRaw,cuts[i].MaximumDepthSumRaw),
-                                Math.Min(old.Cut.AreaMicro,cuts[i].AreaMicro));
+                                Math.Min(old.Cut.AreaMicro,cuts[i].AreaMicro))
+                            {EffectiveWidthMicro=depthReferenceMicro.HasValue?
+                                Math.Min(old.Cut.EffectiveWidthMicro!.Value,cuts[i].EffectiveWidthMicro!.Value):null};
                             seams.Add(new(old.Face,index,cut));
                         }
                         else endpoints.Add(Key(i),(index,cuts[i]));
@@ -218,7 +291,7 @@ public static class SuefGeometricWater
             long Depth(long level,long height)=>checked(level-2L*height);
             var parts=new Section[4];
             for(int q=0;q<4;q++)
-                parts[q]=Measure(QuarterWidth(e.Id,q),Depth(ta.LevelSumRaw,pa.At(q)),Depth(ta.LevelSumRaw,pa.At(q+1)),
+                parts[q]=Cut(QuarterWidth(e.Id,q),Depth(ta.LevelSumRaw,pa.At(q)),Depth(ta.LevelSumRaw,pa.At(q+1)),
                     Depth(tb.LevelSumRaw,pb.At(q)),Depth(tb.LevelSumRaw,pb.At(q+1)));
             borders.Add(e.Id,new(e.Id,a,b,ta.LevelSumRaw==tb.LevelSumRaw,ta.Open&&tb.Open,Width(e.Id),Array.AsReadOnly(parts)));
         }

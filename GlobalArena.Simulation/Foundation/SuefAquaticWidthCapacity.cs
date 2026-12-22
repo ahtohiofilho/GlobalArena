@@ -15,6 +15,26 @@ internal static class SuefAquaticWidthCapacity
     internal static ulong ForWidth(long widthMicro,ulong cargoPerGaWidth)
         =>FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(widthMicro,Scale,cargoPerGaWidth);
 
+    // One capacity law for a calibrated effective section, independent
+    // of whether the section belongs to a river, lake or open sea.
+    // Zero resolved effective width means zero reference cargo in this
+    // detached preview, not a new live navigation permission.
+    internal static ulong ForSection(SuefGeometricWater.Section section,ulong cargoPerGaWidth)
+    {
+        long width=section.EffectiveWidthMicro??throw new ArgumentException("Require depth-weighted section.");
+        if(width<0||width>section.WidthMicro)throw new ArgumentException("Invalid effective width.");
+        _=ForWidth(Scale,cargoPerGaWidth);
+        return width==0?0UL:ForWidth(width,cargoPerGaWidth);
+    }
+
+    internal static SuefGeometricWater.Section CandidateEffectiveSection(
+        SuefRiverHydraulicGeometry.Reading reach,Calibration reference,long depthReferenceMicro)
+    {
+        var section=CandidateSection(reach,reference);
+        return SuefGeometricWater.MeasureEffective(section.WidthMicro,section.MaximumDepthSumRaw,
+            section.MaximumDepthSumRaw,depthReferenceMicro);
+    }
+
     // Invert the OLD continuous river law in the active still-water
     // width units, not in ship beams or surveyed channel dimensions.
     internal static long LegacyEquivalentWidth(long flowRaw,long referenceFlowRaw)
