@@ -21,7 +21,12 @@ public sealed class SuefFrozenMixedFreight
     private readonly Dictionary<ulong,List<FoundationPhysicalTradeRouteCandidatePlanner.GraphEdge>> _adj;
     private readonly Dictionary<(ulong From, ulong To), FoundationSpillMixedLink> _witnesses = new();
     private readonly Dictionary<FoundationAquaticBankAccess,(CivilizationId Owner,ulong Tariff)> _riverTitles=new();
-    public SuefPhysicalGeographyIdentity Identity { get; }
+    private readonly SuefPhysicalGeographyIdentity? _nativeIdentity;
+    public SuefPhysicalGeographyIdentity Identity=>_nativeIdentity??
+        throw new InvalidOperationException("Use the recomposed mixed freight binding.");
+    public SuefRecomposedGeographyBinding? RecomposedBinding {get;}
+    internal GoldbergParameters PhysicalParameters=>RecomposedBinding?.PhysicalParameters??Identity.PhysicalParameters;
+    private int TileCount=>_nativeIdentity?.TileCount??checked((int)PhysicalParameters.StrategicCellCount);
     public CivilizationId Seller { get; }
     public IReadOnlyList<FoundationSpillMixedLink> Links { get; }
     public int LocationCount => _locations.Length;
@@ -30,8 +35,15 @@ public sealed class SuefFrozenMixedFreight
     public SuefFrozenMixedFreight(SuefFrozenLandFreight land, SuefPreparedAquaticFreight water,
         IEnumerable<FoundationAquaticPortQuote> permittedPorts,
         IEnumerable<SuefAdmittedWaterLink> permittedWaterLinks)
-        : this(land, water?.Identity ?? throw new ArgumentNullException(nameof(water)), QuoteAquatic(water, permittedPorts, permittedWaterLinks))
+        : this(land, NativeIdentity(water), QuoteAquatic(water, permittedPorts, permittedWaterLinks),
+            recomposedBinding:water.RecomposedBinding)
     { }
+
+    private static SuefPhysicalGeographyIdentity? NativeIdentity(SuefPreparedAquaticFreight water)
+    {
+        ArgumentNullException.ThrowIfNull(water);
+        return water.RecomposedBinding is null?water.Identity:null;
+    }
 
     private static IEnumerable<FoundationSpillMixedLink> QuoteAquatic(SuefPreparedAquaticFreight water,
         IEnumerable<FoundationAquaticPortQuote> permittedPorts, IEnumerable<SuefAdmittedWaterLink> permittedWaterLinks)
@@ -45,14 +57,17 @@ public sealed class SuefFrozenMixedFreight
             yield return water.QuoteWaterLink(pair.A,pair.B) ?? throw new ArgumentException("Unquoted aquatic adjacency.");
     }
 
-    internal SuefFrozenMixedFreight(SuefFrozenLandFreight land, SuefPhysicalGeographyIdentity identity,
+    internal SuefFrozenMixedFreight(SuefFrozenLandFreight land, SuefPhysicalGeographyIdentity? identity,
         IEnumerable<FoundationSpillMixedLink> aquaticQuotes, SuefRiverBankInventory? riverBanks=null,
-        IEnumerable<FoundationMixedLocation>? stationaryWater=null)
+        IEnumerable<FoundationMixedLocation>? stationaryWater=null,SuefRecomposedGeographyBinding? recomposedBinding=null)
     {
         ArgumentNullException.ThrowIfNull(land);
-        if (land.Identity != identity || (riverBanks is not null && riverBanks.Identity!=identity))
+        if((identity is null)==(recomposedBinding is null)||
+            land.RecomposedBinding!=recomposedBinding||
+            (recomposedBinding is null&&land.Identity!=identity)||
+            (riverBanks is not null&&(recomposedBinding is not null||riverBanks.Identity!=identity)))
             throw new ArgumentException("Mixed providers must describe the same physical geography.");
-        Identity = land.Identity; Seller = land.Seller;
+        _nativeIdentity=identity;RecomposedBinding=recomposedBinding;Seller=land.Seller;
         var groundNodes = land.KnownLand.Select(t => FoundationMixedLocation.Ground(t.FineStrategicCellId)).ToHashSet();
         var links = land.MixedGroundLinks.ToList();
         foreach (var quote in aquaticQuotes)
@@ -73,7 +88,7 @@ public sealed class SuefFrozenMixedFreight
         // no navigable adjacency. Register position only, never a route.
         var stationary=stationaryWater?.ToArray() ?? Array.Empty<FoundationMixedLocation>();
         if (stationary.Any(n=>n.Kind!=FoundationMixedLocationKind.SeaTile || n.Ordinal==0UL ||
-            n.Ordinal>(ulong)Identity.TileCount))
+            n.Ordinal>(ulong)TileCount))
             throw new ArgumentException("Invalid stationary water position.",nameof(stationaryWater));
         _locations = groundNodes.Concat(ordered.SelectMany(l => new[] { l.A,l.B })).Concat(stationary).Distinct()
             .OrderBy(n => n.Kind).ThenBy(n => n.Ordinal).ToArray();
@@ -110,7 +125,7 @@ public sealed class SuefFrozenMixedFreight
         if (link.Kind==FoundationMixedFreightLinkKind.Ground)
             return link.A.Kind==FoundationMixedLocationKind.GroundTile && link.B.Kind==FoundationMixedLocationKind.GroundTile &&
                 !link.PortAccess.HasValue && link.GroundEdge.HasValue &&
-                link.InventoryEdge is { IsValid:true } ground && ground.FineGoldbergParameters==Identity.PhysicalParameters &&
+                link.InventoryEdge is { IsValid:true } ground && ground.FineGoldbergParameters==PhysicalParameters &&
                 ground.FineStrategicEdgeId==link.GroundEdge.Value &&
                 link.InfrastructureOwner is { IsValid:true } groundOwner && groundOwner!=Seller;
         if (link.Kind!=FoundationMixedFreightLinkKind.PortAccess || link.GroundEdge.HasValue ||
@@ -119,7 +134,7 @@ public sealed class SuefFrozenMixedFreight
             !MatchesTerminal(link.A,link.B,access)) return false;
         if (access.Water.Kind==FoundationAquaticLocationKind.SeaTile)
             return link.InventoryEdge is { IsValid:true } edge &&
-                edge.FineGoldbergParameters==Identity.PhysicalParameters;
+                edge.FineGoldbergParameters==PhysicalParameters;
         if (access.Water.Kind!=FoundationAquaticLocationKind.RiverEdge || link.InventoryEdge.HasValue ||
             riverBanks?.Read(access) is not { } bank ||
             bank.Stock.Ownership!=PhysicalTransportOwnershipKind.Owned || bank.Stock.Owner!=owner ||
