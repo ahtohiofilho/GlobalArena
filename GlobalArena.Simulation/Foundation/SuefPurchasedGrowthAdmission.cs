@@ -25,12 +25,26 @@ internal static class SuefPurchasedGrowthAdmission
         SuefPreparedWorldGeography geography,FoundationPurchasedDemographyRuntimeState ledger,
         IEnumerable<SuefGrowthPurchaseOrder> orders)
     {
-        ArgumentNullException.ThrowIfNull(calendar);
         ArgumentNullException.ThrowIfNull(geography);
+        return PlanCore(calendar,RuntimeWorldBinding.FromSuef(geography),geography.Surface.SurfaceAt,ledger,orders);
+    }
+
+    internal static SuefGrowthPurchasePlan PlanRecomposed(SuefPhysicalCalendar calendar,
+        SuefPreparedFaultWorld world,FoundationPurchasedDemographyRuntimeState ledger,
+        IEnumerable<SuefGrowthPurchaseOrder> orders)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        return PlanCore(calendar,RuntimeWorldBinding.FromRecomposedSuef(world),world.SurfaceAt,ledger,orders);
+    }
+
+    private static SuefGrowthPurchasePlan PlanCore(SuefPhysicalCalendar calendar,RuntimeWorldBinding binding,
+        Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,FoundationPurchasedDemographyRuntimeState ledger,
+        IEnumerable<SuefGrowthPurchaseOrder> orders)
+    {
+        ArgumentNullException.ThrowIfNull(calendar);
         ArgumentNullException.ThrowIfNull(ledger);
         ArgumentNullException.ThrowIfNull(orders);
         var opening=calendar.Beginning; var ending=calendar.Ending;
-        var binding=RuntimeWorldBinding.FromSuef(geography);
         var roster=opening.Civilizations.Civilizations.ToHashSet();
         if(!ledger.IsInitialized || opening.WorldBinding!=binding || ending.WorldBinding!=binding ||
             opening.SuefExploration is null || ending.SuefExploration is null ||
@@ -64,7 +78,7 @@ internal static class SuefPurchasedGrowthAdmission
                 ending.Treasury.Get(owner).CashScaled))/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
             var price=pricing.QuoteBatchWithinBudget(account,quantity,budget)
                 ?? throw new InvalidOperationException("Insufficient pre-sale cash for the entire purchase batch.");
-            var pool=EligibleParents(ending,geography,owner);
+            var pool=EligibleParentsCore(ending,surfaceAt,owner);
             if(pool.Length==0) throw new InvalidOperationException("No eligible existing worker on land.");
             next=next.RecordAcquisitions(owner,quantity);
             // Identical opening, owner and lifetime ordinal produce identical
@@ -84,10 +98,16 @@ internal static class SuefPurchasedGrowthAdmission
     internal static SuefGrowthParent[] EligibleParents(WorldState ending,
         SuefPreparedWorldGeography geography,CivilizationId owner)
     {
+        return EligibleParentsCore(ending,geography.Surface.SurfaceAt,owner);
+    }
+
+    private static SuefGrowthParent[] EligibleParentsCore(WorldState ending,
+        Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,CivilizationId owner)
+    {
         var pending=ending.EdgeTravels.Pending.Select(p=>p.Worker).ToHashSet();
         return ending.Workers.Workers.Where(w=>w.Owner==owner && w.TacticalTileId.HasValue &&
             w.Activity!=PhysicalWorkerActivity.Traveling && !pending.Contains(w.Id) &&
-            geography.Surface.SurfaceAt(w.TacticalTileId.Value.FineStrategicCellId)==FoundationFineSurfaceKind.Land)
+            surfaceAt(w.TacticalTileId.Value.FineStrategicCellId)==FoundationFineSurfaceKind.Land)
             .OrderBy(w=>w.Id.Value).Select(w=>new SuefGrowthParent(w.Id,w.TacticalTileId!.Value)).ToArray();
     }
 

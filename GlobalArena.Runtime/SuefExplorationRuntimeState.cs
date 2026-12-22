@@ -109,9 +109,13 @@ public sealed class SuefExplorationRuntimeState
 
     internal SuefExplorationRuntimeState AppendNewborns(SuefPreparedWorldGeography geography,
         IReadOnlyList<PhysicalWorkerRuntimeRecord> children)
+        =>AppendNewborns(geography.Surface.Source.World.PhysicalTopology,children);
+
+    internal SuefExplorationRuntimeState AppendNewborns(StrategicTopology topology,
+        IReadOnlyList<PhysicalWorkerRuntimeRecord> children)
         => children.Count==0?this:new(Observations.Concat(children.Select(w=>
             new Observation(w.Id,w.Owner,w.TacticalTileId!.Value,0,0L,
-                Ring(geography,w.TacticalTileId.Value),new[]{w.TacticalTileId.Value}))),MilitaryObservations);
+                Ring(topology,w.TacticalTileId.Value),new[]{w.TacticalTileId.Value}))),MilitaryObservations);
 
     // Preserve the previous civilization's geography even after its last
     // worker changes sides. The existing owner-level discovery union stores

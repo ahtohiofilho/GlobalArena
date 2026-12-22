@@ -152,11 +152,11 @@ public sealed partial class WorldState
             IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false,bool captureEdges=false,bool territorialTitles=false)
         {
             if(_faultWorld is not null&&(published.Revision!=checked(ending.Revision+1UL)||
-                allowAssignedNewborns||published.Workers.Workers.Count!=ending.Workers.Workers.Count||
+                allowAssignedNewborns||
                 reassignedArrivals?.Count>0||deferredMilitaryAdvances?.Count>0||
                 militaryExploration||persistentConquest||captureWorkers||captureIndustry||
                 captureProductive||captureGenerators||captureEdges||territorialTitles))
-                throw new InvalidOperationException("Recomposed publication currently requires the unchanged civilian cohort.");
+                throw new InvalidOperationException("Recomposed publication currently admits only civilian changes and unassigned newborns.");
             var landArrivals=territorialTitles?_landArrivals.AsReadOnly():null;
             var deferred=deferredMilitaryAdvances?.ToDictionary(u=>u.Id);
             bool MatchesMilitary(MilitaryUnitRuntimeState before,MilitaryUnitRuntimeState after)
@@ -208,8 +208,7 @@ public sealed partial class WorldState
             }
             var expectedKnowledge=militaryExploration
                 ?ending.SuefExploration!.AfterMilitaryObservation(_geography,published.Warfare.Units):ending.SuefExploration!;
-            if(_faultWorld is null)
-                expectedKnowledge=expectedKnowledge.AppendNewborns(_geography,originalChildren);
+            expectedKnowledge=expectedKnowledge.AppendNewborns(Topology,originalChildren);
             expectedKnowledge=expectedKnowledge.AfterWorkerTransfers(transfers);
             if (!ReferenceEquals(Current,ending) || published.WorldBinding!=ending.WorldBinding ||
                 !expectedTitles.SequenceEqual(published.Warfare.ConquestTitles) ||

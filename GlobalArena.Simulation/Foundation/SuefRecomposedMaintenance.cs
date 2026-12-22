@@ -42,7 +42,7 @@ internal static class SuefRecomposedMaintenance
     }
 
     internal static SuefSustainabilityPressure.Reading ReadFinance(SuefRecomposedEconomicClose close,
-        SuefRealizedMaintenance.Reading maintenance)
+        SuefRealizedMaintenance.Reading maintenance,IReadOnlyDictionary<CivilizationId,BigInteger>? growth=null)
     {
         if(maintenance.SourceCycle!=close.Economic.Ordinal)throw new ArgumentException("Foreign maintenance cycle.");
         var burdens=maintenance.Buckets.GroupBy(b=>b.Owner).ToDictionary(g=>g.Key,
@@ -50,7 +50,7 @@ internal static class SuefRecomposedMaintenance
         var ending=close.Physical.Ending;
         var finances=close.Credits.OrderBy(p=>p.Key.Value).Select(p=>
             SuefSustainabilityPressure.EvaluateFinance(p.Key,ending.Treasury.IsInitialized?
-                ending.Treasury.Get(p.Key).CashScaled:BigInteger.Zero,p.Value,BigInteger.Zero,burdens.GetValueOrDefault(p.Key))).ToArray();
+                ending.Treasury.Get(p.Key).CashScaled:BigInteger.Zero,p.Value,growth?.GetValueOrDefault(p.Key)??BigInteger.Zero,burdens.GetValueOrDefault(p.Key))).ToArray();
         return new(maintenance.SourceCycle,Array.AsReadOnly(SuefSustainabilityPressure.ReadMaterials(
             maintenance.Buckets.SelectMany(b=>b.Shares))),Array.AsReadOnly(finances));
     }
