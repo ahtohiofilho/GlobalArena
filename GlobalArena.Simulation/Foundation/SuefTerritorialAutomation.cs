@@ -17,7 +17,7 @@ internal enum SuefTerritorialAutomationTrigger
 
 internal enum SuefTerritorialAutomationStatus
 {
-    NoAcceptedOpening, ExplicitOrders, UnsupportedProfile, NoCandidates, QuietOpening, Planned, BudgetDeferred, DisabledScope
+    NoAcceptedOpening, ExplicitOrders, UnsupportedProfile, NoCandidates, QuietOpening, Planned, BudgetDeferred, DisabledScope, AwaitingRotation
 }
 
 internal sealed record SuefTerritorialAutomationReceipt(SuefFirstEconomicPublication Publication,

@@ -12,6 +12,19 @@ internal sealed record SuefTileAutomationReceipt(SuefFirstEconomicPublication Pu
     IReadOnlyList<SuefLocalOccupationOrder> SubmittedAutomaticOrders,int RemainingTiles,
     SuefTerritorialBudgetLimit? BudgetLimit=null);
 
+// Null province scope means civilization-wide permission, empty means
+// manual only. No automatic conversion of partially authorized tiles.
+internal sealed record SuefTileAutomationOwner(CivilizationId Owner,BigInteger MarginScaled,
+    bool PlanningInputsChanged=false,IReadOnlyList<StrategicCellId>? EnabledProvinces=null);
+internal sealed record SuefCollectiveTileAutomationRequest(IReadOnlyList<SuefTileAutomationOwner> Owners,
+    int MaxOrigins,long MaxPairs,long MaxGraphLocations,int MaxQuotes,long MaxBuyerChecks);
+internal sealed record SuefTileAutomationOwnerReading(CivilizationId Owner,SuefTerritorialAutomationStatus Status,
+    SuefTerritorialAutomationTrigger Triggers,int RemainingTiles);
+internal sealed record SuefCollectiveTileAutomationReceipt(SuefFirstEconomicPublication Publication,
+    SuefTerritorialAutomationStatus Status,IReadOnlyList<SuefTileAutomationOwnerReading> Owners,
+    CivilizationId? AssessedOwner,PhysicalTacticalTileId? AssessedTile,
+    IReadOnlyList<SuefLocalOccupationOrder> SubmittedAutomaticOrders,SuefTerritorialBudgetLimit? BudgetLimit=null);
+
 internal sealed record SuefTileAutomationCandidate(PhysicalTacticalTileId Node,PhysicalWorkerId Worker,bool Idle);
 
 // Finite immutable sweep; idle-first on refresh, then drain existing
