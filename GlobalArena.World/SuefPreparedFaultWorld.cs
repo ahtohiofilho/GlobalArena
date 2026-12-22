@@ -10,13 +10,14 @@ namespace GlobalArena.World;
 /// This experimental digest is deliberately not RuntimeWorldBinding.</summary>
 public sealed class SuefPreparedFaultWorld
 {
-    public const int FormatVersion=7;
+    public const int FormatVersion=8;
     public SuefPreparedWorldGeography Donor {get;}
     public bool FaultsEnabled {get;}
     public SuefFaultBankRelief Relief {get;}
     public IReadOnlyList<SuefGeometricTerrain.TileReading> GeometricTerrain {get;}
     public IReadOnlyList<int> RockFractionMicro {get;}
     public SuefGeometricWater.Reading WaterGeometry {get;}
+    public IReadOnlyDictionary<int,SuefRiverHydraulicGeometry.Reading> RiverGeometry {get;}
     public SuefRecomposedFaultGeographyLab.Reading Geography {get;}
     public SuefTierRetentionFootprintLab.Result Retention {get;}
     public SuefTierRiverMaterializationLab.Result Rivers {get;}
@@ -43,6 +44,7 @@ public sealed class SuefPreparedFaultWorld
         GeometricTerrain=SuefGeometricTerrain.Read(Topology,Geometry,Relief);
         RockFractionMicro=SuefGeometricProductiveArea.Read(Topology,Geometry,Relief);
         WaterGeometry=SuefGeometricWater.Read(Topology,Geometry,Relief,Geography,Retention,Soil);
+        RiverGeometry=SuefRiverHydraulicGeometry.Read(Topology,Geometry,Geography,Rivers);
         Sha256Hex=ComputeDigest();
     }
 
@@ -129,6 +131,12 @@ public sealed class SuefPreparedFaultWorld
             {S(r.Flow.Link);U(r.Edge?.Value??0);U((ulong)r.Role);}
         }
         Reaches(Rivers.Rivers);Reaches(Rivers.VerticalWitnesses);
+        S(RiverGeometry.Count);
+        foreach(var r in RiverGeometry.Values.OrderBy(r=>r.Link))
+        {
+            S(r.Link);U(r.Edge.Value);S(r.LengthMicro);S(r.FlowRaw);S(r.HeadSumRaw);
+            S(r.UnitLengthHeadSumRaw);S(r.WidthIndexMicro);
+        }
         S(Rivers.Mouths.Count);
         foreach(var p in Rivers.Mouths.OrderBy(p=>p.Key))
         {S(p.Key);S(p.Value.Link);S(p.Value.TerminalRaw);S(p.Value.BranchRaw);U(p.Value.Lake?1UL:0UL);}

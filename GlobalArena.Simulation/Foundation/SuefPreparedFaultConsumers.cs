@@ -47,7 +47,7 @@ internal sealed class SuefPreparedFaultConsumers
         Production=SuefTierPrimaryProductionLab.Read(world,ProductionReferences);
         Logistics=SuefRecomposedLogisticsLab.Read(world.Topology,world.Relief,world.Geography,
             world.Retention,world.Rivers,world.Soil,rules.Logistics,reference,world.Geometry);
-        Aquatic=new(world.Topology,world.Relief,world.Geography,world.Retention,world.Rivers,world.Soil,rules.Logistics,world.WaterGeometry);
+        Aquatic=new(world.Topology,world.Relief,world.Geography,world.Retention,world.Rivers,world.Soil,rules.Logistics,world.WaterGeometry,world.RiverGeometry);
         if(Logistics.UnresolvedCoasts.Count!=0||Logistics.ParallelRivers.Count!=0||Aquatic.Unsupported.Count!=0||
             world.Rivers.VerticalWitnesses.Count!=0)
             throw new InvalidOperationException("Experimental consumer composition has unresolved physical identities.");
