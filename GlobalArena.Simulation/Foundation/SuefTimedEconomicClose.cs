@@ -42,6 +42,8 @@ internal sealed record SuefTimedCloseWitness(
     SuefAquaticResourceScope.Shared.Checkpoint History)
 {
     internal bool TileProductivity {get;init;}
+    // In-memory counterfactual only; never admitted by canonical replay.
+    internal bool HypotheticalGrowth {get;init;}
     internal SuefElectricalTurn? Electrical { get; init; }
     internal IReadOnlyList<SuefElectricalFundingOrder> ElectricalFunding { get; init; }=Array.Empty<SuefElectricalFundingOrder>();
     internal IReadOnlyList<SuefElectricalWorkOrder> ElectricalWork { get; init; }=Array.Empty<SuefElectricalWorkOrder>();
@@ -323,6 +325,44 @@ internal sealed class SuefTimedEconomicClose
         return new(physical,opening,economic,witness,effectiveProvider,previous?.Economic.History);
     }
 
+    // In the stationary primary profile, birth and debit follow the
+    // market. Reuse one ordinary market proposal; never call the draw.
+    internal SuefTimedEconomicClose WithHypotheticalSingleBirth(CivilizationId owner,PhysicalWorkerId parent)
+    {
+        var beginning=Physical.Beginning;var ending=Physical.Ending;
+        if(!Witness.TileProductivity||Witness.HypotheticalGrowth||EffectiveProvider.PurchasedGrowth is not { } price||
+            EffectiveProvider.Electrical is not null||EffectiveProvider.IndustrialWorkMoneyMicro.HasValue||
+            EffectiveProvider.MilitaryUnits is not null||EffectiveProvider.AutomaticMigration is not null||
+            EffectiveProvider.AutomaticIdleAllocation||!EffectiveProvider.SettleExperimentalMaintenance||
+            Witness.Commands.Count!=0||Witness.AutomaticMigrationCommands.Count!=0||
+            Witness.Funding.Count!=0||Witness.Construction.Count!=0||Witness.ServiceOrders.Count!=0||
+            Witness.ActivityOrders.Count!=0||Witness.ProductiveFunding.Count!=0||Witness.ProductiveConstruction.Count!=0||
+            Witness.OccupationOrders.Count!=0||Witness.ReassessActive||
+            Witness.GrowthOrders.Count!=0||Witness.GrowthReservations.Count!=0||
+            !beginning.PurchasedDemography.IsInitialized||!beginning.Treasury.HasClosedEconomicCycle||
+            beginning.EdgeTravels.Pending.Count!=0||beginning.Constructions.Projects.Any(p=>!p.IsActivated)||
+            beginning.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated))
+            throw new InvalidOperationException("Require ordinary stationary primary close for hypothetical birth.");
+        var selected=SuefPurchasedGrowthAdmission.EligibleParents(ending,EffectiveProvider.Geography,owner)
+            .SingleOrDefault(p=>p.Worker==parent)??
+            throw new ArgumentException("Hypothetical parent must belong to native pool.");
+        var ledger=beginning.PurchasedDemography;
+        if(ledger.InitialMoneyMicro!=price.InitialMoneyMicro)
+            throw new InvalidOperationException("Hypothetical price differs from opening ledger.");
+        var account=ledger.Get(owner);
+        var budget=System.Numerics.BigInteger.Max(System.Numerics.BigInteger.Zero,
+            System.Numerics.BigInteger.Min(beginning.Treasury.Get(owner).CashScaled,ending.Treasury.Get(owner).CashScaled))/
+            GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
+        var money=price.QuoteBatchWithinBudget(account,1UL,budget)??
+            throw new InvalidOperationException("Hypothetical purchase not affordable before sale.");
+        var reservation=new SuefGrowthPurchaseReservation(owner,account.PurchasedWorkers,money,
+            Array.AsReadOnly(new[]{selected}));
+        var witness=Witness with {HypotheticalGrowth=true,
+            GrowthOrders=Array.AsReadOnly(new[]{new SuefGrowthPurchaseOrder(owner,1UL)}),
+            GrowthReservations=Array.AsReadOnly(new[]{reservation})};
+        return new(Physical,Logistics,Economic,witness,EffectiveProvider,PriorLogisticsHistory);
+    }
+
     /// <summary>Recompute and return fresh evidence, never publish the
     /// expected witness. Exact comparison of ordered commands/time, market
     /// inputs, monetary lines/accounts, and sparse next-cycle history.</summary>
@@ -331,6 +371,7 @@ internal sealed class SuefTimedEconomicClose
     {
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(session);
+        if(expected.HypotheticalGrowth)throw new InvalidOperationException("Hypothetical growth is not canonical replay evidence.");
         if (new CanonicalWorldStateHasher().Compute(session.Current)!=expected.Beginning)
             throw new InvalidOperationException("Close witness has a different beginning state.");
         var replay=Evaluate(session,expected.Commands,expected.TimePolicy,expected.Provider,

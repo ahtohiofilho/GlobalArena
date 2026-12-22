@@ -8,7 +8,7 @@ namespace GlobalArena.Tests;
 public sealed class SuefTileFinalistReviewTests
 {
     [Fact]
-    public void DeterministicFinalistsShareNativeHorizonAndGrowthDoesNotDraw()
+    public void AllFinalistsShareNativeHorizonAndCompleteLotteryDoesNotDraw()
     {
         const ulong U=1_000_000UL;
         var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
@@ -68,15 +68,35 @@ public sealed class SuefTileFinalistReviewTests
         var investment=session.AssessTileProductiveInvestment(permission,first.CellId,funding,second.Id,2*U);
         var migration=session.AssessTileMigration(step,2*U,0,200);
         var growth=session.AssessTileGrowth(owner,2*U,0,3);
-        Assert.Throws<InvalidOperationException>(()=>session.CompareTileFinalists(owner,2,7,specialization,migration,investment,growth));
-        var review=session.CompareTileFinalists(owner,2,8,specialization,migration,investment,growth);
+        Assert.Equal(SuefAiGrowthEvidence.CompleteConditional,growth.Evidence);
+        Assert.Equal(3,growth.ParentCount);
+        Assert.Throws<InvalidOperationException>(()=>session.CompareTileFinalists(owner,2,13,specialization,migration,investment,growth));
+        var review=session.CompareTileFinalists(owner,2,14,specialization,migration,investment,growth);
         Assert.True(review.IsCurrent);Assert.Same(opening,session.Current);Assert.Same(accepted,session.LatestAccepted);
-        Assert.Equal(8,review.NativeCloseCount);
+        Assert.Equal(14,review.NativeCloseCount);
         Assert.Equal(3,review.Alternatives.Count);
-        Assert.Equal(new SuefTileFinalistDeferral(SuefTileFinalistKind.DemographicGrowth,
-            SuefTileFinalistDeferralReason.LotteryNeutralForecastRequired),Assert.Single(review.Deferred));
-        var growthOnly=session.CompareTileFinalists(owner,2,1,growth:growth);
-        Assert.Equal(0,growthOnly.NativeCloseCount);Assert.Empty(growthOnly.Baseline);Assert.Empty(growthOnly.Alternatives);
+        Assert.Empty(review.Deferred);
+        var lottery=Assert.IsType<SuefTileGrowthFinalist>(review.Growth);
+        Assert.Equal(3,lottery.ParentCount);
+        Assert.Equal(2,lottery.Outcomes.Count(o=>o.Node==node));
+        Assert.Single(lottery.Outcomes,o=>o.Node==step.Origin);
+        Assert.All(lottery.Outcomes,o=>Assert.Equal(review.Baseline[0].CashScaled-growth.PurchaseCostScaled!.Value,o.CashByTurnScaled[0]));
+        Assert.Equal(lottery.Outcomes.Aggregate(BigInteger.Zero,(sum,o)=>sum+
+            o.CashByTurnScaled[^1]-review.Baseline[^1].CashScaled),lottery.IncrementalCashNumerator);
+        // Actual purchase only in the regression oracle, after forecast.
+        var actual=session.ForkForDiagnostics();
+        var birth=actual.AdvanceWithGrowthDrafts(new[]{actual.PrepareGrowthDraft(owner).WithQuantity(1UL)},none);
+        var afterBirth=actual.Advance(none);
+        var bornAt=Assert.Single(Assert.Single(birth.Witness.GrowthReservations).Parents).Node;
+        Assert.Contains(lottery.Outcomes,o=>o.Node==bornAt&&o.CashByTurnScaled.SequenceEqual(
+            new[]{birth.State.Treasury.Get(owner).CashScaled,afterBirth.State.Treasury.Get(owner).CashScaled}));
+        Assert.Throws<InvalidOperationException>(()=>session.CompareTileFinalists(owner,2,7,growth:growth));
+        var denied=session.AssessTileGrowth(owner,2*U,opening.Treasury.Get(owner).CashScaled,3);
+        var deferred=session.CompareTileFinalists(owner,2,1,growth:denied);
+        Assert.Equal(0,deferred.NativeCloseCount);Assert.Null(deferred.Growth);
+        Assert.Equal(SuefTileFinalistDeferralReason.GrowthEvidenceIncomplete,Assert.Single(deferred.Deferred).Reason);
+        var rejected=Assert.Throws<InvalidOperationException>(()=>session.AdvanceVerified(accepted!.Witness with {HypotheticalGrowth=true}));
+        Assert.Contains("Hypothetical growth",rejected.Message);
         Assert.Throws<InvalidOperationException>(()=>session.ForkForDiagnostics().CompareTileFinalists(owner,2,8,migration:migration));
         void Verify(IReadOnlyList<SuefTileFinalistTurn> rows,Func<SuefConsecutiveEconomicSession,SuefFirstEconomicPublication> firstClose)
         {
