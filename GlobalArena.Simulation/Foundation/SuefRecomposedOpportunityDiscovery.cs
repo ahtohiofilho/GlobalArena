@@ -7,19 +7,20 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed record SuefRecomposedDiscoveryRequest(CivilizationId Owner,int Turns,BigInteger MinimumCashScaled,
     BigInteger MarginScaled,SuefTileFinalistObjective Objective,int MaxNativeCloses,
     bool EnableMigration=true,bool EnableGrowth=true,ulong ProductiveInvestmentMoneyMicro=0,
-    bool PlanningInputsChanged=false);
+    bool PlanningInputsChanged=false,ulong LogisticsInvestmentMoneyMicro=0);
 
 internal sealed record SuefRecomposedDiscoveryReceipt(SuefRecomposedFirstPublication Publication,
     SuefTerritorialAutomationStatus Status,SuefRecomposedFinalistReceipt? Decision,
     SuefFounderStep? Migration,SuefTileInvestmentNomination? Investment,bool GrowthNominated,
-    int RemainingMigrations,int RemainingInvestments,bool GrowthPending,int NextFamilyLimit);
+    int RemainingMigrations,int RemainingInvestments,bool GrowthPending,int NextFamilyLimit,
+    SuefTileLogisticsInvestmentNomination? Logistics,int RemainingLogistics);
 
 internal sealed partial class SuefRecomposedFirstPublication
 {
     // Private immutable scheduling metadata: not canonical state, no
     // cached monetary estimates or preselected lottery outcomes.
     private sealed record DiscoverySchedule(SuefRecomposedDiscoveryRequest Request,
-        SuefFounderStep[] Migrations,SuefTileInvestmentNomination[] Investments,bool GrowthPending,
+        SuefFounderStep[] Migrations,SuefTileInvestmentNomination[] Investments,SuefTileLogisticsInvestmentNomination[] Logistics,bool GrowthPending,
         bool Refresh,int LastFamily,SuefTileDiscoveryCapacity Capacity,SuefMarketSignals Signals);
     private DiscoverySchedule? _discoverySchedule;
 
@@ -35,22 +36,24 @@ internal sealed partial class SuefRecomposedFirstPublication
         var normalized=request with {PlanningInputsChanged=false};
         var previous=_discoverySchedule;
         bool changed=previous is null||previous.Request!=normalized||request.PlanningInputsChanged;
-        var capacity=changed?new SuefTileDiscoveryCapacity(3):previous!.Capacity;
+        var capacity=changed?SuefTileDiscoveryCapacity.Full:previous!.Capacity;
         int last=changed?-1:previous!.LastFamily;
         var migrations=new List<SuefFounderStep>();
         var investments=new List<SuefTileInvestmentNomination>();
+        var logistics=new List<SuefTileLogisticsInvestmentNomination>();
         bool growthPending=false,refresh=changed;
         SuefMarketSignals? signals=null;
         SuefFounderStep? move=null;SuefTileInvestmentNomination? investment=null;bool birth=false;
+        SuefTileLogisticsInvestmentNomination? logisticsPick=null;
         SuefRecomposedDiscoveryReceipt Publish(SuefTerritorialAutomationStatus status,SuefRecomposedFinalistReceipt? decision=null)
         {
             var next=decision?.Publication??Advance(none);
-            next._discoverySchedule=new(normalized,migrations.ToArray(),investments.ToArray(),growthPending,
+            next._discoverySchedule=new(normalized,migrations.ToArray(),investments.ToArray(),logistics.ToArray(),growthPending,
                 refresh,last,capacity,signals??GrowthSignals());
             return new(next,status,decision,move,investment,birth,migrations.Count,investments.Count,
-                growthPending,capacity.FamilyLimit);
+                growthPending,capacity.FamilyLimit,logisticsPick,logistics.Count);
         }
-        if(!request.EnableMigration&&!request.EnableGrowth&&request.ProductiveInvestmentMoneyMicro==0UL)
+        if(!request.EnableMigration&&!request.EnableGrowth&&request.ProductiveInvestmentMoneyMicro==0UL&&request.LogisticsInvestmentMoneyMicro==0UL)
             return Publish(SuefTerritorialAutomationStatus.DisabledScope);
         if(!_provider.SettleMaintenance||Maintenance is null||opening.EdgeTravels.Pending.Count!=0||
             opening.Constructions.Projects.Any(p=>!p.IsActivated)||opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated)||
@@ -114,6 +117,7 @@ internal sealed partial class SuefRecomposedFirstPublication
                 liveInvestments.Add(new(builder.CellId,new SuefProductiveFundingOrder(owner,target,amount),builder.Id));
             }
         }
+        var orderedLogistics=DiscoverLogisticsFinalists(owner,request.LogisticsInvestmentMoneyMicro,request.MinimumCashScaled);
         var orderedMoves=liveMoves.OrderBy(m=>m.Worker.Value).ThenBy(m=>m.Target.FineStrategicCellId.Value).ToArray();
         var orderedInvestments=liveInvestments.OrderBy(i=>i.Funding.Target.Node.FineStrategicCellId.Value).ToArray();
         var price=_provider.PurchasedGrowth;
@@ -138,7 +142,10 @@ internal sealed partial class SuefRecomposedFirstPublication
                 (prior.Treasury.Get(owner).CashScaled>=request.MinimumCashScaled)!=(cash>=request.MinimumCashScaled)||
                 (prior.Treasury.Get(owner).CashScaled-request.MinimumCashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(amount))!=
                     (cash-request.MinimumCashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(amount)));
-            refresh|=!before.SequenceEqual(after)||affordability||CanGrow(prior)!=liveGrowth||
+            bool logisticsAffordability=request.LogisticsInvestmentMoneyMicro>0UL&&prior.Treasury.IsInitialized&&
+                (prior.Treasury.Get(owner).CashScaled-request.MinimumCashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(request.LogisticsInvestmentMoneyMicro))!=
+                (cash-request.MinimumCashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(request.LogisticsInvestmentMoneyMicro));
+            refresh|=!before.SequenceEqual(after)||affordability||logisticsAffordability||CanGrow(prior)!=liveGrowth||
                 GrowthLocalEvents().Concat(market).Any(nodes.Contains);
             if(prior.HumanEfficiency is {AppliesToProduction:true} oldH&&opening.HumanEfficiency is {AppliesToProduction:true} newH)
             {
@@ -152,19 +159,21 @@ internal sealed partial class SuefRecomposedFirstPublication
             // and reauthorize its current least-cost resident.
             var remainingSites=previous.Investments.Select(i=>i.Funding.Target.Node).ToHashSet();
             investments.AddRange(orderedInvestments.Where(i=>remainingSites.Contains(i.Funding.Target.Node)));
+            var remainingAssets=previous.Logistics.Select(i=>(i.Funding.Edge,i.Funding.RiverBank)).ToHashSet();
+            logistics.AddRange(orderedLogistics.Where(i=>remainingAssets.Contains((i.Funding.Edge,i.Funding.RiverBank))));
             growthPending=previous.GrowthPending&&liveGrowth;
         }
-        if(migrations.Count==0&&investments.Count==0&&!growthPending&&refresh)
+        if(migrations.Count==0&&investments.Count==0&&logistics.Count==0&&!growthPending&&refresh)
         {
-            migrations.AddRange(orderedMoves);investments.AddRange(orderedInvestments);
+            migrations.AddRange(orderedMoves);investments.AddRange(orderedInvestments);logistics.AddRange(orderedLogistics);
             growthPending=liveGrowth;refresh=false;
         }
         var families=new List<int>();
         int? first=null;
-        for(int i=1;i<=3&&families.Count<capacity.FamilyLimit;i++)
+        for(int i=1;i<=4&&families.Count<capacity.FamilyLimit;i++)
         {
-            int family=(last+i)%3;
-            bool available=family==0?migrations.Count!=0:family==1?investments.Count!=0:growthPending;
+            int family=(last+i)%4;
+            bool available=family==0?migrations.Count!=0:family==1?investments.Count!=0:family==2?growthPending:logistics.Count!=0;
             if(!available)continue;
             first??=family;
             bool includesGrowth=birth||family==2;
@@ -173,13 +182,15 @@ internal sealed partial class SuefRecomposedFirstPublication
             families.Add(family);
             if(family==0)move=migrations[0];
             else if(family==1)investment=investments[0];
-            else birth=true;
+            else if(family==2)birth=true;
+            else logisticsPick=logistics[0];
         }
         void Consume(int family)
         {
             if(family==0)migrations.RemoveAt(0);
             else if(family==1)investments.RemoveAt(0);
-            else growthPending=false;
+            else if(family==2)growthPending=false;
+            else logistics.RemoveAt(0);
             last=family;
         }
         if(families.Count==0)
@@ -195,7 +206,7 @@ internal sealed partial class SuefRecomposedFirstPublication
         try
         {
             decision=AdvanceWithFinalists(new(owner,request.Turns,request.MinimumCashScaled,
-                request.MarginScaled,request.Objective,request.MaxNativeCloses,move,investment,birth));
+                request.MarginScaled,request.Objective,request.MaxNativeCloses,move,investment,birth,logisticsPick));
         }
         catch(SuefTileShortlistBudgetExceededException)
         {

@@ -49,7 +49,8 @@ public sealed class SuefRecomposedOpportunityDiscoveryTests
         Assert.True(opening.State.Treasury.Get(owner).CashScaled>=cost);
         var hash=opening.Hash;
         var request=new SuefRecomposedDiscoveryRequest(owner,3,0,BigInteger.Pow(10,100),
-            SuefTileFinalistObjective.CashAndSurvivingCapital,13,ProductiveInvestmentMoneyMicro:amount);
+            SuefTileFinalistObjective.CashAndSurvivingCapital,16,ProductiveInvestmentMoneyMicro:amount,
+            LogisticsInvestmentMoneyMicro:amount);
         var actual=opening.AdvanceWithDiscoveredFinalists(request);
         Assert.Equal(SuefTerritorialAutomationStatus.Planned,actual.Status);
         Assert.True(actual.Migration.HasValue);Assert.NotNull(actual.Investment);Assert.True(actual.GrowthNominated);
@@ -60,16 +61,23 @@ public sealed class SuefRecomposedOpportunityDiscoveryTests
         if(provider.Primary.Minerals is not null)
             Assert.Contains(opening.State.SuefExploration!.Observations.Where(o=>o.Owner==owner),
                 o=>o.VisitedTiles.Contains(migration.Target));
-        Assert.Equal(3,actual.Decision!.Choices.Count);
+        Assert.NotNull(actual.Logistics);
+        var logistics=actual.Logistics!;
+        Assert.Equal(owner,logistics.Funding.Investor);
+        var authorized=opening.DiscoverLogisticsFinalists(owner,amount,0);
+        Assert.Contains(logistics,authorized);
+        Assert.Equal(authorized.Length-1,actual.RemainingLogistics);
+        Assert.Equal(4,actual.Decision!.Choices.Count);
+        Assert.Contains(actual.Decision.Choices,c=>c.Kind==SuefTileFinalistKind.LogisticsCapital);
         Assert.Null(actual.Decision.Selected);
-        Assert.InRange(actual.Decision.NativeCloseCount,12,13);
-        var direct=opening.AdvanceWithFinalists(new(owner,3,0,request.MarginScaled,request.Objective,13,
-            actual.Migration,actual.Investment,true));
+        Assert.InRange(actual.Decision.NativeCloseCount,15,16);
+        var direct=opening.AdvanceWithFinalists(new(owner,3,0,request.MarginScaled,request.Objective,16,
+            actual.Migration,actual.Investment,true,logistics));
         Assert.Equal(direct.Choices.ToArray(),actual.Decision.Choices.ToArray());
         Assert.Equal(direct.Publication.Hash,actual.Publication.Hash);
         Assert.Equal(actual.Publication.Hash,opening.AdvanceWithDiscoveredFinalists(request).Publication.Hash);
         var disabled=opening.AdvanceWithDiscoveredFinalists(request with
-            {EnableMigration=false,EnableGrowth=false,ProductiveInvestmentMoneyMicro=0});
+            {EnableMigration=false,EnableGrowth=false,ProductiveInvestmentMoneyMicro=0,LogisticsInvestmentMoneyMicro=0});
         Assert.Equal(SuefTerritorialAutomationStatus.DisabledScope,disabled.Status);
         Assert.Equal(opening.Advance(none).Hash,disabled.Publication.Hash);
         var tiny=request with {MaxNativeCloses=1};
@@ -80,6 +88,20 @@ public sealed class SuefRecomposedOpportunityDiscoveryTests
         var next=refused.Publication.AdvanceWithDiscoveredFinalists(tiny);
         Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,next.Status);
         Assert.True(next.RemainingInvestments<refused.RemainingInvestments);
+        // Isolate logistics to verify that its finite queue also advances
+        // after a refusal, without consuming an expensive finalist solve.
+        var roadsOnly=tiny with {EnableMigration=false,EnableGrowth=false,ProductiveInvestmentMoneyMicro=0};
+        var roadRefused=opening.AdvanceWithDiscoveredFinalists(roadsOnly);
+        Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,roadRefused.Status);
+        Assert.Null(roadRefused.Decision);
+        Assert.Equal(authorized.Length-1,roadRefused.RemainingLogistics);
+        Assert.Equal(opening.Advance(none).Hash,roadRefused.Publication.Hash);
+        if(roadRefused.RemainingLogistics>0)
+        {
+            var roadNext=roadRefused.Publication.AdvanceWithDiscoveredFinalists(roadsOnly);
+            Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,roadNext.Status);
+            Assert.Equal(roadRefused.RemainingLogistics-1,roadNext.RemainingLogistics);
+        }
         Assert.Equal(hash,opening.Hash);
         Assert.Same(source.Genesis,source.Current);
         Console.WriteLine($"GA_FAULT_DISCOVERY choices={actual.Decision.Choices.Count} closes={actual.Decision.NativeCloseCount} deferredRotation={next.RemainingInvestments}");
