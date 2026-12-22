@@ -8,6 +8,22 @@ namespace GlobalArena.Tests;
 public sealed class SuefTileGrowthEstimateTests
 {
     [Fact]
+    public void PurchaseGateRequiresCompletePositiveGrowthValueStrictlyAboveMargin()
+    {
+        var quote=new FoundationEconomicOpportunityQuote(FoundationEconomicOpportunityKind.DemographicGrowth,
+            1UL,1_000_000UL,10,0,20);
+        var score=FoundationEconomicOpportunityComparison.Evaluate(quote,2_000_000UL);
+        Assert.True(SuefTileGrowthAutomation.Approves(score,9));
+        Assert.False(SuefTileGrowthAutomation.Approves(score,10));
+        Assert.False(SuefTileGrowthAutomation.Approves(null,0));
+        Assert.False(SuefTileGrowthAutomation.Approves(
+            FoundationEconomicOpportunityComparison.Evaluate(quote,1_000_000UL),0));
+        Assert.False(SuefTileGrowthAutomation.Approves(
+            FoundationEconomicOpportunityComparison.Evaluate(quote with {Kind=FoundationEconomicOpportunityKind.ProductiveCapital},2_000_000UL),0));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>SuefTileGrowthAutomation.Approves(score,-1));
+    }
+
+    [Fact]
     public void CompleteLotteryWeightAndNativePurchaseUseOrdinaryTerritorialEntry()
     {
         const ulong U=1_000_000UL;
@@ -62,7 +78,40 @@ public sealed class SuefTileGrowthEstimateTests
         Assert.Equal(SuefAiGrowthEvidence.InsufficientCash,
             session.AssessTileGrowth(owner,8*U,opening.Treasury.Get(owner).CashScaled,2).Evidence);
         Assert.Throws<InvalidOperationException>(()=>estimate.RequireMatches(session.ForkForDiagnostics()));
+        var request=new SuefTileGrowthAutomationRequest(owner,8*U,0,0,2);
+        var automatic=session.ForkForDiagnostics();
+        var automated=automatic.AdvanceWithTileGrowthAutomation(request,commands);
+        Assert.Equal(SuefTerritorialAutomationStatus.Planned,automated.Status);
+        Assert.Equal(estimate.Evidence,automated.Evidence);
+        Assert.Equal(estimate.ParentCount,automated.ParentCount);
+        Assert.Equal(estimate.Cohorts.Count,automated.EvaluatedCohorts);
+        Assert.Equal(estimate.Score,automated.Score);
+        Assert.Equal(estimate.Improving,automated.SubmittedPurchase);
+        var reference=session.ForkForDiagnostics();
+        var direct=automated.SubmittedPurchase?reference.AdvanceWithGrowthDrafts(
+            new[]{reference.PrepareGrowthDraft(owner).WithQuantity(1UL)},commands):reference.Advance(commands);
+        Assert.Equal(direct.Hash,automated.Publication.Hash);
+        var disabled=session.ForkForDiagnostics().AdvanceWithTileGrowthAutomation(request with {Enabled=false},commands);
+        Assert.Equal(SuefTerritorialAutomationStatus.DisabledScope,disabled.Status);
+        Assert.False(disabled.SubmittedPurchase);
+        Assert.Equal(control.Hash,disabled.Publication.Hash);
+        var reserve=session.ForkForDiagnostics().AdvanceWithTileGrowthAutomation(
+            request with {MinimumCashScaled=opening.Treasury.Get(owner).CashScaled},commands);
+        Assert.Equal(SuefAiGrowthEvidence.InsufficientCash,reserve.Evidence);
+        Assert.False(reserve.SubmittedPurchase);
+        Assert.Equal(control.Hash,reserve.Publication.Hash);
+        var highMargin=session.ForkForDiagnostics().AdvanceWithTileGrowthAutomation(
+            request with {MarginScaled=BigInteger.Pow(10,100)},commands);
+        Assert.False(highMargin.SubmittedPurchase);
+        Assert.Equal(control.Hash,highMargin.Publication.Hash);
+        var manual=session.ForkForDiagnostics().AdvanceWithTileGrowthAutomation(request,commands,
+            growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL)});
+        Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,manual.Status);
+        Assert.False(manual.SubmittedPurchase);
+        Assert.Single(manual.Publication.Witness.GrowthReservations);
+        Assert.Same(opening,session.Current);
         var birth=session.AdvanceWithGrowthDrafts(new[]{session.PrepareGrowthDraft(owner).WithQuantity(1UL)},commands);
+        Assert.Equal(birth.Hash,manual.Publication.Hash);
         Assert.False(estimate.IsCurrent);
         Assert.Throws<InvalidOperationException>(()=>estimate.RequireMatches(session));
         var reservation=Assert.Single(birth.Witness.GrowthReservations);

@@ -37,6 +37,7 @@ internal sealed class SuefConsecutiveEconomicSession
     private readonly Dictionary<CivilizationId,SuefTerritorialProvinceScope> _tileScopes=new();
     private readonly Dictionary<CivilizationId,SuefTileMigrationSchedule> _migrationSchedules=new();
     private readonly Dictionary<CivilizationId,SuefTileInvestmentSchedule> _tileInvestmentSchedules=new();
+    private readonly Dictionary<CivilizationId,SuefTileGrowthSchedule> _tileGrowthSchedules=new();
     private CivilizationId? _previousTileOwner;
     private CivilizationId? _previousCollectiveFirst;
     private CivilizationId? _previousInvestmentFirst;
@@ -418,6 +419,96 @@ internal sealed class SuefConsecutiveEconomicSession
 
     // Trusted AI planning caller supplies comparable alternative estimates,
     // not commands or arbitrary cash. Decision is detached until submitted.
+    // Purchased growth is civilization-wide: the native lottery includes
+    // every eligible parent, not a chosen province or optimized birthplace.
+    // This isolated host never combines independent economic proposals.
+    internal SuefTileGrowthAutomationReceipt AdvanceWithTileGrowthAutomation(
+        SuefTileGrowthAutomationRequest request,IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+    {
+        ArgumentNullException.ThrowIfNull(request);ArgumentNullException.ThrowIfNull(commands);
+        var opening=Current;var accepted=_previous;
+        if(!opening.Civilizations.Civilizations.Contains(request.Owner)||request.HorizonMicro==0UL||
+            request.MinimumCashScaled.Sign<0||request.MarginScaled.Sign<0||request.MaxCohorts<=0)
+            throw new ArgumentException("Require owner, horizon, reserve, margin and cohort budget.");
+        var steps=commands.ToArray();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var services=serviceOrders?.ToArray()??Array.Empty<SuefPaidServiceOrder>();
+        var local=activityOrders?.ToArray()??Array.Empty<SuefLocalActivityOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
+        if(!ReferenceEquals(opening,Current)||!ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Opening changed during growth order collection.");
+        SuefTileGrowthAutomationReceipt Publish(SuefTerritorialAutomationStatus status,bool refresh,
+            SuefAiGrowthTrigger triggers=SuefAiGrowthTrigger.None,SuefTileGrowthEstimate? estimate=null,
+            bool purchase=false)
+        {
+            if(!ReferenceEquals(opening,Current)||!ReferenceEquals(accepted,_previous))
+                throw new InvalidOperationException("Opening changed during growth scheduling.");
+            SuefFirstEconomicPublication close;
+            if(purchase)
+            {
+                estimate!.RequireMatches(this);
+                // Requote actual one-worker purchase against opening cash.
+                // The draft exposes no draw and leaves native publication
+                // responsible for the real lottery, debit and birth.
+                var draft=PrepareGrowthDraft(request.Owner).WithQuantity(1UL);
+                if(draft.Quote.RemainingCashScaled<request.MinimumCashScaled||
+                    draft.Quote.PendingMoneyMicro*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro!=estimate.PurchaseCostScaled)
+                    throw new InvalidOperationException("Growth admission no longer matches estimate.");
+                close=AdvanceWithGrowthDrafts(new[]{draft},Array.Empty<SuefFounderStep>());
+            }
+            else close=Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
+            _tileGrowthSchedules[request.Owner]=new(request with {PlanningInputsChanged=false},close.State.Revision,refresh);
+            return new(close,status,triggers,estimate?.Evidence,estimate?.ParentCount??0,
+                estimate?.Cohorts.Count??0,estimate?.Score,purchase);
+        }
+        if(HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
+            return Publish(SuefTerritorialAutomationStatus.ExplicitOrders,request.Enabled);
+        if(!request.Enabled)return Publish(SuefTerritorialAutomationStatus.DisabledScope,false);
+        if(accepted is null)return Publish(SuefTerritorialAutomationStatus.NoAcceptedOpening,true);
+        if(!TileProductivity||_tileSpecialization is null||_provider.PurchasedGrowth is not { } price||
+            _provider.PrimaryProduction is null||_provider.MilitaryUnits is not null||_provider.Electrical is not null||
+            _provider.IndustrialWorkMoneyMicro.HasValue||!_provider.SettleExperimentalMaintenance||
+            _provider.InventoryDemand is null||accepted.Maintenance is null||!opening.PurchasedDemography.IsInitialized||
+            opening.EdgeTravels.Pending.Count!=0||opening.Constructions.Projects.Any(p=>!p.IsActivated)||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated)||
+            opening.Workers.Workers.Any(w=>!w.TacticalTileId.HasValue||w.Activity is not
+                (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
+            return Publish(SuefTerritorialAutomationStatus.UnsupportedProfile,true);
+        var previous=_tileGrowthSchedules.GetValueOrDefault(request.Owner);
+        bool changed=request.PlanningInputsChanged||previous is null||previous.Refresh||
+            previous.Cycle!=opening.Revision||previous.Request!=(request with {PlanningInputsChanged=false});
+        var prior=_accepted.Count>1?_accepted[^2].State:null;
+        var events=SuefAiGrowthEventGate.Detect(opening,prior,accepted,request.Owner,price,
+            request.MinimumCashScaled,changed,nutritionThresholdBasisPoints:_provider.MarketEventThresholdBasisPoints);
+        if(events==SuefAiGrowthTrigger.None)return Publish(SuefTerritorialAutomationStatus.QuietOpening,false);
+        var estimate=AssessTileGrowth(request.Owner,request.HorizonMicro,request.MinimumCashScaled,request.MaxCohorts);
+        var status=estimate.Evidence switch
+        {
+            SuefAiGrowthEvidence.NodeBudgetExceeded=>SuefTerritorialAutomationStatus.BudgetDeferred,
+            SuefAiGrowthEvidence.NoEligibleParent=>SuefTerritorialAutomationStatus.NoCandidates,
+            SuefAiGrowthEvidence.InsufficientCash=>SuefTerritorialAutomationStatus.QuietOpening,
+            SuefAiGrowthEvidence.UnsupportedProfile=>SuefTerritorialAutomationStatus.UnsupportedProfile,
+            _=>SuefTerritorialAutomationStatus.Planned
+        };
+        bool buy=estimate.IsCurrent&&SuefTileGrowthAutomation.Approves(estimate.Score,request.MarginScaled);
+        // A refused or incomplete estimate is not cached as a price.
+        // Review again on actual events or changed policy/budget, not
+        // unconditionally on a quiet opening. A purchase requests review.
+        return Publish(status,buy,events,estimate,buy);
+    }
+
     internal SuefTileGrowthEstimate AssessTileGrowth(CivilizationId owner,ulong horizonMicro,
         BigInteger minimumCashScaled,int maxCohorts)
         =>SuefTileGrowthEstimate.Prepare(this,_settlement.Demand,owner,horizonMicro,minimumCashScaled,maxCohorts);
@@ -1349,6 +1440,7 @@ internal sealed class SuefConsecutiveEconomicSession
         foreach(var entry in source._tileScopes)_tileScopes.Add(entry.Key,entry.Value);
         foreach(var entry in source._migrationSchedules)_migrationSchedules.Add(entry.Key,entry.Value);
         foreach(var entry in source._tileInvestmentSchedules)_tileInvestmentSchedules.Add(entry.Key,entry.Value);
+        foreach(var entry in source._tileGrowthSchedules)_tileGrowthSchedules.Add(entry.Key,entry.Value);
         _previousTileOwner=source._previousTileOwner;
         _previousCollectiveFirst=source._previousCollectiveFirst;
         _previousInvestmentFirst=source._previousInvestmentFirst;
