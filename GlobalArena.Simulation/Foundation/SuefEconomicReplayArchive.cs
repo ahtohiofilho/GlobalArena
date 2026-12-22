@@ -21,7 +21,7 @@ internal static class SuefEconomicReplayArchive
     private const int MaxOpeningBytes=128*1024*1024;
 
     internal static byte[] PolicyDigest(SuefPhysicalCalendarPolicy time,SuefBoundNaturalLogistics provider,
-        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy cycle,bool specializeTiles=false)
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy cycle,bool specializeTiles=false,bool tileProductivity=false)
     {
         if (time.EffortUnitsPerTurn==0U || !ReferenceEquals(settlement.Cargo,cycle.Cargo))
             throw new ArgumentException("Invalid replay policy.");
@@ -157,6 +157,7 @@ internal static class SuefEconomicReplayArchive
             w.Write("GA-SUEF-MILITARY-GROUND-CARRY-01");
         if(c.SampledLandRelief)w.Write("GA-SUEF-SAMPLED-LAND-CAPITAL-01");
         if(specializeTiles)w.Write("GA-SUEF-TILE-SPECIALIZATION-01");
+        if(tileProductivity)w.Write("GA-SUEF-TILE-PRODUCTIVITY-01");
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 
@@ -245,7 +246,7 @@ internal static class SuefEconomicReplayArchive
     internal static SuefConsecutiveEconomicSession Read(Stream source,SuefPreparedWorldGeography geography,
         SuefPhysicalCalendarPolicy time,SuefBoundNaturalLogistics provider,
         FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy cycle,
-        WorldStateHash? expectedOpeningHash=null,bool specializeTiles=false)
+        WorldStateHash? expectedOpeningHash=null,bool specializeTiles=false,bool tileProductivity=false)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(geography);
         using var r=new BinaryReader(source,Encoding.UTF8,leaveOpen:true);
@@ -268,7 +269,7 @@ internal static class SuefEconomicReplayArchive
             uint legacyVersion=infrastructure?32U:diplomacy?31U:militaryCombat?30U:militaryMovement?29U:military?28U:industry?26U:manualEnergy?25U:FormatVersion;
             bool qualified=version==QualifiedMilitaryOrdersFormatVersion;
             if ((qualified?!militaryMovement:version!=legacyVersion) ||
-                !Exact(r,32).SequenceEqual(PolicyDigest(time,provider,settlement,cycle,specializeTiles)))
+                !Exact(r,32).SequenceEqual(PolicyDigest(time,provider,settlement,cycle,specializeTiles,tileProductivity)))
                 throw new InvalidDataException("Economic archive format or fixed policy mismatch.");
             int length=r.ReadInt32();
             if (length<=0 || length>MaxOpeningBytes) throw new InvalidDataException("Invalid opening archive size.");
@@ -279,7 +280,7 @@ internal static class SuefEconomicReplayArchive
                 throw new InvalidDataException("Economic archive does not match the configured game genesis.");
             // Validate exact provider geography even if there are no cycles.
             provider.Capture(initial);
-            var result=new SuefConsecutiveEconomicSession(initial,time,provider,settlement,cycle,specializeTiles);
+            var result=new SuefConsecutiveEconomicSession(initial,time,provider,settlement,cycle,specializeTiles,tileProductivity);
             if(specialized&&!Exact(r,32).SequenceEqual(Convert.FromHexString(result.OpeningSpecializationDigest!)))
                 throw new InvalidDataException("Economic archive opening specialization mismatch.");
             int count=r.ReadInt32(); RequireCount(count);

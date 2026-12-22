@@ -155,6 +155,25 @@ internal sealed class SuefPrimaryProduction
             surviving,capital.ReferenceMoneyMicro));
     }
 
+    // Existing primitive natural quote and typed, owner-reserved surviving
+    // opening asset. No pending capital, prior multiplier or weighted pressure.
+    internal (ulong Natural,ulong Surviving,ulong Reference) TileProductivityInputs(WorldState opening,
+        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerOccupation occupation,CommodityId item)
+    {
+        if(opening.WorldBinding!=Binding)throw new ArgumentException("Foreign productive opening.");
+        var target=FoundationTerritorialProductionPolicy.Target(node,occupation,item);
+        ulong natural=Quote(node,occupation,item).WholeTurnOutput;
+        ulong reference=FoundationTechnicalProductionCatalog.For(item).ReferenceCapitalMoneyMicro;
+        ulong surviving=0;
+        if(opening.ProductiveInfrastructure.IsInitialized)
+        {
+            var asset=opening.ProductiveInfrastructure.Read(target);
+            reference=asset.ReferenceMoneyMicro;
+            if(asset.ReservedOwner==owner)surviving=SuefCapitalRead.Productive(opening,asset);
+        }
+        return (natural,surviving,reference);
+    }
+
     // Detached calendar projection only. Same geographic quote and surviving
     // opening asset as the legacy SUEF path; primitive mineral efficiency
     // enters the combined law once, before the separate duration/H step.
