@@ -111,6 +111,21 @@ public partial class SuefLab
                 !rows.Any(f=>Mathf.Min(f.CA.A,Mathf.Min(f.CB.A,f.CC.A))<0.5f))
                 throw new InvalidOperationException("Coastal bedrock field is missing or invalid.");
         }
+        internal int VerifyFrozenExposedBed(StrategicCellId id,float stage)
+        {
+            var faces=_faces.Where(f=>f.Tile.FineStrategicCellId==id&&!f.Wall).ToArray();
+            var exposed=faces.Where(f=>Mathf.Max(f.A.Y,Mathf.Max(f.B.Y,f.C.Y))>stage).ToArray();
+            var snow=EnvironmentalTint(SuefTerrainKind.FrozenPlain);
+            if(exposed.Length==0||exposed.Any(f=>f.Water||f.ShoreBed||f.CA!=snow||f.CB!=snow||f.CC!=snow))
+                throw new InvalidOperationException("Exposed frozen bed is not snow-covered.");
+            // The actual ice sheet must still exist at the solved plane
+            // and retain its own ice tint instead of the land material.
+            var ice=EnvironmentalTint(SuefTerrainKind.FrozenWater);
+            if(!faces.Any(f=>!f.Water&&!f.ShoreBed&&f.A.Y==stage&&f.B.Y==stage&&f.C.Y==stage&&
+                f.CA==ice&&f.CB==ice&&f.CC==ice))
+                throw new InvalidOperationException("Frozen shoreline lost its ice plane.");
+            return exposed.Length;
+        }
         internal int SubmittedFaces=>_faces.Count;
         internal int FaultWallFaces {get;private set;}
         internal Vector2[] FaultRiverLines {get;private set;}=Array.Empty<Vector2>();
@@ -433,9 +448,13 @@ public partial class SuefLab
                 {
                     var cid=t.Tile.FineStrategicCellId;
                     var bedTop=Position(row.Center,(fault.Relief.Center(cid)-fault.Geography.SeaLevelRaw)/1_000_000f);
-                    var groundTint=tint;
+                    // Frozen aquatic tiles share their frozen state with
+                    // the exposed ground. Snow is an opaque terrestrial
+                    // cover, not another horizontal sea-ice plane.
+                    bool frozenBed=t.Terrain==SuefTerrainKind.FrozenWater;
+                    var groundTint=frozenBed?EnvironmentalTint(SuefTerrainKind.FrozenPlain):tint;
                     StrategicCellId? predominant=null;
-                    if(water&&!CoastalBeach)
+                    if(water&&!frozenBed&&!CoastalBeach)
                     {
                         // Same one-hop neighbors regardless of camera/zoom.
                         // Only the bed material is inherited, not land cover
@@ -460,7 +479,7 @@ public partial class SuefLab
                     // Only the experimental aquatic bed uses this field.
                     // Topological keys share the center, fan samples and
                     // corner weights even across different edge sectors.
-                    var blend=water&&CoastalBeach?
+                    var blend=water&&!frozenBed&&CoastalBeach?
                         new SuefExposedShoreMaterial.VertexBlend<(ulong Vertex,ulong Edge,double Fraction)>():null;
                     var shoreFaces=blend is null?null:new List<(int Face,
                         (ulong Vertex,ulong Edge,double Fraction) A,
@@ -474,7 +493,7 @@ public partial class SuefLab
                         var u=e.IncidentVertexIds[0];var v=e.IncidentVertexIds[1];
                         var p=fault.Relief.Bank(eid,cid);
                         var sectorTint=groundTint;
-                        if(water&&!CoastalBeach)
+                        if(water&&!frozenBed&&!CoastalBeach)
                         {
                             // The existing fan sector spans precisely this
                             // edge. Copy its actual land neighbor, or use
