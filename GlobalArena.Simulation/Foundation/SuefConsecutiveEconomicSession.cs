@@ -561,6 +561,38 @@ internal sealed class SuefConsecutiveEconomicSession
         return results.ToArray();
     }
 
+    // Explicit opt-in to the finite-horizon cash objective. All manual
+    // orders anywhere in the collective turn take precedence. Execute at
+    // most one already reviewed action, never combine independent arms.
+    internal SuefTileFinalistExecutionReceipt AdvanceWithTileFinalistCashDecision(
+        SuefTileFinalistReview review,BigInteger marginScaled,IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+    {
+        ArgumentNullException.ThrowIfNull(review);ArgumentNullException.ThrowIfNull(commands);
+        if(marginScaled.Sign<0)throw new ArgumentOutOfRangeException(nameof(marginScaled));
+        review.RequireMatches(this);
+        var steps=commands.ToArray();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var services=serviceOrders?.ToArray()??Array.Empty<SuefPaidServiceOrder>();
+        var local=activityOrders?.ToArray()??Array.Empty<SuefLocalActivityOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
+        review.RequireMatches(this);
+        if(HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
+            return new(Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth),true,null);
+        return review.ExecuteCashChoice(this,marginScaled);
+    }
+
     internal SuefTileFinalistReview CompareTileFinalists(CivilizationId owner,int turns,int maxNativeCloses,
         SuefTileNutritionHorizon? specialization=null,SuefTileMigrationEstimate? migration=null,
         SuefTileProductiveInvestmentEstimate? investment=null,SuefTileGrowthEstimate? growth=null)
