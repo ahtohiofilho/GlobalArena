@@ -190,10 +190,10 @@ public sealed class SuefPreparedAquaticFreight
     internal SuefNauticalReach? QuoteCommercialReach(StrategicEdgeId id,long referenceFlow,ulong referenceCargo)
     {
         var old=QuoteNauticalReach(id,referenceFlow,referenceCargo);
-        if(old is null||_faultWorld?.CalibratedAquatic is not { } calibration)return old;
+        if(old is null||_faultWorld is not {CalibratedAquatic: { } calibration} world)return old;
         var geometry=_faultQuotes!.Reaches[id].Geometry
             ??throw new InvalidOperationException("Missing physical river reach.");
-        if(!_faultWorld.RiverSections!.Reaches.TryGetValue(geometry.Link,out var section))
+        if(!world.RiverSections!.Reaches.TryGetValue(geometry.Link,out var section))
             throw new InvalidOperationException("Missing calibrated commercial river section.");
         ulong capacity=SuefAquaticWidthCapacity.ForSection(section.Limiting.Section,calibration.CargoPerGaWidth);
         if(capacity==0UL)throw new InvalidOperationException("Unresolved calibrated river must not be admitted.");
