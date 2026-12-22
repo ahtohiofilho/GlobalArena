@@ -116,6 +116,25 @@ public sealed class SuefPreparedAquaticFreight
     internal SuefAquaticJoinObservation? ObserveJoin(FoundationAquaticLocation a, FoundationAquaticLocation b) =>
         _faultQuotes is { } fault?fault.ObserveJoin(a,b):_continuity!.LinkBetween(a,b);
 
+    // Provisional common cargo scale: the existing river reference
+    // cargo per one GA length unit of open-water width. This is NOT
+    // a conversion from discharge to actual vessel beam or depth.
+    // Preserve finite positive discrete cargo using the existing
+    // reference-capacity arithmetic and its exact upward rounding.
+    internal FoundationLogisticsResourceProfile? OpenWaterProfile(PhysicalTacticalEdgeId edge,ulong referenceCargo,uint sensitivity)
+    {
+        if(_faultWorld is not { } world)return null;
+        if(edge.FineGoldbergParameters!=world.Topology.Parameters||
+            !world.WaterGeometry.Borders.TryGetValue(edge.FineStrategicEdgeId,out var border)||!border.DirectPassage)
+            throw new ArgumentException("Require a positive admitted geometric water border.");
+        ulong capacity=FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(
+            border.Wet.WidthMicro,SuefGeometricCrossing.Scale,referenceCargo);
+        ulong rate=checked(2UL*_seaRate);
+        return new(new(FoundationLogisticsResourceKind.OpenWaterBorder,
+            Math.Min(border.First.Value,border.Second.Value),Math.Max(border.First.Value,border.Second.Value)),
+            rate,rate,capacity,sensitivity);
+    }
+
     private bool IsPotentialAccess(FoundationAquaticBankAccess access)
         =>_faultQuotes is { } fault?fault.IsPotentialAccess(access):_continuity!.IsPotentialAccess(access);
 
