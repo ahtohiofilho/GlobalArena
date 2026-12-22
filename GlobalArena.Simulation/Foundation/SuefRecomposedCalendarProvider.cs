@@ -38,6 +38,7 @@ internal sealed class SuefRecomposedCalendarProvider
         if(Primary.Binding!=Binding||Logistics.Binding!=Binding)
             throw new InvalidOperationException("Recomposed production and travel bindings disagree.");
     }
+    internal ulong? ConstructionRate=>_constructionRate;
     internal ulong GroundEffort(PhysicalTacticalEdgeId edge)=>_ground.GroundEffort(edge);
     internal SuefInstalledDemand.Reading? ReadInstalled(WorldState opening)
         =>InventoryDemand is { } inventory?SuefInstalledDemand.ProjectRecomposed(opening,_world,Primary,inventory,
