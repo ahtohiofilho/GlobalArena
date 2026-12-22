@@ -531,8 +531,7 @@ internal sealed class SuefAquaticResourceScope
         }
 
         /// <summary>Detached sparse checkpoint, independent of seller graph
-        /// object identity. Reuse native persisted surcharge/residual row
-        /// types. Retain physical profile/reference metadata only for keys
+        /// object identity. Retain exact sparse surcharge magnitudes and native residual rows. Retain physical profile/reference metadata only for keys
         /// with nonzero history, so dormant resources can recover without
         /// being admitted. This is not a treasury state or save-file schema.</summary>
         internal sealed class Checkpoint
@@ -546,8 +545,7 @@ internal sealed class SuefAquaticResourceScope
             private IReadOnlyDictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)> Rows {get;}
             private IReadOnlyList<CivilizationUniversalResidual> Residuals { get; }
 
-            // Translate Runtime-private storage to existing Foundation keys.
-            // No extra persisted fields or wider Runtime visibility.
+            // Exact detached monetary history; no new Runtime save-file fields.
             internal IReadOnlyDictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)> ReadExactSurcharges()=>Rows;
             // Legacy Runtime and military consumers must not silently
             // truncate a wide amount. This projection remains checked.
