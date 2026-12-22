@@ -76,6 +76,43 @@ public sealed class SuefTileMigrationAdmissionTests
                 (estimate.Stay.ReceiptProxyScaled-estimate.Travel.ReceiptProxyScaled)*delay,score.IncrementalMoneyNumerator);
             Assert.Equal(BigInteger.Zero,score.Quote.UpfrontMoneyScaled);
         }
+        // Compare the bounded host's actual publication with a native
+        // close using exactly the chosen ordinary movement command.
+        var request=new SuefTileMigrationAutomationRequest(owner,4_000_000UL,BigInteger.Zero,2,200);
+        var automatic=session.ForkForDiagnostics();
+        var automaticClose=automatic.AdvanceWithTileMigrationAutomation(request,commands);
+        Assert.Equal(SuefTerritorialAutomationStatus.Planned,automaticClose.Status);
+        Assert.InRange(automaticClose.ExaminedCandidates,1,request.MaxCandidateChecks);
+        Assert.InRange(automaticClose.EstimatedCandidates,0,automaticClose.ExaminedCandidates);
+        Assert.InRange(automaticClose.QuoteCount,0,request.MaxQuotes);
+        Assert.InRange(automaticClose.SubmittedAutomaticMoves.Count,0,1);
+        foreach(var move in automaticClose.SubmittedAutomaticMoves)
+            Assert.True(session.AssessTileMigration(move,request.HorizonMicro,BigInteger.Zero,200).Improving);
+        var direct=session.ForkForDiagnostics().Advance(automaticClose.SubmittedAutomaticMoves);
+        Assert.Equal(direct.Hash,automaticClose.Publication.Hash);
+
+        var deferred=session.ForkForDiagnostics();
+        var deferredClose=deferred.AdvanceWithTileMigrationAutomation(request with {MaxQuotes=1},commands);
+        Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,deferredClose.Status);
+        Assert.Equal(0,deferredClose.ExaminedCandidates);
+        Assert.Equal(0,deferredClose.QuoteCount);
+        Assert.True(deferredClose.RemainingCandidates>0);
+        Assert.Empty(deferredClose.SubmittedAutomaticMoves);
+        Assert.Equal(stayed.Hash,deferredClose.Publication.Hash);
+        var retried=deferred.AdvanceWithTileMigrationAutomation(request,commands);
+        Assert.True(retried.Triggers.HasFlag(SuefTerritorialAutomationTrigger.PendingSweep));
+        Assert.InRange(retried.ExaminedCandidates,1,request.MaxCandidateChecks);
+
+        var manual=session.ForkForDiagnostics().AdvanceWithTileMigrationAutomation(request with {MaxQuotes=1},new[]{step});
+        Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,manual.Status);
+        Assert.Empty(manual.SubmittedAutomaticMoves);
+        Assert.Equal(session.ForkForDiagnostics().Advance(new[]{step}).Hash,manual.Publication.Hash);
+        var disabled=session.ForkForDiagnostics().AdvanceWithTileMigrationAutomation(
+            request with {EnabledProvinces=Array.Empty<StrategicCellId>()},commands);
+        Assert.Equal(SuefTerritorialAutomationStatus.DisabledScope,disabled.Status);
+        Assert.Equal(stayed.Hash,disabled.Publication.Hash);
+        Assert.Same(opening,session.Current);
+
         var matching=Start();
         matching.Advance(commands,occupationOrders:new[]{new SuefLocalOccupationOrder(owner,migrant.Id,source,
             first.Occupation!.Value,first.Commodity)});
